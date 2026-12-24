@@ -18,6 +18,7 @@ import {
   projectOtaButtonView,
   resolveDefaultBrowserStorage,
   resolveHostStreamCapability,
+  resolveUiSurfaceLayout,
   setDefaultBridgeServer,
   supportsRemoteWindowHost,
   upsertBridgeServer,
@@ -402,18 +403,18 @@ function hasAnyNonEmptyWorkbenchTab(appTabs: NonNullable<MacWorkbenchState['appT
 function saveMacAppTabsLayout(
   windowId: string,
   workbench: MacWorkbenchState,
-  options?: { updateLastSession?: boolean },
+  options?: { updateLastSession?: boolean; force?: boolean },
 ): void {
   const payload = ensureAppTabs(workbench);
   const serialized = JSON.stringify(payload);
   const windowKey = `${MAC_APP_TABS_LAYOUT_PREFIX}${windowId}`;
-  ((lastSavedAppTabsJsonByKey.get(windowKey) !== serialized) ? (() => {
+  ((options?.force || lastSavedAppTabsJsonByKey.get(windowKey) !== serialized) ? (() => {
     lastSavedAppTabsJsonByKey.set(windowKey, serialized);
     createMacAppTabsLayoutCell(windowId).write(payload);
   })() : undefined);
   const canUpdateLastSession = options?.updateLastSession !== false
     && (!hasOtherLiveMacWindows(windowId) || hasAnyNonEmptyWorkbenchTab(payload.appTabs));
-  ((canUpdateLastSession && lastSavedAppTabsJsonByKey.get(MAC_APP_TABS_LAST_SESSION_KEY) !== serialized) ? (() => {
+  ((canUpdateLastSession && (options?.force || lastSavedAppTabsJsonByKey.get(MAC_APP_TABS_LAST_SESSION_KEY) !== serialized)) ? (() => {
     lastSavedAppTabsJsonByKey.set(MAC_APP_TABS_LAST_SESSION_KEY, serialized);
     createMacAppTabsLayoutCell('last-session').write(payload);
   })() : undefined);
@@ -1043,30 +1044,52 @@ return () => { active = false; };
 })();
 })();
 }, [props.initialFloating, windowId]);
+const hostsRef = useRef(hosts);
+hostsRef.current = hosts;
+const flushWorkbenchPersistence = useCallback((snapshotWorkbench: MacWorkbenchState = workbenchRef.current, force = false) => {
+  return (props.__initialWorkbench) ? (() => {
+    return;
+  })() : (() => {
+    const store = workspaceStoreRef.current;
+    return (!store) ? (() => {
+      return;
+    })() : (() => {
+      const isFloating = Boolean(props.initialFloating);
+      const hasNonEmpty = hasAnyNonEmptyWorkbenchTab(ensureAppTabs(snapshotWorkbench).appTabs);
+      return (isFloating && !hasNonEmpty) ? (() => {
+        return;
+      })() : (() => {
+        const previousRecord = store.load(windowId);
+        store.save(createWorkspaceRecordFromWorkbenchState(snapshotWorkbench, {
+          windowId,
+          hosts: hostsRef.current,
+          previousRecord,
+        }));
+        saveMacAppTabsLayout(windowId, snapshotWorkbench, {
+          ...(isFloating ? { updateLastSession: false } : {}),
+          ...(force ? { force: true } : {}),
+        });
+      })();
+    })();
+  })();
+}, [props.__initialWorkbench, props.initialFloating, windowId]);
 useEffect(() => {
-return (props.__initialWorkbench) ? (() => {
-      return;
-    })() : (() => {
-const store = workspaceStoreRef.current;
-return (!store) ? (() => {
-      return;
-    })() : (() => {
-const isFloating = Boolean(props.initialFloating);
-const hasNonEmpty = hasAnyNonEmptyWorkbenchTab(ensureAppTabs(workbench).appTabs);
-return (isFloating && !hasNonEmpty) ? (() => {
-      return;
-    })() : (() => {
-const previousRecord = store.load(windowId);
-store.save(createWorkspaceRecordFromWorkbenchState(workbench, {
-      windowId,
-      hosts,
-      previousRecord,
-    }));
-saveMacAppTabsLayout(windowId, workbench, isFloating ? { updateLastSession: false } : undefined);
-})();
-})();
-})();
-}, [hosts, props.__initialWorkbench, props.initialFloating, windowId, workbench]);
+  flushWorkbenchPersistence(workbench);
+}, [flushWorkbenchPersistence, hosts, workbench]);
+useEffect(() => {
+  const onFlush = () => flushWorkbenchPersistence(workbenchRef.current, true);
+  const onVisibilityChange = () => {
+    ((document.visibilityState === 'hidden') ? onFlush() : undefined);
+  };
+  window.addEventListener('beforeunload', onFlush);
+  window.addEventListener('pagehide', onFlush);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  return () => {
+    window.removeEventListener('beforeunload', onFlush);
+    window.removeEventListener('pagehide', onFlush);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+  };
+}, [flushWorkbenchPersistence]);
 useEffect(() => () => runtimeRegistry.dispose(), [runtimeRegistry]);
 useEffect(() => {
     const syncActiveTargets = () => {
@@ -1449,8 +1472,6 @@ return (!prev) ? (() => { return false; })() : (prev.status !== next.status
 return prev.members.every((m, idx) => m.targetId === next.members[idx]?.targetId);
 })();
 };
-const hostsRef = useRef(hosts);
-hostsRef.current = hosts;
 const probeAllHostSharedGroups = useCallback((manual = false) => {
 const currentHosts = hostsRef.current;
 const currentDirServers = serverDirectoryServersRef.current;
@@ -2165,6 +2186,17 @@ const handleOpenHostSession = useCallback((host: Host, sessionName: string) => {
     rememberTarget(target);
     setWorkbench((current) => openConnectionInWorkbench(current, target, { persistedHostId: host.id, append: false }));
   }, [hosts]);
+const shellLayout = resolveUiSurfaceLayout({
+  platform: 'mac',
+  surface: 'shell',
+  presentation: windowDisplayState.floatingOrb
+    ? 'floating-orb'
+    : windowDisplayState.collapsed
+      ? 'collapsed'
+      : windowDisplayState.floating
+        ? 'floating'
+        : 'normal',
+});
 return (!isLoaded) ? (() => {
     return <div className="mac-shell-loading">Loading workspace…</div>;
   })() : (() => {
@@ -2178,7 +2210,7 @@ return (
       data-highlighted={highlightFlashing ? 'true' : 'false'}
       style={highlightFlashing ? { outline: '3px solid #6366f1', outlineOffset: -3, boxShadow: 'inset 0 0 0 3px rgba(99, 102, 241, 0.45)' } : undefined}
     >
-      {windowDisplayState.floatingOrb ? (
+      {shellLayout.showFloatingOrb ? (
         <div
           className="mac-floating-orb"
           data-testid="mac-floating-orb"
@@ -2201,7 +2233,7 @@ return (
           </button>
         </div>
       ) : null}
-      {windowDisplayState.collapsed ? (
+      {shellLayout.showCollapsedPill ? (
         <div
           data-testid="mac-display-collapsed-pill"
           style={{
@@ -2256,7 +2288,7 @@ return (
       <header
         className="mac-shell-header mac-tab-strip"
         data-split-visible={splitVisible ? 'true' : 'false'}
-        style={windowDisplayState.collapsed || windowDisplayState.floatingOrb ? { display: 'none' } : undefined}
+        style={!shellLayout.showTopShellHeader ? { display: 'none' } : undefined}
       >
         <div className="mac-topbar-zone mac-topbar-zone--tabs">
           <div
@@ -2571,7 +2603,7 @@ try {
           onRenameServer={handleRenameServer}
         />
       </div>
-      <main className="mac-workspace-main" style={windowDisplayState.collapsed || windowDisplayState.floatingOrb ? { display: 'none' } : undefined}>
+      <main className="mac-workspace-main" style={!shellLayout.showMainStage ? { display: 'none' } : undefined}>
         <section className="mac-terminal-stage" ref={terminalStageRef}>
           <MacPaneWorkbench
             workbench={workbench}

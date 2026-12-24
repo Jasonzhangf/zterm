@@ -17,7 +17,7 @@ import {
   buildOpenTabSessionCreateOptions,
 } from '../lib/open-tab-open-policy';
 import { createForegroundRefreshRuntime } from '../lib/app-foreground-refresh';
-import { APP_PAGE_STATE_STORAGE_TABLE, openTerminalPage, type AppPageState } from '../lib/page-state';
+import { openTerminalPage, type AppPageState } from '../lib/page-state';
 import { runtimeDebug } from '../lib/runtime-debug';
 import type { OpenTabRuntimeSwitchReason } from '../lib/open-tab-runtime-switch';
 import type { BridgeSettings } from '../lib/bridge-settings';
@@ -196,40 +196,44 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     hasStoredValue: boolean;
   } | null>(null);
   ((persistedOpenTabsBootstrapRef.current === null) ? (() => {
-    const restoreFromTerminalPage = options.fromLiveShell ||
-      (typeof window !== 'undefined' && APP_PAGE_STATE_STORAGE_TABLE.activePage.read()?.kind === 'terminal');
-    ((restoreFromTerminalPage) ? (() => {
-      const persisted = readPersistedOpenTabsState();
-      persistedOpenTabsBootstrapRef.current = {
-        tabs: persisted.tabs,
-        activeSessionId: readPersistedActiveSessionId(),
-        hasStoredValue: persisted.hasStoredValue,
-      };
-    })() : (() => {
-      persistedOpenTabsBootstrapRef.current = {
-        tabs: [],
-        activeSessionId: null,
-        hasStoredValue: false,
-      };
-    })());
+    const persisted = readPersistedOpenTabsState();
+    persistedOpenTabsBootstrapRef.current = {
+      tabs: persisted.tabs,
+      activeSessionId: readPersistedActiveSessionId(),
+      hasStoredValue: persisted.hasStoredValue,
+    };
   })() : undefined);
   useEffect(() => {
-return (persistedOpenTabsBootstrapRef.current?.hasStoredValue) ? (() => {
-      return;
-    })() : (() => {
-const result = clearLegacyTabListAndTombstoneStorage();
-((!result.ok) ? (() => {
+    const result = clearLegacyTabListAndTombstoneStorage();
+    ((!result.ok) ? (() => {
       runtimeDebug('open-tabs.persistence.legacy-migration-failed', {
         error: result.error instanceof Error ? result.error.message : String(result.error),
       });
     })() : undefined);
-})();
-}, []);
+  }, []);
   const [openTabState, setOpenTabState] = useState(() => normalizeOpenTabIntentState(
     persistedOpenTabsBootstrapRef.current!.tabs,
     persistedOpenTabsBootstrapRef.current!.activeSessionId,
   ));
   const openTabStateRef = useRef(openTabState);
+  useEffect(() => {
+    const flushOpenTabs = () => {
+      ((hasPersistedOpenTabsTruthRef.current || openTabStateRef.current.tabs.length > 0)
+        ? persistOpenTabsState(openTabStateRef.current.tabs, openTabStateRef.current.activeSessionId)
+        : undefined);
+    };
+    const onVisibilityChange = () => {
+      ((document.visibilityState === 'hidden') ? flushOpenTabs() : undefined);
+    };
+    window.addEventListener('beforeunload', flushOpenTabs);
+    window.addEventListener('pagehide', flushOpenTabs);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', flushOpenTabs);
+      window.removeEventListener('pagehide', flushOpenTabs);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
   const hasPersistedOpenTabsTruthRef = useRef(persistedOpenTabsBootstrapRef.current!.hasStoredValue);
   const closedOpenTabSessionIdsRef = useRef(new Set<string>());
   const closedOpenTabReuseKeysRef = useRef(new Set<string>());

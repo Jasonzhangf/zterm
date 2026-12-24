@@ -356,6 +356,22 @@ owner.current.onWorkspaceChange?.(next);
   useEffect(() => {
     ((!controlledWorkspace && !onWorkspaceChange) ? (() => { persistWorkspace(workspace); })() : undefined);
   }, [controlledWorkspace, onWorkspaceChange, workspace]);
+  useEffect(() => {
+    return (controlledWorkspace || onWorkspaceChange) ? (() => { return undefined; })() : (() => {
+      const flushWorkspace = () => { persistWorkspace(owner.current.workspace); };
+      const onVisibilityChange = () => {
+        ((document.visibilityState === 'hidden') ? flushWorkspace() : undefined);
+      };
+      window.addEventListener('beforeunload', flushWorkspace);
+      window.addEventListener('pagehide', flushWorkspace);
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      return () => {
+        window.removeEventListener('beforeunload', flushWorkspace);
+        window.removeEventListener('pagehide', flushWorkspace);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      };
+    })();
+  }, [controlledWorkspace, onWorkspaceChange]);
 
   useEffect(() => {
 const nextLayout = resolveStaticPaneLayout({

@@ -6,6 +6,7 @@ import {
   MacTerminalView,
   PaneTabs,
   isDesktopDisplayTarget,
+  resolveUiSurfaceLayout,
   supportsRemoteWindowHost,
   type BridgeSettings,
   type Host,
@@ -328,6 +329,11 @@ export function MacTerminalPane({
   ) => void;
 }) {
   const activeTab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0] ?? null;
+  const paneLayout = resolveUiSurfaceLayout({
+    platform: 'mac',
+    surface: 'terminal-pane',
+    presentation: isFloatingWindow ? 'floating' : 'normal',
+  });
   const activeTarget = resolveTabTarget(activeTab, hosts);
   const localTmuxSessionName = resolveLocalTmuxSessionName(activeTab);
   const runtimeKey = resolveTabRuntimeKey(activeTab, hosts);
@@ -937,8 +943,8 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
         >
           <div
             data-testid={`mac-pane-move-handle-${pane.id}`}
-            title={isFloatingWindow ? '按住拖拽可移动浮窗' : '按住拖拽可移动此面板并预览合并布局'}
-            onPointerDown={activeTab && !isFloatingWindow ? startPointerPaneDrag : undefined}
+            title={paneLayout.allowPaneDragToMerge ? '按住拖拽可移动此面板并预览合并布局' : '按住拖拽可移动浮窗'}
+            onPointerDown={activeTab && paneLayout.allowPaneDragToMerge ? startPointerPaneDrag : undefined}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -1652,8 +1658,8 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
             </div>
             );
           })() : null}
-          <div className={isFloatingWindow ? 'mac-floating-window-header__actions' : undefined} style={isFloatingWindow ? undefined : { display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0, position: 'relative' }}>
-            {isFloatingWindow ? (
+          <div className={paneLayout.showFloatingWindowActions ? 'mac-floating-window-header__actions' : undefined} style={paneLayout.showFloatingWindowActions ? undefined : { display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0, position: 'relative' }}>
+            {paneLayout.showFloatingWindowActions ? (
               <>
                 {floatingAspectLabel ? (
                   <span className="mac-floating-window-header__ratio" data-testid="mac-floating-window-ratio">

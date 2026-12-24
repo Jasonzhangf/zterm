@@ -93,6 +93,7 @@ export * from './connection/bridge-route-auth-table';
 export * from './connection/traversal/endpoint-host';
 export * from './connection/terminal-buffer-window-table';
 export * from './workspace/synced-layout';
+export * from './workspace/ui-surface-layout-table';
 export * from './workspace/group-sync';
 export * from './operators/file-hub-chips';
 export * from './operators/clipboard-hub-chips';

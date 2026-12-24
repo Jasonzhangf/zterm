@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen } from 'electron';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import {
@@ -10,9 +10,17 @@ import {
   createWindowsLocalFileSystemService,
   registerWindowsFileSystemIpcHandlers,
 } from './windows-file-system.js';
+import {
+  clampWindowBoundsToWorkArea,
+  loadWindowsWindowState,
+  saveWindowsWindowState,
+  type PersistedWindowsWindowState,
+} from './window-state-store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 let mainWindow: BrowserWindow | null = null;
+let windowStateTimer: ReturnType<typeof setTimeout> | null = null;
+let lastNormalBounds: PersistedWindowsWindowState['bounds'] | null = null;
 let desktopGatewayGeneration = 0;
 const desktopCommandHandler = new DesktopCommandHandler({
   getGeneration: () => desktopGatewayGeneration,
@@ -21,10 +29,35 @@ const desktopCommandHandler = new DesktopCommandHandler({
   },
 });
 
+function getWindowStatePath() {
+  return path.join(app.getPath('userData'), 'windows-window-state.json');
+}
+
+function captureAndSaveWindowState(window: BrowserWindow) {
+  if (window.isDestroyed()) return;
+  const maximized = window.isMaximized();
+  const fullScreen = window.isFullScreen();
+  const bounds = !maximized && !fullScreen ? window.getBounds() : (lastNormalBounds ?? window.getBounds());
+  if (!maximized && !fullScreen) lastNormalBounds = bounds;
+  saveWindowsWindowState(getWindowStatePath(), { bounds, maximized, fullScreen });
+}
+
+function scheduleWindowStateSave(window: BrowserWindow) {
+  if (windowStateTimer) clearTimeout(windowStateTimer);
+  windowStateTimer = setTimeout(() => {
+    windowStateTimer = null;
+    captureAndSaveWindowState(window);
+  }, 250);
+}
+
 function createMainWindow() {
+  const saved = loadWindowsWindowState(getWindowStatePath());
+  const clamped = saved
+    ? clampWindowBoundsToWorkArea(saved.bounds, screen.getDisplayMatching(saved.bounds).workArea)
+    : null;
+  if (clamped) lastNormalBounds = clamped;
   const window = new BrowserWindow({
-    width: 1280,
-    height: 820,
+    ...(clamped ? { x: clamped.x, y: clamped.y, width: clamped.width, height: clamped.height } : { width: 1280, height: 820 }),
     minWidth: 820,
     minHeight: 520,
     title: 'ZTerm',
@@ -37,7 +70,24 @@ function createMainWindow() {
       sandbox: true,
     },
   });
-  window.once('ready-to-show', () => window.show());
+  window.once('ready-to-show', () => {
+    if (saved?.maximized) window.maximize();
+    if (saved?.fullScreen) window.setFullScreen(true);
+    window.show();
+  });
+  window.on('move', () => scheduleWindowStateSave(window));
+  window.on('resize', () => scheduleWindowStateSave(window));
+  window.on('maximize', () => captureAndSaveWindowState(window));
+  window.on('unmaximize', () => captureAndSaveWindowState(window));
+  window.on('enter-full-screen', () => captureAndSaveWindowState(window));
+  window.on('leave-full-screen', () => captureAndSaveWindowState(window));
+  window.on('close', () => {
+    if (windowStateTimer) {
+      clearTimeout(windowStateTimer);
+      windowStateTimer = null;
+    }
+    captureAndSaveWindowState(window);
+  });
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null;
   });
@@ -75,6 +125,14 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
   });
+});
+
+app.on('before-quit', () => {
+  if (windowStateTimer) {
+    clearTimeout(windowStateTimer);
+    windowStateTimer = null;
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) captureAndSaveWindowState(mainWindow);
 });
 
 app.on('window-all-closed', () => app.quit());

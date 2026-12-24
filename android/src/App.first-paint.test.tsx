@@ -361,7 +361,7 @@ describe('App first paint regression', () => {
     expect(dagpipePlugin.runPhase6Composition).toHaveBeenCalledTimes(1);
   });
 
-  it('cold start drops current-process tab keys while routing stale page focus to the workspace home', async () => {
+  it('cold start restores persisted tab keys and clears legacy SAVED_TAB_LISTS even when ACTIVE_PAGE is connections', async () => {
     localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify([
       {
         sessionId: 'session-1',
@@ -379,13 +379,11 @@ describe('App first paint regression', () => {
 
     render(<App />);
 
-    expect(await screen.findByTestId('workspace-home')).toBeTruthy();
-    expect(screen.queryByTestId('connections-page')).toBeNull();
-    expect(screen.queryByTestId('terminal-page')).toBeNull();
-    expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).toBeNull();
-    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBeNull();
+    expect(await screen.findByTestId('terminal-page')).toBeTruthy();
+    expect(screen.getByTestId('active-session-id').textContent).toBe('session-1');
+    expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).not.toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBe('session-1');
     expect(localStorage.getItem(STORAGE_KEYS.SAVED_TAB_LISTS)).toBeNull();
-    expect(MockWebSocket.instances).toHaveLength(0);
   });
 
   it('does not let stale ACTIVE_PAGE focus open an empty terminal shell when tab storage is absent', async () => {

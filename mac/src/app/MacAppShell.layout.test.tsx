@@ -952,4 +952,73 @@ describe('MacAppShell layout (red baseline)', () => {
     const savedFloat = JSON.parse(window.localStorage.getItem(`zterm:mac-app-tabs-layout:v1:${floatWinId}`) || '{}');
     expect(savedFloat.content['float-tab']['float-pane'][0].targetId).toBe('app-window:0:display:virtual:800x1066');
   });
+
+  it('flushes all appTabs (active and inactive) synchronously on pagehide and visibilitychange hidden', () => {
+    const winId = 'mac-flush-test-win';
+    const host = {
+      id: 'h-flush',
+      name: 'Mac Studio',
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authType: 'password' as const,
+      tags: [],
+      pinned: false,
+    };
+    window.localStorage.setItem(
+      `zterm:mac-app-tabs-layout:v1:${winId}`,
+      JSON.stringify({
+        version: 2,
+        layout: {
+          activeAppTabId: 'tab-a',
+          appTabs: [
+            {
+              id: 'tab-a',
+              title: 'Alpha',
+              customTitle: true,
+              activePaneId: 'pane-a',
+              panes: [{ id: 'pane-a', size: 1, activeTabId: 't-a1' }],
+            },
+            {
+              id: 'tab-b',
+              title: 'Beta',
+              customTitle: true,
+              activePaneId: 'pane-b',
+              panes: [{ id: 'pane-b', size: 1, activeTabId: 't-b1' }],
+            },
+          ],
+        },
+        content: {
+          'tab-a': {
+            'pane-a': [{ id: 't-a1', kind: 'connection', title: 'Alpha SSH', persistedHostId: host.id, sessionName: 'alpha' }],
+          },
+          'tab-b': {
+            'pane-b': [{ id: 't-b1', kind: 'connection', title: 'Beta SSH', persistedHostId: host.id, sessionName: 'beta' }],
+          },
+        },
+      }),
+    );
+
+    render(
+      <MacAppShell
+        windowId={winId}
+        hosts={[host]}
+        isLoaded={true}
+        bridgeSettings={makeBridgeSettings()}
+        setBridgeSettings={vi.fn() as any}
+        addHost={vi.fn() as any}
+        updateHost={vi.fn()}
+      />,
+    );
+
+    window.localStorage.removeItem(`zterm:mac-app-tabs-layout:v1:${winId}`);
+    // Trigger synchronous unload flush
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('pagehide'));
+
+    const saved = JSON.parse(window.localStorage.getItem(`zterm:mac-app-tabs-layout:v1:${winId}`) || '{}');
+    expect(saved.layout.appTabs.map((t: { id: string }) => t.id)).toEqual(['tab-a', 'tab-b']);
+    expect(saved.content['tab-b']['pane-b'][0].sessionName).toBe('beta');
+  });
 });

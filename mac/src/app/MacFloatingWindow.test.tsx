@@ -1,10 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MacTerminalPane } from './MacTerminalPane';
 import { MacFloatingQuickBar } from './remote-window/MacFloatingQuickBar';
-import { MacRemoteRightUtilityRail } from './remote-window/MacRemoteRightUtilityRail';
 import { MacRemoteWindowStage } from './remote-window/MacRemoteWindowStage';
 import { EMPTY_MAC_RUNTIME_STATE } from './runtime/MacRuntimeRegistry';
 import {
@@ -242,74 +241,12 @@ describe('detachFloatedTabFromWorkbench', () => {
   });
 });
 
-describe('Mac floating window non-occluding docked shortcut bar', () => {
+describe('Mac floating window clean canvas (PDP/PEP)', () => {
   afterEach(() => {
     cleanup();
   });
 
-  it('renders MacFloatingQuickBar in normal flow when docked and expands to full width', () => {
-    window.localStorage.setItem('zterm:mac-rw-quickbar-collapsed:v1', 'true');
-    const view = render(
-      <MacFloatingQuickBar
-        docked
-        clipboardHistory={[]}
-        onSendKey={vi.fn()}
-        onCopyToLocal={vi.fn()}
-        onPasteToRemote={vi.fn()}
-        onSyncNow={vi.fn()}
-      />,
-    );
-    const bar = view.getByTestId('mac-floating-quickbar');
-    expect(bar.style.position).toBe('relative');
-    expect(bar.style.bottom).toBe('');
-    expect(bar.querySelector('[data-testid="mac-quickbar-drag-handle"]')).toBeNull();
-
-    fireEvent.click(view.getByTestId('mac-quickbar-toggle'));
-    expect(bar.getAttribute('data-collapsed')).toBe('false');
-    expect(bar.style.width).toBe('100%');
-    expect(bar.style.position).toBe('relative');
-
-    fireEvent.click(view.getByTestId('mac-quickbar-collapse'));
-    expect(bar.getAttribute('data-collapsed')).toBe('true');
-  });
-
-  it('places bottom-left, center quickbar, and bottom-right inside mac-floating-stage-dock with static positioning', () => {
-    const view = render(
-      <MacRemoteRightUtilityRail
-        cornerLayout
-        dockBottomBar
-        bottomDockCenter={<div data-testid="dock-center-sentinel">shortcuts</div>}
-        micActive={false}
-        netStatsOpen={false}
-        netStatsRttMs={12}
-        qualityPreset="balanced"
-        maxBitrateBps={null}
-        maxFrameRateFps={30}
-        routePolicy="auto"
-        railAnchorRect={null}
-        onRailAnchorRectChange={vi.fn()}
-        onOpenFileTransfer={vi.fn()}
-        onToggleMic={vi.fn()}
-        onToggleNetStats={vi.fn()}
-        onToggleControlCenter={vi.fn()}
-        onDismissOuterMenus={vi.fn()}
-        onUpdateVideoOptions={vi.fn()}
-        onSelectRoutePolicy={vi.fn()}
-      />,
-    );
-    const dock = view.getByTestId('mac-floating-stage-dock');
-    const bottomLeft = view.getByTestId('mac-stream-corner-bottom-left');
-    const bottomRight = view.getByTestId('mac-stream-corner-bottom-right');
-    const topLeft = view.getByTestId('mac-stream-corner-top-left');
-    expect(dock.contains(bottomLeft)).toBe(true);
-    expect(dock.contains(bottomRight)).toBe(true);
-    expect(dock.contains(view.getByTestId('dock-center-sentinel'))).toBe(true);
-    expect(dock.contains(topLeft)).toBe(false);
-    expect(bottomLeft.style.position).toBe('static');
-    expect(bottomRight.style.position).toBe('static');
-  });
-
-  it('mounts floating stage dock and quickbar outside mac-remote-window-surface when isFloatingWindow is true', () => {
+  it('renders ZERO quickbar dock, ZERO standalone LAN/WAN overlay, and ZERO corner overlays when isFloatingWindow is true', () => {
     const view = render(
       <MacRemoteWindowStage
         open
@@ -322,15 +259,138 @@ describe('Mac floating window non-occluding docked shortcut bar', () => {
         onClose={vi.fn()}
       />,
     );
-    const surface = view.getByTestId('mac-remote-window-surface');
-    const dock = view.getByTestId('mac-floating-stage-dock');
-    const quickbar = view.getByTestId('mac-floating-quickbar');
-    expect(dock.contains(quickbar)).toBe(true);
-    expect(surface.contains(dock)).toBe(false);
-    expect(surface.contains(quickbar)).toBe(false);
+    expect(view.queryByTestId('mac-floating-quickbar')).toBeNull();
+    expect(view.queryByTestId('mac-floating-stage-dock')).toBeNull();
+    expect(view.queryByTestId('mac-toggle-network-priority')).toBeNull();
+    expect(view.queryByTestId('mac-stream-corner-top-left')).toBeNull();
+    expect(view.queryByTestId('mac-stream-corner-top-right')).toBeNull();
+    expect(view.queryByTestId('mac-stream-corner-bottom-left')).toBeNull();
+    expect(view.queryByTestId('mac-stream-corner-bottom-right')).toBeNull();
   });
 
-  it('renders expanded floating MacFloatingQuickBar as a compact categorized multi-row block with larger controls', () => {
+  it('claims global focus shortcut capture and routes intercepted keys (Cmd+Shift+N) in floating mode without any quickbar dock', async () => {
+    vi.useFakeTimers();
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const prevZtermMac = (window as unknown as { ztermMac?: unknown }).ztermMac;
+    const setShortcutCapture = vi.fn();
+    let interceptedHandler: ((p: {
+      phase: 'down' | 'up';
+      key: string;
+      code: string;
+      metaKey: boolean;
+      ctrlKey: boolean;
+      altKey: boolean;
+      shiftKey: boolean;
+    }) => void) | null = null;
+    (window as unknown as { ztermMac?: unknown }).ztermMac = {
+      remoteWindow: {
+        setShortcutCapture,
+        onInterceptedKey: vi.fn((cb) => {
+          interceptedHandler = cb;
+          return () => { interceptedHandler = null; };
+        }),
+      },
+    };
+    vi.stubGlobal('RTCPeerConnection', class {
+      ontrack?: (event: unknown) => void;
+      remoteDescription = null;
+      setRemoteDescription() {
+        this.ontrack?.({ track: { kind: 'video' }, receiver: {}, streams: [{ getTracks: () => [] }] });
+        return Promise.resolve();
+      }
+      createAnswer() { return Promise.resolve({ type: 'answer', sdp: 'fixture' }); }
+      setLocalDescription() { return Promise.resolve(); }
+      close() {}
+    });
+
+    const sentFrames: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    const listeners = new Set<(msg: unknown) => void>();
+    const transport = {
+      sendRawJson: (frame: { type: string; payload?: Record<string, unknown> }) => {
+        sentFrames.push(frame);
+        return true;
+      },
+      onServerMessage: (cb: (msg: unknown) => void) => {
+        listeners.add(cb);
+        return () => { listeners.delete(cb); };
+      },
+      getState: () => ({ connection: { status: 'connected' } }),
+    };
+    const emit = (msg: unknown) => act(() => {
+      listeners.forEach((cb) => cb(msg));
+    });
+    const targetManifest = {
+      streamTargetId: 'app-window:0:display:1',
+      inputTarget: { kind: 'macos-window' as const, targetId: 'app-window:0:display:1' },
+      inputRoute: 'os-event' as const,
+      focusPolicy: 'bring-to-focus' as const,
+      videoTarget: {
+        kind: 'display' as const,
+        pid: 0,
+        windowId: 'display:1',
+        title: 'Main Display',
+        ownerName: 'Display',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 720 },
+      },
+    };
+
+    try {
+      const view = render(
+        <MacRemoteWindowStage
+          open
+          active
+          embedded
+          isFloatingWindow
+          persistKey="floating-shortcut-routing-test"
+          dedicatedTargetId={targetManifest.streamTargetId}
+          transport={transport as never}
+          onClose={vi.fn()}
+        />,
+      );
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      emit({ type: 'remote-window-targets-response', payload: { targets: [targetManifest] } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+      const startReq = sentFrames.filter((f) => f.type === 'remote-window-stream-start-v2-request').at(-1);
+      expect(startReq).toBeTruthy();
+      await act(async () => {
+        emit({
+          type: 'remote-window-stream-offer-v2',
+          payload: {
+            ...startReq!.payload,
+            streamId: String(startReq!.payload?.streamId ?? 'rw-float-1'),
+            offer: { type: 'offer', sdp: 'fixture' },
+          },
+        });
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+
+      expect(view.queryByTestId('mac-floating-quickbar')).toBeNull();
+      expect(view.queryByTestId('mac-floating-stage-dock')).toBeNull();
+      expect(setShortcutCapture).toHaveBeenCalledWith(true);
+      expect(interceptedHandler).toBeTruthy();
+
+      act(() => {
+        interceptedHandler?.({
+          phase: 'down',
+          key: 'n',
+          code: 'KeyN',
+          metaKey: true,
+          ctrlKey: false,
+          altKey: false,
+          shiftKey: true,
+        });
+      });
+      const priorityFrame = sentFrames.find((f) => f.type === 'remote-window-encoder-priority-request');
+      expect(priorityFrame).toBeTruthy();
+    } finally {
+      (window as unknown as { ztermMac?: unknown }).ztermMac = prevZtermMac;
+      playSpy.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps expanded normal-stage MacFloatingQuickBar as a compact categorized multi-row block with larger controls', () => {
     window.localStorage.setItem('zterm:mac-rw-quickbar-collapsed:v1', 'false');
     const view = render(
       <MacFloatingQuickBar

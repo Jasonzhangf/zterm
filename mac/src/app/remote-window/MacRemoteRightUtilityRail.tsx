@@ -50,8 +50,6 @@ export interface MacRailAnchorRect {
 
 export interface MacRemoteRightUtilityRailProps {
   cornerLayout?: boolean;
-  dockBottomBar?: boolean;
-  bottomDockCenter?: ReactNode;
   hideTargetButton?: boolean;
   activeSourceLabel?: string;
   topLeftExtra?: ReactNode;
@@ -500,8 +498,6 @@ return (
 
 export function MacRemoteRightUtilityRail({
   cornerLayout = false,
-  dockBottomBar = false,
-  bottomDockCenter,
   hideTargetButton = false,
   activeSourceLabel,
   topLeftExtra,
@@ -722,7 +718,6 @@ return (cornerLayout) ? (() => {
           data-expand-direction="up"
           role="group"
           aria-label="链路"
-          style={dockBottomBar ? { position: 'static', maxWidth: 'none' } : undefined}
         >
           <div className="mac-corner-micro-capsule">
             <button
@@ -766,7 +761,6 @@ return (cornerLayout) ? (() => {
           data-expand-direction="up"
           role="group"
           aria-label="输入与中转站"
-          style={dockBottomBar ? { position: 'static', maxWidth: 'none' } : undefined}
         >
           <div className="mac-corner-micro-capsule">
             {onToggleKeyboardMode ? (
@@ -815,18 +809,7 @@ return (cornerLayout) ? (() => {
         onPointerDown={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
         onWheelCapture={(e) => e.stopPropagation()}
-        style={dockBottomBar ? {
-          position: 'static',
-          width: '100%',
-          height: 'auto',
-          flexShrink: 0,
-          padding: 0,
-          border: 0,
-          overflow: 'visible',
-          background: 'var(--shell-panelSurface)',
-          color: 'var(--shell-panelText)',
-          userSelect: 'none',
-        } : {
+        style={{
           position: 'static',
           width: 0,
           height: 0,
@@ -866,35 +849,8 @@ return (cornerLayout) ? (() => {
           {topLeftExtra}
         </div>
 
-        {dockBottomBar ? (
-          <div
-            className="mac-floating-stage-dock"
-            data-testid="mac-floating-stage-dock"
-            style={{
-              position: 'relative',
-              zIndex: 30,
-              width: '100%',
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              padding: '6px 10px',
-              background: 'var(--shell-panelSurface)',
-              borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)',
-              boxSizing: 'border-box',
-            }}
-          >
-            {bottomLeftCorner}
-            {bottomDockCenter}
-            {bottomRightCorner}
-          </div>
-        ) : (
-          <>
-            {bottomLeftCorner}
-            {bottomRightCorner}
-          </>
-        )}
+        {bottomLeftCorner}
+        {bottomRightCorner}
 
         {popovers}
       </aside>

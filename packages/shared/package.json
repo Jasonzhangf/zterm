@@ -14,6 +14,7 @@
     "./workspace/workspace-policy-wasm": "./src/workspace/workspace-policy-wasm.ts",
     "./workspace/workspace-profile": "./src/workspace/workspace-profile.ts",
     "./workspace/synced-layout": "./src/workspace/synced-layout.ts",
+    "./workspace/ui-surface-layout-table": "./src/workspace/ui-surface-layout-table.ts",
     "./workspace/terminal-tab-wizard": "./src/workspace/terminal-tab-wizard.tsx",
     "./connection/traversal": "./src/connection/traversal/index.ts",
     "./connection/traversal/*": "./src/connection/traversal/*.ts",

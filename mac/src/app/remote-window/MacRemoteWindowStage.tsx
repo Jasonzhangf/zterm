@@ -29,6 +29,7 @@ import {
   readStageFontTierConfig,
   recordRemoteAppLaunchUse,
   resolveHostStreamControlDescriptor,
+  resolveUiSurfaceLayout,
   REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   removeRemoteAppLaunchShortcut,
@@ -421,6 +422,11 @@ return true;
 }
 
 export function MacRemoteWindowStage({ open, active = true, embedded = false, isFloatingWindow = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+const stageLayout = resolveUiSurfaceLayout({
+  platform: 'mac',
+  surface: 'remote-stream',
+  presentation: isFloatingWindow ? 'floating' : 'normal',
+});
 const effectiveSourceKind: MacRemoteStreamSourceKind = streamSourceKind
     ?? (preferBrowserTarget
       ? 'browser'
@@ -2492,9 +2498,8 @@ try {
     }
 })();
 }, []);
-const renderQuickBar = (docked: boolean) => (
+const renderQuickBar = () => (
         <MacFloatingQuickBar
-          docked={docked}
           micActive={micSnapshot.active}
           micPending={micSnapshot.pending}
           keysEnabled={snapshot.phase === 'streaming' && !inputLockedByMode}
@@ -4569,9 +4574,9 @@ clientRef.current?.submitRemoteUnlock({
           );
 })();
 })()}
-        {!isFloatingWindow ? renderQuickBar(false) : null}
+        {stageLayout.showFloatingQuickBar ? renderQuickBar() : null}
         {/* Top-Right Corner: Stream Config (串流配置) driven by Host streamControl schema */}
-        {(() => {
+        {stageLayout.showCornerStreamConfig ? (() => {
           const matchedActiveGroup = snapshot.activeTarget
             ? snapshot.activeGroups.find(
               (g) => g.kind === 'app-group' && g.members.some((m) => m.targetId === snapshot.activeTarget!.streamTargetId),
@@ -4714,48 +4719,6 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                   onClick={() => void toggleFullscreen()}
                 >退出全屏</button>
               ) : null}
-              <div
-                className="mac-corner-micro-capsule"
-                data-testid="mac-toggle-network-priority"
-                role="group"
-                aria-label="当前单元网络策略"
-                title="当前串流或共享组合的网络策略（仅影响当前可控单元，快捷键 ⌘⇧N 或 ⌥⇧N）"
-              >
-                {([
-                  { id: 'lan', label: '局域网优先' },
-                  { id: 'wan', label: '广域网优先' },
-                ] as const).map((opt) => {
-                  const active = (snapshot.activeNetworkPriority ?? 'wan') === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      className="mac-secondary-button"
-                      data-testid={`mac-toggle-network-priority-${opt.id}`}
-                      aria-pressed={active}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const rect = videoRef.current?.getBoundingClientRect();
-                        clientRef.current?.chooseEncoderNetworkPriority(opt.id, {
-                          width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
-                          height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
-                        });
-                      }}
-                      style={{
-                        background: active ? 'var(--shell-panelActive)' : 'transparent',
-                        color: active ? 'var(--shell-panelActiveText)' : 'var(--shell-panelMuted)',
-                        borderColor: 'transparent',
-                        fontWeight: active ? 600 : 500,
-                        textShadow: 'none',
-                        boxShadow: 'none',
-                        WebkitFontSmoothing: 'antialiased',
-                      }}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
               <button
                 ref={streamConfigBtnRef}
                 type="button"
@@ -4950,14 +4913,13 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
               ) : null}
             </div>
           );
-        })()}
+        })() : null}
 
         </div>
         {/* Zero-Sidebar 4-Corner Micro-Capsules: Top-Left (源切), Bottom-Left (链路), Bottom-Right (输入与中转站) */}
+        {(stageLayout.showCornerSourceCapsule || stageLayout.showCornerLinkCapsule || stageLayout.showCornerInputCapsule) ? (
         <MacRemoteRightUtilityRail
           cornerLayout
-          dockBottomBar={isFloatingWindow}
-          bottomDockCenter={isFloatingWindow ? renderQuickBar(true) : undefined}
           hideTargetButton={embedded}
           onOpenTransferHub={onOpenTransferHub}
           activeSourceLabel={
@@ -5351,6 +5313,7 @@ return (
             })() : undefined);
           }}
         />
+        ) : null}
       </div>
       {fileTransferOpen && transport ? (
         <FileTransferSheet

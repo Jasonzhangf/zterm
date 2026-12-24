@@ -199,11 +199,11 @@ operation -> event -> projection
 
 ## Home / runtime tabs 真源冻结
 
-### 1. current tabs（当前进程打开 tabs）
+### 1. current tabs（当前打开 tabs 与退出前布局自动备份）
 
-- tabs 与 active Session 只在当前 app 进程内存在，不是持久化配置。
-- 冷启动不得读取或恢复 `STORAGE_KEYS.OPEN_TABS`、`STORAGE_KEYS.ACTIVE_SESSION`、`STORAGE_KEYS.SAVED_TAB_LISTS`。
-- 旧版本遗留的三个 key 在启动时由 migration owner 物理移除。
+- 每一端（Mac、Android/Tablet/Harmony/iOS、Windows）均须及时（timely）自动备份当前完整布局与全部打开 tabs（含非激活 tab、分屏树比例、浮窗状态），并在冷启动退出重开后恢复退出前的准确布局与 tabs。
+- `useOpenTabRuntime` 在启动时读取并恢复 `STORAGE_KEYS.OPEN_TABS`、`STORAGE_KEYS.ACTIVE_SESSION`（不限退出时所在页面），并在 `beforeunload` / `pagehide` / `visibilitychange(hidden)` 同步 flush。
+- 仅移除真正废弃的旧键 `STORAGE_KEYS.SAVED_TAB_LISTS` 与 `zterm:closed-tab-reuse-keys`；不得在冷启动清除 `OPEN_TABS` / `ACTIVE_SESSION`。
 - 唯一业务 owner：
   - `src/hooks/useOpenTabRuntime.ts`
   - 其纯规则模块：`src/lib/open-tab-intent.ts`
