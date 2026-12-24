@@ -1,7 +1,9 @@
 // @policy-table
 import {
   createStorageSchemaTable,
+  resolveDefaultBrowserStorage,
   type Host,
+  type StorageLike,
   type SplitTreeNode,
   type WorkspacePane,
 } from '@zterm/shared';
@@ -136,9 +138,9 @@ function migrateLegacyMacAppPreferences(raw: string): MacAppPreferences {
   }
 }
 
-export function loadMacAppPreferences(storage?: Storage | null): MacAppPreferences {
+export function loadMacAppPreferences(storage?: StorageLike | null): MacAppPreferences {
   const targetStorage = storage === undefined
-    ? (typeof window !== 'undefined' ? window.localStorage : null)
+    ? resolveDefaultBrowserStorage()
     : storage;
   const rawV2 = targetStorage?.getItem(MAC_APP_PREFERENCES_STORAGE_KEY) ?? null;
   const rawV1 = rawV2 === null ? (targetStorage?.getItem(LEGACY_MAC_APP_PREFERENCES_STORAGE_KEY) ?? null) : null;
@@ -151,15 +153,15 @@ export function loadMacAppPreferences(storage?: Storage | null): MacAppPreferenc
   return { ...loaded, itemAutoRestore: { ...loaded.itemAutoRestore } };
 }
 
-export function saveMacAppPreferences(prefs: MacAppPreferences, storage?: Storage | null): void {
+export function saveMacAppPreferences(prefs: MacAppPreferences, storage?: StorageLike | null): void {
   MAC_WORKSPACE_LAYOUT_STORAGE_TABLE.appPreferences.write(prefs, storage);
 }
 
-export function loadMacLayoutProfiles(storage?: Storage | null): MacLayoutProfile[] {
+export function loadMacLayoutProfiles(storage?: StorageLike | null): MacLayoutProfile[] {
   return [...MAC_WORKSPACE_LAYOUT_STORAGE_TABLE.layoutProfiles.read(storage)];
 }
 
-export function saveMacLayoutProfiles(profiles: MacLayoutProfile[], storage?: Storage | null): void {
+export function saveMacLayoutProfiles(profiles: MacLayoutProfile[], storage?: StorageLike | null): void {
   MAC_WORKSPACE_LAYOUT_STORAGE_TABLE.layoutProfiles.write(profiles, storage);
 }
 

@@ -300,8 +300,12 @@ try {
           });
           publishSourceAspect(
             canvas,
-            cropWindow.width > 0 && cropWindow.height > 0 ? cropWindow.width : sourceW,
-            cropWindow.width > 0 && cropWindow.height > 0 ? cropWindow.height : sourceH,
+            cropWindow.width > 0 && cropWindow.height > 0
+              ? Math.max(1, Math.round(cropWindow.width * scaleX))
+              : sourceW,
+            cropWindow.width > 0 && cropWindow.height > 0
+              ? Math.max(1, Math.round(cropWindow.height * scaleY))
+              : sourceH,
           );
           delete canvas.dataset.paneContentRect;
           const focusKey = `${cropWindow.windowId}:${cropWindow.offsetX}:${cropWindow.offsetY}`;
@@ -358,8 +362,8 @@ thumbCtx.drawImage(
               );
 publishSourceAspect(
   thumbnail,
-  windowSlot.width > 0 && windowSlot.height > 0 ? windowSlot.width : plan.sw,
-  windowSlot.width > 0 && windowSlot.height > 0 ? windowSlot.height : plan.sh,
+  windowSlot.width > 0 && windowSlot.height > 0 ? Math.max(1, Math.round(windowSlot.width * scaleX)) : plan.sw,
+  windowSlot.width > 0 && windowSlot.height > 0 ? Math.max(1, Math.round(windowSlot.height * scaleY)) : plan.sh,
 );
 const contentRect = `${plan.dx},${plan.dy},${plan.dw},${plan.dh}`;
 ((thumbnail.dataset.paneContentRect !== contentRect)

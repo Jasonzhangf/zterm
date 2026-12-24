@@ -240,6 +240,14 @@ return delaySec;
 })();
 }
 
+export function isDesktopDisplayTargetId(value: string | null | undefined): boolean {
+const id = value?.trim() ?? '';
+return id.startsWith('display:')
+  || id.startsWith('screen:')
+  || id.startsWith('monitor:')
+  || id.includes(':display:');
+}
+
 export function isDesktopDisplayTarget(
   target: RemoteWindowStreamTargetManifest | null | undefined,
 ): boolean {
@@ -640,10 +648,7 @@ export function resolveRemoteWindowVideoProfile(
 }
 
 export function formatRemoteWindowAppName(target: RemoteWindowStreamTargetManifest): string {
-const windowId = target.videoTarget.windowId || '';
-return (windowId.startsWith('display:')
-    || target.videoTarget.appBundleId === 'com.zterm.desktop'
-    || target.streamTargetId.startsWith('display:')) ? (() => {
+return isDesktopDisplayTarget(target) ? (() => {
     return '全屏桌面';
   })() : (() => {
 const owner = target.videoTarget.ownerName?.trim();

@@ -88,7 +88,23 @@ return out;
 },
     serialize: (value) => JSON.stringify(value),
   },
+  cleared: {
+    kind: 'boolean',
+    key: 'zterm:mac-cleared-shared-groups:v1',
+    fallback: false,
+    trueLiteral: '1',
+    falseLiteral: '0',
+  },
 });
+
+export function hasClearedLegacySharedGroupLayouts(): boolean {
+  return SHARED_GROUP_LAYOUT_STORAGE_TABLE.cleared.read();
+}
+
+export function clearLegacySharedGroupLayouts(): void {
+  SHARED_GROUP_LAYOUT_STORAGE_TABLE.layouts.clear();
+  SHARED_GROUP_LAYOUT_STORAGE_TABLE.cleared.write(true);
+}
 
 export function resolveSharedGroupHostKey(
   tab: Pick<MacWorkbenchTab, 'persistedHostId' | 'runtimeKey' | 'draftTarget'> | null | undefined,

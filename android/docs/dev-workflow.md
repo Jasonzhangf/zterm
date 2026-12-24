@@ -239,3 +239,14 @@ buffer / render / input / foreground 修复按实际失败链选择时间线或�
 - 出现新反模式
 - 出现可复用动作
 - 出现重复失败模式
+
+## Empirical Verification Process (2026-12-23 Audit)
+
+Full audit: `android/docs/audits/2026-12-23-empirical-verification-audit.md`.
+
+- **Tracked harness**: `.agents/skills/verify-zterm/SKILL.md` and `.agents/skills/verify-zterm/scripts/verify-zterm.sh` implement `Launch -> Doctor -> Drive -> Evidence -> Cleanup` for isolated `zterm-daemon-lite` + tmux runs. `doctor` reconciles `resources.json` against `state.env`, `cleanup` asserts zero `ppid=1` orphans, released ports, no residual tmux sockets, removed run dir, and surviving proof JSON.
+- **Proof schema**: every driver writes `schemaVersion: 1`, `feature`, `ok: true`, `evidenceKinds: ["action", "response", "readback"]` plus its action/response/readback fields. `cleanup --evidence-dir` validates proof JSON; `smoke` requires all five feature proofs.
+- **Negative-path tests**: `scripts/verify-zterm-harness.test.mjs` covers invalid run-id, unknown flags, evidence-inside-scratch rejection, missing-state doctor/drive, and proof schema positive/negative validation.
+- **Static gate**: `pnpm run test:empirical-verification` checks tracked harness files, required phase/liveness/cleanup markers, banned cleanup commands, raw sleep >120s, proof schema markers, package scripts, AppSDK blackbox wiring, CI smoke wiring, and tracked policy tokens. Its own protocol test mutates fixtures to prove the gate is `Mutation-Sensitive`.
+- **CI**: `.github/workflows/ci.yml` job `empirical-verification` runs the static gate and real isolated daemon/tmux smoke on every PR; `pnpm run verify:empirical` runs the smoke locally.
+- **Remaining review gates**: benchmark claims still require task-specific bottleneck profiling, error stats, and >=5 alternating A/B runs (no generic A/B harness exists; otherwise mark `inconclusive`); L5 device/packaged-app acceptance remains owned by `zterm-mobile-dev` / `zterm-mac-dev` / `zterm-windows-dev` and cannot be replaced by daemon smoke.

@@ -294,7 +294,7 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(restoredTab.remoteStreamSelectedTargetIds).toEqual(['win-1']);
     expect(restoredTab.remoteStreamSlot).toBeUndefined();
     expect(restoredTab.remoteStreamSourceKey).toBeUndefined();
-    expect(restoredTab.remoteStreamMode).toBeUndefined();
+    expect(restoredTab.remoteStreamMode).toBe('fullscreen-app');
   });
 
   it('Split 按钮在 <4 panes 时启用', () => {

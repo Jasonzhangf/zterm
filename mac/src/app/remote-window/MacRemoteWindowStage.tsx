@@ -30,7 +30,8 @@ import {
   recordRemoteAppLaunchUse,
   resolveHostStreamControlDescriptor,
   resolveUiSurfaceLayout,
-  REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY,
+  readRemoteAppLaunchShortcuts,
+  writeRemoteAppLaunchShortcuts,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   removeRemoteAppLaunchShortcut,
   resolveAtlasBandwidthStrategySpec,
@@ -273,7 +274,9 @@ function toMacRemoteStreamAppDescriptor(
 }
 
 import {
+  resolveMacStageEffectiveSourceKind,
   resolveMacStreamSourceBehavior,
+  resolveMacTargetSourceKind,
   type MacRemoteStreamSourceKind,
 } from '../../operators/mac-source-policy';
 
@@ -287,17 +290,13 @@ function buildRemoteTargetChangeInfo(
   const selected = selectedTargets.length > 0 ? selectedTargets : [activeTarget];
   const isDisplay = isDesktopDisplayTarget(activeTarget);
   const isBrowser = !isDisplay && isRemoteWindowBrowserTarget(activeTarget) && selected.length <= 1;
-  const sourceKind: MacRemoteStreamSourceKind = isDisplay
-    ? 'fullscreen'
-    : (currentSourceKind === 'group' && isolation === 'merged')
-      ? 'group'
-      : isBrowser
-        ? 'browser'
-        : (selected.length >= 2 || isolation === 'merged')
-          ? 'group'
-          : isolation === 'standalone'
-            ? 'standalone'
-            : 'group';
+  const sourceKind = resolveMacTargetSourceKind({
+    isDisplay,
+    currentGroupMerged: currentSourceKind === 'group' && isolation === 'merged',
+    isBrowser,
+    multiOrMerged: selected.length >= 2 || isolation === 'merged',
+    isStandalone: isolation === 'standalone',
+  });
   const resolvedIsolation: 'merged' | 'standalone' = sourceKind === 'group' ? 'merged' : 'standalone';
   return {
     targetId: activeTarget.streamTargetId,
@@ -427,14 +426,13 @@ const stageLayout = resolveUiSurfaceLayout({
   surface: 'remote-stream',
   presentation: isFloatingWindow ? 'floating' : 'normal',
 });
-const effectiveSourceKind: MacRemoteStreamSourceKind = streamSourceKind
-    ?? (preferBrowserTarget
-      ? 'browser'
-      : dedicatedStreamMode === 'desktop'
-        ? 'fullscreen'
-        : dedicatedStreamMode === 'fullscreen-app'
-          ? 'standalone'
-          : (preferSharedGroupRestore && !sourcePersistKey ? 'group' : 'standalone'));
+const effectiveSourceKind: MacRemoteStreamSourceKind = resolveMacStageEffectiveSourceKind({
+  explicitSourceKind: streamSourceKind,
+  preferBrowserTarget,
+  dedicatedStreamMode,
+  preferSharedGroupRestore,
+  hasSourcePersistKey: Boolean(sourcePersistKey),
+});
 const hostEndpointRef = useRef(hostEndpoint);
 hostEndpointRef.current = hostEndpoint;
 const onPanelTargetMenuStateChangeRef = useRef(onPanelTargetMenuStateChange);
@@ -497,25 +495,11 @@ const [stageFocused, setStageFocused] = useState(false);
 const [macLaunchAppName, setMacLaunchAppName] = useState('');
 const [macLaunchShortcutKey, setMacLaunchShortcutKey] = useState('');
 const [macShowAllLaunchShortcuts, setMacShowAllLaunchShortcuts] = useState(false);
-const [macAppLaunchShortcuts, setMacAppLaunchShortcuts] = useState<RemoteAppLaunchShortcut[]>(() => {
-    try {
-      const raw = typeof window !== 'undefined'
-        ? window.localStorage?.getItem(REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY)
-        : null;
-      return raw ? normalizeRemoteAppLaunchShortcuts(JSON.parse(raw)) : createDefaultRemoteAppLaunchShortcuts();
-    } catch {
-      return createDefaultRemoteAppLaunchShortcuts();
-    }
-  });
+const [macAppLaunchShortcuts, setMacAppLaunchShortcuts] = useState<RemoteAppLaunchShortcut[]>(() =>
+    readRemoteAppLaunchShortcuts());
 const persistMacAppLaunchShortcuts = (next: RemoteAppLaunchShortcut[]) => {
     setMacAppLaunchShortcuts(next);
-    try {
-      ((typeof window !== 'undefined') ? (() => {
-        window.localStorage?.setItem(REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY, JSON.stringify(next));
-      })() : undefined);
-    } catch {
-      // ignore storage quota errors
-    }
+    writeRemoteAppLaunchShortcuts(next);
   };
 const triggerMacLaunchApp = (appName: string) => {
 const trimmed = appName.trim();

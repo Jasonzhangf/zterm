@@ -15,7 +15,6 @@ export type RemoteScreenshotFsmEvent =
   | { type: 'RESTORE_PREVIEW_READY' };
 
 
-// @table:transitions object=RemoteScreenshotPreview module=android.remote_window
 export const REMOTE_SCREENSHOT_PREVIEW_TRANSITION_TABLE = Object.freeze({
   eventPath: 'event.type',
   statePath: 'state.phase',

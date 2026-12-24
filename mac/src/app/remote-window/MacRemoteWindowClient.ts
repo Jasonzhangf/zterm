@@ -61,6 +61,7 @@ import {
   projectNetworkRouteView,
   selectBestRouteCandidate,
   isDesktopDisplayTarget,
+  isDesktopDisplayTargetId,
   isFsmOpEnabled,
   isRemoteWindowBrowserTarget,
   HOST_MAX_ATLAS_SLOTS,
@@ -1166,7 +1167,7 @@ const effectiveSelected = explicitSelected !== undefined
         : []);
 const isAppStream = effectiveSelected.length >= 1
       || (target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0);
-const wantFullscreenApp = false;
+const wantFullscreenApp = Boolean(options?.fullscreenApp);
 const startMode = MAC_RW_STREAM_START_MODE_CHIPS.run(
       MAC_RW_STREAM_START_MODE_TABLE,
       {
@@ -1186,12 +1187,8 @@ const startMode = MAC_RW_STREAM_START_MODE_CHIPS.run(
         hasPrevTarget: Boolean(prevTarget),
         targetChangedFromPrev:
           Boolean(prevTarget) && prevTarget!.streamTargetId !== target.streamTargetId,
-        targetWindowIsDisplayPrefix: Boolean(
-          target.videoTarget.windowId?.startsWith('display:'),
-        ),
-        prevWindowIsDisplayPrefix: Boolean(
-          prevTarget?.videoTarget.windowId?.startsWith('display:'),
-        ),
+        targetWindowIsDisplayPrefix: isDesktopDisplayTargetId(target.videoTarget.windowId),
+        prevWindowIsDisplayPrefix: isDesktopDisplayTargetId(prevTarget?.videoTarget.windowId),
       },
     );
 return (startMode === 'reject-op-disabled') ? (() => {
@@ -1916,6 +1913,8 @@ this.inputPacketLane.enqueue(event, lane);
 this.stopGamepadPolling(true);
 this.startRequestId = null;
 this.inputPacketLane.clear();
+this.pendingFocusId = null;
+this.focusRpc.rejectAll('串流已停止');
 ((confirmCleanup) ? (() => {
       this.userStopped = true;
       this.dispatchRouteEvent({ type: 'USER_STOP' });
@@ -2133,15 +2132,7 @@ const preferredIsVirtualDisplay = isVirtualDisplayTargetId(this.preferredTargetI
           || this.preferredApp?.appBundleId === VIRTUAL_DISPLAY_BUNDLE_ID;
 const preferredIsDisplay = Boolean(
           preferredIsVirtualDisplay
-          || (
-            this.preferredTargetId
-            && (
-              this.preferredTargetId.startsWith('display:')
-              || this.preferredTargetId.startsWith('screen:')
-              || this.preferredTargetId.startsWith('monitor:')
-              || this.preferredTargetId.includes(':display:')
-            )
-          ),
+          || isDesktopDisplayTargetId(this.preferredTargetId),
         );
 const effectiveCatalogSourceKind = preferredIsDisplay ? 'fullscreen' : this.streamSourceKind;
 const sourceBehavior = resolveMacStreamSourceBehavior(effectiveCatalogSourceKind);

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep: CLI command orchestration/IO only; decisions come from shared chips/tables.
 import { hasHelp, usage, write, type MainContext } from './cli-context.js';
 import { runExec, runSession } from './remote-ops.js';
 
@@ -19,71 +19,57 @@ function extractFlag(args: string[], flag: string): { value?: string; rest: stri
   const rest: string[] = [];
   let value: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
-    for (const __policyCond1 of [(args[i] === flag)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
+    if (args[i] === flag) {
       const next = args[i + 1];
-      for (let __policyOnce1 = (!next || next.startsWith('--')) ? 1 : 0; __policyOnce1-- > 0;) {
+      if (!next || next.startsWith('--')) {
         return { error: `${flag} 需要一个值。` };
       }
       value = next;
       i += 1;
-    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
+    } else {
       rest.push(args[i]!);
-    } }
+    }
   }
   return { value, rest };
 }
 
 export async function runShellCommand(args: string[], context: MainContext): Promise<number> {
-return (args.length === 0 || args[0] === '--help' || args[0] === '-h' || args[0] === 'help') ? (() => {
+  if (args.length === 0 || args[0] === '--help' || args[0] === '-h' || args[0] === 'help') {
     write(context.stdout, SHELL_HELP);
     return 0;
-  })() : (() => {
-const [subcommand, ...rest] = args;
-return (hasHelp(rest)) ? (() => {
+  }
+
+  const [subcommand, ...rest] = args;
+  if (hasHelp(rest)) {
     write(context.stdout, SHELL_HELP);
     return 0;
-  })() : (() => {
-__policySw1: {
-const __policyDisc1 = (subcommand);
-let __policyActive1 = false;
-__policyActive1 = __policyActive1 || __policyDisc1 === ('list');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('ls');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return runSession(['list', ...rest], context);
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('close');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('rm');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('kill');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return runSession(['delete', ...rest], context);
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('exec');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return runExec(rest, context);
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('init');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
+  }
+
+  switch (subcommand) {
+    case 'list':
+    case 'ls':
+      return runSession(['list', ...rest], context);
+
+    case 'close':
+    case 'rm':
+    case 'kill':
+      return runSession(['delete', ...rest], context);
+
+    case 'exec':
+      return runExec(rest, context);
+
+    case 'init': {
       const parsedSession = extractFlag(rest, '--session');
-      for (let __policyOnce2 = ('error' in parsedSession) ? 1 : 0; __policyOnce2-- > 0;) { return usage(context.stderr, (parsedSession as { error: string }).error); }
-      const parsedOk = parsedSession as { value?: string; rest: string[] };
-      const sessionName = parsedOk.value ?? 'main';
-      return runExec([...parsedOk.rest, '--session', sessionName, '--', 'pwd'], context);
+      if ('error' in parsedSession) return usage(context.stderr, parsedSession.error);
+      const sessionName = parsedSession.value ?? 'main';
+      return runExec([...parsedSession.rest, '--session', sessionName, '--', 'pwd'], context);
     }
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('cd');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
+
+    case 'cd': {
       const parsedJson = rest.filter((a) => a !== '--json');
       const hasJson = parsedJson.length !== rest.length;
       const targetPath = parsedJson[parsedJson.length - 1];
-      for (let __policyOnce3 = (!targetPath || targetPath.startsWith('-')) ? 1 : 0; __policyOnce3-- > 0;) {
+      if (!targetPath || targetPath.startsWith('-')) {
         return usage(context.stderr, 'zterm shell cd <slot|--device <nameOrId>> [--session <name>] <path> [--json]');
       }
       const prefix = parsedJson.slice(0, -1);
@@ -92,17 +78,11 @@ for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
         context,
       );
     }
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('pwd');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return runExec([...rest, '--', 'pwd'], context);
-}
-__policyActive1 = __policyActive1 || true;
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return usage(context.stderr, `未知 shell 子命令：${subcommand}`);
-}
-return 0;
-}
-})();
-})();
+
+    case 'pwd':
+      return runExec([...rest, '--', 'pwd'], context);
+
+    default:
+      return usage(context.stderr, `未知 shell 子命令：${subcommand}`);
+  }
 }

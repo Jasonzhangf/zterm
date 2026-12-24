@@ -1,8 +1,10 @@
 // @policy-table
+import { createTypedSignalChannel } from '../fsm/storage-schema-table';
 import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 
 export const ZTERM_TRANSFER_ITEM_MIME = 'application/x-zterm-transfer-item' as const;
 export const ZTERM_TRANSFER_HUB_UPDATED_EVENT = 'zterm:transfer-hub-updated' as const;
+export const transferHubUpdatedSignalChannel = createTypedSignalChannel<void>();
 export const TRANSFER_HUB_GLOBAL_CLIPBOARD_FILE_NAME = '.zterm-global-clipboard.json' as const;
 export const TRANSFER_HUB_GLOBAL_CLIPBOARD_MAX_ITEMS = 100 as const;
 

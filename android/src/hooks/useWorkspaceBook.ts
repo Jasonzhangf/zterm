@@ -127,6 +127,12 @@ function openSelectedStream(book: WorkspaceBook, selected: WorkspaceStreamSelect
     })();
 }
 
+function persistAndTrackBook(next: WorkspaceBook, bookRef: { current: WorkspaceBook }): WorkspaceBook {
+  bookRef.current = next;
+  persistWorkspaceBook(next);
+  return next;
+}
+
 export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: string | null = null, selected?: WorkspaceStreamSelection): WorkspaceBookController {
   const [book, writeBook] = useState(() => {
     const current = createInitialBook(sessionIds, activeSessionId);
@@ -137,18 +143,14 @@ export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: str
   const setBook = useCallback((updater: WorkspaceBook | ((current: WorkspaceBook) => WorkspaceBook)) => {
     writeBook((current) => {
       const next = typeof updater === 'function' ? updater(current) : updater;
-      ((next !== current) ? (() => {
-        bookRef.current = next;
-        persistWorkspaceBook(next);
-      })() : undefined);
-      return next;
+      return next !== current ? persistAndTrackBook(next, bookRef) : next;
     });
   }, []);
   useEffect(() => { persistWorkspaceBook(book); }, [book]);
   useEffect(() => {
     const flushBook = () => { persistWorkspaceBook(bookRef.current); };
     const onVisibilityChange = () => {
-      ((document.visibilityState === 'hidden') ? flushBook() : undefined);
+      (document.visibilityState === 'hidden') ? flushBook() : undefined;
     };
     window.addEventListener('beforeunload', flushBook);
     window.addEventListener('pagehide', flushBook);

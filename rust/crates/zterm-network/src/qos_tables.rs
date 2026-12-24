@@ -950,7 +950,7 @@ pub struct ResolutionDegradePolicyRule {
 // Strict resolution preservation table:
 // - Never auto-downscale on LAN, locked (fullscreen / shared / compact), Quality, or Balanced.
 // - Smooth mode ONLY steps down one gradient notch at the final stage (FPS and bitrate both at floor).
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions object=VideoQosResolutionDegradePolicy module=zterm_network
 pub const RESOLUTION_DEGRADE_POLICY_RULES: &[ResolutionDegradePolicyRule] = &[
     ResolutionDegradePolicyRule {
         is_lan_direct: true,
@@ -1149,7 +1149,7 @@ pub struct QosRecoveryStageRule {
     pub op: QosRecoverOp,
 }
 
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions object=VideoQosRecoveryStagePolicy module=zterm_network
 pub const QOS_RECOVERY_STAGE_RULES: &[QosRecoveryStageRule] = &[
     QosRecoveryStageRule {
         lan_direct: Some(true),
@@ -1601,7 +1601,7 @@ pub struct WanEarlyBrakeRule {
     pub action: WanEarlyBrakeAction,
 }
 
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions object=VideoQosWanEarlyBrakePolicy module=zterm_network
 pub const WAN_EARLY_BRAKE_RULES: &[WanEarlyBrakeRule] = &[
     WanEarlyBrakeRule {
         is_lan_direct: true,

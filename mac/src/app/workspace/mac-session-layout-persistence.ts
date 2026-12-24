@@ -199,7 +199,7 @@ return {
     ...(tab.remoteStreamAppBundleId ? { appBundleId: tab.remoteStreamAppBundleId } : {}),
     ...(sourceKind === 'fullscreen'
       ? { mode: 'desktop' as const }
-      : (tab.remoteStreamMode && tab.remoteStreamMode !== 'fullscreen-app' ? { mode: tab.remoteStreamMode } : {})),
+      : (tab.remoteStreamMode ? { mode: tab.remoteStreamMode } : {})),
     isolation: isNonGroup ? 'standalone' : 'merged',
     ...(selectedTargetIds ? { selectedTargetIds } : {}),
     ...(selectedApps ? { selectedApps } : {}),
@@ -306,7 +306,7 @@ return {
     remoteStreamSlot: undefined,
     remoteStreamMode: sourceKind === 'fullscreen'
       ? 'desktop'
-      : (binding.mode === 'fullscreen-app' ? undefined : binding.mode),
+      : binding.mode,
     ...(binding.selectedTargetIds && binding.selectedTargetIds.length > 0
       ? { remoteStreamSelectedTargetIds: [...binding.selectedTargetIds] }
       : {}),

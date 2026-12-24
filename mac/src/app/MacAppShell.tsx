@@ -65,7 +65,7 @@ import {
   isSelfOrLoopbackHost,
   type MacLocalHostIdentity,
 } from './operators/mac-host-visibility-policy';
-import { MAC_SHARED_GROUP_LAYOUTS_STORAGE_KEY } from './workspace/shared-group-layout-memory';
+import { clearLegacySharedGroupLayouts, hasClearedLegacySharedGroupLayouts } from './workspace/shared-group-layout-memory';
 import { MacServerDirectoryRail } from './server-directory/MacServerDirectoryRail';
 import {
   fetchGlobalNetworkPolicy,
@@ -837,15 +837,7 @@ const [healthMediaAvailableByServerId, setHealthMediaAvailableByServerId] = useS
 const [localSelfIdentity, setLocalSelfIdentity] = useState<MacLocalHostIdentity | null>(null);
 useEffect(() => {
 return (typeof window === 'undefined') ? (() => { return undefined; })() : (() => {
-try {
-      const clearFlagKey = 'zterm:mac-cleared-shared-groups:v1';
-      ((!window.localStorage.getItem(clearFlagKey)) ? (() => {
-        window.localStorage.removeItem(MAC_SHARED_GROUP_LAYOUTS_STORAGE_KEY);
-        window.localStorage.setItem(clearFlagKey, '1');
-      })() : undefined);
-    } catch {
-      // ignore storage restrictions
-    }
+((!hasClearedLegacySharedGroupLayouts()) ? (() => { clearLegacySharedGroupLayouts(); })() : undefined);
 let cancelled = false;
 void fetchMacLocalDaemonIdentity(1200).then((identity) => {
       ((!cancelled && identity) ? (() => {

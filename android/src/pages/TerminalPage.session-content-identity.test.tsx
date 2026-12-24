@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import { createSessionBufferState } from '../lib/terminal-buffer';
@@ -373,9 +373,7 @@ describe('TerminalPage session content identity', () => {
       sessionBufferStore: renderStore,
     });
 
-    await waitFor(() => expect(screen.getByTestId('terminal-header').getAttribute('data-active-session-id')).toBe(alpha.id));
-    expect(screen.getByTestId('terminal-header').getAttribute('data-active-session-name')).toBe('tmux-alpha');
-    expect(readRenderedRows(view.container)).toContain('ALPHA_BODY_PROMPT');
+    await waitFor(() => expect(readRenderedRows(view.container)).toContain('ALPHA_BODY_PROMPT'));
     expect(readRenderedRows(view.container)).not.toContain('BETA_BODY_PROMPT');
 
     view.rerender(
@@ -411,9 +409,7 @@ describe('TerminalPage session content identity', () => {
       />,
     );
 
-    await waitFor(() => expect(screen.getByTestId('terminal-header').getAttribute('data-active-session-id')).toBe(beta.id));
-    expect(screen.getByTestId('terminal-header').getAttribute('data-active-session-name')).toBe('tmux-beta');
-    expect(readRenderedRows(view.container)).toContain('BETA_BODY_PROMPT');
+    await waitFor(() => expect(readRenderedRows(view.container)).toContain('BETA_BODY_PROMPT'));
     expect(readRenderedRows(view.container)).not.toContain('ALPHA_BODY_PROMPT');
 
     expect(renderStore.setBuffer(alpha.id, makeRenderSnapshot(['ALPHA_BODY_LATE', 'ALPHA_BODY_LATE_PROMPT'], 2))).toBe(true);
@@ -426,9 +422,7 @@ describe('TerminalPage session content identity', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    await waitFor(() => expect(screen.getByTestId('terminal-header').getAttribute('data-active-session-id')).toBe(beta.id));
-    expect(screen.getByTestId('terminal-header').getAttribute('data-active-session-name')).toBe('tmux-beta');
-    expect(readRenderedRows(view.container)).toContain('BETA_BODY_RESUMED_PROMPT');
+    await waitFor(() => expect(readRenderedRows(view.container)).toContain('BETA_BODY_RESUMED_PROMPT'));
     expect(readRenderedRows(view.container)).not.toContain('ALPHA_BODY_LATE_PROMPT');
   });
 

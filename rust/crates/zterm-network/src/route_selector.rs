@@ -5,6 +5,7 @@
 //! Route-health cache lookups, timers, candidate object identity and
 //! transport orchestration stay in the TS shell.
 
+use crate::network_diagnostics::{default_measured_route_policy, score_measured_route, MeasuredRouteCandidateInput};
 use crate::traversal_config::{TraversalPathRule, DEFAULT_TRAVERSAL_PATH_PRIORITY};
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -37,6 +38,25 @@ pub struct RouteSelectorHealthInput {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RouteSelectorMeasuredInput {
+    #[serde(default)]
+    pub measured_goodput_kbps: f64,
+    #[serde(default)]
+    pub loss_pct: f64,
+    #[serde(default)]
+    pub rtt_ms: f64,
+    #[serde(default)]
+    pub probe_age_ms: f64,
+    #[serde(default = "default_true_flag")]
+    pub reachable: bool,
+}
+
+fn default_true_flag() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RouteSelectorCandidateInput {
     #[serde(default)]
     pub id: Option<String>,
@@ -44,6 +64,8 @@ pub struct RouteSelectorCandidateInput {
     pub endpoint: String,
     #[serde(default)]
     pub health: Option<RouteSelectorHealthInput>,
+    #[serde(default)]
+    pub measured: Option<RouteSelectorMeasuredInput>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -206,13 +228,46 @@ fn build_diagnostic(
     }
 }
 
-fn select_outcome(cold: &RouteSelectorColdPolicy, request: &RouteSelectorRequest) -> RouteSelectorOutcome {
-    let priority = normalize_priority(cold, request.path_priority.as_ref());
-    let diagnostics: Vec<RouteSelectorDiagnosticOutcome> = request
+fn select_measured_index(request: &RouteSelectorRequest) -> Option<usize> {
+    let multi_candidate = request.candidates.len() > 1;
+    let policy = default_measured_route_policy();
+    let mut scored: Vec<(usize, crate::network_diagnostics::MeasuredRouteScoredCandidate)> = request
         .candidates
         .iter()
-        .map(|candidate| build_diagnostic(cold, &priority, candidate))
+        .enumerate()
+        .filter_map(|(index, candidate)| {
+            candidate.measured.as_ref().map(|measured| {
+                let id = candidate.id.clone().unwrap_or(candidate.endpoint.clone());
+                let input = MeasuredRouteCandidateInput {
+                    id,
+                    path_kind: candidate.path.clone(),
+                    measured_goodput_kbps: measured.measured_goodput_kbps,
+                    loss_pct: measured.loss_pct,
+                    rtt_ms: measured.rtt_ms,
+                    probe_age_ms: measured.probe_age_ms,
+                    reachable: measured.reachable,
+                };
+                (index, score_measured_route(&policy, &input))
+            })
+        })
         .collect();
+    scored.sort_by(|left, right| {
+        right
+            .1
+            .score
+            .total_cmp(&left.1.score)
+            .then_with(|| left.1.rtt_ms.total_cmp(&right.1.rtt_ms))
+            .then_with(|| left.1.id.cmp(&right.1.id))
+    });
+    let best = scored.first().filter(|(_, candidate)| multi_candidate && candidate.reachable);
+    best.map(|(index, _)| *index)
+}
+
+fn select_normal_index(
+    priority: &[String],
+    diagnostics: &[RouteSelectorDiagnosticOutcome],
+    request: &RouteSelectorRequest,
+) -> Option<usize> {
     let selectable: Vec<usize> = diagnostics
         .iter()
         .enumerate()
@@ -232,19 +287,31 @@ fn select_outcome(cold: &RouteSelectorColdPolicy, request: &RouteSelectorRequest
         .unwrap_or_default();
     let selection_pool = mux::mux2_lazy(non_lan
         .is_empty(), (), |_| base_pool, |_| non_lan);
-    let selected_index = selection_pool.into_iter().min_by(|left_index, right_index| {
+    selection_pool.into_iter().min_by(|left_index, right_index| {
         let left = &diagnostics[*left_index];
         let right = &diagnostics[*right_index];
         left.tier_cost
             .total_cmp(&right.tier_cost)
             .then_with(|| left.health_cost.total_cmp(&right.health_cost))
             .then_with(|| {
-                let left_priority = priority_index(&priority, left.path.as_str()).map(|v| v as i64).unwrap_or(-1);
-                let right_priority = priority_index(&priority, right.path.as_str()).map(|v| v as i64).unwrap_or(-1);
+                let left_priority = priority_index(priority, left.path.as_str()).map(|v| v as i64).unwrap_or(-1);
+                let right_priority = priority_index(priority, right.path.as_str()).map(|v| v as i64).unwrap_or(-1);
                 left_priority.cmp(&right_priority)
             })
             .then_with(|| left.endpoint.cmp(&right.endpoint))
-    });
+    })
+}
+
+fn select_outcome(cold: &RouteSelectorColdPolicy, request: &RouteSelectorRequest) -> RouteSelectorOutcome {
+    let priority = normalize_priority(cold, request.path_priority.as_ref());
+    let diagnostics: Vec<RouteSelectorDiagnosticOutcome> = request
+        .candidates
+        .iter()
+        .map(|candidate| build_diagnostic(cold, &priority, candidate))
+        .collect();
+    let measured_index = select_measured_index(request);
+    let normal_index = select_normal_index(&priority, &diagnostics, request);
+    let selected_index = mux::mux2(measured_index.is_some(), measured_index, normal_index);
     RouteSelectorOutcome {
         selected_index,
         diagnostics,
@@ -308,6 +375,7 @@ mod tests {
             path: path.to_string(),
             endpoint: endpoint.to_string(),
             health,
+            measured: None,
         }
     }
 
@@ -323,6 +391,29 @@ mod tests {
         route_selector_select_route_chips()
             .run(&DEFAULT_ROUTE_SELECTOR_COLD_POLICY, request)
             .expect("route selector chain")
+    }
+
+    fn measured_candidate(
+        id: &str,
+        path: &str,
+        endpoint: &str,
+        goodput_kbps: f64,
+        rtt_ms: f64,
+        reachable: bool,
+    ) -> RouteSelectorCandidateInput {
+        RouteSelectorCandidateInput {
+            id: Some(id.to_string()),
+            path: path.to_string(),
+            endpoint: endpoint.to_string(),
+            health: None,
+            measured: Some(RouteSelectorMeasuredInput {
+                measured_goodput_kbps: goodput_kbps,
+                loss_pct: 0.0,
+                rtt_ms,
+                probe_age_ms: 1000.0,
+                reachable,
+            }),
+        }
     }
 
     #[test]
@@ -421,4 +512,61 @@ mod tests {
         assert_eq!(outcome.selected_index, None);
         assert!(outcome.diagnostics.is_empty());
     }
+    #[test]
+    fn measured_route_selection_runs_inside_the_policy_decision() {
+        let outcome = run(RouteSelectorRequest {
+            candidates: vec![
+                measured_candidate("lan", "lan", "192.168.1.20:3333", 100.0, 200.0, true),
+                measured_candidate(
+                    "tailscale",
+                    "tailscale",
+                    "mac.tailnet.ts.net:3333",
+                    20_000.0,
+                    20.0,
+                    true,
+                ),
+            ],
+            path_priority: None,
+            network_kind: None,
+        });
+        assert_eq!(outcome.selected_index, Some(1));
+    }
+
+    #[test]
+    fn measured_unreachable_route_does_not_override_normal_selection() {
+        let outcome = run(RouteSelectorRequest {
+            candidates: vec![
+                measured_candidate("lan", "lan", "192.168.1.20:3333", 100.0, 200.0, true),
+                measured_candidate(
+                    "tailscale",
+                    "tailscale",
+                    "mac.tailnet.ts.net:3333",
+                    20_000.0,
+                    20.0,
+                    false,
+                ),
+            ],
+            path_priority: None,
+            network_kind: None,
+        });
+        assert_eq!(outcome.selected_index, Some(0));
+    }
+
+    #[test]
+    fn measured_route_is_ignored_for_single_candidate_preserving_shell_contract() {
+        let outcome = run(RouteSelectorRequest {
+            candidates: vec![measured_candidate(
+                "tailscale",
+                "tailscale",
+                "mac.tailnet.ts.net:3333",
+                20_000.0,
+                20.0,
+                true,
+            )],
+            path_priority: None,
+            network_kind: None,
+        });
+        assert_eq!(outcome.selected_index, Some(0));
+    }
+
 }

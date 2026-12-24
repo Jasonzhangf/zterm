@@ -209,4 +209,36 @@ describe('mac-session-layout-persistence (two-layer save/restore)', () => {
     const restored = restoreMacSessionTwoLayer(saved);
     expect(restored!.appTabs[0]!.floating).toBe(true);
   });
+
+  it('keeps fullscreen-app mode and exact target id across save and restore', () => {
+    const tab = makeStreamTab({
+      id: 'tab-fullscreen-app',
+      title: 'Safari (16:9)',
+      remoteStreamSourceKind: 'standalone',
+      remoteStreamIsolation: 'standalone',
+      remoteStreamMode: 'fullscreen-app',
+      remoteStreamTargetId: 'app-window:123:456',
+      remoteStreamAppName: 'Safari',
+    });
+    const appTab: MacAppTabContainer = {
+      id: 'app-fullscreen-app',
+      title: 'Safari',
+      workspace: {
+        activePaneId: 'p-fa',
+        panes: [{ id: 'p-fa', activeTabId: tab.id, tabs: [tab] }],
+      },
+    };
+    const saved = serializeMacSessionTwoLayer({ appTabs: [appTab], activeAppTabId: appTab.id });
+    expect(saved.content[appTab.id]!['p-fa']![0]).toEqual(expect.objectContaining({
+      mode: 'fullscreen-app',
+      targetId: 'app-window:123:456',
+      sourceKind: 'standalone',
+    }));
+    const restored = restoreMacSessionTwoLayer(saved)!;
+    const restoredTab = restored.appTabs[0]!.workspace.panes[0]!.tabs[0]!;
+    expect(restoredTab.remoteStreamMode).toBe('fullscreen-app');
+    expect(restoredTab.remoteStreamTargetId).toBe('app-window:123:456');
+    expect(restoredTab.remoteStreamSourceKind).toBe('standalone');
+    expect(restoredTab.remoteStreamAppName).toBe('Safari');
+  });
 });

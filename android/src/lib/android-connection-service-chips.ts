@@ -62,7 +62,6 @@ const resetSnapshot = (
   muxReadyPayload: null,
 });
 
-// @table:transitions object=AndroidConnectionService module=android.connection-service
 export const ANDROID_CONNECTION_SERVICE_TRANSITION_TABLE = Object.freeze({
   eventPath: 'event.type',
   statePath: 'memory.state',

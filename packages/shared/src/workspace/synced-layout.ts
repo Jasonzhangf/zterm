@@ -56,10 +56,13 @@ export type SyncedWindowTarget =
       appBundleId?: string;
       appName: string;
       windowTitle?: string;
+      targetId?: string;
+      mode?: 'fullscreen-app';
     }
   | {
       kind: 'display';
       displayName: string;
+      targetId?: string;
     }
   | {
       kind: 'terminal';
@@ -272,21 +275,33 @@ return {
 export function parseSyncedWindowTarget(value: unknown, field = 'target'): SyncedWindowTarget {
 const record = requireRecord(value, field);
 return (record.kind === 'window') ? (() => {
-    assertAllowedKeys(record, ['kind', 'appBundleId', 'appName', 'windowTitle'], field);
+    assertAllowedKeys(record, ['kind', 'appBundleId', 'appName', 'windowTitle', 'targetId', 'mode'], field);
     const appBundleId = optionalSafeString(record.appBundleId, `${field}.appBundleId`, 256, true);
     const appName = requireSafeString(record.appName, `${field}.appName`, 256, true);
     const windowTitle = optionalSafeString(record.windowTitle, `${field}.windowTitle`, 512, true);
+    const targetId = optionalSafeString(record.targetId, `${field}.targetId`, 256, true);
+    const mode = (record.mode === undefined)
+      ? undefined
+      : (record.mode === 'fullscreen-app')
+        ? 'fullscreen-app' as const
+        : (() => {
+            throw new LayoutSyncValidationError(`${field}.mode`, 'must be fullscreen-app');
+          })();
     return {
       kind: 'window',
       ...(appBundleId ? { appBundleId } : {}),
       appName,
       ...(windowTitle ? { windowTitle } : {}),
+      ...(targetId ? { targetId } : {}),
+      ...(mode ? { mode } : {}),
     };
   })() : (record.kind === 'display') ? (() => {
-    assertAllowedKeys(record, ['kind', 'displayName'], field);
+    assertAllowedKeys(record, ['kind', 'displayName', 'targetId'], field);
+    const targetId = optionalSafeString(record.targetId, `${field}.targetId`, 256, true);
     return {
       kind: 'display',
       displayName: requireSafeString(record.displayName, `${field}.displayName`, 256, true),
+      ...(targetId ? { targetId } : {}),
     };
   })() : (record.kind === 'terminal') ? (() => {
     assertAllowedKeys(record, ['kind', 'sessionName', 'backend'], field);
@@ -650,11 +665,14 @@ return (target.kind === 'window') ? (() => {
       appBundleId: target.appBundleId ?? null,
       appName: target.appName,
       windowTitle: target.windowTitle ?? null,
+      ...(target.targetId ? { targetId: target.targetId } : {}),
+      ...(target.mode ? { mode: target.mode } : {}),
     };
   })() : (target.kind === 'display') ? (() => {
     return {
       kind: 'display',
       displayName: target.displayName,
+      ...(target.targetId ? { targetId: target.targetId } : {}),
     };
   })() : (() => {
 return {

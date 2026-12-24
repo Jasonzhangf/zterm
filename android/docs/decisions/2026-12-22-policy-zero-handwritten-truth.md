@@ -491,3 +491,28 @@
 - 上述模块的远端窗口视频内容/覆盖层存储/焦点切换/画布配置/沉浸控制/复合条/目标选择、终端快捷栏辅助/复制手势/截图/可见行、输入模态运行时、传输面板/布局、连接表单、应用更新和弹窗浮层分支改为声明式表达式/单次循环/查表分派；补齐远端传输面板中剪贴板函数可用性检查与非空调用，并保留既有显示、输入和持久化语义。
 - 完成后全仓 TS/TSX 未标记且仍含分支的源码文件为 **0**；`scripts/check-zero-handwritten-policy.mjs` 达到 `rust=0 / java=0 / arkts=0 / ts=0`。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android 目标测试 12 个文件 / 46 passed；`pnpm run verify:ci` 通过。
+
+## 第五十二批：PDP/PEP 全局审计与门禁绕过封堵（2026-12-23）
+
+- 全局审计发现：`if/else/switch` 关键词清零不等于 PDP/PEP 分离。历史批次的机械改写把分支藏进 `for (let __policyOnce... = cond ? 1 : 0; ...)`、`? (() => ...)() : ...` 和生成变量 `__policyOnce/__policyCond/__policyElse` 中，原门禁完全扫描不到。
+- `scripts/check-zero-handwritten-policy.mjs` 新增 hidden 分支扫描（`hiddenBranchFiles` 基线，schema 3），统计：
+  - `__policyOnce / __policyCond / __policyElse` 生成变量；
+  - 条件三元 IIFE `? (() => ...)`；
+  - 条件式单次循环 `for (... ? ... : N;)`。
+- 存量以只降不升基线记录当前债务：585 个 TS policy 文件 / 13889 hidden tokens；新增任何隐藏分支立即失败。探针验证：注入 `__policyOnce1` 与 `? (() =>` 均 exit 1。
+- 修复 `packages/shared/src/connection/traversal/route-selector.ts` 的引擎后二次裁决：删除调用 `route_selector_select_route` WASM PDP 后再由 TS 用 `rankMeasuredRoutes` 覆盖选择结果的逻辑；measured route 输入作为 candidate facts 传入 Rust `route_selector.rs`，由同一个 PDP 输出最终选择。TS 只保留事实收集与结果投影。
+- Rust `route_selector.rs` 新增 measured route 事实结构、候选内打分与选择分支（多候选、仅 reachable 可覆盖，语义与修复前 TS 保持一致），并补 3 个 Rust 单元测试、2 个 TS 集成测试。
+- 验证：`cargo test -p zterm-network --offline` 通过；`route-selector-chips.test.ts` 5 passed；`packages/shared` `tsc -p tsconfig.build.json --noEmit` 通过；`pnpm run verify:local` 通过；`node scripts/check-zero-handwritten-policy.mjs` 通过（hidden-debt 仅记录存量）。
+
+## 第五十三批：网络遍历层 PDP/PEP 边界恢复（2026-12-23）
+
+- 恢复 `packages/shared/src/connection/traversal/socket.ts`、`socket-backends.ts`、`route-diagnostics.ts` 在被历史机械改写前的正常 PEP 控制流，并标记 `// @policy-pep`：三文件只负责连接编排、传输 IO 与诊断投影；策略裁决继续由 `route-selector` WASM PDP、`TRAVERSAL_*_CHIPS`、`RTC_BACKEND_*_CHIPS` 与共享 helpers 承担。
+- 这次提交不再用 `for (... ? 1 : 0;)` / 三元 IIFE 伪装零分支；消除 3 个文件的 193 个 hidden-debt tokens，全部 traversal 测试 10 文件 / 71 passed。
+- `scripts/check-zero-handwritten-policy.mjs` 的 hidden 分支扫描从“仅 `@policy-table` 文件”扩展到全部生产 TS/TSX，防止把绕过写法藏到 PEP 文件中；hidden 基线更新为 582 files / 13696 tokens，只降不升。
+
+## 第五十四批：CLI 命令模块恢复 PEP 控制流（2026-12-23）
+
+- 恢复 14 个被 `7a363151` 机械改写的 CLI 命令模块为可读 PEP 实现：`hub.ts`、`app-messaging.ts`、`auth.ts`、`cli-context.ts`、`cp.ts`、`deliver.ts`、`shell.ts`、`skill.ts`、`slot-cli.ts`、`slot-sync.ts`、`slots.ts`、`sync-transfer.ts`、`sync.ts`、`system.ts`；均标记 `// @policy-pep`。
+- 这些文件只保留 CLI 参数/IO/副作用编排；策略继续由既有 `CLI_HUB_*`、`FILE_HUB_*`、`CLI_SLOT_*` 等共享 chips/tables 与 Rust 策略承担。未恢复 `remote-ops.ts`（其有后续修复提交，避免回退）。
+- hidden-debt 从 582 files / 13696 tokens 降至 569 files / 12403 tokens（减少 13 个文件 / 1293 tokens）。
+- 验证：packages/cli 43 个测试文件 / 400 passed + 1 skipped；`packages/cli build` 通过；`pnpm run verify:local` 通过。`packages/cli type-check` 仍仅有既有 `src/commands/cu.ts(438,37)` unknown->string 基线错误（与本次无关）。

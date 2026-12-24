@@ -6,6 +6,7 @@
 - `../wterm` 是独立纯 Rust 终端核心仓库；本仓库客户端直接渲染 `TerminalRenderBufferProjection`，不依赖 `@jsonstudio/wtermmod-*` npm 包，也不把 `../wterm` 源码混入本仓库
 
 ## Truth Sources
+- `.agents/skills/verify-zterm/SKILL.md` 与 `.agents/skills/verify-zterm/scripts/verify-zterm.sh`：daemon-lite / tmux 的 `Launch -> Doctor -> Drive -> Evidence -> Cleanup` 实证验证工具、证据 schema 与资源清理断言；审计见 `android/docs/audits/2026-12-23-empirical-verification-audit.md`
 - `.appsdk/project.json`、`packages/daemon-lite/.appsdk/project.json` 与 `android/.appsdk/project.json`：AppSDK `0.1.0019` 极简治理配置（`skeleton / operators / config / blackbox_test_command`）与 `.appsdk/requirements.json` 需求账本；状态与决策表统一走 `appsdk-table-engine`（`ae45194cbfd7a55b6878e9078e9730a4e0630902`），确定性语义芯片与本体装载统一走 `pipeline_runtime 0.4.0`（`appsdk@792244f20b24cf6631aaade3a36713af63adcb5b`），治理验收使用 `appsdk verify`、`appsdk requirements verify` 与 `~/.agents/skills/appsdk-project-governance/SKILL.md`
 - `android/docs/decisions/2026-10-24-cli-daemon-release-process.md`：CLI/daemon 发布单元、跨平台验收、next/latest 提升与回滚；执行状态见 `android/docs/goals/cli-daemon-release-plan.md`
 - `packages/cli/README.md`：`zterm` 命令、共享配置、本地 tarball 安装和 CLI 当前验收状态
@@ -108,6 +109,14 @@
 - `android/`：当前 Android 客户端
 - `mac/`：macOS Electron 客户端壳；当前可用切片与未完成能力见 `mac/docs/spec.md`
 - `win/`：Windows remote-access 客户端 alpha；DAGPipe 真源为 `android/docs/dagpipe/windows-remote-access-client.graph.json`
+
+## Empirical Verification And Test Process
+- Verification loop (`Launch -> Doctor -> Drive -> Evidence -> Cleanup`): follow `.agents/skills/verify-zterm/SKILL.md` and `.agents/skills/verify-zterm/scripts/verify-zterm.sh` for isolated `zterm-daemon-lite` / tmux verification. Run read-only `Doctor` before the first drive and after any failure; write proof outside the scratch run directory with schemaVersion 1 and action/response/readback evidence; confirm proof artifacts survive cleanup; mark unreachable paths `verified-unreachable`.
+- `Behavioral Testing` / `Liveness-Checked Wait`: tests and gates must be `Mutation-Sensitive` and `Refactoring-Resilient`, with positive and negative behavior. Waits must bind an explicit anchor or `Fencing Token` and verify producer liveness; waits >120s use host timers instead of shell `sleep`.
+- `Statistically Rigorous Benchmarking`: performance/latency claims require bottleneck profiling, error stats, and >=5 alternating A/B runs; otherwise report `inconclusive`.
+- Three-step resource cleanup: register isolated PIDs, ports, sockets, temp dirs, `user-data-dir`, named tmux sessions, PTYs, and LaunchServices entries before launch; release deterministically on success, error, and timeout; verify zero `ppid=1` orphans and zero residual ports/sockets/temp dirs at exit. Never use `pkill`, `killall`, `kill $(...)`, `xargs kill`, `tmux kill-server`, or `tmux kill-session -a`; automated tmux tests use an isolated socket plus an `EXIT` trap.
+- Real-entrypoint acceptance & production cold-start purity: lower layers never substitute for Android L5, Mac packaged `.app`, Windows packaged `.exe`, or installed `zterm` checks applicable to the change. Never inject test hooks, probes, or self-checks into production cold-start entrypoints. Never compute SHA/checksum snapshots before an external release/OTA packaging step.
+- Empirical gate: `pnpm run test:empirical-verification` enforces the tracked harness, proof schema, and CI smoke wiring; `pnpm run verify:empirical` runs the isolated daemon smoke locally; the `empirical-verification` CI job runs it on every pull request.
 
 ## Hard Rules
 - 所有策略决策禁止手写分支/闭包/状态更新逻辑（Rust/TS/Java/ArkTS 一致）：决策必须落在声明式表、算子或受治理芯片中；新增/修改策略须通过换表行为测试或等价数据驱动证明，禁止用 `.then`/`.or_else`/`if`/`match`/lambda 伪造表驱动。
