@@ -21,6 +21,7 @@
 2. `route-selector.ts` 删除引擎后二次裁决，measured route 事实进入 Rust `route_selector` PDP，一次裁决输出最终选择；保留多候选与 reachable 语义。
 3. 验证探针：向 policy 文件注入 `__policyOnce1` 与 `? (() =>` 均触发 exit 1；Rust 8 个 route selector 测试、TS 5 个 route selector 测试通过。
 4. 恢复网络遍历层 `socket.ts`、`socket-backends.ts`、`route-diagnostics.ts` 的正常 PEP 控制流并标记 `// @policy-pep`；策略仍由 route-selector WASM PDP 与 `TRAVERSAL_*`/`RTC_BACKEND_*` chips 裁决；hidden 分支扫描扩展到全部生产 TS/TSX，基线降至 582 files / 13696 tokens。
+5. 恢复 14 个 CLI 命令模块（`hub.ts` 等）的正常 PEP 控制流并标记 `// @policy-pep`，策略仍由 `CLI_HUB_*`/`FILE_HUB_*`/`CLI_SLOT_*` 等 chips/tables 承担；hidden 基线降至 569 files / 12403 tokens。
 
 ## 后续顺序
 

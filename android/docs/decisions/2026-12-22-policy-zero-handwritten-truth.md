@@ -509,3 +509,10 @@
 - 恢复 `packages/shared/src/connection/traversal/socket.ts`、`socket-backends.ts`、`route-diagnostics.ts` 在被历史机械改写前的正常 PEP 控制流，并标记 `// @policy-pep`：三文件只负责连接编排、传输 IO 与诊断投影；策略裁决继续由 `route-selector` WASM PDP、`TRAVERSAL_*_CHIPS`、`RTC_BACKEND_*_CHIPS` 与共享 helpers 承担。
 - 这次提交不再用 `for (... ? 1 : 0;)` / 三元 IIFE 伪装零分支；消除 3 个文件的 193 个 hidden-debt tokens，全部 traversal 测试 10 文件 / 71 passed。
 - `scripts/check-zero-handwritten-policy.mjs` 的 hidden 分支扫描从“仅 `@policy-table` 文件”扩展到全部生产 TS/TSX，防止把绕过写法藏到 PEP 文件中；hidden 基线更新为 582 files / 13696 tokens，只降不升。
+
+## 第五十四批：CLI 命令模块恢复 PEP 控制流（2026-12-23）
+
+- 恢复 14 个被 `7a363151` 机械改写的 CLI 命令模块为可读 PEP 实现：`hub.ts`、`app-messaging.ts`、`auth.ts`、`cli-context.ts`、`cp.ts`、`deliver.ts`、`shell.ts`、`skill.ts`、`slot-cli.ts`、`slot-sync.ts`、`slots.ts`、`sync-transfer.ts`、`sync.ts`、`system.ts`；均标记 `// @policy-pep`。
+- 这些文件只保留 CLI 参数/IO/副作用编排；策略继续由既有 `CLI_HUB_*`、`FILE_HUB_*`、`CLI_SLOT_*` 等共享 chips/tables 与 Rust 策略承担。未恢复 `remote-ops.ts`（其有后续修复提交，避免回退）。
+- hidden-debt 从 582 files / 13696 tokens 降至 569 files / 12403 tokens（减少 13 个文件 / 1293 tokens）。
+- 验证：packages/cli 43 个测试文件 / 400 passed + 1 skipped；`packages/cli build` 通过；`pnpm run verify:local` 通过。`packages/cli type-check` 仍仅有既有 `src/commands/cu.ts(438,37)` unknown->string 基线错误（与本次无关）。

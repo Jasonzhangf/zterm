@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep: CLI command orchestration/IO only; decisions come from shared chips/tables.
 import { execFile } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -46,18 +46,18 @@ async function resolveLocalDaemon(explicitUrl?: string, env?: NodeJS.ProcessEnv)
   try {
     const rawCfg = await readFile(join(ztermDir, 'config.json'), 'utf8');
     const cfg = JSON.parse(rawCfg) as { port?: number; authToken?: string };
-    ((typeof cfg.port === 'number' && cfg.port > 0) ? (() => { port = cfg.port; })() : undefined);
-    ((!token && typeof cfg.authToken === 'string') ? (() => { token = cfg.authToken; })() : undefined);
+    if (typeof cfg.port === 'number' && cfg.port > 0) port = cfg.port;
+    if (!token && typeof cfg.authToken === 'string') token = cfg.authToken;
   } catch {
     // ignore missing config.json
   }
 
   let baseUrl = explicitUrl?.trim() || `http://127.0.0.1:${port}`;
-  for (let __policyOnce1 = (!explicitUrl) ? 1 : 0; __policyOnce1-- > 0;) {
+  if (!explicitUrl) {
     try {
       const rawRt = await readFile(join(ztermDir, 'daemon-runtime.json'), 'utf8');
       const rt = JSON.parse(rawRt) as { baseUrl?: string };
-      ((typeof rt.baseUrl === 'string' && rt.baseUrl.trim()) ? (() => { baseUrl = rt.baseUrl.trim(); })() : undefined);
+      if (typeof rt.baseUrl === 'string' && rt.baseUrl.trim()) baseUrl = rt.baseUrl.trim();
     } catch {
       // fallback to 127.0.0.1:port
     }
@@ -75,11 +75,11 @@ function writeOut(stream: { write: (chunk: string) => unknown }, text: string) {
 function parseTargets(values: string[]): string[] {
   const out: string[] = [];
   for (const val of values) {
-    __policyT1: for (const part of val.split(',')) {
+    for (const part of val.split(',')) {
       const trimmed = part.trim();
-      for (let __policyOnce4 = (!trimmed) ? 1 : 0; __policyOnce4-- > 0;) { continue __policyT1; }
-      for (let __policyOnce5 = (trimmed.toLowerCase() === 'all' || trimmed === '*') ? 1 : 0; __policyOnce5-- > 0;) { return ['*']; }
-      ((!out.includes(trimmed)) ? (() => { out.push(trimmed); })() : undefined);
+      if (!trimmed) continue;
+      if (trimmed.toLowerCase() === 'all' || trimmed === '*') return ['*'];
+      if (!out.includes(trimmed)) out.push(trimmed);
     }
   }
   return out.length > 0 ? out : ['*'];
@@ -137,8 +137,8 @@ export const DELIVER_SUBCOMMAND_TABLE: Readonly<
   Record<DeliverSubcommandId, (ctx: DeliverActionContext) => Promise<number>>
 > = {
   list: async ({ state, daemon, headers, context }) => {
-const resp = await fetch(`${daemon.baseUrl}/api/v1/deliveries`, { headers });
-const body = await resp.json().catch(() => ({ ok: false, message: `HTTP ${resp.status}` })) as {
+    const resp = await fetch(`${daemon.baseUrl}/api/v1/deliveries`, { headers });
+    const body = await resp.json().catch(() => ({ ok: false, message: `HTTP ${resp.status}` })) as {
       ok?: boolean;
       message?: string;
       onlineClients?: number;
@@ -152,66 +152,68 @@ const body = await resp.json().catch(() => ({ ok: false, message: `HTTP ${resp.s
         createdAt: string;
       }>;
     };
-return (!resp.ok || !body.ok) ? (() => {
+    if (!resp.ok || !body.ok) {
       writeOut(context.stderr, `查询投递队列失败：${body.message || `HTTP ${resp.status}`}`);
       return 1;
-    })() : (state.jsonOutput) ? (() => {
+    }
+    if (state.jsonOutput) {
       writeOut(context.stdout, JSON.stringify(body, null, 2));
       return 0;
-    })() : (async () => {
-const items = body.deliveries || [];
-writeOut(context.stdout, `在线客户端：${body.onlineClients ?? 0} · 队列记录：${items.length}`);
-for (const item of items) {
+    }
+    const items = body.deliveries || [];
+    writeOut(context.stdout, `在线客户端：${body.onlineClients ?? 0} · 队列记录：${items.length}`);
+    for (const item of items) {
       const ackInfo = item.ackedDevices.length > 0 ? `已签收(${item.ackedDevices.join(',')})` : '待上线投递';
       writeOut(
         context.stdout,
         `- ${item.attachmentId}  [${item.status}/${ackInfo}]  ${item.fileName} (${item.bytes} B) -> ${item.targetDeviceIds.join(',')}  ${item.createdAt}`,
       );
     }
-return 0;
-})();
-},
+    return 0;
+  },
   status: async ({ state, daemon, headers, context }) => {
-return (!state.positionalId) ? (() => {
+    if (!state.positionalId) {
       writeOut(context.stderr, `用法错误：请提供 attachmentId\n${DELIVER_HELP}`);
       return 2;
-    })() : (async () => {
-const resp = await fetch(`${daemon.baseUrl}/api/v1/deliveries/${encodeURIComponent(state.positionalId)}`, { headers });
-const body = await resp.json().catch(() => ({ ok: false, message: `HTTP ${resp.status}` })) as Record<string, unknown>;
-return (!resp.ok || !body.ok) ? (() => {
+    }
+    const resp = await fetch(`${daemon.baseUrl}/api/v1/deliveries/${encodeURIComponent(state.positionalId)}`, { headers });
+    const body = await resp.json().catch(() => ({ ok: false, message: `HTTP ${resp.status}` })) as Record<string, unknown>;
+    if (!resp.ok || !body.ok) {
       writeOut(context.stderr, `查询投递状态失败：${String(body.message || `HTTP ${resp.status}`)}`);
       return 1;
-    })() : (async () => {
-writeOut(context.stdout, JSON.stringify(body, null, 2));
-return 0;
-})();
-})();
-},
+    }
+    writeOut(context.stdout, JSON.stringify(body, null, 2));
+    return 0;
+  },
   send: async ({ state, daemon, headers, context }) => {
-const effectivePath = state.filePath || state.positionalId;
-return (!effectivePath) ? (() => {
+    const effectivePath = state.filePath || state.positionalId;
+    if (!effectivePath) {
       writeOut(context.stderr, `用法错误：缺少 --file <path>\n${DELIVER_HELP}`);
       return 2;
-    })() : (async () => {
-const absPath = resolve(effectivePath);
-const info = await stat(absPath).catch(() => null);
-return (!info || !info.isFile()) ? (() => {
+    }
+    const absPath = resolve(effectivePath);
+    const info = await stat(absPath).catch(() => null);
+    if (!info || !info.isFile()) {
       writeOut(context.stderr, `文件不存在或不是普通文件：${absPath}`);
       return 1;
-    })() : (info.size <= 0) ? (() => {
+    }
+    if (info.size <= 0) {
       writeOut(context.stderr, `无法投递空文件（0 字节）：${absPath}`);
       return 1;
-    })() : (state.device || state.slot !== undefined) ? (async () => {
-return (!context.store || !context.accountClient || !context.connectionFactory) ? (() => {
+    }
+
+    if (state.device || state.slot !== undefined) {
+      if (!context.store || !context.accountClient || !context.connectionFactory) {
         writeOut(context.stderr, '缺少 ZTerm 连接上下文，无法跨机投递。');
         return 1;
-      })() : (async () => {
-const resolved = await resolveRemoteTarget(
+      }
+      const resolved = await resolveRemoteTarget(
         state.slot !== undefined ? { slot: state.slot } : { device: state.device },
         context as MainContext,
       );
-return ('errorExitCode' in resolved) ? (() => { return resolved.errorExitCode; })() : (async () => {
-const conn = await context.connectionFactory!(
+      if ('errorExitCode' in resolved) return resolved.errorExitCode;
+
+      const conn = await context.connectionFactory(
         resolved.account,
         {
           deviceId: resolved.server.deviceId,
@@ -219,8 +221,8 @@ const conn = await context.connectionFactory!(
         },
         context.signal,
       );
-let uploaded;
-try {
+      let uploaded;
+      try {
         uploaded = await uploadRemoteFile({
           connection: conn,
           localPath: absPath,
@@ -233,9 +235,10 @@ try {
       } finally {
         conn.close('deliver-upload-complete');
       }
-let agentNotified = false;
-let agentNotice = '';
-for (let __policyOnce7 = (state.agentId) ? 1 : 0; __policyOnce7-- > 0;) {
+
+      let agentNotified = false;
+      let agentNotice = '';
+      if (state.agentId) {
         const targetAgent = state.agentId.startsWith('@') ? state.agentId : `@${state.agentId}`;
         const noteText = state.message
           ? `${state.message}\n文件已投递到：${uploaded.remotePath} (${uploaded.bytes} B, sha256:${uploaded.sha256})`
@@ -273,7 +276,8 @@ for (let __policyOnce7 = (state.agentId) ? 1 : 0; __policyOnce7-- > 0;) {
           ...(agentNotice ? { error: agentNotice } : {}),
         }, context.env);
       }
-return (state.jsonOutput) ? (() => {
+
+      if (state.jsonOutput) {
         writeOut(context.stdout, JSON.stringify({
           ok: true,
           mode: state.agentId ? 'agent' : 'file',
@@ -282,21 +286,20 @@ return (state.jsonOutput) ? (() => {
           ...(state.agentId ? { agent: state.agentId, agentNotified, ...(agentNotice ? { agentNotice } : {}) } : {}),
         }, null, 2));
         return 0;
-      })() : (async () => {
-const agentLine = state.agentId
+      }
+
+      const agentLine = state.agentId
         ? `\nAgent 投递：${state.agentId} (${agentNotified ? '已通过 acomm 通知' : `acomm 通知失败: ${agentNotice}`})`
         : '';
-writeOut(
+      writeOut(
         context.stdout,
         `跨机投递完成：${uploaded.remotePath} (${uploaded.bytes} B，续传 ${uploaded.resumedBytes} B)${agentLine}`,
       );
-return 0;
-})();
-})();
-})();
-})() : (async () => {
-const targets = parseTargets(state.targetValues);
-const payload: Record<string, unknown> = {
+      return 0;
+    }
+
+    const targets = parseTargets(state.targetValues);
+    const payload: Record<string, unknown> = {
       fileName: basename(absPath),
       targetDeviceIds: targets,
       senderAgentId: 'zterm-cli',
@@ -305,57 +308,57 @@ const payload: Record<string, unknown> = {
       ...(state.message ? { message: state.message } : {}),
       ...(state.clientRequestId ? { clientRequestId: state.clientRequestId } : {}),
     };
-for (const __policyCond8 of [(daemon.isLocal)]) { for (let __policyOnce8 = __policyCond8 ? 1 : 0; __policyOnce8-- > 0;) {
+    if (daemon.isLocal) {
       payload.filePath = absPath;
-    } for (let __policyElse8 = __policyCond8 ? 0 : 1; __policyElse8-- > 0;) {
+    } else {
       payload.dataBase64 = (await readFile(absPath)).toString('base64');
-    } }
-const resp = await fetch(`${daemon.baseUrl}/api/v1/deliveries`, {
+    }
+    const resp = await fetch(`${daemon.baseUrl}/api/v1/deliveries`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-const body = await resp.json().catch(() => ({ ok: false, message: `HTTP ${resp.status}` })) as {
+    const body = await resp.json().catch(() => ({ ok: false, message: `HTTP ${resp.status}` })) as {
       ok?: boolean;
       message?: string;
       attachmentId?: string;
       onlineClients?: number;
       delivery?: { fileName: string; bytes: number; targetDeviceIds: string[] };
     };
-return (!resp.ok || !body.ok) ? (() => {
+    if (!resp.ok || !body.ok) {
       writeOut(context.stderr, `投递失败：${body.message || `HTTP ${resp.status}`}`);
       return 1;
-    })() : (state.jsonOutput) ? (() => {
+    }
+    if (state.jsonOutput) {
       writeOut(context.stdout, JSON.stringify(body, null, 2));
       return 0;
-    })() : (async () => {
-const onlineCount = body.onlineClients ?? 0;
-const deliveryState = onlineCount > 0
+    }
+    const onlineCount = body.onlineClients ?? 0;
+    const deliveryState = onlineCount > 0
       ? `已入队并向 ${onlineCount} 个在线端触发推送`
       : '目标当前离线，已写入 daemon 持久化队列（48h 有效，上线后自动发送并通知）';
-writeOut(
+    writeOut(
       context.stdout,
       `投递成功：${body.attachmentId}\n文件：${body.delivery?.fileName ?? basename(absPath)} (${body.delivery?.bytes ?? info.size} B)\n目标：${(body.delivery?.targetDeviceIds ?? targets).join(', ')}\n状态：${deliveryState}`,
     );
-return 0;
-})();
-})();
-})();
-},
+    return 0;
+  },
 };
 
 export async function runDeliverCommand(
   args: readonly string[],
   context: DeliverCommandContext,
 ): Promise<number> {
-return (args.length === 0 || args[0] === '--help' || args[0] === '-h' || args[0] === 'help') ? (() => {
+  if (args.length === 0 || args[0] === '--help' || args[0] === '-h' || args[0] === 'help') {
     writeOut(context.stdout, DELIVER_HELP);
     return 0;
-  })() : (async () => {
-const mappedSub = DELIVER_INITIAL_SUBCOMMAND_TABLE[args[0]!];
-const subcommand: DeliverSubcommandId = mappedSub ?? 'send';
-const startIdx = mappedSub ? 1 : 0;
-const state: DeliverParsedState = {
+  }
+
+  const mappedSub = DELIVER_INITIAL_SUBCOMMAND_TABLE[args[0]!];
+  const subcommand: DeliverSubcommandId = mappedSub ?? 'send';
+  const startIdx = mappedSub ? 1 : 0;
+
+  const state: DeliverParsedState = {
     filePath: '',
     targetValues: [],
     device: '',
@@ -369,30 +372,31 @@ const state: DeliverParsedState = {
     jsonOutput: false,
     positionalId: '',
   };
-__policyT2: for (let i = startIdx; i < args.length; i += 1) {
+
+  for (let i = startIdx; i < args.length; i += 1) {
     const arg = args[i]!;
-    for (let __policyOnce9 = (arg === '--help' || arg === '-h') ? 1 : 0; __policyOnce9-- > 0;) {
+    if (arg === '--help' || arg === '-h') {
       writeOut(context.stdout, DELIVER_HELP);
       return 0;
     }
-    for (let __policyOnce10 = (arg === '--json') ? 1 : 0; __policyOnce10-- > 0;) {
+    if (arg === '--json') {
       state.jsonOutput = true;
-      continue __policyT2;
+      continue;
     }
     const valueSpec = DELIVER_VALUE_FLAG_TABLE.find((row) => row.flags.includes(arg));
-    for (let __policyOnce11 = (valueSpec && i + 1 < args.length) ? 1 : 0; __policyOnce11-- > 0;) {
-      valueSpec!.apply(state, args[++i]!);
-      continue __policyT2;
+    if (valueSpec && i + 1 < args.length) {
+      valueSpec.apply(state, args[++i]!);
+      continue;
     }
-    for (let __policyOnce12 = (!arg.startsWith('-') && !state.positionalId) ? 1 : 0; __policyOnce12-- > 0;) {
+    if (!arg.startsWith('-') && !state.positionalId) {
       state.positionalId = arg;
-      continue __policyT2;
+      continue;
     }
     writeOut(context.stderr, `未知参数：${arg}\n${DELIVER_HELP}`);
     return 2;
   }
-const daemon = await resolveLocalDaemon(state.daemonUrl || undefined, context.env);
-const headers: Record<string, string> = daemon.token ? { Authorization: `Bearer ${daemon.token}` } : {};
-return DELIVER_SUBCOMMAND_TABLE[subcommand]({ state, daemon, headers, context });
-})();
+
+  const daemon = await resolveLocalDaemon(state.daemonUrl || undefined, context.env);
+  const headers: Record<string, string> = daemon.token ? { Authorization: `Bearer ${daemon.token}` } : {};
+  return DELIVER_SUBCOMMAND_TABLE[subcommand]({ state, daemon, headers, context });
 }
