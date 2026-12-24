@@ -20,6 +20,7 @@
 1. 门禁新增 hidden 分支扫描与只降不升基线（`hiddenBranchFiles`）；新增 `__policy*`、三元 IIFE 或条件单次循环会失败。
 2. `route-selector.ts` 删除引擎后二次裁决，measured route 事实进入 Rust `route_selector` PDP，一次裁决输出最终选择；保留多候选与 reachable 语义。
 3. 验证探针：向 policy 文件注入 `__policyOnce1` 与 `? (() =>` 均触发 exit 1；Rust 8 个 route selector 测试、TS 5 个 route selector 测试通过。
+4. 恢复网络遍历层 `socket.ts`、`socket-backends.ts`、`route-diagnostics.ts` 的正常 PEP 控制流并标记 `// @policy-pep`；策略仍由 route-selector WASM PDP 与 `TRAVERSAL_*`/`RTC_BACKEND_*` chips 裁决；hidden 分支扫描扩展到全部生产 TS/TSX，基线降至 582 files / 13696 tokens。
 
 ## 后续顺序
 

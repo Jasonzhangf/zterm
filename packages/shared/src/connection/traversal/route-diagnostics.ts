@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep: route diagnostics projection/formatting only; route choice comes from route-selector PDP.
 import type { RelayEndpointCandidate } from '../relay-directory';
 import { selectBestTraversalRoute } from './route-selector.ts';
 import type {
@@ -47,11 +47,11 @@ function formatRouteLabel(path: TraversalResolvedPath) {
 }
 
 function formatAgeLabel(updatedAt: number) {
-const minutes = Math.floor(Math.max(0, Date.now() - updatedAt) / 60000);
-return (minutes < 1) ? (() => { return 'just now'; })() : (minutes < 60) ? (() => { return `${minutes} min ago`; })() : (() => {
-const hours = Math.floor(minutes / 60);
-return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
-})();
+  const minutes = Math.floor(Math.max(0, Date.now() - updatedAt) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
 }
 
 const buildWsCandidate = (
@@ -105,13 +105,13 @@ function buildTraversalRouteCandidates(endpointCandidates: RelayEndpointCandidat
   const seen = new Set<string>();
   const candidates: TraversalPlanCandidate[] = [];
 
-  __policyT1: for (const endpoint of endpointCandidates) {
+  for (const endpoint of endpointCandidates) {
     const id = asString(endpoint.id) || `${endpoint.kind}:${endpoint.host || endpoint.wsUrl || endpoint.relayHostId || 'route'}`;
-    for (let __policyOnce1 = (!id || seen.has(id)) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
+    if (!id || seen.has(id)) continue;
     seen.add(id);
-    ((Object.prototype.hasOwnProperty.call(ENDPOINT_CANDIDATE_PROJECTION_TABLE, endpoint.kind)) ? (() => {
+    if (Object.prototype.hasOwnProperty.call(ENDPOINT_CANDIDATE_PROJECTION_TABLE, endpoint.kind)) {
       candidates.push(ENDPOINT_CANDIDATE_PROJECTION_TABLE[endpoint.kind](id, endpoint));
-    })() : undefined);
+    }
   }
 
   return candidates;
@@ -124,32 +124,34 @@ function pickNewestRecord(records: TraversalRouteHealthRecord[], status: Travers
 }
 
 export function buildRouteDiagnosticsSummary(options: BuildRouteDiagnosticsOptions): RouteDiagnosticsSummary | null {
-const candidates = buildTraversalRouteCandidates(options.endpointCandidates || []);
-return (candidates.length === 0) ? (() => {
+  const candidates = buildTraversalRouteCandidates(options.endpointCandidates || []);
+  if (candidates.length === 0) {
     return null;
-  })() : (() => {
-const scope: TraversalRouteHealthScope = {
+  }
+
+  const scope: TraversalRouteHealthScope = {
     accountId: options.accountId,
     daemonHostId: options.daemonHostId,
   };
-const healthCache = options.routeHealthCache;
-const selection = selectBestTraversalRoute({
+  const healthCache = options.routeHealthCache;
+  const selection = selectBestTraversalRoute({
     candidates,
     healthCache,
     scope,
     traversalPathPriority: options.traversalPathPriority,
   });
-const records = healthCache?.list(scope) || [];
-const selected = selection.selected;
-const selectedDiagnostic = selection.diagnostics.find((item) =>
+  const records = healthCache?.list(scope) || [];
+  const selected = selection.selected;
+  const selectedDiagnostic = selection.diagnostics.find((item) =>
     item.candidateId === selected?.id
     && item.path === selected?.path
     && item.endpoint === selected?.endpoint,
   ) || null;
-const selectedHealth = selectedDiagnostic?.health || null;
-const latestSuccess = pickNewestRecord(records, 'success');
-const latestFailure = pickNewestRecord(records, 'failure') || pickNewestRecord(records, 'auth-failure');
-return {
+  const selectedHealth = selectedDiagnostic?.health || null;
+  const latestSuccess = pickNewestRecord(records, 'success');
+  const latestFailure = pickNewestRecord(records, 'failure') || pickNewestRecord(records, 'auth-failure');
+
+  return {
     badge: selected ? `Route ${formatRouteLabel(selected.path)}` : 'Route unknown',
     selectedPath: selected?.path || null,
     selectedCandidateId: selected?.id,
@@ -163,5 +165,4 @@ return {
       : undefined,
     attempts: selection.diagnostics,
   };
-})();
 }

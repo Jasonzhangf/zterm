@@ -2591,29 +2591,11 @@
       "hiddenIife": 8,
       "conditionalLoop": 0
     },
-    "packages/shared/src/connection/traversal/route-diagnostics.ts": {
-      "total": 7,
-      "hiddenId": 2,
-      "hiddenIife": 4,
-      "conditionalLoop": 1
-    },
     "packages/shared/src/connection/traversal/route-health-cache.ts": {
       "total": 17,
       "hiddenId": 4,
       "hiddenIife": 11,
       "conditionalLoop": 2
-    },
-    "packages/shared/src/connection/traversal/socket-backends.ts": {
-      "total": 71,
-      "hiddenId": 18,
-      "hiddenIife": 44,
-      "conditionalLoop": 9
-    },
-    "packages/shared/src/connection/traversal/socket.ts": {
-      "total": 115,
-      "hiddenId": 8,
-      "hiddenIife": 89,
-      "conditionalLoop": 18
     },
     "packages/shared/src/connection/traversal/standby-mux.ts": {
       "total": 10,
