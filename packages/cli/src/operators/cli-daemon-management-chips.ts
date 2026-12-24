@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { matchPolicyTable, tableExpr as E } from '../../../shared/src/operators/table-match.js';
 
 interface WasmCliDaemonManagementChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -100,10 +100,34 @@ export const CLI_DAEMON_PUBLIC_MANIFEST_CHIPS: WasmCliDaemonManagementChip<
   CliDaemonPublicManifestOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliDaemonPublicManifestRow[]; input: CliDaemonPublicManifestHotInput },
-      CliDaemonPublicManifestOutput
-    >('cli_daemon_management_public_manifest', { table, input });
+    const requested = E.get('input.requestedVersion');
+    return matchPolicyTable<CliDaemonPublicManifestOutput>({
+      table,
+      input,
+      factExprs: {
+        hasValidPackageIdentityAndBins: E.and(
+          E.get('input.packageNameMatches'),
+          E.get('input.hasVersionString'),
+          E.get('input.hasZtermDaemonBin'),
+          E.get('input.hasWtermBin'),
+        ),
+        matchesRequestedVersion: E.when(
+          E.eq(requested, null),
+          true,
+          E.or(
+            E.eq(requested, ''),
+            E.eq(requested, 'latest'),
+            E.eq(E.get('input.manifestVersion'), requested),
+          ),
+        ),
+        hasExactOptionalPayloadsAtVersion: E.and(
+          E.get('input.optionalPayloadsMatchExpectedSet'),
+          E.get('input.allOptionalPayloadsMatchManifestVersion'),
+        ),
+        hasZeroRuntimeDependencies: E.eq(E.get('input.runtimeDependencyCount'), 0),
+      },
+      outputFields: ['action', 'errorCode'],
+    });
   },
 };
 
@@ -261,10 +285,27 @@ export const CLI_DAEMON_PAYLOAD_COMPAT_CHIPS: WasmCliDaemonManagementChip<
   CliDaemonPayloadCompatOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliDaemonPayloadCompatRow[]; input: CliDaemonPayloadCompatHotInput },
-      CliDaemonPayloadCompatOutput
-    >('cli_daemon_management_payload_compat', { table, input });
+    return matchPolicyTable<CliDaemonPayloadCompatOutput>({
+      table,
+      input,
+      factExprs: {
+        payloadIdentityMatches: E.get('input.payloadIdentityMatches'),
+        hasPayloadManifest: E.get('input.hasPayloadManifest'),
+        manifestSchemaAndIdentityValid: E.and(
+          E.eq(E.get('input.schemaVersion'), 1),
+          E.get('input.manifestNameMatchesPayload'),
+          E.get('input.manifestVersionMatchesPublic'),
+        ),
+        platformMatches: E.and(
+          E.get('input.manifestOsMatchesHost'),
+          E.get('input.manifestArchMatchesHost'),
+        ),
+        nodeVersionSatisfied: E.get('input.nodeVersionSatisfied'),
+        nodeAbiMatches: E.eq(E.get('input.manifestNodeAbi'), E.get('input.hostNodeAbi')),
+        allComponentsPresent: E.not(E.get('input.hasMissingComponent')),
+      },
+      outputFields: ['action', 'errorCode'],
+    });
   },
 };
 
@@ -357,10 +398,20 @@ export const CLI_DAEMON_NATIVE_PROBE_CHIPS: WasmCliDaemonManagementChip<
   CliDaemonNativeProbeOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliDaemonNativeProbeRow[]; input: CliDaemonNativeProbeHotInput },
-      CliDaemonNativeProbeOutput
-    >('cli_daemon_management_native_probe', { table, input });
+    return matchPolicyTable<CliDaemonNativeProbeOutput>({
+      table,
+      input,
+      factExprs: {
+        nativeModulesLoaded: E.get('input.nativeModulesLoaded'),
+        isDarwinPlatform: E.eq(E.get('input.platform'), 'darwin'),
+        helperProbeSucceeded: E.get('input.helperProbeSucceeded'),
+        isScreenRecordingPermissionExit: E.and(
+          E.eq(E.get('input.helperExitCode'), 5),
+          E.get('input.helperOutputMentionsScreenRecording'),
+        ),
+      },
+      outputFields: ['action', 'errorCode'],
+    });
   },
 };
 
@@ -464,9 +515,16 @@ export const CLI_DAEMON_READONLY_PREFLIGHT_CHIPS: WasmCliDaemonManagementChip<
   CliDaemonReadOnlyPreflightOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliDaemonReadOnlyPreflightRow[]; input: CliDaemonReadOnlyPreflightHotInput },
-      CliDaemonReadOnlyPreflightOutput
-    >('cli_daemon_management_readonly_preflight', { table, input });
+    return matchPolicyTable<CliDaemonReadOnlyPreflightOutput>({
+      table,
+      input,
+      factExprs: {
+        phase: E.get('input.phase'),
+        hasZtermHome: E.get('input.hasZtermHome'),
+        hasLegacyWtermHome: E.get('input.hasLegacyWtermHome'),
+        hasEntryBinary: E.get('input.hasEntryBinary'),
+      },
+      outputFields: ['action', 'state', 'errorCode'],
+    });
   },
 };

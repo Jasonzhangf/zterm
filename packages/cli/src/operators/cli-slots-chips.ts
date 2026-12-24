@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { matchPolicyTable, tableExpr as E } from '../../../shared/src/operators/table-match.js';
 
 interface WasmCliSlotsChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -99,10 +99,31 @@ export const CLI_SLOT_SERVER_MATCH_CHIPS: WasmCliSlotsChip<
   CliSlotServerMatchOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotServerMatchRow[]; input: CliSlotServerMatchHotInput },
-      CliSlotServerMatchOutput
-    >('cli_slots_server_match', { table, input });
+    return matchPolicyTable<CliSlotServerMatchOutput>({
+      table,
+      input,
+      factExprs: {
+        hasExactIdMatch: E.gte(E.get('input.exactIdIndex'), 0),
+        hasExactNameMatch: E.gte(E.get('input.exactNameIndex'), 0),
+        prefixMatchBucket: E.when(
+          E.eq(E.get('input.prefixMatchCount'), 1),
+          'unique',
+          E.when(E.gt(E.get('input.prefixMatchCount'), 1), 'multiple', 'none'),
+        ),
+      },
+      outputFields: ['action', 'errorCode'],
+      outputExprs: {
+        selectedIndex: E.when(
+          E.eq(E.get('row.action'), 'select-exact-id'),
+          E.get('input.exactIdIndex'),
+          E.when(
+            E.eq(E.get('row.action'), 'select-exact-name'),
+            E.get('input.exactNameIndex'),
+            E.when(E.eq(E.get('row.action'), 'select-unique-prefix'), E.get('input.firstPrefixIndex'), -1),
+          ),
+        ),
+      },
+    });
   },
 };
 
@@ -215,10 +236,35 @@ export const CLI_SLOT_SESSION_MATCH_CHIPS: WasmCliSlotsChip<
   CliSlotSessionMatchOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotSessionMatchRow[]; input: CliSlotSessionMatchHotInput },
-      CliSlotSessionMatchOutput
-    >('cli_slots_session_match', { table, input });
+    return matchPolicyTable<CliSlotSessionMatchOutput>({
+      table,
+      input,
+      factExprs: {
+        catalogEmptyBlocked: E.and(
+          E.get('input.enforceNonEmptyCatalog'),
+          E.eq(E.get('input.availableSessionCount'), 0),
+        ),
+        hasSessionQuery: E.get('input.hasSessionQuery'),
+        queryMatchBucket: E.when(
+          E.eq(E.get('input.queryMatchCount'), 1),
+          'unique',
+          E.when(E.gt(E.get('input.queryMatchCount'), 1), 'multiple', 'none'),
+        ),
+        canAutoPickSingleDeviceSession: E.and(
+          E.ne(E.get('input.hasSessionQuery'), true),
+          E.get('input.hasDeviceFlag'),
+          E.eq(E.get('input.availableSessionCount'), 1),
+        ),
+      },
+      outputFields: ['action', 'errorCode'],
+      outputExprs: {
+        selectedIndex: E.when(
+          E.eq(E.get('row.action'), 'select-query-match'),
+          E.get('input.firstMatchedIndex'),
+          E.when(E.eq(E.get('row.action'), 'auto-select-first-session'), 0, -1),
+        ),
+      },
+    });
   },
 };
 
@@ -301,10 +347,33 @@ export const CLI_SLOT_PREVIEW_VERIFY_CHIPS: WasmCliSlotsChip<
   CliSlotPreviewVerifyOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotPreviewVerifyRow[]; input: CliSlotPreviewVerifyHotInput },
-      CliSlotPreviewVerifyOutput
-    >('cli_slots_preview_verify', { table, input });
+    return matchPolicyTable<CliSlotPreviewVerifyOutput>({
+      table,
+      input,
+      factExprs: {
+        isFailedStatus: E.eq(E.get('input.previewStatus'), 'failed'),
+        isSessionNotFoundFailure: E.eq(E.get('input.failureCode'), 'session_not_found'),
+        snapshotIdentityMatches: E.or(
+          E.ne(E.get('input.previewStatus'), 'available'),
+          E.and(
+            E.eq(E.get('input.previewBackend'), E.get('input.expectedBackend')),
+            E.eq(E.get('input.previewStableId'), E.get('input.expectedStableId')),
+          ),
+        ),
+      },
+      outputExprs: {
+        action: E.get('row.action'),
+        errorCode: E.when(
+          E.and(
+            E.eq(E.get('row.action'), 'fail-preview-identity-changed'),
+            E.ne(E.get('input.failureCode'), null),
+            E.ne(E.get('input.failureCode'), ''),
+          ),
+          E.get('input.failureCode'),
+          E.get('row.defaultErrorCode'),
+        ),
+      },
+    });
   },
 };
 
@@ -373,9 +442,17 @@ export const CLI_SLOT_MUTATION_OUTCOME_CHIPS: WasmCliSlotsChip<
   CliSlotMutationOutcomeOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotMutationOutcomeRow[]; input: CliSlotMutationOutcomeHotInput },
-      CliSlotMutationOutcomeOutput
-    >('cli_slots_mutation_outcome', { table, input });
+    return matchPolicyTable<CliSlotMutationOutcomeOutput>({
+      table,
+      input,
+      factExprs: {
+        outcomeKind: E.when(
+          E.eq(E.get('input.storeResultKind'), 'slot_missing'),
+          'slot_missing',
+          E.when(E.eq(E.get('input.storeResultKind'), 'slot_changed'), 'slot_changed', 'committed'),
+        ),
+      },
+      outputFields: ['action', 'stage', 'errorCode'],
+    });
   },
 };

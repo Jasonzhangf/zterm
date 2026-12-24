@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { matchPolicyTable, tableExpr as E } from '../../../shared/src/operators/table-match.js';
 
 interface WasmCliClientChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -92,9 +92,16 @@ export const CLI_AUTH_BOOTSTRAP_CHIPS: WasmCliClientChip<
   CliAuthBootstrapOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliAuthBootstrapRow[]; input: CliAuthBootstrapHotInput },
-      CliAuthBootstrapOutput
-    >('cli_auth_bootstrap', { table, input });
+    return matchPolicyTable<CliAuthBootstrapOutput>({
+      table,
+      input,
+      factExprs: {
+        mode: E.get('input.mode'),
+        hasStoredAuth: E.get('input.hasStoredAuth'),
+        explicitLogoutObserved: E.get('input.explicitLogoutObserved'),
+        hasDaemonRelayCredentials: E.get('input.hasDaemonRelayCredentials'),
+      },
+      outputFields: ['action'],
+    });
   },
 };

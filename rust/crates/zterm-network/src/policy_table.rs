@@ -5,6 +5,7 @@
 //! a small expression language plus generic state effects. This module is runtime
 //! infrastructure (like `pipeline_runtime::operators::lut`), not a policy owner.
 
+use pipeline_runtime::operators::lut;
 use serde_json::{json, Map, Value};
 
 fn get_path<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
@@ -166,11 +167,16 @@ fn eval_op(op: &str, arg: &Value, ctx: &Value) -> Value {
                 _ => a <= b,
             })
         }
-        "$add" | "$sub" => {
+        "$add" | "$sub" | "$mul" | "$mod" => {
             let args = eval_args(arg, ctx);
             let a = args.get(0).and_then(as_num).unwrap_or(0.0);
             let b = args.get(1).and_then(as_num).unwrap_or(0.0);
-            json!(if op == "$add" { a + b } else { a - b })
+            json!(match op {
+                "$add" => a + b,
+                "$sub" => a - b,
+                "$mul" => a * b,
+                _ => a % b,
+            })
         }
         "$max" | "$min" => {
             let nums: Vec<f64> = eval_args(arg, ctx).iter().filter_map(as_num).collect();
@@ -240,6 +246,7 @@ fn eval_op(op: &str, arg: &Value, ctx: &Value) -> Value {
                 .unwrap_or(Value::Null)
         }
         "$str" => Value::String(eval_expr(arg, ctx).as_str().unwrap_or("").to_string()),
+        "$trim" => Value::String(eval_expr(arg, ctx).as_str().unwrap_or("").trim().to_string()),
         "$concat" => {
             let args = eval_args(arg, ctx);
             Value::String(args.iter().map(display_string).collect::<Vec<_>>().join(""))
@@ -543,4 +550,85 @@ mod tests {
             { "id": "b", "state": "open" }
         ]));
     }
+}
+
+
+/// Generic declarative table match used by thin policy shells.
+///
+/// `spec` carries `{table, input, factExprs, matchFields, outputFields, outputExprs, scalarField}`.
+/// Facts derive from `input` through the expression language; each row field that is absent or
+/// null is a wildcard; the first dimension is matched only when exactly one row matches.
+pub fn eval_table_match(spec: &Value) -> Result<Value, String> {
+    let table = spec
+        .get("table")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "generic_table_match: table must be an array".to_string())?;
+    let input = spec.get("input").cloned().unwrap_or(Value::Null);
+    let input_ctx = json!({ "input": input });
+    let mut facts = Map::new();
+    if let Some(exprs) = spec.get("factExprs").and_then(Value::as_object) {
+        for (key, expr) in exprs {
+            facts.insert(key.clone(), eval_expr(expr, &input_ctx));
+        }
+    }
+    if let Some(values) = spec.get("facts").and_then(Value::as_object) {
+        for (key, value) in values {
+            facts.insert(key.clone(), value.clone());
+        }
+    }
+    let match_fields: Vec<String> = match spec.get("matchFields").and_then(Value::as_array) {
+        Some(items) => items.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        None => facts.keys().cloned().collect(),
+    };
+    let row_matches = |row: &Value| -> bool {
+        match_fields.iter().all(|field| {
+            let row_value = row.get(field);
+            if row_value.is_none() || row_value == Some(&Value::Null) {
+                return true;
+            }
+            let fact = facts.get(field).cloned().unwrap_or(Value::Null);
+            value_eq(row_value.unwrap(), &fact)
+        })
+    };
+    let ordered = spec.get("ordered").and_then(Value::as_bool).unwrap_or(false);
+    let matched = if ordered {
+        lut::lookup_ordered(table, row_matches).map_err(|error| error.to_string())?
+    } else {
+        lut::lookup_unique(table, row_matches).map_err(|error| error.to_string())?
+    };
+    let row_ctx = json!({
+        "input": input,
+        "facts": Value::Object(facts),
+        "row": matched,
+    });
+    if let Some(scalar_field) = spec.get("scalarField").and_then(Value::as_str) {
+        return matched
+            .get(scalar_field)
+            .cloned()
+            .ok_or_else(|| format!("generic_table_match: matched row missing scalar field {scalar_field}"));
+    }
+    let output_fields = spec.get("outputFields").and_then(Value::as_array);
+    let output_exprs = spec.get("outputExprs").and_then(Value::as_object);
+    if output_fields.is_none() && output_exprs.is_none() {
+        return Ok(matched.clone());
+    }
+    let mut output = Map::new();
+    let omit_null = spec.get("omitNullFields").and_then(Value::as_bool).unwrap_or(false);
+    if let Some(fields) = output_fields {
+        for field in fields.iter().filter_map(Value::as_str) {
+            let value = matched.get(field).cloned().unwrap_or(Value::Null);
+            if !(omit_null && value.is_null()) {
+                output.insert(field.to_string(), value);
+            }
+        }
+    }
+    if let Some(exprs) = output_exprs {
+        for (key, expr) in exprs {
+            let value = eval_expr(expr, &row_ctx);
+            if !(omit_null && value.is_null()) {
+                output.insert(key.clone(), value);
+            }
+        }
+    }
+    Ok(Value::Object(output))
 }

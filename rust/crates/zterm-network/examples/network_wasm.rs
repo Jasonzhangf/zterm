@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::slice;
+use zterm_network::policy_table;
 use zterm_network::client_abr::{
     apply_bitrate_to_resolution, classify_loss_attribution_full, decide_profile_apply_action,
     eval_auto_route_switch, eval_client_codec_negotiation, eval_loss_attribution,
@@ -199,43 +200,11 @@ use zterm_network::remote_window_semantics::{
     ZoomedContentRectRequest, DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY,
 };
 use zterm_network::cli_client::{
-    cli_auth_bootstrap_chips, cli_argv_normalize_chips, cli_exec_session_select_chips,
-    CliArgvNormalizeRequest, CliAuthBootstrapRequest, CliExecSessionSelectRequest,
-    DEFAULT_CLI_CLIENT_COLD_POLICY, NormalizedCliArgs,
+    cli_argv_normalize_chips, CliArgvNormalizeRequest, DEFAULT_CLI_CLIENT_COLD_POLICY,
 };
 use zterm_network::cli_hub::{
-    cli_hub_backend_admission_chips, cli_hub_command_dispatch_chips,
-    cli_hub_option_classify_chips, cli_hub_ttl_parse_chips, CliHubBackendAdmissionRequest,
-    CliHubCommandDispatchRequest, CliHubOptionClassifyRequest, CliHubTtlParseRequest,
-    DEFAULT_CLI_HUB_COLD_POLICY,
-};
-use zterm_network::cli_sync::{
-    cli_sync_os_scheduler_backend_chips, cli_sync_publish_entry_diff_chips,
-    cli_sync_pull_entry_disposition_chips, cli_sync_pull_prune_chips,
-    CliSyncOsSchedulerBackendOutput, CliSyncOsSchedulerBackendRequest,
-    CliSyncPublishEntryDiffRequest, CliSyncPullEntryDispositionRequest,
-    CliSyncPullPruneRequest, DEFAULT_CLI_SYNC_COLD_POLICY,
-};
-use zterm_network::cli_connection::{
-    cli_connection_channel_opened_admission_chips, cli_connection_mux_error_disposition_chips,
-    cli_connection_mux_ready_admission_chips, cli_connection_target_response_settle_chips,
-    CliChannelOpenedAdmissionRequest, CliMuxErrorDispositionRequest, CliMuxReadyAdmissionRequest,
-    CliTargetResponseRequest, DEFAULT_CLI_CONNECTION_COLD_POLICY,
-};
-use zterm_network::cli_mirror_consumer::{
-    cli_mirror_effective_bounds_chips, cli_mirror_frame_rejection_chips,
-    cli_mirror_head_epoch_chips, cli_mirror_visible_request_chips,
-    CliMirrorEffectiveBoundsRequest, CliMirrorFrameRejectionOutput,
-    CliMirrorFrameRejectionRequest, CliMirrorHeadEpochOutput, CliMirrorHeadEpochRequest,
-    CliMirrorVisibleRequestRequest, DEFAULT_CLI_MIRROR_CONSUMER_COLD_POLICY,
-};
-use zterm_network::cli_slots::{
-    cli_slots_mutation_outcome_chips, cli_slots_preview_verify_chips,
-    cli_slots_server_match_chips, cli_slots_session_match_chips,
-    CliSlotMutationOutcomeOutput, CliSlotMutationOutcomeRequest,
-    CliSlotPreviewVerifyOutput, CliSlotPreviewVerifyRequest, CliSlotServerMatchOutput,
-    CliSlotServerMatchRequest, CliSlotSessionMatchOutput, CliSlotSessionMatchRequest,
-    DEFAULT_CLI_SLOTS_COLD_POLICY,
+    cli_hub_option_classify_chips, cli_hub_ttl_parse_chips, CliHubOptionClassifyRequest,
+    CliHubTtlParseRequest, DEFAULT_CLI_HUB_COLD_POLICY,
 };
 use zterm_network::shared_remote_window_chips::{
     shared_remote_window_app_stream_routing_chips,
@@ -369,14 +338,6 @@ use zterm_network::android_traversal_relay::{
     android_relay_update_static_serve_chips, RelayValueRequest,
     DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY,
 };
-use zterm_network::cli_terminal_session::{
-    cli_terminal_session_connection_event_chips, cli_terminal_session_exit_synthesis_chips,
-    cli_terminal_session_local_command_chips, cli_terminal_session_stage_failure_chips,
-    CliSessionConnectionEventRequest, CliSessionLocalCommandRouteOutput,
-    CliSessionLocalCommandRouteRequest, CliSessionStageFailureOutput,
-    CliSessionStageFailureRequest, CliSessionTerminalExitOutput,
-    CliSessionTerminalExitRequest, DEFAULT_CLI_TERMINAL_SESSION_COLD_POLICY,
-};
 use zterm_network::mac_chips::{
     mac_mac_bridge_envelope_admit_chips,
     mac_mac_app_shell_ota_progress_chips,
@@ -440,37 +401,6 @@ use zterm_network::mac_chips::{
     mac_mac_floating_aspect_resolve_chips,
     mac_panel_screenshot_transition_chips, mac_app_stream_mode_enabled_ops_chips, mac_app_stream_mode_transition_chips,
     MacValueRequest, DEFAULT_MAC_COLD_POLICY,
-};
-use zterm_network::cli_daemon_management::{
-    cli_daemon_management_native_probe_chips, cli_daemon_management_payload_compat_chips,
-    cli_daemon_management_public_manifest_chips, cli_daemon_management_readonly_preflight_chips,
-    CliDaemonNativeProbeOutput, CliDaemonNativeProbeRequest,
-    CliDaemonPayloadCompatOutput, CliDaemonPayloadCompatRequest,
-    CliDaemonPublicManifestOutput, CliDaemonPublicManifestRequest,
-    CliDaemonReadOnlyPreflightOutput, CliDaemonReadOnlyPreflightRequest,
-    DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY,
-};
-use zterm_network::cli_app_messaging::{
-    cli_app_messaging_cli_error_code_chips, cli_app_messaging_file_chunk_step_chips,
-    cli_app_messaging_file_start_continuation_chips, cli_app_messaging_frame_exit_code_chips,
-    CliAppCliErrorCodeRequest, CliAppFileChunkStepOutput, CliAppFileChunkStepRequest,
-    CliAppFileStartContinuationOutput, CliAppFileStartContinuationRequest,
-    CliAppFrameExitCodeRequest, DEFAULT_CLI_APP_MESSAGING_COLD_POLICY,
-};
-use zterm_network::cli_account_client::{
-    cli_account_client_http_response_gate_chips, cli_account_client_relay_url_validate_chips,
-    cli_account_client_slot_http_action_chips, cli_account_client_slot_server_error_chips,
-    CliAccountHttpResponseGateRequest, CliAccountRelayUrlValidateOutput,
-    CliAccountRelayUrlValidateRequest, CliAccountSlotHttpActionRequest,
-    CliAccountSlotServerErrorOutput, CliAccountSlotServerErrorRequest,
-    DEFAULT_CLI_ACCOUNT_CLIENT_COLD_POLICY,
-};
-use zterm_network::cli_slot_cli::{
-    cli_slot_cli_binding_preflight_chips, cli_slot_cli_list_projection_chips,
-    cli_slot_cli_set_and_preview_chips, cli_slot_cli_sync_scope_chips,
-    CliSlotBindingPreflightOutput, CliSlotBindingPreflightRequest,
-    CliSlotListProjectionOutput, CliSlotListProjectionRequest, CliSlotSetAndPreviewRequest,
-    CliSlotSyncScopeOutput, CliSlotSyncScopeRequest, DEFAULT_CLI_SLOT_CLI_COLD_POLICY,
 };
 use zterm_network::hub_policy::{
     hub_best_route_chips, hub_clipboard_filter_chips, hub_clipboard_idempotent_sync_chips,
@@ -774,32 +704,8 @@ simple_dispatch! {
     "window_stream_transition" : StreamTransitionRequest => |r| stream_transition_chips().run(&DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY, r)?,
     "window_stream_legacy_phase" : LegacyPhaseRequest => |r| stream_legacy_phase_chips().run(&DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY, r)?,
     "cli_argv_normalize" : CliArgvNormalizeRequest => |r| cli_argv_normalize_chips().run(&DEFAULT_CLI_CLIENT_COLD_POLICY, r)?,
-    "cli_auth_bootstrap" : CliAuthBootstrapRequest => |r| cli_auth_bootstrap_chips().run(&DEFAULT_CLI_CLIENT_COLD_POLICY, r)?,
-    "cli_exec_session_select" : CliExecSessionSelectRequest => |r| cli_exec_session_select_chips().run(&DEFAULT_CLI_CLIENT_COLD_POLICY, r)?,
-    "cli_hub_command_dispatch" : CliHubCommandDispatchRequest => |r| cli_hub_command_dispatch_chips().run(&DEFAULT_CLI_HUB_COLD_POLICY, r)?,
     "cli_hub_ttl_parse" : CliHubTtlParseRequest => |r| cli_hub_ttl_parse_chips().run(&DEFAULT_CLI_HUB_COLD_POLICY, r)?,
-    "cli_hub_backend_admission" : CliHubBackendAdmissionRequest => |r| cli_hub_backend_admission_chips().run(&DEFAULT_CLI_HUB_COLD_POLICY, r)?,
     "cli_hub_option_classify" : CliHubOptionClassifyRequest => |r| cli_hub_option_classify_chips().run(&DEFAULT_CLI_HUB_COLD_POLICY, r)?,
-    "cli_slots_server_match" : CliSlotServerMatchRequest => |r| cli_slots_server_match_chips().run(&DEFAULT_CLI_SLOTS_COLD_POLICY, r)?,
-    "cli_slots_session_match" : CliSlotSessionMatchRequest => |r| cli_slots_session_match_chips().run(&DEFAULT_CLI_SLOTS_COLD_POLICY, r)?,
-    "cli_slots_preview_verify" : CliSlotPreviewVerifyRequest => |r| cli_slots_preview_verify_chips().run(&DEFAULT_CLI_SLOTS_COLD_POLICY, r)?,
-    "cli_slots_mutation_outcome" : CliSlotMutationOutcomeRequest => |r| cli_slots_mutation_outcome_chips().run(&DEFAULT_CLI_SLOTS_COLD_POLICY, r)?,
-    "cli_slot_cli_binding_preflight" : CliSlotBindingPreflightRequest => |r| cli_slot_cli_binding_preflight_chips().run(&DEFAULT_CLI_SLOT_CLI_COLD_POLICY, r)?,
-    "cli_slot_cli_list_projection" : CliSlotListProjectionRequest => |r| cli_slot_cli_list_projection_chips().run(&DEFAULT_CLI_SLOT_CLI_COLD_POLICY, r)?,
-    "cli_slot_cli_sync_scope" : CliSlotSyncScopeRequest => |r| cli_slot_cli_sync_scope_chips().run(&DEFAULT_CLI_SLOT_CLI_COLD_POLICY, r)?,
-    "cli_slot_cli_set_and_preview" : CliSlotSetAndPreviewRequest => |r| cli_slot_cli_set_and_preview_chips().run(&DEFAULT_CLI_SLOT_CLI_COLD_POLICY, r)?,
-    "cli_account_client_slot_server_error" : CliAccountSlotServerErrorRequest => |r| cli_account_client_slot_server_error_chips().run(&DEFAULT_CLI_ACCOUNT_CLIENT_COLD_POLICY, r)?,
-    "cli_account_client_slot_http_action" : CliAccountSlotHttpActionRequest => |r| cli_account_client_slot_http_action_chips().run(&DEFAULT_CLI_ACCOUNT_CLIENT_COLD_POLICY, r)?,
-    "cli_account_client_http_response_gate" : CliAccountHttpResponseGateRequest => |r| cli_account_client_http_response_gate_chips().run(&DEFAULT_CLI_ACCOUNT_CLIENT_COLD_POLICY, r)?,
-    "cli_account_client_relay_url_validate" : CliAccountRelayUrlValidateRequest => |r| cli_account_client_relay_url_validate_chips().run(&DEFAULT_CLI_ACCOUNT_CLIENT_COLD_POLICY, r)?,
-    "cli_app_messaging_cli_error_code" : CliAppCliErrorCodeRequest => |r| cli_app_messaging_cli_error_code_chips().run(&DEFAULT_CLI_APP_MESSAGING_COLD_POLICY, r)?,
-    "cli_app_messaging_frame_exit_code" : CliAppFrameExitCodeRequest => |r| cli_app_messaging_frame_exit_code_chips().run(&DEFAULT_CLI_APP_MESSAGING_COLD_POLICY, r)?,
-    "cli_app_messaging_file_start_continuation" : CliAppFileStartContinuationRequest => |r| cli_app_messaging_file_start_continuation_chips().run(&DEFAULT_CLI_APP_MESSAGING_COLD_POLICY, r)?,
-    "cli_app_messaging_file_chunk_step" : CliAppFileChunkStepRequest => |r| cli_app_messaging_file_chunk_step_chips().run(&DEFAULT_CLI_APP_MESSAGING_COLD_POLICY, r)?,
-    "cli_daemon_management_public_manifest" : CliDaemonPublicManifestRequest => |r| cli_daemon_management_public_manifest_chips().run(&DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY, r)?,
-    "cli_daemon_management_payload_compat" : CliDaemonPayloadCompatRequest => |r| cli_daemon_management_payload_compat_chips().run(&DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY, r)?,
-    "cli_daemon_management_native_probe" : CliDaemonNativeProbeRequest => |r| cli_daemon_management_native_probe_chips().run(&DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY, r)?,
-    "cli_daemon_management_readonly_preflight" : CliDaemonReadOnlyPreflightRequest => |r| cli_daemon_management_readonly_preflight_chips().run(&DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY, r)?,
     "android_session_remote_window_stream_start_preflight" : SessionValueRequest => |r| android_session_remote_window_stream_start_preflight_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?,
     "android_session_target_network_probe_failure_route" : SessionValueRequest => |r| android_session_target_network_probe_failure_route_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?,
     "android_session_session_http_transfer_eligibility" : SessionValueRequest => |r| android_session_session_http_transfer_eligibility_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?,
@@ -846,22 +752,6 @@ simple_dispatch! {
     "android_relay_store_token_lifecycle" : RelayValueRequest => |r| android_relay_store_token_lifecycle_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?,
     "android_relay_store_token_retention" : RelayValueRequest => |r| android_relay_store_token_retention_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?,
     "android_relay_store_daemon_directory" : RelayValueRequest => |r| android_relay_store_daemon_directory_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?,
-    "cli_terminal_session_local_command" : CliSessionLocalCommandRouteRequest => |r| cli_terminal_session_local_command_chips().run(&DEFAULT_CLI_TERMINAL_SESSION_COLD_POLICY, r)?,
-    "cli_terminal_session_connection_event" : CliSessionConnectionEventRequest => |r| cli_terminal_session_connection_event_chips().run(&DEFAULT_CLI_TERMINAL_SESSION_COLD_POLICY, r)?,
-    "cli_terminal_session_exit_synthesis" : CliSessionTerminalExitRequest => |r| cli_terminal_session_exit_synthesis_chips().run(&DEFAULT_CLI_TERMINAL_SESSION_COLD_POLICY, r)?,
-    "cli_terminal_session_stage_failure" : CliSessionStageFailureRequest => |r| cli_terminal_session_stage_failure_chips().run(&DEFAULT_CLI_TERMINAL_SESSION_COLD_POLICY, r)?,
-    "cli_mirror_effective_bounds" : CliMirrorEffectiveBoundsRequest => |r| cli_mirror_effective_bounds_chips().run(&DEFAULT_CLI_MIRROR_CONSUMER_COLD_POLICY, r)?,
-    "cli_mirror_visible_request" : CliMirrorVisibleRequestRequest => |r| cli_mirror_visible_request_chips().run(&DEFAULT_CLI_MIRROR_CONSUMER_COLD_POLICY, r)?,
-    "cli_mirror_head_epoch" : CliMirrorHeadEpochRequest => |r| cli_mirror_head_epoch_chips().run(&DEFAULT_CLI_MIRROR_CONSUMER_COLD_POLICY, r)?,
-    "cli_mirror_frame_rejection" : CliMirrorFrameRejectionRequest => |r| cli_mirror_frame_rejection_chips().run(&DEFAULT_CLI_MIRROR_CONSUMER_COLD_POLICY, r)?,
-    "cli_connection_target_response_settle" : CliTargetResponseRequest => |r| cli_connection_target_response_settle_chips().run(&DEFAULT_CLI_CONNECTION_COLD_POLICY, r)?,
-    "cli_connection_mux_ready_admission" : CliMuxReadyAdmissionRequest => |r| cli_connection_mux_ready_admission_chips().run(&DEFAULT_CLI_CONNECTION_COLD_POLICY, r)?,
-    "cli_connection_channel_opened_admission" : CliChannelOpenedAdmissionRequest => |r| cli_connection_channel_opened_admission_chips().run(&DEFAULT_CLI_CONNECTION_COLD_POLICY, r)?,
-    "cli_connection_mux_error_disposition" : CliMuxErrorDispositionRequest => |r| cli_connection_mux_error_disposition_chips().run(&DEFAULT_CLI_CONNECTION_COLD_POLICY, r)?,
-    "cli_sync_publish_entry_diff" : CliSyncPublishEntryDiffRequest => |r| cli_sync_publish_entry_diff_chips().run(&DEFAULT_CLI_SYNC_COLD_POLICY, r)?,
-    "cli_sync_pull_entry_disposition" : CliSyncPullEntryDispositionRequest => |r| cli_sync_pull_entry_disposition_chips().run(&DEFAULT_CLI_SYNC_COLD_POLICY, r)?,
-    "cli_sync_pull_prune" : CliSyncPullPruneRequest => |r| cli_sync_pull_prune_chips().run(&DEFAULT_CLI_SYNC_COLD_POLICY, r)?,
-    "cli_sync_os_scheduler_backend" : CliSyncOsSchedulerBackendRequest => |r| cli_sync_os_scheduler_backend_chips().run(&DEFAULT_CLI_SYNC_COLD_POLICY, r)?,
     "hub_best_route" : BestRouteRequest => |r| hub_best_route_chips().run(&DEFAULT_HUB_COLD_POLICY, r)?,
     "hub_storage_selection" : StorageSelectionRequest => |r| hub_storage_selection_chips().run(&DEFAULT_HUB_COLD_POLICY, r)?,
     "hub_clipboard_filter" : ClipboardFilterRequest => |r| hub_clipboard_filter_chips().run(&DEFAULT_HUB_COLD_POLICY, r)?,
@@ -1002,6 +892,10 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         return result;
     }
     match op {
+"generic_table_match" => {
+            let r: serde_json::Value = parse(req)?;
+            to_json(&policy_table::eval_table_match(&r)?)
+        }
 "policy_info" => {
             let p = active_network_policy();
             to_json(&json!({
