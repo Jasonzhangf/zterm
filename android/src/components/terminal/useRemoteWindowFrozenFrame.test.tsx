@@ -124,4 +124,106 @@ describe('useRemoteWindowFrozenFrame', () => {
     expect(drawImage).toHaveBeenCalled();
     second.result.current.buffer.clear(targetKey);
   });
+
+  it('never overwrites a crisp frozen frame with a preview thumbnail or tiny degraded video frame', () => {
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage,
+    } as unknown as CanvasRenderingContext2D);
+
+    const canvasRef = createRef<HTMLCanvasElement | null>();
+    const destination = document.createElement('canvas');
+    destination.width = 1080;
+    destination.height = 1920;
+    (canvasRef as { current: HTMLCanvasElement | null }).current = destination;
+
+    const video = document.createElement('video');
+    Object.defineProperties(video, {
+      readyState: { value: 4, configurable: true },
+      videoWidth: { value: 1080, configurable: true },
+      videoHeight: { value: 1920, configurable: true },
+    });
+    const videoRef = createRef<HTMLVideoElement | null>();
+    (videoRef as { current: HTMLVideoElement | null }).current = video;
+
+    const preview = document.createElement('canvas');
+    preview.width = 180;
+    preview.height = 220;
+    preview.setAttribute('data-preview-ready', '1');
+    const targetKey = 'app-window:crisp-guard-test';
+    const previewCanvasMap = new Map<string, HTMLCanvasElement>([[targetKey, preview]]);
+
+    const { result, rerender } = renderHook(
+      ({ decoded, streaming, frameSize }: { decoded: boolean; streaming: boolean; frameSize: { width: number; height: number } }) =>
+        useRemoteWindowFrozenFrame({
+          canvasRef,
+          previewCanvasMap,
+          videoRef,
+          targetKey,
+          frameSize,
+          cropped: false,
+          decoded,
+          streaming,
+        }),
+      { initialProps: { decoded: true, streaming: true, frameSize: { width: 1080, height: 1920 } } },
+    );
+
+    expect(result.current.buffer.getFrameSize(targetKey)).toEqual({ width: 1080, height: 1920 });
+
+    // Leaving streaming with video unready must NOT overwrite crisp frame with preview thumbnail.
+    Object.defineProperty(video, 'readyState', { value: 0, configurable: true });
+    rerender({ decoded: false, streaming: false, frameSize: { width: 1080, height: 1920 } });
+    act(() => {
+      expect(result.current.captureNow()).toBe(false);
+    });
+    expect(result.current.buffer.getFrameSize(targetKey)).toEqual({ width: 1080, height: 1920 });
+
+    // Tiny degraded decoded video frame (< 360px) must NOT overwrite crisp (>= 480px) frame.
+    Object.defineProperties(video, {
+      readyState: { value: 4, configurable: true },
+      videoWidth: { value: 240, configurable: true },
+      videoHeight: { value: 320, configurable: true },
+    });
+    rerender({ decoded: true, streaming: true, frameSize: { width: 240, height: 320 } });
+    act(() => {
+      expect(result.current.captureNow()).toBe(false);
+    });
+    expect(result.current.buffer.getFrameSize(targetKey)).toEqual({ width: 1080, height: 1920 });
+    result.current.buffer.clear(targetKey);
+  });
+
+  it('uses previewCanvas only as initial fallback when no frozen frame exists yet', () => {
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage,
+    } as unknown as CanvasRenderingContext2D);
+
+    const canvasRef = createRef<HTMLCanvasElement | null>();
+    (canvasRef as { current: HTMLCanvasElement | null }).current = document.createElement('canvas');
+
+    const preview = document.createElement('canvas');
+    preview.width = 180;
+    preview.height = 220;
+    preview.setAttribute('data-preview-ready', '1');
+    const targetKey = 'app-window:preview-initial-fallback-test';
+    const previewCanvasMap = new Map<string, HTMLCanvasElement>([[targetKey, preview]]);
+
+    const { result } = renderHook(() =>
+      useRemoteWindowFrozenFrame({
+        canvasRef,
+        previewCanvasMap,
+        targetKey,
+        frameSize: null,
+        cropped: false,
+        decoded: false,
+        streaming: false,
+      }),
+    );
+
+    act(() => {
+      expect(result.current.captureNow()).toBe(true);
+    });
+    expect(result.current.buffer.getFrameSize(targetKey)).toEqual({ width: 180, height: 220 });
+    result.current.buffer.clear(targetKey);
+  });
 });

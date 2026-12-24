@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { RemoteWindowVideoContent } from './RemoteWindowVideoContent';
-import { useRemoteWindowRuntimeStatus } from './RemoteWindowRuntimeStatusOverlays';
+import { RemoteWindowRuntimeStatusOverlays, useRemoteWindowRuntimeStatus } from './RemoteWindowRuntimeStatusOverlays';
 import {
   REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS,
   REMOTE_WINDOW_RECONNECT_COPY_TABLE,
@@ -357,9 +357,32 @@ describe('RemoteWindowVideoContent view owner', () => {
       rerender({ hasDecodedFrame: true, state: { ...lockedState, streamStatus: 'streaming' } as typeof lockedState });
       act(() => { vi.advanceTimersByTime(REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS); });
       expect(result.current.backgroundReconnectMessage).toBeNull();
+
+      // scheduleBackgroundReconnectMessage honors the same 4s grace timer and cancels on recovery.
+      rerender({ hasDecodedFrame: false, state: lockedState });
+      act(() => { result.current.scheduleBackgroundReconnectMessage('网络重连中…'); });
+      expect(result.current.backgroundReconnectMessage).toBeNull();
+      act(() => { vi.advanceTimersByTime(REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS - 1); });
+      expect(result.current.backgroundReconnectMessage).toBeNull();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(result.current.backgroundReconnectMessage).toBe('网络重连中…');
+      rerender({ hasDecodedFrame: true, state: { ...lockedState, streamStatus: 'streaming' } as typeof lockedState });
+      expect(result.current.backgroundReconnectMessage).toBeNull();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('suppresses duplicate corner reconnect badge when showReconnectingBadge is false', () => {
+    render(
+      <RemoteWindowRuntimeStatusOverlays
+        backgroundReconnectMessage="网络重连中…"
+        showReconnectingBadge={false}
+        networkPriorityPrompt={null}
+        onChooseNetworkPriority={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('remote-window-reconnecting-corner-badge')).toBeNull();
   });
 
   it('evaluates reconnect copy policy table exhaustively and honors table swaps', () => {

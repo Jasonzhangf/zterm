@@ -98,6 +98,8 @@ export function useRemoteWindowFrozenFrame({
   resolvedSourceCropRef.current = resolvedSourceCrop;
   const croppedRef = useRef(cropped);
   croppedRef.current = cropped;
+  const decodedRef = useRef(decoded);
+  decodedRef.current = decoded;
 
   const frameWidth = frameSize?.width ?? 0;
   const frameHeight = frameSize?.height ?? 0;
@@ -114,10 +116,12 @@ export function useRemoteWindowFrozenFrame({
           const video = videoRef?.current ?? null;
           const liveCanvas = sourceCanvasRefHolder.current?.current ?? null;
           const previewCanvas = previewCanvasMapRef.current?.get(targetKey) ?? null;
-          const destCanvas = canvasRef.current;
           const currentFrameSize = frameSizeRef.current;
           const currentCrop = resolvedSourceCropRef.current;
           const isCropped = croppedRef.current;
+          const isDecoded = decodedRef.current;
+          const existingSize = buffer.getFrameSize(targetKey);
+          const allowUnverifiedInitial = !existingSize;
           const usableVideo = Boolean(video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0);
           const usablePreview = Boolean(
             previewCanvas
@@ -126,18 +130,18 @@ export function useRemoteWindowFrozenFrame({
             && previewCanvas.hasAttribute('data-preview-ready'),
           );
           const usableLiveCanvas = Boolean(liveCanvas && liveCanvas.width > 0 && liveCanvas.height > 0);
-          const usableDestCanvas = Boolean(destCanvas && destCanvas.width > 0 && destCanvas.height > 0);
-          const captureFromVideo = usableVideo && (!isCropped || Boolean(currentCrop && currentCrop.sw > 0 && currentCrop.sh > 0));
+          const canCaptureLive = isDecoded || allowUnverifiedInitial;
+          const captureFromVideo = usableVideo && canCaptureLive && (!isCropped || Boolean(currentCrop && currentCrop.sw > 0 && currentCrop.sh > 0));
+          const captureFromLiveCanvas = !captureFromVideo && usableLiveCanvas && canCaptureLive;
+          const captureFromPreview = !captureFromVideo && !captureFromLiveCanvas && usablePreview && !existingSize;
           const mediaSource = captureFromVideo
             ? video
-            : usablePreview
-              ? previewCanvas
-              : usableLiveCanvas
-                ? liveCanvas
-                : usableDestCanvas
-                  ? destCanvas
-                  : null;
-          const previewCrop = !captureFromVideo && usablePreview && previewCanvas
+            : captureFromLiveCanvas
+              ? liveCanvas
+              : captureFromPreview
+                ? previewCanvas
+                : null;
+          const previewCrop = captureFromPreview && previewCanvas
             ? parsePreviewContentRect(previewCanvas)
             : null;
           const activeCrop = captureFromVideo ? currentCrop : previewCrop;
@@ -146,46 +150,49 @@ export function useRemoteWindowFrozenFrame({
             : (() => {
                 const sourceWidth = captureFromVideo
                   ? video!.videoWidth
-                  : usablePreview
-                    ? previewCanvas!.width
-                    : usableLiveCanvas
-                      ? liveCanvas!.width
-                      : (destCanvas?.width ?? 0);
+                  : captureFromLiveCanvas
+                    ? liveCanvas!.width
+                    : (previewCanvas?.width ?? 0);
                 const sourceHeight = captureFromVideo
                   ? video!.videoHeight
-                  : usablePreview
-                    ? previewCanvas!.height
-                    : usableLiveCanvas
-                      ? liveCanvas!.height
-                      : (destCanvas?.height ?? 0);
+                  : captureFromLiveCanvas
+                    ? liveCanvas!.height
+                    : (previewCanvas?.height ?? 0);
                 const destWidth = activeCrop && activeCrop.sw > 0
                   ? Math.max(1, Math.round(activeCrop.sw))
-                  : !captureFromVideo && (usablePreview || usableLiveCanvas || usableDestCanvas)
+                  : !captureFromVideo
                     ? sourceWidth
                     : (currentFrameSize?.width ?? sourceWidth);
                 const destHeight = activeCrop && activeCrop.sh > 0
                   ? Math.max(1, Math.round(activeCrop.sh))
-                  : !captureFromVideo && (usablePreview || usableLiveCanvas || usableDestCanvas)
+                  : !captureFromVideo
                     ? sourceHeight
                     : (currentFrameSize?.height ?? sourceHeight);
-                const ok = buffer.captureFromCanvas(
-                  targetKey,
-                  mediaSource,
-                  destWidth,
-                  destHeight,
-                  Date.now(),
-                  activeCrop,
-                );
-                ((ok)
-                  ? (() => {
-                      setCapturedKey((prev) => (prev === targetKey ? prev : targetKey));
-                      setPaintFailedKey((prev) => (prev === targetKey ? null : prev));
-                    })()
-                  : undefined);
-                return ok;
+                const existingIsCrisp = Boolean(existingSize && Math.max(existingSize.width, existingSize.height) >= 480);
+                const incomingIsTiny = Math.max(destWidth, destHeight) < 360;
+                const downgradeBlocked = existingIsCrisp && incomingIsTiny;
+                return (downgradeBlocked)
+                  ? false
+                  : (() => {
+                      const ok = buffer.captureFromCanvas(
+                        targetKey,
+                        mediaSource,
+                        destWidth,
+                        destHeight,
+                        Date.now(),
+                        activeCrop,
+                      );
+                      ((ok)
+                        ? (() => {
+                            setCapturedKey((prev) => (prev === targetKey ? prev : targetKey));
+                            setPaintFailedKey((prev) => (prev === targetKey ? null : prev));
+                          })()
+                        : undefined);
+                      return ok;
+                    })();
               })();
         })();
-  }, [buffer, canvasRef, targetKey, videoRef]);
+  }, [buffer, targetKey, videoRef]);
 
   useLayoutEffect(() => {
     return (!targetKey || decoded || !hasStoredFrame || !canvasRef.current)
