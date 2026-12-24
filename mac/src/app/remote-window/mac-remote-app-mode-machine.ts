@@ -95,10 +95,6 @@ export function createInitialMacAppStreamModeState(
   };
 }
 
-export function enabledMacAppStreamModeOperations(state: MacAppStreamModeState) {
-  return runMacAppStreamModeEnabledOpsChip(MAC_APP_STAGE_MODE_ENABLED_OPS_TABLE, state);
-}
-
 export function reduceMacAppStreamModeState(
   state: MacAppStreamModeState,
   action: MacAppStreamModeAction,

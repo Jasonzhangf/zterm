@@ -13,13 +13,6 @@ export const BRIDGE_AUTH_ERROR_SUBSTRING_TABLE = Object.freeze([
   'invalid token',
 ] as const);
 
-export function normalizeBridgeCloseCode(code?: number | string | null): number | null {
-  return evalNetworkWasm<{ code: number | string | null }, { code: number | null }>(
-    'route_auth_normalize_close_code',
-    { code: code ?? null },
-  ).code;
-}
-
 export function isBridgeAuthFailure(
   reason: string | null | undefined,
   code?: number | string | null,

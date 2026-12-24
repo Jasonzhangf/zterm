@@ -41,11 +41,6 @@ export const CLIENT_PLATFORM_LABEL_TABLE: Readonly<
   web: 'Web 客户端',
 };
 
-export function isDiagnosticIpLiteral(host: string): boolean {
-  const clean = host.replace(/^\[|\]$/g, '');
-  return /^\d{1,3}(\.\d{1,3}){3}$/.test(clean) || clean.includes(':');
-}
-
 export function parseDiagnosticHostname(rawUrl: string | null | undefined): string | null {
   const trimmed = (rawUrl ?? '').trim();
   const parse = (value: string): string | null => {
@@ -535,15 +530,6 @@ export interface NatHolePunchDiagnosisOutcome {
   readonly detail: string;
 }
 
-export function evaluateNatHolePunchDiagnosis(
-  input: NatHolePunchDiagnosisInput,
-): NatHolePunchDiagnosisOutcome {
-  return evalNetworkWasm<
-    { input: NatHolePunchDiagnosisInput },
-    NatHolePunchDiagnosisOutcome
-  >('diagnostics_nat_hole_punch_diagnosis', { input });
-}
-
 export interface MeasuredRouteCandidateInput {
   readonly id: string;
   readonly pathKind: string;
@@ -568,13 +554,4 @@ export interface MeasuredRouteScoredCandidate {
 export interface MeasuredRouteRankOutcome {
   readonly bestId?: string;
   readonly ranked: MeasuredRouteScoredCandidate[];
-}
-
-export function rankMeasuredRoutes(
-  candidates: readonly MeasuredRouteCandidateInput[],
-): MeasuredRouteRankOutcome {
-  return evalNetworkWasm<
-    { candidates: readonly MeasuredRouteCandidateInput[] },
-    MeasuredRouteRankOutcome
-  >('diagnostics_measured_route_rank', { candidates });
 }

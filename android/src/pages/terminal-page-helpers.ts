@@ -141,13 +141,6 @@ export function resolveTerminalSessionGroupSlotIds(options: {
   return { top, center, bottom };
 }
 
-export function terminalSessionGroupSlotIdsEqual(
-  left: TerminalSessionGroupSlotIds,
-  right: TerminalSessionGroupSlotIds,
-) {
-  return left.top === right.top && left.center === right.center && left.bottom === right.bottom;
-}
-
 export function resolveTerminalSessionGroupActiveSessionProjection(options: {
   slots: TerminalSessionGroupSlotIds;
   sessions: Session[];

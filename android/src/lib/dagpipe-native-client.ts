@@ -2,7 +2,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type {
   DagpipeCompileResult,
-  DagpipeInspectionResult,
   DagpipeResult,
 } from './dagpipe-types';
 
@@ -42,19 +41,6 @@ return parsed;
 })();
 }
 
-export async function inspectDagpipeNative(): Promise<DagpipeInspectionResult> {
-const parsed = JSON.parse((await DagpipeCore.inspectDagpipe()).json) as DagpipeInspectionResult;
-return (!parsed.ok) ? (() => {
-    throw new Error(`inspectDagpipe failed: ${parsed.error ?? 'unknown'}`);
-  })() : (async () => {
-return parsed;
-})();
-}
-
-export async function compileDagpipePhase0(): Promise<DagpipeCompileResult> {
-  return JSON.parse((await DagpipeCore.compilePhase0()).json) as DagpipeCompileResult;
-}
-
 export async function compileDagpipeAllPhases(): Promise<DagpipeCompileResult> {
   return JSON.parse(
     (await DagpipeCore.compileAllDagpipePhases()).json,
@@ -65,13 +51,6 @@ export async function runDagpipePhase2Relay(input: Record<string, unknown>): Pro
   return parseResult(
     'runPhase2Relay',
     (await DagpipeCore.runPhase2Relay({ inputJson: JSON.stringify(input) })).json,
-  );
-}
-
-export async function runDagpipePhase2DaemonConnection(input: Record<string, unknown>): Promise<DagpipeResult> {
-  return parseResult(
-    'runPhase2DaemonConnection',
-    (await DagpipeCore.runPhase2DaemonConnection({ inputJson: JSON.stringify(input) })).json,
   );
 }
 
@@ -110,13 +89,6 @@ export async function runDagpipePhase5ShellLifecycle(input: Record<string, unkno
   );
 }
 
-export async function runDagpipePhase5PreviewLattice(input: Record<string, unknown>): Promise<DagpipeResult> {
-  return parseResult(
-    'runPhase5PreviewLattice',
-    (await DagpipeCore.runPhase5PreviewLattice({ inputJson: JSON.stringify(input) })).json,
-  );
-}
-
 export async function runDagpipePhase6Composition(input: Record<string, unknown>): Promise<DagpipeResult> {
   return parseResult(
     'runPhase6Composition',
@@ -142,13 +114,6 @@ export async function runDagpipePhase6ConfigImport(input: Record<string, unknown
   return parseResult(
     'runPhase6ConfigImport',
     (await DagpipeCore.runPhase6ConfigImport({ inputJson: JSON.stringify(input) })).json,
-  );
-}
-
-export async function runDagpipePhase7Release(input: Record<string, unknown>): Promise<DagpipeResult> {
-  return parseResult(
-    'runPhase7Release',
-    (await DagpipeCore.runPhase7Release({ inputJson: JSON.stringify(input) })).json,
   );
 }
 

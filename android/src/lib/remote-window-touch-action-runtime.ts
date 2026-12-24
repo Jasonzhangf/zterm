@@ -19,9 +19,7 @@ import {
   emptyResult,
   isRemoteWindowInputSupportedTarget,
   mapMouseButton,
-  resolveRemoteWindowTouchScrollDeltaRuntime,
   resolveRemoteWindowTouchSurfacePointRuntime,
-  resolveRemoteWindowTouchWheelDeltaRuntime,
   withLocalEffect,
   withRemoteEvents,
   REMOTE_WINDOW_TOUCH_DRAG_HOLD_MS,
@@ -100,82 +98,6 @@ function buildClickAtPointEvents(options: {
 }): Array<RemoteWindowInputEventPayload['event']> {
   const clickEvent = buildRemoteWindowClickInputEventRuntime(options);
   return clickEvent ? [clickEvent] : [];
-}
-
-export function buildRemoteWindowTouchGestureSwipeEventRuntime(options: {
-  pointerId: number;
-  startClientX: number;
-  startClientY: number;
-  endClientX: number;
-  endClientY: number;
-  startTimeMs: number;
-  endTimeMs: number;
-  geometry: RemoteWindowTouchSurfaceGeometry;
-  scrollFraction?: number;
-  invertGestureDirection?: boolean;
-  deltaMode?: 'fraction' | 'proportional';
-}): RemoteWindowInputEventPayload['event'] | null {
-const startPoint = resolveRemoteWindowTouchSurfacePointRuntime(
-    options.geometry,
-    options.startClientX,
-    options.startClientY,
-  );
-const endPoint = resolveRemoteWindowTouchSurfacePointRuntime(
-    options.geometry,
-    options.endClientX,
-    options.endClientY,
-  );
-return (!startPoint || !endPoint) ? (() => {
-    return null;
-  })() : (() => {
-const rawDeltaX = options.endClientX - options.startClientX;
-const rawDeltaY = options.endClientY - options.startClientY;
-return (rawDeltaX === 0 && rawDeltaY === 0) ? (() => {
-    return null;
-  })() : (() => {
-const tuning = {
-    fraction: options.scrollFraction,
-    inverted: options.invertGestureDirection,
-  };
-const deltaX = options.deltaMode === 'proportional'
-    ? resolveRemoteWindowTouchWheelDeltaRuntime(
-        rawDeltaX,
-        options.geometry.surfaceRect.width,
-        options.geometry.sourceRect.width,
-        tuning,
-      )
-    : resolveRemoteWindowTouchScrollDeltaRuntime(rawDeltaX, options.geometry.sourceRect.width, tuning);
-const deltaY = options.deltaMode === 'proportional'
-    ? resolveRemoteWindowTouchWheelDeltaRuntime(
-        rawDeltaY,
-        options.geometry.surfaceRect.height,
-        options.geometry.sourceRect.height,
-        tuning,
-      )
-    : resolveRemoteWindowTouchScrollDeltaRuntime(rawDeltaY, options.geometry.sourceRect.height, tuning);
-const durationMs = Math.max(1, options.endTimeMs - options.startTimeMs);
-return {
-    kind: 'gesture',
-    gesture: 'swipe',
-    phase: 'end',
-    unit: 'pixel',
-    pointerId: options.pointerId,
-    startX: startPoint.x,
-    startY: startPoint.y,
-    x: endPoint.x,
-    y: endPoint.y,
-    startNormalizedX: startPoint.normalizedX,
-    startNormalizedY: startPoint.normalizedY,
-    normalizedX: endPoint.normalizedX,
-    normalizedY: endPoint.normalizedY,
-    deltaX,
-    deltaY,
-    durationMs,
-    velocityX: deltaX / durationMs,
-    velocityY: deltaY / durationMs,
-  };
-})();
-})();
 }
 
 export function resolveRemoteWindowTouchPointerDownRuntime(options: {
@@ -563,7 +485,6 @@ return withLocalEffect(
 return emptyResult(state, false);
 })();
 }
-
 
 export function resolveRemoteWindowTouchPointerCancelRuntime(options: {
   state: RemoteWindowTouchPointerState;

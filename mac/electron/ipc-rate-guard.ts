@@ -134,14 +134,6 @@ try {
 })();
 }
 
-export function registerRateGuardedIpc<TArgs extends unknown[], TResult>(
-  ipc: Pick<IpcMain, 'handle'>,
-  channel: string,
-  handler: (event: IpcMainInvokeEvent, ...args: TArgs) => TResult | Promise<TResult>,
-): void {
-  ipc.handle(channel, wrapRateGuardedIpcHandler(channel, handler));
-}
-
 export interface IpcEndpointRow {
   readonly channel: string;
   readonly schema?: ObjectParamSchema;

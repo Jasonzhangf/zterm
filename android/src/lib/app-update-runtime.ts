@@ -3,10 +3,10 @@ import {
   applyAppUpdateOtaEvent,
   createInitialAppUpdateOtaMemory,
   enabledAppUpdateOtaOperations,
+  type EnabledAppUpdateOtaOp,
   projectOtaButtonView,
   type AppUpdateOtaMemory,
   type AppUpdateOtaState,
-  type EnabledAppUpdateOtaOp,
   type OtaButtonView,
 } from '@zterm/shared';
 import type { BrowserStorageLike } from './browser-storage';
@@ -123,12 +123,6 @@ return applyAppUpdateOtaEvent(mem, { type: 'DOWNLOAD_START' }, ctx).memory;
 })();
 })();
 })();
-}
-
-export function getAndroidAppUpdateEnabledOps(
-  snapshot: Pick<AppUpdateRuntimeSnapshot, 'updateStage' | 'availableManifest' | 'checking' | 'installing'>,
-): EnabledAppUpdateOtaOp[] {
-  return enabledAppUpdateOtaOperations(foldAndroidAppUpdateOtaMemory(snapshot));
 }
 
 export function projectAndroidAppUpdateButtonView(
@@ -932,4 +926,10 @@ try {
 })();
 },
   };
+}
+
+export function getAndroidAppUpdateEnabledOps(
+  snapshot: Pick<AppUpdateRuntimeSnapshot, 'updateStage' | 'availableManifest' | 'checking' | 'installing'>,
+): EnabledAppUpdateOtaOp[] {
+  return enabledAppUpdateOtaOperations(foldAndroidAppUpdateOtaMemory(snapshot));
 }

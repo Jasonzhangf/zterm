@@ -53,10 +53,6 @@ const RETIRED_BUILT_IN_REMOTE_WINDOW_PHRASE_IDS = new Set([
   'rw-preset-explain-zh',
 ]);
 
-const BUILT_IN_REMOTE_WINDOW_SHORTCUT_IDS = new Set(
-  BUILT_IN_REMOTE_WINDOW_SHORTCUTS.map((action) => action.id),
-);
-
 export const REMOTE_WINDOW_KEYBOARD_TOKENS: RemoteWindowShortcutToken[] = [
   { label: 'Command', kind: 'modifier', modifier: 'metaKey' },
   { label: 'Option', kind: 'modifier', modifier: 'altKey' },
@@ -141,10 +137,6 @@ export function createDefaultRemoteWindowShortcutActions(): RemoteWindowShortcut
     ...action,
     ...(action.keyInput ? { keyInput: { ...action.keyInput } } : {}),
   }));
-}
-
-export function isBuiltInRemoteWindowShortcutAction(id: string): boolean {
-  return BUILT_IN_REMOTE_WINDOW_SHORTCUT_IDS.has(id);
 }
 
 export function sortRemoteWindowShortcutActions(

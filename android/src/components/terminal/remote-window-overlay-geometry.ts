@@ -5,11 +5,9 @@ import {
   isDesktopDisplayTarget,
   resolveAspectRect,
   resolveRemoteWindowSourceRect,
-  type EnabledViewportZoomPanOp,
   type RemoteWindowVerticalAlign,
 } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
-import { foldRemoteWindowViewportSnapshot } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowTouchPointerState } from '../../lib/remote-window-touch-action-runtime';
 import type {
   RemoteWindowStreamStartedOfferV2Payload,
@@ -22,22 +20,6 @@ import {
   REMOTE_WINDOW_FULLSCREEN_MIN_SCALE,
   type FloatingResizeAnchor,
 } from './remote-window-overlay-constants';
-
-export function getRemoteWindowViewportEnabledOps(options: {
-  displayMode: FullscreenDisplayMode;
-  viewport: FullscreenViewportState;
-  imeLiftPx?: number;
-  pipActive?: boolean;
-}): EnabledViewportZoomPanOp[] {
-  return foldRemoteWindowViewportSnapshot({
-    displayMode: options.displayMode,
-    scale: options.viewport.scale,
-    panX: options.viewport.panX,
-    panY: options.viewport.panY,
-    imeLiftPx: options.imeLiftPx,
-    pipActive: options.pipActive,
-  }).ops;
-}
 
 export interface FloatingOverlayOffset {
   x: number;
@@ -571,39 +553,6 @@ export function resolveRemoteWindowTargetResizeSize(options: {
         height: Math.round(height * scale),
       };
     })();
-}
-
-export function parseCssPx(value: string | null | undefined) {
-  const match = String(value || '').match(/-?\d+(?:\.\d+)?/u);
-  const parsed = match ? Number.parseFloat(match[0]) : Number.NaN;
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-export function resolveRemoteWindowFullscreenFillReferenceSize(options: {
-  overlay: HTMLElement | null;
-  toolbar: HTMLElement | null;
-  surface: HTMLElement | null;
-  fallbackSurfaceSize: SurfaceSize | null;
-}): SurfaceSize | null {
-  const overlayRect = options.overlay?.getBoundingClientRect();
-  const overlaySize = overlayRect && overlayRect.width > 0 && overlayRect.height > 0
-    ? (() => {
-      const computed = typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
-        ? window.getComputedStyle(options.overlay as HTMLElement)
-        : null;
-      const toolbarRect = options.toolbar?.getBoundingClientRect();
-      const toolbarHeight = toolbarRect && toolbarRect.height > 0 ? toolbarRect.height : 0;
-      const width = overlayRect.width - parseCssPx(computed?.paddingLeft) - parseCssPx(computed?.paddingRight);
-      const height = overlayRect.height - parseCssPx(computed?.paddingTop) - parseCssPx(computed?.paddingBottom) - toolbarHeight;
-      return width > 0 && height > 0 ? { width, height } : null;
-    })()
-    : null;
-  return overlaySize ?? (() => {
-    const surfaceRect = options.surface?.getBoundingClientRect();
-    return surfaceRect && surfaceRect.width > 0 && surfaceRect.height > 0
-      ? { width: surfaceRect.width, height: surfaceRect.height }
-      : options.fallbackSurfaceSize;
-  })();
 }
 
 export interface RemoteWindowGeometryLatchRow {

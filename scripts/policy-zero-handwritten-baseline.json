@@ -36,9 +36,9 @@
       "conditionalLoop": 0
     },
     "android/src/components/terminal/remote-window-overlay-geometry.ts": {
-      "total": 3,
+      "total": 1,
       "hiddenId": 0,
-      "hiddenIife": 3,
+      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/remote-window-overlay-helpers.ts": {
@@ -354,10 +354,10 @@
       "conditionalLoop": 1
     },
     "android/src/contexts/session-context-input-runtime.ts": {
-      "total": 19,
-      "hiddenId": 4,
-      "hiddenIife": 12,
-      "conditionalLoop": 3
+      "total": 14,
+      "hiddenId": 2,
+      "hiddenIife": 10,
+      "conditionalLoop": 2
     },
     "android/src/contexts/session-context-interaction-runtime.ts": {
       "total": 6,
@@ -768,9 +768,9 @@
       "conditionalLoop": 1
     },
     "android/src/lib/clipboard-hub-sync-client.ts": {
-      "total": 15,
+      "total": 13,
       "hiddenId": 2,
-      "hiddenIife": 12,
+      "hiddenIife": 10,
       "conditionalLoop": 1
     },
     "android/src/lib/composition-root/client-composition-root.ts": {
@@ -804,9 +804,9 @@
       "conditionalLoop": 0
     },
     "android/src/lib/dagpipe-native-client.ts": {
-      "total": 2,
+      "total": 1,
       "hiddenId": 0,
-      "hiddenIife": 2,
+      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "android/src/lib/file-hub-config-client.ts": {
@@ -996,9 +996,9 @@
       "conditionalLoop": 4
     },
     "android/src/lib/plugin-session-drawer/session-drawer-visibility.ts": {
-      "total": 18,
+      "total": 15,
       "hiddenId": 4,
-      "hiddenIife": 12,
+      "hiddenIife": 9,
       "conditionalLoop": 2
     },
     "android/src/lib/reconnect-host-fallback.ts": {
@@ -1104,9 +1104,9 @@
       "conditionalLoop": 0
     },
     "android/src/lib/remote-window-touch-action-runtime.ts": {
-      "total": 34,
+      "total": 32,
       "hiddenId": 0,
-      "hiddenIife": 34,
+      "hiddenIife": 32,
       "conditionalLoop": 0
     },
     "android/src/lib/remote-window-touch-action-types.ts": {
@@ -1146,9 +1146,9 @@
       "conditionalLoop": 4
     },
     "android/src/lib/runtime-debug.ts": {
-      "total": 31,
+      "total": 30,
       "hiddenId": 6,
-      "hiddenIife": 22,
+      "hiddenIife": 21,
       "conditionalLoop": 3
     },
     "android/src/lib/server-identity.ts": {
@@ -1206,9 +1206,9 @@
       "conditionalLoop": 2
     },
     "android/src/lib/session-picker.ts": {
-      "total": 13,
+      "total": 10,
       "hiddenId": 0,
-      "hiddenIife": 13,
+      "hiddenIife": 10,
       "conditionalLoop": 0
     },
     "android/src/lib/session-pull-state-helpers.ts": {
@@ -1314,9 +1314,9 @@
       "conditionalLoop": 0
     },
     "android/src/lib/terminal-channel-mux-runtime.ts": {
-      "total": 55,
+      "total": 54,
       "hiddenId": 20,
-      "hiddenIife": 28,
+      "hiddenIife": 27,
       "conditionalLoop": 7
     },
     "android/src/lib/terminal-follow-scroll-runtime.ts": {
@@ -1392,9 +1392,9 @@
       "conditionalLoop": 2
     },
     "android/src/lib/traversal-relay-client.ts": {
-      "total": 15,
+      "total": 9,
       "hiddenId": 0,
-      "hiddenIife": 15,
+      "hiddenIife": 9,
       "conditionalLoop": 0
     },
     "android/src/lib/traversal-relay-devices.ts": {
@@ -2261,12 +2261,6 @@
       "hiddenIife": 39,
       "conditionalLoop": 6
     },
-    "packages/cli/src/external-rtc-evidence.ts": {
-      "total": 6,
-      "hiddenId": 0,
-      "hiddenIife": 6,
-      "conditionalLoop": 0
-    },
     "packages/cli/src/fixture-entry.ts": {
       "total": 1,
       "hiddenId": 0,
@@ -2448,10 +2442,10 @@
       "conditionalLoop": 0
     },
     "packages/shared/src/connection/mux-framing.ts": {
-      "total": 16,
-      "hiddenId": 8,
+      "total": 13,
+      "hiddenId": 6,
       "hiddenIife": 4,
-      "conditionalLoop": 4
+      "conditionalLoop": 3
     },
     "packages/shared/src/connection/protocol.ts": {
       "total": 22,
@@ -2466,9 +2460,9 @@
       "conditionalLoop": 0
     },
     "packages/shared/src/connection/remote-window-protocol.ts": {
-      "total": 5,
+      "total": 3,
       "hiddenId": 0,
-      "hiddenIife": 5,
+      "hiddenIife": 3,
       "conditionalLoop": 0
     },
     "packages/shared/src/connection/remote-window-shared-group-probe.ts": {
@@ -2532,10 +2526,10 @@
       "conditionalLoop": 0
     },
     "packages/shared/src/diagnostics/network-diagnostics.ts": {
-      "total": 74,
-      "hiddenId": 51,
-      "hiddenIife": 8,
-      "conditionalLoop": 15
+      "total": 61,
+      "hiddenId": 42,
+      "hiddenIife": 7,
+      "conditionalLoop": 12
     },
     "packages/shared/src/domain/permission-checklist.ts": {
       "total": 3,
@@ -2706,9 +2700,9 @@
       "conditionalLoop": 4
     },
     "packages/shared/src/remote-window/remote-window-browser.ts": {
-      "total": 8,
+      "total": 4,
       "hiddenId": 0,
-      "hiddenIife": 8,
+      "hiddenIife": 4,
       "conditionalLoop": 0
     },
     "packages/shared/src/remote-window/remote-window-semantics.ts": {
@@ -2742,9 +2736,9 @@
       "conditionalLoop": 7
     },
     "packages/shared/src/remote-window/webrtc-diagnostics-table.ts": {
-      "total": 14,
+      "total": 13,
       "hiddenId": 6,
-      "hiddenIife": 5,
+      "hiddenIife": 4,
       "conditionalLoop": 3
     },
     "packages/shared/src/remote-window/zterm-network-wasm.ts": {
@@ -2754,10 +2748,10 @@
       "conditionalLoop": 0
     },
     "packages/shared/src/schedule/next-fire.ts": {
-      "total": 61,
-      "hiddenId": 25,
-      "hiddenIife": 25,
-      "conditionalLoop": 11
+      "total": 5,
+      "hiddenId": 0,
+      "hiddenIife": 5,
+      "conditionalLoop": 0
     },
     "packages/shared/src/shortcuts/terminal-shortcut-composer.ts": {
       "total": 31,
@@ -2850,9 +2844,9 @@
       "conditionalLoop": 2
     },
     "packages/shared/src/terminal/renderer.ts": {
-      "total": 46,
+      "total": 38,
       "hiddenId": 0,
-      "hiddenIife": 46,
+      "hiddenIife": 38,
       "conditionalLoop": 0
     },
     "packages/shared/src/terminal/visible-range.ts": {
@@ -2880,9 +2874,9 @@
       "conditionalLoop": 0
     },
     "packages/shared/src/workspace/synced-layout.ts": {
-      "total": 60,
+      "total": 59,
       "hiddenId": 4,
-      "hiddenIife": 54,
+      "hiddenIife": 53,
       "conditionalLoop": 2
     },
     "packages/shared/src/workspace/terminal-layout-profile.ts": {
@@ -3048,9 +3042,9 @@
       "conditionalLoop": 2
     },
     "mac/src/app/workspace/layout-sync-operator.ts": {
-      "total": 14,
+      "total": 11,
       "hiddenId": 0,
-      "hiddenIife": 14,
+      "hiddenIife": 11,
       "conditionalLoop": 0
     },
     "mac/src/app/workspace/mac-session-layout-persistence.ts": {
@@ -3078,9 +3072,9 @@
       "conditionalLoop": 0
     },
     "mac/src/app/workspace/workbench-model.ts": {
-      "total": 49,
+      "total": 47,
       "hiddenId": 10,
-      "hiddenIife": 34,
+      "hiddenIife": 32,
       "conditionalLoop": 5
     },
     "mac/src/app/workspace/workbench-profile.ts": {

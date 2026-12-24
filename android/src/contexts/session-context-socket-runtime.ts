@@ -201,10 +201,3 @@ export function cleanupSocket(options: {
   options.clearSessionPullState(options.sessionId);
   options.reconnectStore.clearStaleTransportProbe(options.sessionId);
 }
-
-export function clearReconnectRuntime(options: {
-  sessionId: string;
-  reconnectStore: SessionReconnectStore;
-}) {
-  options.reconnectStore.deleteRuntime(options.sessionId);
-}

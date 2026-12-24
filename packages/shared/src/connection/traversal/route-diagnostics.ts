@@ -1,13 +1,11 @@
 // @policy-pep: route diagnostics projection/formatting only; route choice comes from route-selector PDP.
 import type { RelayEndpointCandidate } from '../relay-directory';
-import { selectBestTraversalRoute } from './route-selector.ts';
 import type {
   TraversalPlanCandidate,
   TraversalResolvedPath,
-  TraversalRouteHealthRecord,
   TraversalRouteSelectionDiagnostic,
 } from './types';
-import type { TraversalRouteHealthCache, TraversalRouteHealthScope } from './route-health-cache';
+import type { TraversalRouteHealthCache } from './route-health-cache';
 
 export interface RouteDiagnosticsSummary {
   badge: string;
@@ -41,18 +39,6 @@ export const TRAVERSAL_ROUTE_DIAGNOSTIC_LABEL_TABLE: Readonly<Record<TraversalRe
     ipv4: 'IPv4',
     'rtc-relay': 'Relay RTC',
   });
-
-function formatRouteLabel(path: TraversalResolvedPath) {
-  return TRAVERSAL_ROUTE_DIAGNOSTIC_LABEL_TABLE[path];
-}
-
-function formatAgeLabel(updatedAt: number) {
-  const minutes = Math.floor(Math.max(0, Date.now() - updatedAt) / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
-}
 
 const buildWsCandidate = (
   path: Exclude<TraversalResolvedPath, 'rtc-direct' | 'rtc-relay'>,
@@ -100,69 +86,3 @@ export const ENDPOINT_CANDIDATE_PROJECTION_TABLE: Readonly<
   ipv6: buildWsCandidate('ipv6'),
   ipv4: buildWsCandidate('ipv4'),
 });
-
-function buildTraversalRouteCandidates(endpointCandidates: RelayEndpointCandidate[]): TraversalPlanCandidate[] {
-  const seen = new Set<string>();
-  const candidates: TraversalPlanCandidate[] = [];
-
-  for (const endpoint of endpointCandidates) {
-    const id = asString(endpoint.id) || `${endpoint.kind}:${endpoint.host || endpoint.wsUrl || endpoint.relayHostId || 'route'}`;
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    if (Object.prototype.hasOwnProperty.call(ENDPOINT_CANDIDATE_PROJECTION_TABLE, endpoint.kind)) {
-      candidates.push(ENDPOINT_CANDIDATE_PROJECTION_TABLE[endpoint.kind](id, endpoint));
-    }
-  }
-
-  return candidates;
-}
-
-function pickNewestRecord(records: TraversalRouteHealthRecord[], status: TraversalRouteHealthRecord['status']) {
-  return records
-    .filter((record) => record.status === status)
-    .sort((left, right) => right.updatedAt - left.updatedAt || left.key.localeCompare(right.key))[0] || null;
-}
-
-export function buildRouteDiagnosticsSummary(options: BuildRouteDiagnosticsOptions): RouteDiagnosticsSummary | null {
-  const candidates = buildTraversalRouteCandidates(options.endpointCandidates || []);
-  if (candidates.length === 0) {
-    return null;
-  }
-
-  const scope: TraversalRouteHealthScope = {
-    accountId: options.accountId,
-    daemonHostId: options.daemonHostId,
-  };
-  const healthCache = options.routeHealthCache;
-  const selection = selectBestTraversalRoute({
-    candidates,
-    healthCache,
-    scope,
-    traversalPathPriority: options.traversalPathPriority,
-  });
-  const records = healthCache?.list(scope) || [];
-  const selected = selection.selected;
-  const selectedDiagnostic = selection.diagnostics.find((item) =>
-    item.candidateId === selected?.id
-    && item.path === selected?.path
-    && item.endpoint === selected?.endpoint,
-  ) || null;
-  const selectedHealth = selectedDiagnostic?.health || null;
-  const latestSuccess = pickNewestRecord(records, 'success');
-  const latestFailure = pickNewestRecord(records, 'failure') || pickNewestRecord(records, 'auth-failure');
-
-  return {
-    badge: selected ? `Route ${formatRouteLabel(selected.path)}` : 'Route unknown',
-    selectedPath: selected?.path || null,
-    selectedCandidateId: selected?.id,
-    selectedEndpoint: selected?.endpoint,
-    selectedRttLabel: selectedHealth?.status === 'success' && typeof selectedHealth.rttMs === 'number'
-      ? `${selectedHealth.rttMs}ms`
-      : undefined,
-    lastSuccessLabel: latestSuccess ? formatAgeLabel(latestSuccess.updatedAt) : undefined,
-    lastErrorLabel: latestFailure
-      ? `${latestFailure.error || 'route failed'} · ${formatAgeLabel(latestFailure.updatedAt)}`
-      : undefined,
-    attempts: selection.diagnostics,
-  };
-}

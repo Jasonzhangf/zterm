@@ -23,17 +23,6 @@ const FOLLOW_SCROLL_PHASE_TO_FSM_STATE: Readonly<Record<TerminalFollowScrollPhas
   reading: 'USER_READING',
 };
 
-export function getTerminalFollowScrollEnabledOps(
-  state: Pick<TerminalFollowScrollState, 'phase'>,
-): EnabledTerminalFollowScrollOp[] {
-  return enabledTerminalFollowScrollOperations({
-    state: FOLLOW_SCROLL_PHASE_TO_FSM_STATE[state.phase],
-    renderBottomIndex: 0,
-    totalLines: 0,
-    enteredStateAtMs: 0,
-  });
-}
-
 interface TerminalFollowScrollBaseState {
   lastSettledScrollTop: number;
   hasSettledFollowFrame: boolean;
@@ -590,4 +579,15 @@ export function cancelTerminalFollowScrollRuntime(
       { type: 'clear-layout-settling' },
     ],
   };
+}
+
+export function getTerminalFollowScrollEnabledOps(
+  state: Pick<TerminalFollowScrollState, 'phase'>,
+): EnabledTerminalFollowScrollOp[] {
+  return enabledTerminalFollowScrollOperations({
+    state: FOLLOW_SCROLL_PHASE_TO_FSM_STATE[state.phase],
+    renderBottomIndex: 0,
+    totalLines: 0,
+    enteredStateAtMs: 0,
+  });
 }

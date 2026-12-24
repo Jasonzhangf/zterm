@@ -28,10 +28,6 @@ export function okNodeResult<O>(value: O): NodeResult<O, never> {
   return { ok: true, value };
 }
 
-export function errorNodeResult<E>(error: E): NodeResult<never, E> {
-  return { ok: false, error };
-}
-
 export type NodeLifecycleState = 'created' | 'running' | 'stopping' | 'stopped';
 
 export interface NodeIdentity {

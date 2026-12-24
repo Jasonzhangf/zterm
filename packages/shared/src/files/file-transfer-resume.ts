@@ -176,12 +176,6 @@ export function foldFileTransferRowMemory(input: {
   return TRANSFER_ROW_STATUS_FOLD_TABLE[input.status](mem, input.error);
 }
 
-export function getResumableTransferEnabledOps(
-  item: Pick<ResumableTransferItem, 'id' | 'direction' | 'totalBytes' | 'status'>,
-): EnabledFileTransferOp[] {
-  return enabledFileTransferOperations(foldFileTransferRowMemory(item));
-}
-
 export function projectTransferRowView(input: {
   id: string;
   direction: 'upload' | 'download';
@@ -417,4 +411,10 @@ return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
 export function truncateTransferName(name: string, max: number): string {
   return name.length <= max ? name : `${name.slice(0, max - 2)}…`;
+}
+
+export function getResumableTransferEnabledOps(
+  item: Pick<ResumableTransferItem, 'id' | 'direction' | 'totalBytes' | 'status'>,
+): EnabledFileTransferOp[] {
+  return enabledFileTransferOperations(foldFileTransferRowMemory(item));
 }

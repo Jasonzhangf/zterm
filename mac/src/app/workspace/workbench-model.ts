@@ -724,61 +724,6 @@ return withWorkspaceProjection(
 }
 }
 }
-function buildBalancedRowSplitTree(
-  leaves: SplitTreeNode<MacWorkbenchTab>[],
-): SplitTreeNode<MacWorkbenchTab> {
-if ((leaves.length === 1)) {
-    return leaves[0]!;
-  } else {
-const [first, ...rest] = leaves;
-return {
-    id: createId('split'),
-    type: 'split',
-    direction: 'row',
-    ratio: 1 / leaves.length,
-    first: first!,
-    second: buildBalancedRowSplitTree(rest),
-  };
-}
-}
-function buildTwoRowNColGridTree(
-  leaves: SplitTreeNode<MacWorkbenchTab>[],
-): SplitTreeNode<MacWorkbenchTab> {
-return (leaves.length <= 1) ? (() => {
-    return leaves[0]!;
-  })() : (leaves.length <= 2) ? (() => {
-    return buildBalancedRowSplitTree(leaves);
-  })() : (() => {
-const cols = Math.ceil(leaves.length / 2);
-const topRow = buildBalancedRowSplitTree(leaves.slice(0, cols));
-const bottomRow = buildBalancedRowSplitTree(leaves.slice(cols));
-return {
-    id: createId('split'),
-    type: 'split',
-    direction: 'column',
-    ratio: 0.5,
-    first: topRow,
-    second: bottomRow,
-  };
-})();
-}
-function replacePaneLeafInSplitTree(
-  node: SplitTreeNode<MacWorkbenchTab>,
-  targetPaneId: string,
-  replacement: SplitTreeNode<MacWorkbenchTab>,
-): SplitTreeNode<MacWorkbenchTab> {
-if ((node.type === 'leaf')) {
-    return node.pane.id === targetPaneId ? replacement : node;
-  } else {
-const nextFirst = replacePaneLeafInSplitTree(node.first, targetPaneId, replacement);
-const nextSecond = replacePaneLeafInSplitTree(node.second, targetPaneId, replacement);
-if ((nextFirst === node.first && nextSecond === node.second)) {
-    return node;
-  } else {
-return { ...node, first: nextFirst, second: nextSecond };
-}
-}
-}
 export function syncRemoteTiledPanels(
   state: MacWorkbenchState,
   sourcePaneId: string,
@@ -1867,16 +1812,6 @@ export function listWorkbenchRemoteStreamScopes(state: MacWorkbenchState, hosts:
     }
   }
   return scopes;
-}
-export function cloneWorkbenchState(state: MacWorkbenchState): MacWorkbenchState {
-  return {
-    ...state,
-    workspace: cloneWorkspaceState(state.workspace),
-    paneTreeRoot: state.paneTreeRoot
-      ? JSON.parse(JSON.stringify(state.paneTreeRoot)) as SplitTreeNode<MacWorkbenchTab>
-      : undefined,
-    pendingSessionReplacement: state.pendingSessionReplacement ? { ...state.pendingSessionReplacement } : undefined,
-  };
 }
 function endpointServerId(target: EditableHost) {
   return `${target.bridgeHost.trim()}:${Math.max(1, Math.floor(target.bridgePort || DEFAULT_BRIDGE_PORT))}`;

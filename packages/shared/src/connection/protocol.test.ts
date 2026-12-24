@@ -31,7 +31,7 @@ import {
   buildTerminalMuxReady,
   buildTerminalMuxServerChannelMessage,
   buildTerminalMuxServerTargetMessage,
-} from './testing/mux-frames';
+} from '../../test-support/mux-frames';
 
 describe('target image upload envelopes', () => {
   const messages = [

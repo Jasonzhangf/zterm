@@ -74,15 +74,6 @@ export const OUTBOUND_MESSAGE_LAYER_RULE_TABLE: ReadonlyArray<{
   { layer: 'operation', matches: (msgType) => OPERATION_MESSAGE_TYPES.has(msgType) },
 ]);
 
-export function classifyOutboundMessageLayer(msgType: string): ZTermMessageLayer {
-  for (const rule of OUTBOUND_MESSAGE_LAYER_RULE_TABLE) {
-    for (let __policyOnce1 = (rule.matches(msgType)) ? 1 : 0; __policyOnce1-- > 0;) {
-      return rule.layer;
-    }
-  }
-  return 'tui';
-}
-
 export interface MuxChannelOpenInput {
   channelId: string;
   sessionName: string;

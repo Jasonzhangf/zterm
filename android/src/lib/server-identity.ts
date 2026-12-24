@@ -1,6 +1,5 @@
 // @policy-table
 import { extractNormalizedEndpointHost } from '@zterm/shared';
-import { getServerColorToneByKey, type ServerColorTone } from './server-color';
 
 export type ServerIdentityInput = {
   bridgeHost?: string | null;
@@ -142,8 +141,4 @@ return {
     label: resolveServerDisplayName(input),
   };
 })();
-}
-
-export function getServerIdentityTone(input: ServerIdentityInput): ServerColorTone {
-  return getServerColorToneByKey(resolveServerIdentityKey(input));
 }

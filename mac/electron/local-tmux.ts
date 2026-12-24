@@ -105,14 +105,6 @@ function updateHash(hash: number, value: number) {
   return Math.imul(next, 16777619) >>> 0;
 }
 
-function updateHashWithString(hash: number, value: string) {
-  let next = hash;
-  for (const char of value) {
-    next = updateHash(next, char.codePointAt(0) || 0);
-  }
-  return next;
-}
-
 function rowsEqual(
   left: Array<{ char: number; fg: number; bg: number; flags: number; width: number }>,
   right: Array<{ char: number; fg: number; bg: number; flags: number; width: number }>,
@@ -387,7 +379,6 @@ function wrapAnsiLineToCellSegments(line: string, cols: number, cursorCol?: numb
 
   return { segments, cursorSegmentIndex, cursorSegmentCol };
 }
-
 
 function resolveTmuxSocketArgs(): string[] {
   // Delegates socket-path truth to the shared resolver (see

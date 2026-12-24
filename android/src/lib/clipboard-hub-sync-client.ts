@@ -17,10 +17,6 @@ export function recordAppliedFromHubHash(hash: string): void {
   lastAppliedFromHubHash = hash.trim();
 }
 
-export function readAppliedFromHubHash(): string {
-  return lastAppliedFromHubHash;
-}
-
 export function recordSyncedToHubHash(hash: string): void {
   lastSyncedToHubHash = hash.trim();
 }
@@ -116,28 +112,6 @@ return (!response.ok) ? (() => {
     throw new Error(`clipboard hub publish failed: HTTP ${response.status}`);
   })() : (async () => {
 recordSyncedToHubHash(contentHash);
-const data = (await response.json()) as { ok?: unknown; items?: unknown };
-return Array.isArray(data?.items) ? (data.items as ClipboardHistoryItem[]) : [];
-})();
-})();
-}
-
-export async function deleteClipboardHubItem(
-  host: Host,
-  entryId: string,
-): Promise<ClipboardHistoryItem[]> {
-const baseUrl = resolveClipboardHubBaseUrl(host);
-return (!baseUrl || typeof fetch !== 'function') ? (() => { return []; })() : (async () => {
-const response = await fetch(
-    `${baseUrl}/v1/clipboard-hub/items/${encodeURIComponent(entryId)}`,
-    {
-      method: 'DELETE',
-      headers: buildAuthHeaders(host),
-    },
-  );
-return (!response.ok) ? (() => {
-    throw new Error(`clipboard hub delete failed: HTTP ${response.status}`);
-  })() : (async () => {
 const data = (await response.json()) as { ok?: unknown; items?: unknown };
 return Array.isArray(data?.items) ? (data.items as ClipboardHistoryItem[]) : [];
 })();

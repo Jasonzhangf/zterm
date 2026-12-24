@@ -37,12 +37,6 @@ interface FloatingAspectSourceRule {
   readonly pick: (input: FloatingAspectInput) => { width: number; height: number };
 }
 
-export function formatAspectRatioLabel(width: number, height: number, aspectRatio: number): string {
-  return evalNetworkWasm<{ input: { width: number; height: number; aspectRatio: number } }, string>(
-    'mac_mac_floating_format_label', { input: { width, height, aspectRatio } },
-  );
-}
-
 export function resolveFloatingContentAspect(input: FloatingAspectInput): FloatingAspectResolution {
   return evalNetworkWasm<{ input: FloatingAspectInput }, FloatingAspectResolution>(
     'mac_mac_floating_aspect_resolve', { input },

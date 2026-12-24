@@ -10,11 +10,6 @@ export interface ServerColorTone {
   lightCardBorder: string;
 }
 
-export function getServerColorTone(target: { bridgeHost: string; bridgePort: number }): ServerColorTone {
-  const key = `${target.bridgeHost.trim()}:${target.bridgePort}`;
-  return getServerColorToneByKey(key);
-}
-
 export function getServerColorToneByKey(key: string): ServerColorTone {
   return {
     key,

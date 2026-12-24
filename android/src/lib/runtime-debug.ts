@@ -105,19 +105,6 @@ export function isRuntimeDebugEnabled() {
   return safeReadStorageFlag();
 }
 
-export function runtimeDebugForce(scope: string, payload?: unknown) {
-return (typeof process === 'undefined' || !process.env.VITEST) ? (() => { return; })() : (() => {
-const now = Date.now();
-const timestamp = new Date(now).toISOString();
-enqueueRuntimeDebugEntry({
-    seq: ++runtimeDebugSequence,
-    ts: timestamp,
-    scope,
-    payload: payload === undefined ? undefined : normalizePayload(payload),
-  });
-})();
-}
-
 function shouldMirrorRuntimeDebugToConsole() {
 return (runtimeDebugConsoleEnabledCache !== null) ? (() => { return runtimeDebugConsoleEnabledCache; })() : (typeof window === 'undefined') ? (() => { return false; })() : (() => {
 runtimeDebugConsoleEnabledCache = RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE.consoleFlag.read();

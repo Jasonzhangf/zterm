@@ -70,10 +70,6 @@ return session.state === 'connected' ? '已连接' : '未连接';
 })();
 }
 
-export function formatTerminalBackendSuffix(backend?: Session['terminalBackend']) {
-  return backend === 'herdr' ? ' (herdr)' : '';
-}
-
 export interface TerminalQuickBarCapabilityProjection {
   fileTransferSupported: boolean;
   imagePasteSupported: boolean;

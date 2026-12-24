@@ -450,37 +450,6 @@ export interface RemoteWindowNetStatsProjection {
   resLabel: string;
 }
 
-export function formatRemoteWindowNetStats(info?: {
-  frameSize?: { width: number; height: number } | null;
-  fps?: number | null;
-  uplinkBps?: number | null;
-  downlinkBps?: number | null;
-  sample?: {
-    rttMs?: number | null;
-    receivedPacketLossRatio?: number | null;
-    availableOutgoingBitrateBps?: number | null;
-  } | null;
-} | null): RemoteWindowNetStatsProjection {
-  const downMbps = info?.downlinkBps != null ? (info.downlinkBps / 1_000_000).toFixed(2) : null;
-  const upBps = info?.uplinkBps ?? info?.sample?.availableOutgoingBitrateBps ?? null;
-  const upKbps = upBps != null ? (upBps / 1_000).toFixed(1) : null;
-  const rtt = info?.sample?.rttMs != null ? Math.round(info.sample.rttMs) : null;
-  const lossPct = info?.sample?.receivedPacketLossRatio != null
-    ? (info.sample.receivedPacketLossRatio * 100).toFixed(2)
-    : '0.00';
-  const fps = info?.fps != null ? Math.round(info.fps) : null;
-  const res = info?.frameSize ? `${info.frameSize.width}×${info.frameSize.height}` : '--';
-  return {
-    pillLabel: rtt != null || downMbps != null ? `📶 ${rtt ?? '--'}ms · ${downMbps ?? '--'}M` : '📶 网络',
-    downlinkLabel: downMbps != null ? `${downMbps} Mbps` : '--',
-    uplinkLabel: upKbps != null ? `${upKbps} kbps` : '--',
-    lossLabel: `${lossPct}%`,
-    rttLabel: rtt != null ? `${rtt} ms` : '--',
-    fpsLabel: fps != null ? `${fps} fps` : '--',
-    resLabel: res,
-  };
-}
-
 export function resolveRemoteWindowBottomOcclusionPx(options: {
   quickBarExpanded: boolean;
   inputDockExpanded: boolean;

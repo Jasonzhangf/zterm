@@ -266,14 +266,6 @@ export function resolveSplitTreePaneNumbers<TTab extends SplitTreeTab>(
   return ids.map((paneId, index) => ({ paneId, index: index + 1 }));
 }
 
-export function findSplitTreePaneIndex<TTab extends SplitTreeTab>(
-  workspace: SplitTreeWorkspace<TTab>,
-  paneId: string,
-): number {
-  const ids = listSplitTreePaneIds(workspace.tree);
-  return ids.indexOf(paneId) + 1;
-}
-
 /**
  * Derive a split tree from a flat ordered pane list. Used to migrate the
  * legacy `kind:'row' + paneIds` records into the recursive split tree truth

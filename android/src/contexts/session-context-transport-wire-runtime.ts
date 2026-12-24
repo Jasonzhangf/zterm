@@ -1,22 +1,6 @@
 import type { Host, HostConfigMessage } from '../lib/types';
 import { buildHostConfigMessage } from './session-wire-helpers';
 
-export function buildSessionOpenPayload(options: {
-  host: Host;
-  resolvedSessionName: string;
-  sessionId: string;
-  openRequestId: string;
-  geometry?: { cols?: number | null; rows?: number | null; widthMode?: 'adaptive-phone' | 'mirror-fixed' } | null;
-}): HostConfigMessage {
-  return buildHostConfigMessage(
-    options.host,
-    options.resolvedSessionName,
-    options.openRequestId,
-    undefined,
-    options.geometry,
-  );
-}
-
 export function buildSessionResizePayload(options: {
   cols?: number | null;
   rows?: number | null;

@@ -845,21 +845,6 @@ return {
 })();
 }
 
-export function degradeRemoteWindowStream(
-  state: RemoteWindowOverlayState,
-  streamId: string,
-  error: unknown,
-): RemoteWindowOverlayState {
-if ((state.phase !== 'targetLocked' || state.streamId !== streamId)) {
-    return state;
-  } else {
-return {
-    ...state,
-    streamDegradedMessage: error instanceof Error ? error.message : String(error),
-  };
-}
-}
-
 export function commitRemoteWindowStreamHandoff(
   state: RemoteWindowOverlayState,
   handoff: RemoteWindowStreamHandoffState,

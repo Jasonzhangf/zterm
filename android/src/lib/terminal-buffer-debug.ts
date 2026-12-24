@@ -8,10 +8,7 @@ import type {
   TerminalCell,
   TerminalCursorState,
   TerminalGapRange,
-  TerminalIndexedLine,
-  WireIndexedLine,
 } from './types';
-import { normalizeWireLines } from './terminal-buffer';
 
 function summarizeCursor(cursor: TerminalCursorState | null | undefined) {
 return (!cursor) ? (() => {
@@ -88,10 +85,5 @@ export function summarizeRenderBufferForDebug(buffer: SessionRenderBufferSnapsho
     cursor: summarizeCursor(buffer.cursor),
     lines: summarizeTextWindow(buffer.lines, buffer.startIndex),
   };
-}
-
-export function summarizeWireIndexedLinesForDebug(lines: WireIndexedLine[] | TerminalIndexedLine[], cols: number) {
-  const normalized = normalizeWireLines(lines as WireIndexedLine[], cols);
-  return summarizeIndexedLinesForDebug(normalized);
 }
 

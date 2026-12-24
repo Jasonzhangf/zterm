@@ -36,7 +36,6 @@ let wasmExports: TerminalWasmExports | undefined;
 let wasmInstantiationCount = 0;
 let wasmImportCount = -1;
 let wasmCallCount = 0;
-let wasmLastOp: string | null = null;
 
 function decodeBase64(b64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(b64);
@@ -70,17 +69,6 @@ return exports;
 })();
 }
 
-export function getTerminalChipsWasmDiagnostics(): TerminalChipsWasmDiagnostics {
-  const exports = ensureExports();
-  return {
-    abiVersion: exports.abi_version(),
-    instantiationCount: wasmInstantiationCount,
-    importCount: wasmImportCount,
-    callCount: wasmCallCount,
-    lastOp: wasmLastOp,
-  };
-}
-
 export function evalTerminalWasm<TReq, TRes>(op: string, req: TReq): TRes {
   const exports = ensureExports();
   const opBytes = textEncoder.encode(op);
@@ -97,7 +85,6 @@ export function evalTerminalWasm<TReq, TRes>(op: string, req: TReq): TRes {
     const resLen = exports.result_len();
     const outText = textDecoder.decode(new Uint8Array(exports.memory.buffer, resPtr, resLen));
     wasmCallCount += 1;
-    wasmLastOp = op;
     ((status !== 0) ? (() => {
       throw new Error(`ZTERM_TERMINAL_WASM_ERROR(${op}): ${outText}`);
     })() : undefined);

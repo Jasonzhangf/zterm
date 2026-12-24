@@ -35,7 +35,3 @@ export function setTwoFingerWheelDebugSnapshot(
 ): void {
   snapshot = next;
 }
-
-export function resetTwoFingerWheelDebugSnapshot(): void {
-  snapshot = { ...EMPTY_SNAPSHOT };
-}

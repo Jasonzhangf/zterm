@@ -281,33 +281,3 @@ export function materializeMultiPaneBatchInWorkbench(
     };
   })();
 }
-
-export function resolveCloudLayoutHostKey(group: SyncedWindowGroup): string {
-  const items = Array.isArray(group.items) ? group.items : [];
-  const primary = items.find((item) => item.id === group.primaryItemId) ?? items[0];
-  const host = primary?.host;
-  const key = host?.daemonHostId?.trim()
-    || host?.deviceId?.trim()
-    || host?.hostname?.trim().toLowerCase()
-    || '';
-  return key ? `host:${key}` : `unscoped:${group.id}`;
-}
-
-export function dedupeCloudLayoutsPerHost(cloudLayouts: readonly SyncedWindowGroup[]): SyncedWindowGroup[] {
-  const byHostKey = new Map<string, SyncedWindowGroup>();
-  for (const group of cloudLayouts) {
-    const hostKey = resolveCloudLayoutHostKey(group);
-    const existing = byHostKey.get(hostKey);
-    const existingTime = existing
-      ? (typeof existing.updatedAt === 'number' ? existing.updatedAt : Date.parse(String(existing.updatedAt || '')) || 0)
-      : 0;
-    const nextTime = typeof group.updatedAt === 'number' ? group.updatedAt : Date.parse(String(group.updatedAt || '')) || 0;
-    const existingVer = existing ? Number(existing.version) || 0 : 0;
-    const nextVer = Number(group.version) || 0;
-    const shouldReplace = !existing
-      || nextTime > existingTime
-      || (nextTime === existingTime && nextVer > existingVer);
-    shouldReplace ? byHostKey.set(hostKey, group) : undefined;
-  }
-  return Array.from(byHostKey.values());
-}

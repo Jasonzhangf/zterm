@@ -38,3 +38,11 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - No OTA/package/signing action; no feature work.
 - Performance profiling / 5-run alternating A/B benchmarking remains pending for W3.
 - Next target: move test-only helpers out of production roots, delete remaining zero-caller modules and old UI shells, then consolidate platform wrappers (W2) and hot-path Rust/WASM ownership (W3).
+
+## Slice 2 — Zero-reference function/component cleanup
+
+- Added W1 slice 2 on top of the first commit: removed 100+ top-level functions/classes with zero references across all repository TS/TSX/JS code (including tests), including the unrendered `PaneColumnGrid` component and its barrel export, dead diagnostics helpers, dead schedule next-fire helpers, dead remote-window geometry/session helpers, and dead Android helper wrappers.
+- Cascading cleanup removed now-unused imports, local helpers, and dead constants reported by strict `tsc` unused checks (`mac`, `android`, `shared`, `cli` all clean).
+- Kept live FSM `enabled*Operations` production wrappers where the tabular architecture truth gate requires an active production caller.
+- Net production diff for slice 2: 61 files changed, +83 / -2,061 lines (net **-1,978 lines**; slice 1 + slice 2 cumulative net **-3,117 production lines**).
+- Re-verified after slice 2: shared 744/744, Mac 484/484, CLI 400/401 (1 skipped), Android 4180/4186 (6 skipped); Mac/Android/CLI `tsc --noEmit` pass.

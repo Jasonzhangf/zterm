@@ -1,7 +1,6 @@
 // @policy-table
 import type { CSSProperties } from 'react';
 
-
 import { evalNetworkWasm } from '@zterm/shared';
 
 interface WasmMacChip<TTable, TInput, TOutput> {
@@ -102,13 +101,6 @@ export interface MacPaneMicroHeaderProjection {
   readonly extraTabCount: number;
   readonly collapseInnerTabStrip: boolean;
   readonly canOpenDualSwitcher: boolean;
-}
-
-function clipText(raw: string, maxChars: number): string {
-  const trimmed = raw.trim();
-  return trimmed.length <= maxChars
-    ? trimmed
-    : `${trimmed.slice(0, Math.max(4, maxChars - 1))}…`;
 }
 
 export const MAC_PANE_MICRO_HEADER_PROJECTION_CHIPS: WasmMacChip<

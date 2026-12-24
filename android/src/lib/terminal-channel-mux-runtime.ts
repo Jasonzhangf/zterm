@@ -3,8 +3,8 @@ import {
   applyClientTransportMuxEvent,
   createInitialClientTransportMuxMemory,
   enabledClientTransportMuxOperations,
-  type ClientTransportMuxMemory,
   type EnabledClientTransportMuxOp,
+  type ClientTransportMuxMemory,
 } from '@zterm/shared';
 
 export type SessionTerminalChannelState = 'opening' | 'open' | 'closing' | 'closed';
@@ -322,20 +322,6 @@ return channel;
 })();
 }
 
-export function getTerminalChannelMuxEnabledOps(
-  store: TerminalChannelMuxStore,
-  targetKey: string,
-  channelId?: string,
-  nowMs = Date.now(),
-): EnabledClientTransportMuxOp[] {
-const target = store.targets.get(normalizeKeyText(targetKey));
-return (!target) ? (() => {
-    return enabledClientTransportMuxOperations(createInitialClientTransportMuxMemory(nowMs), { nowMs, channelId });
-  })() : (() => {
-return enabledClientTransportMuxOperations(target.muxFsm, { nowMs, channelId });
-})();
-}
-
 type ChannelInputReadiness = Pick<SessionTerminalChannelRuntime, 'state' | 'inputReadiness' | 'terminalConnected'>;
 
 export function resetTerminalChannelInputReadiness(channel: ChannelInputReadiness) {
@@ -399,4 +385,16 @@ binding.channelId = null;
 pruneTerminalChannelTargetIfEmpty(store, binding.targetKey);
 return removed;
 })();
+}
+
+export function getTerminalChannelMuxEnabledOps(
+  store: TerminalChannelMuxStore,
+  targetKey: string,
+  channelId?: string,
+  nowMs = Date.now(),
+): EnabledClientTransportMuxOp[] {
+  const target = store.targets.get(normalizeKeyText(targetKey));
+  return target
+    ? enabledClientTransportMuxOperations(target.muxFsm, { nowMs, channelId })
+    : enabledClientTransportMuxOperations(createInitialClientTransportMuxMemory(nowMs), { nowMs, channelId });
 }

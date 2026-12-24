@@ -431,45 +431,6 @@ const REMOTE_WINDOW_CLOSE_STATUSES: readonly RemoteWindowCloseStatus[] = [
   'unsupported',
 ];
 
-const REMOTE_WINDOW_LAUNCH_STATUSES: readonly RemoteWindowLaunchStatus[] = [
-  'launched',
-  'failed',
-  'unsupported',
-];
-
-export function isRemoteWindowLaunchRequestPayload(value: unknown): value is RemoteWindowLaunchRequestPayload {
-return (!value || typeof value !== 'object') ? (() => {
-    return false;
-  })() : (() => {
-const payload = value as Record<string, unknown>;
-const validKind = payload.kind === 'browser' || payload.kind === 'app';
-const validAppName = payload.appName === undefined || (typeof payload.appName === 'string' && payload.appName.trim().length > 0);
-const validBundleId = payload.appBundleId === undefined || (typeof payload.appBundleId === 'string' && payload.appBundleId.trim().length > 0);
-return typeof payload.requestId === 'string'
-    && payload.requestId.length > 0
-    && typeof payload.sessionId === 'string'
-    && payload.sessionId.length > 0
-    && validKind
-    && validAppName
-    && validBundleId
-    && (payload.kind === 'browser' || Boolean(payload.appName || payload.appBundleId));
-})();
-}
-
-export function isRemoteWindowLaunchResultPayload(value: unknown): value is RemoteWindowLaunchResultPayload {
-return (!value || typeof value !== 'object') ? (() => {
-    return false;
-  })() : (() => {
-const payload = value as Record<string, unknown>;
-return typeof payload.requestId === 'string'
-    && payload.requestId.length > 0
-    && typeof payload.sessionId === 'string'
-    && payload.sessionId.length > 0
-    && typeof payload.status === 'string'
-    && (REMOTE_WINDOW_LAUNCH_STATUSES as readonly string[]).includes(payload.status);
-})();
-}
-
 export function isRemoteWindowCloseRequestPayload(value: unknown): value is RemoteWindowCloseRequestPayload {
 return (!value || typeof value !== 'object') ? (() => {
     return false;

@@ -76,10 +76,6 @@ return { url, username, credential };
 })();
 }
 
-export function isGetOrHead(request: IncomingMessage) {
-  return request.method === 'GET' || request.method === 'HEAD';
-}
-
 export const MAX_CLOUD_REQUEST_BYTES = 128 * 1024;
 
 export class ApiRouteError extends Error {

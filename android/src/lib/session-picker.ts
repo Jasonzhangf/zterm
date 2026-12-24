@@ -222,29 +222,6 @@ return normalizeBridgeTarget(initialTarget);
 })();
 }
 
-export function sortHostsForPicker(hosts: Host[], target?: Partial<BridgeTarget> | null) {
-  const bridgeHost = target?.bridgeHost?.trim();
-  const bridgePort = target?.bridgePort || DEFAULT_BRIDGE_PORT;
-
-  return [...hosts].sort((a, b) => {
-const aTarget = a.bridgeHost === bridgeHost && a.bridgePort === bridgePort ? 1 : 0;
-const bTarget = b.bridgeHost === bridgeHost && b.bridgePort === bridgePort ? 1 : 0;
-return (aTarget !== bTarget) ? (() => {
-      return bTarget - aTarget;
-    })() : (() => {
-const aTailscale = isLikelyTailscaleHost(a.bridgeHost) ? 1 : 0;
-const bTailscale = isLikelyTailscaleHost(b.bridgeHost) ? 1 : 0;
-return (aTailscale != bTailscale) ? (() => {
-      return bTailscale - aTailscale;
-    })() : (a.pinned !== b.pinned) ? (() => {
-      return a.pinned ? -1 : 1;
-    })() : (() => {
-return (b.lastConnected || b.createdAt) - (a.lastConnected || a.createdAt);
-})();
-})();
-});
-}
-
 export function findMatchingHost(hosts: Host[], target: BridgeTarget, sessionName: string) {
   const targetBackend = target.terminalBackend || 'tmux';
   const targetReuseKey = buildHostSemanticReuseKey({

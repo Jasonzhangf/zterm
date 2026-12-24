@@ -119,10 +119,6 @@ export function getDefaultTraversalRelayBaseUrl() {
   return DEFAULT_RELAY_BASE_URL;
 }
 
-export function isDefaultTraversalRelayBaseUrl(input?: string | null) {
-  return normalizeTraversalRelayBaseUrl(asString(input)) === getDefaultTraversalRelayBaseUrl();
-}
-
 export function resolveTraversalRelayBaseUrl(input?: string | null) {
   const normalized = normalizeTraversalRelayBaseUrl(asString(input));
   return normalized || getDefaultTraversalRelayBaseUrl();
@@ -756,91 +752,5 @@ latestGlobalNetworkPolicy = policy;
 for (const listener of globalNetworkPolicyListeners) {
     listener(policy);
   }
-})();
-}
-
-export function getCachedGlobalNetworkPolicy(): GlobalNetworkPriorityPolicy | null {
-  return latestGlobalNetworkPolicy;
-}
-
-export function subscribeGlobalNetworkPolicy(
-  listener: (policy: GlobalNetworkPriorityPolicy) => void,
-): () => void {
-  globalNetworkPolicyListeners.add(listener);
-  if ((latestGlobalNetworkPolicy)) {
-    listener(latestGlobalNetworkPolicy);
-  }
-  return () => {
-    globalNetworkPolicyListeners.delete(listener);
-  };
-}
-
-export async function fetchTraversalRelayGlobalNetworkPolicy(
-  account?: Pick<TraversalRelayAccountState, 'relayBaseUrl' | 'accessToken'> | null,
-): Promise<GlobalNetworkPriorityPolicy | null> {
-const target = account ?? readTraversalRelayAccountState();
-return (!target?.relayBaseUrl || !target.accessToken) ? (() => { return null; })() : (async () => {
-const response = await fetch(buildHttpUrl(target.relayBaseUrl, 'api/network/policy'), {
-    headers: { Authorization: `Bearer ${target.accessToken}` },
-  });
-return (!response.ok) ? (() => { return null; })() : (async () => {
-const body = (await response.json()) as { ok?: boolean; policy?: Partial<GlobalNetworkPriorityPolicy> | null };
-const p = body.policy;
-return (!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan')) ? (() => { return null; })() : (async () => {
-const policy: GlobalNetworkPriorityPolicy = {
-    schemaVersion: 1,
-    primaryNetwork: p.primaryNetwork as 'lan' | 'wan',
-    updatedAtMs: typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : 0,
-    ...(typeof p.updatedByDeviceId === 'string' && p.updatedByDeviceId ? { updatedByDeviceId: p.updatedByDeviceId } : {}),
-  };
-notifyGlobalNetworkPolicyListeners(policy);
-return policy;
-})();
-})();
-})();
-}
-
-export async function updateTraversalRelayGlobalNetworkPolicy(
-  primaryNetwork: 'lan' | 'wan',
-  updatedAtMs: number = Date.now(),
-  account?: TraversalRelayAccountState | null,
-): Promise<GlobalNetworkPriorityPolicy | null> {
-const target = account ?? readTraversalRelayAccountState();
-return (!target?.relayBaseUrl || !target.accessToken) ? (() => { return null; })() : (async () => {
-const optimistic: GlobalNetworkPriorityPolicy = {
-    schemaVersion: 1,
-    primaryNetwork,
-    updatedAtMs,
-    ...(target.deviceId ? { updatedByDeviceId: target.deviceId } : {}),
-  };
-notifyGlobalNetworkPolicyListeners(optimistic);
-const response = await fetch(buildHttpUrl(target.relayBaseUrl, 'api/network/policy'), {
-    method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${target.accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      primaryNetwork,
-      updatedAtMs,
-      ...(target.deviceId ? { updatedByDeviceId: target.deviceId } : {}),
-    }),
-  });
-return (!response.ok) ? (() => { return optimistic; })() : (async () => {
-const body = (await response.json()) as { ok?: boolean; policy?: Partial<GlobalNetworkPriorityPolicy> };
-const p = body.policy;
-return (p && (p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan')) ? (() => {
-    const saved: GlobalNetworkPriorityPolicy = {
-      schemaVersion: 1,
-      primaryNetwork: p.primaryNetwork,
-      updatedAtMs: typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : updatedAtMs,
-      ...(typeof p.updatedByDeviceId === 'string' && p.updatedByDeviceId ? { updatedByDeviceId: p.updatedByDeviceId } : {}),
-    };
-    notifyGlobalNetworkPolicyListeners(saved);
-    return saved;
-  })() : (async () => {
-return optimistic;
-})();
-})();
 })();
 }

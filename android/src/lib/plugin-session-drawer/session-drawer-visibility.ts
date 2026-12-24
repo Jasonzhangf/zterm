@@ -174,52 +174,6 @@ export function restoreAllHiddenSessions(config: SessionDrawerFilterConfig): Ses
   };
 }
 
-export function hideHostKey(
-  config: SessionDrawerFilterConfig,
-  hostKey: string,
-): SessionDrawerFilterConfig {
-const normalized = normalizeSessionDrawerFilterConfig(config);
-const key = hostKey.trim();
-const current = normalized.hiddenHostKeys ?? [];
-return (!key || current.includes(key)) ? (() => {
-    return normalized;
-  })() : (() => {
-return {
-    ...normalized,
-    hiddenHostKeys: [...current, key],
-  };
-})();
-}
-
-export function restoreHiddenHostKey(
-  config: SessionDrawerFilterConfig,
-  hostKey: string,
-): SessionDrawerFilterConfig {
-const normalized = normalizeSessionDrawerFilterConfig(config);
-const key = hostKey.trim();
-const current = normalized.hiddenHostKeys ?? [];
-return (!key || !current.includes(key)) ? (() => {
-    return normalized;
-  })() : (() => {
-const next = current.filter((item) => item !== key);
-return (next.length === 0) ? (() => {
-    const { hiddenHostKeys: _omitted, ...rest } = normalized;
-    return rest;
-  })() : (() => {
-return {
-    ...normalized,
-    hiddenHostKeys: next,
-  };
-})();
-})();
-}
-
-export function restoreAllHiddenHosts(config: SessionDrawerFilterConfig): SessionDrawerFilterConfig {
-  const normalized = normalizeSessionDrawerFilterConfig(config);
-  const { hiddenHostKeys: _omitted, ...rest } = normalized;
-  return rest;
-}
-
 export function filterSessionsByDrawerVisibility<T>(
   sessions: readonly T[],
   config: SessionDrawerFilterConfig,

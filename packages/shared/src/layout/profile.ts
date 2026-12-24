@@ -20,7 +20,3 @@ return (width >= 1680) ? (() => {
 return { profile: 'phone-single', columns: 1 };
 })();
 }
-
-export function clampVisibleColumns(requestedColumns: number, slotCount: number) {
-  return Math.max(1, Math.min(requestedColumns, slotCount));
-}

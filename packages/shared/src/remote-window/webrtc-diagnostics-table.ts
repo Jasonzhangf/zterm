@@ -219,11 +219,3 @@ export const WEBRTC_PEER_CONNECTION_STATE_ACTION_TABLE: Readonly<
   new: 'ignore',
   connecting: 'ignore',
 };
-
-export function resolveWebRtcPeerConnectionStateAction(
-  connectionState: string | null | undefined,
-): WebRtcPeerConnectionLifecycleAction {
-return (!connectionState) ? (() => { return 'ignore' as WebRtcPeerConnectionLifecycleAction; })() : (() => {
-return WEBRTC_PEER_CONNECTION_STATE_ACTION_TABLE[connectionState] ?? 'ignore';
-})();
-}

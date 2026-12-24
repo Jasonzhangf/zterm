@@ -119,13 +119,6 @@ return {
 })();
 }
 
-export function getFileBrowserExtension(fileName: string): string {
-  return evalNetworkWasm<{ fileName: string }, { extension: string }>(
-    'file_browser_extension',
-    { fileName },
-  ).extension;
-}
-
 export function decideFileBrowserPreview(
   entry: FileBrowserEntry,
   options: { confirmedLargeText?: boolean; largeTextThresholdBytes?: number } = {},

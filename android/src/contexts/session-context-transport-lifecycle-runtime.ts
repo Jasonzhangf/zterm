@@ -5,18 +5,8 @@ import { buildSessionConnectPayload, buildSessionResizePayload } from './session
 import {
   bindSessionTransportSocketLifecycle as bindSessionTransportSocketLifecycleBaseRuntime,
   cleanupControlTransportSocket as cleanupControlTransportSocketBaseRuntime,
-  openSocketConnectHandshake as openSocketConnectHandshakeBaseRuntime,
-  type SessionContextTransportAccessors,
-  createSessionContextTransportAccessors,
 } from './session-context-transport-runtime';
-import type { SessionTransportRuntimeStore } from '../lib/session-transport-runtime';
 import type { SessionHeartbeatStore } from '../lib/session-heartbeat-store';
-
-export function createTransportAccessorsRuntime(
-  storeRef: { current: SessionTransportRuntimeStore },
-): SessionContextTransportAccessors {
-  return createSessionContextTransportAccessors(storeRef);
-}
 
 export function cleanupControlSocketOrchestrationRuntime(options: {
   sessionId: string;
@@ -136,8 +126,4 @@ options.sendSocketPayload(options.sessionId, options.ws, JSON.stringify({
 return true;
 })();
 })();
-}
-
-export function openSocketConnectHandshakeOrchestrationRuntime(options: Parameters<typeof openSocketConnectHandshakeBaseRuntime>[0]) {
-  openSocketConnectHandshakeBaseRuntime(options);
 }

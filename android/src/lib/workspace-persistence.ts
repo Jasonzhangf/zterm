@@ -171,7 +171,6 @@ storage.setItem(LAYOUT_SYNC_BINDINGS_KEY, JSON.stringify(all));
 
 type StreamContent = Exclude<WorkspaceContent, { kind: 'tui' }>;
 
-
 export function workspaceStreamMetadata(value: Pick<StreamContent, 'title' | 'appBundleId' | 'ownerName'>) {
   return {
     ...(typeof value.title === 'string' && value.title.trim() ? { title: value.title.trim() } : {}),
@@ -645,17 +644,6 @@ const pane: AndroidWorkspacePane = {
   };
 return { panes: [pane], activePaneId: pane.id };
 }
-}
-
-export function resolvePersistedLiveSessionIds(
-  sessionIds: string[] = [],
-  activeSessionId: string | null = null,
-): string[] {
-  const workspace = readPersistedWorkspace(sessionIds, activeSessionId);
-  const visiblePaneSessionIds = workspace.panes
-    .map((pane) => pane.tabs.find((tab) => tab.id === pane.activeTabId)?.sessionId || null)
-    .filter((sessionId): sessionId is string => typeof sessionId === 'string' && sessionId.trim().length > 0);
-  return Array.from(new Set(visiblePaneSessionIds));
 }
 
 export function readPersistedWorkspace(

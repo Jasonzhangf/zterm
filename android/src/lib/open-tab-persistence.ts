@@ -141,10 +141,6 @@ export function buildPersistedOpenTabReuseKeyVariants(tab: PersistedTabSemanticK
   return buildSessionSemanticReuseKeyVariants(tab);
 }
 
-export function buildPersistedOpenTabReuseKeyFromSession(session: PersistedTabSemanticKeySource) {
-  return buildSessionSemanticReuseKey(session);
-}
-
 export function buildPersistedOpenTabReuseKeyVariantsFromSession(session: PersistedTabSemanticKeySource) {
   return buildSessionSemanticReuseKeyVariants(session);
 }
@@ -154,17 +150,6 @@ export function persistedOpenTabsSemanticallyMatch(
   right: PersistedTabSemanticKeySource,
 ) {
   return sessionSemanticReuseMatch(left, right);
-}
-
-export function persistedOpenTabMatchesSession(
-  tab: PersistedTabSemanticKeySource,
-  session: PersistedTabSemanticKeySource,
-) {
-  return sessionSemanticReuseMatch(tab, session);
-}
-
-export function readPersistedOpenTabs() {
-  return readPersistedOpenTabsState().tabs;
 }
 
 export function readPersistedOpenTabsState(): PersistedOpenTabsState {

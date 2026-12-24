@@ -40,7 +40,6 @@ import {
 } from './session-context-socket-runtime';
 import { classifyTerminalMuxClientFrameLane, type TerminalMuxClientFrame } from '@zterm/shared/protocol';
 import {
-  cleanupControlTransportSocket as cleanupControlTransportSocketRuntime,
   createSessionContextTransportAccessors,
 } from './session-context-transport-runtime';
 import type { SessionAction, SessionManagerState } from './session-context-core';
@@ -405,7 +404,6 @@ return !hasRelayRtcEndpointCandidate(host);
 })();
 }
 
-
 export function buildTraversalSocketForHostRuntime(options: {
   host: Host;
   bridgeSettings: BridgeSettings;
@@ -566,13 +564,4 @@ export function startSocketHeartbeatInfraRuntime(options: {
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }) {
   startSocketHeartbeatRuntime(options);
-}
-
-export function cleanupControlSocketRuntime(options: {
-  sessionId: string;
-  shouldClose?: boolean;
-  readSessionTargetControlSocket: (sessionId: string) => BridgeTransportSocket | null;
-  writeSessionTargetControlSocket: (sessionId: string, socket: BridgeTransportSocket | null) => unknown;
-}) {
-  cleanupControlTransportSocketRuntime(options);
 }

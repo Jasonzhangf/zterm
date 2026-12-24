@@ -1,6 +1,4 @@
 // @policy-table
-import type { Session } from '../lib/types';
-import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
 import {
   TERMINAL_INPUT_CHUNK_BYTES,
   getTerminalInputUtf8ByteLength,
@@ -17,10 +15,6 @@ import {
   TERMINAL_INPUT_BACKPRESSURE_BUFFERED_BYTES,
   type SendInputTransportOptions,
 } from '../lib/reliable-input/reliable-input-queue';
-
-interface MutableRefObject<T> {
-  current: T;
-}
 
 export {
   enqueueReliableInputChunks,
@@ -189,48 +183,5 @@ return (pendingTransportOpen) ? (() => {
 })();
 })();
 })();
-})();
-}
-
-export async function ensureSessionReadyForTransfer(options: {
-  sessionId: string;
-  timeoutMs: number;
-  sessionsRef: MutableRefObject<Session[]>;
-  daemonConnection: ClientDaemonConnection;
-  requestReconnect?: (sessionId: string, reason: string) => void;
-}) {
-const readReadyState = () => {
-    const session = options.sessionsRef.current.find((item) => item.id === options.sessionId) || null;
-    const ws = options.daemonConnection.readSessionSocket(options.sessionId) || null;
-    const ready = Boolean(session)
-      && Boolean(ws)
-      && ws?.readyState === WebSocket.OPEN;
-    return {
-      session,
-      ws,
-      socketState: ws ? (ws.readyState === WebSocket.OPEN ? 'open' : 'not-open') : 'missing',
-      ready,
-    };
-  };
-const initial = readReadyState();
-return (initial.ready && initial.ws) ? (() => {
-    return initial.ws;
-  })() : (!initial.session) ? (() => {
-    throw new Error('Active session no longer exists');
-  })() : (async () => {
-options.requestReconnect?.(options.sessionId, 'transfer transport unavailable');
-const startedAt = Date.now();
-while (Date.now() - startedAt < options.timeoutMs) {
-    await new Promise((resolve) => window.setTimeout(resolve, 120));
-    const current = readReadyState();
-    for (let __policyOnce5 = (current.ready && current.ws) ? 1 : 0; __policyOnce5-- > 0;) {
-      return current.ws;
-    }
-  }
-const latest = readReadyState();
-const stateLabel = latest.session?.state || 'missing';
-throw new Error(
-    `Active session is not ready yet (state=${stateLabel}, transport=${latest.socketState})`,
-  );
 })();
 }

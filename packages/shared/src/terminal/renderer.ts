@@ -216,109 +216,6 @@ export function resolveFollowScrollSyncTarget(
   );
 }
 
-export function commitProgrammaticTerminalScroll(
-  host: HTMLDivElement,
-  nextTarget: number,
-  options: {
-    ignoredProgrammaticScrollTopRef: { current: number | null };
-    suppressProgrammaticScrollRef: { current: boolean };
-    lastSettledScrollTopRef: { current: number };
-    hasSettledFollowFrameRef: { current: boolean };
-  },
-) {
-  options.ignoredProgrammaticScrollTopRef.current = nextTarget;
-  options.suppressProgrammaticScrollRef.current = true;
-  ((Math.abs(host.scrollTop - nextTarget) > 1) ? (() => {
-    host.scrollTop = nextTarget;
-  })() : undefined);
-  options.suppressProgrammaticScrollRef.current = false;
-  options.lastSettledScrollTopRef.current = nextTarget;
-  options.hasSettledFollowFrameRef.current = true;
-}
-
-export function shouldQueueFollowRealignFromObservedScroll(
-  host: HTMLDivElement,
-  options: {
-    lastSettledScrollTopRef: { current: number };
-    maxScrollTop: number;
-  },
-) {
-  const observedScrollTop = Math.max(0, host.scrollTop);
-  const upwardAwayFromSettledBottom = observedScrollTop < options.lastSettledScrollTopRef.current - 1;
-  const stillAtBottom = isScrollAtBottom(host, observedScrollTop, options.maxScrollTop);
-  return !upwardAwayFromSettledBottom && !stillAtBottom;
-}
-
-export function markUserScrollIntent(userScrollIntentDeadlineRef: { current: number }, durationMs = 250) {
-  userScrollIntentDeadlineRef.current = Date.now() + Math.max(16, durationMs);
-}
-
-export function hasRecentUserScrollIntent(userScrollIntentDeadlineRef: { current: number }) {
-  return userScrollIntentDeadlineRef.current > Date.now();
-}
-
-// ─── Guard helpers ──────────────────────────────────────────
-
-export function handleRecentViewportLayoutScrollGuard(options: {
-  recentViewportLayoutChangeRef: { current: boolean };
-  clearRecentViewportLayoutChange: () => void;
-  queueFollowVisualRealign: (options?: { guardPendingFollowDrift?: boolean; renderBottomIndex?: number }) => void;
-}) {
-return (!options.recentViewportLayoutChangeRef.current) ? (() => { return false; })() : (() => {
-options.clearRecentViewportLayoutChange();
-options.queueFollowVisualRealign({ guardPendingFollowDrift: true });
-return true;
-})();
-}
-
-export function handlePendingFollowScrollGuard(
-  host: HTMLDivElement,
-  options: {
-    pendingFollowScrollSyncRef: { current: boolean };
-    pendingFollowRenderBottomIndexRef: { current: number | null };
-    pendingFollowViewportRealignRef: { current: boolean };
-    lastSettledScrollTopRef: { current: number };
-    queueFollowVisualRealign: (options?: { guardPendingFollowDrift?: boolean; renderBottomIndex?: number }) => void;
-    cancelPendingFollowScrollSync: () => void;
-  },
-) {
-return (options.pendingFollowScrollSyncRef.current && options.pendingFollowRenderBottomIndexRef.current !== null) ? (() => {
-    options.queueFollowVisualRealign({
-      renderBottomIndex: options.pendingFollowRenderBottomIndexRef.current,
-      guardPendingFollowDrift: true,
-    });
-    return true;
-  })() : (options.pendingFollowViewportRealignRef.current) ? (() => {
-    options.queueFollowVisualRealign({ guardPendingFollowDrift: true });
-    return true;
-  })() : (!options.pendingFollowScrollSyncRef.current) ? (() => { return false; })() : (() => {
-const scrollTopUnchanged = Math.abs(host.scrollTop - options.lastSettledScrollTopRef.current) <= 1;
-return (scrollTopUnchanged) ? (() => { return true; })() : (() => {
-options.cancelPendingFollowScrollSync();
-return false;
-})();
-})();
-}
-
-export function handleIgnoredProgrammaticScrollGuard(
-  host: HTMLDivElement,
-  options: {
-    ignoredProgrammaticScrollTopRef: { current: number | null };
-    lastSettledScrollTopRef: { current: number };
-  },
-) {
-const ignoredTarget = options.ignoredProgrammaticScrollTopRef.current;
-return (ignoredTarget === null) ? (() => { return false; })() : (() => {
-options.ignoredProgrammaticScrollTopRef.current = null;
-return (Math.abs(host.scrollTop - ignoredTarget) <= 1) ? (() => {
-    options.lastSettledScrollTopRef.current = host.scrollTop;
-    return true;
-  })() : (() => {
-return false;
-})();
-})();
-}
-
 // ─── Signal helpers ─────────────────────────────────────────
 
 export function consumeFollowResetSignal(options: {
@@ -536,8 +433,6 @@ return (isMobileImeEnterBeforeInput(event.inputType, event.data)) ? (() => {
   };
   // FIX: flush synchronously
   const handleChange = () => { flushDomInputValue(); };
-
-
 
   const handleKeyDown = (event: KeyboardEvent) => {
 return (event.metaKey) ? (() => { return; })() : (() => {

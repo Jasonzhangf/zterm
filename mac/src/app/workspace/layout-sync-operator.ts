@@ -89,23 +89,6 @@ function syncedHostGroupKey(host: SyncedHostRef): string {
     || '';
 }
 
-function serializePaneTreeToSynced(
-  node: SplitTreeNode<MacWorkbenchTab> | undefined,
-  paneToItemId: ReadonlyMap<string, string>,
-): SyncedSplitTreeNode | undefined {
-return (!node) ? (() => { return undefined; })() : (node.type === 'leaf') ? (() => {
-    const itemId = paneToItemId.get(node.pane.id);
-    return itemId ? { type: 'leaf', itemId } : undefined;
-  })() : (() => {
-const first = serializePaneTreeToSynced(node.first, paneToItemId);
-const second = serializePaneTreeToSynced(node.second, paneToItemId);
-return (!first || !second) ? (() => { return undefined; })() : (() => {
-const ratio = Number.isFinite(node.ratio) ? Math.max(0.15, Math.min(0.85, node.ratio)) : 0.5;
-return { type: 'split', direction: node.direction, ratio, first, second };
-})();
-})();
-}
-
 function materializeSyncedSplitTree(
   node: SyncedSplitTreeNode,
   paneByItemId: ReadonlyMap<string, WorkspacePane<MacWorkbenchTab>>,

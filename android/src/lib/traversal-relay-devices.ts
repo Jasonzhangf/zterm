@@ -8,10 +8,6 @@ import {
 import { readRecentRelayHostConnections } from './relay-host-recent-connection';
 import { getBrowserStorage } from './browser-storage';
 
-export function countConnectedTraversalRelayDevices(devices: TraversalRelayDeviceSnapshot[]) {
-  return devices.filter((device) => device.daemon.connected || device.client.connected).length;
-}
-
 // 服务端目录 lastSeenAt 随 daemon 的 directory-update 定期 publish 刷新；
 // 超过该阈值未刷新视为半开残留（网络变化/进程死亡后服务端连接残留），不再判在线。
 // 阈值取 publish 间隔（60s）的 15 倍，容忍心跳抖动与客户端时钟偏移。

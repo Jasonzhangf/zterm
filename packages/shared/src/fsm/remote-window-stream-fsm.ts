@@ -224,13 +224,3 @@ export function applyRemoteWindowStreamEvent(
     ? { memory: result.plan.nextMemory, plan: result.plan }
     : { memory, refusedReason: result.reason };
 }
-
-export function mapRemoteWindowStreamStateToLegacyPhase(
-  state: RemoteWindowStreamState,
-): 'idle' | 'loading-targets' | 'connecting' | 'streaming' | 'stopping' | 'cleanup-pending' | 'stopped' | 'error' {
-  const outcome = evalNetworkWasm<{ state: RemoteWindowStreamState }, { phase: string }>(
-    'window_stream_legacy_phase',
-    { state },
-  );
-  return outcome.phase as ReturnType<typeof mapRemoteWindowStreamStateToLegacyPhase>;
-}

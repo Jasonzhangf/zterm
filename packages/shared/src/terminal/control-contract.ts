@@ -31,14 +31,6 @@ export interface ControlResult<R> {
   readonly value: R;
 }
 
-export function createControlResult<R>(
-  commandId: string,
-  correlationId: string,
-  value: R,
-): ControlResult<R> {
-  return { commandId, correlationId, value };
-}
-
 export type ControlCapabilityId = string;
 
 export type ControlAuditResult =
@@ -112,18 +104,6 @@ export function createControlErrorChain(
   source?: string,
 ): ControlErrorChain {
   return [{ code, message, ...(source ? { source } : {}) }];
-}
-
-export function appendControlErrorChain(
-  chain: ControlErrorChain,
-  code: string,
-  message: string,
-  source?: string,
-): ControlErrorChain {
-  return [
-    ...chain,
-    { code, message, ...(source ? { source } : {}) },
-  ];
 }
 
 export type ControlOutcome<R, E> =

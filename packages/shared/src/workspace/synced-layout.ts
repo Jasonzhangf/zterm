@@ -240,16 +240,6 @@ return normalized;
 })();
 }
 
-export function normalizeDesktopPresentationArrangement(
-  raw: unknown,
-): DesktopPresentationArrangement {
-return (raw === 'grid' || raw === 'columns' || raw === 'tabs' || raw === 'auto') ? (() => {
-    return raw as DesktopPresentationArrangement;
-  })() : (() => {
-return 'auto' as DesktopPresentationArrangement;
-})();
-}
-
 export function parseSyncedHostRef(value: unknown, field = 'host'): SyncedHostRef {
 const record = requireRecord(value, field);
 assertAllowedKeys(record, ['daemonHostId', 'deviceId', 'hostname', 'displayName'], field);
