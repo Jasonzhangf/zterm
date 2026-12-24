@@ -9,6 +9,7 @@ import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import type { RemoteWindowBitrateTier, RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
 import { AmbientButton } from '../ambient';
 import { useStreamCornerDrag } from './useStreamCornerDrag';
+import { resolveUiSurfaceLayout } from '@zterm/shared';
 import { decideFourCornerToolSurface } from './four-corner-menu-policy';
 
 function readRemoteWindowSafeTopPx(isAndroid: boolean): number {
@@ -297,9 +298,14 @@ return () => {
     hasTopNetworkHud: Boolean(inWorkspaceHeader),
     hasTopFloatingToggle: Boolean(inWorkspaceHeader),
   });
+  const streamSurfaceLayout = resolveUiSurfaceLayout({
+    platform: 'android',
+    surface: 'remote-stream',
+    presentation: 'fullscreen',
+  });
   const tools = (
     <>
-      {surfacePolicy.showQuickToolsNetworkToggle && mode === 'fullscreen' && onToggleNetworkHud ? (
+      {streamSurfaceLayout.showToolbar && surfacePolicy.showQuickToolsNetworkToggle && mode === 'fullscreen' && onToggleNetworkHud ? (
         <AmbientButton variant="quickbar"
           type="button"
           data-no-drag="true"

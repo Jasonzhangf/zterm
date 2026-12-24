@@ -1,6 +1,6 @@
 // @policy-table
 import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { generateWorkspaceId } from '@zterm/shared';
 import {
   createEmptyWorkspaceBook, readPersistedWorkspace, readPersistedWorkspaceBook, persistWorkspaceBook, workspaceStreamMetadata,
@@ -127,12 +127,40 @@ function openSelectedStream(book: WorkspaceBook, selected: WorkspaceStreamSelect
     })();
 }
 
+function persistAndTrackBook(next: WorkspaceBook, bookRef: { current: WorkspaceBook }): WorkspaceBook {
+  bookRef.current = next;
+  persistWorkspaceBook(next);
+  return next;
+}
+
 export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: string | null = null, selected?: WorkspaceStreamSelection): WorkspaceBookController {
-  const [book, setBook] = useState(() => {
+  const [book, writeBook] = useState(() => {
     const current = createInitialBook(sessionIds, activeSessionId);
     return selected ? openSelectedStream(current, selected) : current;
   });
+  const bookRef = useRef(book);
+  bookRef.current = book;
+  const setBook = useCallback((updater: WorkspaceBook | ((current: WorkspaceBook) => WorkspaceBook)) => {
+    writeBook((current) => {
+      const next = typeof updater === 'function' ? updater(current) : updater;
+      return next !== current ? persistAndTrackBook(next, bookRef) : next;
+    });
+  }, []);
   useEffect(() => { persistWorkspaceBook(book); }, [book]);
+  useEffect(() => {
+    const flushBook = () => { persistWorkspaceBook(bookRef.current); };
+    const onVisibilityChange = () => {
+      (document.visibilityState === 'hidden') ? flushBook() : undefined;
+    };
+    window.addEventListener('beforeunload', flushBook);
+    window.addEventListener('pagehide', flushBook);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', flushBook);
+      window.removeEventListener('pagehide', flushBook);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
   const createWorkspace = useCallback((draft?: Pick<WorkspaceBookPage, 'id' | 'layout'>) => {
     const id = draft?.id ?? generateWorkspaceId('workspace');
     setBook((current) => {

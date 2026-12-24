@@ -29,8 +29,6 @@ const VALID_TERMINAL_BACKENDS: ReadonlySet<string> = new Set(['tmux', 'herdr', '
 const CLOSED_TAB_REUSE_KEYS_STORAGE_KEY = 'zterm:closed-tab-reuse-keys';
 
 export const LEGACY_TAB_STORAGE_KEYS_TO_CLEAR = Object.freeze([
-  STORAGE_KEYS.OPEN_TABS,
-  STORAGE_KEYS.ACTIVE_SESSION,
   STORAGE_KEYS.SAVED_TAB_LISTS,
   CLOSED_TAB_REUSE_KEYS_STORAGE_KEY,
 ] as const);

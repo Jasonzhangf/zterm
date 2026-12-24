@@ -2300,7 +2300,7 @@ describe('App dynamic refresh matrix', () => {
     expect(screen.getByRole('dialog', { name: '设置保存失败' })).toBeTruthy();
   });
 
-  it('does not restore current-process tab keys on cold launch', async () => {
+  it('restores persisted OPEN_TABS and ACTIVE_SESSION on cold launch while clearing legacy SAVED_TAB_LISTS', async () => {
     localStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, JSON.stringify({ kind: 'connections' }));
     localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify([
       {
@@ -2326,11 +2326,10 @@ describe('App dynamic refresh matrix', () => {
       <AppContent bridgeSettings={{ servers: [] } as any} setBridgeSettings={vi.fn()} />,
     );
 
-    await waitFor(() => expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).toBeNull());
-    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBeNull();
-    expect(localStorage.getItem(STORAGE_KEYS.SAVED_TAB_LISTS)).toBeNull();
-    expect(screen.queryByTestId('terminal-session-ids')).toBeNull();
-    expect(sessionHarness.createSession).not.toHaveBeenCalled();
+    await waitFor(() => expect(localStorage.getItem(STORAGE_KEYS.SAVED_TAB_LISTS)).toBeNull());
+    expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).not.toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBe('legacy-a');
+    expect(sessionHarness.createSession).toHaveBeenCalled();
   });
 
   it('materializes current-process runtime sessions without saving tab keys', async () => {

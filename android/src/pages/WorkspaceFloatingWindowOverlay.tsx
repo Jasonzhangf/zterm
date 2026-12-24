@@ -1,5 +1,5 @@
 // @policy-table
-import { createStorageSchemaTable } from '@zterm/shared';
+import { createStorageSchemaTable, resolveUiSurfaceLayout } from '@zterm/shared';
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import ztermAppLogoUrl from '../../../assets/logo.png';
@@ -461,6 +461,12 @@ export function WorkspaceFloatingWindowOverlay({
 
   const isOrb = mode === 'orb';
   const isExpanded = mode === 'expanded';
+  const floatingLayout = resolveUiSurfaceLayout({
+    platform: 'android',
+    surface: 'remote-stream',
+    presentation: isOrb ? 'floating-orb' : isExpanded ? 'floating-expanded' : 'floating-window',
+  });
+  const effectiveHeaderHeightPx = floatingLayout.chromeHeightPx > 0 ? floatingLayout.chromeHeightPx : FLOATING_HEADER_HEIGHT_PX;
   const headerButtonBase = {
     height: 26,
     padding: '0 8px',
@@ -518,7 +524,7 @@ export function WorkspaceFloatingWindowOverlay({
 
   return !activeEntry ? null : (
     <>
-      {isOrb ? (
+      {floatingLayout.showFloatingOrb ? (
         <button
           type="button"
           data-testid="workspace-floating-orb"
@@ -609,8 +615,8 @@ export function WorkspaceFloatingWindowOverlay({
           onPointerUp={isExpanded || isOrb ? undefined : (e) => endDrag(e)}
           onPointerCancel={isExpanded || isOrb ? undefined : () => { dragStateRef.current = null; }}
           style={{
-            height: FLOATING_HEADER_HEIGHT_PX,
-            minHeight: FLOATING_HEADER_HEIGHT_PX,
+            height: effectiveHeaderHeightPx,
+            minHeight: effectiveHeaderHeightPx,
             padding: '0 6px',
             display: 'flex',
             alignItems: 'center',

@@ -1300,32 +1300,27 @@ it('persists fullscreen desktop source when switching a restored app-group tab t
   }
 });
 
-it('global network priority segmented switch stays synced between top-right capsule and network stats popover', async () => {
+it('global network priority segmented switch lives inside the network stats popover without a standalone canvas overlay', async () => {
   const h = harness();
-  const { getByTestId } = render(
+  const { getByTestId, queryByTestId } = render(
     <MacRemoteWindowStage open embedded transport={h.transport} onClose={() => {}} />,
   );
 
-  const topLan = getByTestId('mac-toggle-network-priority-lan');
-  const topWan = getByTestId('mac-toggle-network-priority-wan');
-  expect(topWan.getAttribute('aria-pressed')).toBe('true');
-  expect(topLan.getAttribute('aria-pressed')).toBe('false');
-
-  fireEvent.click(topLan);
-  expect(getByTestId('mac-toggle-network-priority-lan').getAttribute('aria-pressed')).toBe('true');
-  expect(getByTestId('mac-toggle-network-priority-wan').getAttribute('aria-pressed')).toBe('false');
+  expect(queryByTestId('mac-toggle-network-priority')).toBeNull();
 
   fireEvent.click(getByTestId('mac-rail-net-stats'));
   const cardLan = getByTestId('mac-net-stats-priority-lan');
   const cardWan = getByTestId('mac-net-stats-priority-wan');
-  expect(cardLan.getAttribute('aria-pressed')).toBe('true');
-  expect(cardWan.getAttribute('aria-pressed')).toBe('false');
+  expect(cardWan.getAttribute('aria-pressed')).toBe('true');
+  expect(cardLan.getAttribute('aria-pressed')).toBe('false');
+
+  fireEvent.click(cardLan);
+  expect(getByTestId('mac-net-stats-priority-lan').getAttribute('aria-pressed')).toBe('true');
+  expect(getByTestId('mac-net-stats-priority-wan').getAttribute('aria-pressed')).toBe('false');
 
   fireEvent.click(cardWan);
   expect(getByTestId('mac-net-stats-priority-wan').getAttribute('aria-pressed')).toBe('true');
   expect(getByTestId('mac-net-stats-priority-lan').getAttribute('aria-pressed')).toBe('false');
-  expect(getByTestId('mac-toggle-network-priority-wan').getAttribute('aria-pressed')).toBe('true');
-  expect(getByTestId('mac-toggle-network-priority-lan').getAttribute('aria-pressed')).toBe('false');
 });
 
 async function mountStreamingMacStageWithShortcuts(targetManifest: RemoteWindowStreamTargetManifest) {

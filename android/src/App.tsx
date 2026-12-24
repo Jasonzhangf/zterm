@@ -536,9 +536,27 @@ sendMessageRaw(sid, {
   const { book, activePage } = workspaceBook;
   const [exitedWorkspace, setExitedWorkspace] = useState(false);
   const [floatingEntity, setFloatingEntity] = useState<PersistedBusinessFloatingState>(() => readPersistedBusinessFloatingState());
+  const floatingEntityRef = useRef(floatingEntity);
+  floatingEntityRef.current = floatingEntity;
   useEffect(() => {
     writePersistedBusinessFloatingState(floatingEntity);
   }, [floatingEntity]);
+  useEffect(() => {
+    const flushFloatingEntity = () => {
+      writePersistedBusinessFloatingState(floatingEntityRef.current);
+    };
+    const onVisibilityChange = () => {
+      ((document.visibilityState === 'hidden') ? flushFloatingEntity() : undefined);
+    };
+    window.addEventListener('beforeunload', flushFloatingEntity);
+    window.addEventListener('pagehide', flushFloatingEntity);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', flushFloatingEntity);
+      window.removeEventListener('pagehide', flushFloatingEntity);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
   const [floatingMeasuredAspect, setFloatingMeasuredAspect] = useState<number | null>(null);
   useEffect(() => {
     setFloatingMeasuredAspect(null);

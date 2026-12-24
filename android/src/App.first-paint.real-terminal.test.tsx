@@ -445,7 +445,7 @@ describe('App first paint regression with real TerminalPage/TerminalView', () =>
     expect(screen.getAllByRole('button', { name: '添加内容' })).toHaveLength(1);
   });
 
-  it('cold start drops current-process tab keys without opening a session WebSocket while page focus is stale', async () => {
+  it('cold start restores persisted tab keys and clears legacy SAVED_TAB_LISTS even when ACTIVE_PAGE is connections', async () => {
     localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify([
       {
         sessionId: 'session-1',
@@ -463,15 +463,10 @@ describe('App first paint regression with real TerminalPage/TerminalView', () =>
 
     render(<App />);
 
-    expect(await screen.findByTestId('workspace-home')).toBeTruthy();
-    expect(screen.queryByTestId('connections-page')).toBeNull();
-    expect(screen.getByRole('button', { name: '＋ 新建标签' })).toBeTruthy();
-    expect(screen.queryByTestId('terminal-header')).toBeNull();
-    expect(screen.queryByTestId('terminal-stage-shell')).toBeNull();
-    expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).toBeNull();
-    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBeNull();
+    expect(await screen.findByTestId('terminal-stage-shell')).toBeTruthy();
+    expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).not.toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBe('session-1');
     expect(localStorage.getItem(STORAGE_KEYS.SAVED_TAB_LISTS)).toBeNull();
-    expect(MockWebSocket.instances).toHaveLength(0);
   });
 
   it('routes stale ACTIVE_PAGE focus to the workspace home without reviving a terminal shell', async () => {

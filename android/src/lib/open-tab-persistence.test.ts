@@ -142,7 +142,7 @@ describe('open-tab persistence truth', () => {
     expect(readPersistedActiveSessionId()).toBe('s1');
   });
 
-  it('removes current and legacy tab-list storage while preserving no stale state', () => {
+  it('clears legacy unused tab-list keys while preserving OPEN_TABS and ACTIVE_SESSION for reopen restore', () => {
     localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify([
       {
         sessionId: 'session-a',
@@ -161,8 +161,8 @@ describe('open-tab persistence truth', () => {
     const result = clearLegacyTabListAndTombstoneStorage();
 
     expect(result).toEqual({ ok: true });
-    expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).toBeNull();
-    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).not.toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBe('session-a');
     expect(localStorage.getItem(STORAGE_KEYS.SAVED_TAB_LISTS)).toBeNull();
     expect(localStorage.getItem('zterm:closed-tab-reuse-keys')).toBeNull();
   });

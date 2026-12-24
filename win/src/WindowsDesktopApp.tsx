@@ -10,6 +10,7 @@ import {
   resolvePaneProfile,
   resolveTerminalCtrlChord,
   resolveTerminalKeyboardInput,
+  resolveUiSurfaceLayout,
   type PaneSlotDefinition,
   type PaneTabDescriptor,
   type WorkspacePane,
@@ -31,7 +32,6 @@ import {
   closeWindowsWorkspaceTarget,
   closeWindowsWorkspaceTab,
   closeWindowsWorkspacePane,
-  createWindowsWorkspaceState,
   listWindowsWorkspaceRuntimeTabs,
   moveWindowsWorkspaceTab,
   openWindowsWorkspaceTab,
@@ -43,6 +43,10 @@ import {
   type WindowsWorkspaceState,
   type WindowsWorkspaceTab,
 } from './windows-workspace';
+import {
+  persistWindowsWorkspace,
+  readPersistedWindowsWorkspace,
+} from './windows-workspace-persistence';
 import { WindowsConnectionStateIndicator, WindowsStatusBar } from './WindowsStatusBar';
 import { createWindowsProfileStore, validateWindowsProfile, type WindowsConnectionProfile } from './windows-profile-store';
 
@@ -441,7 +445,31 @@ export function WindowsDesktopApp() {
   const controlSnapshot = useSyncExternalStore(sessionControl.subscribe, sessionControl.getSnapshot, sessionControl.getSnapshot);
   const profileStore = useMemo(() => createWindowsProfileStore(), []);
   const profileSnapshot = useSyncExternalStore(profileStore.subscribe, profileStore.getSnapshot, profileStore.getSnapshot);
-  const [workspace, setWorkspace] = useState(createWindowsWorkspaceState);
+  const [workspace, setWorkspace] = useState<WindowsWorkspaceState>(() => readPersistedWindowsWorkspace());
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
+  const winShellLayout = resolveUiSurfaceLayout({
+    platform: 'win',
+    surface: 'shell',
+    presentation: compact ? 'compact' : 'normal',
+  });
+  useEffect(() => {
+    persistWindowsWorkspace(workspace);
+  }, [workspace]);
+  useEffect(() => {
+    const flushWorkspace = () => persistWindowsWorkspace(workspaceRef.current);
+    const onVisibilityChange = () => {
+      ((document.visibilityState === 'hidden') ? flushWorkspace() : undefined);
+    };
+    window.addEventListener('beforeunload', flushWorkspace);
+    window.addEventListener('pagehide', flushWorkspace);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', flushWorkspace);
+      window.removeEventListener('pagehide', flushWorkspace);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
   const [registryRevision, setRegistryRevision] = useState(0);
   const [newSessionName, setNewSessionName] = useState('');
   const [sessionFilter, setSessionFilter] = useState('');
@@ -644,7 +672,7 @@ void sessionControl.close(controlTarget, sessionName).then(
                 setPanel(panel === 'layout' ? null : 'layout');
               }}>{panel === 'layout' ? '退出布局' : '布局'}</button>
           )}
-          {(!compact || panel === 'layout') && (
+          {(winShellLayout.showToolbar || panel === 'layout') && (
             <div className="windows-pane-toolbar" role="group" aria-label="窗格布局">
               <select aria-label="Split direction" value={splitDirection}
                 onChange={event => setSplitDirection(event.target.value as SplitTreePlacement)}>
@@ -678,7 +706,7 @@ dismissPanel();
           onClick={() => panel === 'targets' ? dismissPanel() : showTargets()}>窗口与会话</button>
       </header>
       <div className="windows-body">
-        {(!compact || panel === 'targets') && <WindowsSidebar
+        {(winShellLayout.showSidebar || panel === 'targets') && <WindowsSidebar
           searchRef={searchRef}
           workspace={workspace}
           onSwitchTab={(paneId, tabId) => {
@@ -727,13 +755,13 @@ dismissPanel();
             ))}
         </div>
       ) : null}
-        <WindowsStatusBar
+        {winShellLayout.showStatusBar && <WindowsStatusBar
           profile={activeProfile}
           registry={registry}
           workspace={workspace}
-        />
+        />}
       </div>
-      <div className="workspace-dock">
+      {winShellLayout.showDock && <div className="workspace-dock">
         <button className="title-command" aria-expanded={panel === 'files'}
           onClick={() => {
             setPendingSessionReplacement(null);
@@ -756,7 +784,7 @@ dismissPanel();
             setProfileDraft(profileDraft ?? activeProfile);
             setPanel('connection');
           }}>连接设置</button>
-      </div>
+      </div>}
       <WindowsFileBrowserPanel open={panel === 'files'} onClose={dismissPanel} />
       {panel === 'connection' && profileDraft ? (
         <aside className="connection-panel" aria-label="连接设置" role="complementary">

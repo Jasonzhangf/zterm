@@ -158,6 +158,22 @@ ensureTerminalPageVisible();
   useEffect(() => {
     APP_PAGE_STATE_STORAGE_TABLE.activePage.write(resolvePersistedPageStateTruth(pageState));
   }, [activeSession, pageState, runtimeActiveSessionId]);
+  useEffect(() => {
+    const flushPageState = () => {
+      APP_PAGE_STATE_STORAGE_TABLE.activePage.write(resolvePersistedPageStateTruth(pageStateRef.current));
+    };
+    const onVisibilityChange = () => {
+      ((document.visibilityState === 'hidden') ? flushPageState() : undefined);
+    };
+    window.addEventListener('beforeunload', flushPageState);
+    window.addEventListener('pagehide', flushPageState);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', flushPageState);
+      window.removeEventListener('pagehide', flushPageState);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
 
   const editingHost = useMemo(() => {
 return (pageState.kind !== 'connection-properties' || !pageState.hostId) ? (() => {

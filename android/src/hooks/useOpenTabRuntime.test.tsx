@@ -274,7 +274,7 @@ describe('useOpenTabRuntime explicit resume gating', () => {
     expect(auditMock).not.toHaveBeenCalled();
   });
 
-  it('runs legacy storage cleanup once across rerenders', () => {
+  it('runs legacy storage cleanup once across rerenders while preserving OPEN_TABS and ACTIVE_SESSION', () => {
     localStorage.setItem(STORAGE_KEYS.SAVED_TAB_LISTS, 'legacy');
     localStorage.setItem('zterm:closed-tab-reuse-keys', 'legacy');
     const removeItem = vi.spyOn(window.localStorage, 'removeItem');
@@ -302,11 +302,54 @@ describe('useOpenTabRuntime explicit resume gating', () => {
     };
 
     const { rerender } = renderHook(() => useOpenTabRuntime(options));
-    expect(removeItem).toHaveBeenCalledTimes(6);
+    expect(removeItem).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).not.toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBe('s1');
+    expect(localStorage.getItem(STORAGE_KEYS.SAVED_TAB_LISTS)).toBeNull();
+    expect(localStorage.getItem('zterm:closed-tab-reuse-keys')).toBeNull();
 
     rerender();
 
-    expect(removeItem).toHaveBeenCalledTimes(6);
+    expect(removeItem).toHaveBeenCalledTimes(2);
+  });
+
+  it('restores persisted tabs even when exited from connections page and flushes synchronously on pagehide', () => {
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, JSON.stringify({ kind: 'connections' }));
+    const { result } = renderHook(() => useOpenTabRuntime({
+      bridgeSettings: { servers: [] } as any,
+      hosts: [],
+      hostsLoaded: true,
+      restoreSwitchReason: 'restore-sync' as const,
+      sessions: [buildSession('s1', 'connected'), buildSession('s2', 'connected')],
+      sessionGroups: [],
+      runtimeActiveSessionId: 's1',
+      createSession: vi.fn(() => 'session-created'),
+      closeSession: vi.fn(),
+      switchSession: vi.fn(),
+      moveSession: vi.fn(),
+      renameSession: vi.fn(),
+      reconnectSession: vi.fn(),
+      resumeActiveSessionTransport: vi.fn(() => true),
+      notifyTargetNetworkSignal: vi.fn(),
+      reportTargetNetworkProbeError: vi.fn(),
+      clearSessionDraft: vi.fn(),
+      ensureTerminalPageVisible: vi.fn(),
+      setPageState: vi.fn(),
+      pruneSessionGroupSelectionToRemoteTruth: vi.fn(),
+    }));
+
+    expect(result.current.openTabState.tabs.map((t) => t.sessionId)).toEqual(['s1', 's2']);
+    expect(result.current.openTabState.activeSessionId).toBe('s1');
+
+    localStorage.removeItem(STORAGE_KEYS.OPEN_TABS);
+    localStorage.removeItem(STORAGE_KEYS.ACTIVE_SESSION);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('pagehide'));
+
+    const savedTabs = JSON.parse(localStorage.getItem(STORAGE_KEYS.OPEN_TABS) || '[]');
+    expect(savedTabs.map((t: { sessionId: string }) => t.sessionId)).toEqual(['s1', 's2']);
+    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBe('s1');
   });
 
   it('keeps the terminal page when a background tab is closed', () => {
