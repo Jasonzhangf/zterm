@@ -112,11 +112,15 @@ import { setQuadLayout } from './lib/workspace-split-tree';
 import { getFloatingLiveSurface } from './lib/floating-live-surface-registry';
 import { FloatingLiveStreamMirror } from './pages/FloatingLiveStreamMirror';
 import {
+  CLOSED_BUSINESS_FLOATING_STATE,
   WorkspaceFloatingWindowOverlay,
+  extractFloatingTargetIdentity,
+  matchFloatingCandidate,
+  readPersistedBusinessFloatingState,
   reduceBusinessFloatingWindowMode,
+  writePersistedBusinessFloatingState,
   type BusinessFloatingEvent,
-  type BusinessFloatingMode,
-  type BusinessFloatingOpenMode,
+  type PersistedBusinessFloatingState,
 } from './pages/WorkspaceFloatingWindowOverlay';
 import { WorkspaceControlsProvider, WorkspaceControls, decideWorkspaceBack, useWorkspaceNavigation } from './components/terminal/WorkspaceControls';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
@@ -531,11 +535,10 @@ sendMessageRaw(sid, {
   const workspaceBook = useWorkspaceBook(sessions.filter(s => s.sessionName !== '__zterm_stream_control__').map(s => s.id), state.activeSessionId, initialStream);
   const { book, activePage } = workspaceBook;
   const [exitedWorkspace, setExitedWorkspace] = useState(false);
-  const [floatingEntity, setFloatingEntity] = useState<{
-    mode: BusinessFloatingMode;
-    lastOpenMode: BusinessFloatingOpenMode;
-    targetKey: string | null;
-  }>({ mode: 'closed', lastOpenMode: 'window', targetKey: null });
+  const [floatingEntity, setFloatingEntity] = useState<PersistedBusinessFloatingState>(() => readPersistedBusinessFloatingState());
+  useEffect(() => {
+    writePersistedBusinessFloatingState(floatingEntity);
+  }, [floatingEntity]);
   const [floatingMeasuredAspect, setFloatingMeasuredAspect] = useState<number | null>(null);
   useEffect(() => {
     setFloatingMeasuredAspect(null);
@@ -1426,17 +1429,40 @@ setExitedWorkspace(false);
   }, [activePage.id, book.pages, terminalSessions]);
 
   const activeFloatingCandidate = useMemo(
-    () => (floatingEntity.mode !== 'closed' && floatingEntity.targetKey)
-      ? allFloatingCandidates.find((item) => item.key === floatingEntity.targetKey) ?? null
+    () => (floatingEntity.mode !== 'closed' && (floatingEntity.targetKey || floatingEntity.targetIdentity))
+      ? matchFloatingCandidate(allFloatingCandidates, floatingEntity.targetKey, floatingEntity.targetIdentity)
       : null,
-    [allFloatingCandidates, floatingEntity.mode, floatingEntity.targetKey],
+    [allFloatingCandidates, floatingEntity.mode, floatingEntity.targetIdentity, floatingEntity.targetKey],
   );
 
   useEffect(() => {
-    ((floatingEntity.mode !== 'closed' && floatingEntity.targetKey && !activeFloatingCandidate) ? (() => {
-      setFloatingEntity({ mode: 'closed', lastOpenMode: 'window', targetKey: null });
+    ((floatingEntity.mode !== 'closed' && activeFloatingCandidate)
+      ? (() => {
+          const nextIdentity = extractFloatingTargetIdentity(activeFloatingCandidate);
+          const needsReanchor = floatingEntity.targetKey !== activeFloatingCandidate.key || !floatingEntity.targetIdentity;
+          ((needsReanchor)
+            ? (() => {
+                setFloatingEntity((prev) => ({
+                  ...prev,
+                  targetKey: activeFloatingCandidate.key,
+                  targetIdentity: nextIdentity,
+                }));
+              })()
+            : undefined);
+        })()
+      : undefined);
+  }, [activeFloatingCandidate, floatingEntity.mode, floatingEntity.targetIdentity, floatingEntity.targetKey]);
+
+  const waitingForInitialFloatingSessions = floatingEntity.targetIdentity?.kind === 'tui' && terminalSessions.length === 0;
+  useEffect(() => {
+    ((floatingEntity.mode !== 'closed'
+      && (floatingEntity.targetKey || floatingEntity.targetIdentity)
+      && !activeFloatingCandidate
+      && allFloatingCandidates.length > 0
+      && !waitingForInitialFloatingSessions) ? (() => {
+      setFloatingEntity(CLOSED_BUSINESS_FLOATING_STATE);
     })() : undefined);
-  }, [activeFloatingCandidate, floatingEntity.mode, floatingEntity.targetKey]);
+  }, [activeFloatingCandidate, allFloatingCandidates.length, floatingEntity.mode, floatingEntity.targetIdentity, floatingEntity.targetKey, waitingForInitialFloatingSessions]);
 
   const switchBackgroundAwayFromDetachedPane = useCallback((workspaceId: string, paneId: string) => {
     const page = book.pages.find((item) => item.id === workspaceId);
@@ -1449,13 +1475,26 @@ setExitedWorkspace(false);
         : undefined;
   }, [book.pages, selectWorkspace, workspaceBook]);
 
+  useEffect(() => {
+    ((floatingEntity.mode !== 'closed'
+      && activeFloatingCandidate
+      && activePage.id === activeFloatingCandidate.workspaceId
+      && activePage.layout.activePaneId === activeFloatingCandidate.paneId)
+      ? (() => {
+          switchBackgroundAwayFromDetachedPane(activeFloatingCandidate.workspaceId, activeFloatingCandidate.paneId);
+        })()
+      : undefined);
+  }, [activeFloatingCandidate, activePage.id, activePage.layout.activePaneId, floatingEntity.mode, switchBackgroundAwayFromDetachedPane]);
+
   const dispatchFloatingEvent = useCallback((event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => {
     const prevTargetKey = floatingEntity.targetKey;
+    const prevIdentity = floatingEntity.targetIdentity;
     const next = reduceBusinessFloatingWindowMode(floatingEntity, event);
     setFloatingEntity({
       mode: next.mode,
       lastOpenMode: next.lastOpenMode,
       targetKey: next.clearTarget ? null : prevTargetKey,
+      targetIdentity: next.clearTarget ? null : prevIdentity,
     });
     ((next.clearTarget && prevTargetKey)
       ? (() => {
@@ -1472,13 +1511,14 @@ setExitedWorkspace(false);
 
   const detachPaneToFloating = useCallback((workspaceId: string, paneId: string) => {
     const targetKey = `${workspaceId}::${paneId}`;
-    const hasCandidate = allFloatingCandidates.some((item) => item.key === targetKey);
-    return (!hasCandidate) ? undefined : (() => {
+    const candidate = allFloatingCandidates.find((item) => item.key === targetKey) ?? null;
+    return (!candidate) ? undefined : (() => {
       const next = reduceBusinessFloatingWindowMode({ mode: 'closed', lastOpenMode: 'window' }, 'detach');
       setFloatingEntity({
         mode: next.mode,
         lastOpenMode: next.lastOpenMode,
         targetKey,
+        targetIdentity: extractFloatingTargetIdentity(candidate),
       });
       switchBackgroundAwayFromDetachedPane(workspaceId, paneId);
     })();
@@ -1501,6 +1541,7 @@ setExitedWorkspace(false);
           mode: next.mode,
           lastOpenMode: next.lastOpenMode,
           targetKey: nextKey,
+          targetIdentity: extractFloatingTargetIdentity(nextCandidate),
         };
       });
       switchBackgroundAwayFromDetachedPane(nextCandidate.workspaceId, nextCandidate.paneId);

@@ -4,16 +4,25 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BUSINESS_FLOATING_WINDOW_TRANSITIONS,
+  CLOSED_BUSINESS_FLOATING_STATE,
   WorkspaceFloatingWindowOverlay,
   computeAspectLockedFloatingBox,
+  extractFloatingTargetIdentity,
+  matchFloatingCandidate,
+  readPersistedBusinessFloatingGeometry,
+  readPersistedBusinessFloatingState,
   reduceBusinessFloatingWindowMode,
+  writePersistedBusinessFloatingState,
   type BusinessFloatingEvent,
   type BusinessFloatingMode,
   type BusinessFloatingOpenMode,
   type BusinessFloatingTransitionRow,
 } from './WorkspaceFloatingWindowOverlay';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
 
 function Harness() {
   const [state, setState] = useState<{
@@ -279,5 +288,104 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     );
     expect(Math.abs(readRatio().ratio - 0.35)).toBeLessThanOrEqual(0.03);
     expect(screen.getByTestId('ratio-stream')).toBe(liveNode);
+  });
+
+  it('persists floating/orb state, validates malformed entries, and matches candidate by stable identity fallback', () => {
+    const sample = {
+      mode: 'orb' as const,
+      lastOpenMode: 'window' as const,
+      targetKey: 'ws-1::pane-1',
+      targetIdentity: extractFloatingTargetIdentity({
+        key: 'ws-1::pane-1',
+        title: 'Antigravity',
+        content: { kind: 'remote-window', hostId: 'studio', targetId: 'win-42', ownerName: 'Antigravity' },
+      }),
+    };
+    writePersistedBusinessFloatingState(sample);
+    expect(readPersistedBusinessFloatingState()).toEqual(sample);
+
+    writePersistedBusinessFloatingState({ ...sample, mode: 'expanded', lastOpenMode: 'expanded' });
+    expect(readPersistedBusinessFloatingState()).toEqual({ ...sample, mode: 'expanded', lastOpenMode: 'expanded' });
+
+    window.localStorage.setItem('zterm:workspace-floating-window:v1', '{broken-json');
+    expect(readPersistedBusinessFloatingState()).toEqual(CLOSED_BUSINESS_FLOATING_STATE);
+
+    window.localStorage.setItem('zterm:workspace-floating-window:v1', JSON.stringify({ mode: 'orb', lastOpenMode: 'window', targetKey: null, targetIdentity: null }));
+    expect(readPersistedBusinessFloatingState()).toEqual(CLOSED_BUSINESS_FLOATING_STATE);
+
+    const candidates = [
+      { key: 'ws-2::p-host', title: 'Other', content: { kind: 'remote-window', hostId: 'studio', targetId: 'win-99', ownerName: 'Chrome' } },
+      { key: 'ws-2::p-target', title: 'Renamed', content: { kind: 'remote-window', hostId: 'studio', targetId: 'win-42', ownerName: 'Antigravity' } },
+      { key: 'ws-2::p-owner', title: 'Other2', content: { kind: 'remote-window', hostId: 'air', targetId: 'win-1', ownerName: 'Doubao' } },
+      { key: 'ws-2::p-tui', title: 'Shell', session: { sessionName: 'dev-main' } },
+    ];
+    expect(matchFloatingCandidate(candidates, 'ws-2::p-host', null)?.key).toBe('ws-2::p-host');
+    expect(matchFloatingCandidate(candidates, 'ws-old::gone', { hostId: 'studio', targetId: 'win-42' })?.key).toBe('ws-2::p-target');
+    expect(matchFloatingCandidate(candidates, 'ws-old::gone', { hostId: 'air', ownerName: 'Doubao' })?.key).toBe('ws-2::p-owner');
+    expect(matchFloatingCandidate(candidates, 'ws-old::gone', { sessionName: 'dev-main' })?.key).toBe('ws-2::p-tui');
+    expect(matchFloatingCandidate(candidates, 'ws-old::gone', { title: 'Renamed' })?.key).toBe('ws-2::p-target');
+  });
+
+  it('persists and restores floating box width, box position, and orb position across remount', () => {
+    const first = render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-1', workspaceId: 'ws-1', paneId: 'pane-1', title: 'Antigravity', sourceAspect: 1 }]}
+        activeKey="ws-1::pane-1"
+        mode="window"
+        viewportWidth={900}
+        viewportHeight={900}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    const handle = screen.getByTestId('workspace-floating-resize-handle');
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 400, clientY: 400 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 280, clientY: 400 });
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 280, clientY: 400 });
+
+    const header = screen.getByTestId('workspace-floating-header');
+    fireEvent.pointerDown(header, { pointerId: 2, clientX: 300, clientY: 80 });
+    fireEvent.pointerMove(header, { pointerId: 2, clientX: 120, clientY: 160 });
+    fireEvent.pointerUp(header, { pointerId: 2, clientX: 120, clientY: 160 });
+
+    first.rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-1', workspaceId: 'ws-1', paneId: 'pane-1', title: 'Antigravity', sourceAspect: 1 }]}
+        activeKey="ws-1::pane-1"
+        mode="orb"
+        viewportWidth={900}
+        viewportHeight={900}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+
+    const orb = screen.getByTestId('workspace-floating-orb');
+    fireEvent.pointerDown(orb, { pointerId: 3, clientX: 800, clientY: 100 });
+    fireEvent.pointerMove(orb, { pointerId: 3, clientX: 400, clientY: 500 });
+    fireEvent.pointerUp(orb, { pointerId: 3, clientX: 400, clientY: 500 });
+
+    const saved = readPersistedBusinessFloatingGeometry();
+    expect(saved).not.toBeNull();
+    first.unmount();
+
+    render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-1', workspaceId: 'ws-1', paneId: 'pane-1', title: 'Antigravity', sourceAspect: 1 }]}
+        activeKey="ws-1::pane-1"
+        mode="orb"
+        viewportWidth={900}
+        viewportHeight={900}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div>LIVE</div>}
+      />,
+    );
+    const restoredOrb = screen.getByTestId('workspace-floating-orb');
+    expect(parseFloat(restoredOrb.style.left)).toBe(saved!.orbPos.x);
+    expect(parseFloat(restoredOrb.style.top)).toBe(saved!.orbPos.y);
   });
 });
