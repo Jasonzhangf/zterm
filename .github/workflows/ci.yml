@@ -312,10 +312,10 @@ jobs:
 
       - *compile-workspace-core
 
-      - name: Mac desktop type-check and split tests
+      - name: Mac desktop type-check and full test suite
         run: |
           pnpm --dir mac run type-check
-          pnpm --dir mac exec vitest run src/app/MacPaneWorkbench.split.test.tsx --reporter dot
+          pnpm --dir mac exec vitest run --reporter dot
 
   # Tier 1: Windows desktop client
   win:
@@ -346,11 +346,56 @@ jobs:
           pnpm --dir win run type-check
           pnpm --dir win test --reporter dot
 
+  # Tier 2: Empirical daemon + isolated tmux verification (always runs)
+  empirical-verification:
+    name: Empirical daemon and tmux verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install tmux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tmux
+
+      - name: Run empirical verification static gate
+        run: pnpm run test:empirical-verification
+
+      - name: Link AppSDK / DAGPipe SDK for daemon-lite
+        run: |
+          git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
+          git -C "$RUNNER_TEMP/appsdk" checkout 5fbcede8f4499fc5942e17e3045a2f1a61b88032
+          DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh
+
+      - name: Run isolated daemon/tmux empirical smoke
+        run: |
+          ./.agents/skills/verify-zterm/scripts/verify-zterm.sh smoke \
+            --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --evidence-dir "$RUNNER_TEMP/verify-zterm-proof"
+
+      - name: Upload empirical proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: empirical-verify-proof-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verify-zterm-proof
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Branch protection summary gate
   ci-gate:
     name: CI Gate
     if: always()
-    needs: [repo-governance, shared, rust, android, dagpipe, mac, win]
+    needs: [repo-governance, shared, rust, android, dagpipe, mac, win, empirical-verification]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -366,7 +411,8 @@ jobs:
             "${{ needs.android.result }}" \
             "${{ needs.dagpipe.result }}" \
             "${{ needs.mac.result }}" \
-            "${{ needs.win.result }}"; do
+            "${{ needs.win.result }}" \
+            "${{ needs.empirical-verification.result }}"; do
             echo "Checking job result=$result"
             jq -nc --arg result "$result" '{
               facts: {result: $result},
