@@ -1227,6 +1227,7 @@ return state ? { ok: true, state } : { ok: false, error: 'Window is not floating
         chromeHeight?: number;
         preferredContentWidth?: number;
         preferredContentHeight?: number;
+        layout?: unknown;
       },
     ) => {
 return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
@@ -1251,6 +1252,7 @@ const created = macWindowManager.createFloatingWindow({
         preferredContentWidth: typeof payload.preferredContentWidth === 'number' ? payload.preferredContentWidth : undefined,
         preferredContentHeight: typeof payload.preferredContentHeight === 'number' ? payload.preferredContentHeight : undefined,
         sourceWindowId,
+        layout: payload.layout,
         displayContext: ctx,
       });
 return { ok: true, windowId: created.windowId };

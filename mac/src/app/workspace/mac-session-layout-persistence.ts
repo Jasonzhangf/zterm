@@ -23,6 +23,7 @@ export interface MacPersistedAppTabLayout {
   readonly id: string;
   readonly title: string;
   readonly customTitle?: boolean;
+  readonly floating?: boolean;
   readonly activePaneId: string;
   readonly paneTreeRoot?: MacPersistedLayoutTreeNode;
   readonly panes: ReadonlyArray<{
@@ -243,6 +244,7 @@ export function serializeMacSessionTwoLayer(payload: {
       id: appTab.id,
       title: appTab.title,
       ...(typeof appTab.customTitle === 'boolean' ? { customTitle: appTab.customTitle } : {}),
+      ...(appTab.floating === true ? { floating: true } : {}),
       activePaneId: appTab.workspace.activePaneId,
       ...(appTab.paneTreeRoot ? { paneTreeRoot: stripTreeToLayoutOnly(appTab.paneTreeRoot) } : {}),
       panes: appTab.workspace.panes.map((pane) => ({
@@ -470,6 +472,7 @@ __policyT3: for (const layoutTab of normalized.layout.appTabs) {
       id: layoutTab.id,
       title: layoutTab.title,
       ...(typeof layoutTab.customTitle === 'boolean' ? { customTitle: layoutTab.customTitle } : {}),
+      ...(layoutTab.floating === true ? { floating: true } : {}),
       workspace: {
         panes: restoredPanes,
         activePaneId,

@@ -113,6 +113,38 @@ describe('synced-layout shared contract and operators', () => {
     ).toThrow(LayoutSyncValidationError);
   });
 
+  it('validates v2 tab-window layout with floating role and hashes it without syncing geometry', () => {
+    const base = makeDraft(3, 'Multi Window');
+    const withWindows: SyncedWindowGroupDraft = {
+      ...base,
+      windows: [
+        { id: 'win-main', title: 'Main', itemIds: ['w1', 'w2'], activeItemId: 'w2' },
+        { id: 'win-float', title: 'Float', floating: true, itemIds: ['w3'], activeItemId: 'w3' },
+      ],
+    };
+    const parsed = parseSyncedWindowGroupDraft(withWindows);
+    expect(parsed.windows).toEqual(withWindows.windows);
+    expect(computeSyncedLayoutContentHash(parsed)).not.toBe(computeSyncedLayoutContentHash(base));
+    expect(computeSyncedLayoutContentHash({ ...parsed, desktopSplitTree: undefined }))
+      .toBe(computeSyncedLayoutContentHash(parsed));
+
+    expect(() => parseSyncedWindowGroupDraft({
+      ...base,
+      windows: [
+        { id: 'a', itemIds: ['w1', 'w2'] },
+        { id: 'b', itemIds: ['w2', 'w3'] },
+      ],
+    })).toThrow(LayoutSyncValidationError);
+    expect(() => parseSyncedWindowGroupDraft({
+      ...base,
+      windows: [{ id: 'a', itemIds: ['w1'] }],
+    })).toThrow(LayoutSyncValidationError);
+    expect(() => parseSyncedWindowGroupDraft({
+      ...base,
+      windows: [{ id: 'a', itemIds: ['w1', 'w2', 'w3'], activeItemId: 'missing' }],
+    })).toThrow(LayoutSyncValidationError);
+  });
+
   it('plans desktop arrangement and caps phone active stream pool at 4 while centering focused window', () => {
     expect(planDesktopGroupArrangement(1, 'auto')).toEqual({ arrangement: 'grid', rows: 1, cols: 1 });
     expect(planDesktopGroupArrangement(3, 'auto')).toEqual({ arrangement: 'columns', rows: 1, cols: 3 });

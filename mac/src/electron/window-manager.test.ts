@@ -669,4 +669,78 @@ describe('MacWindowManager', () => {
     expect(manager.getWindowDisplayState(windowId, displayCtx).floatingOrb).toBe(false);
     expect(win.getBounds()).toEqual(savedBounds);
   });
+
+  it('restores fullscreen, collapsed pill, and floating orb window states after quit', () => {
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: '内建显示器',
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    };
+    const store = createMemoryMacWindowRecordStore();
+    const firstWindows: FakeWindow[] = [];
+    const firstManager = createMacWindowManager({
+      createBrowserWindow: (options) => {
+        const window = new FakeWindow(options);
+        firstWindows.push(window);
+        return window;
+      },
+      preloadPath: '/tmp/preload.cjs',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: store,
+      logger: { error: vi.fn() },
+      resolveDisplayContextForWindow: () => displayCtx,
+    });
+    const fullscreen = firstManager.createWindow();
+    firstManager.applyWindowDisplayAction(fullscreen.windowId, 'enter-fullscreen', displayCtx);
+    const collapsed = firstManager.createWindow();
+    firstManager.applyWindowDisplayAction(collapsed.windowId, 'collapse', displayCtx);
+    const orb = firstManager.createWindow();
+    firstManager.applyWindowDisplayAction(orb.windowId, 'enter-floating', displayCtx);
+    firstManager.setFloatingOrb(orb.windowId, { orb: true, displayContext: displayCtx });
+    firstManager.prepareForQuit();
+    firstWindows.forEach((window) => window.emit('closed'));
+
+    const restoredWindows: FakeWindow[] = [];
+    const restoredManager = createMacWindowManager({
+      createBrowserWindow: (options) => {
+        const window = new FakeWindow(options);
+        restoredWindows.push(window);
+        return window;
+      },
+      preloadPath: '/tmp/preload.cjs',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: store,
+      logger: { error: vi.fn() },
+      resolveDisplayContextForWindow: () => displayCtx,
+    });
+    restoredManager.restoreWindows();
+    restoredWindows.forEach((window) => window.emit('ready-to-show'));
+    const summary = new Map(restoredManager.listWindowInstances().map((item) => [item.windowId, item]));
+    expect(summary.get(fullscreen.windowId)?.fullScreen).toBe(true);
+    expect(summary.get(collapsed.windowId)?.collapsed).toBe(true);
+    expect(summary.get(orb.windowId)?.floating).toBe(true);
+    expect(summary.get(orb.windowId)?.floatingOrb).toBe(true);
+  });
+
+  it('keeps the final closed window record so reopening restores the last window', () => {
+    const store = createMemoryMacWindowRecordStore();
+    const windows: FakeWindow[] = [];
+    const manager = createMacWindowManager({
+      createBrowserWindow: (options) => {
+        const window = new FakeWindow(options);
+        windows.push(window);
+        return window;
+      },
+      preloadPath: '/tmp/preload.cjs',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: store,
+      logger: { error: vi.fn() },
+    });
+    const created = manager.createWindow();
+    windows[0]!.emit('closed');
+    expect(store.load().map((record) => record.windowId)).toEqual([created.windowId]);
+  });
 });
