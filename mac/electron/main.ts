@@ -1,5 +1,5 @@
 // @policy-table
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, screen, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -49,6 +49,10 @@ import {
   type MacWindowManager,
   type MacWindowRecord,
 } from './window-manager.js';
+import {
+  MAC_HOTKEY_BLUR_GRACE_MS,
+  resolveSwallowedHotkeyTargetAction,
+} from './hotkey-tap-policy.js';
 import {
   checkAllMacPermissions,
   requestMacPermission,
@@ -492,7 +496,27 @@ child.stdout?.on('data', (chunk: string) => {
           hotkeyTapUnavailable = true;
         })() : (() => { ((msg.type === 'key' && msg.phase && msg.code) ? (() => {
           const focused = BrowserWindow.getFocusedWindow();
-          ((focused && capturedShortcutWebContents.has(focused.webContents.id)) ? (() => {
+          const focusedCaptured = Boolean(focused && !focused.isDestroyed() && capturedShortcutWebContents.has(focused.webContents.id));
+          const recentBlur = lastCapturedBlur;
+          const hasRecentCapturedBlur = Boolean(
+            recentBlur
+            && Date.now() - recentBlur.atMs <= MAC_HOTKEY_BLUR_GRACE_MS
+            && capturedShortcutWebContents.has(recentBlur.webContentsId),
+          );
+          const blurredWin = hasRecentCapturedBlur && recentBlur
+            ? BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.webContents.id === recentBlur.webContentsId) ?? null
+            : null;
+          const targetAction = resolveSwallowedHotkeyTargetAction({
+            focusedWindowCaptured: focusedCaptured,
+            hasRecentCapturedBlur,
+            lastCapturedWindowAlive: Boolean(blurredWin && blurredWin.isVisible()),
+          });
+          const targetWin = targetAction === 'focused-window'
+            ? focused
+            : targetAction === 'recent-blurred-captured-window'
+              ? blurredWin
+              : null;
+          ((targetWin && !targetWin.isDestroyed()) ? (() => {
             const metaKey = Boolean(msg.metaKey);
             const ctrlKey = Boolean(msg.ctrlKey);
             const altKey = Boolean(msg.altKey);
@@ -506,7 +530,7 @@ child.stdout?.on('data', (chunk: string) => {
               code: msg.code,
               key: msg.key,
             });
-            focused.webContents.send('zterm:remote-window:intercepted-key', {
+            targetWin.webContents.send('zterm:remote-window:intercepted-key', {
               phase: msg.phase,
               key: msg.key ?? '',
               code: msg.code,
@@ -563,8 +587,39 @@ function clearInterceptedAutoRelease(contentsId?: number) {
   }
 }
 
-app.on('browser-window-focus', () => syncHotkeyTapState());
-app.on('browser-window-blur', () => {
+let lastCapturedBlur: { webContentsId: number; atMs: number } | null = null;
+let hotkeyTapWakeTimer: ReturnType<typeof setTimeout> | null = null;
+
+function restartHotkeyTapAfterWake(): void {
+  const prev = hotkeyTapChild;
+  hotkeyTapChild = null;
+  hotkeyTapEnabled = false;
+  hotkeyTapUnavailable = false;
+  ((prev) ? (() => {
+    try {
+      prev.stdin?.write('quit\n');
+      prev.kill();
+    } catch {
+      // ignore stale tap cleanup errors
+    }
+  })() : undefined);
+  ((hotkeyTapWakeTimer) ? (() => {
+    clearTimeout(hotkeyTapWakeTimer);
+  })() : undefined);
+  hotkeyTapWakeTimer = setTimeout(() => {
+    hotkeyTapWakeTimer = null;
+    syncHotkeyTapState();
+  }, 300);
+}
+
+app.on('browser-window-focus', () => {
+  lastCapturedBlur = null;
+  syncHotkeyTapState();
+});
+app.on('browser-window-blur', (_event, win) => {
+  ((win && !win.isDestroyed() && capturedShortcutWebContents.has(win.webContents.id)) ? (() => {
+    lastCapturedBlur = { webContentsId: win.webContents.id, atMs: Date.now() };
+  })() : undefined);
   interceptedDownCodes.clear();
   clearInterceptedAutoRelease();
   syncHotkeyTapState();
@@ -2040,6 +2095,9 @@ app.whenReady().then(async () => {
 
   captureCurrentClipboardEntry();
   clipboardPollTimer = setInterval(captureCurrentClipboardEntry, 1500);
+
+  powerMonitor.on('resume', () => restartHotkeyTapAfterWake());
+  powerMonitor.on('unlock-screen', () => restartHotkeyTapAfterWake());
 
   ((!screenshotHelperOnlyMode) ? (() => {
     macWindowManager?.restoreWindows();

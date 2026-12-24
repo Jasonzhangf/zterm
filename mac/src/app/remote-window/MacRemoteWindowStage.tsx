@@ -678,6 +678,12 @@ const [snapshot, setSnapshot] = useState<MacRemoteWindowSessionSnapshot>({
     hostUnlock: null,
     encoderConflict: null,
   });
+const remoteCopyUnresolvedSigRef = useRef<string | null>(null);
+const snapshotStreamIdRef = useRef<string | null>(null);
+snapshotStreamIdRef.current = snapshot.streamId;
+const snapshotActiveTargetRef = useRef<RemoteWindowStreamTargetManifest | null>(null);
+snapshotActiveTargetRef.current = snapshot.activeTarget;
+const sendImeTextRef = useRef<(text: string) => void>(() => {});
 const {
     autoSyncClipboard,
     toggleClipboardSync,
@@ -693,6 +699,11 @@ const {
     streaming: snapshot.phase === 'streaming',
     transport,
     hasClient: () => Boolean(clientRef.current),
+    onClipboardSignatureUpdated: (sig, source) => {
+      ((source === 'remote' || (remoteCopyUnresolvedSigRef.current && sig !== remoteCopyUnresolvedSigRef.current)) ? (() => {
+        remoteCopyUnresolvedSigRef.current = null;
+      })() : undefined);
+    },
   });
 const flashClipboardFeedback = (msg: string, ms = 2500) => {
     setClipboardFeedback(msg);
@@ -808,6 +819,10 @@ return (isCmdV && p.phase === 'down' && p.clipboardText && hardwareKeycode) ? ((
         return;
       })() : (() => {
 const clipSig = p.clipboardText ? buildClipboardTextSignature(p.clipboardText) : '';
+const unresolvedSig = remoteCopyUnresolvedSigRef.current;
+const isStaleAfterRemoteCopy = Boolean(
+  unresolvedSig && (clipSig === unresolvedSig || (!clipSig && unresolvedSig === '__empty__')),
+);
 const keyAction = MAC_STAGE_INTERCEPTED_KEY_CHIPS.run(MAC_STAGE_INTERCEPTED_KEY_TABLE, {
         phase: p.phase,
         key: p.key,
@@ -819,13 +834,28 @@ const keyAction = MAC_STAGE_INTERCEPTED_KEY_CHIPS.run(MAC_STAGE_INTERCEPTED_KEY_
         autoSyncClipboard,
         hasTransport: Boolean(transport),
         hasClipboardText: Boolean(p.clipboardText),
-        clipboardDiffersFromLastSig: Boolean(clipSig && clipSig !== lastSyncedClipboardSigRef.current),
+        clipboardDiffersFromLastSig: Boolean(clipSig && !isStaleAfterRemoteCopy),
         suppressedCmdVUp,
       });
 return (keyAction === 'paste-remote-and-suppress-up' && transport && p.clipboardText) ? (() => {
         suppressedCmdVUp = true;
         suppressRemotePullUntilRef.current = Date.now() + 2000;
-        transport.sendRawJson({ type: 'remote-clipboard-paste', payload: { text: p.clipboardText } });
+        lastSyncedClipboardSigRef.current = clipSig;
+        remoteCopyUnresolvedSigRef.current = null;
+        const activeTarget = snapshotActiveTargetRef.current;
+        const targetForPaste = activeTarget && !isDesktopDisplayTarget(activeTarget) ? activeTarget : null;
+        const sent = transport.sendRawJson({
+          type: 'remote-clipboard-paste',
+          payload: {
+            ...(targetForPaste && snapshotStreamIdRef.current ? { streamId: snapshotStreamIdRef.current } : {}),
+            ...(targetForPaste ? { targetId: targetForPaste.streamTargetId } : {}),
+            text: p.clipboardText,
+            pasteShortcut: 'cmd+v',
+          },
+        });
+        ((!sent) ? (() => {
+          sendImeTextRef.current(p.clipboardText!);
+        })() : undefined);
         return;
       })() : (keyAction === 'swallow-suppressed-cmd-v-up') ? (() => {
         suppressedCmdVUp = false;
@@ -837,6 +867,7 @@ clientRef.current?.sendInput({
         ...(hardwareKeycode ? { hardwareKeycode: true } : {}),
       }, 'reliable');
 ((keyAction === 'forward-key-and-pull-clipboard') ? (() => {
+        remoteCopyUnresolvedSigRef.current = lastSyncedClipboardSigRef.current || '__empty__';
         window.setTimeout(() => {
           transport?.sendRawJson({
             type: 'remote-clipboard-get',
@@ -1896,6 +1927,7 @@ const {
     onStageFocusedChange: setStageFocused,
     onNonRenderedContextMenu,
   });
+sendImeTextRef.current = sendImeText;
 useEffect(() => {
 return (!controlCenterOpen && !netStatsOpen && !appsMenuOpen && !activeCornerMenu && !displayMoverOpen) ? (() => { return undefined; })() : (() => {
 const onPointerDownOutside = (event: PointerEvent) => {

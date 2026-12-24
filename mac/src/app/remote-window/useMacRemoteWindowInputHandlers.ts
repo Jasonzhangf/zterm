@@ -207,10 +207,36 @@ wheel.owner.client.sendInput({
     };
   }, [disabled, finishWheelGesture, forceReleaseStalePointer, phase, streamId, targetId, transport]);
 
+  const isHardwareKeycode = keyboardMode === 'hardware' || readRemoteWindowGameMode();
+  const focusImeInput = useCallback(() => {
+    imeInputRef.current?.focus({ preventScroll: true });
+  }, [imeInputRef]);
+
+  const sendImeText = useCallback((text: string) => {
+return (!text) ? (() => { return; })() : (() => {
+clientRef.current?.sendInput({
+      kind: 'key',
+      phase: 'down',
+      key: text,
+      code: '',
+      text,
+      ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
+    }, 'reliable');
+})();
+}, [clientRef, isHardwareKeycode]);
+
   const releaseAllRemoteModifiers = useCallback(() => {
     forceReleaseStalePointer();
     finishWheelGesture();
+    const pendingImeText = isComposingRef.current ? (imeInputRef.current?.value || '') : '';
+    ((pendingImeText && imeInputRef.current) ? (() => {
+      imeInputRef.current!.value = '';
+    })() : undefined);
     isComposingRef.current = false;
+    ((pendingImeText && active && !disabled) ? (() => {
+      lastCompositionCommitRef.current = { text: pendingImeText, at: performance.now() };
+      sendImeText(pendingImeText);
+    })() : undefined);
     sentKeyDownCodesRef.current.clear();
     clientRef.current?.sendInput({
       kind: 'key',
@@ -222,7 +248,7 @@ wheel.owner.client.sendInput({
       altKey: false,
       shiftKey: false,
     }, 'reliable');
-  }, [clientRef, finishWheelGesture, forceReleaseStalePointer]);
+  }, [active, clientRef, disabled, finishWheelGesture, forceReleaseStalePointer, imeInputRef, sendImeText]);
 
   useEffect(() => {
     ((!active) ? (() => {
@@ -242,24 +268,6 @@ wheel.owner.client.sendInput({
       document.removeEventListener('visibilitychange', onVisChange);
     };
   }, [releaseAllRemoteModifiers]);
-
-  const isHardwareKeycode = keyboardMode === 'hardware' || readRemoteWindowGameMode();
-  const focusImeInput = useCallback(() => {
-    imeInputRef.current?.focus({ preventScroll: true });
-  }, [imeInputRef]);
-
-  const sendImeText = useCallback((text: string) => {
-return (!text) ? (() => { return; })() : (() => {
-clientRef.current?.sendInput({
-      kind: 'key',
-      phase: 'down',
-      key: text,
-      code: '',
-      text,
-      ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
-    }, 'reliable');
-})();
-}, [clientRef, isHardwareKeycode]);
 
   const mapPointerPoint = useCallback((clientX: number, clientY: number) => {
 return (disabled) ? (() => {
@@ -615,21 +623,22 @@ const text = e.clipboardData?.getData('text/plain');
 }, [active, clientRef, disabled, isHardwareKeycode]);
 
   const handleImeInput = useCallback((e: ReactFormEvent<HTMLTextAreaElement>) => {
-return (!active || disabled || isComposingRef.current) ? (() => { return; })() : (() => {
-const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType || '';
-return (inputType === 'insertFromComposition' || inputType === 'insertCompositionText') ? (() => {
-      return;
-    })() : (() => {
+const nativeEvt = e.nativeEvent as InputEvent | undefined;
+const inputType = nativeEvt?.inputType || '';
+const nativeIsComposing = Boolean(nativeEvt?.isComposing);
+const shouldDefer = inputType === 'insertCompositionText'
+  || (isComposingRef.current && nativeIsComposing && inputType !== 'insertFromComposition');
+return (!active || disabled || shouldDefer) ? (() => { return; })() : (() => {
+isComposingRef.current = false;
 const el = e.currentTarget;
-const text = el.value;
+const text = el.value || nativeEvt?.data || '';
 el.value = '';
-return (text
-      && text === lastCompositionCommitRef.current.text
-      && performance.now() - lastCompositionCommitRef.current.at < 80) ? (() => {
+return (!text || (text === lastCompositionCommitRef.current.text
+      && performance.now() - lastCompositionCommitRef.current.at < 80)) ? (() => {
       return;
     })() : (() => {
+lastCompositionCommitRef.current = { text, at: performance.now() };
 sendImeText(text);
-})();
 })();
 })();
 }, [active, disabled, sendImeText]);
@@ -642,10 +651,11 @@ sendImeText(text);
 isComposingRef.current = false;
 const text = e.data || e.currentTarget.value || '';
 e.currentTarget.value = '';
-return (!active || disabled) ? (() => { return; })() : (() => {
-((text) ? (() => {
-      lastCompositionCommitRef.current = { text, at: performance.now() };
-    })() : undefined);
+return (!active || disabled) ? (() => { return; })() : (!text || (text === lastCompositionCommitRef.current.text
+      && performance.now() - lastCompositionCommitRef.current.at < 80)) ? (() => {
+      return;
+    })() : (() => {
+lastCompositionCommitRef.current = { text, at: performance.now() };
 sendImeText(text);
 })();
 }, [active, disabled, sendImeText]);
