@@ -72,18 +72,78 @@ pub extern "system" fn Java_com_zterm_android_DagpipeCoreBridge_compileAllDagpip
         .into_raw()
 }
 
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase2Relay, crate::phase2_core::run_phase2_relay_json, "jni run_phase2_relay");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase2DaemonConnection, crate::phase2_core::run_phase2_daemon_connection_json, "jni run_phase2_daemon_connection");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase3Upload, crate::phase3_core::run_phase3_upload_json, "jni run_phase3_upload");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase3Attachment, crate::phase3_core::run_phase3_attachment_json, "jni run_phase3_attachment");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase3Screenshot, crate::phase3_core::run_phase3_screenshot_json, "jni run_phase3_screenshot");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase4RemoteWindow, crate::phase4_core::run_phase4_remote_window_json, "jni run_phase4_remote_window");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase5ShellLifecycle, crate::phase5_core::run_phase5_shell_lifecycle_json, "jni run_phase5_shell_lifecycle");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase5PreviewLattice, crate::phase5_core::run_phase5_preview_lattice_json, "jni run_phase5_preview_lattice");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase6Composition, crate::phase6_core::run_phase6_composition_json, "jni run_phase6_composition");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase6Control, crate::phase6_core::run_phase6_control_json, "jni run_phase6_control");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase6ConfigExport, crate::phase6_core::run_phase6_config_export_json, "jni run_phase6_config_export");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase6ConfigImport, crate::phase6_core::run_phase6_config_import_json, "jni run_phase6_config_import");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase7Release, crate::phase7_core::run_phase7_release_json, "jni run_phase7_release");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase7Update, crate::phase7_core::run_phase7_update_json, "jni run_phase7_update");
-jni_gate!(Java_com_zterm_android_DagpipeCoreBridge_runPhase7Debug, crate::phase7_core::run_phase7_debug_json, "jni run_phase7_debug");
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase2Relay,
+    crate::phase2_core::run_phase2_relay_json,
+    "jni run_phase2_relay"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase2DaemonConnection,
+    crate::phase2_core::run_phase2_daemon_connection_json,
+    "jni run_phase2_daemon_connection"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase3Upload,
+    crate::phase3_core::run_phase3_upload_json,
+    "jni run_phase3_upload"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase3Attachment,
+    crate::phase3_core::run_phase3_attachment_json,
+    "jni run_phase3_attachment"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase3Screenshot,
+    crate::phase3_core::run_phase3_screenshot_json,
+    "jni run_phase3_screenshot"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase4RemoteWindow,
+    crate::phase4_core::run_phase4_remote_window_json,
+    "jni run_phase4_remote_window"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase5ShellLifecycle,
+    crate::phase5_core::run_phase5_shell_lifecycle_json,
+    "jni run_phase5_shell_lifecycle"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase5PreviewLattice,
+    crate::phase5_core::run_phase5_preview_lattice_json,
+    "jni run_phase5_preview_lattice"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase6Composition,
+    crate::phase6_core::run_phase6_composition_json,
+    "jni run_phase6_composition"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase6Control,
+    crate::phase6_core::run_phase6_control_json,
+    "jni run_phase6_control"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase6ConfigExport,
+    crate::phase6_core::run_phase6_config_export_json,
+    "jni run_phase6_config_export"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase6ConfigImport,
+    crate::phase6_core::run_phase6_config_import_json,
+    "jni run_phase6_config_import"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase7Release,
+    crate::phase7_core::run_phase7_release_json,
+    "jni run_phase7_release"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase7Update,
+    crate::phase7_core::run_phase7_update_json,
+    "jni run_phase7_update"
+);
+jni_gate!(
+    Java_com_zterm_android_DagpipeCoreBridge_runPhase7Debug,
+    crate::phase7_core::run_phase7_debug_json,
+    "jni run_phase7_debug"
+);

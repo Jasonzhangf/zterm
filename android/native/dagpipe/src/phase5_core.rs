@@ -135,11 +135,8 @@ fn chip_project_shell_surfaces(
 }
 
 #[compile_chips(typed)]
-pub fn session_shell_lifecycle_chips() -> impl CompositeChip<
-    ShellLifecycleColdPolicy,
-    ShellLifecycleHotInput,
-    ShellLifecycleReceipt,
-> {
+pub fn session_shell_lifecycle_chips(
+) -> impl CompositeChip<ShellLifecycleColdPolicy, ShellLifecycleHotInput, ShellLifecycleReceipt> {
     StaticChain::bind_chips(
         "android.session_shell_lifecycle.chips",
         "shell_request",
@@ -273,11 +270,8 @@ fn chip_apply_preview_focus(
 }
 
 #[compile_chips(typed)]
-pub fn session_preview_lattice_chips() -> impl CompositeChip<
-    PreviewLatticeColdPolicy,
-    PreviewLatticeHotInput,
-    PreviewLatticeReceipt,
-> {
+pub fn session_preview_lattice_chips(
+) -> impl CompositeChip<PreviewLatticeColdPolicy, PreviewLatticeHotInput, PreviewLatticeReceipt> {
     StaticChain::bind_chips(
         "android.session_preview_lattice.chips",
         "preview_request",

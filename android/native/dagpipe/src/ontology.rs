@@ -1134,8 +1134,14 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 15);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), OBJECTS.len());
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), RELATIONS.len());
+        assert_eq!(
+            inspected["objects"].as_array().unwrap().len(),
+            OBJECTS.len()
+        );
+        assert_eq!(
+            inspected["relations"].as_array().unwrap().len(),
+            RELATIONS.len()
+        );
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 27);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 15);
 
