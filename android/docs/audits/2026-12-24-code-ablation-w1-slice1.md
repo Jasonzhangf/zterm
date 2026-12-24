@@ -46,3 +46,11 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - Kept live FSM `enabled*Operations` production wrappers where the tabular architecture truth gate requires an active production caller.
 - Net production diff for slice 2: 61 files changed, +83 / -2,061 lines (net **-1,978 lines**; slice 1 + slice 2 cumulative net **-3,117 production lines**).
 - Re-verified after slice 2: shared 744/744, Mac 484/484, CLI 400/401 (1 skipped), Android 4180/4186 (6 skipped); Mac/Android/CLI `tsc --noEmit` pass.
+
+## Slice 3 — Test-support relocation + zero-reference constants
+
+- Moved 7 APK smoke-only helpers (no line-count change) from `android/src/lib/android-apk-smoke-*.ts` to `android/test-support/`, updating the 7 adjacent tests and internal relative imports. `android/scripts/android-apk-smoke.ts` wrapper no longer sits beside production-only helpers.
+- Deleted 61 top-level constants/lookup tables with zero references across all repository TS/TSX/JS production and test files (about 510 lines), then cleaned cascading unused imports, types, and helpers (`remote-window-overlay-storage.ts`, `types.ts`, `remote-window-overlay-runtime.ts`, `route-diagnostics.ts`).
+- Policy gate ratcheted to hidden-debt 561 files / 9,324 tokens (was 566 / 9,356).
+- Diff: 52 files, +14 / -524 lines; typechecks clean for `android`, `mac`, `packages/cli`; `pnpm run verify:local` passes; Rust untouched.
+- Cumulative W1 net: ~-3,627 lines vs baseline. Remaining gap to -50% still requires W2 platform-shell consolidation and W3 hot-path ownership deletion.
