@@ -503,3 +503,9 @@
 - 修复 `packages/shared/src/connection/traversal/route-selector.ts` 的引擎后二次裁决：删除调用 `route_selector_select_route` WASM PDP 后再由 TS 用 `rankMeasuredRoutes` 覆盖选择结果的逻辑；measured route 输入作为 candidate facts 传入 Rust `route_selector.rs`，由同一个 PDP 输出最终选择。TS 只保留事实收集与结果投影。
 - Rust `route_selector.rs` 新增 measured route 事实结构、候选内打分与选择分支（多候选、仅 reachable 可覆盖，语义与修复前 TS 保持一致），并补 3 个 Rust 单元测试、2 个 TS 集成测试。
 - 验证：`cargo test -p zterm-network --offline` 通过；`route-selector-chips.test.ts` 5 passed；`packages/shared` `tsc -p tsconfig.build.json --noEmit` 通过；`pnpm run verify:local` 通过；`node scripts/check-zero-handwritten-policy.mjs` 通过（hidden-debt 仅记录存量）。
+
+## 第五十三批：网络遍历层 PDP/PEP 边界恢复（2026-12-23）
+
+- 恢复 `packages/shared/src/connection/traversal/socket.ts`、`socket-backends.ts`、`route-diagnostics.ts` 在被历史机械改写前的正常 PEP 控制流，并标记 `// @policy-pep`：三文件只负责连接编排、传输 IO 与诊断投影；策略裁决继续由 `route-selector` WASM PDP、`TRAVERSAL_*_CHIPS`、`RTC_BACKEND_*_CHIPS` 与共享 helpers 承担。
+- 这次提交不再用 `for (... ? 1 : 0;)` / 三元 IIFE 伪装零分支；消除 3 个文件的 193 个 hidden-debt tokens，全部 traversal 测试 10 文件 / 71 passed。
+- `scripts/check-zero-handwritten-policy.mjs` 的 hidden 分支扫描从“仅 `@policy-table` 文件”扩展到全部生产 TS/TSX，防止把绕过写法藏到 PEP 文件中；hidden 基线更新为 582 files / 13696 tokens，只降不升。

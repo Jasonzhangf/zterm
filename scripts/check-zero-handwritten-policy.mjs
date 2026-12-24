@@ -167,14 +167,13 @@ function collectMarkedTsPolicyCounts() {
   return counts;
 }
 
-function collectMarkedTsHiddenBranchCounts() {
+function collectTsHiddenBranchCounts() {
   const counts = {};
   for (const [dir, suffix] of TS_POLICY_ROOTS) {
     for (const file of walk(join(root, dir), suffix)) {
       const rel = relative(root, file);
       if (/\.(?:test|spec)\./.test(rel)) continue;
       const raw = readFileSync(file, 'utf8');
-      if (!raw.split('\n').slice(0, 3).some((line) => line.trim() === '// @policy-table')) continue;
       const code = stripJavaOrTsCommentsAndStrings(raw);
       // Catch mechanical rewrites that hide handwritten decisions from the keyword gate:
       // `if` rewritten as a one-shot `for` / ternary IIFE / generated `__policy*` variable.
@@ -192,7 +191,7 @@ const current = collectRustPolicyCounts();
 const currentJava = collectMarkedPolicyCounts('android/native/android/app/src/main/java', '.java', '// @policy-table');
 const currentArkts = { ...collectMarkedPolicyCounts('harmony', '.ets', '// @policy-table'), ...collectMarkedPolicyCounts('harmony', '.ts', '// @policy-table') };
 const currentTs = collectMarkedTsPolicyCounts();
-const currentTsHidden = collectMarkedTsHiddenBranchCounts();
+const currentTsHidden = collectTsHiddenBranchCounts();
 if (process.argv.includes('--update')) {
   writeFileSync(baselinePath, `${JSON.stringify({ schema: 3, rustPolicyFiles: current, javaPolicyFiles: currentJava, arktsPolicyFiles: currentArkts, tsPolicyFiles: currentTs, hiddenBranchFiles: currentTsHidden }, null, 2)}\n`);
   console.log(`[zero-handwritten-policy] baseline updated (rust=${Object.keys(current).length}, java=${Object.keys(currentJava).length}, arkts=${Object.keys(currentArkts).length}, ts=${Object.keys(currentTs).length}, hidden=${Object.keys(currentTsHidden).length} files)`);
