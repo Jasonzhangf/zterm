@@ -1478,6 +1478,52 @@ it('commits insertFromComposition when not composing without double-sending on c
   }
 });
 
+it('defers in-progress native IME composition even when the input event omits isComposing and only sends the committed text', async () => {
+  const ctx = await mountStreamingMacStageWithShortcuts(target);
+  try {
+    const ime = ctx.view.container.querySelector('textarea[data-remote-ime-input="true"]') as HTMLTextAreaElement;
+    expect(ime).toBeTruthy();
+    const before = ctx.h.frames('remote-window-input').length;
+
+    act(() => {
+      ime.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      ime.value = 'ni';
+      const composingEv = new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'ni' });
+      Object.defineProperty(composingEv, 'isComposing', { value: false });
+      ime.dispatchEvent(composingEv);
+    });
+    let sent = ctx.h.frames('remote-window-input').slice(before).filter((f) => {
+      const ev = (f.payload as { event?: { kind?: string; text?: string } } | undefined)?.event;
+      return ev?.kind === 'key' && Boolean(ev.text);
+    });
+    expect(sent).toHaveLength(0);
+    expect(ime.value).toBe('ni');
+
+    act(() => {
+      ime.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '你' }));
+    });
+    sent = ctx.h.frames('remote-window-input').slice(before).filter((f) => {
+      const ev = (f.payload as { event?: { kind?: string; text?: string } } | undefined)?.event;
+      return ev?.kind === 'key' && Boolean(ev.text);
+    });
+    expect(sent.map((f) => (f.payload as { event?: { text?: string } }).event?.text)).toEqual(['你']);
+
+    // A new composition starts a new commit epoch: typing the same character
+    // twice quickly must send it twice instead of being swallowed by dedupe.
+    act(() => {
+      ime.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      ime.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '你' }));
+    });
+    sent = ctx.h.frames('remote-window-input').slice(before).filter((f) => {
+      const ev = (f.payload as { event?: { kind?: string; text?: string } } | undefined)?.event;
+      return ev?.kind === 'key' && Boolean(ev.text);
+    });
+    expect(sent.map((f) => (f.payload as { event?: { text?: string } }).event?.text)).toEqual(['你', '你']);
+  } finally {
+    ctx.cleanup();
+  }
+});
+
 it('retains IME verification echo for Chatterfly AX probes, deduplicates back-to-back voice commits, and clears on keydown/compositionstart/timer/paste', async () => {
   const ctx = await mountStreamingMacStageWithShortcuts(target);
   try {

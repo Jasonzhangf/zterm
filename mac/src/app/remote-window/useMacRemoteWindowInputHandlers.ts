@@ -712,8 +712,9 @@ const nativeEvt = e.nativeEvent as InputEvent | undefined;
 const inputType = nativeEvt?.inputType || '';
 const nativeIsComposing = Boolean(nativeEvt?.isComposing);
 const isDeleteInput = inputType.startsWith('delete');
-const shouldDefer = inputType === 'insertCompositionText'
-  || (isComposingRef.current && nativeIsComposing && inputType !== 'insertFromComposition');
+const isExplicitCompositionCommit = inputType === 'insertFromComposition';
+const shouldDefer = !isExplicitCompositionCommit
+  && (inputType === 'insertCompositionText' || isComposingRef.current || nativeIsComposing);
 emitMacInputDiag({
   src: 'ime-input',
   inputType,
@@ -749,6 +750,7 @@ recordImeVerificationEcho(text);
 
   const handleImeCompositionStart = useCallback((_e: ReactCompositionEvent<HTMLTextAreaElement>) => {
     clearImeVerificationEcho();
+    lastCompositionCommitRef.current = { text: '', at: 0 };
     isComposingRef.current = true;
     emitMacInputDiag({ src: 'ime-comp-start', isComposing: true, active });
   }, [active, clearImeVerificationEcho]);
@@ -762,10 +764,15 @@ const text = !e.data && prevEcho && raw.startsWith(prevEcho)
   : raw;
 emitMacInputDiag({ src: 'ime-comp-end', textLen: text.length, isComposing: false, active });
 return (!active || disabled) ? (() => {
+  e.currentTarget.value = '';
   clearImeVerificationEcho();
   return;
-})() : (!text || (text === lastCompositionCommitRef.current.text
-      && performance.now() - lastCompositionCommitRef.current.at < 80)) ? (() => {
+})() : (!text) ? (() => {
+  e.currentTarget.value = '';
+  clearImeVerificationEcho();
+  return;
+})() : (text === lastCompositionCommitRef.current.text
+      && performance.now() - lastCompositionCommitRef.current.at < 80) ? (() => {
       return;
     })() : (() => {
 lastCompositionCommitRef.current = { text, at: performance.now() };
