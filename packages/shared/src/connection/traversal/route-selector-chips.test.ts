@@ -70,4 +70,50 @@ describe('traversal route selector chips', () => {
     });
     expect(selection.selected).toBe(candidates[1]);
   });
+
+  it('uses measured route scores inside the single wasm policy decision', () => {
+    const selection = selectBestTraversalRoute({
+      candidates,
+      measuredRoutes: {
+        'direct:lan': {
+          measuredGoodputKbps: 100,
+          lossPct: 5,
+          rttMs: 200,
+          probeAgeMs: 1000,
+          reachable: true,
+        },
+        'direct:tailscale': {
+          measuredGoodputKbps: 20_000,
+          lossPct: 0,
+          rttMs: 20,
+          probeAgeMs: 1000,
+          reachable: true,
+        },
+      },
+    });
+    expect(selection.selected).toBe(candidates[2]);
+  });
+
+  it('ignores unreachable measured routes and falls back to the normal policy selection', () => {
+    const selection = selectBestTraversalRoute({
+      candidates,
+      measuredRoutes: {
+        'direct:lan': {
+          measuredGoodputKbps: 100,
+          lossPct: 0,
+          rttMs: 200,
+          probeAgeMs: 1000,
+          reachable: true,
+        },
+        'direct:tailscale': {
+          measuredGoodputKbps: 20_000,
+          lossPct: 0,
+          rttMs: 20,
+          probeAgeMs: 1000,
+          reachable: false,
+        },
+      },
+    });
+    expect(selection.selected).toBe(candidates[0]);
+  });
 });

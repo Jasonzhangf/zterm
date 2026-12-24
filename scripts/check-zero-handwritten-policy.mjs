@@ -136,22 +136,23 @@ function collectMarkedPolicyCounts(dir, suffix, marker) {
   return counts;
 }
 
+const TS_POLICY_ROOTS = [
+  ['android/src', '.ts'],
+  ['android/src', '.tsx'],
+  ['packages', '.ts'],
+  ['packages', '.tsx'],
+  ['mac/src', '.ts'],
+  ['mac/src', '.tsx'],
+  ['mac/electron', '.ts'],
+  ['win/src', '.ts'],
+  ['win/src', '.tsx'],
+  ['ios/src', '.ts'],
+  ['ios/src', '.tsx'],
+];
+
 function collectMarkedTsPolicyCounts() {
   const counts = {};
-  const roots = [
-    ['android/src', '.ts'],
-    ['android/src', '.tsx'],
-    ['packages', '.ts'],
-    ['packages', '.tsx'],
-    ['mac/src', '.ts'],
-    ['mac/src', '.tsx'],
-    ['mac/electron', '.ts'],
-    ['win/src', '.ts'],
-    ['win/src', '.tsx'],
-    ['ios/src', '.ts'],
-    ['ios/src', '.tsx'],
-  ];
-  for (const [dir, suffix] of roots) {
+  for (const [dir, suffix] of TS_POLICY_ROOTS) {
     for (const file of walk(join(root, dir), suffix)) {
       const rel = relative(root, file);
       if (/\.(?:test|spec)\./.test(rel)) continue;
@@ -166,13 +167,35 @@ function collectMarkedTsPolicyCounts() {
   return counts;
 }
 
+function collectMarkedTsHiddenBranchCounts() {
+  const counts = {};
+  for (const [dir, suffix] of TS_POLICY_ROOTS) {
+    for (const file of walk(join(root, dir), suffix)) {
+      const rel = relative(root, file);
+      if (/\.(?:test|spec)\./.test(rel)) continue;
+      const raw = readFileSync(file, 'utf8');
+      if (!raw.split('\n').slice(0, 3).some((line) => line.trim() === '// @policy-table')) continue;
+      const code = stripJavaOrTsCommentsAndStrings(raw);
+      // Catch mechanical rewrites that hide handwritten decisions from the keyword gate:
+      // `if` rewritten as a one-shot `for` / ternary IIFE / generated `__policy*` variable.
+      const hiddenId = countToken(code, /__policy(?:Once|Cond|Else)\w*/g);
+      const hiddenIife = countToken(code, /\?\s*\(\(\)\s*=>/g);
+      const conditionalLoop = countToken(code, /\bfor\s*\([^;]*\?[^;]*:\s*\d+\s*;/g);
+      const total = hiddenId + hiddenIife + conditionalLoop;
+      if (total > 0) counts[rel] = { total, hiddenId, hiddenIife, conditionalLoop };
+    }
+  }
+  return counts;
+}
+
 const current = collectRustPolicyCounts();
 const currentJava = collectMarkedPolicyCounts('android/native/android/app/src/main/java', '.java', '// @policy-table');
 const currentArkts = { ...collectMarkedPolicyCounts('harmony', '.ets', '// @policy-table'), ...collectMarkedPolicyCounts('harmony', '.ts', '// @policy-table') };
 const currentTs = collectMarkedTsPolicyCounts();
+const currentTsHidden = collectMarkedTsHiddenBranchCounts();
 if (process.argv.includes('--update')) {
-  writeFileSync(baselinePath, `${JSON.stringify({ schema: 2, rustPolicyFiles: current, javaPolicyFiles: currentJava, arktsPolicyFiles: currentArkts, tsPolicyFiles: currentTs }, null, 2)}\n`);
-  console.log(`[zero-handwritten-policy] baseline updated (rust=${Object.keys(current).length}, java=${Object.keys(currentJava).length}, arkts=${Object.keys(currentArkts).length}, ts=${Object.keys(currentTs).length} files)`);
+  writeFileSync(baselinePath, `${JSON.stringify({ schema: 3, rustPolicyFiles: current, javaPolicyFiles: currentJava, arktsPolicyFiles: currentArkts, tsPolicyFiles: currentTs, hiddenBranchFiles: currentTsHidden }, null, 2)}\n`);
+  console.log(`[zero-handwritten-policy] baseline updated (rust=${Object.keys(current).length}, java=${Object.keys(currentJava).length}, arkts=${Object.keys(currentArkts).length}, ts=${Object.keys(currentTs).length}, hidden=${Object.keys(currentTsHidden).length} files)`);
   process.exit(0);
 }
 
@@ -185,14 +208,17 @@ const rustBaseline = parsedBaseline.rustPolicyFiles ?? parsedBaseline.rustChipFi
 const javaBaseline = parsedBaseline.javaPolicyFiles ?? {};
 const arktsBaseline = parsedBaseline.arktsPolicyFiles ?? {};
 const tsBaseline = parsedBaseline.tsPolicyFiles ?? {};
+const hiddenBaseline = parsedBaseline.hiddenBranchFiles ?? {};
 const failures = [];
 function checkCounts(kind, currentCounts, baselineCounts) {
   for (const [file, counts] of Object.entries(currentCounts)) {
     const allowed = baselineCounts[file]?.total ?? 0;
     if (counts.total > allowed) {
-      const detail = counts.then === undefined
-        ? `if/else/switch=${counts.total}`
-        : `then=${counts.then}, or_else=${counts.orElse}, if/match=${counts.branch}`;
+      const detail = counts.then !== undefined
+        ? `then=${counts.then}, or_else=${counts.orElse}, if/match=${counts.branch}`
+        : counts.hiddenId !== undefined
+          ? `hiddenId=${counts.hiddenId}, hiddenIife=${counts.hiddenIife}, conditionalLoop=${counts.conditionalLoop}`
+          : `if/else/switch=${counts.total}`;
       failures.push(`${kind} ${file}: ${counts.total} > baseline ${allowed} (${detail})`);
     }
   }
@@ -201,6 +227,7 @@ checkCounts('rust', current, rustBaseline);
 checkCounts('java', currentJava, javaBaseline);
 checkCounts('arkts', currentArkts, arktsBaseline);
 checkCounts('ts', currentTs, tsBaseline);
+checkCounts('hidden-ts', currentTsHidden, hiddenBaseline);
 if (failures.length > 0) {
   console.error('[zero-handwritten-policy] handwritten policy branches increased:');
   for (const line of failures) console.error(`  - ${line}`);
@@ -208,4 +235,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 function total(counts) { return Object.values(counts).reduce((sum, item) => sum + item.total, 0); }
-console.log(`[zero-handwritten-policy] ok (rust=${Object.keys(current).length} files/${total(current)} tokens, java=${Object.keys(currentJava).length} files/${total(currentJava)} tokens, arkts=${Object.keys(currentArkts).length} files/${total(currentArkts)} tokens, ts=${Object.keys(currentTs).length} files/${total(currentTs)} tokens; no regressions)`);
+console.log(`[zero-handwritten-policy] ok (rust=${Object.keys(current).length} files/${total(current)} tokens, java=${Object.keys(currentJava).length} files/${total(currentJava)} tokens, arkts=${Object.keys(currentArkts).length} files/${total(currentArkts)} tokens, ts=${Object.keys(currentTs).length} files/${total(currentTs)} tokens, hidden-debt=${Object.keys(currentTsHidden).length} files/${total(currentTsHidden)} tokens; no regressions)`);

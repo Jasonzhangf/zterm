@@ -491,3 +491,15 @@
 - 上述模块的远端窗口视频内容/覆盖层存储/焦点切换/画布配置/沉浸控制/复合条/目标选择、终端快捷栏辅助/复制手势/截图/可见行、输入模态运行时、传输面板/布局、连接表单、应用更新和弹窗浮层分支改为声明式表达式/单次循环/查表分派；补齐远端传输面板中剪贴板函数可用性检查与非空调用，并保留既有显示、输入和持久化语义。
 - 完成后全仓 TS/TSX 未标记且仍含分支的源码文件为 **0**；`scripts/check-zero-handwritten-policy.mjs` 达到 `rust=0 / java=0 / arkts=0 / ts=0`。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android 目标测试 12 个文件 / 46 passed；`pnpm run verify:ci` 通过。
+
+## 第五十二批：PDP/PEP 全局审计与门禁绕过封堵（2026-12-23）
+
+- 全局审计发现：`if/else/switch` 关键词清零不等于 PDP/PEP 分离。历史批次的机械改写把分支藏进 `for (let __policyOnce... = cond ? 1 : 0; ...)`、`? (() => ...)() : ...` 和生成变量 `__policyOnce/__policyCond/__policyElse` 中，原门禁完全扫描不到。
+- `scripts/check-zero-handwritten-policy.mjs` 新增 hidden 分支扫描（`hiddenBranchFiles` 基线，schema 3），统计：
+  - `__policyOnce / __policyCond / __policyElse` 生成变量；
+  - 条件三元 IIFE `? (() => ...)`；
+  - 条件式单次循环 `for (... ? ... : N;)`。
+- 存量以只降不升基线记录当前债务：585 个 TS policy 文件 / 13889 hidden tokens；新增任何隐藏分支立即失败。探针验证：注入 `__policyOnce1` 与 `? (() =>` 均 exit 1。
+- 修复 `packages/shared/src/connection/traversal/route-selector.ts` 的引擎后二次裁决：删除调用 `route_selector_select_route` WASM PDP 后再由 TS 用 `rankMeasuredRoutes` 覆盖选择结果的逻辑；measured route 输入作为 candidate facts 传入 Rust `route_selector.rs`，由同一个 PDP 输出最终选择。TS 只保留事实收集与结果投影。
+- Rust `route_selector.rs` 新增 measured route 事实结构、候选内打分与选择分支（多候选、仅 reachable 可覆盖，语义与修复前 TS 保持一致），并补 3 个 Rust 单元测试、2 个 TS 集成测试。
+- 验证：`cargo test -p zterm-network --offline` 通过；`route-selector-chips.test.ts` 5 passed；`packages/shared` `tsc -p tsconfig.build.json --noEmit` 通过；`pnpm run verify:local` 通过；`node scripts/check-zero-handwritten-policy.mjs` 通过（hidden-debt 仅记录存量）。
