@@ -17,7 +17,14 @@ if [[ ! -d "${APP_SRC}" ]]; then
   exit 1
 fi
 
+HOTKEY_TAP_BIN="${APP_SRC}/Contents/Resources/zterm-hotkey-tap"
+NEEDS_SIGN=false
 if ! codesign --verify --deep --strict "${APP_SRC}" >/dev/null 2>&1 || codesign -dv "${APP_SRC}" 2>&1 | grep -Fq "Signature=adhoc"; then
+  NEEDS_SIGN=true
+elif [[ -f "${HOTKEY_TAP_BIN}" ]] && ( ! codesign --verify --strict "${HOTKEY_TAP_BIN}" >/dev/null 2>&1 || codesign -dv "${HOTKEY_TAP_BIN}" 2>&1 | grep -Fq "Signature=adhoc" ); then
+  NEEDS_SIGN=true
+fi
+if [[ "${NEEDS_SIGN}" == "true" ]]; then
   xattr -cr "${APP_SRC}" 2>/dev/null || true
   SIGN_IDENTITY="${ZTERM_MAC_SIGN_IDENTITY:-}"
   if [[ -z "${SIGN_IDENTITY}" ]]; then
@@ -31,9 +38,19 @@ if ! codesign --verify --deep --strict "${APP_SRC}" >/dev/null 2>&1 || codesign 
     exit 1
   fi
   echo "[deploy-mac-app] signing ${APP_SRC} with identity: ${SIGN_IDENTITY}"
+  if [[ -f "${HOTKEY_TAP_BIN}" ]]; then
+    codesign --force --sign "${SIGN_IDENTITY}" "${HOTKEY_TAP_BIN}"
+  fi
   codesign --force --deep --sign "${SIGN_IDENTITY}" "${APP_SRC}"
 fi
 codesign --verify --deep --strict "${APP_SRC}"
+if [[ -f "${HOTKEY_TAP_BIN}" ]]; then
+  codesign --verify --strict "${HOTKEY_TAP_BIN}"
+  if codesign -dv "${HOTKEY_TAP_BIN}" 2>&1 | grep -Fq "Signature=adhoc"; then
+    echo "[deploy-mac-app] ERROR: zterm-hotkey-tap ended up with adhoc signature" >&2
+    exit 1
+  fi
+fi
 
 cleanup_and_relaunch_cmd=$(cat <<EOF
 set -e

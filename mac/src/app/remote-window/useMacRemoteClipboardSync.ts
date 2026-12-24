@@ -31,6 +31,7 @@ export interface UseMacRemoteClipboardSyncOptions {
   streaming: boolean;
   transport: MacRemoteWindowTransportPort | null;
   hasClient: () => boolean;
+  onClipboardSignatureUpdated?: (sig: string, source: 'local' | 'remote') => void;
 }
 
 export function useMacRemoteClipboardSync({
@@ -38,6 +39,7 @@ export function useMacRemoteClipboardSync({
   streaming,
   transport,
   hasClient,
+  onClipboardSignatureUpdated,
 }: UseMacRemoteClipboardSyncOptions) {
   const lastSyncedClipboardSigRef = useRef<string>('');
   const suppressRemotePullUntilRef = useRef<number>(0);
@@ -46,6 +48,8 @@ export function useMacRemoteClipboardSync({
   const feedbackTimerRef = useRef<number | null>(null);
   const hasClientRef = useRef(hasClient);
   hasClientRef.current = hasClient;
+  const onClipboardSignatureUpdatedRef = useRef(onClipboardSignatureUpdated);
+  onClipboardSignatureUpdatedRef.current = onClipboardSignatureUpdated;
   const [autoSyncClipboard, setAutoSyncClipboard] = useState<boolean>(() => readClipboardSyncEnabled());
   const [clipboardFeedback, setClipboardFeedback] = useState('');
   const [clipboardHistory, setClipboardHistory] = useState<ClipboardHistoryItem[]>([]);
@@ -102,6 +106,7 @@ try {
           const sig = buildClipboardImageSignature(livePngBase64);
           for (let __policyOnce3 = (!force && lastSyncedClipboardSigRef.current === sig) ? 1 : 0; __policyOnce3-- > 0;) { return; }
           lastSyncedClipboardSigRef.current = sig;
+          onClipboardSignatureUpdatedRef.current?.(sig, 'local');
           suppressRemotePullUntilRef.current = Date.now() + 4000;
           dispatchClipboardSetImageOp(transport, livePngBase64);
           recordClipboardHistory({ signature: sig, kind: 'image', source: 'local', imagePngBase64: livePngBase64 });
@@ -116,6 +121,7 @@ try {
         const sig = buildClipboardTextSignature(text);
         for (let __policyOnce4 = (!force && lastSyncedClipboardSigRef.current === sig) ? 1 : 0; __policyOnce4-- > 0;) { return; }
         lastSyncedClipboardSigRef.current = sig;
+        onClipboardSignatureUpdatedRef.current?.(sig, 'local');
         suppressRemotePullUntilRef.current = Date.now() + 4000;
         dispatchClipboardSetTextOp(transport, text);
         recordClipboardHistory({
@@ -164,6 +170,7 @@ return (!signature || signature === lastSyncedClipboardSigRef.current) ? (() => 
 const macClip = getMacNativeClipboard();
 return (imagePngBase64) ? (() => {
         lastSyncedClipboardSigRef.current = signature;
+        onClipboardSignatureUpdatedRef.current?.(signature, 'remote');
         ((macClip?.writeImagePngBase64) ? (() => {
           void macClip.writeImagePngBase64(imagePngBase64);
         })() : undefined);
@@ -172,6 +179,7 @@ return (imagePngBase64) ? (() => {
         return;
       })() : (!text) ? (() => { return; })() : (() => {
 lastSyncedClipboardSigRef.current = signature;
+onClipboardSignatureUpdatedRef.current?.(signature, 'remote');
 ((macClip?.writeText) ? (() => {
         void macClip.writeText(text);
       })() : (() => {

@@ -654,7 +654,7 @@ export function isTerminalMuxChannelClientMessage(value: unknown): value is Term
 
 export type TerminalTransportLane = 'control' | 'bulk';
 
-const TERMINAL_MUX_BULK_MESSAGE_SET = new Set<string>([
+const TERMINAL_MUX_BULK_MESSAGE_TYPES = [
   'buffer-sync',
   'file-download-chunk',
   'file-download-complete',
@@ -666,7 +666,11 @@ const TERMINAL_MUX_BULK_MESSAGE_SET = new Set<string>([
   'attach-file-start',
   'paste-image-start',
   'terminal-snapshot-result',
-]);
+] as const;
+
+export type TerminalMuxBulkMessageType = typeof TERMINAL_MUX_BULK_MESSAGE_TYPES[number];
+
+const TERMINAL_MUX_BULK_MESSAGE_SET = new Set<string>(TERMINAL_MUX_BULK_MESSAGE_TYPES);
 
 /**
  * Single lane classifier for the physical DataChannel split. High-volume

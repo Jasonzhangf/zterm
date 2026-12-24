@@ -1237,3 +1237,243 @@ it('global network priority segmented switch stays synced between top-right caps
   expect(getByTestId('mac-toggle-network-priority-wan').getAttribute('aria-pressed')).toBe('true');
   expect(getByTestId('mac-toggle-network-priority-lan').getAttribute('aria-pressed')).toBe('false');
 });
+
+async function mountStreamingMacStageWithShortcuts(targetManifest: RemoteWindowStreamTargetManifest) {
+  stubMacStreamPlayback();
+  let interceptedHandler: ((p: {
+    phase: 'down' | 'up';
+    key: string;
+    code: string;
+    metaKey: boolean;
+    ctrlKey: boolean;
+    altKey: boolean;
+    shiftKey: boolean;
+    clipboardText?: string;
+  }) => void) | null = null;
+  let clipboardText = '';
+  const prevZtermMac = (window as unknown as { ztermMac?: unknown }).ztermMac;
+  (window as unknown as { ztermMac?: unknown }).ztermMac = {
+    clipboard: {
+      readText: vi.fn(async () => clipboardText),
+      writeText: vi.fn(async (next: string) => { clipboardText = next; }),
+      readImagePngBase64: vi.fn(async () => null),
+      writeImagePngBase64: vi.fn(async () => {}),
+    },
+    remoteWindow: {
+      setShortcutCapture: vi.fn(),
+      onInterceptedKey: vi.fn((cb) => {
+        interceptedHandler = cb;
+        return () => { interceptedHandler = null; };
+      }),
+    },
+  };
+  const h = harness();
+  const view = render(
+    <MacRemoteWindowStage
+      open
+      active
+      embedded
+      persistKey={`voice-test-${targetManifest.streamTargetId}`}
+      dedicatedTargetId={targetManifest.streamTargetId}
+      transport={h.transport}
+      onClose={() => {}}
+    />,
+  );
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  h.emit({ type: 'remote-window-targets-response', payload: { targets: [targetManifest] } });
+  const startReq = h.frames('remote-window-stream-start-v2-request').at(-1)!;
+  const streamId = String(startReq.payload.streamId ?? 'rw-voice-stream-1');
+  await act(async () => {
+    h.emit({
+      type: 'remote-window-stream-offer-v2',
+      payload: {
+        ...startReq.payload,
+        streamId,
+        offer: { type: 'offer', sdp: 'fixture' },
+      },
+    });
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+  return {
+    h,
+    view,
+    streamId,
+    setClipboardText: (next: string) => { clipboardText = next; },
+    emitInterceptedKey: (payload: {
+      phase: 'down' | 'up';
+      key: string;
+      code: string;
+      metaKey: boolean;
+      ctrlKey: boolean;
+      altKey: boolean;
+      shiftKey: boolean;
+      clipboardText?: string;
+    }) => {
+      act(() => { interceptedHandler?.(payload); });
+    },
+    cleanup: () => {
+      view.unmount();
+      (window as unknown as { ztermMac?: unknown }).ztermMac = prevZtermMac;
+    },
+  };
+}
+
+it('still sends remote-clipboard-paste for Chatterfly Cmd+V even after window.focus synced the same clipboard signature', async () => {
+  const ctx = await mountStreamingMacStageWithShortcuts(target);
+  try {
+    const voiceText = '你好这是语音转文字测试';
+    ctx.setClipboardText(voiceText);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+      window.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(ctx.h.frames('remote-clipboard-set').length).toBeGreaterThan(0);
+
+    const beforePasteCount = ctx.h.frames('remote-clipboard-paste').length;
+    const beforeKeyCount = ctx.h.frames('remote-window-input').length;
+
+    ctx.emitInterceptedKey({
+      phase: 'down',
+      key: 'v',
+      code: 'KeyV',
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      clipboardText: voiceText,
+    });
+    ctx.emitInterceptedKey({
+      phase: 'up',
+      key: 'v',
+      code: 'KeyV',
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+    });
+
+    const pastes = ctx.h.frames('remote-clipboard-paste').slice(beforePasteCount);
+    expect(pastes).toHaveLength(1);
+    expect(pastes[0].payload).toMatchObject({
+      text: voiceText,
+      streamId: ctx.streamId,
+      targetId: target.streamTargetId,
+      pasteShortcut: 'cmd+v',
+    });
+    const newKeys = ctx.h.frames('remote-window-input').slice(beforeKeyCount).filter((f) => {
+      const ev = (f.payload as { event?: { kind?: string; code?: string } } | undefined)?.event;
+      return ev?.kind === 'key' && ev.code === 'KeyV';
+    });
+    expect(newKeys).toHaveLength(0);
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+it('forwards raw Cmd+V after an unresolved remote Cmd+C until local clipboard text changes, and omits target for desktop displays', async () => {
+  const desktopTarget: RemoteWindowStreamTargetManifest = {
+    streamTargetId: 'app-window:0:display:4',
+    videoTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:4', title: 'Main Display' },
+    inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:4' },
+    focusPolicy: 'none',
+    inputRoute: 'cg-event',
+    capture: { source: 'ScreenCaptureKit', width: 1920, height: 1080, frameRate: 60 },
+  };
+  const ctx = await mountStreamingMacStageWithShortcuts(desktopTarget);
+  try {
+    ctx.setClipboardText('old local');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+      window.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(ctx.h.frames('remote-clipboard-set').length).toBeGreaterThan(0);
+
+    // User copies on remote (e.g. an image or remote selection)
+    ctx.emitInterceptedKey({
+      phase: 'up',
+      key: 'c',
+      code: 'KeyC',
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+    });
+
+    const beforePaste1 = ctx.h.frames('remote-clipboard-paste').length;
+    ctx.emitInterceptedKey({
+      phase: 'down',
+      key: 'v',
+      code: 'KeyV',
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      clipboardText: 'old local',
+    });
+    expect(ctx.h.frames('remote-clipboard-paste').slice(beforePaste1)).toHaveLength(0);
+
+    // Now Chatterfly writes new voice text and posts Cmd+V
+    ctx.emitInterceptedKey({
+      phase: 'down',
+      key: 'v',
+      code: 'KeyV',
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      clipboardText: '新的语音内容',
+    });
+    const pastes = ctx.h.frames('remote-clipboard-paste').slice(beforePaste1);
+    expect(pastes).toHaveLength(1);
+    expect(pastes[0].payload).toEqual({
+      text: '新的语音内容',
+      pasteShortcut: 'cmd+v',
+    });
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+it('commits insertFromComposition when not composing without double-sending on compositionend, and flushes pending composition on blur', async () => {
+  const ctx = await mountStreamingMacStageWithShortcuts(target);
+  try {
+    const ime = ctx.view.container.querySelector('textarea[data-remote-ime-input="true"]') as HTMLTextAreaElement;
+    expect(ime).toBeTruthy();
+
+    const before1 = ctx.h.frames('remote-window-input').length;
+    ime.value = '语音直输';
+    act(() => {
+      const ev = new InputEvent('input', { bubbles: true, inputType: 'insertFromComposition', data: '语音直输' });
+      Object.defineProperty(ev, 'isComposing', { value: false });
+      ime.dispatchEvent(ev);
+    });
+    act(() => {
+      const endEv = new CompositionEvent('compositionend', { bubbles: true, data: '语音直输' });
+      ime.dispatchEvent(endEv);
+    });
+    const committed1 = ctx.h.frames('remote-window-input').slice(before1).filter((f) => {
+      const ev = (f.payload as { event?: { kind?: string; text?: string } } | undefined)?.event;
+      return ev?.kind === 'key' && ev.text === '语音直输';
+    });
+    expect(committed1).toHaveLength(1);
+
+    const before2 = ctx.h.frames('remote-window-input').length;
+    act(() => {
+      ime.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      ime.value = '失焦前语音';
+      window.dispatchEvent(new Event('blur'));
+    });
+    const committed2 = ctx.h.frames('remote-window-input').slice(before2).filter((f) => {
+      const ev = (f.payload as { event?: { kind?: string; text?: string } } | undefined)?.event;
+      return ev?.kind === 'key' && ev.text === '失焦前语音';
+    });
+    expect(committed2).toHaveLength(1);
+    expect(ime.value).toBe('');
+  } finally {
+    ctx.cleanup();
+  }
+});
