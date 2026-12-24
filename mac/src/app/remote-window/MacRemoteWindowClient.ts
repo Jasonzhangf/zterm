@@ -1913,6 +1913,8 @@ this.inputPacketLane.enqueue(event, lane);
 this.stopGamepadPolling(true);
 this.startRequestId = null;
 this.inputPacketLane.clear();
+this.pendingFocusId = null;
+this.focusRpc.rejectAll('串流已停止');
 ((confirmCleanup) ? (() => {
       this.userStopped = true;
       this.dispatchRouteEvent({ type: 'USER_STOP' });

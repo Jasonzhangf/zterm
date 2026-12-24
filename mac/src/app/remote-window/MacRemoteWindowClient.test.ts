@@ -47,7 +47,10 @@ describe('MacRemoteWindowClient', () => {
       const size = { width: 900, height: 600 };
       client.startStream(a, size);
       const streamId = client.getSnapshot().streamId;
-      const slots = [a, b].map(t => ({ targetId: t.streamTargetId, pid: 42, windowId: Number(t.videoTarget.windowId) }));
+      const slots = [
+        { targetId: a.streamTargetId, pid: 42, windowId: Number(a.videoTarget.windowId), nx: 0, ny: 0, nw: 0.6, nh: 1 },
+        { targetId: b.streamTargetId, pid: 42, windowId: Number(b.videoTarget.windowId), nx: 0.6, ny: 0, nw: 0.25, nh: 0.5 },
+      ];
       receive({ type: 'remote-window-stream-offer-v2', payload: {
         streamId, offer: { type: 'offer', sdp: 'ok' }, tiledLayout: { slots },
       } } as unknown as BridgeServerMessage);
@@ -88,11 +91,15 @@ describe('MacRemoteWindowClient', () => {
       client.sendKeyTap('x');
       expect(sent.at(-1).payload.targetId).toBe('12');
       expect(sent.filter(m => m.type === 'remote-window-stream-start-v2-request')).toHaveLength(1);
+      // Uniform native atlas slot switches locally with 0ms; stopping the stream
+      // drops any pending focus receipt so a late reply cannot resurrect a switch.
       client.startStream(a, size);
+      expect(client.getSnapshot().activeTarget).toBe(a);
       const cancelled = sent.at(-1).payload;
       client.stopStream();
       await reply(cancelled, true);
-      expect(client.getSnapshot().activeTarget).toBe(b);
+      expect(client.getSnapshot().activeTarget).toBe(a);
+      expect(client.getSnapshot().phase).toBe('stopping');
     } finally { client.dispose(); vi.useRealTimers(); vi.unstubAllGlobals(); }
   });
 

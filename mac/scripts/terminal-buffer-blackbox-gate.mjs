@@ -197,7 +197,7 @@ function createTuiSession(sessionName, evidenceDir) {
     '  r=$((r + 1))',
     'done',
     "printf 'ZTERM_TUI_BOTTOM tick %06d' \"$i\"",
-    'while :; do sleep 3600; done',
+    'exec tail -f /dev/null',
     '',
   ].join('\n'));
   run('chmod', ['755', scriptPath]);

@@ -142,7 +142,7 @@ function markSmokeSession(sessionName, owner = SMOKE_OWNER) {
 }
 
 function ensureSmokeSession(sessionName, label, owner = SMOKE_OWNER) {
-  const command = `sh -lc ${shellQuote(`printf '${label}\\n'; while :; do sleep 3600; done`)}`;
+  const command = `sh -lc ${shellQuote(`printf '${label}\\n'; exec tail -f /dev/null`)}`;
   if (sessionExists(sessionName)) {
     assertSmokeSession(sessionName, owner);
     runTmux(['respawn-pane', '-k', '-t', `${sessionName}:0.0`, command]);
