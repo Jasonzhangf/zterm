@@ -175,11 +175,9 @@ fn chip_settle_upload_completion(
 }
 
 #[compile_chips(typed)]
-pub fn file_transfer_upload_chips() -> impl CompositeChip<
-    FileTransferUploadColdPolicy,
-    FileTransferUploadHotInput,
-    UploadCompletionReceipt,
-> {
+pub fn file_transfer_upload_chips(
+) -> impl CompositeChip<FileTransferUploadColdPolicy, FileTransferUploadHotInput, UploadCompletionReceipt>
+{
     StaticChain::bind_chips(
         "daemon.file_transfer_upload.chips",
         "upload_intent",
@@ -414,11 +412,9 @@ fn chip_store_screenshot_frame(
 }
 
 #[compile_chips(typed)]
-pub fn remote_screenshot_chips() -> impl CompositeChip<
-    RemoteScreenshotColdPolicy,
-    RemoteScreenshotHotInput,
-    StoredScreenshotReceipt,
-> {
+pub fn remote_screenshot_chips(
+) -> impl CompositeChip<RemoteScreenshotColdPolicy, RemoteScreenshotHotInput, StoredScreenshotReceipt>
+{
     StaticChain::bind_chips(
         "terminal.remote_screenshot.chips",
         "screenshot_request",

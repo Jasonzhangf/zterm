@@ -22,15 +22,16 @@ pub struct RelayPeerRouteColdPolicy {
     pub validated_state: &'static str,
 }
 
-pub const DEFAULT_RELAY_PEER_ROUTE_COLD_POLICY: RelayPeerRouteColdPolicy = RelayPeerRouteColdPolicy {
-    anon_account_id: "anon",
-    default_device_id: "zterm-android-client",
-    default_platform: "android",
-    excluded_route_token: "auth-failure",
-    resume_action: "resume",
-    ready_state: "ready",
-    validated_state: "validated",
-};
+pub const DEFAULT_RELAY_PEER_ROUTE_COLD_POLICY: RelayPeerRouteColdPolicy =
+    RelayPeerRouteColdPolicy {
+        anon_account_id: "anon",
+        default_device_id: "zterm-android-client",
+        default_platform: "android",
+        excluded_route_token: "auth-failure",
+        resume_action: "resume",
+        ready_state: "ready",
+        validated_state: "validated",
+    };
 
 #[derive(Debug, Clone)]
 pub struct RelayPeerRouteHotInput {
@@ -77,7 +78,11 @@ pub struct RelayPeerRouteReceipt {
 }
 
 fn non_empty_or(value: String, fallback: &str) -> String {
-    if value.is_empty() { fallback.to_string() } else { value }
+    if value.is_empty() {
+        fallback.to_string()
+    } else {
+        value
+    }
 }
 
 fn chip_login_and_publish_relay_device(
@@ -138,15 +143,34 @@ fn chip_validate_and_bind_resume_target(
 }
 
 #[compile_chips(typed)]
-pub fn relay_peer_route_chips() -> impl CompositeChip<RelayPeerRouteColdPolicy, RelayPeerRouteHotInput, RelayPeerRouteReceipt> {
+pub fn relay_peer_route_chips(
+) -> impl CompositeChip<RelayPeerRouteColdPolicy, RelayPeerRouteHotInput, RelayPeerRouteReceipt> {
     StaticChain::bind_chips(
         "relay.account_peer_route.chips",
         "relay_request",
         "relay_resume_receipt",
         [
-            Chip::new("login_and_publish_relay_device", "relay_request", "published_directory", Effect::Pure, chip_login_and_publish_relay_device),
-            Chip::new("resolve_route_and_issue_lease", "published_directory", "issued_lease", Effect::Pure, chip_resolve_route_and_issue_lease),
-            Chip::new("validate_and_bind_resume_target", "issued_lease", "relay_resume_receipt", Effect::Pure, chip_validate_and_bind_resume_target),
+            Chip::new(
+                "login_and_publish_relay_device",
+                "relay_request",
+                "published_directory",
+                Effect::Pure,
+                chip_login_and_publish_relay_device,
+            ),
+            Chip::new(
+                "resolve_route_and_issue_lease",
+                "published_directory",
+                "issued_lease",
+                Effect::Pure,
+                chip_resolve_route_and_issue_lease,
+            ),
+            Chip::new(
+                "validate_and_bind_resume_target",
+                "issued_lease",
+                "relay_resume_receipt",
+                Effect::Pure,
+                chip_validate_and_bind_resume_target,
+            ),
         ],
     )
 }
@@ -159,12 +183,13 @@ pub struct DaemonConnectionColdPolicy {
     pub default_surviving_channel_subscribed: bool,
 }
 
-pub const DEFAULT_DAEMON_CONNECTION_COLD_POLICY: DaemonConnectionColdPolicy = DaemonConnectionColdPolicy {
-    mux_prefix: "mux-",
-    physical_subscriber_retained: true,
-    zero_subscriber_release: false,
-    default_surviving_channel_subscribed: true,
-};
+pub const DEFAULT_DAEMON_CONNECTION_COLD_POLICY: DaemonConnectionColdPolicy =
+    DaemonConnectionColdPolicy {
+        mux_prefix: "mux-",
+        physical_subscriber_retained: true,
+        zero_subscriber_release: false,
+        default_surviving_channel_subscribed: true,
+    };
 
 #[derive(Debug, Clone)]
 pub struct DaemonConnectionHotInput {
@@ -261,16 +286,23 @@ fn chip_reconcile_and_unregister_channels(
         apply_sub_update(&mut reconciled_by_channel, ch, sub)?;
     }
     let reconciled_body_subscribed = reconciled_by_channel.values().any(|&v| v);
-    let (removed_channel_id, release_state, surviving_channel_ids) = match reg.removed_channel_id.filter(|s| !s.is_empty()) {
-        None => (None, "not-requested", reg.registered_channel_ids),
-        Some(target_id) => {
-            if !reg.registered_channel_ids.iter().any(|ch| ch == &target_id) {
-                return Err(format!("channel {target_id} is not registered on mux session"));
+    let (removed_channel_id, release_state, surviving_channel_ids) =
+        match reg.removed_channel_id.filter(|s| !s.is_empty()) {
+            None => (None, "not-requested", reg.registered_channel_ids),
+            Some(target_id) => {
+                if !reg.registered_channel_ids.iter().any(|ch| ch == &target_id) {
+                    return Err(format!(
+                        "channel {target_id} is not registered on mux session"
+                    ));
+                }
+                let remaining = reg
+                    .registered_channel_ids
+                    .into_iter()
+                    .filter(|ch| ch != &target_id)
+                    .collect();
+                (Some(target_id), "released", remaining)
             }
-            let remaining = reg.registered_channel_ids.into_iter().filter(|ch| ch != &target_id).collect();
-            (Some(target_id), "released", remaining)
-        }
-    };
+        };
     Ok(ReconciledAndReleasedChannels {
         connection_id: reg.connection_id,
         mux_session_id: reg.mux_session_id,
@@ -290,7 +322,11 @@ fn chip_settle_physical_subscriber_and_catalog(
     let mut effective_by_channel = BTreeMap::new();
     for ch in mid.surviving_channel_ids.iter().filter(|ch| !ch.is_empty()) {
         release_by_channel.insert(ch.clone(), true);
-        let sub = mid.reconciled_by_channel.get(ch).copied().unwrap_or(cold.default_surviving_channel_subscribed);
+        let sub = mid
+            .reconciled_by_channel
+            .get(ch)
+            .copied()
+            .unwrap_or(cold.default_surviving_channel_subscribed);
         effective_by_channel.insert(ch.clone(), sub);
     }
     let effective_body_subscribed = effective_by_channel.values().any(|&v| v);
@@ -310,15 +346,37 @@ fn chip_settle_physical_subscriber_and_catalog(
 }
 
 #[compile_chips(typed)]
-pub fn daemon_connection_catalog_chips() -> impl CompositeChip<DaemonConnectionColdPolicy, DaemonConnectionHotInput, DaemonConnectionCatalogReceipt> {
+pub fn daemon_connection_catalog_chips() -> impl CompositeChip<
+    DaemonConnectionColdPolicy,
+    DaemonConnectionHotInput,
+    DaemonConnectionCatalogReceipt,
+> {
     StaticChain::bind_chips(
         "daemon.connection_channel_catalog.chips",
         "daemon_connection_request",
         "daemon_connection_settlement",
         [
-            Chip::new("accept_and_negotiate_mux", "daemon_connection_request", "negotiated_mux", Effect::Pure, chip_accept_and_negotiate_mux),
-            Chip::new("reconcile_and_unregister_channels", "negotiated_mux", "reconciled_channels", Effect::Pure, chip_reconcile_and_unregister_channels),
-            Chip::new("settle_physical_subscriber_and_catalog", "reconciled_channels", "daemon_connection_settlement", Effect::Pure, chip_settle_physical_subscriber_and_catalog),
+            Chip::new(
+                "accept_and_negotiate_mux",
+                "daemon_connection_request",
+                "negotiated_mux",
+                Effect::Pure,
+                chip_accept_and_negotiate_mux,
+            ),
+            Chip::new(
+                "reconcile_and_unregister_channels",
+                "negotiated_mux",
+                "reconciled_channels",
+                Effect::Pure,
+                chip_reconcile_and_unregister_channels,
+            ),
+            Chip::new(
+                "settle_physical_subscriber_and_catalog",
+                "reconciled_channels",
+                "daemon_connection_settlement",
+                Effect::Pure,
+                chip_settle_physical_subscriber_and_catalog,
+            ),
         ],
     )
 }
@@ -354,7 +412,10 @@ fn get_obj<'a>(parent: &'a Map<String, Value>, key: &str) -> Option<&'a Map<Stri
 }
 
 fn get_str(obj: &Map<String, Value>, key: &str) -> String {
-    obj.get(key).and_then(Value::as_str).unwrap_or("").to_string()
+    obj.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
 }
 
 fn get_bool(obj: &Map<String, Value>, key: &str) -> bool {
@@ -364,14 +425,22 @@ fn get_bool(obj: &Map<String, Value>, key: &str) -> bool {
 fn get_str_vec(obj: &Map<String, Value>, key: &str) -> Vec<String> {
     obj.get(key)
         .and_then(Value::as_array)
-        .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
 pub fn run_phase2_relay_json(input_json: String) -> serde_json::Result<Value> {
     let request: Value = serde_json::from_str(&input_json)?;
     let empty = Map::new();
-    let inputs = request.get("inputs").and_then(Value::as_object).unwrap_or(&empty);
+    let inputs = request
+        .get("inputs")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
     let creds = get_obj(inputs, "arc.account_credentials").unwrap_or(&empty);
     let settings = get_obj(inputs, "arc.relay_settings").unwrap_or(&empty);
     let caps = get_obj(inputs, "arc.device_capabilities").unwrap_or(&empty);
@@ -385,38 +454,47 @@ pub fn run_phase2_relay_json(input_json: String) -> serde_json::Result<Value> {
         device_routes: get_str_vec(caps, "routes"),
         path_priority: get_str_vec(policy, "pathPriority"),
     };
-    Ok(match relay_peer_route_chips().run(&DEFAULT_RELAY_PEER_ROUTE_COLD_POLICY, hot) {
-        Ok(r) => json!({
-            "ok": true,
-            "outputs": {
-                "arc.account_directory": {
-                    "accountId": r.account_id,
-                    "devices": [{
-                        "deviceId": r.device_id, "id": r.device_id, "connected": true, "platform": r.platform,
-                        "accountId": r.account_id, "published": true, "state": "published", "routes": r.device_routes,
-                        "capabilities": caps, "role": "client.relay_account.publish_device",
-                    }],
-                    "state": r.ready_state,
-                },
-                "arc.validated_lease": { "leaseId": r.lease_id, "targetKey": r.target_key, "state": r.validated_state },
-                "arc.resume_plan": { "action": r.resume_action, "targetKey": r.target_key, "state": r.ready_state }
-            }
-        }),
-        Err(error) => json!({ "ok": false, "error": error }),
-    })
+    Ok(
+        match relay_peer_route_chips().run(&DEFAULT_RELAY_PEER_ROUTE_COLD_POLICY, hot) {
+            Ok(r) => json!({
+                "ok": true,
+                "outputs": {
+                    "arc.account_directory": {
+                        "accountId": r.account_id,
+                        "devices": [{
+                            "deviceId": r.device_id, "id": r.device_id, "connected": true, "platform": r.platform,
+                            "accountId": r.account_id, "published": true, "state": "published", "routes": r.device_routes,
+                            "capabilities": caps, "role": "client.relay_account.publish_device",
+                        }],
+                        "state": r.ready_state,
+                    },
+                    "arc.validated_lease": { "leaseId": r.lease_id, "targetKey": r.target_key, "state": r.validated_state },
+                    "arc.resume_plan": { "action": r.resume_action, "targetKey": r.target_key, "state": r.ready_state }
+                }
+            }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        },
+    )
 }
 
 pub fn run_phase2_daemon_connection_json(input_json: String) -> serde_json::Result<Value> {
     let request: Value = serde_json::from_str(&input_json)?;
     let empty = Map::new();
-    let inputs = request.get("inputs").and_then(Value::as_object).unwrap_or(&empty);
+    let inputs = request
+        .get("inputs")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
     let phys = get_obj(inputs, "arc.physical_connection").unwrap_or(&empty);
     let mux_caps = get_obj(inputs, "arc.mux_capabilities").unwrap_or(&empty);
     let catalog_req = get_obj(inputs, "arc.session_catalog_request").unwrap_or(&empty);
     let removal_req = get_obj(inputs, "arc.channel_removal_request").unwrap_or(&empty);
     let sub_update = get_obj(inputs, "arc.body_subscription_update").unwrap_or(&empty);
 
-    let raw_channels = phys.get("channels").and_then(Value::as_array).cloned().unwrap_or_default();
+    let raw_channels = phys
+        .get("channels")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let registered_channel_ids = raw_channels
         .iter()
         .filter_map(|ch| ch.get("channelId").and_then(Value::as_str))
@@ -425,63 +503,86 @@ pub fn run_phase2_daemon_connection_json(input_json: String) -> serde_json::Resu
     let subscription_map_updates = sub_update
         .get("bodySubscribedByChannel")
         .and_then(Value::as_object)
-        .map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_bool().unwrap_or(false))).collect())
+        .map(|m| {
+            m.iter()
+                .map(|(k, v)| (k.clone(), v.as_bool().unwrap_or(false)))
+                .collect()
+        })
         .unwrap_or_default();
     let single_channel_update = sub_update
         .get("channelId")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(|ch| {
-            let sub = sub_update.get("subscribed").or_else(|| sub_update.get("bodySubscribed")).and_then(Value::as_bool).unwrap_or(false);
+            let sub = sub_update
+                .get("subscribed")
+                .or_else(|| sub_update.get("bodySubscribed"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             (ch.to_string(), sub)
         });
     let hot = DaemonConnectionHotInput {
         connection_id: get_str(phys, "connectionId"),
         mux_enabled: get_bool(mux_caps, "muxEnabled"),
         registered_channel_ids,
-        removed_channel_id: removal_req.get("removedChannelId").and_then(Value::as_str).map(str::to_string),
+        removed_channel_id: removal_req
+            .get("removedChannelId")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         subscription_map_updates,
         single_channel_update,
     };
-    let requested_sessions = catalog_req.get("sessionNames").and_then(Value::as_array).cloned().unwrap_or_default();
+    let requested_sessions = catalog_req
+        .get("sessionNames")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
 
-    Ok(match daemon_connection_catalog_chips().run(&DEFAULT_DAEMON_CONNECTION_COLD_POLICY, hot) {
-        Ok(r) => {
-            let remaining_raw_channels = match r.removed_channel_id.as_deref() {
-                Some(id) => raw_channels.into_iter().filter(|ch| ch.get("channelId").and_then(Value::as_str) != Some(id)).collect(),
-                None => raw_channels,
-            };
-            let idle_sessions: Vec<Value> = requested_sessions
+    Ok(
+        match daemon_connection_catalog_chips().run(&DEFAULT_DAEMON_CONNECTION_COLD_POLICY, hot) {
+            Ok(r) => {
+                let remaining_raw_channels = match r.removed_channel_id.as_deref() {
+                    Some(id) => raw_channels
+                        .into_iter()
+                        .filter(|ch| ch.get("channelId").and_then(Value::as_str) != Some(id))
+                        .collect(),
+                    None => raw_channels,
+                };
+                let idle_sessions: Vec<Value> = requested_sessions
                 .iter()
                 .map(|s| json!({ "sessionId": s.get("sessionId").cloned().unwrap_or(Value::Null), "idle": false }))
                 .collect();
-            let removed_json = r.removed_channel_id.map(Value::String).unwrap_or(Value::Null);
-            let has_released_subs = !r.release_by_channel.is_empty();
-            json!({
-                "ok": true,
-                "outputs": {
-                    "arc.session_catalog": {
-                        "muxSessionId": r.mux_session_id, "bodySubscribed": r.reconciled_body_subscribed,
-                        "sessions": requested_sessions, "state": "ready",
-                    },
-                    "arc.idle_facts": { "sessions": idle_sessions, "state": "published" },
-                    "arc.subscriber_released": {
-                        "muxSessionId": r.mux_session_id, "removedChannelId": removed_json,
-                        "channels": remaining_raw_channels, "bodySubscribed": has_released_subs,
-                        "bodySubscribedByChannel": r.release_by_channel, "state": r.release_state,
-                    },
-                    "arc.physical_subscriber_settlement": {
-                        "connectionId": r.connection_id, "muxSessionId": r.mux_session_id,
-                        "channels": remaining_raw_channels, "bodySubscribed": r.effective_body_subscribed,
-                        "bodySubscribedByChannel": r.effective_by_channel,
-                        "physicalSubscriberRetained": r.physical_subscriber_retained,
-                        "zeroSubscriberRelease": r.zero_subscriber_release, "state": "settled",
+                let removed_json = r
+                    .removed_channel_id
+                    .map(Value::String)
+                    .unwrap_or(Value::Null);
+                let has_released_subs = !r.release_by_channel.is_empty();
+                json!({
+                    "ok": true,
+                    "outputs": {
+                        "arc.session_catalog": {
+                            "muxSessionId": r.mux_session_id, "bodySubscribed": r.reconciled_body_subscribed,
+                            "sessions": requested_sessions, "state": "ready",
+                        },
+                        "arc.idle_facts": { "sessions": idle_sessions, "state": "published" },
+                        "arc.subscriber_released": {
+                            "muxSessionId": r.mux_session_id, "removedChannelId": removed_json,
+                            "channels": remaining_raw_channels, "bodySubscribed": has_released_subs,
+                            "bodySubscribedByChannel": r.release_by_channel, "state": r.release_state,
+                        },
+                        "arc.physical_subscriber_settlement": {
+                            "connectionId": r.connection_id, "muxSessionId": r.mux_session_id,
+                            "channels": remaining_raw_channels, "bodySubscribed": r.effective_body_subscribed,
+                            "bodySubscribedByChannel": r.effective_by_channel,
+                            "physicalSubscriberRetained": r.physical_subscriber_retained,
+                            "zeroSubscriberRelease": r.zero_subscriber_release, "state": "settled",
+                        }
                     }
-                }
-            })
-        }
-        Err(error) => json!({ "ok": false, "error": error }),
-    })
+                })
+            }
+            Err(error) => json!({ "ok": false, "error": error }),
+        },
+    )
 }
 
 fn decide_unique<R: Copy, A: Copy>(
@@ -503,7 +604,11 @@ fn decide_unique<R: Copy, A: Copy>(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AndroidNetworkChangeKind { NewNetworkOrVpnChanged, DefaultNetworkLost, OtherRetire }
+pub enum AndroidNetworkChangeKind {
+    NewNetworkOrVpnChanged,
+    DefaultNetworkLost,
+    OtherRetire,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AndroidNetworkRetireAction {
@@ -535,10 +640,14 @@ pub const ANDROID_NETWORK_RETIRE_TABLE: &[AndroidNetworkRetireRow] = &[
 ];
 
 #[derive(Debug, Clone, Copy)]
-pub struct AndroidNetworkRetireColdPolicy { pub rules: &'static [AndroidNetworkRetireRow] }
+pub struct AndroidNetworkRetireColdPolicy {
+    pub rules: &'static [AndroidNetworkRetireRow],
+}
 
 pub const DEFAULT_ANDROID_NETWORK_RETIRE_COLD_POLICY: AndroidNetworkRetireColdPolicy =
-    AndroidNetworkRetireColdPolicy { rules: ANDROID_NETWORK_RETIRE_TABLE };
+    AndroidNetworkRetireColdPolicy {
+        rules: ANDROID_NETWORK_RETIRE_TABLE,
+    };
 
 #[derive(Debug, Clone, Copy)]
 pub struct AndroidNetworkRetireHotInput {
@@ -575,24 +684,46 @@ fn chip_decide_android_network_retire(
     cold: &AndroidNetworkRetireColdPolicy,
     f: ClassifiedAndroidNetworkRetireFacts,
 ) -> Result<AndroidNetworkRetireAction, String> {
-    decide_unique(cold.rules, "AMBIGUOUS_ANDROID_NETWORK_RETIRE_ROW", "UNMATCHED_ANDROID_NETWORK_RETIRE_ROW", |r| {
-        (r.has_generation == f.has_generation
-            && r.is_new_network.is_none_or(|v| v == f.is_new_network)
-            && r.in_backoff_state.is_none_or(|v| v == f.in_backoff_state)
-            && r.confirmed_offline_lost.is_none_or(|v| v == f.confirmed_offline_lost))
-        .then_some(r.action)
-    })
+    decide_unique(
+        cold.rules,
+        "AMBIGUOUS_ANDROID_NETWORK_RETIRE_ROW",
+        "UNMATCHED_ANDROID_NETWORK_RETIRE_ROW",
+        |r| {
+            (r.has_generation == f.has_generation
+                && r.is_new_network.is_none_or(|v| v == f.is_new_network)
+                && r.in_backoff_state.is_none_or(|v| v == f.in_backoff_state)
+                && r.confirmed_offline_lost
+                    .is_none_or(|v| v == f.confirmed_offline_lost))
+            .then_some(r.action)
+        },
+    )
 }
 
 #[compile_chips(typed)]
-pub fn android_network_retire_chips() -> impl CompositeChip<AndroidNetworkRetireColdPolicy, AndroidNetworkRetireHotInput, AndroidNetworkRetireAction> {
+pub fn android_network_retire_chips() -> impl CompositeChip<
+    AndroidNetworkRetireColdPolicy,
+    AndroidNetworkRetireHotInput,
+    AndroidNetworkRetireAction,
+> {
     StaticChain::bind_chips(
         "android.connection_service.network_retire.chips",
         "network_retire_facts",
         "network_retire_action",
         [
-            Chip::new("classify_android_network_retire", "network_retire_facts", "classified_network_retire", Effect::Pure, chip_classify_android_network_retire),
-            Chip::new("decide_android_network_retire", "classified_network_retire", "network_retire_action", Effect::Pure, chip_decide_android_network_retire),
+            Chip::new(
+                "classify_android_network_retire",
+                "network_retire_facts",
+                "classified_network_retire",
+                Effect::Pure,
+                chip_classify_android_network_retire,
+            ),
+            Chip::new(
+                "decide_android_network_retire",
+                "classified_network_retire",
+                "network_retire_action",
+                Effect::Pure,
+                chip_decide_android_network_retire,
+            ),
         ],
     )
 }
@@ -644,7 +775,10 @@ pub struct AndroidSendAdmissionColdPolicy {
 }
 
 pub const DEFAULT_ANDROID_SEND_ADMISSION_COLD_POLICY: AndroidSendAdmissionColdPolicy =
-    AndroidSendAdmissionColdPolicy { rules: ANDROID_SEND_ADMISSION_TABLE, high_water_bytes: 128 * 1024 };
+    AndroidSendAdmissionColdPolicy {
+        rules: ANDROID_SEND_ADMISSION_TABLE,
+        high_water_bytes: 128 * 1024,
+    };
 
 #[derive(Debug, Clone, Copy)]
 pub struct AndroidSendAdmissionHotInput {
@@ -706,28 +840,52 @@ fn chip_decide_android_send_admission(
     cold: &AndroidSendAdmissionColdPolicy,
     f: ClassifiedAndroidSendAdmissionFacts,
 ) -> Result<AndroidSendAdmissionAction, String> {
-    decide_unique(cold.rules, "AMBIGUOUS_ANDROID_SEND_ADMISSION_ROW", "UNMATCHED_ANDROID_SEND_ADMISSION_ROW", |r| {
-        (r.stopped == f.stopped
-            && r.missing_required_channel.is_none_or(|v| v == f.missing_required_channel)
-            && r.input_sendable.is_none_or(|v| v == f.input_sendable)
-            && r.transport_ready.is_none_or(|v| v == f.transport_ready)
-            && r.is_channel_close.is_none_or(|v| v == f.is_channel_close)
-            && r.queue_idle.is_none_or(|v| v == f.queue_idle)
-            && r.can_control_bypass_bulk.is_none_or(|v| v == f.can_control_bypass_bulk)
-            && r.has_safe_channel_id.is_none_or(|v| v == f.has_safe_channel_id))
-        .then_some(r.action)
-    })
+    decide_unique(
+        cold.rules,
+        "AMBIGUOUS_ANDROID_SEND_ADMISSION_ROW",
+        "UNMATCHED_ANDROID_SEND_ADMISSION_ROW",
+        |r| {
+            (r.stopped == f.stopped
+                && r.missing_required_channel
+                    .is_none_or(|v| v == f.missing_required_channel)
+                && r.input_sendable.is_none_or(|v| v == f.input_sendable)
+                && r.transport_ready.is_none_or(|v| v == f.transport_ready)
+                && r.is_channel_close.is_none_or(|v| v == f.is_channel_close)
+                && r.queue_idle.is_none_or(|v| v == f.queue_idle)
+                && r.can_control_bypass_bulk
+                    .is_none_or(|v| v == f.can_control_bypass_bulk)
+                && r.has_safe_channel_id
+                    .is_none_or(|v| v == f.has_safe_channel_id))
+            .then_some(r.action)
+        },
+    )
 }
 
 #[compile_chips(typed)]
-pub fn android_send_admission_chips() -> impl CompositeChip<AndroidSendAdmissionColdPolicy, AndroidSendAdmissionHotInput, AndroidSendAdmissionAction> {
+pub fn android_send_admission_chips() -> impl CompositeChip<
+    AndroidSendAdmissionColdPolicy,
+    AndroidSendAdmissionHotInput,
+    AndroidSendAdmissionAction,
+> {
     StaticChain::bind_chips(
         "android.connection_service.send_admission.chips",
         "send_admission_facts",
         "send_admission_action",
         [
-            Chip::new("classify_android_send_admission", "send_admission_facts", "classified_send_admission", Effect::Pure, chip_classify_android_send_admission),
-            Chip::new("decide_android_send_admission", "classified_send_admission", "send_admission_action", Effect::Pure, chip_decide_android_send_admission),
+            Chip::new(
+                "classify_android_send_admission",
+                "send_admission_facts",
+                "classified_send_admission",
+                Effect::Pure,
+                chip_classify_android_send_admission,
+            ),
+            Chip::new(
+                "decide_android_send_admission",
+                "classified_send_admission",
+                "send_admission_action",
+                Effect::Pure,
+                chip_decide_android_send_admission,
+            ),
         ],
     )
 }
@@ -777,7 +935,11 @@ pub struct AndroidSendRetryColdPolicy {
 }
 
 pub const DEFAULT_ANDROID_SEND_RETRY_COLD_POLICY: AndroidSendRetryColdPolicy =
-    AndroidSendRetryColdPolicy { rules: ANDROID_SEND_RETRY_TABLE, high_water_bytes: 128 * 1024, low_water_bytes: 64 * 1024 };
+    AndroidSendRetryColdPolicy {
+        rules: ANDROID_SEND_RETRY_TABLE,
+        high_water_bytes: 128 * 1024,
+        low_water_bytes: 64 * 1024,
+    };
 
 #[derive(Debug, Clone, Copy)]
 pub struct AndroidSendRetryHotInput {
@@ -817,7 +979,8 @@ fn chip_classify_android_send_retry(
     let bypass = has(RETRY_FLAG_BYPASSING_PARKED_BULK);
     Ok(ClassifiedAndroidSendRetryFacts {
         transport_invalid: has(RETRY_FLAG_TRANSPORT_INVALID) || retired,
-        drop_deferred: (retired && has(RETRY_FLAG_HAD_RETRY_EPOCH)) || has(RETRY_FLAG_UNDESIRED_OPENED_CHANNEL),
+        drop_deferred: (retired && has(RETRY_FLAG_HAD_RETRY_EPOCH))
+            || has(RETRY_FLAG_UNDESIRED_OPENED_CHANNEL),
         park_current_epoch: retired && !has(RETRY_FLAG_HAD_RETRY_EPOCH),
         input_sendable: has(RETRY_FLAG_INPUT_SENDABLE),
         high_water_congested: rtc_open && hot.lane_buffered_bytes >= cold.high_water_bytes,
@@ -830,27 +993,51 @@ fn chip_decide_android_send_retry(
     cold: &AndroidSendRetryColdPolicy,
     f: ClassifiedAndroidSendRetryFacts,
 ) -> Result<AndroidSendRetryPrecheckAction, String> {
-    decide_unique(cold.rules, "AMBIGUOUS_ANDROID_SEND_RETRY_ROW", "UNMATCHED_ANDROID_SEND_RETRY_ROW", |r| {
-        (r.transport_invalid == f.transport_invalid
-            && r.drop_deferred.is_none_or(|v| v == f.drop_deferred)
-            && r.park_current_epoch.is_none_or(|v| v == f.park_current_epoch)
-            && r.input_sendable.is_none_or(|v| v == f.input_sendable)
-            && r.high_water_congested.is_none_or(|v| v == f.high_water_congested)
-            && r.draining_hold.is_none_or(|v| v == f.draining_hold)
-            && r.clear_draining_before_send.is_none_or(|v| v == f.clear_draining_before_send))
-        .then_some(r.action)
-    })
+    decide_unique(
+        cold.rules,
+        "AMBIGUOUS_ANDROID_SEND_RETRY_ROW",
+        "UNMATCHED_ANDROID_SEND_RETRY_ROW",
+        |r| {
+            (r.transport_invalid == f.transport_invalid
+                && r.drop_deferred.is_none_or(|v| v == f.drop_deferred)
+                && r.park_current_epoch
+                    .is_none_or(|v| v == f.park_current_epoch)
+                && r.input_sendable.is_none_or(|v| v == f.input_sendable)
+                && r.high_water_congested
+                    .is_none_or(|v| v == f.high_water_congested)
+                && r.draining_hold.is_none_or(|v| v == f.draining_hold)
+                && r.clear_draining_before_send
+                    .is_none_or(|v| v == f.clear_draining_before_send))
+            .then_some(r.action)
+        },
+    )
 }
 
 #[compile_chips(typed)]
-pub fn android_send_retry_chips() -> impl CompositeChip<AndroidSendRetryColdPolicy, AndroidSendRetryHotInput, AndroidSendRetryPrecheckAction> {
+pub fn android_send_retry_chips() -> impl CompositeChip<
+    AndroidSendRetryColdPolicy,
+    AndroidSendRetryHotInput,
+    AndroidSendRetryPrecheckAction,
+> {
     StaticChain::bind_chips(
         "android.connection_service.send_retry.chips",
         "send_retry_facts",
         "send_retry_action",
         [
-            Chip::new("classify_android_send_retry", "send_retry_facts", "classified_send_retry", Effect::Pure, chip_classify_android_send_retry),
-            Chip::new("decide_android_send_retry", "classified_send_retry", "send_retry_action", Effect::Pure, chip_decide_android_send_retry),
+            Chip::new(
+                "classify_android_send_retry",
+                "send_retry_facts",
+                "classified_send_retry",
+                Effect::Pure,
+                chip_classify_android_send_retry,
+            ),
+            Chip::new(
+                "decide_android_send_retry",
+                "classified_send_retry",
+                "send_retry_action",
+                Effect::Pure,
+                chip_decide_android_send_retry,
+            ),
         ],
     )
 }
@@ -892,7 +1079,11 @@ pub struct AndroidRtcFlowDrainColdPolicy {
 }
 
 pub const DEFAULT_ANDROID_RTC_FLOW_DRAIN_COLD_POLICY: AndroidRtcFlowDrainColdPolicy =
-    AndroidRtcFlowDrainColdPolicy { rules: ANDROID_RTC_FLOW_DRAIN_TABLE, high_water_bytes: 128 * 1024, low_water_bytes: 64 * 1024 };
+    AndroidRtcFlowDrainColdPolicy {
+        rules: ANDROID_RTC_FLOW_DRAIN_TABLE,
+        high_water_bytes: 128 * 1024,
+        low_water_bytes: 64 * 1024,
+    };
 
 #[derive(Debug, Clone, Copy)]
 pub struct AndroidRtcFlowDrainHotInput {
@@ -923,7 +1114,8 @@ fn chip_classify_android_rtc_flow_drain(
             && hot.aggregate_buffered_bytes < cold.high_water_bytes
             && hot.stalled_buffered_bytes >= 0
             && (hot.aggregate_buffered_bytes as i64) < hot.stalled_buffered_bytes,
-        clear_drain: has(FLOW_FLAG_CONGESTION_DRAINING) && hot.owner_lane_buffered_bytes <= cold.low_water_bytes,
+        clear_drain: has(FLOW_FLAG_CONGESTION_DRAINING)
+            && hot.owner_lane_buffered_bytes <= cold.low_water_bytes,
         retry_pending: has(FLOW_FLAG_RETRY_PENDING),
     })
 }
@@ -932,25 +1124,47 @@ fn chip_decide_android_rtc_flow_drain(
     cold: &AndroidRtcFlowDrainColdPolicy,
     f: ClassifiedAndroidRtcFlowDrainFacts,
 ) -> Result<AndroidRtcFlowDrainAction, String> {
-    decide_unique(cold.rules, "AMBIGUOUS_ANDROID_RTC_FLOW_DRAIN_ROW", "UNMATCHED_ANDROID_RTC_FLOW_DRAIN_ROW", |r| {
-        (r.unstall == f.unstall && r.clear_drain == f.clear_drain && r.retry_pending.is_none_or(|v| v == f.retry_pending))
+    decide_unique(
+        cold.rules,
+        "AMBIGUOUS_ANDROID_RTC_FLOW_DRAIN_ROW",
+        "UNMATCHED_ANDROID_RTC_FLOW_DRAIN_ROW",
+        |r| {
+            (r.unstall == f.unstall
+                && r.clear_drain == f.clear_drain
+                && r.retry_pending.is_none_or(|v| v == f.retry_pending))
             .then_some(r.action)
-    })
+        },
+    )
 }
 
 #[compile_chips(typed)]
-pub fn android_rtc_flow_drain_chips() -> impl CompositeChip<AndroidRtcFlowDrainColdPolicy, AndroidRtcFlowDrainHotInput, AndroidRtcFlowDrainAction> {
+pub fn android_rtc_flow_drain_chips() -> impl CompositeChip<
+    AndroidRtcFlowDrainColdPolicy,
+    AndroidRtcFlowDrainHotInput,
+    AndroidRtcFlowDrainAction,
+> {
     StaticChain::bind_chips(
         "android.connection_service.rtc_flow_drain.chips",
         "rtc_flow_drain_facts",
         "rtc_flow_drain_action",
         [
-            Chip::new("classify_android_rtc_flow_drain", "rtc_flow_drain_facts", "classified_rtc_flow_drain", Effect::Pure, chip_classify_android_rtc_flow_drain),
-            Chip::new("decide_android_rtc_flow_drain", "classified_rtc_flow_drain", "rtc_flow_drain_action", Effect::Pure, chip_decide_android_rtc_flow_drain),
+            Chip::new(
+                "classify_android_rtc_flow_drain",
+                "rtc_flow_drain_facts",
+                "classified_rtc_flow_drain",
+                Effect::Pure,
+                chip_classify_android_rtc_flow_drain,
+            ),
+            Chip::new(
+                "decide_android_rtc_flow_drain",
+                "classified_rtc_flow_drain",
+                "rtc_flow_drain_action",
+                Effect::Pure,
+                chip_decide_android_rtc_flow_drain,
+            ),
         ],
     )
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AndroidForegroundResumeAction {
@@ -970,11 +1184,41 @@ pub struct AndroidForegroundResumeRow {
 }
 
 pub const ANDROID_FOREGROUND_RESUME_TABLE: &[AndroidForegroundResumeRow] = &[
-    AndroidForegroundResumeRow { in_backoff: true, is_open: None, probe_pending: None, silence_exceeded: None, action: AndroidForegroundResumeAction::WakeBackoffReconnect },
-    AndroidForegroundResumeRow { in_backoff: false, is_open: Some(true), probe_pending: Some(false), silence_exceeded: Some(true), action: AndroidForegroundResumeAction::SendFastLivenessProbe },
-    AndroidForegroundResumeRow { in_backoff: false, is_open: Some(true), probe_pending: Some(false), silence_exceeded: Some(false), action: AndroidForegroundResumeAction::KeepActive },
-    AndroidForegroundResumeRow { in_backoff: false, is_open: Some(true), probe_pending: Some(true), silence_exceeded: None, action: AndroidForegroundResumeAction::KeepActive },
-    AndroidForegroundResumeRow { in_backoff: false, is_open: Some(false), probe_pending: None, silence_exceeded: None, action: AndroidForegroundResumeAction::Noop },
+    AndroidForegroundResumeRow {
+        in_backoff: true,
+        is_open: None,
+        probe_pending: None,
+        silence_exceeded: None,
+        action: AndroidForegroundResumeAction::WakeBackoffReconnect,
+    },
+    AndroidForegroundResumeRow {
+        in_backoff: false,
+        is_open: Some(true),
+        probe_pending: Some(false),
+        silence_exceeded: Some(true),
+        action: AndroidForegroundResumeAction::SendFastLivenessProbe,
+    },
+    AndroidForegroundResumeRow {
+        in_backoff: false,
+        is_open: Some(true),
+        probe_pending: Some(false),
+        silence_exceeded: Some(false),
+        action: AndroidForegroundResumeAction::KeepActive,
+    },
+    AndroidForegroundResumeRow {
+        in_backoff: false,
+        is_open: Some(true),
+        probe_pending: Some(true),
+        silence_exceeded: None,
+        action: AndroidForegroundResumeAction::KeepActive,
+    },
+    AndroidForegroundResumeRow {
+        in_backoff: false,
+        is_open: Some(false),
+        probe_pending: None,
+        silence_exceeded: None,
+        action: AndroidForegroundResumeAction::Noop,
+    },
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -997,7 +1241,10 @@ pub enum AndroidConnectionState {
 }
 
 pub const DEFAULT_ANDROID_FOREGROUND_RESUME_COLD_POLICY: AndroidForegroundResumeColdPolicy =
-    AndroidForegroundResumeColdPolicy { rules: ANDROID_FOREGROUND_RESUME_TABLE, connected_state: AndroidConnectionState::Healthy };
+    AndroidForegroundResumeColdPolicy {
+        rules: ANDROID_FOREGROUND_RESUME_TABLE,
+        connected_state: AndroidConnectionState::Healthy,
+    };
 
 #[derive(Debug, Clone, Copy)]
 pub struct AndroidForegroundResumeHotInput {
@@ -1035,24 +1282,45 @@ fn chip_decide_android_foreground_resume(
     cold: &AndroidForegroundResumeColdPolicy,
     f: ClassifiedAndroidForegroundResumeFacts,
 ) -> Result<AndroidForegroundResumeAction, String> {
-    decide_unique(cold.rules, "AMBIGUOUS_ANDROID_FOREGROUND_RESUME_ROW", "UNMATCHED_ANDROID_FOREGROUND_RESUME_ROW", |r| {
-        (r.in_backoff == f.in_backoff
-            && r.is_open.is_none_or(|v| v == f.is_open)
-            && r.probe_pending.is_none_or(|v| v == f.probe_pending)
-            && r.silence_exceeded.is_none_or(|v| v == f.silence_exceeded))
+    decide_unique(
+        cold.rules,
+        "AMBIGUOUS_ANDROID_FOREGROUND_RESUME_ROW",
+        "UNMATCHED_ANDROID_FOREGROUND_RESUME_ROW",
+        |r| {
+            (r.in_backoff == f.in_backoff
+                && r.is_open.is_none_or(|v| v == f.is_open)
+                && r.probe_pending.is_none_or(|v| v == f.probe_pending)
+                && r.silence_exceeded.is_none_or(|v| v == f.silence_exceeded))
             .then_some(r.action)
-    })
+        },
+    )
 }
 
 #[compile_chips(typed)]
-pub fn android_foreground_resume_chips() -> impl CompositeChip<AndroidForegroundResumeColdPolicy, AndroidForegroundResumeHotInput, AndroidForegroundResumeAction> {
+pub fn android_foreground_resume_chips() -> impl CompositeChip<
+    AndroidForegroundResumeColdPolicy,
+    AndroidForegroundResumeHotInput,
+    AndroidForegroundResumeAction,
+> {
     StaticChain::bind_chips(
         "android.connection_service.foreground_resume.chips",
         "foreground_resume_facts",
         "foreground_resume_action",
         [
-            Chip::new("classify_android_foreground_resume", "foreground_resume_facts", "classified_foreground_resume", Effect::Pure, chip_classify_android_foreground_resume),
-            Chip::new("decide_android_foreground_resume", "classified_foreground_resume", "foreground_resume_action", Effect::Pure, chip_decide_android_foreground_resume),
+            Chip::new(
+                "classify_android_foreground_resume",
+                "foreground_resume_facts",
+                "classified_foreground_resume",
+                Effect::Pure,
+                chip_classify_android_foreground_resume,
+            ),
+            Chip::new(
+                "decide_android_foreground_resume",
+                "classified_foreground_resume",
+                "foreground_resume_action",
+                Effect::Pure,
+                chip_decide_android_foreground_resume,
+            ),
         ],
     )
 }
@@ -1071,12 +1339,30 @@ pub struct AndroidMuxErrorDispositionRow {
 }
 
 pub const ANDROID_MUX_ERROR_DISPOSITION_TABLE: &[AndroidMuxErrorDispositionRow] = &[
-    AndroidMuxErrorDispositionRow { code: "mux_version_unsupported", disposition: AndroidMuxErrorDisposition::TransportVersionFailure },
-    AndroidMuxErrorDispositionRow { code: "daemon_multiplex_upgrade_required", disposition: AndroidMuxErrorDisposition::TransportVersionFailure },
-    AndroidMuxErrorDispositionRow { code: "unauthorized", disposition: AndroidMuxErrorDisposition::AuthFailure },
-    AndroidMuxErrorDispositionRow { code: "forbidden", disposition: AndroidMuxErrorDisposition::AuthFailure },
-    AndroidMuxErrorDispositionRow { code: "token_invalid", disposition: AndroidMuxErrorDisposition::AuthFailure },
-    AndroidMuxErrorDispositionRow { code: "auth_failure", disposition: AndroidMuxErrorDisposition::AuthFailure },
+    AndroidMuxErrorDispositionRow {
+        code: "mux_version_unsupported",
+        disposition: AndroidMuxErrorDisposition::TransportVersionFailure,
+    },
+    AndroidMuxErrorDispositionRow {
+        code: "daemon_multiplex_upgrade_required",
+        disposition: AndroidMuxErrorDisposition::TransportVersionFailure,
+    },
+    AndroidMuxErrorDispositionRow {
+        code: "unauthorized",
+        disposition: AndroidMuxErrorDisposition::AuthFailure,
+    },
+    AndroidMuxErrorDispositionRow {
+        code: "forbidden",
+        disposition: AndroidMuxErrorDisposition::AuthFailure,
+    },
+    AndroidMuxErrorDispositionRow {
+        code: "token_invalid",
+        disposition: AndroidMuxErrorDisposition::AuthFailure,
+    },
+    AndroidMuxErrorDispositionRow {
+        code: "auth_failure",
+        disposition: AndroidMuxErrorDisposition::AuthFailure,
+    },
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -1085,10 +1371,11 @@ pub struct AndroidMuxErrorColdPolicy {
     pub default_disposition: AndroidMuxErrorDisposition,
 }
 
-pub const DEFAULT_ANDROID_MUX_ERROR_DISPOSITION_COLD_POLICY: AndroidMuxErrorColdPolicy = AndroidMuxErrorColdPolicy {
-    rules: ANDROID_MUX_ERROR_DISPOSITION_TABLE,
-    default_disposition: AndroidMuxErrorDisposition::PublishServerFrame,
-};
+pub const DEFAULT_ANDROID_MUX_ERROR_DISPOSITION_COLD_POLICY: AndroidMuxErrorColdPolicy =
+    AndroidMuxErrorColdPolicy {
+        rules: ANDROID_MUX_ERROR_DISPOSITION_TABLE,
+        default_disposition: AndroidMuxErrorDisposition::PublishServerFrame,
+    };
 
 #[derive(Debug, Clone)]
 pub struct AndroidMuxErrorHotInput {
@@ -1100,25 +1387,49 @@ struct ClassifiedAndroidMuxError {
     code: Option<String>,
 }
 
-fn chip_classify_android_mux_error(_cold: &AndroidMuxErrorColdPolicy, hot: AndroidMuxErrorHotInput) -> Result<ClassifiedAndroidMuxError, String> {
+fn chip_classify_android_mux_error(
+    _cold: &AndroidMuxErrorColdPolicy,
+    hot: AndroidMuxErrorHotInput,
+) -> Result<ClassifiedAndroidMuxError, String> {
     Ok(ClassifiedAndroidMuxError { code: hot.code })
 }
 
-fn chip_decide_android_mux_error(cold: &AndroidMuxErrorColdPolicy, f: ClassifiedAndroidMuxError) -> Result<AndroidMuxErrorDisposition, String> {
+fn chip_decide_android_mux_error(
+    cold: &AndroidMuxErrorColdPolicy,
+    f: ClassifiedAndroidMuxError,
+) -> Result<AndroidMuxErrorDisposition, String> {
     let code = f.code.as_deref().unwrap_or("");
-    let matched = cold.rules.iter().find(|r| r.code == code).map(|r| r.disposition);
+    let matched = cold
+        .rules
+        .iter()
+        .find(|r| r.code == code)
+        .map(|r| r.disposition);
     Ok(matched.unwrap_or(cold.default_disposition))
 }
 
 #[compile_chips(typed)]
-pub fn android_mux_error_disposition_chips() -> impl CompositeChip<AndroidMuxErrorColdPolicy, AndroidMuxErrorHotInput, AndroidMuxErrorDisposition> {
+pub fn android_mux_error_disposition_chips(
+) -> impl CompositeChip<AndroidMuxErrorColdPolicy, AndroidMuxErrorHotInput, AndroidMuxErrorDisposition>
+{
     StaticChain::bind_chips(
         "android.connection_service.mux_error_disposition.chips",
         "mux_error_facts",
         "mux_error_disposition",
         [
-            Chip::new("classify_android_mux_error", "mux_error_facts", "classified_mux_error", Effect::Pure, chip_classify_android_mux_error),
-            Chip::new("decide_android_mux_error", "classified_mux_error", "mux_error_disposition", Effect::Pure, chip_decide_android_mux_error),
+            Chip::new(
+                "classify_android_mux_error",
+                "mux_error_facts",
+                "classified_mux_error",
+                Effect::Pure,
+                chip_classify_android_mux_error,
+            ),
+            Chip::new(
+                "decide_android_mux_error",
+                "classified_mux_error",
+                "mux_error_disposition",
+                Effect::Pure,
+                chip_decide_android_mux_error,
+            ),
         ],
     )
 }
@@ -1130,13 +1441,34 @@ pub struct AndroidRouteRankRow {
 }
 
 pub const ANDROID_ROUTE_BANDWIDTH_RANK_TABLE: &[AndroidRouteRankRow] = &[
-    AndroidRouteRankRow { path: "lan", rank: 5 },
-    AndroidRouteRankRow { path: "ipv6", rank: 4 },
-    AndroidRouteRankRow { path: "ipv4", rank: 4 },
-    AndroidRouteRankRow { path: "rtc-direct", rank: 3 },
-    AndroidRouteRankRow { path: "tailscale", rank: 3 },
-    AndroidRouteRankRow { path: "ws-relay", rank: 2 },
-    AndroidRouteRankRow { path: "rtc-relay", rank: 1 },
+    AndroidRouteRankRow {
+        path: "lan",
+        rank: 5,
+    },
+    AndroidRouteRankRow {
+        path: "ipv6",
+        rank: 4,
+    },
+    AndroidRouteRankRow {
+        path: "ipv4",
+        rank: 4,
+    },
+    AndroidRouteRankRow {
+        path: "rtc-direct",
+        rank: 3,
+    },
+    AndroidRouteRankRow {
+        path: "tailscale",
+        rank: 3,
+    },
+    AndroidRouteRankRow {
+        path: "ws-relay",
+        rank: 2,
+    },
+    AndroidRouteRankRow {
+        path: "rtc-relay",
+        rank: 1,
+    },
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -1173,21 +1505,40 @@ pub struct AndroidPathHostRule {
 }
 
 pub const ANDROID_PATH_HOST_RESOLVER_TABLE: &[AndroidPathHostRule] = &[
-    AndroidPathHostRule { path: AndroidRoutePath::Lan, resolver: AndroidPathHostResolverKind::Lan },
-    AndroidPathHostRule { path: AndroidRoutePath::Tailscale, resolver: AndroidPathHostResolverKind::Tailscale },
-    AndroidPathHostRule { path: AndroidRoutePath::Ipv6, resolver: AndroidPathHostResolverKind::Ipv6 },
-    AndroidPathHostRule { path: AndroidRoutePath::Ipv4, resolver: AndroidPathHostResolverKind::Ipv4 },
-    AndroidPathHostRule { path: AndroidRoutePath::RtcDirect, resolver: AndroidPathHostResolverKind::RtcDirect },
-    AndroidPathHostRule { path: AndroidRoutePath::RtcRelay, resolver: AndroidPathHostResolverKind::RtcRelay },
+    AndroidPathHostRule {
+        path: AndroidRoutePath::Lan,
+        resolver: AndroidPathHostResolverKind::Lan,
+    },
+    AndroidPathHostRule {
+        path: AndroidRoutePath::Tailscale,
+        resolver: AndroidPathHostResolverKind::Tailscale,
+    },
+    AndroidPathHostRule {
+        path: AndroidRoutePath::Ipv6,
+        resolver: AndroidPathHostResolverKind::Ipv6,
+    },
+    AndroidPathHostRule {
+        path: AndroidRoutePath::Ipv4,
+        resolver: AndroidPathHostResolverKind::Ipv4,
+    },
+    AndroidPathHostRule {
+        path: AndroidRoutePath::RtcDirect,
+        resolver: AndroidPathHostResolverKind::RtcDirect,
+    },
+    AndroidPathHostRule {
+        path: AndroidRoutePath::RtcRelay,
+        resolver: AndroidPathHostResolverKind::RtcRelay,
+    },
 ];
 
 pub const ANDROID_RELAY_PATH_TABLE: &[&str] = &["rtc-relay", "ws-relay"];
 
-pub const DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY: AndroidRouteRankColdPolicy = AndroidRouteRankColdPolicy {
-    ranks: ANDROID_ROUTE_BANDWIDTH_RANK_TABLE,
-    relay_paths: ANDROID_RELAY_PATH_TABLE,
-    path_host_rules: ANDROID_PATH_HOST_RESOLVER_TABLE,
-};
+pub const DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY: AndroidRouteRankColdPolicy =
+    AndroidRouteRankColdPolicy {
+        ranks: ANDROID_ROUTE_BANDWIDTH_RANK_TABLE,
+        relay_paths: ANDROID_RELAY_PATH_TABLE,
+        path_host_rules: ANDROID_PATH_HOST_RESOLVER_TABLE,
+    };
 
 #[derive(Debug, Clone)]
 pub struct AndroidRouteRankHotInput {
@@ -1195,26 +1546,49 @@ pub struct AndroidRouteRankHotInput {
 }
 
 fn route_rank(rules: &[AndroidRouteRankRow], path: Option<&str>) -> i32 {
-    rules.iter().find(|r| Some(r.path) == path).map(|r| r.rank).unwrap_or(0)
+    rules
+        .iter()
+        .find(|r| Some(r.path) == path)
+        .map(|r| r.rank)
+        .unwrap_or(0)
 }
 
-fn chip_classify_android_route_rank(_cold: &AndroidRouteRankColdPolicy, hot: AndroidRouteRankHotInput) -> Result<Option<String>, String> {
+fn chip_classify_android_route_rank(
+    _cold: &AndroidRouteRankColdPolicy,
+    hot: AndroidRouteRankHotInput,
+) -> Result<Option<String>, String> {
     Ok(hot.path)
 }
 
-fn chip_decide_android_route_rank(cold: &AndroidRouteRankColdPolicy, path: Option<String>) -> Result<i32, String> {
+fn chip_decide_android_route_rank(
+    cold: &AndroidRouteRankColdPolicy,
+    path: Option<String>,
+) -> Result<i32, String> {
     Ok(route_rank(cold.ranks, path.as_deref()))
 }
 
 #[compile_chips(typed)]
-pub fn android_route_bandwidth_rank_chips() -> impl CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteRankHotInput, i32> {
+pub fn android_route_bandwidth_rank_chips(
+) -> impl CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteRankHotInput, i32> {
     StaticChain::bind_chips(
         "android.route.bandwidth_rank.chips",
         "route_rank_facts",
         "route_rank_value",
         [
-            Chip::new("classify_android_route_path", "route_rank_facts", "classified_route_path", Effect::Pure, chip_classify_android_route_rank),
-            Chip::new("decide_android_route_rank", "classified_route_path", "route_rank_value", Effect::Pure, chip_decide_android_route_rank),
+            Chip::new(
+                "classify_android_route_path",
+                "route_rank_facts",
+                "classified_route_path",
+                Effect::Pure,
+                chip_classify_android_route_rank,
+            ),
+            Chip::new(
+                "decide_android_route_rank",
+                "classified_route_path",
+                "route_rank_value",
+                Effect::Pure,
+                chip_decide_android_route_rank,
+            ),
         ],
     )
 }
@@ -1257,18 +1631,34 @@ fn chip_decide_android_route_probe(
     _cold: &AndroidRouteRankColdPolicy,
     f: ClassifiedAndroidRouteProbeFacts,
 ) -> Result<bool, String> {
-    Ok(f.candidate_valid && !f.current_fast_path && !f.has_recent_failure && f.candidate_rank >= f.current_rank)
+    Ok(f.candidate_valid
+        && !f.current_fast_path
+        && !f.has_recent_failure
+        && f.candidate_rank >= f.current_rank)
 }
 
 #[compile_chips(typed)]
-pub fn android_route_probe_upgrade_chips() -> impl CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteProbeHotInput, bool> {
+pub fn android_route_probe_upgrade_chips(
+) -> impl CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteProbeHotInput, bool> {
     StaticChain::bind_chips(
         "android.route.probe_upgrade.chips",
         "route_probe_facts",
         "route_probe_allowed",
         [
-            Chip::new("classify_android_route_probe", "route_probe_facts", "classified_route_probe", Effect::Pure, chip_classify_android_route_probe),
-            Chip::new("decide_android_route_probe", "classified_route_probe", "route_probe_allowed", Effect::Pure, chip_decide_android_route_probe),
+            Chip::new(
+                "classify_android_route_probe",
+                "route_probe_facts",
+                "classified_route_probe",
+                Effect::Pure,
+                chip_classify_android_route_probe,
+            ),
+            Chip::new(
+                "decide_android_route_probe",
+                "classified_route_probe",
+                "route_probe_allowed",
+                Effect::Pure,
+                chip_decide_android_route_probe,
+            ),
         ],
     )
 }
@@ -1285,8 +1675,15 @@ fn chip_classify_android_route_fast_relay(
     cold: &AndroidRouteRankColdPolicy,
     hot: AndroidRouteFastPathRelayHotInput,
 ) -> Result<(bool, bool), String> {
-    let relay_path = hot.last_good_path.as_deref().map(|p| cold.relay_paths.contains(&p)).unwrap_or(false);
-    Ok((hot.has_profile && hot.network_epoch_matches && relay_path, hot.has_recent_direct_failure))
+    let relay_path = hot
+        .last_good_path
+        .as_deref()
+        .map(|p| cold.relay_paths.contains(&p))
+        .unwrap_or(false);
+    Ok((
+        hot.has_profile && hot.network_epoch_matches && relay_path,
+        hot.has_recent_direct_failure,
+    ))
 }
 
 fn chip_decide_android_route_fast_relay(
@@ -1297,14 +1694,27 @@ fn chip_decide_android_route_fast_relay(
 }
 
 #[compile_chips(typed)]
-pub fn android_route_fast_path_relay_chips() -> impl CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteFastPathRelayHotInput, bool> {
+pub fn android_route_fast_path_relay_chips(
+) -> impl CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteFastPathRelayHotInput, bool> {
     StaticChain::bind_chips(
         "android.route.fast_path_relay.chips",
         "route_fast_relay_facts",
         "route_fast_relay_allowed",
         [
-            Chip::new("classify_android_route_fast_relay", "route_fast_relay_facts", "classified_fast_relay", Effect::Pure, chip_classify_android_route_fast_relay),
-            Chip::new("decide_android_route_fast_relay", "classified_fast_relay", "route_fast_relay_allowed", Effect::Pure, chip_decide_android_route_fast_relay),
+            Chip::new(
+                "classify_android_route_fast_relay",
+                "route_fast_relay_facts",
+                "classified_fast_relay",
+                Effect::Pure,
+                chip_classify_android_route_fast_relay,
+            ),
+            Chip::new(
+                "decide_android_route_fast_relay",
+                "classified_fast_relay",
+                "route_fast_relay_allowed",
+                Effect::Pure,
+                chip_decide_android_route_fast_relay,
+            ),
         ],
     )
 }
@@ -1342,7 +1752,9 @@ fn is_local_lan_host(host: &str, local_subnets: &[(u32, u32)]) -> bool {
     if ((remote >> 24) & 0xff) == 127 {
         return true;
     }
-    local_subnets.iter().any(|(network, mask)| (remote & mask) == *network)
+    local_subnets
+        .iter()
+        .any(|(network, mask)| (remote & mask) == *network)
 }
 
 fn strip_host_scheme(value: &str) -> &str {
@@ -1370,9 +1782,16 @@ fn is_private_or_loopback_ipv4(host: &str) -> bool {
     if parts.len() != 4 {
         return false;
     }
-    let Some(first) = parts[0].parse::<i32>().ok() else { return false; };
-    let Some(second) = parts[1].parse::<i32>().ok() else { return false; };
-    first == 10 || first == 127 || (first == 192 && second == 168) || (first == 172 && (16..=31).contains(&second))
+    let Some(first) = parts[0].parse::<i32>().ok() else {
+        return false;
+    };
+    let Some(second) = parts[1].parse::<i32>().ok() else {
+        return false;
+    };
+    first == 10
+        || first == 127
+        || (first == 192 && second == 168)
+        || (first == 172 && (16..=31).contains(&second))
 }
 
 fn is_likely_tailscale(host: &str) -> bool {
@@ -1387,8 +1806,12 @@ fn is_likely_tailscale(host: &str) -> bool {
     if parts.len() != 4 {
         return false;
     }
-    let Some(first) = parts[0].parse::<i32>().ok() else { return false; };
-    let Some(second) = parts[1].parse::<i32>().ok() else { return false; };
+    let Some(first) = parts[0].parse::<i32>().ok() else {
+        return false;
+    };
+    let Some(second) = parts[1].parse::<i32>().ok() else {
+        return false;
+    };
     first == 100 && (64..=127).contains(&second)
 }
 
@@ -1403,7 +1826,10 @@ fn resolve_same_subnet_lan_host(
     bridge_host: Option<&str>,
     local_subnets: &[(u32, u32)],
 ) -> Option<String> {
-    if let Some(found) = lan_hosts.iter().find(|h| non_empty(h) && is_local_lan_host(h, local_subnets)) {
+    if let Some(found) = lan_hosts
+        .iter()
+        .find(|h| non_empty(h) && is_local_lan_host(h, local_subnets))
+    {
         return Some(found.trim().to_string());
     }
     if let Some(host) = lan_host.filter(|h| non_empty(h) && is_local_lan_host(h, local_subnets)) {
@@ -1433,20 +1859,40 @@ fn chip_inspect_android_host_resolve(
     cold: &AndroidRouteRankColdPolicy,
     hot: AndroidHostResolveHotInput,
 ) -> Result<AndroidResolvedHostFacts, String> {
-    let resolver = hot.path.and_then(|p| cold.path_host_rules.iter().find(|r| r.path == p).map(|r| r.resolver));
+    let resolver = hot.path.and_then(|p| {
+        cold.path_host_rules
+            .iter()
+            .find(|r| r.path == p)
+            .map(|r| r.resolver)
+    });
     let Some(resolver) = resolver.filter(|_| hot.target_present && hot.path.is_some()) else {
-        return Ok(AndroidResolvedHostFacts { resolver_kind: None, host: None });
+        return Ok(AndroidResolvedHostFacts {
+            resolver_kind: None,
+            host: None,
+        });
     };
     let bridge = hot.bridge_host.as_deref().unwrap_or("");
     let resolved = match resolver {
-        AndroidPathHostResolverKind::Lan => resolve_same_subnet_lan_host(&hot.lan_hosts, hot.lan_host.as_deref(), hot.bridge_host.as_deref(), &hot.local_subnets)
-            .or_else(|| {
-                let manual_allowed = hot.manual;
-                let lan_host = hot.lan_host.as_deref().filter(|h| non_empty(h)).map(str::to_string);
-                let first_lan = hot.lan_hosts.first().filter(|h| non_empty(h)).cloned();
-                let bridge_allowed = (non_empty(bridge) && !is_likely_tailscale(bridge)).then(|| bridge.to_string());
-                (manual_allowed).then(|| lan_host.or(first_lan).or(bridge_allowed)).flatten()
-            }),
+        AndroidPathHostResolverKind::Lan => resolve_same_subnet_lan_host(
+            &hot.lan_hosts,
+            hot.lan_host.as_deref(),
+            hot.bridge_host.as_deref(),
+            &hot.local_subnets,
+        )
+        .or_else(|| {
+            let manual_allowed = hot.manual;
+            let lan_host = hot
+                .lan_host
+                .as_deref()
+                .filter(|h| non_empty(h))
+                .map(str::to_string);
+            let first_lan = hot.lan_hosts.first().filter(|h| non_empty(h)).cloned();
+            let bridge_allowed =
+                (non_empty(bridge) && !is_likely_tailscale(bridge)).then(|| bridge.to_string());
+            (manual_allowed)
+                .then(|| lan_host.or(first_lan).or(bridge_allowed))
+                .flatten()
+        }),
         AndroidPathHostResolverKind::Tailscale => hot
             .tailscale_host
             .as_deref()
@@ -1469,13 +1915,18 @@ fn chip_inspect_android_host_resolve(
                     && !is_likely_tailscale(bridge)
                     && !is_likely_ipv6(bridge)
                     && (hot.manual || !is_private_or_loopback_ipv4(bridge)))
-                    .then(|| bridge.to_string())
+                .then(|| bridge.to_string())
             }),
         AndroidPathHostResolverKind::RtcDirect => None,
-        AndroidPathHostResolverKind::RtcRelay => (non_empty(hot.relay_host_id.as_deref().unwrap_or("")) && non_empty(bridge))
-            .then(|| bridge.to_string()),
+        AndroidPathHostResolverKind::RtcRelay => {
+            (non_empty(hot.relay_host_id.as_deref().unwrap_or("")) && non_empty(bridge))
+                .then(|| bridge.to_string())
+        }
     };
-    Ok(AndroidResolvedHostFacts { resolver_kind: Some(resolver), host: resolved })
+    Ok(AndroidResolvedHostFacts {
+        resolver_kind: Some(resolver),
+        host: resolved,
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -1492,18 +1943,30 @@ fn chip_decide_android_host_resolve_final(
 }
 
 #[compile_chips(typed)]
-pub fn android_route_host_resolve_chips() -> impl CompositeChip<AndroidRouteRankColdPolicy, AndroidHostResolveHotInput, Option<String>> {
+pub fn android_route_host_resolve_chips(
+) -> impl CompositeChip<AndroidRouteRankColdPolicy, AndroidHostResolveHotInput, Option<String>> {
     StaticChain::bind_chips(
         "android.route.host_resolve.chips",
         "route_host_request",
         "resolved_host",
         [
-            Chip::new("inspect_android_host_resolve", "route_host_request", "classified_host_resolve", Effect::Pure, chip_inspect_android_host_resolve),
-            Chip::new("decide_android_host_resolve", "classified_host_resolve", "resolved_host", Effect::Pure, chip_decide_android_host_resolve_final),
+            Chip::new(
+                "inspect_android_host_resolve",
+                "route_host_request",
+                "classified_host_resolve",
+                Effect::Pure,
+                chip_inspect_android_host_resolve,
+            ),
+            Chip::new(
+                "decide_android_host_resolve",
+                "classified_host_resolve",
+                "resolved_host",
+                Effect::Pure,
+                chip_decide_android_host_resolve_final,
+            ),
         ],
     )
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AndroidConnectionEventType {
@@ -1565,24 +2028,150 @@ const MUX_READY_ALLOWED_STATES: &[AndroidConnectionState] = &[
 const BACKOFF_ONLY: &[AndroidConnectionState] = &[AndroidConnectionState::BackoffReconnect];
 
 pub const ANDROID_CONNECTION_STATE_TRANSITIONS: &[AndroidStateTransitionRow] = &[
-    AndroidStateTransitionRow { from_states: ANY_STATE, on: AndroidConnectionEventType::BindTarget, guard: AndroidTransitionGuard::TargetPresent, next_state: Some(AndroidConnectionState::ResolvingTarget), retire_generation: false, reset_heartbeat: true },
-    AndroidStateTransitionRow { from_states: ANY_STATE, on: AndroidConnectionEventType::SetRoutePolicy, guard: AndroidTransitionGuard::PolicyPresent, next_state: None, retire_generation: false, reset_heartbeat: false },
-    AndroidStateTransitionRow { from_states: ANY_STATE, on: AndroidConnectionEventType::ReleaseTarget, guard: AndroidTransitionGuard::Always, next_state: Some(AndroidConnectionState::Idle), retire_generation: false, reset_heartbeat: true },
-    AndroidStateTransitionRow { from_states: OPENING_ALLOWED_STATES, on: AndroidConnectionEventType::TransportOpening, guard: AndroidTransitionGuard::OpeningGeneration, next_state: Some(AndroidConnectionState::Connecting), retire_generation: false, reset_heartbeat: true },
-    AndroidStateTransitionRow { from_states: MUX_READY_ALLOWED_STATES, on: AndroidConnectionEventType::MuxReady, guard: AndroidTransitionGuard::ActiveGeneration, next_state: Some(AndroidConnectionState::MuxReady), retire_generation: false, reset_heartbeat: true },
-    AndroidStateTransitionRow { from_states: CONNECTED_STATES, on: AndroidConnectionEventType::ChannelOpened, guard: AndroidTransitionGuard::ChannelOpened, next_state: Some(AndroidConnectionState::ChannelsReady), retire_generation: false, reset_heartbeat: false },
-    AndroidStateTransitionRow { from_states: ANY_STATE, on: AndroidConnectionEventType::ChannelClosed, guard: AndroidTransitionGuard::ChannelClosed, next_state: None, retire_generation: false, reset_heartbeat: false },
-    AndroidStateTransitionRow { from_states: CONNECTED_STATES, on: AndroidConnectionEventType::HeartbeatPong, guard: AndroidTransitionGuard::ActiveGeneration, next_state: Some(AndroidConnectionState::Healthy), retire_generation: false, reset_heartbeat: true },
-    AndroidStateTransitionRow { from_states: CONNECTED_STATES, on: AndroidConnectionEventType::ServerActivity, guard: AndroidTransitionGuard::ActiveGeneration, next_state: None, retire_generation: false, reset_heartbeat: true },
-    AndroidStateTransitionRow { from_states: ANY_STATE, on: AndroidConnectionEventType::TransportResolved, guard: AndroidTransitionGuard::ActiveGeneration, next_state: None, retire_generation: false, reset_heartbeat: false },
-    AndroidStateTransitionRow { from_states: ANY_STATE, on: AndroidConnectionEventType::TransportFlowChanged, guard: AndroidTransitionGuard::ActiveGeneration, next_state: None, retire_generation: false, reset_heartbeat: false },
-    AndroidStateTransitionRow { from_states: CONNECTED_STATES, on: AndroidConnectionEventType::HeartbeatMissed, guard: AndroidTransitionGuard::HeartbeatBelowThreshold, next_state: None, retire_generation: false, reset_heartbeat: false },
-    AndroidStateTransitionRow { from_states: CONNECTED_STATES, on: AndroidConnectionEventType::HeartbeatMissed, guard: AndroidTransitionGuard::ActiveGeneration, next_state: Some(AndroidConnectionState::BackoffReconnect), retire_generation: true, reset_heartbeat: true },
-    AndroidStateTransitionRow { from_states: ANY_STATE, on: AndroidConnectionEventType::TransportFailure, guard: AndroidTransitionGuard::ActiveGeneration, next_state: Some(AndroidConnectionState::BackoffReconnect), retire_generation: true, reset_heartbeat: true },
-    AndroidStateTransitionRow { from_states: ANY_STATE, on: AndroidConnectionEventType::AuthenticationFailure, guard: AndroidTransitionGuard::ActiveGeneration, next_state: Some(AndroidConnectionState::AuthenticationError), retire_generation: true, reset_heartbeat: true },
-    AndroidStateTransitionRow { from_states: ANY_STATE, on: AndroidConnectionEventType::TerminalFailure, guard: AndroidTransitionGuard::ActiveGeneration, next_state: Some(AndroidConnectionState::TerminalError), retire_generation: true, reset_heartbeat: true },
-    AndroidStateTransitionRow { from_states: BACKOFF_ONLY, on: AndroidConnectionEventType::ReconnectAttempt, guard: AndroidTransitionGuard::Always, next_state: Some(AndroidConnectionState::ResolvingTarget), retire_generation: false, reset_heartbeat: false },
-    AndroidStateTransitionRow { from_states: BACKOFF_ONLY, on: AndroidConnectionEventType::BackoffTimerFired, guard: AndroidTransitionGuard::Always, next_state: Some(AndroidConnectionState::ResolvingTarget), retire_generation: false, reset_heartbeat: false },
+    AndroidStateTransitionRow {
+        from_states: ANY_STATE,
+        on: AndroidConnectionEventType::BindTarget,
+        guard: AndroidTransitionGuard::TargetPresent,
+        next_state: Some(AndroidConnectionState::ResolvingTarget),
+        retire_generation: false,
+        reset_heartbeat: true,
+    },
+    AndroidStateTransitionRow {
+        from_states: ANY_STATE,
+        on: AndroidConnectionEventType::SetRoutePolicy,
+        guard: AndroidTransitionGuard::PolicyPresent,
+        next_state: None,
+        retire_generation: false,
+        reset_heartbeat: false,
+    },
+    AndroidStateTransitionRow {
+        from_states: ANY_STATE,
+        on: AndroidConnectionEventType::ReleaseTarget,
+        guard: AndroidTransitionGuard::Always,
+        next_state: Some(AndroidConnectionState::Idle),
+        retire_generation: false,
+        reset_heartbeat: true,
+    },
+    AndroidStateTransitionRow {
+        from_states: OPENING_ALLOWED_STATES,
+        on: AndroidConnectionEventType::TransportOpening,
+        guard: AndroidTransitionGuard::OpeningGeneration,
+        next_state: Some(AndroidConnectionState::Connecting),
+        retire_generation: false,
+        reset_heartbeat: true,
+    },
+    AndroidStateTransitionRow {
+        from_states: MUX_READY_ALLOWED_STATES,
+        on: AndroidConnectionEventType::MuxReady,
+        guard: AndroidTransitionGuard::ActiveGeneration,
+        next_state: Some(AndroidConnectionState::MuxReady),
+        retire_generation: false,
+        reset_heartbeat: true,
+    },
+    AndroidStateTransitionRow {
+        from_states: CONNECTED_STATES,
+        on: AndroidConnectionEventType::ChannelOpened,
+        guard: AndroidTransitionGuard::ChannelOpened,
+        next_state: Some(AndroidConnectionState::ChannelsReady),
+        retire_generation: false,
+        reset_heartbeat: false,
+    },
+    AndroidStateTransitionRow {
+        from_states: ANY_STATE,
+        on: AndroidConnectionEventType::ChannelClosed,
+        guard: AndroidTransitionGuard::ChannelClosed,
+        next_state: None,
+        retire_generation: false,
+        reset_heartbeat: false,
+    },
+    AndroidStateTransitionRow {
+        from_states: CONNECTED_STATES,
+        on: AndroidConnectionEventType::HeartbeatPong,
+        guard: AndroidTransitionGuard::ActiveGeneration,
+        next_state: Some(AndroidConnectionState::Healthy),
+        retire_generation: false,
+        reset_heartbeat: true,
+    },
+    AndroidStateTransitionRow {
+        from_states: CONNECTED_STATES,
+        on: AndroidConnectionEventType::ServerActivity,
+        guard: AndroidTransitionGuard::ActiveGeneration,
+        next_state: None,
+        retire_generation: false,
+        reset_heartbeat: true,
+    },
+    AndroidStateTransitionRow {
+        from_states: ANY_STATE,
+        on: AndroidConnectionEventType::TransportResolved,
+        guard: AndroidTransitionGuard::ActiveGeneration,
+        next_state: None,
+        retire_generation: false,
+        reset_heartbeat: false,
+    },
+    AndroidStateTransitionRow {
+        from_states: ANY_STATE,
+        on: AndroidConnectionEventType::TransportFlowChanged,
+        guard: AndroidTransitionGuard::ActiveGeneration,
+        next_state: None,
+        retire_generation: false,
+        reset_heartbeat: false,
+    },
+    AndroidStateTransitionRow {
+        from_states: CONNECTED_STATES,
+        on: AndroidConnectionEventType::HeartbeatMissed,
+        guard: AndroidTransitionGuard::HeartbeatBelowThreshold,
+        next_state: None,
+        retire_generation: false,
+        reset_heartbeat: false,
+    },
+    AndroidStateTransitionRow {
+        from_states: CONNECTED_STATES,
+        on: AndroidConnectionEventType::HeartbeatMissed,
+        guard: AndroidTransitionGuard::ActiveGeneration,
+        next_state: Some(AndroidConnectionState::BackoffReconnect),
+        retire_generation: true,
+        reset_heartbeat: true,
+    },
+    AndroidStateTransitionRow {
+        from_states: ANY_STATE,
+        on: AndroidConnectionEventType::TransportFailure,
+        guard: AndroidTransitionGuard::ActiveGeneration,
+        next_state: Some(AndroidConnectionState::BackoffReconnect),
+        retire_generation: true,
+        reset_heartbeat: true,
+    },
+    AndroidStateTransitionRow {
+        from_states: ANY_STATE,
+        on: AndroidConnectionEventType::AuthenticationFailure,
+        guard: AndroidTransitionGuard::ActiveGeneration,
+        next_state: Some(AndroidConnectionState::AuthenticationError),
+        retire_generation: true,
+        reset_heartbeat: true,
+    },
+    AndroidStateTransitionRow {
+        from_states: ANY_STATE,
+        on: AndroidConnectionEventType::TerminalFailure,
+        guard: AndroidTransitionGuard::ActiveGeneration,
+        next_state: Some(AndroidConnectionState::TerminalError),
+        retire_generation: true,
+        reset_heartbeat: true,
+    },
+    AndroidStateTransitionRow {
+        from_states: BACKOFF_ONLY,
+        on: AndroidConnectionEventType::ReconnectAttempt,
+        guard: AndroidTransitionGuard::Always,
+        next_state: Some(AndroidConnectionState::ResolvingTarget),
+        retire_generation: false,
+        reset_heartbeat: false,
+    },
+    AndroidStateTransitionRow {
+        from_states: BACKOFF_ONLY,
+        on: AndroidConnectionEventType::BackoffTimerFired,
+        guard: AndroidTransitionGuard::Always,
+        next_state: Some(AndroidConnectionState::ResolvingTarget),
+        retire_generation: false,
+        reset_heartbeat: false,
+    },
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -1591,10 +2180,11 @@ pub struct AndroidStateTransitionColdPolicy {
     pub heartbeat_misses_before_reconnect: i32,
 }
 
-pub const DEFAULT_ANDROID_STATE_TRANSITION_COLD_POLICY: AndroidStateTransitionColdPolicy = AndroidStateTransitionColdPolicy {
-    rules: ANDROID_CONNECTION_STATE_TRANSITIONS,
-    heartbeat_misses_before_reconnect: 3,
-};
+pub const DEFAULT_ANDROID_STATE_TRANSITION_COLD_POLICY: AndroidStateTransitionColdPolicy =
+    AndroidStateTransitionColdPolicy {
+        rules: ANDROID_CONNECTION_STATE_TRANSITIONS,
+        heartbeat_misses_before_reconnect: 3,
+    };
 
 #[derive(Debug, Clone, Copy)]
 pub struct AndroidStateTransitionHotInput {
@@ -1636,9 +2226,13 @@ fn chip_classify_android_state_transition(
         AndroidTransitionGuard::PolicyPresent => hot.has_policy,
         AndroidTransitionGuard::OpeningGeneration => opening_generation,
         AndroidTransitionGuard::ActiveGeneration => active_generation,
-        AndroidTransitionGuard::ChannelOpened => active_generation && hot.channel_id_present && hot.session_name_present,
+        AndroidTransitionGuard::ChannelOpened => {
+            active_generation && hot.channel_id_present && hot.session_name_present
+        }
         AndroidTransitionGuard::ChannelClosed => active_generation && hot.channel_id_present,
-        AndroidTransitionGuard::HeartbeatBelowThreshold => active_generation && (hot.heartbeat_misses + 1) < cold.heartbeat_misses_before_reconnect,
+        AndroidTransitionGuard::HeartbeatBelowThreshold => {
+            active_generation && (hot.heartbeat_misses + 1) < cold.heartbeat_misses_before_reconnect
+        }
     };
     let matched_row = cold.rules.iter().find(|row| {
         row.on == hot.event
@@ -1690,14 +2284,30 @@ pub struct AndroidStateTransitionDecision {
 }
 
 #[compile_chips(typed)]
-pub fn android_connection_state_transition_chips() -> impl CompositeChip<AndroidStateTransitionColdPolicy, AndroidStateTransitionHotInput, AndroidStateTransitionDecision> {
+pub fn android_connection_state_transition_chips() -> impl CompositeChip<
+    AndroidStateTransitionColdPolicy,
+    AndroidStateTransitionHotInput,
+    AndroidStateTransitionDecision,
+> {
     StaticChain::bind_chips(
         "android.connection_service.state_transition.chips",
         "state_transition_facts",
         "state_transition_decision",
         [
-            Chip::new("classify_android_state_transition", "state_transition_facts", "classified_state_transition", Effect::Pure, chip_classify_android_state_transition),
-            Chip::new("decide_android_state_transition", "classified_state_transition", "state_transition_decision", Effect::Pure, chip_decide_android_state_transition),
+            Chip::new(
+                "classify_android_state_transition",
+                "state_transition_facts",
+                "classified_state_transition",
+                Effect::Pure,
+                chip_classify_android_state_transition,
+            ),
+            Chip::new(
+                "decide_android_state_transition",
+                "classified_state_transition",
+                "state_transition_decision",
+                Effect::Pure,
+                chip_decide_android_state_transition,
+            ),
         ],
     )
 }
@@ -1724,31 +2334,85 @@ mod chip_tests {
             has_network_callback: true,
             has_active_default_network: false,
         };
-        assert_eq!(android_network_retire_chips().run(&DEFAULT_ANDROID_NETWORK_RETIRE_COLD_POLICY, retire_hot).unwrap(), AndroidNetworkRetireAction::FailAndParkOffline);
-        static EAGER_RETIRE: &[AndroidNetworkRetireRow] = &[
-            AndroidNetworkRetireRow { has_generation: true, is_new_network: Some(false), in_backoff_state: None, confirmed_offline_lost: Some(true), action: AndroidNetworkRetireAction::FailAndScheduleBackoff },
-        ];
-        assert_eq!(android_network_retire_chips().run(&AndroidNetworkRetireColdPolicy { rules: EAGER_RETIRE }, retire_hot).unwrap(), AndroidNetworkRetireAction::FailAndScheduleBackoff);
+        assert_eq!(
+            android_network_retire_chips()
+                .run(&DEFAULT_ANDROID_NETWORK_RETIRE_COLD_POLICY, retire_hot)
+                .unwrap(),
+            AndroidNetworkRetireAction::FailAndParkOffline
+        );
+        static EAGER_RETIRE: &[AndroidNetworkRetireRow] = &[AndroidNetworkRetireRow {
+            has_generation: true,
+            is_new_network: Some(false),
+            in_backoff_state: None,
+            confirmed_offline_lost: Some(true),
+            action: AndroidNetworkRetireAction::FailAndScheduleBackoff,
+        }];
+        assert_eq!(
+            android_network_retire_chips()
+                .run(
+                    &AndroidNetworkRetireColdPolicy {
+                        rules: EAGER_RETIRE
+                    },
+                    retire_hot
+                )
+                .unwrap(),
+            AndroidNetworkRetireAction::FailAndScheduleBackoff
+        );
 
         let send_hot = AndroidSendAdmissionHotInput {
             control_lane_buffered_bytes: 96 * 1024,
-            flags: SEND_FLAG_HAS_SAFE_CHANNEL_ID | SEND_FLAG_CHANNEL_DESIRED | SEND_FLAG_CHANNEL_OPENED
-                | SEND_FLAG_INPUT_SENDABLE | SEND_FLAG_HAS_ACTIVE_TRANSPORT | SEND_FLAG_EPOCH_MATCHED_MUX_READY
-                | SEND_FLAG_IS_CONTROL_LANE | SEND_FLAG_BULK_RETRY_OWNED | SEND_FLAG_RTC_CONTROL_LANE_OPEN,
+            flags: SEND_FLAG_HAS_SAFE_CHANNEL_ID
+                | SEND_FLAG_CHANNEL_DESIRED
+                | SEND_FLAG_CHANNEL_OPENED
+                | SEND_FLAG_INPUT_SENDABLE
+                | SEND_FLAG_HAS_ACTIVE_TRANSPORT
+                | SEND_FLAG_EPOCH_MATCHED_MUX_READY
+                | SEND_FLAG_IS_CONTROL_LANE
+                | SEND_FLAG_BULK_RETRY_OWNED
+                | SEND_FLAG_RTC_CONTROL_LANE_OPEN,
         };
-        assert_eq!(android_send_admission_chips().run(&DEFAULT_ANDROID_SEND_ADMISSION_COLD_POLICY, send_hot).unwrap(), AndroidSendAdmissionAction::BypassParkedBulkOnControl);
         assert_eq!(
-            android_send_admission_chips().run(&AndroidSendAdmissionColdPolicy { rules: ANDROID_SEND_ADMISSION_TABLE, high_water_bytes: 64 * 1024 }, send_hot).unwrap(),
+            android_send_admission_chips()
+                .run(&DEFAULT_ANDROID_SEND_ADMISSION_COLD_POLICY, send_hot)
+                .unwrap(),
+            AndroidSendAdmissionAction::BypassParkedBulkOnControl
+        );
+        assert_eq!(
+            android_send_admission_chips()
+                .run(
+                    &AndroidSendAdmissionColdPolicy {
+                        rules: ANDROID_SEND_ADMISSION_TABLE,
+                        high_water_bytes: 64 * 1024
+                    },
+                    send_hot
+                )
+                .unwrap(),
             AndroidSendAdmissionAction::EnqueueDeferred
         );
 
         let retry_hot = AndroidSendRetryHotInput {
             lane_buffered_bytes: 96 * 1024,
-            flags: RETRY_FLAG_INPUT_SENDABLE | RETRY_FLAG_RTC_LANE_OPEN | RETRY_FLAG_CONGESTION_DRAINING,
+            flags: RETRY_FLAG_INPUT_SENDABLE
+                | RETRY_FLAG_RTC_LANE_OPEN
+                | RETRY_FLAG_CONGESTION_DRAINING,
         };
-        assert_eq!(android_send_retry_chips().run(&DEFAULT_ANDROID_SEND_RETRY_COLD_POLICY, retry_hot).unwrap(), AndroidSendRetryPrecheckAction::DeferDrainingAboveLowWater);
         assert_eq!(
-            android_send_retry_chips().run(&AndroidSendRetryColdPolicy { rules: ANDROID_SEND_RETRY_TABLE, high_water_bytes: 128 * 1024, low_water_bytes: 112 * 1024 }, retry_hot).unwrap(),
+            android_send_retry_chips()
+                .run(&DEFAULT_ANDROID_SEND_RETRY_COLD_POLICY, retry_hot)
+                .unwrap(),
+            AndroidSendRetryPrecheckAction::DeferDrainingAboveLowWater
+        );
+        assert_eq!(
+            android_send_retry_chips()
+                .run(
+                    &AndroidSendRetryColdPolicy {
+                        rules: ANDROID_SEND_RETRY_TABLE,
+                        high_water_bytes: 128 * 1024,
+                        low_water_bytes: 112 * 1024
+                    },
+                    retry_hot
+                )
+                .unwrap(),
             AndroidSendRetryPrecheckAction::SendAndClearDraining
         );
 
@@ -1758,93 +2422,168 @@ mod chip_tests {
             owner_lane_buffered_bytes: 48 * 1024,
             flags: FLOW_FLAG_SEND_STALLED | FLOW_FLAG_CONGESTION_DRAINING,
         };
-        assert_eq!(android_rtc_flow_drain_chips().run(&DEFAULT_ANDROID_RTC_FLOW_DRAIN_COLD_POLICY, flow_hot).unwrap(), AndroidRtcFlowDrainAction::UnstallClearDrainAndResume);
         assert_eq!(
-            android_rtc_flow_drain_chips().run(&AndroidRtcFlowDrainColdPolicy { rules: ANDROID_RTC_FLOW_DRAIN_TABLE, high_water_bytes: 128 * 1024, low_water_bytes: 32 * 1024 }, flow_hot).unwrap(),
+            android_rtc_flow_drain_chips()
+                .run(&DEFAULT_ANDROID_RTC_FLOW_DRAIN_COLD_POLICY, flow_hot)
+                .unwrap(),
+            AndroidRtcFlowDrainAction::UnstallClearDrainAndResume
+        );
+        assert_eq!(
+            android_rtc_flow_drain_chips()
+                .run(
+                    &AndroidRtcFlowDrainColdPolicy {
+                        rules: ANDROID_RTC_FLOW_DRAIN_TABLE,
+                        high_water_bytes: 128 * 1024,
+                        low_water_bytes: 32 * 1024
+                    },
+                    flow_hot
+                )
+                .unwrap(),
             AndroidRtcFlowDrainAction::UnstallAndResume
         );
     }
 
     #[test]
     fn android_foreground_route_and_state_transition_chips_match_java_policy() {
-        let resume = android_foreground_resume_chips().run(&DEFAULT_ANDROID_FOREGROUND_RESUME_COLD_POLICY, AndroidForegroundResumeHotInput {
-            state: AndroidConnectionState::Healthy,
-            in_backoff: false,
-            silence_exceeded: true,
-            probe_pending: false,
-        }).unwrap();
+        let resume = android_foreground_resume_chips()
+            .run(
+                &DEFAULT_ANDROID_FOREGROUND_RESUME_COLD_POLICY,
+                AndroidForegroundResumeHotInput {
+                    state: AndroidConnectionState::Healthy,
+                    in_backoff: false,
+                    silence_exceeded: true,
+                    probe_pending: false,
+                },
+            )
+            .unwrap();
         assert_eq!(resume, AndroidForegroundResumeAction::SendFastLivenessProbe);
-        let backoff = android_foreground_resume_chips().run(&DEFAULT_ANDROID_FOREGROUND_RESUME_COLD_POLICY, AndroidForegroundResumeHotInput {
-            state: AndroidConnectionState::Connecting,
-            in_backoff: true,
-            silence_exceeded: false,
-            probe_pending: false,
-        }).unwrap();
+        let backoff = android_foreground_resume_chips()
+            .run(
+                &DEFAULT_ANDROID_FOREGROUND_RESUME_COLD_POLICY,
+                AndroidForegroundResumeHotInput {
+                    state: AndroidConnectionState::Connecting,
+                    in_backoff: true,
+                    silence_exceeded: false,
+                    probe_pending: false,
+                },
+            )
+            .unwrap();
         assert_eq!(backoff, AndroidForegroundResumeAction::WakeBackoffReconnect);
 
         assert_eq!(
-            android_mux_error_disposition_chips().run(&DEFAULT_ANDROID_MUX_ERROR_DISPOSITION_COLD_POLICY, AndroidMuxErrorHotInput { code: Some("unauthorized".into()) }).unwrap(),
+            android_mux_error_disposition_chips()
+                .run(
+                    &DEFAULT_ANDROID_MUX_ERROR_DISPOSITION_COLD_POLICY,
+                    AndroidMuxErrorHotInput {
+                        code: Some("unauthorized".into())
+                    }
+                )
+                .unwrap(),
             AndroidMuxErrorDisposition::AuthFailure
         );
         assert_eq!(
-            android_mux_error_disposition_chips().run(&DEFAULT_ANDROID_MUX_ERROR_DISPOSITION_COLD_POLICY, AndroidMuxErrorHotInput { code: None }).unwrap(),
+            android_mux_error_disposition_chips()
+                .run(
+                    &DEFAULT_ANDROID_MUX_ERROR_DISPOSITION_COLD_POLICY,
+                    AndroidMuxErrorHotInput { code: None }
+                )
+                .unwrap(),
             AndroidMuxErrorDisposition::PublishServerFrame
         );
 
         assert_eq!(
-            android_route_bandwidth_rank_chips().run(&DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY, AndroidRouteRankHotInput { path: Some("lan".into()) }).unwrap(),
+            android_route_bandwidth_rank_chips()
+                .run(
+                    &DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY,
+                    AndroidRouteRankHotInput {
+                        path: Some("lan".into())
+                    }
+                )
+                .unwrap(),
             5
         );
         assert_eq!(
-            android_route_bandwidth_rank_chips().run(&DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY, AndroidRouteRankHotInput { path: Some("unknown".into()) }).unwrap(),
+            android_route_bandwidth_rank_chips()
+                .run(
+                    &DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY,
+                    AndroidRouteRankHotInput {
+                        path: Some("unknown".into())
+                    }
+                )
+                .unwrap(),
             0
         );
-        assert!(android_route_probe_upgrade_chips().run(&DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY, AndroidRouteProbeHotInput {
-            current_path: Some("ws-relay".into()),
-            candidate_path: Some("lan".into()),
-            current_rtt_ms: 120,
-            has_recent_failure: false,
-        }).unwrap());
-        assert!(!android_route_probe_upgrade_chips().run(&DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY, AndroidRouteProbeHotInput {
-            current_path: Some("lan".into()),
-            candidate_path: Some("ipv4".into()),
-            current_rtt_ms: 20,
-            has_recent_failure: false,
-        }).unwrap());
-        assert!(android_route_fast_path_relay_chips().run(&DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY, AndroidRouteFastPathRelayHotInput {
-            has_profile: true,
-            network_epoch_matches: true,
-            last_good_path: Some("ws-relay".into()),
-            has_recent_direct_failure: true,
-        }).unwrap());
+        assert!(android_route_probe_upgrade_chips()
+            .run(
+                &DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY,
+                AndroidRouteProbeHotInput {
+                    current_path: Some("ws-relay".into()),
+                    candidate_path: Some("lan".into()),
+                    current_rtt_ms: 120,
+                    has_recent_failure: false,
+                }
+            )
+            .unwrap());
+        assert!(!android_route_probe_upgrade_chips()
+            .run(
+                &DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY,
+                AndroidRouteProbeHotInput {
+                    current_path: Some("lan".into()),
+                    candidate_path: Some("ipv4".into()),
+                    current_rtt_ms: 20,
+                    has_recent_failure: false,
+                }
+            )
+            .unwrap());
+        assert!(android_route_fast_path_relay_chips()
+            .run(
+                &DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY,
+                AndroidRouteFastPathRelayHotInput {
+                    has_profile: true,
+                    network_epoch_matches: true,
+                    last_good_path: Some("ws-relay".into()),
+                    has_recent_direct_failure: true,
+                }
+            )
+            .unwrap());
 
-        let resolved = android_route_host_resolve_chips().run(&DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY, AndroidHostResolveHotInput {
-            target_present: true,
-            path: Some(AndroidRoutePath::Lan),
-            manual: true,
-            lan_hosts: vec!["192.168.1.9".into()],
-            lan_host: None,
-            tailscale_host: None,
-            ipv6_host: None,
-            ipv4_host: None,
-            bridge_host: Some("10.0.0.2".into()),
-            relay_host_id: None,
-            local_subnets: vec![(0xC0A80100, 0xFFFFFF00)],
-        }).unwrap();
+        let resolved = android_route_host_resolve_chips()
+            .run(
+                &DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY,
+                AndroidHostResolveHotInput {
+                    target_present: true,
+                    path: Some(AndroidRoutePath::Lan),
+                    manual: true,
+                    lan_hosts: vec!["192.168.1.9".into()],
+                    lan_host: None,
+                    tailscale_host: None,
+                    ipv6_host: None,
+                    ipv4_host: None,
+                    bridge_host: Some("10.0.0.2".into()),
+                    relay_host_id: None,
+                    local_subnets: vec![(0xC0A80100, 0xFFFFFF00)],
+                },
+            )
+            .unwrap();
         assert_eq!(resolved.as_deref(), Some("192.168.1.9"));
-        let tailscale = android_route_host_resolve_chips().run(&DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY, AndroidHostResolveHotInput {
-            target_present: true,
-            path: Some(AndroidRoutePath::Tailscale),
-            manual: false,
-            lan_hosts: Vec::new(),
-            lan_host: None,
-            tailscale_host: None,
-            ipv6_host: None,
-            ipv4_host: None,
-            bridge_host: Some("machine.ts.net".into()),
-            relay_host_id: None,
-            local_subnets: Vec::new(),
-        }).unwrap();
+        let tailscale = android_route_host_resolve_chips()
+            .run(
+                &DEFAULT_ANDROID_ROUTE_RANK_COLD_POLICY,
+                AndroidHostResolveHotInput {
+                    target_present: true,
+                    path: Some(AndroidRoutePath::Tailscale),
+                    manual: false,
+                    lan_hosts: Vec::new(),
+                    lan_host: None,
+                    tailscale_host: None,
+                    ipv6_host: None,
+                    ipv4_host: None,
+                    bridge_host: Some("machine.ts.net".into()),
+                    relay_host_id: None,
+                    local_subnets: Vec::new(),
+                },
+            )
+            .unwrap();
         assert_eq!(tailscale.as_deref(), Some("machine.ts.net"));
 
         let base = AndroidStateTransitionHotInput {
@@ -1860,23 +2599,55 @@ mod chip_tests {
             session_name_present: true,
             heartbeat_misses: 0,
         };
-        let below = android_connection_state_transition_chips().run(&DEFAULT_ANDROID_STATE_TRANSITION_COLD_POLICY, base).unwrap();
-        assert!(below.matched && below.state_unchanged && below.next_state == AndroidConnectionState::Healthy);
-        let threshold = android_connection_state_transition_chips().run(&DEFAULT_ANDROID_STATE_TRANSITION_COLD_POLICY, AndroidStateTransitionHotInput { heartbeat_misses: 2, ..base }).unwrap();
-        assert!(threshold.matched && threshold.retire_generation && threshold.next_state == AndroidConnectionState::BackoffReconnect);
-        let stale = android_connection_state_transition_chips().run(&DEFAULT_ANDROID_STATE_TRANSITION_COLD_POLICY, AndroidStateTransitionHotInput {
-            event: AndroidConnectionEventType::TransportFailure,
-            generation_matches: false,
-            ..base
-        }).unwrap();
+        let below = android_connection_state_transition_chips()
+            .run(&DEFAULT_ANDROID_STATE_TRANSITION_COLD_POLICY, base)
+            .unwrap();
+        assert!(
+            below.matched
+                && below.state_unchanged
+                && below.next_state == AndroidConnectionState::Healthy
+        );
+        let threshold = android_connection_state_transition_chips()
+            .run(
+                &DEFAULT_ANDROID_STATE_TRANSITION_COLD_POLICY,
+                AndroidStateTransitionHotInput {
+                    heartbeat_misses: 2,
+                    ..base
+                },
+            )
+            .unwrap();
+        assert!(
+            threshold.matched
+                && threshold.retire_generation
+                && threshold.next_state == AndroidConnectionState::BackoffReconnect
+        );
+        let stale = android_connection_state_transition_chips()
+            .run(
+                &DEFAULT_ANDROID_STATE_TRANSITION_COLD_POLICY,
+                AndroidStateTransitionHotInput {
+                    event: AndroidConnectionEventType::TransportFailure,
+                    generation_matches: false,
+                    ..base
+                },
+            )
+            .unwrap();
         assert!(!stale.matched);
-        let bind = android_connection_state_transition_chips().run(&DEFAULT_ANDROID_STATE_TRANSITION_COLD_POLICY, AndroidStateTransitionHotInput {
-            state: AndroidConnectionState::Idle,
-            event: AndroidConnectionEventType::BindTarget,
-            has_target: true,
-            ..base
-        }).unwrap();
-        assert!(bind.matched && bind.next_state == AndroidConnectionState::ResolvingTarget && bind.reset_heartbeat);
+        let bind = android_connection_state_transition_chips()
+            .run(
+                &DEFAULT_ANDROID_STATE_TRANSITION_COLD_POLICY,
+                AndroidStateTransitionHotInput {
+                    state: AndroidConnectionState::Idle,
+                    event: AndroidConnectionEventType::BindTarget,
+                    has_target: true,
+                    ..base
+                },
+            )
+            .unwrap();
+        assert!(
+            bind.matched
+                && bind.next_state == AndroidConnectionState::ResolvingTarget
+                && bind.reset_heartbeat
+        );
     }
 
     #[test]
@@ -1889,7 +2660,9 @@ mod chip_tests {
             subscription_map_updates: Vec::new(),
             single_channel_update: Some(("s2".into(), false)),
         };
-        let settled = daemon_connection_catalog_chips().run(&DEFAULT_DAEMON_CONNECTION_COLD_POLICY, hot.clone()).unwrap();
+        let settled = daemon_connection_catalog_chips()
+            .run(&DEFAULT_DAEMON_CONNECTION_COLD_POLICY, hot.clone())
+            .unwrap();
         assert_eq!(settled.mux_session_id, "mux-conn-1");
         assert_eq!(settled.surviving_channel_ids, vec!["s2"]);
         assert!(!settled.effective_body_subscribed);
@@ -1901,7 +2674,9 @@ mod chip_tests {
             zero_subscriber_release: true,
             default_surviving_channel_subscribed: false,
         };
-        let alt_settled = daemon_connection_catalog_chips().run(&alt_cold, hot).unwrap();
+        let alt_settled = daemon_connection_catalog_chips()
+            .run(&alt_cold, hot)
+            .unwrap();
         assert_eq!(alt_settled.mux_session_id, "alt-mux-conn-1");
         assert!(!alt_settled.physical_subscriber_retained);
         assert!(alt_settled.zero_subscriber_release);

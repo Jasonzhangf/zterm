@@ -78,7 +78,10 @@ pub fn compile_all_dagpipe_phases() -> String {
 pub fn compile_phase2() -> String {
     match phase2_core::compile_phase2_graphs() {
         Ok(graphs) => json_to_string(Ok(serde_json::json!({ "ok": true, "graphs": graphs }))),
-        Err(error) => serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message })).unwrap_or_default(),
+        Err(error) => {
+            serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message }))
+                .unwrap_or_default()
+        }
     }
 }
 
@@ -99,7 +102,10 @@ pub fn run_phase2_daemon_connection(input_json: String) -> String {
 pub fn compile_phase3() -> String {
     match phase3_core::compile_phase3_graphs() {
         Ok(graphs) => json_to_string(Ok(serde_json::json!({ "ok": true, "graphs": graphs }))),
-        Err(error) => serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message })).unwrap_or_default(),
+        Err(error) => {
+            serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message }))
+                .unwrap_or_default()
+        }
     }
 }
 
@@ -126,7 +132,10 @@ pub fn run_phase3_screenshot(input_json: String) -> String {
 pub fn compile_phase4() -> String {
     match phase4_core::compile_phase4_graphs() {
         Ok(graphs) => json_to_string(Ok(serde_json::json!({ "ok": true, "graphs": graphs }))),
-        Err(error) => serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message })).unwrap_or_default(),
+        Err(error) => {
+            serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message }))
+                .unwrap_or_default()
+        }
     }
 }
 
@@ -141,7 +150,10 @@ pub fn run_phase4_remote_window(input_json: String) -> String {
 pub fn compile_phase5() -> String {
     match phase5_core::compile_phase5_graphs() {
         Ok(graphs) => json_to_string(Ok(serde_json::json!({ "ok": true, "graphs": graphs }))),
-        Err(error) => serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message })).unwrap_or_default(),
+        Err(error) => {
+            serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message }))
+                .unwrap_or_default()
+        }
     }
 }
 
@@ -162,7 +174,10 @@ pub fn run_phase5_preview_lattice(input_json: String) -> String {
 pub fn compile_phase6() -> String {
     match phase6_core::compile_phase6_graphs() {
         Ok(graphs) => json_to_string(Ok(serde_json::json!({ "ok": true, "graphs": graphs }))),
-        Err(error) => serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message })).unwrap_or_default(),
+        Err(error) => {
+            serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message }))
+                .unwrap_or_default()
+        }
     }
 }
 
@@ -195,7 +210,10 @@ pub fn run_phase6_config_import(input_json: String) -> String {
 pub fn compile_phase7() -> String {
     match phase7_core::compile_phase7_graphs() {
         Ok(graphs) => json_to_string(Ok(serde_json::json!({ "ok": true, "graphs": graphs }))),
-        Err(error) => serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message })).unwrap_or_default(),
+        Err(error) => {
+            serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message }))
+                .unwrap_or_default()
+        }
     }
 }
 

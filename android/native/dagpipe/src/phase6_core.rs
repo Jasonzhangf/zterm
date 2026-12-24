@@ -95,11 +95,9 @@ fn chip_activate_plugin_slots(
 }
 
 #[compile_chips(typed)]
-pub fn composition_plugin_chips() -> impl CompositeChip<
-    CompositionPluginColdPolicy,
-    CompositionPluginHotInput,
-    ActivatedPluginsReceipt,
-> {
+pub fn composition_plugin_chips(
+) -> impl CompositeChip<CompositionPluginColdPolicy, CompositionPluginHotInput, ActivatedPluginsReceipt>
+{
     StaticChain::bind_chips(
         "android.composition_plugin.chips",
         "composition_request",

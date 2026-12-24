@@ -26,7 +26,6 @@ fn compiles_phase3_graphs() {
     );
 }
 
-
 #[test]
 fn upload_segment_ack_completes_transfer() {
     let result = run_upload(json!({

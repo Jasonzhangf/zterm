@@ -94,11 +94,9 @@ fn chip_start_promoted_runtime(
 }
 
 #[compile_chips(typed)]
-pub fn release_promotion_chips() -> impl CompositeChip<
-    ReleasePromotionColdPolicy,
-    ReleasePromotionHotInput,
-    StartedReleaseRuntimeReceipt,
-> {
+pub fn release_promotion_chips(
+) -> impl CompositeChip<ReleasePromotionColdPolicy, ReleasePromotionHotInput, StartedReleaseRuntimeReceipt>
+{
     StaticChain::bind_chips(
         "release.runtime_promotion.chips",
         "release_request",
@@ -214,11 +212,9 @@ fn chip_install_client_update(
 }
 
 #[compile_chips(typed)]
-pub fn update_lifecycle_chips() -> impl CompositeChip<
-    UpdateLifecycleColdPolicy,
-    UpdateLifecycleHotInput,
-    InstalledClientUpdateReceipt,
-> {
+pub fn update_lifecycle_chips(
+) -> impl CompositeChip<UpdateLifecycleColdPolicy, UpdateLifecycleHotInput, InstalledClientUpdateReceipt>
+{
     StaticChain::bind_chips(
         "release.update_lifecycle.chips",
         "update_request",
