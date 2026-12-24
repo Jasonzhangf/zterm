@@ -272,4 +272,48 @@ describe('Android workspace layout sync conversions', () => {
       title: '全屏桌面',
     });
   });
+
+  it('restores a Mac display layout using stable targetId instead of the human display title', () => {
+    const cloud: SyncedWindowGroup = {
+      schemaVersion: 2,
+      id: 'cloud-mac-display-target',
+      name: 'Mac Fullscreen',
+      primaryItemId: 'item-display',
+      items: [{
+        id: 'item-display',
+        host: { daemonHostId: 'daemon-mac', hostname: '100.77.0.99', displayName: 'Mac Studio' },
+        target: { kind: 'display', displayName: 'Mac Studio · 显示器', targetId: 'display:1' },
+      }],
+      windows: [{ id: 'window-1', itemIds: ['item-display'], activeItemId: 'item-display' }],
+      version: 1,
+      contentHash: computeSyncedLayoutContentHash({
+        name: 'Mac Fullscreen',
+        primaryItemId: 'item-display',
+        items: [{
+          id: 'item-display',
+          host: { daemonHostId: 'daemon-mac', hostname: '100.77.0.99', displayName: 'Mac Studio' },
+          target: { kind: 'display', displayName: 'Mac Studio · 显示器', targetId: 'display:1' },
+        }],
+        windows: [{ id: 'window-1', itemIds: ['item-display'], activeItemId: 'item-display' }],
+      }),
+      updatedAt: 6000,
+    };
+    const restored = syncedGroupToAndroidLayout(cloud, [{
+      id: 'mac-host',
+      daemonHostId: 'daemon-mac',
+      relayDeviceId: 'dev-mac',
+      name: 'Mac Studio',
+      bridgeHost: '100.77.0.99',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authToken: '',
+      authType: 'password',
+      tags: [],
+      pinned: false,
+    }]);
+    expect(restored.panes[0]?.tabs[0]?.content).toMatchObject({
+      kind: 'stream',
+      targetRef: 'display:1',
+    });
+  });
 });

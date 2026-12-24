@@ -488,4 +488,56 @@ describe('synced-layout shared contract and operators', () => {
     expect(noQuad.splitTree).toEqual(savedTree);
     expect(noQuad.tiledFromQuad).toBe(false);
   });
+
+  it('round-trips stable display target ids and fullscreen-app mode without changing legacy hashes', () => {
+    const legacy = makeDraft(2, 'Legacy Two');
+    const legacyHash = computeSyncedLayoutContentHash(legacy);
+
+    const withStableTargets: SyncedWindowGroupDraft = {
+      ...legacy,
+      items: [
+        {
+          id: 'display-item',
+          host: legacy.items[0]!.host,
+          target: { kind: 'display', displayName: 'Studio · 显示器', targetId: 'display:1' },
+        },
+        {
+          id: 'fullscreen-app-item',
+          host: legacy.items[0]!.host,
+          target: {
+            kind: 'window',
+            appName: 'Safari',
+            appBundleId: 'com.apple.Safari',
+            windowTitle: 'Docs',
+            targetId: 'app-window:123:456',
+            mode: 'fullscreen-app',
+          },
+        },
+      ],
+      primaryItemId: 'display-item',
+    };
+    const parsed = parseSyncedWindowGroupDraft(withStableTargets);
+    expect(parsed.items[0]!.target).toEqual({
+      kind: 'display',
+      displayName: 'Studio · 显示器',
+      targetId: 'display:1',
+    });
+    expect(parsed.items[1]!.target).toEqual({
+      kind: 'window',
+      appName: 'Safari',
+      appBundleId: 'com.apple.Safari',
+      windowTitle: 'Docs',
+      targetId: 'app-window:123:456',
+      mode: 'fullscreen-app',
+    });
+    expect(computeSyncedLayoutContentHash(parsed)).toBe(computeSyncedLayoutContentHash(withStableTargets));
+    expect(computeSyncedLayoutContentHash(legacy)).toBe(legacyHash);
+    expect(() => parseSyncedWindowGroupDraft({
+      ...withStableTargets,
+      items: [{
+        ...withStableTargets.items[1]!,
+        target: { ...withStableTargets.items[1]!.target, mode: 'windowed' },
+      }],
+    })).toThrow(LayoutSyncValidationError);
+  });
 });

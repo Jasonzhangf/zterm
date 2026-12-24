@@ -22,7 +22,7 @@ import {
   macLayoutProfileToSyncedDraft,
   syncedGroupToMacLayoutProfile,
 } from './layout-sync-operator';
-import { openRemoteStreamAsAppTab } from './pane-dock-operator';
+import { openDedicatedRemoteStreamTab, openRemoteStreamAsAppTab } from './pane-dock-operator';
 
 const STUDIO_HOST = {
   id: 'local-studio-uuid',
@@ -253,5 +253,62 @@ describe('Mac layout sync & presentation operators', () => {
 
     expect(() => renameMacLayoutProfile(profiles, first.saved.id, 'beta')).toThrow();
     expect(() => renameMacLayoutProfile(profiles, first.saved.id, '   ')).toThrow();
+  });
+
+  it('restores fullscreen desktop and fullscreen-app tabs with their stable target identity', () => {
+    let wb = createInitialWorkbenchState();
+    wb = openDedicatedRemoteStreamTab(wb, STUDIO_HOST, [STUDIO_HOST], {
+      persistedHostId: STUDIO_HOST.id,
+      mode: 'desktop',
+    });
+    wb = openDedicatedRemoteStreamTab(wb, STUDIO_HOST, [STUDIO_HOST], {
+      persistedHostId: STUDIO_HOST.id,
+      mode: 'fullscreen-app',
+      targetId: 'app-window:123:456',
+      appTitle: 'Safari',
+    });
+    const displayTab = wb.appTabs.flatMap((tab) => tab.workspace.panes.flatMap((pane) => pane.tabs))
+      .find((tab) => tab.remoteStreamMode === 'desktop')!;
+    displayTab.remoteStreamTargetId = 'display:1';
+    const { saved } = upsertMacLayoutProfile([], 'Fullscreen Layout', wb);
+
+    const draft = macLayoutProfileToSyncedDraft(saved, [STUDIO_HOST]);
+    const displayItem = draft.items.find((item) => item.target.kind === 'display')!;
+    expect(displayItem.target).toEqual({
+      kind: 'display',
+      displayName: expect.any(String),
+      targetId: 'display:1',
+    });
+    const fullscreenAppItem = draft.items.find((item) => item.target.kind === 'window' && item.target.mode === 'fullscreen-app')!;
+    expect(fullscreenAppItem.target).toEqual(expect.objectContaining({
+      kind: 'window',
+      appName: 'Safari',
+      targetId: 'app-window:123:456',
+      mode: 'fullscreen-app',
+    }));
+
+    const cloudGroup: SyncedWindowGroup = {
+      schemaVersion: 2,
+      id: 'cloud-fullscreen-restore',
+      ...draft,
+      version: 1,
+      contentHash: computeSyncedLayoutContentHash(draft),
+      updatedAt: 9100,
+    };
+    const restored = syncedGroupToMacLayoutProfile(cloudGroup, [STUDIO_HOST]);
+    const restoredTabs = restored.appTabs.flatMap((tab) => tab.workspace.panes.flatMap((pane) => pane.tabs));
+    const restoredDisplay = restoredTabs.find((tab) => tab.id === displayItem.id)!;
+    expect(restoredDisplay.remoteStreamSourceKind).toBe('fullscreen');
+    expect(restoredDisplay.remoteStreamMode).toBe('desktop');
+    expect(restoredDisplay.remoteStreamTargetId).toBe('display:1');
+    expect(restoredDisplay.remoteStreamIsolation).toBe('standalone');
+
+    const restoredFullscreenApp = restoredTabs.find((tab) => tab.id === fullscreenAppItem.id)!;
+    expect(restoredFullscreenApp.remoteStreamSourceKind).toBe('standalone');
+    expect(restoredFullscreenApp.remoteStreamMode).toBe('fullscreen-app');
+    expect(restoredFullscreenApp.remoteStreamTargetId).toBe('app-window:123:456');
+    expect(restoredFullscreenApp.remoteStreamAppName).toBe('Safari');
+    expect(restoredFullscreenApp.remoteStreamIsolation).toBe('standalone');
+    expect(restoredFullscreenApp.remoteStreamSelectedApps).toBeUndefined();
   });
 });

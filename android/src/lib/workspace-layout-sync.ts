@@ -68,6 +68,7 @@ __policyT1: for (const pane of layout.panes) {
       target = {
         kind: 'display',
         displayName: content.targetRef,
+        targetId: content.targetRef,
       };
     })() : (() => {
       const appName = extractCanonicalAppName(
@@ -147,11 +148,15 @@ return (item.target.kind === 'terminal') ? (() => {
         ],
       };
     })() : (() => {
+const displayTargetRef = item.target.kind === 'display'
+      ? (item.target.targetId
+          || (/^(?:app-window:0:display:|display:)/.test(item.target.displayName)
+            ? item.target.displayName
+            : `display:${item.target.displayName}`))
+      : '';
 let baseTargetRef =
       item.target.kind === 'display'
-        ? (/^(?:app-window:0:display:|display:)/.test(item.target.displayName)
-          ? item.target.displayName
-          : `display:${item.target.displayName}`)
+        ? displayTargetRef
         : item.target.appBundleId
           ? `app:${item.target.appBundleId}:${item.target.windowTitle || item.target.appName}`
           : `win:${item.target.appName}:${item.target.windowTitle || item.id}`;

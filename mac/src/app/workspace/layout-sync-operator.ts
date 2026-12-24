@@ -26,6 +26,7 @@ import {
   resolveTabTarget,
   type MacWorkbenchTab,
 } from '../workbench';
+import { resolveMacRemoteStreamSourceKind } from '../../operators/mac-source-policy';
 import {
   arrangeMacAppTabForPresentation,
   type MacAppTab,
@@ -44,15 +45,14 @@ function hostToSyncedRef(host: Host): SyncedHostRef {
 function tabToSyncedTarget(tab: MacWorkbenchTab, host: Host | null): SyncedWindowTarget | null {
 return (tab.kind === 'empty') ? (() => { return null; })() : (tab.kind === 'remote-stream') ? (() => {
 const rawTitle = (tab.remoteStreamSlot?.title || tab.title || '').trim();
-const targetId = tab.remoteStreamTargetId || '';
-const isDisplayTarget = rawTitle.startsWith('显示器')
-      || rawTitle === '桌面全屏'
-      || tab.remoteStreamSourceKind === 'fullscreen'
-      || tab.remoteStreamMode === 'desktop'
-      || targetId.startsWith('display:')
-      || targetId.includes(':display:');
+const targetId = tab.remoteStreamTargetId?.trim() || '';
+const isDisplayTarget = resolveMacRemoteStreamSourceKind(tab) === 'fullscreen';
 return (isDisplayTarget) ? (() => {
-      return { kind: 'display', displayName: rawTitle };
+      return {
+        kind: 'display',
+        displayName: rawTitle || '显示器',
+        ...(targetId ? { targetId } : {}),
+      };
     })() : (() => {
 const splitParts = rawTitle.split(' · ');
 const appName = (
@@ -62,11 +62,14 @@ const appName = (
       || 'Remote Window'
     ).trim();
 const windowTitle = splitParts.length > 1 ? splitParts.slice(1).join(' · ').trim() : undefined;
+const mode = tab.remoteStreamMode === 'fullscreen-app' ? 'fullscreen-app' as const : undefined;
 return {
       kind: 'window',
       ...(tab.remoteStreamAppBundleId?.trim() ? { appBundleId: tab.remoteStreamAppBundleId.trim() } : {}),
       appName,
       ...(windowTitle ? { windowTitle } : {}),
+      ...(targetId ? { targetId } : {}),
+      ...(mode ? { mode } : {}),
     };
 })();
 })() : (() => {
@@ -218,7 +221,7 @@ export function syncedGroupToMacLayoutProfile(
   } => {
     const windowGroupsByHostKey = new Map<string, SyncedWindowItem[]>();
     paneItems.forEach((item) => {
-      (item.target.kind !== 'window') ? undefined : (() => {
+      (item.target.kind !== 'window' || item.target.mode === 'fullscreen-app') ? undefined : (() => {
         const hostKey = syncedHostGroupKey(item.host);
         (!hostKey) ? undefined : (() => {
           const bucket = windowGroupsByHostKey.get(hostKey) ?? [];
@@ -275,35 +278,41 @@ export function syncedGroupToMacLayoutProfile(
       const isGroupedPrimary = isGroupedWindow && item.id === groupedPrimaryId;
       const displayName = item.target.kind === 'display' ? item.target.displayName : '';
       const isDisplayTarget = Boolean(displayName);
-      const displayTargetId = isDisplayTarget ? `display:${displayName}` : undefined;
+      const displayTargetId = isDisplayTarget
+        ? (item.target.kind === 'display' ? item.target.targetId?.trim() || `display:${displayName}` : `display:${displayName}`)
+        : undefined;
+      const windowTarget = item.target.kind === 'window' ? item.target : undefined;
       const tab: MacWorkbenchTab = {
         ...createdTab,
         id: item.id,
         title,
-        ...(item.target.kind === 'window'
+        ...(windowTarget
           ? {
-              remoteStreamAppName: item.target.appName,
-              ...(item.target.appBundleId ? { remoteStreamAppBundleId: item.target.appBundleId } : {}),
+              remoteStreamSourceKind: isGroupedWindow ? 'group' as const : 'standalone' as const,
+              remoteStreamAppName: windowTarget.appName,
+              ...(windowTarget.appBundleId ? { remoteStreamAppBundleId: windowTarget.appBundleId } : {}),
+              ...(windowTarget.targetId?.trim() ? { remoteStreamTargetId: windowTarget.targetId.trim() } : {}),
+              ...(windowTarget.mode === 'fullscreen-app' ? { remoteStreamMode: 'fullscreen-app' as const } : {}),
+              remoteStreamIsolation: isGroupedWindow ? 'merged' as const : 'standalone' as const,
               ...(isGroupedWindow
-                ? {
-                    remoteStreamIsolation: 'merged' as const,
-                    ...(isGroupedPrimary
-                      ? {
-                          remoteStreamSelectedApps: groupedWindowItems!.map((member) => ({
-                            targetId: member.id,
-                            ...(member.target.kind === 'window'
-                              ? {
-                                  appName: member.target.appName,
-                                  ...(member.target.appBundleId ? { appBundleId: member.target.appBundleId } : {}),
-                                  title: member.target.windowTitle || member.target.appName,
-                                }
-                              : {}),
-                          })),
-                        }
-                      : {
-                          remoteStreamSourceKey: groupedPrimaryId,
-                        }),
-                  }
+                ? (isGroupedPrimary
+                    ? {
+                        remoteStreamSelectedApps: groupedWindowItems!.map((member) => ({
+                          targetId: member.target.kind === 'window' && member.target.targetId?.trim()
+                            ? member.target.targetId.trim()
+                            : member.id,
+                          ...(member.target.kind === 'window'
+                            ? {
+                                appName: member.target.appName,
+                                ...(member.target.appBundleId ? { appBundleId: member.target.appBundleId } : {}),
+                                title: member.target.windowTitle || member.target.appName,
+                              }
+                            : {}),
+                        })),
+                      }
+                    : {
+                        remoteStreamSourceKey: groupedPrimaryId,
+                      })
                 : {}),
             }
           : isDisplayTarget
