@@ -7,10 +7,6 @@ import {
 } from '@zterm/shared/terminal/control-contract';
 import type { PluginHost } from './plugin-host-runtime';
 
-export interface PluginHostDisposeParams {
-  readonly reason: string;
-}
-
 export type PluginHostControlNodeError =
   | {
       readonly code: 'invalid_reason';

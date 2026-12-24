@@ -2,16 +2,6 @@
 import type { BridgeServerMessage } from './protocol';
 import type { TerminalSessionBackendKind } from './terminal-session-protocol';
 
-/**
- * Explicit 5-layer message classification (single truth source):
- *   1. Transport:     `mux-hello`, `mux-ready`, `mux-ping`, `mux-pong`, `mux-error`
- *   2. Control Plane: host/session catalog, target discovery, schedules
- *   3. Stream:        WebRTC video/audio negotiation & lifecycle (`remote-window-stream-*`)
- *   4. Operations:    atomic host/input/clipboard/audio/window actions
- *   5. Terminal TUI:  session-bound PTY/tmux channel (`mux-channel-open` / `mux-channel-message`)
- */
-export type ZTermMessageLayer = 'transport' | 'control' | 'stream' | 'operation' | 'tui';
-
 export const CONTROL_PLANE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   'list-sessions',
   'tmux-create-session',

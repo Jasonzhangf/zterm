@@ -191,10 +191,6 @@ export interface AndroidWorkspaceTab extends WorkspaceTab {
   content?: WorkspaceContent;
 }
 
-export interface WorkspaceBookTab extends WorkspaceTab {
-  content: WorkspaceContent;
-}
-
 export interface WorkspaceBookPage {
   id: string;
   title: string;
@@ -233,15 +229,9 @@ export interface TerminalVisibleRange {
   viewportRows: number;
 }
 
-export interface TerminalViewportSize {
-  cols: number;
-  rows: number;
-}
-
 export type TerminalResizeHandler = (sessionId: string, cols: number, rows: number) => void;
 export type TerminalWidthModeHandler = (sessionId: string, mode: TerminalWidthMode, cols?: number | null) => void;
 export type TerminalViewportChangeHandler = (sessionId: string, viewState: TerminalViewportState) => void;
-export type TerminalVisibleRangeChangeHandler = (sessionId: string, visibleRange: TerminalVisibleRange) => void;
 
 export interface SessionRenderBufferSnapshot {
   lines: TerminalCell[][];
@@ -339,31 +329,6 @@ export type TwoFingerWheelDebugSnapshot = {
   lastEventAt: number;
 };
 
-/**
- * Compact wire format for a single line.
- * Replaces TerminalIndexedLine on the wire to cut payload size ~95%.
- *
- *   i = absolute line index
- *   t = text content (codePoints, width-0 continuation cells skipped, padding stripped)
- *   w = optional width per codepoint in t (omitted = all 1; needed for CJK double-width)
- *   s = optional sparse style spans [startCol, endCol, fg, bg, flags]
- *       absent or empty = all default (fg=256, bg=256, flags=0, width=1)
- */
-// ============================================
-// File Transfer (Epic-007)
-// ============================================
-
-export interface FileCreateDirectoryCompletePayload {
-  requestId: string;
-  path: string;
-  name: string;
-}
-
-export interface FileCreateDirectoryErrorPayload {
-  requestId: string;
-  error: string;
-}
-
 export interface TraversalRelayUser {
   id: string;
   username: string;
@@ -415,18 +380,6 @@ export type ConfigShareShortcutAction = ConnectionConfigShareShortcutAction;
 
 export type SessionDraftMap = Record<string, string>;
 
-// ============================================
-// WebDAV 配置
-// ============================================
-
-export interface WebDAVConfig {
-  url: string;
-  username: string;
-  password?: string;
-  enabled: boolean;
-  syncInterval: number;      // 同步间隔（毫秒），默认 30分钟
-}
-
 export interface SessionGroupHistory {
   id: string;
   name: string;
@@ -470,69 +423,12 @@ export interface PersistedOpenTab {
   createdAt: number;
 }
 
-export interface SavedTabList {
-  id: string;
-  name: string;
-  tabs: PersistedOpenTab[];
-  activeSessionId?: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
-// ============================================
-// 命令历史
-// ============================================
-
-export interface CommandHistory {
-  id: string;
-  hostId: string;
-  autoCommand: string;
-  executedAt: number;
-}
-
 // ============================================
 // WebSocket 消息协议
 // ============================================
 
 export type ClientMessage = BridgeClientMessage;
 export type ServerMessage = BridgeServerMessage;
-
-// ============================================
-// Event 定义（Observability）
-// ============================================
-
-export type SessionEventType =
-  | 'session_started'
-  | 'session_connected'
-  | 'session_failed'
-  | 'session_closed'
-  | 'session_reconnecting'
-  | 'input_sent'
-  | 'output_received';
-
-export interface SessionEvent {
-  type: SessionEventType;
-  sessionId: string;
-  timestamp: number;
-  payload?: {
-    message?: string;
-    error?: Error;
-    data?: string;
-  };
-}
-
-// ============================================
-// App 状态（运行时）
-// ============================================
-
-export interface AppState {
-  sessions: Session[];
-  activeSessionId: string | null;
-  hosts: Host[];
-  quickActions: QuickAction[];
-  shortcutActions: TerminalShortcutAction[];
-  webdavConfig: WebDAVConfig | null;
-}
 
 // ============================================
 // 存储键名

@@ -3,11 +3,6 @@ import type { PluginUiSlot, PluginUiSlotId } from './plugin-ui-slot';
 
 export type CapabilityId = string;
 
-export interface CapabilityPort<T> {
-  readonly capabilityId: CapabilityId;
-  readonly value: T;
-}
-
 export interface PluginManifest {
   readonly pluginId: string;
   readonly version: string;

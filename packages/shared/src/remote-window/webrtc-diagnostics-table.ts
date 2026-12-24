@@ -200,10 +200,4 @@ export function resolveActiveWebRtcCandidatePair(
   return undefined;
 }
 
-export type WebRtcPeerConnectionLifecycleAction =
-  | 'clear-grace'
-  | 'start-grace'
-  | 'fail-immediately'
-  | 'ignore';
-
 export const WEBRTC_DISCONNECTED_GRACE_MS = 1_200;

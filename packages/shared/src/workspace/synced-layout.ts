@@ -41,7 +41,6 @@ export function resolveWorkspaceAtlasGrid(maxSlot: number): { cols: number; rows
 }
 
 export type DesktopPresentationArrangement = 'auto' | 'grid' | 'columns' | 'tabs';
-export type PhonePresentationMode = 'focus-rail';
 
 export interface SyncedHostRef {
   daemonHostId?: string;
@@ -717,11 +716,6 @@ export const HOST_RESOLUTION_PRIORITY_ROWS: readonly HostResolutionPriorityRow[]
   { rank: 2, field: 'deviceId' },
   { rank: 3, field: 'hostname' },
 ];
-
-export interface HostResolutionContext {
-  readonly priorityRows: readonly HostResolutionPriorityRow[];
-  readonly localHosts: readonly SyncedHostRef[];
-}
 
 export function resolveHostForSyncedRef<
   THost extends SyncedHostRef,

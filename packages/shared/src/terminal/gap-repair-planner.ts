@@ -5,11 +5,6 @@
 import type { TerminalGapRange } from '../connection/types';
 import { evalTerminalWasm } from './zterm-terminal-wasm';
 
-export interface ResolvedBufferWindow {
-  requestStartIndex: number;
-  requestEndIndex: number;
-}
-
 export interface VisibleRangeRepairParams {
   visibleStartIndex: number;
   visibleEndIndex: number;

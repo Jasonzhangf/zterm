@@ -6,57 +6,6 @@
  */
 import type { ControlOutcome, RuntimeEvent, RuntimeSnapshot } from '@zterm/runtime-contracts';
 
-// ── Platform command types ────────────────────────────────────────────────
-
-/** Discovers available local tmux sessions. */
-export interface DesktopListSessionsCommand {
-  commandType: 'desktop.listSessions';
-}
-
-/** Opens a local tmux session. */
-export interface DesktopTmuxConnectCommand {
-  commandType: 'desktop.tmuxConnect';
-  params: { clientId: string; sessionName: string; cols: number; rows: number };
-}
-
-/** Closes an active local tmux session. */
-export interface DesktopTmuxDisconnectCommand {
-  commandType: 'desktop.tmuxDisconnect';
-  params: { clientId: string };
-}
-
-/** Resizes an active local tmux session. */
-export interface DesktopTmuxResizeCommand {
-  commandType: 'desktop.tmuxResize';
-  params: { clientId: string; cols: number; rows: number };
-}
-
-/** Lists a local directory. */
-export interface DesktopListDirCommand {
-  commandType: 'desktop.listDir';
-  params: { dirPath: string };
-}
-
-/** Creates a new window. */
-export interface DesktopCreateWindowCommand {
-  commandType: 'desktop.createWindow';
-}
-
-/** Reads a local file. */
-export interface DesktopReadFileCommand {
-  commandType: 'desktop.readFile';
-  params: { filePath: string };
-}
-
-export type DesktopPlatformCommand =
-  | DesktopListSessionsCommand
-  | DesktopTmuxConnectCommand
-  | DesktopTmuxDisconnectCommand
-  | DesktopTmuxResizeCommand
-  | DesktopListDirCommand
-  | DesktopCreateWindowCommand
-  | DesktopReadFileCommand;
-
 // ── Response payloads ────────────────────────────────────────────────────────
 
 export interface TmuxSessionListPayload { sessions: string[] }

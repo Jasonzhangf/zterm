@@ -22,8 +22,6 @@ export function copyMenuButtonStyle(disabled = false, subtle = false) {
   };
 }
 
-
-
 const TerminalQuickBarShell = ReactMemo(function TerminalQuickBarShell({
   bottomPx,
   zIndex = 10,
@@ -54,8 +52,6 @@ const TerminalQuickBarShell = ReactMemo(function TerminalQuickBarShell({
     </div>
   );
 });
-
-
 
 const TerminalNetworkBanner = ReactMemo(function TerminalNetworkBanner({
   connectionIssueVisible,
@@ -179,8 +175,6 @@ const TerminalReconnectDialog = ReactMemo(function TerminalReconnectDialog({
   // modal dialog asking whether to reconnect after 10s.
   return null;
 });
-
-export type TerminalQuickBarShellProps = ComponentProps<typeof TerminalQuickBarShell>;
 export type TerminalNetworkBannerProps = ComponentProps<typeof TerminalNetworkBanner>;
 export type TerminalReconnectDialogProps = ComponentProps<typeof TerminalReconnectDialog>;
 export { TerminalQuickBarShell, TerminalNetworkBanner, TerminalReconnectDialog };

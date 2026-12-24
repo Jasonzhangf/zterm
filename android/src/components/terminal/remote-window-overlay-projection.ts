@@ -440,16 +440,6 @@ return true;
 })();
 }
 
-export interface RemoteWindowNetStatsProjection {
-  pillLabel: string;
-  downlinkLabel: string;
-  uplinkLabel: string;
-  lossLabel: string;
-  rttLabel: string;
-  fpsLabel: string;
-  resLabel: string;
-}
-
 export function resolveRemoteWindowBottomOcclusionPx(options: {
   quickBarExpanded: boolean;
   inputDockExpanded: boolean;
@@ -703,12 +693,6 @@ break __policyT1;
     showVirtualMouseCursor: plan.showVirtualMouseCursor,
     overlayContainerStyle: overlayContainerStyle!,
   };
-}
-
-export interface RemoteWindowPhaseTraits {
-  readonly isLocked: boolean;
-  readonly isPickerOrEnumerating: boolean;
-  readonly isActiveOverlayPhase: boolean;
 }
 
 export interface RemoteWindowLockedSliceProjection {

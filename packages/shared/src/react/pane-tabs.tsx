@@ -29,13 +29,6 @@ export interface PaneTabDescriptor {
   isResolvedRelay?: boolean;
 }
 
-export interface PaneHeaderContextMenuAction {
-  id: string;
-  label: string;
-  destructive?: boolean;
-  disabled?: boolean;
-}
-
 export interface PaneTabsProps {
   platform: PanePlatform;
   profile: PaneProfile;

@@ -136,5 +136,3 @@ return action;
     },
   };
 }
-
-export type ResourceDrawerGestureRuntime = ReturnType<typeof createResourceDrawerGestureRuntime>;

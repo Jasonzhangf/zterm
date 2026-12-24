@@ -20,14 +20,6 @@ interface TerminalWasmExports extends WebAssembly.Exports {
   eval_json(opPtr: number, opLen: number, reqPtr: number, reqLen: number): number;
 }
 
-export interface TerminalChipsWasmDiagnostics {
-  readonly abiVersion: number;
-  readonly instantiationCount: number;
-  readonly importCount: number;
-  readonly callCount: number;
-  readonly lastOp: string | null;
-}
-
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 

@@ -305,7 +305,6 @@ export interface RemoteWindowTouchInputDispatchResult {
   reason?: 'missing-context' | 'unsupported-target' | 'missing-dispatcher';
 }
 
-
 export function isRemoteWindowInputSupportedTarget(target: RemoteWindowStreamTargetManifest) {
   return target.streamMode === 'interactive'
     && target.videoTarget.kind === 'app-window'
@@ -465,9 +464,6 @@ return {
 })();
 })();
 }
-
-
-export type RemoteWindowTouchMode = RemoteWindowTouchPointerState['mode'];
 
 export interface RemoteWindowTouchModeTraits {
   readonly isMultiFingerPair: boolean;

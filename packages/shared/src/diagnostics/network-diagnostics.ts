@@ -1073,19 +1073,3 @@ return {
     error: '未配置可上传的服务器或 Relay 地址' };
 })();
 }
-
-export type WebRtcMatrixProbeRunner = (
-  mode: 'auto' | 'relay-only',
-  profiles: readonly PacketSizeProbeProfile[],
-) => Promise<{
-  selectedPair?: string | null;
-  pathClass?: string | null;
-  cells: PacketSizeProbeCellResult[];
-  error?: string;
-}>;
-
-export interface BackgroundRouteProbeHandle {
-  stop: () => void;
-  runOnce: () => Promise<ThreeNodeDebugProbeMatrix>;
-  getLatest: () => ThreeNodeDebugProbeMatrix | null;
-}

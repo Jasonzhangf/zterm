@@ -18,16 +18,6 @@ import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-w
  */
 export type MacRemoteStreamSourceKind = 'group' | 'standalone' | 'fullscreen' | 'browser';
 
-export type MacPaneSourceDomain =
-  | 'empty'
-  | 'tui'
-  | 'local-tmux'
-  | 'web'
-  | 'stream:group'
-  | 'stream:standalone'
-  | 'stream:fullscreen'
-  | 'browser';
-
 export type MacBindPaneHostMode =
   | 'tui'
   | 'stream:group'

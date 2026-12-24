@@ -54,3 +54,9 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - Policy gate ratcheted to hidden-debt 561 files / 9,324 tokens (was 566 / 9,356).
 - Diff: 52 files, +14 / -524 lines; typechecks clean for `android`, `mac`, `packages/cli`; `pnpm run verify:local` and `verify:ci` (including feature/module registries after updating `android/docs/module-registry.json` paths for the 7 moved helpers) pass; unit suites pass: shared 744, Mac 484, CLI 400 (+1 skipped), Android 4180 (+6 skipped). Rust untouched.
 - Cumulative W1 net: ~-3,627 lines vs baseline. Remaining gap to -50% still requires W2 platform-shell consolidation and W3 hot-path ownership deletion.
+
+## Slice 4 — Zero-reference exported types
+
+- Iteratively removed 57 zero-reference exported `interface`/`type`/`enum` declarations across TS production roots, deleting the now-empty `packages/shared/src/types.ts` module and its barrel export.
+- Diff: 31 files, +2 / -434 lines; `android`/`mac`/`cli` `tsc --noEmit` clean; policy gate unchanged (561 files / 9,324 tokens); unit suites pass (shared 744, Mac 484, CLI 400 + 1 skipped, Android 4180 + 6 skipped).
+- Cumulative W1 net now ~-4,061 lines vs baseline, still incremental dead-code only; the remaining 50% gap needs W2/W3 ownership consolidation.

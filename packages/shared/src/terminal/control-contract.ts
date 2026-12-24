@@ -1,7 +1,5 @@
 export const controlPlaneBrand: unique symbol = Symbol('zterm.control-plane');
 
-export type ControlPlaneBrand = typeof controlPlaneBrand;
-
 export interface ControlCommand<T> {
   readonly [controlPlaneBrand]: true;
   readonly commandId: string;
@@ -23,12 +21,6 @@ export function createControlCommand<T>(
     commandType,
     params,
   };
-}
-
-export interface ControlResult<R> {
-  readonly commandId: string;
-  readonly correlationId: string;
-  readonly value: R;
 }
 
 export type ControlCapabilityId = string;

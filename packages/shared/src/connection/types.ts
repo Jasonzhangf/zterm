@@ -75,12 +75,6 @@ export interface TerminalCell {
   width: number;
 }
 
-export interface TerminalCursor {
-  row: number;
-  col: number;
-  visible: boolean;
-}
-
 export interface TerminalIndexedLine {
   index: number;
   cells: TerminalCell[];

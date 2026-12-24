@@ -25,17 +25,6 @@ import {
 import { runPanelScreenshotTransitionChip, type PanelScreenshotAction, type PanelScreenshotPhase } from '../operators/mac-panel-screenshot-chips';
 import './mac-panel-screenshot.css';
 
-export interface PanelScreenshotApi {
-  captureRect: (rect: { x: number; y: number; width: number; height: number }) => Promise<{
-    ok: boolean;
-    pngBase64?: string;
-    width?: number;
-    height?: number;
-    error?: string;
-  }>;
-  saveToDownloads: (pngBase64: string) => Promise<{ ok: boolean; filePath?: string; error?: string }>;
-}
-
 export interface PanelScreenshotStream {
   isDesktop: boolean;
   getAppRegions: (pane: DOMRect) => ScreenshotAppRegion[];

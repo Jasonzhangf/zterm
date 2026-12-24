@@ -483,8 +483,6 @@ export type TerminalMuxServerFrame =
   | { type: 'mux-pong'; payload: { sentAt: number; receivedAt: number } }
   | { type: 'mux-error'; payload: { code: TerminalMuxErrorCode; message: string; channelId?: string } };
 
-export type TerminalTransportServerFrame = BridgeServerMessage | TerminalMuxServerFrame;
-
 export const TERMINAL_MUX_CHANNEL_CLIENT_MESSAGE_TYPES = [
   'resize',
   'body-subscription',

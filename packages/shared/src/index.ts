@@ -2,7 +2,6 @@ export * from './layout/profile';
 export * from './react/pane-profile';
 export * from './react/pane-stage';
 export * from './react/pane-tabs';
-export * from './types';
 export * from './connection/mobile-config';
 export * from './connection/types';
 export * from './connection/network-target';

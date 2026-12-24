@@ -26,17 +26,6 @@ export type MacAppStreamMode =
   | 'AppStreaming'
   | 'PanelAdjust';
 
-export type MacAppStreamModeOp =
-  | 'openPicker'
-  | 'toggleDraftApp'
-  | 'cancelPicker'
-  | 'enterLayoutPreview'
-  | 'exitLayoutPreview'
-  | 'commitAppStream'
-  | 'switchToDesktop'
-  | 'enterPanelAdjust'
-  | 'exitPanelAdjust';
-
 export interface MacAppStreamReturnState {
   mode: 'DesktopStreaming' | 'AppStreaming';
   slots: MacRemoteTiledSlotSpec[];

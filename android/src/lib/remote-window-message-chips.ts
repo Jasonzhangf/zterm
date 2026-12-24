@@ -27,7 +27,6 @@ interface WasmTerminalChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
 }
 
-
 export const REMOTE_WINDOW_INPUT_PERMISSION_DENIED = 'remote_window_input_permission_denied';
 export const REMOTE_WINDOW_INPUT_NOT_DISPATCHED_NACK_CODES = new Set([
   REMOTE_WINDOW_INPUT_PERMISSION_DENIED,
@@ -561,11 +560,6 @@ export interface RemoteWindowQualitySettleChipContext {
 }
 
 export type RemoteWindowQualitySettleInput = Pick<RemoteWindowStreamQualityResultPayload, 'status'>;
-
-export interface RemoteWindowQualitySettleFacts {
-  readonly isApplied: boolean;
-  readonly isDegradedUnknownBitrate: boolean;
-}
 
 export const REMOTE_WINDOW_QUALITY_SETTLE_DEFAULT_CONTEXT: RemoteWindowQualitySettleChipContext = {
   settleTable: REMOTE_WINDOW_QUALITY_SETTLE_TABLE,

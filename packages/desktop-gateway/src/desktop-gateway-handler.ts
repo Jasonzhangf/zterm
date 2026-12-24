@@ -38,5 +38,3 @@ this.executors.set(commandType, executor);
     return DESKTOP_COMMAND_PIPELINE.inspect();
   }
 }
-
-export type DesktopCommandOutcome<R> = ControlOutcome<R>;

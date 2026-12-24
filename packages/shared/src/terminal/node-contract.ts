@@ -3,8 +3,6 @@ import type { ControlCommand } from './control-contract';
 
 export const dataPlaneBrand: unique symbol = Symbol('zterm.data-plane');
 
-export type DataPlaneBrand = typeof dataPlaneBrand;
-
 export interface DataEnvelope<T> {
   readonly [dataPlaneBrand]: true;
   readonly channelId: string;

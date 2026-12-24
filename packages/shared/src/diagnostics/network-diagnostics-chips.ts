@@ -503,33 +503,6 @@ export function evaluatePacketSizeMatrixVerdict(
   >('diagnostics_packet_size_matrix_verdict', { input });
 }
 
-// ---------------------------------------------------------------------------
-// 6. RFC 5780 NAT Diagnosis & Measurement-Driven Route Ranking (WASM-backed)
-// ---------------------------------------------------------------------------
-
-export type NatHolePunchDiagnosisKind =
-  | 'direct-reachable'
-  | 'stun-fake-ip-poisoned'
-  | 'double-nat-or-restricted-drop'
-  | 'symmetric-rotating-port'
-  | 'full-cone-or-port-preserving'
-  | 'relay-required';
-
-export interface NatHolePunchDiagnosisInput {
-  readonly directUdpSucceeded: boolean;
-  readonly stunFakeIpDetected: boolean;
-  readonly stunReachable: boolean;
-  readonly portChangesByDest: boolean;
-  readonly ipChangesByDest: boolean;
-  readonly unsolicitedInboundDropped: boolean;
-}
-
-export interface NatHolePunchDiagnosisOutcome {
-  readonly kind: NatHolePunchDiagnosisKind;
-  readonly label: string;
-  readonly detail: string;
-}
-
 export interface MeasuredRouteCandidateInput {
   readonly id: string;
   readonly pathKind: string;
@@ -538,20 +511,4 @@ export interface MeasuredRouteCandidateInput {
   readonly rttMs: number;
   readonly probeAgeMs: number;
   readonly reachable: boolean;
-}
-
-export interface MeasuredRouteScoredCandidate {
-  readonly id: string;
-  readonly pathKind: string;
-  readonly score: number;
-  readonly fresh: boolean;
-  readonly reachable: boolean;
-  readonly measuredGoodputKbps: number;
-  readonly lossPct: number;
-  readonly rttMs: number;
-}
-
-export interface MeasuredRouteRankOutcome {
-  readonly bestId?: string;
-  readonly ranked: MeasuredRouteScoredCandidate[];
 }

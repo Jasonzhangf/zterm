@@ -1,13 +1,6 @@
 // @policy-table
 import { evalNetworkWasm } from './zterm-network-wasm';
 
-export interface ThumbnailProjectionFacts {
-  readonly hasValidSource: boolean;
-  readonly hasValidContainer: boolean;
-  readonly slotWithinLayout: boolean;
-  readonly isAtlas: boolean;
-}
-
 // @table:decisions object=ThumbnailCanvasProjection module=zterm_shared
 const THUMBNAIL_PROJECTION_RULES = Object.freeze([
   { hasValidSource: false, hasValidContainer: undefined, slotWithinLayout: undefined, isAtlas: undefined, action: 'skip' as const },

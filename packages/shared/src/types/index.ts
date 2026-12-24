@@ -27,17 +27,3 @@ export interface LayoutProfile {
   columnCount: number;
   defaultSplit: "horizontal" | "vertical";
 }
-
-export interface TerminalMessage {
-  type: "data" | "resize" | "title" | "exit";
-  sessionId: string;
-  payload: any;
-}
-
-export type PlatformAdapter = {
-  platform: "android" | "mac" | "win";
-  version: string;
-  getNativeBridge: () => any;
-  onTerminalOutput: (callback: (msg: TerminalMessage) => void) => void;
-  sendInput: (sessionId: string, data: string) => void;
-};
