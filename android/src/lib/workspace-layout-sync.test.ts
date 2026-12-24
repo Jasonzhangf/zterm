@@ -300,6 +300,7 @@ describe('Android workspace layout sync conversions', () => {
     };
     const restored = syncedGroupToAndroidLayout(cloud, [{
       id: 'mac-host',
+      createdAt: 1,
       daemonHostId: 'daemon-mac',
       relayDeviceId: 'dev-mac',
       name: 'Mac Studio',

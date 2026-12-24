@@ -50,7 +50,7 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
     })).toMatchObject({ phase: 'idle', resetAttempt: false });
     expect(reduceRemoteWindowRecoveryDecision({
       type: 'sync', locked: true, streamStatus: 'error', hasSession: true, online: true, attempt: 3,
-    })).toMatchObject({ phase: 'backoff-scheduled', delayMs: 1200, resetAttempt: false });
+    })).toMatchObject({ phase: 'backoff-scheduled', delayMs: 800, resetAttempt: false });
     expect(reduceRemoteWindowRecoveryDecision({
       type: 'sync', locked: true, streamStatus: 'streaming', hasSession: true, online: true, attempt: 3,
     })).toMatchObject({ phase: 'idle', resetAttempt: true });

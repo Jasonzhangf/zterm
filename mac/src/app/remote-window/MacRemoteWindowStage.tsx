@@ -29,7 +29,8 @@ import {
   readStageFontTierConfig,
   recordRemoteAppLaunchUse,
   resolveHostStreamControlDescriptor,
-  REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY,
+  readRemoteAppLaunchShortcuts,
+  writeRemoteAppLaunchShortcuts,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   removeRemoteAppLaunchShortcut,
   resolveAtlasBandwidthStrategySpec,
@@ -488,25 +489,11 @@ const [stageFocused, setStageFocused] = useState(false);
 const [macLaunchAppName, setMacLaunchAppName] = useState('');
 const [macLaunchShortcutKey, setMacLaunchShortcutKey] = useState('');
 const [macShowAllLaunchShortcuts, setMacShowAllLaunchShortcuts] = useState(false);
-const [macAppLaunchShortcuts, setMacAppLaunchShortcuts] = useState<RemoteAppLaunchShortcut[]>(() => {
-    try {
-      const raw = typeof window !== 'undefined'
-        ? window.localStorage?.getItem(REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY)
-        : null;
-      return raw ? normalizeRemoteAppLaunchShortcuts(JSON.parse(raw)) : createDefaultRemoteAppLaunchShortcuts();
-    } catch {
-      return createDefaultRemoteAppLaunchShortcuts();
-    }
-  });
+const [macAppLaunchShortcuts, setMacAppLaunchShortcuts] = useState<RemoteAppLaunchShortcut[]>(() =>
+    readRemoteAppLaunchShortcuts());
 const persistMacAppLaunchShortcuts = (next: RemoteAppLaunchShortcut[]) => {
     setMacAppLaunchShortcuts(next);
-    try {
-      ((typeof window !== 'undefined') ? (() => {
-        window.localStorage?.setItem(REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY, JSON.stringify(next));
-      })() : undefined);
-    } catch {
-      // ignore storage quota errors
-    }
+    writeRemoteAppLaunchShortcuts(next);
   };
 const triggerMacLaunchApp = (appName: string) => {
 const trimmed = appName.trim();

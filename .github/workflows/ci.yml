@@ -266,6 +266,9 @@ jobs:
       - name: Android grouped gate inventory and regression
         run: pnpm --dir android run test:ci-gates
 
+      - name: Android full Vitest suite
+        run: pnpm --dir android exec vitest run --reporter dot
+
   # Tier 1: macOS desktop client
   mac:
     name: Mac desktop client gate

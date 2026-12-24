@@ -29,7 +29,6 @@ export const MAC_APP_STREAM_MODE_ENABLED_OPS_RULES = Object.freeze([
   },
 ] as const);
 
-// @table:transitions object=MacAppStreamModeTransition module=mac.app-stream-mode
 export const MAC_APP_STREAM_MODE_TRANSITION_TABLE = Object.freeze({
   eventPath: 'action.type',
   statePath: 'state.mode',

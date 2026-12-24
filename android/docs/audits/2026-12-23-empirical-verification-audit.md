@@ -26,6 +26,9 @@ Scope: repository verification loop, test execution, evidence schema, negative-p
 | CI never ran the empirical smoke | Verification evidence was local-only | Added `.github/workflows/ci.yml` job `empirical-verification` running the static gate and isolated daemon/tmux smoke, uploading proof artifacts, and included the job in `ci-gate` |
 | CI Mac job ran only one split test file while the real suite had 82 files / 484 tests | A full-suite regression stayed hidden; full suite was red (483/484) | Expanded the Mac CI step to `pnpm --dir mac exec vitest run --reporter dot`; fixed the stale fixture and pending-focus stop handling so the suite is 484/484 |
 | `stopStream` left pending focus RPC state alive | A late `remote-window-stream-switched` receipt could mutate state after stop | `stopStream` now clears `pendingFocusId` and rejects pending focus RPCs |
+| Android CI ran only `test:ci-gates` (94/385 test files) while the full Android suite was red with 24 failures | Most Android tests could not gate a merge; production bugs, raw storage/CustomEvent bypasses, and stale UI fixtures stayed hidden | Fixed the 24 failures (source aspect scaling, playback cleanup, raw storage/CustomEvent removal, updated policy fixtures/tests), verified `pnpm --dir android exec vitest run` 386 files passed / 4178 tests passed (4 files skipped), and added an Android full Vitest step to `.github/workflows/ci.yml` |
+| Shared full suite was red (8 stale PaneStage preview-rail/divider assertions after proportional rail and closed desktop seam policies landed) | Any change touching `packages/shared` would fail CI despite correct production policy behavior | Realigned `packages/shared/src/react/pane-stage.test.tsx` with `PROPORTIONAL_PREVIEW_RAIL_RULES` and `TREE_SEAM_POLICY_RULES`, replaced removed overscroll assertions with explicit add-button/scroll coverage, and verified 109 files / 757 tests passed |
+| `table_tool.py --strict` false positives on JSON-e chip tables and policy-object op mismatches | Full audit gate could not pass, or hid real violations behind false positives | Removed the incompatible `@table:transitions` tags from JSON-e `{ eventPath, statePath, rows }` chip tables, declared the four NetworkRoute objects in `ontology.ts`, separated VideoQos decision policy objects from FSM transition ops in `qos_tables.rs`, and reran strict audit to 0 errors / 0 warnings |
 
 ## Pending-Focus And Fixture Detail
 
@@ -38,6 +41,11 @@ Scope: repository verification loop, test execution, evidence schema, negative-p
 - `bash -n .agents/skills/verify-zterm/scripts/verify-zterm.sh` -> passed.
 - `pnpm run verify:empirical` -> launch/doctor/drive/cleanup passed; 5 proofs with schema; `orphansRemaining: 0`, `portReleased: true`, `runDirRemoved: true`, `evidenceSurvived: true`, `proofCount: 5`.
 - `pnpm --dir mac exec vitest run --reporter dot` -> 82 files passed, 484 tests passed.
+- `pnpm --dir mac run type-check` -> passed.
+- `pnpm --dir packages/shared run build && pnpm --dir packages/shared exec vitest run --reporter dot` -> 109 files passed, 757 tests passed.
+- `pnpm --dir android run type-check` -> passed.
+- `pnpm --dir android exec vitest run --reporter dot` -> 386 files passed / 4 skipped, 4178 tests passed / 14 skipped.
+- `python3 ~/.agents/skills/table-driven-architecture/scripts/table_tool.py audit --root <active-subroot> --live --check-code --strict` -> 0 errors / 0 warnings across shared/android/mac/win/cli/electron/rust.
 
 ## Remaining Review Gates
 

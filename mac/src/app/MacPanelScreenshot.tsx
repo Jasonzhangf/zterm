@@ -1,6 +1,6 @@
 // @policy-table
 import { useEffect, useId, useRef, useState, type PointerEvent, type RefObject } from 'react';
-import { ZTERM_TRANSFER_HUB_UPDATED_EVENT } from '@zterm/shared';
+import { transferHubUpdatedSignalChannel } from '@zterm/shared';
 import {
   intersectScreenshotRects,
   type ScreenshotAppRegion,
@@ -75,7 +75,6 @@ const DEFAULT_ARROW_COLOR = '#fb5252';
 const DEFAULT_BOX_COLOR = '#fb5252';
 const DEFAULT_BRUSH_COLOR = '#0f172a';
 const DEFAULT_BRUSH_RADIUS = 14;
-const TRANSFER_HUB_UPDATED_EVENT = ZTERM_TRANSFER_HUB_UPDATED_EVENT;
 
 function transformCropSelection(
   drag: CropDrag,
@@ -525,7 +524,7 @@ for (let __policyOnce4 = (typeof shareFn === 'function') ? 1 : 0; __policyOnce4-
         const shareRes = await shareFn!(sharedItem);
         ((shareRes?.ok) ? (() => {
           hubStatus = 'shared';
-          window.dispatchEvent(new CustomEvent(TRANSFER_HUB_UPDATED_EVENT));
+          transferHubUpdatedSignalChannel.publish();
         })() : (() => {
           hubStatus = 'failed';
         })());

@@ -6,7 +6,13 @@ import { setQuadLayout } from '../lib/workspace-split-tree';
 import { WorkspaceHomeCloudLayouts, WorkspaceLayoutLibrary } from './WorkspaceLayoutLibrary';
 
 const layout = { panes: [{ id: 'a', size: 1, activeTabId: 't', tabs: [{ id: 't', sessionId: 'terminal' }] }], activePaneId: 'a' };
-const quad = setQuadLayout(layout, 'left');
+const quad = setQuadLayout({
+  activePaneId: 'a',
+  panes: [
+    layout.panes[0]!,
+    { id: 'b', size: 1, activeTabId: 't2', tabs: [{ id: 't2', sessionId: 'terminal-2' }] },
+  ],
+}, 'left');
 
 beforeEach(() => {
   const data = new Map<string, string>();
