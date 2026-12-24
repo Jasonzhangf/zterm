@@ -98,6 +98,8 @@ jobs:
 
       - &table-toolchain
         uses: ./.github/actions/table-toolchain
+      - uses: ./.github/actions/dagpipe-sdk
+
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
@@ -247,6 +249,8 @@ jobs:
           node -e 'if (Number(process.versions.node.split(".")[0]) !== 22) process.exit(1)'
 
       - *table-toolchain
+      - uses: ./.github/actions/dagpipe-sdk
+
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
@@ -346,6 +350,8 @@ jobs:
           node -e 'if (Number(process.versions.node.split(".")[0]) !== 22) process.exit(1)'
 
       - *table-toolchain
+      - uses: ./.github/actions/dagpipe-sdk
+
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
