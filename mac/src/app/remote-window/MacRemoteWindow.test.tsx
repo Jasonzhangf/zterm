@@ -704,7 +704,7 @@ it('auto-starts a single unambiguous display target even in embedded mode', asyn
     ...display1,
     streamTargetId: 'desktop:display:1',
   } as RemoteWindowStreamTargetManifest;
-  render(<MacRemoteWindowStage open embedded transport={h.transport} onClose={() => {}} />);
+  render(<MacRemoteWindowStage open embedded streamSourceKind="fullscreen" transport={h.transport} onClose={() => {}} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(200); });
   h.emit({ type: 'remote-window-targets-response', payload: { targets: [display1, duplicateDisplay1, target] } });
 
@@ -734,7 +734,7 @@ it('renders the source picker card instead of a black canvas when embedded await
 
   expect(h.frames('remote-window-stream-start-v2-request')).toHaveLength(0);
   const card = within(getByTestId('mac-stream-source-picker-card'));
-  fireEvent.click(card.getByRole('button', { name: '显示器 2' }));
+  fireEvent.click(card.getByRole('button', { name: '全屏桌面 · 显示器 2' }));
   expect(h.frames('remote-window-stream-start-v2-request')).toHaveLength(1);
   expect(h.frames('remote-window-stream-start-v2-request').at(-1)?.payload.target).toEqual(secondary);
   await act(async () => h.emit({
@@ -771,7 +771,7 @@ it('launches 4K and single-app phone-adapted virtual displays from the target me
 
   let menuState: MacPanelTargetMenuState | null = null;
   const { getByRole, getByTestId, getByLabelText } = render(
-    <MacRemoteWindowStage open embedded transport={h.transport} onPanelTargetMenuStateChange={(s) => { menuState = s; }} onClose={() => {}} />,
+    <MacRemoteWindowStage open embedded streamSourceKind="fullscreen" transport={h.transport} onPanelTargetMenuStateChange={(s) => { menuState = s; }} onClose={() => {}} />,
   );
   await act(async () => { await vi.advanceTimersByTimeAsync(200); });
   h.emit({ type: 'remote-window-targets-response', payload: { targets: [display1, appWin, virtualTemplate] } });
@@ -781,9 +781,9 @@ it('launches 4K and single-app phone-adapted virtual displays from the target me
   act(() => { menuState?.editCurrentGroup?.(); });
   expect(getByTestId('mac-virtual-display-section')).toBeTruthy();
 
-  fireEvent.click(getByTestId('mac-virtual-preset-4k'));
+  fireEvent.click(getByTestId('mac-virtual-preset-portrait-600x800'));
   let req = h.frames('remote-window-stream-start-v2-request').at(-1)!.payload;
-  expect((req.target as RemoteWindowStreamTargetManifest).videoTarget.windowId).toBe('display:virtual:3840x2160');
+  expect((req.target as RemoteWindowStreamTargetManifest).videoTarget.windowId).toBe('display:virtual:600x800');
   expect(req.selectedTargets).toBeUndefined();
 
   act(() => { menuState?.editCurrentGroup?.(); });
@@ -928,10 +928,12 @@ it('lists all >12 app windows and lets users join or edit active encoder groups 
   expect(card.getByText('WindowTitle12')).toBeTruthy();
   expect(card.getByText('AppOwner13')).toBeTruthy();
   expect(card.getByText('WindowTitle13')).toBeTruthy();
-  expect(card.getByTestId('mac-active-encoder-groups')).toBeTruthy();
+  expect(card.queryByTestId('mac-active-encoder-groups')).toBeNull();
 
-  // 1) Joining the active App Group sends its exact ordered selectedTargets
-  fireEvent.click(card.getByTestId('mac-join-group-app-group:-11:1:0'));
+  // 1) Joining the active App Group from the source list menu sends its exact ordered selectedTargets
+  fireEvent.click(card.getByRole('button', { name: '打开来源列表' }));
+  expect(within(getByTestId('mac-remote-window-apps-menu')).getByTestId('mac-apps-menu-active-groups')).toBeTruthy();
+  fireEvent.click(getByTestId('mac-join-group-app-group:-11:1:0'));
   const groupStart = h.frames('remote-window-stream-start-v2-request').at(-1)!.payload;
   expect(groupStart.workspaceAtlas).toBe(true);
   expect(groupStart.workspaceAtlasSlots).toEqual([1, 2]);
@@ -955,6 +957,7 @@ it('lists all >12 app windows and lets users join or edit active encoder groups 
     type: 'remote-window-targets-response',
     payload: { targets: [display1, display2, ...appWindows], activeGroups },
   });
+  fireEvent.click(view2.getByRole('button', { name: '打开来源列表' }));
   fireEvent.click(view2.getByTestId('mac-edit-group-app-group:-11:1:0'));
   const appsMenu = view2.getByTestId('mac-remote-window-apps-menu');
   expect(appsMenu).toBeTruthy();
@@ -1024,6 +1027,7 @@ it('holds frozen overlay when atlasBounds aspect mismatches decoded video dimens
       },
     ];
     h.emit({ type: 'remote-window-targets-response', payload: { targets: [winA, winB], activeGroups } });
+    fireEvent.click(view.getByRole('button', { name: '打开来源列表' }));
     fireEvent.click(view.getByTestId('mac-join-group-app-group:-10:1:0'));
     const startReq = h.frames('remote-window-stream-start-v2-request').at(-1);
     expect(startReq).toBeTruthy();

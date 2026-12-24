@@ -22,7 +22,7 @@
 # Anything else -- /tmp, /private/tmp, ~/.codex, an unmounted path, or a
 # subdirectory that is a different filesystem -- fails loudly.
 
-ZTERM_WORKTREE_ROOT="${ZTERM_WORKTREE_ROOT:-/Volumes/extension/worktrees/zterm}"
+ZTERM_WORKTREE_ROOT="${ZTERM_WORKTREE_ROOT:-/Volumes/extension/playground/zterm}"
 
 # The one volume worktrees are allowed to live on.
 ZTERM_WORKTREE_VOLUME="/Volumes/extension"
