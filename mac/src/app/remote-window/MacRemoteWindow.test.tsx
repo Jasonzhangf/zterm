@@ -1477,3 +1477,76 @@ it('commits insertFromComposition when not composing without double-sending on c
     ctx.cleanup();
   }
 });
+
+it('retains IME verification echo for Chatterfly AX probes, deduplicates back-to-back voice commits, and clears on keydown/compositionstart/timer/paste', async () => {
+  const ctx = await mountStreamingMacStageWithShortcuts(target);
+  try {
+    const ime = ctx.view.container.querySelector('textarea[data-remote-ime-input="true"]') as HTMLTextAreaElement;
+    expect(ime).toBeTruthy();
+
+    // First voice insertText commit keeps value echoed in textarea for AX verification.
+    const before1 = ctx.h.frames('remote-window-input').length;
+    ime.value = '第一句';
+    act(() => {
+      ime.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '第一句' }));
+    });
+    expect(ime.value).toBe('第一句');
+    const sent1 = ctx.h.frames('remote-window-input').slice(before1).filter((f) => {
+      const ev = (f.payload as { event?: { kind?: string; text?: string } } | undefined)?.event;
+      return ev?.kind === 'key' && ev.text;
+    });
+    expect(sent1).toHaveLength(1);
+    expect((sent1[0].payload as { event?: { text?: string } }).event?.text).toBe('第一句');
+
+    // Back-to-back voice insertText appends onto echoed text -> only delta is sent once.
+    const before2 = ctx.h.frames('remote-window-input').length;
+    ime.value = '第一句第二句';
+    act(() => {
+      ime.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '第二句' }));
+    });
+    expect(ime.value).toBe('第二句');
+    const sent2 = ctx.h.frames('remote-window-input').slice(before2).filter((f) => {
+      const ev = (f.payload as { event?: { kind?: string; text?: string } } | undefined)?.event;
+      return ev?.kind === 'key' && ev.text;
+    });
+    expect(sent2).toHaveLength(1);
+    expect((sent2[0].payload as { event?: { text?: string } }).event?.text).toBe('第二句');
+
+    // Subsequent keydown clears echo before sending/passing the key.
+    fireEvent.keyDown(ime, { key: 'a', code: 'KeyA' });
+    expect(ime.value).toBe('');
+
+    // compositionstart also clears any active echo.
+    ime.value = '待清理';
+    act(() => {
+      ime.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '待清理' }));
+    });
+    expect(ime.value).toBe('待清理');
+    act(() => {
+      ime.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    });
+    expect(ime.value).toBe('');
+    act(() => {
+      ime.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }));
+    });
+
+    // Intercepted Cmd+V paste populates verification echo and timer clears it after 1500ms.
+    ctx.emitInterceptedKey({
+      phase: 'down',
+      key: 'v',
+      code: 'KeyV',
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      clipboardText: '粘贴语音验证',
+    });
+    expect(ime.value).toBe('粘贴语音验证');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    expect(ime.value).toBe('');
+  } finally {
+    ctx.cleanup();
+  }
+});

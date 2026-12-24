@@ -2295,7 +2295,9 @@ this.scheduleSilentRecovery(copy.reason);
             const detachAudio = attachRemoteAudioBinaryChannel(
               ev.channel,
               (frame) => {
-                this.audioBinaryHandler?.(frame);
+                ((readAutoRemoteAudioEnabled()) ? (() => {
+                  this.audioBinaryHandler?.(frame);
+                })() : undefined);
               },
               () => this.pc === pc && this.audioChannel === ev.channel,
             );

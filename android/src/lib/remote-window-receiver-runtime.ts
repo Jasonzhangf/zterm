@@ -24,6 +24,7 @@ import {
   createReceiverStatsTracker,
   negotiateRemoteWindowReceiverOffer,
   readReceiverInboundCounters,
+  readAutoRemoteAudioEnabled,
   readRemoteWindowGameMode,
   resolveActiveWebRtcCandidatePair,
   resolveReceiverPeerHealth,
@@ -820,7 +821,7 @@ return (input?.onAudioBinaryFrame) ? (() => {
                 input.onAudioBinaryFrame(frame, entry.streamId);
                 return;
               })() : (() => {
-const player = typeof window !== 'undefined'
+const player = typeof window !== 'undefined' && readAutoRemoteAudioEnabled()
                 ? (window as unknown as { __ztermRemoteAudioPlayer?: RemoteAudioPlaybackController }).__ztermRemoteAudioPlayer
                 : undefined;
 player?.pushPcm16Binary(frame);

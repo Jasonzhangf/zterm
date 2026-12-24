@@ -44,6 +44,7 @@ function isCurrentInputOwner(owner: InputOwner): boolean {
 }
 
 const BARE_MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
+const IME_VERIFICATION_ECHO_MS = 1500;
 
 export type MacRemoteKeyDownAction =
   | 'pass-to-ime'
@@ -134,6 +135,8 @@ export function useMacRemoteWindowInputHandlers({
 }: UseMacRemoteWindowInputHandlersOptions) {
   const isComposingRef = useRef(false);
   const lastCompositionCommitRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
+  const echoedImeValueRef = useRef('');
+  const echoClearTimerRef = useRef<number | null>(null);
   const sentKeyDownCodesRef = useRef<Set<string>>(new Set());
   const [imeAnchor] = useState<{ left: number; top: number }>({ left: 24, top: 24 });
   const lastPointerMoveSentRef = useRef(0);
@@ -200,6 +203,11 @@ wheel.owner.client.sendInput({
     return () => {
       forceReleaseStalePointer();
       finishWheelGesture();
+      ((echoClearTimerRef.current !== null) ? (() => {
+        window.clearTimeout(echoClearTimerRef.current!);
+        echoClearTimerRef.current = null;
+      })() : undefined);
+      echoedImeValueRef.current = '';
       isComposingRef.current = false;
       lastCompositionCommitRef.current = { text: '', at: 0 };
       sentKeyDownCodesRef.current.clear();
@@ -210,6 +218,44 @@ wheel.owner.client.sendInput({
   const isHardwareKeycode = keyboardMode === 'hardware' || readRemoteWindowGameMode();
   const focusImeInput = useCallback(() => {
     imeInputRef.current?.focus({ preventScroll: true });
+  }, [imeInputRef]);
+
+  const clearImeVerificationEcho = useCallback(() => {
+    ((echoClearTimerRef.current !== null) ? (() => {
+      window.clearTimeout(echoClearTimerRef.current!);
+      echoClearTimerRef.current = null;
+    })() : undefined);
+    echoedImeValueRef.current = '';
+    ((!isComposingRef.current && imeInputRef.current) ? (() => {
+      imeInputRef.current!.value = '';
+    })() : undefined);
+  }, [imeInputRef]);
+
+  const recordImeVerificationEcho = useCallback((text: string) => {
+    ((echoClearTimerRef.current !== null) ? (() => {
+      window.clearTimeout(echoClearTimerRef.current!);
+      echoClearTimerRef.current = null;
+    })() : undefined);
+    return (!text) ? (() => {
+      echoedImeValueRef.current = '';
+      return;
+    })() : (() => {
+      echoedImeValueRef.current = text;
+      const el = imeInputRef.current;
+      ((el && !isComposingRef.current) ? (() => {
+        el.value = text;
+        el.setSelectionRange?.(text.length, text.length);
+      })() : undefined);
+      echoClearTimerRef.current = window.setTimeout(() => {
+        echoClearTimerRef.current = null;
+        ((echoedImeValueRef.current === text && !isComposingRef.current) ? (() => {
+          echoedImeValueRef.current = '';
+          ((imeInputRef.current) ? (() => {
+            imeInputRef.current!.value = '';
+          })() : undefined);
+        })() : undefined);
+      }, IME_VERIFICATION_ECHO_MS);
+    })();
   }, [imeInputRef]);
 
   const sendImeText = useCallback((text: string) => {
@@ -228,6 +274,11 @@ clientRef.current?.sendInput({
   const releaseAllRemoteModifiers = useCallback(() => {
     forceReleaseStalePointer();
     finishWheelGesture();
+    ((echoClearTimerRef.current !== null) ? (() => {
+      window.clearTimeout(echoClearTimerRef.current!);
+      echoClearTimerRef.current = null;
+    })() : undefined);
+    echoedImeValueRef.current = '';
     const pendingImeText = isComposingRef.current ? (imeInputRef.current?.value || '') : '';
     ((pendingImeText && imeInputRef.current) ? (() => {
       imeInputRef.current!.value = '';
@@ -513,6 +564,10 @@ return (!active || disabled) ? (() => { return; })() : (() => {
 const isComposing = Boolean(
       e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229,
     );
+const isBareModifier = BARE_MODIFIER_KEYS.has(e.key);
+((!isComposing && !isBareModifier && echoedImeValueRef.current) ? (() => {
+  clearImeVerificationEcho();
+})() : undefined);
 const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
 const hardwarePassthrough = isHardwareKeycode && Boolean(e.code);
 const isImeInputFocused = Boolean(
@@ -523,7 +578,7 @@ const action = resolveMacRemoteKeyDownAction({
       isPlainPrintable,
       hardwarePassthrough,
       isImeInputFocused,
-      isBareModifier: BARE_MODIFIER_KEYS.has(e.key),
+      isBareModifier,
     });
 return (action === 'pass-to-ime') ? (() => {
       return;
@@ -556,7 +611,7 @@ clientRef.current?.sendInput({
     }, 'reliable');
 })();
 })();
-}, [active, clientRef, disabled, focusImeInput, imeInputRef, isHardwareKeycode, sendImeText]);
+}, [active, clearImeVerificationEcho, clientRef, disabled, focusImeInput, imeInputRef, isHardwareKeycode, sendImeText]);
 
   const handleKeyUp = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
 const keyToken = e.code || e.key;
@@ -617,53 +672,74 @@ const text = e.clipboardData?.getData('text/plain');
         text,
         ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
       }, 'reliable');
+      recordImeVerificationEcho(text);
     })() : undefined);
 })();
 })();
-}, [active, clientRef, disabled, isHardwareKeycode]);
+}, [active, clientRef, disabled, isHardwareKeycode, recordImeVerificationEcho]);
 
   const handleImeInput = useCallback((e: ReactFormEvent<HTMLTextAreaElement>) => {
 const nativeEvt = e.nativeEvent as InputEvent | undefined;
 const inputType = nativeEvt?.inputType || '';
 const nativeIsComposing = Boolean(nativeEvt?.isComposing);
+const isDeleteInput = inputType.startsWith('delete');
 const shouldDefer = inputType === 'insertCompositionText'
   || (isComposingRef.current && nativeIsComposing && inputType !== 'insertFromComposition');
-return (!active || disabled || shouldDefer) ? (() => { return; })() : (() => {
+return (!active || disabled || shouldDefer) ? (() => { return; })() : (isDeleteInput) ? (() => {
+  clearImeVerificationEcho();
+  return;
+})() : (() => {
 isComposingRef.current = false;
 const el = e.currentTarget;
-const text = el.value || nativeEvt?.data || '';
-el.value = '';
+const prevEcho = echoedImeValueRef.current;
+const rawVal = el.value;
+const text = prevEcho && rawVal.startsWith(prevEcho)
+  ? rawVal.slice(prevEcho.length)
+  : (rawVal || nativeEvt?.data || '');
 return (!text || (text === lastCompositionCommitRef.current.text
       && performance.now() - lastCompositionCommitRef.current.at < 80)) ? (() => {
+      ((!text && !rawVal) ? (() => {
+        clearImeVerificationEcho();
+      })() : undefined);
       return;
     })() : (() => {
 lastCompositionCommitRef.current = { text, at: performance.now() };
 sendImeText(text);
+recordImeVerificationEcho(text);
 })();
 })();
-}, [active, disabled, sendImeText]);
+}, [active, clearImeVerificationEcho, disabled, recordImeVerificationEcho, sendImeText]);
 
   const handleImeCompositionStart = useCallback((_e: ReactCompositionEvent<HTMLTextAreaElement>) => {
+    clearImeVerificationEcho();
     isComposingRef.current = true;
-  }, []);
+  }, [clearImeVerificationEcho]);
 
   const handleImeCompositionEnd = useCallback((e: ReactCompositionEvent<HTMLTextAreaElement>) => {
 isComposingRef.current = false;
-const text = e.data || e.currentTarget.value || '';
-e.currentTarget.value = '';
-return (!active || disabled) ? (() => { return; })() : (!text || (text === lastCompositionCommitRef.current.text
+const prevEcho = echoedImeValueRef.current;
+const raw = e.data || e.currentTarget.value || '';
+const text = !e.data && prevEcho && raw.startsWith(prevEcho)
+  ? raw.slice(prevEcho.length)
+  : raw;
+return (!active || disabled) ? (() => {
+  clearImeVerificationEcho();
+  return;
+})() : (!text || (text === lastCompositionCommitRef.current.text
       && performance.now() - lastCompositionCommitRef.current.at < 80)) ? (() => {
       return;
     })() : (() => {
 lastCompositionCommitRef.current = { text, at: performance.now() };
 sendImeText(text);
+recordImeVerificationEcho(text);
 })();
-}, [active, disabled, sendImeText]);
+}, [active, clearImeVerificationEcho, disabled, recordImeVerificationEcho, sendImeText]);
 
   return {
     imeAnchor,
     focusImeInput,
     sendImeText,
+    recordImeVerificationEcho,
     surfaceHandlers: {
       onFocus: handleSurfaceFocus,
       onBlur: handleSurfaceBlur,

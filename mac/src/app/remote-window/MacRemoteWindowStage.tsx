@@ -684,6 +684,7 @@ snapshotStreamIdRef.current = snapshot.streamId;
 const snapshotActiveTargetRef = useRef<RemoteWindowStreamTargetManifest | null>(null);
 snapshotActiveTargetRef.current = snapshot.activeTarget;
 const sendImeTextRef = useRef<(text: string) => void>(() => {});
+const recordImeVerificationEchoRef = useRef<(text: string) => void>(() => {});
 const {
     autoSyncClipboard,
     toggleClipboardSync,
@@ -816,6 +817,7 @@ return (isCmdV && p.phase === 'down' && p.clipboardText && hardwareKeycode) ? ((
           text: p.clipboardText,
           hardwareKeycode: true,
         }, 'reliable');
+        recordImeVerificationEchoRef.current(p.clipboardText);
         return;
       })() : (() => {
 const clipSig = p.clipboardText ? buildClipboardTextSignature(p.clipboardText) : '';
@@ -856,6 +858,7 @@ return (keyAction === 'paste-remote-and-suppress-up' && transport && p.clipboard
         ((!sent) ? (() => {
           sendImeTextRef.current(p.clipboardText!);
         })() : undefined);
+        recordImeVerificationEchoRef.current(p.clipboardText);
         return;
       })() : (keyAction === 'swallow-suppressed-cmd-v-up') ? (() => {
         suppressedCmdVUp = false;
@@ -1906,6 +1909,7 @@ const {
     imeAnchor,
     focusImeInput,
     sendImeText,
+    recordImeVerificationEcho,
     surfaceHandlers,
     imeHandlers,
   } = useMacRemoteWindowInputHandlers({
@@ -1928,6 +1932,7 @@ const {
     onNonRenderedContextMenu,
   });
 sendImeTextRef.current = sendImeText;
+recordImeVerificationEchoRef.current = recordImeVerificationEcho;
 useEffect(() => {
 return (!controlCenterOpen && !netStatsOpen && !appsMenuOpen && !activeCornerMenu && !displayMoverOpen) ? (() => { return undefined; })() : (() => {
 const onPointerDownOutside = (event: PointerEvent) => {
@@ -3759,7 +3764,7 @@ clientRef.current?.selectStreamTargets(ordered, getSurfaceSize());
                 ref={videoRef}
                 autoPlay
                 playsInline
-                muted={Boolean(sourcePersistKey)}
+                muted
                 data-panel-cropped="true"
                 onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
                 onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
@@ -3781,7 +3786,7 @@ clientRef.current?.selectStreamTargets(ordered, getSurfaceSize());
               ref={videoRef}
               autoPlay
               playsInline
-              muted={Boolean(sourcePersistKey)}
+              muted
               onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
               onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
               style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}

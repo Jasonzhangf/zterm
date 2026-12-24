@@ -11,7 +11,7 @@ import {
   type Host,
   readAutoRemoteAudioEnabled,
   readAutoVirtualMicEnabled,
-  remoteAutoAudioSignalChannel,
+  subscribeAutoRemoteAudioEnabled,
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
 } from '@zterm/shared';
@@ -206,7 +206,7 @@ const [hubRegisterHostId, setHubRegisterHostId] = useState('');
 const [hubRegisterKind, setHubRegisterKind] = useState<FileHubStorageKind>('nas');
 const [hubStatusMsg, setHubStatusMsg] = useState<string | null>(null);
 const [hubErrorMsg, setHubErrorMsg] = useState<string | null>(null);
-useEffect(() => remoteAutoAudioSignalChannel.subscribe(setAutoAudio), []);
+useEffect(() => subscribeAutoRemoteAudioEnabled(setAutoAudio), []);
 const applyHubSnapshot = useCallback(
     (parsedConfig: AccountFileHubConfig, remoteDevices: readonly FileHubStorageDeviceOption[]) => {
       const byId = new Map<string, FileHubStorageDeviceOption>();

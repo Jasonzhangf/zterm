@@ -459,12 +459,18 @@ return (isFileTransferMessage(rawMsg)) ? (() => {
       })() : ((rawMsg as { type?: string }).type === 'remote-audio-data') ? (() => {
         const audio = (rawMsg as { payload?: unknown }).payload as { dataBase64?: string; sampleRate?: number };
         ((audio?.dataBase64) ? (() => {
-          void import('@zterm/shared').then(({ RemoteAudioPlaybackController }) => {
+          void import('@zterm/shared').then(({ RemoteAudioPlaybackController, readAutoRemoteAudioEnabled }) => {
             const win = window as unknown as { __ztermRemoteAudioPlayer?: InstanceType<typeof RemoteAudioPlaybackController> };
-            ((!win.__ztermRemoteAudioPlayer) ? (() => {
-              win.__ztermRemoteAudioPlayer = new RemoteAudioPlaybackController();
-            })() : undefined);
-            win.__ztermRemoteAudioPlayer.pushPcm16Base64(audio.dataBase64!, audio.sampleRate || 24000);
+            return (!readAutoRemoteAudioEnabled()) ? (() => {
+              win.__ztermRemoteAudioPlayer?.dispose();
+              win.__ztermRemoteAudioPlayer = undefined;
+              return;
+            })() : (() => {
+              ((!win.__ztermRemoteAudioPlayer) ? (() => {
+                win.__ztermRemoteAudioPlayer = new RemoteAudioPlaybackController();
+              })() : undefined);
+              win.__ztermRemoteAudioPlayer.pushPcm16Base64(audio.dataBase64!, audio.sampleRate || 24000);
+            })();
           });
         })() : undefined);
         return true;

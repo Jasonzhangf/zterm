@@ -147,6 +147,21 @@ export const writeAutoRemoteAudioEnabled = (enabled: boolean): void => {
   remoteAutoAudioSignalChannel.publish(enabled);
 };
 
+export const subscribeAutoRemoteAudioEnabled = (listener: (enabled: boolean) => void): (() => void) => {
+  const unsubChannel = remoteAutoAudioSignalChannel.subscribe(listener);
+  const onStorage = (event: StorageEvent) => {
+    event.key === AUTO_REMOTE_AUDIO_STORAGE_KEY
+      ? listener(readAutoRemoteAudioEnabled())
+      : undefined;
+  };
+  const hasWindow = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+  hasWindow ? window.addEventListener('storage', onStorage) : undefined;
+  return () => {
+    unsubChannel();
+    hasWindow ? window.removeEventListener('storage', onStorage) : undefined;
+  };
+};
+
 export const readSharedNetworkHudOpen = (): boolean =>
   REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.networkHudOpen.read();
 
