@@ -178,7 +178,6 @@ const ATLAS_COMMITTED_NEXT_TARGET = {
   ],
 } as const;
 
-// @table:transitions object=AtlasViewSwitchState module=shared.remote-window
 export const ATLAS_VIEW_SWITCH_TRANSITION_TABLE = Object.freeze({
   eventPath: 'event.type',
   statePath: 'memory.state',

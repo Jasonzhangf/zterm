@@ -1,4 +1,5 @@
 // @policy-table
+import { createStorageSchemaTable } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   remoteWindowDirectImeSignalChannel,
@@ -247,6 +248,16 @@ function decideOfflineInputDispatch(transportReady: boolean): 'send-now' | 'enqu
   ).action;
 }
 
+const PC_KEYBOARD_FLOATING_CELL = createStorageSchemaTable({
+  floating: {
+    kind: 'boolean',
+    key: 'zterm:pc-keyboard-floating:v1',
+    fallback: false,
+    trueLiteral: '1',
+    falseLiteral: '0',
+  },
+}).floating;
+
 export function RemoteWindowBottomDocks({
   workspace = false,
   inputBlocked = false,
@@ -443,13 +454,8 @@ return undefined;
 }, [remoteTextInputBlurNonce, setInputDockExpanded]);
   const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
   const [pcKeyboardView, setPcKeyboardView] = useState<PcKeyboardView>('main');
-  const [pcKeyboardFloatingPref, setPcKeyboardFloatingPref] = useState<boolean>(() => {
-    try {
-      return typeof window !== 'undefined' && window.localStorage.getItem('zterm:pc-keyboard-floating:v1') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [pcKeyboardFloatingPref, setPcKeyboardFloatingPref] = useState<boolean>(() =>
+    PC_KEYBOARD_FLOATING_CELL.read());
   const [pcKeyboardFloatingPos, setPcKeyboardFloatingPos] = useState<{ left: number; top: number } | undefined>(undefined);
   const [pcViewportSize, setPcViewportSize] = useState<{ width: number; height: number }>(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1024,
@@ -468,11 +474,7 @@ return () => window.removeEventListener('resize', syncViewport);
   const togglePcKeyboardFloating = useCallback(() => {
     setPcKeyboardFloatingPref((prev) => {
       const next = !prev;
-      try {
-        window.localStorage.setItem('zterm:pc-keyboard-floating:v1', next ? '1' : '0');
-      } catch {
-        // ignore storage failures
-      }
+      PC_KEYBOARD_FLOATING_CELL.write(next);
       return next;
     });
   }, []);

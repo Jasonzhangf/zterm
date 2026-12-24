@@ -2,12 +2,11 @@
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useState } from 'react';
 import {
-  createDefaultRemoteAppLaunchShortcuts,
   formatRemoteWindowAppName,
-  normalizeRemoteAppLaunchShortcuts,
   projectTopRemoteAppLaunchShortcuts,
   recordRemoteAppLaunchUse,
-  REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY,
+  readRemoteAppLaunchShortcuts,
+  writeRemoteAppLaunchShortcuts,
   removeRemoteAppLaunchShortcut,
   resolveVisiblePickerKinds,
   sessionSemanticOwnersMatch,
@@ -257,25 +256,11 @@ export function ConnectionsWorkspacePickerSection({
   const [launchAppName, setLaunchAppName] = useState('');
   const [launchShortcutKey, setLaunchShortcutKey] = useState('');
   const [showAllLaunchShortcuts, setShowAllLaunchShortcuts] = useState(false);
-  const [appLaunchShortcuts, setAppLaunchShortcuts] = useState<RemoteAppLaunchShortcut[]>(() => {
-    try {
-      const raw = typeof window !== 'undefined'
-        ? window.localStorage?.getItem(REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY)
-        : null;
-      return raw ? normalizeRemoteAppLaunchShortcuts(JSON.parse(raw)) : createDefaultRemoteAppLaunchShortcuts();
-    } catch {
-      return createDefaultRemoteAppLaunchShortcuts();
-    }
-  });
+  const [appLaunchShortcuts, setAppLaunchShortcuts] = useState<RemoteAppLaunchShortcut[]>(() =>
+    readRemoteAppLaunchShortcuts());
   const persistAppLaunchShortcuts = (next: RemoteAppLaunchShortcut[]) => {
     setAppLaunchShortcuts(next);
-    try {
-      typeof window !== 'undefined'
-        ? window.localStorage?.setItem(REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY, JSON.stringify(next))
-        : undefined;
-    } catch {
-      // ignore storage quota errors
-    }
+    writeRemoteAppLaunchShortcuts(next);
   };
   const triggerLaunchApp = (appName: string) => {
     const trimmed = appName.trim();
@@ -692,7 +677,7 @@ export function ConnectionsWorkspacePickerSection({
                             新开应用（按频率 Top 3）
                           </span>
                           {restAppLaunchShortcuts.length > 0 ? (
-                            <button
+                            <AmbientButton
                               type="button"
                               data-testid="workspace-picker-launch-shortcuts-toggle"
                               onClick={() => setShowAllLaunchShortcuts((prev) => !prev)}
@@ -706,7 +691,7 @@ export function ConnectionsWorkspacePickerSection({
                               }}
                             >
                               {showAllLaunchShortcuts ? '收起' : `更多 (${restAppLaunchShortcuts.length})`}
-                            </button>
+                            </AmbientButton>
                           ) : null}
                         </div>
                         <div
@@ -739,7 +724,7 @@ export function ConnectionsWorkspacePickerSection({
                                 ) : null}
                               </AmbientButton>
                               {!shortcut.builtIn ? (
-                                <button
+                                <AmbientButton
                                   type="button"
                                   aria-label={`删除快捷应用 ${shortcut.label}`}
                                   onClick={() => persistAppLaunchShortcuts(
@@ -754,7 +739,7 @@ export function ConnectionsWorkspacePickerSection({
                                   }}
                                 >
                                   ×
-                                </button>
+                                </AmbientButton>
                               ) : null}
                             </div>
                           ))}
@@ -1130,7 +1115,7 @@ export function ConnectionsWorkspacePickerSection({
           {selectedBatchItems.length > 0 ? (
             <div style={{ display: 'flex', gap: 6, overflowX: 'auto', scrollbarWidth: 'none' }}>
               {selectedBatchItems.map((item, idx) => (
-                <button
+                <AmbientButton
                   key={item.key}
                   type="button"
                   aria-label={`取消选择 ${item.label}`}
@@ -1151,7 +1136,7 @@ export function ConnectionsWorkspacePickerSection({
                 >
                   <span>{`${idx + 1}. ${item.label}`}</span>
                   <span aria-hidden="true">×</span>
-                </button>
+                </AmbientButton>
               ))}
             </div>
           ) : (

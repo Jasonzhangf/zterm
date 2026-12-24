@@ -751,6 +751,10 @@ return () => {
     requestOverviewPlayback,
   ]);
 
+  useEffect(() => () => {
+    Object.assign(videoElementRef.current ?? {}, { srcObject: null });
+  }, [videoElementRef]);
+
   useEffect(() => {
 const waitingOrStreaming = streamStatus === 'streaming'
       || streamStatus === 'awaiting-first-data'

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import {
   FILE_HUB_SHARE_DIR_NAME,
   FILE_HUB_T2S_PHYSICAL_ROOT,
-  ZTERM_TRANSFER_HUB_UPDATED_EVENT,
+  transferHubUpdatedSignalChannel,
   ZTERM_TRANSFER_ITEM_MIME,
   computeClipboardContentHash,
   createDefaultAccountFileHubConfig,
@@ -308,14 +308,11 @@ void refreshAll();
 })();
 }, [open, refreshAll]);
 useEffect(() => {
-return (!open || typeof window === 'undefined') ? (() => { return; })() : (() => {
+return (!open) ? (() => { return; })() : (() => {
 const handleUpdated = () => {
       void refreshAll();
     };
-window.addEventListener(ZTERM_TRANSFER_HUB_UPDATED_EVENT, handleUpdated);
-return () => {
-      window.removeEventListener(ZTERM_TRANSFER_HUB_UPDATED_EVENT, handleUpdated);
-    };
+return transferHubUpdatedSignalChannel.subscribe(handleUpdated);
 })();
 }, [open, refreshAll]);
 const uploadEntries = useCallback(

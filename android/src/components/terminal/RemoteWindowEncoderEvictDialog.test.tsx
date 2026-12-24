@@ -8,7 +8,11 @@ import { RemoteWindowEncoderEvictDialog } from './RemoteWindowEncoderEvictDialog
 const activeStreams = [{
   streamId: 'evict-me',
   targetId: 'target-old',
-  title: 'Older pane',
+  targetTitle: 'Older pane',
+  width: 1280,
+  height: 720,
+  subscriberCount: 1,
+  isDesktop: false,
 }];
 
 afterEach(cleanup);
@@ -92,8 +96,8 @@ describe('RemoteWindowEncoderEvictDialog request binding', () => {
       }],
       message: '无法打开所选来源。',
     }));
-    expect(screen.getByText('可加入正在进行的串流大包')).toBeTruthy();
-    expect(screen.getByText('加入此大包')).toBeTruthy();
+    expect(screen.getByText('是否选择主机已支持的组合？')).toBeTruthy();
+    expect(screen.getByText('是')).toBeTruthy();
     fireEvent.click(screen.getByTestId('join-group-app-group:-11:3650797821:0'));
     expect(retry).toHaveBeenCalledWith('failed-join', '', 'app-group:-11:3650797821:0');
     expect(screen.queryByTestId('remote-window-encoder-evict-dialog')).toBeNull();

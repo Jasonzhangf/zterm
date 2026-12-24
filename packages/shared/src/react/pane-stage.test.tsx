@@ -32,37 +32,32 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); capture.mockClear(); release.mockClear(); });
 
 describe('PaneStage public consumer', () => {
-  it('reserves the tallest full-width primary within stable preview limits across focus changes', async () => {
+  it('keeps the full-width primary within stable preview rail limits across focus and aspect changes', async () => {
     width = 516; height = 750;
-    const four = ['a', 'b', 'c', 'd'].map(id => ({
-      ...slots[0]!, id, isActive: id === 'a', render: () => <canvas data-pane-source-aspect={0.9} />,
+    const aspects = { a: 0.9, b: 2, c: 1.5, d: 1 } as const;
+    const four = (['a', 'b', 'c', 'd'] as const).map(id => ({
+      ...slots[0]!, id, isActive: id === 'a', sourceAspect: aspects[id], render: () => <canvas data-pane-source-aspect={aspects[id]} />,
     }));
     const view = render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four} />);
     const rail = () => parseFloat(document.querySelector<HTMLElement>('[data-pane-active="false"]')!.style.height);
-    const change = async (id: string, ratio: number) => {
-      await act(async () => { frame(id).querySelector('canvas')!.dataset.paneSourceAspect = String(ratio); });
-    };
-    expect(rail()).toBeCloseTo(height * .23);
-    expect(parseFloat(frame('a').style.height)).toBeGreaterThanOrEqual(width / .9);
-    await change('a', .88);
-    expect(parseFloat(frame('a').style.height)).toBeCloseTo(width / .88);
-    await change('a', .75);
-    await change('b', 2);
-    await change('c', 1.5);
-    await change('d', 1);
+    expect(rail()).toBeCloseTo(height * .20);
+    expect(parseFloat(frame('a').style.width)).toBeCloseTo(width, 4);
+    expect(parseFloat(frame('a').style.height)).toBeCloseTo(height - rail() - 4, 4);
+    expect(parseFloat(frame('a').style.top)).toBeCloseTo(rail() + 4, 4);
+    expect(parseFloat(frame('b').style.width)).toBeCloseTo(232, 1);
+    expect(parseFloat(frame('c').style.width)).toBeCloseTo(225, 1);
+    expect(parseFloat(frame('d').style.width)).toBeCloseTo(150, 1);
     for (const active of four) {
       view.rerender(<PaneStage platform="phone" splitVisible quadLayout="bottom"
         slots={four.map(slot => ({ ...slot, isActive: slot.id === active.id }))} />);
       expect(rail()).toBeCloseTo(height * .20);
-      expect(parseFloat(frame(active.id).style.top)).toBeCloseTo(rail() + 4);
+      expect(parseFloat(frame(active.id).style.width)).toBeCloseTo(width, 4);
+      expect(parseFloat(frame(active.id).style.height)).toBeCloseTo(height - rail() - 4, 4);
+      expect(parseFloat(frame(active.id).style.top)).toBeCloseTo(rail() + 4, 4);
     }
     await act(async () => { frame('a').querySelector('canvas')!.replaceWith(document.createElement('canvas')); });
     expect(rail()).toBeCloseTo(height * .20);
-    await change('a', 2);
-    expect(rail()).toBeCloseTo(height * .23);
-    await change('b', .4);
-    expect(rail()).toBeCloseTo(height * .20);
-    expect(parseFloat(frame('d').style.height) + parseFloat(frame('d').style.top)).toBeCloseTo(height);
+    expect(parseFloat(frame('a').style.height) + parseFloat(frame('a').style.top)).toBeCloseTo(rail(), 4);
   });
   it('promotes one of four fixed cells without dividers or replacing the original view', () => {
     const four = [...slots, { ...slots[2]!, id: 'd', render: () => 'd' }];
@@ -81,7 +76,7 @@ describe('PaneStage public consumer', () => {
     expect(frame('a')).toBe(original);
     expect(frame('a').style.width).toBe('800px');
   });
-  it('renders a horizontally scrollable 3-visible thumbnail rail above the primary pane when >4 slots are provided', () => {
+  it('renders a horizontally scrollable thumbnail rail above the primary pane when >4 slots are provided', () => {
     width = 390; height = 780;
     const ten = Array.from({ length: 10 }, (_, idx) => ({
       ...slots[0]!,
@@ -97,10 +92,9 @@ describe('PaneStage public consumer', () => {
     const track = screen.getByTestId('pane-stage-preview-track');
     expect(rail.style.overflowX).toBe('auto');
     expect(parseFloat(rail.style.width)).toBe(390);
-    // 9 previews at 3-per-viewport size -> track width ~3x viewport width
     expect(parseFloat(track.style.width)).toBeGreaterThan(390 * 2.5);
     const thumbWidth = parseFloat(frame('p2').style.width);
-    expect(thumbWidth).toBeCloseTo((390 + 4) / 3 - 4, 1);
+    expect(thumbWidth).toBeCloseTo(156, 1);
     expect(parseFloat(frame('p1').style.width)).toBe(390);
 
     view.rerender(
@@ -146,8 +140,8 @@ describe('PaneStage public consumer', () => {
     const p2 = frame('p2');
     expect(frame('p5').style.visibility).toBe('hidden');
     pointer(p2, 'pointerdown', 60, 40, 41);
-    pointer(window as unknown as Element, 'pointermove', -90, 40, 41);
-    pointer(window as unknown as Element, 'pointerup', -90, 40, 41);
+    pointer(window as unknown as Element, 'pointermove', -450, 40, 41);
+    pointer(window as unknown as Element, 'pointerup', -450, 40, 41);
     expect(rail.scrollLeft).toBeGreaterThan(0);
     expect(frame('p5').style.visibility).not.toBe('hidden');
     expect(frame('p2').style.clipPath).toContain('inset(');
@@ -158,23 +152,46 @@ describe('PaneStage public consumer', () => {
     expect(mounts).toHaveBeenCalledTimes(5);
     expect(unmounts).not.toHaveBeenCalled();
   });
-  it.each([[800, 600], [320, 240], [740, 360]])('uses the same reserved touch-safe divider and geometry across profiles at %s × %s', (w, h) => {
+  it.each([[800, 600], [320, 240], [740, 360]])('reserves touch-safe dividers on touch platforms and a closed seam on desktop at %s × %s', (w, h) => {
     width = w; height = h;
     const view = render(<PaneStage platform="phone" splitVisible slots={slots} splitTree={tree} />);
     const geometry = () => [...screen.getAllByTestId('pane-stage-frame'), ...screen.getAllByRole('separator'), screen.getByTestId('pane-stage-canvas')]
       .map(el => [el.style.left, el.style.top, el.style.width, el.style.height]);
-    const expected = geometry();
-    for (const platform of ['tablet', 'desktop', 'phone'] as const) {
+    const expectPlatform = (platform: 'phone' | 'tablet' | 'desktop') => {
       view.rerender(<PaneStage platform={platform} splitVisible slots={slots} splitTree={tree} />);
-      expect(geometry()).toEqual(expected);
-      expect(divider('root').style.width).toBe('44px');
-      expect(divider('nested').style.height).toBe('44px');
-      // Hit regions occupy reserved space, never the neighbouring pane controls.
-      expect(parseFloat(frame('a').style.width)).toBeCloseTo(parseFloat(divider('root').style.left));
-      expect(parseFloat(frame('b').style.left)).toBeCloseTo(parseFloat(divider('root').style.left) + 44);
-      expect(parseFloat(frame('b').style.height)).toBeCloseTo(parseFloat(divider('nested').style.top));
-      expect(parseFloat(frame('c').style.top)).toBeCloseTo(parseFloat(divider('nested').style.top) + 44);
-    }
+      const seam = platform === 'desktop' ? 1 : 44;
+      const hit = platform === 'desktop' ? 9 : 44;
+      const canvasW = Math.max(w, 160 + seam + 160);
+      const canvasH = Math.max(h, 120 + seam + 120);
+      const rootAvailable = canvasW - seam;
+      const rootRatio = Math.max(160 / rootAvailable, Math.min(1 - 160 / rootAvailable, .4));
+      const firstWidth = rootAvailable * rootRatio;
+      const nestedAvailable = canvasH - seam;
+      const nestedRatio = Math.max(120 / nestedAvailable, Math.min(1 - 120 / nestedAvailable, .6));
+      const secondHeight = nestedAvailable * nestedRatio;
+      expect(parseFloat(frame('a').style.width)).toBeCloseTo(firstWidth, 4);
+      expect(parseFloat(frame('a').style.height)).toBeCloseTo(canvasH, 4);
+      expect(parseFloat(frame('b').style.left)).toBeCloseTo(firstWidth + seam, 4);
+      expect(parseFloat(frame('b').style.top)).toBeCloseTo(0, 4);
+      expect(parseFloat(frame('b').style.width)).toBeCloseTo(rootAvailable - firstWidth, 4);
+      expect(parseFloat(frame('b').style.height)).toBeCloseTo(secondHeight, 4);
+      expect(parseFloat(frame('c').style.left)).toBeCloseTo(firstWidth + seam, 4);
+      expect(parseFloat(frame('c').style.top)).toBeCloseTo(secondHeight + seam, 4);
+      expect(parseFloat(frame('c').style.width)).toBeCloseTo(rootAvailable - firstWidth, 4);
+      expect(parseFloat(frame('c').style.height)).toBeCloseTo(nestedAvailable - secondHeight, 4);
+      expect(divider('root').style.width).toBe(`${hit}px`);
+      expect(divider('nested').style.height).toBe(`${hit}px`);
+      // Hit regions stay centered on the reserved seam and never cover neighbouring pane controls.
+      expect(parseFloat(divider('root').style.left)).toBeCloseTo(firstWidth - Math.floor((hit - seam) / 2), 4);
+      expect(parseFloat(divider('nested').style.top)).toBeCloseTo(secondHeight - Math.floor((hit - seam) / 2), 4);
+      const snapshot = geometry();
+      view.rerender(<PaneStage platform={platform} splitVisible slots={slots} splitTree={tree} />);
+      expect(geometry()).toEqual(snapshot);
+    };
+    expectPlatform('phone');
+    expectPlatform('tablet');
+    expectPlatform('desktop');
+    expectPlatform('phone');
   });
   it.each(['phone', 'tablet', 'desktop'] as const)('preserves both subtree minima during touch dragging on %s', platform => {
     const change = vi.fn();
@@ -374,54 +391,30 @@ describe('PaneStage public consumer', () => {
     expect(release).toHaveBeenCalledWith(1);
     expect(change).toHaveBeenLastCalledWith('root', .4);
   });
-  it('supports leftmost and rightmost overscroll pull gestures on preview thumbnails only after deliberate pull', () => {
+  it('adds a preview pane from the explicit add button and scrolls without adding on swipe', () => {
     width = 390; height = 780;
     const four = ['a', 'b', 'c', 'd'].map(id => ({ ...slots[0]!, id, isActive: id === 'a', render: () => <span>{id}</span> }));
     const onAdd = vi.fn();
     render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four} onPreviewRailAdd={onAdd} />);
-    const thumbB = frame('b');
-    // Light 80px touch/swipe does NOT arm or add an empty slot
-    pointer(thumbB, 'pointerdown', 60, 40, 10);
-    pointer(window as unknown as Element, 'pointermove', 140, 40, 10);
-    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('false');
-    pointer(window as unknown as Element, 'pointerup', 140, 40, 10);
-    expect(onAdd).not.toHaveBeenCalled();
-
-    pointer(thumbB, 'pointerdown', 60, 40, 11);
-    pointer(window as unknown as Element, 'pointermove', 250, 40, 11);
-    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.edge).toBe('start');
-    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('true');
-    pointer(window as unknown as Element, 'pointerup', 250, 40, 11);
-    expect(onAdd).toHaveBeenCalledWith('start');
-
-    const thumbD = frame('d');
-    pointer(thumbD, 'pointerdown', 320, 40, 12);
-    pointer(window as unknown as Element, 'pointermove', 130, 40, 12);
-    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.edge).toBe('end');
-    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('true');
-    pointer(window as unknown as Element, 'pointerup', 130, 40, 12);
+    fireEvent.click(screen.getByTestId('pane-stage-preview-rail-add'));
     expect(onAdd).toHaveBeenCalledWith('end');
+    onAdd.mockClear();
+    const rail = screen.getByTestId('pane-stage-preview-rail');
+    const thumbB = frame('b');
+    pointer(thumbB, 'pointerdown', 60, 40, 10);
+    pointer(window as unknown as Element, 'pointermove', -300, 40, 10);
+    pointer(window as unknown as Element, 'pointerup', -300, 40, 10);
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(rail.scrollLeft).toBeGreaterThan(0);
   });
-  it('supports vertical top and bottom overscroll pull gestures on quadLayout="left" preview thumbnails and sets pan-x touchAction', () => {
+  it('sets pan-x touchAction on left rail preview thumbnails and adds from the explicit add button', () => {
     width = 390; height = 780;
     const four = ['a', 'b', 'c', 'd'].map(id => ({ ...slots[0]!, id, isActive: id === 'a', render: () => <span>{id}</span> }));
     const onAdd = vi.fn();
     render(<PaneStage platform="phone" splitVisible quadLayout="left" slots={four} onPreviewRailAdd={onAdd} />);
     const thumbB = frame('b');
     expect(thumbB.style.touchAction).toBe('pan-x');
-    pointer(thumbB, 'pointerdown', 340, 40, 31);
-    pointer(window as unknown as Element, 'pointermove', 340, 230, 31);
-    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.edge).toBe('start');
-    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('true');
-    pointer(window as unknown as Element, 'pointerup', 340, 230, 31);
-    expect(onAdd).toHaveBeenCalledWith('start');
-
-    const thumbD = frame('d');
-    pointer(thumbD, 'pointerdown', 340, 620, 32);
-    pointer(window as unknown as Element, 'pointermove', 340, 430, 32);
-    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.edge).toBe('end');
-    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('true');
-    pointer(window as unknown as Element, 'pointerup', 340, 430, 32);
+    fireEvent.click(screen.getByRole('button', { name: '新增窗口' }));
     expect(onAdd).toHaveBeenCalledWith('end');
   });
   it('does not add an empty slot when scrolling a scrollable rail past the edge in one swipe', () => {

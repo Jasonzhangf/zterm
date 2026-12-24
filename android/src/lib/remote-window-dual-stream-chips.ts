@@ -22,7 +22,6 @@ export type RemoteWindowDualStreamEvent =
   | { type: 'RESET_SWITCH' };
 
 
-// @table:transitions object=RemoteWindowDualStream module=android.remote_window
 export const REMOTE_WINDOW_DUAL_STREAM_TRANSITION_TABLE = Object.freeze({
   eventPath: 'event.type',
   statePath: 'state.phase',

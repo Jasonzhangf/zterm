@@ -1,6 +1,7 @@
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { transferHubUpdatedSignalChannel } from '@zterm/shared';
 import { MacPanelScreenshot, type PanelScreenshotStream } from './MacPanelScreenshot';
 import * as editorPolicy from './operators/panel-screenshot-editor-policy';
 
@@ -143,7 +144,7 @@ describe('MacPanelScreenshot', () => {
     const syncImageToRemoteClipboard = vi.fn().mockReturnValue(true);
     const compositeSpy = vi.spyOn(editorPolicy, 'compositeScreenshotAnnotations').mockResolvedValue('RklOQUw=');
     const hubEventSpy = vi.fn();
-    window.addEventListener('zterm:transfer-hub-updated', hubEventSpy);
+    const unsubscribeHub = transferHubUpdatedSignalChannel.subscribe(hubEventSpy);
 
     (window as unknown as { ztermMac?: unknown }).ztermMac = {
       panelScreenshot: { captureRect, saveToDownloads },
@@ -213,7 +214,7 @@ describe('MacPanelScreenshot', () => {
         expect(queryByTestId('mac-pane-shot-save-prompt-p1')).toBeNull();
       });
     } finally {
-      window.removeEventListener('zterm:transfer-hub-updated', hubEventSpy);
+      unsubscribeHub();
     }
   });
 

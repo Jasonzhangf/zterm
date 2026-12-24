@@ -5,6 +5,21 @@ import { useWorkspaceBook } from './useWorkspaceBook';
 import { setQuadLayout } from '../lib/workspace-split-tree';
 import { listWorkspaceLayouts, loadWorkspaceLayout, saveWorkspaceLayout } from '../lib/workspace-persistence';
 
+
+function makeOccupiedQuad(pageId: string, mode: 'left' | 'bottom' = 'bottom') {
+  const panes = Array.from({ length: 4 }, (_, index) => {
+    const id = `${pageId}-quad-${index}`;
+    const tab = `tab-${id}`;
+    return {
+      id,
+      size: 1,
+      activeTabId: tab,
+      tabs: [{ id: tab, sessionId: tab, content: { kind: 'tui' as const, sessionId: tab } }],
+    };
+  });
+  return setQuadLayout({ activePaneId: panes[2]!.id, panes }, mode);
+}
+
 describe('useWorkspaceBook', () => {
   beforeEach(() => {
     const values = new Map<string, string>();
@@ -20,10 +35,19 @@ describe('useWorkspaceBook', () => {
     const browser = { ...editor, targetRef: 'live', appBundleId: 'org.browser' };
     const { result, unmount } = renderHook(() => useWorkspaceBook());
     const page = result.current.activePage;
-    const quad = setQuadLayout(page.layout, 'bottom');
-    act(() => result.current.setLayout(page.id, quad));
-    act(() => result.current.attachContent(page.id, quad.panes[0].id, 'first', editor));
-    act(() => result.current.attachContent(page.id, quad.panes[1].id, 'second', browser));
+    const a = `${page.id}-a`;
+    const b = `${page.id}-b`;
+    const split = {
+      activePaneId: a,
+      quadLayout: 'bottom' as const,
+      panes: [
+        { id: a, size: 0.5, activeTabId: `${a}-tui`, tabs: [{ id: `${a}-tui`, sessionId: `${a}-tui`, content: { kind: 'tui' as const, sessionId: `${a}-tui` } }] },
+        { id: b, size: 0.5, activeTabId: `${b}-tui`, tabs: [{ id: `${b}-tui`, sessionId: `${b}-tui`, content: { kind: 'tui' as const, sessionId: `${b}-tui` } }] },
+      ],
+    };
+    act(() => result.current.setLayout(page.id, split));
+    act(() => result.current.attachContent(page.id, a, 'first', editor));
+    act(() => result.current.attachContent(page.id, b, 'second', browser));
     unmount();
     const selected = { ...editor, targetRef: 'live' };
     const reopened = renderHook(() => useWorkspaceBook([], null, selected));
@@ -37,7 +61,7 @@ describe('useWorkspaceBook', () => {
     const selected = { kind: 'stream' as const, targetRef: 'app:3', connectionRef: 'mac' };
     const { result, unmount } = renderHook(() => useWorkspaceBook());
     const first = result.current.activePage;
-    const quad = setQuadLayout(first.layout, 'bottom');
+    const quad = makeOccupiedQuad(first.id, 'bottom');
     const tile = quad.panes[2]!.id;
     act(() => result.current.setLayout(first.id, quad));
     act(() => result.current.attachContent(first.id, tile, 'live', selected));
@@ -80,7 +104,7 @@ describe('useWorkspaceBook', () => {
   it('rebinds a unique app in its original quad slot and persists only the new window metadata', () => {
     const { result, unmount } = renderHook(() => useWorkspaceBook());
     const page = result.current.activePage;
-    const quad = setQuadLayout(page.layout, 'left');
+    const quad = makeOccupiedQuad(page.id, 'left');
     const slot = quad.panes[2]!.id;
     act(() => result.current.setLayout(page.id, quad));
     act(() => result.current.attachContent(page.id, slot, 'live', editor));
@@ -171,7 +195,7 @@ describe('useWorkspaceBook', () => {
   it('loads an independent named layout into another tab and keeps each primary slot through restart', () => {
     const { result, unmount } = renderHook(() => useWorkspaceBook());
     const first = result.current.activePage;
-    const quad = setQuadLayout(first.layout, 'left');
+    const quad = makeOccupiedQuad(first.id, 'left');
     const secondary = quad.panes[1]!.id;
     act(() => result.current.setLayout(first.id, quad));
     act(() => result.current.attachContent(first.id, secondary, 'live-session', {

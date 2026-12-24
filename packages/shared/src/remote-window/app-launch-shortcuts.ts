@@ -4,6 +4,8 @@
  * and Top-N projection shared across Mac, Android, and HarmonyOS clients.
  */
 
+import { createStorageSchemaTable, type StorageLike } from '../fsm/storage-schema-table';
+
 export const REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY = 'zterm:remote-app-launch-shortcuts:v1';
 
 export interface RemoteAppLaunchShortcut {
@@ -191,4 +193,28 @@ return valid.length > 0
     ? sortRemoteAppLaunchShortcutsByFrequency(valid)
     : createDefaultRemoteAppLaunchShortcuts();
 })();
+}
+
+
+const REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_TABLE = createStorageSchemaTable({
+  shortcuts: {
+    kind: 'custom',
+    key: REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY,
+    fallback: createDefaultRemoteAppLaunchShortcuts(),
+    parse: (raw): RemoteAppLaunchShortcut[] => (
+      raw ? normalizeRemoteAppLaunchShortcuts(JSON.parse(raw)) : createDefaultRemoteAppLaunchShortcuts()
+    ),
+    serialize: (value) => JSON.stringify(value),
+  },
+});
+
+export function readRemoteAppLaunchShortcuts(storage?: StorageLike | null): RemoteAppLaunchShortcut[] {
+  return REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_TABLE.shortcuts.read(storage);
+}
+
+export function writeRemoteAppLaunchShortcuts(
+  items: readonly RemoteAppLaunchShortcut[],
+  storage?: StorageLike | null,
+): boolean {
+  return REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_TABLE.shortcuts.write([...items], storage);
 }

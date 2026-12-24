@@ -1340,6 +1340,14 @@ describe('remote window receiver runtime', () => {
     now = 17_000;
     peer.getStats.mockResolvedValue(inbound(230, 109));
     await runtime.getStatsSample(offer.streamId, 'focus');
+    expect(onConnectionLost).not.toHaveBeenCalled();
+    now = 19_000;
+    peer.getStats.mockResolvedValue(inbound(260, 109));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    expect(onConnectionLost).not.toHaveBeenCalled();
+    now = 21_000;
+    peer.getStats.mockResolvedValue(inbound(290, 109));
+    await runtime.getStatsSample(offer.streamId, 'focus');
     expect(onConnectionLost).toHaveBeenCalledTimes(1);
     expect(onConnectionLost).toHaveBeenCalledWith({
       streamId: offer.streamId,

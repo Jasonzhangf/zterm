@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ZTERM_TRANSFER_HUB_UPDATED_EVENT, ZTERM_TRANSFER_ITEM_MIME } from '@zterm/shared';
+import { ZTERM_TRANSFER_ITEM_MIME, transferHubUpdatedSignalChannel } from '@zterm/shared';
 import { UnifiedTransferHubDrawer } from './UnifiedTransferHubDrawer';
 
 function makeDataTransferMock() {
@@ -204,7 +204,7 @@ describe('UnifiedTransferHubDrawer', () => {
     // Dispatch refresh event and verify immediate reload
     fireEvent.click(screen.getByTestId('unified-transfer-hub-tab-text'));
     await act(async () => {
-      window.dispatchEvent(new CustomEvent(ZTERM_TRANSFER_HUB_UPDATED_EVENT));
+      transferHubUpdatedSignalChannel.publish();
     });
     await waitFor(() => {
       expect(screen.getByText('pushed after event')).toBeTruthy();

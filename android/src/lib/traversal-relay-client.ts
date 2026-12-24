@@ -756,26 +756,8 @@ latestGlobalNetworkPolicy = policy;
 for (const listener of globalNetworkPolicyListeners) {
     listener(policy);
   }
-((typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') ? (() => {
-    window.dispatchEvent(new CustomEvent('zterm:global-network-policy', { detail: policy }));
-  })() : undefined);
 })();
 }
-
-((typeof window !== 'undefined' && typeof window.addEventListener === 'function') ? (() => {
-  window.addEventListener('zterm:global-network-policy-fetch', () => {
-    ((latestGlobalNetworkPolicy) ? (() => {
-      window.dispatchEvent(new CustomEvent('zterm:global-network-policy', { detail: latestGlobalNetworkPolicy }));
-    })() : undefined);
-    void fetchTraversalRelayGlobalNetworkPolicy().catch(() => {});
-  });
-  window.addEventListener('zterm:global-network-policy-set', (event) => {
-    const detail = (event as CustomEvent<{ primaryNetwork?: 'lan' | 'wan'; updatedAtMs?: number }>).detail;
-    ((detail && (detail.primaryNetwork === 'lan' || detail.primaryNetwork === 'wan')) ? (() => {
-      void updateTraversalRelayGlobalNetworkPolicy(detail.primaryNetwork, detail.updatedAtMs).catch(() => {});
-    })() : undefined);
-  });
-})() : undefined);
 
 export function getCachedGlobalNetworkPolicy(): GlobalNetworkPriorityPolicy | null {
   return latestGlobalNetworkPolicy;
