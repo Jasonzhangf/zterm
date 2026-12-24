@@ -1226,7 +1226,7 @@ pub struct MeasuredRouteRankOutcome {
     pub ranked: Vec<MeasuredRouteScoredCandidate>,
 }
 
-fn score_measured_route(
+pub(crate) fn score_measured_route(
     policy: &MeasuredRoutePolicyConfig,
     cand: &MeasuredRouteCandidateInput,
 ) -> MeasuredRouteScoredCandidate {

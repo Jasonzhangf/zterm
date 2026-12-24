@@ -1,9 +1,6 @@
 // @policy-table
 import { evalNetworkWasm } from '../../remote-window/zterm-network-wasm';
-import {
-  rankMeasuredRoutes,
-  type MeasuredRouteCandidateInput,
-} from '../../diagnostics/network-diagnostics-chips';
+import type { MeasuredRouteCandidateInput } from '../../diagnostics/network-diagnostics-chips';
 import type {
   TraversalPlanCandidate,
   TraversalResolvedPath,
@@ -53,6 +50,13 @@ export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): 
         path: TraversalResolvedPath;
         endpoint: string;
         health: { status: string; rttMs: number | null; error: string | null } | null;
+        measured: {
+          measuredGoodputKbps: number;
+          lossPct: number;
+          rttMs: number;
+          probeAgeMs: number;
+          reachable: boolean;
+        } | null;
       }>;
       pathPriority: TraversalResolvedPath[] | null;
       networkKind: string | null;
@@ -61,6 +65,10 @@ export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): 
   >('route_selector_select_route', {
     candidates: options.candidates.map((candidate, index) => {
       const record = healthRecords[index];
+      const measuredKey = candidate.id ?? candidate.endpoint;
+      const measured = options.measuredRoutes
+        ? (options.measuredRoutes[measuredKey] ?? options.measuredRoutes[candidate.path])
+        : undefined;
       return {
         id: candidate.id ?? null,
         path: candidate.path,
@@ -70,6 +78,15 @@ export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): 
             status: record.status,
             rttMs: record.rttMs ?? null,
             error: record.error ?? null,
+          }
+          : null,
+        measured: measured
+          ? {
+            measuredGoodputKbps: measured.measuredGoodputKbps,
+            lossPct: measured.lossPct,
+            rttMs: measured.rttMs,
+            probeAgeMs: measured.probeAgeMs,
+            reachable: measured.reachable,
           }
           : null,
       };
@@ -84,26 +101,6 @@ export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): 
       ...(record ? { health: record } : {}),
     };
   });
-  const measured = options.measuredRoutes;
-  for (let __policyOnce1 = (measured && options.candidates.length > 1) ? 1 : 0; __policyOnce1-- > 0;) {
-    const liveMeasured = measured!;
-    const scoredInputs = options.candidates
-      .map((candidate) => {
-        const key = candidate.id ?? candidate.endpoint;
-        const m = liveMeasured[key] ?? liveMeasured[candidate.path];
-        return m ? { id: key, pathKind: candidate.path, ...m, candidate } : null;
-      })
-      .filter((item): item is NonNullable<typeof item> => item !== null);
-    for (let __policyOnce1 = (scoredInputs.length > 0) ? 1 : 0; __policyOnce1-- > 0;) {
-      const rankOutcome = rankMeasuredRoutes(scoredInputs);
-      const best = rankOutcome.bestId
-        ? scoredInputs.find((item) => item.id === rankOutcome.bestId && item.reachable)
-        : undefined;
-      for (let __policyOnce1 = (best) ? 1 : 0; __policyOnce1-- > 0;) {
-        return { selected: best!.candidate, diagnostics };
-      }
-    }
-  }
   const selected = outcome.selectedIndex === null
     ? null
     : options.candidates[outcome.selectedIndex] ?? null;
