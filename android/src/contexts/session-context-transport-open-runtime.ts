@@ -1,4 +1,3 @@
-// @policy-table
 import { getResolvedSessionName } from '../lib/connection-target';
 import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
 import type { SessionReconnectStore } from '../lib/session-reconnect-store';
@@ -48,21 +47,17 @@ export function clearSupersededSocketsRuntime(options: {
   drainSessionSupersededSockets: (sessionId: string) => BridgeTransportSocket[];
 }) {
 const superseded = options.drainSessionSupersededSockets(options.sessionId);
-return (superseded.length === 0) ? (() => {
-    return;
-  })() : (() => {
-((options.shouldClose) ? (() => {
-    for (const ws of superseded) {
-      ws.onopen = null;
-      ws.onmessage = null;
-      ws.onerror = null;
-      ws.onclose = null;
-      ((ws.readyState < WebSocket.CLOSING) ? (() => {
-        ws.close();
-      })() : undefined);
-    }
-  })() : undefined);
-})();
+if ((superseded.length === 0)) return undefined;
+if ((options.shouldClose)) {
+  for (const ws of superseded) {
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onerror = null;
+    ws.onclose = null;
+        if ((ws.readyState < WebSocket.CLOSING)) ws.close();
+  }
+}
+return undefined;
 }
 
 export function cleanupSocketRuntime(options: {
@@ -79,22 +74,19 @@ export function cleanupSocketRuntime(options: {
   reconnectStore: SessionReconnectStore;
 }) {
   const ws = options.readSessionTransportSocket(options.sessionId);
-  ((ws) ? (() => {
+    if ((ws)) {
     ws.onopen = null;
     ws.onmessage = null;
     ws.onerror = null;
     ws.onclose = null;
-    ((options.shouldClose && ws.readyState < WebSocket.CLOSING) ? (() => {
-      ws.close();
-    })() : (() => { ((!options.shouldClose) ? (() => {
-      options.moveSessionTransportSocketAside(options.sessionId);
-    })() : undefined); })());
+        if ((options.shouldClose && ws.readyState < WebSocket.CLOSING)) ws.close();
+    else {
+            if ((!options.shouldClose)) options.moveSessionTransportSocketAside(options.sessionId);
+    }
     options.writeSessionTransportSocket(options.sessionId, null);
-  })() : undefined);
+  }
 
-  ((options.shouldClose) ? (() => {
-    options.clearSupersededSockets(options.sessionId, true);
-  })() : undefined);
+    if ((options.shouldClose)) options.clearSupersededSockets(options.sessionId, true);
 
   options.clearHeartbeat(options.sessionId);
   options.clearSessionHandshakeTimeout(options.sessionId);
@@ -143,10 +135,10 @@ const channel = existing?.state === 'closed' && currentTargetSocket
         ...channelOptions, channelId: buildSessionOpenRequestId(sessionId),
       })
     : existing;
-return (!channel) ? (() => {
-    finalizeFailure('terminal mux channel could not be created', true);
-    return;
-  })() : (() => {
+if ((!channel)) {
+finalizeFailure('terminal mux channel could not be created', true);
+return;
+}
 const markChannelOpening = () => {
     options.updateSessionTerminalChannelState(sessionId, 'opening');
   };
@@ -162,7 +154,7 @@ const sendChannelOpen = (ws: BridgeTransportSocket) => {
         onInvalidOpenIntent: options.onInvalidOpenIntent,
         sendSocketPayload: options.sendSocketPayload,
       });
-      for (let __policyOnce4 = (!frame) ? 1 : 0; __policyOnce4-- > 0;) { return; }
+      if ((!frame)) { return; }
     } catch (error) {
       finalizeFailure(error instanceof Error ? error.message : 'terminal mux channel open failed', true);
       return;
@@ -173,43 +165,43 @@ const sendChannelOpen = (ws: BridgeTransportSocket) => {
       sessionName: options.intent.resolvedSessionName,
     });
   };
-return (channel.state === 'closing') ? (() => { return; })() : (currentTargetSocket?.readyState === WebSocket.OPEN) ? (() => {
+if ((channel.state === 'closing')) return undefined;
+if ((currentTargetSocket?.readyState === WebSocket.OPEN)) {
 options.startHandshakeTimeout?.();
-return (options.isSessionTargetMuxReady(sessionId)) ? (() => {
-return (channel.state === 'open' || options.intent.resolvedSessionName === '__zterm_stream_control__') ? (() => {
-        ((channel.state !== 'open') ? (() => { options.updateSessionTerminalChannelState(sessionId, 'open'); })() : undefined);
-        options.runtimeDebug(`session.mux.${debugScope}.channel-reuse`, {
-          sessionId,
-          channelId: channel.channelId,
-        });
-        options.intent.onConnected(currentTargetSocket);
-        return;
-      })() : (() => {
+if ((options.isSessionTargetMuxReady(sessionId))) {
+if ((channel.state === 'open' || options.intent.resolvedSessionName === '__zterm_stream_control__')) {
+if ((channel.state !== 'open')) options.updateSessionTerminalChannelState(sessionId, 'open');
+options.runtimeDebug(`session.mux.${debugScope}.channel-reuse`, {
+  sessionId,
+  channelId: channel.channelId,
+});
+options.intent.onConnected(currentTargetSocket);
+return;
+}
 markChannelOpening();
 sendChannelOpen(currentTargetSocket);
 return;
-})();
-})() : (() => {
+}
 markChannelOpening();
 options.runtimeDebug(`session.mux.${debugScope}.wait-ready`, {
       sessionId,
       channelId: channel.channelId,
     });
 return;
-})();
-})() : (currentTargetSocket?.readyState === WebSocket.CONNECTING) ? (() => {
-    markChannelOpening();
-    options.runtimeDebug(`session.mux.${debugScope}.wait-connecting`, {
-      sessionId,
-      channelId: channel.channelId,
-    });
-    return;
-  })() : (() => {
+}
+if ((currentTargetSocket?.readyState === WebSocket.CONNECTING)) {
 markChannelOpening();
-return (!options.daemonConnection.openSessionTargetTransport) ? (() => {
-    finalizeFailure('client.daemon_connection target transport opener unavailable', true);
-    return;
-  })() : (() => {
+options.runtimeDebug(`session.mux.${debugScope}.wait-connecting`, {
+  sessionId,
+  channelId: channel.channelId,
+});
+return;
+}
+markChannelOpening();
+if ((!options.daemonConnection.openSessionTargetTransport)) {
+finalizeFailure('client.daemon_connection target transport opener unavailable', true);
+return;
+}
 const ws = options.daemonConnection.openSessionTargetTransport({
     sessionId,
     host,
@@ -224,9 +216,7 @@ options.runtimeDebug(`session.mux.${debugScope}.opening`, {
     sessionName: getResolvedSessionName(host),
     readyState: ws.readyState,
   });
-})();
-})();
-})();
+return undefined;
 }
 
 export function queueSessionTransportOpenIntentRuntime(options: {
@@ -250,16 +240,16 @@ const pendingIntent = createPendingSessionTransportOpenIntent({
     ),
   });
 setPendingSessionTransportOpenIntent(options.pendingSessionTransportOpenIntentsRef.current, pendingIntent);
-return (!options.openSessionMuxChannelByIntent) ? (() => {
-    deletePendingSessionTransportOpenIntent(
-      options.pendingSessionTransportOpenIntentsRef.current,
-      pendingIntent.sessionId,
-    );
-    pendingIntent.finalizeFailure('client.daemon_connection mux opener unavailable', true);
-    return;
-  })() : (() => {
+if ((!options.openSessionMuxChannelByIntent)) {
+deletePendingSessionTransportOpenIntent(
+  options.pendingSessionTransportOpenIntentsRef.current,
+  pendingIntent.sessionId,
+);
+pendingIntent.finalizeFailure('client.daemon_connection mux opener unavailable', true);
+return;
+}
 options.openSessionMuxChannelByIntent(pendingIntent);
-})();
+return undefined;
 }
 
 export function applyTransportOpenConnectedEffectsRuntime(options: {
@@ -281,9 +271,7 @@ export function applyTransportOpenConnectedEffectsRuntime(options: {
     sessionId: options.sessionId,
     activeSessionId: options.activeSessionId,
   });
-  ((connectedEffectPlan.clearSupersededSockets) ? (() => {
-    options.clearSupersededSockets(options.sessionId, true);
-  })() : undefined);
+    if ((connectedEffectPlan.clearSupersededSockets)) options.clearSupersededSockets(options.sessionId, true);
   options.handleSocketConnectedBaseline({
     sessionId: options.sessionId,
     sessionName: options.sessionName,
@@ -308,24 +296,16 @@ export function applyTransportOpenLiveFailureEffectsRuntime(options: {
 }) {
   const liveFailureEffectPlan = buildTransportOpenLiveFailureEffectPlan(options.debugScope);
   options.cleanupSocket(options.sessionId);
-  ((liveFailureEffectPlan.clearPendingIntent) ? (() => {
-    deletePendingSessionTransportOpenIntent(options.pendingSessionTransportOpenIntentsRef.current, options.sessionId);
-  })() : undefined);
-  ((liveFailureEffectPlan.clearTransportToken) ? (() => {
-    options.writeSessionTransportToken(options.sessionId, null);
-  })() : undefined);
-  ((liveFailureEffectPlan.clearSupersededSockets) ? (() => {
-    options.clearSupersededSockets(options.sessionId, true);
-  })() : undefined);
-  ((liveFailureEffectPlan.clearScheduleErrorState) ? (() => {
+    if ((liveFailureEffectPlan.clearPendingIntent)) deletePendingSessionTransportOpenIntent(options.pendingSessionTransportOpenIntentsRef.current, options.sessionId);
+    if ((liveFailureEffectPlan.clearTransportToken)) options.writeSessionTransportToken(options.sessionId, null);
+    if ((liveFailureEffectPlan.clearSupersededSockets)) options.clearSupersededSockets(options.sessionId, true);
+    if ((liveFailureEffectPlan.clearScheduleErrorState)) {
     options.setScheduleStateForSession(
       options.sessionId,
       (current) => buildSessionScheduleErrorState(current, options.message),
     );
-  })() : undefined);
-  ((liveFailureEffectPlan.scheduleReconnect) ? (() => {
-    options.scheduleReconnect(options.sessionId, options.message, options.retryable);
-  })() : undefined);
+  }
+    if ((liveFailureEffectPlan.scheduleReconnect)) options.scheduleReconnect(options.sessionId, options.message, options.retryable);
 }
 
 export function handleReconnectBeforeConnectSendRuntime(options: {
@@ -363,16 +343,17 @@ options.clearSupersededSockets(options.sessionId, true);
 const reconnectHandshakeFailurePlan = buildReconnectHandshakeFailurePlan({
     retryable: options.retryable,
   });
-return (reconnectHandshakeFailurePlan.action === 'terminal-error') ? (() => {
-    options.reconnectStore.deleteRuntime(options.sessionId);
-    options.updateSessionSync(options.sessionId, buildSessionErrorUpdates(options.message));
-    options.emitSessionStatus(options.sessionId, 'error', options.message);
-    return;
-  })() : (options.shouldContinueRetryableReconnect && !options.shouldContinueRetryableReconnect(options.sessionId)) ? (() => {
-    options.reconnectStore.deleteRuntime(options.sessionId);
-    options.updateSessionSync(options.sessionId, buildSessionIdleAfterReconnectBlockedUpdates(options.message));
-    return;
-  })() : (() => {
+if ((reconnectHandshakeFailurePlan.action === 'terminal-error')) {
+options.reconnectStore.deleteRuntime(options.sessionId);
+options.updateSessionSync(options.sessionId, buildSessionErrorUpdates(options.message));
+options.emitSessionStatus(options.sessionId, 'error', options.message);
+return;
+}
+if ((options.shouldContinueRetryableReconnect && !options.shouldContinueRetryableReconnect(options.sessionId))) {
+options.reconnectStore.deleteRuntime(options.sessionId);
+options.updateSessionSync(options.sessionId, buildSessionIdleAfterReconnectBlockedUpdates(options.message));
+return;
+}
 const idleRuntime = {
     ...options.reconnectStore.createRuntime(),
     attempt: currentReconnectRuntime?.attempt || 0,
@@ -389,7 +370,7 @@ options.scheduleReconnect(options.sessionId, options.message, true, {
     resetAttempt: false,
     force: true,
   });
-})();
+return undefined;
 }
 
 export function buildReconnectTransportOpenIntentOptionsRuntime(options: {
@@ -426,21 +407,21 @@ export function buildReconnectTransportOpenIntentOptionsRuntime(options: {
       options.handleReconnectBeforeConnectSend(options.sessionId, sessionName);
     },
     onHandshakeFailure: (message, retryable, stage) => {
-return (stage === 'handshake') ? (() => {
-        options.handleReconnectHandshakeFailure({
-          sessionId: options.sessionId,
-          message,
-          retryable,
-        });
-        return;
-      })() : (() => {
+if ((stage === 'handshake')) {
+options.handleReconnectHandshakeFailure({
+  sessionId: options.sessionId,
+  message,
+  retryable,
+});
+return;
+}
 options.applyTransportOpenLiveFailureEffects({
         sessionId: options.sessionId,
         debugScope: 'reconnect',
         message,
         retryable,
       });
-})();
+return undefined;
 },
     onHandshakeConnected: (ws, connectedSessionName) => {
       options.reconnectStore.deleteRuntime(options.sessionId);
@@ -454,13 +435,13 @@ options.applyTransportOpenLiveFailureEffects({
     onClosed: (reason, code) => {
 options.onSessionTransportTeardown?.(options.sessionId, reason);
 options.reconnectStore.deleteRuntime(options.sessionId);
-return (code === 'no_body_demand') ? (() => {
-        options.updateSessionSync(options.sessionId, buildSessionIdleAfterReconnectBlockedUpdates(reason || ''));
-        return;
-      })() : (() => {
+if ((code === 'no_body_demand')) {
+options.updateSessionSync(options.sessionId, buildSessionIdleAfterReconnectBlockedUpdates(reason || ''));
+return;
+}
 options.updateSessionSync(options.sessionId, buildSessionClosedUpdates(reason));
 options.emitSessionStatus(options.sessionId, 'closed', reason);
-})();
+return undefined;
 },
   };
 }
@@ -490,17 +471,17 @@ export function buildConnectTransportOpenIntentOptionsRuntime(options: {
     host: options.host,
     debugScope: 'connect',
     onHandshakeFailure: (message, retryable, stage) => {
-return (stage === 'live') ? (() => {
-        options.applyTransportOpenLiveFailureEffects({
-          sessionId: options.sessionId,
-          debugScope: 'connect',
-          message,
-          retryable,
-        });
-        return;
-      })() : (() => {
+if ((stage === 'live')) {
+options.applyTransportOpenLiveFailureEffects({
+  sessionId: options.sessionId,
+  debugScope: 'connect',
+  message,
+  retryable,
+});
+return;
+}
 options.scheduleReconnect(options.sessionId, message, retryable);
-})();
+return undefined;
 },
     onHandshakeConnected: (ws, connectedSessionName) => {
       options.applyTransportOpenConnectedEffects({
@@ -512,13 +493,13 @@ options.scheduleReconnect(options.sessionId, message, retryable);
     },
     onClosed: (reason, code) => {
 options.onSessionTransportTeardown?.(options.sessionId, reason);
-return (code === 'no_body_demand') ? (() => {
-        options.updateSessionSync(options.sessionId, buildSessionIdleAfterReconnectBlockedUpdates(reason || ''));
-        return;
-      })() : (() => {
+if ((code === 'no_body_demand')) {
+options.updateSessionSync(options.sessionId, buildSessionIdleAfterReconnectBlockedUpdates(reason || ''));
+return;
+}
 options.updateSessionSync(options.sessionId, buildSessionClosedUpdates(reason));
 options.emitSessionStatus(options.sessionId, 'closed', reason);
-})();
+return undefined;
 },
   };
 }

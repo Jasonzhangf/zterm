@@ -1,4 +1,3 @@
-// @policy-table
 import {
   sendAndroidConnectionCommand,
 } from '../plugins/AndroidConnectionServicePlugin';
@@ -106,12 +105,12 @@ export function openAndroidConnectionServiceTransportSocket(
       try {
         // Reattach a compatible native route. A known missing route or a
         // configuration change goes through the native owner's normal bind.
-        for (let __policyOnce1 = (mode === 'reattach'
-          && (!snapshot || matchesAndroidConnectionServiceTargetRoute(snapshot.target, target))) ? 1 : 0; __policyOnce1-- > 0;) {
+        if ((mode === 'reattach'
+          && (!snapshot || matchesAndroidConnectionServiceTargetRoute(snapshot.target, target)))) {
           return;
         }
         const result = await sendAndroidConnectionCommand({ type: 'bind-target', target });
-        ((!result?.ok) ? (() => { socket.reportFailure('bind-target rejected by connection service'); })() : undefined);
+                if ((!result?.ok)) socket.reportFailure('bind-target rejected by connection service');
       } catch (error) {
         socket.reportFailure(`bind-target rejected: ${String(error instanceof Error ? error.message : error)}`);
       }
@@ -123,13 +122,5 @@ export function openAndroidConnectionServiceTransportSocket(
 
 export function resolveRoutePlanPath(host: Host): 'LAN' | 'Tailscale' | 'IPv6' | 'IPv4' {
 const bridge = host.bridgeHost?.trim() || '';
-return (isLikelyTailscaleHost(bridge)) ? (() => {
-    return 'Tailscale' as const;
-  })() : (isPrivateLanIpv4Host(parseEndpointHost(bridge))) ? (() => {
-    return 'LAN' as const;
-  })() : (bridge.includes(':') && !bridge.includes('.')) ? (() => {
-    return 'IPv6' as const;
-  })() : (() => {
-return 'IPv4' as const;
-})();
+return (isLikelyTailscaleHost(bridge)) ? ('Tailscale' as const) : (isPrivateLanIpv4Host(parseEndpointHost(bridge))) ? ('LAN' as const) : (bridge.includes(':') && !bridge.includes('.')) ? ('IPv6' as const) : ('IPv4' as const);
 }

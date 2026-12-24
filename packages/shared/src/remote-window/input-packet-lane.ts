@@ -1,4 +1,3 @@
-// @policy-table
 import type { RemoteWindowInputEventPayload } from '../connection/protocol';
 import {
   applyNetworkTransportPlaneEvent,
@@ -62,76 +61,70 @@ export class RemoteInputPacketLane {
   }
 
   enqueue(event: RemoteWindowInputEvent, lane: 'reliable' | 'continuous' = 'reliable'): void {
-return (this.disposed) ? (() => { return; })() : (() => {
-for (let __policyOnce1 = (lane === 'continuous' && this.coalesceWindowMs > 0) ? 1 : 0; __policyOnce1-- > 0;) {
+if ((this.disposed)) return undefined;
+if ((lane === 'continuous' && this.coalesceWindowMs > 0)) {
       const dropMove = this.getTransportEnabledOps().find((o) => o.op === 'dropCoalescableMove')?.enabled;
-      for (let __policyOnce1 = (event.kind === 'pointer' && event.phase === 'move') ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((event.kind === 'pointer' && event.phase === 'move')) {
         const pointerEvent = event as Extract<RemoteWindowInputEvent, { kind: 'pointer' }>;
-        for (let __policyOnce1 = (dropMove) ? 1 : 0; __policyOnce1-- > 0;) { return; }
+        if ((dropMove)) { return; }
         this.pendingMove = pointerEvent;
         this.scheduleFlush();
         return;
       }
-      for (let __policyOnce2 = (event.kind === 'scroll' && event.phase !== 'start' && event.phase !== 'end') ? 1 : 0; __policyOnce2-- > 0;) {
+      if ((event.kind === 'scroll' && event.phase !== 'start' && event.phase !== 'end')) {
         const scrollEvent = event as Extract<RemoteWindowInputEvent, { kind: 'scroll' }>;
-        ((this.pendingScroll) ? (() => {
+                if ((this.pendingScroll)) {
           this.pendingScroll = {
             ...scrollEvent,
             deltaX: (this.pendingScroll.deltaX ?? 0) + (scrollEvent.deltaX ?? 0),
             deltaY: (this.pendingScroll.deltaY ?? 0) + (scrollEvent.deltaY ?? 0),
           };
-        })() : (() => {
-          this.pendingScroll = { ...scrollEvent };
-        })());
+        }
+        else this.pendingScroll = { ...scrollEvent };
         this.scheduleFlush();
         return;
       }
-      for (let __policyOnce3 = (event.kind === 'gamepad' && event.connected) ? 1 : 0; __policyOnce3-- > 0;) {
+      if ((event.kind === 'gamepad' && event.connected)) {
         const gamepadEvent = event as Extract<RemoteWindowInputEvent, { kind: 'gamepad' }>;
         this.pendingGamepads.set(gamepadEvent.padIndex, gamepadEvent);
         this.scheduleFlush();
         return;
       }
     }
-return (event.kind === 'gamepad' && !event.connected) ? (() => {
-      this.pendingGamepads.delete(event.padIndex);
-      this.flush();
-      this.dispatchFn({ event, lane: 'reliable' });
-      return;
-    })() : (() => {
+if ((event.kind === 'gamepad' && !event.connected)) {
+this.pendingGamepads.delete(event.padIndex);
+this.flush();
+this.dispatchFn({ event, lane: 'reliable' });
+return;
+}
 this.flush();
 this.dispatchFn({ event, lane });
-})();
-})();
+return undefined;
 }
 
   flush(): void {
-    ((this.flushTimer !== null) ? (() => {
+        if ((this.flushTimer !== null)) {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
-    })() : undefined);
+    }
     const move = this.pendingMove;
     const scroll = this.pendingScroll;
     const gamepads = this.pendingGamepads.size > 0 ? Array.from(this.pendingGamepads.values()) : [];
     this.pendingMove = null;
     this.pendingScroll = null;
     this.pendingGamepads.clear();
-    ((move) ? (() => {
-      this.dispatchFn({ event: move, lane: 'continuous' });
-    })() : undefined);
-    ((scroll) ? (() => {
-      this.dispatchFn({ event: scroll, lane: 'continuous' });
-    })() : undefined);
+        if ((move)) this.dispatchFn({ event: move, lane: 'continuous' });
+        if ((scroll)) this.dispatchFn({ event: scroll, lane: 'continuous' });
     for (const pad of gamepads) {
       this.dispatchFn({ event: pad, lane: 'continuous' });
     }
   }
 
   clear(): void {
-    ((this.flushTimer !== null) ? (() => {
+        if ((this.flushTimer !== null)) {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
-    })() : undefined);
+    }
     this.pendingMove = null;
     this.pendingScroll = null;
     this.pendingGamepads.clear();
@@ -143,11 +136,11 @@ this.dispatchFn({ event, lane });
   }
 
   private scheduleFlush(): void {
-return (this.flushTimer !== null) ? (() => { return; })() : (() => {
+if ((this.flushTimer !== null)) return undefined;
 this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
       this.flush();
     }, this.coalesceWindowMs);
-})();
+return undefined;
 }
 }

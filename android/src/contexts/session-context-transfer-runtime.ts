@@ -71,15 +71,13 @@ function settleWaiter(
     waiter: { minimumChunks: number; resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> },
     failure?: Error,
   ) {
-return (!waiters.delete(waiter)) ? (() => { return; })() : (() => {
+return (!waiters.delete(waiter)) ? undefined : (() => {
 clearTimeout(waiter.timer);
 ((failure) ? (() => { waiter.reject(failure); })() : (() => { waiter.resolve(); })());
 })();
 }
 const unsubscribe = subscribe((message) => {
-return (!('requestId' in message.payload) || message.payload.requestId !== requestId) ? (() => {
-      return;
-    })() : (message.type === 'file-upload-progress') ? (() => {
+return (!('requestId' in message.payload) || message.payload.requestId !== requestId) ? undefined : (message.type === 'file-upload-progress') ? (() => {
       acknowledgedChunks = Math.max(acknowledgedChunks, message.payload.chunkIndex);
       for (const waiter of Array.from(waiters)) {
         ((acknowledgedChunks >= waiter.minimumChunks) ? (() => { settleWaiter(waiter); })() : undefined);
@@ -99,8 +97,7 @@ return (!('requestId' in message.payload) || message.payload.requestId !== reque
 });
 return {
     waitForProgress(minimumChunks: number, timeoutMs: number) {
-return (error) ? (() => { return Promise.reject(new Error(error || 'image upload failed')); })() : (complete || acknowledgedChunks >= minimumChunks) ? (() => { return Promise.resolve(); })() : (() => {
-return new Promise<void>((resolve, reject) => {
+return (error) ? (Promise.reject(new Error(error || 'image upload failed'))) : (complete || acknowledgedChunks >= minimumChunks) ? (Promise.resolve()) : (new Promise<void>((resolve, reject) => {
         const waiter = {
           minimumChunks,
           resolve,
@@ -111,8 +108,7 @@ return new Promise<void>((resolve, reject) => {
           }, timeoutMs),
         };
         waiters.add(waiter);
-      });
-})();
+      }));
 },
     getAcknowledgedChunks: () => (error ? null : acknowledgedChunks),
     getError: () => error,
@@ -190,9 +186,7 @@ export function createImagePasteWaiterRuntime(): ImagePasteWaiterRuntime {
 
   function rejectPending(sessionId: string, message: string) {
 const pending = pendingBySession.get(sessionId);
-return (!pending) ? (() => {
-      return false;
-    })() : (() => {
+return (!pending) ? (false) : (() => {
 clearTimeout(pending.timer);
 pending.reject(new Error(message));
 pendingBySession.delete(sessionId);
@@ -214,7 +208,7 @@ const pending = {
         requestId,
         pasteSent: false,
         settle(error?: Error) {
-return (settled) ? (() => { return; })() : (() => {
+return (settled) ? undefined : (() => {
 settled = true;
 failure = error;
 ((timer) ? (() => {
@@ -233,7 +227,7 @@ return (failure) ? (() => { throw failure; })() : (ws.readyState !== WebSocket.O
 })();
 },
         markPasteSent() {
-return (settled || pending.pasteSent) ? (() => { return; })() : (() => {
+return (settled || pending.pasteSent) ? undefined : (() => {
 pending.pasteSent = true;
 timer = setTimeout(() => {
             uncertainTargets.add(ws);
@@ -283,9 +277,7 @@ timer = setTimeout(() => {
       const pendingPromise = new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {
 const pending = pendingBySession.get(sessionId);
-return (pending?.timer !== timer) ? (() => {
-            return;
-          })() : (() => {
+return (pending?.timer !== timer) ? undefined : (() => {
 pendingBySession.delete(sessionId);
 reject(new Error(`image paste result timeout after ${timeoutMs}ms`));
 })();
@@ -293,9 +285,7 @@ reject(new Error(`image paste result timeout after ${timeoutMs}ms`));
         pendingBySession.set(sessionId, {
           resolve: () => {
 const pending = pendingBySession.get(sessionId);
-return (pending?.timer !== timer) ? (() => {
-              return;
-            })() : (() => {
+return (pending?.timer !== timer) ? undefined : (() => {
 clearTimeout(timer);
 pendingBySession.delete(sessionId);
 resolve();
@@ -303,9 +293,7 @@ resolve();
 },
           reject: (error) => {
 const pending = pendingBySession.get(sessionId);
-return (pending?.timer !== timer) ? (() => {
-              return;
-            })() : (() => {
+return (pending?.timer !== timer) ? undefined : (() => {
 clearTimeout(timer);
 pendingBySession.delete(sessionId);
 reject(error);
@@ -322,9 +310,7 @@ reject(error);
     },
     resolve(sessionId) {
 const pending = pendingBySession.get(sessionId);
-return (!pending) ? (() => {
-        return false;
-      })() : (() => {
+return (!pending) ? (false) : (() => {
 clearTimeout(pending.timer);
 pending.resolve();
 pendingBySession.delete(sessionId);
@@ -441,7 +427,7 @@ const readSocket = () => {
     }
   };
 const initial = readSocket();
-return (initial) ? (() => { return initial; })() : (async () => {
+return (initial) ? (initial) : (async () => {
 const session = options.sessions.find((item) => item.id === sessionId);
 return (!session) ? (() => {
     const missingPlan = SESSION_PASTE_TRANSPORT_RECOVERY_CHIPS.run(
@@ -517,21 +503,13 @@ function resolveHttpTransferTimeoutMs(facts: { isInitialAttempt: boolean; isFina
 }
 
 function isDirectTcpTransferPath(resolvedPath: Session['resolvedPath'] | undefined): boolean {
-return (!resolvedPath) ? (() => { return true; })() : (() => {
-return resolvedPath === 'lan' || resolvedPath === 'ipv4' || resolvedPath === 'ipv6' || resolvedPath === 'tailscale';
-})();
+return (!resolvedPath) ? (true) : (resolvedPath === 'lan' || resolvedPath === 'ipv4' || resolvedPath === 'ipv6' || resolvedPath === 'tailscale');
 }
 
 function resolveDirectHttpTransferOrigin(session: Session | null | undefined): string | null {
-return (!session || typeof fetch !== 'function' || !isDirectTcpTransferPath(session.resolvedPath)) ? (() => {
-    return null;
-  })() : (() => {
+return (!session || typeof fetch !== 'function' || !isDirectTcpTransferPath(session.resolvedPath)) ? (null) : (() => {
 const endpoint = session.resolvedEndpoint?.trim();
-return (endpoint && /^(\[[^\]]+\]|[^:\s]+):\d{1,5}$/.test(endpoint)) ? (() => {
-    return `http://${endpoint}`;
-  })() : (!session.bridgeHost || !Number.isFinite(session.bridgePort) || session.bridgePort <= 0) ? (() => {
-    return null;
-  })() : (() => {
+return (endpoint && /^(\[[^\]]+\]|[^:\s]+):\d{1,5}$/.test(endpoint)) ? (`http://${endpoint}`) : (!session.bridgeHost || !Number.isFinite(session.bridgePort) || session.bridgePort <= 0) ? (null) : (() => {
 const host = session.bridgeHost.includes(':') && !session.bridgeHost.startsWith('[')
     ? `[${session.bridgeHost}]`
     : session.bridgeHost;
@@ -541,9 +519,7 @@ return `http://${host}:${session.bridgePort}`;
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
-return (typeof AbortController !== 'function') ? (() => {
-    return fetch(url, init);
-  })() : (async () => {
+return (typeof AbortController !== 'function') ? (fetch(url, init)) : (async () => {
 const controller = new AbortController();
 const timer = setTimeout(() => controller.abort(), timeoutMs);
 try {
@@ -600,9 +576,7 @@ const eligibility = SESSION_HTTP_TRANSFER_ELIGIBILITY_CHIPS.run(
 const baseOrigin = eligibility.allowed
     ? (resolveDirectHttpTransferOrigin(session) ?? `http://${eligibility.formattedHostPort}`)
     : null;
-return (!baseOrigin || !session) ? (() => {
-    return false;
-  })() : (async () => {
+return (!baseOrigin || !session) ? (false) : (async () => {
 const uploadId = `http-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 const buildUrl = (offset?: number, isFinal?: boolean) => {
     const url = new URL('/api/v1/remote-transfer', baseOrigin);
@@ -742,7 +716,7 @@ __policyT1: while (true) {
 }
 
 async function normalizePasteImageFileToPng(file: File): Promise<File> {
-return (!file || file.size === 0) ? (() => { return file; })() : (async () => {
+return (!file || file.size === 0) ? (file) : (async () => {
 const lowerName = (file.name || '').toLowerCase();
 const isPngDeclared = file.type === 'image/png' || lowerName.endsWith('.png');
 for (let __policyOnce7 = (isPngDeclared && typeof file.slice === 'function') ? 1 : 0; __policyOnce7-- > 0;) {
@@ -759,9 +733,7 @@ for (let __policyOnce7 = (isPngDeclared && typeof file.slice === 'function') ? 1
       // fall through to canvas transcode
     }
   }
-return (typeof document === 'undefined' || typeof createImageBitmap !== 'function') ? (() => {
-    return file;
-  })() : (async () => {
+return (typeof document === 'undefined' || typeof createImageBitmap !== 'function') ? (file) : (async () => {
 try {
     const bitmap = await createImageBitmap(file);
     const canvas = document.createElement('canvas');
@@ -836,7 +808,7 @@ return (await tryDirectHttpRemoteTransfer({
     mode: options.clipboardOnly ? 'clipboard-image' : 'paste-image',
     file: normalizedFile,
     pasteTarget: options.pasteTarget,
-  })) ? (() => { return; })() : (lanePlan.action === 'reject-missing-target-accessor') ? (() => {
+  })) ? undefined : (lanePlan.action === 'reject-missing-target-accessor') ? (() => {
     throw new Error(lanePlan.errorMessage || 'Image paste target connection accessor is unavailable');
   })() : (async () => {
 const { targetLane } = lanePlan;
@@ -859,11 +831,9 @@ const targetPaste = targetSocket ? options.imagePasteWaiterRuntime.beginTarget(
     targetSocket, requestId, options.imagePasteResultTimeoutMs ?? 30_000,
   ) : null;
 const readSocket = async () => {
-return (!targetSocket) ? (() => { return options.ensureSessionReadyForPaste(targetSessionId); })() : (() => {
+return (!targetSocket) ? (options.ensureSessionReadyForPaste(targetSessionId)) : (() => {
 targetPaste!.assertActive();
-return (options.readTargetSocket!(targetSessionId) !== targetSocket) ? (() => { throw new Error('Image paste target connection changed'); })() : (() => {
-return targetSocket;
-})();
+return (options.readTargetSocket!(targetSessionId) !== targetSocket) ? (() => { throw new Error('Image paste target connection changed'); })() : (targetSocket);
 })();
 };
 const send = (ws: BridgeTransportSocket, message: TerminalMuxTargetClientMessage) => {
@@ -893,11 +863,7 @@ try {
       totalChunks,
       readChunk: (chunkIndex) => {
 const offset = chunkIndex * FILE_TRANSFER_WIRE_CHUNK_BYTES;
-return (preloadedBytes) ? (() => {
-          return Promise.resolve(encodeBytesToBase64(preloadedBytes.subarray(offset, offset + FILE_TRANSFER_WIRE_CHUNK_BYTES)));
-        })() : (() => {
-return readFileChunkBase64(normalizedFile, offset, FILE_TRANSFER_WIRE_CHUNK_BYTES);
-})();
+return (preloadedBytes) ? (Promise.resolve(encodeBytesToBase64(preloadedBytes.subarray(offset, offset + FILE_TRANSFER_WIRE_CHUNK_BYTES)))) : (readFileChunkBase64(normalizedFile, offset, FILE_TRANSFER_WIRE_CHUNK_BYTES));
 },
       sendChunk: async (chunkIndex, dataBase64) => {
         ws = await readSocket();
@@ -921,11 +887,7 @@ return readFileChunkBase64(normalizedFile, offset, FILE_TRANSFER_WIRE_CHUNK_BYTE
         shouldResume: () => uploadAcks.getError() === null
           && Boolean(targetSocket && targetSocket.readyState === WebSocket.OPEN && options.readTargetSocket?.(targetSessionId) === targetSocket),
         getResumeChunkIndex: () => {
-return (uploadAcks.getError() !== null) ? (() => { return null; })() : (!targetSocket || targetSocket.readyState !== WebSocket.OPEN || options.readTargetSocket?.(targetSessionId) !== targetSocket) ? (() => {
-            return null;
-          })() : (() => {
-return uploadAcks.getAcknowledgedChunks();
-})();
+return (uploadAcks.getError() !== null) ? (null) : (!targetSocket || targetSocket.readyState !== WebSocket.OPEN || options.readTargetSocket?.(targetSessionId) !== targetSocket) ? (null) : (uploadAcks.getAcknowledgedChunks());
 },
         onResume: async () => {
           ws = await readSocket();
@@ -1008,9 +970,7 @@ return (await tryDirectHttpRemoteTransfer({
     mode: options.pasteTarget?.kind === 'downloads-reveal' ? 'downloads-reveal' : 'attach-file',
     file: options.file,
     pasteTarget: options.pasteTarget,
-  })) ? (() => {
-    return;
-  })() : (async () => {
+  })) ? undefined : (async () => {
 for (let __policyOnce9 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce9-- > 0;) {
     const attachmentUuid = typeof globalThis.crypto?.randomUUID === 'function'
       ? globalThis.crypto.randomUUID()

@@ -1,4 +1,3 @@
-// @policy-table
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 
 /**
@@ -39,13 +38,9 @@ export function enumerateHostCandidates(host: Host): ReconnectHostCandidate[] {
     isRelay: boolean,
   ) => {
 const trimmed = typeof bridgeHost === 'string' ? bridgeHost.trim() : '';
-return (!trimmed) ? (() => {
-      return;
-    })() : (() => {
+if ((!trimmed)) return undefined;
 const key = `${trimmed.toLowerCase()}:${port}`;
-return (seen.has(key)) ? (() => {
-      return;
-    })() : (() => {
+if ((seen.has(key))) return undefined;
 seen.add(key);
 out.push({
       candidateKey: key,
@@ -54,8 +49,7 @@ out.push({
       label,
       isRelay,
     });
-})();
-})();
+return undefined;
 };
 
   push(host.bridgeHost, 'bridge', false);
@@ -64,13 +58,13 @@ out.push({
   push(host.ipv6Host, 'ipv6', false);
 
   __policyT1: for (const candidate of host.relayEndpointCandidates || []) {
-    for (let __policyOnce1 = ('host' in candidate && candidate.host) ? 1 : 0; __policyOnce1-- > 0;) {
+    if (('host' in candidate && candidate.host)) {
       const relayPort = Number.isFinite(candidate.port)
         ? Math.max(1, Math.floor(candidate.port || port))
         : port;
       const liveCandidateHost = candidate.host!;
       const key = `${liveCandidateHost.toLowerCase()}:${relayPort}`;
-      for (let __policyOnce1 = (seen.has(key)) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((seen.has(key))) {
         continue __policyT1;
       }
       seen.add(key);
@@ -91,13 +85,10 @@ export function buildReconnectHostFallback(
   host: Host,
 ): { candidates: ReconnectHostCandidate[]; currentIndex: number } {
 const candidates = enumerateHostCandidates(host);
-return (candidates.length === 0) ? (() => {
-    return { candidates: [], currentIndex: -1 };
-  })() : (() => {
+if ((candidates.length === 0)) return { candidates: [], currentIndex: -1 };
 const currentKey = `${host.bridgeHost.trim().toLowerCase()}:${Math.max(1, Math.floor(host.bridgePort || DEFAULT_BRIDGE_PORT))}`;
 const idx = candidates.findIndex((c) => c.candidateKey === currentKey);
 return { candidates, currentIndex: idx === -1 ? 0 : idx };
-})();
 }
 
 export function pickNextReconnectCandidate(

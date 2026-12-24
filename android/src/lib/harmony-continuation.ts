@@ -1,4 +1,3 @@
-// @policy-table
 import type { AndroidWorkspaceState, WorkspaceContent } from './types';
 
 export type HarmonyContinuationRoute =
@@ -35,26 +34,20 @@ const VALID_ROUTES = new Set<HarmonyContinuationRoute>([
 ]);
 
 function sanitizeWorkspaceContent(content: WorkspaceContent | undefined): WorkspaceContent | undefined {
-return (!content || typeof content !== 'object') ? (() => { return undefined; })() : (content.kind === 'tui') ? (() => {
-return (typeof content.sessionId !== 'string' || !content.sessionId) ? (() => { return undefined; })() : (() => {
-return {
+return (!content || typeof content !== 'object') ? (undefined) : (content.kind === 'tui') ? ((typeof content.sessionId !== 'string' || !content.sessionId) ? (undefined) : ({
       kind: 'tui',
       sessionId: content.sessionId,
       ...(typeof content.connectionRef === 'string' && content.connectionRef
         ? { connectionRef: content.connectionRef }
         : {}),
-    };
-})();
-})() : (content.kind !== 'stream' && content.kind !== 'host-browser') ? (() => { return undefined; })() : (typeof content.connectionRef !== 'string' || !content.connectionRef) ? (() => { return undefined; })() : (typeof content.targetRef !== 'string' || !content.targetRef) ? (() => { return undefined; })() : (() => {
-return {
+    })) : (content.kind !== 'stream' && content.kind !== 'host-browser') ? (undefined) : (typeof content.connectionRef !== 'string' || !content.connectionRef) ? (undefined) : (typeof content.targetRef !== 'string' || !content.targetRef) ? (undefined) : ({
     kind: content.kind,
     connectionRef: content.connectionRef,
     targetRef: content.targetRef,
     ...(typeof content.title === 'string' ? { title: content.title } : {}),
     ...(typeof content.appBundleId === 'string' ? { appBundleId: content.appBundleId } : {}),
     ...(typeof content.ownerName === 'string' ? { ownerName: content.ownerName } : {}),
-  };
-})();
+  });
 }
 
 function sanitizeWorkspaceState(workspace: AndroidWorkspaceState): AndroidWorkspaceState {
@@ -109,48 +102,40 @@ export function buildHarmonyContinuationSnapshot(params: {
 
 /** Publish the current layout snapshot to the HarmonyOS UIAbility continuation proxy when present. */
 export function publishHarmonyContinuationSnapshot(snapshot: HarmonyContinuationSnapshot): void {
-return (typeof window === 'undefined') ? (() => { return; })() : (() => {
+if ((typeof window === 'undefined')) return undefined;
 const bridge = window.ZTermHarmonyContinuation;
-return (!bridge) ? (() => { return; })() : (() => {
+if ((!bridge)) return undefined;
 bridge.publishSnapshot(JSON.stringify(snapshot));
-})();
-})();
+return undefined;
 }
 
 /** Parse and validate an incoming HarmonyOS App Continuation JSON payload. */
 export function parseHarmonyContinuationSnapshot(raw: string): HarmonyContinuationSnapshot | null {
-return (typeof raw !== 'string' || !raw.trim()) ? (() => { return null; })() : (() => {
+if ((typeof raw !== 'string' || !raw.trim())) return null;
 let parsed: unknown;
 try {
     parsed = JSON.parse(raw);
   } catch {
     return null;
   }
-return (!parsed || typeof parsed !== 'object') ? (() => { return null; })() : (() => {
+if ((!parsed || typeof parsed !== 'object')) return null;
 const candidate = parsed as Record<string, unknown>;
-return (candidate.version !== 1) ? (() => { return null; })() : (typeof candidate.route !== 'string' || !VALID_ROUTES.has(candidate.route as HarmonyContinuationRoute)) ? (() => {
-    return null;
-  })() : (typeof candidate.workspaceId !== 'string' || !candidate.workspaceId) ? (() => { return null; })() : (!candidate.workspace || typeof candidate.workspace !== 'object') ? (() => { return null; })() : (() => {
+if ((candidate.version !== 1)) return null;
+if ((typeof candidate.route !== 'string' || !VALID_ROUTES.has(candidate.route as HarmonyContinuationRoute))) return null;
+if ((typeof candidate.workspaceId !== 'string' || !candidate.workspaceId)) return null;
+if ((!candidate.workspace || typeof candidate.workspace !== 'object')) return null;
 const workspace = sanitizeWorkspaceState(candidate.workspace as AndroidWorkspaceState);
-return (workspace.panes.length === 0 || !workspace.activePaneId) ? (() => { return null; })() : (() => {
-return {
+return (workspace.panes.length === 0 || !workspace.activePaneId) ? (null) : ({
     version: 1,
     route: candidate.route as HarmonyContinuationRoute,
     workspaceId: candidate.workspaceId,
     workspace,
-  };
-})();
-})();
-})();
-})();
+  });
 }
 
 /** Read and clear a pending HarmonyOS App Continuation snapshot if one was delivered to this ability. */
 export function consumeHarmonyContinuationSnapshot(): HarmonyContinuationSnapshot | null {
-return (typeof window === 'undefined') ? (() => { return null; })() : (() => {
+if ((typeof window === 'undefined')) return null;
 const bridge = window.ZTermHarmonyContinuation;
-return (!bridge) ? (() => { return null; })() : (() => {
-return parseHarmonyContinuationSnapshot(bridge.consumePending());
-})();
-})();
+return (!bridge) ? (null) : (parseHarmonyContinuationSnapshot(bridge.consumePending()));
 }

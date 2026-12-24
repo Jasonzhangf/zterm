@@ -1,4 +1,3 @@
-// @policy-table
 /// <reference path="./workspace-core-wasm.d.ts" />
 
 import { useRef, useState } from 'react';

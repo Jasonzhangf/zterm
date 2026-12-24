@@ -1,4 +1,3 @@
-// @policy-table
 import type { BridgeSettings } from './bridge-settings';
 import { setConnectionTaskRequired } from './connection-task';
 import type { ClientMessage, Host } from './types';
@@ -84,11 +83,9 @@ export const SOCKET_READY_STATE_LABEL_TABLE: Readonly<Record<number, string>> = 
 });
 
 function formatSocketReadyState(ws: BridgeTransportSocket | null) {
-return (!ws) ? (() => { return 'missing'; })() : (() => {
-return Object.prototype.hasOwnProperty.call(SOCKET_READY_STATE_LABEL_TABLE, ws.readyState)
+return (!ws) ? ('missing') : (Object.prototype.hasOwnProperty.call(SOCKET_READY_STATE_LABEL_TABLE, ws.readyState)
     ? SOCKET_READY_STATE_LABEL_TABLE[ws.readyState]!
-    : `unknown:${ws.readyState}`;
-})();
+    : `unknown:${ws.readyState}`);
 }
 
 function isConnectingOrOpenSocket(ws: BridgeTransportSocket | null | undefined): ws is BridgeTransportSocket {
@@ -112,11 +109,8 @@ export function createClientDaemonConnection(options: {
 const resource = readSessionResource(sessionId);
 const candidate = resource.terminalSocket
       || (resource.targetKey ? options.readTargetTerminalSocket?.(resource.targetKey) || null : null);
-return (candidate && candidate.readyState === WebSocket.OPEN) ? (() => {
-      return candidate;
-    })() : (() => {
+if ((candidate && candidate.readyState === WebSocket.OPEN)) return candidate;
 throw new Error(`${purpose} requires an open daemon connection (socket=${formatSocketReadyState(candidate)}, target=${resource.targetKey || 'missing'})`);
-})();
 };
 
   const readOpenSessionSocket = (sessionId: string, purpose: string) => {
@@ -129,15 +123,11 @@ const ws = channelState
           ? resource.terminalSocket
           : null
       : resource.socket;
-return (ws && ws.readyState === WebSocket.OPEN) ? (() => {
-return (resource.terminalSocket && resource.terminalSocket === ws && channelState !== 'open' && channelState !== 'opening') ? (() => {
-        throw new Error(`${purpose} requires an open terminal mux channel (socket=${formatSocketReadyState(ws)}, target=${resource.targetKey || 'missing'}, channel=${channelState || 'missing'})`);
-      })() : (() => {
+if ((ws && ws.readyState === WebSocket.OPEN)) {
+if ((resource.terminalSocket && resource.terminalSocket === ws && channelState !== 'open' && channelState !== 'opening')) throw new Error(`${purpose} requires an open terminal mux channel (socket=${formatSocketReadyState(ws)}, target=${resource.targetKey || 'missing'}, channel=${channelState || 'missing'})`);
 return ws;
-})();
-})() : (() => {
+}
 throw new Error(`${purpose} requires an open daemon connection (socket=${formatSocketReadyState(ws)}, target=${resource.targetKey || 'missing'}, channel=${channelState || 'missing'})`);
-})();
 };
 
   const sendSessionRaw = (sessionId: string, message: unknown) => {
@@ -155,12 +145,9 @@ const targetCandidate = isTargetLane
       : null;
 const ws = (targetCandidate && targetCandidate.readyState === WebSocket.OPEN ? targetCandidate : null)
       || readSessionSocket(sessionId);
-return (!ws || ws.readyState !== WebSocket.OPEN) ? (() => {
-      return false;
-    })() : (() => {
+if ((!ws || ws.readyState !== WebSocket.OPEN)) return false;
 options.sendSocketPayload(sessionId, ws, JSON.stringify(message));
 return true;
-})();
 };
 
   return {
@@ -176,22 +163,12 @@ return true;
       );
     },
     openSessionTargetTransport: (openOptions) => {
-return (!options.openSessionTargetTransport) ? (() => {
-        throw new Error('client.daemon_connection target transport opener is unavailable');
-      })() : (() => {
+if ((!options.openSessionTargetTransport)) throw new Error('client.daemon_connection target transport opener is unavailable');
 const currentTargetSocket = readSessionTargetSocket(openOptions.sessionId);
-return (isConnectingOrOpenSocket(currentTargetSocket)) ? (() => {
-        return currentTargetSocket;
-      })() : (() => {
+if ((isConnectingOrOpenSocket(currentTargetSocket))) return currentTargetSocket;
 const targetKey = readSessionResource(openOptions.sessionId).targetKey;
 const targetSocket = targetKey ? options.readTargetTerminalSocket?.(targetKey) || null : null;
-return (isConnectingOrOpenSocket(targetSocket)) ? (() => {
-        return targetSocket;
-      })() : (() => {
-return options.openSessionTargetTransport(openOptions);
-})();
-})();
-})();
+return (isConnectingOrOpenSocket(targetSocket)) ? (targetSocket) : (options.openSessionTargetTransport(openOptions));
 },
     sendSessionRaw,
     sendSessionMessage: sendSessionRaw as ClientDaemonConnection['sendSessionMessage'],
@@ -201,12 +178,9 @@ return options.openSessionTargetTransport(openOptions);
     },
     readTargetNetworkProbeError: () => targetNetworkProbeError,
     acknowledgeTargetNetworkProbeError: (failure) => {
-return (!targetNetworkProbeError || (failure && failure !== targetNetworkProbeError)) ? (() => {
-        return false;
-      })() : (() => {
+if ((!targetNetworkProbeError || (failure && failure !== targetNetworkProbeError))) return false;
 targetNetworkProbeError = null;
 return true;
-})();
 },
   };
 }

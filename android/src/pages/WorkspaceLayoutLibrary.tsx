@@ -87,12 +87,10 @@ export function WorkspaceLayoutLibrary({
 
   const relaySignedIn = Boolean(relayBaseUrl?.trim() && relayAccessToken?.trim());
   const createClient = useCallback(() => {
-return (!relayBaseUrl?.trim() || !relayAccessToken?.trim()) ? (() => { return null; })() : (() => {
-return new RelayLayoutSyncClient({
+return (!relayBaseUrl?.trim() || !relayAccessToken?.trim()) ? (null) : (new RelayLayoutSyncClient({
       relayBaseUrl: relayBaseUrl.trim(),
       accessToken: relayAccessToken.trim(),
-    });
-})();
+    }));
 }, [relayBaseUrl, relayAccessToken]);
 
   function run(action: () => void) {
@@ -108,7 +106,7 @@ return new RelayLayoutSyncClient({
 
   const refreshCloud = useCallback(async (quiet = false) => {
 const client = createClient();
-return (!client) ? (() => { return; })() : (async () => {
+return (!client) ? undefined : (async () => {
 setSyncBusy(true);
 try {
       const list = await client.listLayouts();
@@ -201,7 +199,7 @@ try {
 
   async function downloadCloud(cloudId: string, forceOverwrite = false) {
 const client = createClient();
-return (!client) ? (() => { return; })() : (async () => {
+return (!client) ? undefined : (async () => {
 setError('');
 setSyncStatusMessage('');
 setSyncConflict(null);
@@ -218,7 +216,7 @@ const matchedNameById = Object.entries(bindings).find(([, b]) => b.cloudId === c
 const existingName =
               (matchedNameById && loadWorkspaceLayout(matchedNameById) ? matchedNameById : undefined)
               ?? (loadWorkspaceLayout(cloud.name) ? cloud.name : undefined);
-return (!existingName) ? (() => { return null; })() : (() => {
+return (!existingName) ? (null) : (() => {
 const localLayout = loadWorkspaceLayout(existingName);
 let localHash: string | undefined;
 ((localLayout) ? (() => {
@@ -264,7 +262,7 @@ return { existingName, localHash, binding: bindings[existingName] };
   async function renameCloud(cloud: SyncedWindowGroup, nextName: string) {
 const client = createClient();
 const trimmed = nextName.trim();
-return (!client || !trimmed) ? (() => { return; })() : (async () => {
+return (!client || !trimmed) ? undefined : (async () => {
 setError('');
 setSyncBusy(true);
 try {
@@ -300,7 +298,7 @@ try {
 
   async function removeCloud(cloud: SyncedWindowGroup) {
 const client = createClient();
-return (!client) ? (() => { return; })() : (async () => {
+return (!client) ? undefined : (async () => {
 setError('');
 setSyncBusy(true);
 try {
@@ -331,7 +329,7 @@ try {
     </div> : <>
       <form onSubmit={event => {
 event.preventDefault();
-return (disabled) ? (() => { return; })() : (() => {
+return (disabled) ? undefined : (() => {
 run(() => {
           const key = name.trim();
           const exists = listWorkspaceLayouts().includes(key);
@@ -571,17 +569,15 @@ export function WorkspaceHomeCloudLayouts({
 
   const relaySignedIn = Boolean(relayBaseUrl?.trim() && relayAccessToken?.trim());
   const createClient = useCallback(() => {
-return (!relayBaseUrl?.trim() || !relayAccessToken?.trim()) ? (() => { return null; })() : (() => {
-return new RelayLayoutSyncClient({
+return (!relayBaseUrl?.trim() || !relayAccessToken?.trim()) ? (null) : (new RelayLayoutSyncClient({
       relayBaseUrl: relayBaseUrl.trim(),
       accessToken: relayAccessToken.trim(),
-    });
-})();
+    }));
 }, [relayBaseUrl, relayAccessToken]);
 
   const refreshCloud = useCallback(async () => {
 const client = createClient();
-return (!client) ? (() => { return; })() : (async () => {
+return (!client) ? undefined : (async () => {
 setLoading(true);
 setError('');
 try {
@@ -612,7 +608,7 @@ try {
 
   const applyCloud = async (cloud: SyncedWindowGroup) => {
 const client = createClient();
-return (!client || applyingId) ? (() => { return; })() : (async () => {
+return (!client || applyingId) ? undefined : (async () => {
 setApplyingId(cloud.id);
 setError('');
 try {

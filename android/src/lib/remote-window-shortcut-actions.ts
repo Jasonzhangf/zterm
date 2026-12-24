@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * 远程窗口串流（RemoteWindow）专属快捷键目录与 GUI 组合键编码（client.input_runtime）。
  * 与 TUI 终端的 VT sequence 快捷键（terminal-shortcut-actions.ts）完全独立。
@@ -127,13 +126,7 @@ const CHAR_CODE_MAP: Record<string, string> = {
 };
 
 export function inferRemoteWindowKeyCode(key: string): string {
-return (/^[a-z]$/i.test(key)) ? (() => {
-    return `Key${key.toUpperCase()}`;
-  })() : (/^[0-9]$/.test(key)) ? (() => {
-    return `Digit${key}`;
-  })() : (() => {
-return CHAR_CODE_MAP[key] || '';
-})();
+return (/^[a-z]$/i.test(key)) ? (`Key${key.toUpperCase()}`) : (/^[0-9]$/.test(key)) ? (`Digit${key}`) : (CHAR_CODE_MAP[key] || '');
 }
 
 export function createDefaultRemoteWindowShortcutActions(): RemoteWindowShortcutAction[] {
@@ -165,13 +158,11 @@ export function moveRemoteWindowShortcutAction(
   toIndex: number,
 ): RemoteWindowShortcutAction[] {
 const sorted = sortRemoteWindowShortcutActions(actions);
-return (fromIndex < 0
+if ((fromIndex < 0
     || toIndex < 0
     || fromIndex >= sorted.length
     || toIndex >= sorted.length
-    || fromIndex === toIndex) ? (() => {
-    return sorted;
-  })() : (() => {
+    || fromIndex === toIndex)) return sorted;
 const reordered = sorted.slice();
 const [moved] = reordered.splice(fromIndex, 1);
 reordered.splice(toIndex, 0, moved);
@@ -179,26 +170,22 @@ return reordered.map((action, index) => ({
     ...action,
     order: index,
   }));
-})();
 }
 
 function isValidKeySpec(input: unknown): input is RemoteWindowShortcutKeySpec {
-return (!input || typeof input !== 'object') ? (() => { return false; })() : (() => {
+if ((!input || typeof input !== 'object')) return false;
 const candidate = input as Partial<RemoteWindowShortcutKeySpec>;
 return typeof candidate.key === 'string'
     && candidate.key.length > 0
     && typeof candidate.code === 'string';
-})();
 }
 
 export function normalizeRemoteWindowShortcutActions(
   input: unknown,
 ): RemoteWindowShortcutAction[] {
-return (!Array.isArray(input)) ? (() => {
-    return createDefaultRemoteWindowShortcutActions();
-  })() : (() => {
+if ((!Array.isArray(input))) return createDefaultRemoteWindowShortcutActions();
 const filtered = input.filter((item): item is RemoteWindowShortcutAction => {
-return (!item || typeof item !== 'object') ? (() => { return false; })() : (() => {
+if ((!item || typeof item !== 'object')) return false;
 const candidate = item as Partial<RemoteWindowShortcutAction>;
 const hasKeyInput = isValidKeySpec(candidate.keyInput);
 const hasSequence = typeof candidate.sequence === 'string' && candidate.sequence.length > 0;
@@ -209,36 +196,26 @@ return (
       && typeof candidate.order === 'number'
       && (hasKeyInput || hasSequence)
     );
-})();
 });
-return (filtered.length === 0) ? (() => {
-    return createDefaultRemoteWindowShortcutActions();
-  })() : (() => {
+if ((filtered.length === 0)) return createDefaultRemoteWindowShortcutActions();
 const withoutRetired = filtered.filter((a) => !RETIRED_BUILT_IN_REMOTE_WINDOW_PHRASE_IDS.has(a.id));
-return (withoutRetired.length === 0) ? (() => {
-    return createDefaultRemoteWindowShortcutActions();
-  })() : (() => {
+if ((withoutRetired.length === 0)) return createDefaultRemoteWindowShortcutActions();
 const existingIds = new Set(withoutRetired.map((a) => a.id));
 const merged = withoutRetired.map((a) =>
     a.id === 'rw-preset-continue' && a.label === '继续' ? { ...a, label: '继续执行' } : a,
   );
 for (const preset of BUILT_IN_REMOTE_WINDOW_SHORTCUTS) {
-    ((preset.sequence && !existingIds.has(preset.id)) ? (() => {
-      merged.push({ ...preset, order: merged.length });
-    })() : undefined);
+        if ((preset.sequence && !existingIds.has(preset.id))) merged.push({ ...preset, order: merged.length });
   }
 return sortRemoteWindowShortcutActions(merged);
-})();
-})();
-})();
 }
 
 export function formatRemoteWindowKeySpecLabel(spec: RemoteWindowShortcutKeySpec): string {
   const parts: string[] = [];
-  ((spec.ctrlKey) ? (() => { parts.push('Ctrl'); })() : undefined);
-  ((spec.altKey) ? (() => { parts.push('Option'); })() : undefined);
-  ((spec.metaKey) ? (() => { parts.push('⌘'); })() : undefined);
-  ((spec.shiftKey) ? (() => { parts.push('Shift'); })() : undefined);
+    if ((spec.ctrlKey)) parts.push('Ctrl');
+    if ((spec.altKey)) parts.push('Option');
+    if ((spec.metaKey)) parts.push('⌘');
+    if ((spec.shiftKey)) parts.push('Shift');
   const keyLabel = spec.key === ' '
     ? 'Space'
     : spec.key.length === 1 && /^[a-z]$/i.test(spec.key)
@@ -254,40 +231,39 @@ export function buildRemoteWindowShortcutFromTokens(tokens: RemoteWindowShortcut
   preview: string;
   error: string;
 } {
-return (tokens.length === 0) ? (() => {
-    return { preview: '', error: '' };
-  })() : (() => {
+if ((tokens.length === 0)) return { preview: '', error: '' };
 const modifiers = tokens.filter((t) => t.kind === 'modifier');
 const nonModifiers = tokens.filter((t) => t.kind !== 'modifier');
-return (nonModifiers.length === 0) ? (() => {
-    return {
+if ((nonModifiers.length === 0)) {
+return {
       preview: modifiers.map((m) => m.label).join(' + '),
       error: '请再选择一个主按键或输入单个字符',
     };
-  })() : (modifiers.length > 0) ? (() => {
-return (nonModifiers.length > 1) ? (() => {
-      return {
+}
+if ((modifiers.length > 0)) {
+if ((nonModifiers.length > 1)) {
+return {
         preview: tokens.map((t) => t.label).join(' + '),
         error: '组合键只能搭配一个主按键',
       };
-    })() : (() => {
+}
 const target = nonModifiers[0];
-return (target.kind === 'text') ? (() => {
+if ((target.kind === 'text')) {
 const text = target.sequence || target.label;
-return (Array.from(text).length !== 1) ? (() => {
-        return {
+if ((Array.from(text).length !== 1)) {
+return {
           preview: tokens.map((t) => t.label).join(' + '),
           error: '修饰键只能搭配单个字符或功能键',
         };
-      })() : (() => {
+}
 const key = text.length === 1 && /^[a-z]$/i.test(text) ? text.toLowerCase() : text;
 const code = inferRemoteWindowKeyCode(key);
-return (!code) ? (() => {
-        return {
+if ((!code)) {
+return {
           preview: tokens.map((t) => t.label).join(' + '),
           error: `暂不支持将 "${text}" 作为组合键主按键`,
         };
-      })() : (() => {
+}
 const keyInput: RemoteWindowShortcutKeySpec = {
         key,
         code,
@@ -301,9 +277,7 @@ return {
         preview: formatRemoteWindowKeySpecLabel(keyInput),
         error: '',
       };
-})();
-})();
-})() : (() => {
+}
 const keyInput: RemoteWindowShortcutKeySpec = {
       key: target.key || target.label,
       code: target.code || inferRemoteWindowKeyCode(target.key || target.label),
@@ -317,65 +291,53 @@ return {
       preview: formatRemoteWindowKeySpecLabel(keyInput),
       error: '',
     };
-})();
-})();
-})() : (nonModifiers.length === 1 && nonModifiers[0].kind === 'key') ? (() => {
-    const target = nonModifiers[0];
-    const keyInput: RemoteWindowShortcutKeySpec = {
-      key: target.key || target.label,
-      code: target.code || inferRemoteWindowKeyCode(target.key || target.label),
-    };
-    return {
-      keyInput,
-      preview: formatRemoteWindowKeySpecLabel(keyInput),
-      error: '',
-    };
-  })() : (() => {
+}
+if ((nonModifiers.length === 1 && nonModifiers[0].kind === 'key')) {
+const target = nonModifiers[0];
+const keyInput: RemoteWindowShortcutKeySpec = {
+  key: target.key || target.label,
+  code: target.code || inferRemoteWindowKeyCode(target.key || target.label),
+};
+return {
+  keyInput,
+  preview: formatRemoteWindowKeySpecLabel(keyInput),
+  error: '',
+};
+}
 const sequence = nonModifiers.map((t) => t.sequence || t.key || t.label).join('');
 return {
     sequence,
     preview: sequence.replace(/\r/g, '↵').replace(/\n/g, '⏎'),
     error: '',
   };
-})();
-})();
 }
 
 export function buildTokensFromRemoteWindowShortcutAction(
   action: RemoteWindowShortcutAction,
 ): RemoteWindowShortcutToken[] {
-return (action.keyInput) ? (() => {
-    const tokens: RemoteWindowShortcutToken[] = [];
-    ((action.keyInput.metaKey) ? (() => { tokens.push({ label: 'Command', kind: 'modifier', modifier: 'metaKey' }); })() : undefined);
-    ((action.keyInput.altKey) ? (() => { tokens.push({ label: 'Option', kind: 'modifier', modifier: 'altKey' }); })() : undefined);
-    ((action.keyInput.ctrlKey) ? (() => { tokens.push({ label: 'Ctrl', kind: 'modifier', modifier: 'ctrlKey' }); })() : undefined);
-    ((action.keyInput.shiftKey) ? (() => { tokens.push({ label: 'Shift', kind: 'modifier', modifier: 'shiftKey' }); })() : undefined);
-    const matchedKey = REMOTE_WINDOW_KEYBOARD_TOKENS.find(
-      (t) => t.kind === 'key' && t.key === action.keyInput?.key && t.code === action.keyInput?.code,
-    );
-    ((matchedKey) ? (() => {
-      tokens.push(matchedKey);
-    })() : (() => {
-      tokens.push({
-        label: action.keyInput.key.toUpperCase(),
-        kind: 'text',
-        sequence: action.keyInput.key,
-      });
-    })());
-    return tokens;
-  })() : (action.sequence) ? (() => {
-    return [{ label: action.label || action.sequence, kind: 'text', sequence: action.sequence }];
-  })() : (() => {
+if ((action.keyInput)) {
+const tokens: RemoteWindowShortcutToken[] = [];
+if ((action.keyInput.metaKey)) tokens.push({ label: 'Command', kind: 'modifier', modifier: 'metaKey' });
+if ((action.keyInput.altKey)) tokens.push({ label: 'Option', kind: 'modifier', modifier: 'altKey' });
+if ((action.keyInput.ctrlKey)) tokens.push({ label: 'Ctrl', kind: 'modifier', modifier: 'ctrlKey' });
+if ((action.keyInput.shiftKey)) tokens.push({ label: 'Shift', kind: 'modifier', modifier: 'shiftKey' });
+const matchedKey = REMOTE_WINDOW_KEYBOARD_TOKENS.find(
+  (t) => t.kind === 'key' && t.key === action.keyInput?.key && t.code === action.keyInput?.code,
+);
+if ((matchedKey)) tokens.push(matchedKey);
+else {
+  tokens.push({
+    label: action.keyInput.key.toUpperCase(),
+    kind: 'text',
+    sequence: action.keyInput.key,
+  });
+}
+return tokens;
+}
+if ((action.sequence)) return [{ label: action.label || action.sequence, kind: 'text', sequence: action.sequence }];
 return [];
-})();
 }
 
 export function formatRemoteWindowShortcutSubtitle(action: RemoteWindowShortcutAction): string {
-return (action.keyInput) ? (() => {
-    return formatRemoteWindowKeySpecLabel(action.keyInput);
-  })() : (action.sequence) ? (() => {
-    return `文本：${action.sequence.replace(/\r/g, '↵').replace(/\n/g, '⏎')}`;
-  })() : (() => {
-return '';
-})();
+return (action.keyInput) ? (formatRemoteWindowKeySpecLabel(action.keyInput)) : (action.sequence) ? (`文本：${action.sequence.replace(/\r/g, '↵').replace(/\n/g, '⏎')}`) : ('');
 }

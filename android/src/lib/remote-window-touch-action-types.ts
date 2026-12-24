@@ -1,4 +1,3 @@
-// @policy-table
 import type {
   RemoteWindowInputEventPayload,
   RemoteWindowStreamRect,
@@ -319,15 +318,11 @@ function clampNumber(value: number, min: number, max: number) {
 }
 
 export function resolveRemoteWindowTouchScrollFractionRuntime(fraction?: number) {
-return (typeof fraction !== 'number' || !Number.isFinite(fraction)) ? (() => {
-    return REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION;
-  })() : (() => {
-return clampNumber(
+return (typeof fraction !== 'number' || !Number.isFinite(fraction)) ? (REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION) : (clampNumber(
     fraction,
     REMOTE_WINDOW_TOUCH_SCROLL_MIN_FRACTION,
     REMOTE_WINDOW_TOUCH_SCROLL_MAX_FRACTION,
-  );
-})();
+  ));
 }
 
 export function resolveRemoteWindowTouchScrollDeltaRuntime(
@@ -335,18 +330,15 @@ export function resolveRemoteWindowTouchScrollDeltaRuntime(
   visibleSizePx: number,
   tuning: RemoteWindowTouchGestureTuning = {},
 ) {
-return (!Number.isFinite(sourceDelta)
+if ((!Number.isFinite(sourceDelta)
     || sourceDelta === 0
     || !Number.isFinite(visibleSizePx)
-    || visibleSizePx <= 0) ? (() => {
-    return 0;
-  })() : (() => {
+    || visibleSizePx <= 0)) return 0;
 const direction = tuning.inverted ? -1 : 1;
 return Math.sign(sourceDelta)
     * visibleSizePx
     * resolveRemoteWindowTouchScrollFractionRuntime(tuning.fraction)
     * direction;
-})();
 }
 
 export function resolveRemoteWindowTouchWheelDeltaRuntime(
@@ -355,19 +347,16 @@ export function resolveRemoteWindowTouchWheelDeltaRuntime(
   visibleSizePx: number,
   tuning: RemoteWindowTouchGestureTuning = {},
 ) {
-return (!Number.isFinite(sourceDelta)
+if ((!Number.isFinite(sourceDelta)
     || sourceDelta === 0
     || !Number.isFinite(surfaceSizePx)
     || surfaceSizePx <= 0
     || !Number.isFinite(visibleSizePx)
-    || visibleSizePx <= 0) ? (() => {
-    return 0;
-  })() : (() => {
+    || visibleSizePx <= 0)) return 0;
 const direction = tuning.inverted ? -1 : 1;
 const maxDelta = visibleSizePx * resolveRemoteWindowTouchScrollFractionRuntime(tuning.fraction);
 const proportionalDelta = (sourceDelta / surfaceSizePx) * visibleSizePx * direction;
 return clampNumber(proportionalDelta, -maxDelta, maxDelta);
-})();
 }
 
 export function emptyResult(
@@ -407,15 +396,7 @@ export function withLocalEffect(
 }
 
 export function mapMouseButton(button: number): 'left' | 'middle' | 'right' | 'none' {
-return (button === 0) ? (() => {
-    return 'left' as const;
-  })() : (button === 1) ? (() => {
-    return 'middle' as const;
-  })() : (button === 2) ? (() => {
-    return 'right' as const;
-  })() : (() => {
-return 'none' as const;
-})();
+return (button === 0) ? ('left' as const) : (button === 1) ? ('middle' as const) : (button === 2) ? ('right' as const) : ('none' as const);
 }
 
 export function createRemoteWindowTouchPointerState(): RemoteWindowTouchPointerState {
@@ -428,7 +409,7 @@ export function resolveRemoteWindowTouchSurfacePointRuntime(
   clientY: number,
 ): RemoteWindowTouchSurfacePoint | null {
 const { surfaceRect, contentRect, sourceRect } = geometry;
-return (!Number.isFinite(surfaceRect.left)
+if ((!Number.isFinite(surfaceRect.left)
     || !Number.isFinite(surfaceRect.top)
     || !Number.isFinite(surfaceRect.width)
     || !Number.isFinite(surfaceRect.height)
@@ -445,14 +426,10 @@ return (!Number.isFinite(surfaceRect.left)
     || contentRect.width <= 0
     || contentRect.height <= 0
     || sourceRect.width <= 0
-    || sourceRect.height <= 0) ? (() => {
-    return null;
-  })() : (() => {
+    || sourceRect.height <= 0)) return null;
 const localNormX = (clientX - surfaceRect.left - contentRect.left) / Math.max(1, contentRect.width);
 const localNormY = (clientY - surfaceRect.top - contentRect.top) / Math.max(1, contentRect.height);
-return (localNormX < 0 || localNormX > 1 || localNormY < 0 || localNormY > 1) ? (() => {
-    return null;
-  })() : (() => {
+if ((localNormX < 0 || localNormX > 1 || localNormY < 0 || localNormY > 1)) return null;
 const crop = geometry.atlasNormCrop;
 const normalizedX = crop ? Math.max(0, Math.min(1, crop.nx + localNormX * crop.nw)) : localNormX;
 const normalizedY = crop ? Math.max(0, Math.min(1, crop.ny + localNormY * crop.nh)) : localNormY;
@@ -462,8 +439,6 @@ return {
     normalizedX,
     normalizedY,
   };
-})();
-})();
 }
 
 
@@ -498,7 +473,5 @@ export function isMultiFingerPairGestureState(
 }
 
 export function isPanLikeTouchMode(mode: string | null | undefined): boolean {
-return (!mode) ? (() => { return false; })() : (() => {
-return Boolean(TOUCH_GESTURE_MODE_TRAITS_TABLE[mode]?.isPanLike);
-})();
+return (!mode) ? (false) : (Boolean(TOUCH_GESTURE_MODE_TRAITS_TABLE[mode]?.isPanLike));
 }

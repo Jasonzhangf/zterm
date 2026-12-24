@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
@@ -50,22 +49,21 @@ export function RemoteWindowAppSwitchPanel({
   onChangeHostOrTarget,
   onCloseStream,
 }: RemoteWindowLockedAppSwitchProps) {
-return (!visible) ? (() => { return null; })() : (!currentTarget) ? (() => { throw new Error("Remote window target-locked app switch requires a current target"); })() : (() => {
-return (
-    <RemoteWindowAppSwitch
+if ((!visible)) return null;
+if ((!currentTarget)) throw new Error("Remote window target-locked app switch requires a current target");
+return <RemoteWindowAppSwitch
       targets={targets}
       activeTargetId={currentTarget.streamTargetId}
       catalogSyncError={catalogSyncError}
       onSelectTarget={(target) => {
         onDismiss();
-        ((siblings?.some((item) => item.streamTargetId === target.streamTargetId)) ? (() => { onSwitchFocus(target); })() : (() => { onSelectTarget(target); })());
+                if ((siblings?.some((item) => item.streamTargetId === target.streamTargetId))) onSwitchFocus(target);
+        else onSelectTarget(target);
       }}
       onDismiss={onDismiss}
       onChangeHostOrTarget={onChangeHostOrTarget}
       onCloseStream={onCloseStream}
-    />
-  );
-})();
+    />;
 }
 
 export function RemoteWindowAppSwitch({
@@ -84,10 +82,10 @@ export function RemoteWindowAppSwitch({
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
   const clearLongPress = useCallback(() => {
-    ((longPressTimerRef.current !== null) ? (() => {
+        if ((longPressTimerRef.current !== null)) {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
-    })() : undefined);
+    }
   }, []);
   useEffect(() => clearLongPress, [clearLongPress]);
 
@@ -101,7 +99,7 @@ export function RemoteWindowAppSwitch({
 
   const appGroups = sortRemoteWindowAppGroupsByFavorite(buildRemoteWindowAppTargetGroups(targets), favorites);
   const activeGroup = appGroups.findIndex((group) => group.targets.some((target) => target.streamTargetId === activeTargetId));
-  ((activeGroup > 0) ? (() => { appGroups.unshift(...appGroups.splice(activeGroup, 1)); })() : undefined);
+    if ((activeGroup > 0)) appGroups.unshift(...appGroups.splice(activeGroup, 1));
   const itermTargets = targets.filter((target) => target.videoTarget.kind === 'iterm2-pane');
   const renderTarget = (target: RemoteWindowStreamTargetManifest, favoriteKey?: string) => {
     const active = target.streamTargetId === activeTargetId;
@@ -113,7 +111,7 @@ export function RemoteWindowAppSwitch({
         data-testid={`remote-window-active-app-${'switch'}-target-${target.streamTargetId}`}
         aria-current={active ? 'true' : undefined}
         onPointerDown={() => {
-return (!favoriteKey) ? (() => { return; })() : (() => {
+if ((!favoriteKey)) return undefined;
 longPressTriggeredRef.current = false;
 clearLongPress();
 longPressTimerRef.current = window.setTimeout(() => {
@@ -122,24 +120,25 @@ longPressTimerRef.current = window.setTimeout(() => {
             setMenuGroupKey(favoriteKey);
             setRenamingKey(null);
           }, 450);
-})();
+return undefined;
 }}
         onPointerUp={clearLongPress}
         onPointerCancel={clearLongPress}
         onContextMenu={(event) => {
-return (!favoriteKey) ? (() => { return; })() : (() => {
+if ((!favoriteKey)) return undefined;
 event.preventDefault();
 setMenuGroupKey(favoriteKey);
 setRenamingKey(null);
-})();
+return undefined;
 }}
         onClick={() => {
-return (longPressTriggeredRef.current) ? (() => {
-            longPressTriggeredRef.current = false;
-            return;
-          })() : (() => {
-((active) ? (() => { onDismiss(); })() : (() => { onSelectTarget(target); })());
-})();
+if ((longPressTriggeredRef.current)) {
+longPressTriggeredRef.current = false;
+return;
+}
+if ((active)) onDismiss();
+else onSelectTarget(target);
+return undefined;
 }}
         style={active ? styles.appSwitchTargetRowActive : styles.appSwitchTargetRow}
       >

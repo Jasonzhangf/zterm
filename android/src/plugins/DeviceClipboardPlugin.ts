@@ -1,4 +1,3 @@
-// @policy-table
 import { Capacitor, registerPlugin } from "@capacitor/core";
 
 let localClipboardWriteRecorder: ((text: string) => void) | null = null;
@@ -31,16 +30,17 @@ export function isNativeClipboardSupported() {
 export const DeviceClipboardPlugin: DeviceClipboardPlugin = {
   async readText() {
 const bridge = harmonyClipboard();
-return (!bridge) ? (() => { return DeviceClipboardNative.readText(); })() : (async () => {
+return (!bridge) ? (DeviceClipboardNative.readText()) : (async () => {
 const value = await bridge.readText();
-return (typeof value !== "string") ? (() => { throw new Error("读取鸿蒙剪贴板失败"); })() : (async () => {
+if ((typeof value !== "string")) throw new Error("读取鸿蒙剪贴板失败");
+return (async () => {
 return { value };
 })();
 })();
 },
   async writeText(options) {
     const bridge = harmonyClipboard();
-    for (const __policyCond1 of [(!bridge)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
+    for (const __policyCond1 of [(!bridge)]) { if (__policyCond1) {
       await DeviceClipboardNative.writeText(options);
     } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
       await bridge!.writeText(options.value);

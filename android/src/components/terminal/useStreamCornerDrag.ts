@@ -1,4 +1,3 @@
-// @policy-table
 import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type TouchEvent } from 'react';
 import { useSharedDraggableDrag } from './draggable-bubble-shared';
 
@@ -14,7 +13,7 @@ export function useStreamCornerDrag(edge: 'top' | 'bottom', expanded: boolean) {
     getRect: () => {
 const trigger = node.current;
 const host = trigger?.closest<HTMLElement>('[data-workspace-controls], [data-testid="remote-window-locked-overlay"]');
-return (!trigger || !host || expanded) ? (() => { return null; })() : (() => {
+if ((!trigger || !host || expanded)) return null;
 const box = host.getBoundingClientRect();
 const rect = trigger.getBoundingClientRect();
 const home = rect.top - offset;
@@ -24,7 +23,6 @@ range.current = edge === 'top'
         ? { home, min: home, max: Math.max(home, middle - rect.height - 2) }
         : { home, min: Math.min(home, middle + 2), max: home };
 return rect;
-})();
 },
     clampPosition: (_, y) => {
       const { home, min, max } = range.current;
@@ -36,21 +34,19 @@ return rect;
   });
   const moved = offset !== 0;
   useLayoutEffect(() => {
-return (!moved) ? (() => { return; })() : (() => {
+if ((!moved)) return undefined;
 const host = viewport.current;
-return (!host || expanded) ? (() => {
-      setOffset(0);
-      return;
-    })() : (() => {
+if ((!host || expanded)) {
+setOffset(0);
+return;
+}
 const { width, height } = host.getBoundingClientRect();
 const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
       const next = host.getBoundingClientRect();
-      ((width !== next.width || height !== next.height) ? (() => { setOffset(0); })() : undefined);
+            if ((width !== next.width || height !== next.height)) setOffset(0);
     });
 observer?.observe(host);
 return () => observer?.disconnect();
-})();
-})();
 }, [expanded, moved]);
   return {
     style: { touchAction: 'none', translate: offset && !expanded ? `0 ${offset}px` : undefined },
@@ -69,11 +65,11 @@ return () => observer?.disconnect();
         drag.onTouchStart(event);
       },
       onClickCapture(event: MouseEvent<HTMLElement>) {
-return (!suppress.current) ? (() => { return; })() : (() => {
+if ((!suppress.current)) return undefined;
 suppress.current = false;
 event.preventDefault();
 event.stopPropagation();
-})();
+return undefined;
 },
     },
   };

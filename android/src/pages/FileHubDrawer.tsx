@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_FILE_HUB_TTL_MS,
@@ -72,41 +71,36 @@ export function createFileHubTransportPort(deps: CreateFileHubTransportPortDeps)
   return {
     prepareHostSession: async (host: Host): Promise<string> => {
 const existingId = deps.findConnectedSessionId(host);
-return (existingId) ? (() => {
-        return existingId;
-      })() : (() => {
+if ((existingId)) return existingId;
 const sid = deps.prepareHost(host);
-return (!sid) ? (() => {
-        throw new Error(`无法创建 ${host.name} 会话`);
-      })() : (deps.getSessionState(sid)?.state === 'connected') ? (() => {
-        return sid;
-      })() : (() => {
+if ((!sid)) throw new Error(`无法创建 ${host.name} 会话`);
+if ((deps.getSessionState(sid)?.state === 'connected')) return sid;
 return new Promise<string>((resolvePromise, rejectPromise) => {
         let settled = false;
         const done = (ok: boolean, msg?: string) => {
-return (settled) ? (() => { return; })() : (() => {
+if ((settled)) return undefined;
 settled = true;
 clearTimeout(timer);
 clearInterval(poller);
 unsub();
-((ok) ? (() => { resolvePromise(sid); })() : (() => { rejectPromise(new Error(msg || `连接 ${host.name} 超时`)); })());
-})();
+if ((ok)) resolvePromise(sid);
+else rejectPromise(new Error(msg || `连接 ${host.name} 超时`));
+return undefined;
 };
         const check = () => {
           const s = deps.getSessionState(sid);
-          ((s?.state === 'connected') ? (() => { done(true); })() : (() => { ((s?.state === 'error' || s?.state === 'closed') ? (() => {
-            done(false, s.lastError || `连接 ${host.name} 失败`);
-          })() : undefined); })());
+                    if ((s?.state === 'connected')) done(true);
+          else {
+                        if ((s?.state === 'error' || s?.state === 'closed')) done(false, s.lastError || `连接 ${host.name} 失败`);
+          }
         };
         const unsub = deps.subscribeSessionStatus((payload) => {
-          ((payload.sessionId === sid) ? (() => { check(); })() : undefined);
+                    if ((payload.sessionId === sid)) check();
         });
         const poller = setInterval(check, 150);
         const timer = setTimeout(() => done(false, `连接 ${host.name} 超时`), 12_000);
         check();
       });
-})();
-})();
 },
     sendMessage: (sessionId, msg) => {
       try {
@@ -142,9 +136,7 @@ interface StagedHubFile {
 }
 
 function formatBytes(bytes: number): string {
-return (!Number.isFinite(bytes) || bytes < 1024) ? (() => { return `${bytes} B`; })() : (bytes < 1024 * 1024) ? (() => { return `${(bytes / 1024).toFixed(1)} KB`; })() : (bytes < 1024 * 1024 * 1024) ? (() => { return `${(bytes / (1024 * 1024)).toFixed(1)} MB`; })() : (() => {
-return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-})();
+return (!Number.isFinite(bytes) || bytes < 1024) ? (`${bytes} B`) : (bytes < 1024 * 1024) ? (`${(bytes / 1024).toFixed(1)} KB`) : (bytes < 1024 * 1024 * 1024) ? (`${(bytes / (1024 * 1024)).toFixed(1)} MB`) : (`${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`);
 }
 
 function isT2sHost(host: Host): boolean {
@@ -230,21 +222,17 @@ function resolveDirectHttpDownloadTarget(
   remotePath: string,
 ): { url: string; token?: string } | null {
 const port = Number(host.bridgePort);
-return (!Number.isInteger(port) || port <= 0 || port > 65535) ? (() => { return null; })() : (() => {
+if ((!Number.isInteger(port) || port <= 0 || port > 65535)) return null;
 const candidateHost = [host.bridgeHost, host.tailscaleHost, host.ipv4Host]
     .find((candidate): candidate is string => typeof candidate === 'string' && isDirectDownloadHost(candidate));
-return (!candidateHost) ? (() => { return null; })() : (() => {
+if ((!candidateHost)) return null;
 const cleanHost = candidateHost.trim();
 const formattedHost = cleanHost.includes(':') && !cleanHost.startsWith('[') ? `[${cleanHost}]` : cleanHost;
 const url = new URL('/api/v1/files/download', `http://${formattedHost}:${port}`);
 url.searchParams.set('path', remotePath);
 const token = host.authToken?.trim() || undefined;
-((token) ? (() => {
-    url.searchParams.set('token', token);
-  })() : undefined);
+if ((token)) url.searchParams.set('token', token);
 return { url: url.toString(), token };
-})();
-})();
 }
 
 async function downloadRemoteBytesViaTransport(
@@ -276,28 +264,28 @@ async function downloadRemoteBytesViaTransport(
     unsub = transport.subscribeFileTransferMessages((msg) => {
 const msgType = typeof msg.type === 'string' ? msg.type : '';
 const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
-return (payload.requestId !== requestId) ? (() => { return; })() : (msgType === 'file-download-chunk') ? (() => {
-        const chunkIndex = typeof payload.chunkIndex === 'number' ? payload.chunkIndex : chunks.size;
-        const dataBase64 = typeof payload.dataBase64 === 'string' ? payload.dataBase64 : '';
-        chunks.set(chunkIndex, dataBase64 ? base64ToUint8(dataBase64) : new Uint8Array(0));
-        return;
-      })() : (msgType === 'file-download-complete') ? (() => {
-        const orderedKeys = [...chunks.keys()].sort((a, b) => a - b);
-        const total = orderedKeys.reduce((sum, idx) => sum + (chunks.get(idx)?.length ?? 0), 0);
-        const merged = new Uint8Array(total);
-        let offset = 0;
-        for (const idx of orderedKeys) {
-          const part = chunks.get(idx)!;
-          merged.set(part, offset);
-          offset += part.length;
-        }
-        finishOk(merged);
-        return;
-      })() : (() => {
-((msgType === 'file-download-error') ? (() => {
-        finishErr(String(payload.error ?? payload.message ?? '拉取文件失败'));
-      })() : undefined);
-})();
+if ((payload.requestId !== requestId)) return undefined;
+if ((msgType === 'file-download-chunk')) {
+const chunkIndex = typeof payload.chunkIndex === 'number' ? payload.chunkIndex : chunks.size;
+const dataBase64 = typeof payload.dataBase64 === 'string' ? payload.dataBase64 : '';
+chunks.set(chunkIndex, dataBase64 ? base64ToUint8(dataBase64) : new Uint8Array(0));
+return;
+}
+if ((msgType === 'file-download-complete')) {
+const orderedKeys = [...chunks.keys()].sort((a, b) => a - b);
+const total = orderedKeys.reduce((sum, idx) => sum + (chunks.get(idx)?.length ?? 0), 0);
+const merged = new Uint8Array(total);
+let offset = 0;
+for (const idx of orderedKeys) {
+  const part = chunks.get(idx)!;
+  merged.set(part, offset);
+  offset += part.length;
+}
+finishOk(merged);
+return;
+}
+if ((msgType === 'file-download-error')) finishErr(String(payload.error ?? payload.message ?? '拉取文件失败'));
+return undefined;
 });
 
     const sent = transport.sendMessage(sessionId, {
@@ -309,9 +297,7 @@ return (payload.requestId !== requestId) ? (() => { return; })() : (msgType === 
         totalBytes: 0,
       },
     });
-    ((!sent) ? (() => {
-      finishErr('文件传输连接未就绪');
-    })() : undefined);
+        if ((!sent)) finishErr('文件传输连接未就绪');
   });
 }
 
@@ -342,24 +328,23 @@ async function listRemoteDirViaTransport(
     unsub = transport.subscribeFileTransferMessages((msg) => {
 const msgType = typeof msg.type === 'string' ? msg.type : '';
 const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
-return (payload.requestId !== requestId) ? (() => { return; })() : (msgType === 'file-list-response') ? (() => {
-        const rawEntries = Array.isArray(payload.entries) ? payload.entries : [];
-        const entries: FileHubDirectoryEntry[] = rawEntries
-          .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
-          .map((entry) => ({
-            name: typeof entry.name === 'string' ? entry.name : '',
-            isDir: entry.type === 'directory',
-            size: Number(entry.size ?? 0),
-            mtimeMs: Number(entry.modified ?? 0),
-          }))
-          .filter((entry) => entry.name.length > 0);
-        finishOk(entries);
-        return;
-      })() : (() => {
-((msgType === 'file-download-error' || msgType === 'file-transfer-error') ? (() => {
-        finishErr(String(payload.error ?? payload.message ?? '读取共享目录失败'));
-      })() : undefined);
-})();
+if ((payload.requestId !== requestId)) return undefined;
+if ((msgType === 'file-list-response')) {
+const rawEntries = Array.isArray(payload.entries) ? payload.entries : [];
+const entries: FileHubDirectoryEntry[] = rawEntries
+  .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+  .map((entry) => ({
+    name: typeof entry.name === 'string' ? entry.name : '',
+    isDir: entry.type === 'directory',
+    size: Number(entry.size ?? 0),
+    mtimeMs: Number(entry.modified ?? 0),
+  }))
+  .filter((entry) => entry.name.length > 0);
+finishOk(entries);
+return;
+}
+if ((msgType === 'file-download-error' || msgType === 'file-transfer-error')) finishErr(String(payload.error ?? payload.message ?? '读取共享目录失败'));
+return undefined;
 });
 
     const sent = transport.sendMessage(sessionId, {
@@ -369,9 +354,7 @@ return (payload.requestId !== requestId) ? (() => { return; })() : (msgType === 
         path: remotePath,
       },
     });
-    ((!sent) ? (() => {
-      finishErr('文件传输连接未就绪');
-    })() : undefined);
+        if ((!sent)) finishErr('文件传输连接未就绪');
   });
 }
 
@@ -390,45 +373,44 @@ async function uploadRemoteChunksViaTransport(
     let settled = false;
     let unsub: (() => void) | null = null;
     const timer = setTimeout(() => {
-return (settled) ? (() => { return; })() : (() => {
+if ((settled)) return undefined;
 settled = true;
 unsub?.();
 rejectPromise(new Error(`上传文件超时 (${fileName})`));
-})();
+return undefined;
 }, 60_000);
 
     const finishOk = (remotePath: string) => {
-return (settled) ? (() => { return; })() : (() => {
+if ((settled)) return undefined;
 settled = true;
 clearTimeout(timer);
 unsub?.();
 resolvePromise(remotePath);
-})();
+return undefined;
 };
     const finishErr = (message: string) => {
-return (settled) ? (() => { return; })() : (() => {
+if ((settled)) return undefined;
 settled = true;
 clearTimeout(timer);
 unsub?.();
 rejectPromise(new Error(message));
-})();
+return undefined;
 };
 
     unsub = transport.subscribeFileTransferMessages((msg) => {
 const msgType = typeof msg.type === 'string' ? msg.type : '';
 const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
-return (payload.requestId !== requestId) ? (() => { return; })() : (msgType === 'file-upload-complete') ? (() => {
-        finishOk(
-          typeof payload.filePath === 'string' && payload.filePath.trim()
-            ? payload.filePath
-            : `${remoteDir}/${fileName}`,
-        );
-        return;
-      })() : (() => {
-((msgType === 'file-upload-error') ? (() => {
-        finishErr(String(payload.error ?? payload.message ?? '上传文件失败'));
-      })() : undefined);
-})();
+if ((payload.requestId !== requestId)) return undefined;
+if ((msgType === 'file-upload-complete')) {
+finishOk(
+  typeof payload.filePath === 'string' && payload.filePath.trim()
+    ? payload.filePath
+    : `${remoteDir}/${fileName}`,
+);
+return;
+}
+if ((msgType === 'file-upload-error')) finishErr(String(payload.error ?? payload.message ?? '上传文件失败'));
+return undefined;
 });
 
     void (async () => {
@@ -444,7 +426,7 @@ return (payload.requestId !== requestId) ? (() => { return; })() : (msgType === 
             resume: false,
           },
         });
-        for (let __policyOnce10 = (!started) ? 1 : 0; __policyOnce10-- > 0;) {
+        if ((!started)) {
           finishErr('文件传输连接未就绪');
           return;
         }
@@ -461,24 +443,22 @@ return (payload.requestId !== requestId) ? (() => { return; })() : (msgType === 
               dataBase64,
             },
           });
-          for (let __policyOnce11 = (!sentChunk) ? 1 : 0; __policyOnce11-- > 0;) {
+          if ((!sentChunk)) {
             finishErr('传输分片失败：连接已断开');
             return;
           }
-          for (let __policyOnce12 = ((chunkIndex + 1) % 8 === 0) ? 1 : 0; __policyOnce12-- > 0;) {
+          if (((chunkIndex + 1) % 8 === 0)) {
             await new Promise<void>((r) => setTimeout(r, 0));
           }
         }
 
-        ((!settled) ? (() => {
+                if ((!settled)) {
           const ended = transport.sendMessage(sessionId, {
             type: 'file-upload-end',
             payload: { requestId },
           });
-          ((!ended) ? (() => {
-            finishErr('结束上传失败：连接已断开');
-          })() : undefined);
-        })() : undefined);
+                    if ((!ended)) finishErr('结束上传失败：连接已断开');
+        }
       } catch (err) {
         finishErr(err instanceof Error ? err.message : String(err));
       }
@@ -567,27 +547,25 @@ const lastConsumedDroppedRef = useRef<readonly ResolvedSuperHubDropItem[] | null
 const inFlightRef = useRef(false);
 const lastAutoRefreshKeyRef = useRef('');
 useEffect(() => {
-    ((!selectedHostId && preferredConfiguredHost) ? (() => {
-      setSelectedHostId(preferredConfiguredHost.id);
-    })() : (() => { ((selectedHostId && !storageHosts.some((h) => h.id === selectedHostId)) ? (() => {
-      setSelectedHostId(preferredConfiguredHost?.id ?? '');
-    })() : undefined); })());
+        if ((!selectedHostId && preferredConfiguredHost)) setSelectedHostId(preferredConfiguredHost.id);
+    else {
+            if ((selectedHostId && !storageHosts.some((h) => h.id === selectedHostId))) setSelectedHostId(preferredConfiguredHost?.id ?? '');
+    }
   }, [preferredConfiguredHost, selectedHostId, storageHosts]);
 useEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) return undefined;
 let cancelled = false;
 void loadAccountFileHubConfig().then((loaded) => {
-return (cancelled) ? (() => { return; })() : (() => {
+if ((cancelled)) return undefined;
 setHubConfig(loaded);
-})();
+return undefined;
 });
 return () => {
       cancelled = true;
     };
-})();
 }, [open]);
 useEffect(() => {
-return (!initialSharedPayload || lastConsumedShareRef.current === initialSharedPayload) ? (() => { return; })() : (() => {
+if ((!initialSharedPayload || lastConsumedShareRef.current === initialSharedPayload)) return undefined;
 lastConsumedShareRef.current = initialSharedPayload;
 const incoming: StagedHubFile[] = (initialSharedPayload.items ?? []).map((item: SharedInboxItem, idx) => ({
       id: `share-${Date.now()}-${idx}`,
@@ -596,33 +574,32 @@ const incoming: StagedHubFile[] = (initialSharedPayload.items ?? []).map((item: 
       bytes: item.bytes,
       cachePath: item.cachePath,
     }));
-((incoming.length === 0 && initialSharedPayload.text) ? (() => {
-      const textFile = new File([initialSharedPayload.text], `share-${Date.now()}.txt`, {
-        type: 'text/plain;charset=utf-8',
-      });
-      incoming.push({
-        id: `share-txt-${Date.now()}`,
-        fileName: textFile.name,
-        mimeType: textFile.type,
-        bytes: textFile.size,
-        browserFile: textFile,
-      });
-    })() : undefined);
-((incoming.length > 0) ? (() => {
-      setStagedFiles((prev) => {
-        const existingPaths = new Set(prev.map((p) => p.cachePath).filter(Boolean));
-        const uniqueIncoming = incoming.filter((item) => !item.cachePath || !existingPaths.has(item.cachePath));
-        return [...uniqueIncoming, ...prev];
-      });
-    })() : undefined);
-((initialSharedPayload.text) ? (() => {
-      setMessageText((prev) => prev || initialSharedPayload.text!.slice(0, 200));
-    })() : undefined);
+if ((incoming.length === 0 && initialSharedPayload.text)) {
+  const textFile = new File([initialSharedPayload.text], `share-${Date.now()}.txt`, {
+    type: 'text/plain;charset=utf-8',
+  });
+  incoming.push({
+    id: `share-txt-${Date.now()}`,
+    fileName: textFile.name,
+    mimeType: textFile.type,
+    bytes: textFile.size,
+    browserFile: textFile,
+  });
+}
+if ((incoming.length > 0)) {
+  setStagedFiles((prev) => {
+    const existingPaths = new Set(prev.map((p) => p.cachePath).filter(Boolean));
+    const uniqueIncoming = incoming.filter((item) => !item.cachePath || !existingPaths.has(item.cachePath));
+    return [...uniqueIncoming, ...prev];
+  });
+}
+if ((initialSharedPayload.text)) setMessageText((prev) => prev || initialSharedPayload.text!.slice(0, 200));
 onConsumeInitialShared?.();
-})();
+return undefined;
 }, [initialSharedPayload, onConsumeInitialShared]);
 useEffect(() => {
-return (!initialDroppedItems || initialDroppedItems.length === 0) ? (() => { return; })() : (lastConsumedDroppedRef.current === initialDroppedItems) ? (() => { return; })() : (() => {
+if ((!initialDroppedItems || initialDroppedItems.length === 0)) return undefined;
+if ((lastConsumedDroppedRef.current === initialDroppedItems)) return undefined;
 lastConsumedDroppedRef.current = initialDroppedItems;
 const incoming: StagedHubFile[] = initialDroppedItems.map((entry, idx) => {
       const file = dropItemToUploadFile(entry);
@@ -636,11 +613,9 @@ const incoming: StagedHubFile[] = initialDroppedItems.map((entry, idx) => {
     });
 setStagedFiles((prev) => [...incoming, ...prev]);
 const textHint = initialDroppedItems.find((item) => item.kind === 'text')?.text;
-((textHint) ? (() => {
-      setMessageText((prev) => prev || textHint.slice(0, 200));
-    })() : undefined);
+if ((textHint)) setMessageText((prev) => prev || textHint.slice(0, 200));
 onConsumeInitialDropped?.();
-})();
+return undefined;
 }, [initialDroppedItems, onConsumeInitialDropped]);
 const latestRefreshDepsRef = useRef({
     activeHost,
@@ -659,7 +634,7 @@ latestRefreshDepsRef.current = {
     transport,
   };
 const refreshList = useCallback(async () => {
-return (inFlightRef.current) ? (() => { return; })() : (async () => {
+return (inFlightRef.current) ? undefined : (async () => {
 const {
       activeHost: host,
       activeHubRoot: hubRootSnapshot,
@@ -668,13 +643,15 @@ const {
       hubConfig: configSnapshot,
       transport: currentTransport,
     } = latestRefreshDepsRef.current;
-return (!host) ? (() => {
-      setErrorText('尚未配置存储设备，请点右上角“设置”标注存储设备（如 T2S）。');
-      return;
-    })() : (!currentTransport) ? (() => {
-      setErrorText('文件传输通道尚未就绪。');
-      return;
-    })() : (async () => {
+if ((!host)) {
+setErrorText('尚未配置存储设备，请点右上角“设置”标注存储设备（如 T2S）。');
+return;
+}
+if ((!currentTransport)) {
+setErrorText('文件传输通道尚未就绪。');
+return;
+}
+return (async () => {
 inFlightRef.current = true;
 setLoading(true);
 setErrorText(null);
@@ -692,14 +669,14 @@ try {
         listRemoteDirViaTransport(currentTransport, sessionId, shareDir),
       ]);
       let manifest: FileHubManifest | null = null;
-      ((manifestRes.status === 'fulfilled') ? (() => {
+            if ((manifestRes.status === 'fulfilled')) {
         try {
           const parsed = JSON.parse(new TextDecoder().decode(manifestRes.value)) as FileHubManifest;
           manifest = pruneExpiredFileHubManifest(parsed);
         } catch {
           manifest = null;
         }
-      })() : undefined);
+      }
       const shareEntries = dirRes.status === 'fulfilled' ? dirRes.value : [];
       const mergedItems = mergeFileHubManifestWithShareEntries(manifest?.items ?? [], shareEntries, {
         storageDeviceId: storageOption?.deviceId || host.relayDeviceId || host.id,
@@ -720,19 +697,20 @@ const autoRefreshKey = open && activeHost && transport
     ? `${activeHost.id}|${activeHubRoot}|${activeShareDirName}`
     : '';
 useEffect(() => {
-return (!open) ? (() => {
-      lastAutoRefreshKeyRef.current = '';
-      return;
-    })() : (!autoRefreshKey || autoRefreshKey === lastAutoRefreshKeyRef.current) ? (() => { return; })() : (() => {
+if ((!open)) {
+lastAutoRefreshKeyRef.current = '';
+return;
+}
+if ((!autoRefreshKey || autoRefreshKey === lastAutoRefreshKeyRef.current)) return undefined;
 lastAutoRefreshKeyRef.current = autoRefreshKey;
 void refreshList();
-})();
+return undefined;
 }, [open, autoRefreshKey, refreshList]);
 const handlePickFiles = async () => {
 return (isAndroidShareIntentSupported()) ? (async () => {
       try {
         const res = await ShareIntent.pickAnyFiles();
-        ((!res.canceled && res.items.length > 0) ? (() => {
+                if ((!res.canceled && res.items.length > 0)) {
           const picked: StagedHubFile[] = res.items.map((item, idx) => ({
             id: `pick-${Date.now()}-${idx}`,
             fileName: item.fileName,
@@ -741,7 +719,7 @@ return (isAndroidShareIntentSupported()) ? (async () => {
             cachePath: item.cachePath,
           }));
           setStagedFiles((prev) => [...picked, ...prev]);
-        })() : undefined);
+        }
       } catch (err) {
         setErrorText(err instanceof Error ? err.message : String(err));
       }
@@ -751,10 +729,12 @@ webFileInputRef.current?.click();
 })();
 };
 const handleSendStaged = async () => {
-return (!activeHost || stagedFiles.length === 0) ? (() => { return; })() : (!transport) ? (() => {
-      setErrorText('文件传输通道尚未就绪。');
-      return;
-    })() : (async () => {
+if ((!activeHost || stagedFiles.length === 0)) return undefined;
+if ((!transport)) {
+setErrorText('文件传输通道尚未就绪。');
+return;
+}
+return (async () => {
 setUploading(true);
 setErrorText(null);
 setStatusText(null);
@@ -776,7 +756,7 @@ try {
       const shareDir = resolveFileHubShareDir(hubRoot, activeShareDirName);
       const sessionId = await transport.prepareHostSession(activeHost);
       let manifest: FileHubManifest | null = null;
-      for (let __policyOnce21 = (routePlan.usesT2sHub) ? 1 : 0; __policyOnce21-- > 0;) {
+      if ((routePlan.usesT2sHub)) {
         try {
           const bytes = await downloadRemoteBytesViaTransport(
             transport,
@@ -826,7 +806,7 @@ return '';
           readSlice,
         );
 
-        ((routePlan.usesT2sHub) ? (() => {
+                if ((routePlan.usesT2sHub)) {
           const newItem: FileHubItem = {
             itemId,
             fileName: staged.fileName,
@@ -844,16 +824,15 @@ return '';
             expiresAt: new Date(nowMs + DEFAULT_FILE_HUB_TTL_MS).toISOString(),
           };
           manifest = upsertFileHubManifestItem(manifest, newItem, nowMs);
-        })() : (() => {
-          setStatusText(`已通过 ${routePlan.label} 直传至 ${activeHost.name}:${uploadedPath}`);
-        })());
+        }
+        else setStatusText(`已通过 ${routePlan.label} 直传至 ${activeHost.name}:${uploadedPath}`);
 
-        for (let __policyOnce23 = (staged.cachePath) ? 1 : 0; __policyOnce23-- > 0;) {
+        if ((staged.cachePath)) {
           await ShareIntent.clearSharedFile({ cachePath: staged.cachePath! }).catch(() => undefined);
         }
       }
 
-      for (let __policyOnce24 = (routePlan.usesT2sHub && manifest) ? 1 : 0; __policyOnce24-- > 0;) {
+      if ((routePlan.usesT2sHub && manifest)) {
         const encoded = new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`);
         await uploadRemoteChunksViaTransport(
           transport,
@@ -885,22 +864,20 @@ return '';
 };
 const resolveItemRemotePath = (host: Host, item: FileHubItem): string | null => {
 const hubRoot = item.storageRoot || activeHubRoot || resolveHubRootForHost(host, activeStorageOption, hubConfig);
-return (item.hubRelPath) ? (() => { return `${hubRoot}/${item.hubRelPath}`; })() : (item.remotePath) ? (() => { return item.remotePath; })() : (() => {
-return null;
-})();
+return (item.hubRelPath) ? (`${hubRoot}/${item.hubRelPath}`) : (item.remotePath) ? (item.remotePath) : (null);
 };
 const handlePullItem = async (item: FileHubItem) => {
-return (!activeHost || !transport) ? (() => { return; })() : (async () => {
+return (!activeHost || !transport) ? undefined : (async () => {
 const remotePath = resolveItemRemotePath(activeHost, item);
-return (!remotePath) ? (() => { return; })() : (async () => {
+return (!remotePath) ? undefined : (async () => {
 setBusyId(item.itemId);
 setErrorText(null);
 setStatusText(null);
 try {
-      for (let __policyOnce4 = (isAndroidNativeDownloadSupported()
-        && typeof StoragePermissionPlugin.downloadUrlToFile === 'function') ? 1 : 0; __policyOnce4-- > 0;) {
+      if ((isAndroidNativeDownloadSupported()
+        && typeof StoragePermissionPlugin.downloadUrlToFile === 'function')) {
         const directTarget = resolveDirectHttpDownloadTarget(activeHost, remotePath);
-        for (let __policyOnce25 = (directTarget) ? 1 : 0; __policyOnce25-- > 0;) {
+        if ((directTarget)) {
           try {
             const saved = await StoragePermissionPlugin.downloadUrlToFile({
               requestId: `hub-dl-${item.itemId}-${Date.now().toString(36)}`,
@@ -924,7 +901,7 @@ try {
         remotePath,
         item.fileName,
       );
-      for (const __policyCond26 of [(isAndroidShareIntentSupported())]) { for (let __policyOnce26 = __policyCond26 ? 1 : 0; __policyOnce26-- > 0;) {
+      for (const __policyCond26 of [(isAndroidShareIntentSupported())]) { if (__policyCond26) {
         const saved = await StoragePermissionPlugin.saveToDownloads({
           dataBase64: uint8ToBase64(bytes),
           fileName: item.fileName,
@@ -949,9 +926,9 @@ try {
 })();
 };
 const handlePushItemToRemote = async (item: FileHubItem) => {
-return (!activeHost || !transport) ? (() => { return; })() : (async () => {
+return (!activeHost || !transport) ? undefined : (async () => {
 const remotePath = resolveItemRemotePath(activeHost, item);
-return (!remotePath) ? (() => { return; })() : (async () => {
+return (!remotePath) ? undefined : (async () => {
 setBusyId(item.itemId);
 setErrorText(null);
 setStatusText(null);
@@ -989,10 +966,12 @@ try {
 })();
 };
 const handleRemoveItem = async (item: FileHubItem) => {
-return (!activeHost || !transport) ? (() => { return; })() : (item.itemId.startsWith('share:')) ? (() => {
-      setStatusText('该文件来自共享目录历史文件，请在存储设备 share 目录直接清理。');
-      return;
-    })() : (async () => {
+if ((!activeHost || !transport)) return undefined;
+if ((item.itemId.startsWith('share:'))) {
+setStatusText('该文件来自共享目录历史文件，请在存储设备 share 目录直接清理。');
+return;
+}
+return (async () => {
 setBusyId(item.itemId);
 setErrorText(null);
 try {
@@ -1023,7 +1002,7 @@ try {
     }
 })();
 };
-return (!open) ? (() => { return null; })() : (() => {
+if ((!open)) return null;
 const canSendToActiveRemote = hasActiveRemoteWindowDropTarget();
 const fieldStyle = {
     minHeight: '38px',
@@ -1223,7 +1202,7 @@ return (
           style={{ display: 'none' }}
           onChange={(e) => {
             const files = Array.from(e.target.files ?? []);
-            ((files.length > 0) ? (() => {
+                        if ((files.length > 0)) {
               setStagedFiles((prev) => [
                 ...files.map((f, idx) => ({
                   id: `web-${Date.now()}-${idx}`,
@@ -1234,7 +1213,7 @@ return (
                 })),
                 ...prev,
               ]);
-            })() : undefined);
+            }
             e.target.value = '';
           }}
         />
@@ -1363,5 +1342,4 @@ return (
       </div>
     </div>
   );
-})();
 }

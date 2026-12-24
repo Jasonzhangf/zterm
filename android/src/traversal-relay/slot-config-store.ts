@@ -1,4 +1,3 @@
-// @policy-table
 import {
   closeSync,
   existsSync,
@@ -93,11 +92,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function requireRecord(value: unknown, field: string): Record<string, unknown> {
-return (!isRecord(value)) ? (() => {
-    throw new SlotConfigValidationError(field, 'must be an object');
-  })() : (() => {
+if ((!isRecord(value))) throw new SlotConfigValidationError(field, 'must be an object');
 return value;
-})();
 }
 
 function assertKnownKeys(
@@ -107,31 +103,25 @@ function assertKnownKeys(
 ): void {
   const allowedKeys = new Set(allowed);
   for (const key of Object.keys(record)) {
-    ((!allowedKeys.has(key)) ? (() => {
-      throw new SlotConfigValidationError(`${field}.${key}`, 'unknown field');
-    })() : undefined);
+        if ((!allowedKeys.has(key))) throw new SlotConfigValidationError(`${field}.${key}`, 'unknown field');
   }
 }
 
 function validateUserId(userId: unknown): string {
-return (typeof userId !== 'string' || userId.length === 0) ? (() => {
-    throw new SlotConfigValidationError('userId', 'must be a non-empty string');
-  })() : (() => {
+if ((typeof userId !== 'string' || userId.length === 0)) throw new SlotConfigValidationError('userId', 'must be a non-empty string');
 return userId;
-})();
 }
 
 function parseDocument(input: unknown): SlotConfigDocument {
 const document = requireRecord(input, 'document');
 assertKnownKeys(document, DOCUMENT_KEYS, 'document');
-return (document.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION) ? (() => {
-    throw new SlotConfigValidationError(
-      'document.schemaVersion',
-      `must be ${CLI_SLOT_CONFIG_SCHEMA_VERSION}`,
-    );
-  })() : (!Array.isArray(document.accounts)) ? (() => {
-    throw new SlotConfigValidationError('document.accounts', 'must be an array');
-  })() : (() => {
+if ((document.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION)) {
+throw new SlotConfigValidationError(
+  'document.schemaVersion',
+  `must be ${CLI_SLOT_CONFIG_SCHEMA_VERSION}`,
+);
+}
+if ((!Array.isArray(document.accounts))) throw new SlotConfigValidationError('document.accounts', 'must be an array');
 const accounts: SlotConfigAccount[] = [];
 const seenUserIds = new Set<string>();
 const entries = document.accounts as unknown[];
@@ -140,18 +130,15 @@ const field = `document.accounts[${index}]`;
 const account = requireRecord(entry, field);
 assertKnownKeys(account, ACCOUNT_KEYS, field);
 const userId = validateUserId(account.userId);
-return (seenUserIds.has(userId)) ? (() => {
-      throw new SlotConfigValidationError(`${field}.userId`, 'must be unique');
-    })() : (() => {
+if ((seenUserIds.has(userId))) throw new SlotConfigValidationError(`${field}.userId`, 'must be unique');
 seenUserIds.add(userId);
 accounts.push({
       userId,
       slots: parseSyncedSlots(account.slots),
     });
-})();
+return undefined;
 });
 return { schemaVersion: CLI_SLOT_CONFIG_SCHEMA_VERSION, accounts };
-})();
 }
 
 function cloneSlot(slot: SyncedSlot): SyncedSlot {
@@ -169,9 +156,7 @@ function cloneSlot(slot: SyncedSlot): SyncedSlot {
     },
     widthMode: slot.widthMode,
   };
-  ((slot.alias !== undefined) ? (() => {
-    copy.alias = slot.alias;
-  })() : undefined);
+    if ((slot.alias !== undefined)) copy.alias = slot.alias;
   return copy;
 }
 
@@ -185,21 +170,14 @@ function upsertAccount(
   slots: SyncedSlot[],
 ): SlotConfigAccount[] {
 const index = accounts.findIndex((account) => account.userId === userId);
-return (index === -1) ? (() => {
-    return [...accounts, { userId, slots }];
-  })() : (() => {
+if ((index === -1)) return [...accounts, { userId, slots }];
 const next = accounts.slice();
 next[index] = { userId, slots };
 return next;
-})();
 }
 
 function errorCode(error: unknown): unknown {
-return (typeof error !== 'object' || error === null || !('code' in error)) ? (() => {
-    return undefined;
-  })() : (() => {
-return (error as { code?: unknown }).code;
-})();
+return (typeof error !== 'object' || error === null || !('code' in error)) ? (undefined) : ((error as { code?: unknown }).code);
 }
 
 export class RelaySlotConfigStore {
@@ -223,11 +201,7 @@ const validUserId = validateUserId(userId);
 const account = document.accounts.find(
       (entry) => entry.userId === validUserId,
     );
-return (account === undefined) ? (() => {
-      return { configured: false };
-    })() : (() => {
-return configuredState(account.slots);
-})();
+return (account === undefined) ? ({ configured: false }) : (configuredState(account.slots));
 }
 
   public replaceAll(
@@ -278,7 +252,7 @@ return configuredState(account.slots);
     try {
       raw = this.fileSystem.readFileSync(this.path, 'utf8');
     } catch (error) {
-      for (let __policyOnce3 = (errorCode(error) === 'ENOENT') ? 1 : 0; __policyOnce3-- > 0;) {
+      if ((errorCode(error) === 'ENOENT')) {
         return {
           document: {
             schemaVersion: CLI_SLOT_CONFIG_SCHEMA_VERSION,
@@ -311,13 +285,9 @@ return configuredState(account.slots);
   }
 
   private requireDocument(): SlotConfigDocument {
-return (this.unavailableError !== null) ? (() => {
-      throw this.unavailableError;
-    })() : (this.document === null) ? (() => {
-      throw new SlotConfigUnavailableError('slot config is unavailable');
-    })() : (() => {
+if ((this.unavailableError !== null)) throw this.unavailableError;
+if ((this.document === null)) throw new SlotConfigUnavailableError('slot config is unavailable');
 return this.document;
-})();
 }
 
   private commit(candidate: SlotConfigDocument): void {
@@ -325,9 +295,7 @@ return this.document;
     let descriptor: number | undefined;
     try {
       const parentDirectory = dirname(this.path);
-      ((!this.fileSystem.existsSync(parentDirectory)) ? (() => {
-        this.fileSystem.mkdirSync(parentDirectory, { recursive: true });
-      })() : undefined);
+            if ((!this.fileSystem.existsSync(parentDirectory))) this.fileSystem.mkdirSync(parentDirectory, { recursive: true });
       temporaryPath = `${this.path}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
       descriptor = this.fileSystem.openSync(temporaryPath, 'wx', 0o600);
       this.fileSystem.writeFileSync(
@@ -341,20 +309,20 @@ return this.document;
       temporaryPath = undefined;
       this.document = candidate;
     } catch (error) {
-      ((descriptor !== undefined) ? (() => {
+            if ((descriptor !== undefined)) {
         try {
           this.fileSystem.closeSync(descriptor);
         } catch {
           // Keep the original persistence failure.
         }
-      })() : undefined);
-      ((temporaryPath !== undefined) ? (() => {
+      }
+            if ((temporaryPath !== undefined)) {
         try {
           this.fileSystem.unlinkSync(temporaryPath);
         } catch {
           // Keep the original persistence failure.
         }
-      })() : undefined);
+      }
       throw new SlotConfigPersistenceError(
         'failed to persist slot config',
         error,

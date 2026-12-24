@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * Thin boundary shell for the relay directory control-plane wire types.
  *
@@ -114,11 +113,8 @@ const outcome = evalNetworkWasm<{ value: unknown }, RelayUpdateValidationOutcome
     'relay_validate_update',
     { value: value ?? null },
   );
-return (!outcome.ok) ? (() => {
-    throw new Error(outcome.error ?? 'relay directory update is invalid');
-  })() : (() => {
+if ((!outcome.ok)) throw new Error(outcome.error ?? 'relay directory update is invalid');
 return true;
-})();
 }
 
 export function normalizeRelayEndpointCandidates(

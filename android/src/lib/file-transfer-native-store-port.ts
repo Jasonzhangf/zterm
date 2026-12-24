@@ -1,4 +1,3 @@
-// @policy-table
 import { Capacitor } from '@capacitor/core';
 import { writeFileTransferChunkBatches } from './file-transfer-throughput-runtime';
 
@@ -109,9 +108,7 @@ export function createFileTransferDownloadStore(
         path: input.destination.stagingPath,
       });
     } catch (error) {
-      ((!/does not exist|not found|enoent/i.test(formatError(error))) ? (() => {
-        throw error;
-      })() : undefined);
+            if ((!/does not exist|not found|enoent/i.test(formatError(error)))) throw error;
     }
   };
 
@@ -136,15 +133,17 @@ await nativeStore.mkdir({
         path: input.destination.downloadDir,
         recursive: true,
       });
-return (input.totalBytes > 0 && input.chunksBase64.length === 0) ? (() => {
-        throw new Error('download completed without file chunks');
-      })() : (input.chunksBase64.length === 0) ? (async () => {
+if ((input.totalBytes > 0 && input.chunksBase64.length === 0)) throw new Error('download completed without file chunks');
+if ((input.chunksBase64.length === 0)) {
+return (async () => {
         await nativeStore.writeFile({
           path: input.destination.stagingPath,
           data: '',
         });
         return;
-      })() : (async () => {
+      })();
+}
+return (async () => {
 await writeFileTransferChunkBatches({
         chunksBase64: input.chunksBase64,
         writeBatch: async (chunksBase64, append) => {
@@ -163,29 +162,29 @@ await writeFileTransferChunkBatches({
         const staged = await nativeStore.stat({
           path: input.destination.stagingPath,
         });
-        ((staged.size !== input.totalBytes) ? (() => {
+                if ((staged.size !== input.totalBytes)) {
           throw new Error(
             `download size mismatch: wrote ${staged.size} bytes, expected ${input.totalBytes}`,
           );
-        })() : undefined);
+        }
         const published = await nativeStore.publishFile({
           sourcePath: input.destination.stagingPath,
           targetPath: input.destination.targetPath,
           expectedBytes: input.totalBytes,
         });
-        ((published.bytesPublished !== input.totalBytes) ? (() => {
+                if ((published.bytesPublished !== input.totalBytes)) {
           throw new Error(
             `download publish size mismatch: published ${published.bytesPublished} bytes, expected ${input.totalBytes}`,
           );
-        })() : undefined);
+        }
         const finalStat = await nativeStore.stat({
           path: input.destination.targetPath,
         });
-        ((finalStat.size !== input.totalBytes) ? (() => {
+                if ((finalStat.size !== input.totalBytes)) {
           throw new Error(
             `download final size mismatch: wrote ${finalStat.size} bytes, expected ${input.totalBytes}`,
           );
-        })() : undefined);
+        }
       } catch (error) {
         try {
           await abort(input);
@@ -216,17 +215,13 @@ await writeFileTransferChunkBatches({
             signal?: AbortSignal;
             onProgress?: (progress: { receivedBytes: number; expectedBytes: number }) => void;
           }) {
-return (options.signal?.aborted) ? (() => {
-              throw new DOMException('Binary download aborted', 'AbortError');
-            })() : (async () => {
+if ((options.signal?.aborted)) throw new DOMException('Binary download aborted', 'AbortError');
+return (async () => {
 const progressHandle =
               options.onProgress && typeof nativeStore.addListener === 'function'
                 ? await nativeStore.addListener('fileDownloadProgress', (event) => {
-return (options.requestId && event.requestId && event.requestId !== options.requestId) ? (() => {
-                      return;
-                    })() : (!options.requestId && event.fileName !== options.fileName) ? (() => {
-                      return;
-                    })() : (() => {
+if ((options.requestId && event.requestId && event.requestId !== options.requestId)) return undefined;
+if ((!options.requestId && event.fileName !== options.fileName)) return undefined;
 const expectedBytes =
                       typeof options.totalBytes === 'number' && options.totalBytes >= 0
                         ? options.totalBytes
@@ -235,7 +230,7 @@ options.onProgress?.({
                       receivedBytes: Math.max(0, event.receivedBytes),
                       expectedBytes,
                     });
-})();
+return undefined;
 })
                 : undefined;
 try {
@@ -249,7 +244,7 @@ try {
                 mimeType: options.mimeType,
                 totalBytes: options.totalBytes,
               });
-              for (let __policyOnce5 = (options.signal?.aborted) ? 1 : 0; __policyOnce5-- > 0;) {
+              if ((options.signal?.aborted)) {
                 try {
                   await abort({ destination: options.destination });
                 } catch {
@@ -263,7 +258,7 @@ try {
                 uri: result.uri,
               };
             } finally {
-              for (let __policyOnce6 = (progressHandle) ? 1 : 0; __policyOnce6-- > 0;) {
+              if ((progressHandle)) {
                 await progressHandle!.remove().catch(() => undefined);
               }
             }

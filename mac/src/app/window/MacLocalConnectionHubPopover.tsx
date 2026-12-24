@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useState } from 'react';
 import {
   type Host,
@@ -82,19 +81,18 @@ const [activeTab, setActiveTab] = useState<'connections' | 'sync'>('connections'
 const [presetDrafts, setPresetDrafts] = useState<Record<string, MacDisplayPaneLayoutPreset>>({});
 const [profileNameDraft, setProfileNameDraft] = useState('');
 useEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) return undefined;
 const onKeyDown = (event: KeyboardEvent) => {
-return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+if ((event.key !== 'Escape')) return undefined;
 event.preventDefault();
 event.stopPropagation();
 onClose();
-})();
+return undefined;
 };
 window.addEventListener('keydown', onKeyDown, true);
 return () => window.removeEventListener('keydown', onKeyDown, true);
-})();
 }, [open, onClose]);
-return (!open) ? (() => { return null; })() : (() => {
+if ((!open)) return null;
 const knownDisplayIds = new Set(displays.map((d) => d.displayId));
 const orphanInstances = instances.filter(
     (inst) => inst.displayId === null || !knownDisplayIds.has(inst.displayId),
@@ -612,5 +610,4 @@ return (
       )}
     </div>
   );
-})();
 }

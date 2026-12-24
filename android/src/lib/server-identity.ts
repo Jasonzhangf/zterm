@@ -1,4 +1,3 @@
-// @policy-table
 import { extractNormalizedEndpointHost } from '@zterm/shared';
 import { getServerColorToneByKey, type ServerColorTone } from './server-color';
 
@@ -25,82 +24,44 @@ function stripSessionSuffix(label: string) {
 
 export function resolveServerIdentityKey(input: ServerIdentityInput) {
 const daemonHostId = trimOrEmpty(input.daemonHostId);
-return (daemonHostId) ? (() => {
-    return daemonHostId;
-  })() : (() => {
+if ((daemonHostId)) return daemonHostId;
 const bridgeHost = trimOrEmpty(input.bridgeHost);
-return (bridgeHost) ? (() => {
-    const bridgePort = typeof input.bridgePort === 'number' ? input.bridgePort : null;
-    return bridgePort ? `${bridgeHost}:${bridgePort}` : bridgeHost;
-  })() : (() => {
+if ((bridgeHost)) {
+const bridgePort = typeof input.bridgePort === 'number' ? input.bridgePort : null;
+return bridgePort ? `${bridgeHost}:${bridgePort}` : bridgeHost;
+}
 const connectionName = trimOrEmpty(input.connectionName);
-return (connectionName) ? (() => {
-    return connectionName;
-  })() : (() => {
-return 'unknown-server';
-})();
-})();
-})();
+return (connectionName) ? (connectionName) : ('unknown-server');
 }
 
 export function formatServerDisplayLabel(rawLabel: string) {
 let trimmed = rawLabel.trim();
-return (!trimmed) ? (() => {
-    return '';
-  })() : (() => {
+if ((!trimmed)) return '';
 const pipeIndex = trimmed.indexOf(' | ');
-((pipeIndex > 0) ? (() => {
-    trimmed = trimmed.slice(0, pipeIndex).trim();
-  })() : undefined);
+if ((pipeIndex > 0)) trimmed = trimmed.slice(0, pipeIndex).trim();
 const daemonMatch = /^daemon-(.+?)(?:\.local)?-[0-9a-f]{8,}$/i.exec(trimmed);
-return (daemonMatch && daemonMatch[1]) ? (() => {
-    return daemonMatch[1];
-  })() : (() => {
+if ((daemonMatch && daemonMatch[1])) return daemonMatch[1];
 const daemonLocalMatch = /^daemon-(.+?)\.local$/i.exec(trimmed);
-return (daemonLocalMatch && daemonLocalMatch[1]) ? (() => {
-    return daemonLocalMatch[1];
-  })() : (() => {
+if ((daemonLocalMatch && daemonLocalMatch[1])) return daemonLocalMatch[1];
 const hexSuffixMatch = /^(.+?)(?:\.local)?-[0-9a-f]{12,}$/i.exec(trimmed);
-return (hexSuffixMatch && hexSuffixMatch[1]) ? (() => {
-    return hexSuffixMatch[1];
-  })() : (/\.local$/i.test(trimmed)) ? (() => {
-    return trimmed.replace(/\.local$/i, '');
-  })() : (() => {
-return trimmed;
-})();
-})();
-})();
-})();
+return (hexSuffixMatch && hexSuffixMatch[1]) ? (hexSuffixMatch[1]) : (/\.local$/i.test(trimmed)) ? (trimmed.replace(/\.local$/i, '')) : (trimmed);
 }
 
 export function resolveServerDisplayName(input: ServerIdentityInput) {
 const daemonHostId = trimOrEmpty(input.daemonHostId);
-return (daemonHostId) ? (() => {
-    return formatServerDisplayLabel(daemonHostId);
-  })() : (() => {
+if ((daemonHostId)) return formatServerDisplayLabel(daemonHostId);
 const connectionName = trimOrEmpty(input.connectionName);
-return (connectionName) ? (() => {
-    return formatServerDisplayLabel(stripSessionSuffix(connectionName));
-  })() : (() => {
+if ((connectionName)) return formatServerDisplayLabel(stripSessionSuffix(connectionName));
 const bridgeHost = trimOrEmpty(input.bridgeHost);
-return (bridgeHost) ? (() => {
-    return stripPort(bridgeHost);
-  })() : (() => {
-return 'unknown server';
-})();
-})();
-})();
+return (bridgeHost) ? (stripPort(bridgeHost)) : ('unknown server');
 }
 
 function resolveServerEndpointKey(input: ServerIdentityInput) {
 const bridgeHost = trimOrEmpty(input.bridgeHost);
-return (!bridgeHost) ? (() => {
-    return '';
-  })() : (() => {
+if ((!bridgeHost)) return '';
 const host = stripPort(bridgeHost);
 const bridgePort = typeof input.bridgePort === 'number' ? input.bridgePort : null;
 return bridgePort ? `${host}:${bridgePort}` : host;
-})();
 }
 
 export function buildServerIdentityAliasMap(inputs: readonly ServerIdentityInput[]): ServerIdentityAliasMap {
@@ -108,7 +69,7 @@ export function buildServerIdentityAliasMap(inputs: readonly ServerIdentityInput
   __policyT1: for (const input of inputs) {
     const daemonHostId = trimOrEmpty(input.daemonHostId);
     const endpointKey = resolveServerEndpointKey(input);
-    for (let __policyOnce2 = (!daemonHostId || !endpointKey) ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((!daemonHostId || !endpointKey)) {
       continue __policyT1;
     }
     const nextAlias = {
@@ -116,11 +77,11 @@ export function buildServerIdentityAliasMap(inputs: readonly ServerIdentityInput
       label: resolveServerDisplayName(input),
     };
     const existingAlias = aliases.get(endpointKey);
-    for (let __policyOnce3 = (existingAlias && existingAlias.key !== nextAlias.key) ? 1 : 0; __policyOnce3-- > 0;) {
+    if ((existingAlias && existingAlias.key !== nextAlias.key)) {
       aliases.set(endpointKey, null);
       continue __policyT1;
     }
-    for (let __policyOnce4 = (existingAlias === null) ? 1 : 0; __policyOnce4-- > 0;) {
+    if ((existingAlias === null)) {
       continue __policyT1;
     }
     aliases.set(endpointKey, nextAlias);
@@ -134,14 +95,10 @@ export function resolveServerIdentity(
 ) {
 const endpointKey = resolveServerEndpointKey(input);
 const aliased = endpointKey ? aliases?.get(endpointKey) : null;
-return (aliased) ? (() => {
-    return aliased;
-  })() : (() => {
-return {
+return (aliased) ? (aliased) : ({
     key: resolveServerIdentityKey(input),
     label: resolveServerDisplayName(input),
-  };
-})();
+  });
 }
 
 export function getServerIdentityTone(input: ServerIdentityInput): ServerColorTone {

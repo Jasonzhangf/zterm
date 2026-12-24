@@ -83,9 +83,7 @@ export function createRpcTransactionTable<
       sendFn: () => void,
     ): Promise<TResultMap[K]> {
 const spec = specMap.get(kind);
-return (!spec) ? (() => {
-        return Promise.reject(new Error(`Undeclared RPC transaction kind: ${kind}`));
-      })() : (() => {
+return (!spec) ? (Promise.reject(new Error(`Undeclared RPC transaction kind: ${kind}`))) : (() => {
 const timeoutMs = deps?.timeoutOverrideMs ?? spec.defaultTimeoutMs;
 return new Promise<TResultMap[K]>((resolve, reject) => {
         const record: ActiveRpcRecord<TKind, { sessionId: string }> = {
@@ -99,9 +97,7 @@ return new Promise<TResultMap[K]>((resolve, reject) => {
         pendingById.set(requestId, record);
         record.timeoutHandle = setTimeoutFn(() => {
 const current = pendingById.get(requestId);
-return (current !== record) ? (() => {
-            return;
-          })() : (() => {
+return (current !== record) ? undefined : (() => {
 pendingById.delete(requestId);
 current.timeoutHandle = null;
 current.reject(new Error(spec.timeoutMessage));
@@ -127,9 +123,9 @@ current.reject(new Error(spec.timeoutMessage));
       guard: (meta: TMetaMap[K]) => boolean,
       value: TResultMap[K],
     ): boolean {
-return (!requestId) ? (() => { return false; })() : (() => {
+return (!requestId) ? (false) : (() => {
 const record = pendingById.get(requestId);
-return (!record || record.kind !== kind) ? (() => { return false; })() : (!guard(record.meta as TMetaMap[K])) ? (() => { return false; })() : (() => {
+return (!record || record.kind !== kind) ? (false) : (!guard(record.meta as TMetaMap[K])) ? (false) : (() => {
 pendingById.delete(requestId);
 clearTimer(record);
 record.resolve(value);
@@ -144,11 +140,11 @@ return true;
       guard: (meta: TMetaMap[K]) => boolean,
       decide: (meta: TMetaMap[K]) => { ok: true; value: TResultMap[K] } | { ok: false; error: Error },
     ): boolean {
-return (!requestId) ? (() => { return false; })() : (() => {
+return (!requestId) ? (false) : (() => {
 const record = pendingById.get(requestId);
-return (!record || record.kind !== kind) ? (() => { return false; })() : (() => {
+return (!record || record.kind !== kind) ? (false) : (() => {
 const typedMeta = record.meta as TMetaMap[K];
-return (!guard(typedMeta)) ? (() => { return false; })() : (() => {
+return (!guard(typedMeta)) ? (false) : (() => {
 pendingById.delete(requestId);
 clearTimer(record);
 const outcome = decide(typedMeta);
@@ -168,11 +164,9 @@ return true;
       buildError: (payload: TErrorPayload) => Error,
     ): boolean {
 const record = pendingById.get(errorPayload.requestId);
-return (!record) ? (() => { return false; })() : (() => {
+return (!record) ? (false) : (() => {
 const spec = specMap.get(record.kind);
-return (spec?.matchesError && !spec.matchesError(record.meta, errorPayload)) ? (() => {
-        return false;
-      })() : (() => {
+return (spec?.matchesError && !spec.matchesError(record.meta, errorPayload)) ? (false) : (() => {
 pendingById.delete(errorPayload.requestId);
 clearTimer(record);
 spec?.onErrorMatched?.(record.meta, errorPayload);
@@ -184,7 +178,7 @@ return true;
 
     rejectBySession(sessionId: string, reason: string): number {
 const target = sessionId.trim();
-return (!target) ? (() => { return 0; })() : (() => {
+return (!target) ? (0) : (() => {
 const err = new Error(reason);
 let count = 0;
 __policyT1: for (const [requestId, record] of Array.from(pendingById.entries())) {

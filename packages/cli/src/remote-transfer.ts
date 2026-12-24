@@ -1,4 +1,3 @@
-// @policy-table
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, posix } from 'node:path';
@@ -69,7 +68,8 @@ function deterministicUploadRequestId(remoteDir: string, fileName: string, fileS
 }
 
 async function sleepMs(ms: number, signal?: AbortSignal): Promise<void> {
-return (signal?.aborted) ? (() => { throw new Error('Operation aborted'); })() : (async () => {
+if ((signal?.aborted)) throw new Error('Operation aborted');
+return (async () => {
 await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
@@ -94,7 +94,7 @@ async function computePrefixSha256(filePath: string, bytes: number): Promise<str
     __policyT1: while (remaining > 0) {
       const toRead = Math.min(remaining, WS_TRANSFER_CHUNK_BYTES);
       const { bytesRead } = await fh.read(buf, 0, toRead, offset);
-      for (let __policyOnce1 = (bytesRead <= 0) ? 1 : 0; __policyOnce1-- > 0;) { break __policyT1; }
+      if ((bytesRead <= 0)) { break __policyT1; }
       hash.update(buf.subarray(0, bytesRead));
       remaining -= bytesRead;
       offset += bytesRead;
@@ -109,25 +109,20 @@ function targetMessageType(event: SessionConnectionEvent): {
   type?: string;
   payload?: Record<string, unknown>;
 } | null {
-return (event.type !== 'target-message') ? (() => { return null; })() : (() => {
+if ((event.type !== 'target-message')) return null;
 const msg = event.message as unknown as { type?: unknown; payload?: unknown };
-return (!msg || typeof msg.type !== 'string') ? (() => { return null; })() : (() => {
-return {
+return (!msg || typeof msg.type !== 'string') ? (null) : ({
     type: msg.type,
     payload: (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>,
-  };
-})();
-})();
+  });
 }
 
 export async function uploadRemoteFile(options: RemoteUploadOptions): Promise<RemoteUploadResult> {
 const startedAt = Date.now();
 const info = await stat(options.localPath);
-return (!info.isFile()) ? (() => {
-    throw new Error(`不是普通文件：${options.localPath}`);
-  })() : (info.size <= 0) ? (() => {
-    throw new Error(`无法传输空文件（0 字节）：${options.localPath}`);
-  })() : (async () => {
+if ((!info.isFile())) throw new Error(`不是普通文件：${options.localPath}`);
+if ((info.size <= 0)) throw new Error(`无法传输空文件（0 字节）：${options.localPath}`);
+return (async () => {
 const remoteDir = (options.remoteDir || DEFAULT_REMOTE_INBOX_DIR).trim();
 const fileName = (options.fileName || basename(options.localPath)).trim();
 const fileSize = info.size;
@@ -147,39 +142,36 @@ const donePromise = new Promise<{ filePath: string; bytes: number }>((resolve, r
     rejectDone = reject;
   });
 const onAbort = () => rejectDone(new Error('文件上传已取消。'));
-return (options.signal?.aborted) ? (() => { throw new Error('文件上传已取消。'); })() : (async () => {
+if ((options.signal?.aborted)) throw new Error('文件上传已取消。');
+return (async () => {
 options.signal?.addEventListener('abort', onAbort, { once: true });
 const unsubscribe = options.connection.onEvent((event) => {
-return (event.type === 'closed') ? (() => {
-      rejectDone(new Error('与远端 daemon 的连接已断开。'));
-      return;
-    })() : (event.type === 'error') ? (() => {
-      rejectDone(new Error(event.error.message));
-      return;
-    })() : (() => {
+if ((event.type === 'closed')) {
+rejectDone(new Error('与远端 daemon 的连接已断开。'));
+return;
+}
+if ((event.type === 'error')) {
+rejectDone(new Error(event.error.message));
+return;
+}
 const msg = targetMessageType(event);
-return (!msg || msg.payload?.requestId !== requestId) ? (() => { return; })() : (msg.type === 'file-upload-progress') ? (() => {
-      const idx = Number(msg.payload.chunkIndex ?? 0);
-      ((Number.isFinite(idx) && idx > ackedChunks) ? (() => {
-        ackedChunks = idx;
-      })() : undefined);
-      ((resumedChunks === 0 && idx > 0) ? (() => {
-        resumedChunks = Math.min(idx, chunkCount);
-      })() : undefined);
-      resolveProgress?.(ackedChunks);
-      resolveProgress = null;
-      return;
-    })() : (msg.type === 'file-upload-complete') ? (() => {
-      const remotePath = String(msg.payload.filePath || posix.join(remoteDir, fileName));
-      const bytes = Number(msg.payload.bytes ?? fileSize);
-      resolveDone({ filePath: remotePath, bytes });
-      return;
-    })() : (() => {
-((msg.type === 'file-upload-error') ? (() => {
-      rejectDone(new Error(String(msg.payload.error || '远端文件写入失败。')));
-    })() : undefined);
-})();
-})();
+if ((!msg || msg.payload?.requestId !== requestId)) return undefined;
+if ((msg.type === 'file-upload-progress')) {
+const idx = Number(msg.payload.chunkIndex ?? 0);
+if ((Number.isFinite(idx) && idx > ackedChunks)) ackedChunks = idx;
+if ((resumedChunks === 0 && idx > 0)) resumedChunks = Math.min(idx, chunkCount);
+resolveProgress?.(ackedChunks);
+resolveProgress = null;
+return;
+}
+if ((msg.type === 'file-upload-complete')) {
+const remotePath = String(msg.payload.filePath || posix.join(remoteDir, fileName));
+const bytes = Number(msg.payload.bytes ?? fileSize);
+resolveDone({ filePath: remotePath, bytes });
+return;
+}
+if ((msg.type === 'file-upload-error')) rejectDone(new Error(String(msg.payload.error || '远端文件写入失败。')));
+return undefined;
 });
 try {
     options.connection.sendTargetMessage({
@@ -195,7 +187,7 @@ try {
     } as unknown as TerminalMuxTargetClientMessage);
 
     // Give daemon-lite a brief window to report existing `.part` resumed chunks if resuming.
-    for (let __policyOnce5 = (resume) ? 1 : 0; __policyOnce5-- > 0;) {
+    if ((resume)) {
       await Promise.race([
         new Promise<void>((resolve) => {
           resolveProgress = () => resolve();
@@ -216,11 +208,11 @@ try {
     try {
       const buf = Buffer.allocUnsafe(WS_TRANSFER_CHUNK_BYTES);
       __policyT2: for (let chunkIndex = startChunk; chunkIndex < chunkCount; chunkIndex += 1) {
-        ((options.signal?.aborted) ? (() => { throw new Error('文件上传已取消。'); })() : undefined);
+                if ((options.signal?.aborted)) throw new Error('文件上传已取消。');
         const offset = chunkIndex * WS_TRANSFER_CHUNK_BYTES;
         const toRead = Math.min(WS_TRANSFER_CHUNK_BYTES, fileSize - offset);
         const { bytesRead } = await fh.read(buf, 0, toRead, offset);
-        for (let __policyOnce7 = (bytesRead <= 0) ? 1 : 0; __policyOnce7-- > 0;) { break __policyT2; }
+        if ((bytesRead <= 0)) { break __policyT2; }
 
         options.connection.sendTargetMessage({
           type: 'file-upload-chunk',
@@ -232,7 +224,7 @@ try {
         } as unknown as TerminalMuxTargetClientMessage);
 
         // Simple flow-control window: wait for ack every 8 chunks.
-        for (let __policyOnce8 = ((chunkIndex + 1 - startChunk) % 8 === 0 && ackedChunks < chunkIndex + 1) ? 1 : 0; __policyOnce8-- > 0;) {
+        if (((chunkIndex + 1 - startChunk) % 8 === 0 && ackedChunks < chunkIndex + 1)) {
           await Promise.race([
             new Promise<void>((resolve) => {
               resolveProgress = () => resolve();
@@ -243,14 +235,14 @@ try {
           resolveProgress = null;
         }
 
-        for (let __policyOnce1 = (bytesPerMs > 0) ? 1 : 0; __policyOnce1-- > 0;) {
+        if ((bytesPerMs > 0)) {
           windowBytes += bytesRead;
           const waitMs = Math.ceil(windowBytes / bytesPerMs - (Date.now() - windowStart));
-          for (let __policyOnce9 = (waitMs > 2) ? 1 : 0; __policyOnce9-- > 0;) { await sleepMs(waitMs, options.signal); }
-          ((Date.now() - windowStart > 2000) ? (() => {
+          if ((waitMs > 2)) { await sleepMs(waitMs, options.signal); }
+                    if ((Date.now() - windowStart > 2000)) {
             windowStart = Date.now();
             windowBytes = 0;
-          })() : undefined);
+          }
         }
       }
     } finally {
@@ -316,12 +308,12 @@ await mkdir(dirname(options.localPath), { recursive: true });
 let startChunkIndex = 0;
 let prefixSha256: string | undefined;
 let partExists = false;
-for (const __policyCond1 of [(resume)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
+for (const __policyCond1 of [(resume)]) { if (__policyCond1) {
     const existing = await stat(partPath).catch(() => null);
-    for (let __policyOnce2 = (existing && existing.isFile()) ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((existing && existing.isFile())) {
       const liveExisting = existing!;
       partExists = true;
-      for (let __policyOnce11 = (liveExisting.size >= WS_TRANSFER_CHUNK_BYTES) ? 1 : 0; __policyOnce11-- > 0;) {
+      if ((liveExisting.size >= WS_TRANSFER_CHUNK_BYTES)) {
         startChunkIndex = Math.floor(liveExisting.size / WS_TRANSFER_CHUNK_BYTES);
         prefixSha256 = await computePrefixSha256(
           partPath,
@@ -343,38 +335,39 @@ const donePromise = new Promise<void>((resolve, reject) => {
     rejectDone = reject;
   });
 const onAbort = () => rejectDone(new Error('文件下载已取消。'));
-return (options.signal?.aborted) ? (() => { throw new Error('文件下载已取消。'); })() : (async () => {
+if ((options.signal?.aborted)) throw new Error('文件下载已取消。');
+return (async () => {
 options.signal?.addEventListener('abort', onAbort, { once: true });
 const fh = await open(partPath, partExists ? 'r+' : 'w+');
 let writeChain = Promise.resolve();
 const unsubscribe = options.connection.onEvent((event) => {
-return (event.type === 'closed') ? (() => {
-      rejectDone(new Error('与远端 daemon 的连接已断开。'));
-      return;
-    })() : (event.type === 'error') ? (() => {
-      rejectDone(new Error(event.error.message));
-      return;
-    })() : (() => {
+if ((event.type === 'closed')) {
+rejectDone(new Error('与远端 daemon 的连接已断开。'));
+return;
+}
+if ((event.type === 'error')) {
+rejectDone(new Error(event.error.message));
+return;
+}
 const msg = targetMessageType(event);
-return (!msg || msg.payload?.requestId !== requestId) ? (() => { return; })() : (msg.type === 'file-download-chunk') ? (() => {
-      const chunkIndex = Number(msg.payload.chunkIndex ?? 0);
-      const dataB64 = String(msg.payload.dataBase64 || '');
-      const bytes = Buffer.from(dataB64, 'base64');
-      transferredBytes += bytes.length;
-      writeChain = writeChain.then(async () => {
-        await fh.write(bytes, 0, bytes.length, chunkIndex * WS_TRANSFER_CHUNK_BYTES);
-      });
-      return;
-    })() : (msg.type === 'file-download-complete') ? (() => {
-      totalBytes = Number(msg.payload.totalBytes ?? 0);
-      writeChain.then(() => resolveDone(), rejectDone);
-      return;
-    })() : (() => {
-((msg.type === 'file-download-error') ? (() => {
-      rejectDone(new Error(String(msg.payload.error || '远端文件读取失败。')));
-    })() : undefined);
-})();
-})();
+if ((!msg || msg.payload?.requestId !== requestId)) return undefined;
+if ((msg.type === 'file-download-chunk')) {
+const chunkIndex = Number(msg.payload.chunkIndex ?? 0);
+const dataB64 = String(msg.payload.dataBase64 || '');
+const bytes = Buffer.from(dataB64, 'base64');
+transferredBytes += bytes.length;
+writeChain = writeChain.then(async () => {
+  await fh.write(bytes, 0, bytes.length, chunkIndex * WS_TRANSFER_CHUNK_BYTES);
+});
+return;
+}
+if ((msg.type === 'file-download-complete')) {
+totalBytes = Number(msg.payload.totalBytes ?? 0);
+writeChain.then(() => resolveDone(), rejectDone);
+return;
+}
+if ((msg.type === 'file-download-error')) rejectDone(new Error(String(msg.payload.error || '远端文件读取失败。')));
+return undefined;
 });
 try {
     options.connection.sendTargetMessage({

@@ -1,4 +1,3 @@
-// @policy-table
 import { createStorageSchemaTable } from '@zterm/shared';
 import { STORAGE_KEYS } from './types';
 import {
@@ -131,9 +130,7 @@ const syncedMemory = currentMemory.state === toAppPageNavState(currentPageState)
     ? currentMemory
     : deriveAppPageNavMemory(currentPageState, currentMemory.activeTuiSessionId, options?.nowMs ?? 0);
 const { memory, refusedReason } = applyAppPageNavEvent(syncedMemory, event, options?.nowMs ?? Date.now());
-return (refusedReason) ? (() => {
-    return { pageState: currentPageState, memory, refusedReason };
-  })() : (() => {
+if ((refusedReason)) return { pageState: currentPageState, memory, refusedReason };
 const pageState = FSM_STATE_TO_PAGE_STATE_TABLE[memory.state](memory, options?.draft);
 const fromStream = currentPageState.kind === 'stream'
     || ('entryMode' in currentPageState && currentPageState.entryMode === 'stream');
@@ -142,7 +139,6 @@ return {
       ? { ...pageState, entryMode: 'stream' } : pageState,
     memory,
   };
-})();
 }
 
 export function isAppPageNavOpEnabled(pageState: AppPageState, op: AppPageNavOp): boolean {
@@ -150,11 +146,7 @@ export function isAppPageNavOpEnabled(pageState: AppPageState, op: AppPageNavOp)
 }
 
 export const resolvePersistedPageStateTruth = (pageState: AppPageState): AppPageState => {
-return (pageState.kind === 'stream' || pageState.kind === 'settings') ? (() => {
-    return openConnectionsPage(pageState.kind === 'stream' ? 'stream' : pageState.entryMode);
-  })() : (() => {
-return pageState.kind === 'terminal' ? openTerminalPage() : pageState;
-})();
+return (pageState.kind === 'stream' || pageState.kind === 'settings') ? (openConnectionsPage(pageState.kind === 'stream' ? 'stream' : pageState.entryMode)) : (pageState.kind === 'terminal' ? openTerminalPage() : pageState);
 };
 
 export const APP_PAGE_STATE_STORAGE_TABLE = createStorageSchemaTable({
@@ -163,14 +155,10 @@ export const APP_PAGE_STATE_STORAGE_TABLE = createStorageSchemaTable({
     key: STORAGE_KEYS.ACTIVE_PAGE,
     fallback: null as Partial<AppPageState> | null,
     parse: (raw): Partial<AppPageState> | null => {
-return (!raw) ? (() => { return null; })() : (() => {
+if ((!raw)) return null;
 const parsed = JSON.parse(raw) as Partial<AppPageState> | null;
-return (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) ? (() => {
-        throw new TypeError('corrupt persisted page state');
-      })() : (() => {
+if ((!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) throw new TypeError('corrupt persisted page state');
 return parsed;
-})();
-})();
 },
     serialize: (state: Partial<AppPageState> | null) => (state ? JSON.stringify(state) : null),
   },

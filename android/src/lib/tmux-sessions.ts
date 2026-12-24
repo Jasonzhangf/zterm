@@ -1,4 +1,3 @@
-// @policy-table
 import type { BridgeSettings } from './bridge-settings';
 import type { TraversalTargetSource } from './traversal/types';
 import type { BridgeTarget } from './session-picker';
@@ -59,30 +58,14 @@ function normalizeString(value: unknown) {
 
 // Admission errors can arrive before mux-ready, before the strict frame validator applies.
 function readPreNegotiationTmuxError(frame: unknown): Error | null {
-return (!frame || typeof frame !== 'object' || Array.isArray(frame)) ? (() => {
-    return null;
-  })() : (() => {
+if ((!frame || typeof frame !== 'object' || Array.isArray(frame))) return null;
 const candidate = frame as { type?: unknown; payload?: unknown };
-return (candidate.type !== 'error' && candidate.type !== 'mux-error') ? (() => {
-    return null;
-  })() : (!candidate.payload || typeof candidate.payload !== 'object' || Array.isArray(candidate.payload)) ? (() => {
-    return null;
-  })() : (() => {
+if ((candidate.type !== 'error' && candidate.type !== 'mux-error')) return null;
+if ((!candidate.payload || typeof candidate.payload !== 'object' || Array.isArray(candidate.payload))) return null;
 const payload = candidate.payload as { code?: unknown; message?: unknown };
-return (payload.code !== 'unauthorized' && payload.code !== 'daemon_multiplex_upgrade_required') ? (() => {
-    return null;
-  })() : (() => {
+if ((payload.code !== 'unauthorized' && payload.code !== 'daemon_multiplex_upgrade_required')) return null;
 const message = normalizeString(payload.message);
-return (message) ? (() => {
-    return new Error(message);
-  })() : (payload.code === 'unauthorized') ? (() => {
-    return new Error('Unauthorized bridge token');
-  })() : (() => {
-return new Error('Daemon upgrade required for terminal multiplex transport');
-})();
-})();
-})();
-})();
+return (message) ? (new Error(message)) : (payload.code === 'unauthorized') ? (new Error('Unauthorized bridge token')) : (new Error('Daemon upgrade required for terminal multiplex transport'));
 }
 
 function normalizePort(value: unknown) {
@@ -149,10 +132,10 @@ function isUsableTmuxControlTransport(ws: ReturnType<typeof createClientDaemonTr
 }
 
 function clearRequestTimer(request: PendingTmuxRequest) {
-  ((request.timer) ? (() => {
+    if ((request.timer)) {
     clearTimeout(request.timer);
     request.timer = null;
-  })() : undefined);
+  }
 }
 
 function detachTmuxControlTransport(entry: TmuxControlTransportEntry) {
@@ -168,42 +151,36 @@ function rejectRequest(request: PendingTmuxRequest, error: Error) {
 }
 
 function failTmuxControlTransport(entry: TmuxControlTransportEntry, error: Error, closeTransport: boolean) {
-return (entry.closed) ? (() => {
-    return;
-  })() : (() => {
+if ((entry.closed)) return undefined;
 entry.closed = true;
-((entry.negotiationTimer) ? (() => {
-    clearTimeout(entry.negotiationTimer);
-    entry.negotiationTimer = null;
-  })() : undefined);
+if ((entry.negotiationTimer)) {
+  clearTimeout(entry.negotiationTimer);
+  entry.negotiationTimer = null;
+}
 tmuxControlTransportPool.delete(entry.key);
 const active = entry.active;
 const queued = entry.queue.splice(0);
 entry.active = null;
 detachTmuxControlTransport(entry);
-((closeTransport && isUsableTmuxControlTransport(entry.ws)) ? (() => {
-    entry.ws.close();
-  })() : undefined);
-((active) ? (() => {
-    rejectRequest(active, error);
-  })() : undefined);
+if ((closeTransport && isUsableTmuxControlTransport(entry.ws))) entry.ws.close();
+if ((active)) rejectRequest(active, error);
 for (const request of queued) {
     rejectRequest(request, error);
   }
-})();
+return undefined;
 }
 
 function finishActiveTmuxControlRequest(entry: TmuxControlTransportEntry, handler: (request: PendingTmuxRequest) => void) {
 const active = entry.active;
-return (!active) ? (() => {
-    failTmuxControlTransport(entry, new Error('Unexpected tmux control response without an active request'), true);
-    return;
-  })() : (() => {
+if ((!active)) {
+failTmuxControlTransport(entry, new Error('Unexpected tmux control response without an active request'), true);
+return;
+}
 entry.active = null;
 clearRequestTimer(active);
 handler(active);
 drainTmuxControlTransport(entry);
-})();
+return undefined;
 }
 
 function handleTmuxControlMessage(entry: TmuxControlTransportEntry, data: unknown) {
@@ -214,88 +191,83 @@ try {
     failTmuxControlTransport(entry, error instanceof Error ? error : new Error('Failed to parse tmux control response'), true);
     return;
   }
-for (let __policyOnce1 = (!entry.negotiated) ? 1 : 0; __policyOnce1-- > 0;) {
+if ((!entry.negotiated)) {
     const admissionError = readPreNegotiationTmuxError(frame);
-    for (let __policyOnce5 = (admissionError) ? 1 : 0; __policyOnce5-- > 0;) {
+    if ((admissionError)) {
       failTmuxControlTransport(entry, admissionError!, true);
       return;
     }
   }
-return (!isTerminalMuxServerFrame(frame)) ? (() => {
-    failTmuxControlTransport(entry, new Error('Invalid tmux mux server frame'), true);
-    return;
-  })() : (frame.type === 'mux-ready') ? (() => {
-return (entry.negotiated) ? (() => {
-      failTmuxControlTransport(entry, new Error('Unexpected duplicate tmux mux-ready'), true);
-      return;
-    })() : (() => {
+if ((!isTerminalMuxServerFrame(frame))) {
+failTmuxControlTransport(entry, new Error('Invalid tmux mux server frame'), true);
+return;
+}
+if ((frame.type === 'mux-ready')) {
+if ((entry.negotiated)) {
+failTmuxControlTransport(entry, new Error('Unexpected duplicate tmux mux-ready'), true);
+return;
+}
 entry.negotiated = true;
-((entry.negotiationTimer) ? (() => {
-      clearTimeout(entry.negotiationTimer);
-      entry.negotiationTimer = null;
-    })() : undefined);
+if ((entry.negotiationTimer)) {
+  clearTimeout(entry.negotiationTimer);
+  entry.negotiationTimer = null;
+}
 entry.ws.confirmTransportReady?.();
 drainTmuxControlTransport(entry);
 return;
-})();
-})() : (!entry.negotiated || frame.type !== 'mux-target-message') ? (() => {
-    failTmuxControlTransport(entry, new Error('Unexpected tmux mux server frame type'), true);
-    return;
-  })() : (() => {
+}
+if ((!entry.negotiated || frame.type !== 'mux-target-message')) {
+failTmuxControlTransport(entry, new Error('Unexpected tmux mux server frame type'), true);
+return;
+}
 const response = frame.payload.message;
-return (response.type === 'session-activity') ? (() => {
-    // Daemon-published tmux session liveness facts (idle/stopped detection).
-    const activities = (response as { payload: { activities: SessionActivity[] } }).payload?.activities || [];
-    for (const activity of activities) {
-      sessionActivityNotifier.handleActivity(activity);
-    }
-    return;
-  })() : (() => {
+if ((response.type === 'session-activity')) {
+// Daemon-published tmux session liveness facts (idle/stopped detection).
+const activities = (response as { payload: { activities: SessionActivity[] } }).payload?.activities || [];
+for (const activity of activities) {
+  sessionActivityNotifier.handleActivity(activity);
+}
+return;
+}
 const active = entry.active;
-return (!active) ? (() => {
-    failTmuxControlTransport(entry, new Error('Unexpected tmux control response without an active request'), true);
-    return;
-  })() : (frame.payload.requestId !== active.requestId) ? (() => {
-    failTmuxControlTransport(entry, new Error('Mismatched tmux control request id'), true);
-    return;
-  })() : (response.type === 'sessions') ? (() => {
-    finishActiveTmuxControlRequest(entry, (request) => {
-      request.resolve(response.payload.sessions || [], response.payload.sessionCatalog);
-    });
-    return;
-  })() : (response.type === 'error') ? (() => {
-    finishActiveTmuxControlRequest(entry, (request) => {
-      request.reject(new Error(response.payload.message || 'Failed to manage tmux sessions'));
-    });
-    return;
-  })() : (() => {
+if ((!active)) {
+failTmuxControlTransport(entry, new Error('Unexpected tmux control response without an active request'), true);
+return;
+}
+if ((frame.payload.requestId !== active.requestId)) {
+failTmuxControlTransport(entry, new Error('Mismatched tmux control request id'), true);
+return;
+}
+if ((response.type === 'sessions')) {
+finishActiveTmuxControlRequest(entry, (request) => {
+  request.resolve(response.payload.sessions || [], response.payload.sessionCatalog);
+});
+return;
+}
+if ((response.type === 'error')) {
+finishActiveTmuxControlRequest(entry, (request) => {
+  request.reject(new Error(response.payload.message || 'Failed to manage tmux sessions'));
+});
+return;
+}
 failTmuxControlTransport(entry, new Error('Unexpected tmux target response type'), true);
-})();
-})();
-})();
+return undefined;
 }
 
 function drainTmuxControlTransport(entry: TmuxControlTransportEntry) {
-return (entry.closed || !entry.negotiated || entry.active || entry.ws.readyState !== TRANSPORT_OPEN) ? (() => {
-    return;
-  })() : (() => {
+if ((entry.closed || !entry.negotiated || entry.active || entry.ws.readyState !== TRANSPORT_OPEN)) return undefined;
 const request = entry.queue.shift();
-return (!request) ? (() => {
-    return;
-  })() : (() => {
+if ((!request)) return undefined;
 entry.active = request;
 request.timer = setTimeout(() => {
-    ((entry.active === request) ? (() => {
-      failTmuxControlTransport(entry, new Error('Timed out while managing tmux sessions'), true);
-    })() : undefined);
+        if ((entry.active === request)) failTmuxControlTransport(entry, new Error('Timed out while managing tmux sessions'), true);
   }, TMUX_CONTROL_REQUEST_TIMEOUT_MS);
 try {
     entry.ws.send(JSON.stringify(buildTerminalMuxTargetMessage(request.message, request.requestId)));
   } catch (error) {
     failTmuxControlTransport(entry, error instanceof Error ? error : new Error('Failed to send tmux control request'), true);
   }
-})();
-})();
+return undefined;
 }
 
 function createTmuxControlTransportEntry(
@@ -357,14 +329,9 @@ function getTmuxControlTransportEntry(
 ) {
 const key = buildTmuxControlTransportKey(target, traversalSettings, overrideUrl);
 const existing = tmuxControlTransportPool.get(key);
-return (existing && !existing.closed && isUsableTmuxControlTransport(existing.ws)) ? (() => {
-    return existing;
-  })() : (() => {
-((existing) ? (() => {
-    failTmuxControlTransport(existing, new Error('Stale tmux control transport replaced'), false);
-  })() : undefined);
+if ((existing && !existing.closed && isUsableTmuxControlTransport(existing.ws))) return existing;
+if ((existing)) failTmuxControlTransport(existing, new Error('Stale tmux control transport replaced'), false);
 return createTmuxControlTransportEntry(key, target, traversalSettings, overrideUrl);
-})();
 }
 
 function sendTmuxRequest(
@@ -374,17 +341,9 @@ function sendTmuxRequest(
   overrideUrl?: string,
 ) {
 const sharedExecutor = !overrideUrl ? getSharedTmuxControlExecutor() : null;
-return (sharedExecutor) ? (() => {
-    return sharedExecutor(target, message).then((sharedResult) => {
-return (sharedResult) ? (() => {
-        return sharedResult.sessionNames;
-      })() : (() => {
-return sendTmuxRequestViaPool(target, traversalSettings, message, overrideUrl);
-})();
-});
-  })() : (() => {
-return sendTmuxRequestViaPool(target, traversalSettings, message, overrideUrl);
-})();
+return (sharedExecutor) ? (sharedExecutor(target, message).then((sharedResult) => {
+return (sharedResult) ? (sharedResult.sessionNames) : (sendTmuxRequestViaPool(target, traversalSettings, message, overrideUrl));
+})) : (sendTmuxRequestViaPool(target, traversalSettings, message, overrideUrl));
 }
 
 function sendTmuxRequestViaPool(
@@ -413,17 +372,9 @@ function sendTmuxCatalogRequest(
   overrideUrl?: string,
 ) {
 const sharedExecutor = !overrideUrl ? getSharedTmuxControlExecutor() : null;
-return (sharedExecutor) ? (() => {
-    return sharedExecutor(target, message).then((sharedResult) => {
-return (sharedResult) ? (() => {
-        return sharedResult;
-      })() : (() => {
-return sendTmuxCatalogRequestViaPool(target, traversalSettings, message, overrideUrl);
-})();
-});
-  })() : (() => {
-return sendTmuxCatalogRequestViaPool(target, traversalSettings, message, overrideUrl);
-})();
+return (sharedExecutor) ? (sharedExecutor(target, message).then((sharedResult) => {
+return (sharedResult) ? (sharedResult) : (sendTmuxCatalogRequestViaPool(target, traversalSettings, message, overrideUrl));
+})) : (sendTmuxCatalogRequestViaPool(target, traversalSettings, message, overrideUrl));
 }
 
 function sendTmuxCatalogRequestViaPool(
@@ -484,7 +435,7 @@ export function createTmuxSession(
   const overrideUrl = typeof options === 'string' ? options : options?.overrideUrl;
   const cwd = typeof options === 'string' ? undefined : options?.cwd?.trim();
   const payload: { sessionName: string; cwd?: string } = { sessionName };
-  ((cwd) ? (() => { payload.cwd = cwd; })() : undefined);
+    if ((cwd)) payload.cwd = cwd;
   const result = sendTmuxRequest(
     target,
     traversalSettings,

@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
@@ -95,14 +94,10 @@ const GRID_LAYOUT_LABELS: Record<ShellGridLayoutId, string> = {
 };
 
 function readWindowViewport(): { widthPx: number; heightPx: number } {
-return (typeof window === 'undefined') ? (() => {
-    return { widthPx: 390, heightPx: 844 };
-  })() : (() => {
-return {
+return (typeof window === 'undefined') ? ({ widthPx: 390, heightPx: 844 }) : ({
     widthPx: window.innerWidth || 390,
     heightPx: window.innerHeight || 844,
-  };
-})();
+  });
 }
 
 function cornerPosition(
@@ -132,14 +127,14 @@ export function UnifiedFourCornerShell({
   const [monitorAlertCount, setMonitorAlertCount] = useState(0);
 
   useEffect(() => {
-return (viewportOverride) ? (() => {
-      setViewportSize(viewportOverride);
-      return;
-    })() : (typeof window === 'undefined') ? (() => { return; })() : (() => {
+if ((viewportOverride)) {
+setViewportSize(viewportOverride);
+return;
+}
+if ((typeof window === 'undefined')) return undefined;
 const handleResize = () => setViewportSize(readWindowViewport());
 window.addEventListener('resize', handleResize);
 return () => window.removeEventListener('resize', handleResize);
-})();
 }, [viewportOverride]);
 
   const workspace = useSyncExternalStore(
@@ -173,25 +168,22 @@ return () => window.removeEventListener('resize', handleResize);
   }, [eventBus]);
 
   useEffect(() => {
-return (typeof window === 'undefined') ? (() => { return; })() : (() => {
+if ((typeof window === 'undefined')) return undefined;
 const onKeyDown = (event: KeyboardEvent) => {
-      for (let __policyOnce1 = (event.key === 'Escape' && overlayOperator.getSnapshot().activeCorner !== null) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((event.key === 'Escape' && overlayOperator.getSnapshot().activeCorner !== null)) {
         event.preventDefault();
         overlayOperator.dismiss('escape', workspaceOperator.getSnapshot().focusedWindowId);
       }
     };
 window.addEventListener('keydown', onKeyDown);
 return () => window.removeEventListener('keydown', onKeyDown);
-})();
 }, [overlayOperator, workspaceOperator]);
 
   const moduleMap = useMemo(() => {
     const map = new Map<DomainModuleId, AnyShellModuleConfig>();
     for (const mod of modules) {
       const check = validateShellModuleConfig(mod);
-      ((check.valid) ? (() => {
-        map.set(mod.moduleId, mod);
-      })() : undefined);
+            if ((check.valid)) map.set(mod.moduleId, mod);
     }
     return map;
   }, [modules]);
@@ -220,9 +212,7 @@ return () => window.removeEventListener('keydown', onKeyDown);
   const handleSwitchModule = useCallback(
     (moduleId: DomainModuleId) => {
       workspaceOperator.switchFocusedModule(moduleId);
-      ((moduleId === 'monitor') ? (() => {
-        setMonitorAlertCount(0);
-      })() : undefined);
+            if ((moduleId === 'monitor')) setMonitorAlertCount(0);
       overlayOperator.dismiss('module-switch', focusedWindow.windowId);
     },
     [workspaceOperator, overlayOperator, focusedWindow.windowId],
@@ -296,8 +286,7 @@ const op =
             modCfg && operatorRegistry.hasOperator(modCfg.moduleId)
               ? operatorRegistry.getOperator(modCfg.moduleId)
               : undefined;
-return (!modCfg || !op) ? (() => { return null; })() : (() => {
-return (
+return (!modCfg || !op) ? (null) : ((
             <ShellPaneStage
               key={win.windowId}
               config={modCfg}
@@ -308,8 +297,7 @@ return (
               viewportProfile={viewportProfile}
               onFocus={handleFocusWindow}
             />
-          );
-})();
+          ));
 })}
       </main>
 
@@ -317,7 +305,7 @@ return (
         ? ALL_CORNER_SLOTS.map((slot) => {
 const slotCfg = focusedConfig.corners[slot];
 const trigger = slotCfg.projectTrigger(focusedProjection);
-return (!trigger.visible) ? (() => { return null; })() : (() => {
+if ((!trigger.visible)) return null;
 const badgeCount =
           slot === 'tl' && focusedConfig.moduleId !== 'monitor' && monitorAlertCount > 0
             ? monitorAlertCount
@@ -346,7 +334,6 @@ return (
             ) : null}
           </button>
         );
-})();
 })
         : null}
 

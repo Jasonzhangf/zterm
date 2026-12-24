@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * zterm `/app` cross-machine messaging wire contract.
  *
@@ -341,37 +340,27 @@ function throwInvalidFrame(message: string, stage: string, requestId?: string): 
 }
 
 function requiredString(value: unknown, field: string, stage: string): string {
-  ((typeof value !== 'string' || !value.trim()) ? (() => {
-    throwInvalidFrame(`${field} must be a non-empty string`, stage);
-  })() : undefined);
+    if ((typeof value !== 'string' || !value.trim())) throwInvalidFrame(`${field} must be a non-empty string`, stage);
   return value;
 }
 
 function stringValue(value: unknown, field: string, stage: string): string {
-  ((typeof value !== 'string') ? (() => {
-    throwInvalidFrame(`${field} must be a string`, stage);
-  })() : undefined);
+    if ((typeof value !== 'string')) throwInvalidFrame(`${field} must be a string`, stage);
   return value;
 }
 
 function requiredInteger(value: unknown, field: string, stage: string, min: number): number {
-  ((typeof value !== 'number' || !Number.isInteger(value) || value < min) ? (() => {
-    throwInvalidFrame(`${field} must be an integer >= ${min}`, stage);
-  })() : undefined);
+    if ((typeof value !== 'number' || !Number.isInteger(value) || value < min)) throwInvalidFrame(`${field} must be an integer >= ${min}`, stage);
   return value;
 }
 
 function requiredBoolean(value: unknown, field: string, stage: string): boolean {
-  ((typeof value !== 'boolean') ? (() => {
-    throwInvalidFrame(`${field} must be a boolean`, stage);
-  })() : undefined);
+    if ((typeof value !== 'boolean')) throwInvalidFrame(`${field} must be a boolean`, stage);
   return value;
 }
 
 function requiredFiniteNumber(value: unknown, field: string, stage: string): number {
-  ((typeof value !== 'number' || !Number.isFinite(value)) ? (() => {
-    throwInvalidFrame(`${field} must be a finite number`, stage);
-  })() : undefined);
+    if ((typeof value !== 'number' || !Number.isFinite(value))) throwInvalidFrame(`${field} must be a finite number`, stage);
   return value;
 }
 
@@ -426,22 +415,19 @@ const APP_ERROR_CODES: readonly AppErrorCode[] = [
 ];
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], field: string, stage: string): T {
-  ((typeof value !== 'string' || !(allowed as readonly string[]).includes(value)) ? (() => {
-    throwInvalidFrame(`${field} must be one of ${allowed.join(', ')}`, stage);
-  })() : undefined);
+    if ((typeof value !== 'string' || !(allowed as readonly string[]).includes(value))) throwInvalidFrame(`${field} must be one of ${allowed.join(', ')}`, stage);
   return value as T;
 }
 
 export function assertAppProtocolVersion(value: unknown): 1 {
-return (value !== APP_PROTOCOL_VERSION) ? (() => {
-    throw new AppProtocolError({
-      code: 'invalid_version',
-      message: `unsupported protocol version: ${String(value)}`,
-      stage: 'admission',
-    });
-  })() : (() => {
+if ((value !== APP_PROTOCOL_VERSION)) {
+throw new AppProtocolError({
+  code: 'invalid_version',
+  message: `unsupported protocol version: ${String(value)}`,
+  stage: 'admission',
+});
+}
 return APP_PROTOCOL_VERSION as 1;
-})();
 }
 
 export function validateAppHello(value: unknown): AppHelloPayload {
@@ -645,9 +631,7 @@ const RAW_APP_SERVER_FRAME_VALIDATOR_TABLE: AppServerFrameValidatorTable = {
     assertAppProtocolVersion(payload.protocolVersion);
     const deviceId = requiredString(payload.deviceId, 'deviceId', 'ready');
     const daemonHostId = requiredString(payload.daemonHostId, 'daemonHostId', 'ready');
-    ((!isRecord(payload.capabilities)) ? (() => {
-      throwInvalidFrame('capabilities must be an object', 'ready', requestId);
-    })() : undefined);
+        if ((!isRecord(payload.capabilities))) throwInvalidFrame('capabilities must be an object', 'ready', requestId);
     return {
       type: 'app-ready',
       payload: {
@@ -769,12 +753,8 @@ export const APP_SERVER_FRAME_VALIDATOR_TABLE: AppServerFrameValidatorTable = Ob
 );
 
 export function validateAppServerFrame(value: unknown): AppServerFrame {
-  ((!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.payload)) ? (() => {
-    throwInvalidFrame('server frame must have a type and payload object', 'frame');
-  })() : undefined);
-  ((!Object.prototype.hasOwnProperty.call(APP_SERVER_FRAME_VALIDATOR_TABLE, value.type)) ? (() => {
-    throwInvalidFrame(`unsupported server frame: ${value.type}`, 'frame');
-  })() : undefined);
+    if ((!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.payload))) throwInvalidFrame('server frame must have a type and payload object', 'frame');
+    if ((!Object.prototype.hasOwnProperty.call(APP_SERVER_FRAME_VALIDATOR_TABLE, value.type))) throwInvalidFrame(`unsupported server frame: ${value.type}`, 'frame');
   const validate = APP_SERVER_FRAME_VALIDATOR_TABLE[value.type as AppServerFrame['type']] as (
     payload: Record<string, unknown>,
   ) => AppServerFrame;
@@ -826,20 +806,12 @@ export function computeAppChunkCount(totalBytes: number): number {
 }
 
 export function validateSafeFileName(value: unknown, stage: string): string {
-return (typeof value !== 'string') ? (() => {
-    throw new AppProtocolError({ code: 'invalid_file_name', message: 'fileName must be a string', stage });
-  })() : (value.length === 0 || value === '.' || value === '..') ? (() => {
-    throw new AppProtocolError({ code: 'invalid_file_name', message: 'fileName is not a valid basename', stage });
-  })() : (value.includes('/') || value.includes('\\') || value.includes('\0')) ? (() => {
-    throw new AppProtocolError({ code: 'invalid_file_name', message: 'fileName must be a single basename', stage });
-  })() : (() => {
+if ((typeof value !== 'string')) throw new AppProtocolError({ code: 'invalid_file_name', message: 'fileName must be a string', stage });
+if ((value.length === 0 || value === '.' || value === '..')) throw new AppProtocolError({ code: 'invalid_file_name', message: 'fileName is not a valid basename', stage });
+if ((value.includes('/') || value.includes('\\') || value.includes('\0'))) throw new AppProtocolError({ code: 'invalid_file_name', message: 'fileName must be a single basename', stage });
 const bytes = new TextEncoder().encode(value).length;
-return (bytes > APP_MAX_SAFE_FILE_NAME_BYTES) ? (() => {
-    throw new AppProtocolError({ code: 'invalid_file_name', message: 'fileName exceeds 255 UTF-8 bytes', stage });
-  })() : (() => {
+if ((bytes > APP_MAX_SAFE_FILE_NAME_BYTES)) throw new AppProtocolError({ code: 'invalid_file_name', message: 'fileName exceeds 255 UTF-8 bytes', stage });
 return value;
-})();
-})();
 }
 
 export function validateChunkIndex(value: unknown, stage: string): number {

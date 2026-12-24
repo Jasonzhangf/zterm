@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useRef } from 'react';
 import {
   extractNormalizedEndpointHost,
@@ -43,7 +42,9 @@ export function createFileBrowserSessionPort(input: {
   downloadStore?: FileTransferDownloadStore;
   fetchBinary?: typeof fetch;
 }): FileBrowserSessionPort {
-return (!input.session?.id.trim()) ? (() => { throw new Error('file browser session is required'); })() : (typeof input.send !== 'function') ? (() => { throw new Error('file browser send capability is required'); })() : (typeof input.subscribe !== 'function') ? (() => { throw new Error('file browser subscription capability is required'); })() : (() => {
+if ((!input.session?.id.trim())) throw new Error('file browser session is required');
+if ((typeof input.send !== 'function')) throw new Error('file browser send capability is required');
+if ((typeof input.subscribe !== 'function')) throw new Error('file browser subscription capability is required');
 const { id, daemonHostId, bridgeHost, bridgePort, authToken, resolvedPath, resolvedEndpoint } = input.session;
 const directDownloadPath = resolvedPath === 'lan' || resolvedPath === 'tailscale'
     ? resolvedPath
@@ -73,26 +74,26 @@ const stateListeners = new Set<() => void>();
 const pendingMessageApplications = new Set<Promise<unknown>>();
 let disposed = false;
 const unsubscribe = subscribe((message) => {
-return (disposed) ? (() => { return; })() : (() => {
-((message.type !== 'remote-screenshot-status') ? (() => {
-      const application = runtime.applyMessage(message).then(() => {
-        for (const listener of Array.from(stateListeners)) listener();
-      });
-      pendingMessageApplications.add(application);
-      void application.finally(() => {
-        pendingMessageApplications.delete(application);
-      });
-    })() : undefined);
+if ((disposed)) return undefined;
+if ((message.type !== 'remote-screenshot-status')) {
+  const application = runtime.applyMessage(message).then(() => {
+    for (const listener of Array.from(stateListeners)) listener();
+  });
+  pendingMessageApplications.add(application);
+  void application.finally(() => {
+    pendingMessageApplications.delete(application);
+  });
+}
 for (const listener of Array.from(messageListeners)) listener(message);
-})();
+return undefined;
 });
 return {
     daemonFileScopeId: daemonHostId ? `daemon:${daemonHostId}` : `endpoint:${bridgeHost}:${bridgePort}`,
     fileTransferRuntime: runtime,
     sendJson: (message) => {
-return (disposed) ? (() => { throw new Error('file browser session port is disposed'); })() : (() => {
+if ((disposed)) throw new Error('file browser session port is disposed');
 send(id, message);
-})();
+return undefined;
 },
     onFileTransferMessage: (handler) => {
       messageListeners.add(handler);
@@ -107,7 +108,7 @@ send(id, message);
       };
     },
     dispose: async () => {
-return (disposed) ? (() => { return; })() : (async () => {
+return (disposed) ? undefined : (async () => {
 disposed = true;
 await runtime.dispose();
 await Promise.allSettled(Array.from(pendingMessageApplications));
@@ -117,7 +118,6 @@ stateListeners.clear();
 })();
 },
   };
-})();
 }
 
 export function createFileBrowserSessionPortOwner(input: {
@@ -146,23 +146,17 @@ export function createFileBrowserSessionPortOwner(input: {
 
   return {
     resolve({ session }) {
-return (disposed) ? (() => {
-        throw new Error('file browser session port owner is disposed');
-      })() : (() => {
+if ((disposed)) throw new Error('file browser session port owner is disposed');
 const sessionId = session?.id.trim() || '';
-return (!sessionId) ? (() => {
-        throw new Error('file browser session is required');
-      })() : (() => {
+if ((!sessionId)) throw new Error('file browser session is required');
 const nextKey = buildPortKey(session);
 const cached = ports.get(sessionId);
-return (cached && portKeys.get(sessionId) === nextKey) ? (() => {
-        return cached;
-      })() : (() => {
-((cached) ? (() => {
-        ports.delete(sessionId);
-        portKeys.delete(sessionId);
-        void cached.dispose();
-      })() : undefined);
+if ((cached && portKeys.get(sessionId) === nextKey)) return cached;
+if ((cached)) {
+  ports.delete(sessionId);
+  portKeys.delete(sessionId);
+  void cached.dispose();
+}
 const port = createFileBrowserSessionPort({
         session,
         send: input.send,
@@ -173,15 +167,12 @@ const port = createFileBrowserSessionPort({
 ports.set(sessionId, port);
 portKeys.set(sessionId, nextKey);
 return port;
-})();
-})();
-})();
 },
 
     reconcile(liveSessionIds) {
       const live = new Set(liveSessionIds);
       __policyT1: for (const [sessionId, port] of ports) {
-        for (let __policyOnce3 = (live.has(sessionId)) ? 1 : 0; __policyOnce3-- > 0;) {
+        if ((live.has(sessionId))) {
           continue __policyT1;
         }
         ports.delete(sessionId);
@@ -191,9 +182,7 @@ return port;
     },
 
     async dispose() {
-return (disposed) ? (() => {
-        return;
-      })() : (async () => {
+return (disposed) ? undefined : (async () => {
 disposed = true;
 const pending = Array.from(ports.values(), (port) => port.dispose());
 ports.clear();
@@ -209,9 +198,7 @@ export function useFileBrowserSessionPortOwner(input: {
   subscribe: FileBrowserSessionPort['onFileTransferMessage'];
 }): FileBrowserSessionPortOwner {
   const ownerRef = useRef<FileBrowserSessionPortOwner | null>(null);
-  ((!ownerRef.current) ? (() => {
-    ownerRef.current = createFileBrowserSessionPortOwner(input);
-  })() : undefined);
+    if ((!ownerRef.current)) ownerRef.current = createFileBrowserSessionPortOwner(input);
   const owner = ownerRef.current;
   const mountedRef = useRef(false);
 
@@ -220,9 +207,7 @@ export function useFileBrowserSessionPortOwner(input: {
     return () => {
       mountedRef.current = false;
       queueMicrotask(() => {
-        ((!mountedRef.current) ? (() => {
-          void owner.dispose();
-        })() : undefined);
+                if ((!mountedRef.current)) void owner.dispose();
       });
     };
   }, [owner]);

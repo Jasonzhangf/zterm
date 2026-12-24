@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildHostSemanticReuseKey,
@@ -16,14 +15,11 @@ export const HOST_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
     key: STORAGE_KEYS.HOSTS,
     fallback: DEFAULT_HOSTS,
     parse: (raw): Host[] => {
-return (!raw) ? (() => { return DEFAULT_HOSTS; })() : (() => {
+if ((!raw)) return DEFAULT_HOSTS;
 const parsed = JSON.parse(raw) as unknown;
-return (!Array.isArray(parsed)) ? (() => { return DEFAULT_HOSTS; })() : (() => {
-return parsed
+return (!Array.isArray(parsed)) ? (DEFAULT_HOSTS) : (parsed
         .map((item) => normalizeHost(item))
-        .filter((item): item is Host => item !== null);
-})();
-})();
+        .filter((item): item is Host => item !== null));
 },
     serialize: (hosts: Host[]) => JSON.stringify(hosts),
   },
@@ -87,13 +83,12 @@ export function useHostStorage() {
 const existing = current.find(
           (item) => buildHostSemanticReuseKey(item) === buildHostSemanticReuseKey(host),
         );
-return (existing) ? (() => {
-          nextHost = normalizeEditableUpdates(existing, host);
-          return current.map((item) => (item.id === existing.id ? (nextHost as Host) : item));
-        })() : (() => {
+if ((existing)) {
+nextHost = normalizeEditableUpdates(existing, host);
+return current.map((item) => (item.id === existing.id ? (nextHost as Host) : item));
+}
 nextHost = buildStoredHost(host);
 return [...current, nextHost];
-})();
 });
       return nextHost;
     },

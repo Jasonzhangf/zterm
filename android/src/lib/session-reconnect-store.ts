@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * Session reconnect store (T2c + T9).
  *
@@ -75,9 +74,7 @@ export function isSessionReconnectInFlight(runtime: SessionReconnectRuntime | nu
 }
 
 function clearRuntimeTimer(runtime: SessionReconnectRuntime | null | undefined) {
-  ((runtime?.phase === 'scheduled') ? (() => {
-    globalThis.clearTimeout(runtime.timer);
-  })() : undefined);
+    if ((runtime?.phase === 'scheduled')) globalThis.clearTimeout(runtime.timer);
 }
 
 export function createSessionReconnectStore(): SessionReconnectStore {
@@ -87,9 +84,7 @@ export function createSessionReconnectStore(): SessionReconnectStore {
 
   const write = (sessionId: string, runtime: SessionReconnectRuntime) => {
     const existing = runtimes.get(sessionId);
-    ((existing && existing !== runtime) ? (() => {
-      clearRuntimeTimer(existing);
-    })() : undefined);
+        if ((existing && existing !== runtime)) clearRuntimeTimer(existing);
     runtimes.set(sessionId, runtime);
   };
 
@@ -111,39 +106,30 @@ export function createSessionReconnectStore(): SessionReconnectStore {
     write,
     ensure: (sessionId) => {
 const existing = runtimes.get(sessionId);
-return (existing) ? (() => {
-        return existing;
-      })() : (() => {
+if ((existing)) return existing;
 const created = createSessionReconnectRuntime();
 runtimes.set(sessionId, created);
 return created;
-})();
 },
     isInFlight: (sessionId) => isSessionReconnectInFlight(runtimes.get(sessionId)),
     clearTimer: (sessionId) => {
 const existing = runtimes.get(sessionId) || null;
-return (!existing) ? (() => {
-        return null;
-      })() : (() => {
+if ((!existing)) return null;
 clearRuntimeTimer(existing);
-return (existing.phase === 'scheduled') ? (() => {
-        const next: SessionReconnectRuntime = {
-          phase: 'idle',
-          attempt: existing.attempt,
-          nextDelayMs: existing.nextDelayMs,
-        };
-        write(sessionId, next);
-        return next;
-      })() : (() => {
+if ((existing.phase === 'scheduled')) {
+const next: SessionReconnectRuntime = {
+  phase: 'idle',
+  attempt: existing.attempt,
+  nextDelayMs: existing.nextDelayMs,
+};
+write(sessionId, next);
+return next;
+}
 return existing;
-})();
-})();
 },
     markConnecting: (sessionId) => {
 const existing = runtimes.get(sessionId) || null;
-return (!existing) ? (() => {
-        return null;
-      })() : (() => {
+if ((!existing)) return null;
 clearRuntimeTimer(existing);
 const next: SessionReconnectRuntime = {
         phase: 'connecting',
@@ -152,13 +138,10 @@ const next: SessionReconnectRuntime = {
       };
 write(sessionId, next);
 return next;
-})();
 },
     markIdle: (sessionId) => {
 const existing = runtimes.get(sessionId) || null;
-return (!existing) ? (() => {
-        return null;
-      })() : (() => {
+if ((!existing)) return null;
 clearRuntimeTimer(existing);
 const next: SessionReconnectRuntime = {
         phase: 'idle',
@@ -167,7 +150,6 @@ const next: SessionReconnectRuntime = {
       };
 write(sessionId, next);
 return next;
-})();
 },
     schedule: (sessionId, options) => {
       const existing = runtimes.get(sessionId) || createSessionReconnectRuntime();
@@ -194,12 +176,9 @@ return next;
       staleTransportProbeAt.set(sessionId, startedAt);
     },
     markStaleTransportProbeIfAbsent: (sessionId, startedAt) => {
-return (staleTransportProbeAt.has(sessionId)) ? (() => {
-        return false;
-      })() : (() => {
+if ((staleTransportProbeAt.has(sessionId))) return false;
 staleTransportProbeAt.set(sessionId, startedAt);
 return true;
-})();
 },
     clearStaleTransportProbe: (sessionId) => {
       staleTransportProbeAt.delete(sessionId);

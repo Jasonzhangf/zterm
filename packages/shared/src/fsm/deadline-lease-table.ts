@@ -52,10 +52,7 @@ return (!spec) ? (() => {
         throw new Error(`Undeclared deadline lease key: ${key}`);
       })() : (() => {
 const existing = activeLeases.get(key);
-return (existing && existing.identity === identity && spec.mode === 'idempotent-per-identity') ? (() => {
-        // Idempotent: preserve original deadline across React re-renders.
-        return false;
-      })() : (() => {
+return (existing && existing.identity === identity && spec.mode === 'idempotent-per-identity') ? (false) : (() => {
 ((existing) ? (() => {
         clearTimeoutFn(existing.handle);
         activeLeases.delete(key);
@@ -68,9 +65,7 @@ const entry: ActiveLeaseEntry = {
       };
 entry.handle = setTimeoutFn(() => {
 const current = activeLeases.get(key);
-return (!current || current.generation !== generation || current.identity !== identity) ? (() => {
-          return;
-        })() : (() => {
+return (!current || current.generation !== generation || current.identity !== identity) ? undefined : (() => {
 activeLeases.delete(key);
 onExpire(identity, generation);
 })();
@@ -83,9 +78,7 @@ return true;
 
     cancel(key: TKey, expectedIdentity?: string): boolean {
 const existing = activeLeases.get(key);
-return (!existing) ? (() => { return false; })() : (expectedIdentity !== undefined && existing.identity !== expectedIdentity) ? (() => {
-        return false;
-      })() : (() => {
+return (!existing) ? (false) : (expectedIdentity !== undefined && existing.identity !== expectedIdentity) ? (false) : (() => {
 clearTimeoutFn(existing.handle);
 activeLeases.delete(key);
 return true;
@@ -101,9 +94,7 @@ return true;
 
     isActive(key: TKey, expectedIdentity?: string): boolean {
 const existing = activeLeases.get(key);
-return (!existing) ? (() => { return false; })() : (() => {
-return expectedIdentity === undefined || existing.identity === expectedIdentity;
-})();
+return (!existing) ? (false) : (expectedIdentity === undefined || existing.identity === expectedIdentity);
 },
   };
 }

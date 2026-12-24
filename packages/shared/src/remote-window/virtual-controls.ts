@@ -680,28 +680,24 @@ export const VIRTUAL_CONTROL_FULL_KEY_CATALOG: readonly VirtualControlKeyCatalog
 ]);
 
 function normalizeKeySpec(raw: unknown): VirtualControlKeySpec | undefined {
-return (!raw || typeof raw !== 'object') ? (() => { return undefined; })() : (() => {
+return (!raw || typeof raw !== 'object') ? (undefined) : (() => {
 const obj = raw as Record<string, unknown>;
-return (typeof obj.key !== 'string' || obj.key.length === 0 || typeof obj.code !== 'string' || obj.code.length === 0) ? (() => {
-    return undefined;
-  })() : (() => {
-return {
+return (typeof obj.key !== 'string' || obj.key.length === 0 || typeof obj.code !== 'string' || obj.code.length === 0) ? (undefined) : ({
     key: obj.key,
     code: obj.code,
     ...(obj.ctrlKey === true ? { ctrlKey: true } : {}),
     ...(obj.shiftKey === true ? { shiftKey: true } : {}),
     ...(obj.altKey === true ? { altKey: true } : {}),
     ...(obj.metaKey === true ? { metaKey: true } : {}),
-  };
-})();
+  });
 })();
 }
 
 function resolveSingleKeyToken(token: string): VirtualControlKeySpec | null {
-return (!token) ? (() => { return null; })() : (token === ' ') ? (() => { return { key: ' ', code: 'Space' }; })() : (() => {
+return (!token) ? (null) : (token === ' ') ? ({ key: ' ', code: 'Space' }) : (() => {
 const lower = token.toLowerCase();
 const alias = SPECIAL_KEY_ALIASES[lower];
-return (alias) ? (() => { return { ...alias }; })() : (/^f([1-9]|1[0-2])$/i.test(token)) ? (() => {
+return (alias) ? ({ ...alias }) : (/^f([1-9]|1[0-2])$/i.test(token)) ? (() => {
     const fk = token.toUpperCase();
     return { key: fk, code: fk };
   })() : (() => {
@@ -719,21 +715,11 @@ for (let __policyOnce1 = (mod) ? 1 : 0; __policyOnce1-- > 0;) {
       };
     }
   }
-return (/^[a-zA-Z]$/.test(token)) ? (() => {
-    return { key: token.toLowerCase(), code: `Key${token.toUpperCase()}` };
-  })() : (/^[0-9]$/.test(token)) ? (() => {
-    return { key: token, code: `Digit${token}` };
-  })() : (() => {
+return (/^[a-zA-Z]$/.test(token)) ? ({ key: token.toLowerCase(), code: `Key${token.toUpperCase()}` }) : (/^[0-9]$/.test(token)) ? ({ key: token, code: `Digit${token}` }) : (() => {
 const unshifted = SYMBOL_KEY_DEFS.find(([, key]) => key === token);
-return (unshifted) ? (() => {
-    return { key: unshifted[1], code: unshifted[2] };
-  })() : (() => {
+return (unshifted) ? ({ key: unshifted[1], code: unshifted[2] }) : (() => {
 const shifted = SHIFTED_SYMBOL_MAP[token];
-return (shifted) ? (() => {
-    return { key: token, code: shifted.code, shiftKey: true };
-  })() : (() => {
-return null;
-})();
+return (shifted) ? ({ key: token, code: shifted.code, shiftKey: true }) : (null);
 })();
 })();
 })();
@@ -741,15 +727,11 @@ return null;
 }
 
 export function parseVirtualControlKeyExpression(raw: string): VirtualControlKeySpec | null {
-return (!raw) ? (() => { return null; })() : (raw === ' ') ? (() => { return { key: ' ', code: 'Space' }; })() : (() => {
+return (!raw) ? (null) : (raw === ' ') ? ({ key: ' ', code: 'Space' }) : (() => {
 const trimmed = raw.trim();
-return (!trimmed) ? (() => { return null; })() : (trimmed === '+') ? (() => {
-    return { key: '+', code: 'Equal', shiftKey: true };
-  })() : (() => {
+return (!trimmed) ? (null) : (trimmed === '+') ? ({ key: '+', code: 'Equal', shiftKey: true }) : (() => {
 const singleDirect = resolveSingleKeyToken(trimmed);
-return (singleDirect && !trimmed.includes('+') && !/\s/.test(trimmed)) ? (() => {
-    return singleDirect;
-  })() : (() => {
+return (singleDirect && !trimmed.includes('+') && !/\s/.test(trimmed)) ? (singleDirect) : (() => {
 let parts: string[];
 ((trimmed.includes('+')) ? (() => {
     const prepared = trimmed.replace(/\+\+$/, '+__PLUS__');
@@ -757,9 +739,7 @@ let parts: string[];
   })() : (() => {
     parts = trimmed.split(/\s+/).filter(Boolean);
   })());
-return (parts.length === 0) ? (() => { return null; })() : (parts.length === 1) ? (() => {
-    return resolveSingleKeyToken(parts[0]!);
-  })() : (() => {
+return (parts.length === 0) ? (null) : (parts.length === 1) ? (resolveSingleKeyToken(parts[0]!)) : (() => {
 const mods: Record<VirtualControlModifierKind, boolean> = {
     ctrl: false,
     alt: false,
@@ -772,7 +752,7 @@ for (let i = 0; i < parts.length - 1; i++) {
     mods[mod] = true;
   }
 const baseSpec = resolveSingleKeyToken(parts[parts.length - 1]!);
-return (!baseSpec) ? (() => { return null; })() : (resolveVirtualControlModifier(baseSpec)) ? (() => { return null; })() : (() => {
+return (!baseSpec) ? (null) : (resolveVirtualControlModifier(baseSpec)) ? (null) : (() => {
 const ctrlKey = mods.ctrl || baseSpec.ctrlKey === true;
 const altKey = mods.alt || baseSpec.altKey === true;
 const shiftKey = mods.shift || baseSpec.shiftKey === true;
@@ -802,9 +782,7 @@ export function parseVirtualControlKeyFromKeyboardEvent(input: {
 }): VirtualControlKeySpec | null {
 const key = input.key;
 const code = input.code;
-return (!key || !code || key === 'Process' || key === 'Unidentified') ? (() => { return null; })() : (['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight'].includes(code)) ? (() => {
-    return null;
-  })() : (() => {
+return (!key || !code || key === 'Process' || key === 'Unidentified') ? (null) : (['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight'].includes(code)) ? (null) : (() => {
 const base =
     /^[a-zA-Z]$/.test(key) && /^Key[A-Z]$/.test(code)
       ? { key: key.toLowerCase(), code }
@@ -823,11 +801,7 @@ return {
 
 export function formatVirtualControlKeySpec(spec: VirtualControlKeySpec): string {
 const standaloneMod = resolveVirtualControlModifier(spec);
-return (standaloneMod) ? (() => {
-return (standaloneMod === 'ctrl') ? (() => { return 'Ctrl'; })() : (standaloneMod === 'alt') ? (() => { return 'Alt'; })() : (standaloneMod === 'shift') ? (() => { return 'Shift'; })() : (() => {
-return 'Win/⌘';
-})();
-})() : (() => {
+return (standaloneMod) ? ((standaloneMod === 'ctrl') ? ('Ctrl') : (standaloneMod === 'alt') ? ('Alt') : (standaloneMod === 'shift') ? ('Shift') : ('Win/⌘')) : (() => {
 const parts: string[] = [];
 ((spec.ctrlKey) ? (() => { parts.push('Ctrl'); })() : undefined);
 ((spec.altKey) ? (() => { parts.push('Alt'); })() : undefined);
@@ -854,17 +828,11 @@ return parts.join('+');
 export function formatVirtualControlActionSummary(
   widget: Pick<VirtualControlWidget, 'keySpec' | 'keySequence' | 'textSequence'>,
 ): string {
-return (widget.keySequence && widget.keySequence.length > 0) ? (() => {
-    return widget.keySequence.map((step) => formatVirtualControlKeySpec(step)).join(' → ');
-  })() : (widget.textSequence && widget.textSequence.length > 0) ? (() => {
+return (widget.keySequence && widget.keySequence.length > 0) ? (widget.keySequence.map((step) => formatVirtualControlKeySpec(step)).join(' → ')) : (widget.textSequence && widget.textSequence.length > 0) ? (() => {
     const cleaned = widget.textSequence.replace(/\r$/, '');
     const withEnter = widget.textSequence.endsWith('\r');
     return `${cleaned || '⏎'}${withEnter ? ' ⏎' : ''}`;
-  })() : (widget.keySpec) ? (() => {
-    return formatVirtualControlKeySpec(widget.keySpec);
-  })() : (() => {
-return '';
-})();
+  })() : (widget.keySpec) ? (formatVirtualControlKeySpec(widget.keySpec)) : ('');
 }
 
 export function resolveVirtualControlTapAction(
@@ -891,7 +859,7 @@ const VALID_PROFILE_IDS = new Set<VirtualControlLayoutProfileId>(
 );
 
 export function resolveVirtualControlModifier(spec?: VirtualControlKeySpec): VirtualControlModifierKind | null {
-return (!spec) ? (() => { return null; })() : (() => {
+return (!spec) ? (null) : (() => {
 for (const row of VIRTUAL_CONTROL_MODIFIER_KEY_TABLE) {
     for (let __policyOnce8 = (row.codes.includes(spec.code) || spec.key === row.key) ? 1 : 0; __policyOnce8-- > 0;) {
       return row.modifier;
@@ -923,9 +891,7 @@ export function resolveVirtualControlLayerActive(input: {
 export function clampVirtualControlCoord(value: number, axis: 'x' | 'y'): number {
 const min = axis === 'x' ? 0.04 : 0.10;
 const max = axis === 'x' ? 0.96 : 0.90;
-return (!Number.isFinite(value)) ? (() => { return 0.5; })() : (() => {
-return Math.max(min, Math.min(max, Number(value.toFixed(4))));
-})();
+return (!Number.isFinite(value)) ? (0.5) : (Math.max(min, Math.min(max, Number(value.toFixed(4)))));
 }
 
 export function createVirtualControlWidgetsForProfile(
@@ -966,9 +932,7 @@ export function createDefaultVirtualControlsState(): VirtualControlsState {
 
 export function normalizeVirtualControlsState(raw: unknown): VirtualControlsState {
 const defaults = createDefaultVirtualControlsState();
-return (!raw || typeof raw !== 'object') ? (() => {
-    return defaults;
-  })() : (() => {
+return (!raw || typeof raw !== 'object') ? (defaults) : (() => {
 const obj = raw as Record<string, unknown>;
 const visible = typeof obj.visible === 'boolean' ? obj.visible : defaults.visible;
 const profileId = VALID_PROFILE_IDS.has(obj.profileId as VirtualControlLayoutProfileId)
@@ -984,16 +948,14 @@ const dockXPct = Number.isFinite(Number(obj.dockXPct))
 const dockYPct = Number.isFinite(Number(obj.dockYPct))
     ? clampVirtualControlCoord(Number(obj.dockYPct), 'y')
     : defaults.dockYPct;
-return (!Array.isArray(obj.widgets)) ? (() => {
-    return {
+return (!Array.isArray(obj.widgets)) ? ({
       visible,
       profileId,
       opacityMode,
       dockXPct,
       dockYPct,
       widgets: createVirtualControlWidgetsForProfile(profileId),
-    };
-  })() : (() => {
+    }) : (() => {
 const seen = new Set<string>();
 const widgets: VirtualControlWidget[] = [];
 __policyT1: for (const item of obj.widgets) {
@@ -1043,14 +1005,12 @@ export function applyVirtualControlLayoutProfile(
   state: VirtualControlsState,
   profileId: VirtualControlLayoutProfileId,
 ): VirtualControlsState {
-return (!VALID_PROFILE_IDS.has(profileId)) ? (() => { return state; })() : (() => {
-return {
+return (!VALID_PROFILE_IDS.has(profileId)) ? (state) : ({
     ...state,
     visible: true,
     profileId,
     widgets: createVirtualControlWidgetsForProfile(profileId),
-  };
-})();
+  });
 }
 
 export function moveVirtualControlDock(
@@ -1077,10 +1037,7 @@ export function addVirtualControlWidget(
   presetId: string,
 ): VirtualControlsState {
 const preset = VIRTUAL_CONTROL_PRESET_TABLE.find((item) => item.presetId === presetId);
-return (!preset) ? (() => { return state; })() : (state.widgets.some((w) => w.id === preset.presetId)) ? (() => {
-    return { ...state, visible: true };
-  })() : (() => {
-return {
+return (!preset) ? (state) : (state.widgets.some((w) => w.id === preset.presetId)) ? ({ ...state, visible: true }) : ({
     ...state,
     visible: true,
     widgets: [
@@ -1095,8 +1052,7 @@ return {
         ...(preset.keySpec ? { keySpec: { ...preset.keySpec } } : {}),
       },
     ],
-  };
-})();
+  });
 }
 
 function normalizeCustomActionInput(input: {
@@ -1117,7 +1073,7 @@ const textSequence = typeof input.textSequence === 'string' && input.textSequenc
     ? input.textSequence.slice(0, 512)
     : undefined;
 const keySpec = !keySequence?.length && !textSequence ? normalizeKeySpec(input.keySpec) : undefined;
-return (!keySpec && !keySequence?.length && !textSequence) ? (() => { return null; })() : (() => {
+return (!keySpec && !keySequence?.length && !textSequence) ? (null) : (() => {
 const fallbackLabel = formatVirtualControlActionSummary({ keySpec, keySequence, textSequence }) || '按键';
 const label = (input.label?.trim() || fallbackLabel).slice(0, 16);
 return {
@@ -1141,7 +1097,7 @@ export function addCustomVirtualKeyWidget(
   },
 ): VirtualControlsState {
 const normalized = normalizeCustomActionInput(input);
-return (!normalized) ? (() => { return state; })() : (() => {
+return (!normalized) ? (state) : (() => {
 const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 return {
     ...state,
@@ -1171,23 +1127,19 @@ export function updateCustomVirtualKeyWidget(
   },
 ): VirtualControlsState {
 const normalized = normalizeCustomActionInput(patch);
-return (!normalized) ? (() => { return state; })() : (() => {
-return {
+return (!normalized) ? (state) : ({
     ...state,
     widgets: state.widgets.map((widget) => {
-return (widget.id !== widgetId || widget.kind !== 'virtual-key') ? (() => { return widget; })() : (() => {
-return {
+return (widget.id !== widgetId || widget.kind !== 'virtual-key') ? (widget) : ({
         id: widget.id,
         kind: widget.kind,
         xPct: widget.xPct,
         yPct: widget.yPct,
         ...(typeof widget.collapsed === 'boolean' ? { collapsed: widget.collapsed } : {}),
         ...normalized,
-      };
-})();
+      });
 }),
-  };
-})();
+  });
 }
 
 export function removeVirtualControlWidget(
@@ -1236,9 +1188,7 @@ export function resetDefaultVirtualControls(visible = true): VirtualControlsStat
 }
 
 export function virtualControlsNeedCursor(state: VirtualControlsState): boolean {
-return (!state.visible) ? (() => { return false; })() : (() => {
-return state.widgets.some((w) => w.kind === 'virtual-mouse' && !w.collapsed);
-})();
+return (!state.visible) ? (false) : (state.widgets.some((w) => w.kind === 'virtual-mouse' && !w.collapsed));
 }
 
 export function resolveVirtualControlDragMode(facts: {

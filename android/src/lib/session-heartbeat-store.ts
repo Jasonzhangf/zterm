@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * Session heartbeat store (T2a refs 收敛).
  *
@@ -59,10 +58,10 @@ export function createSessionHeartbeatStore(): SessionHeartbeatStore {
 
   const clearPingInterval = (heartbeatKey: string) => {
     const timer = pingIntervals.get(heartbeatKey);
-    ((timer) ? (() => {
+        if ((timer)) {
       clearInterval(timer);
       pingIntervals.delete(heartbeatKey);
-    })() : undefined);
+    }
   };
 
   return {

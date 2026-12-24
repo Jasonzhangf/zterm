@@ -151,13 +151,11 @@ export function useRemoteWindowPlayback({
     lane: RemoteWindowDecodedFrame['lane'], binding: RemoteWindowPlaybackBinding | null | undefined,
     stream: MediaStream, track: MediaStreamTrack | null, width: number, height: number,
   ) => {
-return (!binding) ? (() => { return !commitDecodedFrame; })() : (binding.streamId !== streamId || binding.lane !== lane || binding.mediaStream !== stream
-      || binding.trackId !== track?.id) ? (() => { return false; })() : (!commitDecodedFrame) ? (() => { return true; })() : (() => {
-return commitDecodedFrame({
+return (!binding) ? (!commitDecodedFrame) : (binding.streamId !== streamId || binding.lane !== lane || binding.mediaStream !== stream
+      || binding.trackId !== track?.id) ? (false) : (!commitDecodedFrame) ? (true) : (commitDecodedFrame({
       streamId: binding.streamId, mediaPlanVersion: binding.mediaPlanVersion, lane,
       mediaEpoch: binding.mediaEpoch, trackId: binding.trackId, frameId: ++decodedFrameIds.current[lane], width, height,
-    });
-})();
+    }));
 }, [commitDecodedFrame, streamId]);
   const playbackStatsRef = useRef({
     playAttempts: 0,
@@ -236,7 +234,7 @@ return commitDecodedFrame({
     epoch: number,
     lastEvent = 'playing',
   ) => {
-return (!isCurrentPlayback(video, stream, track, epoch)) ? (() => { return; })() : (() => {
+return (!isCurrentPlayback(video, stream, track, epoch)) ? undefined : (() => {
 playbackStatsRef.current.playingAt ??= Date.now();
 updateVisibility(true);
 publishDebugSnapshot(lastEvent, { visible: true });
@@ -293,7 +291,7 @@ return (receiverPlaybackBinding && typeof requestFrame !== 'function') ? (() => 
       let lastFrameWidth = 0;
       let lastFrameHeight = 0;
       function scheduleNextFrame() {
-return (!isCurrentPlayback(video, stream, track, epoch)) ? (() => { return; })() : (() => {
+return (!isCurrentPlayback(video, stream, track, epoch)) ? undefined : (() => {
 const nextRequestFrame = (video as HTMLVideoElement & {
           requestVideoFrameCallback?: (callback: (now: number, metadata: unknown) => void) => number;
         }).requestVideoFrameCallback;
@@ -308,7 +306,7 @@ const nextRequestFrame = (video as HTMLVideoElement & {
 })();
 }
       function onVideoFrame(_now: number, metadata: unknown) {
-return (!isCurrentPlayback(video, stream, track, epoch)) ? (() => { return; })() : (() => {
+return (!isCurrentPlayback(video, stream, track, epoch)) ? undefined : (() => {
 ((frameCallbackRef.current?.video === video) ? (() => {
           frameCallbackRef.current = null;
         })() : undefined);
@@ -368,7 +366,7 @@ for (let __policyOnce1 = (decodedFrameValid) ? 1 : 0; __policyOnce1-- > 0;) {
             publishDebugSnapshot('frame-callback');
           })() : undefined);
         }
-return (!isCurrentPlayback(video, stream, track, epoch)) ? (() => { return; })() : (() => {
+return (!isCurrentPlayback(video, stream, track, epoch)) ? undefined : (() => {
 scheduleNextFrame();
 })();
 })();
@@ -384,14 +382,14 @@ publishDebugSnapshot('play-request');
 const playResult = typeof video.play === 'function' ? video.play() : null;
 return (playResult && typeof playResult.then === 'function') ? (() => {
       playResult.then(() => {
-return (!isCurrentPlayback(video, stream, track, epoch)) ? (() => { return; })() : (() => {
+return (!isCurrentPlayback(video, stream, track, epoch)) ? undefined : (() => {
 playbackStatsRef.current.playAccepted += 1;
 playbackStatsRef.current.playingAt ??= Date.now();
 ((!receiverPlaybackBinding && !commitDecodedFrame) ? (() => { reveal(video, stream, track, epoch, 'play-resolved'); })() : undefined);
 publishDebugSnapshot('play-resolved');
 })();
 }).catch((error) => {
-return (!isCurrentPlayback(video, stream, track, epoch)) ? (() => { return; })() : (() => {
+return (!isCurrentPlayback(video, stream, track, epoch)) ? undefined : (() => {
 playbackStatsRef.current.playRejected += 1;
 publishDebugSnapshot('play-rejected', {
           error: error instanceof Error ? error.message : String(error || 'play rejected'),
@@ -431,9 +429,7 @@ requestPlayback(binding.stream, binding.epoch, binding.track);
 
   const requestOverviewPlayback = useCallback(() => {
 const overviewVideo = overviewVideoElementRef.current;
-return (!overviewVideo || !overviewMediaStream) ? (() => {
-      return;
-    })() : (() => {
+return (!overviewVideo || !overviewMediaStream) ? undefined : (() => {
 const epoch = ++overviewEpochRef.current;
 cancelOverviewFrameCallback();
 const track = overviewMediaStream.getVideoTracks?.()[0] || null;
@@ -467,7 +463,7 @@ return (typeof requestFrame !== 'function') ? (() => {
       return;
     })() : (() => {
 const onOverviewFrame = (_now: number, metadata: unknown) => {
-return (!isCurrentOverviewPlayback()) ? (() => { return; })() : (() => {
+return (!isCurrentOverviewPlayback()) ? undefined : (() => {
 ((overviewFrameCallbackRef.current?.video === overviewVideo) ? (() => {
         overviewFrameCallbackRef.current = null;
       })() : undefined);
@@ -485,7 +481,7 @@ const height = overviewVideo.videoHeight;
           presentedFrames,
         }));
       })() : undefined);
-return (!isCurrentOverviewPlayback()) ? (() => { return; })() : (() => {
+return (!isCurrentOverviewPlayback()) ? undefined : (() => {
 const nextRequestFrame = (overviewVideo as HTMLVideoElement & {
         requestVideoFrameCallback?: (callback: (now: number, metadata: unknown) => void) => number;
       }).requestVideoFrameCallback;
@@ -505,7 +501,7 @@ overviewFrameCallbackRef.current = {
 const playResult = typeof overviewVideo.play === 'function' ? overviewVideo.play() : null;
 ((playResult && typeof playResult.catch === 'function') ? (() => {
       playResult.catch((error) => {
-return (!isCurrentOverviewPlayback()) ? (() => { return; })() : (() => {
+return (!isCurrentOverviewPlayback()) ? undefined : (() => {
 onProjectionError?.(
           `remote window overview playback was rejected: ${error instanceof Error ? error.message : String(error || 'play rejected')}`,
         );
@@ -581,9 +577,7 @@ requestOverviewPlayback();
 
   useEffect(() => {
 const video = videoElementRef.current;
-return (!video) ? (() => {
-      return;
-    })() : (() => {
+return (!video) ? undefined : (() => {
 const epoch = ++playbackEpochRef.current;
 cancelPlaybackFrameCallback();
 updateVisibility(false);
@@ -617,7 +611,7 @@ requestPlayback(receiverMediaStream, epoch, track);
 let wasVisible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
 resumeHealth.current = wasVisible ? observePlayback(0, false) : null;
 const scheduleRearm = (nativeResume = false, preserveBaseline = false) => {
-return (!nativeResume && typeof document !== 'undefined' && document.visibilityState === 'hidden') ? (() => { return; })() : (resumeRearmTimerRef.current !== null) ? (() => { return; })() : (() => {
+return (!nativeResume && typeof document !== 'undefined' && document.visibilityState === 'hidden') ? undefined : (resumeRearmTimerRef.current !== null) ? undefined : (() => {
 resumeRearmTimerRef.current = window.setTimeout(() => {
         resumeRearmTimerRef.current = null;
         wasVisible = true;
@@ -705,11 +699,7 @@ return () => {
   // (for example across foreground resume or portal remounts), so video.srcObject is never left null.
   useEffect(() => {
 const video = videoElementRef.current;
-return (!video || !receiverMediaStream) ? (() => {
-      return;
-    })() : (video.srcObject === receiverMediaStream) ? (() => {
-      return;
-    })() : (() => {
+return (!video || !receiverMediaStream) ? undefined : (video.srcObject === receiverMediaStream) ? undefined : (() => {
 const epoch = ++playbackEpochRef.current;
 cancelPlaybackFrameCallback();
 const track = receiverMediaStream.getVideoTracks?.()[0] || null;
@@ -759,14 +749,12 @@ return () => {
 const waitingOrStreaming = streamStatus === 'streaming'
       || streamStatus === 'awaiting-first-data'
       || streamStatus === 'awaiting-first-frame';
-return (!waitingOrStreaming || !receiverMediaStream) ? (() => {
-      return;
-    })() : (() => {
+return (!waitingOrStreaming || !receiverMediaStream) ? undefined : (() => {
 const track = receiverMediaStream.getVideoTracks?.()[0];
 const onEnded = () => {
 return (playbackBindingRef.current?.stream !== receiverMediaStream
         || playbackBindingRef.current.track !== track
-        || playbackBindingRef.current.epoch !== playbackEpochRef.current) ? (() => { return; })() : (() => {
+        || playbackBindingRef.current.epoch !== playbackEpochRef.current) ? undefined : (() => {
 resumeHealth.current = null;
 onProjectionError?.('remote window video track ended');
 })();
@@ -792,7 +780,7 @@ const next: RemoteWindowLiveDiagnostics = {
       };
 setLiveDiagnostics(next);
 const health = resumeHealth.current;
-return (!health || playbackBindingRef.current?.stream !== receiverMediaStream) ? (() => { return; })() : (videoPaused || (video?.isConnected && !video.getClientRects().length)) ? (() => {
+return (!health || playbackBindingRef.current?.stream !== receiverMediaStream) ? undefined : (videoPaused || (video?.isConnected && !video.getClientRects().length)) ? (() => {
         resumeHealth.current = observePlayback(next.framesReceived, false);
         return;
       })() : (() => {
@@ -812,7 +800,7 @@ return (!health || playbackBindingRef.current?.stream !== receiverMediaStream) ?
           health.readingActivity = Date.now();
           void readActivity().then((sample) => {
 return (resumeHealth.current !== health || playbackBindingRef.current?.stream !== receiverMediaStream
-              || playbackStatsRef.current.framesReceived !== health.baselineFrames) ? (() => { return; })() : (() => {
+              || playbackStatsRef.current.framesReceived !== health.baselineFrames) ? undefined : (() => {
 ((health.resumed) ? (() => {
               markForegroundResumeMediaState({
                 pcState: sample?.peerConnectionState,
@@ -899,7 +887,7 @@ const plan = decideWorkspaceExact(FOREGROUND_MEDIA_HEALTH_ROWS, { fact: input })
 const action = plan.op;
 health.previousActivity = sample;
 health.readingActivity = 0;
-return (health.fault === 'legacy' && unchanged && rtcp && packets === priorPackets && !decoded) ? (() => { return; })() : (() => {
+return (health.fault === 'legacy' && unchanged && rtcp && packets === priorPackets && !decoded) ? undefined : (() => {
 health.stalled = action === 'hold' ? 0 : action === health.fault ? health.stalled + 1 : 1;
 health.fault = action;
 ((plan.probe !== null && health.stalled >= plan.probe) ? (() => {

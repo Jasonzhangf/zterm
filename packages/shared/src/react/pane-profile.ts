@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * 跨平台 pane 布局 profile 真源。
  *
@@ -462,15 +461,7 @@ export function resolvePlatformProfile(
   splitVisible: boolean,
   landscape: boolean = false,
 ): PanePlatformProfile {
-return (platform === 'desktop') ? (() => {
-    return splitVisible ? buildDesktopSplitProfile() : buildDesktopSingleProfile();
-  })() : (platform === 'tablet') ? (() => {
-    return splitVisible ? buildTabletSplitProfile() : buildTabletSingleProfile();
-  })() : (!splitVisible) ? (() => {
-    return buildPhoneSinglePaneProfile();
-  })() : (() => {
-return landscape ? buildPhoneSplitLandscapeProfile() : buildPhoneSplitDefaultProfile();
-})();
+return (platform === 'desktop') ? (splitVisible ? buildDesktopSplitProfile() : buildDesktopSingleProfile()) : (platform === 'tablet') ? (splitVisible ? buildTabletSplitProfile() : buildTabletSingleProfile()) : (!splitVisible) ? (buildPhoneSinglePaneProfile()) : (landscape ? buildPhoneSplitLandscapeProfile() : buildPhoneSplitDefaultProfile());
 }
 
 export function resolvePaneProfile(input: PaneProfileInput): PaneProfile {
@@ -478,17 +469,14 @@ export function resolvePaneProfile(input: PaneProfileInput): PaneProfile {
   const platformProfile = resolvePlatformProfile(input.platform, input.splitVisible, input.landscape ?? false);
 
   let mode: PaneProfileMode;
-  ((input.platform === 'desktop') ? (() => {
-    mode = input.splitVisible ? 'desktop-split' : 'desktop-single';
-  })() : (() => { ((input.platform === 'tablet') ? (() => {
-    mode = input.landscape ? 'split-landscape' : 'split-default';
-  })() : (() => {
-    ((input.splitVisible) ? (() => {
-      mode = input.landscape ? 'split-landscape' : 'split-default';
-    })() : (() => {
-      mode = 'single-pane';
-    })());
-  })()); })());
+    if ((input.platform === 'desktop')) mode = input.splitVisible ? 'desktop-split' : 'desktop-single';
+  else {
+        if ((input.platform === 'tablet')) mode = input.landscape ? 'split-landscape' : 'split-default';
+    else {
+            if ((input.splitVisible)) mode = input.landscape ? 'split-landscape' : 'split-default';
+      else mode = 'single-pane';
+    }
+  }
 
   return {
     mode,

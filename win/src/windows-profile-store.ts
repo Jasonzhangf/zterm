@@ -1,4 +1,3 @@
-// @policy-table
 import { createStorageSchemaTable, DEFAULT_BRIDGE_PORT, type StorageLike } from '@zterm/shared';
 import type { WindowsTerminalTarget } from './windows-terminal-session';
 import {
@@ -99,10 +98,9 @@ export const WINDOWS_PROFILE_STORAGE_TABLE = createStorageSchemaTable({
     key: STORAGE_KEY,
     fallback: [] as WindowsConnectionProfile[],
     parse: (raw): WindowsConnectionProfile[] => {
-return (!raw) ? (() => { return []; })() : (() => {
+if ((!raw)) return [];
 const parsed = JSON.parse(raw) as unknown;
 return Array.isArray(parsed) ? parsed.filter(isValidProfile) : [];
-})();
 },
     serialize: (profiles) => JSON.stringify(profiles),
   },
@@ -135,7 +133,7 @@ export function createWindowsProfileStore(storage?: StorageLike | null): Windows
     },
     saveProfile(input) {
 const error = validateWindowsProfile(input);
-return (error) ? (() => { throw new Error(`invalid windows profile: ${error}`); })() : (() => {
+if ((error)) throw new Error(`invalid windows profile: ${error}`);
 const profile = normalizeWindowsProfile(input);
 const exists = snapshot.profiles.some((candidate) => candidate.id === profile.id);
 const profiles = exists
@@ -144,25 +142,22 @@ const profiles = exists
 const activeProfileId = profile.id;
 write({ profiles, activeProfileId });
 return profile;
-})();
 },
     deleteProfile(profileId) {
 const profiles = snapshot.profiles.filter((profile) => profile.id !== profileId);
-return (profiles.length === 0) ? (() => {
-        const fallback = defaultProfile();
-        write({ profiles: [fallback], activeProfileId: fallback.id });
-        return;
-      })() : (() => {
+if ((profiles.length === 0)) {
+const fallback = defaultProfile();
+write({ profiles: [fallback], activeProfileId: fallback.id });
+return;
+}
 const activeProfileId = snapshot.activeProfileId === profileId
         ? profiles[0]!.id
         : snapshot.activeProfileId;
 write({ profiles, activeProfileId });
-})();
+return undefined;
 },
     setActiveProfile(profileId) {
-      ((snapshot.profiles.some((profile) => profile.id === profileId)) ? (() => {
-        write({ ...snapshot, activeProfileId: profileId });
-      })() : undefined);
+            if ((snapshot.profiles.some((profile) => profile.id === profileId))) write({ ...snapshot, activeProfileId: profileId });
     },
     resolveTarget(profile) {
       return {
@@ -177,9 +172,7 @@ write({ profiles, activeProfileId });
 
 function readStore(storage?: StorageLike | null): WindowsProfileStoreSnapshot {
   let profiles = WINDOWS_PROFILE_STORAGE_TABLE.profiles.read(storage);
-  ((profiles.length === 0) ? (() => {
-    profiles = [defaultProfile()];
-  })() : undefined);
+    if ((profiles.length === 0)) profiles = [defaultProfile()];
   const storedActive = WINDOWS_PROFILE_STORAGE_TABLE.activeProfileId.read(storage);
   const activeProfileId = profiles.some((profile) => profile.id === storedActive) ? storedActive : profiles[0]!.id;
   return { profiles, activeProfileId };

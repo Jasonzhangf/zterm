@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useState } from 'react';
 import { resolveSessionSemanticDaemonId } from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
@@ -17,7 +16,8 @@ export function useConnectionsHostHealthProbe(savedConnections: readonly Host[])
   const [hostHealthByKey, setHostHealthByKey] = useState<HostHealthSnapshotMap>({});
 
   useEffect(() => {
-return (typeof window === 'undefined' || typeof fetch !== 'function') ? (() => { return undefined; })() : (savedConnections.length === 0) ? (() => { return undefined; })() : (() => {
+if ((typeof window === 'undefined' || typeof fetch !== 'function')) return undefined;
+if ((savedConnections.length === 0)) return undefined;
 let cancelled = false;
 const probeSingleCandidate = async (
       candidateHost: string,
@@ -31,15 +31,15 @@ const probeSingleCandidate = async (
         const res = await fetch(`http://${candidateHost}:${port}/health`, {
           signal: controller.signal,
         });
-        for (let __policyOnce1 = (!res.ok) ? 1 : 0; __policyOnce1-- > 0;) { return null; }
+        if ((!res.ok)) { return null; }
         const data = (await res.json()) as {
           daemonHostId?: string;
           mediaAvailable?: boolean;
           mediaLoad?: Partial<HostHealthMediaLoad>;
         };
-        for (let __policyOnce2 = (expectedDaemonId && data?.daemonHostId && data.daemonHostId !== expectedDaemonId) ? 1 : 0; __policyOnce2-- > 0;) { return null; }
+        if ((expectedDaemonId && data?.daemonHostId && data.daemonHostId !== expectedDaemonId)) { return null; }
         const ml = data?.mediaLoad;
-        for (let __policyOnce3 = (!ml && typeof data?.mediaAvailable !== 'boolean') ? 1 : 0; __policyOnce3-- > 0;) { return null; }
+        if ((!ml && typeof data?.mediaAvailable !== 'boolean')) { return null; }
         return {
           probedHost: candidateHost,
           routeKind: classifyDirectRouteKind(candidateHost),
@@ -64,16 +64,14 @@ const probeAll = async () => {
         savedConnections.map(async (host) => {
 const bridgePort = host.bridgePort || DEFAULT_BRIDGE_PORT;
 const candidateSet = new Set<string>();
-((host.bridgeHost?.trim()) ? (() => { candidateSet.add(host.bridgeHost.trim()); })() : undefined);
-((host.tailscaleHost?.trim()) ? (() => { candidateSet.add(host.tailscaleHost.trim()); })() : undefined);
-((host.ipv4Host?.trim()) ? (() => { candidateSet.add(host.ipv4Host.trim()); })() : undefined);
+if ((host.bridgeHost?.trim())) candidateSet.add(host.bridgeHost.trim());
+if ((host.tailscaleHost?.trim())) candidateSet.add(host.tailscaleHost.trim());
+if ((host.ipv4Host?.trim())) candidateSet.add(host.ipv4Host.trim());
 for (const c of host.relayEndpointCandidates || []) {
-            (((c.kind === 'lan' || c.kind === 'tailscale') && c.host?.trim()) ? (() => {
-              candidateSet.add(c.host.trim());
-            })() : undefined);
+                        if (((c.kind === 'lan' || c.kind === 'tailscale') && c.host?.trim())) candidateSet.add(c.host.trim());
           }
 const candidates = Array.from(candidateSet);
-return (candidates.length === 0) ? (() => { return; })() : (async () => {
+return (candidates.length === 0) ? undefined : (async () => {
 const results = await Promise.all(
             candidates.map((cand) =>
               probeSingleCandidate(cand, bridgePort, resolveSessionSemanticDaemonId(host)),
@@ -82,28 +80,25 @@ const results = await Promise.all(
 const reachable = results.filter(
             (r): r is HostHealthMediaLoad & { mediaAvailable?: boolean } => r !== null,
           );
-return (reachable.length === 0) ? (() => { return; })() : (async () => {
+return (reachable.length === 0) ? undefined : (async () => {
 reachable.sort((a, b) => a.rttMs - b.rttMs);
 updates[host.id] = reachable[0]!;
 })();
 })();
 }),
       );
-      ((!cancelled) ? (() => {
-        setHostHealthByKey(updates);
-      })() : undefined);
+            if ((!cancelled)) setHostHealthByKey(updates);
     };
 void probeAll();
 const interval = window.setInterval(() => {
-return (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? (() => { return; })() : (() => {
+if ((typeof document !== 'undefined' && document.visibilityState === 'hidden')) return undefined;
 void probeAll();
-})();
+return undefined;
 }, 10_000);
 return () => {
       cancelled = true;
       window.clearInterval(interval);
     };
-})();
 }, [savedConnections]);
 
   return hostHealthByKey;

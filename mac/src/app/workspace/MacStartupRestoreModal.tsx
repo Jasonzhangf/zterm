@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useState } from 'react';
 import type { MacRestorableItem } from './layout-profile-operator';
 
@@ -20,11 +19,12 @@ const [remember, setRemember] = useState(true);
 useEffect(() => {
     setSelectedIds(new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId)));
   }, [items]);
-return (items.length === 0) ? (() => { return null; })() : (() => {
+if ((items.length === 0)) return null;
 const toggle = (tabId: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      ((next.has(tabId)) ? (() => { next.delete(tabId); })() : (() => { next.add(tabId); })());
+            if ((next.has(tabId))) next.delete(tabId);
+      else next.add(tabId);
       return next;
     });
   };
@@ -140,5 +140,4 @@ return (
       </div>
     </div>
   );
-})();
 }

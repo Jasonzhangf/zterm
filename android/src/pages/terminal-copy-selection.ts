@@ -1,4 +1,3 @@
-// @policy-table
 import type { SessionRenderBufferSnapshot } from "../lib/types";
 import type { SessionRenderBufferStore } from "../lib/session-render-buffer-store";
 import { DeviceClipboardPlugin, isNativeClipboardSupported } from "../plugins/DeviceClipboardPlugin";
@@ -22,15 +21,12 @@ export const EMPTY_COPY_SELECTION_STATE: CopySelectionState = {
 export function terminalCellToPlainText(
   cell: { char?: number; width?: number } | null | undefined,
 ) {
-return (!cell || cell.width === 0) ? (() => {
-    return "";
-  })() : (() => {
+if ((!cell || cell.width === 0)) return "";
 const codePoint =
     typeof cell.char === "number" && Number.isFinite(cell.char)
       ? cell.char
       : 32;
 return String.fromCodePoint(codePoint);
-})();
 }
 
 export function terminalBufferRowsToPlainText(
@@ -38,9 +34,7 @@ export function terminalBufferRowsToPlainText(
   startRowIndex: number,
   endRowIndex: number,
 ) {
-return (!buffer) ? (() => {
-    return "";
-  })() : (() => {
+if ((!buffer)) return "";
 const from = Math.min(startRowIndex, endRowIndex);
 const to = Math.max(startRowIndex, endRowIndex);
 const lines = buffer.lines || [];
@@ -53,7 +47,6 @@ for (let index = from; index <= to; index += 1) {
     );
   }
 return selectedRows.join("\n");
-})();
 }
 
 export function terminalBufferCoversRows(
@@ -61,13 +54,10 @@ export function terminalBufferCoversRows(
   startRowIndex: number,
   endRowIndex: number,
 ) {
-return (!buffer || !buffer.lines.length) ? (() => {
-    return false;
-  })() : (() => {
+if ((!buffer || !buffer.lines.length)) return false;
 const from = Math.min(startRowIndex, endRowIndex);
 const to = Math.max(startRowIndex, endRowIndex);
 return buffer.startIndex <= from && buffer.startIndex + buffer.lines.length > to;
-})();
 }
 
 export function resolveCopySelectionBuffer(
@@ -78,20 +68,18 @@ export function resolveCopySelectionBuffer(
 ): SessionRenderBufferSnapshot | null {
 const renderBuffer = sessionBufferStore?.getSnapshot(sessionId).buffer;
 return (renderBuffer &&
-    terminalBufferCoversRows(renderBuffer, startRowIndex, endRowIndex)) ? (() => {
-    return renderBuffer;
-  })() : (() => {
-return null;
-})();
+    terminalBufferCoversRows(renderBuffer, startRowIndex, endRowIndex)) ? (renderBuffer) : (null);
 }
 
 export async function writeTextToClipboard(text: string) {
-return (isNativeClipboardSupported()) ? (async () => {
+if ((isNativeClipboardSupported())) {
+return (async () => {
     await DeviceClipboardPlugin.writeText({ value: text });
     return;
-  })() : (typeof navigator === "undefined" || !navigator.clipboard?.writeText) ? (() => {
-    throw new Error("Clipboard API is unavailable");
-  })() : (async () => {
+  })();
+}
+if ((typeof navigator === "undefined" || !navigator.clipboard?.writeText)) throw new Error("Clipboard API is unavailable");
+return (async () => {
 await navigator.clipboard.writeText(text);
 })();
 }
@@ -117,11 +105,11 @@ export function resolveCopySelectionBufferOrWarn(
     startRowIndex,
     endRowIndex,
   );
-  ((!buffer) ? (() => {
+    if ((!buffer)) {
     logAsyncCleanupFailure(
       `[CopySelection] buffer does not cover rows ${Math.min(startRowIndex, endRowIndex)}-${Math.max(startRowIndex, endRowIndex)}, session=${sessionId}`,
       new Error("buffer coverage miss"),
     );
-  })() : undefined);
+  }
   return buffer;
 }

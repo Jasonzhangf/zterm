@@ -1,4 +1,3 @@
-// @policy-table
 import type { MutableRefObject, ReactNode } from 'react';
 import type {
   Session,
@@ -25,10 +24,7 @@ export type TerminalDebugSessionProjection = Pick<
 export function toTerminalDebugSessionProjection(
   session: Session | null,
 ): TerminalDebugSessionProjection | null {
-return (!session) ? (() => {
-    return null;
-  })() : (() => {
-return {
+return (!session) ? (null) : ({
     state: session.state,
     id: session.id,
     sessionName: session.sessionName,
@@ -38,8 +34,7 @@ return {
     resolvedRelayTransport: session.resolvedRelayTransport,
     lastConnectStage: session.lastConnectStage,
     selectedIcePair: session.selectedIcePair,
-  };
-})();
+  });
 }
 
 export type RemoteWindowInputDebugSnapshot = {

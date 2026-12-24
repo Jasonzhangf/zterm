@@ -1,4 +1,3 @@
-// @policy-table
 import type { Host, ServerMessage, TerminalWidthMode } from '../lib/types';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
 import { buildSessionConnectPayload, buildSessionResizePayload } from './session-context-transport-wire-runtime';
@@ -110,9 +109,7 @@ export function sendTerminalResizeRuntime(options: {
 }) {
 const normalizedWidthMode = options.widthMode === 'adaptive-phone' ? 'adaptive-phone' : 'mirror-fixed';
 const adaptiveCols = Number.isFinite(options.cols) ? Math.max(1, Math.floor(options.cols || 0)) : undefined;
-return (normalizedWidthMode === 'adaptive-phone' && !adaptiveCols) ? (() => {
-    return false;
-  })() : (() => {
+if ((normalizedWidthMode === 'adaptive-phone' && !adaptiveCols)) return false;
 const geometry: { cols?: number | null; rows?: number | null; widthMode?: TerminalWidthMode } = normalizedWidthMode === 'adaptive-phone'
     ? {
         cols: adaptiveCols,
@@ -122,9 +119,7 @@ const geometry: { cols?: number | null; rows?: number | null; widthMode?: Termin
         widthMode: normalizedWidthMode,
       };
 options.writeRequestedTerminalGeometry(options.sessionId, geometry);
-return (!options.ws || options.ws.readyState !== WebSocket.OPEN) ? (() => {
-    return false;
-  })() : (() => {
+if ((!options.ws || options.ws.readyState !== WebSocket.OPEN)) return false;
 options.sendSocketPayload(options.sessionId, options.ws, JSON.stringify({
     type: 'resize',
     payload: buildSessionResizePayload({
@@ -134,8 +129,6 @@ options.sendSocketPayload(options.sessionId, options.ws, JSON.stringify({
     }),
   }));
 return true;
-})();
-})();
 }
 
 export function openSocketConnectHandshakeOrchestrationRuntime(options: Parameters<typeof openSocketConnectHandshakeBaseRuntime>[0]) {

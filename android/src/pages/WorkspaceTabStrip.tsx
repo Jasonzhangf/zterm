@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MinimalIcon } from '../components/ambient';
@@ -38,16 +37,15 @@ export function WorkspaceTabStrip({
   const current = tabs.find(tab => tab.active);
   useEffect(() => { active.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [current?.id, current?.title]);
   useEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) return undefined;
 const dismiss = () => setOpen(null);
-const key = (event: KeyboardEvent) => { ((event.key === 'Escape') ? (() => { dismiss(); })() : undefined); };
+const key = (event: KeyboardEvent) => { if ((event.key === 'Escape')) dismiss(); };
 window.addEventListener('keydown', key);
 window.addEventListener('resize', dismiss);
 return () => {
       window.removeEventListener('keydown', key);
       window.removeEventListener('resize', dismiss);
     };
-})();
 }, [open]);
   const bounds = open && strip.current?.getBoundingClientRect();
   return <nav ref={strip} aria-label="工作区标签" className="workspace-strip">
@@ -148,13 +146,13 @@ return () => {
           aria-label="工作区菜单"
           aria-expanded={onOpenMore ? Boolean(moreOpen) : open === 'menu'}
           onClick={() => {
-return (onOpenMore) ? (() => {
-              setOpen(null);
-              onOpenMore();
-              return;
-            })() : (() => {
+if ((onOpenMore)) {
+setOpen(null);
+onOpenMore();
+return;
+}
 setOpen('menu');
-})();
+return undefined;
 }}
         >
           •••
@@ -163,12 +161,12 @@ setOpen('menu');
     </div>
     {open && bounds && createPortal(<div className="workspace-backdrop"
       onPointerDown={event => event.stopPropagation()}
-      onClick={event => { event.stopPropagation(); ((event.target === event.currentTarget) ? (() => { setOpen(null); })() : undefined); }}>
+      onClick={event => { event.stopPropagation();       if ((event.target === event.currentTarget)) setOpen(null); }}>
       <section role="dialog" aria-label={open === 'split' ? '选择分屏方向' : '工作区菜单'}
         className={open === 'split' ? 'workspace-menu workspace-popover workspace-split-options' : 'workspace-menu workspace-popover'}
         style={{ right: Math.max(6, Math.min(innerWidth - bounds.right, innerWidth - (open === 'split' ? 162 : 250))),
           top: Math.min(bounds.bottom + 4, innerHeight / 2) }}
-        onClick={event => { (((event.target as Element).closest('button')) ? (() => { setOpen(null); })() : undefined); }}>
+        onClick={event => {         if (((event.target as Element).closest('button'))) setOpen(null); }}>
         {open === 'split' ? <>
           <button type="button" onClick={() => onSplit?.('down')}>上下分屏</button>
           <button type="button" onClick={() => onSplit?.('right')}>左右分屏</button>

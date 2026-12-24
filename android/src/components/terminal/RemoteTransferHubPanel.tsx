@@ -1,4 +1,3 @@
-// @policy-table
 import { useState } from 'react';
 import { DeviceClipboardPlugin } from '../../plugins/DeviceClipboardPlugin';
 import { RemoteWindowIcon } from './remote-window-icons';
@@ -49,11 +48,11 @@ export function RemoteTransferHubPanel({
         const res = await DeviceClipboardPlugin.readText();
         text = res.value;
       } catch {
-        for (let __policyOnce1 = (typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function') ? 1 : 0; __policyOnce1-- > 0;) {
+        if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function')) {
           text = await navigator.clipboard!.readText!();
         }
       }
-      for (let __policyOnce2 = (!text.trim()) ? 1 : 0; __policyOnce2-- > 0;) {
+      if ((!text.trim())) {
         setStatusMessage('系统剪贴板暂无文字，可从系统超级中转站直接拖入图片/文件/文本');
         return;
       }

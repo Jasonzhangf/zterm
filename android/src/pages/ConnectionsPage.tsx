@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   decideAppStreamRouting,
@@ -220,19 +219,17 @@ const selectionMode = decideConnectionsWorkspacePickerSelectionMode({
   });
 const multiSelectActive = selectionMode === 'multi-fill';
 useEffect(() => {
-return (workspacePicker || !focusSettingsButtonNonce) ? (() => {
-      return;
-    })() : (() => {
+if ((workspacePicker || !focusSettingsButtonNonce)) return undefined;
 settingsEntryRef.current?.focus();
 onFocusSettingsButtonConsumed?.();
-})();
+return undefined;
 }, [focusSettingsButtonNonce, onFocusSettingsButtonConsumed, workspacePicker]);
 const dedupedActiveSessions = useMemo(() => {
     const seen = new Set<string>();
     const deduped: ConnectionsHomeActiveSession[] = [];
     __policyT1: for (const session of activeSessions) {
       const key = buildConnectionsActiveSessionIdentityKey(session);
-      for (let __policyOnce1 = (seen.has(key)) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
+      if ((seen.has(key))) { continue __policyT1; }
       seen.add(key);
       deduped.push(session);
     }
@@ -242,12 +239,10 @@ const orderedActiveSessions = useFrozenEntryOrder(
     dedupedActiveSessions,
     buildConnectionsActiveSessionIdentityKey,
     (left, right) => {
-return (left.id === activeSessionId) ? (() => { return -1; })() : (right.id === activeSessionId) ? (() => { return 1; })() : (() => {
+if ((left.id === activeSessionId)) return -1;
+if ((right.id === activeSessionId)) return 1;
 const rankDiff = getSessionStateSortRank(left.state) - getSessionStateSortRank(right.state);
-return (rankDiff !== 0) ? (() => { return rankDiff; })() : (() => {
-return getSessionLabel(left).localeCompare(getSessionLabel(right));
-})();
-})();
+return (rankDiff !== 0) ? (rankDiff) : (getSessionLabel(left).localeCompare(getSessionLabel(right)));
 },
   );
 const allStreamLookupSessions = useMemo(
@@ -272,28 +267,23 @@ const resolveHostCanStream = useCallback((host: Host | null, relayDevice?: Trave
     });
   }, [hostHealthByKey, relayDevices]);
 const resolvePickerSourceCanStream = useCallback((host: Host | null): boolean => {
-return (!host) ? (() => { return true; })() : (() => {
+if ((!host)) return true;
 const health = hostHealthByKey[host.id];
 const matchedRelay = relayDevices.find((d) => (
       (host.daemonHostId && d.daemon?.hostId === host.daemonHostId)
       || (host.relayHostId && d.daemon?.hostId === host.relayHostId)
       || (host.relayDeviceId && d.deviceId === host.relayDeviceId)
     ));
-return (health?.mediaAvailable === undefined && !matchedRelay) ? (() => {
-      return true;
-    })() : (() => {
-return resolveHostCanStream(host, matchedRelay);
-})();
-})();
+return (health?.mediaAvailable === undefined && !matchedRelay) ? (true) : (resolveHostCanStream(host, matchedRelay));
 }, [hostHealthByKey, relayDevices, resolveHostCanStream]);
 const streamableMachines = useMemo(() => {
     const byKey = new Map<string, { key: string; label: string; sessionId: string | null; host: Host | null }>();
     __policyT2: for (const session of allStreamLookupSessions) {
-      for (let __policyOnce2 = (session.state !== 'connected') ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT2; }
+      if ((session.state !== 'connected')) { continue __policyT2; }
       const matchedHost = savedConnections.find((host) => sessionSemanticOwnersMatch(host, session)) || null;
-      for (let __policyOnce3 = (!resolveHostCanStream(matchedHost)) ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT2; }
+      if ((!resolveHostCanStream(matchedHost))) { continue __policyT2; }
       const key = (session.daemonHostId || session.connectionName || `${session.bridgeHost}:${session.bridgePort}` || session.id).trim();
-      ((!byKey.has(key)) ? (() => {
+            if ((!byKey.has(key))) {
         byKey.set(key, {
           key,
           label: matchedHost
@@ -304,17 +294,17 @@ const streamableMachines = useMemo(() => {
           sessionId: session.id,
           host: matchedHost,
         });
-      })() : undefined);
+      }
     }
     __policyT3: for (const device of relayDevices) {
-      for (let __policyOnce5 = (!device.daemon?.connected) ? 1 : 0; __policyOnce5-- > 0;) { continue __policyT3; }
+      if ((!device.daemon?.connected)) { continue __policyT3; }
       const matchedHost = savedConnections.find((h) => (
         resolveSessionSemanticDaemonId(h) === device.daemon.hostId
         || (!resolveSessionSemanticDaemonId(h) && h.relayDeviceId === device.deviceId)
       )) || null;
-      for (let __policyOnce6 = (!resolveHostCanStream(matchedHost, device)) ? 1 : 0; __policyOnce6-- > 0;) { continue __policyT3; }
+      if ((!resolveHostCanStream(matchedHost, device))) { continue __policyT3; }
       const key = (device.daemon.hostId || device.deviceId || device.deviceName).trim();
-      for (let __policyOnce7 = (byKey.has(key)) ? 1 : 0; __policyOnce7-- > 0;) { continue __policyT3; }
+      if ((byKey.has(key))) { continue __policyT3; }
       byKey.set(key, {
         key,
         label: matchedHost ? resolvePreferredServerName(matchedHost, relayDevices) : device.deviceName,
@@ -323,17 +313,15 @@ const streamableMachines = useMemo(() => {
       });
     }
     __policyT4: for (const host of savedConnections) {
-      for (let __policyOnce8 = (!hostHealthByKey[host.id] || !resolveHostCanStream(host)) ? 1 : 0; __policyOnce8-- > 0;) { continue __policyT4; }
+      if ((!hostHealthByKey[host.id] || !resolveHostCanStream(host))) { continue __policyT4; }
       const key = getServerPrefKey(host);
-      for (let __policyOnce9 = (byKey.has(key) || [...byKey.values()].some((machine) => machine.host?.id === host.id)) ? 1 : 0; __policyOnce9-- > 0;) { continue __policyT4; }
+      if ((byKey.has(key) || [...byKey.values()].some((machine) => machine.host?.id === host.id))) { continue __policyT4; }
       byKey.set(key, { key, label: resolvePreferredServerName(host, relayDevices), sessionId: null, host });
     }
     return Array.from(byKey.values());
   }, [allStreamLookupSessions, hostHealthByKey, relayDevices, resolveHostCanStream, savedConnections]);
 const resolvedStreamMachine = useMemo(() => {
-return (!selectedStreamTarget) ? (() => {
-      return null;
-    })() : (() => {
+if ((!selectedStreamTarget)) return null;
 const connectedSessions = allStreamLookupSessions.filter((session) => session.state === 'connected');
 const { host, sessionId, key } = selectedStreamTarget;
 const connectedSession = connectedSessions.find((session) => (
@@ -344,7 +332,6 @@ return {
       ...selectedStreamTarget,
       sessionId: connectedSession?.id ?? null,
     };
-})();
 }, [allStreamLookupSessions, selectedStreamTarget]);
 const resolvedStreamSessionId = resolvedStreamMachine?.sessionId ?? null;
 const streamCapabilityAvailable = Boolean(resolvedStreamMachine && streamableMachines.some((machine) => (
@@ -371,67 +358,62 @@ const [networkPolicy, setNetworkPolicy] = useState<RemoteWindowNetworkPolicy>(()
 const pendingResumeRecordRef = useRef<LastStreamSessionRecord | null>(null);
 const didAutoResumeOnMountRef = useRef(false);
 useLayoutEffect(() => {
-    ((currentCatalogSessionRef.current && !catalogSessionId) ? (() => {
+        if ((currentCatalogSessionRef.current && !catalogSessionId)) {
       pendingActiveTargetRef.current = null;
       pendingResumeRecordRef.current = null;
       autoEnterStreamRef.current = false;
-    })() : undefined);
+    }
     currentCatalogSessionRef.current = catalogSessionId;
     streamLoadGenRef.current += 1;
     setStreamTargetSnapshot(null);
   }, [catalogSessionId, resolvedStreamMachine?.key]);
 const resolvedStreamPendingSession = useMemo(() => {
-return (!resolvedStreamMachine) ? (() => { return null; })() : (() => {
-return allStreamLookupSessions.find((session) => (
+return (!resolvedStreamMachine) ? (null) : (allStreamLookupSessions.find((session) => (
       (!selectedStreamTarget?.sessionId || session.id === selectedStreamTarget.sessionId)
       && (resolvedStreamMachine.host
         ? sessionSemanticOwnersMatch(resolvedStreamMachine.host, session)
         : session.daemonHostId === resolvedStreamMachine.key)
-    )) || null;
-})();
+    )) || null);
 }, [allStreamLookupSessions, resolvedStreamMachine, selectedStreamTarget]);
 useEffect(() => {
-return (workspacePicker || typeof window === 'undefined') ? (() => { return; })() : (() => {
-((window.scrollY > 0 || window.scrollX > 0) ? (() => { window.scrollTo(0, 0); })() : undefined);
-((document.documentElement.scrollTop > 0 || document.documentElement.scrollLeft > 0) ? (() => {
-      document.documentElement.scrollTop = 0;
-      document.documentElement.scrollLeft = 0;
-    })() : undefined);
-((document.body.scrollTop > 0 || document.body.scrollLeft > 0) ? (() => {
-      document.body.scrollTop = 0;
-      document.body.scrollLeft = 0;
-    })() : undefined);
-})();
+if ((workspacePicker || typeof window === 'undefined')) return undefined;
+if ((window.scrollY > 0 || window.scrollX > 0)) window.scrollTo(0, 0);
+if ((document.documentElement.scrollTop > 0 || document.documentElement.scrollLeft > 0)) {
+  document.documentElement.scrollTop = 0;
+  document.documentElement.scrollLeft = 0;
+}
+if ((document.body.scrollTop > 0 || document.body.scrollLeft > 0)) {
+  document.body.scrollTop = 0;
+  document.body.scrollLeft = 0;
+}
+return undefined;
 }, [workspacePicker]);
 useEffect(() => {
     setStreamConnectError(null);
     setStreamTargetsError(null);
   }, [selectedStreamTarget?.key]);
 useEffect(() => {
-return (resolvedStreamSessionId) ? (() => {
-      setStreamConnectError(null);
-      return;
-    })() : (entryMode !== 'stream' || !resolvedStreamMachine) ? (() => {
-      return;
-    })() : (() => {
+if ((resolvedStreamSessionId)) {
+setStreamConnectError(null);
+return;
+}
+if ((entryMode !== 'stream' || !resolvedStreamMachine)) return undefined;
 const pendingFailureState = resolvedStreamPendingSession?.state === 'error'
       || resolvedStreamPendingSession?.state === 'disconnected';
 const pendingError = pendingFailureState ? resolvedStreamPendingSession?.lastError?.trim() : undefined;
-return (pendingError) ? (() => {
-      setStreamConnectError(pendingError);
-      return;
-    })() : (() => {
+if ((pendingError)) {
+setStreamConnectError(pendingError);
+return;
+}
 setStreamConnectError(null);
 const targetLabel = resolvedStreamMachine.label;
 const timer = window.setTimeout(() => {
       setStreamConnectError((current) => current || `连接 ${targetLabel} 超时，请检查网络后重试`);
     }, 12_000);
 return () => window.clearTimeout(timer);
-})();
-})();
 }, [entryMode, selectedStreamTarget, resolvedStreamMachine?.key, resolvedStreamMachine?.label, resolvedStreamPendingSession?.lastError, resolvedStreamPendingSession?.state, resolvedStreamSessionId]);
 const triggerPrepareStreamHost = (machine: { key: string; label: string; host: Host | null }) => {
-return (!machine.host || !onPrepareStreamHost) ? (() => { return; })() : (() => {
+if ((!machine.host || !onPrepareStreamHost)) return undefined;
 streamLoadGenRef.current += 1;
 setStreamTargetSnapshot(null);
 setStreamConnectError(null);
@@ -440,18 +422,16 @@ setStreamTargetsLoading(false);
 setSelectedStreamTarget({ ...machine, sessionId: null });
 try {
       const pendingId = onPrepareStreamHost(machine.host);
-      ((typeof pendingId === 'string' && pendingId) ? (() => {
-        setSelectedStreamTarget({ ...machine, sessionId: pendingId });
-      })() : undefined);
+            if ((typeof pendingId === 'string' && pendingId)) setSelectedStreamTarget({ ...machine, sessionId: pendingId });
     } catch (error) {
       setStreamConnectError(error instanceof Error ? error.message : `连接 ${machine.label} 失败`);
     }
-})();
+return undefined;
 };
 const launchStreamTarget = (sessionId: string, target: RemoteWindowStreamTargetManifest) => {
-return (currentCatalogSessionRef.current !== sessionId) ? (() => { return; })() : (() => {
+if ((currentCatalogSessionRef.current !== sessionId)) return undefined;
 onConnectStreamTarget?.(sessionId, target);
-})();
+return undefined;
 };
 const readMachineSuccessfulApp = (machine: { key: string; sessionId: string | null; host: Host | null }) => {
     const session = allStreamLookupSessions.find((item) => item.id === machine.sessionId);
@@ -476,20 +456,14 @@ const executeStreamMachineActivation = (
       canPrepareHost: Boolean(machine.host && onPrepareStreamHost),
       fallbackSelectWhenUnprepared,
     });
-    ((effectPlan.shouldSelectTarget) ? (() => {
-      setSelectedStreamTarget(machine);
-    })() : undefined);
-    ((effectPlan.shouldReloadCatalog && machine.sessionId) ? (() => {
-      void loadStreamTargets(machine.sessionId, 0, machine.host);
-    })() : undefined);
-    ((effectPlan.shouldPrepareHost) ? (() => {
-      triggerPrepareStreamHost(machine);
-    })() : undefined);
+        if ((effectPlan.shouldSelectTarget)) setSelectedStreamTarget(machine);
+        if ((effectPlan.shouldReloadCatalog && machine.sessionId)) void loadStreamTargets(machine.sessionId, 0, machine.host);
+        if ((effectPlan.shouldPrepareHost)) triggerPrepareStreamHost(machine);
   };
 const handleResumeLastStream = (record: LastStreamSessionRecord) => {
 pendingActiveTargetRef.current = null;
 const machine = findRecordedStreamMachine(record);
-return (!machine) ? (() => { return; })() : (() => {
+if ((!machine)) return undefined;
 streamLoadGenRef.current += 1;
 setStreamTargetSnapshot(null);
 setEntryMode('stream');
@@ -501,58 +475,51 @@ executeStreamMachineActivation(
       Boolean(machine.sessionId && entryMode === 'stream' && resolvedStreamSessionId === machine.sessionId),
       false,
     );
-})();
+return undefined;
 };
 const allowAutoResume = !workspacePicker && initialEntryMode !== 'stream' && autoResumeStream && lastSuccessfulApp?.active !== false;
 useEffect(() => {
-return (coldStartAutoResumeConsumed || didAutoResumeOnMountRef.current || !allowAutoResume || !lastStreamSession || !matchedLastStreamMachine) ? (() => {
-      return;
-    })() : (() => {
+if ((coldStartAutoResumeConsumed || didAutoResumeOnMountRef.current || !allowAutoResume || !lastStreamSession || !matchedLastStreamMachine)) return undefined;
 coldStartAutoResumeConsumed = true;
 didAutoResumeOnMountRef.current = true;
 handleResumeLastStream(lastStreamSession);
-})();
+return undefined;
 }, [allowAutoResume, lastStreamSession, matchedLastStreamMachine]);
 useEffect(() => {
-return (typeof document === 'undefined' || !allowAutoResume || !lastStreamSession || !matchedLastStreamMachine) ? (() => {
-      return undefined;
-    })() : (() => {
+if ((typeof document === 'undefined' || !allowAutoResume || !lastStreamSession || !matchedLastStreamMachine)) return undefined;
 let wasHidden = document.visibilityState === 'hidden';
 const onVisibilityChange = () => {
-return (document.visibilityState === 'hidden') ? (() => {
-        wasHidden = true;
-        return;
-      })() : (() => {
-((wasHidden && document.visibilityState === 'visible') ? (() => {
-        wasHidden = false;
-        handleResumeLastStream(lastStreamSession);
-      })() : undefined);
-})();
+if ((document.visibilityState === 'hidden')) {
+wasHidden = true;
+return;
+}
+if ((wasHidden && document.visibilityState === 'visible')) {
+  wasHidden = false;
+  handleResumeLastStream(lastStreamSession);
+}
+return undefined;
 };
 document.addEventListener('visibilitychange', onVisibilityChange);
 return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-})();
 }, [allowAutoResume, lastStreamSession, matchedLastStreamMachine]);
 useEffect(() => () => {
     currentCatalogSessionRef.current = null;
     streamLoadGenRef.current += 1;
-    ((streamRetryTimerRef.current !== null) ? (() => {
+        if ((streamRetryTimerRef.current !== null)) {
       window.clearTimeout(streamRetryTimerRef.current);
       streamRetryTimerRef.current = null;
-    })() : undefined);
+    }
   }, []);
 const loadStreamTargets = async (
     sessionId: string,
     attempt = 0,
     ownerHostOverride?: Host | null,
   ) => {
-return (!onRequestStreamTargets || currentCatalogSessionRef.current !== sessionId) ? (() => {
-      return;
-    })() : (async () => {
-((streamRetryTimerRef.current !== null) ? (() => {
-      window.clearTimeout(streamRetryTimerRef.current);
-      streamRetryTimerRef.current = null;
-    })() : undefined);
+return (!onRequestStreamTargets || currentCatalogSessionRef.current !== sessionId) ? undefined : (async () => {
+if ((streamRetryTimerRef.current !== null)) {
+  window.clearTimeout(streamRetryTimerRef.current);
+  streamRetryTimerRef.current = null;
+}
 const reqGen = attempt === 0 ? ++streamLoadGenRef.current : streamLoadGenRef.current;
 setStreamTargetsLoading(true);
 setStreamTargetsError(null);
@@ -560,11 +527,11 @@ setStreamSelectionError(null);
 let scheduledRetry = false;
 try {
       const response = await onRequestStreamTargets(sessionId);
-      for (let __policyOnce21 = (streamLoadGenRef.current !== reqGen || currentCatalogSessionRef.current !== sessionId) ? 1 : 0; __policyOnce21-- > 0;) {
+      if ((streamLoadGenRef.current !== reqGen || currentCatalogSessionRef.current !== sessionId)) {
         return;
       }
       setStreamTargetSnapshot({ sessionId, targets: response.targets });
-      for (let __policyOnce22 = (workspacePicker) ? 1 : 0; __policyOnce22-- > 0;) { return; }
+      if ((workspacePicker)) { return; }
 
       const decision = decideConnectionsStreamCatalogPostLoad({
         sessionAvailable: currentCatalogSessionRef.current === sessionId,
@@ -578,34 +545,27 @@ try {
         hasAutoEnter: Boolean(autoEnterStreamRef.current),
         successfulApp: resolvedStreamMachine ? readMachineSuccessfulApp(resolvedStreamMachine) : null,
       });
-      ((decision.consumePendingActiveTarget) ? (() => {
-        pendingActiveTargetRef.current = null;
-      })() : undefined);
-      ((decision.consumePendingResume) ? (() => {
-        pendingResumeRecordRef.current = null;
-      })() : undefined);
-      ((decision.consumeAutoEnter) ? (() => {
-        autoEnterStreamRef.current = false;
-      })() : undefined);
-      ((decision.errorMessage) ? (() => {
-        setStreamSelectionError(decision.errorMessage);
-      })() : (() => { ((decision.outcome === 'launch' && decision.target) ? (() => {
-        launchStreamTarget(sessionId, decision.target);
-      })() : undefined); })());
+            if ((decision.consumePendingActiveTarget)) pendingActiveTargetRef.current = null;
+            if ((decision.consumePendingResume)) pendingResumeRecordRef.current = null;
+            if ((decision.consumeAutoEnter)) autoEnterStreamRef.current = false;
+            if ((decision.errorMessage)) setStreamSelectionError(decision.errorMessage);
+      else {
+                if ((decision.outcome === 'launch' && decision.target)) launchStreamTarget(sessionId, decision.target);
+      }
     } catch (error) {
-      for (let __policyOnce27 = (streamLoadGenRef.current !== reqGen) ? 1 : 0; __policyOnce27-- > 0;) {
+      if ((streamLoadGenRef.current !== reqGen)) {
         return;
       }
       const rawMessage = error instanceof Error ? error.message : '读取可串流窗口失败';
       const retryDelayMs = isTransientStreamCatalogError(rawMessage)
         ? resolveStreamCatalogRetryDelayMs(attempt)
         : null;
-      for (let __policyOnce1 = (retryDelayMs !== null) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((retryDelayMs !== null)) {
         const ownerHost = ownerHostOverride ?? resolvedStreamMachine?.host ?? matchedLastStreamMachine?.host ?? null;
-        for (let __policyOnce2 = (attempt === 0 && ownerHost && onPrepareStreamHost) ? 1 : 0; __policyOnce2-- > 0;) {
+        if ((attempt === 0 && ownerHost && onPrepareStreamHost)) {
           try {
             const prepared = onPrepareStreamHost!(ownerHost!);
-            for (let __policyOnce28 = (typeof prepared === 'string' && prepared.trim() && prepared.trim() !== sessionId) ? 1 : 0; __policyOnce28-- > 0;) {
+            if ((typeof prepared === 'string' && prepared.trim() && prepared.trim() !== sessionId)) {
               setSelectedStreamTarget((current) => current && { ...current, sessionId: (prepared as string).trim() });
               return;
             }
@@ -616,9 +576,9 @@ try {
         scheduledRetry = true;
         streamRetryTimerRef.current = window.setTimeout(() => {
 streamRetryTimerRef.current = null;
-return (streamLoadGenRef.current !== reqGen) ? (() => { return; })() : (() => {
+if ((streamLoadGenRef.current !== reqGen)) return undefined;
 void loadStreamTargets(sessionId, attempt + 1, ownerHost);
-})();
+return undefined;
 }, retryDelayMs!);
         return;
       }
@@ -628,14 +588,12 @@ void loadStreamTargets(sessionId, attempt + 1, ownerHost);
           : rawMessage,
       );
     } finally {
-      ((streamLoadGenRef.current === reqGen && !scheduledRetry) ? (() => {
-        setStreamTargetsLoading(false);
-      })() : undefined);
+            if ((streamLoadGenRef.current === reqGen && !scheduledRetry)) setStreamTargetsLoading(false);
     }
 })();
 };
 useEffect(() => {
-    ((catalogSessionId) ? (() => { void loadStreamTargets(catalogSessionId); })() : undefined);
+        if ((catalogSessionId)) void loadStreamTargets(catalogSessionId);
   }, [catalogSessionId, resolvedStreamMachine?.key]);
 const dismissStreamCatalog = () => {
     setStreamSelectionError(null);
@@ -644,10 +602,10 @@ const dismissStreamCatalog = () => {
     streamLoadGenRef.current += 1;
     pendingResumeRecordRef.current = null;
     autoEnterStreamRef.current = false;
-    ((streamRetryTimerRef.current !== null) ? (() => {
+        if ((streamRetryTimerRef.current !== null)) {
       window.clearTimeout(streamRetryTimerRef.current);
       streamRetryTimerRef.current = null;
-    })() : undefined);
+    }
     setStreamTargetSnapshot(null);
     setStreamTargetsLoading(false);
     setSelectedStreamTarget(null);
@@ -673,7 +631,7 @@ const handleSelectStreamServer = (host: Host, activeStream?: HostActiveStreamSum
 setStreamSelectionError(null);
 pendingActiveTargetRef.current = activeStream ? { host, targetId: activeStream.targetId } : null;
 setEntryMode('stream');
-((!workspacePicker) ? (() => { recordServerUsage(host); })() : undefined);
+if ((!workspacePicker)) recordServerUsage(host);
 streamLoadGenRef.current += 1;
 pendingResumeRecordRef.current = null;
 setStreamTargetSnapshot(null);
@@ -685,17 +643,15 @@ const label = serverAliases[key] || formatServerDisplayLabel(host.name) || host.
 const connectedSession = (onPrepareStreamHost ? streamControlSessions : allStreamLookupSessions).find((session) => (
       session.state === 'connected' && sessionSemanticOwnersMatch(host, session)
     ));
-return (connectedSession) ? (() => {
-      setSelectedStreamTarget({ key, label, host, sessionId: connectedSession.id });
-      autoEnterStreamRef.current = !activeStream;
-      ((entryMode === 'stream' && resolvedStreamSessionId === connectedSession.id) ? (() => {
-        void loadStreamTargets(connectedSession.id, 0, host);
-      })() : undefined);
-      return;
-    })() : (() => {
+if ((connectedSession)) {
+setSelectedStreamTarget({ key, label, host, sessionId: connectedSession.id });
+autoEnterStreamRef.current = !activeStream;
+if ((entryMode === 'stream' && resolvedStreamSessionId === connectedSession.id)) void loadStreamTargets(connectedSession.id, 0, host);
+return;
+}
 autoEnterStreamRef.current = !activeStream;
 triggerPrepareStreamHost({ key, label, host });
-})();
+return undefined;
 };
 const entryNowMsRef = useRef<number>(Date.now());
 const orderedSavedConnections = useFrozenEntryOrder(
@@ -705,12 +661,9 @@ const orderedSavedConnections = useFrozenEntryOrder(
 const nowMs = entryNowMsRef.current;
 const leftScore = computeServerProbabilityScore(left, serverUsage[getServerPrefKey(left)], nowMs);
 const rightScore = computeServerProbabilityScore(right, serverUsage[getServerPrefKey(right)], nowMs);
-return (rightScore !== leftScore) ? (() => {
-        return rightScore - leftScore;
-      })() : (() => {
+if ((rightScore !== leftScore)) return rightScore - leftScore;
 const timeDelta = (right.lastConnected || right.createdAt) - (left.lastConnected || left.createdAt);
 return timeDelta || left.name.localeCompare(right.name);
-})();
 },
   );
 const handleOpenServerWithUsage = (host: Host) => {
@@ -772,28 +725,26 @@ const backWorkspacePicker = () => {
     actions[destination]();
   };
 useLayoutEffect(() => {
-return (!workspacePicker) ? (() => { return; })() : (() => {
-return registerWorkspacePickerBackHandler(() => {
+return (!workspacePicker) ? undefined : (registerWorkspacePickerBackHandler(() => {
       backWorkspacePicker();
       return true;
-    });
-})();
+    }));
 });
 useLayoutEffect(() => {
-    ((workspacePicker && sourceId && !source) ? (() => { clearWorkspaceContent(); })() : undefined);
+        if ((workspacePicker && sourceId && !source)) clearWorkspaceContent();
   }, [workspacePicker, sourceId, source]);
 const loadHostTuiSessions = (host: Host) => {
-return (!onListWorkspaceSessions) ? (() => { return; })() : (() => {
+if ((!onListWorkspaceSessions)) return undefined;
 const epoch = ++tuiListEpoch.current;
 onCancelWorkspaceSession?.();
 setRemoteNames(null);
 setWorkspacePickerError(null);
 void onListWorkspaceSessions(host).then((names) => {
-      ((epoch === tuiListEpoch.current) ? (() => { setRemoteNames(names); })() : undefined);
+            if ((epoch === tuiListEpoch.current)) setRemoteNames(names);
     }, (error) => {
-      ((epoch === tuiListEpoch.current) ? (() => { setWorkspacePickerError(error instanceof Error ? error.message : String(error)); })() : undefined);
+            if ((epoch === tuiListEpoch.current)) setWorkspacePickerError(error instanceof Error ? error.message : String(error));
     });
-})();
+return undefined;
 };
 const handleSelectWorkspaceSource = (hostId: string) => {
 const host = savedConnections.find((item) => item.id === hostId);
@@ -802,19 +753,17 @@ setSelectedBatchItems([]);
 setWorkspacePickerError(null);
 setWorkspaceVirtualCandidate(null);
 setWorkspaceVirtualError(null);
-return (!multiSelectActive || !host) ? (() => { return; })() : (() => {
+if ((!multiSelectActive || !host)) return undefined;
 setWorkspacePickerKind('stream');
-((onListWorkspaceSessions) ? (() => {
-      loadHostTuiSessions(host);
-    })() : undefined);
-((onRequestStreamTargets && (
+if ((onListWorkspaceSessions)) loadHostTuiSessions(host);
+if ((onRequestStreamTargets && (
       onPrepareStreamHost
       || allStreamLookupSessions.some((item) => item.state === 'connected' && sessionSemanticOwnersMatch(host, item))
-    )) ? (() => {
-      handleSelectStreamServer(host);
-      autoEnterStreamRef.current = false;
-    })() : undefined);
-})();
+    ))) {
+  handleSelectStreamServer(host);
+  autoEnterStreamRef.current = false;
+}
+return undefined;
 };
 const toggleBatchItem = (item: WorkspacePickerBatchItem) => {
     setSelectedBatchItems((prev) => {
@@ -826,7 +775,7 @@ const removeBatchItem = (key: string) => {
     setSelectedBatchItems((prev) => prev.filter((candidate) => candidate.key !== key));
   };
 const commitBatchSelection = async ({ autoApply }: { autoApply: boolean }) => {
-return (!onCommitWorkspaceBatch || selectedBatchItems.length === 0 || batchCommitBusy) ? (() => { return; })() : (async () => {
+return (!onCommitWorkspaceBatch || selectedBatchItems.length === 0 || batchCommitBusy) ? undefined : (async () => {
 setBatchCommitBusy(true);
 setWorkspacePickerError(null);
 try {
@@ -853,19 +802,17 @@ const shouldLoadTuiWindowTargets = action === 'list' && Boolean(
         || allStreamLookupSessions.some((item) => item.state === 'connected' && sessionSemanticOwnersMatch(host, item))
       ),
     );
-((action !== 'catalog' && !shouldLoadTuiWindowTargets && !multiSelectActive) ? (() => { dismissStreamCatalog(); })() : undefined);
+if ((action !== 'catalog' && !shouldLoadTuiWindowTargets && !multiSelectActive)) dismissStreamCatalog();
 __policyT5: __policySw1: {
 const __policyDisc1 = (action);
 let __policyActive1 = false;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('list');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-((!remoteNames || !multiSelectActive) ? (() => {
-          loadHostTuiSessions(host);
-        })() : undefined);
-((shouldLoadTuiWindowTargets && (selectedStreamTarget?.host?.id !== host.id || !currentStreamTargets)) ? (() => {
-          handleSelectStreamServer(host);
-          autoEnterStreamRef.current = false;
-        })() : undefined);
+if ((!remoteNames || !multiSelectActive)) loadHostTuiSessions(host);
+if ((shouldLoadTuiWindowTargets && (selectedStreamTarget?.host?.id !== host.id || !currentStreamTargets))) {
+  handleSelectStreamServer(host);
+  autoEnterStreamRef.current = false;
+}
 return;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('choose');
@@ -874,12 +821,12 @@ return;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('resume');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-((!multiSelectActive) ? (() => { onResumeSession?.(sourceSessions[0]!.id); })() : undefined);
+if ((!multiSelectActive)) onResumeSession?.(sourceSessions[0]!.id);
 return;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('open');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-((!multiSelectActive) ? (() => { onOpenSavedConnection?.(host); })() : undefined);
+if ((!multiSelectActive)) onOpenSavedConnection?.(host);
 return;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('catalog');
@@ -887,16 +834,18 @@ for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 break __policyT5;
 }
 }
-return (selectedStreamTarget?.host?.id === host.id && !pickerError) ? (() => { return; })() : (!onPrepareStreamHost && !allStreamLookupSessions.some((item) => item.state === 'connected' && sessionSemanticOwnersMatch(host, item))) ? (() => {
-      setWorkspacePickerError('无法连接此主机，请重试。');
-      return;
-    })() : (!onRequestStreamTargets) ? (() => {
-      setWorkspacePickerError('主机目录读取入口不可用。');
-      return;
-    })() : (() => {
+if ((selectedStreamTarget?.host?.id === host.id && !pickerError)) return undefined;
+if ((!onPrepareStreamHost && !allStreamLookupSessions.some((item) => item.state === 'connected' && sessionSemanticOwnersMatch(host, item)))) {
+setWorkspacePickerError('无法连接此主机，请重试。');
+return;
+}
+if ((!onRequestStreamTargets)) {
+setWorkspacePickerError('主机目录读取入口不可用。');
+return;
+}
 handleSelectStreamServer(host);
 autoEnterStreamRef.current = false;
-})();
+return undefined;
 };
 const dispatchResolvedAppRouting = (
     host: Host,
@@ -905,10 +854,10 @@ const dispatchResolvedAppRouting = (
     selectedKind: WorkspaceStreamTargetKind,
     userChoice: 'unset' | 'merge-multi-app' | 'standalone',
   ) => {
-return (!workspaceExistingHostApps) ? (() => {
-      onConnectStreamTarget?.(sessionId, resolvedTarget, selectedKind, currentStreamTargets ?? undefined);
-      return;
-    })() : (() => {
+if ((!workspaceExistingHostApps)) {
+onConnectStreamTarget?.(sessionId, resolvedTarget, selectedKind, currentStreamTargets ?? undefined);
+return;
+}
 const targetKind = selectedKind === 'host-browser'
       ? 'host-browser'
       : isDesktopDisplayTarget(resolvedTarget)
@@ -924,35 +873,36 @@ const action = decideAppStreamRouting({
       hostVirtualDisplayInUse,
       userChoice,
     });
-return (action === 'direct-solo') ? (() => {
-      onConnectStreamTarget?.(sessionId, resolvedTarget, selectedKind, currentStreamTargets ?? undefined);
-      return;
-    })() : (action === 'standalone-virtual-display') ? (() => {
-      const virtualTemplate = (currentStreamTargets ?? []).find(isWorkspaceVirtualDisplayTarget) ?? null;
-      const container = measureStreamContainerViewport();
-      const phoneSize = computePhoneVirtualDisplaySize(container.width, container.height);
-      const adapted = virtualTemplate
-        ? resolveWorkspaceVirtualDisplaySize(virtualTemplate, phoneSize, resolvedTarget)
-        : null;
-      onConnectStreamTarget?.(
-        sessionId,
-        adapted ?? resolvedTarget,
-        selectedKind,
-        currentStreamTargets ?? undefined,
-        { routingMode: adapted ? 'standalone-virtual-display' : 'direct-solo-app' },
-      );
-      return;
-    })() : (action === 'merge-multi-app') ? (() => {
-      onConnectStreamTarget?.(sessionId, resolvedTarget, selectedKind, currentStreamTargets ?? undefined, {
-        routingMode: 'merge-multi-app',
-      });
-      return;
-    })() : (() => {
+if ((action === 'direct-solo')) {
+onConnectStreamTarget?.(sessionId, resolvedTarget, selectedKind, currentStreamTargets ?? undefined);
+return;
+}
+if ((action === 'standalone-virtual-display')) {
+const virtualTemplate = (currentStreamTargets ?? []).find(isWorkspaceVirtualDisplayTarget) ?? null;
+const container = measureStreamContainerViewport();
+const phoneSize = computePhoneVirtualDisplaySize(container.width, container.height);
+const adapted = virtualTemplate
+  ? resolveWorkspaceVirtualDisplaySize(virtualTemplate, phoneSize, resolvedTarget)
+  : null;
+onConnectStreamTarget?.(
+  sessionId,
+  adapted ?? resolvedTarget,
+  selectedKind,
+  currentStreamTargets ?? undefined,
+  { routingMode: adapted ? 'standalone-virtual-display' : 'direct-solo-app' },
+);
+return;
+}
+if ((action === 'merge-multi-app')) {
+onConnectStreamTarget?.(sessionId, resolvedTarget, selectedKind, currentStreamTargets ?? undefined, {
+  routingMode: 'merge-multi-app',
+});
+return;
+}
 onConnectStreamTarget?.(sessionId, resolvedTarget, selectedKind, currentStreamTargets ?? undefined, {
       routingMode: 'direct-solo-app',
     });
-})();
-})();
+return undefined;
 };
 const connectWorkspacePickerTarget = (
     target: RemoteWindowStreamTargetManifest,
@@ -960,29 +910,30 @@ const connectWorkspacePickerTarget = (
   ) => {
 const selectedKind = explicitKind ?? (workspacePickerKind && workspacePickerKind !== 'tui' ? workspacePickerKind : null);
 const host = source;
-return (!selectedKind || !host) ? (() => { return; })() : (() => {
+if ((!selectedKind || !host)) return undefined;
 const admission = decideConnectionsWorkspaceTargetAdmission({
       sessionId: catalogSessionId,
       selectedKind,
       target,
       availableTargets: (explicitKind ? currentStreamTargets : workspacePickerTargets) ?? [],
     });
-return (admission.errorMessage) ? (() => {
-      setWorkspacePickerError(admission.errorMessage);
-      return;
-    })() : (admission.action === 'open-virtual-sizer' && admission.resolvedTarget) ? (() => {
-      const saved = readSavedVirtualDisplayDimensions();
-      setWorkspaceVirtualCandidate(admission.resolvedTarget);
-      setWorkspaceVirtualWidth(String(saved?.width ?? admission.resolvedTarget.videoTarget.windowBoundsTopLeftPx.width));
-      setWorkspaceVirtualHeight(String(saved?.height ?? admission.resolvedTarget.videoTarget.windowBoundsTopLeftPx.height));
-      setWorkspaceVirtualAdaptedAppId('');
-      setWorkspaceVirtualError(null);
-      return;
-    })() : (() => {
-for (let __policyOnce3 = (admission.action === 'connect-target' && admission.resolvedTarget && catalogSessionId) ? 1 : 0; __policyOnce3-- > 0;) {
+if ((admission.errorMessage)) {
+setWorkspacePickerError(admission.errorMessage);
+return;
+}
+if ((admission.action === 'open-virtual-sizer' && admission.resolvedTarget)) {
+const saved = readSavedVirtualDisplayDimensions();
+setWorkspaceVirtualCandidate(admission.resolvedTarget);
+setWorkspaceVirtualWidth(String(saved?.width ?? admission.resolvedTarget.videoTarget.windowBoundsTopLeftPx.width));
+setWorkspaceVirtualHeight(String(saved?.height ?? admission.resolvedTarget.videoTarget.windowBoundsTopLeftPx.height));
+setWorkspaceVirtualAdaptedAppId('');
+setWorkspaceVirtualError(null);
+return;
+}
+if ((admission.action === 'connect-target' && admission.resolvedTarget && catalogSessionId)) {
       const liveTarget = admission.resolvedTarget!;
       const liveCatalogSessionId = catalogSessionId!;
-      for (let __policyOnce44 = (multiSelectActive) ? 1 : 0; __policyOnce44-- > 0;) {
+      if ((multiSelectActive)) {
         const category = explicitKind ?? selectedKind;
         const appLabel = formatRemoteWindowAppName(liveTarget);
         const targetTitle = liveTarget.videoTarget.title?.trim();
@@ -1001,16 +952,15 @@ for (let __policyOnce3 = (admission.action === 'connect-target' && admission.res
       }
       dispatchResolvedAppRouting(host, liveCatalogSessionId, liveTarget, selectedKind, 'unset');
     }
-})();
-})();
+return undefined;
 };
 const handleCloseWorkspacePickerTarget = async (target: RemoteWindowStreamTargetManifest) => {
-return (!onCloseStreamTarget || !catalogSessionId || closingTargetId) ? (() => { return; })() : (async () => {
+return (!onCloseStreamTarget || !catalogSessionId || closingTargetId) ? undefined : (async () => {
 setClosingTargetId(target.streamTargetId);
 setWorkspacePickerError(null);
 try {
       const result = await onCloseStreamTarget(catalogSessionId, target) as { status?: string; error?: string } | undefined;
-      for (let __policyOnce45 = (result && result.status && result.status !== 'closed') ? 1 : 0; __policyOnce45-- > 0;) {
+      if ((result && result.status && result.status !== 'closed')) {
         setWorkspacePickerError(result!.error || `关闭窗口失败 (${result!.status})`);
         return;
       }
@@ -1031,14 +981,14 @@ try {
 })();
 };
 const handleCloseWorkspaceTuiSession = async (host: Host, sessionName: string) => {
-return (!onCloseWorkspaceTuiSession || closingTuiSessionKey) ? (() => { return; })() : (async () => {
+return (!onCloseWorkspaceTuiSession || closingTuiSessionKey) ? undefined : (async () => {
 const key = `${host.id}:${sessionName}`;
 setClosingTuiSessionKey(key);
 setWorkspacePickerError(null);
 try {
       await onCloseWorkspaceTuiSession(host, sessionName);
       setRemoteNames((current) => current ? current.filter((name) => name !== sessionName) : current);
-      ((onListWorkspaceSessions) ? (() => { loadHostTuiSessions(host); })() : undefined);
+            if ((onListWorkspaceSessions)) loadHostTuiSessions(host);
     } catch (error) {
       setWorkspacePickerError(error instanceof Error ? error.message : '关闭终端会话失败');
     } finally {
@@ -1049,17 +999,17 @@ try {
 const handleLaunchWorkspacePickerTarget = async (
     request: { kind: 'browser' | 'app'; appName?: string; appBundleId?: string; newWindow?: boolean },
   ) => {
-return (!onLaunchStreamTarget || !catalogSessionId || launchingTargetBusy) ? (() => { return; })() : (async () => {
+return (!onLaunchStreamTarget || !catalogSessionId || launchingTargetBusy) ? undefined : (async () => {
 setLaunchingTargetBusy(true);
 setWorkspacePickerError(null);
 try {
       const result = await onLaunchStreamTarget(catalogSessionId, request) as { status?: string; error?: string } | undefined;
-      for (let __policyOnce47 = (result && result.status && result.status !== 'launched') ? 1 : 0; __policyOnce47-- > 0;) {
+      if ((result && result.status && result.status !== 'launched')) {
         setWorkspacePickerError(result!.error || `启动失败 (${result!.status})`);
         return;
       }
       window.setTimeout(() => {
-        ((catalogSessionId) ? (() => { void loadStreamTargets(catalogSessionId); })() : undefined);
+                if ((catalogSessionId)) void loadStreamTargets(catalogSessionId);
       }, 650);
     } catch (error) {
       setWorkspacePickerError(error instanceof Error ? error.message : '远程启动失败');
@@ -1071,75 +1021,72 @@ try {
 const confirmWorkspaceVirtualDisplay = () => {
 const host = source;
 const selectedKind = workspacePickerKind;
-return (!host || !workspaceVirtualCandidate || (selectedKind !== 'stream' && selectedKind !== 'host-browser')) ? (() => { return; })() : (() => {
+if ((!host || !workspaceVirtualCandidate || (selectedKind !== 'stream' && selectedKind !== 'host-browser'))) return undefined;
 const size = { width: Number(workspaceVirtualWidth), height: Number(workspaceVirtualHeight) };
 const error = validateWorkspaceVirtualDisplaySize(size);
-return (error) ? (() => {
-      setWorkspaceVirtualError(error);
-      return;
-    })() : (() => {
+if ((error)) {
+setWorkspaceVirtualError(error);
+return;
+}
 const adaptedApp = workspaceVirtualAdaptedAppId
       ? (currentStreamTargets ?? []).find((item) => item.streamTargetId === workspaceVirtualAdaptedAppId) ?? null
       : null;
 const target = resolveWorkspaceVirtualDisplaySize(workspaceVirtualCandidate, size, adaptedApp);
-return (!target) ? (() => {
-      setWorkspaceVirtualError('虚拟扩展屏目标无效，请重新读取主机目录。');
-      return;
-    })() : (() => {
+if ((!target)) {
+setWorkspaceVirtualError('虚拟扩展屏目标无效，请重新读取主机目录。');
+return;
+}
 writeSavedVirtualDisplayDimensions(size.width, size.height);
 const sessionId = catalogSessionId;
-return (!sessionId) ? (() => {
-      setWorkspaceVirtualError('主机连接已变化，请重新选择主机。');
-      return;
-    })() : (multiSelectActive) ? (() => {
-      toggleBatchItem({
-        key: `${selectedKind}:${host.id}:${target.streamTargetId}`,
-        category: selectedKind,
-        label: target.videoTarget.title || VIRTUAL_DISPLAY_TARGET_TITLE,
-        kind: selectedKind,
-        host,
-        sessionId,
-        target,
-        catalog: currentStreamTargets ?? undefined,
-      });
-      setWorkspaceVirtualCandidate(null);
-      setWorkspaceVirtualError(null);
-      return;
-    })() : (() => {
+if ((!sessionId)) {
+setWorkspaceVirtualError('主机连接已变化，请重新选择主机。');
+return;
+}
+if ((multiSelectActive)) {
+toggleBatchItem({
+  key: `${selectedKind}:${host.id}:${target.streamTargetId}`,
+  category: selectedKind,
+  label: target.videoTarget.title || VIRTUAL_DISPLAY_TARGET_TITLE,
+  kind: selectedKind,
+  host,
+  sessionId,
+  target,
+  catalog: currentStreamTargets ?? undefined,
+});
+setWorkspaceVirtualCandidate(null);
+setWorkspaceVirtualError(null);
+return;
+}
 onConnectStreamTarget?.(sessionId, target, selectedKind);
-})();
-})();
-})();
-})();
+return undefined;
 };
 const setWorkspaceVirtualPreset = (preset: string) => {
-return (preset === 'phone') ? (() => {
-      const container = measureStreamContainerViewport();
-      const phoneSize = computePhoneVirtualDisplaySize(container.width, container.height);
-      setWorkspaceVirtualWidth(String(phoneSize.width));
-      setWorkspaceVirtualHeight(String(phoneSize.height));
-      setWorkspaceVirtualError(null);
-      return;
-    })() : (() => {
+if ((preset === 'phone')) {
+const container = measureStreamContainerViewport();
+const phoneSize = computePhoneVirtualDisplaySize(container.width, container.height);
+setWorkspaceVirtualWidth(String(phoneSize.width));
+setWorkspaceVirtualHeight(String(phoneSize.height));
+setWorkspaceVirtualError(null);
+return;
+}
 const presetRow = VIRTUAL_DISPLAY_RESOLUTION_PRESETS.find((item) => item.id === preset);
-return (presetRow) ? (() => {
-      setWorkspaceVirtualWidth(String(presetRow.width));
-      setWorkspaceVirtualHeight(String(presetRow.height));
-      setWorkspaceVirtualError(null);
-      return;
-    })() : (() => {
+if ((presetRow)) {
+setWorkspaceVirtualWidth(String(presetRow.width));
+setWorkspaceVirtualHeight(String(presetRow.height));
+setWorkspaceVirtualError(null);
+return;
+}
 const legacy = {
       landscape: ['1280', '800'],
       portrait: [String(VIRTUAL_DISPLAY_DEFAULT_WIDTH), String(VIRTUAL_DISPLAY_DEFAULT_HEIGHT)],
       '4k': ['3840', '2160'],
     }[preset as 'landscape' | 'portrait' | '4k'];
-((legacy) ? (() => {
-      setWorkspaceVirtualWidth(legacy[0]);
-      setWorkspaceVirtualHeight(legacy[1]);
-      setWorkspaceVirtualError(null);
-    })() : undefined);
-})();
-})();
+if ((legacy)) {
+  setWorkspaceVirtualWidth(legacy[0]);
+  setWorkspaceVirtualHeight(legacy[1]);
+  setWorkspaceVirtualError(null);
+}
+return undefined;
 };
 const handleToggleServerFavorite = (host: Host) => {
     const key = getServerPrefKey(host);
@@ -1161,19 +1108,15 @@ const handleSaveAlias = (key: string) => {
     const trimmed = aliasDraft.trim();
     setServerAliases((current) => {
       const next = { ...current };
-      ((trimmed) ? (() => {
-        next[key] = trimmed;
-      })() : (() => {
-        delete next[key];
-      })());
+            if ((trimmed)) next[key] = trimmed;
+      else delete next[key];
       writeServerAliases(next);
       return next;
     });
     setEditingAliasKey(null);
     setAliasDraft('');
   };
-return (workspacePicker) ? (() => {
-    return (
+return (workspacePicker) ? ((
       <ConnectionsWorkspacePickerSection
         source={source}
         sourceSupportsStream={resolvePickerSourceCanStream(source ?? null)}
@@ -1230,9 +1173,7 @@ return (workspacePicker) ? (() => {
         onAddConnection={onAddConnection}
         onEditConnection={onEditConnection}
       />
-    );
-  })() : (() => {
-return (
+    )) : ((
     <main
       data-testid="connections-home"
       className="connections-home-shell"
@@ -1679,6 +1620,5 @@ return (
         />
       </div>
     </main>
-  );
-})();
+  ));
 }

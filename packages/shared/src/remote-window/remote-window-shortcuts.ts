@@ -1,4 +1,3 @@
-// @policy-table
 export interface SyncedRemoteWindowShortcutKeySpec {
   key: string;
   code: string;
@@ -32,17 +31,15 @@ export const REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS = 1200;
 export function normalizeSyncedRemoteWindowShortcuts(
   input: unknown,
 ): SyncedRemoteWindowShortcutItem[] {
-return (!Array.isArray(input)) ? (() => {
-    return [];
-  })() : (() => {
+if ((!Array.isArray(input))) return [];
 const out: SyncedRemoteWindowShortcutItem[] = [];
 const seen = new Set<string>();
 __policyT1: for (const raw of input) {
-    for (let __policyOnce1 = (!raw || typeof raw !== 'object') ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
+    if ((!raw || typeof raw !== 'object')) { continue __policyT1; }
     const item = raw as Partial<SyncedRemoteWindowShortcutItem>;
     const id = typeof item.id === 'string' ? item.id.trim() : '';
     const label = typeof item.label === 'string' ? item.label.trim() : '';
-    for (let __policyOnce2 = (!id || !label || seen.has(id)) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
+    if ((!id || !label || seen.has(id))) { continue __policyT1; }
     const hasKey = Boolean(
       item.keyInput
       && typeof item.keyInput === 'object'
@@ -50,7 +47,7 @@ __policyT1: for (const raw of input) {
       && item.keyInput.key.length > 0,
     );
     const hasSeq = typeof item.sequence === 'string' && item.sequence.length > 0;
-    for (let __policyOnce3 = (!hasKey && !hasSeq) ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT1; }
+    if ((!hasKey && !hasSeq)) { continue __policyT1; }
     seen.add(id);
     out.push({
       id,
@@ -62,5 +59,4 @@ __policyT1: for (const raw of input) {
     });
   }
 return out.sort((a, b) => a.order - b.order);
-})();
 }

@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * FileTransferSheet 本地编辑副本状态持久化 owner（client.file_browser）。
  * 组件禁止直写 localStorage；本模块统一读写 per-kind/per-source 编辑副本同步状态。
@@ -52,7 +51,7 @@ export function createLocalEditCopyStorageCell(
       key: buildLocalEditCopyStateKey(kind, sourceIdentity),
       fallback: null as LocalEditCopyState | null,
       parse: (raw): LocalEditCopyState | null => {
-return (!raw) ? (() => { return null; })() : (() => {
+if ((!raw)) return null;
 const parsed = JSON.parse(raw) as Partial<LocalEditCopyState>;
 return (parsed.state === 'unsynced' || parsed.state === 'synced')
           && parsed.sourceIdentity === sourceIdentity
@@ -62,7 +61,6 @@ return (parsed.state === 'unsynced' || parsed.state === 'synced')
           && typeof parsed.modified === 'number'
           ? (parsed as LocalEditCopyState)
           : null;
-})();
 },
       serialize: (state: LocalEditCopyState | null) => (state ? JSON.stringify(state) : null),
       onWriteError: 'throw',

@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useState } from 'react';
 import {
   formatRemoteWindowAppName,
@@ -52,21 +51,18 @@ useEffect(() => {
 useEffect(() => {
     const applyResult = (payload: MoveAppToDisplayResultPayload | undefined) => {
       setPendingLabel((current) => {
-        ((payload?.ok) ? (() => {
+                if ((payload?.ok)) {
           const full = payload.fullscreen ?? current?.fullscreen ?? false;
           const label = current?.label || '应用';
           setFeedback(full ? `已移入并全屏：${label}` : `已移到此屏：${label}`);
-        })() : (() => {
-          setFeedback(payload?.error?.trim() || '移入失败');
-        })());
+        }
+        else setFeedback(payload?.error?.trim() || '移入失败');
         return null;
       });
     };
     moveAppResultListeners.add(applyResult);
     const unsub = onRemoteWindowMessage?.((msg) => {
-      ((msg.type === 'remote-window-move-app-to-display-result') ? (() => {
-        applyResult(msg.payload as MoveAppToDisplayResultPayload | undefined);
-      })() : undefined);
+            if ((msg.type === 'remote-window-move-app-to-display-result')) applyResult(msg.payload as MoveAppToDisplayResultPayload | undefined);
     });
     return () => {
       moveAppResultListeners.delete(applyResult);
@@ -74,31 +70,28 @@ useEffect(() => {
     };
   }, [onRemoteWindowMessage]);
 useEffect(() => {
-return (!feedback) ? (() => { return; })() : (() => {
+if ((!feedback)) return undefined;
 const timer = window.setTimeout(() => {
       setFeedback('');
       setPendingLabel(null);
     }, pendingLabel ? 5000 : 2500);
 return () => window.clearTimeout(timer);
-})();
 }, [feedback, pendingLabel]);
-return (!mode.visible || !streamId || !onMoveAppToDisplay) ? (() => {
-    return null;
-  })() : (() => {
+if ((!mode.visible || !streamId || !onMoveAppToDisplay)) return null;
 const apps = listMovableHostApps(targets);
 const triggerMove = (target: RemoteWindowStreamTargetManifest, fullscreen: boolean) => {
 const label = formatRemoteWindowAppName(target);
 const sent = onMoveAppToDisplay(target, fullscreen);
-return (sent === false) ? (() => {
-      setPendingLabel(null);
-      setFeedback('移入失败：控制通道未就绪');
-      setOpen(false);
-      return;
-    })() : (() => {
+if ((sent === false)) {
+setPendingLabel(null);
+setFeedback('移入失败：控制通道未就绪');
+setOpen(false);
+return;
+}
 setPendingLabel({ label, fullscreen });
 setFeedback(`正在移入：${label}...`);
 setOpen(false);
-})();
+return undefined;
 };
 return (
     <>
@@ -293,7 +286,7 @@ return (
           event.stopPropagation();
           setOpen((prev) => {
             const next = !prev;
-            ((next) ? (() => { onRefreshTargets?.(); })() : undefined);
+                        if ((next)) onRefreshTargets?.();
             return next;
           });
         }}
@@ -318,5 +311,4 @@ return (
       </button>
     </>
   );
-})();
 }

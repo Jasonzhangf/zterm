@@ -1,4 +1,3 @@
-// @policy-table
 import { buildHostSemanticReuseKey } from '@zterm/shared';
 import { resolveBridgePresetDaemonHostId, type BridgeServerPreset } from './bridge-settings';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
@@ -31,12 +30,8 @@ function resolvePreferredRelayDirectEndpoint(candidates: RelayEndpointCandidate[
 const remoteEndpoint = candidates.find((endpoint) =>
     (endpoint.kind === 'tailscale' || endpoint.kind === 'ipv6' || endpoint.kind === 'ipv4')
     && (endpoint.host?.trim() || endpoint.wsUrl?.trim())) || null;
-return (remoteEndpoint) ? (() => {
-    return remoteEndpoint;
-  })() : (() => {
-return candidates.find((endpoint) =>
-    endpoint.kind === 'lan' && (endpoint.host?.trim() || endpoint.wsUrl?.trim())) || null;
-})();
+return (remoteEndpoint) ? (remoteEndpoint) : (candidates.find((endpoint) =>
+    endpoint.kind === 'lan' && (endpoint.host?.trim() || endpoint.wsUrl?.trim())) || null);
 }
 
 export function getRelayRtcEndpointCandidates(candidates: RelayEndpointCandidate[] | undefined) {
@@ -104,11 +99,7 @@ export function findBridgePresetForDaemonHostId(
   daemonHostId: string,
 ): BridgeServerPreset | null {
 const normalizedDaemonHostId = daemonHostId.trim();
-return (!normalizedDaemonHostId) ? (() => {
-    return null;
-  })() : (() => {
-return presets.find((preset) => resolveBridgePresetDaemonHostId(preset) === normalizedDaemonHostId) || null;
-})();
+return (!normalizedDaemonHostId) ? (null) : (presets.find((preset) => resolveBridgePresetDaemonHostId(preset) === normalizedDaemonHostId) || null);
 }
 
 export function buildDaemonMappedBridgeTarget(
@@ -119,23 +110,16 @@ export function buildDaemonMappedBridgeTarget(
   },
 ): BridgeTarget | null {
 const daemonHostId = input.daemonHostId.trim();
-return (!daemonHostId) ? (() => {
-    return null;
-  })() : (() => {
+if ((!daemonHostId)) return null;
 const preset = findBridgePresetForDaemonHostId(presets, daemonHostId);
-return (!preset) ? (() => {
-    return null;
-  })() : (() => {
-return normalizeBridgeTarget({
+return (!preset) ? (null) : (normalizeBridgeTarget({
     bridgeHost: preset.targetHost,
     bridgePort: preset.targetPort,
     daemonHostId,
     authToken: preset.authToken,
     relayHostId: daemonHostId,
     relayDeviceId: input.relayDeviceId?.trim() || '',
-  });
-})();
-})();
+  }));
 }
 
 export function resolveRelayDeviceBridgeTarget(
@@ -154,15 +138,12 @@ const relayTruthAuthToken = preferredDirectEndpoint?.authToken?.trim()
     || '';
 const relayDeclaresNoAuth = relayEndpointCandidates.length > 0
     && relayEndpointCandidates.every((endpoint) => endpoint.authRequired === false);
-return (mappedTarget) ? (() => {
-    return normalizeBridgeTarget({
+return (mappedTarget) ? (normalizeBridgeTarget({
       ...mappedTarget,
       authToken: relayDeclaresNoAuth ? '' : (relayTruthAuthToken || mappedTarget.authToken),
       relayEndpointCandidates,
       relayTmuxSessions,
-    });
-  })() : (() => {
-return normalizeBridgeTarget({
+    })) : (normalizeBridgeTarget({
     bridgeHost: preferredDirectEndpoint?.host?.trim()
       || preferredDirectEndpoint?.wsUrl?.trim()
       || '',
@@ -174,8 +155,7 @@ return normalizeBridgeTarget({
     transportMode: 'auto',
     relayEndpointCandidates,
     relayTmuxSessions,
-  });
-})();
+  }));
 }
 
 export function resolveRelayWebRtcFirstDeviceBridgeTarget(
@@ -184,9 +164,7 @@ export function resolveRelayWebRtcFirstDeviceBridgeTarget(
 ): BridgeTarget | null {
 const daemonHostId = device.daemon.hostId.trim();
 const relayEndpointCandidates = getRelayRtcEndpointCandidates(device.daemon.endpoints || []);
-return (!daemonHostId || relayEndpointCandidates.length === 0) ? (() => {
-    return null;
-  })() : (() => {
+if ((!daemonHostId || relayEndpointCandidates.length === 0)) return null;
 const baseTarget = resolveRelayDeviceBridgeTarget(presets, device);
 const relayHostId = relayEndpointCandidates.find((endpoint) => endpoint.relayHostId?.trim())?.relayHostId?.trim()
     || daemonHostId;
@@ -199,7 +177,6 @@ return normalizeBridgeTarget({
     relayEndpointCandidates: device.daemon.endpoints || relayEndpointCandidates,
     relayTmuxSessions: device.daemon.sessions || [],
   });
-})();
 }
 
 export function buildPreferredTarget(
@@ -207,19 +184,11 @@ export function buildPreferredTarget(
   initialTarget?: Partial<BridgeTarget> | null,
   activeSession?: Pick<Session, 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'authToken'> | null,
 ): BridgeTarget {
-return (activeSession?.bridgeHost?.trim()) ? (() => {
-    return normalizeBridgeTarget(activeSession);
-  })() : (initialTarget?.bridgeHost?.trim()) ? (() => {
-    return normalizeBridgeTarget(initialTarget);
-  })() : (presets[0]) ? (() => {
-    return normalizeBridgeTarget({
+return (activeSession?.bridgeHost?.trim()) ? (normalizeBridgeTarget(activeSession)) : (initialTarget?.bridgeHost?.trim()) ? (normalizeBridgeTarget(initialTarget)) : (presets[0]) ? (normalizeBridgeTarget({
       bridgeHost: presets[0].targetHost,
       bridgePort: presets[0].targetPort,
       authToken: presets[0].authToken,
-    });
-  })() : (() => {
-return normalizeBridgeTarget(initialTarget);
-})();
+    })) : (normalizeBridgeTarget(initialTarget));
 }
 
 export function sortHostsForPicker(hosts: Host[], target?: Partial<BridgeTarget> | null) {
@@ -276,35 +245,35 @@ export function buildDraftFromTmuxSession(
   sessionName: string,
 ): HostDraft {
 const existing = findMatchingHost(hosts, target, sessionName);
-return (existing) ? (() => {
-    const normalizedTarget = normalizeBridgeTarget(target);
-    const daemonHostId = normalizedTarget.daemonHostId || normalizedTarget.relayHostId || existing.daemonHostId || existing.relayHostId || '';
-    return {
-      name: existing.name,
-      bridgeHost: normalizedTarget.bridgeHost || existing.bridgeHost,
-      bridgePort: normalizedTarget.bridgePort || existing.bridgePort,
-      sessionName: sessionName.trim() || existing.sessionName,
-      terminalBackend: normalizedTarget.terminalBackend || existing.terminalBackend || 'tmux',
-      expectedSessionIdentity: normalizedTarget.expectedSessionIdentity,
-      authToken: normalizedTarget.authToken || existing.authToken || '',
-      daemonHostId,
-      relayHostId: normalizedTarget.relayHostId || normalizedTarget.daemonHostId || existing.relayHostId || existing.daemonHostId || '',
-      relayDeviceId: normalizedTarget.relayDeviceId || existing.relayDeviceId,
-      tailscaleHost: normalizedTarget.tailscaleHost || existing.tailscaleHost,
-      ipv6Host: normalizedTarget.ipv6Host || existing.ipv6Host,
-      ipv4Host: normalizedTarget.ipv4Host || existing.ipv4Host,
-      signalUrl: normalizedTarget.signalUrl || existing.signalUrl,
-      transportMode: normalizedTarget.transportMode || existing.transportMode,
-      relayEndpointCandidates: normalizedTarget.relayEndpointCandidates || [],
-      authType: 'password',
-      password: undefined,
-      privateKey: undefined,
-      autoCommand: normalizedTarget.terminalBackend === 'rex' ? '' : existing.autoCommand,
-      tags: [...existing.tags],
-      pinned: existing.pinned,
-      lastConnected: existing.lastConnected,
-    };
-  })() : (() => {
+if ((existing)) {
+const normalizedTarget = normalizeBridgeTarget(target);
+const daemonHostId = normalizedTarget.daemonHostId || normalizedTarget.relayHostId || existing.daemonHostId || existing.relayHostId || '';
+return {
+  name: existing.name,
+  bridgeHost: normalizedTarget.bridgeHost || existing.bridgeHost,
+  bridgePort: normalizedTarget.bridgePort || existing.bridgePort,
+  sessionName: sessionName.trim() || existing.sessionName,
+  terminalBackend: normalizedTarget.terminalBackend || existing.terminalBackend || 'tmux',
+  expectedSessionIdentity: normalizedTarget.expectedSessionIdentity,
+  authToken: normalizedTarget.authToken || existing.authToken || '',
+  daemonHostId,
+  relayHostId: normalizedTarget.relayHostId || normalizedTarget.daemonHostId || existing.relayHostId || existing.daemonHostId || '',
+  relayDeviceId: normalizedTarget.relayDeviceId || existing.relayDeviceId,
+  tailscaleHost: normalizedTarget.tailscaleHost || existing.tailscaleHost,
+  ipv6Host: normalizedTarget.ipv6Host || existing.ipv6Host,
+  ipv4Host: normalizedTarget.ipv4Host || existing.ipv4Host,
+  signalUrl: normalizedTarget.signalUrl || existing.signalUrl,
+  transportMode: normalizedTarget.transportMode || existing.transportMode,
+  relayEndpointCandidates: normalizedTarget.relayEndpointCandidates || [],
+  authType: 'password',
+  password: undefined,
+  privateKey: undefined,
+  autoCommand: normalizedTarget.terminalBackend === 'rex' ? '' : existing.autoCommand,
+  tags: [...existing.tags],
+  pinned: existing.pinned,
+  lastConnected: existing.lastConnected,
+};
+}
 const preset = presets.find((item) => item.targetHost === target.bridgeHost && item.targetPort === target.bridgePort);
 const serverLabel = preset?.name?.trim() || target.bridgeHost;
 return {
@@ -332,7 +301,6 @@ return {
     pinned: false,
     lastConnected: undefined,
   };
-})();
 }
 
 export function buildCleanDraft(target: BridgeTarget): HostDraft {

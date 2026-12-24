@@ -1,4 +1,3 @@
-// @policy-table
 import type { MutableRefObject } from 'react';
 import { AmbientButton } from '../ambient';
 import {
@@ -94,108 +93,88 @@ export function QuickBarBaseActionButton({
 event.preventDefault();
 event.stopPropagation();
 blurCurrentTarget(event.currentTarget);
-return (disabled) ? (() => {
-          return;
-        })() : (triggerCopyModeFromPressStart(action)) ? (() => {
-          return;
-        })() : (action.id !== 'keyboard') ? (() => {
-return (!repeatable) ? (() => {
-            return;
-          })() : (() => {
+if ((disabled)) return undefined;
+if ((triggerCopyModeFromPressStart(action))) return undefined;
+if ((action.id !== 'keyboard')) {
+if ((!repeatable)) return undefined;
 clearRepeatLongPressTimer();
 pressedRepeatableActionIdRef.current = action.id;
 repeatLongPressTimerRef.current = window.setTimeout(() => {
 repeatLongPressTimerRef.current = null;
-return (pressedRepeatableActionIdRef.current !== action.id) ? (() => {
-              return;
-            })() : (() => {
+if ((pressedRepeatableActionIdRef.current !== action.id)) return undefined;
 startRepeatingAction(action);
-})();
+return undefined;
 }, REPEATABLE_ACTION_LONG_PRESS_MS);
 return;
-})();
-})() : (() => {
+}
 suppressKeyboardClickRef.current = true;
 onToggleKeyboard?.();
 window.setTimeout(() => {
           suppressKeyboardClickRef.current = false;
         }, 220);
-})();
+return undefined;
 }}
       onPointerUp={() => {
         clearRepeatLongPressTimer();
         pressedRepeatableActionIdRef.current = null;
-        ((action.id === 'tmux-copy') ? (() => {
-          finishCopyModePress(action);
-        })() : undefined);
+                if ((action.id === 'tmux-copy')) finishCopyModePress(action);
       }}
       onPointerCancel={() => {
         clearRepeatLongPressTimer();
         pressedRepeatableActionIdRef.current = null;
-        ((action.id === 'tmux-copy') ? (() => {
-          tmuxCopyPressActiveRef.current = false;
-        })() : undefined);
+                if ((action.id === 'tmux-copy')) tmuxCopyPressActiveRef.current = false;
       }}
       onPointerLeave={() => {
         clearRepeatLongPressTimer();
         pressedRepeatableActionIdRef.current = null;
-        ((action.id === 'tmux-copy') ? (() => {
-          tmuxCopyPressActiveRef.current = false;
-        })() : undefined);
+                if ((action.id === 'tmux-copy')) tmuxCopyPressActiveRef.current = false;
       }}
       onTouchStart={(event) => {
-return (action.id !== 'tmux-copy') ? (() => {
-          return;
-        })() : (() => {
+if ((action.id !== 'tmux-copy')) return undefined;
 event.preventDefault();
 event.stopPropagation();
 blurCurrentTarget(event.currentTarget);
 triggerCopyModeFromPressStart(action);
-})();
+return undefined;
 }}
       onTouchEnd={(event) => {
-return (action.id !== 'tmux-copy') ? (() => {
-          return;
-        })() : (() => {
+if ((action.id !== 'tmux-copy')) return undefined;
 event.preventDefault();
 event.stopPropagation();
 blurCurrentTarget(event.currentTarget);
 finishCopyModePress(action);
-})();
+return undefined;
 }}
       onTouchCancel={() => {
-        ((action.id === 'tmux-copy') ? (() => {
-          tmuxCopyPressActiveRef.current = false;
-        })() : undefined);
+                if ((action.id === 'tmux-copy')) tmuxCopyPressActiveRef.current = false;
       }}
       onClick={(event) => {
 event.preventDefault();
 event.stopPropagation();
 blurCurrentTarget(event.currentTarget);
-return (disabled) ? (() => {
-          return;
-        })() : (repeatActive) ? (() => {
-          stopRepeatingAction();
-          suppressActionClickRef.current = null;
-          return;
-        })() : (suppressActionClickRef.current === action.id) ? (() => {
-          suppressActionClickRef.current = null;
-          return;
-        })() : (action.id === 'tmux-copy' && tmuxCopySuppressClickRef.current) ? (() => {
-          tmuxCopyPressActiveRef.current = false;
-          tmuxCopySuppressClickRef.current = false;
-          return;
-        })() : (() => {
-for (let __policyOnce1 = (action.id === 'keyboard') ? 1 : 0; __policyOnce1-- > 0;) {
-          for (let __policyOnce5 = (suppressKeyboardClickRef.current) ? 1 : 0; __policyOnce5-- > 0;) {
+if ((disabled)) return undefined;
+if ((repeatActive)) {
+stopRepeatingAction();
+suppressActionClickRef.current = null;
+return;
+}
+if ((suppressActionClickRef.current === action.id)) {
+suppressActionClickRef.current = null;
+return;
+}
+if ((action.id === 'tmux-copy' && tmuxCopySuppressClickRef.current)) {
+tmuxCopyPressActiveRef.current = false;
+tmuxCopySuppressClickRef.current = false;
+return;
+}
+if ((action.id === 'keyboard')) {
+          if ((suppressKeyboardClickRef.current)) {
             return;
           }
         }
-((repeatingActionId) ? (() => {
-          stopRepeatingAction();
-        })() : undefined);
+if ((repeatingActionId)) stopRepeatingAction();
 triggerActionSequence(action);
-})();
+return undefined;
 }}
       onFocus={(event) => event.currentTarget.blur()}
       aria-label={ariaLabel ?? action.label}
@@ -264,11 +243,9 @@ export function QuickBarTransferToolButton({
       onClick={(event) => {
 event.stopPropagation();
 blurCurrentTarget(event.currentTarget);
-return (disabled) ? (() => {
-          return;
-        })() : (() => {
+if ((disabled)) return undefined;
 action.onClick();
-})();
+return undefined;
 }}
       onFocus={(event) => event.currentTarget.blur()}
       aria-label={action.label}

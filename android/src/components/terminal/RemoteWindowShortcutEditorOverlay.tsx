@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AmbientButton, AmbientInput, AmbientTextarea } from '../ambient';
@@ -48,21 +47,19 @@ const [draftLabel, setDraftLabel] = useState('');
 const [draftTokens, setDraftTokens] = useState<RemoteWindowShortcutToken[]>([]);
 const [draftTextInput, setDraftTextInput] = useState('');
 useEffect(() => {
-    ((!open) ? (() => {
+        if ((!open)) {
       setMode('list');
       setEditingId(null);
       setDraftLabel('');
       setDraftTokens([]);
       setDraftTextInput('');
-    })() : undefined);
+    }
   }, [open]);
 const built = useMemo(
     () => buildRemoteWindowShortcutFromTokens(draftTokens),
     [draftTokens],
   );
-return (!open || typeof document === 'undefined') ? (() => {
-    return null;
-  })() : (() => {
+if ((!open || typeof document === 'undefined')) return null;
 const openAddForm = () => {
     setEditingId(null);
     setDraftLabel('');
@@ -84,7 +81,7 @@ const appendToken = (token: RemoteWindowShortcutToken) => {
   };
 const applyCommonPreset = (preset: RemoteWindowCommonPreset) => {
     setDraftLabel(preset.label);
-    ((preset.keyInput) ? (() => {
+        if ((preset.keyInput)) {
       setDraftTokens(
         buildTokensFromRemoteWindowShortcutAction({
           id: 'preset',
@@ -93,22 +90,25 @@ const applyCommonPreset = (preset: RemoteWindowCommonPreset) => {
           order: 0,
         }),
       );
-    })() : (() => { ((preset.sequence) ? (() => {
-      setDraftTokens([
-        { label: preset.label, kind: 'text', sequence: preset.sequence },
-      ]);
-    })() : undefined); })());
+    }
+    else {
+            if ((preset.sequence)) {
+        setDraftTokens([
+          { label: preset.label, kind: 'text', sequence: preset.sequence },
+        ]);
+      }
+    }
   };
 const appendTextInput = () => {
 const value = draftTextInput.trim();
-return (!value) ? (() => { return; })() : (() => {
+if ((!value)) return undefined;
 appendToken({ label: value, kind: 'text', sequence: value });
 setDraftTextInput('');
-})();
+return undefined;
 };
 const canSave = Boolean((built.keyInput || built.sequence) && !built.error);
 const handleSave = () => {
-return (!canSave) ? (() => { return; })() : (() => {
+if ((!canSave)) return undefined;
 const nextLabel = draftLabel.trim() || built.preview;
 const payload = built.keyInput
       ? { keyInput: built.keyInput, sequence: undefined }
@@ -130,7 +130,7 @@ const nextActions = editingId
         ];
 onChange(nextActions);
 setMode('list');
-})();
+return undefined;
 };
 return createPortal(
     <div
@@ -557,5 +557,4 @@ return createPortal(
     </div>,
     document.body,
   );
-})();
 }

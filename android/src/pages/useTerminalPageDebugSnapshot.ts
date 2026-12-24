@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { registerClientDebugSnapshotSource } from '../lib/client-debug-snapshot';
@@ -144,9 +143,7 @@ export function useTerminalPageDebugSnapshot(
   // A hidden candidate coexists with the live page until all hosts acknowledge.
   // React releases the previous owner before promoting the retained candidate.
   useEffect(() => {
-return (params.workspaceCandidate) ? (() => { return; })() : (() => {
-return registerClientDebugSnapshotSource('terminal-page', () => terminalPageSnapshotProducerRef.current());
-})();
+return (params.workspaceCandidate) ? undefined : (registerClientDebugSnapshotSource('terminal-page', () => terminalPageSnapshotProducerRef.current()));
 }, [params.workspaceCandidate]);
 
   return {

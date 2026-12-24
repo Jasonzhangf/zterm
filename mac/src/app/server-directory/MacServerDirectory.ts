@@ -1,4 +1,3 @@
-// @policy-table
 import {
   buildBridgeServerPresetIdentityId,
   createStorageSchemaTable,
@@ -158,10 +157,7 @@ function mergeServerPreset(
   current: BridgeServerPreset | undefined,
   incoming: BridgeServerPreset,
 ): BridgeServerPreset {
-return (!current) ? (() => {
-    return incoming;
-  })() : (() => {
-return {
+return (!current) ? (incoming) : ({
     ...current,
     ...incoming,
     name: current.name || incoming.name,
@@ -169,25 +165,23 @@ return {
     relayHostId: current.relayHostId || incoming.relayHostId,
     relayDeviceId: current.relayDeviceId || incoming.relayDeviceId,
     relayDeviceName: current.relayDeviceName || incoming.relayDeviceName,
-  };
-})();
+  });
 }
 
 function normalizeEndpointKey(host: string | undefined, port: number | undefined): string | null {
 const trimmed = host?.trim().toLowerCase();
-return (!trimmed) ? (() => { return null; })() : (() => {
+if ((!trimmed)) return null;
 const effectivePort = typeof port === 'number' && Number.isFinite(port) && port > 0
     ? Math.floor(port)
     : DEFAULT_BRIDGE_PORT;
 return `${trimmed}:${effectivePort}`;
-})();
 }
 
 function collectServers(settings: BridgeSettings, hosts: Host[]) {
   const daemonCanonicalByEndpoint = new Map<string, BridgeServerPreset>();
   hosts.forEach((host) => {
 const daemonId = (host.daemonHostId || host.relayHostId)?.trim();
-return (!daemonId) ? (() => { return; })() : (() => {
+if ((!daemonId)) return undefined;
 const canonical = serverFromHost(host);
 const endpoints: Array<[string | undefined, number | undefined]> = [
       [host.bridgeHost, host.bridgePort],
@@ -196,36 +190,32 @@ const endpoints: Array<[string | undefined, number | undefined]> = [
       [host.ipv6Host, host.bridgePort],
     ];
 for (const candidate of host.relayEndpointCandidates ?? []) {
-      ((candidate.host) ? (() => {
-        endpoints.push([candidate.host, candidate.port || host.bridgePort]);
-      })() : undefined);
+            if ((candidate.host)) endpoints.push([candidate.host, candidate.port || host.bridgePort]);
     }
 for (const [epHost, epPort] of endpoints) {
       const key = normalizeEndpointKey(epHost, epPort);
-      ((key && !daemonCanonicalByEndpoint.has(key)) ? (() => {
-        daemonCanonicalByEndpoint.set(key, canonical);
-      })() : undefined);
+            if ((key && !daemonCanonicalByEndpoint.has(key))) daemonCanonicalByEndpoint.set(key, canonical);
     }
-})();
+return undefined;
 });
   const servers = new Map<string, BridgeServerPreset>();
   settings.servers.forEach((server) => {
 const endpointKey = !server.relayHostId ? normalizeEndpointKey(server.targetHost, server.targetPort) : null;
 const canonical = endpointKey ? daemonCanonicalByEndpoint.get(endpointKey) : undefined;
-return (canonical) ? (() => {
-      const normalized: BridgeServerPreset = {
-        ...server,
-        id: canonical.id,
-        targetHost: canonical.targetHost,
-        targetPort: canonical.targetPort,
-        relayHostId: canonical.relayHostId,
-        relayDeviceId: server.relayDeviceId || canonical.relayDeviceId,
-      };
-      servers.set(canonical.id, mergeServerPreset(servers.get(canonical.id), normalized));
-      return;
-    })() : (() => {
+if ((canonical)) {
+const normalized: BridgeServerPreset = {
+  ...server,
+  id: canonical.id,
+  targetHost: canonical.targetHost,
+  targetPort: canonical.targetPort,
+  relayHostId: canonical.relayHostId,
+  relayDeviceId: server.relayDeviceId || canonical.relayDeviceId,
+};
+servers.set(canonical.id, mergeServerPreset(servers.get(canonical.id), normalized));
+return;
+}
 servers.set(server.id, mergeServerPreset(servers.get(server.id), server));
-})();
+return undefined;
 });
   hosts.forEach((host) => {
     const server = serverFromHost(host);
@@ -250,17 +240,13 @@ function collectSavedSessions(serverId: string, hosts: Host[], openSessionKeys: 
       };
     })
     .sort((left, right) => {
-return (left.isOpen !== right.isOpen) ? (() => { return left.isOpen ? -1 : 1; })() : (() => {
-return left.title.localeCompare(right.title);
-})();
+return (left.isOpen !== right.isOpen) ? (left.isOpen ? -1 : 1) : (left.title.localeCompare(right.title));
 });
 }
 
 function collectLiveSessions(serverId: string, liveSessions: MacServerDirectoryLiveSessionSnapshot[], openSessionKeys: Set<string>) {
 const snapshot = liveSessions.find((item) => item.serverId === serverId);
-return (!snapshot) ? (() => {
-    return [];
-  })() : (() => {
+if ((!snapshot)) return [];
 const uniqueSessionNames = Array.from(new Set(snapshot.sessionNames.map(normalizeSessionName).filter(Boolean)));
 return uniqueSessionNames.map((sessionName): MacServerDirectorySession => ({
     id: buildSessionId(serverId, sessionName, 'live'),
@@ -270,7 +256,6 @@ return uniqueSessionNames.map((sessionName): MacServerDirectorySession => ({
     source: 'live',
     isOpen: openSessionKeys.has(buildMacServerDirectorySessionKey(serverId, sessionName)),
   }));
-})();
 }
 
 function uniqueSortedSessionNames(sessionNames: string[]) {
@@ -283,11 +268,9 @@ export async function fetchMacServerDirectoryLiveSessionSnapshot(
 ): Promise<MacServerDirectoryLiveSessionSnapshot> {
 const bridgeHost = server.targetHost.trim();
 const authToken = server.authToken?.trim();
-return (!bridgeHost) ? (() => {
-    throw new MacServerDirectoryError('Server bridge host is required to refresh live sessions');
-  })() : (!authToken) ? (() => {
-    throw new MacServerDirectoryError('Server auth token is required to refresh live sessions');
-  })() : (async () => {
+if ((!bridgeHost)) throw new MacServerDirectoryError('Server bridge host is required to refresh live sessions');
+if ((!authToken)) throw new MacServerDirectoryError('Server auth token is required to refresh live sessions');
+return (async () => {
 const sessionNames = await fetcher({
     bridgeHost,
     bridgePort: server.targetPort,
@@ -313,9 +296,7 @@ function mergeSessions(
     sessions.set(session.sessionName, existing ? { ...existing, source: existing.source } : session);
   });
   return Array.from(sessions.values()).sort((left, right) => {
-return (left.isOpen !== right.isOpen) ? (() => { return left.isOpen ? -1 : 1; })() : (left.source !== right.source) ? (() => { return left.source === 'saved-host' ? -1 : 1; })() : (() => {
-return left.title.localeCompare(right.title);
-})();
+return (left.isOpen !== right.isOpen) ? (left.isOpen ? -1 : 1) : (left.source !== right.source) ? (left.source === 'saved-host' ? -1 : 1) : (left.title.localeCompare(right.title));
 });
 }
 
@@ -414,10 +395,9 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
       sessions: mergeSessions(savedSessions, projectedLiveSessions),
     };
   }).sort((left, right) => {
-return (left.pinned !== right.pinned) ? (() => { return left.pinned ? -1 : 1; })() : (() => {
+if ((left.pinned !== right.pinned)) return left.pinned ? -1 : 1;
 const byName = left.name.localeCompare(right.name);
 return byName !== 0 ? byName : left.id.localeCompare(right.id);
-})();
 });
   const selectedServerId = input.selectedServerId && servers.some((server) => server.id === input.selectedServerId)
     ? input.selectedServerId
@@ -460,11 +440,9 @@ export function readMacServerThumb(hostKey: string): string | null {
 }
 
 export function writeMacServerThumb(hostKey: string, dataUrl: string): void {
-return (!hostKey || !dataUrl) ? (() => { return; })() : (() => {
-((getHostThumbStorageCell(hostKey).write(dataUrl)) ? (() => {
-    macHostThumbnailSignalChannel.publish();
-  })() : undefined);
-})();
+if ((!hostKey || !dataUrl)) return undefined;
+if ((getHostThumbStorageCell(hostKey).write(dataUrl))) macHostThumbnailSignalChannel.publish();
+return undefined;
 }
 
 export function readMacNetworkPolicy(): MacNetworkPolicy {
@@ -499,14 +477,14 @@ export interface MacHostHealthMediaLoad {
 export async function fetchMacLocalDaemonIdentity(
   timeoutMs = 1200,
 ): Promise<MacLocalHostIdentity | null> {
-return (typeof fetch !== 'function') ? (() => { return null; })() : (async () => {
+return (typeof fetch !== 'function') ? (null) : (async () => {
 const controller = new AbortController();
 const timer = setTimeout(() => controller.abort(), timeoutMs);
 try {
     const res = await fetch(`http://127.0.0.1:${DEFAULT_BRIDGE_PORT}/health`, {
       signal: controller.signal,
     });
-    for (let __policyOnce4 = (!res.ok) ? 1 : 0; __policyOnce4-- > 0;) { return null; }
+    if ((!res.ok)) { return null; }
     const data = (await res.json()) as { daemonHostId?: unknown; deviceId?: unknown };
     const daemonHostId = typeof data?.daemonHostId === 'string' && data.daemonHostId.trim()
       ? data.daemonHostId.trim()
@@ -514,7 +492,7 @@ try {
     const deviceId = typeof data?.deviceId === 'string' && data.deviceId.trim()
       ? data.deviceId.trim()
       : undefined;
-    for (let __policyOnce5 = (!daemonHostId && !deviceId) ? 1 : 0; __policyOnce5-- > 0;) { return null; }
+    if ((!daemonHostId && !deviceId)) { return null; }
     return { daemonHostId, deviceId };
   } catch {
     return null;
@@ -530,7 +508,7 @@ export async function fetchMacHostHealthMediaLoad(
   timeoutMs = 1500,
 ): Promise<MacHostHealthMediaLoad | null> {
 const trimmedHost = host.trim();
-return (!trimmedHost || typeof fetch !== 'function') ? (() => { return null; })() : (async () => {
+return (!trimmedHost || typeof fetch !== 'function') ? (null) : (async () => {
 const startedAt = Date.now();
 const controller = new AbortController();
 const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -538,10 +516,10 @@ try {
     const res = await fetch(`http://${trimmedHost}:${port || DEFAULT_BRIDGE_PORT}/health`, {
       signal: controller.signal,
     });
-    for (let __policyOnce6 = (!res.ok) ? 1 : 0; __policyOnce6-- > 0;) { return null; }
+    if ((!res.ok)) { return null; }
     const data = (await res.json()) as { mediaAvailable?: boolean; mediaLoad?: Partial<MacHostHealthMediaLoad> };
     const ml = data?.mediaLoad;
-    for (let __policyOnce7 = (!ml && typeof data?.mediaAvailable !== 'boolean') ? 1 : 0; __policyOnce7-- > 0;) { return null; }
+    if ((!ml && typeof data?.mediaAvailable !== 'boolean')) { return null; }
     return {
       rttMs: Math.max(1, Date.now() - startedAt),
       ...(typeof data?.mediaAvailable === 'boolean' ? { mediaAvailable: data.mediaAvailable } : {}),
@@ -566,13 +544,9 @@ export function resolveMacServerDirectoryOpenIntent(
   sessionName: string,
 ): MacServerDirectoryOpenIntent {
 const server = projection.servers.find((item) => item.id === serverId);
-return (!server) ? (() => {
-    throw new MacServerDirectoryError(`Unknown Mac server: ${serverId}`);
-  })() : (() => {
+if ((!server)) throw new MacServerDirectoryError(`Unknown Mac server: ${serverId}`);
 const normalizedSessionName = normalizeSessionName(sessionName);
-return (!normalizedSessionName) ? (() => {
-    throw new MacServerDirectoryError('Session name is required to open a server directory entry');
-  })() : (() => {
+if ((!normalizedSessionName)) throw new MacServerDirectoryError('Session name is required to open a server directory entry');
 const session = server.sessions.find((item) => item.sessionName === normalizedSessionName);
 return {
     serverId,
@@ -598,6 +572,4 @@ return {
     },
     persistedHostId: session?.savedHostId,
   };
-})();
-})();
 }

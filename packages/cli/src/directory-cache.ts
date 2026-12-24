@@ -1,4 +1,3 @@
-// @policy-table
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { SharedConfigStore } from '../../shared/src/node/shared-config.js';
@@ -23,9 +22,7 @@ export interface CachedAccountSnapshot {
 
 export function directoryCachePath(store: Pick<SharedConfigStore, 'path'>): string | null {
 const configPath = typeof store.path === 'string' ? store.path.trim() : '';
-return (!configPath) ? (() => { return null; })() : (() => {
-return join(dirname(configPath), 'cli-directory-cache.json');
-})();
+return (!configPath) ? (null) : (join(dirname(configPath), 'cli-directory-cache.json'));
 }
 
 export function readCachedAccount(
@@ -35,11 +32,11 @@ export function readCachedAccount(
   ttlMs = DIRECTORY_CACHE_TTL_MS,
 ): CachedAccountSnapshot | null {
 const cacheFile = directoryCachePath(store);
-return (!cacheFile) ? (() => { return null; })() : (() => {
+if ((!cacheFile)) return null;
 try {
     const raw = readFileSync(cacheFile, 'utf8');
     const parsed = JSON.parse(raw) as Partial<DirectoryCacheFile>;
-    for (let __policyOnce1 = (parsed.schemaVersion !== 1
+    if ((parsed.schemaVersion !== 1
       || parsed.relayBaseUrl !== auth.relayBaseUrl
       || parsed.userId !== auth.userId
       || typeof parsed.cachedAt !== 'number'
@@ -47,7 +44,7 @@ try {
       || !parsed.account
       || parsed.account.user?.id !== auth.userId
       || parsed.account.directory?.user?.id !== auth.userId
-      || !Array.isArray(parsed.account.directory?.devices)) ? 1 : 0; __policyOnce1-- > 0;) {
+      || !Array.isArray(parsed.account.directory?.devices))) {
       return null;
     }
 
@@ -65,7 +62,6 @@ try {
   } catch {
     return null;
   }
-})();
 }
 
 export function writeCachedAccount(
@@ -74,7 +70,7 @@ export function writeCachedAccount(
   now = Date.now(),
 ): void {
 const cacheFile = directoryCachePath(store);
-return (!cacheFile) ? (() => { return; })() : (() => {
+if ((!cacheFile)) return undefined;
 const { accessToken: _omitToken, ...publicAccount } = account;
 const payload: DirectoryCacheFile = {
     schemaVersion: 1,
@@ -91,18 +87,18 @@ try {
   } catch {
     // Cache persistence is best-effort; never fail CLI commands on cache write errors.
   }
-})();
+return undefined;
 }
 
 export function clearCachedAccount(store: Pick<SharedConfigStore, 'path'>): void {
 const cacheFile = directoryCachePath(store);
-return (!cacheFile) ? (() => { return; })() : (() => {
+if ((!cacheFile)) return undefined;
 try {
     rmSync(cacheFile, { force: true });
   } catch {
     // Best-effort cache cleanup on logout.
   }
-})();
+return undefined;
 }
 
 /**
@@ -111,13 +107,5 @@ try {
  * and user cancellations must still fail immediately.
  */
 export function isOfflineFallbackError(error: unknown): boolean {
-return (!(error instanceof AccountClientError)) ? (() => {
-    return false;
-  })() : (error.code === 'network_failure') ? (() => {
-    return true;
-  })() : (error.code === 'http_failure' && typeof error.status === 'number' && error.status >= 500) ? (() => {
-    return true;
-  })() : (() => {
-return false;
-})();
+return (!(error instanceof AccountClientError)) ? (false) : (error.code === 'network_failure') ? (true) : (error.code === 'http_failure' && typeof error.status === 'number' && error.status >= 500) ? (true) : (false);
 }

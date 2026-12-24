@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useMemo, useState } from 'react';
 import {
   describeScheduleRule,
@@ -45,24 +44,12 @@ function toDateTimeLocalValue(input?: string) {
 }
 
 function resolveIntervalUnit(intervalMs: number): { value: number; unit: IntervalUnit } {
-return (intervalMs % (60 * 60 * 1000) === 0) ? (() => {
-    return { value: Math.max(1, intervalMs / (60 * 60 * 1000)), unit: 'hours' };
-  })() : (intervalMs % (60 * 1000) === 0) ? (() => {
-    return { value: Math.max(1, intervalMs / (60 * 1000)), unit: 'minutes' };
-  })() : (() => {
-return { value: Math.max(1, intervalMs / 1000), unit: 'seconds' };
-})();
+return (intervalMs % (60 * 60 * 1000) === 0) ? ({ value: Math.max(1, intervalMs / (60 * 60 * 1000)), unit: 'hours' }) : (intervalMs % (60 * 1000) === 0) ? ({ value: Math.max(1, intervalMs / (60 * 1000)), unit: 'minutes' }) : ({ value: Math.max(1, intervalMs / 1000), unit: 'seconds' });
 }
 
 function intervalToMs(value: number, unit: IntervalUnit) {
 const safeValue = Math.max(1, Math.floor(value || 1));
-return (unit === 'hours') ? (() => {
-    return safeValue * 60 * 60 * 1000;
-  })() : (unit === 'minutes') ? (() => {
-    return safeValue * 60 * 1000;
-  })() : (() => {
-return safeValue * 1000;
-})();
+return (unit === 'hours') ? (safeValue * 60 * 60 * 1000) : (unit === 'minutes') ? (safeValue * 60 * 1000) : (safeValue * 1000);
 }
 
 function createDefaultDraft(sessionName: string, seededText = ''): ScheduleJobDraft {
@@ -130,15 +117,13 @@ const [intervalValue, setIntervalValue] = useState(30);
 const [intervalUnit, setIntervalUnit] = useState<IntervalUnit>('minutes');
 const [validationError, setValidationError] = useState('');
 useEffect(() => {
-return (!open) ? (() => {
-      return;
-    })() : (() => {
+if ((!open)) return undefined;
 setEditingJobId(null);
 setDraft(createDefaultDraft(sessionName, composerSeedText));
 setIntervalValue(30);
 setIntervalUnit('minutes');
 setValidationError('');
-})();
+return undefined;
 }, [open, sessionName, composerSeedNonce, composerSeedText]);
 const editingJob = useMemo(
     () => scheduleState.jobs.find((job) => job.id === editingJobId) || null,
@@ -149,19 +134,18 @@ const startEditing = (job?: ScheduleJob) => {
     const nextDraft = job ? createDraftFromJob(job) : createDefaultDraft(sessionName, composerSeedText);
     setDraft(nextDraft);
     setEditingJobId(job?.id || null);
-    ((nextDraft.rule.kind === 'interval') ? (() => {
+        if ((nextDraft.rule.kind === 'interval')) {
       const normalized = resolveIntervalUnit(nextDraft.rule.intervalMs);
       setIntervalValue(normalized.value);
       setIntervalUnit(normalized.unit);
-    })() : undefined);
+    }
   };
 const submitDraft = () => {
-return (!draft.payload.text.trim()) ? (() => {
-      setValidationError('先填写要发送的文本。');
-      return;
-    })() : (busy) ? (() => {
-      return;
-    })() : (() => {
+if ((!draft.payload.text.trim())) {
+setValidationError('先填写要发送的文本。');
+return;
+}
+if ((busy)) return undefined;
 setValidationError('');
 const nextDraft: ScheduleJobDraft = {
       ...draft,
@@ -189,12 +173,9 @@ const nextDraft: ScheduleJobDraft = {
 onSave(nextDraft);
 setEditingJobId(null);
 setDraft(createDefaultDraft(sessionName, composerSeedText));
-})();
+return undefined;
 };
-return (!open) ? (() => {
-    return null;
-  })() : (() => {
-return (
+return (!open) ? (null) : ((
     <div
       style={{
         position: 'fixed',
@@ -585,9 +566,7 @@ return (
                         key={label}
                         type="button"
                         onClick={() => setDraft((current) => {
-return (current.rule.kind !== 'alarm') ? (() => {
-                            return current;
-                          })() : (() => {
+if ((current.rule.kind !== 'alarm')) return current;
 const currentWeekdays = Array.isArray(current.rule.weekdays) ? current.rule.weekdays : [];
 const nextWeekdays = currentWeekdays.includes(index)
                             ? currentWeekdays.filter((day) => day !== index)
@@ -599,7 +578,6 @@ return {
                               weekdays: nextWeekdays,
                             },
                           };
-})();
 })}
                         style={{
                           ...ghostButtonStyle,
@@ -668,8 +646,7 @@ return {
         </div>
       </div>
     </div>
-  );
-})();
+  ));
 }
 
 const fieldStyle = {

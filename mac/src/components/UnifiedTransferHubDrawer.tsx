@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   FILE_HUB_SHARE_DIR_NAME,
@@ -74,26 +73,18 @@ const DELIVERY_DISPATCH_TABLE: Readonly<
   Record<TransferHubDeliveryAction, (ctx: DeliveryDispatchContext) => boolean>
 > = Object.freeze({
   'paste-text-to-active-app': (ctx) => {
-return (ctx.payload.kind !== 'text' || !ctx.onDeliverText) ? (() => { return false; })() : (() => {
-return ctx.onDeliverText(ctx.payload.text) !== false;
-})();
+return (ctx.payload.kind !== 'text' || !ctx.onDeliverText) ? (false) : (ctx.onDeliverText(ctx.payload.text) !== false);
 },
   'paste-image-to-active-app': (ctx) => {
-return (ctx.payload.kind !== 'image' || !ctx.onDeliverImage) ? (() => { return false; })() : (() => {
-return ctx.onDeliverImage(ctx.payload.imagePngBase64) !== false;
-})();
+return (ctx.payload.kind !== 'image' || !ctx.onDeliverImage) ? (false) : (ctx.onDeliverImage(ctx.payload.imagePngBase64) !== false);
 },
   'download-and-paste-path': (ctx) => {
-return (ctx.payload.kind !== 'file' || !ctx.fileItem || !ctx.onDeliverFile) ? (() => { return false; })() : (() => {
-return ctx.onDeliverFile(ctx.fileItem) !== false;
-})();
+return (ctx.payload.kind !== 'file' || !ctx.fileItem || !ctx.onDeliverFile) ? (false) : (ctx.onDeliverFile(ctx.fileItem) !== false);
 },
 });
 
 function formatBytes(bytes: number): string {
-return (!Number.isFinite(bytes) || bytes < 1024) ? (() => { return `${bytes} B`; })() : (bytes < 1024 * 1024) ? (() => { return `${(bytes / 1024).toFixed(1)} KB`; })() : (bytes < 1024 * 1024 * 1024) ? (() => { return `${(bytes / (1024 * 1024)).toFixed(1)} MB`; })() : (() => {
-return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-})();
+return (!Number.isFinite(bytes) || bytes < 1024) ? (`${bytes} B`) : (bytes < 1024 * 1024) ? (`${(bytes / 1024).toFixed(1)} KB`) : (bytes < 1024 * 1024 * 1024) ? (`${(bytes / (1024 * 1024)).toFixed(1)} MB`) : (`${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`);
 }
 
 function mergeClipboardByKind(
@@ -103,12 +94,12 @@ function mergeClipboardByKind(
 ): ClipboardHistoryItem[] {
   const bySig = new Map<string, ClipboardHistoryItem>();
   __policyT1: for (const item of [...sharedItems, ...localItems]) {
-    for (let __policyOnce1 = (item.kind !== kind) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
-    for (let __policyOnce2 = (kind === 'text' && !item.text) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
-    for (let __policyOnce3 = (kind === 'image' && !item.imagePngBase64) ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT1; }
+    if ((item.kind !== kind)) { continue __policyT1; }
+    if ((kind === 'text' && !item.text)) { continue __policyT1; }
+    if ((kind === 'image' && !item.imagePngBase64)) { continue __policyT1; }
     const sig = item.contentHash || computeClipboardContentHash(item.kind, item.text, item.imagePngBase64) || item.entryId;
     const existing = bySig.get(sig);
-    for (let __policyOnce4 = (!existing) ? 1 : 0; __policyOnce4-- > 0;) {
+    if ((!existing)) {
       bySig.set(sig, item);
       continue __policyT1;
     }
@@ -116,14 +107,15 @@ function mergeClipboardByKind(
     const existingTs = Number.isFinite(liveExisting.updatedAtMs) ? liveExisting.updatedAtMs : 0;
     const incomingTs = Number.isFinite(item.updatedAtMs) ? item.updatedAtMs : 0;
     const preferIncoming = incomingTs > existingTs || (incomingTs === existingTs && Boolean(item.shared) && !liveExisting.shared);
-    ((preferIncoming) ? (() => {
+        if ((preferIncoming)) {
       bySig.set(sig, {
         ...item,
         shared: Boolean(item.shared || liveExisting.shared),
       });
-    })() : (() => { ((item.shared && !liveExisting.shared) ? (() => {
-      bySig.set(sig, { ...liveExisting, shared: true });
-    })() : undefined); })());
+    }
+    else {
+            if ((item.shared && !liveExisting.shared)) bySig.set(sig, { ...liveExisting, shared: true });
+    }
   }
   return Array.from(bySig.values()).sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
 }
@@ -151,9 +143,7 @@ export function UnifiedTransferHubDrawer({
 }: UnifiedTransferHubDrawerProps) {
 const [activeTab, setActiveTab] = useState<TransferHubItemKind>(requestedTab?.tab ?? 'text');
 useEffect(() => {
-    ((requestedTab?.tab) ? (() => {
-      setActiveTab(requestedTab.tab);
-    })() : undefined);
+        if ((requestedTab?.tab)) setActiveTab(requestedTab.tab);
   }, [requestedTab?.seq, requestedTab?.tab]);
 const [localClipItems, setLocalClipItems] = useState<ClipboardHistoryItem[]>([]);
 const [sharedClipItems, setSharedClipItems] = useState<ClipboardHistoryItem[]>([]);
@@ -182,7 +172,7 @@ const clipboardHubApi = typeof window !== 'undefined' ? window.ztermMac?.clipboa
 const storageDevices = useMemo(() => {
     const byId = new Map<string, FileHubStorageDeviceOption>();
     for (const host of hosts) {
-      ((host.isStorageDevice && host.storageProfile) ? (() => {
+            if ((host.isStorageDevice && host.storageProfile)) {
         const deviceId = host.relayDeviceId ?? host.id;
         byId.set(deviceId, {
           deviceId,
@@ -194,7 +184,7 @@ const storageDevices = useMemo(() => {
           ...(host.storageProfile.localMountPath ? { localMountPath: host.storageProfile.localMountPath } : {}),
           source: 'daemon-registered',
         });
-      })() : undefined);
+      }
     }
     for (const dev of hubConfig.registeredStorageDevices) {
       byId.set(dev.deviceId, dev);
@@ -232,10 +222,12 @@ const tabCounts: Readonly<Record<TransferHubItemKind, number>> = {
     file: fileItems.length,
   };
 const refreshAll = useCallback(async () => {
-return (inFlightRef.current) ? (() => { return; })() : (!clipboardHubApi && !fileHubApi && !runtimeRegistry) ? (() => {
-      setErrorText('当前环境未启用 Mac 全局中转站桥接。');
-      return;
-    })() : (async () => {
+if ((inFlightRef.current)) return undefined;
+if ((!clipboardHubApi && !fileHubApi && !runtimeRegistry)) {
+setErrorText('当前环境未启用 Mac 全局中转站桥接。');
+return;
+}
+return (async () => {
 inFlightRef.current = true;
 setLoading(true);
 setErrorText(null);
@@ -246,11 +238,11 @@ try {
         fileHubApi?.configGet ? fileHubApi.configGet().catch(() => null) : Promise.resolve(null),
       ]);
 
-      ((clipRes?.ok) ? (() => {
+            if ((clipRes?.ok)) {
         setLocalClipItems((clipRes.localItems ?? []) as ClipboardHistoryItem[]);
         setSharedClipItems((clipRes.sharedItems ?? []) as ClipboardHistoryItem[]);
         setClipboardSyncedToStorage(Boolean((clipRes as { syncedToStorage?: boolean }).syncedToStorage));
-      })() : undefined);
+      }
 
       const parsedConfig = configRes?.ok && configRes.config
         ? parseAccountFileHubConfig(configRes.config)
@@ -272,16 +264,13 @@ try {
         activeStorage: activeStorageRef.current,
       });
 
-      ((fileRefreshRes.ok) ? (() => {
-        setFileItems(fileRefreshRes.items);
-      })() : (() => {
-        ((fileRefreshRes.error) ? (() => {
-          setErrorText(fileRefreshRes.error ?? null);
-        })() : undefined);
-      })());
+            if ((fileRefreshRes.ok)) setFileItems(fileRefreshRes.items);
+      else {
+                if ((fileRefreshRes.error)) setErrorText(fileRefreshRes.error ?? null);
+      }
 
       const effectiveConfig = fileRefreshRes.relayConfig ?? parsedConfig;
-      ((storageRes?.ok || configRes?.ok || fileRefreshRes.relayConfig) ? (() => {
+            if ((storageRes?.ok || configRes?.ok || fileRefreshRes.relayConfig)) {
         const nextDevices = (storageRes?.ok && Array.isArray(storageRes.devices) && storageRes.devices.length > 0)
           ? storageRes.devices
           : (configRes?.ok && Array.isArray(configRes.storageDevices) && configRes.storageDevices.length > 0)
@@ -290,10 +279,8 @@ try {
         setHubConfig(effectiveConfig);
         setRemoteStorageDevices([...nextDevices]);
         const preferredId = effectiveConfig.defaultStorageDeviceId ?? nextDevices[0]?.deviceId ?? '';
-        ((preferredId) ? (() => {
-          setSelectedStorageId((prev) => prev || preferredId);
-        })() : undefined);
-      })() : undefined);
+                if ((preferredId)) setSelectedStorageId((prev) => prev || preferredId);
+      }
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
@@ -303,21 +290,20 @@ try {
 })();
 }, [clipboardHubApi, fileHubApi, runtimeRegistry, hosts]);
 useEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) return undefined;
 void refreshAll();
-})();
+return undefined;
 }, [open, refreshAll]);
 useEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) return undefined;
 const handleUpdated = () => {
       void refreshAll();
     };
 return transferHubUpdatedSignalChannel.subscribe(handleUpdated);
-})();
 }, [open, refreshAll]);
 const uploadEntries = useCallback(
     async (entries: ReadonlyArray<{ filePath?: string; browserFile?: File }>) => {
-return (entries.length === 0) ? (() => { return; })() : (async () => {
+return (entries.length === 0) ? undefined : (async () => {
 setLoading(true);
 setErrorText(null);
 setStatusText(null);
@@ -335,7 +321,7 @@ try {
             filePath: entry.filePath,
             browserFile: entry.browserFile,
           });
-          for (let __policyOnce11 = (!res.ok) ? 1 : 0; __policyOnce11-- > 0;) {
+          if ((!res.ok)) {
             setErrorText(res.error ?? `上传失败：${res.fileName}`);
             return;
           }
@@ -352,11 +338,13 @@ try {
     [fileHubApi, fsApi, runtimeRegistry, hosts, selectedStorageId, hubConfig, activeStorage, refreshAll],
   );
 const handleSelectAndPut = async () => {
-return (!fileHubApi?.selectFiles) ? (() => {
-  fileInputRef.current?.click();
-})() : (async () => {
+if ((!fileHubApi?.selectFiles)) {
+fileInputRef.current?.click();
+return undefined;
+}
+return (async () => {
 const picked = await fileHubApi.selectFiles!();
-return (!picked.ok || picked.paths.length === 0) ? (() => { return; })() : (async () => {
+return (!picked.ok || picked.paths.length === 0) ? undefined : (async () => {
 await uploadEntries(picked.paths.map((filePath) => ({ filePath })));
 })();
 })();
@@ -378,7 +366,7 @@ try {
     activeStorage,
     item,
   });
-  for (let __policyOnce12 = (!res.ok) ? 1 : 0; __policyOnce12-- > 0;) {
+  if ((!res.ok)) {
     setErrorText(res.error ?? `下载失败：${item.fileName}`);
     return;
   }
@@ -408,7 +396,7 @@ try {
     activeStorage,
     item,
   });
-  for (let __policyOnce13 = (!res.ok) ? 1 : 0; __policyOnce13-- > 0;) {
+  if ((!res.ok)) {
     setErrorText(res.error ?? `移除失败：${item.fileName}`);
     return;
   }
@@ -422,15 +410,15 @@ try {
 }
 };
 const handleRevealDownloaded = async () => {
-return (!lastDownloadedPath || !fileHubApi?.revealPath) ? (() => { return; })() : (async () => {
+return (!lastDownloadedPath || !fileHubApi?.revealPath) ? undefined : (async () => {
   await fileHubApi.revealPath!(lastDownloadedPath);
 })();
 };
 const handleDeliver = (payload: TransferHubDeliveryPayload, fileItem?: FileHubItem) => {
-return (!hasActiveTarget) ? (() => {
-      setErrorText('请先聚焦一个目标面板或远端应用。');
-      return;
-    })() : (() => {
+if ((!hasActiveTarget)) {
+setErrorText('请先聚焦一个目标面板或远端应用。');
+return;
+}
 const rule = resolveTransferHubDelivery(payload.kind);
 const dispatched = DELIVERY_DISPATCH_TABLE[rule.deliveryAction]({
       payload,
@@ -439,17 +427,15 @@ const dispatched = DELIVERY_DISPATCH_TABLE[rule.deliveryAction]({
       onDeliverFile,
       fileItem,
     });
-return (!dispatched) ? (() => {
-      setErrorText('当前面板不支持投放该类型内容。');
-      return;
-    })() : (() => {
+if ((!dispatched)) {
+setErrorText('当前面板不支持投放该类型内容。');
+return;
+}
 setErrorText(null);
 setStatusText(`已触发：${rule.actionLabel}${activeTargetTitle ? ` → ${activeTargetTitle}` : ''}`);
-})();
-})();
+return undefined;
 };
-return (!open) ? (() => { return null; })() : (() => {
-return (
+return (!open) ? (null) : ((
     <div
       data-testid="unified-transfer-hub-drawer"
       style={{
@@ -628,9 +614,7 @@ return (
                     ? { filePath, browserFile: f }
                     : { browserFile: f };
                 });
-                ((droppedEntries.length > 0) ? (() => {
-                  void uploadEntries(droppedEntries);
-                })() : undefined);
+                                if ((droppedEntries.length > 0)) void uploadEntries(droppedEntries);
               }}
               style={{
                 border: `1px dashed ${dragOver ? '#60a5fa' : 'rgba(255,255,255,0.24)'}`,
@@ -653,9 +637,7 @@ return (
                       : { browserFile: f };
                   });
                   e.target.value = '';
-                  ((picked.length > 0) ? (() => {
-                    void uploadEntries(picked);
-                  })() : undefined);
+                                    if ((picked.length > 0)) void uploadEntries(picked);
                 }}
               />
               <div style={{ fontSize: 11, opacity: 0.85, marginBottom: 6 }}>拖入文件上传到中转站（共享存储）</div>
@@ -873,6 +855,5 @@ return (
         </div>
       </aside>
     </div>
-  );
-})();
+  ));
 }

@@ -93,9 +93,7 @@ function createSingleStorageCell<T>(
 
   const readResult = (storageOverride?: StorageLike | null): StorageReadResult<T> => {
 const storage = resolveStorage(storageOverride);
-return (!storage) ? (() => {
-      return { ok: false, status: 'unavailable', fallback: spec.fallback as T, error: new Error('storage unavailable') };
-    })() : (() => {
+return (!storage) ? ({ ok: false, status: 'unavailable', fallback: spec.fallback as T, error: new Error('storage unavailable') }) : (() => {
 let raw: string | null;
 try {
       raw = storage.getItem(spec.key);
@@ -146,7 +144,7 @@ try {
 
   const write = (value: T, storageOverride?: StorageLike | null): boolean => {
 const storage = resolveStorage(storageOverride);
-return (!storage) ? (() => { return false; })() : (() => {
+return (!storage) ? (false) : (() => {
 let committed = false;
 try {
       for (const __policyCond1 of [(spec.kind === 'enum')]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
@@ -169,7 +167,7 @@ return committed;
 
   const clear = (storageOverride?: StorageLike | null): void => {
 const storage = resolveStorage(storageOverride);
-return (!storage) ? (() => { return; })() : (() => {
+return (!storage) ? undefined : (() => {
 let committed = false;
 try {
       storage.removeItem(spec.key);
@@ -183,11 +181,7 @@ try {
 
   const update = (updater: (current: T) => T, storageOverride?: StorageLike | null): boolean => {
 const current = readResult(storageOverride);
-return (!current.ok) ? (() => {
-      return false;
-    })() : (() => {
-return write(updater(current.value), storageOverride);
-})();
+return (!current.ok) ? (false) : (write(updater(current.value), storageOverride));
 };
 
   return {

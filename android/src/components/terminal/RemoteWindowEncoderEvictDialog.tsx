@@ -1,4 +1,3 @@
-// @policy-table
 import {
   encoderBudgetConflictSignalChannel,
   formatSupportedGroupMembers,
@@ -42,17 +41,15 @@ const [conflict, setConflict] = useState<EncoderBudgetConflictDetail | null>(nul
 const [dismissedFailedStreamId, setDismissedFailedStreamId] = useState<string | null>(null);
 useEffect(() => {
     const unsubscribe = encoderBudgetConflictSignalChannel.subscribe((detail) => {
-return (!detail || (!Array.isArray(detail.activeStreams) && !Array.isArray(detail.activeGroups))) ? (() => { return; })() : (() => {
-((detail.failedStreamId === (pendingStreamId?.current ?? failedStreamId)) ? (() => {
-        setConflict(detail as EncoderBudgetConflictDetail);
-      })() : undefined);
-})();
+if ((!detail || (!Array.isArray(detail.activeStreams) && !Array.isArray(detail.activeGroups)))) return undefined;
+if ((detail.failedStreamId === (pendingStreamId?.current ?? failedStreamId))) setConflict(detail as EncoderBudgetConflictDetail);
+return undefined;
 });
     return () => {
       unsubscribe();
     };
   }, [failedStreamId, pendingStreamId]);
-return (!conflict || conflict.failedStreamId !== failedStreamId || conflict.failedStreamId === dismissedFailedStreamId) ? (() => { return null; })() : (() => {
+if ((!conflict || conflict.failedStreamId !== failedStreamId || conflict.failedStreamId === dismissedFailedStreamId)) return null;
 const activeGroups = orderSupportedGroupsForPrompt(conflict.activeGroups ?? []);
 const activeStreams = conflict.activeStreams ?? [];
 const heading = activeGroups.length > 0
@@ -113,11 +110,8 @@ return (
                   onClick={() => {
                     const retryStreamId = conflict.failedStreamId;
                     setDismissedFailedStreamId(retryStreamId);
-                    ((onAcceptSupportedGroup) ? (() => {
-                      onAcceptSupportedGroup(retryStreamId, group);
-                    })() : (() => {
-                      onRetryAfterEvict(retryStreamId, '', group.suggested ? undefined : group.groupId);
-                    })());
+                                        if ((onAcceptSupportedGroup)) onAcceptSupportedGroup(retryStreamId, group);
+                    else onRetryAfterEvict(retryStreamId, '', group.suggested ? undefined : group.groupId);
                   }}
                   style={{
                     width: '100%',
@@ -213,5 +207,4 @@ return (
       </div>
     </div>
   );
-})();
 }

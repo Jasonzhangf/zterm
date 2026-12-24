@@ -1,4 +1,3 @@
-// @policy-table
 import {
   flushRuntimeDebugLogs as flushRuntimeDebugLogsViaHttp,
   type DebugObservabilityTarget,
@@ -93,18 +92,12 @@ for (let offset = 0; offset < bytes.byteLength; offset += 0x8000) {
     const chunk = bytes.subarray(offset, Math.min(offset + 0x8000, bytes.byteLength));
     binary += String.fromCharCode(...chunk);
   }
-return (typeof btoa === 'function') ? (() => {
-    return btoa(binary);
-  })() : (() => {
+if ((typeof btoa === 'function')) return btoa(binary);
 const bufferCtor = (globalThis as unknown as {
     Buffer?: { from(input: string, encoding: 'binary'): { toString(encoding: 'base64'): string } };
   }).Buffer;
-return (bufferCtor) ? (() => {
-    return bufferCtor.from(binary, 'binary').toString('base64');
-  })() : (() => {
+if ((bufferCtor)) return bufferCtor.from(binary, 'binary').toString('base64');
 throw new Error('terminal mux binary encoding unavailable');
-})();
-})();
 }
 
 function requireTerminalMuxChannel(
@@ -112,21 +105,15 @@ function requireTerminalMuxChannel(
   sessionId: string,
 ) {
 const channel = getSessionTerminalChannel(store.terminalChannels, sessionId);
-return (!channel || (channel.state !== 'opening' && channel.state !== 'open')) ? (() => {
-    throw new TerminalMuxChannelNotOpenError(sessionId);
-  })() : (() => {
+if ((!channel || (channel.state !== 'opening' && channel.state !== 'open'))) throw new TerminalMuxChannelNotOpenError(sessionId);
 return channel;
-})();
 }
 
 function requireTerminalMuxInputReady(store: SessionTransportRuntimeStore, sessionId: string, channelId?: unknown) {
 const channel = requireTerminalMuxChannel(store, sessionId);
-return ((channelId !== undefined && channelId !== channel.channelId)
-    || (channel.inputReadiness === 'terminal-connected' && !isTerminalChannelInputReady(channel))) ? (() => {
-    throw new TerminalMuxInputNotReadyError(sessionId);
-  })() : (() => {
+if (((channelId !== undefined && channelId !== channel.channelId)
+    || (channel.inputReadiness === 'terminal-connected' && !isTerminalChannelInputReady(channel)))) throw new TerminalMuxInputNotReadyError(sessionId);
 return channel;
-})();
 }
 
 export function wrapSessionPayloadForTargetMuxRuntime(options: {
@@ -136,19 +123,17 @@ export function wrapSessionPayloadForTargetMuxRuntime(options: {
   data: string | ArrayBuffer;
 }): string | ArrayBuffer {
 const targetSocket = getSessionTargetTerminalTransport(options.store, options.sessionId);
-return (!targetSocket || targetSocket !== options.ws) ? (() => {
-return (getSessionTerminalChannel(options.store.terminalChannels, options.sessionId)?.inputReadiness === 'terminal-connected') ? (() => {
-      throw new TerminalMuxChannelNotOpenError(options.sessionId);
-    })() : (() => {
+if ((!targetSocket || targetSocket !== options.ws)) {
+if ((getSessionTerminalChannel(options.store.terminalChannels, options.sessionId)?.inputReadiness === 'terminal-connected')) throw new TerminalMuxChannelNotOpenError(options.sessionId);
 return options.data;
-})();
-})() : (typeof options.data !== 'string') ? (() => {
-    const channel = requireTerminalMuxChannel(options.store, options.sessionId);
-    return JSON.stringify(buildTerminalMuxChannelBinary(
-      channel.channelId,
-      encodeArrayBufferToBase64(options.data),
-    ));
-  })() : (() => {
+}
+if ((typeof options.data !== 'string')) {
+const channel = requireTerminalMuxChannel(options.store, options.sessionId);
+return JSON.stringify(buildTerminalMuxChannelBinary(
+  channel.channelId,
+  encodeArrayBufferToBase64(options.data),
+));
+}
 let parsed: unknown;
 try {
     parsed = JSON.parse(options.data);
@@ -159,34 +144,28 @@ try {
       payload: options.data,
     }));
   }
-return (!isRecord(parsed) || typeof parsed.type !== 'string') ? (() => {
-    throw new Error('terminal mux outbound payload requires a typed JSON message');
-  })() : (parsed.type.startsWith('mux-')) ? (() => {
-    ((parsed.type === 'mux-channel-message' && isRecord(parsed.payload)
-      && isRecord(parsed.payload.message) && parsed.payload.message.type === 'input') ? (() => {
-      requireTerminalMuxInputReady(options.store, options.sessionId, parsed.payload.channelId);
-    })() : undefined);
-    return options.data;
-  })() : (parsed.type === 'close') ? (() => {
-    const channel = requireTerminalMuxChannel(options.store, options.sessionId);
-    const frame: TerminalMuxClientFrame = {
-      type: 'mux-channel-close',
-      payload: {
-        channelId: channel.channelId,
-        reason: 'client requested channel close',
-      },
-    };
-    return JSON.stringify(frame);
-  })() : (() => {
+if ((!isRecord(parsed) || typeof parsed.type !== 'string')) throw new Error('terminal mux outbound payload requires a typed JSON message');
+if ((parsed.type.startsWith('mux-'))) {
+if ((parsed.type === 'mux-channel-message' && isRecord(parsed.payload)
+  && isRecord(parsed.payload.message) && parsed.payload.message.type === 'input')) requireTerminalMuxInputReady(options.store, options.sessionId, parsed.payload.channelId);
+return options.data;
+}
+if ((parsed.type === 'close')) {
+const channel = requireTerminalMuxChannel(options.store, options.sessionId);
+const frame: TerminalMuxClientFrame = {
+  type: 'mux-channel-close',
+  payload: {
+    channelId: channel.channelId,
+    reason: 'client requested channel close',
+  },
+};
+return JSON.stringify(frame);
+}
 const message = parsed as BridgeClientMessage;
 const lane = classifyTerminalMuxClientMessage(message);
-return (lane === 'legacy') ? (() => {
-    throw new Error(`legacy terminal message ${message.type} cannot be sent on mux target transport`);
-  })() : (lane === 'observability') ? (() => {
-    throw new Error(`debug observability message ${message.type} cannot use the terminal mux channel`);
-  })() : (lane === 'target') ? (() => {
-    return JSON.stringify(buildTerminalMuxTargetMessage(message as Parameters<typeof buildTerminalMuxTargetMessage>[0]));
-  })() : (() => {
+if ((lane === 'legacy')) throw new Error(`legacy terminal message ${message.type} cannot be sent on mux target transport`);
+if ((lane === 'observability')) throw new Error(`debug observability message ${message.type} cannot use the terminal mux channel`);
+if ((lane === 'target')) return JSON.stringify(buildTerminalMuxTargetMessage(message as Parameters<typeof buildTerminalMuxTargetMessage>[0]));
 const channel = message.type === 'input'
     ? requireTerminalMuxInputReady(options.store, options.sessionId)
     : requireTerminalMuxChannel(options.store, options.sessionId);
@@ -194,9 +173,6 @@ return JSON.stringify(buildTerminalMuxChannelMessage(
     channel.channelId,
     message as Parameters<typeof buildTerminalMuxChannelMessage>[1],
   ));
-})();
-})();
-})();
 }
 
 export function createSessionInfraFacadeRuntime(options: {
@@ -272,12 +248,10 @@ export function createSessionInfraFacadeRuntime(options: {
   };
 
   const setActiveBodySubscriptionSuppressedSync = (suppressed: boolean, reason = 'active-body-subscription-suppressed') => {
-return (options.activeBodySubscriptionSuppressedRef.current === suppressed) ? (() => {
-      return;
-    })() : (() => {
+if ((options.activeBodySubscriptionSuppressedRef.current === suppressed)) return undefined;
 options.activeBodySubscriptionSuppressedRef.current = suppressed;
 reconcilePhysicalBodySubscriptions(reason);
-})();
+return undefined;
 };
 
   const createSessionSync = (session: Session) => {
@@ -328,7 +302,7 @@ reconcilePhysicalBodySubscriptions(reason);
     __policyT1: for (const session of options.stateRef.current.sessions) {
       const channel = transportAccessors.readSessionTerminalChannel(session.id);
       const subscribed = liveSessionIds.has(session.id);
-      for (let __policyOnce2 = (renewOptions?.renewOnly && !subscribed) ? 1 : 0; __policyOnce2-- > 0;) {
+      if ((renewOptions?.renewOnly && !subscribed)) {
         continue __policyT1;
       }
       setSessionChannelBodySubscribed(options.transportRuntimeStoreRef.current.terminalChannels, session.id, subscribed);
@@ -339,7 +313,7 @@ reconcilePhysicalBodySubscriptions(reason);
             : null
         )
         : daemonConnection.readSessionSocket(session.id);
-      for (let __policyOnce3 = (!ws || ws.readyState !== WebSocket.OPEN) ? 1 : 0; __policyOnce3-- > 0;) {
+      if ((!ws || ws.readyState !== WebSocket.OPEN)) {
         continue __policyT1;
       }
       sendSocketPayload(session.id, ws!, JSON.stringify(buildBodySubscriptionMessage({
@@ -552,23 +526,19 @@ reconcilePhysicalBodySubscriptions(reason);
     host: Host,
     openOptions?: { mode?: 'bind' | 'reattach' },
   ) => {
-return (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') ? (() => {
-      return openAndroidConnectionServiceTransportSocket(host, {
+return (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') ? (openAndroidConnectionServiceTransportSocket(host, {
         signalUrl: options.bridgeSettings.signalUrl,
         turnServerUrl: options.bridgeSettings.turnServerUrl,
         turnUsername: options.bridgeSettings.turnUsername,
         turnCredential: options.bridgeSettings.turnCredential,
         traversalRelay: options.bridgeSettings.traversalRelay,
-      }, { mode: openOptions?.mode });
-    })() : (() => {
-return buildTraversalSocketForHostRuntime({
+      }, { mode: openOptions?.mode })) : (buildTraversalSocketForHostRuntime({
       host,
       bridgeSettings: options.bridgeSettings,
       wsUrl: options.wsUrl,
       transportRole: 'session',
       networkIdentity: options.networkIdentity,
-    });
-})();
+    }));
 };
 
   const applyTransportDiagnostics = (sessionId: string, socket: BridgeTransportSocket) => {

@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_HOST_DRAFT,
@@ -48,9 +47,7 @@ const [selectedRemoteSession, setSelectedRemoteSession] = useState('');
 const [remoteDiscoveryState, setRemoteDiscoveryState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
 const [remoteDiscoveryError, setRemoteDiscoveryError] = useState('');
 useEffect(() => {
-return (!open) ? (() => {
-      return;
-    })() : (() => {
+if ((!open)) return undefined;
 setEditingHostId(undefined);
 setDraft(buildDraftFromSettings(bridgeSettings));
 setLocalTmuxError('');
@@ -64,7 +61,7 @@ void window.ztermMac.localTmux.listSessions()
         setLocalTmuxSessions([]);
         setLocalTmuxError(error instanceof Error ? error.message : String(error));
       });
-})();
+return undefined;
 }, [open, bridgeSettings]);
 const sortedHosts = useMemo(
     () => [...hosts].sort((left, right) => (right.lastConnected || 0) - (left.lastConnected || 0)),
@@ -78,32 +75,30 @@ const clearRemoteDiscovery = () => {
   };
 const clearDiscoveredDraftSession = (current: EditableHost): EditableHost => {
 const discoveredSession = selectedRemoteSession.trim();
-return (!discoveredSession || current.sessionName.trim() !== discoveredSession) ? (() => {
-      return current;
-    })() : (() => {
-return {
+return (!discoveredSession || current.sessionName.trim() !== discoveredSession) ? (current) : ({
       ...current,
       sessionName: '',
       name: current.name.trim() === discoveredSession ? '' : current.name,
-    };
-})();
+    });
 };
 const discoverRemoteSessions = async () => {
 const bridgeHost = draft.bridgeHost.trim();
 const authToken = draft.authToken?.trim() || '';
-return (!bridgeHost) ? (() => {
-      setRemoteSessions([]);
-      setSelectedRemoteSession('');
-      setRemoteDiscoveryState('error');
-      setRemoteDiscoveryError('Bridge host is required to discover sessions');
-      return;
-    })() : (!authToken) ? (() => {
-      setRemoteSessions([]);
-      setSelectedRemoteSession('');
-      setRemoteDiscoveryState('error');
-      setRemoteDiscoveryError('Auth token is required to discover sessions');
-      return;
-    })() : (async () => {
+if ((!bridgeHost)) {
+setRemoteSessions([]);
+setSelectedRemoteSession('');
+setRemoteDiscoveryState('error');
+setRemoteDiscoveryError('Bridge host is required to discover sessions');
+return;
+}
+if ((!authToken)) {
+setRemoteSessions([]);
+setSelectedRemoteSession('');
+setRemoteDiscoveryState('error');
+setRemoteDiscoveryError('Auth token is required to discover sessions');
+return;
+}
+return (async () => {
 setRemoteDiscoveryState('loading');
 setRemoteDiscoveryError('');
 try {
@@ -122,13 +117,13 @@ try {
       const selected = latestSaved?.sessionName.trim() || unique[0] || '';
       setRemoteSessions(unique);
       setSelectedRemoteSession(selected);
-      ((selected) ? (() => {
+            if ((selected)) {
         setDraft((current) => ({
           ...current,
           sessionName: selected,
           name: current.name?.trim() ? current.name : selected,
         }));
-      })() : undefined);
+      }
       setRemoteDiscoveryState('done');
     } catch (error) {
       setRemoteSessions([]);
@@ -146,10 +141,7 @@ const openDraft = (connectAfterSave: boolean) => {
       name: draft.name?.trim() || selectedSession || draft.bridgeHost.trim(),
     }, editingHostId, connectAfterSave);
   };
-return (!open) ? (() => {
-    return null;
-  })() : (() => {
-return (
+return (!open) ? (null) : ((
     <div className="mac-launcher-backdrop" role="presentation" onClick={onClose}>
       <section className="mac-launcher" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
         <header className="mac-launcher-header">
@@ -353,6 +345,5 @@ return (
         </div>
       </section>
     </div>
-  );
-})();
+  ));
 }

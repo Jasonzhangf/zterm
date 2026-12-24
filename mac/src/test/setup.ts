@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * Mac vitest setup — global mocks for Electron + DOM polyfills.
  */
@@ -13,23 +12,23 @@ class ResizeObserverMock {
 (globalThis as any).ResizeObserver = ResizeObserverMock;
 
 // jsdom has pointer events but doesn't track pointer capture.
-((!HTMLElement.prototype.setPointerCapture) ? (() => {
+if ((!HTMLElement.prototype.setPointerCapture)) {
   const owners = new Map<number, HTMLElement>();
   HTMLElement.prototype.setPointerCapture = function (id) { owners.set(id, this); };
   HTMLElement.prototype.hasPointerCapture = function (id) { return owners.get(id) === this; };
   HTMLElement.prototype.releasePointerCapture = function (id) {
-    ((owners.get(id) === this) ? (() => { owners.delete(id); })() : undefined);
+        if ((owners.get(id) === this)) owners.delete(id);
   };
-})() : undefined);
+}
 
-((!HTMLElement.prototype.scrollIntoView) ? (() => {
+if ((!HTMLElement.prototype.scrollIntoView)) {
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
     configurable: true,
     value: () => {},
   });
-})() : undefined);
+}
 
-((typeof globalThis.matchMedia === 'undefined') ? (() => {
+if ((typeof globalThis.matchMedia === 'undefined')) {
   (globalThis as any).matchMedia = (query: string) => ({
     matches: false,
     media: query,
@@ -40,4 +39,4 @@ class ResizeObserverMock {
     removeEventListener: () => {},
     dispatchEvent: () => false,
   });
-})() : undefined);
+}

@@ -1,4 +1,3 @@
-// @policy-table
 import { TAB_SWIPE_LOCK_THRESHOLD_PX, TAB_SWIPE_TRIGGER_THRESHOLD_PX } from '@zterm/shared';
 
 export type TerminalTabSwipeGestureAxis = 'horizontal' | 'vertical' | null;
@@ -39,14 +38,12 @@ export function updateTerminalTabSwipeGesture(
   clientX: number,
   clientY: number,
 ): TerminalTabSwipeGestureState {
-return (!gesture.active) ? (() => {
-    return gesture;
-  })() : (() => {
+if ((!gesture.active)) return gesture;
 const deltaX = clientX - gesture.startX;
 const deltaY = clientY - gesture.startY;
 let axis = gesture.axis;
-for (let __policyOnce1 = (!axis) ? 1 : 0; __policyOnce1-- > 0;) {
-    for (let __policyOnce1 = (Math.abs(deltaX) < TAB_SWIPE_LOCK_THRESHOLD_PX && Math.abs(deltaY) < TAB_SWIPE_LOCK_THRESHOLD_PX) ? 1 : 0; __policyOnce1-- > 0;) {
+if ((!axis)) {
+    if ((Math.abs(deltaX) < TAB_SWIPE_LOCK_THRESHOLD_PX && Math.abs(deltaY) < TAB_SWIPE_LOCK_THRESHOLD_PX)) {
       return {
         ...gesture,
         deltaX,
@@ -61,15 +58,10 @@ return {
     deltaX,
     deltaY,
   };
-})();
 }
 
 export function resolveTerminalTabSwipeDirection(
   gesture: TerminalTabSwipeGestureState,
 ): 'previous' | 'next' | null {
-return (gesture.axis !== 'horizontal' || Math.abs(gesture.deltaX) < TAB_SWIPE_TRIGGER_THRESHOLD_PX) ? (() => {
-    return null;
-  })() : (() => {
-return gesture.deltaX < 0 ? 'next' : 'previous';
-})();
+return (gesture.axis !== 'horizontal' || Math.abs(gesture.deltaX) < TAB_SWIPE_TRIGGER_THRESHOLD_PX) ? (null) : (gesture.deltaX < 0 ? 'next' : 'previous');
 }

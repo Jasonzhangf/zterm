@@ -1,4 +1,3 @@
-// @policy-table
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -74,12 +73,9 @@ function positiveDuration(value: number | undefined, fallback: number) {
 }
 
 function waitForRetry(delayMs: number, signal: AbortSignal | undefined, path: string, lockPath: string) {
-return (signal?.aborted) ? (() => {
-    return Promise.reject(
+return (signal?.aborted) ? (Promise.reject(
       new ConfigStoreError('config_aborted', `Config transaction aborted: ${path}`, path, { lockPath }),
-    );
-  })() : (() => {
-return new Promise<void>((resolve, reject) => {
+    )) : (new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
       resolve();
@@ -91,8 +87,7 @@ return new Promise<void>((resolve, reject) => {
       );
     };
     signal?.addEventListener('abort', onAbort, { once: true });
-  });
-})();
+  }));
 }
 
 export function getSharedConfigPath(homeDir: string = homedir()) {
@@ -117,7 +112,7 @@ let raw: string;
 try {
       raw = await readFile(this.path, 'utf8');
     } catch (error) {
-      for (let __policyOnce1 = (isErrno(error, 'ENOENT')) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((isErrno(error, 'ENOENT'))) {
         return { path: this.path, found: false, config: {} };
       }
       throw new ConfigStoreError(
@@ -127,13 +122,14 @@ try {
         { cause: error },
       );
     }
-return (!raw.trim()) ? (() => {
-      throw new ConfigStoreError(
-        'invalid_json',
-        `Config is empty: ${this.path}`,
-        this.path,
-      );
-    })() : (async () => {
+if ((!raw.trim())) {
+throw new ConfigStoreError(
+  'invalid_json',
+  `Config is empty: ${this.path}`,
+  this.path,
+);
+}
+return (async () => {
 let parsed: unknown;
 try {
       parsed = JSON.parse(raw);
@@ -145,15 +141,14 @@ try {
         { cause: error },
       );
     }
-return (!isJsonObject(parsed)) ? (() => {
-      throw new ConfigStoreError(
-        'invalid_config',
-        `Config root must be a JSON object: ${this.path}`,
-        this.path,
-      );
-    })() : (() => {
+if ((!isJsonObject(parsed))) {
+throw new ConfigStoreError(
+  'invalid_config',
+  `Config root must be a JSON object: ${this.path}`,
+  this.path,
+);
+}
 return { path: this.path, found: true, config: parsed };
-})();
 })();
 }
 
@@ -169,14 +164,14 @@ return { path: this.path, found: true, config: parsed };
     try {
       const snapshot = await this.read();
       const mutation = mutate(snapshot.config);
-      ((!mutation || typeof mutation.changed !== 'boolean') ? (() => {
+            if ((!mutation || typeof mutation.changed !== 'boolean')) {
         throw new ConfigStoreError(
           'invalid_config',
           'Config mutation did not return { value, changed }: ' + this.path,
           this.path,
         );
-      })() : undefined);
-      for (let __policyOnce3 = (!mutation.changed) ? 1 : 0; __policyOnce3-- > 0;) {
+      }
+      if ((!mutation.changed)) {
         return mutation.value;
       }
 
@@ -194,17 +189,15 @@ return { path: this.path, found: true, config: parsed };
       temporaryPath = undefined;
       return mutation.value;
     } catch (error) {
-      ((error instanceof ConfigStoreError) ? (() => {
-        throw error;
-      })() : undefined);
-      ((signal?.aborted) ? (() => {
+            if ((error instanceof ConfigStoreError)) throw error;
+            if ((signal?.aborted)) {
         throw new ConfigStoreError(
           'config_aborted',
           `Config transaction aborted: ${this.path}`,
           this.path,
           { lockPath: this.lockPath, cause: error },
         );
-      })() : undefined);
+      }
       throw new ConfigStoreError(
         'config_write_failed',
         `Unable to commit config: ${this.path}`,
@@ -212,7 +205,7 @@ return { path: this.path, found: true, config: parsed };
         { lockPath: this.lockPath, cause: error },
       );
     } finally {
-      for (let __policyOnce6 = (temporaryPath) ? 1 : 0; __policyOnce6-- > 0;) {
+      if ((temporaryPath)) {
         await rm(temporaryPath!, { force: true }).catch(() => undefined);
       }
       await this.releaseLock(lock);
@@ -238,30 +231,30 @@ return { path: this.path, found: true, config: parsed };
         }
         return handle;
       } catch (error) {
-        ((!isErrno(error, 'EEXIST')) ? (() => {
-          ((signal?.aborted) ? (() => {
+                if ((!isErrno(error, 'EEXIST'))) {
+                    if ((signal?.aborted)) {
             throw new ConfigStoreError(
               'config_aborted',
               `Config transaction aborted: ${this.path}`,
               this.path,
               { lockPath: this.lockPath, cause: error },
             );
-          })() : undefined);
+          }
           throw new ConfigStoreError(
             'config_write_failed',
             `Unable to acquire config lock: ${this.lockPath}`,
             this.path,
             { lockPath: this.lockPath, cause: error },
           );
-        })() : undefined);
-        ((Date.now() >= deadline) ? (() => {
+        }
+                if ((Date.now() >= deadline)) {
           throw new ConfigStoreError(
             'config_busy',
             `Config lock is held: ${this.lockPath}; stop the owning process or remove a confirmed stale lock`,
             this.path,
             { lockPath: this.lockPath },
           );
-        })() : undefined);
+        }
         await waitForRetry(this.lockRetryMs, signal, this.path, this.lockPath);
       }
     }

@@ -1,4 +1,3 @@
-// @policy-table
 import {
   createStorageSchemaTable,
   DEFAULT_BRIDGE_PORT,
@@ -53,10 +52,9 @@ export const MAC_RELAY_ACCOUNT_STORAGE_TABLE = createStorageSchemaTable({
     key: STORAGE_KEY,
     fallback: null as MacRelayAccountState | null,
     parse: (raw): MacRelayAccountState | null => {
-return (!raw) ? (() => { return null; })() : (() => {
+if ((!raw)) return null;
 const parsed = JSON.parse(raw) as Partial<MacRelayAccountState>;
-return (!parsed.accessToken || !parsed.username) ? (() => { return null; })() : (() => {
-return {
+return (!parsed.accessToken || !parsed.username) ? (null) : ({
         relayBaseUrl: normalizeRelayBaseUrl(parsed.relayBaseUrl),
         signalBaseUrl: parsed.signalBaseUrl,
         userId: parsed.userId,
@@ -70,9 +68,7 @@ return {
         turnCredential: parsed.turnCredential,
         directory: parsed.directory ?? null,
         updatedAt: Number(parsed.updatedAt) || Date.now(),
-      };
-})();
-})();
+      });
 },
     serialize: (state: MacRelayAccountState | null) => (state ? JSON.stringify(state) : null),
   },
@@ -99,14 +95,11 @@ export async function fetchGlobalNetworkPolicy(
 const response = await fetch(buildApiUrl(account.relayBaseUrl, 'api/network/policy'), {
     headers: { authorization: `Bearer ${account.accessToken}` },
   });
-return (!response.ok) ? (() => {
-    throw new Error(`fetchGlobalNetworkPolicy failed (${response.status})`);
-  })() : (async () => {
+if ((!response.ok)) throw new Error(`fetchGlobalNetworkPolicy failed (${response.status})`);
+return (async () => {
 const body = (await response.json()) as { ok?: boolean; policy?: GlobalNetworkPriorityPolicy | null };
 const p = body.policy;
-return (!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan')) ? (() => {
-    return null;
-  })() : (async () => {
+return (!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan')) ? (null) : (async () => {
 return {
     schemaVersion: 1,
     primaryNetwork: p.primaryNetwork,
@@ -135,14 +128,11 @@ const response = await fetch(buildApiUrl(account.relayBaseUrl, 'api/network/poli
       updatedByDeviceId,
     }),
   });
-return (!response.ok) ? (() => {
-    throw new Error(`updateGlobalNetworkPolicy failed (${response.status})`);
-  })() : (async () => {
+if ((!response.ok)) throw new Error(`updateGlobalNetworkPolicy failed (${response.status})`);
+return (async () => {
 const body = (await response.json()) as { ok?: boolean; policy?: GlobalNetworkPriorityPolicy };
 const p = body.policy;
-return (!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan')) ? (() => {
-    return { schemaVersion: 1, primaryNetwork, updatedAtMs, updatedByDeviceId };
-  })() : (async () => {
+return (!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan')) ? ({ schemaVersion: 1, primaryNetwork, updatedAtMs, updatedByDeviceId }) : (async () => {
 return {
     schemaVersion: 1,
     primaryNetwork: p.primaryNetwork,
@@ -181,9 +171,8 @@ const response = await fetch(buildApiUrl(relayBaseUrl, endpointPath), {
     }),
   });
 const payload = (await response.json()) as RelayAuthPayload;
-return (!response.ok || !payload.accessToken) ? (() => {
-    throw new Error(payload.message || `Relay ${options.mode === 'register' ? 'register' : 'login'} failed (${response.status})`);
-  })() : (async () => {
+if ((!response.ok || !payload.accessToken)) throw new Error(payload.message || `Relay ${options.mode === 'register' ? 'register' : 'login'} failed (${response.status})`);
+return (async () => {
 const next: MacRelayAccountState = {
     relayBaseUrl,
     signalBaseUrl: payload.signalBaseUrl,
@@ -211,9 +200,8 @@ const response = await fetch(buildApiUrl(account.relayBaseUrl, 'api/auth/me'), {
     headers: { authorization: `Bearer ${account.accessToken}` },
   });
 const payload = (await response.json()) as RelayAuthPayload;
-return (!response.ok) ? (() => {
-    throw new Error(payload.message || `Relay refresh failed (${response.status})`);
-  })() : (async () => {
+if ((!response.ok)) throw new Error(payload.message || `Relay refresh failed (${response.status})`);
+return (async () => {
 const next: MacRelayAccountState = {
     ...account,
     signalBaseUrl: payload.signalBaseUrl || account.signalBaseUrl,
@@ -237,9 +225,7 @@ return next;
 export function buildMacTraversalSettingsFromRelayAccount(
   account: MacRelayAccountState | null,
 ): TraversalSettingsSource | null {
-return (!account || !account.accessToken) ? (() => {
-    return null;
-  })() : (() => {
+if ((!account || !account.accessToken)) return null;
 const relayBaseUrl = normalizeRelayBaseUrl(account.relayBaseUrl);
 const wsClientUrl = account.wsClientUrl || buildWsApiUrl(relayBaseUrl, 'ws/client');
 const wsHostUrl = account.wsHostUrl || buildWsApiUrl(relayBaseUrl, 'ws/host');
@@ -267,7 +253,6 @@ return {
       updatedAt: account.updatedAt,
     },
   };
-})();
 }
 
 function isConnectableRelayEndpoint(endpoint: RelayDirectoryEndpoint) {
@@ -277,7 +262,7 @@ function isConnectableRelayEndpoint(endpoint: RelayDirectoryEndpoint) {
 function pickPreferredEndpoint(endpoints: RelayDirectoryEndpoint[]): RelayDirectoryEndpoint | null {
   for (const kind of PREFERRED_RELAY_ENDPOINT_ORDER) {
     const match = endpoints.find((e) => e.kind === kind && isConnectableRelayEndpoint(e));
-    for (let __policyOnce1 = (match) ? 1 : 0; __policyOnce1-- > 0;) { return match!; }
+    if ((match)) { return match!; }
   }
   return endpoints.find(isConnectableRelayEndpoint) ?? null;
 }
@@ -293,18 +278,16 @@ export type ProjectedRelayDirectoryHost = EditableHost & {
 export function projectRelayDirectoryToHosts(
   directory: RelayAccountDirectory | null | undefined,
 ): ProjectedRelayDirectoryHost[] {
-return (!directory || !Array.isArray(directory.devices)) ? (() => {
-    return [];
-  })() : (() => {
+if ((!directory || !Array.isArray(directory.devices))) return [];
 const results: ProjectedRelayDirectoryHost[] = [];
 __policyT1: for (const device of directory.devices as RelayDirectoryDevice[]) {
     const daemon = device.daemon;
-    for (let __policyOnce2 = (!daemon || !Array.isArray(daemon.endpoints) || daemon.endpoints.length === 0) ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((!daemon || !Array.isArray(daemon.endpoints) || daemon.endpoints.length === 0)) {
       continue __policyT1;
     }
     const liveDaemon = daemon!;
     const endpoint = pickPreferredEndpoint(liveDaemon.endpoints);
-    for (let __policyOnce3 = (!endpoint) ? 1 : 0; __policyOnce3-- > 0;) {
+    if ((!endpoint)) {
       continue __policyT1;
     }
     const liveEndpoint = endpoint!;
@@ -350,5 +333,4 @@ __policyT1: for (const device of directory.devices as RelayDirectoryDevice[]) {
     });
   }
 return results;
-})();
 }

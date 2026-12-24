@@ -1,4 +1,3 @@
-// @policy-table
 import type { PendingSessionTransportOpenIntent } from './session-transport-open-helpers';
 
 export type PendingSessionTransportOpenIntentStore = Map<string, PendingSessionTransportOpenIntent>;
@@ -40,16 +39,9 @@ export function isPendingSessionTransportOpenIntentStale(
   staleAfterMs = DEFAULT_PENDING_OPEN_INTENT_STALE_MS,
 ) {
 const intent = store.get(sessionId) || null;
-return (!intent) ? (() => {
-    return false;
-  })() : (() => {
+if ((!intent)) return false;
 const createdAt = Number.isFinite(intent.createdAt) ? intent.createdAt : 0;
-return (createdAt <= 0) ? (() => {
-    return false;
-  })() : (() => {
-return now - createdAt >= staleAfterMs;
-})();
-})();
+return (createdAt <= 0) ? (false) : (now - createdAt >= staleAfterMs);
 }
 
 export function findPendingSessionTransportOpenIntentByRequestId(
@@ -57,7 +49,7 @@ export function findPendingSessionTransportOpenIntentByRequestId(
   openRequestId: string,
 ) {
   for (const intent of store.values()) {
-    for (let __policyOnce1 = (intent.openRequestId === openRequestId) ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((intent.openRequestId === openRequestId)) {
       return intent;
     }
   }

@@ -29,9 +29,7 @@ export const WEBRTC_DATA_CHANNEL_ROLE_TABLE: Readonly<Record<string, WebRtcDataC
 };
 
 export function resolveWebRtcDataChannelRole(label: string | null | undefined): WebRtcDataChannelRoleSpec | null {
-return (!label) ? (() => { return null; })() : (() => {
-return WEBRTC_DATA_CHANNEL_ROLE_TABLE[label] ?? null;
-})();
+return (!label) ? (null) : (WEBRTC_DATA_CHANNEL_ROLE_TABLE[label] ?? null);
 }
 
 export interface ExtractedCandidatePairStat {

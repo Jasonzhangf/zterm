@@ -1,4 +1,3 @@
-// @policy-table
 import type { Host, HostConfigMessage } from '../lib/types';
 
 export type TerminalGeometryIntent = {

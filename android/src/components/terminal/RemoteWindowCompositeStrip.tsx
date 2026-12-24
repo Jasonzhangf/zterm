@@ -1,4 +1,3 @@
-// @policy-table
 import { AmbientButton } from '../ambient';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { styles } from './remote-window-overlay-styles';
@@ -21,10 +20,7 @@ export function RemoteWindowCompositeStrip({
   canvasRefs,
   onFocusWindow,
 }: RemoteWindowCompositeStripProps) {
-return (windowIds.length === 0) ? (() => {
-    return null;
-  })() : (() => {
-return (
+return (windowIds.length === 0) ? (null) : ((
     <div data-testid="remote-window-composite-strip" data-no-drag="true" style={styles.compositeStrip}>
       <div
         data-testid="remote-window-composite-thumbnails"
@@ -62,8 +58,7 @@ return (
         })}
       </div>
     </div>
-  );
-})();
+  ));
 }
 
 export function resolveCompositeStripWindowIds(

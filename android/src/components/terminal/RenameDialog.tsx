@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useRef, useState } from 'react';
 import { AmbientButton, AmbientInput } from '../ambient';
 
@@ -26,27 +25,20 @@ export function RenameDialog({
 const inputRef = useRef<HTMLInputElement | null>(null);
 const [value, setValue] = useState(initialValue);
 useEffect(() => {
-return (!open) ? (() => {
-      return;
-    })() : (() => {
+if ((!open)) return undefined;
 setValue(initialValue);
 const frame = window.requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
     });
 return () => window.cancelAnimationFrame(frame);
-})();
 }, [initialValue, open]);
-return (!open) ? (() => {
-    return null;
-  })() : (() => {
+if ((!open)) return null;
 const submit = () => {
 const next = value.trim();
-return (!next) ? (() => {
-      return;
-    })() : (() => {
+if ((!next)) return undefined;
 onSubmit(next);
-})();
+return undefined;
 };
 return (
     <div
@@ -65,9 +57,7 @@ return (
       }}
       onPointerDown={(event) => {
         event.stopPropagation();
-        ((event.target === event.currentTarget) ? (() => {
-          onCancel();
-        })() : undefined);
+                if ((event.target === event.currentTarget)) onCancel();
       }}
       onClick={(event) => event.stopPropagation()}
     >
@@ -94,14 +84,14 @@ return (
           value={value}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => {
-            ((event.key === 'Enter') ? (() => {
+                        if ((event.key === 'Enter')) {
               event.preventDefault();
               submit();
-            })() : undefined);
-            ((event.key === 'Escape') ? (() => {
+            }
+                        if ((event.key === 'Escape')) {
               event.preventDefault();
               onCancel();
-            })() : undefined);
+            }
           }}
           spellCheck={false}
           autoComplete="off"
@@ -174,5 +164,4 @@ return (
       </div>
     </div>
   );
-})();
 }

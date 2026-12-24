@@ -1,4 +1,3 @@
-// @policy-table
 type ForegroundResumeHandler = () => void;
 
 export interface NativeLifecycleChannel {
@@ -17,12 +16,12 @@ const networkHandlers = new Set<ForegroundResumeHandler>();
 let pendingForegroundResume = false;
 
 function notifyForegroundResume(): void {
-return (handlers.size === 0) ? (() => {
-    pendingForegroundResume = true;
-    return;
-  })() : (() => {
+if ((handlers.size === 0)) {
+pendingForegroundResume = true;
+return;
+}
 handlers.forEach((handler) => handler());
-})();
+return undefined;
 }
 
 function notifyNetworkChange(): void {
@@ -30,19 +29,17 @@ function notifyNetworkChange(): void {
 }
 
 const channel: NativeLifecycleChannel = { notifyForegroundResume, notifyNetworkChange };
-((typeof window !== 'undefined') ? (() => {
-  ((window.ZTermNativeLifecycle && window.ZTermNativeLifecycle !== channel) ? (() => {
-    throw new Error('Native lifecycle channel already has an owner');
-  })() : undefined);
+if ((typeof window !== 'undefined')) {
+    if ((window.ZTermNativeLifecycle && window.ZTermNativeLifecycle !== channel)) throw new Error('Native lifecycle channel already has an owner');
   window.ZTermNativeLifecycle = channel;
-})() : undefined);
+}
 
 export function subscribeNativeForegroundResume(handler: ForegroundResumeHandler): () => void {
   handlers.add(handler);
-  ((pendingForegroundResume) ? (() => {
+    if ((pendingForegroundResume)) {
     pendingForegroundResume = false;
     handler();
-  })() : undefined);
+  }
   return () => handlers.delete(handler);
 }
 

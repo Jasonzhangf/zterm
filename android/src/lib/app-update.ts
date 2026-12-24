@@ -1,4 +1,3 @@
-// @policy-table
 import { isLoopbackEndpointHost, isPrivateLanIpv4EndpointHost, isTailscaleEndpointHost } from '@zterm/shared';
 import { DEFAULT_RELAY_HOST } from './mobile-config';
 
@@ -102,14 +101,12 @@ export const DEFAULT_APP_UPDATE_INSTALL_CONTEXT: AppUpdateInstallContext = {
 };
 
 function toFiniteNumber(value: unknown) {
-return (typeof value === 'number' && Number.isFinite(value)) ? (() => {
-    return Math.floor(value);
-  })() : (typeof value === 'string' && value.trim()) ? (() => {
-    const parsed = Number.parseInt(value, 10);
-    return Number.isFinite(parsed) ? parsed : null;
-  })() : (() => {
+if ((typeof value === 'number' && Number.isFinite(value))) return Math.floor(value);
+if ((typeof value === 'string' && value.trim())) {
+const parsed = Number.parseInt(value, 10);
+return Number.isFinite(parsed) ? parsed : null;
+}
 return null;
-})();
 }
 
 function isValidManifestSource(value: unknown): value is AppUpdateManifestSource {
@@ -129,28 +126,23 @@ return !host
 }
 
 function inferLegacyManifestSource(manifestUrl: string): AppUpdateManifestSource {
-return (!manifestUrl) ? (() => {
-    return 'none' as AppUpdateManifestSource;
-  })() : (() => {
+if ((!manifestUrl)) return 'none' as AppUpdateManifestSource;
 try {
     const parsed = new URL(manifestUrl);
-    for (let __policyOnce1 = (parsed.hostname === DEFAULT_RELAY_HOST) ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((parsed.hostname === DEFAULT_RELAY_HOST)) {
       return 'relay-injected' as AppUpdateManifestSource;
     }
-    for (let __policyOnce2 = (parsed.pathname.endsWith('/updates/latest.json') && isPrivateOrLocalHost(parsed.hostname)) ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((parsed.pathname.endsWith('/updates/latest.json') && isPrivateOrLocalHost(parsed.hostname))) {
       return 'server-connected' as AppUpdateManifestSource;
     }
   } catch {
     return 'user-saved' as AppUpdateManifestSource;
   }
 return 'user-saved' as AppUpdateManifestSource;
-})();
 }
 
 export function normalizeAppUpdatePreferences(input: unknown): AppUpdatePreferences {
-return (!input || typeof input !== 'object') ? (() => {
-    return DEFAULT_APP_UPDATE_PREFERENCES;
-  })() : (() => {
+if ((!input || typeof input !== 'object')) return DEFAULT_APP_UPDATE_PREFERENCES;
 const candidate = input as Partial<AppUpdatePreferences>;
 const manifestUrl = typeof candidate.manifestUrl === 'string' ? candidate.manifestUrl.trim() : '';
 const manifestSource = manifestUrl
@@ -169,11 +161,7 @@ const versionName = typeof rollbackCandidate.versionName === 'string' ? rollback
 const filePath = typeof rollbackCandidate.filePath === 'string' ? rollbackCandidate.filePath.trim() : '';
 const sha256 = typeof rollbackCandidate.sha256 === 'string' ? rollbackCandidate.sha256.trim().toLowerCase() : '';
 const backedUpAt = toFiniteNumber(rollbackCandidate.backedUpAt);
-return (!versionCode || versionCode <= 0 || !versionName || !filePath || !sha256 || !backedUpAt || backedUpAt <= 0) ? (() => {
-          return null;
-        })() : (() => {
-return { versionCode, versionName, filePath, sha256, backedUpAt };
-})();
+return (!versionCode || versionCode <= 0 || !versionName || !filePath || !sha256 || !backedUpAt || backedUpAt <= 0) ? (null) : ({ versionCode, versionName, filePath, sha256, backedUpAt });
 })()
     : null;
 return {
@@ -187,13 +175,10 @@ return {
     lastSeenVersionCode: lastSeenVersionCode && lastSeenVersionCode > 0 ? lastSeenVersionCode : undefined,
     rollbackBackup,
   };
-})();
 }
 
 export function normalizeAppUpdateManifest(input: unknown): AppUpdateManifest | null {
-return (!input || typeof input !== 'object') ? (() => {
-    return null;
-  })() : (() => {
+if ((!input || typeof input !== 'object')) return null;
 const candidate = input as Partial<AppUpdateManifest>;
 const versionCode = toFiniteNumber(candidate.versionCode);
 const versionName = typeof candidate.versionName === 'string' ? candidate.versionName.trim() : '';
@@ -204,10 +189,7 @@ const size = toFiniteNumber(candidate.size) || undefined;
 const notes = Array.isArray(candidate.notes)
     ? candidate.notes.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
     : [];
-return (!versionCode || versionCode <= 0 || !versionName || !apkUrl || !sha256) ? (() => {
-    return null;
-  })() : (() => {
-return {
+return (!versionCode || versionCode <= 0 || !versionName || !apkUrl || !sha256) ? (null) : ({
     versionCode,
     versionName,
     buildNumber,
@@ -218,15 +200,11 @@ return {
   publishedAt: typeof candidate.publishedAt === 'string' ? candidate.publishedAt : undefined,
     channel: typeof candidate.channel === 'string' ? candidate.channel : undefined,
     rollbackToPrevious: normalizeAppUpdateRollbackEntry(candidate.rollbackToPrevious),
-  };
-})();
-})();
+  });
 }
 
 export function normalizeAppUpdateRollbackEntry(input: unknown): AppUpdateRollbackEntry | null {
-return (!input || typeof input !== 'object') ? (() => {
-    return null;
-  })() : (() => {
+if ((!input || typeof input !== 'object')) return null;
 const candidate = input as Partial<AppUpdateRollbackEntry>;
 const versionCode = toFiniteNumber(candidate.versionCode);
 const versionName = typeof candidate.versionName === 'string' ? candidate.versionName.trim() : '';
@@ -235,14 +213,7 @@ const sha256 = typeof candidate.sha256 === 'string' ? candidate.sha256.trim().to
 const sourceVersionCode = toFiniteNumber(candidate.sourceVersionCode);
 const sourceVersionName = typeof candidate.sourceVersionName === 'string' ? candidate.sourceVersionName.trim() : '';
 const size = toFiniteNumber(candidate.size) || undefined;
-return (!versionCode || versionCode <= 0 || !versionName || !apkUrl || !sha256) ? (() => {
-    return null;
-  })() : (!sourceVersionCode || sourceVersionCode <= 0 || !sourceVersionName) ? (() => {
-    return null;
-  })() : (versionCode <= sourceVersionCode) ? (() => {
-    return null;
-  })() : (() => {
-return {
+return (!versionCode || versionCode <= 0 || !versionName || !apkUrl || !sha256) ? (null) : (!sourceVersionCode || sourceVersionCode <= 0 || !sourceVersionName) ? (null) : (versionCode <= sourceVersionCode) ? (null) : ({
     versionCode,
     versionName,
     apkUrl,
@@ -250,9 +221,7 @@ return {
     size,
     sourceVersionCode,
     sourceVersionName,
-  };
-})();
-})();
+  });
 }
 
 export function shouldSuppressUpdatePrompt(
@@ -260,13 +229,5 @@ export function shouldSuppressUpdatePrompt(
   preferences: AppUpdatePreferences,
   options?: { manual?: boolean },
 ) {
-return (options?.manual) ? (() => {
-    return 'none' as const;
-  })() : (preferences.ignoreUntilManualCheck) ? (() => {
-    return 'ignore-until-manual' as const;
-  })() : (preferences.skippedVersionCode === manifest.versionCode) ? (() => {
-    return 'skip-version' as const;
-  })() : (() => {
-return 'none' as const;
-})();
+return (options?.manual) ? ('none' as const) : (preferences.ignoreUntilManualCheck) ? ('ignore-until-manual' as const) : (preferences.skippedVersionCode === manifest.versionCode) ? ('skip-version' as const) : ('none' as const);
 }

@@ -1,4 +1,3 @@
-// @policy-table
 import { canSessionSyncBufferOverTransport } from '@zterm/shared';
 import {
   applyBufferSyncToSessionBuffer,
@@ -94,22 +93,13 @@ function readBufferRuntimeSocket(
   options: BufferRuntimeTransportAccessors,
   sessionId: string,
 ) {
-return (options.daemonConnection) ? (() => {
+if ((options.daemonConnection)) {
 const resource = options.daemonConnection.readSessionResource(sessionId);
-return (resource.channel && resource.channel.state !== 'open') ? (() => {
-      return null;
-    })() : (() => {
-return resource.socket || null;
-})();
-})() : (() => {
+return (resource.channel && resource.channel.state !== 'open') ? (null) : (resource.socket || null);
+}
 const resource = options.readSessionTransportResource?.(sessionId);
 const channelState = resource?.channel?.state;
-return (channelState && channelState !== 'open' && channelState !== 'opening') ? (() => {
-    return null;
-  })() : (() => {
-return resource?.socket || options.readSessionTransportSocket(sessionId);
-})();
-})();
+return (channelState && channelState !== 'open' && channelState !== 'opening') ? (null) : (resource?.socket || options.readSessionTransportSocket(sessionId));
 }
 
 const SESSION_SYNC_REQUEST_DEBOUNCE_MS = 33;
@@ -164,9 +154,7 @@ export function handleBufferHeadRuntime(options: {
 }) {
 const session = options.refs.stateRef.current.sessions.find((item) => item.id === options.sessionId) || null;
 const ws = readBufferRuntimeSocket(options, options.sessionId);
-return (!canSessionSyncBufferOverTransport(session) || !ws || ws.readyState !== WebSocket.OPEN) ? (() => {
-    return;
-  })() : (() => {
+if ((!canSessionSyncBufferOverTransport(session) || !ws || ws.readyState !== WebSocket.OPEN)) return undefined;
 const incomingHead: SessionBufferHeadState = {
     revision: options.latestRevision,
     latestEndIndex: options.latestEndIndex,
@@ -182,20 +170,20 @@ options.refs.lastHeadRequestAtRef.current.set(options.sessionId, Date.now());
 const activeTransport = options.isSessionTransportActive(options.sessionId);
 const shouldAcceptLiveBuffer = activeTransport
     || Boolean(options.shouldAcceptSessionLiveBuffer?.(options.sessionId));
-return (!shouldAcceptLiveBuffer) ? (() => {
-    options.refs.sessionHeadStoreRef.current.setLiveHead(options.sessionId, incomingHead, {
-      publishRenderer: false,
-    });
-    options.runtimeDebug('session.buffer.head.inactive-drop', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      latestRevision: options.latestRevision,
-      latestEndIndex: options.latestEndIndex,
-      availableStartIndex: options.availableStartIndex ?? null,
-      availableEndIndex: options.availableEndIndex ?? null,
-    });
-    return;
-  })() : (() => {
+if ((!shouldAcceptLiveBuffer)) {
+options.refs.sessionHeadStoreRef.current.setLiveHead(options.sessionId, incomingHead, {
+  publishRenderer: false,
+});
+options.runtimeDebug('session.buffer.head.inactive-drop', {
+  sessionId: options.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  latestRevision: options.latestRevision,
+  latestEndIndex: options.latestEndIndex,
+  availableStartIndex: options.availableStartIndex ?? null,
+  availableEndIndex: options.availableEndIndex ?? null,
+});
+return;
+}
 const normalizedCursor = normalizeTerminalCursorState(options.cursor);
 const localBuffer = options.readSessionBufferSnapshot(options.sessionId);
 const normalizedCursorKeysApp = typeof options.cursorKeysApp === 'boolean'
@@ -207,21 +195,21 @@ const cursorChanged = (
     || (localBuffer.cursor?.visible ?? null) !== (normalizedCursor?.visible ?? null)
   );
 const cursorKeysAppChanged = localBuffer.cursorKeysApp !== normalizedCursorKeysApp;
-((cursorChanged || cursorKeysAppChanged) ? (() => {
-    const nextBuffer = {
-      ...localBuffer,
-      cursorKeysApp: normalizedCursorKeysApp,
-      cursor: normalizedCursor,
-    };
-    ((options.commitSessionBufferUpdate(options.sessionId, nextBuffer)) ? (() => {
-      options.runtimeDebug('session.buffer.head.cursor-metadata-applied-no-body-render', {
-        sessionId: options.sessionId,
-        activeSessionId: options.refs.stateRef.current.activeSessionId,
-        latestRevision: options.latestRevision,
-        latestEndIndex: options.latestEndIndex,
-      });
-    })() : undefined);
-  })() : undefined);
+if ((cursorChanged || cursorKeysAppChanged)) {
+  const nextBuffer = {
+    ...localBuffer,
+    cursorKeysApp: normalizedCursorKeysApp,
+    cursor: normalizedCursor,
+  };
+    if ((options.commitSessionBufferUpdate(options.sessionId, nextBuffer))) {
+    options.runtimeDebug('session.buffer.head.cursor-metadata-applied-no-body-render', {
+      sessionId: options.sessionId,
+      activeSessionId: options.refs.stateRef.current.activeSessionId,
+      latestRevision: options.latestRevision,
+      latestEndIndex: options.latestEndIndex,
+    });
+  }
+}
 options.refs.sessionHeadStoreRef.current.setLiveHead(options.sessionId, incomingHead);
 const liveHead = options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId);
 const plannerBuffer = cursorChanged
@@ -236,49 +224,46 @@ const localEndIndex = Math.max(0, Math.floor(plannerBuffer.endIndex || 0));
 const localWindowInvalid = hasImpossibleLocalWindow(liveHead, plannerBuffer);
 const revisionResetDetected = options.latestRevision < localRevision;
 const priorRevisionResetExpectation = options.refs.sessionRevisionResetRef.current.get(options.sessionId) || null;
-((revisionResetDetected) ? (() => {
-    options.refs.sessionRevisionResetRef.current.set(options.sessionId, {
-      revision: options.latestRevision,
-      latestEndIndex: options.latestEndIndex,
-      seenAt: Date.now(),
-    });
-    ((!priorRevisionResetExpectation) ? (() => {
-      const resetFrameResource = resetBufferSyncFrameAssemblyEpoch(
-        options.refs.bufferFrameAssemblyRef.current.get(options.sessionId) || null,
-      );
-      ((resetFrameResource) ? (() => {
-        options.refs.bufferFrameAssemblyRef.current.set(options.sessionId, resetFrameResource);
-      })() : undefined);
-    })() : undefined);
-    options.runtimeDebug('session.buffer.revision-reset.detected', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      latestRevision: options.latestRevision,
-      latestEndIndex: options.latestEndIndex,
-      localRevision,
-      localEndIndex,
-      frameRepairEpochReset: !priorRevisionResetExpectation,
-    });
-  })() : (() => {
-    options.refs.sessionRevisionResetRef.current.delete(options.sessionId);
-  })());
+if ((revisionResetDetected)) {
+  options.refs.sessionRevisionResetRef.current.set(options.sessionId, {
+    revision: options.latestRevision,
+    latestEndIndex: options.latestEndIndex,
+    seenAt: Date.now(),
+  });
+    if ((!priorRevisionResetExpectation)) {
+    const resetFrameResource = resetBufferSyncFrameAssemblyEpoch(
+      options.refs.bufferFrameAssemblyRef.current.get(options.sessionId) || null,
+    );
+        if ((resetFrameResource)) options.refs.bufferFrameAssemblyRef.current.set(options.sessionId, resetFrameResource);
+  }
+  options.runtimeDebug('session.buffer.revision-reset.detected', {
+    sessionId: options.sessionId,
+    activeSessionId: options.refs.stateRef.current.activeSessionId,
+    latestRevision: options.latestRevision,
+    latestEndIndex: options.latestEndIndex,
+    localRevision,
+    localEndIndex,
+    frameRepairEpochReset: !priorRevisionResetExpectation,
+  });
+}
+else options.refs.sessionRevisionResetRef.current.delete(options.sessionId);
 const currentFrameResource = options.refs.bufferFrameAssemblyRef.current.get(options.sessionId) || null;
 const expiredFrame = expireBufferSyncFrameAssembly(
     currentFrameResource?.pending || null,
     incomingHead.seenAt,
   );
-((expiredFrame?.kind === 'rejected') ? (() => {
-    projectRejectedBufferFrameRuntime({
-      sessionId: options.sessionId,
-      rejection: expiredFrame,
-      currentResource: currentFrameResource,
-      frameAssemblyStore: options.refs.bufferFrameAssemblyRef.current,
-      tailRefreshStore: options.refs.tailRefreshStoreRef.current,
-      liveHead,
-      requestSessionBufferSync: options.requestSessionBufferSync,
-      runtimeDebug: options.runtimeDebug,
-    });
-  })() : undefined);
+if ((expiredFrame?.kind === 'rejected')) {
+  projectRejectedBufferFrameRuntime({
+    sessionId: options.sessionId,
+    rejection: expiredFrame,
+    currentResource: currentFrameResource,
+    frameAssemblyStore: options.refs.bufferFrameAssemblyRef.current,
+    tailRefreshStore: options.refs.tailRefreshStoreRef.current,
+    liveHead,
+    requestSessionBufferSync: options.requestSessionBufferSync,
+    runtimeDebug: options.runtimeDebug,
+  });
+}
 expirePendingBodyFirstFrameRuntime({
     sessionId: options.sessionId,
     frameAssemblyStore: options.refs.bufferFrameAssemblyRef.current,
@@ -315,20 +300,20 @@ const demandHead: SessionDaemonHeadView = {
     daemonHeadRevision: options.latestRevision,
     daemonHeadEndIndex: options.latestEndIndex,
   };
-((localWindowInvalid && liveHead) ? (() => {
-    options.runtimeDebug('session.buffer.window.invalid', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      latestRevision: options.latestRevision,
-      latestEndIndex: options.latestEndIndex,
-      availableStartIndex: liveHead.availableStartIndex ?? null,
-      availableEndIndex: liveHead.availableEndIndex ?? null,
-      localStartIndex: plannerBuffer.startIndex,
-      localEndIndex: plannerBuffer.endIndex,
-      localBufferHeadStartIndex: plannerBuffer.bufferHeadStartIndex,
-      localBufferTailEndIndex: plannerBuffer.bufferTailEndIndex,
-    });
-  })() : undefined);
+if ((localWindowInvalid && liveHead)) {
+  options.runtimeDebug('session.buffer.window.invalid', {
+    sessionId: options.sessionId,
+    activeSessionId: options.refs.stateRef.current.activeSessionId,
+    latestRevision: options.latestRevision,
+    latestEndIndex: options.latestEndIndex,
+    availableStartIndex: liveHead.availableStartIndex ?? null,
+    availableEndIndex: liveHead.availableEndIndex ?? null,
+    localStartIndex: plannerBuffer.startIndex,
+    localEndIndex: plannerBuffer.endIndex,
+    localBufferHeadStartIndex: plannerBuffer.bufferHeadStartIndex,
+    localBufferTailEndIndex: plannerBuffer.bufferTailEndIndex,
+  });
+}
 const isActiveSession = options.refs.stateRef.current.activeSessionId === options.sessionId;
 const isLiveSession = Boolean(
     Array.isArray(options.refs.stateRef.current.liveSessionIds)
@@ -350,82 +335,83 @@ const pullPlan = BUFFER_HEAD_PULL_PLAN_CHIPS.run(BUFFER_HEAD_PULL_POLICY_TABLE, 
     localWindowInvalid,
     pendingResumeTailRefresh,
   });
-return (pullPlan.action === 'passive-unchanged-skip') ? (() => {
-    options.runtimeDebug('session.buffer.head.no-visible-range-passive-unchanged-skip', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      latestRevision: options.latestRevision,
-      latestEndIndex: options.latestEndIndex,
-      localRevision,
-      localEndIndex,
-    });
-    return;
-  })() : (pullPlan.action === 'passive-bootstrap' || pullPlan.action === 'active-bootstrap') ? (() => {
-    const isPassive = pullPlan.action === 'passive-bootstrap';
-    options.runtimeDebug(
-      isPassive
-        ? 'session.buffer.head.no-visible-range-passive-tail-bootstrap'
-        : 'session.buffer.head.no-visible-range-active-tail-bootstrap',
-      {
-        sessionId: options.sessionId,
-        activeSessionId: options.refs.stateRef.current.activeSessionId,
-        isLiveSession,
-        isPassiveLiveSession: pullPlan.isPassiveLiveSession,
-        latestRevision: options.latestRevision,
-        latestEndIndex: options.latestEndIndex,
-        localRevision,
-        localStartIndex: plannerBuffer.startIndex,
-        localEndIndex: plannerBuffer.endIndex,
-        requestStartIndex: pullPlan.requestStartIndex,
-        requestEndIndex: pullPlan.requestEndIndex,
-        viewportRows: pullPlan.viewportRows,
-        bootstrapRows: pullPlan.bootstrapRows,
-      },
-    );
-    options.requestSessionBufferSync(options.sessionId, {
-      reason: isPassive
-        ? 'buffer-head-no-visible-range-passive-bootstrap'
-        : 'buffer-head-no-visible-range-active-bootstrap',
-      purpose: 'tail-refresh',
-      headOverride: demandHead,
-      liveHead,
-      requestWindowOverride: {
-        requestStartIndex: pullPlan.requestStartIndex,
-        requestEndIndex: pullPlan.requestEndIndex,
-      },
-    });
-    return;
-  })() : (pullPlan.action === 'no-visible-skip') ? (() => {
-    options.runtimeDebug('session.buffer.head.no-visible-range-skip-body-pull', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      latestRevision: options.latestRevision,
-      latestEndIndex: options.latestEndIndex,
-      localRevision,
-      localStartIndex: plannerBuffer.startIndex,
-      localEndIndex: plannerBuffer.endIndex,
-    });
-    return;
-  })() : (pullPlan.action === 'tail-refresh') ? (() => {
-    options.requestSessionBufferSync(options.sessionId, {
-      reason: pullPlan.tailRefreshReason,
-      purpose: 'tail-refresh',
-      headOverride: demandHead,
-      liveHead,
-      invalidLocalWindow: localWindowInvalid,
-    });
-    return;
-  })() : (() => {
-((pullPlan.action === 'reading-repair') ? (() => {
-    options.requestSessionBufferSync(options.sessionId, {
-      reason: 'buffer-head-visible-range-repair',
-      purpose: 'reading-repair',
-      headOverride: demandHead,
-    });
-  })() : undefined);
-})();
-})();
-})();
+if ((pullPlan.action === 'passive-unchanged-skip')) {
+options.runtimeDebug('session.buffer.head.no-visible-range-passive-unchanged-skip', {
+  sessionId: options.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  latestRevision: options.latestRevision,
+  latestEndIndex: options.latestEndIndex,
+  localRevision,
+  localEndIndex,
+});
+return;
+}
+if ((pullPlan.action === 'passive-bootstrap' || pullPlan.action === 'active-bootstrap')) {
+const isPassive = pullPlan.action === 'passive-bootstrap';
+options.runtimeDebug(
+  isPassive
+    ? 'session.buffer.head.no-visible-range-passive-tail-bootstrap'
+    : 'session.buffer.head.no-visible-range-active-tail-bootstrap',
+  {
+    sessionId: options.sessionId,
+    activeSessionId: options.refs.stateRef.current.activeSessionId,
+    isLiveSession,
+    isPassiveLiveSession: pullPlan.isPassiveLiveSession,
+    latestRevision: options.latestRevision,
+    latestEndIndex: options.latestEndIndex,
+    localRevision,
+    localStartIndex: plannerBuffer.startIndex,
+    localEndIndex: plannerBuffer.endIndex,
+    requestStartIndex: pullPlan.requestStartIndex,
+    requestEndIndex: pullPlan.requestEndIndex,
+    viewportRows: pullPlan.viewportRows,
+    bootstrapRows: pullPlan.bootstrapRows,
+  },
+);
+options.requestSessionBufferSync(options.sessionId, {
+  reason: isPassive
+    ? 'buffer-head-no-visible-range-passive-bootstrap'
+    : 'buffer-head-no-visible-range-active-bootstrap',
+  purpose: 'tail-refresh',
+  headOverride: demandHead,
+  liveHead,
+  requestWindowOverride: {
+    requestStartIndex: pullPlan.requestStartIndex,
+    requestEndIndex: pullPlan.requestEndIndex,
+  },
+});
+return;
+}
+if ((pullPlan.action === 'no-visible-skip')) {
+options.runtimeDebug('session.buffer.head.no-visible-range-skip-body-pull', {
+  sessionId: options.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  latestRevision: options.latestRevision,
+  latestEndIndex: options.latestEndIndex,
+  localRevision,
+  localStartIndex: plannerBuffer.startIndex,
+  localEndIndex: plannerBuffer.endIndex,
+});
+return;
+}
+if ((pullPlan.action === 'tail-refresh')) {
+options.requestSessionBufferSync(options.sessionId, {
+  reason: pullPlan.tailRefreshReason,
+  purpose: 'tail-refresh',
+  headOverride: demandHead,
+  liveHead,
+  invalidLocalWindow: localWindowInvalid,
+});
+return;
+}
+if ((pullPlan.action === 'reading-repair')) {
+  options.requestSessionBufferSync(options.sessionId, {
+    reason: 'buffer-head-visible-range-repair',
+    purpose: 'reading-repair',
+    headOverride: demandHead,
+  });
+}
+return undefined;
 }
 
 export function requestSessionBufferSyncRuntime(options: {
@@ -477,28 +463,24 @@ export function requestSessionBufferSyncRuntime(options: {
 const session = options.refs.stateRef.current.sessions.find((item) => item.id === options.sessionId) || null;
 const activeWs = readBufferRuntimeSocket(options, options.sessionId);
 const requestedWs = options.requestOptions?.ws || null;
-return (requestedWs && activeWs && activeWs !== requestedWs) ? (() => {
-    return false;
-  })() : (() => {
+if ((requestedWs && activeWs && activeWs !== requestedWs)) return false;
 const targetWs = requestedWs || activeWs;
-return (!session || !targetWs || targetWs.readyState !== WebSocket.OPEN) ? (() => {
-    return false;
-  })() : (() => {
+if ((!session || !targetWs || targetWs.readyState !== WebSocket.OPEN)) return false;
 const localBuffer = options.readSessionBufferSnapshot(options.sessionId);
 const visibleRange = options.refs.sessionVisibleRangeRef.current.get(options.sessionId);
 const requestPurpose = options.requestOptions?.purpose || 'tail-refresh';
 const liveHead = options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId);
 const explicitWindowOverride = options.requestOptions?.requestWindowOverride || null;
 const explicitMissingRangesOverride = options.requestOptions?.requestMissingRangesOverride || null;
-return (!visibleRange && !explicitWindowOverride && !explicitMissingRangesOverride) ? (() => {
-    options.runtimeDebug('session.buffer.request.no-visible-range-skip', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      reason: options.requestOptions?.reason || null,
-      purpose: requestPurpose,
-    });
-    return false;
-  })() : (() => {
+if ((!visibleRange && !explicitWindowOverride && !explicitMissingRangesOverride)) {
+options.runtimeDebug('session.buffer.request.no-visible-range-skip', {
+  sessionId: options.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  reason: options.requestOptions?.reason || null,
+  purpose: requestPurpose,
+});
+return false;
+}
 const effectiveHead: SessionDaemonHeadView = options.requestOptions?.headOverride
     ? options.requestOptions.headOverride
     : liveHead
@@ -551,18 +533,20 @@ const suppression = BUFFER_PULL_SUPPRESSION_GATE_CHIPS.run(BUFFER_PULL_SUPPRESSI
     invalidLocalWindow: Boolean(options.requestOptions?.invalidLocalWindow),
     sameEndRefreshMode,
   });
-((suppression.expireStalePull && inFlightPull) ? (() => {
-    options.runtimeDebug('session.buffer.pull.stale-expire', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      reason: options.requestOptions?.reason || null,
-      purpose: requestPurpose,
-      pullAgeMs: suppression.pullAgeMs,
-      thresholdMs: cadence.pullRequestStaleMs,
-      stalePull: inFlightPull,
-    });
-    options.clearSessionPullState(options.sessionId, requestPurpose);
-  })() : (() => { ((suppression.supersedeInFlightPull && inFlightPull) ? (() => {
+if ((suppression.expireStalePull && inFlightPull)) {
+  options.runtimeDebug('session.buffer.pull.stale-expire', {
+    sessionId: options.sessionId,
+    activeSessionId: options.refs.stateRef.current.activeSessionId,
+    reason: options.requestOptions?.reason || null,
+    purpose: requestPurpose,
+    pullAgeMs: suppression.pullAgeMs,
+    thresholdMs: cadence.pullRequestStaleMs,
+    stalePull: inFlightPull,
+  });
+  options.clearSessionPullState(options.sessionId, requestPurpose);
+}
+else {
+    if ((suppression.supersedeInFlightPull && inFlightPull)) {
     options.runtimeDebug('session.buffer.pull.superseded', {
       sessionId: options.sessionId,
       activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -576,26 +560,25 @@ const suppression = BUFFER_PULL_SUPPRESSION_GATE_CHIPS.run(BUFFER_PULL_SUPPRESSI
       },
     });
     options.clearSessionPullState(options.sessionId, requestPurpose);
-  })() : undefined); })());
-((suppression.logSkipCoveredWindow) ? (() => {
-    options.runtimeDebug('session.buffer.request.skip-covered-window', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      reason: options.requestOptions?.reason || null,
-      purpose: requestPurpose,
-      requestStartIndex: suppression.payloadRequestStart,
-      requestEndIndex: suppression.payloadRequestEnd,
-      localStartIndex: suppression.payloadLocalStart,
-      localEndIndex: suppression.payloadLocalEnd,
-      knownRevision: suppression.payloadKnownRevision,
-      targetHeadRevision: suppression.payloadHeadRevision,
-      windowEmpty: suppression.payloadWindowEmpty,
-      windowCoveredByLocal: suppression.payloadWindowCoveredByLocal,
-    });
-  })() : undefined);
-return (!suppression.shouldDispatch) ? (() => {
-    return false;
-  })() : (() => {
+  }
+}
+if ((suppression.logSkipCoveredWindow)) {
+  options.runtimeDebug('session.buffer.request.skip-covered-window', {
+    sessionId: options.sessionId,
+    activeSessionId: options.refs.stateRef.current.activeSessionId,
+    reason: options.requestOptions?.reason || null,
+    purpose: requestPurpose,
+    requestStartIndex: suppression.payloadRequestStart,
+    requestEndIndex: suppression.payloadRequestEnd,
+    localStartIndex: suppression.payloadLocalStart,
+    localEndIndex: suppression.payloadLocalEnd,
+    knownRevision: suppression.payloadKnownRevision,
+    targetHeadRevision: suppression.payloadHeadRevision,
+    windowEmpty: suppression.payloadWindowEmpty,
+    windowCoveredByLocal: suppression.payloadWindowCoveredByLocal,
+  });
+}
+if ((!suppression.shouldDispatch)) return false;
 const now = Date.now();
 const previousSyncRequest = options.refs.tailRefreshStoreRef.current.readSyncRequest(options.sessionId, requestPurpose);
 const targetHeadRevision = suppression.payloadHeadRevision;
@@ -642,26 +625,26 @@ const isSemanticDuplicateWithinDebounce = Boolean(
     && previousSyncRequest.localEndIndex === requestLocalEndIndex
     && previousSyncRequest.repairSignature === repairSignature
   );
-return (isSemanticDuplicateWithinDebounce) ? (() => {
-    options.runtimeDebug('session.buffer.request.debounced', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      reason: options.requestOptions?.reason || null,
-      purpose: requestPurpose,
-      debounceThresholdMs: SESSION_SYNC_REQUEST_DEBOUNCE_MS,
-      previous: previousSyncRequest,
-      next: {
-        targetHeadRevision,
-        requestStartIndex: requestTargetStartIndex,
-        requestEndIndex: requestTargetEndIndex,
-        requestKnownRevision,
-        requestLocalStartIndex,
-        requestLocalEndIndex,
-        repairSignature,
-      },
-    });
-    return false;
-  })() : (() => {
+if ((isSemanticDuplicateWithinDebounce)) {
+options.runtimeDebug('session.buffer.request.debounced', {
+  sessionId: options.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  reason: options.requestOptions?.reason || null,
+  purpose: requestPurpose,
+  debounceThresholdMs: SESSION_SYNC_REQUEST_DEBOUNCE_MS,
+  previous: previousSyncRequest,
+  next: {
+    targetHeadRevision,
+    requestStartIndex: requestTargetStartIndex,
+    requestEndIndex: requestTargetEndIndex,
+    requestKnownRevision,
+    requestLocalStartIndex,
+    requestLocalEndIndex,
+    repairSignature,
+  },
+});
+return false;
+}
 options.runtimeDebug('session.buffer.request', {
     sessionId: options.sessionId,
     activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -696,11 +679,6 @@ options.sendSocketPayload(options.sessionId, targetWs, JSON.stringify({
     repairSignature,
   });
 return true;
-})();
-})();
-})();
-})();
-})();
 }
 
 export function requestSessionBufferHeadRuntime(options: {
@@ -721,32 +699,21 @@ export function requestSessionBufferHeadRuntime(options: {
   resolveTerminalRefreshCadence: () => { headTickMs: number };
 }) {
 const activeWs = readBufferRuntimeSocket(options, options.sessionId) || null;
-return (options.ws && activeWs && activeWs !== options.ws) ? (() => {
-    return false;
-  })() : (() => {
+if ((options.ws && activeWs && activeWs !== options.ws)) return false;
 const targetWs = options.ws || activeWs;
 const session = options.refs.stateRef.current.sessions.find((item) => item.id === options.sessionId) || null;
-return (!canSessionSyncBufferOverTransport(session) || !targetWs || targetWs.readyState !== WebSocket.OPEN) ? (() => {
-    return false;
-  })() : (() => {
+if ((!canSessionSyncBufferOverTransport(session) || !targetWs || targetWs.readyState !== WebSocket.OPEN)) return false;
 const cadence = options.resolveTerminalRefreshCadence();
 const now = Date.now();
 const lastRequestedAt = options.refs.lastHeadRequestAtRef.current.get(options.sessionId) || 0;
-return (!options.force && now - lastRequestedAt < cadence.headTickMs) ? (() => {
-    return false;
-  })() : (() => {
+if ((!options.force && now - lastRequestedAt < cadence.headTickMs)) return false;
 options.refs.lastHeadRequestAtRef.current.set(options.sessionId, now);
-((options.trackProbe !== false) ? (() => {
-    options.refs.reconnectStore?.markStaleTransportProbeIfAbsent(options.sessionId, now);
-  })() : undefined);
+if ((options.trackProbe !== false)) options.refs.reconnectStore?.markStaleTransportProbeIfAbsent(options.sessionId, now);
 options.refs.sessionDebugMetricsStoreRef.current.recordRefreshRequest(options.sessionId);
 options.sendSocketPayload(options.sessionId, targetWs, JSON.stringify({
     type: 'buffer-head-request',
   } satisfies ClientMessage));
 return true;
-})();
-})();
-})();
 }
 
 interface ApplyIncomingBufferSyncRuntimeOptions {
@@ -780,31 +747,27 @@ type ApplyResolvedBufferSyncPayloadRuntimeOptions = Omit<
 
 export function applyIncomingBufferSyncRuntime(options: ApplyIncomingBufferSyncRuntimeOptions) {
 const session = options.refs.stateRef.current.sessions.find((item) => item.id === options.sessionId) || null;
-return (!session) ? (() => {
-    return;
-  })() : (() => {
+if ((!session)) return undefined;
 const localBuffer = options.readSessionBufferSnapshot(options.sessionId);
 const activeTransport = options.isSessionTransportActive(options.sessionId);
 const shouldAcceptLiveBuffer = activeTransport
     || Boolean(options.shouldAcceptSessionLiveBuffer?.(options.sessionId));
-return (!shouldAcceptLiveBuffer) ? (() => {
-    options.refs.tailRefreshStoreRef.current.clearPendingTailRefreshMarks(options.sessionId);
-    const retainedFrameResource = clearPendingBufferSyncFrameAssembly(
-      options.refs.bufferFrameAssemblyRef.current.get(options.sessionId) || null,
-    );
-    ((retainedFrameResource) ? (() => {
-      options.refs.bufferFrameAssemblyRef.current.set(options.sessionId, retainedFrameResource);
-    })() : undefined);
-    options.runtimeDebug('session.buffer.sync.inactive-drop', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      incoming: options.summarizeBufferPayload(options.payload),
-      localRevision: localBuffer.revision,
-      localStartIndex: localBuffer.startIndex,
-      localEndIndex: localBuffer.endIndex,
-    });
-    return;
-  })() : (() => {
+if ((!shouldAcceptLiveBuffer)) {
+options.refs.tailRefreshStoreRef.current.clearPendingTailRefreshMarks(options.sessionId);
+const retainedFrameResource = clearPendingBufferSyncFrameAssembly(
+  options.refs.bufferFrameAssemblyRef.current.get(options.sessionId) || null,
+);
+if ((retainedFrameResource)) options.refs.bufferFrameAssemblyRef.current.set(options.sessionId, retainedFrameResource);
+options.runtimeDebug('session.buffer.sync.inactive-drop', {
+  sessionId: options.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  incoming: options.summarizeBufferPayload(options.payload),
+  localRevision: localBuffer.revision,
+  localStartIndex: localBuffer.startIndex,
+  localEndIndex: localBuffer.endIndex,
+});
+return;
+}
 const frameAssemblyStore = options.refs.bufferFrameAssemblyRef.current;
 const pendingResumeTailRefresh = options.refs.tailRefreshStoreRef.current.hasPendingResumeTailRefresh(options.sessionId);
 const currentFrameResource = frameAssemblyStore.get(options.sessionId) || null;
@@ -829,49 +792,50 @@ const frameAssembly = assembleBufferSyncFrameChunk(
     options.payload,
     Date.now(),
   );
-return (frameAssembly.kind === 'pending') ? (() => {
-    const retainedError = currentFrameResource?.error || null;
-    const errorSuperseded = retainedError !== null && (
-      frameAssembly.supersededFrameKey !== undefined
-      || retainedError.revision === null
-      || retainedError.revision < frameAssembly.state.revision
-    );
-    frameAssemblyStore.set(options.sessionId, {
-      pending: isBodyFirstFrameContinuation
-        ? currentFrameResource?.pending ?? null
-        : frameAssembly.state,
-      ...(isBodyFirstFrameContinuation ? { pendingBodyFirstFrame: frameAssembly.state } : {}),
-      error: errorSuperseded ? null : retainedError,
-      repairDispatchedRevisions: currentFrameResource?.repairDispatchedRevisions ?? [],
-    });
-    options.runtimeDebug('session.buffer.frame.pending', {
-      sessionId: options.sessionId,
-      frameKey: frameAssembly.state.frameKey,
-      revision: frameAssembly.state.revision,
-      receivedChunkCount: frameAssembly.state.chunks.size,
-      frameChunkCount: frameAssembly.state.frameChunkCount,
-      supersededFrameKey: frameAssembly.supersededFrameKey ?? null,
-    });
-    return;
-  })() : (frameAssembly.kind === 'rejected') ? (() => {
-return (isBodyFirstFrameContinuation) ? (() => {
-return (frameAssembly.error === 'frame-assembly-expired' && currentFrameResource) ? (() => {
-        const { pendingBodyFirstFrame: _stagedBodyFirstFrame, ...retainedResource } = currentFrameResource;
-        frameAssemblyStore.set(options.sessionId, retainedResource);
-        projectRejectedBufferFrameRuntime({
-          sessionId: options.sessionId,
-          rejection: frameAssembly,
-          currentResource: retainedResource,
-          frameAssemblyStore,
-          tailRefreshStore: options.refs.tailRefreshStoreRef.current,
-          liveHead: options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId),
-          requestSessionBufferSync: options.requestSessionBufferSync,
-          runtimeDebug: options.runtimeDebug,
-          incomingSummary: options.summarizeBufferPayload(options.payload),
-          preservePending: true,
-        });
-        return;
-      })() : (() => {
+if ((frameAssembly.kind === 'pending')) {
+const retainedError = currentFrameResource?.error || null;
+const errorSuperseded = retainedError !== null && (
+  frameAssembly.supersededFrameKey !== undefined
+  || retainedError.revision === null
+  || retainedError.revision < frameAssembly.state.revision
+);
+frameAssemblyStore.set(options.sessionId, {
+  pending: isBodyFirstFrameContinuation
+    ? currentFrameResource?.pending ?? null
+    : frameAssembly.state,
+  ...(isBodyFirstFrameContinuation ? { pendingBodyFirstFrame: frameAssembly.state } : {}),
+  error: errorSuperseded ? null : retainedError,
+  repairDispatchedRevisions: currentFrameResource?.repairDispatchedRevisions ?? [],
+});
+options.runtimeDebug('session.buffer.frame.pending', {
+  sessionId: options.sessionId,
+  frameKey: frameAssembly.state.frameKey,
+  revision: frameAssembly.state.revision,
+  receivedChunkCount: frameAssembly.state.chunks.size,
+  frameChunkCount: frameAssembly.state.frameChunkCount,
+  supersededFrameKey: frameAssembly.supersededFrameKey ?? null,
+});
+return;
+}
+if ((frameAssembly.kind === 'rejected')) {
+if ((isBodyFirstFrameContinuation)) {
+if ((frameAssembly.error === 'frame-assembly-expired' && currentFrameResource)) {
+const { pendingBodyFirstFrame: _stagedBodyFirstFrame, ...retainedResource } = currentFrameResource;
+frameAssemblyStore.set(options.sessionId, retainedResource);
+projectRejectedBufferFrameRuntime({
+  sessionId: options.sessionId,
+  rejection: frameAssembly,
+  currentResource: retainedResource,
+  frameAssemblyStore,
+  tailRefreshStore: options.refs.tailRefreshStoreRef.current,
+  liveHead: options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId),
+  requestSessionBufferSync: options.requestSessionBufferSync,
+  runtimeDebug: options.runtimeDebug,
+  incomingSummary: options.summarizeBufferPayload(options.payload),
+  preservePending: true,
+});
+return;
+}
 options.runtimeDebug('session.buffer.frame.body-first-candidate-rejected', {
         sessionId: options.sessionId,
         error: frameAssembly.error,
@@ -879,8 +843,7 @@ options.runtimeDebug('session.buffer.frame.body-first-candidate-rejected', {
         retainedPendingRevision: currentFrameResource?.pending?.revision ?? null,
       });
 return;
-})();
-})() : (() => {
+}
 projectRejectedBufferFrameRuntime({
       sessionId: options.sessionId,
       rejection: frameAssembly,
@@ -893,17 +856,16 @@ projectRejectedBufferFrameRuntime({
       incomingSummary: options.summarizeBufferPayload(options.payload),
     });
 return;
-})();
-})() : (() => {
-((frameAssembly.kind === 'complete') ? (() => {
-    options.runtimeDebug('session.buffer.frame.complete', {
-      sessionId: options.sessionId,
-      revision: frameAssembly.payload.revision,
-      frameStartIndex: frameAssembly.payload.startIndex,
-      frameEndIndex: frameAssembly.payload.endIndex,
-      lineCount: frameAssembly.payload.lines.length,
-    });
-  })() : undefined);
+}
+if ((frameAssembly.kind === 'complete')) {
+  options.runtimeDebug('session.buffer.frame.complete', {
+    sessionId: options.sessionId,
+    revision: frameAssembly.payload.revision,
+    frameStartIndex: frameAssembly.payload.startIndex,
+    frameEndIndex: frameAssembly.payload.endIndex,
+    lineCount: frameAssembly.payload.lines.length,
+  });
+}
 const bodyFirstGenerationReset = pendingResumeTailRefresh
     && isAuthoritativeFullTailPayload({
       payload: frameAssembly.payload,
@@ -916,16 +878,14 @@ const accepted = applyResolvedBufferSyncPayloadRuntime({
     ...options,
     payload: frameAssembly.payload,
   });
-((accepted) ? (() => {
-    settleBufferFrameResourceAfterResolvedPayload({
-      sessionId: options.sessionId,
-      currentResource: resolvedFrameResource,
-      frameAssemblyStore,
-    });
-  })() : undefined);
-})();
-})();
-})();
+if ((accepted)) {
+  settleBufferFrameResourceAfterResolvedPayload({
+    sessionId: options.sessionId,
+    currentResource: resolvedFrameResource,
+    frameAssemblyStore,
+  });
+}
+return undefined;
 }
 
 function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncPayloadRuntimeOptions) {
@@ -994,119 +954,122 @@ const epochGate = BUFFER_SYNC_EPOCH_GATE_CHIPS.run(BUFFER_SYNC_EPOCH_GATE_TABLE,
     pendingSameRevisionRefreshPurpose,
     isSparseWindow: isSparsePayloadWindow(options.payload),
   });
-return (epochGate === 'wait-reset-nonempty' && revisionResetExpectation && lowerRevisionPayload) ? (() => {
-    options.runtimeDebug('session.buffer.revision-reset.wait-for-nonempty-payload', {
-      sessionId: options.sessionId,
-      expectation: revisionResetExpectation,
-      localRevision: localBuffer.revision,
-      localStartIndex: localBuffer.startIndex,
-      localEndIndex: localBuffer.endIndex,
-      localLineCount: localBuffer.lines.length,
-      incomingRevision: lowerRevisionPayload.revision,
-      incomingStartIndex: lowerRevisionPayload.startIndex,
-      incomingEndIndex: lowerRevisionPayload.endIndex,
-      incomingLineCount: lowerRevisionPayload.lines.length,
-    });
-    options.refs.tailRefreshStoreRef.current.clearSyncRequest(options.sessionId, 'tail-refresh');
-    options.requestSessionBufferSync(options.sessionId, {
-      reason: 'revision-reset-empty-payload-retry',
-      purpose: 'tail-refresh',
-      headOverride: {
-        daemonHeadRevision: revisionResetExpectation.revision,
-        daemonHeadEndIndex: revisionResetExpectation.latestEndIndex,
-      },
-      liveHead: options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId) || {
-        revision: revisionResetExpectation.revision,
-        latestEndIndex: revisionResetExpectation.latestEndIndex,
-        seenAt: revisionResetExpectation.seenAt,
-      },
-    });
-    return false;
-  })() : (epochGate === 'drop-stale-lower') ? (() => {
-    const liveHead = options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId) || {
-      revision: localRevision,
-      latestEndIndex: Math.max(0, Math.floor(localBuffer.bufferTailEndIndex || localBuffer.endIndex || 0)),
-      availableStartIndex: Math.max(0, Math.floor(localBuffer.bufferHeadStartIndex || localBuffer.startIndex || 0)),
-      availableEndIndex: Math.max(0, Math.floor(localBuffer.bufferTailEndIndex || localBuffer.endIndex || 0)),
-      seenAt: Date.now(),
-    };
-    options.refs.tailRefreshStoreRef.current.clearSyncRequest(options.sessionId, 'tail-refresh');
-    options.runtimeDebug('session.buffer.sync.stale-lower-revision-drop', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      localRevision,
-      incomingRevision,
-      localStartIndex: localBuffer.startIndex,
-      localEndIndex: localBuffer.endIndex,
-      incoming: options.summarizeBufferPayload(options.payload),
-    });
-    options.requestSessionBufferSync(options.sessionId, {
-      reason: 'buffer-sync-stale-lower-revision-drop',
-      purpose: 'tail-refresh',
-      headOverride: {
-        daemonHeadRevision: liveHead.revision,
-        daemonHeadEndIndex: liveHead.latestEndIndex,
-      },
-      liveHead,
-    });
-    return false;
-  })() : (epochGate === 'drop-stale-same' && sameRevisionOverwrite) ? (() => {
-    options.runtimeDebug('session.buffer.sync.stale-same-revision-drop', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      localRevision,
-      incomingRevision,
-      localStartIndex: localBuffer.startIndex,
-      localEndIndex: localBuffer.endIndex,
-      incomingStartIndex: sameRevisionOverwrite.incomingStartIndex,
-      incomingEndIndex: sameRevisionOverwrite.incomingEndIndex,
-      conflictCount: sameRevisionOverwrite.conflictCount,
-      firstConflictIndex: sameRevisionOverwrite.firstConflictIndex,
-      incoming: options.summarizeBufferPayload(options.payload),
-    });
-    return false;
-  })() : (epochGate === 'retry-sparse-gap') ? (() => {
-    const liveHead = options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId) || {
-      revision: incomingRevision,
-      latestEndIndex: Number.isFinite(options.payload.availableEndIndex)
-        ? Math.max(0, Math.floor(options.payload.availableEndIndex || 0))
-        : Math.max(0, Math.floor(options.payload.endIndex || 0)),
-      availableStartIndex: Number.isFinite(options.payload.availableStartIndex)
-        ? Math.max(0, Math.floor(options.payload.availableStartIndex || 0))
-        : undefined,
-      availableEndIndex: Number.isFinite(options.payload.availableEndIndex)
-        ? Math.max(0, Math.floor(options.payload.availableEndIndex || 0))
-        : undefined,
-      seenAt: Date.now(),
-    };
-    const safeEndIndex = Math.max(incomingStartIndex, incomingEndIndex);
-    options.refs.tailRefreshStoreRef.current.clearSyncRequest(options.sessionId, 'tail-refresh');
-    options.runtimeDebug('session.buffer.sync.revision-gap-sparse-payload', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      localRevision,
-      incomingRevision,
-      incomingStartIndex,
-      incomingEndIndex: safeEndIndex,
-      incomingWindowSize: Math.max(0, safeEndIndex - incomingStartIndex),
-      incomingLineCount,
-    });
-    options.scheduleSessionRenderCommit(options.sessionId);
-    options.requestSessionBufferSync(options.sessionId, {
-      reason: 'buffer-sync-revision-gap-sparse-payload',
-      purpose: 'tail-refresh',
-      requestWindowOverride: {
-        requestStartIndex: incomingStartIndex,
-        requestEndIndex: safeEndIndex,
-      },
-      headOverride: {
-        daemonHeadRevision: liveHead.revision,
-        daemonHeadEndIndex: liveHead.latestEndIndex,
-      },
-      liveHead,
-    });
-    return false;
-  })() : (() => {
+if ((epochGate === 'wait-reset-nonempty' && revisionResetExpectation && lowerRevisionPayload)) {
+options.runtimeDebug('session.buffer.revision-reset.wait-for-nonempty-payload', {
+  sessionId: options.sessionId,
+  expectation: revisionResetExpectation,
+  localRevision: localBuffer.revision,
+  localStartIndex: localBuffer.startIndex,
+  localEndIndex: localBuffer.endIndex,
+  localLineCount: localBuffer.lines.length,
+  incomingRevision: lowerRevisionPayload.revision,
+  incomingStartIndex: lowerRevisionPayload.startIndex,
+  incomingEndIndex: lowerRevisionPayload.endIndex,
+  incomingLineCount: lowerRevisionPayload.lines.length,
+});
+options.refs.tailRefreshStoreRef.current.clearSyncRequest(options.sessionId, 'tail-refresh');
+options.requestSessionBufferSync(options.sessionId, {
+  reason: 'revision-reset-empty-payload-retry',
+  purpose: 'tail-refresh',
+  headOverride: {
+    daemonHeadRevision: revisionResetExpectation.revision,
+    daemonHeadEndIndex: revisionResetExpectation.latestEndIndex,
+  },
+  liveHead: options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId) || {
+    revision: revisionResetExpectation.revision,
+    latestEndIndex: revisionResetExpectation.latestEndIndex,
+    seenAt: revisionResetExpectation.seenAt,
+  },
+});
+return false;
+}
+if ((epochGate === 'drop-stale-lower')) {
+const liveHead = options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId) || {
+  revision: localRevision,
+  latestEndIndex: Math.max(0, Math.floor(localBuffer.bufferTailEndIndex || localBuffer.endIndex || 0)),
+  availableStartIndex: Math.max(0, Math.floor(localBuffer.bufferHeadStartIndex || localBuffer.startIndex || 0)),
+  availableEndIndex: Math.max(0, Math.floor(localBuffer.bufferTailEndIndex || localBuffer.endIndex || 0)),
+  seenAt: Date.now(),
+};
+options.refs.tailRefreshStoreRef.current.clearSyncRequest(options.sessionId, 'tail-refresh');
+options.runtimeDebug('session.buffer.sync.stale-lower-revision-drop', {
+  sessionId: options.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  localRevision,
+  incomingRevision,
+  localStartIndex: localBuffer.startIndex,
+  localEndIndex: localBuffer.endIndex,
+  incoming: options.summarizeBufferPayload(options.payload),
+});
+options.requestSessionBufferSync(options.sessionId, {
+  reason: 'buffer-sync-stale-lower-revision-drop',
+  purpose: 'tail-refresh',
+  headOverride: {
+    daemonHeadRevision: liveHead.revision,
+    daemonHeadEndIndex: liveHead.latestEndIndex,
+  },
+  liveHead,
+});
+return false;
+}
+if ((epochGate === 'drop-stale-same' && sameRevisionOverwrite)) {
+options.runtimeDebug('session.buffer.sync.stale-same-revision-drop', {
+  sessionId: options.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  localRevision,
+  incomingRevision,
+  localStartIndex: localBuffer.startIndex,
+  localEndIndex: localBuffer.endIndex,
+  incomingStartIndex: sameRevisionOverwrite.incomingStartIndex,
+  incomingEndIndex: sameRevisionOverwrite.incomingEndIndex,
+  conflictCount: sameRevisionOverwrite.conflictCount,
+  firstConflictIndex: sameRevisionOverwrite.firstConflictIndex,
+  incoming: options.summarizeBufferPayload(options.payload),
+});
+return false;
+}
+if ((epochGate === 'retry-sparse-gap')) {
+const liveHead = options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId) || {
+  revision: incomingRevision,
+  latestEndIndex: Number.isFinite(options.payload.availableEndIndex)
+    ? Math.max(0, Math.floor(options.payload.availableEndIndex || 0))
+    : Math.max(0, Math.floor(options.payload.endIndex || 0)),
+  availableStartIndex: Number.isFinite(options.payload.availableStartIndex)
+    ? Math.max(0, Math.floor(options.payload.availableStartIndex || 0))
+    : undefined,
+  availableEndIndex: Number.isFinite(options.payload.availableEndIndex)
+    ? Math.max(0, Math.floor(options.payload.availableEndIndex || 0))
+    : undefined,
+  seenAt: Date.now(),
+};
+const safeEndIndex = Math.max(incomingStartIndex, incomingEndIndex);
+options.refs.tailRefreshStoreRef.current.clearSyncRequest(options.sessionId, 'tail-refresh');
+options.runtimeDebug('session.buffer.sync.revision-gap-sparse-payload', {
+  sessionId: options.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  localRevision,
+  incomingRevision,
+  incomingStartIndex,
+  incomingEndIndex: safeEndIndex,
+  incomingWindowSize: Math.max(0, safeEndIndex - incomingStartIndex),
+  incomingLineCount,
+});
+options.scheduleSessionRenderCommit(options.sessionId);
+options.requestSessionBufferSync(options.sessionId, {
+  reason: 'buffer-sync-revision-gap-sparse-payload',
+  purpose: 'tail-refresh',
+  requestWindowOverride: {
+    requestStartIndex: incomingStartIndex,
+    requestEndIndex: safeEndIndex,
+  },
+  headOverride: {
+    daemonHeadRevision: liveHead.revision,
+    daemonHeadEndIndex: liveHead.latestEndIndex,
+  },
+  liveHead,
+});
+return false;
+}
 let nextBuffer = (
     revisionResetExpectation && lowerRevisionPayload
       ? createSessionBufferState({
@@ -1123,68 +1086,60 @@ let nextBuffer = (
         })
       : localBuffer
   );
-((revisionResetExpectation && lowerRevisionPayload) ? (() => {
-    options.runtimeDebug('session.buffer.revision-reset.apply', {
-      sessionId: options.sessionId,
-      expectation: revisionResetExpectation,
-      localRevision: localBuffer.revision,
-      incomingRevision: lowerRevisionPayload.revision,
-      incomingStartIndex: lowerRevisionPayload.startIndex,
-      incomingEndIndex: lowerRevisionPayload.endIndex,
-    });
-  })() : undefined);
-((epochGate === 'apply-requested-overwrite' && sameRevisionOverwrite && pendingSameRevisionRefreshPurpose) ? (() => {
-    options.refs.tailRefreshStoreRef.current.clearSyncRequest(options.sessionId, pendingSameRevisionRefreshPurpose);
-    options.runtimeDebug('session.buffer.sync.same-revision-requested-overwrite-apply', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      localRevision,
-      incomingRevision,
-      localStartIndex: localBuffer.startIndex,
-      localEndIndex: localBuffer.endIndex,
-      incomingStartIndex: sameRevisionOverwrite.incomingStartIndex,
-      incomingEndIndex: sameRevisionOverwrite.incomingEndIndex,
-      conflictCount: sameRevisionOverwrite.conflictCount,
-      firstConflictIndex: sameRevisionOverwrite.firstConflictIndex,
-      incoming: options.summarizeBufferPayload(options.payload),
-    });
-  })() : undefined);
+if ((revisionResetExpectation && lowerRevisionPayload)) {
+  options.runtimeDebug('session.buffer.revision-reset.apply', {
+    sessionId: options.sessionId,
+    expectation: revisionResetExpectation,
+    localRevision: localBuffer.revision,
+    incomingRevision: lowerRevisionPayload.revision,
+    incomingStartIndex: lowerRevisionPayload.startIndex,
+    incomingEndIndex: lowerRevisionPayload.endIndex,
+  });
+}
+if ((epochGate === 'apply-requested-overwrite' && sameRevisionOverwrite && pendingSameRevisionRefreshPurpose)) {
+  options.refs.tailRefreshStoreRef.current.clearSyncRequest(options.sessionId, pendingSameRevisionRefreshPurpose);
+  options.runtimeDebug('session.buffer.sync.same-revision-requested-overwrite-apply', {
+    sessionId: options.sessionId,
+    activeSessionId: options.refs.stateRef.current.activeSessionId,
+    localRevision,
+    incomingRevision,
+    localStartIndex: localBuffer.startIndex,
+    localEndIndex: localBuffer.endIndex,
+    incomingStartIndex: sameRevisionOverwrite.incomingStartIndex,
+    incomingEndIndex: sameRevisionOverwrite.incomingEndIndex,
+    conflictCount: sameRevisionOverwrite.conflictCount,
+    firstConflictIndex: sameRevisionOverwrite.firstConflictIndex,
+    incoming: options.summarizeBufferPayload(options.payload),
+  });
+}
 nextBuffer = applyBufferSyncToSessionBuffer(
     nextBuffer,
     options.payload,
     options.resolveSessionCacheLines(options.payload.rows || nextBuffer.rows),
   );
-((shouldCollectRuntimeDebugScope('session.buffer.apply.inspect')) ? (() => {
-    runtimeDebugPrechecked('session.buffer.apply.inspect', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      incoming: options.summarizeBufferPayload(options.payload),
-      localBuffer: summarizeSessionBufferForDebug(localBuffer),
-      nextBuffer: summarizeSessionBufferForDebug(nextBuffer),
-    });
-  })() : undefined);
-((revisionResetExpectation && nextBuffer.revision >= 0) ? (() => {
-    options.refs.sessionRevisionResetRef.current.delete(options.sessionId);
-  })() : undefined);
+if ((shouldCollectRuntimeDebugScope('session.buffer.apply.inspect'))) {
+  runtimeDebugPrechecked('session.buffer.apply.inspect', {
+    sessionId: options.sessionId,
+    activeSessionId: options.refs.stateRef.current.activeSessionId,
+    incoming: options.summarizeBufferPayload(options.payload),
+    localBuffer: summarizeSessionBufferForDebug(localBuffer),
+    nextBuffer: summarizeSessionBufferForDebug(nextBuffer),
+  });
+}
+if ((revisionResetExpectation && nextBuffer.revision >= 0)) options.refs.sessionRevisionResetRef.current.delete(options.sessionId);
 const liveHead = options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId);
 const inputTailRefresh = options.refs.tailRefreshStoreRef.current.readPendingInputTailRefresh(options.sessionId);
-((inputTailRefresh
+if ((inputTailRefresh
     && nextBuffer.revision > Math.max(0, Math.floor(inputTailRefresh.localRevision || 0))
-    && (!liveHead || nextBuffer.revision >= Math.max(0, Math.floor(liveHead.revision || 0)))) ? (() => {
-    options.refs.tailRefreshStoreRef.current.clearPendingInputTailRefresh(options.sessionId);
-  })() : undefined);
-((options.refs.tailRefreshStoreRef.current.hasPendingConnectTailRefresh(options.sessionId)
+    && (!liveHead || nextBuffer.revision >= Math.max(0, Math.floor(liveHead.revision || 0))))) options.refs.tailRefreshStoreRef.current.clearPendingInputTailRefresh(options.sessionId);
+if ((options.refs.tailRefreshStoreRef.current.hasPendingConnectTailRefresh(options.sessionId)
     && (
       nextBuffer.endIndex !== localBuffer.endIndex
       || nextBuffer.revision > localRevision
       || (liveHead && nextBuffer.revision >= Math.max(0, Math.floor(liveHead.revision || 0)))
-    )) ? (() => {
-    options.refs.tailRefreshStoreRef.current.clearPendingConnectTailRefresh(options.sessionId);
-  })() : undefined);
-((options.refs.tailRefreshStoreRef.current.hasPendingResumeTailRefresh(options.sessionId)
-    && (nextBuffer.endIndex !== localBuffer.endIndex || nextBuffer.revision > localRevision)) ? (() => {
-    options.refs.tailRefreshStoreRef.current.clearPendingResumeTailRefresh(options.sessionId);
-  })() : undefined);
+    ))) options.refs.tailRefreshStoreRef.current.clearPendingConnectTailRefresh(options.sessionId);
+if ((options.refs.tailRefreshStoreRef.current.hasPendingResumeTailRefresh(options.sessionId)
+    && (nextBuffer.endIndex !== localBuffer.endIndex || nextBuffer.revision > localRevision))) options.refs.tailRefreshStoreRef.current.clearPendingResumeTailRefresh(options.sessionId);
 const payloadAvailableEndIndex = Number.isFinite(options.payload.availableEndIndex)
     ? Math.max(0, Math.floor(options.payload.availableEndIndex || 0))
     : 0;
@@ -1206,28 +1161,26 @@ const visibleRange = resolvePostApplyVisibleRange({
     nextBuffer,
     visibleRange: options.refs.sessionVisibleRangeRef.current.get(options.sessionId) || null,
   });
-return (sessionBuffersEqual(localBuffer, nextBuffer)) ? (() => {
-    fulfillVisibleNonGapRepairLedgerIfAuthoritative({
-      sessionId: options.sessionId,
-      payload: options.payload,
-      nextBuffer,
-      tailRefreshStore: options.refs.tailRefreshStoreRef.current,
-      visibleRange,
-    });
-    options.runtimeDebug('session.buffer.apply.noop', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      incoming: options.summarizeBufferPayload(options.payload),
-      localRevision: localBuffer.revision,
-      localStartIndex: localBuffer.startIndex,
-      localEndIndex: localBuffer.endIndex,
-    });
-    return true;
-  })() : (() => {
+if ((sessionBuffersEqual(localBuffer, nextBuffer))) {
+fulfillVisibleNonGapRepairLedgerIfAuthoritative({
+  sessionId: options.sessionId,
+  payload: options.payload,
+  nextBuffer,
+  tailRefreshStore: options.refs.tailRefreshStoreRef.current,
+  visibleRange,
+});
+options.runtimeDebug('session.buffer.apply.noop', {
+  sessionId: options.sessionId,
+  activeSessionId: options.refs.stateRef.current.activeSessionId,
+  incoming: options.summarizeBufferPayload(options.payload),
+  localRevision: localBuffer.revision,
+  localStartIndex: localBuffer.startIndex,
+  localEndIndex: localBuffer.endIndex,
+});
+return true;
+}
 const changed = options.commitSessionBufferUpdate(options.sessionId, nextBuffer, { skipEqualCheck: true });
-return (!changed) ? (() => {
-    return false;
-  })() : (() => {
+if ((!changed)) return false;
 options.runtimeDebug('session.buffer.applied', {
     sessionId: options.sessionId,
     activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -1290,30 +1243,30 @@ const followup = BUFFER_POST_APPLY_FOLLOWUP_CHIPS.run(BUFFER_POST_APPLY_FOLLOWUP
     dispatchedVisibleNonGapRepair,
     needsVisibleRangeRepair,
   });
-((followup === 'tail-catchup') ? (() => {
-    options.requestSessionBufferSync(options.sessionId, {
-      reason: 'buffer-sync-catchup',
-      purpose: 'tail-refresh',
-      headOverride: nextHead,
-      requestWindowOverride:
-        liveHead
-        && nextBuffer.revision < Math.max(0, Math.floor(liveHead.revision || 0))
-        && incomingEndIndex >= Math.max(0, Math.floor(nextBuffer.endIndex || 0))
-          ? {
-              requestStartIndex: incomingStartIndex,
-              requestEndIndex: incomingEndIndex,
-            }
-          : null,
-    });
-  })() : (() => { ((followup === 'reading-repair-catchup') ? (() => {
+if ((followup === 'tail-catchup')) {
+  options.requestSessionBufferSync(options.sessionId, {
+    reason: 'buffer-sync-catchup',
+    purpose: 'tail-refresh',
+    headOverride: nextHead,
+    requestWindowOverride:
+      liveHead
+      && nextBuffer.revision < Math.max(0, Math.floor(liveHead.revision || 0))
+      && incomingEndIndex >= Math.max(0, Math.floor(nextBuffer.endIndex || 0))
+        ? {
+            requestStartIndex: incomingStartIndex,
+            requestEndIndex: incomingEndIndex,
+          }
+        : null,
+  });
+}
+else {
+    if ((followup === 'reading-repair-catchup')) {
     options.requestSessionBufferSync(options.sessionId, {
       reason: 'buffer-sync-visible-range-repair-catchup',
       purpose: 'reading-repair',
       headOverride: nextHead,
     });
-  })() : undefined); })());
+  }
+}
 return true;
-})();
-})();
-})();
 }
