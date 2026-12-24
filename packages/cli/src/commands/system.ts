@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep: CLI command orchestration/IO only; decisions come from shared chips/tables.
 import {
   BUNDLED_SKILL_NAMES,
   installSkill,
@@ -39,43 +39,42 @@ const UPGRADE_INSTALLATION_STATE_TABLE: Readonly<
 };
 
 export async function runUpgrade(args: string[], context: MainContext): Promise<number> {
-const registry = optionValue(args, '--registry');
-return (isUsageError(registry)) ? (() => { return usage(context.stderr, registry.usageMessage); })() : (args.length !== (registry === undefined ? 0 : 2)) ? (() => {
+  const registry = optionValue(args, '--registry');
+  if (isUsageError(registry)) return usage(context.stderr, registry.usageMessage);
+  if (args.length !== (registry === undefined ? 0 : 2)) {
     return usage(context.stderr, 'zterm upgrade [--registry <url>]');
-  })() : (async () => {
-const hadStoredAuth = Boolean(
+  }
+  const hadStoredAuth = Boolean(
     await readStoredCliAuth(context.store, context.signal).catch(() => undefined),
   );
-const result = await context.upgrade({
+  const result = await context.upgrade({
     ...(registry === undefined ? {} : { registry }),
     signal: context.signal,
   });
-const formatSuccess = UPGRADE_INSTALLATION_STATE_TABLE[result.installationState];
-return (formatSuccess) ? (async () => {
+  const formatSuccess = UPGRADE_INSTALLATION_STATE_TABLE[result.installationState];
+  if (formatSuccess) {
     writeLine(context.stdout, formatSuccess(result));
     const ensuredAuth = await ensureStoredCliAuth({
       store: context.store,
       accountClient: context.accountClient,
       signal: context.signal,
     }).catch(() => undefined);
-    for (let __policyOnce1 = (ensuredAuth) ? 1 : 0; __policyOnce1-- > 0;) {
+    if (ensuredAuth) {
       await refreshAuthenticatedAccount(
-        ensuredAuth!,
+        ensuredAuth,
         context.accountClient,
         context.signal,
         { store: context.store, forceRefresh: true },
       ).catch(() => undefined);
-      ((!hadStoredAuth) ? (() => {
+      if (!hadStoredAuth) {
         writeLine(context.stdout, '已自动补齐并保持本机 CLI 登录态。');
-      })() : undefined);
+      }
     }
     return 0;
-  })() : (async () => {
-writeLine(context.stderr, result.error?.message ?? 'CLI 升级后的安装状态未验证。');
-writeLine(context.stderr, '未自动回滚；请检查当前 npm 全局安装入口。');
-return 1;
-})();
-})();
+  }
+  writeLine(context.stderr, result.error?.message ?? 'CLI 升级后的安装状态未验证。');
+  writeLine(context.stderr, '未自动回滚；请检查当前 npm 全局安装入口。');
+  return 1;
 }
 
 async function runDaemonQuery(
@@ -83,52 +82,48 @@ async function runDaemonQuery(
   rest: string[],
   context: MainContext,
 ): Promise<number> {
-return (rest.length !== 0) ? (() => { return usage(context.stderr, `zterm daemon ${name}`); })() : (async () => {
-const fn = name === 'status' ? context.daemonStatus : context.daemonConfig;
-const result = await fn({ signal: context.signal });
-((result.stdout) ? (() => { write(context.stdout, result.stdout); })() : undefined);
-((result.stderr) ? (() => { write(context.stderr, result.stderr); })() : undefined);
-return result.exitCode ?? (result.signal || result.error ? 1 : 0);
-})();
+  if (rest.length !== 0) return usage(context.stderr, `zterm daemon ${name}`);
+  const fn = name === 'status' ? context.daemonStatus : context.daemonConfig;
+  const result = await fn({ signal: context.signal });
+  if (result.stdout) write(context.stdout, result.stdout);
+  if (result.stderr) write(context.stderr, result.stderr);
+  return result.exitCode ?? (result.signal || result.error ? 1 : 0);
 }
 
 export const DAEMON_SUBCOMMAND_TABLE: readonly CliSubcommandRow<MainContext>[] = [
   {
     name: 'install',
     run: async (installArgs, context) => {
-const registry = optionValue(installArgs, '--registry');
-return (isUsageError(registry)) ? (() => { return usage(context.stderr, registry.usageMessage); })() : (async () => {
-const version = optionValue(installArgs, '--version');
-return (isUsageError(version)) ? (() => { return usage(context.stderr, version.usageMessage); })() : (installArgs.includes('--no-start')) ? (() => {
+      const registry = optionValue(installArgs, '--registry');
+      if (isUsageError(registry)) return usage(context.stderr, registry.usageMessage);
+      const version = optionValue(installArgs, '--version');
+      if (isUsageError(version)) return usage(context.stderr, version.usageMessage);
+      if (installArgs.includes('--no-start')) {
         return usage(
           context.stderr,
           '--no-start 已移除：daemon install 现在只安装和验证，不执行服务激活。',
         );
-      })() : (async () => {
-const expectedLength = (registry === undefined ? 0 : 2) + (version === undefined ? 0 : 2);
-return (installArgs.length !== expectedLength) ? (() => {
+      }
+      const expectedLength = (registry === undefined ? 0 : 2) + (version === undefined ? 0 : 2);
+      if (installArgs.length !== expectedLength) {
         return usage(context.stderr, 'zterm daemon install [--version <version>] [--registry <url>]');
-      })() : (async () => {
-const result = await context.daemonInstall({
+      }
+      const result = await context.daemonInstall({
         ...(registry === undefined ? {} : { registry }),
         ...(version === undefined ? {} : { version }),
         signal: context.signal,
       });
-return (result.error) ? (() => {
+      if (result.error) {
         writeLine(context.stderr, result.error.message);
         return 1;
-      })() : (async () => {
-writeLine(
+      }
+      writeLine(
         context.stdout,
         `daemon 安装完成${result.installedVersion ? `：${result.installedVersion}` : ''}`,
       );
-writeLine(context.stdout, '安装命令未执行服务激活；现有服务状态保持不变。');
-return 0;
-})();
-})();
-})();
-})();
-},
+      writeLine(context.stdout, '安装命令未执行服务激活；现有服务状态保持不变。');
+      return 0;
+    },
   },
   { name: 'status', run: (rest, ctx) => runDaemonQuery('status', rest, ctx) },
   { name: 'config', run: (rest, ctx) => runDaemonQuery('config', rest, ctx) },
@@ -144,46 +139,42 @@ export const SKILL_SUBCOMMAND_TABLE: readonly CliSubcommandRow<MainContext>[] = 
   {
     name: 'show',
     run: (rest, context) => {
-return (rest.length > 1) ? (() => { return usage(context.stderr, 'zterm skill show [zterm-cli|zterm-file-hub]'); })() : (() => {
-const requested = rest[0] ?? 'zterm-cli';
-return (!BUNDLED_SKILL_NAMES.includes(requested as BundledSkillName)) ? (() => {
+      if (rest.length > 1) return usage(context.stderr, 'zterm skill show [zterm-cli|zterm-file-hub]');
+      const requested = rest[0] ?? 'zterm-cli';
+      if (!BUNDLED_SKILL_NAMES.includes(requested as BundledSkillName)) {
         return usage(context.stderr, `未知内置 skill：${requested}（可选：zterm-cli | zterm-file-hub）`);
-      })() : (() => {
-write(context.stdout, readBundledSkill(requested as BundledSkillName));
-return 0;
-})();
-})();
-},
+      }
+      write(context.stdout, readBundledSkill(requested as BundledSkillName));
+      return 0;
+    },
   },
   {
     name: 'install',
     helpText: SKILL_HELP,
     run: (rest, context) => {
-const targetValue = optionValue(rest, '--target');
-return (isUsageError(targetValue)) ? (() => { return usage(context.stderr, targetValue.usageMessage); })() : (targetValue !== undefined && !SKILL_ALLOWED_TARGETS.has(targetValue as SkillInstallTarget)) ? (() => {
+      const targetValue = optionValue(rest, '--target');
+      if (isUsageError(targetValue)) return usage(context.stderr, targetValue.usageMessage);
+      if (targetValue !== undefined && !SKILL_ALLOWED_TARGETS.has(targetValue as SkillInstallTarget)) {
         return usage(context.stderr, '--target 仅支持 all|agents|gemini|codex|project。');
-      })() : (() => {
-const dirValue = optionValue(rest, '--dir');
-return (isUsageError(dirValue)) ? (() => { return usage(context.stderr, dirValue.usageMessage); })() : (() => {
-const expectedLen = (targetValue === undefined ? 0 : 2) + (dirValue === undefined ? 0 : 2);
-return (rest.length !== expectedLen) ? (() => {
+      }
+      const dirValue = optionValue(rest, '--dir');
+      if (isUsageError(dirValue)) return usage(context.stderr, dirValue.usageMessage);
+      const expectedLen = (targetValue === undefined ? 0 : 2) + (dirValue === undefined ? 0 : 2);
+      if (rest.length !== expectedLen) {
         return usage(context.stderr, 'zterm skill install [--target all|agents|gemini|codex|project] [--dir <path>]');
-      })() : (() => {
-const result = installSkill({
+      }
+      const result = installSkill({
         ...(targetValue === undefined ? {} : { target: targetValue as SkillInstallTarget }),
         ...(dirValue === undefined ? {} : { projectDir: dirValue }),
       });
-for (const entry of result.installedEntries) {
+      for (const entry of result.installedEntries) {
         writeLine(context.stdout, `已安装 ${entry.skillName} skill：${entry.path}`);
       }
-for (const path of result.skippedSymlinks) {
+      for (const path of result.skippedSymlinks) {
         writeLine(context.stdout, `已跳过符号链接目录（与主目录共用）：${path}`);
       }
-return 0;
-})();
-})();
-})();
-},
+      return 0;
+    },
   },
 ];
 

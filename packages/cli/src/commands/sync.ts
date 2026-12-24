@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep: CLI command orchestration/IO only; decisions come from shared chips/tables.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -115,21 +115,22 @@ function writeOut(stream: { write: (chunk: string) => unknown }, text: string) {
 }
 
 function resolvePath(raw: string): string {
-const trimmed = raw.trim();
-return (trimmed === '~') ? (() => { return homedir(); })() : (trimmed.startsWith('~/')) ? (() => { return join(homedir(), trimmed.slice(2)); })() : (() => {
-return resolve(trimmed);
-})();
+  const trimmed = raw.trim();
+  if (trimmed === '~') return homedir();
+  if (trimmed.startsWith('~/')) return join(homedir(), trimmed.slice(2));
+  return resolve(trimmed);
 }
 
 function joinTarget(base: string, ...parts: string[]): string {
-return (isZtermUri(base)) ? (() => {
+  if (isZtermUri(base)) {
     const cleanBase = base.replace(/\/+$/, '');
     const joined = parts
       .flatMap((p) => p.split('/'))
       .filter(Boolean)
       .join('/');
     return joined ? `${cleanBase}/${joined}` : cleanBase;
-  })() : (isHttpUrl(base)) ? (() => {
+  }
+  if (isHttpUrl(base)) {
     const cleanBase = base.replace(/\/+$/, '');
     const encoded = parts
       .flatMap((p) => p.split('/'))
@@ -137,9 +138,8 @@ return (isZtermUri(base)) ? (() => {
       .map((seg) => encodeURIComponent(seg))
       .join('/');
     return `${cleanBase}/${encoded}`;
-  })() : (() => {
-return join(resolvePath(base), ...parts);
-})();
+  }
+  return join(resolvePath(base), ...parts);
 }
 
 function ztermHome(env?: NodeJS.ProcessEnv): string {
@@ -147,20 +147,19 @@ function ztermHome(env?: NodeJS.ProcessEnv): string {
 }
 
 function parseCsv(raw: string | undefined): string[] {
-return (!raw) ? (() => { return []; })() : (() => {
-return raw
+  if (!raw) return [];
+  return raw
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-})();
 }
 
 function shouldMatchPath(relPath: string, patterns: string[]): boolean {
   const parts = relPath.split('/');
-  __policyT1: for (const pat of patterns) {
+  for (const pat of patterns) {
     const clean = pat.replace(/^\/+|\/+$/g, '');
-    for (let __policyOnce1 = (!clean) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
-    for (let __policyOnce2 = (relPath === clean || relPath.startsWith(`${clean}/`) || parts.includes(clean)) ? 1 : 0; __policyOnce2-- > 0;) {
+    if (!clean) continue;
+    if (relPath === clean || relPath.startsWith(`${clean}/`) || parts.includes(clean)) {
       return true;
     }
   }
@@ -198,29 +197,29 @@ async function scanDirectoryFiles(
   async function walk(current: string) {
     const items = await readdir(current, { withFileTypes: true });
     items.sort((a, b) => a.name.localeCompare(b.name));
-    __policyT2: for (const item of items) {
+    for (const item of items) {
       const full = join(current, item.name);
       const rel = relative(rootDir, full).split('\\').join('/');
-      for (let __policyOnce3 = (shouldMatchPath(rel, excludes)) ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT2; }
-      for (let __policyOnce4 = (item.isDirectory()) ? 1 : 0; __policyOnce4-- > 0;) {
+      if (shouldMatchPath(rel, excludes)) continue;
+      if (item.isDirectory()) {
         await walk(full);
-        continue __policyT2;
+        continue;
       }
-      for (let __policyOnce1 = (item.isFile() || item.isSymbolicLink()) ? 1 : 0; __policyOnce1-- > 0;) {
+      if (item.isFile() || item.isSymbolicLink()) {
         const st = await stat(full).catch(() => null);
-        for (let __policyOnce5 = (!st || !st.isFile()) ? 1 : 0; __policyOnce5-- > 0;) { continue __policyT2; }
-        const mtimeMs = Math.trunc(st!.mtimeMs);
+        if (!st || !st.isFile()) continue;
+        const mtimeMs = Math.trunc(st.mtimeMs);
         const prev = previousByPath?.get(rel);
         const sha256 =
-          prev && prev.size === st!.size && prev.mtimeMs === mtimeMs
+          prev && prev.size === st.size && prev.mtimeMs === mtimeMs
             ? prev.sha256
             : await sha256File(full);
         files.push({
           path: rel,
-          size: st!.size,
+          size: st.size,
           sha256,
           mtimeMs,
-          mode: st!.mode & 0o777,
+          mode: st.mode & 0o777,
         });
       }
     }
@@ -259,43 +258,45 @@ export async function publishFolderSync(options: {
   ztermResolver?: ZtermTransferResolver;
   signal?: AbortSignal;
 }) {
-const srcRoot = resolvePath(options.sourceDir);
-const st = await stat(srcRoot).catch(() => null);
-return (!st || !st.isDirectory()) ? (() => {
+  const srcRoot = resolvePath(options.sourceDir);
+  const st = await stat(srcRoot).catch(() => null);
+  if (!st || !st.isDirectory()) {
     throw new Error(`源目录不存在：${srcRoot}`);
-  })() : (async () => {
-const excludes = [...new Set([
+  }
+  const excludes = [...new Set([
     '.DS_Store',
     '.git',
     '.zterm-sync-state.json',
     '.zterm-sync-part',
     ...(options.excludes ?? []),
   ])];
-const authHeader = buildBasicAuthHeader(options.auth);
-const manifestUrlOrPath = joinTarget(options.target, 'latest', 'manifest.json');
-let existingManifest: SyncManifest | null = null;
-const prevByPath = new Map<string, SyncManifestFileEntry>();
-const existingRaw = await readRemoteText(manifestUrlOrPath, {
+  const authHeader = buildBasicAuthHeader(options.auth);
+  const manifestUrlOrPath = joinTarget(options.target, 'latest', 'manifest.json');
+
+  let existingManifest: SyncManifest | null = null;
+  const prevByPath = new Map<string, SyncManifestFileEntry>();
+  const existingRaw = await readRemoteText(manifestUrlOrPath, {
     authHeader,
     fetchImpl: options.fetchImpl,
     ztermResolver: options.ztermResolver,
     signal: options.signal,
   }).catch(() => null);
-((existingRaw) ? (() => {
+  if (existingRaw) {
     try {
       const parsed = JSON.parse(existingRaw) as Partial<SyncManifest>;
-      ((parsed.schemaVersion === 'zterm-folder-sync/v2' && Array.isArray(parsed.files)) ? (() => {
+      if (parsed.schemaVersion === 'zterm-folder-sync/v2' && Array.isArray(parsed.files)) {
         existingManifest = parsed as SyncManifest;
         for (const f of existingManifest.files) {
           prevByPath.set(f.path, f);
         }
-      })() : undefined);
+      }
     } catch {
       existingManifest = null;
     }
-  })() : undefined);
-const scan = await scanDirectoryFiles(srcRoot, excludes, prevByPath);
-return (!options.force && existingManifest && existingManifest.contentHash === scan.contentHash) ? (() => {
+  }
+
+  const scan = await scanDirectoryFiles(srcRoot, excludes, prevByPath);
+  if (!options.force && existingManifest && existingManifest.contentHash === scan.contentHash) {
     return {
       ok: true,
       changed: false,
@@ -308,10 +309,11 @@ return (!options.force && existingManifest && existingManifest.contentHash === s
       deletedFiles: 0,
       target: options.target,
     };
-  })() : (async () => {
-const toUpload: SyncManifestFileEntry[] = [];
-const nextPaths = new Set<string>();
-for (const f of scan.files) {
+  }
+
+  const toUpload: SyncManifestFileEntry[] = [];
+  const nextPaths = new Set<string>();
+  for (const f of scan.files) {
     nextPaths.add(f.path);
     const prev = prevByPath.get(f.path);
     const entryAction = CLI_SYNC_PUBLISH_ENTRY_DIFF_CHIPS.run(
@@ -325,20 +327,22 @@ for (const f of scan.files) {
         currentSize: f.size,
       },
     );
-    ((entryAction === 'upload-changed-file') ? (() => {
+    if (entryAction === 'upload-changed-file') {
       toUpload.push(f);
-    })() : undefined);
-  }
-const toDelete: string[] = [];
-((existingManifest) ? (() => {
-    for (const prev of existingManifest.files) {
-      ((!nextPaths.has(prev.path)) ? (() => {
-        toDelete.push(prev.path);
-      })() : undefined);
     }
-  })() : undefined);
-let uploadedBytes = 0;
-await runWithConcurrency(toUpload, options.concurrency ?? 4, async (entry) => {
+  }
+
+  const toDelete: string[] = [];
+  if (existingManifest) {
+    for (const prev of existingManifest.files) {
+      if (!nextPaths.has(prev.path)) {
+        toDelete.push(prev.path);
+      }
+    }
+  }
+
+  let uploadedBytes = 0;
+  await runWithConcurrency(toUpload, options.concurrency ?? 4, async (entry) => {
     const localPath = join(srcRoot, ...entry.path.split('/'));
     const destTarget = joinTarget(options.target, 'latest', 'files', ...entry.path.split('/'));
     await writeTargetFileAtomic({
@@ -351,7 +355,8 @@ await runWithConcurrency(toUpload, options.concurrency ?? 4, async (entry) => {
     });
     uploadedBytes += entry.size;
   });
-await runWithConcurrency(toDelete, options.concurrency ?? 4, async (relPath) => {
+
+  await runWithConcurrency(toDelete, options.concurrency ?? 4, async (relPath) => {
     const destTarget = joinTarget(options.target, 'latest', 'files', ...relPath.split('/'));
     await deleteTargetFile({
       target: destTarget,
@@ -360,8 +365,9 @@ await runWithConcurrency(toDelete, options.concurrency ?? 4, async (relPath) => 
       signal: options.signal,
     });
   });
-const version = formatVersionStamp();
-const manifest: SyncManifest = {
+
+  const version = formatVersionStamp();
+  const manifest: SyncManifest = {
     schemaVersion: 'zterm-folder-sync/v2',
     channel: options.channel,
     version,
@@ -373,7 +379,8 @@ const manifest: SyncManifest = {
     files: scan.files,
     excludes,
   };
-await writeTargetFileAtomic({
+
+  await writeTargetFileAtomic({
     textContent: `${JSON.stringify(manifest, null, 2)}\n`,
     target: manifestUrlOrPath,
     authHeader,
@@ -381,7 +388,8 @@ await writeTargetFileAtomic({
     ztermResolver: options.ztermResolver,
     signal: options.signal,
   });
-return {
+
+  return {
     ok: true,
     changed: true,
     channel: options.channel,
@@ -393,8 +401,6 @@ return {
     deletedFiles: toDelete.length,
     target: options.target,
   };
-})();
-})();
 }
 
 /**
@@ -421,31 +427,33 @@ export async function pullFolderSync(options: {
   ztermResolver?: ZtermTransferResolver;
   signal?: AbortSignal;
 }) {
-const destRoot = resolvePath(options.destDir);
-const authHeader = buildBasicAuthHeader(options.auth);
-const manifestSource = joinTarget(options.source, 'latest', 'manifest.json');
-const rawManifest = await readRemoteText(manifestSource, {
+  const destRoot = resolvePath(options.destDir);
+  const authHeader = buildBasicAuthHeader(options.auth);
+  const manifestSource = joinTarget(options.source, 'latest', 'manifest.json');
+  const rawManifest = await readRemoteText(manifestSource, {
     authHeader,
     fetchImpl: options.fetchImpl,
     ztermResolver: options.ztermResolver,
     signal: options.signal,
   });
-return (!rawManifest) ? (() => {
+  if (!rawManifest) {
     throw new Error(`未找到同步清单：${manifestSource}`);
-  })() : (async () => {
-const manifest = JSON.parse(rawManifest) as SyncManifest;
-return (manifest.schemaVersion !== 'zterm-folder-sync/v2' || !Array.isArray(manifest.files)) ? (() => {
+  }
+  const manifest = JSON.parse(rawManifest) as SyncManifest;
+  if (manifest.schemaVersion !== 'zterm-folder-sync/v2' || !Array.isArray(manifest.files)) {
     throw new Error(`同步清单版本不受支持（需要 zterm-folder-sync/v2）：${manifestSource}`);
-  })() : (async () => {
-await mkdir(destRoot, { recursive: true });
-const stateFile = join(destRoot, '.zterm-sync-state.json');
-let prevState: SyncLocalState | null = null;
-try {
+  }
+
+  await mkdir(destRoot, { recursive: true });
+  const stateFile = join(destRoot, '.zterm-sync-state.json');
+  let prevState: SyncLocalState | null = null;
+  try {
     prevState = JSON.parse(await readFile(stateFile, 'utf8')) as SyncLocalState;
   } catch {
     prevState = null;
   }
-return (!options.force && prevState && prevState.contentHash === manifest.contentHash) ? (() => {
+
+  if (!options.force && prevState && prevState.contentHash === manifest.contentHash) {
     return {
       ok: true,
       updated: false,
@@ -458,16 +466,19 @@ return (!options.force && prevState && prevState.contentHash === manifest.conten
       resumedBytes: 0,
       transferredBytes: 0,
     };
-  })() : (async () => {
-const preserveList = [...new Set([
+  }
+
+  const preserveList = [...new Set([
     '.zterm-sync-state.json',
     '.zterm-sync-part',
     ...(options.preserve ?? []),
   ])];
-const toDownload: SyncManifestFileEntry[] = [];
-let skippedFiles = 0;
-const manifestPaths = new Set<string>();
-__policyT3: for (const entry of manifest.files) {
+
+  const toDownload: SyncManifestFileEntry[] = [];
+  let skippedFiles = 0;
+  const manifestPaths = new Set<string>();
+
+  for (const entry of manifest.files) {
     manifestPaths.add(entry.path);
     const matchesPreserve = shouldMatchPath(entry.path, preserveList);
     const localFile = join(destRoot, ...entry.path.split('/'));
@@ -491,28 +502,32 @@ __policyT3: for (const entry of manifest.files) {
         cachedSha256: cached?.sha256 ?? null,
       },
     );
-    for (let __policyOnce9 = (disposition === 'skip-preserved-entry'
-      || disposition === 'skip-cached-stat-match') ? 1 : 0; __policyOnce9-- > 0;) {
+    if (
+      disposition === 'skip-preserved-entry'
+      || disposition === 'skip-cached-stat-match'
+    ) {
       skippedFiles += 1;
-      continue __policyT3;
+      continue;
     }
-    for (let __policyOnce4 = (disposition === 'verify-local-sha256') ? 1 : 0; __policyOnce4-- > 0;) {
+    if (disposition === 'verify-local-sha256') {
       const actualSha = await sha256File(localFile).catch(() => '');
-      for (let __policyOnce10 = (actualSha === entry.sha256) ? 1 : 0; __policyOnce10-- > 0;) {
+      if (actualSha === entry.sha256) {
         skippedFiles += 1;
-        continue __policyT3;
+        continue;
       }
     }
     toDownload.push(entry);
   }
-const partDir = join(destRoot, '.zterm-sync-part');
-let resumedBytes = 0;
-let transferredBytes = 0;
-const startedAt = Date.now();
-const perWorkerBandwidthKbps = options.bandwidthKbps
+
+  const partDir = join(destRoot, '.zterm-sync-part');
+  let resumedBytes = 0;
+  let transferredBytes = 0;
+  const startedAt = Date.now();
+  const perWorkerBandwidthKbps = options.bandwidthKbps
     ? Math.max(16, Math.floor(options.bandwidthKbps / Math.max(1, Math.min(options.concurrency ?? 4, toDownload.length || 1))))
     : undefined;
-await runWithConcurrency(toDownload, options.concurrency ?? 4, async (entry) => {
+
+  await runWithConcurrency(toDownload, options.concurrency ?? 4, async (entry) => {
     const fileSource = joinTarget(options.source, 'latest', 'files', ...entry.path.split('/'));
     const safeKey = createHash('sha256').update(`${entry.path}:${entry.sha256}`).digest('hex').slice(0, 16);
     const partPath = join(partDir, `${safeKey}.part`);
@@ -535,13 +550,15 @@ await runWithConcurrency(toDownload, options.concurrency ?? 4, async (entry) => 
     const finalPath = join(destRoot, ...entry.path.split('/'));
     await mkdir(dirname(finalPath), { recursive: true });
     await rename(partPath, finalPath);
-    for (let __policyOnce11 = (entry.mode) ? 1 : 0; __policyOnce11-- > 0;) {
+    if (entry.mode) {
       await chmod(finalPath, entry.mode).catch(() => {});
     }
   });
-let deletedFiles = 0;
-for (let __policyOnce5 = (prevState?.files) ? 1 : 0; __policyOnce5-- > 0;) {
-    for (const prevPath of Object.keys(prevState!.files)) {
+
+  // Prune files removed upstream while strictly respecting --preserve
+  let deletedFiles = 0;
+  if (prevState?.files) {
+    for (const prevPath of Object.keys(prevState.files)) {
       const pruneAction = CLI_SYNC_PULL_PRUNE_POLICY_CHIPS.run(
         CLI_SYNC_PULL_PRUNE_POLICY_TABLE,
         {
@@ -549,26 +566,29 @@ for (let __policyOnce5 = (prevState?.files) ? 1 : 0; __policyOnce5-- > 0;) {
           matchesPreservePattern: shouldMatchPath(prevPath, preserveList),
         },
       );
-      for (let __policyOnce12 = (pruneAction === 'prune-deleted-upstream-file') ? 1 : 0; __policyOnce12-- > 0;) {
+      if (pruneAction === 'prune-deleted-upstream-file') {
         await rm(join(destRoot, ...prevPath.split('/')), { force: true }).catch(() => {});
         deletedFiles += 1;
       }
     }
   }
-const nextFilesCache: Record<string, { size: number; mtimeMs: number; sha256: string }> = {};
-__policyT4: for (const entry of manifest.files) {
-    for (let __policyOnce13 = (shouldMatchPath(entry.path, preserveList)) ? 1 : 0; __policyOnce13-- > 0;) { continue __policyT4; }
+
+  // Record updated local file cache
+  const nextFilesCache: Record<string, { size: number; mtimeMs: number; sha256: string }> = {};
+  for (const entry of manifest.files) {
+    if (shouldMatchPath(entry.path, preserveList)) continue;
     const localFile = join(destRoot, ...entry.path.split('/'));
     const st = await stat(localFile).catch(() => null);
-    ((st && st.isFile()) ? (() => {
+    if (st && st.isFile()) {
       nextFilesCache[entry.path] = {
-        size: st!.size,
+        size: st.size,
         mtimeMs: Math.trunc(st.mtimeMs),
         sha256: entry.sha256,
       };
-    })() : undefined);
+    }
   }
-const nextState: SyncLocalState = {
+
+  const nextState: SyncLocalState = {
     channel: manifest.channel,
     version: manifest.version,
     contentHash: manifest.contentHash,
@@ -576,11 +596,13 @@ const nextState: SyncLocalState = {
     source: options.source,
     files: nextFilesCache,
   };
-await writeFile(stateFile, `${JSON.stringify(nextState, null, 2)}\n`, 'utf8');
-await rm(partDir, { recursive: true, force: true }).catch(() => {});
-const elapsedMs = Math.max(1, Date.now() - startedAt);
-const throughputKBps = Math.round(((transferredBytes / 1024) / (elapsedMs / 1000)) * 10) / 10;
-return {
+  await writeFile(stateFile, `${JSON.stringify(nextState, null, 2)}\n`, 'utf8');
+  await rm(partDir, { recursive: true, force: true }).catch(() => {});
+
+  const elapsedMs = Math.max(1, Date.now() - startedAt);
+  const throughputKBps = Math.round(((transferredBytes / 1024) / (elapsedMs / 1000)) * 10) / 10;
+
+  return {
     ok: true,
     updated: true,
     channel: manifest.channel,
@@ -594,9 +616,6 @@ return {
     transferredBytes,
     throughputKBps,
   };
-})();
-})();
-})();
 }
 
 async function readScheduleJobs(env?: NodeJS.ProcessEnv): Promise<SyncScheduleJob[]> {
@@ -627,18 +646,18 @@ function buildJobArgv(job: SyncScheduleJob): string[] {
     '--name',
     job.name,
   ];
-  ((job.exclude?.length) ? (() => { argv.push('--exclude', job.exclude.join(',')); })() : undefined);
-  ((job.preserve?.length) ? (() => { argv.push('--preserve', job.preserve.join(',')); })() : undefined);
-  ((job.concurrency !== undefined) ? (() => { argv.push('--concurrency', String(job.concurrency)); })() : undefined);
-  ((job.chunkKb !== undefined) ? (() => { argv.push('--chunk-kb', String(job.chunkKb)); })() : undefined);
-  ((job.bandwidthKbps !== undefined) ? (() => { argv.push('--bandwidth-kbps', String(job.bandwidthKbps)); })() : undefined);
-  ((job.retries !== undefined) ? (() => { argv.push('--retries', String(job.retries)); })() : undefined);
-  ((job.auth) ? (() => { argv.push('--auth', job.auth); })() : undefined);
+  if (job.exclude?.length) argv.push('--exclude', job.exclude.join(','));
+  if (job.preserve?.length) argv.push('--preserve', job.preserve.join(','));
+  if (job.concurrency !== undefined) argv.push('--concurrency', String(job.concurrency));
+  if (job.chunkKb !== undefined) argv.push('--chunk-kb', String(job.chunkKb));
+  if (job.bandwidthKbps !== undefined) argv.push('--bandwidth-kbps', String(job.bandwidthKbps));
+  if (job.retries !== undefined) argv.push('--retries', String(job.retries));
+  if (job.auth) argv.push('--auth', job.auth);
   return argv;
 }
 
 async function installOsSchedule(job: SyncScheduleJob, env?: NodeJS.ProcessEnv): Promise<string> {
-const schedulerPlan = CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS.run(
+  const schedulerPlan = CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS.run(
     CLI_SYNC_OS_SCHEDULER_BACKEND_TABLE,
     {
       skipEnvFlag: env?.ZTERM_SYNC_SKIP_OS_SCHEDULE ?? null,
@@ -646,17 +665,18 @@ const schedulerPlan = CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS.run(
       intervalMinutes: job.intervalMinutes,
     },
   );
-return (schedulerPlan.backend === 'skipped-by-env') ? (() => {
+  if (schedulerPlan.backend === 'skipped-by-env') {
     return 'skipped-by-env';
-  })() : (async () => {
-const safeId = job.id.replace(/[^a-zA-Z0-9._-]/g, '_');
-const ztermBin = process.argv[1] && process.argv[1].endsWith('.mjs')
+  }
+  const safeId = job.id.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const ztermBin = process.argv[1] && process.argv[1].endsWith('.mjs')
     ? process.execPath
     : 'zterm';
-const programArgs = ztermBin === process.execPath
+  const programArgs = ztermBin === process.execPath
     ? [process.execPath, process.argv[1], ...buildJobArgv(job)]
     : ['zterm', ...buildJobArgv(job)];
-return (schedulerPlan.backend === 'darwin-launchd') ? (async () => {
+
+  if (schedulerPlan.backend === 'darwin-launchd') {
     const label = `com.zterm.sync.${safeId}`;
     const agentsDir = join(homedir(), 'Library', 'LaunchAgents');
     await mkdir(agentsDir, { recursive: true });
@@ -690,32 +710,31 @@ ${programArgs.map((a) => `    <string>${escapeXml(a)}</string>`).join('\n')}
     await execFileAsync('launchctl', ['unload', plistPath]).catch(() => {});
     await execFileAsync('launchctl', ['load', plistPath]).catch(() => {});
     return `launchd:${plistPath}`;
-  })() : (async () => {
-const marker = `# zterm-sync:${safeId}`;
-const mins = schedulerPlan.crontabIntervalMinutes;
-const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-const cmdLine = programArgs.map(shellQuote).join(' ');
-const cronLine = `*/${mins} * * * * ${cmdLine} >/dev/null 2>&1 ${marker}`;
-const existing = await execFileAsync('crontab', ['-l']).then((r) => r.stdout).catch(() => '');
-const filtered = existing
+  }
+
+  const marker = `# zterm-sync:${safeId}`;
+  const mins = schedulerPlan.crontabIntervalMinutes;
+  const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  const cmdLine = programArgs.map(shellQuote).join(' ');
+  const cronLine = `*/${mins} * * * * ${cmdLine} >/dev/null 2>&1 ${marker}`;
+  const existing = await execFileAsync('crontab', ['-l']).then((r) => r.stdout).catch(() => '');
+  const filtered = existing
     .split('\n')
     .filter((line) => line.trim() && !line.includes(marker));
-filtered.push(cronLine);
-const { spawn } = await import('node:child_process');
-await new Promise<void>((resolvePromise, rejectPromise) => {
+  filtered.push(cronLine);
+  const { spawn } = await import('node:child_process');
+  await new Promise<void>((resolvePromise, rejectPromise) => {
     const child = spawn('crontab', ['-'], { stdio: ['pipe', 'ignore', 'pipe'] });
     child.stdin.write(`${filtered.join('\n')}\n`);
     child.stdin.end();
     child.on('exit', (code) => (code === 0 ? resolvePromise() : rejectPromise(new Error(`crontab exited ${code}`))));
     child.on('error', rejectPromise);
   });
-return `crontab:${marker}`;
-})();
-})();
+  return `crontab:${marker}`;
 }
 
 async function uninstallOsSchedule(jobId: string, env?: NodeJS.ProcessEnv): Promise<void> {
-const schedulerPlan = CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS.run(
+  const schedulerPlan = CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS.run(
     CLI_SYNC_OS_SCHEDULER_BACKEND_TABLE,
     {
       skipEnvFlag: env?.ZTERM_SYNC_SKIP_OS_SCHEDULE ?? null,
@@ -723,44 +742,41 @@ const schedulerPlan = CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS.run(
       intervalMinutes: 30,
     },
   );
-return (schedulerPlan.backend === 'skipped-by-env') ? (() => { return; })() : (async () => {
-const safeId = jobId.replace(/[^a-zA-Z0-9._-]/g, '_');
-return (schedulerPlan.backend === 'darwin-launchd') ? (async () => {
+  if (schedulerPlan.backend === 'skipped-by-env') return;
+  const safeId = jobId.replace(/[^a-zA-Z0-9._-]/g, '_');
+  if (schedulerPlan.backend === 'darwin-launchd') {
     const plistPath = join(homedir(), 'Library', 'LaunchAgents', `com.zterm.sync.${safeId}.plist`);
     await execFileAsync('launchctl', ['unload', plistPath]).catch(() => {});
     await rm(plistPath, { force: true }).catch(() => {});
     return;
-  })() : (async () => {
-const marker = `# zterm-sync:${safeId}`;
-const existing = await execFileAsync('crontab', ['-l']).then((r) => r.stdout).catch(() => '');
-return (!existing.includes(marker)) ? (() => { return; })() : (async () => {
-const filtered = existing.split('\n').filter((line) => line.trim() && !line.includes(marker));
-const { spawn } = await import('node:child_process');
-await new Promise<void>((resolvePromise) => {
+  }
+  const marker = `# zterm-sync:${safeId}`;
+  const existing = await execFileAsync('crontab', ['-l']).then((r) => r.stdout).catch(() => '');
+  if (!existing.includes(marker)) return;
+  const filtered = existing.split('\n').filter((line) => line.trim() && !line.includes(marker));
+  const { spawn } = await import('node:child_process');
+  await new Promise<void>((resolvePromise) => {
     const child = spawn('crontab', ['-'], { stdio: ['pipe', 'ignore', 'ignore'] });
     child.stdin.write(filtered.length > 0 ? `${filtered.join('\n')}\n` : '');
     child.stdin.end();
     child.on('exit', () => resolvePromise());
     child.on('error', () => resolvePromise());
   });
-})();
-})();
-})();
 }
 
 function parseFlags(args: readonly string[]): Record<string, string | boolean> {
   const flags: Record<string, string | boolean> = {};
-  __policyT5: for (let i = 0; i < args.length; i += 1) {
+  for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
-    for (let __policyOnce22 = (!arg.startsWith('--')) ? 1 : 0; __policyOnce22-- > 0;) { continue __policyT5; }
+    if (!arg.startsWith('--')) continue;
     const key = arg.slice(2);
     const next = args[i + 1];
-    ((next !== undefined && !next.startsWith('--')) ? (() => {
+    if (next !== undefined && !next.startsWith('--')) {
       flags[key] = next;
       i += 1;
-    })() : (() => {
+    } else {
       flags[key] = true;
-    })());
+    }
   }
   return flags;
 }
@@ -790,19 +806,19 @@ export const SYNC_SCHEDULE_ACTION_TABLE: readonly CliSubcommandRow<SyncScheduleA
   {
     name: 'add',
     run: async (rest, { context, jobs }) => {
-const subFlags = parseFlags(rest);
-const subJson = subFlags.json === true;
-const id = typeof subFlags.id === 'string' ? subFlags.id.trim() : '';
-const mode = subFlags.mode === 'publish' || subFlags.mode === 'pull' ? subFlags.mode : null;
-const source = typeof subFlags.source === 'string' ? subFlags.source.trim() : '';
-const target = typeof subFlags.target === 'string'
+      const subFlags = parseFlags(rest);
+      const subJson = subFlags.json === true;
+      const id = typeof subFlags.id === 'string' ? subFlags.id.trim() : '';
+      const mode = subFlags.mode === 'publish' || subFlags.mode === 'pull' ? subFlags.mode : null;
+      const source = typeof subFlags.source === 'string' ? subFlags.source.trim() : '';
+      const target = typeof subFlags.target === 'string'
         ? subFlags.target.trim()
         : (typeof subFlags.dest === 'string' ? subFlags.dest.trim() : '');
-return (!id || !mode || !source || !target) ? (() => {
+      if (!id || !mode || !source || !target) {
         writeOut(context.stderr, '用法：zterm sync schedule add --id <jobId> --mode publish|pull --source <src> --target <dst> [--interval <min>]');
         return 2;
-      })() : (async () => {
-const job: SyncScheduleJob = {
+      }
+      const job: SyncScheduleJob = {
         id,
         mode,
         source,
@@ -818,38 +834,36 @@ const job: SyncScheduleJob = {
         auth: typeof subFlags.auth === 'string' ? subFlags.auth : undefined,
         createdAt: new Date().toISOString(),
       };
-await writeScheduleJobs([...jobs.filter((j) => j.id !== id), job], context.env);
-const backend = await installOsSchedule(job, context.env);
-((subJson) ? (() => {
+      await writeScheduleJobs([...jobs.filter((j) => j.id !== id), job], context.env);
+      const backend = await installOsSchedule(job, context.env);
+      if (subJson) {
         writeOut(context.stdout, JSON.stringify({ ok: true, job, scheduler: backend }, null, 2));
-      })() : (() => {
+      } else {
         writeOut(context.stdout, `已登记定时同步任务 ${id}（${mode}，每 ${job.intervalMinutes} 分钟，调度器：${backend}）`);
-      })());
-return 0;
-})();
-},
+      }
+      return 0;
+    },
   },
   {
     name: 'remove',
     aliases: ['rm', 'delete'],
     run: async (rest, { context, jobs }) => {
-const subFlags = parseFlags(rest);
-const subJson = subFlags.json === true;
-const id = typeof subFlags.id === 'string' ? subFlags.id.trim() : '';
-return (!id) ? (() => {
+      const subFlags = parseFlags(rest);
+      const subJson = subFlags.json === true;
+      const id = typeof subFlags.id === 'string' ? subFlags.id.trim() : '';
+      if (!id) {
         writeOut(context.stderr, '用法：zterm sync schedule remove --id <jobId>');
         return 2;
-      })() : (async () => {
-await uninstallOsSchedule(id, context.env);
-await writeScheduleJobs(jobs.filter((j) => j.id !== id), context.env);
-((subJson) ? (() => {
+      }
+      await uninstallOsSchedule(id, context.env);
+      await writeScheduleJobs(jobs.filter((j) => j.id !== id), context.env);
+      if (subJson) {
         writeOut(context.stdout, JSON.stringify({ ok: true, removedId: id }, null, 2));
-      })() : (() => {
+      } else {
         writeOut(context.stdout, `已移除定时同步任务：${id}`);
-      })());
-return 0;
-})();
-},
+      }
+      return 0;
+    },
   },
   {
     name: 'run',
@@ -875,11 +889,11 @@ return 0;
               }),
         );
       }
-      ((subJson) ? (() => {
+      if (subJson) {
         writeOut(context.stdout, JSON.stringify({ ok: true, results }, null, 2));
-      })() : (() => {
+      } else {
         writeOut(context.stdout, `已执行 ${results.length} 个同步任务。`);
-      })());
+      }
       return 0;
     },
   },
@@ -889,17 +903,17 @@ export const SYNC_SUBCOMMAND_TABLE: readonly CliSubcommandRow<SyncCommandContext
   {
     name: 'publish',
     run: async (rest, context) => {
-const flags = parseFlags(rest);
-const source = typeof flags.source === 'string' ? flags.source : '';
-const target = typeof flags.target === 'string' ? flags.target : '';
-return (!source || !target) ? (() => {
+      const flags = parseFlags(rest);
+      const source = typeof flags.source === 'string' ? flags.source : '';
+      const target = typeof flags.target === 'string' ? flags.target : '';
+      if (!source || !target) {
         writeOut(context.stderr, '用法：zterm sync publish --source <localDir> --target <dirOrUrl>');
         return 2;
-      })() : (async () => {
-const channel = typeof flags.name === 'string' && flags.name.trim()
+      }
+      const channel = typeof flags.name === 'string' && flags.name.trim()
         ? flags.name.trim()
         : basename(resolvePath(source)) || 'folder';
-const result = await publishFolderSync({
+      const result = await publishFolderSync({
         sourceDir: source,
         target,
         channel,
@@ -911,29 +925,28 @@ const result = await publishFolderSync({
         ztermResolver: context.ztermResolver,
         signal: context.signal,
       });
-const pushSummary = flags.json === true
+      const pushSummary = flags.json === true
         ? JSON.stringify(result, null, 2)
         : !result.changed
           ? `未检测到变化（${result.channel} · ${result.version} · ${result.totalFiles} 文件），跳过发布。`
           : `增量发布成功：${result.channel} v${result.version}（更新 ${result.uploadedFiles}/${result.totalFiles} 文件，删除 ${result.deletedFiles}，传输 ${result.uploadedBytes} bytes）→ ${result.target}`;
-writeOut(context.stdout, pushSummary);
-return 0;
-})();
-},
+      writeOut(context.stdout, pushSummary);
+      return 0;
+    },
   },
   {
     name: 'pull',
     run: async (rest, context) => {
-const flags = parseFlags(rest);
-const source = typeof flags.source === 'string' ? flags.source : '';
-const dest = typeof flags.dest === 'string'
+      const flags = parseFlags(rest);
+      const source = typeof flags.source === 'string' ? flags.source : '';
+      const dest = typeof flags.dest === 'string'
         ? flags.dest
         : (typeof flags.target === 'string' ? flags.target : '');
-return (!source || !dest) ? (() => {
+      if (!source || !dest) {
         writeOut(context.stderr, '用法：zterm sync pull --source <dirOrUrl> --dest <localDir>');
         return 2;
-      })() : (async () => {
-const result = await pullFolderSync({
+      }
+      const result = await pullFolderSync({
         source,
         destDir: dest,
         channel: typeof flags.name === 'string' ? flags.name : undefined,
@@ -948,16 +961,15 @@ const result = await pullFolderSync({
         ztermResolver: context.ztermResolver,
         signal: context.signal,
       });
-const resumeNote = result.resumedBytes > 0 ? `，断点续传 ${result.resumedBytes} bytes` : '';
-const pullSummary = flags.json === true
+      const resumeNote = result.resumedBytes > 0 ? `，断点续传 ${result.resumedBytes} bytes` : '';
+      const pullSummary = flags.json === true
         ? JSON.stringify(result, null, 2)
         : !result.updated
           ? `已是最新（${result.channel} v${result.version}，跳过 ${result.skippedFiles} 文件）→ ${result.destDir}`
-          : `增量同步完成：${result.channel} v${result.version}（拉取 ${result.downloadedFiles}、跳过 ${result.skippedFiles}、删除 ${result.deletedFiles}，传输 ${result.transferredBytes} bytes${resumeNote}，${(result as { throughputKBps: number }).throughputKBps} KB/s）→ ${result.destDir}`;
-writeOut(context.stdout, pullSummary);
-return 0;
-})();
-},
+          : `增量同步完成：${result.channel} v${result.version}（拉取 ${result.downloadedFiles}、跳过 ${result.skippedFiles}、删除 ${result.deletedFiles}，传输 ${result.transferredBytes} bytes${resumeNote}，${result.throughputKBps} KB/s）→ ${result.destDir}`;
+      writeOut(context.stdout, pullSummary);
+      return 0;
+    },
   },
   {
     name: 'schedule',
@@ -978,21 +990,21 @@ return 0;
       const flags = parseFlags(rest);
       const jobs = await readScheduleJobs(context.env);
       let destState: SyncLocalState | null = null;
-      for (let __policyOnce27 = (typeof flags.dest === 'string' && flags.dest.trim()) ? 1 : 0; __policyOnce27-- > 0;) {
+      if (typeof flags.dest === 'string' && flags.dest.trim()) {
         try {
-          destState = JSON.parse(await readFile(join(resolvePath(flags.dest as string), '.zterm-sync-state.json'), 'utf8')) as SyncLocalState;
+          destState = JSON.parse(await readFile(join(resolvePath(flags.dest), '.zterm-sync-state.json'), 'utf8')) as SyncLocalState;
         } catch {
           destState = null;
         }
       }
-      ((flags.json === true) ? (() => {
+      if (flags.json === true) {
         writeOut(context.stdout, JSON.stringify({ ok: true, jobs, destState }, null, 2));
-      })() : (() => {
+      } else {
         writeOut(context.stdout, `已配置同步任务：${jobs.length} 个`);
-        ((destState) ? (() => {
+        if (destState) {
           writeOut(context.stdout, `目标目录状态：${destState.channel} v${destState.version}（同步于 ${destState.syncedAt}）`);
-        })() : undefined);
-      })());
+        }
+      }
       return 0;
     },
   },
@@ -1006,20 +1018,20 @@ export async function runSyncCommand(
   const ztermResolver: ZtermTransferResolver | undefined = context.ztermResolver
     ?? (context.store && context.accountClient && context.connectionFactory
       ? async (ztermUri: string) => {
-const parsed = parseZtermUri(ztermUri);
-return (!parsed) ? (() => { throw new Error(`无效的 zterm:// 同步路径：${ztermUri}`); })() : (async () => {
-let connPromise = openedConnections.get(parsed.target);
-((!connPromise) ? (() => {
+          const parsed = parseZtermUri(ztermUri);
+          if (!parsed) throw new Error(`无效的 zterm:// 同步路径：${ztermUri}`);
+          let connPromise = openedConnections.get(parsed.target);
+          if (!connPromise) {
             connPromise = (async () => {
-const slotNum = parseSlot(parsed.target);
-const resolved = await resolveRemoteTarget(
+              const slotNum = parseSlot(parsed.target);
+              const resolved = await resolveRemoteTarget(
                 slotNum !== undefined ? { slot: slotNum } : { device: parsed.target },
                 context as MainContext,
               );
-return ('errorExitCode' in resolved) ? (() => {
+              if ('errorExitCode' in resolved) {
                 throw new Error(`无法解析目标设备：${parsed.target}`);
-              })() : (async () => {
-return context.connectionFactory!(
+              }
+              return context.connectionFactory!(
                 resolved.account,
                 {
                   deviceId: resolved.server.deviceId,
@@ -1027,14 +1039,12 @@ return context.connectionFactory!(
                 },
                 context.signal,
               );
-})();
-})();
+            })();
             openedConnections.set(parsed.target, connPromise);
-          })() : undefined);
-const connection = await connPromise;
-return { connection, remotePath: parsed.remotePath };
-})();
-}
+          }
+          const connection = await connPromise;
+          return { connection, remotePath: parsed.remotePath };
+        }
       : undefined);
 
   const effectiveContext: SyncCommandContext = ztermResolver

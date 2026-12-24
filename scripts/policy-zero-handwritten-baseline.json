@@ -2219,95 +2219,17 @@
       "hiddenIife": 0,
       "conditionalLoop": 1
     },
-    "packages/cli/src/commands/app-messaging.ts": {
-      "total": 71,
-      "hiddenId": 34,
-      "hiddenIife": 20,
-      "conditionalLoop": 17
-    },
     "packages/cli/src/commands/auth.ts": {
-      "total": 99,
-      "hiddenId": 47,
-      "hiddenIife": 30,
-      "conditionalLoop": 22
-    },
-    "packages/cli/src/commands/cli-context.ts": {
-      "total": 29,
-      "hiddenId": 6,
-      "hiddenIife": 20,
-      "conditionalLoop": 3
-    },
-    "packages/cli/src/commands/cp.ts": {
-      "total": 36,
-      "hiddenId": 12,
-      "hiddenIife": 18,
-      "conditionalLoop": 6
-    },
-    "packages/cli/src/commands/deliver.ts": {
-      "total": 50,
-      "hiddenId": 23,
-      "hiddenIife": 17,
-      "conditionalLoop": 10
-    },
-    "packages/cli/src/commands/hub.ts": {
-      "total": 392,
-      "hiddenId": 253,
-      "hiddenIife": 59,
-      "conditionalLoop": 80
+      "total": 1,
+      "hiddenId": 0,
+      "hiddenIife": 1,
+      "conditionalLoop": 0
     },
     "packages/cli/src/commands/remote-ops.ts": {
       "total": 162,
       "hiddenId": 102,
       "hiddenIife": 24,
       "conditionalLoop": 36
-    },
-    "packages/cli/src/commands/shell.ts": {
-      "total": 30,
-      "hiddenId": 13,
-      "hiddenIife": 2,
-      "conditionalLoop": 15
-    },
-    "packages/cli/src/commands/skill.ts": {
-      "total": 10,
-      "hiddenId": 4,
-      "hiddenIife": 4,
-      "conditionalLoop": 2
-    },
-    "packages/cli/src/commands/slot-cli.ts": {
-      "total": 65,
-      "hiddenId": 17,
-      "hiddenIife": 34,
-      "conditionalLoop": 14
-    },
-    "packages/cli/src/commands/slot-sync.ts": {
-      "total": 124,
-      "hiddenId": 78,
-      "hiddenIife": 13,
-      "conditionalLoop": 33
-    },
-    "packages/cli/src/commands/slots.ts": {
-      "total": 184,
-      "hiddenId": 115,
-      "hiddenIife": 19,
-      "conditionalLoop": 50
-    },
-    "packages/cli/src/commands/sync-transfer.ts": {
-      "total": 100,
-      "hiddenId": 53,
-      "hiddenIife": 25,
-      "conditionalLoop": 22
-    },
-    "packages/cli/src/commands/sync.ts": {
-      "total": 84,
-      "hiddenId": 30,
-      "hiddenIife": 39,
-      "conditionalLoop": 15
-    },
-    "packages/cli/src/commands/system.ts": {
-      "total": 20,
-      "hiddenId": 2,
-      "hiddenIife": 17,
-      "conditionalLoop": 1
     },
     "packages/cli/src/connection-route.ts": {
       "total": 5,

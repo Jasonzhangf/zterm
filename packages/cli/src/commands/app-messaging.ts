@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep: CLI command orchestration/IO only; decisions come from shared chips/tables.
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { open, stat } from 'node:fs/promises';
@@ -107,13 +107,12 @@ type FlagValues = Record<string, string | boolean>;
 
 function writeText(stream: Writable, text: string): Promise<void> {
   return new Promise((resolve) => {
-return (stream.write(text)) ? (() => {
+    if (stream.write(text)) {
       resolve();
       return;
-    })() : (() => {
-stream.once('drain', resolve);
-})();
-});
+    }
+    stream.once('drain', resolve);
+  });
 }
 
 async function emitFrame(stream: Writable, frame: AppServerFrame) {
@@ -147,17 +146,17 @@ function parseFlags(
   booleanFlags: readonly string[] = [],
 ): FlagValues {
   const values: FlagValues = {};
-  __policyT1: for (let index = 0; index < args.length; index += 1) {
+  for (let index = 0; index < args.length; index += 1) {
     const token = args[index]!;
-    ((!token.startsWith('--')) ? (() => { throw usage(`unexpected argument: ${token}`); })() : undefined);
+    if (!token.startsWith('--')) throw usage(`unexpected argument: ${token}`);
     const name = token.slice(2);
-    ((!allowed.includes(name)) ? (() => { throw usage(`unknown flag: --${name}`); })() : undefined);
-    for (let __policyOnce3 = (booleanFlags.includes(name)) ? 1 : 0; __policyOnce3-- > 0;) {
+    if (!allowed.includes(name)) throw usage(`unknown flag: --${name}`);
+    if (booleanFlags.includes(name)) {
       values[name] = true;
-      continue __policyT1;
+      continue;
     }
     const value = args[index + 1];
-    ((value === undefined || value.startsWith('--')) ? (() => { throw usage(`missing value for --${name}`); })() : undefined);
+    if (value === undefined || value.startsWith('--')) throw usage(`missing value for --${name}`);
     values[name] = value;
     index += 1;
   }
@@ -165,10 +164,9 @@ function parseFlags(
 }
 
 function requiredFlag(values: FlagValues, name: string): string {
-const value = values[name];
-return (typeof value !== 'string' || value.length === 0) ? (() => { throw usage(`missing required flag: --${name}`); })() : (() => {
-return value;
-})();
+  const value = values[name];
+  if (typeof value !== 'string' || value.length === 0) throw usage(`missing required flag: --${name}`);
+  return value;
 }
 
 function optionalFlag(values: FlagValues, name: string): string | undefined {
@@ -177,11 +175,10 @@ function optionalFlag(values: FlagValues, name: string): string | undefined {
 }
 
 function requireIdentitySegment(value: string): string {
-return (value.length === 0 || new TextEncoder().encode(value).length > APP_MAX_PATH_IDENTITY_BYTES) ? (() => {
+  if (value.length === 0 || new TextEncoder().encode(value).length > APP_MAX_PATH_IDENTITY_BYTES) {
     throw usage('messageId and daemon identity must be 1..191 UTF-8 bytes');
-  })() : (() => {
-return value;
-})();
+  }
+  return value;
 }
 
 function requestId(): string {
@@ -193,14 +190,13 @@ function localConfig(context: AppCommandContext): LocalAppDaemonConfig {
 }
 
 async function authForTarget(context: AppCommandContext) {
-const auth = await ensureStoredCliAuth({
+  const auth = await ensureStoredCliAuth({
     store: context.store,
     accountClient: context.accountClient,
     signal: context.signal,
   });
-return (!auth) ? (() => { throw new AppCliError('auth_missing', 'not logged in; run zterm login before sending', 1); })() : (async () => {
-return auth;
-})();
+  if (!auth) throw new AppCliError('auth_missing', 'not logged in; run zterm login before sending', 1);
+  return auth;
 }
 
 async function resolveTarget(
@@ -218,15 +214,15 @@ async function resolveTarget(
       signal: context.signal,
     });
   } catch (error) {
-    for (let __policyOnce1 = (isAuthInvalidError(error)) ? 1 : 0; __policyOnce1-- > 0;) {
+    if (isAuthInvalidError(error)) {
       const nextAuth = await tryReauthenticateFromDaemon(
         context.store,
         context.accountClient,
         context.signal,
       );
-      for (let __policyOnce5 = (nextAuth) ? 1 : 0; __policyOnce5-- > 0;) {
+      if (nextAuth) {
         return resolveAppTarget({
-          auth: nextAuth!,
+          auth: nextAuth,
           accountClient: context.accountClient,
           peerDeviceId: peer,
           daemonHostId,
@@ -262,9 +258,9 @@ async function hashFile(filePath: string): Promise<string> {
   try {
     const buffer = Buffer.alloc(64 * 1024);
     let position = 0;
-    __policyT2: while (true) {
+    while (true) {
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
-      for (let __policyOnce6 = (bytesRead <= 0) ? 1 : 0; __policyOnce6-- > 0;) { break __policyT2; }
+      if (bytesRead <= 0) break;
       hash.update(buffer.subarray(0, bytesRead));
       position += bytesRead;
     }
@@ -275,18 +271,19 @@ async function hashFile(filePath: string): Promise<string> {
 }
 
 async function describeFile(filePath: string): Promise<{ metadata: Omit<AppFileMetadata, 'transferId'>; signature: string }> {
-let info;
-try {
+  let info;
+  try {
     info = await stat(filePath);
   } catch (error) {
     throw new AppCliError('file_not_found', `cannot read file ${filePath}: ${error instanceof Error ? error.message : String(error)}`, 2);
   }
-return (!info.isFile()) ? (() => {
+  if (!info.isFile()) {
     throw new AppCliError('file_not_regular', `file is not a regular file: ${filePath}`, 2);
-  })() : (info.size > APP_MAX_FILE_BYTES) ? (() => {
+  }
+  if (info.size > APP_MAX_FILE_BYTES) {
     throw new AppCliError('file_too_large', `file exceeds 256 MiB: ${filePath}`, 2);
-  })() : (async () => {
-return {
+  }
+  return {
     metadata: {
       fileName: filePath.split(/[\\/]/).pop() || 'file',
       totalBytes: info.size,
@@ -295,16 +292,15 @@ return {
     },
     signature: `${info.size}:${info.mtimeMs}`,
   };
-})();
 }
 
 type DescribedFile = Awaited<ReturnType<typeof describeFile>>;
 
 async function fileStillMatches(filePath: string, signature: string, sha256: string) {
-const info = await stat(filePath).catch(() => null);
-return (!info || !info.isFile()) ? (() => { return false; })() : (`${info.size}:${info.mtimeMs}` !== signature) ? (() => { return false; })() : (async () => {
-return await hashFile(filePath) === sha256;
-})();
+  const info = await stat(filePath).catch(() => null);
+  if (!info || !info.isFile()) return false;
+  if (`${info.size}:${info.mtimeMs}` !== signature) return false;
+  return await hashFile(filePath) === sha256;
 }
 
 async function runFileTransfer(
@@ -315,9 +311,9 @@ async function runFileTransfer(
   filePath: string,
   describedInput?: DescribedFile,
 ): Promise<AppServerFrame> {
-const described = describedInput ?? await describeFile(filePath);
-const file: AppFileMetadata = { ...described.metadata, transferId: messageId };
-const start = await connection.request({
+  const described = describedInput ?? await describeFile(filePath);
+  const file: AppFileMetadata = { ...described.metadata, transferId: messageId };
+  const start = await connection.request({
     type: 'app-send-file-start',
     payload: {
       requestId: requestId(),
@@ -327,7 +323,7 @@ const start = await connection.request({
       file,
     },
   });
-const startPlan = CLI_APP_FILE_START_CONTINUATION_CHIPS.run(
+  const startPlan = CLI_APP_FILE_START_CONTINUATION_CHIPS.run(
     CLI_APP_FILE_START_CONTINUATION_TABLE,
     {
       startFrameType: start.type,
@@ -340,9 +336,10 @@ const startPlan = CLI_APP_FILE_START_CONTINUATION_CHIPS.run(
       totalBytes: file.totalBytes,
     },
   );
-return (startPlan.action === 'passthrough-start-frame') ? (() => {
+  if (startPlan.action === 'passthrough-start-frame') {
     return start;
-  })() : (startPlan.action === 'emit-unexpected-start-error') ? (() => {
+  }
+  if (startPlan.action === 'emit-unexpected-start-error') {
     return {
       type: 'app-error',
       payload: appErrorPayload({
@@ -353,7 +350,8 @@ return (startPlan.action === 'passthrough-start-frame') ? (() => {
         transferId: messageId,
       }),
     };
-  })() : (startPlan.action === 'emit-invalid-offset-error') ? (() => {
+  }
+  if (startPlan.action === 'emit-invalid-offset-error') {
     return {
       type: 'app-error',
       payload: appErrorPayload({
@@ -364,10 +362,10 @@ return (startPlan.action === 'passthrough-start-frame') ? (() => {
         transferId: messageId,
       }),
     };
-  })() : (async () => {
-let offset = startPlan.initialOffset;
-const handle = await open(filePath, 'r');
-try {
+  }
+  let offset = startPlan.initialOffset;
+  const handle = await open(filePath, 'r');
+  try {
     while (offset < file.totalBytes) {
       const chunkIndex = Math.floor(offset / APP_FILE_CHUNK_BYTES);
       const length = Math.min(APP_FILE_CHUNK_BYTES, file.totalBytes - offset);
@@ -388,7 +386,7 @@ try {
           bytesRead: readResult.bytesRead,
         },
       );
-      for (let __policyOnce7 = (preSendPlan.action === 'emit-unaligned-offset-error') ? 1 : 0; __policyOnce7-- > 0;) {
+      if (preSendPlan.action === 'emit-unaligned-offset-error') {
         return {
           type: 'app-error',
           payload: appErrorPayload({
@@ -400,7 +398,7 @@ try {
           }),
         };
       }
-      for (let __policyOnce8 = (preSendPlan.action === 'emit-source-changed-read-error') ? 1 : 0; __policyOnce8-- > 0;) {
+      if (preSendPlan.action === 'emit-source-changed-read-error') {
         return {
           type: 'app-error',
           payload: appErrorPayload({
@@ -442,10 +440,10 @@ try {
               : undefined,
         },
       );
-      for (let __policyOnce9 = (postSendPlan.action === 'passthrough-chunk-frame') ? 1 : 0; __policyOnce9-- > 0;) {
+      if (postSendPlan.action === 'passthrough-chunk-frame') {
         return result;
       }
-      for (let __policyOnce10 = (postSendPlan.action === 'emit-missing-durable-offset-error') ? 1 : 0; __policyOnce10-- > 0;) {
+      if (postSendPlan.action === 'emit-missing-durable-offset-error') {
         return {
           type: 'app-error',
           payload: appErrorPayload({
@@ -457,7 +455,7 @@ try {
           }),
         };
       }
-      for (let __policyOnce11 = (postSendPlan.action === 'emit-unexpected-offset-advance-error') ? 1 : 0; __policyOnce11-- > 0;) {
+      if (postSendPlan.action === 'emit-unexpected-offset-advance-error') {
         return {
           type: 'app-error',
           payload: appErrorPayload({
@@ -474,39 +472,37 @@ try {
   } finally {
     await handle.close();
   }
-return (!await fileStillMatches(filePath, described.signature, file.sha256)) ? (() => {
+  if (!await fileStillMatches(filePath, described.signature, file.sha256)) {
     return {
       type: 'app-error',
       payload: appErrorPayload({ code: 'source_changed', stage: 'cli', message: 'source file changed before commit', messageId, transferId: messageId }),
     };
-  })() : (async () => {
-return connection.request({
+  }
+  return connection.request({
     type: 'app-send-file-commit',
     payload: { requestId: requestId(), messageId, transferId: messageId },
   });
-})();
-})();
 }
 
 async function runSend(args: readonly string[], context: AppCommandContext): Promise<number> {
-return (args.length === 1 && args[0] === '--help') ? (async () => {
+  if (args.length === 1 && args[0] === '--help') {
     await writeText(context.stdout, `${SEND_HELP}\n`);
     return 0;
-  })() : (async () => {
-const flags = parseFlags(args, ['peer', 'daemon-host-id', 'message-id', 'subject', 'body']);
-const peer = requiredFlag(flags, 'peer');
-const subject = requiredFlag(flags, 'subject');
-const body = requiredFlag(flags, 'body');
-const messageId = requireIdentitySegment(optionalFlag(flags, 'message-id') ?? randomUUID());
-const target = await resolveTarget(context, peer, optionalFlag(flags, 'daemon-host-id'));
-const connection = await connectLocal(context);
-const request = { type: 'app-send-message' as const, payload: { requestId: requestId(), messageId, target, subject, body } };
-try {
+  }
+  const flags = parseFlags(args, ['peer', 'daemon-host-id', 'message-id', 'subject', 'body']);
+  const peer = requiredFlag(flags, 'peer');
+  const subject = requiredFlag(flags, 'subject');
+  const body = requiredFlag(flags, 'body');
+  const messageId = requireIdentitySegment(optionalFlag(flags, 'message-id') ?? randomUUID());
+  const target = await resolveTarget(context, peer, optionalFlag(flags, 'daemon-host-id'));
+  const connection = await connectLocal(context);
+  const request = { type: 'app-send-message' as const, payload: { requestId: requestId(), messageId, target, subject, body } };
+  try {
     const result = await connection.request(request);
     await emitFrame(context.stdout, result);
     return exitCodeFor(result);
   } catch (error) {
-    for (let __policyOnce12 = (error instanceof AppCliError && error.code === 'result_unknown') ? 1 : 0; __policyOnce12-- > 0;) {
+    if (error instanceof AppCliError && error.code === 'result_unknown') {
       await emitFrame(context.stdout, {
         type: 'app-send-result',
         payload: {
@@ -522,28 +518,27 @@ try {
   } finally {
     connection.close();
   }
-})();
 }
 
 async function runSendFile(args: readonly string[], context: AppCommandContext): Promise<number> {
-return (args.length === 1 && args[0] === '--help') ? (async () => {
+  if (args.length === 1 && args[0] === '--help') {
     await writeText(context.stdout, `${SEND_FILE_HELP}\n`);
     return 0;
-  })() : (async () => {
-const flags = parseFlags(args, ['peer', 'daemon-host-id', 'message-id', 'file', 'subject']);
-const peer = requiredFlag(flags, 'peer');
-const filePath = requiredFlag(flags, 'file');
-const subject = optionalFlag(flags, 'subject') ?? '';
-const messageId = requireIdentitySegment(optionalFlag(flags, 'message-id') ?? randomUUID());
-const described = await describeFile(filePath);
-const target = await resolveTarget(context, peer, optionalFlag(flags, 'daemon-host-id'));
-const connection = await connectLocal(context);
-try {
+  }
+  const flags = parseFlags(args, ['peer', 'daemon-host-id', 'message-id', 'file', 'subject']);
+  const peer = requiredFlag(flags, 'peer');
+  const filePath = requiredFlag(flags, 'file');
+  const subject = optionalFlag(flags, 'subject') ?? '';
+  const messageId = requireIdentitySegment(optionalFlag(flags, 'message-id') ?? randomUUID());
+  const described = await describeFile(filePath);
+  const target = await resolveTarget(context, peer, optionalFlag(flags, 'daemon-host-id'));
+  const connection = await connectLocal(context);
+  try {
     const result = await runFileTransfer(connection, target, messageId, subject, filePath, described);
     await emitFrame(context.stdout, result);
     return exitCodeFor(result);
   } catch (error) {
-    for (let __policyOnce13 = (error instanceof AppCliError && error.code === 'result_unknown') ? 1 : 0; __policyOnce13-- > 0;) {
+    if (error instanceof AppCliError && error.code === 'result_unknown') {
       await emitFrame(context.stdout, {
         type: 'app-send-result',
         payload: {
@@ -560,23 +555,23 @@ try {
   } finally {
     connection.close();
   }
-})();
 }
 
 async function runStatus(args: readonly string[], context: AppCommandContext): Promise<number> {
-return (args.length === 1 && args[0] === '--help') ? (async () => {
+  if (args.length === 1 && args[0] === '--help') {
     await writeText(context.stdout, `${STATUS_HELP}\n`);
     return 0;
-  })() : (async () => {
-const flags = parseFlags(args, ['message-id', 'sender-daemon-host-id', 'remote', 'peer'], ['remote']);
-const messageId = requireIdentitySegment(requiredFlag(flags, 'message-id'));
-const senderDaemonHostId = optionalFlag(flags, 'sender-daemon-host-id');
-const remote = flags.remote === true;
-const peer = optionalFlag(flags, 'peer');
-return (remote && !peer) ? (() => { throw usage('--remote requires --peer'); })() : (!remote && peer) ? (() => { throw usage('--peer requires --remote'); })() : (async () => {
-const target = remote ? await resolveTarget(context, peer!) : undefined;
-const connection = await connectLocal(context);
-try {
+  }
+  const flags = parseFlags(args, ['message-id', 'sender-daemon-host-id', 'remote', 'peer'], ['remote']);
+  const messageId = requireIdentitySegment(requiredFlag(flags, 'message-id'));
+  const senderDaemonHostId = optionalFlag(flags, 'sender-daemon-host-id');
+  const remote = flags.remote === true;
+  const peer = optionalFlag(flags, 'peer');
+  if (remote && !peer) throw usage('--remote requires --peer');
+  if (!remote && peer) throw usage('--peer requires --remote');
+  const target = remote ? await resolveTarget(context, peer!) : undefined;
+  const connection = await connectLocal(context);
+  try {
     const result = await connection.request({
       type: 'app-status',
       payload: {
@@ -592,8 +587,6 @@ try {
   } finally {
     connection.close();
   }
-})();
-})();
 }
 
 async function runSettle(
@@ -601,15 +594,15 @@ async function runSettle(
   args: readonly string[],
   context: AppCommandContext,
 ): Promise<number> {
-return (args.length === 1 && args[0] === '--help') ? (async () => {
+  if (args.length === 1 && args[0] === '--help') {
     await writeText(context.stdout, `${kind === 'ack' ? ACK_HELP : CONSUME_HELP}\n`);
     return 0;
-  })() : (async () => {
-const flags = parseFlags(args, ['message-id', 'sender-daemon-host-id']);
-const messageId = requireIdentitySegment(requiredFlag(flags, 'message-id'));
-const senderDaemonHostId = optionalFlag(flags, 'sender-daemon-host-id');
-const connection = await connectLocal(context);
-try {
+  }
+  const flags = parseFlags(args, ['message-id', 'sender-daemon-host-id']);
+  const messageId = requireIdentitySegment(requiredFlag(flags, 'message-id'));
+  const senderDaemonHostId = optionalFlag(flags, 'sender-daemon-host-id');
+  const connection = await connectLocal(context);
+  try {
     const result = await connection.request({
       type: kind === 'ack' ? 'app-ack' : 'app-consume',
       payload: {
@@ -623,7 +616,6 @@ try {
   } finally {
     connection.close();
   }
-})();
 }
 
 type StreamCommandHandler = (
@@ -670,7 +662,7 @@ const APP_STREAM_COMMAND_TABLE: Readonly<Record<string, StreamCommandHandler>> =
       await emitFrame(context.stdout, result);
       return result.type === 'app-send-result' && result.payload.status === 'resultUnknown' ? 3 : undefined;
     } catch (error) {
-      for (let __policyOnce14 = (error instanceof AppCliError && error.code === 'result_unknown') ? 1 : 0; __policyOnce14-- > 0;) {
+      if (error instanceof AppCliError && error.code === 'result_unknown') {
         await emitFrame(context.stdout, {
           type: 'app-send-result',
           payload: { requestId: sendRequestId, messageId, status: 'resultUnknown', stage: 'result_unknown' },
@@ -681,22 +673,22 @@ const APP_STREAM_COMMAND_TABLE: Readonly<Record<string, StreamCommandHandler>> =
     }
   },
   'send-file': async (command, context, connection) => {
-return (typeof command.file !== 'string' || !command.file) ? (() => { throw usage('send-file requires file'); })() : (async () => {
-const described = await describeFile(command.file as string);
-const target = await resolveTarget(
+    if (typeof command.file !== 'string' || !command.file) throw usage('send-file requires file');
+    const described = await describeFile(command.file);
+    const target = await resolveTarget(
       context,
       String(command.peer ?? ''),
       typeof command.daemonHostId === 'string' ? command.daemonHostId : undefined,
     );
-const messageId = requireIdentitySegment(typeof command.messageId === 'string' ? command.messageId : randomUUID());
-try {
+    const messageId = requireIdentitySegment(typeof command.messageId === 'string' ? command.messageId : randomUUID());
+    try {
       const result = await runFileTransfer(
-        connection, target, messageId, typeof command.subject === 'string' ? command.subject : '', command.file as string, described,
+        connection, target, messageId, typeof command.subject === 'string' ? command.subject : '', command.file, described,
       );
       await emitFrame(context.stdout, result);
       return result.type === 'app-send-result' && result.payload.status === 'resultUnknown' ? 3 : undefined;
     } catch (error) {
-      for (let __policyOnce15 = (error instanceof AppCliError && error.code === 'result_unknown') ? 1 : 0; __policyOnce15-- > 0;) {
+      if (error instanceof AppCliError && error.code === 'result_unknown') {
         await emitFrame(context.stdout, {
           type: 'app-send-result',
           payload: { requestId: requestId(), messageId, transferId: messageId, status: 'resultUnknown', stage: 'result_unknown' },
@@ -705,8 +697,7 @@ try {
       }
       throw error;
     }
-})();
-},
+  },
   ack: makeStreamSettleHandler('app-ack'),
   consume: makeStreamSettleHandler('app-consume'),
   status: async (command, context, connection) => {
@@ -741,7 +732,7 @@ async function handleStreamCommand(
   let command: Record<string, unknown>;
   try {
     const parsed = JSON.parse(line) as unknown;
-    ((!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) ? (() => { throw new Error('command must be an object'); })() : undefined);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('command must be an object');
     command = parsed as Record<string, unknown>;
   } catch (error) {
     await emitFrame(context.stdout, {
@@ -753,7 +744,7 @@ async function handleStreamCommand(
   const kind = typeof command.type === 'string' ? command.type : '';
   const handler = APP_STREAM_COMMAND_TABLE[kind];
   try {
-    ((!handler) ? (() => { throw usage(`unsupported stream command: ${String(command.type)}`); })() : undefined);
+    if (!handler) throw usage(`unsupported stream command: ${String(command.type)}`);
     return await handler(command, context, connection);
   } catch (error) {
     await emitLocalError(context.stdout, error);
@@ -762,16 +753,16 @@ async function handleStreamCommand(
 }
 
 async function runStream(args: readonly string[], context: AppCommandContext): Promise<number> {
-return (args.length === 1 && args[0] === '--help') ? (async () => {
+  if (args.length === 1 && args[0] === '--help') {
     await writeText(context.stdout, `${STREAM_HELP}\n`);
     return 0;
-  })() : (async () => {
-const flags = parseFlags(args, ['json'], ['json']);
-void flags;
-const connection = await connectLocal(context, (frame) => {
+  }
+  const flags = parseFlags(args, ['json'], ['json']);
+  void flags;
+  const connection = await connectLocal(context, (frame) => {
     void emitFrame(context.stdout, frame);
   });
-await emitFrame(context.stdout, {
+  await emitFrame(context.stdout, {
     type: 'app-ready',
     payload: {
       requestId: connection.ready.requestId,
@@ -781,20 +772,20 @@ await emitFrame(context.stdout, {
       capabilities: connection.ready.capabilities,
     },
   });
-const lines = createInterface({ input: context.stdin, crlfDelay: Infinity });
-let aborted = false;
-const abort = () => {
+  const lines = createInterface({ input: context.stdin, crlfDelay: Infinity });
+  let aborted = false;
+  const abort = () => {
     aborted = true;
     connection.close();
     lines.close();
   };
-context.signal.addEventListener('abort', abort, { once: true });
-try {
-    __policyT3: for await (const line of lines) {
-      for (let __policyOnce18 = (aborted || context.signal.aborted) ? 1 : 0; __policyOnce18-- > 0;) { break __policyT3; }
-      for (let __policyOnce19 = (!line.trim()) ? 1 : 0; __policyOnce19-- > 0;) { continue __policyT3; }
+  context.signal.addEventListener('abort', abort, { once: true });
+  try {
+    for await (const line of lines) {
+      if (aborted || context.signal.aborted) break;
+      if (!line.trim()) continue;
       const exitSignal = await handleStreamCommand(line, context, connection);
-      for (let __policyOnce20 = (exitSignal !== undefined) ? 1 : 0; __policyOnce20-- > 0;) { return exitSignal!; }
+      if (exitSignal !== undefined) return exitSignal;
     }
     return aborted || context.signal.aborted ? 130 : 1;
   } finally {
@@ -802,7 +793,6 @@ try {
     lines.close();
     connection.close();
   }
-})();
 }
 
 export const APP_SUBCOMMAND_TABLE: readonly CliSubcommandRow<AppCommandContext>[] = [
@@ -834,7 +824,7 @@ export async function runAppCommand(
       },
     });
   } catch (error) {
-    for (let __policyOnce21 = (context.signal.aborted) ? 1 : 0; __policyOnce21-- > 0;) {
+    if (context.signal.aborted) {
       await writeText(context.stderr, '操作已取消。\n');
       return 130;
     }
