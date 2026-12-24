@@ -1,4 +1,4 @@
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
@@ -55,7 +55,7 @@ if (unresolvedEntries.length) {
   throw new Error(`production dependencies packaged without a resolvable entrypoint: ${unresolvedEntries.map(([name]) => name).join(', ')}`);
 }
 
-console.log(JSON.stringify({
+const verification = {
   ok: true,
   installer: installerPath,
   installerSize: statSync(installerPath).size,
@@ -63,7 +63,39 @@ console.log(JSON.stringify({
   updateManifest: join(root, 'out', 'alpha.yml'),
   entrypoints: Object.fromEntries(Object.keys(pkg.dependencies ?? {}).map((name) => [name, resolveDependencyEntry(header, name)])),
   packedDependencies: [...packedDependencies].sort(),
-}, null, 2));
+};
+const generatedAt = new Date().toISOString();
+const evidenceStamp = generatedAt.replace(/[:.]/gu, '-');
+const evidenceDir = join(root, 'evidence', evidenceStamp);
+mkdirSync(evidenceDir, { recursive: true });
+writeFileSync(join(evidenceDir, 'verification.json'), `${JSON.stringify(verification, null, 2)}\n`);
+writeFileSync(
+  join(evidenceDir, 'summary.json'),
+  `${JSON.stringify(
+    {
+      schemaVersion: 1,
+      platform: 'win',
+      ok: true,
+      generatedAt,
+      checks: {
+        packageArtifactsPresent: true,
+        installerMatchesUpdateManifest: true,
+        productionDependenciesPacked: true,
+        dependencyEntrypointsResolved: true,
+      },
+      verification: {
+        installer: installerPath,
+        installerSize: verification.installerSize,
+        sha512,
+        updateManifest: verification.updateManifest,
+      },
+      evidenceDir,
+    },
+    null,
+    2,
+  )}\n`,
+);
+console.log(JSON.stringify({ ...verification, evidenceDir }, null, 2));
 
 function readAsarHeader(asarPath) {
   const fd = openSync(asarPath, 'r');

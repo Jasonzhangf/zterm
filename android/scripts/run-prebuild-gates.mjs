@@ -44,6 +44,7 @@ export const CI_ONLY_GATE_SCRIPTS = Object.freeze([
   'test:terminal:frame-assembly',
   'test:redline:fast',
   'test:remote-screenshot-regression',
+  'test:remote-window-webrtc-loopback',
 ]);
 
 // Gates whose inputs exist only on a developer machine: replay evidence under

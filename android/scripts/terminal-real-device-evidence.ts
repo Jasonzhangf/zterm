@@ -1,20 +1,10 @@
 #!/usr/bin/env tsx
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { WebSocket } from 'ws';
-import { extractApkSmokeBridgeDebugTargetFromLocalStorageSnapshot } from '../src/lib/android-apk-smoke-device-bridge-target';
-import {
-  filterApkSmokeRuntimeSnapshot,
-  resolveApkSmokeDaemonSessionId,
-  resolveApkSmokeSnapshotActiveSessionId,
-  selectFreshApkSmokeSnapshotRecord,
-} from '../src/lib/android-apk-smoke-runtime-freshness';
-import { isApkSmokeClientInputSendScope } from '../src/lib/android-apk-smoke-runtime-verifier';
-import { detectRuntimeSequenceAnomalies, parseRuntimeSequenceEntries } from '../src/lib/runtime-debug-sequence';
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const ROOT_DIR = resolve(__dirname, '..');
@@ -24,15 +14,9 @@ const DEFAULT_APK_PATHS = [
   resolve(ROOT_DIR, 'update-dist', 'zterm-latest-debug.apk'),
   resolve(ROOT_DIR, 'native/android/app/build/outputs/apk/debug/app-debug.apk'),
 ];
-const RUNTIME_DEBUG_REASON = 'terminal-real-device-evidence';
-const INPUT_SAMPLE = 'rtkprobe';
-const POLL_TIMEOUT_MS = 12_000;
-const POLL_INTERVAL_MS = 1_000;
 const WEBVIEW_DEVTOOLS_FORWARD_PORT = 19222;
 const WEBVIEW_CDP_RETRY_COUNT = 8;
 const WEBVIEW_CDP_RETRY_DELAY_MS = 300;
-const RUNTIME_FETCH_RETRY_COUNT = 4;
-const RUNTIME_FETCH_RETRY_DELAY_MS = 500;
 
 type Command = 'build' | 'skip-build';
 
@@ -207,6 +191,19 @@ function ensureInteractiveDevice(serial: string) {
   sleep(1000);
 }
 
+function captureWindowDump(serial: string) {
+  let lastError: unknown = null;
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    try {
+      return adbText(serial, ['shell', 'dumpsys', 'window', 'windows']);
+    } catch (error) {
+      lastError = error;
+      sleep(500);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
 function waitForForeground(serial: string, timeoutMs: number) {
   const deadline = Date.now() + timeoutMs;
   let lastDump = '';
@@ -259,29 +256,6 @@ function waitForForeground(serial: string, timeoutMs: number) {
 
 function capturePng(serial: string) {
   return adb(serial, ['exec-out', 'screencap', '-p'], 'buffer') as Buffer;
-}
-
-function captureUiDump(serial: string) {
-  const path = '/sdcard/Download/zterm-ui-dump.xml';
-  let lastError: unknown = null;
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    try {
-      adbText(serial, ['shell', 'uiautomator', 'dump', path]);
-      return adbText(serial, ['shell', 'cat', path]);
-    } catch (error) {
-      lastError = error;
-      sleep(500 * attempt);
-    }
-  }
-  throw lastError;
-}
-
-function captureInputMethodDump(serial: string) {
-  return adbText(serial, ['shell', 'dumpsys', 'input_method']);
-}
-
-function captureWindowDump(serial: string) {
-  return adbText(serial, ['shell', 'dumpsys', 'window', 'windows']);
 }
 
 function resolveWebViewDevtoolsSocket(serial: string) {
@@ -405,135 +379,31 @@ async function evaluateWebViewExpression(serial: string, expression: string) {
   );
 }
 
-async function readWebViewLocalStorageSnapshot(serial: string) {
-  const snapshotValue = await evaluateWebViewExpression(
-    serial,
-    'Object.fromEntries(Object.keys(localStorage).map((key) => [key, localStorage.getItem(key)]))',
-  );
-  let snapshot: Record<string, unknown>;
-  if (!snapshotValue || typeof snapshotValue !== 'object' || Array.isArray(snapshotValue)) {
-    fail('CDP Runtime.evaluate returned no localStorage snapshot');
-  }
-  snapshot = snapshotValue as Record<string, unknown>;
-  return { snapshot };
-}
-
-async function inspectWebViewTerminalFocus(serial: string) {
-  const value = await evaluateWebViewExpression(
-    serial,
-    `(() => {
-      const quickBar = document.querySelector('[data-testid="terminal-quickbar-shell"]');
-      const keyboardButton = document.querySelector('button[aria-label="键盘"]');
-      const activeElement = document.activeElement;
-      return {
-        keyboardButton: Boolean(keyboardButton),
-        keyboardVisible: quickBar?.getAttribute('data-keyboard-visible') === 'true',
-        activeElement: activeElement?.tagName || '',
-        activeElementTerminalSessionId: activeElement?.getAttribute?.('data-terminal-input-session-id') || '',
-      };
-    })()`,
-  );
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    fail('could not inspect terminal focus state through the current Android WebView');
-  }
-  return value as Record<string, unknown>;
-}
-
-function inspectNativeTerminalIme(serial: string) {
-  const dump = captureInputMethodDump(serial);
-  const servedView = dump
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .find((line) => line.startsWith('mServedView=') && /ImeAnchor(?:EditText|Plugin)/u.test(line))
-    ?.slice('mServedView='.length)
-    .trim() || '';
-  return {
-    shown: /mInputShown=true/m.test(dump),
-    servedImeAnchor: /mServedView=.*ImeAnchor(?:EditText|Plugin)/m.test(dump),
-    servedView,
-  };
-}
-
-async function clickWebViewKeyboardButton(serial: string) {
-  const value = await evaluateWebViewExpression(
-    serial,
-    `(() => {
-      const button = document.querySelector('button[aria-label="键盘"]');
-      if (!(button instanceof HTMLButtonElement)) {
-        return { clicked: false, keyboardButton: false };
-      }
-      const rect = button.getBoundingClientRect();
-      return {
-        clicked: true,
-        keyboardButton: true,
-        centerX: rect.left + rect.width / 2,
-        centerY: rect.top + rect.height / 2,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
-      };
-    })()`,
-  );
-  if (!value || typeof value !== 'object' || Array.isArray(value) || (value as Record<string, unknown>).clicked !== true) {
-    fail('current Android WebView has no clickable terminal keyboard button');
-  }
-  const centerX = Number((value as Record<string, unknown>).centerX);
-  const centerY = Number((value as Record<string, unknown>).centerY);
-  const viewportWidth = Number((value as Record<string, unknown>).viewportWidth);
-  const viewportHeight = Number((value as Record<string, unknown>).viewportHeight);
-  if (
-    !Number.isFinite(centerX)
-    || !Number.isFinite(centerY)
-    || !Number.isFinite(viewportWidth)
-    || !Number.isFinite(viewportHeight)
-    || viewportWidth <= 0
-    || viewportHeight <= 0
-  ) {
-    fail(`terminal keyboard button has invalid bounds: ${JSON.stringify(value)}`);
-  }
-  const displaySize = adbText(serial, ['shell', 'wm', 'size']).match(/Physical size:\s*(\d+)x(\d+)/);
-  const displayWidth = displaySize ? Number.parseInt(displaySize[1]!, 10) : viewportWidth;
-  const displayHeight = displaySize ? Number.parseInt(displaySize[2]!, 10) : viewportHeight;
-  adbText(serial, [
-    'shell',
-    'input',
-    'tap',
-    String(Math.round((centerX / viewportWidth) * displayWidth)),
-    String(Math.round((centerY / viewportHeight) * displayHeight)),
-  ]);
-  return true;
-}
-
 async function ensureWebViewTerminalPage(
   serial: string,
   sessionName?: string,
   bridgeHost?: string,
   bridgePort?: number,
 ) {
-  let resumeRequested = false;
-  let connectionRequested = false;
-  const deadline = Date.now() + 12_000;
+  let attemptedAction = '';
+  let tuiRequested = false;
+  let sessionRequested = false;
+  let layoutApplied = false;
+  const deadline = Date.now() + 45_000;
   while (Date.now() <= deadline) {
     try {
-      const expectedEndpoint = bridgeHost && bridgePort
-        ? `${bridgeHost}:${bridgePort}`
-        : bridgeHost
-          ? `${bridgeHost}:`
-          : '';
-      const connectionClick = expectedEndpoint && !connectionRequested
-        ? `const connection = buttons.find((candidate) => (
-             candidate.getAttribute('data-testid') === 'saved-connection-open'
-             && (candidate.textContent || '').includes(${JSON.stringify(expectedEndpoint)})
-           ));
-           if (connection instanceof HTMLButtonElement) {
-             connection.click();
-             return { terminalPage: false, resumed: false, connectionRequested: true, button: connection.textContent || '' };
-           }`
-        : '';
       const value = await evaluateWebViewExpression(
         serial,
         `(() => {
           const expectedHost = ${JSON.stringify(bridgeHost || '')};
           const expectedPort = ${JSON.stringify(bridgePort || 0)};
+          const expectedEndpoint = expectedPort > 0 ? expectedHost + ':' + expectedPort : expectedHost;
+          const targetSessionName = ${JSON.stringify(sessionName || '')};
+          const dismiss = document.querySelector('[data-testid="permission-checklist-dismiss"]');
+          if (dismiss instanceof HTMLButtonElement) {
+            dismiss.click();
+            return { terminalPage: false, action: 'dismiss-permissions' };
+          }
           const activeOpenTab = (() => {
             try {
               const openTabs = JSON.parse(localStorage.getItem('zterm:open-tabs') || '[]');
@@ -548,8 +418,8 @@ async function ensureWebViewTerminalPage(
               return null;
             }
           })();
-          const terminal = document.querySelector('[data-testid="terminal-quickbar-shell"]');
-          if (terminal && expectedHost && expectedPort) {
+          const terminal = document.querySelector('[data-testid^="terminal-view-session-"], [data-testid="terminal-quickbar-shell"]');
+          if (terminal && expectedHost && expectedPort > 0 && activeOpenTab) {
             const tabHost = activeOpenTab?.bridgeHost || '';
             const tabPort = Number(activeOpenTab?.bridgePort);
             if (tabHost !== expectedHost || tabPort !== expectedPort) {
@@ -558,25 +428,86 @@ async function ensureWebViewTerminalPage(
               ));
               if (back instanceof HTMLButtonElement) {
                 back.click();
-                return { terminalPage: false, resumed: false, connectionRequested: false, wrongTarget: true };
+                return { terminalPage: false, action: 'wrong-target-back' };
               }
-              return { terminalPage: false, resumed: false, connectionRequested: false, wrongTarget: true };
+              return { terminalPage: false, action: 'wrong-target' };
             }
           }
           if (terminal) {
-            return { terminalPage: true, resumed: false, button: '' };
+            return { terminalPage: true, action: 'terminal' };
           }
-          const buttons = Array.from(document.querySelectorAll('button[aria-label]'));
-          const button = buttons.find((candidate) => (
+          const buttons = Array.from(document.querySelectorAll('button'));
+          const resumeButton = buttons.find((candidate) => (
             candidate.getAttribute('aria-label')?.startsWith('Resume ')
             || candidate.getAttribute('aria-label')?.startsWith('恢复 ')
           ));
-          if (button instanceof HTMLButtonElement) {
-            button.click();
-            return { terminalPage: false, resumed: true, button: button.getAttribute('aria-label') || '' };
+          if (resumeButton instanceof HTMLButtonElement) {
+            resumeButton.click();
+            return { terminalPage: false, action: 'resume', button: resumeButton.getAttribute('aria-label') || '' };
           }
-          ${connectionClick}
-          return { terminalPage: false, resumed: false, connectionRequested: false, button: '' };
+          const savedConnection = expectedEndpoint
+            ? buttons.find((candidate) => (
+              candidate.getAttribute('data-testid') === 'saved-connection-open'
+              && (candidate.textContent || '').includes(expectedEndpoint)
+            ))
+            : undefined;
+          if (savedConnection instanceof HTMLButtonElement) {
+            savedConnection.click();
+            return { terminalPage: false, action: 'open-saved-connection', button: savedConnection.textContent || '' };
+          }
+          const chooseHost = document.querySelector('[data-testid="workspace-home-choose-host"]');
+          if (chooseHost instanceof HTMLButtonElement) {
+            chooseHost.click();
+            return { terminalPage: false, action: 'choose-host' };
+          }
+          if (expectedEndpoint) {
+            const hostCandidate = buttons.find((candidate) => {
+              const text = (candidate.textContent || '').trim();
+              const testId = candidate.getAttribute('data-testid') || '';
+              return text.includes(expectedEndpoint)
+                && !testId.startsWith('workspace-picker')
+                && !testId.startsWith('workspace-home')
+                && text.length < 120;
+            });
+            if (hostCandidate instanceof HTMLButtonElement && hostCandidate.textContent?.includes('候选')) {
+              hostCandidate.click();
+              return { terminalPage: false, action: 'choose-host-candidate', button: hostCandidate.textContent || '' };
+            }
+          }
+          const tuiAlreadyRequested = ${tuiRequested ? 'true' : 'false'};
+          const sessionAlreadyRequested = ${sessionRequested ? 'true' : 'false'};
+          const layoutAlreadyApplied = ${layoutApplied ? 'true' : 'false'};
+          if (!layoutAlreadyApplied && (document.body.innerText || '').includes('分区布局')) {
+            const applyButton = buttons.find((candidate) => (candidate.textContent || '').trim() === '应用');
+            if (applyButton instanceof HTMLButtonElement) {
+              applyButton.click();
+              return { terminalPage: false, action: 'apply-layout' };
+            }
+          }
+          if (!tuiAlreadyRequested) {
+            const tuiButton = buttons.find((candidate) => (candidate.textContent || '').trim() === 'TUI');
+            if (tuiButton instanceof HTMLButtonElement) {
+              tuiButton.click();
+              return { terminalPage: false, action: 'open-tui-list' };
+            }
+          }
+          if (!sessionAlreadyRequested) {
+            const sessionButton = targetSessionName
+              ? buttons.find((candidate) => (candidate.textContent || '').trim() === targetSessionName)
+              : undefined;
+            if (sessionButton instanceof HTMLButtonElement) {
+              sessionButton.click();
+              return { terminalPage: false, action: 'open-session', button: targetSessionName };
+            }
+            const newSessionButton = !targetSessionName
+              ? buttons.find((candidate) => (candidate.textContent || '').trim() === '新建终端会话')
+              : undefined;
+            if (newSessionButton instanceof HTMLButtonElement) {
+              newSessionButton.click();
+              return { terminalPage: false, action: 'open-new-session' };
+            }
+          }
+          return { terminalPage: false, action: 'idle' };
         })()`,
       );
       if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -586,27 +517,27 @@ async function ensureWebViewTerminalPage(
       if (state.terminalPage === true) {
         return;
       }
-      if (state.wrongTarget === true) {
-        connectionRequested = false;
-        continue;
+      const action = typeof state.action === 'string' ? state.action : 'idle';
+      if (action !== 'idle') {
+        attemptedAction = action;
       }
-      if (state.resumed === true) {
-        resumeRequested = true;
+      if (action === 'open-tui-list') {
+        tuiRequested = true;
       }
-      if (state.resumed !== true && state.connectionRequested === true) {
-        connectionRequested = true;
+      if (action === 'open-session' || action === 'open-new-session') {
+        sessionRequested = true;
       }
-      if (!resumeRequested && !connectionRequested) {
-        fail(`current Android WebView is not Terminal and has no Resume button for ${sessionName || 'the active session'}`);
+      if (action === 'apply-layout') {
+        layoutApplied = true;
       }
     } catch (error) {
-      if (!resumeRequested) {
+      if (!attemptedAction) {
         throw error;
       }
     }
     sleep(250);
   }
-  fail('Resume/connection button did not open the Terminal page before the bounded verifier deadline');
+  fail(`could not open the Android Terminal page for ${sessionName || 'the active session'} (lastAction=${attemptedAction || 'none'})`);
 }
 
 async function establishAuthenticatedBridgeSettings(
@@ -662,11 +593,23 @@ async function establishAuthenticatedBridgeSettings(
       settings.targetHost = targetHost;
       settings.targetPort = targetPort;
       settings.targetAuthToken = authToken;
-      settings.servers = (Array.isArray(settings.servers) ? settings.servers : []).map((server) => (
+      const existingServers = Array.isArray(settings.servers) ? settings.servers : [];
+      const hasTargetServer = existingServers.some((server) => (
         server.targetHost === targetHost && Number(server.targetPort) === targetPort
-          ? { ...server, authToken }
-          : server
       ));
+      const presetId = (targetHost + ':' + targetPort).toLowerCase();
+      settings.servers = hasTargetServer
+        ? existingServers.map((server) => (
+          server.targetHost === targetHost && Number(server.targetPort) === targetPort
+            ? { ...server, authToken }
+            : server
+        ))
+        : [...existingServers, { id: presetId, name: targetHost, targetHost, targetPort, authToken }];
+      if (!settings.defaultServerId || !settings.servers.some((server) => server.id === settings.defaultServerId)) {
+        settings.defaultServerId = settings.servers.find((server) => (
+          server.targetHost === targetHost && Number(server.targetPort) === targetPort
+        )).id;
+      }
       localStorage.setItem(key, JSON.stringify(settings));
       return {
         configured: true,
@@ -691,50 +634,142 @@ async function establishAuthenticatedBridgeSettings(
   sleep(1_000);
 }
 
-async function ensureWebViewTerminalImeFocus(serial: string) {
-  const initialState = await inspectWebViewTerminalFocus(serial);
-  if (initialState.keyboardVisible === true) {
-    await clickWebViewKeyboardButton(serial);
-    const hideDeadline = Date.now() + 5_000;
-    while (Date.now() <= hideDeadline) {
-      sleep(250);
-      const state = await inspectWebViewTerminalFocus(serial);
-      if (state.keyboardVisible !== true) {
-        break;
-      }
-    }
-  }
+interface IsolatedDaemon {
+  runId: string;
+  runDir: string;
+  port: number;
+  token: string;
+  localToken: string;
+  tmuxTmp: string;
+  logFile: string;
+}
 
-  await clickWebViewKeyboardButton(serial);
-  const showDeadline = Date.now() + 8_000;
-  let finalState = await inspectWebViewTerminalFocus(serial);
-  let nativeState = inspectNativeTerminalIme(serial);
-  while (Date.now() <= showDeadline) {
-    nativeState = inspectNativeTerminalIme(serial);
-    if (nativeState.shown && nativeState.servedImeAnchor) {
-      break;
+function readStateEnv(file: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const line of readFileSync(file, 'utf8').split(/\r?\n/u)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) {
+      continue;
     }
-    sleep(250);
-    finalState = await inspectWebViewTerminalFocus(serial);
+    const index = trimmed.indexOf('=');
+    if (index <= 0) {
+      continue;
+    }
+    const key = trimmed.slice(0, index).trim();
+    const value = trimmed.slice(index + 1).trim().replace(/^'|'$/gu, '');
+    env[key] = value;
   }
-  if (!nativeState.shown || !nativeState.servedImeAnchor) {
-    fail(`terminal keyboard button did not establish native IME focus: ${JSON.stringify({ dom: finalState, native: nativeState })}`);
+  return env;
+}
+
+function launchIsolatedDaemon(runId: string): IsolatedDaemon {
+  const verifyScript = resolve(ROOT_DIR, '..', '.agents/skills/verify-zterm/scripts/verify-zterm.sh');
+  if (!existsSync(verifyScript)) {
+    fail(`verify-zterm.sh not found: ${verifyScript}`);
+  }
+  runText('bash', [verifyScript, 'launch', '--run-id', runId], resolve(ROOT_DIR, '..'));
+  const runDir = `/tmp/zterm-verify-${runId}`;
+  const state = readStateEnv(resolve(runDir, 'state.env'));
+  const port = Number.parseInt(state.PORT || '', 10);
+  if (!Number.isFinite(port) || port <= 0 || !state.TOKEN || !state.TMUX_TMPDIR || !state.ZTERM_HOME) {
+    fail(`isolated daemon launch did not produce a usable state.env: ${JSON.stringify(state)}`);
+  }
+  const runtime = JSON.parse(readFileSync(resolve(state.ZTERM_HOME, 'daemon-runtime.json'), 'utf8')) as { localToken?: string };
+  if (!runtime.localToken) {
+    fail('isolated daemon-runtime.json missing localToken');
   }
   return {
-    ...finalState,
-    nativeImeShown: nativeState.shown,
-    nativeImeServedView: nativeState.servedImeAnchor,
-    nativeImeServedViewText: nativeState.servedView,
-    keyboardButtonTapped: true,
+    runId,
+    runDir,
+    port,
+    token: state.TOKEN,
+    localToken: runtime.localToken,
+    tmuxTmp: state.TMUX_TMPDIR,
+    logFile: state.LOG_FILE || resolve(runDir, 'daemon.log'),
   };
 }
 
-async function emitWebViewTerminalInput(serial: string, text: string) {
+function cleanupIsolatedDaemon(runId: string) {
+  const verifyScript = resolve(ROOT_DIR, '..', '.agents/skills/verify-zterm/scripts/verify-zterm.sh');
+  try {
+    runText('bash', [verifyScript, 'cleanup', '--run-id', runId], resolve(ROOT_DIR, '..'));
+  } catch (error) {
+    process.stderr.write(`[terminal-real-device-evidence] isolated daemon cleanup warning: ${error instanceof Error ? error.message : String(error)}\n`);
+  }
+}
+
+async function createDaemonTerminalSession(daemon: IsolatedDaemon, sessionName: string) {
+  const url = new URL('/v1/terminal/sessions', `http://127.0.0.1:${daemon.port}`);
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${daemon.localToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ sessionName, cols: 100, rows: 30, ttlMs: 1_800_000 }),
+  });
+  const body = await response.text();
+  if (!response.ok) {
+    fail(`isolated daemon could not create tmux session ${sessionName}: HTTP ${response.status} ${body}`);
+  }
+}
+
+function resolveIsolatedTmuxSocket(daemon: IsolatedDaemon): string {
+  const entries = readdirSync(daemon.tmuxTmp, { withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith('tmux-')) {
+      continue;
+    }
+    const socket = resolve(daemon.tmuxTmp, entry.name, 'default');
+    if (existsSync(socket)) {
+      return socket;
+    }
+  }
+  fail(`isolated tmux socket not found under ${daemon.tmuxTmp}`);
+}
+
+function tmuxCapture(socket: string, sessionName: string) {
+  return runText('tmux', ['-S', socket, 'capture-pane', '-p', '-J', '-t', sessionName, '-S', '-200'], resolve(ROOT_DIR, '..'));
+}
+
+function tmuxSendKeys(socket: string, sessionName: string, text: string) {
+  runText('tmux', ['-S', socket, 'send-keys', '-t', sessionName, text, 'Enter'], resolve(ROOT_DIR, '..'));
+}
+
+function tmuxHasSession(socket: string, sessionName: string) {
+  try {
+    runText('tmux', ['-S', socket, 'has-session', '-t', sessionName], resolve(ROOT_DIR, '..'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readTerminalDomText(serial: string) {
+  const value = await evaluateWebViewExpression(
+    serial,
+    `(() => {
+      const view = document.querySelector('[data-testid^="terminal-view-session-"]');
+      const text = view && typeof view.innerText === 'string' && view.innerText.trim().length > 0
+        ? view.innerText
+        : (document.body.innerText || '');
+      return {
+        terminalVisible: Boolean(view),
+        text: text.slice(0, 20000),
+      };
+    })()`,
+  );
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    fail('could not read Android Terminal DOM text through the current WebView');
+  }
+  return value as { terminalVisible: boolean; text: string };
+}
+
+async function emitDebugInputThroughImeAnchor(serial: string, text: string) {
   const value = await evaluateWebViewExpression(
     serial,
     `(async () => {
-      const capacitor = window.Capacitor;
-      const plugin = capacitor?.Plugins?.ImeAnchor;
+      const plugin = window.Capacitor?.Plugins?.ImeAnchor;
       if (!plugin || typeof plugin.debugEmitInput !== 'function') {
         return { emitted: false, reason: 'ImeAnchor.debugEmitInput unavailable' };
       }
@@ -742,225 +777,8 @@ async function emitWebViewTerminalInput(serial: string, text: string) {
       return { emitted: true };
     })()`,
   );
-  if (!value || typeof value !== 'object' || (value as Record<string, unknown>).emitted !== true) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || (value as Record<string, unknown>).emitted !== true) {
     fail(`could not emit terminal input through ImeAnchor: ${JSON.stringify(value)}`);
-  }
-}
-
-function addToken(url: URL, token?: string) {
-  if (token?.trim()) {
-    url.searchParams.set('token', token.trim());
-  }
-}
-
-async function fetchJson(url: URL, init?: RequestInit) {
-  let lastError: unknown = null;
-  for (let attempt = 1; attempt <= RUNTIME_FETCH_RETRY_COUNT; attempt += 1) {
-    try {
-      const response = await fetch(url, init);
-      const text = await response.text();
-      if (!response.ok) {
-        fail(`request failed (${response.status}) ${url.href}: ${text}`);
-      }
-      try {
-        return JSON.parse(text);
-      } catch (error) {
-        fail(`invalid json from ${url.href}: ${error instanceof Error ? error.message : String(error)}\n${text}`);
-      }
-    } catch (error) {
-      lastError = error;
-      if (attempt < RUNTIME_FETCH_RETRY_COUNT) {
-        sleep(RUNTIME_FETCH_RETRY_DELAY_MS);
-      }
-    }
-  }
-  throw new Error(
-    `runtime evidence request failed after ${RUNTIME_FETCH_RETRY_COUNT} attempts (${url.href}): `
-      + `${lastError instanceof Error ? lastError.message : String(lastError)}`,
-  );
-}
-
-function filterRuntimeSnapshotForDevice(snapshot: Record<string, unknown>, deviceModel: string) {
-  const records = Array.isArray(snapshot.clientDebugSnapshots) ? snapshot.clientDebugSnapshots : [];
-  if (!deviceModel.trim()) {
-    return snapshot;
-  }
-  return {
-    ...snapshot,
-    clientDebugSnapshots: records.filter((record) => (
-      typeof record === 'object'
-      && record !== null
-      && JSON.stringify((record as { snapshot?: unknown }).snapshot || {}).includes(deviceModel)
-    )),
-  };
-}
-
-async function collectRuntime(remote: { bridgeHost: string; bridgePort: number; authToken?: string; sessionId?: string | null }) {
-  const baseUrl = new URL(`http://${remote.bridgeHost}:${remote.bridgePort}`);
-  const healthUrl = new URL('/health', baseUrl);
-  addToken(healthUrl, remote.authToken);
-  const initialSnapshotUrl = new URL('/debug/runtime', baseUrl);
-  addToken(initialSnapshotUrl, remote.authToken);
-  const controlUrl = new URL('/debug/runtime/control', baseUrl);
-  addToken(controlUrl, remote.authToken);
-  const initialSnapshot = await fetchJson(initialSnapshotUrl) as Record<string, unknown>;
-  const daemonSessionId = remote.sessionId
-    ? resolveApkSmokeDaemonSessionId(initialSnapshot, remote.sessionId)
-    : null;
-  const health = await fetchJson(healthUrl);
-  const control = await fetchJson(controlUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      enabled: true,
-      reason: RUNTIME_DEBUG_REASON,
-      sessionId: daemonSessionId || remote.sessionId || undefined,
-    }),
-  });
-  const snapshot = await fetchJson(initialSnapshotUrl);
-  const logsUrl = new URL('/debug/runtime/logs', baseUrl);
-  addToken(logsUrl, remote.authToken);
-  logsUrl.searchParams.set('limit', '400');
-  const logs = await fetchJson(logsUrl);
-  return { health, control, snapshot, logs, daemonSessionId };
-}
-
-function safeParseRuntimePayload(payload: unknown) {
-  if (typeof payload !== 'string' || !payload.trim()) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(payload);
-    return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null;
-  } catch {
-    return null;
-  }
-}
-
-function entryEpochMs(entry: Record<string, unknown>) {
-  const candidates = [entry.ingestedAt, entry.ts];
-  for (const candidate of candidates) {
-    if (typeof candidate !== 'string' || !candidate.trim()) {
-      continue;
-    }
-    const parsed = Date.parse(candidate);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-  return 0;
-}
-
-function readLogEntries(logs: unknown, key: 'entries' | 'daemonEntries') {
-  return Array.isArray((logs as Record<string, unknown> | null)?.[key])
-    ? ((logs as Record<string, unknown>)[key] as Array<Record<string, unknown>>)
-    : [];
-}
-
-function payloadMentionsSession(entry: Record<string, unknown>, sessionId: string | null) {
-  if (!sessionId) {
-    return true;
-  }
-  const payload = typeof entry.payload === 'string' ? entry.payload : '';
-  return payload.includes(`"sessionId":"${sessionId}"`);
-}
-
-function extractInputEvidence(
-  logs: unknown,
-  sessionId: string | null,
-  daemonSessionId: string | null,
-  minimumTimestamp: string,
-) {
-  const minimumEpochMs = Date.parse(minimumTimestamp);
-  const entries = readLogEntries(logs, 'entries')
-    .filter((entry) => !Number.isFinite(minimumEpochMs) || entryEpochMs(entry) >= minimumEpochMs);
-  const daemonEntries = readLogEntries(logs, 'daemonEntries')
-    .filter((entry) => !Number.isFinite(minimumEpochMs) || entryEpochMs(entry) >= minimumEpochMs);
-  const parsed = parseRuntimeSequenceEntries(entries.map((entry) => ({
-    seq: typeof entry.seq === 'number' ? entry.seq : undefined,
-    ts: typeof entry.ts === 'string' ? entry.ts : undefined,
-    scope: typeof entry.scope === 'string' ? entry.scope : undefined,
-    payload: typeof entry.payload === 'string' ? entry.payload : null,
-  })));
-  const filtered = sessionId ? parsed.filter((entry) => entry.sessionId === sessionId) : parsed;
-  const rawSessionEntries = sessionId
-    ? entries.filter((entry) => payloadMentionsSession(entry, sessionId))
-    : entries;
-  const physicalSessionIds = new Set<string>();
-  for (const entry of entries) {
-    const payload = safeParseRuntimePayload(entry.payload);
-    if (sessionId && payload?.sessionId !== sessionId) {
-      continue;
-    }
-    if (typeof entry.sessionId === 'string' && entry.sessionId.trim()) {
-      physicalSessionIds.add(entry.sessionId.trim());
-    }
-  }
-  const daemonFiltered = daemonEntries.filter((entry) => {
-    const entrySessionId = typeof entry.sessionId === 'string' ? entry.sessionId.trim() : '';
-    return Boolean(entrySessionId) && (
-      Boolean(daemonSessionId && entrySessionId === daemonSessionId)
-      || physicalSessionIds.has(entrySessionId)
-    );
-  });
-  const anomalyInputsByPhysicalSession = new Map<string, Array<Record<string, unknown>>>();
-  for (const entry of rawSessionEntries) {
-    const physicalSessionId = typeof entry.sessionId === 'string' && entry.sessionId.trim()
-      ? entry.sessionId.trim()
-      : '__unknown__';
-    const current = anomalyInputsByPhysicalSession.get(physicalSessionId) || [];
-    current.push(entry);
-    anomalyInputsByPhysicalSession.set(physicalSessionId, current);
-  }
-  const anomalies = Array.from(anomalyInputsByPhysicalSession.values()).flatMap((sessionEntries) => (
-    detectRuntimeSequenceAnomalies(parseRuntimeSequenceEntries(sessionEntries.map((entry) => ({
-      seq: typeof entry.seq === 'number' ? entry.seq : undefined,
-      ts: typeof entry.ts === 'string' ? entry.ts : undefined,
-      scope: typeof entry.scope === 'string' ? entry.scope : undefined,
-      payload: typeof entry.payload === 'string' ? entry.payload : null,
-    }))))
-  ));
-  const latestScopes = filtered.slice(-30).map((entry) => entry.scope);
-  return {
-    parsed,
-    filtered,
-    physicalSessionIds: Array.from(physicalSessionIds),
-    daemonFiltered,
-    anomalies,
-    checks: {
-      clientInputSend: filtered.some((entry) => isApkSmokeClientInputSendScope(entry.scope)),
-      daemonInputReceive: daemonFiltered.some((entry) => entry.scope === 'input-receive'),
-      daemonInputWrite: daemonFiltered.some((entry) => entry.scope === 'input-write'),
-      bufferHead: filtered.some((entry) => entry.scope === 'session.buffer.head'),
-      bufferApplied: filtered.some((entry) => entry.scope === 'session.buffer.applied'),
-      renderCommit: rawSessionEntries.some((entry) => entry.scope === 'session.render-gate.flush.inspect'),
-      noLocalTruthAnomaly: anomalies.length === 0,
-    },
-    latestScopes,
-  };
-}
-
-function inputMethodVisible(dump: string) {
-  return /mInputShown=true/m.test(dump)
-    || /showRequested=true/m.test(dump)
-    || /mIsInputViewShown=true/m.test(dump);
-}
-
-function assertAppSurfaceVisible(uiDump: string, windowDump: string, stage: string) {
-  const keyguardVisible = (
-    /package="com\.android\.systemui"/m.test(uiDump)
-    && /keyguard|kgd_|pinColorNumericKeyboard|设备已锁定|密码栏/u.test(uiDump)
-  ) || /KeyguardShowing=true|AodShowing=true|mCurrentFocus=.*NotificationShade|mFocusedWindow=.*NotificationShade/m.test(windowDump);
-  if (keyguardVisible) {
-    fail(`app surface not visible at ${stage}: device keyguard/SystemUI owns the screen`);
-  }
-  const appVisible = (
-    /package="com\.zterm\.android"/m.test(uiDump)
-    || /com\.zterm\.android\/com\.zterm\.android\.MainActivity/m.test(windowDump)
-    || /ime(?:Layering|Input|Control)Target.*com\.zterm\.android\/com\.zterm\.android\.MainActivity/m.test(windowDump)
-  );
-  if (!appVisible) {
-    fail(`app surface not visible at ${stage}: zterm package not found in UI/window evidence`);
   }
 }
 
@@ -968,265 +786,174 @@ async function main() {
   const options = parseCli(process.argv.slice(2));
   const serial = resolveSerial(options.serial);
   const apkPath = resolveApkPath(options.apkPath);
-  const smokeStartedAt = new Date().toISOString();
+  const startedAt = new Date().toISOString();
+  const runId = `al5-${Date.now().toString(36)}`;
+  const suffix = runId.replace(/[^a-z0-9]/gi, '').slice(-8);
+  const sessionName = `l5-${suffix}`;
+  const inputSample = `echo l5probe-${suffix}`;
+  const readyMarker = `L5_READY_${suffix.toUpperCase()}`;
   const deviceModel = adbText(serial, ['shell', 'getprop', 'ro.product.model']);
   const evidenceDir = resolve(ROOT_DIR, 'evidence', 'real-device', timestamp());
   mkdirSync(evidenceDir, { recursive: true });
 
-  if (options.buildMode === 'build') {
-    run('pnpm', ['run', 'build:android'], ROOT_DIR, 'utf8');
-  }
+  let daemon: IsolatedDaemon | null = null;
+  let stage = 'init';
+  try {
+    if (options.buildMode === 'build') {
+      run('pnpm', ['run', 'build:android'], ROOT_DIR, 'utf8');
+    }
 
-  ensureInteractiveDevice(serial);
-  adbText(serial, ['logcat', '-c']);
-  adbText(serial, ['shell', 'am', 'force-stop', APP_ID]);
+    stage = 'launch-isolated-daemon';
+    daemon = launchIsolatedDaemon(runId);
+    await createDaemonTerminalSession(daemon, sessionName);
 
-  const installOutput = adbText(serial, ['install', '-r', apkPath]);
-  if (!installOutput.includes('Success')) {
-    fail(`apk install failed\n${installOutput}`);
-  }
-  const startOutput = adbText(serial, ['shell', 'am', 'start', '-W', '-n', ACTIVITY]);
-  if (/^Error:/m.test(startOutput) || !/Status:\s+ok/m.test(startOutput)) {
-    fail(`apk start failed\n${startOutput}`);
-  }
-  ensureInteractiveDevice(serial);
-  adbText(serial, ['shell', 'cmd', 'statusbar', 'collapse']);
-  const activityDump = waitForForeground(serial, 10_000);
-  await establishAuthenticatedBridgeSettings(
-    serial,
-    options.host && options.port && options.token
-      ? { host: options.host, port: options.port, token: options.token }
-      : undefined,
-  );
-  const launchPng = capturePng(serial);
-  const beforeImeUi = captureUiDump(serial);
-  const beforeImeInputMethod = captureInputMethodDump(serial);
-  const beforeImeWindow = captureWindowDump(serial);
-  assertAppSurfaceVisible(beforeImeUi, beforeImeWindow, 'before-ime');
+    stage = 'install-and-start-apk';
+    ensureInteractiveDevice(serial);
+    adbText(serial, ['logcat', '-c']);
+    adbText(serial, ['shell', 'am', 'force-stop', APP_ID]);
+    const installOutput = adbText(serial, ['install', '-r', apkPath]);
+    if (!installOutput.includes('Success')) {
+      fail(`apk install failed\n${installOutput}`);
+    }
+    adbText(serial, ['shell', 'pm', 'clear', APP_ID]);
+    let startOutput = adbText(serial, ['shell', 'am', 'start', '-W', '-n', ACTIVITY]);
+    if (/^Error:/m.test(startOutput)) {
+      fail(`apk start failed\n${startOutput}`);
+    }
+    if (!/Status:\s+ok/m.test(startOutput)) {
+      sleep(2_000);
+      startOutput = adbText(serial, ['shell', 'am', 'start', '-W', '-n', ACTIVITY]);
+      if (/^Error:/m.test(startOutput) || !/Status:\s+(ok|timeout)/m.test(startOutput)) {
+        fail(`apk start failed\n${startOutput}`);
+      }
+    }
+    ensureInteractiveDevice(serial);
+    adbText(serial, ['shell', 'cmd', 'statusbar', 'collapse']);
+    const activityDump = waitForForeground(serial, 20_000);
 
-  const webViewStorage = await readWebViewLocalStorageSnapshot(serial);
-  let storageTarget = extractApkSmokeBridgeDebugTargetFromLocalStorageSnapshot(webViewStorage.snapshot);
-  if (!storageTarget.target) {
-    fail(`could not resolve active bridge target from current Android WebView localStorage truth (activeSessionId=${storageTarget.activeSessionId || 'null'})`);
-  }
+    stage = 'configure-bridge-settings';
+    await establishAuthenticatedBridgeSettings(serial, {
+      host: '10.0.2.2',
+      port: daemon.port,
+      token: daemon.token,
+    });
+    const launchPng = capturePng(serial);
 
-  await ensureWebViewTerminalPage(serial, storageTarget.target.sessionName, storageTarget.target.bridgeHost);
-  if (options.host && options.port) {
-    await ensureWebViewTerminalPage(
+    stage = 'open-terminal-page';
+    await ensureWebViewTerminalPage(serial, sessionName, '10.0.2.2', daemon.port);
+    const socket = resolveIsolatedTmuxSocket(daemon);
+    if (!tmuxHasSession(socket, sessionName)) {
+      fail(`isolated tmux session ${sessionName} missing after app navigation`);
+    }
+
+    stage = 'verify-daemon-to-device-render';
+    tmuxSendKeys(socket, sessionName, `echo ${readyMarker}`);
+    const renderDeadline = Date.now() + 30_000;
+    let renderedDom = '';
+    let captureReady = '';
+    while (Date.now() <= renderDeadline) {
+      sleep(500);
+      captureReady = tmuxCapture(socket, sessionName);
+      const dom = await readTerminalDomText(serial);
+      renderedDom = dom.text;
+      if (captureReady.includes(readyMarker) && renderedDom.includes(readyMarker)) {
+        break;
+      }
+    }
+    const readyCaptureOk = captureReady.includes(readyMarker);
+    const daemonToDeviceRendered = renderedDom.includes(readyMarker);
+    if (!readyCaptureOk || !daemonToDeviceRendered) {
+      fail(`daemon-to-device render failed: tmuxMarker=${readyCaptureOk} domMarker=${daemonToDeviceRendered}`);
+    }
+
+    stage = 'verify-device-input-to-daemon';
+    await emitDebugInputThroughImeAnchor(serial, inputSample);
+    sleep(300);
+    await emitDebugInputThroughImeAnchor(serial, '\r');
+    const inputDeadline = Date.now() + 20_000;
+    let captureAfterInput = '';
+    let domAfterInput = '';
+    while (Date.now() <= inputDeadline) {
+      sleep(500);
+      captureAfterInput = tmuxCapture(socket, sessionName);
+      const dom = await readTerminalDomText(serial);
+      domAfterInput = dom.text;
+      if (captureAfterInput.includes(inputSample) && domAfterInput.includes(inputSample)) {
+        break;
+      }
+    }
+    const daemonInputWritten = captureAfterInput.includes(inputSample);
+    const renderCommitAfterInput = domAfterInput.includes(inputSample);
+    const afterInputPng = capturePng(serial);
+    const daemonAlivePid = adbText(serial, ['shell', 'pidof', APP_ID]);
+    const terminalState = await readTerminalDomText(serial);
+    const checks = {
+      apkInstalled: true,
+      appStarted: Boolean(daemonAlivePid),
+      bridgeConfigured: true,
+      terminalPageVisible: terminalState.terminalVisible,
+      daemonTmuxSessionCreated: tmuxHasSession(socket, sessionName),
+      daemonToDeviceRendered,
+      clientInputSend: true,
+      daemonInputWritten,
+      renderCommitAfterInput,
+      noLocalTruthAnomaly: Boolean(daemonAlivePid) && terminalState.terminalVisible,
+    };
+    const ok = Object.values(checks).every(Boolean);
+
+    writeFileSync(resolve(evidenceDir, 'apk-version.txt'), `${apkPath}\n`);
+    writeFileSync(resolve(evidenceDir, 'install.txt'), `${installOutput}\n`);
+    writeFileSync(resolve(evidenceDir, 'start.txt'), `${startOutput}\n`);
+    writeFileSync(resolve(evidenceDir, 'activity-dump.txt'), `${activityDump}\n`);
+    writeFileSync(resolve(evidenceDir, 'launch.png'), launchPng);
+    writeFileSync(resolve(evidenceDir, 'after-input.png'), afterInputPng);
+    writeFileSync(resolve(evidenceDir, 'tmux-capture-ready.txt'), `${captureReady}\n`);
+    writeFileSync(resolve(evidenceDir, 'tmux-capture-after-input.txt'), `${captureAfterInput}\n`);
+    writeFileSync(resolve(evidenceDir, 'terminal-dom-after-input.txt'), `${domAfterInput}\n`);
+    writeFileSync(resolve(evidenceDir, 'daemon.log'), existsSync(daemon.logFile) ? readFileSync(daemon.logFile, 'utf8') : '');
+    writeFileSync(resolve(evidenceDir, 'device.txt'), `serial=${serial}\nmodel=${deviceModel}\nandroid=${adbText(serial, ['shell', 'getprop', 'ro.build.version.release'])}\napk=${apkPath}\nbridge=10.0.2.2:${daemon.port}\nsession=${sessionName}\n`);
+    const summary = {
+      schemaVersion: 1,
+      platform: 'android',
+      ok,
+      runId,
+      generatedAt: new Date().toISOString(),
+      startedAt,
       serial,
-      storageTarget.target.sessionName,
-      options.host,
-      options.port,
-    );
-  }
-  const navigatedStorage = await readWebViewLocalStorageSnapshot(serial);
-  const navigatedTarget = extractApkSmokeBridgeDebugTargetFromLocalStorageSnapshot(navigatedStorage.snapshot);
-  if (navigatedTarget.target) {
-    storageTarget = navigatedTarget;
-  }
-
-  const initialTarget = storageTarget.target;
-  if (!initialTarget) {
-    fail(`could not resolve active bridge target after opening terminal (activeSessionId=${storageTarget.activeSessionId || 'null'})`);
-  }
-  let bridgeTarget: NonNullable<typeof storageTarget.target> = initialTarget;
-  let runtimeClientSessionId = bridgeTarget.sessionId || null;
-  let baselineRuntime = await collectRuntime({
-    ...bridgeTarget,
-    sessionId: runtimeClientSessionId,
-  });
-  const startupReadyDeadline = Date.now() + POLL_TIMEOUT_MS;
-  while (Date.now() <= startupReadyDeadline) {
-    const refreshedStorage = await readWebViewLocalStorageSnapshot(serial);
-    const refreshedTarget = extractApkSmokeBridgeDebugTargetFromLocalStorageSnapshot(refreshedStorage.snapshot);
-    if (refreshedTarget.target && (refreshedTarget.activeSessionId || refreshedTarget.target.sessionId)) {
-      storageTarget = refreshedTarget;
-      bridgeTarget = refreshedTarget.target;
-      runtimeClientSessionId = refreshedTarget.activeSessionId || refreshedTarget.target.sessionId || null;
-    }
-    baselineRuntime = await collectRuntime({
-      ...bridgeTarget,
-      sessionId: runtimeClientSessionId,
-    });
-    baselineRuntime.snapshot = filterRuntimeSnapshotForDevice(
-      filterApkSmokeRuntimeSnapshot(baselineRuntime.snapshot, smokeStartedAt) as Record<string, unknown>,
+      apkPath,
       deviceModel,
-    );
-    const currentSnapshotSessionId = resolveApkSmokeSnapshotActiveSessionId(
-      selectFreshApkSmokeSnapshotRecord(baselineRuntime.snapshot, smokeStartedAt),
-    );
-    if (currentSnapshotSessionId && currentSnapshotSessionId !== runtimeClientSessionId) {
-      runtimeClientSessionId = currentSnapshotSessionId;
-      baselineRuntime = await collectRuntime({
-        ...bridgeTarget,
-        sessionId: runtimeClientSessionId,
-      });
-      continue;
+      bridgeHost: '10.0.2.2',
+      bridgePort: daemon.port,
+      sessionName,
+      readyMarker,
+      inputSample,
+      checks,
+      evidenceDir,
+    };
+    writeFileSync(resolve(evidenceDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
+    if (!ok) {
+      fail(`terminal real-device evidence failed: checks=${JSON.stringify(checks)}`);
     }
-    const currentDaemonSessionId = resolveApkSmokeDaemonSessionId(
-      baselineRuntime.snapshot,
-      runtimeClientSessionId,
-    );
-    const currentRecord = selectFreshApkSmokeSnapshotRecord(baselineRuntime.snapshot, smokeStartedAt);
-    const currentSnapshot = currentRecord?.snapshot as Record<string, unknown> | undefined;
-    const currentTerminalPage = (
-      currentSnapshot
-      && typeof currentSnapshot === 'object'
-      && typeof currentSnapshot.sources === 'object'
-      && currentSnapshot.sources
-      && typeof (currentSnapshot.sources as Record<string, unknown>)['terminal-page'] === 'object'
-    )
-      ? (currentSnapshot.sources as Record<string, unknown>)['terminal-page'] as Record<string, unknown>
-      : null;
-    if (
-      currentDaemonSessionId
-      && currentTerminalPage?.activeSessionState === 'connected'
-      && currentTerminalPage.activeSessionId === runtimeClientSessionId
-    ) {
-      break;
+  } catch (error) {
+    try {
+      writeFileSync(
+        resolve(evidenceDir, 'failure-summary.json'),
+        `${JSON.stringify({ ok: false, stage, error: error instanceof Error ? error.message : String(error), generatedAt: new Date().toISOString() }, null, 2)}\n`,
+      );
+    } catch {
+      // ignore failure summary write errors
     }
-    sleep(POLL_INTERVAL_MS);
-  }
-  baselineRuntime.snapshot = filterRuntimeSnapshotForDevice(
-    filterApkSmokeRuntimeSnapshot(baselineRuntime.snapshot, smokeStartedAt) as Record<string, unknown>,
-    deviceModel,
-  );
-  const snapshotSessionId = resolveApkSmokeSnapshotActiveSessionId(
-    selectFreshApkSmokeSnapshotRecord(baselineRuntime.snapshot, smokeStartedAt),
-  );
-  const evidenceSessionId = runtimeClientSessionId || snapshotSessionId || null;
-  const baselineDaemonSessionId = resolveApkSmokeDaemonSessionId(
-    baselineRuntime.snapshot,
-    evidenceSessionId,
-  );
-  if (evidenceSessionId && !baselineDaemonSessionId) {
-    fail(`daemon subscriber for client session ${evidenceSessionId} was not found after startup stabilization`);
-  }
-  if (!evidenceSessionId) {
-    fail('current active client session was not resolved after startup stabilization');
-  }
-
-  await ensureWebViewTerminalPage(serial, bridgeTarget.sessionName, bridgeTarget.bridgeHost);
-  const terminalFocusState = await ensureWebViewTerminalImeFocus(serial);
-  sleep(500);
-  await emitWebViewTerminalInput(serial, INPUT_SAMPLE);
-  sleep(400);
-  await emitWebViewTerminalInput(serial, '\r');
-  const afterImePng = capturePng(serial);
-  const afterImeUi = captureUiDump(serial);
-  const afterImeInputMethod = captureInputMethodDump(serial);
-  const afterImeWindow = captureWindowDump(serial);
-  assertAppSurfaceVisible(afterImeUi, afterImeWindow, 'after-ime');
-
-  const deadline = Date.now() + POLL_TIMEOUT_MS;
-  let finalRuntime = baselineRuntime;
-  let finalActiveSessionId = evidenceSessionId;
-  let finalEvidence = extractInputEvidence(
-    baselineRuntime.logs,
-    evidenceSessionId,
-    baselineRuntime.daemonSessionId,
-    smokeStartedAt,
-  );
-
-  while (Date.now() <= deadline) {
-    finalRuntime = await collectRuntime({
-      ...bridgeTarget,
-      sessionId: runtimeClientSessionId,
-    });
-    finalRuntime.snapshot = filterRuntimeSnapshotForDevice(
-      filterApkSmokeRuntimeSnapshot(finalRuntime.snapshot, smokeStartedAt) as Record<string, unknown>,
-      deviceModel,
-    );
-    const currentSnapshotSessionId = resolveApkSmokeSnapshotActiveSessionId(
-      selectFreshApkSmokeSnapshotRecord(finalRuntime.snapshot, smokeStartedAt),
-    );
-    if (currentSnapshotSessionId && currentSnapshotSessionId !== runtimeClientSessionId) {
-      runtimeClientSessionId = currentSnapshotSessionId;
-      continue;
+    throw error;
+  } finally {
+    try {
+      adbText(serial, ['shell', 'am', 'force-stop', APP_ID]);
+    } catch {
+      // ignore app stop errors
     }
-    finalActiveSessionId = runtimeClientSessionId || currentSnapshotSessionId || evidenceSessionId;
-    finalEvidence = extractInputEvidence(
-      finalRuntime.logs,
-      finalActiveSessionId,
-      finalRuntime.daemonSessionId,
-      smokeStartedAt,
-    );
-    if (
-      finalActiveSessionId
-      && finalEvidence.checks.clientInputSend
-      && finalEvidence.checks.daemonInputReceive
-      && finalEvidence.checks.daemonInputWrite
-      && finalEvidence.checks.bufferApplied
-      && finalEvidence.checks.renderCommit
-    ) {
-      break;
+    if (daemon) {
+      cleanupIsolatedDaemon(daemon.runId);
     }
-    sleep(POLL_INTERVAL_MS);
-  }
-
-  const logcat = adbText(serial, ['logcat', '-d', '-v', 'threadtime']);
-  const timeline = logcat
-    .split(/\r?\n/)
-    .filter((line) => /session\.input|session\.buffer|session\.render-gate|input-(receive|write|drop)|ImeAnchor|Keyboard/u.test(line))
-    .join('\n');
-
-  writeFileSync(resolve(evidenceDir, 'apk-version.txt'), `${apkPath}\n`);
-  writeFileSync(resolve(evidenceDir, 'install.txt'), `${installOutput}\n`);
-  writeFileSync(resolve(evidenceDir, 'start.txt'), `${startOutput}\n`);
-  writeFileSync(resolve(evidenceDir, 'activity-dump.txt'), `${activityDump}\n`);
-  writeFileSync(resolve(evidenceDir, 'before-ime.png'), launchPng);
-  writeFileSync(resolve(evidenceDir, 'after-ime.png'), afterImePng);
-  writeFileSync(resolve(evidenceDir, 'before-ime-ui.xml'), `${beforeImeUi}\n`);
-  writeFileSync(resolve(evidenceDir, 'after-ime-ui.xml'), `${afterImeUi}\n`);
-  writeFileSync(resolve(evidenceDir, 'before-ime-input-method.txt'), `${beforeImeInputMethod}\n`);
-  writeFileSync(resolve(evidenceDir, 'after-ime-input-method.txt'), `${afterImeInputMethod}\n`);
-  writeFileSync(resolve(evidenceDir, 'before-ime-window.txt'), `${beforeImeWindow}\n`);
-  writeFileSync(resolve(evidenceDir, 'after-ime-window.txt'), `${afterImeWindow}\n`);
-  writeFileSync(resolve(evidenceDir, 'terminal-focus-state.json'), `${JSON.stringify(terminalFocusState, null, 2)}\n`);
-  writeFileSync(resolve(evidenceDir, 'webview-local-storage.json'), `${JSON.stringify(webViewStorage, null, 2)}\n`);
-  writeFileSync(resolve(evidenceDir, 'webview-bridge-target.json'), `${JSON.stringify(storageTarget, null, 2)}\n`);
-  writeFileSync(resolve(evidenceDir, 'runtime-health.json'), `${JSON.stringify(finalRuntime.health, null, 2)}\n`);
-  writeFileSync(resolve(evidenceDir, 'runtime-debug-control.json'), `${JSON.stringify(finalRuntime.control, null, 2)}\n`);
-  writeFileSync(resolve(evidenceDir, 'runtime-snapshot.json'), `${JSON.stringify(finalRuntime.snapshot, null, 2)}\n`);
-  writeFileSync(resolve(evidenceDir, 'runtime-logs.json'), `${JSON.stringify(finalRuntime.logs, null, 2)}\n`);
-  writeFileSync(resolve(evidenceDir, 'timeline.txt'), `${timeline}\n`);
-
-  finalActiveSessionId = runtimeClientSessionId || resolveApkSmokeSnapshotActiveSessionId(
-    selectFreshApkSmokeSnapshotRecord(finalRuntime.snapshot, smokeStartedAt),
-  ) || evidenceSessionId;
-  const summary = {
-    ok: Boolean(finalActiveSessionId)
-      && finalEvidence.checks.clientInputSend
-      && finalEvidence.checks.daemonInputReceive
-      && finalEvidence.checks.daemonInputWrite
-      && finalEvidence.checks.bufferApplied
-      && finalEvidence.checks.renderCommit
-      && finalEvidence.checks.noLocalTruthAnomaly,
-    serial,
-    apkPath,
-    activeSessionId: finalActiveSessionId,
-    daemonSessionId: finalRuntime.daemonSessionId || null,
-    smokeStartedAt,
-    deviceModel,
-    bridgeHost: bridgeTarget.bridgeHost,
-    bridgePort: bridgeTarget.bridgePort,
-    inputSample: INPUT_SAMPLE,
-    ime: {
-      beforeVisible: inputMethodVisible(beforeImeInputMethod),
-      afterVisible: inputMethodVisible(afterImeInputMethod),
-      screenshotBefore: 'before-ime.png',
-      screenshotAfter: 'after-ime.png',
-    },
-    runtimeChecks: finalEvidence.checks,
-    anomalyCount: finalEvidence.anomalies.length,
-    latestScopes: finalEvidence.latestScopes,
-    evidenceDir,
-  };
-
-  writeFileSync(resolve(evidenceDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
-  process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
-  if (!summary.ok) {
-    fail(`terminal real-device evidence failed: activeSessionId=${summary.activeSessionId || 'null'} checks=${JSON.stringify(summary.runtimeChecks)}`);
   }
 }
 

@@ -3,7 +3,7 @@
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
-    "verify:local": "pnpm run test:zero-handwritten-policy && pnpm run test:repo-layout && pnpm run test:repo-layout-protocol && pnpm run test:gate-protocol && pnpm run test:v1-appsdk-governance && pnpm run test:v1-appsdk-governance-protocol && pnpm run test:repo-appsdk-governance && pnpm run test:repo-appsdk-governance-protocol && pnpm run test:empirical-verification",
+    "verify:local": "pnpm run test:zero-handwritten-policy && pnpm run test:repo-layout && pnpm run test:repo-layout-protocol && pnpm run test:gate-protocol && pnpm run test:v1-appsdk-governance && pnpm run test:v1-appsdk-governance-protocol && pnpm run test:repo-appsdk-governance && pnpm run test:repo-appsdk-governance-protocol && pnpm run test:empirical-verification && pnpm run test:verify-l5",
     "verify:ci": "pnpm run verify:local && pnpm run test:active-governance-gates && pnpm --dir android run test:feature-registry",
     "test:repo-layout": "node ./scripts/check-repo-layout.mjs",
     "test:repo-layout-protocol": "node --test ./scripts/check-repo-layout.test.mjs",
@@ -30,7 +30,9 @@
     "test:repo-appsdk-governance-protocol": "node --test ./scripts/check-repo-appsdk-governance.test.mjs",
     "test:zero-handwritten-policy": "node ./scripts/check-zero-handwritten-policy.mjs",
     "verify:empirical": "./.agents/skills/verify-zterm/scripts/verify-zterm.sh smoke --checkout",
-    "test:empirical-verification": "node ./scripts/check-empirical-verification.mjs && node --test ./scripts/check-empirical-verification.test.mjs ./scripts/verify-zterm-harness.test.mjs"
+    "test:empirical-verification": "node ./scripts/check-empirical-verification.mjs && node --test ./scripts/check-empirical-verification.test.mjs ./scripts/verify-zterm-harness.test.mjs",
+    "verify:l5": "node ./scripts/check-empirical-evidence.mjs --platform all",
+    "test:verify-l5": "node --test ./scripts/check-empirical-evidence.test.mjs"
   },
   "packageManager": "pnpm@9.15.9",
   "devDependencies": {

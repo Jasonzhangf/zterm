@@ -1,0 +1,72 @@
+name: Empirical Nightly
+
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: empirical-nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  daemon-empirical:
+    name: Daemon empirical smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install tmux
+        run: sudo apt-get update && sudo apt-get install -y tmux
+
+      - name: Link AppSDK 0.1.0031 / DAGPipe 0.4.0 SDK for daemon-lite
+        run: |
+          git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
+          git -C "$RUNNER_TEMP/appsdk" checkout 5fbcede8f4499fc5942e17e3045a2f1a61b88032
+          DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh
+
+      - name: Build daemon-lite release binary
+        run: cargo build --release --locked --manifest-path packages/daemon-lite/Cargo.toml
+
+      - name: Run verify-zterm empirical smoke
+        run: ./.agents/skills/verify-zterm/scripts/verify-zterm.sh smoke --run-id "nightly-${{ github.run_id }}" --evidence-dir "${GITHUB_WORKSPACE}/ci-evidence/verify-zterm"
+
+      - name: Upload empirical proof artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-zterm-proof-nightly-${{ github.run_id }}
+          path: ci-evidence/verify-zterm
+          if-no-files-found: error
+
+  client-empirical:
+    name: Client loopback and relay empirical gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared package
+        run: pnpm --dir packages/shared run build
+
+      - name: Remote-window WebRTC loopback gate
+        run: pnpm --dir android run test:remote-window-webrtc-loopback
+
+      - name: Relay peer-lease smoke
+        run: pnpm --dir android run test:relay:peer-lease

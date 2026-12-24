@@ -1,0 +1,53 @@
+# Daemon, Source Adapters, Transport & Buffer Invariants
+
+Detailed L2 reference for `terminal-buffer-truth` covering `Control Plane / Data Plane Separation`, `Single-Writer Authority`, `Level-Based Reconciliation`, `Lease & Fencing Token`, `Backpressure & Credit-Based Flow Control`, and `Protocol Schema Evolution`.
+
+## 1. Transport, Open-Tab Identity & Backend Selection
+
+- Input wire stays **string-only** until capability negotiation (`connected.capabilities.reliableInput.version=1`); never put `{ data, sentAt }` objects into legacy `input.payload` (daemon must fail closed with `input_invalid`, never stringify to `[object Object]`).
+- Split `restore-sync` (local runtime shell/active tab only; `createSession(connect:false)`) from `explicit-resume` (user tab switch/reopen/foreground recovery; triggers `resumeActiveSessionTransport` / `ensureActiveSessionFresh`). Persisted terminal page cold launch maps its restored active tab to one `explicit-resume`.
+- `session.state === connected` is not transport freshness; freshness owner is `SessionContext -> ensureActiveSessionFresh / buildActiveSessionRefreshPlan`. Explicit foreground resume consumes pending resume tail demand and sends an authoritative `buffer-sync` even when numeric `revision / latestEndIndex` matches.
+- `closed/error/tmux_session_unavailable` are transport/attach facts, never open-tab close triggers. Non-active stale persisted tabs must not emit `SESSION_STATUS_EVENT(type='error')` or pollute the active banner.
+- `OPEN_TABS` physical identity is `sessionId` only. Never merge/replace/delete open tabs by `sessionName + daemon/bridge owner` (used only for saved-list import dedupe and explicit close tombstones). Core intent modules use explicit policy names (`preserveActiveSessionId` / `nextActiveCandidateSessionIds`), never `fallback*`. Storage failures return explicit `{ ok:false, error }`.
+- Transport-mode rebuild (`force relay` / `use auto`) belongs solely to `useSessionOpenActions`, never `App.tsx`, `TerminalPage`, header, or drawer.
+- `Rex` adapter: `terminal-backend-selection.ts::resolveRexExecutable` order is explicit option -> non-empty env override -> PATH executable -> macOS user `Versions/Current/Rex Server.app/Contents/MacOS/rex` -> unavailable bare command. Refuse API revisions other than 24 at `whoami`.
+- `Android` native mux reopen verifies confirmed snapshot, input delivery, and physical transport reuse within the same `generation` per `android/docs/dagpipe/README.md`.
+- `Windows` daemon / `WezTerm` backend: set `ZTERM_TERMINAL_BACKEND=wezterm` explicitly (unknown backend fails closed); persist via Scheduled Task `ZTermDaemon` (not SSH `Start-Process`); write JSON without UTF-8 BOM; probe `ZTERM_WEZTERM_EXE`; read cursor from `wezterm cli list --format json`; send input via stdin (`wezterm cli --prefer-mux send-text --pane-id <id> --no-paste`); close via `WezTermBackendRuntime#closeSession` (never hard-code `tmux kill-session`).
+
+## 2. Daemon Mirror Writer, Store & Backpressure Publisher
+
+- `tmux -> daemon.mirror_writer -> daemon.mirror_store -> daemon.buffer_publisher -> read API -> client`.
+- Single-capture -> canonicalize -> mirror store (no `history + visible + concat` except `Herdr`).
+- Structural stability gate: publish only when two consecutive canonical snapshots agree on absolute window/geometry (or match current mirror), using the second snapshot's content. Never infer anchors from content overlap/repeated text.
+- Live push semantics: unchanged body pushes `buffer-head/info`; changed body pushes contiguous `buffer-sync diff` computed from daemon mirror revisions only.
+- Capture cadence depends solely on daemon physical facts (capture duration, ready `bodySubscribed` subscriber count, failure/backoff) — never `active tab / foreground / follow / reading / visible range / viewport / pane layout`. Healthy ready mirrors stay at active cadence even when content is momentarily unchanged.
+- Physical subscriber vs body subscription: `bodySubscribed=false` stops unsolicited `buffer-sync` without closing transport, detaching mirror, or blocking explicit reads. When the last ready body subscriber unsubscribes, emit `mux-channel-closed { code:'no_body_demand' }` while keeping the physical target transport alive.
+- Heartbeat / stale sweep: WebSocket protocol `pong` updates `wsAlive` only and must NOT refresh `lastInboundAt` or adaptive width lease heartbeat. Stale bound sweep must stay strictly longer than client heartbeat failure (Android 30s x 3 miss = 90s -> daemon sweep 190s). On last physical subscriber detach/close, release daemon-owned mirror/buffer/input/timer resources without calling `tmux kill-session`.
+- `daemon.buffer_publisher` (`src/server/daemon-buffer-publisher-runtime.ts`) is the sole owner of per-subscriber bounded pending-latest revision + merged ranges, hysteresis high/low water, frame splitting for oversized contiguous same-revision spans, and independent FIFO lane for `buffer-sync-request`. Flush reads latest authoritative rows from `mirror_store` (never historical serialized payloads). Shared physical transports budget and round-robin across logical subscribers.
+- Hot-range patch vs full reconciliation inside `mirror_writer`: hot patch must cover full mutable pane using tmux identity/history_size/rows/cols/alternate; reflow, rows change, pane/alternate swap, shrink/clear, discontinuity, instability, or periodic reconciliation triggers full reconciliation in the same validator/committer.
+- Never rewrite buffer cells for cursor/reverse/style; send cursor truth as independent metadata. Read remote default cwd from tmux `pane_current_path`.
+- Daemon attach/connect never runs implicit `new-session` (missing session returns `tmux_session_unavailable`). `invalid pane metrics / pane is dead` is a capture fault, not `tmux_session_unavailable`.
+- Never mutate user tmux options (`set-option ... alternate-screen off` is forbidden outside explicit cleanup). Use `buildExactTmuxSessionTarget` (`=<session>`) for session/window commands and `buildExactTmuxPaneTarget` (`=<session>:.{top-left}`) for pane commands.
+- `daemon.mirror_store` alone advances `mirror.revision`; `TerminalSourceAdapter` snapshots supply facts only.
+- `Herdr` adapter exception: `pane read <pane_id> --source recent --lines <min(cache,1000)> --format ansi --raw` provides tail history; live visible rows overlay only when host is at bottom and geometry matches (otherwise `cursor = null` + refresh history); history refreshes at 1000ms (never inside 33ms loop); scroll metrics throttled to 100ms; report explicit capability gap `herdr-history-limit-1000`.
+- `daemon.input_queue` (`src/server/daemon-input-queue-runtime.ts` + `src/server/terminal-reliable-input-ack.ts`) is the sole backend input writer: validates string-only payload, byte cap, retryable `input_stale_transport` / `session_required` NACK, non-retryable `input_invalid` / `input_too_large`, seq dedupe, chunking, coalescing, and dispose on detach/close/destroy.
+
+## 3. Adaptive Width Lease Owner (`Lease & Fencing Token`)
+
+- Only `terminal-mirror-runtime.ts`'s adaptive width lease owner records `{ cols, heartbeatAt }` per `adaptive-phone` subscriber, aggregates narrowest active cols, and calls `resize-window -x <cols>`.
+- Reject missing/`NaN`/`<= 0` cols explicitly with `adaptive_width_cols_invalid` before any throwing normalizer.
+- Final release order is mandatory: restore baseline `resize-window -x <cols> -y <rows>` FIRST, then run `set-window-option -u window-size` unconditionally (even if baseline resize throws; rethrow after unset).
+- Never persist `@zterm_adaptive_width_*` options or write `mirror.rows/cols` from requested resize; readback from tmux capture is the sole truth. `mirror-fixed` never registers a lease.
+
+## 4. Client Sparse Buffer, Frame Assembly & Visible Repair Ledger
+
+- Target retention: configurable 3000-line absolute-row sparse rolling window (current production shared/client default & max is still 1000 lines — do not claim target as shipped).
+- Separate visible-window body pull from local rolling retention (`cacheLines`).
+- Stale payload protection: drop `incomingRevision < localRevision` (record debug, request tail). Drop same-revision overwrites of non-gap lines unless tied to an active pending `tail-refresh` / `reading-repair` request inside the pending window (`knownRevision` + `targetHeadRevision` match).
+- Revision-reset empty payload (`lines=[]`, empty bounds, lower revision) with existing local content keeps previous frame, clears tail-refresh debounce, and immediately requests tail from authoritative head.
+- Tail priority: when incoming span covering authoritative tail exceeds retention, trim to tail window (never head window). Near-tail partial span with `endIndex < authoritativeTailEndIndex` patches overlap without dragging `startIndex` backwards. Sparse diffs on non-contiguous revision baseline are rejected -> request authoritative tail.
+- Atomic frame assembly (`resource.client_buffer_frame_assembly`, mandatory per-session resource): stage `frameChunkCount > 1` chunks by frame identity, validate contiguous non-overlapping `[frameStartIndex, frameEndIndex)` coverage, enforce protocol span/chunk/byte/lifetime limits before writing maps, reject interleaves/stale frames without poisoning valid pending frames, and commit once. Only exact authoritative lower head (or verified complete body-first tail) resets epoch and clears ledger. `generatedAt` / `requestedAt` are observation metadata only, never freshness keys.
+- Repair ledger (`pending -> dispatched -> fulfilled`): key by `sessionId + visibleRange + tailEndIndex + targetRevision`. Mark `dispatched` only when written to wire (at most once per revision/window before stale timeout). Fulfill strictly against active entries covered by `payloadRevision >= entry.targetRevision` and contiguous range. Include non-empty `missingRanges` in shared `buildTerminalViewportDemandWithRepair`.
+- `lastSyncRequestAtRef` is consumed by body apply/drop, never cleared prematurely by `buffer-head`.
+- Session transport identity includes route semantics (LAN/Tailscale/WS/`rtc-direct`/`rtc-relay`/candidates/`transportMode`/daemon+relay identity), excluding `lastSeenAt`. Reconnect only on physical `close/error`, send throw, unreachable daemon, manual close, or target change — never on quiet time, missed pong, or head probe timeout. Ordinary `closed` enters retryable reconnect; only explicit `tmux_session_killed` is terminal.
+- `SessionReconnectStore` holds `idle | scheduled | connecting` discriminated union (no loose ref bags). `force-replace` is banned from lifecycle/probe/input/foreground/online paths.

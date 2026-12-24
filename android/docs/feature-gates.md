@@ -53,6 +53,12 @@ Required proof is the paired positive/negative matrix in
 mainline gates, canonical builds, installed daemon/APK identities, real
 Mac+Android route A/B, exact cleanup, and AGY Review PASS.
 
+## Empirical Verification Gates
+
+- `verify-zterm` (`../.agents/skills/verify-zterm/scripts/verify-zterm.sh smoke`) runs the real `zterm-daemon-lite` on an isolated loopback port with an isolated `TMUX_TMPDIR` and produces schema-validated proof JSON (`schemaVersion`, `ok`, `commit`, `runId`). CI runs it in the `empirical-verification` job on every `rust/**` or `packages/shared/**` change (`empirical-verify-proof-*` artifact); `.github/workflows/empirical-nightly.yml` additionally runs `daemon-empirical` and uploads `verify-zterm-proof-nightly-*`.
+- `scripts/terminal-real-device-evidence.ts` is the Android L5 installed-device proof (isolated `zterm-daemon-lite` + isolated tmux socket + current workspace UI navigation + tmux/DOM round-trip); `scripts/android-apk-smoke.ts` forwards to it with build semantics. `scripts/traversal-relay-peer-lease-smoke.ts` is the live relay lease proof. They stay manual/device-gated but are required gates for their features, so a missing proof must be reported as `verified-unreachable`/`UNVERIFIED`, never skipped silently.
+- `scripts/check-empirical-evidence.mjs` (`pnpm run verify:l5`) is the fail-closed L5 evidence freshness gate: each platform needs an `ok:true summary.json` under its `evidence/` root newer than the latest non-test source commit; missing or stale evidence fails. The Android Relay publish branch in `android/scripts/build-android-debug.sh` runs it before publishing.
+
 ## Gate Meaning
 
 - `owners`: unique modules that own the feature state or behavior.

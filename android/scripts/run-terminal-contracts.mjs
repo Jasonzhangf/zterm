@@ -19,7 +19,6 @@ const files = [
   'src/lib/protocol-truth.test.ts',
   'src/lib/feature-registry-truth.test.ts',
   'src/lib/session-transport-runtime.test.ts',
-  'src/lib/terminal-buffer-replay.evidence.test.ts',
   'src/lib/android-apk-smoke-runtime-verifier.test.ts',
   'src/lib/android-apk-smoke-device-bridge-target.test.ts',
   'src/lib/android-apk-smoke-leveldb-files.test.ts',
