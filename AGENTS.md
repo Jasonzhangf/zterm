@@ -84,7 +84,7 @@
 - `android/docs/spec.md`：产品范围与验收
 - `android/docs/architecture.md`：模块边界、数据流、ownership
 - `scripts/setup/ensure-tmux-session-path.sh`：宿主机 tmux session 标准路径（`~/.tmux/run`，即 `TMUX_TMPDIR`）的唯一配置脚本 owner；缺则声明、有则指向标准位置，不启动或关闭 tmux server
-- `scripts/worktree-root.sh` 与 `android/docs/decisions/2026-12-16-worktree-storage-root.md`：新任务 worktree 落盘根 `/Volumes/extension/worktrees/zterm/<name>` 的唯一真源（helper 做挂载校验，缺 `/Volumes/extension` 时显性失败，绝不回落到 `/tmp`、`/private/tmp` 或 `~/.codex`）；创建 worktree 前先 `. scripts/worktree-root.sh` 并取 `zterm_worktree_path <name>`
+- `scripts/worktree-root.sh` 与 `android/docs/decisions/2026-12-16-worktree-storage-root.md`：新任务 worktree 遵循全局 `~/.agents/AGENTS.md` 唯一落盘根 `/Volumes/extension/playground/zterm/<slug>-<yyyymmdd>`（走 `wt-new` 创建，禁止新建到 `/Volumes/extension/worktrees/`、`/tmp`、`/private/tmp` 或 `~/.codex`；存量旧树由原 owner 自然合入关闭）；helper 做挂载校验，缺 `/Volumes/extension` 时显性失败，创建 worktree 前可 `. scripts/worktree-root.sh` 并取 `zterm_worktree_path <name>`
 - `android/docs/audits/2026-07-02-architecture-boundary-remediation.md`：架构边界整改表；定义功能块 owner、允许/禁止职责、移除/分离/保留决策、防复发 gate
 - `android/docs/decisions/2026-04-23-terminal-head-buffer-render-truth.md`：terminal server / buffer manager / renderer / UI shell 唯一真源
 - `android/docs/decisions/2026-09-05-runtime-memory-truth.md`：代码核实的当前实现、用户确认的目标架构及待迁移差距；禁止把目标态冒充当前实现

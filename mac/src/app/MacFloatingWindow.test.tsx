@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MacTerminalPane } from './MacTerminalPane';
@@ -326,5 +328,32 @@ describe('Mac floating window non-occluding docked shortcut bar', () => {
     expect(dock.contains(quickbar)).toBe(true);
     expect(surface.contains(dock)).toBe(false);
     expect(surface.contains(quickbar)).toBe(false);
+  });
+
+  it('renders expanded floating MacFloatingQuickBar as a compact categorized multi-row block with larger controls', () => {
+    window.localStorage.setItem('zterm:mac-rw-quickbar-collapsed:v1', 'false');
+    const view = render(
+      <MacFloatingQuickBar
+        clipboardHistory={[]}
+        onSendKey={vi.fn()}
+        onCopyToLocal={vi.fn()}
+        onPasteToRemote={vi.fn()}
+        onSyncNow={vi.fn()}
+      />,
+    );
+    const bar = view.getByTestId('mac-floating-quickbar');
+    expect(bar.getAttribute('data-collapsed')).toBe('false');
+    expect(bar.style.width).toBe('440px');
+    expect(view.getByTestId('mac-quickbar-category-nav')).toBeTruthy();
+    expect(view.getByTestId('mac-quickbar-category-ctrl')).toBeTruthy();
+    expect(view.getByTestId('mac-quickbar-category-cmd')).toBeTruthy();
+    expect(view.getByTestId('mac-quickbar-category-phrase-custom')).toBeTruthy();
+    const escBtn = view.getByRole('button', { name: 'Esc' }) as HTMLButtonElement;
+    expect(escBtn.style.fontSize).toBe('13px');
+    expect(escBtn.style.minHeight).toBe('30px');
+
+    const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
+    expect(css).toMatch(/\.mac-remote-stage-corner-entry\s*\{[^}]*min-height:\s*32px;[^}]*font-size:\s*13px;/s);
+    expect(css).toMatch(/\.mac-corner-micro-capsule\s+\.mac-secondary-button\s*\{[^}]*min-height:\s*26px;[^}]*font-size:\s*12px;/s);
   });
 });

@@ -2932,8 +2932,8 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
   z-index: 24;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  max-width: calc(50% - 12px);
+  gap: 6px;
+  max-width: calc(50% - 8px);
   pointer-events: auto;
 }
 
@@ -2944,17 +2944,17 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 
 .mac-remote-stage-corner-entry {
   min-width: 0;
-  min-height: 26px;
-  height: 26px;
-  padding: 0 9px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 12px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 36%, transparent);
   background: color-mix(in srgb, var(--shell-panelSurface) 88%, transparent);
   color: var(--shell-panelText);
   backdrop-filter: blur(10px);
-  opacity: 0.84;
+  opacity: 0.92;
   transition: opacity 120ms ease, background-color 120ms ease;
 }
 
@@ -2969,14 +2969,14 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 .mac-corner-micro-capsule {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  min-height: 26px;
-  padding: 2px 5px;
+  gap: 4px;
+  min-height: 32px;
+  padding: 3px 6px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--shell-panelSurface) 88%, transparent);
   border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 34%, transparent);
   backdrop-filter: blur(10px);
-  opacity: 0.84;
+  opacity: 0.92;
   transition: opacity 120ms ease;
 }
 
@@ -2986,14 +2986,15 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 }
 
 .mac-corner-micro-capsule .mac-secondary-button {
-  min-height: 22px;
-  height: 22px;
-  padding: 0 6px;
+  min-height: 26px;
+  height: 26px;
+  padding: 0 9px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 12px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   white-space: nowrap;
 }
 
@@ -3004,12 +3005,13 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  width: min(360px, calc(100cqw - 16px));
+  width: min(380px, calc(100cqw - 16px));
   max-width: calc(100vw - 16px);
   max-height: min(72vh, calc(100vh - 16px));
   overflow: auto;
   box-sizing: border-box;
-  padding: 10px;
+  padding: 12px;
+  font-size: 13px;
   border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent);
   border-radius: 12px;
   background: var(--shell-panelSurface);
@@ -3086,8 +3088,8 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 
 @container (max-width: 640px) {
   .mac-remote-stage-menu {
-    width: min(360px, calc(100cqw - 16px));
-    padding: 8px;
+    width: min(380px, calc(100cqw - 16px));
+    padding: 10px;
   }
 }
 

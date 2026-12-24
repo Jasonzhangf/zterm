@@ -4791,14 +4791,14 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                     gap: 8,
                   }}
                 >
-                  <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, fontWeight: 700, color: 'var(--shell-panelText)' }}>
+                  <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, fontWeight: 700, color: 'var(--shell-panelText)' }}>
                     <span>{configSpec.heading}</span>
                     <span
                       data-testid="mac-stream-config-scope-badge"
                       style={{
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: 600,
-                        padding: '1px 6px',
+                        padding: '2px 8px',
                         borderRadius: 999,
                         background: configSpec.scope === 'combined-group'
                           ? 'color-mix(in srgb, var(--shell-panelActive) 30%, transparent)'
@@ -4811,12 +4811,12 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                   </div>
 
                   {configSpec.showEditCurrentGroup ? (
-                    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 4, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 6 }}>
+                    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 5, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
                       <button
                         type="button"
                         className="mac-primary-button"
                         data-testid="mac-stream-config-edit-group"
-                        style={{ width: '100%', fontSize: 11, minHeight: 28 }}
+                        style={{ width: '100%', fontSize: 12, minHeight: 30 }}
                         onClick={() => {
                           setActiveCornerMenu(null);
                           ((matchedActiveGroup) ? (() => {
@@ -4828,7 +4828,7 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                       >
                         编辑当前组合
                       </button>
-                      <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', lineHeight: 1.35 }}>
+                      <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)', lineHeight: 1.4 }}>
                         {configSpec.editCurrentGroupHint}
                       </div>
                     </div>
@@ -4838,7 +4838,7 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                     <div
                       data-testid="mac-stream-config-awaiting-host"
                       style={{
-                        fontSize: 11,
+                        fontSize: 12,
                         lineHeight: 1.45,
                         color: 'var(--shell-panelMuted)',
                         borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)',
@@ -4850,22 +4850,22 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                   ) : (
                     <>
                       {configSpec.showBandwidthAxes && hostControlDescriptor.groupControls.length > 0 ? (
-                        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 6 }}>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--shell-panelMuted)' }}>主机组合配置</div>
+                        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
+                          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--shell-panelMuted)' }}>主机组合配置</div>
                           {hostControlDescriptor.groupControls.map((field) => {
                             const current = readLiveFieldValue(field);
                             return (
                               <label
                                 key={field.key}
-                                style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11 }}
+                                style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}
                               >
-                                <span style={{ fontSize: 10, color: 'var(--shell-panelMuted)' }}>{field.label}</span>
+                                <span style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>{field.label}</span>
                                 <select
                                   aria-label={field.label}
                                   data-testid={`mac-host-control-${field.key}`}
                                   value={current}
                                   onChange={(e) => applyHostControlField(field, e.target.value)}
-                                  style={{ fontSize: 11, padding: '3px 6px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
+                                  style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
                                 >
                                   {field.options.map((opt) => (
                                     <option key={opt.value} value={opt.value} disabled={opt.disabled}>
@@ -4880,8 +4880,8 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                       ) : null}
 
                       {configSpec.showEncoderControls && hostControlDescriptor.streamControls.length > 0 ? (
-                        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 6 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10, color: 'var(--shell-panelMuted)' }}>
+                        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: 'var(--shell-panelMuted)' }}>
                             <span style={{ fontWeight: 700 }}>主机编码与画质参数</span>
                             <span data-testid="mac-stream-config-encoder-notice">{configSpec.encoderScopeNotice}</span>
                           </div>
@@ -4890,7 +4890,7 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                             return (
                               <label
                                 key={field.key}
-                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11 }}
+                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12 }}
                               >
                                 <span>{field.label}</span>
                                 <select
@@ -4898,7 +4898,7 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                                   data-testid={`mac-host-control-${field.key}`}
                                   value={current}
                                   onChange={(e) => applyHostControlField(field, e.target.value)}
-                                  style={{ fontSize: 11, padding: '2px 6px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
+                                  style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
                                 >
                                   {field.options.map((opt) => (
                                     <option key={opt.value} value={opt.value} disabled={opt.disabled}>
@@ -4927,12 +4927,12 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                     }}
                   />
 
-                  <div style={{ width: '100%', display: 'flex', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 6 }}>
+                  <div style={{ width: '100%', display: 'flex', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 8 }}>
                     <button
                       type="button"
                       className="mac-secondary-button"
                       aria-label={screenMode !== 'normal' ? '退出全屏' : '全屏'}
-                      style={{ flex: 1, fontSize: 11, minHeight: 26 }}
+                      style={{ flex: 1, fontSize: 12, minHeight: 30 }}
                       onClick={() => {
                         void toggleFullscreen();
                         setActiveCornerMenu(null);
@@ -4942,7 +4942,7 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                       type="button"
                       className="mac-secondary-button"
                       aria-label="关闭串流标签"
-                      style={{ flex: 1, fontSize: 11, minHeight: 26 }}
+                      style={{ flex: 1, fontSize: 12, minHeight: 30 }}
                       onClick={onClose}
                     >关闭串流标签</button>
                   </div>
@@ -5085,7 +5085,7 @@ return (
             const moverRect = showMover && displayMoverOpen ? displayMoverBtnRef.current?.getBoundingClientRect() : null;
             const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
             const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-            const inputWidth = 320;
+            const inputWidth = 348;
             const inputFixedStyle = inputRect
               ? {
                   position: 'fixed' as const,
@@ -5099,7 +5099,7 @@ return (
                   zIndex: 1400,
                 }
               : { zIndex: 1400 };
-            const moverWidth = 272;
+            const moverWidth = 292;
             const moverFixedStyle = moverRect
               ? {
                   position: 'fixed' as const,
@@ -5169,8 +5169,8 @@ return (
                     style={{ ...moverFixedStyle, display: 'flex', flexDirection: 'column', gap: 6, padding: 10 }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%' }}>
-                      <span style={{ fontSize: 12, fontWeight: 700 }}>{moverMode.panelTitle}</span>
-                      <button type="button" className="mac-secondary-button" style={{ fontSize: 11, padding: '2px 8px' }} onClick={() => clientRef.current?.requestTargets()}>刷新</button>
+                      <span style={{ fontSize: 13, fontWeight: 700 }}>{moverMode.panelTitle}</span>
+                      <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '3px 10px', minHeight: 28 }} onClick={() => clientRef.current?.requestTargets()}>刷新</button>
                     </div>
                     {movableApps.length === 0 ? (
                       <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>当前主机没有可移入的应用窗口</div>
@@ -5182,14 +5182,14 @@ return (
                             type="button"
                             className="mac-secondary-button"
                             data-testid="mac-display-app-mover-item"
-                            style={{ flex: 1, justifyContent: 'space-between', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 6 }}
+                            style={{ flex: 1, justifyContent: 'space-between', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, minHeight: 30 }}
                             onClick={() => handleMove(appTarget, moverMode.defaultFullscreen)}
                           >
                             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
-                            <span style={{ fontSize: 11, opacity: 0.85, flexShrink: 0 }}>{moverMode.itemActionLabel}</span>
+                            <span style={{ fontSize: 12, opacity: 0.85, flexShrink: 0 }}>{moverMode.itemActionLabel}</span>
                           </button>
                           {moverMode.mode === 'virtual-display' ? (
-                            <button type="button" className="mac-secondary-button" style={{ fontSize: 11, padding: '3px 6px' }} onClick={() => handleMove(appTarget, false)}>仅移入</button>
+                            <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '4px 8px', minHeight: 30 }} onClick={() => handleMove(appTarget, false)}>仅移入</button>
                           ) : null}
                         </div>
                       );
@@ -5207,7 +5207,7 @@ return (
                     onMouseDown={(e) => e.stopPropagation()}
                     style={{ ...(activeCornerPlan.popoverStyle ?? undefined), ...inputFixedStyle }}
                   >
-                    <div style={{ display: 'flex', width: '100%', gap: 4, borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingBottom: 6 }}>
+                    <div style={{ display: 'flex', width: '100%', gap: 6, borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingBottom: 8 }}>
                       {([
                         ['keys', '按键'],
                         ['clipboard', '剪贴板'],
@@ -5220,8 +5220,8 @@ return (
                           onClick={() => setInputCornerTab(tabKey)}
                           style={{
                             flex: 1,
-                            fontSize: 11,
-                            minHeight: 24,
+                            fontSize: 12,
+                            minHeight: 30,
                             background: inputCornerTabPlan.activeTab === tabKey ? 'var(--shell-panelActive)' : undefined,
                             color: inputCornerTabPlan.activeTab === tabKey ? 'var(--shell-panelActiveText)' : undefined,
                           }}
@@ -5231,7 +5231,7 @@ return (
                       ))}
                     </div>
                     {inputCornerTabPlan.activeTab === 'keys' ? (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, width: '100%' }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, width: '100%' }}>
                         {[
                           { label: 'Esc', key: 'Escape', code: 'Escape' },
                           { label: 'Tab', key: 'Tab', code: 'Tab' },
@@ -5247,7 +5247,7 @@ return (
                             key={k.label}
                             type="button"
                             className="mac-secondary-button"
-                            style={{ fontSize: 11, minHeight: 24, padding: '0 8px' }}
+                            style={{ fontSize: 13, minHeight: 30, padding: '0 10px' }}
                             onClick={() =>
                               clientRef.current?.sendKeyTap(k.key, {
                                 code: k.code,
@@ -5261,8 +5261,8 @@ return (
                         ))}
                       </div>
                     ) : inputCornerTabPlan.activeTab === 'clipboard' ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
-                        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11 }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
                           <span>剪贴板自动双向同步</span>
                           <input type="checkbox" checked={autoSyncClipboard} onChange={toggleClipboardSync} />
                         </label>
@@ -5270,19 +5270,19 @@ return (
                           type="button"
                           className="mac-primary-button"
                           disabled={!inputCornerTabPlan.allowRemotePasteAndUpload}
-                          style={{ width: '100%', fontSize: 11, minHeight: 26 }}
+                          style={{ width: '100%', fontSize: 12, minHeight: 30 }}
                           onClick={() => void syncLocalClipboardOnce(true)}
                         >
                           立即同步本机剪贴板到远端
                         </button>
                       </div>
                     ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
                         <button
                           type="button"
                           className="mac-primary-button"
                           disabled={!inputCornerTabPlan.allowRemotePasteAndUpload}
-                          style={{ width: '100%', fontSize: 11, minHeight: 26 }}
+                          style={{ width: '100%', fontSize: 12, minHeight: 30 }}
                           onClick={() => {
                             setActiveCornerMenu(null);
                             setFileTransferOpen(true);
