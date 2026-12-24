@@ -1,10 +1,212 @@
 // @policy-table
+import { createStorageSchemaTable } from '@zterm/shared';
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import ztermAppLogoUrl from '../../../assets/logo.png';
 
 export type BusinessFloatingMode = 'closed' | 'window' | 'expanded' | 'orb';
 export type BusinessFloatingOpenMode = 'window' | 'expanded';
+
+export interface PersistedFloatingTargetIdentity {
+  readonly kind?: string;
+  readonly hostId?: string;
+  readonly targetId?: string;
+  readonly ownerName?: string;
+  readonly title?: string;
+  readonly sessionName?: string;
+}
+
+export interface PersistedBusinessFloatingState {
+  readonly mode: BusinessFloatingMode;
+  readonly lastOpenMode: BusinessFloatingOpenMode;
+  readonly targetKey: string | null;
+  readonly targetIdentity: PersistedFloatingTargetIdentity | null;
+}
+
+export interface PersistedBusinessFloatingGeometry {
+  readonly boxWidth: number;
+  readonly boxPos: { readonly x: number; readonly y: number };
+  readonly orbPos: { readonly x: number; readonly y: number };
+}
+
+export const CLOSED_BUSINESS_FLOATING_STATE: PersistedBusinessFloatingState = Object.freeze({
+  mode: 'closed',
+  lastOpenMode: 'window',
+  targetKey: null,
+  targetIdentity: null,
+});
+
+const VALID_FLOATING_MODES: readonly BusinessFloatingMode[] = Object.freeze(['closed', 'window', 'expanded', 'orb']);
+const VALID_OPEN_MODES: readonly BusinessFloatingOpenMode[] = Object.freeze(['window', 'expanded']);
+
+function normalizeOptionalString(value: unknown): string | undefined {
+  return (typeof value === 'string' && value.trim().length > 0) ? value.trim() : undefined;
+}
+
+function parsePersistedTargetIdentity(raw: unknown): PersistedFloatingTargetIdentity | null {
+  return (!raw || typeof raw !== 'object')
+    ? null
+    : (() => {
+        const record = raw as Record<string, unknown>;
+        const kind = normalizeOptionalString(record.kind);
+        const hostId = normalizeOptionalString(record.hostId);
+        const targetId = normalizeOptionalString(record.targetId);
+        const ownerName = normalizeOptionalString(record.ownerName);
+        const title = normalizeOptionalString(record.title);
+        const sessionName = normalizeOptionalString(record.sessionName);
+        return (!kind && !hostId && !targetId && !ownerName && !title && !sessionName)
+          ? null
+          : {
+              ...(kind ? { kind } : {}),
+              ...(hostId ? { hostId } : {}),
+              ...(targetId ? { targetId } : {}),
+              ...(ownerName ? { ownerName } : {}),
+              ...(title ? { title } : {}),
+              ...(sessionName ? { sessionName } : {}),
+            };
+      })();
+}
+
+function parseFinitePoint(raw: unknown): { readonly x: number; readonly y: number } | null {
+  return (!raw || typeof raw !== 'object')
+    ? null
+    : (() => {
+        const record = raw as Record<string, unknown>;
+        return (typeof record.x === 'number' && Number.isFinite(record.x) && typeof record.y === 'number' && Number.isFinite(record.y))
+          ? { x: record.x, y: record.y }
+          : null;
+      })();
+}
+
+export const WORKSPACE_FLOATING_STORAGE_TABLE = createStorageSchemaTable({
+  entity: {
+    kind: 'custom',
+    key: 'zterm:workspace-floating-window:v1',
+    fallback: CLOSED_BUSINESS_FLOATING_STATE,
+    parse: (raw): PersistedBusinessFloatingState => {
+      return (!raw)
+        ? CLOSED_BUSINESS_FLOATING_STATE
+        : (() => {
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            const mode = VALID_FLOATING_MODES.includes(parsed.mode as BusinessFloatingMode)
+              ? (parsed.mode as BusinessFloatingMode)
+              : 'closed';
+            const lastOpenMode = VALID_OPEN_MODES.includes(parsed.lastOpenMode as BusinessFloatingOpenMode)
+              ? (parsed.lastOpenMode as BusinessFloatingOpenMode)
+              : 'window';
+            const targetKey = normalizeOptionalString(parsed.targetKey) ?? null;
+            const targetIdentity = parsePersistedTargetIdentity(parsed.targetIdentity);
+            return (mode !== 'closed' && !targetKey && !targetIdentity)
+              ? CLOSED_BUSINESS_FLOATING_STATE
+              : {
+                  mode,
+                  lastOpenMode,
+                  targetKey,
+                  targetIdentity,
+                };
+          })();
+    },
+    serialize: (state: PersistedBusinessFloatingState) => JSON.stringify(state),
+  },
+  geometry: {
+    kind: 'custom',
+    key: 'zterm:workspace-floating-geometry:v1',
+    fallback: null as PersistedBusinessFloatingGeometry | null,
+    parse: (raw): PersistedBusinessFloatingGeometry | null => {
+      return (!raw)
+        ? null
+        : (() => {
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            const boxWidth = typeof parsed.boxWidth === 'number' && Number.isFinite(parsed.boxWidth) && parsed.boxWidth > 0
+              ? parsed.boxWidth
+              : null;
+            const boxPos = parseFinitePoint(parsed.boxPos);
+            const orbPos = parseFinitePoint(parsed.orbPos);
+            return (!boxWidth || !boxPos || !orbPos)
+              ? null
+              : { boxWidth, boxPos, orbPos };
+          })();
+    },
+    serialize: (geometry: PersistedBusinessFloatingGeometry | null) => (geometry ? JSON.stringify(geometry) : null),
+  },
+});
+
+export function readPersistedBusinessFloatingState(): PersistedBusinessFloatingState {
+  return WORKSPACE_FLOATING_STORAGE_TABLE.entity.read();
+}
+
+export function writePersistedBusinessFloatingState(state: PersistedBusinessFloatingState): void {
+  WORKSPACE_FLOATING_STORAGE_TABLE.entity.write(state);
+}
+
+export function readPersistedBusinessFloatingGeometry(): PersistedBusinessFloatingGeometry | null {
+  return WORKSPACE_FLOATING_STORAGE_TABLE.geometry.read();
+}
+
+export function writePersistedBusinessFloatingGeometry(geometry: PersistedBusinessFloatingGeometry): void {
+  WORKSPACE_FLOATING_STORAGE_TABLE.geometry.write(geometry);
+}
+
+export interface FloatingCandidateMatchLike {
+  readonly key: string;
+  readonly title: string;
+  readonly content?: {
+    readonly kind?: string;
+    readonly hostId?: string;
+    readonly targetId?: string;
+    readonly ownerName?: string;
+    readonly title?: string;
+  } | null;
+  readonly session?: {
+    readonly sessionName?: string;
+  } | null;
+}
+
+export function extractFloatingTargetIdentity(candidate: FloatingCandidateMatchLike): PersistedFloatingTargetIdentity {
+  const kind = normalizeOptionalString(candidate.content?.kind) ?? (candidate.session ? 'tui' : undefined);
+  const hostId = normalizeOptionalString(candidate.content?.hostId);
+  const targetId = normalizeOptionalString(candidate.content?.targetId);
+  const ownerName = normalizeOptionalString(candidate.content?.ownerName);
+  const title = normalizeOptionalString(candidate.title) ?? normalizeOptionalString(candidate.content?.title);
+  const sessionName = normalizeOptionalString(candidate.session?.sessionName);
+  return {
+    ...(kind ? { kind } : {}),
+    ...(hostId ? { hostId } : {}),
+    ...(targetId ? { targetId } : {}),
+    ...(ownerName ? { ownerName } : {}),
+    ...(title ? { title } : {}),
+    ...(sessionName ? { sessionName } : {}),
+  };
+}
+
+export function matchFloatingCandidate<T extends FloatingCandidateMatchLike>(
+  candidates: readonly T[],
+  targetKey: string | null,
+  targetIdentity: PersistedFloatingTargetIdentity | null,
+): T | null {
+  const byKey = targetKey ? candidates.find((item) => item.key === targetKey) ?? null : null;
+  const byHostTarget = (!byKey && targetIdentity?.hostId && targetIdentity?.targetId)
+    ? candidates.find(
+        (item) =>
+          item.content?.hostId === targetIdentity.hostId
+          && item.content?.targetId === targetIdentity.targetId,
+      ) ?? null
+    : null;
+  const byHostOwner = (!byKey && !byHostTarget && targetIdentity?.hostId && targetIdentity?.ownerName)
+    ? candidates.find(
+        (item) =>
+          item.content?.hostId === targetIdentity.hostId
+          && item.content?.ownerName === targetIdentity.ownerName,
+      ) ?? null
+    : null;
+  const bySession = (!byKey && !byHostTarget && !byHostOwner && targetIdentity?.sessionName)
+    ? candidates.find((item) => item.session?.sessionName === targetIdentity.sessionName) ?? null
+    : null;
+  const byTitle = (!byKey && !byHostTarget && !byHostOwner && !bySession && targetIdentity?.title)
+    ? candidates.find((item) => item.title === targetIdentity.title) ?? null
+    : null;
+  return byKey ?? byHostTarget ?? byHostOwner ?? bySession ?? byTitle ?? null;
+}
 export type BusinessFloatingEvent =
   | 'detach'
   | 'detach-orb'
@@ -168,15 +370,28 @@ export function WorkspaceFloatingWindowOverlay({
   const defaultWidth = Math.min(maxDefaultWidth, Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.48)));
 
   const aspect = clampAspect(measuredAspect ?? activeEntry?.sourceAspect);
-  const [boxWidth, setBoxWidth] = useState<number>(defaultWidth);
-  const [boxPos, setBoxPos] = useState<{ x: number; y: number }>(() => ({
-    x: Math.max(8, safeVw - defaultWidth - 12),
-    y: 64,
-  }));
-  const [orbPos, setOrbPos] = useState<{ x: number; y: number }>(() => ({
-    x: Math.max(8, safeVw - FLOATING_ORB_SIZE_PX - 12),
-    y: 84,
-  }));
+  const [initialGeometry] = useState<PersistedBusinessFloatingGeometry | null>(() => readPersistedBusinessFloatingGeometry());
+  const [boxWidth, setBoxWidth] = useState<number>(() => initialGeometry?.boxWidth ?? defaultWidth);
+  const [boxPos, setBoxPos] = useState<{ x: number; y: number }>(() => (
+    initialGeometry?.boxPos
+      ? { x: initialGeometry.boxPos.x, y: initialGeometry.boxPos.y }
+      : {
+          x: Math.max(8, safeVw - defaultWidth - 12),
+          y: 64,
+        }
+  ));
+  const [orbPos, setOrbPos] = useState<{ x: number; y: number }>(() => (
+    initialGeometry?.orbPos
+      ? { x: initialGeometry.orbPos.x, y: initialGeometry.orbPos.y }
+      : {
+          x: Math.max(8, safeVw - FLOATING_ORB_SIZE_PX - 12),
+          y: 84,
+        }
+  ));
+
+  useEffect(() => {
+    writePersistedBusinessFloatingGeometry({ boxWidth, boxPos, orbPos });
+  }, [boxPos, boxWidth, orbPos]);
 
   const boxMetrics = computeAspectLockedFloatingBox({
     desiredWidth: boxWidth,
