@@ -1,8 +1,9 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('..', import.meta.url).pathname;
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const required = [
   join(root, 'build', 'icon.ico'),
@@ -75,6 +76,7 @@ writeFileSync(
     {
       schemaVersion: 1,
       platform: 'win',
+      proofKind: 'windows-package-integrity',
       ok: true,
       generatedAt,
       checks: {

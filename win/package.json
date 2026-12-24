@@ -8,13 +8,14 @@
     "dev": "concurrently -k \"vite\" \"wait-on tcp:5175 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5175 electron .\"",
     "build:renderer": "vite build",
     "build:main": "pnpm --dir ../packages/runtime-contracts run build && pnpm --dir ../packages/desktop-gateway run build && tsc -p tsconfig.node.json && esbuild electron/preload.cts --bundle --platform=node --format=cjs --target=node20 --external:electron --outfile=dist-electron/electron/preload.cjs",
-    "build": "pnpm run build:renderer && pnpm run build:main",
+    "build": "pnpm run build:main && pnpm run build:renderer",
     "type-check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
     "package": "pnpm run build && electron-builder --win --x64 --publish never",
     "package:dir": "pnpm run build && electron-builder --win dir --x64 --publish never",
     "package:installer": "pnpm run build && electron-builder --win nsis --x64 --publish never",
-    "package:verify": "node scripts/verify-windows-package.mjs"
+    "package:verify": "node scripts/verify-windows-package.mjs",
+    "evidence:gui": "node scripts/windows-packaged-gui-evidence.mjs"
   },
   "dependencies": {
     "@zterm/desktop-gateway": "workspace:^",
