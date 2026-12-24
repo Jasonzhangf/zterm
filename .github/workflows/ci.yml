@@ -41,6 +41,8 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - uses: ./.github/actions/dagpipe-sdk
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -171,6 +173,8 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - uses: ./.github/actions/dagpipe-sdk
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -209,15 +213,10 @@ jobs:
           cache: pnpm
       - *table-toolchain
 
+      - uses: ./.github/actions/dagpipe-sdk
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Fetch AppSDK 0.1.0031 / DAGPipe 0.4.0 SDK
-        run: |
-          git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
-          git -C "$RUNNER_TEMP/appsdk" checkout 5fbcede8f4499fc5942e17e3045a2f1a61b88032
-          echo "DAGPIPE_SDK_PATH=$RUNNER_TEMP/appsdk/dagpipe" >> "$GITHUB_ENV"
-          DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh
 
       - name: Install AppSDK and DAGpipe CLIs
         run: |
@@ -253,6 +252,8 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      - uses: ./.github/actions/dagpipe-sdk
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -286,15 +287,10 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      - uses: ./.github/actions/dagpipe-sdk
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Link AppSDK 0.1.0031 / DAGPipe 0.4.0 SDK for native streaming and daemon crates
-        if: ${{ needs.detect-changes.outputs.rust == 'true' }}
-        run: |
-          git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
-          git -C "$RUNNER_TEMP/appsdk" checkout 5fbcede8f4499fc5942e17e3045a2f1a61b88032
-          DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh
 
       - name: Exercise native streaming tables, semantic chips, and daemon-lite
         if: ${{ needs.detect-changes.outputs.rust == 'true' }}
@@ -334,6 +330,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+
+      - uses: ./.github/actions/dagpipe-sdk
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
