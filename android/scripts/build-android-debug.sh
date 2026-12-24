@@ -84,6 +84,8 @@ test -f "$UPDATES_DIR/latest.json"
 WTERM_UPDATES_DIR="$UPDATES_DIR" node ./scripts/verify-update-bundle.mjs
 
 if [[ "$PUBLISH_RELAY" == "true" ]]; then
+  echo "[build-android-debug] verify empirical L5 evidence freshness before publishing"
+  node "$ROOT_DIR/../scripts/check-empirical-evidence.mjs" --platform android
   echo "[build-android-debug] publish Relay update channel"
   PACKAGE_VERSION="$(node -p "JSON.parse(require('fs').readFileSync('./package.json', 'utf8')).version")"
   BUILD_NUMBER="$(node -p "JSON.parse(require('fs').readFileSync('./.build-meta.json', 'utf8')).buildNumber")"

@@ -626,15 +626,7 @@ android/evidence/daemon-mirror/<date>/<case-name>/
 3. `android/scripts/daemon-mirror-regression.ts`
    - 批量回归入口
 
-当前可直接用：
-
-```bash
-pnpm daemon:mirror:close-loop
-```
-
-它会顺序执行：
-- `daemon:mirror:lab:current -- --case=all`
-- 对当天每个 case 自动执行 `daemon:mirror:replay`
+当前可直接用（2026-12-24 更新）：旧 Node daemon 与 `daemon-mirror-lab.ts` 已随 #244 退役，`daemon:mirror:close-loop` 已移除；当前 L2 daemon/tmux 实证入口为 `pnpm run verify:empirical`（`.agents/skills/verify-zterm/scripts/verify-zterm.sh smoke`）。以下为历史设计记录。
 
 ## 门禁
 

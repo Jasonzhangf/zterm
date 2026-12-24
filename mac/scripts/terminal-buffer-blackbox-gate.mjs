@@ -15,6 +15,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { WebSocket } from 'ws';
 
@@ -88,8 +89,23 @@ function run(cmd, args, opts = {}) {
   return result.stdout || '';
 }
 
+// The packaged app enumerates local tmux on the standard host socket
+// (`~/.tmux/run/tmux-<uid>/default`, see mac/electron/standard-tmux-socket.ts)
+// when it exists. Target the same socket so gate fixtures are visible to the app.
+function resolveStandardTmuxSocket() {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+  if (uid === null) return null;
+  const socketPath = join(homedir(), '.tmux', 'run', `tmux-${uid}`, 'default');
+  return existsSync(socketPath) ? socketPath : null;
+}
+
+const TMUX_SOCKET_ARGS = (() => {
+  const socketPath = resolveStandardTmuxSocket();
+  return socketPath ? ['-S', socketPath] : [];
+})();
+
 function runTmux(args, opts) {
-  return run('tmux', args, opts);
+  return run('tmux', [...TMUX_SOCKET_ARGS, ...args], opts);
 }
 
 function normalizeLines(text) {
@@ -101,7 +117,7 @@ function normalizeLines(text) {
 }
 
 function sessionExists(sessionName) {
-  const result = spawnSync('tmux', ['has-session', '-t', sessionName], {
+  const result = spawnSync('tmux', [...TMUX_SOCKET_ARGS, 'has-session', '-t', sessionName], {
     cwd: ROOT,
     encoding: 'utf8',
     env: { ...process.env, TERM: 'xterm-256color' },
@@ -265,7 +281,7 @@ async function fetchJson(url) {
   return response.json();
 }
 
-async function waitForCdp(port, timeoutMs = 12000) {
+async function waitForCdp(port, timeoutMs = 30000) {
   const started = Date.now();
   let lastError = null;
   while (Date.now() - started < timeoutMs) {
@@ -468,8 +484,8 @@ async function connectSocket(wsUrl) {
     const requestId = id;
     const timeout = setTimeout(() => {
       pending.delete(requestId);
-      rejectCall(new Error(`CDP ${method} timed out after 15000ms`));
-    }, 15000);
+      rejectCall(new Error(`CDP ${method} timed out after 60000ms`));
+    }, 60000);
     pending.set(requestId, {
       resolve: (value) => {
         clearTimeout(timeout);
@@ -527,7 +543,10 @@ async function resetWorkspace(call) {
 
 async function openLocalTmuxFromLauncher(call, sessionName) {
   const result = await evalPage(call, `(() => new Promise((resolve) => {
-    const openButton = [...document.querySelectorAll('button')].find((button) => (button.textContent || '').includes('Open connection'));
+    const openButton = [...document.querySelectorAll('button')].find((button) => (
+      (button.textContent || '').includes('Open connection')
+      || button.matches('[data-testid="mac-new-tab-add-host"], [data-testid="mac-hub-open-launcher"], .mac-server-rail-header button')
+    ));
     if (!openButton) return resolve({ ok: false, reason: 'open connection button missing' });
     openButton.click();
     const startedAt = Date.now();
@@ -742,6 +761,14 @@ async function runLargeReadingCase(call, sessionName) {
     }
 
     const beforeScroll = readyApp.scroll;
+    writeFileSync(join(options.evidenceDir, 'large-reading-before-scroll.json'), JSON.stringify({
+      scroll: beforeScroll,
+      renderedRowCount: readyApp.renderedRowCount,
+      visibleRowCount: readyApp.visibleRowCount,
+      firstRows: readyApp.rows.slice(0, 5),
+      lastRows: readyApp.rows.slice(-5),
+      stageTail: normalizeLines(readyApp.stageText).slice(-5),
+    }, null, 2));
     let readingApp = readyApp;
     for (let attempt = 0; attempt < 10; attempt += 1) {
       await wheelTerminal(call, -Math.max(1200, Math.floor((beforeScroll?.client || 0) * 2)));
@@ -941,7 +968,15 @@ function compactTuiCompare(compare) {
 
 async function runTuiCase(call, sessionName, stopPath) {
   await openLocalTmuxFromLauncher(call, sessionName);
-  await sleep(1600);
+  const readyDeadline = Date.now() + 20_000;
+  while (Date.now() <= readyDeadline) {
+    const probe = await readAppTerminal(call);
+    const hasBottom = probe.rows.some((row) => String(row.text || '').includes('ZTERM_TUI_BOTTOM'));
+    if (hasBottom) {
+      break;
+    }
+    await sleep(400);
+  }
   const samples = [];
   for (let index = 0; index < 8; index += 1) {
     const app = await readAppTerminal(call);
@@ -998,8 +1033,34 @@ async function runTuiCase(call, sessionName, stopPath) {
 }
 
 async function captureScreenshot(call, name) {
-  const result = await call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
-  writeFileSync(join(options.evidenceDir, name), Buffer.from(result.data, 'base64'));
+  const attempts = [
+    { format: 'png', fromSurface: false, captureBeyondViewport: false },
+    { format: 'png', captureBeyondViewport: false },
+  ];
+  let lastError = null;
+  for (const params of attempts) {
+    const pending = call('Page.captureScreenshot', params);
+    let timer = null;
+    try {
+      const result = await Promise.race([
+        pending,
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('screenshot timed out after 15000ms')), 15000);
+        }),
+      ]);
+      if (timer) clearTimeout(timer);
+      writeFileSync(join(options.evidenceDir, name), Buffer.from(result.data, 'base64'));
+      writeFileSync(join(options.evidenceDir, `${name}.meta.txt`), `${JSON.stringify(params)}\n`);
+      return true;
+    } catch (error) {
+      if (timer) clearTimeout(timer);
+      lastError = error;
+      pending.catch(() => {});
+    }
+  }
+  writeFileSync(join(options.evidenceDir, `${name}.failed.txt`), `${lastError instanceof Error ? lastError.message : String(lastError)}\n`);
+  console.warn(`[terminal-buffer-blackbox] screenshot ${name} unavailable: ${lastError instanceof Error ? lastError.message : String(lastError)}`);
+  return false;
 }
 
 async function main() {

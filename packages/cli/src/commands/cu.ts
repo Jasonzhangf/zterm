@@ -434,7 +434,7 @@ export async function runCuCommand(args: string[], context: MainContext): Promis
         actions = Array.isArray(parsedBatch) ? (parsedBatch as Array<Record<string, unknown>>) : [parsedBatch as Record<string, unknown>];
       } else {
         const step = buildActionStep(parsed);
-        if ('error' in step) {
+        if ('error' in step && typeof step.error === 'string') {
           writeLine(context.stderr, step.error);
           return 2;
         }

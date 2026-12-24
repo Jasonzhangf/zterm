@@ -3,5 +3,5 @@
   "skeleton": "src/skeleton",
   "operators": "src/operators",
   "config": "src/config",
-  "blackbox_test_command": "cargo test --locked && ../../.agents/skills/verify-zterm/scripts/verify-zterm.sh smoke --evidence-dir /tmp/zterm-daemon-lite-blackbox-proof"
+  "blackbox_test_command": "cargo test --locked && ../../.agents/skills/verify-zterm/scripts/verify-zterm.sh smoke --evidence-dir ../../android/evidence/verify-zterm-blackbox-daemon-lite"
 }

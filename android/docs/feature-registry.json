@@ -477,7 +477,8 @@
         "src/lib/tmux-sessions.test.ts",
         "src/pages/TerminalPage.network-banner.test.tsx",
         "src/lib/android-power-policy.test.ts",
-        "packages/shared/src/connection/protocol.test.ts"
+        "packages/shared/src/connection/protocol.test.ts",
+        "../.agents/skills/verify-zterm/scripts/verify-zterm.sh"
       ],
       "truth_sources": [
         ".agents/skills/terminal-buffer-truth/SKILL.md",
@@ -551,7 +552,6 @@
         "src/components/TerminalView.tsx",
         "src/components/terminal/VisibleRow.tsx",
         "src/components/useMirrorFixedZoomPan.ts",
-        "src/lib/terminal-buffer-replay.evidence.test.ts",
         "src/components/TerminalView.dynamic-refresh.test.tsx",
         "src/components/TerminalView.bottom-stale.test.tsx",
         "src/components/TerminalView.theme.test.tsx",
@@ -577,7 +577,10 @@
         "src/components/TerminalView.theme.test.tsx",
         "packages/shared/src/terminal/cell-render.test.ts",
         "src/contexts/session-context-buffer-runtime.test.ts",
-        "src/contexts/multi-pane-refresh.test.ts"
+        "src/contexts/multi-pane-refresh.test.ts",
+        "../.agents/skills/verify-zterm/scripts/verify-zterm.sh",
+        "scripts/android-apk-smoke.ts",
+        "scripts/terminal-real-device-evidence.ts"
       ],
       "truth_sources": [
         ".agents/skills/terminal-buffer-truth/SKILL.md",
@@ -919,7 +922,8 @@
         "src/traversal-relay/relay-server-release-package.test.ts",
         "src/lib/relay-account-directory.test.ts",
         "src/lib/traversal-relay-client.test.ts",
-        "src/lib/traversal/socket.test.ts"
+        "src/lib/traversal/socket.test.ts",
+        "scripts/traversal-relay-peer-lease-smoke.ts"
       ],
       "truth_sources": [
         "docs/decisions/2026-10-21-cli-slot-cloud.md",
@@ -1100,7 +1104,8 @@
       ],
       "forbidden_paths": [],
       "required_gates": [
-        "../packages/daemon-lite/Cargo.toml"
+        "../packages/daemon-lite/Cargo.toml",
+        "../.agents/skills/verify-zterm/scripts/verify-zterm.sh"
       ],
       "truth_sources": [
         "docs/wiki/daemon.md",
@@ -1218,7 +1223,6 @@
         "scripts/collect-runtime-audit.ts",
         "scripts/analyze-runtime-debug.ts",
         "scripts/terminal-real-device-evidence.ts",
-        "scripts/daemon-mirror-close-loop.ts",
         "scripts/weak-network-byte-proxy.ts",
         "scripts/terminal-performance-probe.ts",
         "scripts/build-function-wiki.mjs"
@@ -1752,7 +1756,8 @@
         "src/lib/feature-registry-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/module-registry-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts"
+        "src/lib/module-import-graph-truth.test.ts",
+        "../.agents/skills/verify-zterm/scripts/verify-zterm.sh"
       ],
       "truth_sources": [
         "docs/testing/attachment-delivery-test-design.md",

@@ -22,8 +22,8 @@ describe('android apk smoke device bridge target parser', () => {
     expect(script).toContain(
       'Number((value as Record<string, unknown>).targetServerCount) < 1',
     );
-    expect(script.indexOf('await emitWebViewTerminalInput(serial, INPUT_SAMPLE)'))
-      .toBeLessThan(script.indexOf('const afterImeUi = captureUiDump(serial)'));
+    expect(script.indexOf('await emitDebugInputThroughImeAnchor(serial, inputSample)'))
+      .toBeLessThan(script.indexOf('const afterInputPng = capturePng(serial)'));
   });
 
   it('prefers the active open tab target from localStorage dump truth', () => {
