@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateApkSmokeDeviceReadiness } from './android-apk-smoke-device-readiness';
+import { evaluateApkSmokeDeviceReadiness } from '../../test-support/android-apk-smoke-device-readiness';
 
 describe('android apk smoke device readiness', () => {
   it('accepts OEM policy dumps that still report keyguard showing when screen is on and interactive', () => {

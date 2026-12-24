@@ -141,13 +141,6 @@ export const readRemoteWindowBitrateTier = () => VIDEO_ENUM_STORAGE_TABLE.bitrat
 export const writeRemoteWindowBitrateTier = (v: RemoteWindowBitrateTier) =>
   VIDEO_ENUM_STORAGE_TABLE.bitrateTier.write(v);
 
-export const REMOTE_WINDOW_BITRATE_TIER_4K_BPS: Record<RemoteWindowBitrateTier, number> = {
-  'ultra-good': 22_000_000,
-  good: 10_000_000,
-  ok: 10_000_000,
-  smooth: 4_000_000,
-};
-
 const BITRATE_TIER_TO_PRESET_TABLE: Readonly<
   Record<RemoteWindowBitrateTier, RemoteWindowQualityPreset>
 > = {

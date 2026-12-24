@@ -653,36 +653,6 @@
       "hiddenIife": 1,
       "conditionalLoop": 0
     },
-    "android/src/lib/android-apk-smoke-device-bridge-target.ts": {
-      "total": 10,
-      "hiddenId": 0,
-      "hiddenIife": 10,
-      "conditionalLoop": 0
-    },
-    "android/src/lib/android-apk-smoke-printable-dump.ts": {
-      "total": 11,
-      "hiddenId": 6,
-      "hiddenIife": 2,
-      "conditionalLoop": 3
-    },
-    "android/src/lib/android-apk-smoke-runtime-freshness.ts": {
-      "total": 4,
-      "hiddenId": 2,
-      "hiddenIife": 1,
-      "conditionalLoop": 1
-    },
-    "android/src/lib/android-apk-smoke-runtime-verifier.ts": {
-      "total": 3,
-      "hiddenId": 2,
-      "hiddenIife": 0,
-      "conditionalLoop": 1
-    },
-    "android/src/lib/android-apk-smoke-webview-leveldb-path.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
     "android/src/lib/android-connection-service-commands.ts": {
       "total": 16,
       "hiddenId": 0,
@@ -2226,9 +2196,9 @@
       "conditionalLoop": 0
     },
     "packages/cli/src/commands/remote-ops.ts": {
-      "total": 73,
+      "total": 71,
       "hiddenId": 50,
-      "hiddenIife": 13,
+      "hiddenIife": 11,
       "conditionalLoop": 10
     },
     "packages/cli/src/connection-route.ts": {

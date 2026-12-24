@@ -14,13 +14,6 @@ export interface PersistedWindowsWindowState {
   readonly fullScreen: boolean;
 }
 
-export const DEFAULT_WINDOWS_WINDOW_BOUNDS: WindowsWindowBounds = Object.freeze({
-  x: 100,
-  y: 100,
-  width: 1280,
-  height: 820,
-});
-
 function isFiniteRect(value: unknown): value is WindowsWindowBounds {
   const rect = value as Partial<WindowsWindowBounds> | null;
   return Boolean(

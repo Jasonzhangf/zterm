@@ -241,21 +241,6 @@ export type TraversalCandidatePathKey =
 
 export type RouteProbeReachability = 'reachable' | 'unknown' | 'unreachable';
 
-export const ROUTE_REACHABILITY_PRIORITY_TABLE: Readonly<Record<RouteProbeReachability, number>> = {
-  reachable: 0,
-  unknown: 1,
-  unreachable: 2,
-};
-
-export const TRAVERSAL_ROUTE_PRIORITY_TABLE: Readonly<Record<TraversalCandidatePathKey, number>> = {
-  lan: 1,
-  'rtc-direct': 2,
-  tailscale: 3,
-  ipv6: 4,
-  ipv4: 5,
-  'rtc-relay': 6,
-};
-
 export interface RankableTraversalCandidate {
   id: string;
   path: TraversalCandidatePathKey;

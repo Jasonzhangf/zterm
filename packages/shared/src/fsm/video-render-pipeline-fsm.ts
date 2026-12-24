@@ -43,25 +43,6 @@ export type VideoRenderPipelineEvent =
   | { type: 'RENDER_FAILED'; message: string }
   | { type: 'DETACH_STREAM' };
 
-export const VIDEO_RENDER_PIPELINE_ENABLED_OPS_TABLE: readonly {
-  readonly op: VideoRenderPipelineOp;
-  readonly allowedStates: readonly VideoRenderPipelineState[];
-}[] = Object.freeze([
-  { op: 'paintLiveFocus', allowedStates: ['RENDERING_LIVE_FOCUS', 'AWAITING_FIRST_FRAME'] },
-  { op: 'paintOverviewCrop', allowedStates: ['RENDERING_OVERVIEW_CROP'] },
-  { op: 'showFrozenPlaceholder', allowedStates: ['RENDERING_FROZEN_PLACEHOLDER'] },
-  {
-    op: 'clearSurface',
-    allowedStates: [
-      'AWAITING_FIRST_FRAME',
-      'RENDERING_LIVE_FOCUS',
-      'RENDERING_OVERVIEW_CROP',
-      'RENDERING_FROZEN_PLACEHOLDER',
-      'RENDER_ERROR',
-    ],
-  },
-]);
-
 export const VIDEO_RENDER_PIPELINE_TRANSITION_TABLE: readonly {
   readonly from: VideoRenderPipelineState | readonly VideoRenderPipelineState[] | '*';
   readonly on: VideoRenderPipelineEvent['type'] | readonly VideoRenderPipelineEvent['type'][];

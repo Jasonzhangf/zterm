@@ -57,8 +57,6 @@ export type FileBrowserPreviewDecision =
   | { kind: 'confirm-large-text'; reason: string; sizeBytes: number; thresholdBytes: number }
   | { kind: 'binary-disabled'; reason: string };
 
-export const FILE_BROWSER_LARGE_TEXT_THRESHOLD_BYTES = 512 * 1024;
-
 export function normalizeFileBrowserPath(input: string): string {
   return evalNetworkWasm<{ input: string }, { path: string }>(
     'file_browser_normalize_path',

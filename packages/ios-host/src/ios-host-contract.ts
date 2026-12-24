@@ -13,7 +13,6 @@ import { IOS_CONTROL_PAYLOAD_CHIP, IOS_HOST_LIFECYCLE_SIGNAL_CHIP } from './oper
 
 export const IOS_COMMAND_CHANNEL = 'zterm:ios:command' as const;
 export const IOS_EVENT_CHANNEL = 'zterm:ios:event' as const;
-export const IOS_SNAPSHOT_CHANNEL = 'zterm:ios:snapshot' as const;
 
 const KNOWN_COMMANDS = new Set(['session.open', 'session.close', 'session.list']);
 

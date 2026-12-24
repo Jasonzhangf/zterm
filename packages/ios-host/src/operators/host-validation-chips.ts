@@ -10,30 +10,11 @@ export interface IosBridgeBindingPolicy {
   readonly missingTransportMessage: string;
 }
 
-export const IOS_BRIDGE_BINDING_POLICY: IosBridgeBindingPolicy = Object.freeze({
-  missingBridgeMessage: 'IosWebViewBridge object is required',
-  missingTransportMessage: 'IosHostTransport object is required',
-});
-
 type AnyPair = IosBridgeEndpointPair<unknown, unknown>;
 
 interface WasmIosHostChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
 }
-
-export const IOS_BRIDGE_BINDING_CHIP: WasmIosHostChip<
-  IosBridgeBindingPolicy,
-  AnyPair,
-  AnyPair
-> = {
-  run(table, input) {
-    evalNetworkWasm<{ table: IosBridgeBindingPolicy; input: AnyPair }, unknown>(
-      'ios_host_bind_adapter',
-      { table, input },
-    );
-    return input;
-  },
-};
 
 export const IOS_DEVICE_LIFECYCLE_SIGNALS = [
   'foreground-resume',

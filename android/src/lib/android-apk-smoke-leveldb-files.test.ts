@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildApkSmokeLevelDbListArgs, parseApkSmokeLevelDbFileList } from './android-apk-smoke-leveldb-files';
+import { buildApkSmokeLevelDbListArgs, parseApkSmokeLevelDbFileList } from '../../test-support/android-apk-smoke-leveldb-files';
 
 describe('android apk smoke leveldb file listing', () => {
   it('uses exec-out run-as for leveldb ls so adb returns the app sandbox listing instead of the device shell root', () => {

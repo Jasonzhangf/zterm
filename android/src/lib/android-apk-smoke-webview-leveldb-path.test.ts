@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveApkSmokeWebViewLevelDbDirFromRunAsListing } from './android-apk-smoke-webview-leveldb-path';
+import { resolveApkSmokeWebViewLevelDbDirFromRunAsListing } from '../../test-support/android-apk-smoke-webview-leveldb-path';
 
 describe('resolveApkSmokeWebViewLevelDbDirFromRunAsListing', () => {
   it('prefers the Android WebView default profile localStorage LevelDB path used on the real device', () => {

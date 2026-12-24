@@ -27,12 +27,6 @@ export const DEFAULT_SESSION_DRAWER_FILTER_CONFIG: SessionDrawerFilterConfig = {
   hiddenSessionNames: [],
 };
 
-export const SESSION_DRAWER_FILTER_LABELS: Record<SessionDrawerFilterMode, string> = {
-  all: '全部',
-  'only-master': '仅 master',
-  'hide-worker': '隐藏 worker',
-};
-
 function normalizeMode(value: string | undefined): SessionDrawerFilterMode {
   // Legacy 'hide-subagent' from the manual name-list era now maps to
   // 'hide-worker'; Collab classifies workers, so the old label hides them.

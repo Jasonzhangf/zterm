@@ -3,8 +3,6 @@ import type { RelayEndpointCandidate } from './relay-directory';
 import type { TerminalBackendKind } from './protocol';
 import type { HostStreamControlDescriptor } from '../remote-window/host-stream-control';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config.ts';
-
-export const TERMINAL_BUFFER_SYNC_MESSAGE_MAX_BYTES = 128_000;
 export const TERMINAL_BUFFER_SYNC_FRAME_MAX_SPAN_LINES = 4096;
 export const TERMINAL_BUFFER_SYNC_FRAME_MAX_CHUNKS = 512;
 export const TERMINAL_BUFFER_SYNC_FRAME_MAX_RETAINED_BYTES = 64 * 1024 * 1024;

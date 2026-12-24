@@ -23,7 +23,6 @@ import {
   type RemoteWindowCanvasLayoutV1,
   type RemoteWindowStreamMemory,
   type RemoteWindowStreamEvent,
-  type RemoteWindowStreamState,
   type StreamLifecycleView,
   type VideoRenderPipelineMemory,
   type VideoRenderVisibilityProjection,
@@ -45,17 +44,6 @@ import {
   REMOTE_WINDOW_VIDEO_PRIMARY_MODE_CHIPS,
   REMOTE_WINDOW_VIDEO_PRIMARY_MODE_TABLE,
 } from './remote-window-overlay-chips';
-
-export const OVERLAY_STREAM_STATUS_TO_FSM_STATE: Readonly<
-  Record<'idle' | 'starting' | 'awaiting-first-data' | 'awaiting-first-frame' | 'streaming' | 'error', RemoteWindowStreamState>
-> = {
-  idle: 'IDLE',
-  starting: 'CONNECTING',
-  'awaiting-first-data': 'AWAITING_FIRST_FRAME',
-  'awaiting-first-frame': 'AWAITING_FIRST_FRAME',
-  streaming: 'STREAMING',
-  error: 'ERROR',
-};
 
 function foldOverlayStateIntoStreamFsm(state: RemoteWindowOverlayState): RemoteWindowStreamMemory {
 if ((state.streamFsm)) {

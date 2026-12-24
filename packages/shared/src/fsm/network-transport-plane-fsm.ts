@@ -65,30 +65,6 @@ export function createInitialNetworkTransportPlaneMemory(
   };
 }
 
-export const NETWORK_TRANSPORT_PLANE_ENABLED_OPS_TABLE: readonly {
-  readonly op: NetworkTransportPlaneOp;
-  readonly allowedStates: readonly NetworkTransportPlaneState[] | '*';
-}[] = Object.freeze([
-  { op: 'sendSmallPacketFast', allowedStates: ['FAST_DATACHANNEL_OPEN'] },
-  { op: 'sendControlWs', allowedStates: '*' },
-  { op: 'upgradeToDataChannel', allowedStates: '*' },
-  { op: 'dropCoalescableMove', allowedStates: ['FAST_DATACHANNEL_BACKPRESSURED'] },
-  { op: 'resetPlane', allowedStates: ['CONTROL_WS_ONLY', 'FAST_DATACHANNEL_OPEN', 'FAST_DATACHANNEL_BACKPRESSURED', 'DEGRADED_WS_FALLBACK'] },
-]);
-
-export const NETWORK_TRANSPORT_PLANE_TRANSITION_TABLE: readonly {
-  readonly from: '*';
-  readonly on: NetworkTransportPlaneEvent['type'];
-}[] = Object.freeze([
-  { from: '*', on: 'CONTROL_WS_OPENED' },
-  { from: '*', on: 'CONTROL_WS_CLOSED' },
-  { from: '*', on: 'FAST_DC_OPENED' },
-  { from: '*', on: 'RELIABLE_DC_OPENED' },
-  { from: '*', on: 'DC_CLOSED' },
-  { from: '*', on: 'BUFFERED_BYTES_UPDATED' },
-  { from: '*', on: 'RESET' },
-]);
-
 export function enabledNetworkTransportPlaneOperations(
   memory: NetworkTransportPlaneMemory,
 ): EnabledNetworkTransportPlaneOp[] {

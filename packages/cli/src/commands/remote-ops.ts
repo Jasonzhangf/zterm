@@ -212,64 +212,6 @@ interface SessionSubcommandSpecRow {
   readonly formatBanner?: (parsed: SessionSubcommandParsed) => string;
 }
 
-export const SESSION_SUBCOMMAND_SPEC_TABLE: readonly SessionSubcommandSpecRow[] = [
-  {
-    name: 'list',
-    targetUsage: 'zterm session list <slot|--device <nameOrId>>',
-    parseRest: (rest) => (rest.length === 0 ? {} : usageFailure('zterm session list <slot|--device <nameOrId>>')),
-    execute: (conn, _p, signal) => conn.listSessions({}, signal),
-  },
-  {
-    name: 'create',
-    targetUsage: 'zterm session create <slot|--device <nameOrId>> <sessionName>',
-    parseRest: (rest) => {
-const sessionName = rest[0];
-const fullUsage = 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>]';
-if ((!sessionName || sessionName.startsWith('--'))) { return usageFailure(fullUsage); } else {
-const cwd = optionValue(rest.slice(1), '--cwd');
-return (isUsageError(cwd)) ? (() => { return cwd; })() : (rest.slice(1).length !== (cwd === undefined ? 0 : 2)) ? (() => { return usageFailure(fullUsage); })() : (() => {
-return { sessionName, cwd };
-})();
-}
-},
-    execute: (conn, p, signal) =>
-      conn.createSession({ sessionName: p.sessionName!, ...(p.cwd ? { cwd: p.cwd } : {}) }, signal),
-    formatBanner: (p) => `已创建 session：${p.sessionName}`,
-  },
-  {
-    name: 'rename',
-    targetUsage: 'zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>',
-    parseRest: (rest) => {
-const [sessionName, nextSessionName] = rest;
-if ((!sessionName
-        || sessionName.startsWith('--')
-        || !nextSessionName
-        || nextSessionName.startsWith('--')
-        || rest.length !== 2)) {
-        return usageFailure('zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>');
-      } else {
-return { sessionName, nextSessionName };
-}
-},
-    execute: (conn, p, signal) =>
-      conn.renameSession({ sessionName: p.sessionName!, nextSessionName: p.nextSessionName! }, signal),
-    formatBanner: (p) => `已重命名 session：${p.sessionName} -> ${p.nextSessionName}`,
-  },
-  {
-    name: 'delete',
-    aliases: ['rm', 'kill'],
-    targetUsage: 'zterm session delete <slot|--device <nameOrId>> <sessionName>',
-    parseRest: (rest) => {
-      const sessionName = rest[0];
-      return !sessionName || sessionName.startsWith('--') || rest.length !== 1
-        ? usageFailure('zterm session delete <slot|--device <nameOrId>> <sessionName>')
-        : { sessionName };
-    },
-    execute: (conn, p, signal) => conn.killSession({ sessionName: p.sessionName! }, signal),
-    formatBanner: (p) => `已删除 session：${p.sessionName}`,
-  },
-];
-
 export async function runSession(args: string[], context: MainContext): Promise<number> {
 return (args.length === 0 || args[0] === '--help' || args[0] === '-h') ? (() => {
     write(context.stdout, SESSION_HELP);

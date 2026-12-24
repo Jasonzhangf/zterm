@@ -64,16 +64,6 @@ export const MUX_TARGET_LANE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   ...OPERATION_MESSAGE_TYPES,
 ]);
 
-export const OUTBOUND_MESSAGE_LAYER_RULE_TABLE: ReadonlyArray<{
-  readonly layer: ZTermMessageLayer;
-  readonly matches: (msgType: string) => boolean;
-}> = Object.freeze([
-  { layer: 'transport', matches: (msgType) => msgType.startsWith('mux-') || msgType === 'ping' },
-  { layer: 'control', matches: (msgType) => CONTROL_PLANE_MESSAGE_TYPES.has(msgType) },
-  { layer: 'stream', matches: (msgType) => STREAM_SIGNALING_MESSAGE_TYPES.has(msgType) },
-  { layer: 'operation', matches: (msgType) => OPERATION_MESSAGE_TYPES.has(msgType) },
-]);
-
 export interface MuxChannelOpenInput {
   channelId: string;
   sessionName: string;

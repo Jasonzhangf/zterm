@@ -15,11 +15,6 @@ export interface SessionDaemonHeadView {
   daemonHeadEndIndex: number;
 }
 
-export const EMPTY_SESSION_DAEMON_HEAD_VIEW: SessionDaemonHeadView = {
-  daemonHeadRevision: 0,
-  daemonHeadEndIndex: 0,
-};
-
 export function resolveVisibleRangeViewportRows(
   visibleRange: SessionVisibleRangeState | undefined,
   buffer: SessionBufferState,

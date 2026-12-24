@@ -13,12 +13,7 @@ export const APP_MAX_FILE_BYTES = 268_435_456;
 export const APP_FILE_CHUNK_BYTES = 16_384;
 export const APP_MAX_SAFE_FILE_NAME_BYTES = 255;
 export const APP_MAX_PATH_IDENTITY_BYTES = 191;
-export const APP_MAX_INBOX_RECORDS = 512;
-export const APP_MAX_INBOX_BYTES = 2 * 1024 * 1024 * 1024;
-export const APP_STREAM_OUTBOUND_QUEUE_BYTES = 4 * 1024 * 1024;
-export const APP_ACKED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export const APP_SERVER_NAME = 'zterm.app';
-export const DEFAULT_APP_ID = 'zterm';
 
 export type AppMessageContentType = 'application/json' | 'text/plain';
 export type AppMessageDeliveryMode = 'fail_fast' | 'durable_queue';

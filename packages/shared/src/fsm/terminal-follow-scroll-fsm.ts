@@ -41,29 +41,6 @@ export type TerminalFollowScrollEvent =
   | { type: 'LAYOUT_SETTLE_END'; atBottom: boolean; renderBottomIndex: number; totalLines: number }
   | { type: 'OUTPUT_APPENDED'; totalLines: number };
 
-export const TERMINAL_FOLLOW_SCROLL_ENABLED_OPS_TABLE: readonly {
-  readonly op: TerminalFollowScrollOp;
-  readonly allowedStates: readonly TerminalFollowScrollStateName[];
-}[] = Object.freeze([
-  { op: 'scrollToBottom', allowedStates: ['USER_READING'] },
-  { op: 'enterReading', allowedStates: ['FOLLOWING_BOTTOM', 'USER_READING'] },
-  { op: 'beginLayoutSettle', allowedStates: ['FOLLOWING_BOTTOM', 'USER_READING', 'PROGRAMMATIC_SCROLLING'] },
-  { op: 'autoFollowOutput', allowedStates: ['FOLLOWING_BOTTOM'] },
-]);
-
-export const TERMINAL_FOLLOW_SCROLL_TRANSITION_TABLE: readonly {
-  readonly from: TerminalFollowScrollStateName | readonly TerminalFollowScrollStateName[] | '*';
-  readonly on: TerminalFollowScrollEvent['type'] | readonly TerminalFollowScrollEvent['type'][];
-}[] = Object.freeze([
-  { from: '*', on: 'USER_SCROLL_UP' },
-  { from: '*', on: 'USER_SCROLL_TO_BOTTOM' },
-  { from: '*', on: 'PROGRAMMATIC_SCROLL_START' },
-  { from: '*', on: ['PROGRAMMATIC_SCROLL_END', 'LAYOUT_SETTLE_END'] },
-  { from: '*', on: 'LAYOUT_SETTLE_START' },
-  { from: 'FOLLOWING_BOTTOM', on: 'OUTPUT_APPENDED' },
-  { from: '*', on: 'OUTPUT_APPENDED' },
-]);
-
 export function createInitialTerminalFollowScrollMemory(nowMs = Date.now()): TerminalFollowScrollMemory {
   return {
     state: 'FOLLOWING_BOTTOM',

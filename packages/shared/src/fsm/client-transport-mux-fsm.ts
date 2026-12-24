@@ -59,17 +59,6 @@ export type ClientTransportMuxTransitionResult =
   | { ok: true; plan: ClientTransportMuxTransitionPlan }
   | { ok: false; reason: string };
 
-export const CLIENT_TRANSPORT_MUX_ENABLED_OPS_TABLE: readonly {
-  readonly op: ClientTransportMuxOp;
-  readonly allowedStates: readonly ClientTransportState[] | '*';
-}[] = Object.freeze([
-  { op: 'connect', allowedStates: ['DISCONNECTED'] },
-  { op: 'openChannel', allowedStates: ['OPEN', 'BACKPRESSURED'] },
-  { op: 'sendFrame', allowedStates: ['OPEN'] },
-  { op: 'closeChannel', allowedStates: '*' },
-  { op: 'disconnect', allowedStates: ['CONNECTING', 'OPEN', 'BACKPRESSURED'] },
-]);
-
 export const CLIENT_TRANSPORT_MUX_TRANSITION_TABLE: readonly {
   readonly from: ClientTransportState | readonly ClientTransportState[] | '*';
   readonly on: ClientTransportMuxEvent['type'] | readonly ClientTransportMuxEvent['type'][];

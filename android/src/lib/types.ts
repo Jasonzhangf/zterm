@@ -31,7 +31,6 @@ import type {
   WorkspaceTab,
   SplitTreeNode,
 } from '@zterm/shared';
-import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import { createDefaultShortcutActions } from './terminal-shortcut-actions';
 
 export { DEFAULT_BRIDGE_PORT } from './mobile-config';
@@ -549,25 +548,3 @@ export { STORAGE_KEYS } from '@zterm/shared/types';
 export const DEFAULT_QUICK_ACTIONS: QuickAction[] = [];
 
 export const DEFAULT_SHORTCUT_ACTIONS: TerminalShortcutAction[] = createDefaultShortcutActions();
-
-export const DEFAULT_WEBDAV_CONFIG: WebDAVConfig = {
-  url: '',
-  username: '',
-  password: '',
-  enabled: false,
-  syncInterval: 30 * 60 * 1000, // 30 分钟
-};
-
-export const DEFAULT_HOST: Partial<Host> = {
-  bridgePort: DEFAULT_BRIDGE_PORT,
-  sessionName: '',
-  authToken: '',
-  tailscaleHost: '',
-  ipv6Host: '',
-  ipv4Host: '',
-  signalUrl: '',
-  transportMode: 'auto',
-  authType: 'password',
-  tags: [],
-  pinned: false,
-};

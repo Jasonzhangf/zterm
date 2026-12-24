@@ -71,18 +71,6 @@ export type MacAppStreamModeAction =
   | { type: 'EXIT_PANEL_ADJUST' }
   | { type: 'SYNC_EXTERNAL_MODE'; isAppMode: boolean };
 
-export const MAC_APP_STAGE_MODE_ENABLED_OPS_TABLE: readonly MacAppStreamEnabledOpRow[] = [
-  { op: 'openPicker', allowedStates: '*', disabledReason: 'picker unavailable' },
-  { op: 'toggleDraftApp', allowedStates: ['AppPickerOpen'], disabledReason: 'picker closed' },
-  { op: 'cancelPicker', allowedStates: ['AppPickerOpen'], disabledReason: 'picker closed' },
-  { op: 'enterLayoutPreview', allowedStates: '*', disabledReason: 'no targets for preview' },
-  { op: 'exitLayoutPreview', allowedStates: ['LayoutPreview'], disabledReason: 'not in layout preview' },
-  { op: 'commitAppStream', allowedStates: '*', disabledReason: 'cannot commit app stream' },
-  { op: 'switchToDesktop', allowedStates: '*', disabledReason: 'cannot switch to desktop' },
-  { op: 'enterPanelAdjust', allowedStates: ['AppStreaming'], disabledReason: 'panel adjust only in AppStreaming' },
-  { op: 'exitPanelAdjust', allowedStates: ['PanelAdjust'], disabledReason: 'not in PanelAdjust' },
-];
-
 export function createInitialMacAppStreamModeState(
   initialMode: 'DesktopStreaming' | 'AppStreaming' = 'DesktopStreaming',
 ): MacAppStreamModeState {

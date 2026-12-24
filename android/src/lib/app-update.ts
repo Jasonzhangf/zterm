@@ -94,7 +94,6 @@ export const DEFAULT_APP_UPDATE_PREFERENCES: AppUpdatePreferences = {
   lastCheckedAt: undefined,
   lastSeenVersionCode: undefined,
 };
-export const DEFAULT_APP_UPDATE_MANIFEST_SOURCE: AppUpdateManifestSource = 'none';
 export const DEFAULT_APP_UPDATE_INSTALL_CONTEXT: AppUpdateInstallContext = {
   manifestUrl: '',
   apkUrl: '',

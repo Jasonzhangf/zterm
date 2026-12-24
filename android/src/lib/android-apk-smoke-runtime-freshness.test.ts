@@ -6,7 +6,7 @@ import {
   resolveApkSmokeSnapshotDaemonSessionId,
   resolveApkSmokeSnapshotTmuxSessionName,
   selectFreshApkSmokeSnapshotRecord,
-} from './android-apk-smoke-runtime-freshness';
+} from '../../test-support/android-apk-smoke-runtime-freshness';
 
 const snapshot = {
   clientDebugSnapshots: [

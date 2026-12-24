@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   extractApkSmokeBridgeDebugTargetFromLocalStorageSnapshot,
   extractApkSmokeBridgeDebugTargetFromStorageDump,
-} from './android-apk-smoke-device-bridge-target';
+} from '../../test-support/android-apk-smoke-device-bridge-target';
 
 describe('android apk smoke device bridge target parser', () => {
   it('keeps the real-device verifier on the requested bridge host instead of clicking an arbitrary saved connection', () => {

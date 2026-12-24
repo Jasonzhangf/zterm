@@ -1,8 +1,5 @@
 // @policy-table
 export const TERMINAL_INPUT_CHUNK_BYTES = 64 * 1024;
-export const TERMINAL_INPUT_DAEMON_FRAME_MAX_BYTES = 256 * 1024;
-export const TERMINAL_INPUT_TMUX_WRITE_CHUNK_BYTES = 256;
-export const TERMINAL_INPUT_TMUX_WRITE_SETTLE_MS = 2;
 
 export function getTerminalInputUtf8ByteLength(input: string) {
   return new TextEncoder().encode(input).byteLength;

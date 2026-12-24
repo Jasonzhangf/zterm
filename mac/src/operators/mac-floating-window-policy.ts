@@ -3,7 +3,6 @@ import { evalNetworkWasm } from '@zterm/shared';
 import type { MacWorkbenchTab } from '../app/workbench';
 
 export const FLOATING_CHROME_HEIGHT = 32;
-export const DEFAULT_FLOATING_ASPECT_RATIO = 16 / 10;
 export const FLOATING_ASPECT_MIN = 0.25;
 export const FLOATING_ASPECT_MAX = 4.0;
 export const FLOATING_ASPECT_DEADBAND = 0.015;

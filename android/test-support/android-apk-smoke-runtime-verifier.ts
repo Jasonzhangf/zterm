@@ -1,5 +1,5 @@
 // @policy-table
-import { detectRuntimeSequenceAnomalies, parseRuntimeSequenceEntries, type RuntimeDebugLogEntryLike } from './runtime-debug-sequence';
+import { detectRuntimeSequenceAnomalies, parseRuntimeSequenceEntries, type RuntimeDebugLogEntryLike } from '../src/lib/runtime-debug-sequence';
 
 export interface ApkSmokeDebugSnapshotRecord {
   sessionId?: string;

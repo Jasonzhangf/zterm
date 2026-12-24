@@ -35,15 +35,6 @@ export const REMOTE_WINDOW_FONT_SCALE_PRESET_SPEC_TABLE: Readonly<
   small: { label: '小', windowScale: 2.0, targetLongEdgePx: FIXED_TRANSPORT_LONG_EDGE_PX },
 });
 
-export const REMOTE_WINDOW_FONT_SCALE_PRESETS: readonly {
-  key: RemoteWindowFontScalePreset;
-  label: string;
-}[] = [
-  { key: 'small', label: '小' },
-  { key: 'medium', label: '中' },
-  { key: 'large', label: '大' },
-];
-
 export const REMOTE_WINDOW_FONT_SCALE_STORAGE_TABLE = createStorageSchemaTable({
   preset: {
     kind: 'enum',

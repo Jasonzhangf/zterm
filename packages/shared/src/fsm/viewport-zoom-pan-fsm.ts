@@ -44,29 +44,6 @@ export type ViewportZoomPanEvent =
   | { type: 'IME_LIFT_CHANGED'; imeLiftPx: number }
   | { type: 'SET_PIP'; active: boolean };
 
-export const VIEWPORT_ZOOM_PAN_ENABLED_OPS_TABLE: readonly {
-  readonly op: ViewportZoomPanOp;
-  readonly allowedStates: readonly ViewportZoomPanState[];
-}[] = Object.freeze([
-  { op: 'zoomIn', allowedStates: ['FIT_WIDTH_CENTERED', 'FILL_CONTAINER', 'ZOOMED_INTERACTIVE', 'IME_LIFTED'] },
-  { op: 'zoomOut', allowedStates: ['FIT_WIDTH_CENTERED', 'FILL_CONTAINER', 'ZOOMED_INTERACTIVE', 'IME_LIFTED'] },
-  { op: 'pan', allowedStates: ['FIT_WIDTH_CENTERED', 'FILL_CONTAINER', 'ZOOMED_INTERACTIVE', 'IME_LIFTED'] },
-  { op: 'resetZoom', allowedStates: ['FIT_WIDTH_CENTERED', 'FILL_CONTAINER', 'ZOOMED_INTERACTIVE', 'IME_LIFTED'] },
-  { op: 'switchDisplayMode', allowedStates: ['FIT_WIDTH_CENTERED', 'FILL_CONTAINER', 'ZOOMED_INTERACTIVE', 'IME_LIFTED'] },
-]);
-
-export const VIEWPORT_ZOOM_PAN_TRANSITION_TABLE: readonly {
-  readonly from: ViewportZoomPanState | readonly ViewportZoomPanState[] | '*';
-  readonly on: ViewportZoomPanEvent['type'] | readonly ViewportZoomPanEvent['type'][];
-}[] = Object.freeze([
-  { from: '*', on: 'SET_PIP' },
-  { from: 'PIP_LOCKED', on: ['SET_DISPLAY_MODE', 'ZOOM_TO', 'PAN_BY', 'RESET_VIEWPORT', 'IME_LIFT_CHANGED'] },
-  {
-    from: ['FIT_WIDTH_CENTERED', 'FILL_CONTAINER', 'ZOOMED_INTERACTIVE', 'IME_LIFTED'],
-    on: ['SET_DISPLAY_MODE', 'ZOOM_TO', 'PAN_BY', 'RESET_VIEWPORT', 'IME_LIFT_CHANGED'],
-  },
-]);
-
 export function createInitialViewportZoomPanMemory(
   nowMs = Date.now(),
   displayMode: 'fit' | 'fill' = 'fit',

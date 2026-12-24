@@ -4,7 +4,7 @@ import {
   isApkSmokeClientInputSendScope,
   type ApkSmokeRuntimeLogs,
   type ApkSmokeRuntimeSnapshot,
-} from './android-apk-smoke-runtime-verifier';
+} from '../../test-support/android-apk-smoke-runtime-verifier';
 
 function buildHealthySnapshot(): ApkSmokeRuntimeSnapshot {
   return {

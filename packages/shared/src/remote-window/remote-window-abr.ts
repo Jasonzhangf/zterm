@@ -18,9 +18,7 @@ interface ClientCodecNegotiationOutput {
 }
 import { evalNetworkWasm } from './zterm-network-wasm';
 
-
 export type RemoteWindowResolutionMode = 'native' | '2160p' | '1080p' | '720p' | 'half';
-
 
 export function resolveRemoteWindowResolutionDimensions(
   source: { width: number; height: number },
@@ -67,8 +65,6 @@ export function decideRemoteWindowProfileApplyAction(
   >('abr_profile_apply_action', { prev, next });
 }
 
-
-
 export type RemoteWindowPreferredCodec = 'auto' | 'h265' | 'hevc' | 'h264' | 'vp9' | 'vp8' | 'av1';
 
 export function updateBaselineRttMs(
@@ -87,16 +83,6 @@ export function updateBaselineRttMs(
       typeof sampleRttMs === 'number' && Number.isFinite(sampleRttMs) ? sampleRttMs : null,
   });
 }
-
-
-export const PREFERRED_VIDEO_CODEC_ORDER_TABLE: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  h265: Object.freeze(['H265', 'HEVC', 'H264', 'VP8']),
-  hevc: Object.freeze(['H265', 'HEVC', 'H264', 'VP8']),
-  h264: Object.freeze(['H264', 'H265', 'HEVC', 'VP8']),
-  av1: Object.freeze(['AV1', 'VP8']),
-  vp9: Object.freeze(['VP9', 'VP8']),
-  vp8: Object.freeze(['VP8']),
-});
 
 export function resolvePreferredVideoCodecOrder(
   pref: RemoteWindowPreferredCodec | string | null | undefined,
@@ -134,7 +120,6 @@ export function resolveClientCodecNegotiation(
     hostSupportsHevc,
   });
 }
-
 
 export function applyPreferredVideoCodecOrder(
   peerConnection: RTCPeerConnection,
@@ -251,8 +236,6 @@ export function createRemoteWindowAbrState(
     lastDiagnosis: '等待链路实测数据',
   };
 }
-
-
 
 export type RemoteWindowAbrPathKind = 'lan' | 'p2p' | 'relay' | 'unknown';
 

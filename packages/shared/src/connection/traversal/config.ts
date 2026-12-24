@@ -18,11 +18,6 @@ import type {
   WebSocketTraversalCandidate,
 } from './types';
 
-export const AUTO_TRIAL_WEBSOCKET_PATH_PRIORITY: TraversalResolvedPath[] = [
-  'lan',
-  'tailscale',
-];
-
 function resolveTraversalPathOrder(
   mode: TraversalTransportMode,
   settings: TraversalSettingsSource,

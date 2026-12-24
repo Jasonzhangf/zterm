@@ -1,5 +1,5 @@
 // @policy-table
-import { normalizeBridgeSettings, type BridgeSettings } from './bridge-settings';
+import { normalizeBridgeSettings, type BridgeSettings } from '../src/lib/bridge-settings';
 
 export interface ApkSmokeBridgeDebugTarget {
   source: 'active-open-tab' | 'open-tab' | 'bridge-settings-target' | 'bridge-settings-server' | 'host';

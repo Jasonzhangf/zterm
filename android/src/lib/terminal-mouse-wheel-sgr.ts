@@ -31,12 +31,3 @@ export function encodeTerminalSgrMouseWheel(
   const cy = Math.min(9999, safeRow);
   return `\u001b[<${button};${cx};${cy}M`;
 }
-
-/**
- * SGR mouse click events for syncing clicks from preview to remote terminal.
- * Button codes: 0=left, 1=middle, 2=right, 3=release
- */
-export const TERMINAL_MOUSE_LEFT_BUTTON = 0;
-export const TERMINAL_MOUSE_MIDDLE_BUTTON = 1;
-export const TERMINAL_MOUSE_RIGHT_BUTTON = 2;
-export const TERMINAL_MOUSE_RELEASE_BUTTON = 3;

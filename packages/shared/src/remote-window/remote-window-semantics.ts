@@ -88,9 +88,6 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
   },
 };
 
-export const REMOTE_WINDOW_REF_4K_PIXELS = 3840 * 2160;
-export const REMOTE_WINDOW_REF_4K30_SHARP_BPS = 22_000_000;
-
 type RawSemanticsRect = { x: number; y: number; width: number; height: number };
 
 function toSurfaceRect(rect: RawSemanticsRect): RemoteWindowSurfaceRect {

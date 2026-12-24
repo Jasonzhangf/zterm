@@ -6,7 +6,6 @@
 import {
   createStorageSchemaTable,
   matchSavedStreamSessionTarget,
-  readSharedNetworkHudOpen,
   writeSharedNetworkHudOpen,
 } from '@zterm/shared';
 import { REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION } from '../../lib/remote-window-touch-action-runtime';
@@ -144,9 +143,7 @@ export const readRemoteWindowFullscreenDisplayMode = () => OVERLAY_STORAGE_SCHEM
 export const writeRemoteWindowFullscreenDisplayMode = (m: 'fit' | 'fill') => OVERLAY_STORAGE_SCHEMA_TABLE.fullscreenDisplayMode.write(m);
 export const readRemoteWindowResizePolicy = () => OVERLAY_STORAGE_SCHEMA_TABLE.resizePolicy.read();
 export const writeRemoteWindowResizePolicy = (p: 'resize-remote' | 'resize-remote-ppi' | 'preserve-remote') => OVERLAY_STORAGE_SCHEMA_TABLE.resizePolicy.write(p);
-export const readRemoteWindowAudioEnabled = () => OVERLAY_STORAGE_SCHEMA_TABLE.audioEnabled.read();
 export const writeRemoteWindowAudioEnabled = (e: boolean) => OVERLAY_STORAGE_SCHEMA_TABLE.audioEnabled.write(e);
-export const readRemoteWindowNetworkHudOpen = () => readSharedNetworkHudOpen();
 export const writeRemoteWindowNetworkHudOpen = (o: boolean) => writeSharedNetworkHudOpen(o);
 
 export { readRemoteWindowVideoQualitySettings, writeRemoteWindowVideoQualitySettings } from '../../lib/remote-window-video-quality';

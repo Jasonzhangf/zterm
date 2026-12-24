@@ -43,33 +43,6 @@ export type WorkspaceUiShellEvent =
   | { type: 'ENTER_PIP' }
   | { type: 'EXIT_PIP' };
 
-export const WORKSPACE_UI_SHELL_ENABLED_OPS_TABLE: readonly {
-  readonly op: WorkspaceUiShellOp;
-  readonly allowedStates: readonly WorkspaceUiPanelId[];
-}[] = Object.freeze([
-  { op: 'openPanel', allowedStates: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'] },
-  { op: 'togglePanel', allowedStates: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'] },
-  { op: 'closePanel', allowedStates: ['NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'] },
-  { op: 'enterPip', allowedStates: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'] },
-  { op: 'exitPip', allowedStates: ['PIP_COMPACT'] },
-]);
-
-export const WORKSPACE_UI_SHELL_TRANSITION_TABLE: readonly {
-  readonly from: WorkspaceUiPanelId | readonly WorkspaceUiPanelId[] | '*';
-  readonly on: WorkspaceUiShellEvent['type'];
-}[] = Object.freeze([
-  { from: 'PIP_COMPACT', on: 'OPEN_PANEL' },
-  { from: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'], on: 'OPEN_PANEL' },
-  { from: 'PIP_COMPACT', on: 'TOGGLE_PANEL' },
-  { from: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'], on: 'TOGGLE_PANEL' },
-  { from: ['NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'], on: 'CLOSE_PANEL' },
-  { from: ['NONE', 'PIP_COMPACT'], on: 'CLOSE_PANEL' },
-  { from: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'], on: 'ENTER_PIP' },
-  { from: 'PIP_COMPACT', on: 'ENTER_PIP' },
-  { from: 'PIP_COMPACT', on: 'EXIT_PIP' },
-  { from: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'], on: 'EXIT_PIP' },
-]);
-
 export function createInitialWorkspaceUiShellMemory(nowMs = Date.now()): WorkspaceUiShellMemory {
   return {
     state: 'NONE',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractApkSmokePrintableAsciiLines } from './android-apk-smoke-printable-dump';
+import { extractApkSmokePrintableAsciiLines } from '../../test-support/android-apk-smoke-printable-dump';
 
 describe('extractApkSmokePrintableAsciiLines', () => {
   it('keeps semantic ascii content across single-byte binary separators so auth tokens are not physically lost', () => {

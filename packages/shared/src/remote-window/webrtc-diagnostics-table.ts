@@ -207,15 +207,3 @@ export type WebRtcPeerConnectionLifecycleAction =
   | 'ignore';
 
 export const WEBRTC_DISCONNECTED_GRACE_MS = 1_200;
-
-export const WEBRTC_PEER_CONNECTION_STATE_ACTION_TABLE: Readonly<
-  Record<string, WebRtcPeerConnectionLifecycleAction>
-> = {
-  connected: 'clear-grace',
-  completed: 'clear-grace',
-  disconnected: 'start-grace',
-  failed: 'fail-immediately',
-  closed: 'fail-immediately',
-  new: 'ignore',
-  connecting: 'ignore',
-};

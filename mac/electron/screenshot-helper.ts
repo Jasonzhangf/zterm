@@ -15,8 +15,6 @@ export const DEFAULT_REMOTE_SCREENSHOT_HELPER_SOCKET_PATH = join(
 export const DEFAULT_REMOTE_SCREENSHOT_HELPER_PID_PATH = join(homedir(), '.wterm', 'run', 'remote-screenshot-helper.pid');
 export const DEFAULT_REMOTE_SCREENSHOT_HELPER_STATUS_PATH = join(homedir(), '.wterm', 'run', 'remote-screenshot-helper.json');
 
-export const DEFAULT_REMOTE_SCREENSHOT_HELPER_TIMEOUT_MS = 15000;
-
 const execFileAsync = promisify(execFile);
 
 interface CaptureScreenRequest {
