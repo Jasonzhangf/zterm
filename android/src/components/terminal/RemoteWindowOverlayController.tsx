@@ -517,7 +517,7 @@ setReceiverDecodedCommit(null);
     onRecoverStream: (deadId, target) => {
 return (recoveredFocusStreamRef.current === deadId || state.phase !== 'targetLocked' || state.streamId !== deadId || state.streamHandoff !== null) ? (() => { return false; })() : (() => {
 recoveredFocusStreamRef.current = deadId;
-runtimeStatus.setBackgroundReconnectMessage('网络重连中…');
+runtimeStatus.scheduleBackgroundReconnectMessage('网络重连中…');
 startSelectedTargetRef.current?.(target, state.targets, streamRequestEpochRef.current);
 return true;
 })();
@@ -1198,18 +1198,20 @@ void screenshotController.capture(state.target);
     lockedSurfaceLayout,
     hasOverviewMediaStream: Boolean(overviewMediaStream),
   });
+  const compositeSource = Boolean(compositeLayout && !overviewMediaStream);
+  const { buffer: frozenFrameBuffer, available: frozenFrameAvailable, captureNow: captureFrozenFrameNowImpl } = useRemoteWindowFrozenFrame({ canvasRef: frozenDisplayCanvasRef, sourceCanvasRef: focusDisplayCanvasRef, previewCanvasMap: workspaceAtlasPreviews, videoRef: videoElementRef, frameSize: receiverFrameSize, decoded: hasDecodedFrame, targetKey: state.phase === 'targetLocked' ? state.target.streamTargetId : '', cropped: compositeSource, atlasLayout: compositeSource ? compositeLayout : null, focusedSlot: compositeSource ? focusedWindowSlot : null, streaming: lockedStreamStatus === 'streaming', appForegroundActive });
+  captureFrozenFrameNowRef.current = captureFrozenFrameNowImpl;
   const overviewCropVisible = Boolean(
     overviewMediaStream
     && compositeLayout
     && focusedWindowSlot
-    && dualStreamSwitch.phase === 'overview-crop-visible',
+    && dualStreamSwitch.phase === 'overview-crop-visible'
+    && !frozenFrameAvailable,
   );
-  const { buffer: frozenFrameBuffer, available: frozenFrameAvailable, captureNow: captureFrozenFrameNowImpl } = useRemoteWindowFrozenFrame({ canvasRef: frozenDisplayCanvasRef, sourceCanvasRef: focusDisplayCanvasRef, previewCanvasMap: workspaceAtlasPreviews, videoRef: videoElementRef, frameSize: receiverFrameSize, decoded: hasDecodedFrame, targetKey: state.phase === 'targetLocked' ? state.target.streamTargetId : '', cropped: Boolean(workspaceAtlasTargets), atlasLayout: compositeLayout, focusedSlot: focusedWindowSlot, streaming: lockedStreamStatus === 'streaming', appForegroundActive });
-  captureFrozenFrameNowRef.current = captureFrozenFrameNowImpl;
   const lockedVideoContent = state.phase === 'targetLocked' ? (
     <RemoteWindowVideoContent
       streamStarted={state.streamStarted} streamStatus={state.streamStatus} streamErrorMessage={state.streamErrorMessage}
-      reconnectStatusText={reconnectStatusText} {...unlockOverlayProps}
+      reconnectStatusText={reconnectStatusText || runtimeStatus.backgroundReconnectMessage} {...unlockOverlayProps}
       frozenFrameAvailable={frozenFrameAvailable} silentRetryActive={silentRetryActive}
       onRetryStream={onWorkspaceRetry ?? (() => handleRetryFailedStream(true))}
       onTakeoverStream={projectRemoteWindowOverlayStreamView(state).showTakeoverButton ? () => {
@@ -1219,7 +1221,7 @@ void screenshotController.capture(state.target);
       receiverAttached={Boolean(receiverMediaStream)}
       audioEnabled={audioEnabled}
       overviewCropVisible={overviewCropVisible}
-      compositeSource={Boolean(compositeLayout && !overviewMediaStream)}
+      compositeSource={compositeSource}
       videoHasPlayed={videoHasPlayed}
       hasDecodedFrame={hasDecodedFrame}
       focusedVideoStyle={focusedVideoStyle}
@@ -1506,7 +1508,7 @@ touch.setPicture(action);
     <>
       {startRefusedReason ? <div role="alert" data-testid="remote-window-start-refused" style={{ position: 'fixed', top: 60, left: 16, right: 16, zIndex: 10000, background: '#182230', color: '#fff', padding: 12 }}>{startRefusedReason}</div> : null}
       <RemoteWindowRuntimeStatusOverlays
-        backgroundReconnectMessage={runtimeStatus.backgroundReconnectMessage} showReconnectingBadge={state.phase === 'targetLocked'}
+        backgroundReconnectMessage={runtimeStatus.backgroundReconnectMessage} showReconnectingBadge={false}
         networkPriorityPrompt={runtimeStatus.networkPriorityPrompt} onChooseNetworkPriority={runtimeStatus.handleChooseNetworkPriority}
       />
       <RemoteWindowFloatingEntryButtons
