@@ -1,15 +1,6 @@
 // @policy-table
 import { evalNetworkWasm } from './zterm-network-wasm';
 
-// @table:decisions object=ThumbnailCanvasProjection module=zterm_shared
-const THUMBNAIL_PROJECTION_RULES = Object.freeze([
-  { hasValidSource: false, hasValidContainer: undefined, slotWithinLayout: undefined, isAtlas: undefined, action: 'skip' as const },
-  { hasValidSource: true, hasValidContainer: false, slotWithinLayout: undefined, isAtlas: undefined, action: 'skip' as const },
-  { hasValidSource: true, hasValidContainer: true, slotWithinLayout: false, isAtlas: true, action: 'skip' as const },
-  { hasValidSource: true, hasValidContainer: true, slotWithinLayout: false, isAtlas: false, action: 'draw-contain-cleared' as const },
-  { hasValidSource: true, hasValidContainer: true, slotWithinLayout: true, isAtlas: undefined, action: 'draw-contain-cleared' as const },
-]);
-
 export interface ComputeThumbnailDrawRectParams {
   readonly videoWidth: number;
   readonly videoHeight: number;
@@ -44,8 +35,8 @@ export type ThumbnailDrawPlan =
 export function computeThumbnailCanvasDrawRect(
   params: ComputeThumbnailDrawRectParams,
 ): ThumbnailDrawPlan {
-  return evalNetworkWasm<{ table: typeof THUMBNAIL_PROJECTION_RULES; input: ComputeThumbnailDrawRectParams }, ThumbnailDrawPlan>(
+  return evalNetworkWasm<{ input: ComputeThumbnailDrawRectParams }, ThumbnailDrawPlan>(
     'shared_remote_window_thumbnail_projection',
-    { table: THUMBNAIL_PROJECTION_RULES, input: params },
+    { input: params },
   );
 }

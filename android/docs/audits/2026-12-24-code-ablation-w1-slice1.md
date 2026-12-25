@@ -127,3 +127,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - **Synced layout shadows**: deleted 6 TS shadow decision tables (`WORKSPACE_ATLAS_GRID_RULES`, `HOST_RESOLUTION_PRIORITY_ROWS`, `DESKTOP_ARRANGEMENT_ROWS`, `SYNCED_LAYOUT_STATUS_ROWS`, `SYNCED_LAYOUT_UPLOAD_ROWS`, `SYNCED_LAYOUT_DOWNLOAD_ROWS`, `ADAPTIVE_STAGE_LAYOUT_ROWS`) and removed dead `statusRows`/`uploadRows`/`downloadRows` context fields from Mac/Android callers; WASM Rust tables are the sole truth.
 - Rebuilt `packages/shared/src/remote-window/zterm-network-wasm.generated.ts`.
 - Gates: `check-standard --strict` 0 findings; `extract --strict` 0 parseErrors; `pnpm run verify:local`; `cargo test -p zterm-network` 163 passed; `zterm-media-rs` 142 passed/3 ignored; shared vitest 20 passed; Mac/Android type-check passed.
+
+## Wave T5 — Shared remote-window tables moved to single Rust owner
+
+- Added `rust/crates/zterm-network/src/shared_remote_window_tables.rs` with 12 standard `FlagRow` cold tables (thumbnail projection skip, stage side gutter rails, stream visibility, focus canvas backend, atlas focus UV crop, virtual display size validation, app stream routing, display app mover, source picker visible kinds / shared group / launcher, remote audio command), plus exhaustive boolean-combination uniqueness/decision tests.
+- Updated `shared_remote_window_chips.rs` classifiers to evaluate the static Rust tables directly instead of TS-supplied `table` JSON; WASM output contracts unchanged.
+- Deleted the 12 TS `@table` declarations and table constants from 9 `packages/shared/src/remote-window/*` files; TS now sends only decision inputs.
+- Gates: `check-standard --strict` 0 findings; `extract --strict` 0 parseErrors; `cargo test -p zterm-network` 165 passed; shared remote-window vitest 23 files / 127 tests passed; `verify:local`, shared `tsc`, Mac and Android `type-check` passed.
