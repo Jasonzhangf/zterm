@@ -55,6 +55,7 @@
       "excluded_paths": [
         "packages/shared/src/index.ts",
         "packages/shared/src/react/**",
+        "packages/shared/src/workspace/terminal-tab-wizard.tsx",
         "packages/shared/src/terminal/mac-terminal-view.tsx",
         "packages/shared/src/terminal/renderer/index.ts",
         "packages/shared/src/terminal/renderer/row.ts",
@@ -69,6 +70,7 @@
       "forbidden_paths": [
         "android/**", "mac/**", "win/**",
         "packages/shared/src/react/**",
+        "packages/shared/src/workspace/terminal-tab-wizard.tsx",
         "packages/shared/src/terminal/mac-terminal-view.tsx"
       ],
       "forbidden_imports": ["react", "react-dom", "@capacitor/*", "electron", "cordis"],
@@ -83,6 +85,7 @@
       "owned_paths": [
         "packages/shared/src/index.ts",
         "packages/shared/src/react/**",
+        "packages/shared/src/workspace/terminal-tab-wizard.tsx",
         "packages/shared/src/terminal/mac-terminal-view.tsx",
         "packages/shared/src/terminal/renderer/index.ts",
         "packages/shared/src/terminal/renderer/row.ts",

@@ -29,6 +29,8 @@ Scope: repository verification loop, test execution, evidence schema, negative-p
 | Android CI ran only `test:ci-gates` (94/385 test files) while the full Android suite was red with 24 failures | Most Android tests could not gate a merge; production bugs, raw storage/CustomEvent bypasses, and stale UI fixtures stayed hidden | Fixed the 24 failures (source aspect scaling, playback cleanup, raw storage/CustomEvent removal, updated policy fixtures/tests), verified `pnpm --dir android exec vitest run` 386 files passed / 4178 tests passed (4 files skipped), and added an Android full Vitest step to `.github/workflows/ci.yml` |
 | Shared full suite was red (8 stale PaneStage preview-rail/divider assertions after proportional rail and closed desktop seam policies landed) | Any change touching `packages/shared` would fail CI despite correct production policy behavior | Realigned `packages/shared/src/react/pane-stage.test.tsx` with `PROPORTIONAL_PREVIEW_RAIL_RULES` and `TREE_SEAM_POLICY_RULES`, replaced removed overscroll assertions with explicit add-button/scroll coverage, and verified 109 files / 757 tests passed |
 | `table_tool.py --strict` false positives on JSON-e chip tables and policy-object op mismatches | Full audit gate could not pass, or hid real violations behind false positives | Removed the incompatible `@table:transitions` tags from JSON-e `{ eventPath, statePath, rows }` chip tables, declared the four NetworkRoute objects in `ontology.ts`, separated VideoQos decision policy objects from FSM transition ops in `qos_tables.rs`, and reran strict audit to 0 errors / 0 warnings |
+| `packages/runtime-contracts`, `packages/ios-host`, `ios`, and `harmony` tests/type-checks were not referenced by CI, and neither were root `scripts/check-phase7-four-platform-parity.test.mjs` or `scripts/setup/ensure-tmux-session-path.test.mjs` | Platform contract regressions could merge without executing existing tests; CI only built runtime contracts without testing them | Added CI job `mobile` (runtime-contracts tests/type-check, ios-host tests/type-check, ios tests/type-check, harmony version-linkage tests), added `mobile` path filter/output and included it in `ci-gate`; added `test:phase7-parity` to `verify:local`/repo-governance |
+| Phase 7 four-platform parity baseline failed on real repo: `packages/shared/src/workspace/terminal-tab-wizard.tsx` imported React while owned by `shared.domain_core` | Existing parity gate was red and could not be enforced in CI; future red drift would stay hidden | Classified the React wizard as `ui.react_adapter` (added to `shared.domain_core` excluded/forbidden paths and `ui.react_adapter` owned paths), then verified the parity gate and its negative mutation suite pass |
 
 ## Pending-Focus And Fixture Detail
 
@@ -46,6 +48,12 @@ Scope: repository verification loop, test execution, evidence schema, negative-p
 - `pnpm --dir android run type-check` -> passed.
 - `pnpm --dir android exec vitest run --reporter dot` -> 386 files passed / 4 skipped, 4178 tests passed / 14 skipped.
 - `python3 ~/.agents/skills/table-driven-architecture/scripts/table_tool.py audit --root <active-subroot> --live --check-code --strict` -> 0 errors / 0 warnings across shared/android/mac/win/cli/electron/rust.
+- `node scripts/check-phase7-four-platform-parity.mjs` -> passed.
+- `pnpm run test:phase7-parity` -> 8 tests passed (`check-phase7-four-platform-parity.test.mjs` + `ensure-tmux-session-path.test.mjs`).
+- `pnpm --dir packages/runtime-contracts run test && pnpm --dir packages/runtime-contracts run type-check` -> 3 tests passed / type-check passed.
+- `pnpm --dir packages/ios-host run test:all && pnpm --dir packages/ios-host run type-check` -> 22 tests passed / type-check passed.
+- `pnpm --dir ios run test && pnpm --dir ios run type-check` -> node 2 tests + vitest 2 tests passed / type-check passed.
+- `node --test harmony/tests/version-linkage.test.mjs` -> 4 tests passed.
 
 ## Remaining Review Gates
 

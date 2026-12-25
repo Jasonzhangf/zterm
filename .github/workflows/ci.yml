@@ -79,6 +79,7 @@ jobs:
       dagpipe: ${{ steps.resolve.outputs.dagpipe }}
       mac: ${{ steps.resolve.outputs.mac }}
       win: ${{ steps.resolve.outputs.win }}
+      mobile: ${{ steps.resolve.outputs.mobile }}
     steps:
       - uses: actions/checkout@v4
 
@@ -115,6 +116,11 @@ jobs:
               - 'mac/**'
             win:
               - 'win/**'
+            mobile:
+              - 'ios/**'
+              - 'packages/ios-host/**'
+              - 'packages/runtime-contracts/**'
+              - 'harmony/**'
 
       - name: Resolve module trigger matrix
         id: resolve
@@ -139,6 +145,7 @@ jobs:
           DAGPIPE_CHANGED="${{ steps.filter.outputs.dagpipe || 'false' }}"
           MAC_CHANGED="${{ steps.filter.outputs.mac || 'false' }}"
           WIN_CHANGED="${{ steps.filter.outputs.win || 'false' }}"
+          MOBILE_CHANGED="${{ steps.filter.outputs.mobile || 'false' }}"
 
           emit() {
             echo "$1=$2" >> "$GITHUB_OUTPUT"
@@ -152,6 +159,7 @@ jobs:
             emit dagpipe true
             emit mac true
             emit win true
+            emit mobile true
           else
             emit shared "$SHARED_CHANGED"
             emit rust "$RUST_CHANGED"
@@ -159,6 +167,7 @@ jobs:
             emit dagpipe "$DAGPIPE_CHANGED"
             emit mac "$([[ "$MAC_CHANGED" == "true" || "$DESKTOP_CONTRACTS_CHANGED" == "true" || "$SHARED_CHANGED" == "true" || "$RUST_CHANGED" == "true" ]] && echo true || echo false)"
             emit win "$([[ "$WIN_CHANGED" == "true" || "$DESKTOP_CONTRACTS_CHANGED" == "true" || "$SHARED_CHANGED" == "true" ]] && echo true || echo false)"
+            emit mobile "$([[ "$MOBILE_CHANGED" == "true" || "$SHARED_CHANGED" == "true" ]] && echo true || echo false)"
           fi
 
   # Tier 1: Shared module
@@ -188,6 +197,53 @@ jobs:
         run: |
           pnpm --dir packages/shared run build
           pnpm --dir packages/shared exec vitest run
+
+  # Tier 1: mobile contracts and platform tests
+  mobile:
+    name: Mobile contracts and platform tests
+    needs: [repo-governance, detect-changes]
+    if: ${{ needs.detect-changes.outputs.mobile == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - *table-toolchain
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: ./.github/actions/dagpipe-sdk
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build runtime contracts and shared
+        run: |
+          pnpm --dir packages/runtime-contracts run build
+          pnpm --dir packages/shared run build
+
+      - name: Runtime contracts tests
+        run: |
+          pnpm --dir packages/runtime-contracts run type-check
+          pnpm --dir packages/runtime-contracts run test
+
+      - name: iOS host tests
+        run: |
+          pnpm --dir packages/ios-host run type-check
+          pnpm --dir packages/ios-host run test:all
+
+      - name: iOS app tests
+        run: |
+          pnpm --dir ios run type-check
+          pnpm --dir ios run test
+
+      - name: Harmony version linkage tests
+        run: node --test harmony/tests/version-linkage.test.mjs
 
   # Tier 1: Rust workspace core
   rust:
@@ -405,7 +461,7 @@ jobs:
   ci-gate:
     name: CI Gate
     if: always()
-    needs: [repo-governance, shared, rust, android, dagpipe, mac, win, empirical-verification]
+    needs: [repo-governance, shared, rust, android, dagpipe, mac, win, mobile, empirical-verification]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -422,6 +478,7 @@ jobs:
             "${{ needs.dagpipe.result }}" \
             "${{ needs.mac.result }}" \
             "${{ needs.win.result }}" \
+            "${{ needs.mobile.result }}" \
             "${{ needs.empirical-verification.result }}"; do
             echo "Checking job result=$result"
             jq -nc --arg result "$result" '{
