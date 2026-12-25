@@ -1,11 +1,16 @@
 package com.zterm.android;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.media.projection.MediaProjectionManager;
 import android.os.Build;
+import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import org.json.JSONException;
@@ -13,12 +18,29 @@ import org.json.JSONException;
 /**
  * Capacitor plugin bridge for Android Host / Daemon mode.
  *
- * Writes relay credentials exclusively to an owner-only (0600) config.json inside
- * the app's private filesDir; never passes secrets in CLI argv, env vars, Intent
- * extras, or logcat.
+ * Pushes live {@code hostStatusChanged} events on every service/lease/capture
+ * state transition, writes relay credentials exclusively to an owner-only (0600)
+ * config.json, and exposes Tier 0 MediaProjection + local emergency pause controls.
  */
 @CapacitorPlugin(name = "AndroidDaemonHost")
 public class AndroidDaemonHostPlugin extends Plugin {
+    private final AndroidDaemonHostService.StatusListener statusListener = snapshot -> {
+        try {
+            notifyListeners("hostStatusChanged", JSObject.fromJSONObject(snapshot.toJson()), true);
+        } catch (JSONException ignored) {
+        }
+    };
+
+    @Override
+    public void load() {
+        AndroidDaemonHostService.addStatusListener(statusListener);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        AndroidDaemonHostService.removeStatusListener(statusListener);
+        super.handleOnDestroy();
+    }
 
     @PluginMethod
     public void getStatus(PluginCall call) {
@@ -84,6 +106,49 @@ public class AndroidDaemonHostPlugin extends Plugin {
         Context context = getContext();
         AndroidDaemonHostService.requestStop(context);
         resolveStatus(call, context);
+    }
+
+    @PluginMethod
+    public void requestMediaProjection(PluginCall call) {
+        Context context = getContext();
+        if (!AndroidDaemonHostService.isApiSupported(Build.VERSION.SDK_INT)) {
+            call.reject("MediaProjection host mode requires API 29+");
+            return;
+        }
+        MediaProjectionManager mgr =
+            (MediaProjectionManager) context.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        if (mgr == null) {
+            call.reject("MediaProjectionManager unavailable");
+            return;
+        }
+        Intent captureIntent = mgr.createScreenCaptureIntent();
+        startActivityForResult(call, captureIntent, "handleMediaProjectionResult");
+    }
+
+    @ActivityCallback
+    private void handleMediaProjectionResult(PluginCall call, ActivityResult result) {
+        if (call == null) {
+            return;
+        }
+        if (result != null && result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+            AndroidMediaProjectionService.storeGrant(getContext(), result.getResultCode(), result.getData());
+        }
+        resolveStatus(call, getContext());
+    }
+
+    @PluginMethod
+    public void stopMediaProjection(PluginCall call) {
+        Context context = getContext();
+        AndroidDaemonHostService.handleEmergencyDisconnect();
+        AndroidMediaProjectionService.stop(context);
+        resolveStatus(call, context);
+    }
+
+    @PluginMethod
+    public void setLocalPause(PluginCall call) {
+        boolean paused = Boolean.TRUE.equals(call.getBoolean("paused", false));
+        AndroidDaemonHostService.setLocalPause(paused);
+        resolveStatus(call, getContext());
     }
 
     @PluginMethod

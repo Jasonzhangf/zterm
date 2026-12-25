@@ -2949,7 +2949,10 @@
       "responsibility": "Own the Android Host / Daemon Capacitor plugin bridge and Settings UI projection (status, tier badge, security toggles, and ROM checklist); the embedded daemon binary remains the single truth owner for host runtime state.",
       "owned_resources": [
         "resource.android_daemon_host_service",
-        "resource.android_host_settings_projection"
+        "resource.android_host_settings_projection",
+        "resource.android_media_host_engine",
+        "resource.android_control_accessibility_service",
+        "resource.android_input_control_lease"
       ],
       "consumed_resources": [
         "resource.runtime_home",
@@ -2970,7 +2973,6 @@
       ],
       "canonical_docs": [
         "docs/design/2026-12-25-android-host-daemon-spec.md",
-        "docs/dagpipe/android-host-daemon.graph.json",
         "docs/modules/project-modules.md"
       ],
       "required_gates": [

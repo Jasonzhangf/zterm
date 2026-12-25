@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 export type AndroidHostState = 'stopped' | 'starting' | 'running' | 'error';
 
@@ -18,6 +18,11 @@ export interface AndroidHostStatus {
   errorMessage: string | null;
   binaryPresent: boolean;
   relayConfigured: boolean;
+  mediaProjectionGranted: boolean;
+  accessibilityEnabled: boolean;
+  localPaused: boolean;
+  activeStreams: number;
+  activeInputLeaseHolder: string | null;
 }
 
 export interface AndroidHostChecklistItem {
@@ -54,12 +59,23 @@ export interface AndroidHostOpenPermissionResult {
   opened: boolean;
 }
 
+export interface AndroidHostLocalPauseOptions {
+  paused: boolean;
+}
+
 export interface AndroidDaemonHostPluginInterface {
   getStatus(): Promise<AndroidHostStatus>;
   getRomChecklist(): Promise<AndroidHostRomChecklist>;
   startHost(options: AndroidHostStartOptions): Promise<AndroidHostStatus>;
   stopHost(): Promise<AndroidHostStatus>;
+  requestMediaProjection(): Promise<AndroidHostStatus>;
+  stopMediaProjection(): Promise<AndroidHostStatus>;
+  setLocalPause(options: AndroidHostLocalPauseOptions): Promise<AndroidHostStatus>;
   openPermissionSettings(options: AndroidHostOpenPermissionOptions): Promise<AndroidHostOpenPermissionResult>;
+  addListener(
+    eventName: 'hostStatusChanged',
+    listenerFunc: (status: AndroidHostStatus) => void,
+  ): Promise<PluginListenerHandle>;
 }
 
 const WEB_UNSUPPORTED_ERROR_MESSAGE = '仅 Android 10+（API 29+）原生客户端支持本机被控端 / Daemon 模式。';
@@ -77,6 +93,11 @@ function createWebUnsupportedStatus(): AndroidHostStatus {
     errorMessage: WEB_UNSUPPORTED_ERROR_MESSAGE,
     binaryPresent: false,
     relayConfigured: false,
+    mediaProjectionGranted: false,
+    accessibilityEnabled: false,
+    localPaused: false,
+    activeStreams: 0,
+    activeInputLeaseHolder: null,
   };
 }
 
@@ -93,7 +114,13 @@ export const AndroidDaemonHostPlugin = registerPlugin<AndroidDaemonHostPluginInt
         throw new Error(WEB_UNSUPPORTED_ERROR_MESSAGE);
       },
       stopHost: async () => createWebUnsupportedStatus(),
+      requestMediaProjection: async () => {
+        throw new Error(WEB_UNSUPPORTED_ERROR_MESSAGE);
+      },
+      stopMediaProjection: async () => createWebUnsupportedStatus(),
+      setLocalPause: async () => createWebUnsupportedStatus(),
       openPermissionSettings: async () => ({ opened: false }),
+      addListener: async () => ({ remove: async () => undefined }),
     }),
   },
 );

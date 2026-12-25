@@ -120,6 +120,57 @@ mod tests {
         }
     }
 
+    #[test]
+    fn manifest_preserves_android_display_fields_and_keeps_desktop_defaults() {
+        let android_row = json!({
+            "kind": "android-display",
+            "windowId": "display-0",
+            "pid": 0,
+            "title": "Android Screen",
+            "captureSource": "AndroidMediaProjection",
+            "coordinateSpace": "android-display-px",
+            "displayRotationDeg": 90,
+            "secureSurfaceBlocked": true,
+            "frame": { "x": 0, "y": 0, "width": 1080, "height": 2400 }
+        });
+        let manifest = build_manifest_from_window(&android_row, "now").unwrap();
+        assert_eq!(manifest["streamTargetId"], "android-display:0:display-0");
+        assert_eq!(manifest["videoTarget"]["kind"], "android-display");
+        assert_eq!(manifest["inputTarget"]["kind"], "android-display");
+        assert_eq!(manifest["capture"]["source"], "AndroidMediaProjection");
+        assert_eq!(manifest["capture"]["coordinateSpace"], "android-display-px");
+        assert_eq!(manifest["displayRotationDeg"], 90);
+        assert_eq!(manifest["secureSurfaceBlocked"], true);
+
+        let root_row = json!({
+            "videoTargetKind": "android-display",
+            "streamTargetId": "android-display:primary",
+            "windowId": "0",
+            "pid": 1,
+            "captureSource": "AndroidSurfaceControl",
+            "coordinateSpace": "android-display-px",
+            "displayRotationDeg": 180,
+            "secureSurfaceBlocked": false,
+            "frame": { "x": 0, "y": 0, "width": 1080, "height": 2400 }
+        });
+        let root_manifest = build_manifest_from_window(&root_row, "now").unwrap();
+        assert_eq!(root_manifest["streamTargetId"], "android-display:primary");
+        assert_eq!(root_manifest["capture"]["source"], "AndroidSurfaceControl");
+        assert_eq!(root_manifest["displayRotationDeg"], 180);
+        assert_eq!(root_manifest["secureSurfaceBlocked"], false);
+
+        let desktop_row = json!({
+            "windowId": "12",
+            "pid": 7,
+            "frame": { "x": 0, "y": 0, "width": 300, "height": 200 }
+        });
+        let desktop_manifest = build_manifest_from_window(&desktop_row, "now").unwrap();
+        assert_eq!(desktop_manifest["videoTarget"]["kind"], "app-window");
+        assert_eq!(desktop_manifest["inputTarget"]["kind"], "app-window");
+        assert!(desktop_manifest.get("displayRotationDeg").is_none());
+        assert!(desktop_manifest.get("secureSurfaceBlocked").is_none());
+    }
+
     #[tokio::test]
     async fn a_lost_desktop_replaces_the_previous_catalog_with_a_correlated_error() {
         use axum::{routing::get, Json, Router};
@@ -430,6 +481,8 @@ fn build_manifest_from_window(w: &Value, now: &str) -> Option<Value> {
     let frame = w.get("frame")?.clone();
     let default_source = if cfg!(target_os = "windows") {
         "PrintWindow"
+    } else if cfg!(target_os = "android") {
+        "AndroidMediaProjection"
     } else if cfg!(target_os = "linux") {
         "X11"
     } else {
@@ -437,6 +490,8 @@ fn build_manifest_from_window(w: &Value, now: &str) -> Option<Value> {
     };
     let default_coord_space = if cfg!(target_os = "windows") {
         "windows-top-left-px"
+    } else if cfg!(target_os = "android") {
+        "android-display-px"
     } else if cfg!(target_os = "linux") {
         "x11-root-px"
     } else {
@@ -454,8 +509,20 @@ fn build_manifest_from_window(w: &Value, now: &str) -> Option<Value> {
     if let Some(db) = w.get("displayBoundsTopLeftPx") {
         capture["displayBoundsTopLeftPx"] = db.clone();
     }
+    let target_kind = w
+        .get("videoTargetKind")
+        .or_else(|| w.get("kind"))
+        .and_then(Value::as_str)
+        .filter(|k| *k == "android-display" || *k == "app-window")
+        .unwrap_or("app-window");
+    let stream_target_id = w
+        .get("streamTargetId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{target_kind}:{pid}:{window_id}"));
     let mut video_target = json!({
-        "kind": "app-window",
+        "kind": target_kind,
         "appBundleId": app_bundle_id,
         "pid": pid,
         "windowId": window_id,
@@ -470,14 +537,24 @@ fn build_manifest_from_window(w: &Value, now: &str) -> Option<Value> {
         video_target["isOnScreen"] = json!(is_on_screen);
     }
     let mut manifest = json!({
-        "streamTargetId": format!("app-window:{pid}:{window_id}"),
+        "streamTargetId": stream_target_id,
         "videoTarget": video_target,
-        "inputTarget": { "kind": "app-window" },
+        "inputTarget": { "kind": target_kind },
         "streamMode": "interactive",
         "focusPolicy": "bring-to-focus",
         "inputRoute": "os-event",
         "capture": capture,
     });
+    if let Some(rot) = w
+        .get("displayRotationDeg")
+        .and_then(Value::as_u64)
+        .filter(|d| matches!(d, 0 | 90 | 180 | 270))
+    {
+        manifest["displayRotationDeg"] = json!(rot);
+    }
+    if let Some(blocked) = w.get("secureSurfaceBlocked").and_then(Value::as_bool) {
+        manifest["secureSurfaceBlocked"] = json!(blocked);
+    }
     if let Some(policy @ ("adapt" | "preserve")) = w.get("geometryPolicy").and_then(Value::as_str) {
         manifest["geometryPolicy"] = json!(policy);
     }

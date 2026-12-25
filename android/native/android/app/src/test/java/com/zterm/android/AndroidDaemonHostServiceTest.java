@@ -124,6 +124,15 @@ public final class AndroidDaemonHostServiceTest {
             daemonHome, opts, 34, "/storage/emulated/0", false
         );
         assertEquals("1", localOnlyEnv.get("ZTERM_DISABLE_RELAY"));
+
+        Map<String, String> extMediaEnv = AndroidDaemonHostService.buildEnvironment(
+            daemonHome, opts, 34, "/storage/emulated/0", false, 45678, "ipc-tok-xyz", "Pixel 9"
+        );
+        assertEquals("1", extMediaEnv.get("ZTERM_EXTERNAL_MEDIA_HOST"));
+        assertEquals("45678", extMediaEnv.get("ZTERM_MEDIA_RS_PORT"));
+        assertEquals("ipc-tok-xyz", extMediaEnv.get("ZTERM_MEDIA_IPC_TOKEN"));
+        assertEquals("Pixel 9", extMediaEnv.get("ZTERM_DEVICE_NAME"));
+        assertFalse(extMediaEnv.values().contains(secret));
     }
 
     @Test

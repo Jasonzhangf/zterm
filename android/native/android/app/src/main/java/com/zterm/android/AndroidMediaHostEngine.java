@@ -1,0 +1,1360 @@
+package com.zterm.android;
+
+import android.Manifest;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Point;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioPlaybackCaptureConfiguration;
+import android.media.AudioRecord;
+import android.media.projection.MediaProjection;
+import android.os.Build;
+import android.util.Base64;
+import android.util.Log;
+import android.view.Display;
+import android.view.Surface;
+import android.view.WindowManager;
+import androidx.core.content.ContextCompat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.webrtc.DataChannel;
+import org.webrtc.DefaultVideoDecoderFactory;
+import org.webrtc.DefaultVideoEncoderFactory;
+import org.webrtc.EglBase;
+import org.webrtc.IceCandidate;
+import org.webrtc.MediaConstraints;
+import org.webrtc.MediaStream;
+import org.webrtc.MediaStreamTrack;
+import org.webrtc.PeerConnection;
+import org.webrtc.PeerConnectionFactory;
+import org.webrtc.RtpReceiver;
+import org.webrtc.RtpSender;
+import org.webrtc.ScreenCapturerAndroid;
+import org.webrtc.SdpObserver;
+import org.webrtc.SessionDescription;
+import org.webrtc.SurfaceTextureHelper;
+import org.webrtc.VideoSource;
+import org.webrtc.VideoTrack;
+
+/**
+ * Tier 0 Android Media Host engine implementing the {@code zterm-media-rs} IPC
+ * contract over {@link AndroidMediaIpcServer}.
+ *
+ * Shares a single {@code ScreenCapturerAndroid} / {@code VideoSource} / hardware
+ * {@code MediaCodec} encoder pool across multiple viewing {@code PeerConnection}
+ * subscribers, and gates all remote inputs and {@code remote-cu-*} write actions
+ * through {@link AndroidInputLeaseManager}.
+ */
+final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
+    private static final String TAG = "ZTermMediaHostEngine";
+    private static final String TARGET_DISPLAY_ID = "display:0";
+    private static final int DEFAULT_FPS = 30;
+    private static final int AUDIO_SAMPLE_RATE = 24_000;
+
+    private final Context appContext;
+    private final AndroidInputLeaseManager leaseManager;
+    private final Runnable statusChangedCallback;
+
+    private final Object captureLock = new Object();
+    private EglBase eglBase;
+    private PeerConnectionFactory peerConnectionFactory;
+    private SurfaceTextureHelper surfaceTextureHelper;
+    private ScreenCapturerAndroid screenCapturer;
+    private VideoSource videoSource;
+    private VideoTrack sharedVideoTrack;
+    private int captureWidth = 0;
+    private int captureHeight = 0;
+    private int captureFps = DEFAULT_FPS;
+
+    private final Map<String, StreamSession> activeStreams = new ConcurrentHashMap<>();
+    private final Map<Long, AndroidMediaIpcServer.ReplySender> audioSubscribers = new ConcurrentHashMap<>();
+    private final AtomicBoolean audioCaptureRunning = new AtomicBoolean(false);
+    private Thread audioCaptureThread = null;
+    private MediaProjection audioProjection = null;
+
+    private static final class StreamSession {
+        final String streamId;
+        final String requestId;
+        final String targetId;
+        final long connId;
+        final AndroidMediaIpcServer.ReplySender reply;
+        PeerConnection peerConnection;
+        RtpSender videoSender;
+        int width;
+        int height;
+        int fps;
+
+        StreamSession(
+            String streamId,
+            String requestId,
+            String targetId,
+            long connId,
+            AndroidMediaIpcServer.ReplySender reply,
+            int width,
+            int height,
+            int fps
+        ) {
+            this.streamId = streamId;
+            this.requestId = requestId;
+            this.targetId = targetId;
+            this.connId = connId;
+            this.reply = reply;
+            this.width = width;
+            this.height = height;
+            this.fps = fps;
+        }
+    }
+
+    private static final class DisplayGeometry {
+        final int width;
+        final int height;
+        final int rotationDeg;
+
+        DisplayGeometry(int width, int height, int rotationDeg) {
+            this.width = width;
+            this.height = height;
+            this.rotationDeg = rotationDeg;
+        }
+    }
+
+    AndroidMediaHostEngine(Context context, AndroidInputLeaseManager leaseManager, Runnable statusChangedCallback) {
+        this.appContext = context.getApplicationContext();
+        this.leaseManager = leaseManager;
+        this.statusChangedCallback = statusChangedCallback;
+    }
+
+    int getActiveStreamCount() {
+        return activeStreams.size();
+    }
+
+    @Override
+    public JSONObject buildStatusJson() {
+        JSONObject obj = new JSONObject();
+        try {
+            obj.put("ok", true);
+            obj.put("service", "zterm-android-media-host");
+            obj.put("activeStreams", activeStreams.size());
+            obj.put("mediaProjectionGranted", AndroidMediaProjectionService.hasGrant());
+            obj.put("accessibilityEnabled", AndroidControlAccessibilityService.isServiceActive());
+            obj.put("localPaused", leaseManager.isLocalPaused());
+        } catch (JSONException ignored) {
+        }
+        return obj;
+    }
+
+    @Override
+    public JSONObject buildTargetsJson() {
+        DisplayGeometry geo = queryDisplayGeometry();
+        JSONObject result = new JSONObject();
+        JSONArray windows = new JSONArray();
+        try {
+            JSONObject frame = new JSONObject();
+            frame.put("x", 0);
+            frame.put("y", 0);
+            frame.put("width", geo.width);
+            frame.put("height", geo.height);
+
+            JSONObject win = new JSONObject();
+            win.put("windowId", TARGET_DISPLAY_ID);
+            win.put("pid", 0);
+            win.put("appBundleId", "com.zterm.android.display");
+            win.put("ownerName", "Android");
+            win.put("title", Build.MODEL != null && !Build.MODEL.isEmpty() ? Build.MODEL : "Android Display");
+            win.put("frame", frame);
+            win.put("sourcePixelWidth", geo.width);
+            win.put("sourcePixelHeight", geo.height);
+            win.put("videoTargetKind", "android-display");
+            win.put("captureSource", "AndroidMediaProjection");
+            win.put("coordinateSpace", "android-display-px");
+            win.put("displayRotationDeg", geo.rotationDeg);
+            win.put("secureSurfaceBlocked", false);
+            windows.put(win);
+            result.put("windows", windows);
+            result.put("activeGroups", new JSONArray());
+        } catch (JSONException ignored) {
+        }
+        return result;
+    }
+
+    @Override
+    public void onWebSocketMessage(long connId, String text, AndroidMediaIpcServer.ReplySender replySender) {
+        JSONObject envelope;
+        try {
+            envelope = new JSONObject(text);
+        } catch (JSONException error) {
+            return;
+        }
+        String type = envelope.optString("type", "").trim();
+        JSONObject payload = envelope.optJSONObject("payload");
+        if (payload == null) {
+            payload = new JSONObject();
+        }
+        String requestId = payload.optString("requestId", envelope.optString("requestId", ""));
+
+        try {
+            switch (type) {
+                case "remote-window-stream-start-v2-request":
+                    handleStreamStartV2(connId, requestId, payload, replySender);
+                    break;
+                case "remote-window-stream-answer-v2":
+                    handleStreamAnswerV2(payload, replySender);
+                    break;
+                case "remote-window-stream-ice-candidate":
+                    handleIceCandidate(payload);
+                    break;
+                case "remote-window-stream-quality-request":
+                    handleQualityRequest(requestId, payload, replySender);
+                    break;
+                case "remote-window-stream-heartbeat":
+                    handleHeartbeat(requestId, payload, replySender);
+                    break;
+                case "remote-window-stream-stop-request":
+                    handleStreamStop(requestId, payload, replySender);
+                    break;
+                case "remote-window-input":
+                    handleRemoteInput(connId, payload, replySender);
+                    break;
+                case "remote-audio-start":
+                    handleAudioStart(connId, replySender);
+                    break;
+                case "remote-audio-stop":
+                    handleAudioStop(connId, replySender);
+                    break;
+                case "remote-cu-status-request":
+                    handleCuStatus(requestId, replySender);
+                    break;
+                case "remote-cu-claim-request":
+                    handleCuClaim(connId, requestId, payload, replySender);
+                    break;
+                case "remote-cu-heartbeat":
+                    handleCuHeartbeat(connId, requestId, payload, replySender);
+                    break;
+                case "remote-cu-release-request":
+                    handleCuRelease(connId, requestId, payload, replySender);
+                    break;
+                case "remote-cu-abort-request":
+                    handleCuAbort(requestId, payload, replySender);
+                    break;
+                case "remote-cu-screenshot-request":
+                    handleCuScreenshot(requestId, payload, replySender);
+                    break;
+                case "remote-cu-tree-request":
+                    handleCuTree(requestId, payload, replySender);
+                    break;
+                case "remote-cu-act-request":
+                    handleCuAct(connId, requestId, payload, replySender);
+                    break;
+                default:
+                    sendError(replySender, requestId, "", "unsupported_message_type", "Unsupported on Android Tier 0: " + type);
+                    break;
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Error handling media message " + type + ": " + error.getMessage());
+            sendError(replySender, requestId, payload.optString("streamId", ""), "internal_error", String.valueOf(error.getMessage()));
+        }
+    }
+
+    @Override
+    public void onWebSocketClosed(long connId) {
+        List<String> toRemove = new ArrayList<>();
+        for (Map.Entry<String, StreamSession> entry : activeStreams.entrySet()) {
+            if (entry.getValue().connId == connId) {
+                toRemove.add(entry.getKey());
+            }
+        }
+        for (String streamId : toRemove) {
+            StreamSession session = activeStreams.remove(streamId);
+            disposeSession(session);
+        }
+        audioSubscribers.remove(connId);
+        if (audioSubscribers.isEmpty()) {
+            stopAudioCapture();
+        }
+        releaseSharedCapturerIfUnused();
+        leaseManager.releaseIfOwnedBy(ownerKey(connId));
+        if (!toRemove.isEmpty()) {
+            notifyStatusChanged();
+        }
+    }
+
+    void stopAll() {
+        List<StreamSession> sessions = new ArrayList<>(activeStreams.values());
+        activeStreams.clear();
+        for (StreamSession session : sessions) {
+            disposeSession(session);
+        }
+        audioSubscribers.clear();
+        stopAudioCapture();
+        releaseSharedCapturerLocked();
+        notifyStatusChanged();
+    }
+
+    void revokeAllAndStopStreams() {
+        leaseManager.abort("emergency_disconnect");
+        stopAll();
+    }
+
+    private void handleStreamStartV2(
+        long connId,
+        String requestId,
+        JSONObject payload,
+        AndroidMediaIpcServer.ReplySender reply
+    ) throws JSONException {
+        String streamId = payload.optString("streamId", "").trim();
+        if (streamId.isEmpty()) {
+            sendError(reply, requestId, "", "invalid_request", "streamId is required");
+            return;
+        }
+        if (!AndroidMediaProjectionService.hasGrant()) {
+            sendError(reply, requestId, streamId, "media_projection_required", "Grant screen capture permission on the Android host first.");
+            return;
+        }
+
+        DisplayGeometry geo = queryDisplayGeometry();
+        JSONObject profile = payload.optJSONObject("videoProfile");
+        int requestedW = profile != null ? profile.optInt("maxCaptureWidth", geo.width) : geo.width;
+        int requestedH = profile != null ? profile.optInt("maxCaptureHeight", geo.height) : geo.height;
+        int fps = Math.max(5, Math.min(60, profile != null ? profile.optInt("maxFrameRateFps", DEFAULT_FPS) : DEFAULT_FPS));
+        int[] targetSize = fitWithin(geo.width, geo.height, requestedW, requestedH);
+
+        VideoTrack videoTrack;
+        PeerConnectionFactory factory;
+        synchronized (captureLock) {
+            ensureSharedPipelineLocked(targetSize[0], targetSize[1], fps);
+            videoTrack = sharedVideoTrack;
+            factory = peerConnectionFactory;
+        }
+        if (videoTrack == null || factory == null) {
+            sendError(reply, requestId, streamId, "capture_init_failed", "Failed to initialize Android screen capture pipeline.");
+            return;
+        }
+
+        List<PeerConnection.IceServer> iceServers = parseIceServers(payload.optJSONArray("iceServers"));
+        PeerConnection.RTCConfiguration rtcConfig = new PeerConnection.RTCConfiguration(iceServers);
+        rtcConfig.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
+        if ("relay".equalsIgnoreCase(payload.optString("iceTransportPolicy", "all"))) {
+            rtcConfig.iceTransportsType = PeerConnection.IceTransportsType.RELAY;
+        }
+
+        StreamSession session = new StreamSession(streamId, requestId, TARGET_DISPLAY_ID, connId, reply, targetSize[0], targetSize[1], fps);
+        PeerConnection pc = factory.createPeerConnection(rtcConfig, new PeerConnection.Observer() {
+            @Override
+            public void onSignalingChange(PeerConnection.SignalingState state) {}
+
+            @Override
+            public void onIceConnectionChange(PeerConnection.IceConnectionState state) {
+                if (state == PeerConnection.IceConnectionState.FAILED || state == PeerConnection.IceConnectionState.CLOSED) {
+                    StreamSession removed = activeStreams.remove(streamId);
+                    if (removed != null) {
+                        disposeSession(removed);
+                        releaseSharedCapturerIfUnused();
+                        notifyStatusChanged();
+                    }
+                }
+            }
+
+            @Override
+            public void onIceConnectionReceivingChange(boolean receiving) {}
+
+            @Override
+            public void onIceGatheringChange(PeerConnection.IceGatheringState state) {}
+
+            @Override
+            public void onIceCandidate(IceCandidate candidate) {
+                if (candidate == null) {
+                    return;
+                }
+                JSONObject candJson = new JSONObject();
+                try {
+                    candJson.put("candidate", candidate.sdp);
+                    candJson.put("sdpMid", candidate.sdpMid);
+                    candJson.put("sdpMLineIndex", candidate.sdpMLineIndex);
+                    JSONObject msg = new JSONObject();
+                    msg.put("type", "remote-window-stream-ice-candidate");
+                    JSONObject body = new JSONObject();
+                    body.put("streamId", streamId);
+                    body.put("candidate", candJson);
+                    msg.put("payload", body);
+                    reply.send(msg.toString());
+                } catch (JSONException ignored) {
+                }
+            }
+
+            @Override
+            public void onIceCandidatesRemoved(IceCandidate[] candidates) {}
+
+            @Override
+            public void onAddStream(MediaStream stream) {}
+
+            @Override
+            public void onRemoveStream(MediaStream stream) {}
+
+            @Override
+            public void onDataChannel(DataChannel dataChannel) {}
+
+            @Override
+            public void onRenegotiationNeeded() {}
+
+            @Override
+            public void onAddTrack(RtpReceiver receiver, MediaStream[] mediaStreams) {}
+        });
+
+        if (pc == null) {
+            sendError(reply, requestId, streamId, "peer_connection_create_failed", "PeerConnection creation failed.");
+            releaseSharedCapturerIfUnused();
+            return;
+        }
+        session.peerConnection = pc;
+        session.videoSender = pc.addTrack(videoTrack, Collections.singletonList("zterm-android-display"));
+
+        StreamSession previous = activeStreams.put(streamId, session);
+        if (previous != null) {
+            disposeSession(previous);
+        }
+        notifyStatusChanged();
+
+        MediaConstraints constraints = new MediaConstraints();
+        constraints.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"));
+        constraints.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"));
+
+        pc.createOffer(new SimpleSdpObserver() {
+            @Override
+            public void onCreateSuccess(SessionDescription sdp) {
+                pc.setLocalDescription(new SimpleSdpObserver() {
+                    @Override
+                    public void onSetSuccess() {
+                        sendStreamOfferV2(session, sdp);
+                    }
+
+                    @Override
+                    public void onSetFailure(String error) {
+                        sendError(reply, requestId, streamId, "set_local_description_failed", error);
+                    }
+                }, sdp);
+            }
+
+            @Override
+            public void onCreateFailure(String error) {
+                sendError(reply, requestId, streamId, "create_offer_failed", error);
+            }
+        }, constraints);
+    }
+
+    private void sendStreamOfferV2(StreamSession session, SessionDescription sdp) {
+        try {
+            JSONObject offerObj = new JSONObject();
+            offerObj.put("type", sdp.type.canonicalForm());
+            offerObj.put("sdp", sdp.description);
+
+            JSONObject binding = new JSONObject();
+            binding.put("lane", "focus");
+            binding.put("kind", "video");
+            binding.put("mid", "0");
+            JSONArray bindings = new JSONArray();
+            bindings.put(binding);
+
+            JSONObject capture = new JSONObject();
+            capture.put("source", "AndroidMediaProjection");
+            capture.put("frameWidth", session.width);
+            capture.put("frameHeight", session.height);
+            capture.put("frameRate", session.fps);
+            capture.put("targetKind", "android-display");
+
+            JSONObject transport = new JSONObject();
+            transport.put("kind", "webrtc-video");
+
+            JSONObject payload = new JSONObject();
+            payload.put("requestId", session.requestId);
+            payload.put("streamId", session.streamId);
+            payload.put("mediaPlan", "single-focus");
+            payload.put("mediaPlanVersion", 2);
+            payload.put("targetId", session.targetId);
+            payload.put("offer", offerObj);
+            payload.put("mediaBindings", bindings);
+            payload.put("capture", capture);
+            payload.put("transport", transport);
+
+            JSONObject envelope = new JSONObject();
+            envelope.put("type", "remote-window-stream-offer-v2");
+            envelope.put("payload", payload);
+            session.reply.send(envelope.toString());
+        } catch (JSONException ignored) {
+        }
+    }
+
+    private void handleStreamAnswerV2(JSONObject payload, AndroidMediaIpcServer.ReplySender reply) {
+        String streamId = payload.optString("streamId", "");
+        String requestId = payload.optString("requestId", "");
+        StreamSession session = activeStreams.get(streamId);
+        if (session == null || session.peerConnection == null) {
+            sendError(reply, requestId, streamId, "stream_not_found", "Stream not found");
+            return;
+        }
+        JSONObject answer = payload.optJSONObject("answer");
+        if (answer == null) {
+            sendError(reply, requestId, streamId, "invalid_answer", "Missing answer SDP");
+            return;
+        }
+        SessionDescription remoteDesc = new SessionDescription(
+            SessionDescription.Type.ANSWER,
+            answer.optString("sdp", "")
+        );
+        session.peerConnection.setRemoteDescription(new SimpleSdpObserver() {
+            @Override
+            public void onSetSuccess() {
+                try {
+                    JSONObject status = new JSONObject();
+                    status.put("type", "remote-window-stream-status");
+                    JSONObject body = new JSONObject();
+                    body.put("requestId", requestId);
+                    body.put("streamId", streamId);
+                    body.put("phase", "streaming");
+                    body.put("stage", "capture-started");
+                    body.put("lane", "focus");
+                    body.put("frameWidth", session.width);
+                    body.put("frameHeight", session.height);
+                    status.put("payload", body);
+                    reply.send(status.toString());
+                } catch (JSONException ignored) {
+                }
+            }
+
+            @Override
+            public void onSetFailure(String error) {
+                sendError(reply, requestId, streamId, "set_remote_description_failed", error);
+            }
+        }, remoteDesc);
+    }
+
+    private void handleIceCandidate(JSONObject payload) {
+        String streamId = payload.optString("streamId", "");
+        StreamSession session = activeStreams.get(streamId);
+        if (session == null || session.peerConnection == null) {
+            return;
+        }
+        JSONObject cand = payload.optJSONObject("candidate");
+        if (cand == null) {
+            return;
+        }
+        String sdp = cand.optString("candidate", "");
+        if (sdp.isEmpty()) {
+            return;
+        }
+        session.peerConnection.addIceCandidate(new IceCandidate(
+            cand.optString("sdpMid", "0"),
+            cand.optInt("sdpMLineIndex", 0),
+            sdp
+        ));
+    }
+
+    private void handleQualityRequest(String requestId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply)
+        throws JSONException {
+        JSONObject body = new JSONObject();
+        body.put("requestId", requestId);
+        body.put("streamId", payload.optString("streamId", ""));
+        body.put("streamGroupId", payload.optString("streamGroupId", ""));
+        body.put("mediaPlan", "single-focus");
+        body.put("mediaPlanVersion", 2);
+        body.put("revision", payload.optInt("revision", 0));
+        body.put("targetId", payload.optString("targetId", TARGET_DISPLAY_ID));
+        body.put("status", "applied");
+        if (payload.has("videoProfile")) {
+            body.put("requestedVideoProfile", payload.optJSONObject("videoProfile"));
+            body.put("appliedVideoProfile", payload.optJSONObject("videoProfile"));
+        }
+        JSONObject msg = new JSONObject();
+        msg.put("type", "remote-window-stream-quality-result");
+        msg.put("payload", body);
+        reply.send(msg.toString());
+    }
+
+    private void handleHeartbeat(String requestId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply)
+        throws JSONException {
+        JSONObject msg = new JSONObject();
+        msg.put("type", "remote-window-stream-heartbeat-ack");
+        JSONObject body = new JSONObject();
+        body.put("requestId", requestId);
+        body.put("streamId", payload.optString("streamId", ""));
+        msg.put("payload", body);
+        reply.send(msg.toString());
+    }
+
+    private void handleStreamStop(String requestId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply)
+        throws JSONException {
+        String streamId = payload.optString("streamId", "");
+        StreamSession removed = activeStreams.remove(streamId);
+        if (removed != null) {
+            disposeSession(removed);
+            releaseSharedCapturerIfUnused();
+            notifyStatusChanged();
+        }
+        JSONObject cleanup = new JSONObject();
+        cleanup.put("status", "released");
+        cleanup.put("remainingResources", new JSONArray());
+        cleanup.put("errors", new JSONArray());
+
+        JSONObject body = new JSONObject();
+        body.put("requestId", requestId);
+        body.put("streamId", streamId);
+        body.put("phase", "stopped");
+        body.put("cleanup", cleanup);
+
+        JSONObject msg = new JSONObject();
+        msg.put("type", "remote-window-stream-status");
+        msg.put("payload", body);
+        reply.send(msg.toString());
+    }
+
+    private void handleRemoteInput(long connId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply)
+        throws JSONException {
+        String requester = payload.optString("clientInstanceId", ownerKey(connId));
+        String leaseId = payload.optString("leaseId", "");
+        long incomingToken = payload.optLong("fencingToken", payload.optLong("epoch", 0L));
+
+        AndroidInputLeaseManager.LeaseResult auth =
+            leaseManager.verifyWriteAccess(requester, leaseId, incomingToken, true);
+        if (!auth.ok) {
+            sendInputAck(reply, payload.optString("streamId", ""), false, auth.error, auth.fencingToken);
+            return;
+        }
+
+        JSONObject event = payload.optJSONObject("event");
+        if (event == null) {
+            sendInputAck(reply, payload.optString("streamId", ""), false, "missing_event", auth.fencingToken);
+            return;
+        }
+        boolean ok = dispatchInputEvent(event);
+        sendInputAck(
+            reply,
+            payload.optString("streamId", ""),
+            ok,
+            ok ? null : "input_dispatch_failed_or_accessibility_inactive",
+            auth.fencingToken
+        );
+    }
+
+    private boolean dispatchInputEvent(JSONObject event) {
+        String kind = event.optString("kind", "");
+        DisplayGeometry geo = queryDisplayGeometry();
+        AndroidControlAccessibilityService a11y = AndroidControlAccessibilityService.getActiveInstance();
+
+        switch (kind) {
+            case "android-action":
+                return AndroidControlAccessibilityService.performAndroidAction(event.optString("action", ""), appContext);
+            case "click": {
+                if (a11y == null) {
+                    return false;
+                }
+                float x = resolveCoord(event, "normalizedX", "x", geo.width);
+                float y = resolveCoord(event, "normalizedY", "y", geo.height);
+                return a11y.dispatchTap(x, y, 60L);
+            }
+            case "pointer": {
+                if (a11y == null) {
+                    return false;
+                }
+                String phase = event.optString("phase", "");
+                if ("down".equals(phase)) {
+                    float x = resolveCoord(event, "normalizedX", "x", geo.width);
+                    float y = resolveCoord(event, "normalizedY", "y", geo.height);
+                    return a11y.dispatchTap(x, y, 50L);
+                }
+                return true;
+            }
+            case "gesture": {
+                if (a11y == null) {
+                    return false;
+                }
+                float sx = resolveCoord(event, "startNormalizedX", "startX", geo.width);
+                float sy = resolveCoord(event, "startNormalizedY", "startY", geo.height);
+                float ex = resolveCoord(event, "normalizedX", "x", geo.width);
+                float ey = resolveCoord(event, "normalizedY", "y", geo.height);
+                long dur = event.optLong("durationMs", 240L);
+                return a11y.dispatchSwipe(sx, sy, ex, ey, dur);
+            }
+            case "scroll": {
+                if (a11y == null) {
+                    return false;
+                }
+                float cx = resolveCoord(event, "normalizedX", "x", geo.width);
+                float cy = resolveCoord(event, "normalizedY", "y", geo.height);
+                float dy = (float) event.optDouble("deltaY", 0.0);
+                float dx = (float) event.optDouble("deltaX", 0.0);
+                float endX = clamp(cx - dx, 0f, geo.width);
+                float endY = clamp(cy - dy, 0f, geo.height);
+                return a11y.dispatchSwipe(cx, cy, endX, endY, 180L);
+            }
+            case "key": {
+                if (a11y == null) {
+                    return false;
+                }
+                String text = event.optString("text", "");
+                if (!text.isEmpty()) {
+                    return a11y.commitTextToFocusedNode(text);
+                }
+                String key = event.optString("key", "");
+                if ("Escape".equalsIgnoreCase(key) || "GoBack".equalsIgnoreCase(key)) {
+                    return AndroidControlAccessibilityService.performAndroidAction("back", appContext);
+                }
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    private void handleAudioStart(long connId, AndroidMediaIpcServer.ReplySender reply) throws JSONException {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            sendAudioState(reply, false, "audio_playback_capture_requires_api_29");
+            return;
+        }
+        if (!AndroidMediaProjectionService.hasGrant()) {
+            sendAudioState(reply, false, "media_projection_required");
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) {
+            sendAudioState(reply, false, "record_audio_permission_required");
+            return;
+        }
+        audioSubscribers.put(connId, reply);
+        if (startAudioCaptureIfNeeded()) {
+            sendAudioState(reply, true, null);
+        } else {
+            audioSubscribers.remove(connId);
+            sendAudioState(reply, false, "audio_capture_init_failed");
+        }
+    }
+
+    private void handleAudioStop(long connId, AndroidMediaIpcServer.ReplySender reply) throws JSONException {
+        audioSubscribers.remove(connId);
+        if (audioSubscribers.isEmpty()) {
+            stopAudioCapture();
+        }
+        sendAudioState(reply, false, null);
+    }
+
+    private void sendAudioState(AndroidMediaIpcServer.ReplySender reply, boolean active, String error)
+        throws JSONException {
+        JSONObject payload = new JSONObject();
+        payload.put("active", active);
+        payload.put("sampleRate", AUDIO_SAMPLE_RATE);
+        if (error != null) {
+            payload.put("error", error);
+        }
+        JSONObject msg = new JSONObject();
+        msg.put("type", "remote-audio-state");
+        msg.put("payload", payload);
+        reply.send(msg.toString());
+    }
+
+    private synchronized boolean startAudioCaptureIfNeeded() {
+        if (audioCaptureRunning.get()) {
+            return true;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return false;
+        }
+        MediaProjection projection = AndroidMediaProjectionService.acquireProjectionForAudio(appContext);
+        if (projection == null) {
+            return false;
+        }
+        AudioPlaybackCaptureConfiguration config =
+            new AudioPlaybackCaptureConfiguration.Builder(projection)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                .build();
+        AudioFormat format = new AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(AUDIO_SAMPLE_RATE)
+            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+            .build();
+        int minBuf = Math.max(4096, AudioRecord.getMinBufferSize(
+            AUDIO_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+        ));
+        AudioRecord record;
+        try {
+            record = new AudioRecord.Builder()
+                .setAudioPlaybackCaptureConfig(config)
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(minBuf * 2)
+                .build();
+            if (record.getState() != AudioRecord.STATE_INITIALIZED) {
+                record.release();
+                projection.stop();
+                return false;
+            }
+            record.startRecording();
+        } catch (Throwable error) {
+            Log.w(TAG, "Failed to start AudioPlaybackCapture: " + error.getMessage());
+            try {
+                projection.stop();
+            } catch (Throwable ignored) {
+            }
+            return false;
+        }
+
+        audioProjection = projection;
+        audioCaptureRunning.set(true);
+        Thread thread = new Thread(() -> {
+            byte[] buf = new byte[1920];
+            try {
+                while (audioCaptureRunning.get() && !audioSubscribers.isEmpty()) {
+                    int n = record.read(buf, 0, buf.length);
+                    if (n > 0) {
+                        byte[] chunk = n == buf.length ? buf : java.util.Arrays.copyOf(buf, n);
+                        JSONObject dataMsg = new JSONObject();
+                        dataMsg.put("type", "remote-audio-data");
+                        JSONObject body = new JSONObject();
+                        body.put("sampleRate", AUDIO_SAMPLE_RATE);
+                        body.put("channels", 1);
+                        body.put("pcmBase64", Base64.encodeToString(chunk, Base64.NO_WRAP));
+                        dataMsg.put("payload", body);
+                        String serialized = dataMsg.toString();
+                        for (AndroidMediaIpcServer.ReplySender sub : audioSubscribers.values()) {
+                            sub.send(serialized);
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                try {
+                    record.stop();
+                } catch (Throwable ignored) {
+                }
+                try {
+                    record.release();
+                } catch (Throwable ignored) {
+                }
+                stopAudioCapture();
+            }
+        }, "zterm-android-audio-cap");
+        thread.setDaemon(true);
+        audioCaptureThread = thread;
+        thread.start();
+        return true;
+    }
+
+    private synchronized void stopAudioCapture() {
+        audioCaptureRunning.set(false);
+        Thread t = audioCaptureThread;
+        audioCaptureThread = null;
+        if (t != null && t != Thread.currentThread()) {
+            t.interrupt();
+        }
+        MediaProjection proj = audioProjection;
+        audioProjection = null;
+        if (proj != null) {
+            try {
+                proj.stop();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void handleCuStatus(String requestId, AndroidMediaIpcServer.ReplySender reply) throws JSONException {
+        JSONObject payload = new JSONObject();
+        payload.put("ok", true);
+        payload.put("requestId", requestId);
+        payload.put("status", leaseManager.buildStatusJson());
+        sendCuEnvelope(reply, "remote-cu-status-response", requestId, payload);
+    }
+
+    private void handleCuClaim(
+        long connId,
+        String requestId,
+        JSONObject payload,
+        AndroidMediaIpcServer.ReplySender reply
+    ) throws JSONException {
+        String requester = payload.optString("requester", ownerKey(connId));
+        String mode = payload.optString("mode", AndroidInputLeaseManager.MODE_CONTROL);
+        long ttlMs = payload.optLong("ttlMs", AndroidInputLeaseManager.DEFAULT_LEASE_TTL_MS);
+        boolean takeover = payload.optBoolean("takeover", false);
+        AndroidInputLeaseManager.LeaseResult res = leaseManager.claim(requester, mode, ttlMs, takeover);
+        JSONObject body = new JSONObject();
+        body.put("ok", res.ok);
+        body.put("requestId", requestId);
+        if (res.ok) {
+            body.put("lease", res.toLeaseJson());
+        } else {
+            body.put("error", res.error);
+        }
+        sendCuEnvelope(reply, "remote-cu-claim-result", requestId, body);
+    }
+
+    private void handleCuHeartbeat(
+        long connId,
+        String requestId,
+        JSONObject payload,
+        AndroidMediaIpcServer.ReplySender reply
+    ) throws JSONException {
+        String requester = payload.optString("requester", ownerKey(connId));
+        String leaseId = payload.optString("leaseId", "");
+        long epoch = payload.optLong("epoch", payload.optLong("fencingToken", 0L));
+        long ttlMs = payload.optLong("ttlMs", AndroidInputLeaseManager.DEFAULT_LEASE_TTL_MS);
+        AndroidInputLeaseManager.LeaseResult res = leaseManager.renew(requester, leaseId, epoch, ttlMs);
+        JSONObject body = new JSONObject();
+        body.put("ok", res.ok);
+        body.put("requestId", requestId);
+        if (!res.ok) {
+            body.put("error", res.error);
+        }
+        sendCuEnvelope(reply, "remote-cu-heartbeat-ack", requestId, body);
+    }
+
+    private void handleCuRelease(
+        long connId,
+        String requestId,
+        JSONObject payload,
+        AndroidMediaIpcServer.ReplySender reply
+    ) throws JSONException {
+        String requester = payload.optString("requester", "");
+        String leaseId = payload.optString("leaseId", "");
+        long epoch = payload.optLong("epoch", payload.optLong("fencingToken", 0L));
+        AndroidInputLeaseManager.LeaseResult res = leaseManager.release(requester, leaseId, epoch);
+        JSONObject body = new JSONObject();
+        body.put("ok", res.ok);
+        body.put("requestId", requestId);
+        body.put("epoch", res.fencingToken);
+        body.put("ownership", "human_active");
+        if (!res.ok) {
+            body.put("error", res.error);
+        }
+        sendCuEnvelope(reply, "remote-cu-release-result", requestId, body);
+    }
+
+    private void handleCuAbort(String requestId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply)
+        throws JSONException {
+        String reason = payload.optString("reason", "remote_stop");
+        long nextEpoch = leaseManager.abort(reason);
+        JSONObject body = new JSONObject();
+        body.put("ok", true);
+        body.put("requestId", requestId);
+        body.put("epoch", nextEpoch);
+        body.put("ownership", "human_reclaimed");
+        sendCuEnvelope(reply, "remote-cu-abort-result", requestId, body);
+    }
+
+    private void handleCuScreenshot(String requestId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply)
+        throws JSONException {
+        AndroidControlAccessibilityService a11y = AndroidControlAccessibilityService.getActiveInstance();
+        JSONObject resp;
+        if (a11y == null) {
+            resp = new JSONObject();
+            resp.put("ok", false);
+            resp.put("error", "accessibility_service_inactive");
+        } else {
+            int maxEdge = payload.optInt("maxEdge", 1280);
+            int quality = payload.optInt("quality", 80);
+            String format = payload.optString("format", "png");
+            resp = a11y.captureScreenshotJson(maxEdge, format, quality);
+            if (payload.optBoolean("withTree", false) && resp.optBoolean("ok", false)) {
+                resp.put("uiTree", a11y.dumpUiTree(payload.optInt("maxDepth", 6), payload.optInt("maxNodes", 250)));
+            }
+        }
+        resp.put("requestId", requestId);
+        sendCuEnvelope(reply, "remote-cu-screenshot-response", requestId, resp);
+    }
+
+    private void handleCuTree(String requestId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply)
+        throws JSONException {
+        AndroidControlAccessibilityService a11y = AndroidControlAccessibilityService.getActiveInstance();
+        JSONObject body = new JSONObject();
+        body.put("requestId", requestId);
+        if (a11y == null) {
+            body.put("ok", false);
+            body.put("error", "accessibility_service_inactive");
+        } else {
+            body.put("ok", true);
+            body.put("uiTree", a11y.dumpUiTree(payload.optInt("maxDepth", 6), payload.optInt("maxNodes", 250)));
+        }
+        sendCuEnvelope(reply, "remote-cu-tree-response", requestId, body);
+    }
+
+    private void handleCuAct(
+        long connId,
+        String requestId,
+        JSONObject payload,
+        AndroidMediaIpcServer.ReplySender reply
+    ) throws JSONException {
+        String leaseId = payload.optString("leaseId", "");
+        long epoch = payload.optLong("epoch", payload.optLong("fencingToken", 0L));
+        String requester = payload.optString("requester", "");
+        AndroidInputLeaseManager.LeaseResult auth =
+            leaseManager.verifyWriteAccess(requester, leaseId, epoch, false);
+        JSONObject body = new JSONObject();
+        body.put("requestId", requestId);
+        body.put("epoch", auth.fencingToken);
+        if (!auth.ok) {
+            body.put("ok", false);
+            body.put("error", auth.error);
+            body.put("results", new JSONArray());
+            sendCuEnvelope(reply, "remote-cu-act-response", requestId, body);
+            return;
+        }
+
+        AndroidControlAccessibilityService a11y = AndroidControlAccessibilityService.getActiveInstance();
+        JSONArray steps = payload.optJSONArray("actions");
+        if (steps == null) {
+            steps = new JSONArray();
+            JSONObject single = payload.optJSONObject("action");
+            steps.put(single != null ? single : payload);
+        }
+
+        JSONArray results = new JSONArray();
+        String failedError = null;
+        for (int i = 0; i < steps.length(); i++) {
+            JSONObject step = steps.optJSONObject(i);
+            if (step == null) {
+                continue;
+            }
+            JSONObject stepRes = executeCuStep(a11y, step);
+            results.put(stepRes);
+            if (!stepRes.optBoolean("ok", false)) {
+                failedError = stepRes.optString("error", "cu_step_failed");
+                break;
+            }
+        }
+        body.put("ok", failedError == null);
+        body.put("results", results);
+        body.put("error", failedError != null ? failedError : JSONObject.NULL);
+        sendCuEnvelope(reply, "remote-cu-act-response", requestId, body);
+    }
+
+    private JSONObject executeCuStep(AndroidControlAccessibilityService a11y, JSONObject step) throws JSONException {
+        JSONObject res = new JSONObject();
+        String kind = step.optString("kind", step.optString("type", "")).trim().toLowerCase();
+        DisplayGeometry geo = queryDisplayGeometry();
+        switch (kind) {
+            case "click":
+            case "tap": {
+                if (a11y == null) {
+                    return res.put("ok", false).put("error", "accessibility_service_inactive");
+                }
+                float x = resolveCoord(step, "normalizedX", "x", geo.width);
+                float y = resolveCoord(step, "normalizedY", "y", geo.height);
+                boolean ok = a11y.dispatchTap(x, y, step.optLong("durationMs", 60L));
+                return res.put("ok", ok).put("error", ok ? JSONObject.NULL : "tap_failed");
+            }
+            case "swipe": {
+                if (a11y == null) {
+                    return res.put("ok", false).put("error", "accessibility_service_inactive");
+                }
+                float sx = resolveCoord(step, "startNormalizedX", "startX", geo.width);
+                float sy = resolveCoord(step, "startNormalizedY", "startY", geo.height);
+                float ex = resolveCoord(step, "endNormalizedX", "endX", geo.width);
+                float ey = resolveCoord(step, "endNormalizedY", "endY", geo.height);
+                boolean ok = a11y.dispatchSwipe(sx, sy, ex, ey, step.optLong("durationMs", 240L));
+                return res.put("ok", ok).put("error", ok ? JSONObject.NULL : "swipe_failed");
+            }
+            case "text":
+            case "type": {
+                if (a11y == null) {
+                    return res.put("ok", false).put("error", "accessibility_service_inactive");
+                }
+                boolean ok = a11y.commitTextToFocusedNode(step.optString("text", ""));
+                return res.put("ok", ok).put("error", ok ? JSONObject.NULL : "text_commit_failed");
+            }
+            case "action":
+            case "android-action": {
+                boolean ok = AndroidControlAccessibilityService.performAndroidAction(step.optString("action", ""), appContext);
+                return res.put("ok", ok).put("error", ok ? JSONObject.NULL : "android_action_failed");
+            }
+            default:
+                return res.put("ok", false).put("error", "unsupported_cu_action");
+        }
+    }
+
+    private void ensureSharedPipelineLocked(int width, int height, int fps) {
+        if (sharedVideoTrack != null && screenCapturer != null && peerConnectionFactory != null) {
+            return;
+        }
+        Intent grantData = AndroidMediaProjectionService.cloneGrantData();
+        if (grantData == null) {
+            return;
+        }
+        if (eglBase == null) {
+            eglBase = EglBase.create();
+        }
+        if (peerConnectionFactory == null) {
+            PeerConnectionFactory.initialize(
+                PeerConnectionFactory.InitializationOptions.builder(appContext)
+                    .createInitializationOptions()
+            );
+            DefaultVideoEncoderFactory encoderFactory =
+                new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, true);
+            DefaultVideoDecoderFactory decoderFactory =
+                new DefaultVideoDecoderFactory(eglBase.getEglBaseContext());
+            peerConnectionFactory = PeerConnectionFactory.builder()
+                .setVideoEncoderFactory(encoderFactory)
+                .setVideoDecoderFactory(decoderFactory)
+                .createPeerConnectionFactory();
+        }
+        if (surfaceTextureHelper == null) {
+            surfaceTextureHelper = SurfaceTextureHelper.create("zterm-android-cap", eglBase.getEglBaseContext());
+        }
+        videoSource = peerConnectionFactory.createVideoSource(true);
+        screenCapturer = new ScreenCapturerAndroid(grantData, new MediaProjection.Callback() {
+            @Override
+            public void onStop() {
+                Log.i(TAG, "MediaProjection stopped by OS");
+                AndroidMediaProjectionService.clearGrant();
+                stopAll();
+            }
+        });
+        screenCapturer.initialize(surfaceTextureHelper, appContext, videoSource.getCapturerObserver());
+        captureWidth = width;
+        captureHeight = height;
+        captureFps = fps;
+        screenCapturer.startCapture(width, height, fps);
+        sharedVideoTrack = peerConnectionFactory.createVideoTrack("zterm-screen-video", videoSource);
+        sharedVideoTrack.setEnabled(true);
+    }
+
+    private void releaseSharedCapturerIfUnused() {
+        if (!activeStreams.isEmpty()) {
+            return;
+        }
+        synchronized (captureLock) {
+            if (activeStreams.isEmpty()) {
+                releaseSharedCapturerLocked();
+            }
+        }
+    }
+
+    private void releaseSharedCapturerLocked() {
+        if (screenCapturer != null) {
+            try {
+                screenCapturer.stopCapture();
+            } catch (Throwable ignored) {
+            }
+            try {
+                screenCapturer.dispose();
+            } catch (Throwable ignored) {
+            }
+            screenCapturer = null;
+        }
+        if (sharedVideoTrack != null) {
+            try {
+                sharedVideoTrack.dispose();
+            } catch (Throwable ignored) {
+            }
+            sharedVideoTrack = null;
+        }
+        if (videoSource != null) {
+            try {
+                videoSource.dispose();
+            } catch (Throwable ignored) {
+            }
+            videoSource = null;
+        }
+        if (surfaceTextureHelper != null) {
+            try {
+                surfaceTextureHelper.dispose();
+            } catch (Throwable ignored) {
+            }
+            surfaceTextureHelper = null;
+        }
+    }
+
+    private static void disposeSession(StreamSession session) {
+        if (session == null || session.peerConnection == null) {
+            return;
+        }
+        try {
+            session.peerConnection.close();
+        } catch (Throwable ignored) {
+        }
+        try {
+            session.peerConnection.dispose();
+        } catch (Throwable ignored) {
+        }
+        session.peerConnection = null;
+    }
+
+    private DisplayGeometry queryDisplayGeometry() {
+        int width = 1080;
+        int height = 1920;
+        int rotationDeg = 0;
+        try {
+            WindowManager wm = (WindowManager) appContext.getSystemService(Context.WINDOW_SERVICE);
+            if (wm != null) {
+                Display display = wm.getDefaultDisplay();
+                if (display != null) {
+                    Point size = new Point();
+                    display.getRealSize(size);
+                    if (size.x > 0 && size.y > 0) {
+                        width = size.x;
+                        height = size.y;
+                    }
+                    switch (display.getRotation()) {
+                        case Surface.ROTATION_90:
+                            rotationDeg = 90;
+                            break;
+                        case Surface.ROTATION_180:
+                            rotationDeg = 180;
+                            break;
+                        case Surface.ROTATION_270:
+                            rotationDeg = 270;
+                            break;
+                        default:
+                            rotationDeg = 0;
+                            break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return new DisplayGeometry(width, height, rotationDeg);
+    }
+
+    private static int[] fitWithin(int srcW, int srcH, int maxW, int maxH) {
+        int boundedW = maxW > 0 ? maxW : srcW;
+        int boundedH = maxH > 0 ? maxH : srcH;
+        double scale = Math.min(1.0, Math.min((double) boundedW / Math.max(1, srcW), (double) boundedH / Math.max(1, srcH)));
+        int outW = Math.max(2, ((int) Math.round(srcW * scale)) & ~1);
+        int outH = Math.max(2, ((int) Math.round(srcH * scale)) & ~1);
+        return new int[]{outW, outH};
+    }
+
+    private static float resolveCoord(JSONObject obj, String normKey, String pxKey, int dim) {
+        if (obj.has(normKey)) {
+            return clamp((float) obj.optDouble(normKey, 0.0) * dim, 0f, dim);
+        }
+        return clamp((float) obj.optDouble(pxKey, 0.0), 0f, dim);
+    }
+
+    private static float clamp(float value, float min, float max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static String ownerKey(long connId) {
+        return "conn-" + connId;
+    }
+
+    private static List<PeerConnection.IceServer> parseIceServers(JSONArray arr) {
+        if (arr == null || arr.length() == 0) {
+            return Collections.emptyList();
+        }
+        List<PeerConnection.IceServer> list = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject obj = arr.optJSONObject(i);
+            if (obj == null) {
+                continue;
+            }
+            Object urlsObj = obj.opt("urls");
+            List<String> urls = new ArrayList<>();
+            if (urlsObj instanceof String) {
+                urls.add((String) urlsObj);
+            } else if (urlsObj instanceof JSONArray) {
+                JSONArray ua = (JSONArray) urlsObj;
+                for (int j = 0; j < ua.length(); j++) {
+                    String u = ua.optString(j, "").trim();
+                    if (!u.isEmpty()) {
+                        urls.add(u);
+                    }
+                }
+            }
+            if (urls.isEmpty()) {
+                continue;
+            }
+            PeerConnection.IceServer.Builder builder = PeerConnection.IceServer.builder(urls);
+            String user = obj.optString("username", "").trim();
+            String cred = obj.optString("credential", "").trim();
+            if (!user.isEmpty()) {
+                builder.setUsername(user);
+            }
+            if (!cred.isEmpty()) {
+                builder.setPassword(cred);
+            }
+            list.add(builder.createIceServer());
+        }
+        return list;
+    }
+
+    private static void sendInputAck(
+        AndroidMediaIpcServer.ReplySender reply,
+        String streamId,
+        boolean ok,
+        String error,
+        long fencingToken
+    ) throws JSONException {
+        JSONObject payload = new JSONObject();
+        payload.put("streamId", streamId);
+        payload.put("ok", ok);
+        payload.put("fencingToken", fencingToken);
+        if (error != null) {
+            payload.put("error", error);
+        }
+        JSONObject msg = new JSONObject();
+        msg.put("type", "remote-window-input-ack");
+        msg.put("payload", payload);
+        reply.send(msg.toString());
+    }
+
+    private static void sendCuEnvelope(
+        AndroidMediaIpcServer.ReplySender reply,
+        String type,
+        String requestId,
+        JSONObject payload
+    ) throws JSONException {
+        JSONObject msg = new JSONObject();
+        msg.put("type", type);
+        msg.put("requestId", requestId);
+        msg.put("payload", payload);
+        reply.send(msg.toString());
+    }
+
+    private static void sendError(
+        AndroidMediaIpcServer.ReplySender reply,
+        String requestId,
+        String streamId,
+        String code,
+        String message
+    ) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("requestId", requestId);
+            if (streamId != null && !streamId.isEmpty()) {
+                payload.put("streamId", streamId);
+            }
+            payload.put("code", code);
+            payload.put("message", message);
+            JSONObject msg = new JSONObject();
+            msg.put("type", "remote-window-error");
+            msg.put("payload", payload);
+            reply.send(msg.toString());
+        } catch (JSONException ignored) {
+        }
+    }
+
+    private void notifyStatusChanged() {
+        if (statusChangedCallback != null) {
+            statusChangedCallback.run();
+        }
+    }
+
+    private static class SimpleSdpObserver implements SdpObserver {
+        @Override
+        public void onCreateSuccess(SessionDescription sessionDescription) {}
+
+        @Override
+        public void onSetSuccess() {}
+
+        @Override
+        public void onCreateFailure(String s) {}
+
+        @Override
+        public void onSetFailure(String s) {}
+    }
+}

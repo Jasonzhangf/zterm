@@ -226,6 +226,30 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
     void refreshAll();
   }, [refreshAll]);
 
+  useEffect(() => {
+    let cancelled = false;
+    let removeHandle: (() => Promise<void>) | null = null;
+    void AndroidDaemonHostPlugin.addListener('hostStatusChanged', (nextStatus) => {
+      if (!cancelled) {
+        setStatus(nextStatus);
+      }
+    }).then((handle) => {
+      if (cancelled) {
+        void handle.remove();
+        return;
+      }
+      removeHandle = () => handle.remove();
+    }).catch(() => {
+      // Listener unavailable in restricted test/web environments.
+    });
+    return () => {
+      cancelled = true;
+      if (removeHandle) {
+        void removeHandle();
+      }
+    };
+  }, []);
+
   const startGate = useMemo(() => resolveHostStartGate(status), [status]);
   const isActive = status?.state === 'running' || status?.state === 'starting';
   const isRootTier = status?.tier === 'root';
@@ -293,6 +317,62 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
     }
   }, [busy, prefs, startGate, status]);
 
+  const handleToggleMediaProjection = useCallback(async () => {
+    if (!status || busy) {
+      return;
+    }
+    if (!status.mediaProjectionGranted && !startGate.allowed) {
+      setFeedback({
+        kind: 'error',
+        message: startGate.reason || '当前环境不支持屏幕采集授权。',
+      });
+      return;
+    }
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const nextStatus = status.mediaProjectionGranted
+        ? await AndroidDaemonHostPlugin.stopMediaProjection()
+        : await AndroidDaemonHostPlugin.requestMediaProjection();
+      setStatus(nextStatus);
+      setFeedback({
+        kind: 'info',
+        message: nextStatus.mediaProjectionGranted ? '已授权屏幕采集（MediaProjection）。' : '已停止屏幕采集（MediaProjection）。',
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, startGate, status]);
+
+  const handleToggleLocalPause = useCallback(async () => {
+    if (!status || busy) {
+      return;
+    }
+    setFeedback(null);
+    setBusy(true);
+    const nextPaused = !status.localPaused;
+    try {
+      const nextStatus = await AndroidDaemonHostPlugin.setLocalPause({ paused: nextPaused });
+      setStatus(nextStatus);
+      setFeedback({
+        kind: 'info',
+        message: nextStatus.localPaused ? '已本机急停，远端输入已暂停。' : '已恢复远端输入接收。',
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, status]);
+
   const handleOpenPermission = useCallback(async (actionKey: string, title: string) => {
     setFeedback(null);
     try {
@@ -309,6 +389,8 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
   }, []);
 
   const toggleDisabled = busy || loading || !status || (!isActive && !startGate.allowed);
+  const mediaProjectionDisabled = busy || loading || !status || (!status.mediaProjectionGranted && !startGate.allowed);
+  const localPauseDisabled = busy || loading || !status || (!isActive && !status.mediaProjectionGranted && !status.localPaused);
   const relayStatusText = !status
     ? '--'
     : !prefs.useRelayAccount
@@ -348,7 +430,7 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
       </div>
 
       <div style={{ fontSize: '12px', lineHeight: 1.5, color: mutedColor }}>
-        开启后将在本机以后台前台服务运行 zterm-daemon-lite（arm64-v8a），支持跨设备终端、文件与剪贴板协同。要求 Android 10+（API 29+）。
+        开启后将在本机以后台前台服务运行 zterm-daemon-lite（arm64-v8a），支持跨设备终端、文件、剪贴板与 Tier 0 屏幕远控。要求 Android 10+（API 29+）。
       </div>
 
       {!loading && status && !startGate.allowed && !isActive && startGate.reason ? (
@@ -426,6 +508,55 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
           <span>重启次数：{status?.restartCount ?? 0}</span>
           <span>Relay：{relayStatusText}</span>
           <span>API 版本：{status && status.apiLevel > 0 ? status.apiLevel : '--'}</span>
+          <span>屏幕采集：{status?.mediaProjectionGranted ? '已授权' : '未授权'}</span>
+          <span>无障碍服务：{status?.accessibilityEnabled ? '已启用' : '未启用'}</span>
+        </div>
+
+        <div
+          data-testid="android-host-active-streams"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '8px',
+            flexWrap: 'wrap',
+            paddingTop: '6px',
+            borderTop: '1px solid rgba(148, 163, 184, 0.16)',
+            fontSize: '12px',
+            color: mutedColor,
+          }}
+        >
+          <span>活跃观看流：{status?.activeStreams ?? 0}</span>
+          <span>输入租约：{status?.activeInputLeaseHolder || '空闲'}</span>
+          <span>远控状态：{status?.localPaused ? '已暂停（急停）' : '正常'}</span>
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <AmbientButton
+            type="button"
+            variant="settings-toggle"
+            selected={Boolean(status?.mediaProjectionGranted)}
+            aria-pressed={Boolean(status?.mediaProjectionGranted)}
+            data-testid="android-host-media-projection-btn"
+            disabled={mediaProjectionDisabled}
+            onClick={() => void handleToggleMediaProjection()}
+            style={{ width: 'auto', minHeight: '38px', padding: '6px 12px', fontSize: '12px' }}
+          >
+            {status?.mediaProjectionGranted ? '停止屏幕采集（MediaProjection）' : '授权屏幕采集（MediaProjection）'}
+          </AmbientButton>
+
+          <AmbientButton
+            type="button"
+            variant="settings-toggle"
+            selected={Boolean(status?.localPaused)}
+            aria-pressed={Boolean(status?.localPaused)}
+            data-testid="android-host-local-pause-toggle"
+            disabled={localPauseDisabled}
+            onClick={() => void handleToggleLocalPause()}
+            style={{ width: 'auto', minHeight: '38px', padding: '6px 12px', fontSize: '12px' }}
+          >
+            {status?.localPaused ? '恢复远端输入（解除急停）' : '暂停远端输入（本机急停）'}
+          </AmbientButton>
         </div>
 
         {status?.errorMessage ? (

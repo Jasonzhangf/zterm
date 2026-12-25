@@ -115,6 +115,7 @@ pub struct MediaBridge {
     /// connection identity and wire order, including across retries.
     sessions: Mutex<HashMap<String, mpsc::Sender<String>>>,
     http_client: reqwest::Client,
+    external_media_host: bool,
     skip_spawn_for_test: bool,
     #[cfg_attr(not(windows), allow(dead_code))]
     session0_notice_logged: AtomicBool,
@@ -221,6 +222,14 @@ impl MediaBridge {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
+        let external_media_host = matches!(
+            std::env::var("ZTERM_EXTERNAL_MEDIA_HOST")
+                .ok()
+                .as_deref()
+                .map(str::trim),
+            Some("1") | Some("true") | Some("TRUE") | Some("yes")
+        );
+
         let bridge = Arc::new(Self {
             zterm_dir: zterm_dir.to_path_buf(),
             bin_path,
@@ -229,6 +238,7 @@ impl MediaBridge {
             child: Mutex::new(None),
             sessions: Mutex::new(HashMap::new()),
             http_client,
+            external_media_host,
             skip_spawn_for_test: false,
             session0_notice_logged: AtomicBool::new(false),
             #[cfg(windows)]
@@ -238,10 +248,16 @@ impl MediaBridge {
             test_duplex_connector: None,
         });
 
-        if std::env::var("ZTERM_RUST_MEDIA_BRIDGE").ok().as_deref() != Some("0") {
+        if !external_media_host
+            && std::env::var("ZTERM_RUST_MEDIA_BRIDGE").ok().as_deref() != Some("0")
+        {
             bridge.ensure_running();
         }
         bridge
+    }
+
+    pub fn is_external_media_host(&self) -> bool {
+        self.external_media_host
     }
 
     pub fn zterm_dir(&self) -> &std::path::Path {
@@ -256,12 +272,14 @@ impl MediaBridge {
         if self.skip_spawn_for_test {
             return true;
         }
-        std::env::var("ZTERM_RUST_MEDIA_BRIDGE").ok().as_deref() != Some("0")
-            && self.bin_path.exists()
+        if std::env::var("ZTERM_RUST_MEDIA_BRIDGE").ok().as_deref() == Some("0") {
+            return false;
+        }
+        self.external_media_host || self.bin_path.exists()
     }
 
     pub fn ensure_running(&self) {
-        if self.skip_spawn_for_test || !self.is_available() {
+        if self.skip_spawn_for_test || self.external_media_host || !self.is_available() {
             return;
         }
         #[cfg(windows)]
@@ -653,7 +671,28 @@ impl MediaBridge {
             child: Mutex::new(None),
             sessions: Mutex::new(HashMap::new()),
             http_client: reqwest::Client::new(),
+            external_media_host: false,
             skip_spawn_for_test: true,
+            session0_notice_logged: AtomicBool::new(false),
+            #[cfg(windows)]
+            last_session0_revive_ms: AtomicU64::new(0),
+            connect_attempts_override: Some(1),
+            test_duplex_connector: None,
+        })
+    }
+
+    #[cfg(test)]
+    pub fn new_external_for_test(port: u16, ipc_token: String) -> Arc<Self> {
+        Arc::new(Self {
+            zterm_dir: PathBuf::new(),
+            bin_path: PathBuf::from("/nonexistent/zterm-media-rs"),
+            port,
+            ipc_token,
+            child: Mutex::new(None),
+            sessions: Mutex::new(HashMap::new()),
+            http_client: reqwest::Client::new(),
+            external_media_host: true,
+            skip_spawn_for_test: false,
             session0_notice_logged: AtomicBool::new(false),
             #[cfg(windows)]
             last_session0_revive_ms: AtomicU64::new(0),
@@ -672,6 +711,7 @@ impl MediaBridge {
             child: Mutex::new(None),
             sessions: Mutex::new(HashMap::new()),
             http_client: reqwest::Client::new(),
+            external_media_host: false,
             skip_spawn_for_test: true,
             session0_notice_logged: AtomicBool::new(false),
             #[cfg(windows)]
@@ -807,4 +847,46 @@ fn remote_cu_requests_and_replies_route_through_media_bridge_target_lane() {
             "{rep} must stay on mux-target-message"
         );
     }
+}
+
+#[tokio::test]
+async fn external_media_host_is_available_without_binary_and_connects_with_token() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let bridge = MediaBridge::new_external_for_test(port, "android-ipc-secret".to_string());
+    assert!(bridge.is_external_media_host());
+    assert!(bridge.is_available());
+    bridge.ensure_running();
+    assert!(bridge.child.lock().unwrap().is_none());
+
+    let (tx, _rx) = mpsc::channel(1);
+    assert!(bridge.forward(
+        "android-session",
+        &serde_json::json!({"type": "remote-window-stream-start-v2-request"}),
+        tx,
+    ));
+
+    let received = tokio::time::timeout(Duration::from_secs(3), async {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut seen_uri = String::new();
+        let mut socket = tokio_tungstenite::accept_hdr_async(
+            tcp,
+            |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
+             resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
+                seen_uri = req.uri().to_string();
+                Ok(resp)
+            },
+        )
+        .await
+        .unwrap();
+        let frame = socket.next().await.unwrap().unwrap();
+        let body: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+        bridge.close_transport("android-session");
+        (seen_uri, body)
+    })
+    .await
+    .expect("external media host must receive forwarded WS frame");
+
+    assert!(received.0.contains("token=android-ipc-secret"));
+    assert_eq!(received.1["type"], "remote-window-stream-start-v2-request");
 }

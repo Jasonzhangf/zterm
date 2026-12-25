@@ -34,16 +34,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Foreground service owning the local {@code libzterm_daemon_lite.so} child process.
+ * Foreground service owning the local {@code libzterm_daemon_lite.so} child process,
+ * the loopback {@link AndroidMediaIpcServer}, and the shared Tier 0 {@link AndroidMediaHostEngine}.
  *
  * Enforces API 29+ baseline, bounded crash-restart supervision, atomic 0600 config
  * persistence (keeping relay passwords and auth tokens out of argv, env vars, and
- * logcat), and deterministic process cleanup on destroy.
+ * logcat), live status push listeners, and deterministic cleanup on destroy.
  */
 public class AndroidDaemonHostService extends Service {
     private static final String TAG = "ZTermDaemonHost";
@@ -74,15 +76,32 @@ public class AndroidDaemonHostService extends Service {
     static final String EXTRA_FULL_FS_ENABLED = "fullFsEnabled";
     static final String EXTRA_DISABLE_RELAY = "disableRelay";
 
+    interface StatusListener {
+        void onStatusChanged(HostStatusSnapshot snapshot);
+    }
+
     private static final Set<String> VALID_TIERS = Collections.unmodifiableSet(
         new HashSet<>(Arrays.asList("standard", "shizuku-adb", "root"))
     );
 
     private static final List<String> SECRET_LOG_MARKERS = Collections.unmodifiableList(
-        Arrays.asList("password", "authorization:", "bearer ", "authtoken", "auth_token", "accesstoken", "refreshtoken", "signaltoken")
+        Arrays.asList(
+            "password",
+            "authorization:",
+            "bearer ",
+            "authtoken",
+            "auth_token",
+            "accesstoken",
+            "refreshtoken",
+            "signaltoken",
+            "media_ipc_token",
+            "ipc_token"
+        )
     );
 
     private static final Object STATE_LOCK = new Object();
+    private static final CopyOnWriteArrayList<StatusListener> STATUS_LISTENERS = new CopyOnWriteArrayList<>();
+
     private static String currentState = STATE_STOPPED;
     private static String currentTier = DEFAULT_TIER;
     private static String currentHostId = "";
@@ -91,11 +110,22 @@ public class AndroidDaemonHostService extends Service {
     private static int currentRestartCount = 0;
     private static String currentErrorMessage = null;
     private static volatile AndroidDaemonHostService activeInstance = null;
+    private static volatile Context lastAppContext = null;
+
+    private static final AndroidInputLeaseManager SHARED_LEASE_MANAGER =
+        new AndroidInputLeaseManager(
+            android.os.SystemClock::elapsedRealtime,
+            AndroidDaemonHostService::notifyExternalStatusChanged
+        );
 
     private volatile boolean stopping = false;
     private volatile Process daemonProcess = null;
     private Thread supervisorThread = null;
     private HostLaunchOptions activeOptions = HostLaunchOptions.defaults();
+    private AndroidMediaHostEngine mediaHostEngine = null;
+    private AndroidMediaIpcServer mediaIpcServer = null;
+    private String mediaIpcToken = "";
+    private int mediaIpcPort = 0;
 
     static final class HostLaunchOptions {
         final int port;
@@ -197,6 +227,11 @@ public class AndroidDaemonHostService extends Service {
         final String errorMessage;
         final boolean binaryPresent;
         final boolean relayConfigured;
+        final boolean mediaProjectionGranted;
+        final boolean accessibilityEnabled;
+        final boolean localPaused;
+        final int activeStreams;
+        final String activeInputLeaseHolder;
 
         HostStatusSnapshot(
             boolean supported,
@@ -209,7 +244,12 @@ public class AndroidDaemonHostService extends Service {
             int restartCount,
             String errorMessage,
             boolean binaryPresent,
-            boolean relayConfigured
+            boolean relayConfigured,
+            boolean mediaProjectionGranted,
+            boolean accessibilityEnabled,
+            boolean localPaused,
+            int activeStreams,
+            String activeInputLeaseHolder
         ) {
             this.supported = supported;
             this.apiLevel = apiLevel;
@@ -222,6 +262,11 @@ public class AndroidDaemonHostService extends Service {
             this.errorMessage = errorMessage;
             this.binaryPresent = binaryPresent;
             this.relayConfigured = relayConfigured;
+            this.mediaProjectionGranted = mediaProjectionGranted;
+            this.accessibilityEnabled = accessibilityEnabled;
+            this.localPaused = localPaused;
+            this.activeStreams = activeStreams;
+            this.activeInputLeaseHolder = activeInputLeaseHolder;
         }
 
         JSONObject toJson() throws JSONException {
@@ -237,6 +282,11 @@ public class AndroidDaemonHostService extends Service {
             obj.put("errorMessage", errorMessage != null ? errorMessage : JSONObject.NULL);
             obj.put("binaryPresent", binaryPresent);
             obj.put("relayConfigured", relayConfigured);
+            obj.put("mediaProjectionGranted", mediaProjectionGranted);
+            obj.put("accessibilityEnabled", accessibilityEnabled);
+            obj.put("localPaused", localPaused);
+            obj.put("activeStreams", activeStreams);
+            obj.put("activeInputLeaseHolder", activeInputLeaseHolder != null ? activeInputLeaseHolder : JSONObject.NULL);
             return obj;
         }
     }
@@ -250,6 +300,51 @@ public class AndroidDaemonHostService extends Service {
             this.shouldRestart = shouldRestart;
             this.restartsInWindow = restartsInWindow;
             this.updatedTimestampsMs = Collections.unmodifiableList(updatedTimestampsMs);
+        }
+    }
+
+    static void addStatusListener(StatusListener listener) {
+        if (listener != null) {
+            STATUS_LISTENERS.addIfAbsent(listener);
+        }
+    }
+
+    static void removeStatusListener(StatusListener listener) {
+        if (listener != null) {
+            STATUS_LISTENERS.remove(listener);
+        }
+    }
+
+    static void notifyExternalStatusChanged() {
+        Context ctx = lastAppContext;
+        if (ctx != null) {
+            emitStatus(ctx);
+        }
+    }
+
+    static boolean isLocalPaused() {
+        return SHARED_LEASE_MANAGER.isLocalPaused();
+    }
+
+    static void setLocalPause(boolean paused) {
+        SHARED_LEASE_MANAGER.setLocalPaused(paused);
+        Context ctx = lastAppContext;
+        if (ctx != null) {
+            AndroidMediaProjectionService.refreshNotification(ctx);
+            emitStatus(ctx);
+        }
+    }
+
+    static void handleEmergencyDisconnect() {
+        AndroidDaemonHostService instance = activeInstance;
+        if (instance != null && instance.mediaHostEngine != null) {
+            instance.mediaHostEngine.revokeAllAndStopStreams();
+        } else {
+            SHARED_LEASE_MANAGER.abort("emergency_disconnect");
+        }
+        Context ctx = lastAppContext;
+        if (ctx != null) {
+            emitStatus(ctx);
         }
     }
 
@@ -270,10 +365,6 @@ public class AndroidDaemonHostService extends Service {
         return Arrays.asList(binaryPath, "run");
     }
 
-    /**
-     * Pure restart-budget evaluator: allows at most {@code maxRestarts} restarts
-     * within {@code windowMs} (inclusive boundary {@code nowMs - windowMs}).
-     */
     static RestartDecision evaluateRestartDecision(
         List<Long> previousRestartTimestampsMs,
         long nowMs,
@@ -297,8 +388,8 @@ public class AndroidDaemonHostService extends Service {
     }
 
     /**
-     * Builds the daemon subprocess environment. Never includes relay passwords,
-     * auth tokens, or other secrets.
+     * Backward-compatible 5-arg helper retained for M1 unit tests. Never includes
+     * relay passwords, auth tokens, or other secrets.
      */
     static Map<String, String> buildEnvironment(
         File daemonHome,
@@ -306,6 +397,23 @@ public class AndroidDaemonHostService extends Service {
         int apiLevel,
         String externalFileRoot,
         boolean relayConfigured
+    ) {
+        return buildEnvironment(daemonHome, opts, apiLevel, externalFileRoot, relayConfigured, 0, "", "");
+    }
+
+    /**
+     * Builds the daemon subprocess environment including external Android media
+     * host IPC coordinates when active. Never includes relay passwords or auth tokens.
+     */
+    static Map<String, String> buildEnvironment(
+        File daemonHome,
+        HostLaunchOptions opts,
+        int apiLevel,
+        String externalFileRoot,
+        boolean relayConfigured,
+        int mediaPort,
+        String mediaIpcToken,
+        String deviceName
     ) {
         File ztermDir = new File(daemonHome, ".zterm");
         Map<String, String> env = new LinkedHashMap<>();
@@ -326,6 +434,16 @@ public class AndroidDaemonHostService extends Service {
         }
         if (opts.disableRelay || !relayConfigured) {
             env.put("ZTERM_DISABLE_RELAY", "1");
+        }
+        if (deviceName != null && !deviceName.trim().isEmpty()) {
+            env.put("ZTERM_DEVICE_NAME", deviceName.trim());
+        } else if (!opts.deviceName.isEmpty()) {
+            env.put("ZTERM_DEVICE_NAME", opts.deviceName);
+        }
+        if (mediaPort > 0 && mediaIpcToken != null && !mediaIpcToken.trim().isEmpty()) {
+            env.put("ZTERM_EXTERNAL_MEDIA_HOST", "1");
+            env.put("ZTERM_MEDIA_RS_PORT", String.valueOf(mediaPort));
+            env.put("ZTERM_MEDIA_IPC_TOKEN", mediaIpcToken.trim());
         }
         return env;
     }
@@ -351,10 +469,6 @@ public class AndroidDaemonHostService extends Service {
         return new File(getDaemonHomeDir(context), ".zterm");
     }
 
-    /**
-     * Atomically writes {@code config.json} with owner-only (0600) permissions.
-     * Returns true when a complete relay credential block is configured.
-     */
     static boolean writeConfigFileAtomic(File ztermDir, HostLaunchOptions opts) throws IOException, JSONException {
         if (!ztermDir.exists() && !ztermDir.mkdirs()) {
             throw new IOException("Unable to create daemon config directory: " + ztermDir.getAbsolutePath());
@@ -481,6 +595,7 @@ public class AndroidDaemonHostService extends Service {
             currentPid = null;
             currentErrorMessage = message;
         }
+        notifyExternalStatusChanged();
     }
 
     static void recordStartingState(HostLaunchOptions opts) {
@@ -493,6 +608,7 @@ public class AndroidDaemonHostService extends Service {
             currentRestartCount = 0;
             currentErrorMessage = null;
         }
+        notifyExternalStatusChanged();
     }
 
     static void recordStoppedState() {
@@ -501,14 +617,26 @@ public class AndroidDaemonHostService extends Service {
             currentPid = null;
             currentErrorMessage = null;
         }
+        notifyExternalStatusChanged();
     }
 
     static HostStatusSnapshot buildStatusSnapshot(Context context) {
+        if (context != null) {
+            lastAppContext = context.getApplicationContext();
+        }
         int apiLevel = Build.VERSION.SDK_INT;
         boolean supported = isApiSupported(apiLevel);
-        boolean binaryPresent = AndroidHostDiagnostics.isDaemonBinaryPresent(context);
-        File ztermDir = getDaemonZtermDir(context);
+        boolean binaryPresent = context != null && AndroidHostDiagnostics.isDaemonBinaryPresent(context);
+        File ztermDir = context != null ? getDaemonZtermDir(context) : null;
         boolean relayConfigured = hasSavedRelayConfig(ztermDir);
+        boolean mediaProjectionGranted = AndroidMediaProjectionService.hasGrant();
+        boolean accessibilityEnabled = AndroidControlAccessibilityService.isServiceActive();
+        boolean localPaused = SHARED_LEASE_MANAGER.isLocalPaused();
+        AndroidDaemonHostService instance = activeInstance;
+        int activeStreams = (instance != null && instance.mediaHostEngine != null)
+            ? instance.mediaHostEngine.getActiveStreamCount()
+            : 0;
+        String activeLeaseHolder = SHARED_LEASE_MANAGER.getActiveHolder();
         synchronized (STATE_LOCK) {
             String hostId = !currentHostId.isEmpty() ? currentHostId : readSavedHostId(ztermDir);
             return new HostStatusSnapshot(
@@ -522,12 +650,31 @@ public class AndroidDaemonHostService extends Service {
                 currentRestartCount,
                 currentErrorMessage,
                 binaryPresent,
-                relayConfigured
+                relayConfigured,
+                mediaProjectionGranted,
+                accessibilityEnabled,
+                localPaused,
+                activeStreams,
+                activeLeaseHolder
             );
         }
     }
 
+    private static void emitStatus(Context context) {
+        if (STATUS_LISTENERS.isEmpty() || context == null) {
+            return;
+        }
+        HostStatusSnapshot snapshot = buildStatusSnapshot(context);
+        for (StatusListener listener : STATUS_LISTENERS) {
+            try {
+                listener.onStatusChanged(snapshot);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     static void requestStart(Context context, HostLaunchOptions opts) {
+        lastAppContext = context.getApplicationContext();
         Intent intent = new Intent(context, AndroidDaemonHostService.class);
         intent.setAction(ACTION_START);
         opts.populateNonSecretExtras(intent);
@@ -539,6 +686,7 @@ public class AndroidDaemonHostService extends Service {
     }
 
     static void requestStop(Context context) {
+        lastAppContext = context.getApplicationContext();
         AndroidDaemonHostService instance = activeInstance;
         if (instance != null) {
             instance.stopping = true;
@@ -578,6 +726,7 @@ public class AndroidDaemonHostService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        lastAppContext = getApplicationContext();
         activeInstance = this;
         ensureNotificationChannel();
     }
@@ -619,6 +768,7 @@ public class AndroidDaemonHostService extends Service {
             return START_NOT_STICKY;
         }
 
+        ensureMediaIpcServerStarted();
         startSupervisor(binary, opts);
         return START_NOT_STICKY;
     }
@@ -640,6 +790,7 @@ public class AndroidDaemonHostService extends Service {
             sup.interrupt();
         }
         destroyProcessCleanly(proc, STOP_WAIT_TIMEOUT_MS);
+        stopMediaIpcServer();
         if (sup != null) {
             try {
                 sup.join(1_500L);
@@ -658,7 +809,45 @@ public class AndroidDaemonHostService extends Service {
         if (activeInstance == this) {
             activeInstance = null;
         }
+        emitStatus(this);
         super.onDestroy();
+    }
+
+    private void ensureMediaIpcServerStarted() {
+        if (mediaIpcServer != null && mediaIpcServer.isRunning()) {
+            return;
+        }
+        mediaIpcToken = UUID.randomUUID().toString().replace("-", "");
+        mediaHostEngine = new AndroidMediaHostEngine(
+            getApplicationContext(),
+            SHARED_LEASE_MANAGER,
+            () -> emitStatus(this)
+        );
+        mediaIpcServer = new AndroidMediaIpcServer(mediaIpcToken, mediaHostEngine);
+        try {
+            mediaIpcPort = mediaIpcServer.start(0);
+            Log.i(TAG, "AndroidMediaIpcServer listening on 127.0.0.1:" + mediaIpcPort);
+        } catch (IOException error) {
+            Log.w(TAG, "Failed to start AndroidMediaIpcServer: " + error.getMessage());
+            mediaIpcPort = 0;
+            mediaIpcToken = "";
+            mediaIpcServer = null;
+        }
+    }
+
+    private void stopMediaIpcServer() {
+        AndroidMediaHostEngine engine = mediaHostEngine;
+        mediaHostEngine = null;
+        if (engine != null) {
+            engine.stopAll();
+        }
+        AndroidMediaIpcServer server = mediaIpcServer;
+        mediaIpcServer = null;
+        if (server != null) {
+            server.stop();
+        }
+        mediaIpcPort = 0;
+        mediaIpcToken = "";
     }
 
     private void stopHostAndSelf() {
@@ -666,6 +855,7 @@ public class AndroidDaemonHostService extends Service {
         Process proc = daemonProcess;
         daemonProcess = null;
         destroyProcessCleanly(proc, STOP_WAIT_TIMEOUT_MS);
+        stopMediaIpcServer();
         recordStoppedState();
         stopForegroundSafely();
         stopSelf();
@@ -694,6 +884,9 @@ public class AndroidDaemonHostService extends Service {
         }
         String externalRoot = resolveExternalRootPath();
         boolean relayConfigured = hasSavedRelayConfig(ztermDir);
+        String resolvedDeviceName = !opts.deviceName.isEmpty()
+            ? opts.deviceName
+            : (Build.MODEL != null ? Build.MODEL : "android-host");
         List<Long> restartTimestamps = new ArrayList<>();
 
         while (!stopping) {
@@ -703,7 +896,16 @@ public class AndroidDaemonHostService extends Service {
                 pb.directory(daemonHome);
                 pb.redirectErrorStream(true);
                 Map<String, String> env = pb.environment();
-                env.putAll(buildEnvironment(daemonHome, opts, Build.VERSION.SDK_INT, externalRoot, relayConfigured));
+                env.putAll(buildEnvironment(
+                    daemonHome,
+                    opts,
+                    Build.VERSION.SDK_INT,
+                    externalRoot,
+                    relayConfigured,
+                    mediaIpcPort,
+                    mediaIpcToken,
+                    resolvedDeviceName
+                ));
                 proc = pb.start();
                 daemonProcess = proc;
                 Integer pid = readProcessPid(proc);
@@ -714,6 +916,7 @@ public class AndroidDaemonHostService extends Service {
                     currentPid = pid;
                     currentErrorMessage = null;
                 }
+                emitStatus(this);
                 updateNotification("Running on port " + opts.port + " (" + opts.tier + ")");
                 Log.i(TAG, "Started zterm-daemon-lite (port=" + opts.port + ", tier=" + opts.tier + ", pid=" + pid + ")");
 
@@ -750,6 +953,7 @@ public class AndroidDaemonHostService extends Service {
                 synchronized (STATE_LOCK) {
                     currentState = STATE_STARTING;
                 }
+                emitStatus(this);
                 updateNotification("Restarting (" + decision.restartsInWindow + "/" + MAX_RESTARTS_IN_WINDOW + ")");
                 Thread.sleep(RESTART_BACKOFF_MS);
             } catch (InterruptedException interrupted) {
@@ -893,7 +1097,6 @@ public class AndroidDaemonHostService extends Service {
         try {
             Os.chmod(file.getAbsolutePath(), 0600);
         } catch (Throwable ignored) {
-            // JVM unit test fallback where android.system.Os is stubbed.
             //noinspection ResultOfMethodCallIgnored
             file.setReadable(false, false);
             //noinspection ResultOfMethodCallIgnored

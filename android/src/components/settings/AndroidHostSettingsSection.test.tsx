@@ -1,18 +1,28 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
+  AndroidHostLocalPauseOptions,
   AndroidHostRomChecklist,
   AndroidHostStatus,
 } from '../../plugins/AndroidDaemonHostPlugin';
+
+const listenerState = vi.hoisted(() => ({
+  handler: null as ((status: AndroidHostStatus) => void) | null,
+  remove: vi.fn<[], Promise<void>>(),
+}));
 
 const mockPlugin = vi.hoisted(() => ({
   getStatus: vi.fn<[], Promise<AndroidHostStatus>>(),
   getRomChecklist: vi.fn<[], Promise<AndroidHostRomChecklist>>(),
   startHost: vi.fn(),
   stopHost: vi.fn(),
+  requestMediaProjection: vi.fn<[], Promise<AndroidHostStatus>>(),
+  stopMediaProjection: vi.fn<[], Promise<AndroidHostStatus>>(),
+  setLocalPause: vi.fn<[AndroidHostLocalPauseOptions], Promise<AndroidHostStatus>>(),
   openPermissionSettings: vi.fn(),
+  addListener: vi.fn<[string, (status: AndroidHostStatus) => void], Promise<{ remove: () => Promise<void> }>>(),
 }));
 
 const mockReadRelayAccountState = vi.hoisted(() => vi.fn());
@@ -40,6 +50,11 @@ function makeStatus(overrides: Partial<AndroidHostStatus> = {}): AndroidHostStat
     errorMessage: null,
     binaryPresent: true,
     relayConfigured: true,
+    mediaProjectionGranted: false,
+    accessibilityEnabled: false,
+    localPaused: false,
+    activeStreams: 0,
+    activeInputLeaseHolder: null,
     ...overrides,
   };
 }
@@ -78,6 +93,8 @@ describe('AndroidHostSettingsSection', () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.clearAllMocks();
+    listenerState.handler = null;
+    listenerState.remove.mockResolvedValue(undefined);
     mockReadRelayAccountState.mockReturnValue({
       username: 'alice',
       password: 'secret-password',
@@ -93,6 +110,10 @@ describe('AndroidHostSettingsSection', () => {
     });
     mockPlugin.getRomChecklist.mockResolvedValue(makeChecklist());
     mockPlugin.openPermissionSettings.mockResolvedValue({ opened: true });
+    mockPlugin.addListener.mockImplementation(async (_eventName, cb) => {
+      listenerState.handler = cb;
+      return { remove: listenerState.remove };
+    });
   });
 
   afterEach(() => {
@@ -116,6 +137,9 @@ describe('AndroidHostSettingsSection', () => {
     expect(toggle.disabled).toBe(true);
     fireEvent.click(toggle);
     expect(mockPlugin.startHost).not.toHaveBeenCalled();
+
+    const projectionBtn = screen.getByTestId('android-host-media-projection-btn') as HTMLButtonElement;
+    expect(projectionBtn.disabled).toBe(true);
   });
 
   it('fails closed when daemon binary is missing', async () => {
@@ -255,5 +279,96 @@ describe('AndroidHostSettingsSection', () => {
         fullFsEnabled: true,
       }));
     });
+  });
+
+  it('updates live status immediately on hostStatusChanged event and cleans up listener', async () => {
+    mockPlugin.getStatus.mockResolvedValue(makeStatus({ state: 'stopped' }));
+    const { unmount } = render(<AndroidHostSettingsSection mutedColor="#94a3b8" />);
+
+    await waitFor(() => {
+      expect(mockPlugin.addListener).toHaveBeenCalledWith('hostStatusChanged', expect.any(Function));
+    });
+    expect(screen.getByTestId('android-host-state-badge').textContent).toBe('已停止');
+
+    act(() => {
+      listenerState.handler?.(makeStatus({
+        state: 'running',
+        pid: 4242,
+        mediaProjectionGranted: true,
+        accessibilityEnabled: true,
+        activeStreams: 2,
+        activeInputLeaseHolder: 'mac-controller-1',
+        localPaused: false,
+      }));
+    });
+
+    expect(screen.getByTestId('android-host-state-badge').textContent).toBe('运行中');
+    expect(screen.getByTestId('android-host-status').textContent).toContain('4242');
+    expect(screen.getByTestId('android-host-active-streams').textContent).toContain('2');
+    expect(screen.getByTestId('android-host-active-streams').textContent).toContain('mac-controller-1');
+    expect(screen.getByTestId('android-host-status').textContent).toContain('已授权');
+    expect(screen.getByTestId('android-host-status').textContent).toContain('已启用');
+
+    unmount();
+    expect(listenerState.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('requests and stops MediaProjection and toggles local emergency pause', async () => {
+    mockPlugin.getStatus.mockResolvedValue(makeStatus({ state: 'running', pid: 555 }));
+    mockPlugin.requestMediaProjection.mockResolvedValue(makeStatus({
+      state: 'running',
+      pid: 555,
+      mediaProjectionGranted: true,
+    }));
+    mockPlugin.stopMediaProjection.mockResolvedValue(makeStatus({
+      state: 'running',
+      pid: 555,
+      mediaProjectionGranted: false,
+    }));
+    mockPlugin.setLocalPause
+      .mockResolvedValueOnce(makeStatus({
+        state: 'running',
+        pid: 555,
+        mediaProjectionGranted: true,
+        localPaused: true,
+      }))
+      .mockResolvedValueOnce(makeStatus({
+        state: 'running',
+        pid: 555,
+        mediaProjectionGranted: true,
+        localPaused: false,
+      }));
+
+    render(<AndroidHostSettingsSection mutedColor="#94a3b8" />);
+    await screen.findByTestId('android-host-media-projection-btn');
+
+    const projectionBtn = screen.getByTestId('android-host-media-projection-btn') as HTMLButtonElement;
+    expect(projectionBtn.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(projectionBtn);
+    await waitFor(() => {
+      expect(mockPlugin.requestMediaProjection).toHaveBeenCalledTimes(1);
+    });
+    expect(projectionBtn.getAttribute('aria-pressed')).toBe('true');
+
+    const pauseToggle = screen.getByTestId('android-host-local-pause-toggle') as HTMLButtonElement;
+    expect(pauseToggle.disabled).toBe(false);
+    fireEvent.click(pauseToggle);
+    await waitFor(() => {
+      expect(mockPlugin.setLocalPause).toHaveBeenCalledWith({ paused: true });
+    });
+    expect(pauseToggle.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('android-host-active-streams').textContent).toContain('已暂停');
+
+    fireEvent.click(pauseToggle);
+    await waitFor(() => {
+      expect(mockPlugin.setLocalPause).toHaveBeenCalledWith({ paused: false });
+    });
+    expect(pauseToggle.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(projectionBtn);
+    await waitFor(() => {
+      expect(mockPlugin.stopMediaProjection).toHaveBeenCalledTimes(1);
+    });
+    expect(projectionBtn.getAttribute('aria-pressed')).toBe('false');
   });
 });
