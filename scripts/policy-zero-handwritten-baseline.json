@@ -2963,22 +2963,10 @@
       "hiddenIife": 5,
       "conditionalLoop": 0
     },
-    "mac/src/components/ClipboardDrawer.tsx": {
-      "total": 9,
-      "hiddenId": 0,
-      "hiddenIife": 9,
-      "conditionalLoop": 0
-    },
     "mac/src/components/ConnectionLauncher.tsx": {
       "total": 3,
       "hiddenId": 0,
       "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "mac/src/components/FileHubDrawer.tsx": {
-      "total": 14,
-      "hiddenId": 0,
-      "hiddenIife": 14,
       "conditionalLoop": 0
     },
     "mac/src/components/FileTransferSheet.tsx": {

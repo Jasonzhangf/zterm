@@ -91,3 +91,8 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - Deleted `MINIMAL_ICON_CATALOG` plus its now-unused `MinimalIconCategory`/`MinimalIconCatalogEntry` types from `packages/shared/src/ui/minimal-icons.ts` (~103 prod lines); production continues to render from `MINIMAL_ICON_SPECS`.
 - Updated `MinimalIcon.test.tsx` to iterate `MINIMAL_ICON_SPECS` directly (still checks every icon's primitives and 24x24 render contract).
 - `android tsc --noEmit` and MinimalIcon test pass; policy baseline updated.
+
+## Slice 10 (Structural S4 start) — Delete superseded Mac FileHubDrawer / ClipboardDrawer paths
+
+- Structural audit follow-up: MacAppShell still imported and rendered `FileHubDrawer` and `ClipboardDrawer`, but their open-state flags were never set true (only set false) after `UnifiedTransferHubDrawer` took over file/text/image hub flows. Removed both dead drawer components (482 + 377 = 859 prod lines), their tests, and dead shell state/imports/JSX branches.
+- This is a real owner/path deletion rather than dead helper cleanup; `mac/src` tests pass (480/480), `tsc --noEmit` passes, policy baseline updated.
