@@ -102,3 +102,9 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - Moved the duplicated `MinimalIcon` React implementation into `packages/shared/src/react/minimal-icon.tsx` and exported it from `@zterm/shared`; Android ambient barrel and `remote-window-icons` now consume the shared component directly (Android implementation file deleted), Mac keeps a thin 14px default wrapper while sharing the renderer implementation.
 - Corrected the structural audit CLI reuse claim: `packages/cli/src` is not 0-reuse; 39 production files import shared through relative paths / `@zterm/shared` (40 distinct specifiers), while core connection/session/routing logic still has duplicate owners.
 - Verification: Mac 79 files / 480 tests pass; shared 110 files / 744 tests pass; Android MinimalIcon test passes; Mac/Android `tsc --noEmit` pass.
+
+## Wave T1 — Delete TS shadow policy/table manifests
+
+- Removed TS-side shadow table data whose runtime evaluation is already owned by Rust/WASM: `ClipboardHubFilterPolicy`, `ClipboardIdempotentSyncPolicy`, `FileHubBestRoutePolicy`, `FileHubStorageSelectionPolicy`, `AppUpdateDeliveryPolicy`, `AppUpdateDownloadCompletionPolicy`, `AppUpdateOta` (compatibility transitions/enabled ops), `StreamIntentRecovery`, `FileTransferSession` (compatibility transitions/enabled ops), plus the 7 `@table:ui` projection manifests in `ui-projection-tables.ts`.
+- Deleted redundant `*Row`/table argument plumbing from hub chips and compatibility FSM exports; updated Android/CLI call sites and tests to use the thin WASM bindings or explicit cold-table override rows.
+- Diff: 12 files changed, +43 / -555 (net **-512 lines**); removed **13 TS `@table` shadow declarations**. Policy gate remains clean (ts=0 handwritten tokens, hidden-debt unchanged); shared 110 files / 744 tests, Android hub/Clipboard tests (8), CLI hub tests (7), Android/Mac/CLI `tsc --noEmit` pass.
