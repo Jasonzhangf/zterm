@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { projectTiledLayoutToCanvasLayout } from './atlas-view-switch-fsm';
 import { resolveRemoteTiledViewerCropRect } from './remote-window-semantics';
 import {
-  ATLAS_BANDWIDTH_STRATEGY_RULES,
-  ATLAS_STRATEGY_AXES_TABLE,
+  ATLAS_BANDWIDTH_STRATEGY_OPTIONS,
   createDefaultStageFontTierConfig,
   decomposeAtlasBandwidthStrategy,
   DEFAULT_ATLAS_BANDWIDTH_STRATEGY,
@@ -95,7 +94,7 @@ describe('remote-window stage font tier config (small 1.0x / medium 0.8x / large
 describe('atlas bandwidth strategy table', () => {
   it('defines uniform-native plus 4 orthogonal/weak-net bandwidth/fps/resolution strategies', () => {
     expect(DEFAULT_ATLAS_BANDWIDTH_STRATEGY).toBe('primary-high-fps');
-    expect(ATLAS_BANDWIDTH_STRATEGY_RULES.map((r) => r.strategy)).toEqual([
+    expect(ATLAS_BANDWIDTH_STRATEGY_OPTIONS.map((r) => r.strategy)).toEqual([
       'uniform-native',
       'primary-quarter',
       'primary-high-fps',
@@ -137,8 +136,7 @@ describe('atlas bandwidth strategy table', () => {
     expect(normalizeAtlasBandwidthStrategy('dynamic-scale')).toBe('extreme-dynamic-scale');
   });
 
-  it('maps orthogonal scale and fps axes cleanly via ATLAS_STRATEGY_AXES_TABLE', () => {
-    expect(ATLAS_STRATEGY_AXES_TABLE).toHaveLength(8);
+  it('maps orthogonal scale and fps axes cleanly via the WASM strategy axes table', () => {
     expect(resolveAtlasStrategyFromAxes({ secondaryQuarterScale: false, secondaryLowFps: false, dynamicWeakNetScale: false })).toBe('uniform-native');
     expect(resolveAtlasStrategyFromAxes({ secondaryQuarterScale: true, secondaryLowFps: false, dynamicWeakNetScale: false })).toBe('primary-quarter');
     expect(resolveAtlasStrategyFromAxes({ secondaryQuarterScale: false, secondaryLowFps: true, dynamicWeakNetScale: false })).toBe('primary-high-fps');

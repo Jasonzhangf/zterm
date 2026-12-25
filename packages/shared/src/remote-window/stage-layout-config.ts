@@ -99,18 +99,9 @@ export interface AtlasStrategyAxes {
   readonly dynamicWeakNetScale: boolean;
 }
 
-export interface AtlasStrategyAxesRule extends AtlasStrategyAxes {
+export interface AtlasBandwidthStrategySpec {
   readonly strategy: AtlasBandwidthStrategy;
-}
-
-export type AtlasPackingModeWire = 'uniform-native' | 'primary-quarter';
-
-export interface AtlasBandwidthStrategyRule {
-  readonly strategy: AtlasBandwidthStrategy;
-  readonly label: string;
-  readonly shortLabel: string;
-  readonly description: string;
-  readonly packingMode: AtlasPackingModeWire;
+  readonly packingMode: 'uniform-native' | 'primary-quarter';
   readonly primarySecondaryScaling: boolean;
   readonly secondaryFpsThrottle: boolean;
   readonly secondaryFpsDivisor: number;
@@ -118,113 +109,47 @@ export interface AtlasBandwidthStrategyRule {
   readonly minDynamicScalePct: number;
 }
 
+export interface AtlasBandwidthStrategyOption {
+  readonly strategy: AtlasBandwidthStrategy;
+  readonly label: string;
+  readonly description: string;
+}
+
 export const DEFAULT_ATLAS_BANDWIDTH_STRATEGY: AtlasBandwidthStrategy = 'primary-high-fps';
 
-// @table:decisions id=stage_layout_config.atlas_bandwidth_strategy_rules object=AtlasBandwidthStrategyPolicy module=stage_layout_config
-export const ATLAS_BANDWIDTH_STRATEGY_RULES: readonly AtlasBandwidthStrategyRule[] = Object.freeze([
+/** UI-only presentation options; strategy semantics are owned by `zterm-network::atlas_bandwidth_policy`. */
+export const ATLAS_BANDWIDTH_STRATEGY_OPTIONS: readonly AtlasBandwidthStrategyOption[] = Object.freeze([
   {
     strategy: 'uniform-native',
     label: '均匀原画矩形',
-    shortLabel: '均匀原画',
     description: '所有窗口保持原始大小比例并排成矩形，帧率与分辨率一致',
-    packingMode: 'uniform-native',
-    primarySecondaryScaling: false,
-    secondaryFpsThrottle: false,
-    secondaryFpsDivisor: 1,
-    allowDynamicResolutionScale: false,
-    minDynamicScalePct: 100,
   },
   {
     strategy: 'primary-quarter',
     label: '一大四小省带宽',
-    shortLabel: '一大四小',
     description: '主窗口高清原画，从窗口缩为 1/4 面积节省带宽',
-    packingMode: 'primary-quarter',
-    primarySecondaryScaling: true,
-    secondaryFpsThrottle: false,
-    secondaryFpsDivisor: 1,
-    allowDynamicResolutionScale: false,
-    minDynamicScalePct: 100,
   },
   {
     strategy: 'primary-high-fps',
     label: '主高帧 · 从降帧',
-    shortLabel: '主高从低帧',
     description: '所有窗口保持原画矩形，主窗口高帧率，从窗口降帧率',
-    packingMode: 'uniform-native',
-    primarySecondaryScaling: false,
-    secondaryFpsThrottle: true,
-    secondaryFpsDivisor: 3,
-    allowDynamicResolutionScale: false,
-    minDynamicScalePct: 100,
   },
   {
     strategy: 'primary-quarter-low-fps',
     label: '一大四小 · 从降帧',
-    shortLabel: '缩放+降帧',
     description: '主窗口高清原画，辅助流缩为 1/4 面积并降低帧率节省带宽',
-    packingMode: 'primary-quarter',
-    primarySecondaryScaling: true,
-    secondaryFpsThrottle: true,
-    secondaryFpsDivisor: 3,
-    allowDynamicResolutionScale: false,
-    minDynamicScalePct: 100,
   },
   {
     strategy: 'extreme-dynamic-scale',
     label: '极弱网动态降分',
-    shortLabel: '动态降分',
     description: '极弱带宽下组合主缩从、从窗降帧，并允许动态梯度降分辨率',
-    packingMode: 'primary-quarter',
-    primarySecondaryScaling: true,
-    secondaryFpsThrottle: true,
-    secondaryFpsDivisor: 4,
-    allowDynamicResolutionScale: true,
-    minDynamicScalePct: 50,
   },
 ]);
 
-// @table:decisions id=stage_layout_config.atlas_strategy_axes_table object=AtlasBandwidthStrategyPolicy module=stage_layout_config
-export const ATLAS_STRATEGY_AXES_TABLE: readonly AtlasStrategyAxesRule[] = Object.freeze([
-  { secondaryQuarterScale: false, secondaryLowFps: false, dynamicWeakNetScale: false, strategy: 'uniform-native' },
-  { secondaryQuarterScale: true, secondaryLowFps: false, dynamicWeakNetScale: false, strategy: 'primary-quarter' },
-  { secondaryQuarterScale: false, secondaryLowFps: true, dynamicWeakNetScale: false, strategy: 'primary-high-fps' },
-  { secondaryQuarterScale: true, secondaryLowFps: true, dynamicWeakNetScale: false, strategy: 'primary-quarter-low-fps' },
-  { secondaryQuarterScale: false, secondaryLowFps: false, dynamicWeakNetScale: true, strategy: 'extreme-dynamic-scale' },
-  { secondaryQuarterScale: true, secondaryLowFps: false, dynamicWeakNetScale: true, strategy: 'extreme-dynamic-scale' },
-  { secondaryQuarterScale: false, secondaryLowFps: true, dynamicWeakNetScale: true, strategy: 'extreme-dynamic-scale' },
-  { secondaryQuarterScale: true, secondaryLowFps: true, dynamicWeakNetScale: true, strategy: 'extreme-dynamic-scale' },
-]);
-
-const ATLAS_BANDWIDTH_STRATEGY_ALIAS_MAP: Readonly<Record<string, AtlasBandwidthStrategy>> = Object.freeze({
-  'uniform-native': 'uniform-native',
-  uniform_native: 'uniform-native',
-  uniform: 'uniform-native',
-  'primary-quarter': 'primary-quarter',
-  primary_quarter: 'primary-quarter',
-  'primary-plus-quarter': 'primary-quarter',
-  primary_plus_quarter: 'primary-quarter',
-  'primary-high-fps': 'primary-high-fps',
-  primary_high_fps: 'primary-high-fps',
-  'high-primary-fps': 'primary-high-fps',
-  'primary-quarter-low-fps': 'primary-quarter-low-fps',
-  primary_quarter_low_fps: 'primary-quarter-low-fps',
-  'quarter-low-fps': 'primary-quarter-low-fps',
-  'extreme-dynamic-scale': 'extreme-dynamic-scale',
-  extreme_dynamic_scale: 'extreme-dynamic-scale',
-  'dynamic-scale': 'extreme-dynamic-scale',
-});
-
-const ATLAS_STRATEGY_TABLES = {
-  rules: ATLAS_BANDWIDTH_STRATEGY_RULES,
-  axes: ATLAS_STRATEGY_AXES_TABLE,
-  aliases: ATLAS_BANDWIDTH_STRATEGY_ALIAS_MAP,
-} as const;
-
 export function resolveAtlasStrategyFromAxes(axes: AtlasStrategyAxes): AtlasBandwidthStrategy {
-  return evalNetworkWasm<{ table: typeof ATLAS_STRATEGY_TABLES; input: AtlasStrategyAxes }, { strategy: AtlasBandwidthStrategy }>(
+  return evalNetworkWasm<{ input: AtlasStrategyAxes }, { strategy: AtlasBandwidthStrategy }>(
     'shared_remote_window_atlas_from_axes',
-    { table: ATLAS_STRATEGY_TABLES, input: axes },
+    { input: axes },
   ).strategy;
 }
 
@@ -232,9 +157,9 @@ export function decomposeAtlasBandwidthStrategy(
   strategy: AtlasBandwidthStrategy | string | null | undefined,
   fallbackScalingBool?: boolean,
 ): AtlasStrategyAxes {
-  return evalNetworkWasm<{ table: typeof ATLAS_STRATEGY_TABLES; input: { strategy: AtlasBandwidthStrategy | string | null | undefined; fallbackScalingBool?: boolean } }, AtlasStrategyAxes>(
+  return evalNetworkWasm<{ input: { strategy: AtlasBandwidthStrategy | string | null | undefined; fallbackScalingBool?: boolean } }, AtlasStrategyAxes>(
     'shared_remote_window_atlas_decompose_strategy',
-    { table: ATLAS_STRATEGY_TABLES, input: { strategy, fallbackScalingBool } },
+    { input: { strategy, fallbackScalingBool } },
   );
 }
 
@@ -242,19 +167,19 @@ export function normalizeAtlasBandwidthStrategy(
   raw: unknown,
   fallbackScalingBool?: boolean,
 ): AtlasBandwidthStrategy {
-  return evalNetworkWasm<{ table: typeof ATLAS_STRATEGY_TABLES; input: { strategy: unknown; fallbackScalingBool?: boolean } }, { strategy: AtlasBandwidthStrategy }>(
+  return evalNetworkWasm<{ input: { strategy: unknown; fallbackScalingBool?: boolean } }, { strategy: AtlasBandwidthStrategy }>(
     'shared_remote_window_atlas_normalize_strategy',
-    { table: ATLAS_STRATEGY_TABLES, input: { strategy: raw, fallbackScalingBool } },
+    { input: { strategy: raw, fallbackScalingBool } },
   ).strategy;
 }
 
 export function resolveAtlasBandwidthStrategySpec(
   strategy: AtlasBandwidthStrategy | string | null | undefined,
   fallbackScalingBool?: boolean,
-): AtlasBandwidthStrategyRule {
-  return evalNetworkWasm<{ table: typeof ATLAS_STRATEGY_TABLES; input: { strategy: AtlasBandwidthStrategy | string | null | undefined; fallbackScalingBool?: boolean } }, AtlasBandwidthStrategyRule>(
+): AtlasBandwidthStrategySpec {
+  return evalNetworkWasm<{ input: { strategy: AtlasBandwidthStrategy | string | null | undefined; fallbackScalingBool?: boolean } }, AtlasBandwidthStrategySpec>(
     'shared_remote_window_atlas_strategy_spec',
-    { table: ATLAS_STRATEGY_TABLES, input: { strategy, fallbackScalingBool } },
+    { input: { strategy, fallbackScalingBool } },
   );
 }
 

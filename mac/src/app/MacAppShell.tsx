@@ -143,11 +143,8 @@ import {
   RelayLayoutSyncClient,
   SYNCED_LAYOUT_DELETE_CLOUD_CHIP,
   SYNCED_LAYOUT_DOWNLOAD_CHIP,
-  SYNCED_LAYOUT_DOWNLOAD_ROWS,
   SYNCED_LAYOUT_RENAME_CLOUD_CHIP,
-  SYNCED_LAYOUT_STATUS_ROWS,
   SYNCED_LAYOUT_UPLOAD_CHIP,
-  SYNCED_LAYOUT_UPLOAD_ROWS,
   computeSyncedLayoutContentHash,
   type DesktopPresentationArrangement,
   type SyncedWindowGroup,
@@ -1620,8 +1617,6 @@ try {
       const outcome = await SYNCED_LAYOUT_UPLOAD_CHIP.run(
         {
           client,
-          statusRows: SYNCED_LAYOUT_STATUS_ROWS,
-          uploadRows: SYNCED_LAYOUT_UPLOAD_ROWS,
           deviceId: 'mac-desktop',
         },
         { draft, binding: profile.syncBinding, forceOverwrite },
@@ -1660,7 +1655,7 @@ setPendingLayoutConflict(null);
 try {
       let existingLocal: MacLayoutProfile | undefined;
       const outcome = await SYNCED_LAYOUT_DOWNLOAD_CHIP.run(
-        { client, downloadRows: SYNCED_LAYOUT_DOWNLOAD_ROWS },
+        { client },
         {
           cloudId,
           forceOverwrite,

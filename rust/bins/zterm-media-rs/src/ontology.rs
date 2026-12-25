@@ -108,7 +108,7 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("SyncedLayoutDownloadPolicy", "action", "zterm_network::workspace_synced_layout::SYNCED_LAYOUT_DOWNLOAD_RULES", "/api/status#workspaceLayout", "zterm_network", false),
     ObjectRule::new("AdaptiveStageLayoutPolicy", "width_class", "zterm_network::workspace_synced_layout::ADAPTIVE_STAGE_LAYOUT_RULES", "/api/status#workspaceLayout", "zterm_network", false),
     ObjectRule::new("AtlasGeometryPolicy", "member_count", "zterm_media_rs::workspace_atlas_chips::ATLAS_UNIFORM_GRID_RULES", "/api/status#desktopStage", "workspace_atlas_chips", false),
-    ObjectRule::new("AtlasBandwidthStrategyPolicy", "strategy", "zterm_media_rs::workspace_atlas::ATLAS_BANDWIDTH_STRATEGY_RULES", "/api/status#desktopStage", "workspace_atlas", false),
+    ObjectRule::new("AtlasBandwidthStrategyPolicy", "strategy", "zterm_network::atlas_bandwidth_policy::ATLAS_BANDWIDTH_STRATEGY_RULES", "/api/status#desktopStage", "zterm_network", false),
     ObjectRule::new("TerminalAvailableEndSourceRule", "id", "zterm_terminal::terminal_planner::AVAILABLE_END_SOURCE_RULES", "/api/status#terminalBuffer", "zterm_terminal", false),
     ObjectRule::new("TerminalAuthoritativeEndSourceRule", "id", "zterm_terminal::terminal_planner::AUTHORITATIVE_END_SOURCE_RULES", "/api/status#terminalBuffer", "zterm_terminal", false),
     ObjectRule::new("ForegroundResumeRule", "out", "zterm_terminal::terminal_planner::FOREGROUND_RESUME_RULES", "/api/status#terminalBuffer", "zterm_terminal", false),

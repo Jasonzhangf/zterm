@@ -3,11 +3,14 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
-use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::atlas_bandwidth_policy::{
+    atlas_strategy_axes_for, atlas_strategy_from_axes, normalize_atlas_bandwidth_strategy,
+    resolve_atlas_bandwidth_strategy, AtlasBandwidthStrategySpec, AtlasPackingMode,
+};
 use crate::policy_table;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -283,53 +286,56 @@ fn classify_stage_side_gutter(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteW
 fn decide_stage_side_gutter(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f) }
 
 // --- atlas bandwidth strategy ---
-fn normalize_strategy(table: &Value, raw: &Value, fallback_scaling: Option<bool>) -> String {
-    let candidate = raw.as_str().map(|s| s.trim().to_lowercase());
-    let aliases = table.get("aliases").cloned().unwrap_or(json!({}));
-    let matched = candidate.and_then(|c| aliases.get(&c).and_then(Value::as_str).map(str::to_string));
-    mux::mux_opt_lazy(matched, |value| value, || {
-        fallback_scaling.map_or("primary-high-fps".to_string(), |b| sel(b, "primary-quarter", "primary-high-fps").to_string())
+fn atlas_spec_json(spec: AtlasBandwidthStrategySpec) -> Value {
+    json!({
+        "strategy": spec.strategy.as_str(),
+        "packingMode": spec.packing_mode.as_wire(),
+        "primarySecondaryScaling": spec.packing_mode == AtlasPackingMode::PrimaryPlusQuarter,
+        "secondaryFpsThrottle": spec.secondary_fps_throttle,
+        "secondaryFpsDivisor": spec.secondary_fps_divisor,
+        "allowDynamicResolutionScale": spec.allow_dynamic_resolution_scale,
+        "minDynamicScalePct": spec.min_dynamic_scale_pct,
     })
 }
-fn strategy_spec(table: &Value, strategy: &Value, fallback_scaling: Option<bool>) -> Value {
-    let normalized = normalize_strategy(table, strategy, fallback_scaling);
-    let rules = table.get("rules").cloned().unwrap_or(json!([]));
-    let rs = rows(&rules);
-    rs.iter().find(|row| js(row, "strategy") == normalized).cloned()
-        .unwrap_or(rs.first().cloned().unwrap_or(json!({"strategy": "primary-high-fps"})))
+fn classify_atlas_axes_facts(r: &SharedRemoteWindowValueRequest) -> [bool; 3] {
+    [
+        jb(&r.input, "secondaryQuarterScale"),
+        jb(&r.input, "secondaryLowFps"),
+        jb(&r.input, "dynamicWeakNetScale"),
+    ]
 }
 fn classify_atlas_normalize(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    Ok(json!({"strategy": normalize_strategy(&r.table, &r.input["strategy"], r.input.get("fallbackScalingBool").and_then(Value::as_bool))}))
+    let raw = r.input.get("strategy").and_then(Value::as_str);
+    let fallback = r.input.get("fallbackScalingBool").and_then(Value::as_bool);
+    Ok(json!({"strategy": normalize_atlas_bandwidth_strategy(raw, fallback).as_str()}))
 }
 fn decide_atlas_normalize(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"strategy": f["strategy"]})) }
 
 fn classify_atlas_spec(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let spec = strategy_spec(&r.table, &r.input["strategy"], r.input.get("fallbackScalingBool").and_then(Value::as_bool));
-    Ok(json!({"spec": spec}))
+    let raw = r.input.get("strategy").and_then(Value::as_str);
+    let fallback = r.input.get("fallbackScalingBool").and_then(Value::as_bool);
+    let normalized = normalize_atlas_bandwidth_strategy(raw, fallback);
+    Ok(atlas_spec_json(resolve_atlas_bandwidth_strategy(normalized)))
 }
-fn decide_atlas_spec(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f["spec"].clone()) }
+fn decide_atlas_spec(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f) }
 
 fn classify_atlas_decompose(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let spec = strategy_spec(&r.table, &r.input["strategy"], r.input.get("fallbackScalingBool").and_then(Value::as_bool));
+    let raw = r.input.get("strategy").and_then(Value::as_str);
+    let fallback = r.input.get("fallbackScalingBool").and_then(Value::as_bool);
+    let normalized = normalize_atlas_bandwidth_strategy(raw, fallback);
+    let [secondary_quarter_scale, secondary_low_fps, dynamic_weak_net_scale] =
+        atlas_strategy_axes_for(normalized);
     Ok(json!({
-        "secondaryQuarterScale": jb(&spec, "primarySecondaryScaling"),
-        "secondaryLowFps": jb(&spec, "secondaryFpsThrottle"),
-        "dynamicWeakNetScale": jb(&spec, "allowDynamicResolutionScale"),
+        "secondaryQuarterScale": secondary_quarter_scale,
+        "secondaryLowFps": secondary_low_fps,
+        "dynamicWeakNetScale": dynamic_weak_net_scale,
     }))
 }
 fn decide_atlas_decompose(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f) }
 
 fn classify_atlas_from_axes(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let axes = json!({
-        "secondaryQuarterScale": jb(&i, "secondaryQuarterScale"),
-        "secondaryLowFps": jb(&i, "secondaryLowFps"),
-        "dynamicWeakNetScale": jb(&i, "dynamicWeakNetScale"),
-    });
-    let rs = r.table.get("axes").and_then(Value::as_array).cloned().unwrap_or_default();
-    let row = rs.iter().find(|row| row_matches(row, &axes));
-    let strategy = row.map_or("uniform-native".to_string(), |r| js(r, "strategy"));
-    Ok(json!({"strategy": strategy}))
+    let strategy = atlas_strategy_from_axes(classify_atlas_axes_facts(&r));
+    Ok(json!({"strategy": strategy.as_str()}))
 }
 fn decide_atlas_from_axes(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"strategy": f["strategy"]})) }
 
