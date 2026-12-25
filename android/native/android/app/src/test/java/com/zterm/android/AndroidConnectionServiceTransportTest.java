@@ -20,9 +20,21 @@ import android.os.Looper;
 import okhttp3.WebSocket;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 public final class AndroidConnectionServiceTransportTest {
+    @Before
+    public void resetBeforeEachTest() {
+        AndroidConnectionService.resetForTests();
+    }
+
+    @After
+    public void resetAfterEachTest() {
+        AndroidConnectionService.resetForTests();
+    }
+
     private static final java.util.function.BiConsumer<Runnable, Long> IMMEDIATE_SCHEDULER =
         (runnable, delayMillis) -> runnable.run();
 
@@ -82,12 +94,17 @@ public final class AndroidConnectionServiceTransportTest {
         return method;
     }
 
-    private static void configureReadyTransport(AndroidConnectionService service, Object runtime)
+    private static void configureTransportGeneration(AndroidConnectionService service, Object runtime)
             throws Exception {
-        setField(runtime, "stateMachine", readyStateMachine());
         setField(runtime, "generation", "gen-1");
         setField(runtime, "transportNetworkGeneration", 0L);
         setField(service, "networkGeneration", 0L);
+    }
+
+    private static void configureReadyTransport(AndroidConnectionService service, Object runtime)
+            throws Exception {
+        setField(runtime, "stateMachine", readyStateMachine());
+        configureTransportGeneration(service, runtime);
     }
 
     private static final class ExactIdentityHarness {
@@ -115,9 +132,7 @@ public final class AndroidConnectionServiceTransportTest {
             AndroidConnectionServiceTarget target = target(targetKey);
             runtime = newRuntime(service, target);
             setField(runtime, "stateMachine", readyStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             listener = new okhttp3.WebSocketListener() {
                 @Override
                 public void onMessage(WebSocket webSocket, String text) {
@@ -170,9 +185,7 @@ public final class AndroidConnectionServiceTransportTest {
 
         List<String> sent = new ArrayList<>();
         setField(runtime, "socket", fakeSocket(sent, true));
-        setField(runtime, "generation", "gen-1");
-        setField(runtime, "transportNetworkGeneration", 0L);
-        setField(service, "networkGeneration", 0L);
+        configureTransportGeneration(service, runtime);
         setField(runtime, "stateMachine", readyStateMachine());
         setDesiredChannel(runtime, "channel-a", "shell");
         setDesiredChannelOpened(runtime, "channel-a", true);
@@ -190,10 +203,9 @@ public final class AndroidConnectionServiceTransportTest {
 
     @Test
     public void targetMessageRejectsWhenTransportIsUnavailableInsteadOfQueueing() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             Object runtime = newRuntime(service);
@@ -207,8 +219,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertTrue(events.stream().anyMatch(event ->
                 event.kind == AndroidConnectionServiceEventEnvelope.Kind.COMMAND_REJECTED
                     && "frame-dropped-transport-pending".equals(event.errorCode)));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -222,9 +232,7 @@ public final class AndroidConnectionServiceTransportTest {
         setDesiredChannel(runtime, "channel-a", "shell");
 
         setField(runtime, "socket", fakeSocket(new ArrayList<>(), true));
-        setField(runtime, "generation", "gen-1");
-        setField(runtime, "transportNetworkGeneration", 0L);
-        setField(service, "networkGeneration", 0L);
+        configureTransportGeneration(service, runtime);
 
         sendChannelMessage.invoke(runtime, "channel-a", new JSONObject().put("text", "hello"));
 
@@ -233,10 +241,9 @@ public final class AndroidConnectionServiceTransportTest {
 
     @Test
     public void channelOpenedPublishesExactlyOneTypedProjection() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             Object runtime = newRuntime(service);
@@ -255,25 +262,20 @@ public final class AndroidConnectionServiceTransportTest {
                 event.kind == AndroidConnectionServiceEventEnvelope.Kind.CHANNEL_OPENED).count());
             assertEquals(0, events.stream().filter(event ->
                 event.kind == AndroidConnectionServiceEventEnvelope.Kind.SERVER_FRAME).count());
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void channelOpenReplacesStaleChannelForSameRemoteSession() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             Object runtime = newRuntime(service);
             AndroidConnectionStateMachine stateMachine = readyStateMachine();
             setField(runtime, "stateMachine", stateMachine);
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             List<String> sent = new ArrayList<>();
             setField(runtime, "socket", fakeSocket(sent, true));
             Method sendChannelOpen = declaredMethod(runtime, 
@@ -295,17 +297,14 @@ public final class AndroidConnectionServiceTransportTest {
             Map<?, ?> desiredChannels = (Map<?, ?>) desiredChannelsField.get(runtime);
             assertTrue(!desiredChannels.containsKey("channel-old"));
             assertTrue(desiredChannels.containsKey("channel-new"));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void repeatedOpenReusesAlreadyOpenedChannelWithoutDuplicateWireOpen() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             Object runtime = newRuntime(service);
@@ -324,8 +323,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals(1, sent.size());
             assertEquals(1, events.stream().filter(event ->
                 event.kind == AndroidConnectionServiceEventEnvelope.Kind.CHANNEL_OPENED).count());
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -374,7 +371,6 @@ public final class AndroidConnectionServiceTransportTest {
 
     @Test
     public void crossBackendSameSessionNameChannelsArePreserved() throws Exception {
-        AndroidConnectionService.resetForTests();
         AndroidConnectionService service = new AndroidConnectionService();
         Object runtime = newRuntime(service);
         configureReadyTransport(service, runtime);
@@ -403,7 +399,7 @@ public final class AndroidConnectionServiceTransportTest {
         AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             Object runtime = newRuntime(service);
@@ -425,8 +421,6 @@ public final class AndroidConnectionServiceTransportTest {
 
             assertEquals(0, events.stream().filter(event ->
                 event.kind == AndroidConnectionServiceEventEnvelope.Kind.CHANNEL_OPENED).count());
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -436,7 +430,7 @@ public final class AndroidConnectionServiceTransportTest {
         AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             Object runtime = newRuntime(service);
@@ -495,24 +489,19 @@ public final class AndroidConnectionServiceTransportTest {
                     return false;
                 }
             }));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void channelMessageRejectsWhenChannelIsNotDesiredOrOpen() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             Object runtime = newRuntime(service);
             setField(runtime, "socket", fakeSocket(new ArrayList<>(), true));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(runtime, "stateMachine", readyStateMachine());
             Method sendChannelMessage = declaredMethod(runtime, 
                 "sendChannelMessage", String.class, JSONObject.class);
@@ -524,8 +513,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertTrue(events.stream().anyMatch(event ->
                 event.kind == AndroidConnectionServiceEventEnvelope.Kind.COMMAND_REJECTED
                     && "frame-dropped-channel-not-open".equals(event.errorCode)));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -655,7 +642,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void directTierFailureAdvancesToNextDeclaredTierInsteadOfRacing()
         throws Exception {
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-tier-order")
@@ -668,9 +655,7 @@ public final class AndroidConnectionServiceTransportTest {
                 .build();
             Object runtime = newRuntime(service, target);
             setField(runtime, "stateMachine", connectingStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
 
             List<String> openedUrls = new ArrayList<>();
@@ -688,8 +673,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertTrue(openedUrls.toString().contains("203.0.113.10"));
             assertEquals("tailscale uses 3000ms probe timeout",
                 3_000L, AndroidConnectionService.TAILSCALE_CANDIDATE_TIMEOUT_MS);
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -697,7 +680,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void relayFailureDoesNotRestartRelayWithinTheSameAttempt()
         throws Exception {
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-relay-retry")
@@ -712,9 +695,7 @@ public final class AndroidConnectionServiceTransportTest {
                 .build();
             Object runtime = newRuntime(service, target);
             setField(runtime, "stateMachine", connectingStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             setField(service, "httpClient", newWebSocketFactory(request ->
                 fakeSocket(new ArrayList<>(), true)));
@@ -740,8 +721,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals("relay retry must fail closed instead of restarting relay",
                 AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT,
                 stateMachine.readSnapshot().state);
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -749,7 +728,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void manualRtcDirectNeverFallsBackToRelay()
         throws Exception {
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-manual-no-relay")
@@ -767,9 +746,7 @@ public final class AndroidConnectionServiceTransportTest {
                 AndroidConnectionServiceRoutePolicy.manual(
                     AndroidConnectionServiceRoutePolicy.Path.RTC_DIRECT));
             setField(runtime, "stateMachine", connectingStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             setField(service, "httpClient", newWebSocketFactory(request ->
                 fakeSocket(new ArrayList<>(), true)));
@@ -789,8 +766,6 @@ public final class AndroidConnectionServiceTransportTest {
                 (AndroidConnectionStateMachine) field(runtime, "stateMachine");
             assertEquals(AndroidConnectionServiceSnapshot.State.CONNECTING,
                 stateMachine.readSnapshot().state);
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -798,7 +773,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void committedRoutePhysicalFailureTriggersTransportFailure()
         throws Exception {
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-committed-failure")
@@ -807,9 +782,7 @@ public final class AndroidConnectionServiceTransportTest {
                 .build();
             Object runtime = newRuntime(service, target);
             setField(runtime, "stateMachine", connectingStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
 
             List<String> sent = new ArrayList<>();
@@ -841,8 +814,6 @@ public final class AndroidConnectionServiceTransportTest {
                 AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT,
                 stateMachine.readSnapshot().state);
             assertEquals(null, field(runtime, "generation"));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -915,7 +886,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void autoCandidatesSkipUnvalidatedWebRtcAndRetryIsVisibleThroughDiagnostics()
         throws Exception {
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-auto-webrtc-skipped")
@@ -936,9 +907,7 @@ public final class AndroidConnectionServiceTransportTest {
                 .build();
             Object runtime = newRuntime(service, target);
             setField(runtime, "stateMachine", connectingStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
 
             assertEquals(
@@ -978,8 +947,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals(true, selected.has("startedAt"));
             assertEquals(true, selected.has("endedAt"));
             assertEquals(true, selected.has("elapsedMs"));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -1116,7 +1083,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void malformedRtcSignalUrlOpenDoesNotLeakToWorkerHandler()
         throws Exception {
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-rtc-malformed-signal")
@@ -1131,15 +1098,11 @@ public final class AndroidConnectionServiceTransportTest {
                     AndroidConnectionServiceRoutePolicy.Path.RTC_DIRECT));
             setField(runtime, "stateMachine",
                 connectingStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
 
         Method openCandidate = declaredMethod(runtime, "openCandidate");
             openCandidate.invoke(runtime);
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -1147,7 +1110,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void publicDirectCandidateTimeoutAdvancesToRtcRelayAfterDirectTierFails()
         throws Exception {
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-rtc-timeout")
@@ -1167,9 +1130,7 @@ public final class AndroidConnectionServiceTransportTest {
             Object runtime = newRuntime(service, target);
             setField(runtime, "stateMachine",
                 connectingStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
 
             List<String> openedUrls = new ArrayList<>();
@@ -1215,8 +1176,6 @@ public final class AndroidConnectionServiceTransportTest {
             }
             assertNotNull("relay fallback must register an rtc-relay candidate diagnostic",
                 relayDiagnostic);
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -1224,7 +1183,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void autoRouteAdvancesToNextCandidateWithinOneAttemptAfterFailure()
         throws Exception {
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-fallback")
@@ -1237,9 +1196,7 @@ public final class AndroidConnectionServiceTransportTest {
             Object runtime = newRuntime(service, target);
             setField(runtime, "stateMachine",
                 connectingStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
 
             // The first candidate fails synchronously as soon as it is opened.
@@ -1271,8 +1228,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals("fallback stays inside the same attempt",
                 AndroidConnectionServiceSnapshot.State.CONNECTING,
                 stateMachine.readSnapshot().state);
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -1280,7 +1235,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void invalidWebSocketUrlSkipsCandidateWithoutRecursiveTransportFailure()
         throws Exception {
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-invalid-url")
@@ -1303,8 +1258,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals("candidate construction must be side-effect-free",
                 AndroidConnectionServiceSnapshot.State.CONNECTING,
                 stateMachine.readSnapshot().state);
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -1312,7 +1265,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void connectingWithNoUsableCandidateEntersControlledBackoff()
         throws Exception {
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-no-candidates")
@@ -1322,9 +1275,7 @@ public final class AndroidConnectionServiceTransportTest {
             Object runtime = newRuntime(service, target);
             setField(runtime, "stateMachine",
                 connectingStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
 
             Method openCandidate = declaredMethod(runtime, "openCandidate");
@@ -1338,8 +1289,6 @@ public final class AndroidConnectionServiceTransportTest {
                 stateMachine.readSnapshot().state);
             assertEquals("no usable route candidate",
                 stateMachine.readSnapshot().error.message);
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -1347,7 +1296,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void muxReadySchedulesHeartbeatAndNextAttemptResetsMuxReadyGuard()
         throws Exception {
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-heartbeat-reset")
@@ -1356,9 +1305,7 @@ public final class AndroidConnectionServiceTransportTest {
                 .build();
             Object runtime = newRuntime(service, target);
             setField(runtime, "stateMachine", connectingStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
 
             List<String> sent = new ArrayList<>();
@@ -1392,15 +1339,12 @@ public final class AndroidConnectionServiceTransportTest {
             startAttempt.invoke(runtime);
             assertEquals("a new attempt must clear the prior mux-ready candidate guard",
                 null, field(runtime, "activeMuxReadyCandidate"));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void rtcOpenDoesNotCommitUntilAuthenticatedMuxReady() throws Exception {
-        AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-rtc-ready")
@@ -1418,9 +1362,7 @@ public final class AndroidConnectionServiceTransportTest {
                 AndroidConnectionServiceRoutePolicy.manual(
                     AndroidConnectionServiceRoutePolicy.Path.RTC_RELAY));
             setField(runtime, "stateMachine", connectingStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
 
             Object diagnostic = candidateDiagnostic(runtime, "rtc-relay");
@@ -1449,8 +1391,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals(null, field(runtime, "activeRtcCandidate"));
             assertEquals(AndroidConnectionServiceSnapshot.State.MUX_READY,
                 stateMachine.readSnapshot().state);
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -1735,10 +1675,9 @@ public final class AndroidConnectionServiceTransportTest {
 
     @Test
     public void singleSendFailureDoesNotTearDownConnection() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             Object runtime = newRuntime(service);
@@ -1760,19 +1699,16 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals("retry succeeded without teardown", 2, sent.size());
             assertTrue("no transport failure event for single retryable failure",
                 events.stream().noneMatch(e -> e.kind == AndroidConnectionServiceEventEnvelope.Kind.PHYSICAL_ERROR));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void transientSendFailureSchedulesOneDelayedRetry() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<Runnable> scheduled = new ArrayList<>();
         List<Long> scheduledDelays = new ArrayList<>();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "sendRetryScheduler", (java.util.function.BiConsumer<Runnable, Long>) (runnable, delayMillis) -> {
                 scheduled.add(runnable);
@@ -1800,18 +1736,15 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals(2, sent.size());
             assertTrue(events.stream().noneMatch(event ->
                 event.kind == AndroidConnectionServiceEventEnvelope.Kind.PHYSICAL_ERROR));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void delayedRetryDoesNotSendOnRetiredGeneration() throws Exception {
-        AndroidConnectionService.resetForTests();
         AtomicReference<Runnable> scheduledRetry = new AtomicReference<>();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "sendRetryScheduler",
                 (java.util.function.BiConsumer<Runnable, Long>) (runnable, delayMillis) ->
@@ -1832,16 +1765,13 @@ public final class AndroidConnectionServiceTransportTest {
             scheduledRetry.get().run();
 
             assertEquals(1, sent.size());
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void delayedRetryDoesNotSendAfterWebSocketReplaced() throws Exception {
-        AndroidConnectionService.resetForTests();
         AtomicReference<Runnable> scheduledRetry = new AtomicReference<>();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "sendRetryScheduler",
                 (java.util.function.BiConsumer<Runnable, Long>) (runnable, delayMillis) ->
@@ -1871,8 +1801,6 @@ public final class AndroidConnectionServiceTransportTest {
                 1, oldSent.size());
             assertEquals("replacement WebSocket must not receive the stale retry",
                 0, newSent.size());
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -1885,7 +1813,7 @@ public final class AndroidConnectionServiceTransportTest {
             @Override public void onSnapshot(AndroidConnectionServiceSnapshot snapshot) { }
             @Override public void onEvent(AndroidConnectionServiceEventEnvelope event) { }
         });
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "sendRetryScheduler",
                 (java.util.function.BiConsumer<Runnable, Long>) (runnable, delayMillis) ->
@@ -1925,17 +1853,14 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals(1, new JSONObject(
                 java.util.Objects.requireNonNull(pendingFrames.get("channel-a")
                     .toArray()[1]).toString()).optInt("seq"));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void targetSendRetriesBeforeTearingDown() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             Object runtime = newRuntime(service);
@@ -1952,18 +1877,15 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals(3, sent.size());
             assertTrue(events.stream().noneMatch(event ->
                 event.kind == AndroidConnectionServiceEventEnvelope.Kind.PHYSICAL_ERROR));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void muxHelloRetriesDuringHandshakeWithoutMuxReady() throws Exception {
-        AndroidConnectionService.resetForTests();
         AtomicReference<Runnable> scheduledRetry = new AtomicReference<>();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "sendRetryScheduler",
                 (java.util.function.BiConsumer<Runnable, Long>) (runnable, delayMillis) ->
@@ -1973,9 +1895,7 @@ public final class AndroidConnectionServiceTransportTest {
             stateMachine.dispatch(AndroidConnectionServiceEvent.bindTarget(target()), 1L);
             stateMachine.dispatch(AndroidConnectionServiceEvent.transportOpening("gen-1"), 2L);
             setField(runtime, "stateMachine", stateMachine);
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             List<String> sent = new ArrayList<>();
             setField(runtime, "socket", fakeSocketWithSendResults(sent, new boolean[]{false}));
             Method sendMuxHello = declaredMethod(runtime, "sendMuxHello");
@@ -1992,18 +1912,15 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals("mux-hello", new JSONObject(sent.get(1)).optString("type"));
             assertTrue(events.stream().noneMatch(event ->
                 event.kind == AndroidConnectionServiceEventEnvelope.Kind.PHYSICAL_ERROR));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void delayedRetryConsumesPendingQueueHeadAndContinuesFifo() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         AtomicReference<Runnable> scheduledRetry = new AtomicReference<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "sendRetryScheduler",
                 (java.util.function.BiConsumer<Runnable, Long>) (runnable, delayMillis) ->
@@ -2035,17 +1952,14 @@ public final class AndroidConnectionServiceTransportTest {
             assertTrue(pendingFrames.get("channel-a") == null || pendingFrames.get("channel-a").isEmpty());
             assertEquals(0, new JSONObject(sent.get(1)).optInt("seq"));
             assertEquals(1, new JSONObject(sent.get(2)).optInt("seq"));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void crossChannelDeferredDoesNotBreakChannelFifo() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             Object runtime = newRuntime(service);
             configureReadyTransport(service, runtime);
@@ -2079,14 +1993,11 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals(1, new JSONObject(sent.get(1)).optInt("seq"));
             assertEquals("deferred", new JSONObject(sent.get(2)).optString("seq"));
             assertEquals(3, sent.size());
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void unavailableDrainDoesNotPoisonLaterFlush() throws Exception {
-        AndroidConnectionService.resetForTests();
         AndroidConnectionService service = new AndroidConnectionService();
         Object runtime = newRuntime(service);
         setField(runtime, "stateMachine", readyStateMachine());
@@ -2118,7 +2029,6 @@ public final class AndroidConnectionServiceTransportTest {
 
     @Test
     public void emptyQueueDrainDoesNotPoisonLaterFlush() throws Exception {
-        AndroidConnectionService.resetForTests();
         AndroidConnectionService service = new AndroidConnectionService();
         Object runtime = newRuntime(service);
         configureReadyTransport(service, runtime);
@@ -2147,10 +2057,9 @@ public final class AndroidConnectionServiceTransportTest {
 
     @Test
     public void drainPendingFramesUsesRetryOwnerInsteadOfImmediateTeardown() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             Object runtime = newRuntime(service);
@@ -2175,8 +2084,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertTrue(pendingFrames.get("channel-a") == null || pendingFrames.get("channel-a").isEmpty());
             assertTrue(events.stream().noneMatch(event ->
                 event.kind == AndroidConnectionServiceEventEnvelope.Kind.PHYSICAL_ERROR));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -2189,7 +2096,7 @@ public final class AndroidConnectionServiceTransportTest {
             @Override public void onSnapshot(AndroidConnectionServiceSnapshot snapshot) { }
             @Override public void onEvent(AndroidConnectionServiceEventEnvelope event) { }
         });
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "sendRetryScheduler",
                 (java.util.function.BiConsumer<Runnable, Long>) (runnable, delayMillis) ->
@@ -2234,17 +2141,14 @@ public final class AndroidConnectionServiceTransportTest {
                     return false;
                 }
             }));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void threeConsecutiveFailuresTriggerTransportFailure() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             Object runtime = newRuntime(service);
@@ -2273,17 +2177,14 @@ public final class AndroidConnectionServiceTransportTest {
             assertTrue("sub-5s teardown must not project a physical error",
                 events.stream().noneMatch(e ->
                     e.kind == AndroidConnectionServiceEventEnvelope.Kind.PHYSICAL_ERROR));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void threeThrownSendFailuresRetryBeforeTeardown() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             Object runtime = newRuntime(service);
@@ -2309,34 +2210,28 @@ public final class AndroidConnectionServiceTransportTest {
                 stateMachine.readSnapshot().state);
             assertTrue(events.stream().noneMatch(event ->
                 event.kind == AndroidConnectionServiceEventEnvelope.Kind.PHYSICAL_ERROR));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void shortPhysicalFailureDoesNotProjectToJs() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             Object runtime = newDebouncedFailureRuntime(new AndroidConnectionService());
 
             invokeTransportFailure(runtime, "websocket", "brief blip");
 
             assertTrue(events.stream().noneMatch(event ->
                 event.kind == AndroidConnectionServiceEventEnvelope.Kind.PHYSICAL_ERROR));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void sustainedPhysicalFailureProjectsExactlyOnce() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             Object runtime = newDebouncedFailureRuntime(new AndroidConnectionService());
             setField(runtime, "physicalErrorFirstAtMillis",
                 System.currentTimeMillis() - 8_000L);
@@ -2350,17 +2245,14 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals("target-a", events.stream()
                 .filter(event -> event.kind == AndroidConnectionServiceEventEnvelope.Kind.PHYSICAL_ERROR)
                 .findFirst().get().targetKey);
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void recoveryClearsPendingPhysicalFailureProjection() throws Exception {
-        AndroidConnectionService.resetForTests();
         List<AndroidConnectionServiceEventEnvelope> events = new ArrayList<>();
         registerEventCollector(events);
-        try {
+        {
             Object runtime = newDebouncedFailureRuntime(new AndroidConnectionService());
             Method recordServerActivity = declaredMethod(runtime, "recordServerActivity");
             recordServerActivity.invoke(runtime);
@@ -2369,19 +2261,16 @@ public final class AndroidConnectionServiceTransportTest {
 
             assertTrue(events.stream().noneMatch(event ->
                 event.kind == AndroidConnectionServiceEventEnvelope.Kind.PHYSICAL_ERROR));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void channelOpenAckDrainsPendingFramesForEachChannel() throws Exception {
-        AndroidConnectionService.resetForTests();
         AndroidConnectionService.registerListenerForTests(new AndroidConnectionServiceListener() {
             @Override public void onSnapshot(AndroidConnectionServiceSnapshot snapshot) { }
             @Override public void onEvent(AndroidConnectionServiceEventEnvelope event) { }
         });
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             useImmediateScheduler(service);
             Object runtime = newRuntime(service);
@@ -2429,8 +2318,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals("mux-channel-open", new JSONObject(sent.get(1)).getString("type"));
             assertEquals("mux-channel-message", new JSONObject(sent.get(2)).getString("type"));
             assertEquals("mux-channel-message", new JSONObject(sent.get(3)).getString("type"));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -2447,7 +2334,7 @@ public final class AndroidConnectionServiceTransportTest {
         // This case pins the desired behaviour and must fail until send eligibility is
         // scoped to the per-target generation.
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             setField(service, "networkGeneration", 0L);
@@ -2494,15 +2381,12 @@ public final class AndroidConnectionServiceTransportTest {
                 "healthy target B must keep channel send after an unrelated "
                     + "target's network generation change",
                 sentBBefore + 2, sentB.size());
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void generationRetirementClearsScopedCongestionDraining() throws Exception {
-        AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             Object runtime = newRuntime(service);
             setField(runtime, "stateMachine", readyStateMachine());
@@ -2523,15 +2407,12 @@ public final class AndroidConnectionServiceTransportTest {
             close.invoke(runtime, "service-close");
             assertEquals("service close must clear generation congestion state",
                 Boolean.FALSE, field(runtime, "congestionDraining"));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void webSocketMuxReadyPublishesTransportFlowObservation() throws Exception {
-        AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-ws-flow")
@@ -2540,9 +2421,7 @@ public final class AndroidConnectionServiceTransportTest {
                 .build();
             Object runtime = newRuntime(service, target);
             setField(runtime, "stateMachine", connectingStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
 
             List<String> sent = new ArrayList<>();
@@ -2570,8 +2449,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals(
                 "OKHttp WebSocket has no native bufferedAmount producer",
                 0L, snapshot.transportFlow.nativeBufferedBytes);
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -2579,7 +2456,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void rtcOpenAndMuxReadyPublishZeroByteTransportFlowWithoutBufferedAmountCallback()
         throws Exception {
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
                 .targetKey("target-rtc-flow")
@@ -2598,9 +2475,7 @@ public final class AndroidConnectionServiceTransportTest {
                     AndroidConnectionServiceRoutePolicy.Path.RTC_DIRECT));
             AndroidConnectionStateMachine stateMachine = connectingStateMachine(target);
             setField(runtime, "stateMachine", stateMachine);
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
 
             AndroidRtcTransportBackend backend = new AndroidRtcTransportBackend(
@@ -2650,8 +2525,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals(0L, afterMuxReady.transportFlow.serviceQueuedFrames);
             assertFalse(afterMuxReady.transportFlow.backpressured);
             backend.closeQuietly("test");
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -2660,7 +2533,7 @@ public final class AndroidConnectionServiceTransportTest {
         throws Exception {
         AndroidConnectionService.resetForTests();
         AtomicReference<Runnable> scheduledRetry = new AtomicReference<>();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             setField(service, "sendRetryScheduler",
@@ -2670,9 +2543,7 @@ public final class AndroidConnectionServiceTransportTest {
             Object runtime = newRuntime(service, target);
             AndroidConnectionStateMachine stateMachine = readyStateMachine(target);
             setField(runtime, "stateMachine", stateMachine);
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
 
             AndroidRtcTransportBackend backend = new AndroidRtcTransportBackend(
                 null, null, "wss://relay.example/client", new JSONArray(), "all",
@@ -2740,8 +2611,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals(0L, afterCloseB.serviceQueuedFrames);
             assertEquals(0L, afterCloseB.serviceQueuedBytes);
             backend.closeQuietly("test");
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -2749,7 +2618,7 @@ public final class AndroidConnectionServiceTransportTest {
     public void openRtcLowQueueRepeatedSendFalseBoundsRetriesPublishesSendStalledAndClearsOnRecoveryOrTeardown()
         throws Exception {
         AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             java.util.List<Runnable> scheduledRetries = new java.util.ArrayList<>();
@@ -2763,9 +2632,7 @@ public final class AndroidConnectionServiceTransportTest {
                     AndroidConnectionServiceRoutePolicy.Path.RTC_DIRECT));
             AndroidConnectionStateMachine stateMachine = readyStateMachine(target);
             setField(runtime, "stateMachine", stateMachine);
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
 
             AndroidRtcTransportBackend backend = new AndroidRtcTransportBackend(
                 null, null, "wss://relay.example/client", new JSONArray(), "all",
@@ -2918,8 +2785,6 @@ public final class AndroidConnectionServiceTransportTest {
                 -1L, ((Number) field(runtime, "sendStalledBufferedBytes")).longValue());
 
             backend.closeQuietly("test");
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
@@ -4031,16 +3896,13 @@ public final class AndroidConnectionServiceTransportTest {
 
     @Test
     public void controlLaneSendsWhileBulkIsCongested() throws Exception {
-        AndroidConnectionService.resetForTests();
-        try {
+        {
             AndroidConnectionService service = new AndroidConnectionService();
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
             AndroidConnectionServiceTarget target = target("target-control-bypass");
             Object runtime = newRuntime(service, target);
             setField(runtime, "stateMachine", readyStateMachine(target));
-            setField(runtime, "generation", "gen-1");
-            setField(runtime, "transportNetworkGeneration", 0L);
-            setField(service, "networkGeneration", 0L);
+            configureTransportGeneration(service, runtime);
 
             AndroidRtcTransportBackend backend = new AndroidRtcTransportBackend(
                 null, null, "wss://relay.example/client", new JSONArray(), "all",
@@ -4103,15 +3965,12 @@ public final class AndroidConnectionServiceTransportTest {
             assertFalse("bulk frame must not be sent by the control bypass",
                 sentLanes.contains(AndroidRtcTransportBackend.LANE_BULK));
             backend.closeQuietly("test");
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 
     @Test
     public void foregroundResumeWakesBackoffProbesSilentOpenAndReconnectsOnTimeout() throws Exception {
-        AndroidConnectionService.resetForTests();
-        try {
+        {
             // 1. BACKOFF_RECONNECT wakes immediately with reset backoffIndex and fresh generation.
             AndroidConnectionService backoffService = new AndroidConnectionService();
             setField(backoffService, "workerHandler", new Handler(Looper.getMainLooper()));
@@ -4188,8 +4047,6 @@ public final class AndroidConnectionServiceTransportTest {
             assertFalse("generation must rotate on probe timeout reconnect",
                 "gen-1".equals(field(timeoutRuntime, "generation")));
             assertEquals(Boolean.FALSE, field(timeoutRuntime, "backoffPending"));
-        } finally {
-            AndroidConnectionService.resetForTests();
         }
     }
 }

@@ -70,6 +70,13 @@ function makeOldGenerationBuffer() {
   return makeLocalBuffer({ lines: ['old-generation-a', 'old-generation-b'], startIndex: 100, endIndex: 102, revision: 2 });
 }
 
+function makeOldGenerationSession(sessionId = 'session-1') {
+  const { sessionId: id, session } = makeSessionPair(sessionId);
+  const localBuffer = makeOldGenerationBuffer();
+  session.buffer = localBuffer;
+  return { sessionId: id, session, localBuffer };
+}
+
 function makePayload(revision: number): TerminalBufferPayload {
   return {
     revision,
@@ -120,6 +127,58 @@ function applyBufferSyncTestRuntime(options: BufferSyncApplyTestOptions) {
       endIndex: payload.endIndex,
       lineCount: payload.lines.length,
     })),
+  });
+}
+
+function makeSessionPair(sessionId = 'session-1') {
+  return { sessionId, session: makeSession(sessionId) };
+}
+
+function makeRuntimeObservers() {
+  return {
+    scheduleSessionRenderCommit: vi.fn(),
+    requestSessionBufferSync: vi.fn(() => true),
+    runtimeDebug: vi.fn(),
+    sendSocketPayload: vi.fn(),
+  };
+}
+
+function makeCommittedBufferMock(onCommit?: (nextBuffer: SessionBufferState) => void) {
+  const committedBuffers: SessionBufferState[] = [];
+  const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
+    committedBuffers.push(nextBuffer);
+    onCommit?.(nextBuffer);
+    return true;
+  });
+  return { committedBuffers, commitSessionBufferUpdate };
+}
+
+function makeOpenSocketHarness() {
+  const ws = { readyState: WebSocket.OPEN } as any;
+  const sendSocketPayload = vi.fn();
+  return { ws, sendSocketPayload };
+}
+
+function bindApplyBufferSyncTestRuntime(
+  sessionId: string,
+  refs: BufferSyncApplyTestOptions['refs'],
+  readSessionBufferSnapshot: BufferSyncApplyTestOptions['readSessionBufferSnapshot'],
+  runtimeDebug: BufferSyncApplyTestOptions['runtimeDebug'],
+  commitSessionBufferUpdate: BufferSyncApplyTestOptions['commitSessionBufferUpdate'],
+  scheduleSessionRenderCommit: BufferSyncApplyTestOptions['scheduleSessionRenderCommit'],
+  requestSessionBufferSync: BufferSyncApplyTestOptions['requestSessionBufferSync'],
+  isSessionTransportActive: BufferSyncApplyTestOptions['isSessionTransportActive'] = () => true,
+) {
+  return (payload: TerminalBufferPayload) => applyBufferSyncTestRuntime({
+    sessionId,
+    payload,
+    refs,
+    readSessionBufferSnapshot,
+    runtimeDebug,
+    commitSessionBufferUpdate,
+    scheduleSessionRenderCommit,
+    isSessionTransportActive,
+    requestSessionBufferSync,
   });
 }
 
@@ -263,8 +322,7 @@ function makeHeadRuntimeRefs(options: {
 
 describe('session-context-buffer-runtime inactive gating', () => {
   it('drops inactive buffer-head before buffer/head/render apply', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const commitSessionBufferUpdate = vi.fn(() => true);
     const setHead = vi.fn(() => true);
     const runtimeDebug = vi.fn();
@@ -316,11 +374,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('drops inactive buffer-sync before local buffer/render apply', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const runtimeDebug = vi.fn();
+    const { scheduleSessionRenderCommit, runtimeDebug } = makeRuntimeObservers();
     const tailRefreshStoreRef = makeTailRefreshStoreRef({
       input: [[sessionId, { requestedAt: 1, localRevision: 1 }]],
       connect: [sessionId],
@@ -380,8 +436,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('starts a new frame-repair epoch when daemon head revision resets', () => {
-    const sessionId = 'session-revision-reset';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-revision-reset");
     session.buffer = makeLocalBuffer({ lines: ['old'], startIndex: 0, endIndex: 1, revision: 12 });
     const refs = makeHeadRuntimeRefs({
       sessions: [session],
@@ -403,8 +458,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     // Wire the head handler straight into the real request runtime so this case
     // proves the revision-reset recovery actually reaches the wire, not just that
     // a callback was invoked.
-    const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
+    const { ws, sendSocketPayload } = makeOpenSocketHarness();
     const sessionPullStateRef = { current: new Map() };
     const requestSessionBufferSync = (sid: string, requestOptions?: any) => requestSessionBufferSyncRuntime({
       sessionId: sid,
@@ -491,8 +545,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('dispatches a real recovery wire request after a daemon revision reset keeps the stale local window', () => {
-    const sessionId = 'session-revision-reset-wire';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-revision-reset-wire");
     session.buffer = makeLocalBuffer({ lines: Array.from({ length: 120 }, (_, index) => `row-${index}`), startIndex: 0, endIndex: 120, revision: 12 });
     // Review-1 counterexample: local buffer revision 12 over [0,120), renderer
     // demand [96,120), and the restarted daemon reports a lower head revision 1
@@ -504,8 +557,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       activeSessionId: sessionId,
       visibleRangeEntries: [[sessionId, { startIndex: 96, endIndex: 120, viewportRows: 24 }]],
     });
-    const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
+    const { ws, sendSocketPayload } = makeOpenSocketHarness();
     const requestSessionBufferSync = (sid: string, requestOptions?: any) => requestSessionBufferSyncRuntime({
       sessionId: sid,
       requestOptions,
@@ -557,13 +609,10 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not apply sparse buffer-sync after a revision gap and requests an authoritative tail window', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103', 'old-104'], startIndex: 100, endIndex: 105, revision: 5 });
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
 
     applyBufferSyncTestRuntime({
       sessionId,
@@ -617,12 +666,10 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('still applies consecutive sparse buffer-sync without forcing a tail refresh', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103', 'old-104'], startIndex: 100, endIndex: 105, revision: 7 });
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
+    const { scheduleSessionRenderCommit, requestSessionBufferSync } = makeRuntimeObservers();
 
     applyBufferSyncTestRuntime({
       sessionId,
@@ -657,16 +704,10 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('applies many consecutive same-window body row updates and schedules a render commit', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const localBuffer = makeLocalBuffer({ lines: Array.from({ length: 100 }, (_, offset) => `old-${String(100 + offset).padStart(3, '0')}`), startIndex: 100, endIndex: 200, revision: 20 });
-    const committedBuffers: SessionBufferState[] = [];
-    const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
-      committedBuffers.push(nextBuffer);
-      return true;
-    });
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
+    const { committedBuffers, commitSessionBufferUpdate } = makeCommittedBufferMock();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync } = makeRuntimeObservers();
 
     applyBufferSyncTestRuntime({
       sessionId,
@@ -711,13 +752,10 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('drops stale same-revision buffer-sync that would overwrite existing non-gap rows', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const localBuffer = makeLocalBuffer({ lines: ['new-100', 'new-101', 'new-102', 'new-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
 
     applyBufferSyncTestRuntime({
       sessionId,
@@ -774,8 +812,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('retains exact frame repair truth when sparse freshness rejects a passthrough payload', () => {
-    const sessionId = 'session-frame-repair-stale-passthrough';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-frame-repair-stale-passthrough");
     const retainedError = {
       error: 'non-contiguous-frame' as const,
       revision: 11,
@@ -813,8 +850,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('clears frame repair truth only after sparse-buffer commit accepts the replacement', () => {
-    const sessionId = 'session-frame-repair-commit';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-frame-repair-commit");
     const retainedError = {
       error: 'non-contiguous-frame' as const,
       revision: 2,
@@ -860,16 +896,10 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('applies same-revision overwrite when it is the requested visible refresh after reconnect', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const localBuffer = makeLocalBuffer({ lines: ['old-top-100', 'old-top-101', 'live-bottom-102', 'live-bottom-103'], startIndex: 100, endIndex: 104, revision: 10 });
-    const committedBuffers: SessionBufferState[] = [];
-    const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
-      committedBuffers.push(nextBuffer);
-      return true;
-    });
-    const scheduleSessionRenderCommit = vi.fn();
-    const runtimeDebug = vi.fn();
+    const { committedBuffers, commitSessionBufferUpdate } = makeCommittedBufferMock();
+    const { scheduleSessionRenderCommit, runtimeDebug } = makeRuntimeObservers();
     const tailRefreshStoreRef = makeTailRefreshStoreRef({
       syncRequests: [[sessionId, 'tail-refresh', {
         sentAt: 10,
@@ -925,16 +955,10 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('applies requested same-revision tail repaint when the daemon response is a larger stable superset', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const localBuffer = makeLocalBuffer({ lines: ['stable-096', 'stable-097', 'stable-098', 'stable-099', 'stale-input-100', 'stale-input-101', 'stable-tail-102', 'stable-tail-103'], startIndex: 96, endIndex: 104, revision: 10 });
-    const committedBuffers: SessionBufferState[] = [];
-    const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
-      committedBuffers.push(nextBuffer);
-      return true;
-    });
-    const scheduleSessionRenderCommit = vi.fn();
-    const runtimeDebug = vi.fn();
+    const { committedBuffers, commitSessionBufferUpdate } = makeCommittedBufferMock();
+    const { scheduleSessionRenderCommit, runtimeDebug } = makeRuntimeObservers();
     const tailRefreshStoreRef = makeTailRefreshStoreRef({
       syncRequests: [[sessionId, 'tail-refresh', {
         sentAt: 10,
@@ -984,19 +1008,13 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('requests an authoritative visible repaint when a sparse revision advance could mask stale non-gap rows', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const localBuffer = makeLocalBuffer({ lines: ['stable-100', 'stable-101', 'stale-input-102', 'stale-input-103', 'old-status-104'], startIndex: 100, endIndex: 105, revision: 10 });
     session.buffer = localBuffer;
     session.daemonHeadRevision = 11;
     session.daemonHeadEndIndex = 105;
-    const committedBuffers: SessionBufferState[] = [];
-    const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
-      committedBuffers.push(nextBuffer);
-      return true;
-    });
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
+    const { committedBuffers, commitSessionBufferUpdate } = makeCommittedBufferMock();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync } = makeRuntimeObservers();
 
     applyBufferSyncTestRuntime({
       sessionId,
@@ -1036,8 +1054,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     let now = 10_000;
     nowSpy.mockImplementation(() => now);
     try {
-      const sessionId = 'session-1';
-      const session = makeSession(sessionId);
+      const { sessionId, session } = makeSessionPair('session-1');
       let localBuffer = makeLocalBuffer({ lines: ['stable-100', 'stable-101', 'stale-input-102', 'stale-input-103', 'old-status-104'], startIndex: 100, endIndex: 105, revision: 10 });
       session.buffer = localBuffer;
       session.daemonHeadRevision = 11;
@@ -1141,8 +1158,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     let now = 10_000;
     nowSpy.mockImplementation(() => now);
     try {
-      const sessionId = 'session-1';
-      const session = makeSession(sessionId);
+      const { sessionId, session } = makeSessionPair('session-1');
       let localBuffer = makeLocalBuffer({ lines: ['stable-100', 'stable-101', 'stale-input-102', 'stale-input-103', 'old-status-104'], startIndex: 100, endIndex: 105, revision: 10 });
       session.buffer = localBuffer;
       session.daemonHeadRevision = 11;
@@ -1152,9 +1168,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
         session.buffer = nextBuffer;
         return true;
       });
-      const scheduleSessionRenderCommit = vi.fn();
-      const requestSessionBufferSync = vi.fn(() => true);
-      const runtimeDebug = vi.fn();
+      const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
       const refs = {
         stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
         sessionRevisionResetRef: { current: new Map() },
@@ -1172,23 +1186,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       };
 
-      const apply = (payload: TerminalBufferPayload) => applyBufferSyncTestRuntime({
-        sessionId,
-        payload,
-        refs,
-        readSessionBufferSnapshot: () => localBuffer,
-        summarizeBufferPayload: (item) => ({
-          revision: item.revision,
-          startIndex: item.startIndex,
-          endIndex: item.endIndex,
-          lineCount: item.lines.length,
-        }),
-        runtimeDebug,
-        commitSessionBufferUpdate,
-        scheduleSessionRenderCommit,
-        isSessionTransportActive: () => true,
-        requestSessionBufferSync,
-      });
+      const apply = bindApplyBufferSyncTestRuntime(sessionId, refs, () => localBuffer, runtimeDebug, commitSessionBufferUpdate, scheduleSessionRenderCommit, requestSessionBufferSync);
 
       const sparseStatus = (revision: number, text: string) => {
         refs.sessionHeadStoreRef.current.setLiveHead(sessionId, {
@@ -1274,8 +1272,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     let now = 10_000;
     nowSpy.mockImplementation(() => now);
     try {
-      const sessionId = 'session-1';
-      const session = makeSession(sessionId);
+      const { sessionId, session } = makeSessionPair('session-1');
       let localBuffer = makeLocalBuffer({ lines: ['stable-100', 'stable-101', 'stale-input-102', 'stale-input-103', 'old-status-104'], startIndex: 100, endIndex: 105, revision: 10 });
       session.buffer = localBuffer;
       session.daemonHeadRevision = 11;
@@ -1285,9 +1282,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
         session.buffer = nextBuffer;
         return true;
       });
-      const scheduleSessionRenderCommit = vi.fn();
-      const requestSessionBufferSync = vi.fn(() => true);
-      const runtimeDebug = vi.fn();
+      const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
       const refs = {
         stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
         sessionRevisionResetRef: { current: new Map() },
@@ -1305,23 +1300,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       };
 
-      const apply = (payload: TerminalBufferPayload) => applyBufferSyncTestRuntime({
-        sessionId,
-        payload,
-        refs,
-        readSessionBufferSnapshot: () => localBuffer,
-        summarizeBufferPayload: (item) => ({
-          revision: item.revision,
-          startIndex: item.startIndex,
-          endIndex: item.endIndex,
-          lineCount: item.lines.length,
-        }),
-        runtimeDebug,
-        commitSessionBufferUpdate,
-        scheduleSessionRenderCommit,
-        isSessionTransportActive: () => true,
-        requestSessionBufferSync,
-      });
+      const apply = bindApplyBufferSyncTestRuntime(sessionId, refs, () => localBuffer, runtimeDebug, commitSessionBufferUpdate, scheduleSessionRenderCommit, requestSessionBufferSync);
 
       const sparseStatus = (revision: number, text: string) => {
         refs.sessionHeadStoreRef.current.setLiveHead(sessionId, {
@@ -1398,17 +1377,10 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('publishes an out-of-order authoritative chunk frame atomically after complete coverage', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     let localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103'], startIndex: 100, endIndex: 104, revision: 10 });
-    const committedBuffers: SessionBufferState[] = [];
-    const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
-      localBuffer = nextBuffer;
-      committedBuffers.push(nextBuffer);
-      return true;
-    });
-    const scheduleSessionRenderCommit = vi.fn();
-    const runtimeDebug = vi.fn();
+    const { commitSessionBufferUpdate } = makeCommittedBufferMock((nextBuffer) => { localBuffer = nextBuffer; });
+    const { scheduleSessionRenderCommit, runtimeDebug } = makeRuntimeObservers();
     const refs = {
       stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
       sessionRevisionResetRef: { current: new Map() },
@@ -1425,23 +1397,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
         current: new Map([[sessionId, { startIndex: 100, endIndex: 104, viewportRows: 4 }]]),
       },
     };
-    const apply = (payload: TerminalBufferPayload) => applyBufferSyncTestRuntime({
-      sessionId,
-      payload,
-      refs,
-      readSessionBufferSnapshot: () => localBuffer,
-      summarizeBufferPayload: (item) => ({
-        revision: item.revision,
-        startIndex: item.startIndex,
-        endIndex: item.endIndex,
-        lineCount: item.lines.length,
-      }),
-      runtimeDebug,
-      commitSessionBufferUpdate,
-      scheduleSessionRenderCommit,
-      isSessionTransportActive: () => true,
-      requestSessionBufferSync: vi.fn(() => true),
-    });
+    const apply = bindApplyBufferSyncTestRuntime(sessionId, refs, () => localBuffer, runtimeDebug, commitSessionBufferUpdate, scheduleSessionRenderCommit, vi.fn(() => true));
 
     apply({
       revision: 11,
@@ -1500,16 +1456,13 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not publish an incomplete chunk frame and lets a newer complete revision supersede it', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     let localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
       localBuffer = nextBuffer;
       return true;
     });
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
     const refs = {
       stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
       sessionRevisionResetRef: { current: new Map() },
@@ -1518,23 +1471,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       bufferFrameAssemblyRef: { current: new Map<string, any>() },
       sessionVisibleRangeRef: { current: new Map() },
     };
-    const apply = (payload: TerminalBufferPayload) => applyBufferSyncTestRuntime({
-      sessionId,
-      payload,
-      refs,
-      readSessionBufferSnapshot: () => localBuffer,
-      summarizeBufferPayload: (item) => ({
-        revision: item.revision,
-        startIndex: item.startIndex,
-        endIndex: item.endIndex,
-        lineCount: item.lines.length,
-      }),
-      runtimeDebug,
-      commitSessionBufferUpdate,
-      scheduleSessionRenderCommit,
-      isSessionTransportActive: () => true,
-      requestSessionBufferSync,
-    });
+    const apply = bindApplyBufferSyncTestRuntime(sessionId, refs, () => localBuffer, runtimeDebug, commitSessionBufferUpdate, scheduleSessionRenderCommit, requestSessionBufferSync);
 
     apply({
       revision: 11,
@@ -1639,8 +1576,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('keeps a dispatched repair ledger across a later successful revision', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     let localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
       localBuffer = nextBuffer;
@@ -1665,23 +1601,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       bufferFrameAssemblyRef: { current: new Map<string, any>() },
       sessionVisibleRangeRef: { current: new Map() },
     };
-    const apply = (payload: TerminalBufferPayload) => applyBufferSyncTestRuntime({
-      sessionId,
-      payload,
-      refs,
-      readSessionBufferSnapshot: () => localBuffer,
-      summarizeBufferPayload: (item) => ({
-        revision: item.revision,
-        startIndex: item.startIndex,
-        endIndex: item.endIndex,
-        lineCount: item.lines.length,
-      }),
-      runtimeDebug,
-      commitSessionBufferUpdate,
-      scheduleSessionRenderCommit,
-      isSessionTransportActive: () => true,
-      requestSessionBufferSync,
-    });
+    const apply = bindApplyBufferSyncTestRuntime(sessionId, refs, () => localBuffer, runtimeDebug, commitSessionBufferUpdate, scheduleSessionRenderCommit, requestSessionBufferSync);
     const makeChunk = (
       generatedAt: number,
       frameChunkIndex: number,
@@ -1790,8 +1710,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('clears an undispatched older repair when a newer frame becomes pending', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const refs = makeHeadRuntimeRefs({
       sessions: [session],
@@ -1893,16 +1812,10 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('applies a same-revision repair response after a prior frame repair dispatch', () => {
-    const sessionId = 'session-same-revision-repair-response';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-same-revision-repair-response");
     const localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103'], startIndex: 100, endIndex: 104, revision: 10 });
-    const committedBuffers: SessionBufferState[] = [];
-    const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
-      committedBuffers.push(nextBuffer);
-      return true;
-    });
-    const scheduleSessionRenderCommit = vi.fn();
-    const runtimeDebug = vi.fn();
+    const { committedBuffers, commitSessionBufferUpdate } = makeCommittedBufferMock();
+    const { scheduleSessionRenderCommit, runtimeDebug } = makeRuntimeObservers();
     const tailRefreshStoreRef = makeTailRefreshStoreRef({
       syncRequests: [[sessionId, 'tail-refresh', {
         sentAt: 10,
@@ -1975,8 +1888,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('dispatches one pending exact-range frame repair when the next buffer head confirms request prerequisites', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const refs = makeHeadRuntimeRefs({
       sessions: [session],
       activeSessionId: sessionId,
@@ -2036,8 +1948,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('keeps a pending resume tail demand when an unchanged same-revision body apply reaches the current head', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const localBuffer = makeLocalBuffer({ lines: ['same-tail-100', 'same-tail-101', 'same-tail-102', 'same-tail-103'], startIndex: 100, endIndex: 104, revision: 10 });
     session.buffer = localBuffer;
     const tailRefreshStoreRef = makeTailRefreshStoreRef({ resume: [sessionId] });
@@ -2074,8 +1985,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     ['expires retained frame chunks from the head cadence and dispatches one exact-range repair', 'pending', false],
     ['expires a staged body-first frame from the head cadence without retaining it', 'pendingBodyFirstFrame', true],
   ])('%s', (_label, pendingKey, expectNoBodyFirst) => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const refs = makeHeadRuntimeRefs({
       sessions: [session],
       activeSessionId: sessionId,
@@ -2130,8 +2040,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('records the exact authoritative range when frame limits reject assembly', () => {
-    const sessionId = 'session-frame-resource-limit';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-frame-resource-limit");
     const refs = makeHeadRuntimeRefs({
       sessions: [session],
       activeSessionId: sessionId,
@@ -2170,12 +2079,10 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not let an incomplete chunk mutate an unsolicited same-revision buffer', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const localBuffer = makeLocalBuffer({ lines: ['new-100', 'new-101'], startIndex: 100, endIndex: 102, revision: 11 });
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const runtimeDebug = vi.fn();
+    const { scheduleSessionRenderCommit, runtimeDebug } = makeRuntimeObservers();
 
     applyBufferSyncTestRuntime({
       sessionId,
@@ -2230,13 +2137,8 @@ describe('session-context-buffer-runtime inactive gating', () => {
       daemonHeadRevision: 10,
       daemonHeadEndIndex: 104,
     };
-    const committedBuffers: SessionBufferState[] = [];
-    const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
-      committedBuffers.push(nextBuffer);
-      return true;
-    });
-    const scheduleSessionRenderCommit = vi.fn();
-    const runtimeDebug = vi.fn();
+    const { committedBuffers, commitSessionBufferUpdate } = makeCommittedBufferMock();
+    const { scheduleSessionRenderCommit, runtimeDebug } = makeRuntimeObservers();
     const tailRefreshStoreRef = makeTailRefreshStoreRef({
       syncRequests: [[sessionId, 'tail-refresh', {
         sentAt: 10,
@@ -2320,13 +2222,10 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('drops lower-revision buffer-sync instead of repainting older rows over newer rows', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const localBuffer = makeLocalBuffer({ lines: ['new-100', 'new-101', 'new-102', 'new-103'], startIndex: 100, endIndex: 104, revision: 12 });
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
 
     applyBufferSyncTestRuntime({
       sessionId,
@@ -2376,18 +2275,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('rebases to a new daemon mirror generation when resume receives an authoritative lower-revision tail', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
-    const localBuffer = makeOldGenerationBuffer();
-    session.buffer = localBuffer;
-    const committedBuffers: SessionBufferState[] = [];
-    const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
-      committedBuffers.push(nextBuffer);
-      return true;
-    });
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { sessionId, session, localBuffer } = makeOldGenerationSession('session-1');
+    const { committedBuffers, commitSessionBufferUpdate } = makeCommittedBufferMock();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
     const tailRefreshStoreRef = makeTailRefreshStoreRef({ resume: [sessionId] });
     const sessionRevisionResetRef = { current: new Map() };
     const bufferFrameAssemblyRef = {
@@ -2442,14 +2332,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not rebase on a dense partial lower-revision window during resume', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
-    const localBuffer = makeOldGenerationBuffer();
-    session.buffer = localBuffer;
+    const { sessionId, session, localBuffer } = makeOldGenerationSession('session-1');
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
     const tailRefreshStoreRef = makeTailRefreshStoreRef({ resume: [sessionId] });
     const bufferFrameAssemblyRef = {
       current: new Map([[sessionId, {
@@ -2495,14 +2380,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not rebase on a dense lower-revision tail missing available bounds during resume', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
-    const localBuffer = makeOldGenerationBuffer();
-    session.buffer = localBuffer;
+    const { sessionId, session, localBuffer } = makeOldGenerationSession('session-1');
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
     const bufferFrameAssemblyRef = {
       current: new Map<string, BufferFrameAssemblyResourceState>([[sessionId, {
         pending: null,
@@ -2545,18 +2425,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('replaces a retained higher-revision incomplete frame when resume receives an authoritative lower-revision tail', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
-    const localBuffer = makeOldGenerationBuffer();
-    session.buffer = localBuffer;
-    const committedBuffers: SessionBufferState[] = [];
-    const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
-      committedBuffers.push(nextBuffer);
-      return true;
-    });
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { sessionId, session, localBuffer } = makeOldGenerationSession('session-1');
+    const { committedBuffers, commitSessionBufferUpdate } = makeCommittedBufferMock();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
     const tailRefreshStoreRef = makeTailRefreshStoreRef({ resume: [sessionId] });
     const sessionRevisionResetRef = { current: new Map() };
     const bufferFrameAssemblyRef = {
@@ -2619,18 +2490,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('replaces a retained higher-revision incomplete frame when resume receives a chunked authoritative lower-revision tail', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
-    const localBuffer = makeOldGenerationBuffer();
-    session.buffer = localBuffer;
-    const committedBuffers: SessionBufferState[] = [];
-    const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
-      committedBuffers.push(nextBuffer);
-      return true;
-    });
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { sessionId, session, localBuffer } = makeOldGenerationSession('session-1');
+    const { committedBuffers, commitSessionBufferUpdate } = makeCommittedBufferMock();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
     const tailRefreshStoreRef = makeTailRefreshStoreRef({ resume: [sessionId] });
     const sessionRevisionResetRef = { current: new Map() };
     const retainedPendingFrame = {
@@ -2760,14 +2622,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
     let now = 10_000;
     nowSpy.mockImplementation(() => now);
     try {
-      const sessionId = 'session-body-first-expiry';
-      const session = makeSession(sessionId);
-      const localBuffer = makeOldGenerationBuffer();
-      session.buffer = localBuffer;
+      const { sessionId, session, localBuffer } = makeOldGenerationSession("session-body-first-expiry");
       const commitSessionBufferUpdate = vi.fn(() => true);
-      const scheduleSessionRenderCommit = vi.fn();
-      const requestSessionBufferSync = vi.fn(() => true);
-      const runtimeDebug = vi.fn();
+      const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
       const refs = {
         stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
         sessionRevisionResetRef: { current: new Map() },
@@ -2873,18 +2730,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('keeps a staged body-first frame across a lower-revision head epoch reset', () => {
-    const sessionId = 'session-body-first-head-reset';
-    const session = makeSession(sessionId);
-    const localBuffer = makeOldGenerationBuffer();
-    session.buffer = localBuffer;
-    const committedBuffers: SessionBufferState[] = [];
-    const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
-      committedBuffers.push(nextBuffer);
-      return true;
-    });
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { sessionId, session, localBuffer } = makeOldGenerationSession("session-body-first-head-reset");
+    const { committedBuffers, commitSessionBufferUpdate } = makeCommittedBufferMock();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
     const refs = makeHeadRuntimeRefs({
       sessions: [session],
       activeSessionId: sessionId,
@@ -2992,10 +2840,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('keeps staged body-first chunks across malformed, invalid-line, and resource-limit rejections', () => {
-    const sessionId = 'session-body-first-preserve';
-    const session = makeSession(sessionId);
-    const localBuffer = makeOldGenerationBuffer();
-    session.buffer = localBuffer;
+    const { sessionId, session, localBuffer } = makeOldGenerationSession("session-body-first-preserve");
     const retainedPendingFrame = {
       frameKey: '3:100:104:1234:2',
       revision: 3,
@@ -3016,9 +2861,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       },
     };
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
     const refs = {
       stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
       sessionRevisionResetRef: { current: new Map() },
@@ -3183,18 +3026,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not rebase on a complete chunked lower-revision frame with omitted available bounds', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
-    const localBuffer = makeOldGenerationBuffer();
-    session.buffer = localBuffer;
-    const committedBuffers: SessionBufferState[] = [];
-    const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
-      committedBuffers.push(nextBuffer);
-      return true;
-    });
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { sessionId, session, localBuffer } = makeOldGenerationSession('session-1');
+    const { commitSessionBufferUpdate } = makeCommittedBufferMock();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
     const retainedPendingFrame = {
       frameKey: '3:100:104:1234:2',
       revision: 3,
@@ -3290,10 +3124,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not rebase on a sparse lower-revision payload during resume', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
-    const localBuffer = makeOldGenerationBuffer();
-    session.buffer = localBuffer;
+    const { sessionId, session, localBuffer } = makeOldGenerationSession('session-1');
     const commitSessionBufferUpdate = vi.fn(() => true);
     const runtimeDebug = vi.fn();
 
@@ -3356,10 +3187,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       },
     },
   ])('does not replace a retained higher-revision frame for a malformed lower-revision $label chunk', ({ label, lineCount, frameMetadata }) => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
-    const localBuffer = makeOldGenerationBuffer();
-    session.buffer = localBuffer;
+    const { sessionId, session, localBuffer } = makeOldGenerationSession('session-1');
     const retainedPending = {
       frameKey: '3:100:104:1234:2',
       revision: 3,
@@ -3372,9 +3200,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       chunks: new Map(),
     };
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
     const tailRefreshStoreRef = makeTailRefreshStoreRef({ resume: [sessionId] });
     const bufferFrameAssemblyRef = {
       current: new Map([[sessionId, {
@@ -3426,14 +3252,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('stale-drops an over-limit lower-revision body-first chunk when no frame resource exists', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
-    const localBuffer = makeOldGenerationBuffer();
-    session.buffer = localBuffer;
+    const { sessionId, session, localBuffer } = makeOldGenerationSession('session-1');
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
-    const runtimeDebug = vi.fn();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
     const bufferFrameAssemblyRef = {
       current: new Map<string, BufferFrameAssemblyResourceState>(),
     };
@@ -3484,10 +3305,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not rebase a complete lower-revision payload without a resume freshness demand', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
-    const localBuffer = makeOldGenerationBuffer();
-    session.buffer = localBuffer;
+    const { sessionId, session, localBuffer } = makeOldGenerationSession('session-1');
     const commitSessionBufferUpdate = vi.fn(() => true);
     const runtimeDebug = vi.fn();
 
@@ -3528,18 +3346,13 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('still applies same-revision buffer-sync when it fills a local gap', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const baseBuffer = makeLocalBuffer({ lines: ['new-100', '', 'new-102'], startIndex: 100, endIndex: 103, revision: 10 });
     const localBuffer: SessionBufferState = {
       ...baseBuffer,
       gapRanges: [{ startIndex: 101, endIndex: 102 }],
     };
-    const committedBuffers: SessionBufferState[] = [];
-    const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
-      committedBuffers.push(nextBuffer);
-      return true;
-    });
+    const { committedBuffers, commitSessionBufferUpdate } = makeCommittedBufferMock();
     const scheduleSessionRenderCommit = vi.fn();
 
     applyBufferSyncTestRuntime({
@@ -3569,8 +3382,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('accepts buffer-head for visible non-active pane when shouldAcceptSessionLiveBuffer returns true', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const commitSessionBufferUpdate = vi.fn(() => true);
     const setHead = vi.fn(() => true);
     const runtimeDebug = vi.fn();
@@ -3654,11 +3466,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('accepts buffer-sync for visible non-active pane when shouldAcceptSessionLiveBuffer returns true', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const runtimeDebug = vi.fn();
+    const { scheduleSessionRenderCommit, runtimeDebug } = makeRuntimeObservers();
 
     applyBufferSyncTestRuntime({
       sessionId,
@@ -3687,12 +3497,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not publish an empty reset frame over an existing render buffer while waiting for fresh sync payload', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const runtimeDebug = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
+    const { scheduleSessionRenderCommit, requestSessionBufferSync, runtimeDebug } = makeRuntimeObservers();
     const tailRefreshStoreRef = makeTailRefreshStoreRef({
       syncRequests: [[sessionId, 'tail-refresh', {
         sentAt: 10,
@@ -3757,8 +3564,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('rejects buffer-head request when caller passes a stale superseded socket override', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const activeWs = { readyState: WebSocket.OPEN } as any;
     const staleWs = { readyState: WebSocket.OPEN } as any;
     const sendSocketPayload = vi.fn();
@@ -3781,8 +3587,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('rejects buffer-sync request when caller passes a stale superseded socket override', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const activeWs = { readyState: WebSocket.OPEN } as any;
     const staleWs = { readyState: WebSocket.OPEN } as any;
     const sendSocketPayload = vi.fn();
@@ -3815,10 +3620,8 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('stamps outgoing buffer-sync requests with client request time metadata', () => {
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(4444);
     try {
-      const sessionId = 'session-1';
-      const session = makeSession(sessionId);
-      const ws = { readyState: WebSocket.OPEN } as any;
-      const sendSocketPayload = vi.fn();
+      const { sessionId, session } = makeSessionPair('session-1');
+      const { ws, sendSocketPayload } = makeOpenSocketHarness();
       const tailRefreshStoreRef = makeTailRefreshStoreRef();
 
       const requested = requestSessionBufferSyncRuntime({
@@ -3870,10 +3673,8 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('expires stale in-flight tail refresh bookkeeping before re-requesting sync', () => {
     vi.useFakeTimers();
     try {
-      const sessionId = 'session-1';
-      const session = makeSession(sessionId);
-      const ws = { readyState: WebSocket.OPEN } as any;
-      const sendSocketPayload = vi.fn();
+      const { sessionId, session } = makeSessionPair('session-1');
+      const { ws, sendSocketPayload } = makeOpenSocketHarness();
       const clearSessionPullState = vi.fn();
       const runtimeDebug = vi.fn();
 
@@ -3935,8 +3736,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
 
   it('does not dispatch buffer sync or head requests while the session mux channel is closed', () => {
-    const sessionId = 'session-channel-closed';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-channel-closed");
     // The local sparse buffer stops at 48 while the renderer asks for [96,120).
     // That missing range is exactly the page-switch demand that used to reach
     // sendSocketPayload and throw TerminalMuxChannelNotOpenError.
@@ -3998,8 +3798,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       daemonHeadEndIndex: 120,
       buffer: makeLocalBuffer({ lines: Array.from({ length: 120 }, (_, index) => `row-${index}`), startIndex: 0, endIndex: 120, revision: 5 }),
     };
-    const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
+    const { ws, sendSocketPayload } = makeOpenSocketHarness();
 
     const requested = requestSessionBufferSyncRuntime({
       sessionId,
@@ -4042,8 +3841,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('bootstraps active tail body sync when head arrives before renderer visible range', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     session.buffer = makeLocalBuffer({ lines: ['old-1', 'old-2'], startIndex: 10, endIndex: 12, revision: 2 });
     const requestSessionBufferSync = vi.fn(() => true);
 
@@ -4080,8 +3878,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('bootstraps a live passive preview tail when it has no interactive visible range', () => {
-    const sessionId = 'session-passive-preview';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-passive-preview");
     session.buffer = makeLocalBuffer({ lines: ['old-1', 'old-2'], startIndex: 10, endIndex: 12, revision: 2 });
     const requestSessionBufferSync = vi.fn(() => true);
 
@@ -4120,8 +3917,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not bootstrap a non-live passive session without an interactive visible range', () => {
-    const sessionId = 'session-passive-not-live';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-passive-not-live");
     const requestSessionBufferSync = vi.fn(() => true);
 
     handleBufferHeadRuntime({
@@ -4148,11 +3944,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not re-pull an unchanged passive preview tail', () => {
-    const sessionId = 'session-passive-unchanged';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-passive-unchanged");
     session.buffer = makeLocalBuffer({ lines: Array.from({ length: 24 }, (_, index) => `row-${index}`), startIndex: 216, endIndex: 240, revision: 9, bufferHeadStartIndex: 0 });
-    const requestSessionBufferSync = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync } = makeRuntimeObservers();
 
     handleBufferHeadRuntime({
       sessionId,
@@ -4179,11 +3973,9 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not project or pull an unchanged empty passive preview buffer', () => {
-    const sessionId = 'session-passive-empty';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-passive-empty");
     session.buffer = makeLocalBuffer({ lines: [], startIndex: 0, endIndex: 0, revision: 0 });
-    const requestSessionBufferSync = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
+    const { scheduleSessionRenderCommit, requestSessionBufferSync } = makeRuntimeObservers();
 
     handleBufferHeadRuntime({
       sessionId,
@@ -4210,8 +4002,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('re-pulls an unchanged passive preview tail when its visible tail contains a gap', () => {
-    const sessionId = 'session-passive-tail-gap';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-passive-tail-gap");
     session.buffer = makeLocalBuffer({ lines: Array.from({ length: 24 }, (_, index) => `row-${index}`), startIndex: 216, endIndex: 240, revision: 9, bufferHeadStartIndex: 0 });
     session.buffer.gapRanges = [{ startIndex: 228, endIndex: 229 }];
     const requestSessionBufferSync = vi.fn(() => true);
@@ -4250,8 +4041,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('re-pulls a passive preview after a daemon revision reset', () => {
-    const sessionId = 'session-passive-revision-reset';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-passive-revision-reset");
     session.buffer = makeLocalBuffer({ lines: Array.from({ length: 24 }, (_, index) => `old-row-${index}`), startIndex: 216, endIndex: 240, revision: 9, bufferHeadStartIndex: 0 });
     const requestSessionBufferSync = vi.fn(() => true);
 
@@ -4290,8 +4080,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('keeps the active session on the three-screen bootstrap even when it remains in the live preview set', () => {
-    const sessionId = 'session-active-secondary-preview';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-active-secondary-preview");
     session.buffer = makeLocalBuffer({ lines: ['old-1', 'old-2'], startIndex: 10, endIndex: 12, revision: 2 });
     const requestSessionBufferSync = vi.fn(() => true);
 
@@ -4330,8 +4119,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('bootstraps from availableStart when the active daemon window is smaller than the three-screen tail', () => {
-    const sessionId = 'session-rcc3';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-rcc3");
     session.buffer = makeLocalBuffer({ lines: [], startIndex: 0, endIndex: 0, revision: 0, cols: 58 });
     const requestSessionBufferSync = vi.fn(() => true);
 
@@ -4380,8 +4168,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       daemonHeadEndIndex: 120,
       buffer: makeLocalBuffer({ lines: Array.from({ length: 120 }, (_, index) => `row-${index}`), startIndex: 0, endIndex: 120, revision: 5 }),
     };
-    const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
+    const { ws, sendSocketPayload } = makeOpenSocketHarness();
 
     const requested = requestSessionBufferSyncRuntime({
       sessionId,
@@ -4437,13 +4224,11 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('sends an explicit revision-gap repair window even when the visible range is stale', () => {
-    const sessionId = 'session-revision-gap-repair';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-revision-gap-repair");
     session.daemonHeadRevision = 8;
     session.daemonHeadEndIndex = 110;
     session.buffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103', 'old-104'], startIndex: 100, endIndex: 105, revision: 5 });
-    const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
+    const { ws, sendSocketPayload } = makeOpenSocketHarness();
 
     const requested = requestSessionBufferSyncRuntime({
       sessionId,
@@ -4494,8 +4279,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
         daemonHeadEndIndex: 24,
         buffer: makeLocalBuffer({ lines: ['alpha'], startIndex: 0, endIndex: 1, revision: 1 }),
       };
-      const ws = { readyState: WebSocket.OPEN } as any;
-      const sendSocketPayload = vi.fn();
+      const { ws, sendSocketPayload } = makeOpenSocketHarness();
       const refs = {
         stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
         sessionVisibleRangeRef: {
@@ -4555,8 +4339,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       buffer: makeLocalBuffer({ lines: Array.from({ length: 72 }, (_, offset) => `row-${String(8 + offset).padStart(3, '0')}`), startIndex: 8, endIndex: 80, revision: 5, bufferHeadStartIndex: 0 }),
     };
     session.buffer.gapRanges = [{ startIndex: 68, endIndex: 69 }];
-    const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
+    const { ws, sendSocketPayload } = makeOpenSocketHarness();
     const requested = requestSessionBufferSyncRuntime({
       sessionId,
       requestOptions: { reason, purpose: 'tail-refresh' },
@@ -4600,8 +4383,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       daemonHeadEndIndex: 120,
     };
 
-    const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
+    const { ws, sendSocketPayload } = makeOpenSocketHarness();
     const clearSessionPullState = vi.fn();
     const refs = {
       stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
@@ -4678,10 +4460,8 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('allows reading-repair sync re-request after the 33ms debounce window expires', () => {
     vi.useFakeTimers();
     try {
-      const sessionId = 'session-1';
-      const session = makeSession(sessionId);
-      const ws = { readyState: WebSocket.OPEN } as any;
-      const sendSocketPayload = vi.fn();
+      const { sessionId, session } = makeSessionPair('session-1');
+      const { ws, sendSocketPayload } = makeOpenSocketHarness();
       const refs = {
         stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
         sessionVisibleRangeRef: {
@@ -4732,10 +4512,8 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('uses explicit headOverride for reading-repair even when live head store is stale', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
-    const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
+    const { sessionId, session } = makeSessionPair('session-1');
+    const { ws, sendSocketPayload } = makeOpenSocketHarness();
     const refs = {
       stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
       sessionVisibleRangeRef: {
@@ -4786,8 +4564,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not schedule a render commit when buffer-head repeats the same head and cursor truth', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const commitSessionBufferUpdate = vi.fn(() => false);
     const scheduleSessionRenderCommit = vi.fn();
     const setHead = vi.fn(() => false);
@@ -4829,8 +4606,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not request body sync when buffer-head repeats the same revision and end without a pending resume demand', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     session.buffer = makeLocalBuffer({ lines: ['old-tail-100', 'old-tail-101', 'old-tail-102', 'old-tail-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const requestSessionBufferSync = vi.fn(() => true);
     const refs = makeHeadRuntimeRefs({
@@ -4859,8 +4635,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('requests an authoritative visible tail refresh when an explicit resume returns the same revision and end', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     session.buffer = makeLocalBuffer({ lines: ['old-tail-100', 'old-tail-101', 'old-tail-102', 'old-tail-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const requestSessionBufferSync = vi.fn(() => true);
     const refs = makeHeadRuntimeRefs({
@@ -4897,8 +4672,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('does not schedule a render commit when buffer-head only advances daemon head metadata', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const commitSessionBufferUpdate = vi.fn(() => false);
     const scheduleSessionRenderCommit = vi.fn();
     const setHead = vi.fn(() => true);
@@ -4932,8 +4706,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   });
 
   it('applies buffer-head cursor metadata without scheduling a body render commit', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair('session-1');
     const commitSessionBufferUpdate = vi.fn(() => true);
     const scheduleSessionRenderCommit = vi.fn();
     const setHead = vi.fn(() => false);
@@ -4983,15 +4756,13 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
 describe('P5 post-apply catchup trimming', () => {
   it('does not request tail-refresh catchup when liveHead revision did not advance and local tail already caught up', () => {
-    const sessionId = 'session-p5-1';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-p5-1");
     session.buffer = makeLocalBuffer({ lines: ['alpha', 'beta'], startIndex: 0, endIndex: 2, revision: 2 });
     session.daemonHeadRevision = 2;
     session.daemonHeadEndIndex = 2;
 
     const commitSessionBufferUpdate = vi.fn(() => true);
-    const scheduleSessionRenderCommit = vi.fn();
-    const requestSessionBufferSync = vi.fn(() => true);
+    const { scheduleSessionRenderCommit, requestSessionBufferSync } = makeRuntimeObservers();
 
     applyBufferSyncTestRuntime({
       sessionId,
@@ -5022,8 +4793,7 @@ describe('P5 post-apply catchup trimming', () => {
   });
 
   it('does not request visible-range repair when current payload already covers visible range', () => {
-    const sessionId = 'session-p5-2';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-p5-2");
     session.buffer = makeLocalBuffer({ lines: ['alpha', 'beta', 'gamma'], startIndex: 0, endIndex: 3, revision: 3 });
 
     const requestSessionBufferSync = vi.fn(() => true);
@@ -5116,8 +4886,7 @@ describe('P5 post-apply catchup trimming', () => {
   });
 
   it('still requests tail-refresh catchup when liveHead revision is ahead of local buffer', () => {
-    const sessionId = 'session-p5-3';
-    const session = makeSession(sessionId);
+    const { sessionId, session } = makeSessionPair("session-p5-3");
     session.buffer = makeLocalBuffer({ lines: ['alpha', 'beta'], startIndex: 0, endIndex: 2, revision: 2 });
     session.daemonHeadRevision = 5;
     session.daemonHeadEndIndex = 5;
@@ -5189,8 +4958,7 @@ describe('connection recovery visible-window planning (plan_and_dispatch_visible
     liveHeads?: Array<[string, any]>;
   }) {
     const sessionId = options.session.id;
-    const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
+    const { ws, sendSocketPayload } = makeOpenSocketHarness();
     const requested = requestSessionBufferSyncRuntime({
       sessionId,
       requestOptions: options.requestOptions,
