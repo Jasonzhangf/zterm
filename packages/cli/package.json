@@ -19,7 +19,7 @@
     "build": "node ./scripts/build.mjs",
     "build:fixture": "node ./scripts/build.mjs --fixture",
     "pack:release": "node ./scripts/pack.mjs",
-    "test": "vitest run && tsx --test src/account-state.test.ts src/slot-store.test.ts && node --test scripts/independent-release.test.mjs",
+    "test": "vitest run && tsx --test src/account-state.test.ts src/slot-store.test.ts && node --test \"scripts/*.test.mjs\"",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {

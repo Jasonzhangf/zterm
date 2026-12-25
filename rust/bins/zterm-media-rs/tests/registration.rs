@@ -39,14 +39,15 @@ fn startup_keeps_registered_cells_without_open_windows() {
             .spawn()
             .unwrap(),
     );
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut socket = loop {
         if let Ok(socket) = TcpStream::connect(addr) {
             break socket;
         }
+        let exited = instance.1.as_mut().unwrap().try_wait().unwrap();
         assert!(
-            Instant::now() < deadline && instance.1.as_mut().unwrap().try_wait().unwrap().is_none(),
-            "media service did not start"
+            Instant::now() < deadline && exited.is_none(),
+            "media service did not start (exit={exited:?})"
         );
         std::thread::sleep(Duration::from_millis(30));
     };

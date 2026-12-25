@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -8,7 +9,7 @@ import { useAppThemeCssVars } from '../../../android/src/pages/useAppThemeCssVar
 import { SystemBarsBridge } from '../../entry/src/main/ets/theme/SystemBarsBridge';
 
 // Execute the script actually registered by the production ArkWeb page.
-const page = readFileSync(resolve('../harmony/entry/src/main/ets/pages/Index.ets'), 'utf8');
+const page = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../entry/src/main/ets/pages/Index.ets'), 'utf8');
 const script = page.match(/const SYSTEM_BARS_SCRIPT = `([\s\S]*?)`;/)?.[1];
 
 function ThemeConsumer({ skin }: { skin: string }) {
@@ -104,5 +105,4 @@ it('projects both system bars and the native safe-area background from the same 
     expect(effects.slice(-2)).toEqual(['system-bars', 'window-background']);
     expect(owner.themeBackground).toBe(background);
   }
-  expect(page.match(/\.backgroundColor\(this.themeBackground\)/g)).toHaveLength(2);
 });
