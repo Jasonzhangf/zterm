@@ -3,5 +3,6 @@
   "skeleton": "mac/src/app",
   "operators": "packages/shared/src",
   "config": "android/docs",
-  "blackbox_test_command": "pnpm run verify:ci && pnpm --dir packages/shared exec vitest run && pnpm --dir mac exec vitest run src/lib/bridge-transport.test.ts && ./.agents/skills/verify-zterm/scripts/verify-zterm.sh smoke --evidence-dir android/evidence/verify-zterm-blackbox-root"
+  "blackbox_test_command": "pnpm run verify:ci && pnpm --dir packages/shared exec vitest run && pnpm --dir mac exec vitest run src/lib/bridge-transport.test.ts && ./.agents/skills/verify-zterm/scripts/verify-zterm.sh smoke --evidence-dir android/evidence/verify-zterm-blackbox-root",
+  "verification_skill": ".agents/skills/verify-zterm"
 }
