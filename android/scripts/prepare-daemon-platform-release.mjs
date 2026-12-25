@@ -51,6 +51,20 @@ function requireDirectory(directoryPath, label) {
   return absolute;
 }
 
+function requireLegacyDaemonSources(packageRoot, label) {
+  const missing = [
+    ['daemon server source', join(packageRoot, 'src', 'server', 'server.ts')],
+    ['terminal config command source', join(packageRoot, 'src', 'server', 'terminal-config-command.ts')],
+  ]
+    .filter(([, source]) => !existsSync(source) || !statSync(source).isFile())
+    .map(([description, source]) => `${description} (${source})`);
+  if (missing.length > 0) {
+    fail(
+      `${label} requires legacy Node daemon sources retired in #244; missing ${missing.join(', ')}`,
+    );
+  }
+}
+
 function readJson(filePath, label) {
   try {
     return JSON.parse(readFileSync(filePath, 'utf8'));
@@ -364,6 +378,7 @@ export function stagePlatformSupport({
   terminalConfigSource = join(packageRoot, 'src', 'server', 'terminal-config-command.ts'),
   darwinReleaseAdapter,
 }) {
+  requireLegacyDaemonSources(packageRoot, 'daemon platform support staging');
   const supportDir = resolve(outputDir, 'support');
   mkdirSync(supportDir, { recursive: true });
 
@@ -493,6 +508,7 @@ function stageRuntime({
   mkdirSync(roamhqDir, { recursive: true });
   copyFileSync(native, join(runtimeDir, 'dagpipe.node'));
   chmodSync(join(runtimeDir, 'dagpipe.node'), 0o755);
+  requireLegacyDaemonSources(packageRoot, 'daemon platform runtime staging');
   bundle(
     requireFile(join(packageRoot, 'src', 'server', 'server.ts'), 'daemon server source'),
     join(runtimeDir, 'server.cjs'),

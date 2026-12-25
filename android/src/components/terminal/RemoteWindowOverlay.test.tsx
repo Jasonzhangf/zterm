@@ -8082,4 +8082,67 @@ describe('RemoteWindowOverlay', () => {
     delete document.documentElement.dataset.ztermPip;
     localStorage.clear();
   });
+
+  it('propagates PC keyboard occlusion into panY in quad (上多下大) workspace mode and preserves lift when switching from system IME', async () => {
+    vi.stubGlobal('innerWidth', 412);
+    vi.stubGlobal('innerHeight', 915);
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset?.testid === 'remote-window-video-surface') {
+        return new DOMRect(0, 260, 412, 500);
+      }
+      if (this.dataset?.testid === 'remote-window-pc-keyboard-panel') {
+        return new DOMRect(0, 565, 412, 340);
+      }
+      return new DOMRect(0, 0, 412, 40);
+    });
+    const startStream = vi.fn(async (_session: string, _target: unknown, streamId: string) => ({
+      streamId,
+      mediaStream: { id: 'synthetic-quad-pc-kb' } as MediaStream,
+    }));
+    const renderQuadOverlay = (bottomInsetPx: number) => (
+      <WorkspaceControlsProvider onLayout={vi.fn()} blocked={false}>
+        <RemoteWindowOverlay
+          workspacePane
+          workspaceSplit
+          workspaceQuad
+          workspaceFocused
+          workspaceSlotId="book/quad-pc-kb"
+          activeSessionId="host-quad-pc-kb"
+          startStream={startStream}
+          sendInput={vi.fn()}
+          bottomInsetPx={bottomInsetPx}
+          bottomChromeInsetPx={0}
+          requestTargets={async () => ({ requestId: 'req-quad-pc-kb', targets: [makeTarget('app-quad-pc-kb', 'QuadApp', 'app-window')] })}
+          pendingStreamLaunchIntent={{
+            nonce: 1,
+            sessionId: 'host-quad-pc-kb',
+            target: makeTarget('app-quad-pc-kb', 'QuadApp', 'app-window'),
+          }}
+        />
+        <WorkspaceControls />
+      </WorkspaceControlsProvider>
+    );
+    try {
+      const { rerender } = render(renderQuadOverlay(300));
+      await screen.findByTestId('remote-window-video');
+      const panLayer = screen.getByTestId('remote-window-pan-layer');
+
+      // Open the input corner then switch to the built-in PC keyboard, then system IME drops to 0.
+      const inputBtn = await screen.findByRole('button', { name: '输入' });
+      fireEvent.click(inputBtn);
+      const pcKbBtn = await screen.findByRole('button', { name: '电脑键盘' });
+      fireEvent.click(pcKbBtn);
+      await screen.findByTestId('remote-window-pc-keyboard-panel');
+
+      rerender(renderQuadOverlay(0));
+      await waitFor(() => {
+        const match = /translate3d\([^,]+,\s*(-?\d+(?:\.\d+)?)px,/.exec(panLayer.style.transform);
+        const panY = match ? Number(match[1]) : 0;
+        expect(panY).toBeLessThan(-100);
+      });
+    } finally {
+      rectSpy.mockRestore();
+      cleanup();
+    }
+  });
 });

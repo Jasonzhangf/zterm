@@ -873,17 +873,19 @@ async function main() {
     const inputDeadline = Date.now() + 20_000;
     let captureAfterInput = '';
     let domAfterInput = '';
+    const matchesSample = (text: string) =>
+      text.includes(inputSample) || text.replace(/\r?\n/g, '').includes(inputSample);
     while (Date.now() <= inputDeadline) {
       sleep(500);
       captureAfterInput = tmuxCapture(socket, sessionName);
       const dom = await readTerminalDomText(serial);
       domAfterInput = dom.text;
-      if (captureAfterInput.includes(inputSample) && domAfterInput.includes(inputSample)) {
+      if (matchesSample(captureAfterInput) && matchesSample(domAfterInput)) {
         break;
       }
     }
-    const daemonInputWritten = captureAfterInput.includes(inputSample);
-    const renderCommitAfterInput = domAfterInput.includes(inputSample);
+    const daemonInputWritten = matchesSample(captureAfterInput);
+    const renderCommitAfterInput = matchesSample(domAfterInput);
     const afterInputPng = capturePng(serial);
     const daemonAlivePid = adbText(serial, ['shell', 'pidof', APP_ID]);
     const terminalState = await readTerminalDomText(serial);

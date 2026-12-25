@@ -558,7 +558,7 @@ return true;
     gameMode,
     state, receiverFrameSize, focusedWindowSlotRef, videoSurfaceRef, floatingOverlayRef,
     bottomInsetPx, bottomChromeInsetPx, quickBarDockRef,
-    extraBottomDockHeightPx: (workspaceSplit && !workspacePaneZoomed) ? 0 : bottomDockOcclusionPx,
+    extraBottomDockHeightPx: bottomDockOcclusionPx,
     pipActive, onResetGestures: resetSurfaceGestures,
   });
   const {
@@ -898,7 +898,7 @@ return undefined;
     fontScalePreset,
     fontScalePresetRef,
     baseSurfaceSize,
-    imeOpenForAspectResize,
+    imeOpenForAspectResize, bottomOcclusionActive: bottomDockOcclusionPx > 0,
     bottomInsetPx,
     resizePolicy: workspaceSplit ? 'preserve-remote' : resizePolicy,
     fullscreenDisplayMode,
