@@ -59,6 +59,7 @@ description: 跨平台远程窗口串流唯一算子契约（@zterm/shared + zte
    - 同一应用窗口已有活跃订阅者时，新订阅者禁止再次 `ensure_stage` / 改写宿主机窗口尺寸，必须继承活跃采集流的 `(crop_rect, staged_slots)` 与画布尺寸；显式 `WindowResize` 必须同步更新该窗口所有订阅者的 `crop_rect` 与采集 `sourceRect`。
    - 单应用窗口调用 `set_window_bounds` 后必须回读 macOS 实际 `get_window_bounds` 作为 `sourceRect`，防止窗口被系统夹紧时把上方桌面壁纸和小组件截进画面；竖屏手机按统一高度基准算宽度，避免宽屏/折叠屏手机反而越宽越矮。
    - 输入分发严禁在 Tokio 异步工作线程同步调用 WindowServer/AX IPC：`get_window_bounds` 走 250ms 缓存 + `spawn_blocking`，全屏桌面流（`target_pid == 0`）跳过 Accessibility 输入框探测。
+   - APP 模式切换 APP（`remote-window-stream-update-focus`）属于显式用户输入：`StreamViewFocusUpdate` 需聚焦目标宿主窗口，并通过 AX `ensure_editable_input_box_focused` 发现并聚焦（点击中心点）主可编辑输入框，让快捷短语无需手点输入框、不触发手机输入法；找不到可编辑输入框时保持窗口焦点即可，不得阻塞切换。
 4. **局域网 ICE 优先、无粘性 Relay 与前台探活**：
    - `zterm-webrtc` 的 `ICE_CANDIDATE_SCHEDULE_RULES` 须保持局域网 host 优先、`PublicP2p` 与 `TailscaleHost`（`100.64.0.0/10`，`1850000000`）均 `0 ms` 即时释放且 `PUBLIC_P2P_PRIORITY (1960000000) > TAILSCALE_HOST_PRIORITY (1850000000)`、`Relay` `900 ms` 延后释放，保证局域网与公网 P2P 优先且不拖慢 Tailscale 连接。
    - Mac 客户端 `autoRouteOverride` 必须在传输重连、用户停止与新起流时清零，且中继会话禁止污染 `localStorage` 中的 `learnedCeilingBps`。
