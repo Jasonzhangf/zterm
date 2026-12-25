@@ -1,11 +1,8 @@
 // @policy-table
 
 
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmMacChip<TTable, TInput, TOutput> {
-  run(table: TTable, input: TInput): TOutput;
-}
 // 1. Mac Shell OTA Install Progress Policy (4-Slot CompositeChip)
 export type MacShellOtaPhase = 'downloading' | 'extracting' | 'installing' | 'restarting';
 export type MacShellOtaFsmEventKind = 'DOWNLOAD_PROGRESS' | 'DOWNLOAD_COMPLETE' | 'EXTRACT_COMPLETE' | 'INSTALL_COMPLETE' | null;
@@ -42,15 +39,7 @@ export interface MacShellOtaProgressOutput {
   readonly percent: number | null;
 }
 
-export const MAC_SHELL_OTA_PROGRESS_CHIPS: WasmMacChip<
-  readonly MacShellOtaProgressRow[],
-  MacShellOtaProgressHotInput,
-  MacShellOtaProgressOutput
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacShellOtaProgressRow[]; input: MacShellOtaProgressHotInput }, MacShellOtaProgressOutput>('mac_mac_app_shell_ota_progress', { table, input });
-    },
-  };
+export const MAC_SHELL_OTA_PROGRESS_CHIPS = networkWasmChip<readonly MacShellOtaProgressRow[], MacShellOtaProgressHotInput, MacShellOtaProgressOutput>('mac_mac_app_shell_ota_progress');;
 
 export function decideMacShellOtaProgress(
   table: readonly MacShellOtaProgressRow[],
@@ -83,15 +72,7 @@ export interface MacShellOtaCheckOutcomeHotInput {
   readonly manual: boolean;
 }
 
-export const MAC_SHELL_OTA_CHECK_OUTCOME_CHIPS: WasmMacChip<
-  readonly MacShellOtaCheckOutcomeRow[],
-  MacShellOtaCheckOutcomeHotInput,
-  MacShellOtaCheckAction
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacShellOtaCheckOutcomeRow[]; input: MacShellOtaCheckOutcomeHotInput }, MacShellOtaCheckAction>('mac_mac_app_shell_ota_check_outcome', { table, input });
-    },
-  };
+export const MAC_SHELL_OTA_CHECK_OUTCOME_CHIPS = networkWasmChip<readonly MacShellOtaCheckOutcomeRow[], MacShellOtaCheckOutcomeHotInput, MacShellOtaCheckAction>('mac_mac_app_shell_ota_check_outcome');;
 
 export function decideMacShellOtaCheckOutcome(
   table: readonly MacShellOtaCheckOutcomeRow[],
@@ -125,15 +106,7 @@ export interface MacShellRestoreDispositionHotInput {
   readonly startupRestoreMode?: string | null;
 }
 
-export const MAC_SHELL_RESTORE_DISPOSITION_CHIPS: WasmMacChip<
-  readonly MacShellRestoreDispositionRow[],
-  MacShellRestoreDispositionHotInput,
-  MacShellRestoreDisposition
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacShellRestoreDispositionRow[]; input: MacShellRestoreDispositionHotInput }, MacShellRestoreDisposition>('mac_mac_app_shell_restore_disposition', { table, input });
-    },
-  };
+export const MAC_SHELL_RESTORE_DISPOSITION_CHIPS = networkWasmChip<readonly MacShellRestoreDispositionRow[], MacShellRestoreDispositionHotInput, MacShellRestoreDisposition>('mac_mac_app_shell_restore_disposition');;
 
 export function decideMacShellRestoreDisposition(
   table: readonly MacShellRestoreDispositionRow[],
@@ -171,15 +144,7 @@ export interface MacShellDraftSaveRouteHotInput {
   readonly connectAfterSave: boolean;
 }
 
-export const MAC_SHELL_DRAFT_SAVE_ROUTE_CHIPS: WasmMacChip<
-  readonly MacShellDraftSaveRouteRow[],
-  MacShellDraftSaveRouteHotInput,
-  MacShellDraftSaveAction
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacShellDraftSaveRouteRow[]; input: MacShellDraftSaveRouteHotInput }, MacShellDraftSaveAction>('mac_mac_app_shell_draft_save_route', { table, input });
-    },
-  };
+export const MAC_SHELL_DRAFT_SAVE_ROUTE_CHIPS = networkWasmChip<readonly MacShellDraftSaveRouteRow[], MacShellDraftSaveRouteHotInput, MacShellDraftSaveAction>('mac_mac_app_shell_draft_save_route');;
 
 export function decideMacShellDraftSaveRoute(
   table: readonly MacShellDraftSaveRouteRow[],
@@ -229,15 +194,7 @@ export interface MacShellTabRuntimeEnsureOutput {
   readonly shouldConnect: boolean;
 }
 
-export const MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS: WasmMacChip<
-  readonly MacShellTabRuntimeEnsureRow[],
-  MacShellTabRuntimeEnsureHotInput,
-  MacShellTabRuntimeEnsureOutput
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacShellTabRuntimeEnsureRow[]; input: MacShellTabRuntimeEnsureHotInput }, MacShellTabRuntimeEnsureOutput>('mac_mac_app_shell_tab_runtime_ensure', { table, input });
-    },
-  };
+export const MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS = networkWasmChip<readonly MacShellTabRuntimeEnsureRow[], MacShellTabRuntimeEnsureHotInput, MacShellTabRuntimeEnsureOutput>('mac_mac_app_shell_tab_runtime_ensure');;
 
 // 6. Mac Shell Shared Workspace Save/Restore Route Policy (4-Slot CompositeChip for MacAppShell.tsx)
 export type MacShellSharedWorkspaceAction =
@@ -270,12 +227,4 @@ export interface MacShellSharedWorkspaceRouteOutput {
   readonly statusMessage: string;
 }
 
-export const MAC_SHELL_SHARED_WORKSPACE_ROUTE_CHIPS: WasmMacChip<
-  readonly MacShellSharedWorkspaceRouteRow[],
-  MacShellSharedWorkspaceRouteInput,
-  MacShellSharedWorkspaceRouteOutput
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacShellSharedWorkspaceRouteRow[]; input: MacShellSharedWorkspaceRouteInput }, MacShellSharedWorkspaceRouteOutput>('mac_mac_app_shell_shared_workspace_route', { table, input });
-    },
-  };
+export const MAC_SHELL_SHARED_WORKSPACE_ROUTE_CHIPS = networkWasmChip<readonly MacShellSharedWorkspaceRouteRow[], MacShellSharedWorkspaceRouteInput, MacShellSharedWorkspaceRouteOutput>('mac_mac_app_shell_shared_workspace_route');;

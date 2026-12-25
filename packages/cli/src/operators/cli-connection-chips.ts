@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { evalNetworkWasm, networkWasmChip } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
 interface WasmCliConnectionChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -170,18 +170,7 @@ export interface CliMuxReadyAdmissionInput {
   readonly actualDaemonHostId?: string;
 }
 
-export const CLI_MUX_READY_ADMISSION_CHIPS: WasmCliConnectionChip<
-  typeof CLI_MUX_READY_ADMISSION_TABLE,
-  CliMuxReadyAdmissionInput,
-  CliMuxReadyAdmissionAction
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliMuxReadyAdmissionRow[]; input: CliMuxReadyAdmissionInput },
-      CliMuxReadyAdmissionAction
-    >('cli_connection_mux_ready_admission', { table, input });
-  },
-};
+export const CLI_MUX_READY_ADMISSION_CHIPS = networkWasmChip<readonly CliMuxReadyAdmissionRow[], CliMuxReadyAdmissionInput, CliMuxReadyAdmissionAction>('cli_connection_mux_ready_admission');;
 
 // ---------------------------------------------------------------------------
 // 3. CLI Channel Opened Admission (@table:decisions + CompositeChip)
@@ -212,18 +201,7 @@ export interface CliChannelOpenedAdmissionInput {
   readonly actualStableId?: string;
 }
 
-export const CLI_CHANNEL_OPENED_ADMISSION_CHIPS: WasmCliConnectionChip<
-  typeof CLI_CHANNEL_OPENED_ADMISSION_TABLE,
-  CliChannelOpenedAdmissionInput,
-  CliChannelOpenedAdmissionAction
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliChannelOpenedAdmissionRow[]; input: CliChannelOpenedAdmissionInput },
-      CliChannelOpenedAdmissionAction
-    >('cli_connection_channel_opened_admission', { table, input });
-  },
-};
+export const CLI_CHANNEL_OPENED_ADMISSION_CHIPS = networkWasmChip<readonly CliChannelOpenedAdmissionRow[], CliChannelOpenedAdmissionInput, CliChannelOpenedAdmissionAction>('cli_connection_channel_opened_admission');;
 
 // ---------------------------------------------------------------------------
 // 4. CLI Mux Error Disposition (@table:decisions + CompositeChip)
@@ -251,15 +229,4 @@ export interface CliMuxErrorDispositionInput {
   readonly state: SessionConnectionState;
 }
 
-export const CLI_MUX_ERROR_DISPOSITION_CHIPS: WasmCliConnectionChip<
-  typeof CLI_MUX_ERROR_DISPOSITION_TABLE,
-  CliMuxErrorDispositionInput,
-  CliMuxErrorDispositionAction
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliMuxErrorDispositionRow[]; input: CliMuxErrorDispositionInput },
-      CliMuxErrorDispositionAction
-    >('cli_connection_mux_error_disposition', { table, input });
-  },
-};
+export const CLI_MUX_ERROR_DISPOSITION_CHIPS = networkWasmChip<readonly CliMuxErrorDispositionRow[], CliMuxErrorDispositionInput, CliMuxErrorDispositionAction>('cli_connection_mux_error_disposition');;

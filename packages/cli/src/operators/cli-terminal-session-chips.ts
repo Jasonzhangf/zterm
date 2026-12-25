@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { networkWasmChip } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
-interface WasmCliTerminalSessionChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // 1. CLI Session Local Command Route Policy
@@ -55,18 +52,7 @@ export interface CliSessionLocalCommandRouteOutput {
   readonly delta: number;
 }
 
-export const CLI_SESSION_LOCAL_COMMAND_ROUTE_CHIPS: WasmCliTerminalSessionChip<
-  readonly CliSessionLocalCommandRouteRow[],
-  CliSessionLocalCommandRouteHotInput,
-  CliSessionLocalCommandRouteOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSessionLocalCommandRouteRow[]; input: CliSessionLocalCommandRouteHotInput },
-      CliSessionLocalCommandRouteOutput
-    >('cli_terminal_session_local_command', { table, input });
-  },
-};
+export const CLI_SESSION_LOCAL_COMMAND_ROUTE_CHIPS = networkWasmChip<readonly CliSessionLocalCommandRouteRow[], CliSessionLocalCommandRouteHotInput, CliSessionLocalCommandRouteOutput>('cli_terminal_session_local_command');;
 
 // ---------------------------------------------------------------------------
 // 2. CLI Session Connection Event Route
@@ -134,18 +120,7 @@ export interface CliSessionConnectionEventHotInput {
   readonly hasReliableQueue: boolean;
 }
 
-export const CLI_SESSION_CONNECTION_EVENT_CHIPS: WasmCliTerminalSessionChip<
-  readonly CliSessionConnectionEventRow[],
-  CliSessionConnectionEventHotInput,
-  CliSessionConnectionEventAction
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSessionConnectionEventRow[]; input: CliSessionConnectionEventHotInput },
-      CliSessionConnectionEventAction
-    >('cli_terminal_session_connection_event', { table, input });
-  },
-};
+export const CLI_SESSION_CONNECTION_EVENT_CHIPS = networkWasmChip<readonly CliSessionConnectionEventRow[], CliSessionConnectionEventHotInput, CliSessionConnectionEventAction>('cli_terminal_session_connection_event');;
 
 // ---------------------------------------------------------------------------
 // 3. CLI Session Terminal Exit Synthesis
@@ -189,18 +164,7 @@ export interface CliSessionTerminalExitOutput {
   readonly message?: string;
 }
 
-export const CLI_SESSION_TERMINAL_EXIT_CHIPS: WasmCliTerminalSessionChip<
-  readonly CliSessionTerminalExitRow[],
-  CliSessionTerminalExitHotInput,
-  CliSessionTerminalExitOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSessionTerminalExitRow[]; input: CliSessionTerminalExitHotInput },
-      CliSessionTerminalExitOutput
-    >('cli_terminal_session_exit_synthesis', { table, input });
-  },
-};
+export const CLI_SESSION_TERMINAL_EXIT_CHIPS = networkWasmChip<readonly CliSessionTerminalExitRow[], CliSessionTerminalExitHotInput, CliSessionTerminalExitOutput>('cli_terminal_session_exit_synthesis');;
 
 // ---------------------------------------------------------------------------
 // 4. CLI Session Stage Failure & Signal Policy
@@ -253,15 +217,4 @@ export interface CliSessionStageFailureOutput {
   readonly message?: string;
 }
 
-export const CLI_SESSION_STAGE_FAILURE_CHIPS: WasmCliTerminalSessionChip<
-  readonly CliSessionStageFailureRow[],
-  CliSessionStageFailureHotInput,
-  CliSessionStageFailureOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSessionStageFailureRow[]; input: CliSessionStageFailureHotInput },
-      CliSessionStageFailureOutput
-    >('cli_terminal_session_stage_failure', { table, input });
-  },
-};
+export const CLI_SESSION_STAGE_FAILURE_CHIPS = networkWasmChip<readonly CliSessionStageFailureRow[], CliSessionStageFailureHotInput, CliSessionStageFailureOutput>('cli_terminal_session_stage_failure');;

@@ -1,11 +1,8 @@
 // @policy-table
 import type { CSSProperties } from 'react';
 
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmMacChip<TTable, TInput, TOutput> {
-  run(table: TTable, input: TInput): TOutput;
-}
 // ---------------------------------------------------------------------------
 // 1. Unified 24px Pane Micro-Header Projection (4-Slot CompositeChip)
 //    Collapses redundant PaneHeading + single-tab PaneTabs + TerminalMeta bar
@@ -103,15 +100,7 @@ export interface MacPaneMicroHeaderProjection {
   readonly canOpenDualSwitcher: boolean;
 }
 
-export const MAC_PANE_MICRO_HEADER_PROJECTION_CHIPS: WasmMacChip<
-  MacPaneMicroHeaderColdPolicy,
-  MacPaneMicroHeaderHotInput,
-  MacPaneMicroHeaderProjection
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: MacPaneMicroHeaderColdPolicy; input: MacPaneMicroHeaderHotInput }, MacPaneMicroHeaderProjection>('mac_mac_ui_hierarchy_pane_micro_header', { table, input });
-    },
-  };
+export const MAC_PANE_MICRO_HEADER_PROJECTION_CHIPS = networkWasmChip<MacPaneMicroHeaderColdPolicy, MacPaneMicroHeaderHotInput, MacPaneMicroHeaderProjection>('mac_mac_ui_hierarchy_pane_micro_header');;
 
 // ---------------------------------------------------------------------------
 // 2. Dual-Column Server x Display/App Fast Switcher Route Policy (4-Slot Chip)
@@ -180,15 +169,7 @@ interface ClassifiedMacDualSwitcherFacts {
   readonly mergeAppIntoGroup: boolean;
 }
 
-export const MAC_DUAL_COLUMN_SWITCHER_ROUTE_CHIPS: WasmMacChip<
-  readonly MacDualSwitcherRouteRow[],
-  MacDualSwitcherRouteHotInput,
-  MacDualSwitcherRouteAction
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacDualSwitcherRouteRow[]; input: MacDualSwitcherRouteHotInput }, MacDualSwitcherRouteAction>('mac_mac_ui_hierarchy_dual_switcher_route', { table, input });
-    },
-  };
+export const MAC_DUAL_COLUMN_SWITCHER_ROUTE_CHIPS = networkWasmChip<readonly MacDualSwitcherRouteRow[], MacDualSwitcherRouteHotInput, MacDualSwitcherRouteAction>('mac_mac_ui_hierarchy_dual_switcher_route');;
 
 // ---------------------------------------------------------------------------
 // 3. Stream Stage 4-Corner Micro-Capsule Toggle & Inward Popover Anchor Policy
@@ -251,15 +232,7 @@ export interface MacStageFourCornerPlan {
   readonly popoverStyle: CSSProperties | null;
 }
 
-export const MAC_STAGE_FOUR_CORNER_CAPSULE_CHIPS: WasmMacChip<
-  MacStageFourCornerColdPolicy,
-  MacStageFourCornerHotInput,
-  MacStageFourCornerPlan
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: MacStageFourCornerColdPolicy; input: MacStageFourCornerHotInput }, MacStageFourCornerPlan>('mac_mac_ui_hierarchy_four_corner_capsule', { table, input });
-    },
-  };
+export const MAC_STAGE_FOUR_CORNER_CAPSULE_CHIPS = networkWasmChip<MacStageFourCornerColdPolicy, MacStageFourCornerHotInput, MacStageFourCornerPlan>('mac_mac_ui_hierarchy_four_corner_capsule');;
 
 // ---------------------------------------------------------------------------
 // 4. Bottom-Right Input Corner Tab & Modifier Chord Policy (4-Slot Chip)
@@ -294,12 +267,4 @@ export interface MacStageInputTabPlan {
   readonly allowRemotePasteAndUpload: boolean;
 }
 
-export const MAC_STAGE_INPUT_CORNER_TAB_CHIPS: WasmMacChip<
-  readonly MacStageInputTabRow[],
-  MacStageInputTabHotInput,
-  MacStageInputTabPlan
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacStageInputTabRow[]; input: MacStageInputTabHotInput }, MacStageInputTabPlan>('mac_mac_ui_hierarchy_input_corner_tab', { table, input });
-    },
-  };
+export const MAC_STAGE_INPUT_CORNER_TAB_CHIPS = networkWasmChip<readonly MacStageInputTabRow[], MacStageInputTabHotInput, MacStageInputTabPlan>('mac_mac_ui_hierarchy_input_corner_tab');;

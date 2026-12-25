@@ -86,6 +86,16 @@ export function getNetworkChipsWasmDiagnostics(): NetworkChipsWasmDiagnostics {
   };
 }
 
+export interface NetworkWasmChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
+
+export function networkWasmChip<TTable, THotInput, TOutput>(op: string): NetworkWasmChip<TTable, THotInput, TOutput> {
+  return {
+    run: (table, input) => evalNetworkWasm<{ table: TTable; input: THotInput }, TOutput>(op, { table, input }),
+  };
+}
+
 export function evalNetworkWasm<TReq, TRes>(op: string, req: TReq): TRes {
   const exports = ensureExports();
   const opBytes = textEncoder.encode(op);

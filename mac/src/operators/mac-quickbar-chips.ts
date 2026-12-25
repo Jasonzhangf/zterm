@@ -1,11 +1,8 @@
 // @policy-table
 import { REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS, REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS } from '@zterm/shared';
 
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmMacChip<TTable, TInput, TOutput> {
-  run(table: TTable, input: TInput): TOutput;
-}
 export type MacQuickBarShortcutBucket = 'single-row' | 'combo-row';
 export type MacQuickBarShortcutKind = 'phrase' | 'combo' | 'single';
 export type MacQuickBarDispatchKind = 'send-text' | 'send-key';
@@ -53,15 +50,7 @@ interface ClassifiedMacQuickBarShortcutFacts {
   readonly hasModifier: boolean;
 }
 
-export const MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS: WasmMacChip<
-  readonly MacQuickBarShortcutRouteRow[],
-  MacQuickBarShortcutDescriptor,
-  MacQuickBarShortcutRouteOutput
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacQuickBarShortcutRouteRow[]; input: MacQuickBarShortcutDescriptor }, MacQuickBarShortcutRouteOutput>('mac_mac_quickbar_shortcut_route', { table, input });
-    },
-  };
+export const MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS = networkWasmChip<readonly MacQuickBarShortcutRouteRow[], MacQuickBarShortcutDescriptor, MacQuickBarShortcutRouteOutput>('mac_mac_quickbar_shortcut_route');;
 
 // ---------------------------------------------------------------------------
 // 2. Shortcut Click / Repeat Action & Mic Badge Policy
@@ -99,15 +88,7 @@ export interface MacQuickBarButtonActionOutput {
   readonly clearsLongPressFlag: boolean;
 }
 
-export const MAC_QUICKBAR_BUTTON_ACTION_CHIPS: WasmMacChip<
-  readonly MacQuickBarButtonActionRow[],
-  MacQuickBarButtonActionInput,
-  MacQuickBarButtonActionOutput
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacQuickBarButtonActionRow[]; input: MacQuickBarButtonActionInput }, MacQuickBarButtonActionOutput>('mac_mac_quickbar_button_action', { table, input });
-    },
-  };
+export const MAC_QUICKBAR_BUTTON_ACTION_CHIPS = networkWasmChip<readonly MacQuickBarButtonActionRow[], MacQuickBarButtonActionInput, MacQuickBarButtonActionOutput>('mac_mac_quickbar_button_action');;
 
 // ---------------------------------------------------------------------------
 // 3. Drag Move / Commit Policy
@@ -170,15 +151,7 @@ interface ClassifiedMacQuickBarDragFacts {
   readonly nextOffset: { readonly x: number; readonly y: number };
 }
 
-export const MAC_QUICKBAR_DRAG_CHIPS: WasmMacChip<
-  MacQuickBarDragColdPolicy,
-  MacQuickBarDragInput,
-  MacQuickBarDragOutput
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: MacQuickBarDragColdPolicy; input: MacQuickBarDragInput }, MacQuickBarDragOutput>('mac_mac_quickbar_drag_commit', { table, input });
-    },
-  };
+export const MAC_QUICKBAR_DRAG_CHIPS = networkWasmChip<MacQuickBarDragColdPolicy, MacQuickBarDragInput, MacQuickBarDragOutput>('mac_mac_quickbar_drag_commit');;
 
 // ---------------------------------------------------------------------------
 // Pure helpers shared by MacFloatingQuickBar

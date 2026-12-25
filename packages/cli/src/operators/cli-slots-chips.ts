@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { networkWasmChip } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
-interface WasmCliSlotsChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // 1. CLI Slot Server Choice Matching Policy
@@ -63,18 +60,7 @@ export interface CliSlotServerMatchOutput {
   readonly errorCode: CliSlotServerMatchErrorCode | null;
 }
 
-export const CLI_SLOT_SERVER_MATCH_CHIPS: WasmCliSlotsChip<
-  readonly CliSlotServerMatchRow[],
-  CliSlotServerMatchHotInput,
-  CliSlotServerMatchOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotServerMatchRow[]; input: CliSlotServerMatchHotInput },
-      CliSlotServerMatchOutput
-    >('cli_slots_server_match', { table, input });
-  },
-};
+export const CLI_SLOT_SERVER_MATCH_CHIPS = networkWasmChip<readonly CliSlotServerMatchRow[], CliSlotServerMatchHotInput, CliSlotServerMatchOutput>('cli_slots_server_match');;
 
 // ---------------------------------------------------------------------------
 // 2. CLI Slot Session Choice & Selection Mode Policy
@@ -137,18 +123,7 @@ export interface CliSlotSessionMatchOutput {
   readonly errorCode: CliSlotSessionMatchErrorCode | null;
 }
 
-export const CLI_SLOT_SESSION_MATCH_CHIPS: WasmCliSlotsChip<
-  readonly CliSlotSessionMatchRow[],
-  CliSlotSessionMatchHotInput,
-  CliSlotSessionMatchOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotSessionMatchRow[]; input: CliSlotSessionMatchHotInput },
-      CliSlotSessionMatchOutput
-    >('cli_slots_session_match', { table, input });
-  },
-};
+export const CLI_SLOT_SESSION_MATCH_CHIPS = networkWasmChip<readonly CliSlotSessionMatchRow[], CliSlotSessionMatchHotInput, CliSlotSessionMatchOutput>('cli_slots_session_match');;
 
 // ---------------------------------------------------------------------------
 // 3. CLI Slot Preview Snapshot Verification Policy
@@ -199,18 +174,7 @@ export interface CliSlotPreviewVerifyOutput {
   readonly errorCode: string | null;
 }
 
-export const CLI_SLOT_PREVIEW_VERIFY_CHIPS: WasmCliSlotsChip<
-  readonly CliSlotPreviewVerifyRow[],
-  CliSlotPreviewVerifyHotInput,
-  CliSlotPreviewVerifyOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotPreviewVerifyRow[]; input: CliSlotPreviewVerifyHotInput },
-      CliSlotPreviewVerifyOutput
-    >('cli_slots_preview_verify', { table, input });
-  },
-};
+export const CLI_SLOT_PREVIEW_VERIFY_CHIPS = networkWasmChip<readonly CliSlotPreviewVerifyRow[], CliSlotPreviewVerifyHotInput, CliSlotPreviewVerifyOutput>('cli_slots_preview_verify');;
 
 // ---------------------------------------------------------------------------
 // 4. CLI Slot Store CAS Mutation Outcome Policy
@@ -256,15 +220,4 @@ export interface CliSlotMutationOutcomeOutput {
   readonly errorCode: 'slot_not_found' | 'slot_changed' | null;
 }
 
-export const CLI_SLOT_MUTATION_OUTCOME_CHIPS: WasmCliSlotsChip<
-  readonly CliSlotMutationOutcomeRow[],
-  CliSlotMutationOutcomeHotInput,
-  CliSlotMutationOutcomeOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotMutationOutcomeRow[]; input: CliSlotMutationOutcomeHotInput },
-      CliSlotMutationOutcomeOutput
-    >('cli_slots_mutation_outcome', { table, input });
-  },
-};
+export const CLI_SLOT_MUTATION_OUTCOME_CHIPS = networkWasmChip<readonly CliSlotMutationOutcomeRow[], CliSlotMutationOutcomeHotInput, CliSlotMutationOutcomeOutput>('cli_slots_mutation_outcome');;

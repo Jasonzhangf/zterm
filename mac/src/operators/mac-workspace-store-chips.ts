@@ -1,11 +1,8 @@
 // @policy-table
 
 
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmMacChip<TTable, TInput, TOutput> {
-  run(table: TTable, input: TInput): TOutput;
-}
 // ---------------------------------------------------------------------------
 // 1. Mac Workspace Store Pane Tree Upgrade & Active-Pane Resolution Policy
 //    Chip Spec §2.1 Cold Slot = readonly MacWorkspaceTreeUpgradeRow[]
@@ -58,15 +55,7 @@ export interface MacWorkspaceTreeUpgradeOutput {
   readonly activePaneSource: MacWorkspaceActivePaneSource;
 }
 
-export const MAC_WORKSPACE_TREE_UPGRADE_CHIPS: WasmMacChip<
-  readonly MacWorkspaceTreeUpgradeRow[],
-  MacWorkspaceTreeUpgradeHotInput,
-  MacWorkspaceTreeUpgradeOutput
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacWorkspaceTreeUpgradeRow[]; input: MacWorkspaceTreeUpgradeHotInput }, MacWorkspaceTreeUpgradeOutput>('mac_mac_workspace_store_tree_upgrade', { table, input });
-    },
-  };
+export const MAC_WORKSPACE_TREE_UPGRADE_CHIPS = networkWasmChip<readonly MacWorkspaceTreeUpgradeRow[], MacWorkspaceTreeUpgradeHotInput, MacWorkspaceTreeUpgradeOutput>('mac_mac_workspace_store_tree_upgrade');;
 
 // ---------------------------------------------------------------------------
 // 2. Mac Workspace Store Tab Creation Title & Kind Fallback Policy
@@ -123,15 +112,7 @@ export interface MacWorkspaceTabCreationOutput {
   readonly defaultFallbackTitle: string;
 }
 
-export const MAC_WORKSPACE_TAB_CREATION_CHIPS: WasmMacChip<
-  readonly MacWorkspaceTabCreationRow[],
-  MacWorkspaceTabCreationHotInput,
-  MacWorkspaceTabCreationOutput
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacWorkspaceTabCreationRow[]; input: MacWorkspaceTabCreationHotInput }, MacWorkspaceTabCreationOutput>('mac_mac_workspace_store_tab_creation', { table, input });
-    },
-  };
+export const MAC_WORKSPACE_TAB_CREATION_CHIPS = networkWasmChip<readonly MacWorkspaceTabCreationRow[], MacWorkspaceTabCreationHotInput, MacWorkspaceTabCreationOutput>('mac_mac_workspace_store_tab_creation');;
 
 // ---------------------------------------------------------------------------
 // 3. Mac Workspace Store Tab Open Target & Empty-Tab Replacement Policy
@@ -185,15 +166,7 @@ export interface MacWorkspaceTabOpenOutput {
   readonly openAction: MacWorkspaceTabOpenAction;
 }
 
-export const MAC_WORKSPACE_TAB_OPEN_CHIPS: WasmMacChip<
-  readonly MacWorkspaceTabOpenRow[],
-  MacWorkspaceTabOpenHotInput,
-  MacWorkspaceTabOpenOutput
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacWorkspaceTabOpenRow[]; input: MacWorkspaceTabOpenHotInput }, MacWorkspaceTabOpenOutput>('mac_mac_workspace_store_tab_open', { table, input });
-    },
-  };
+export const MAC_WORKSPACE_TAB_OPEN_CHIPS = networkWasmChip<readonly MacWorkspaceTabOpenRow[], MacWorkspaceTabOpenHotInput, MacWorkspaceTabOpenOutput>('mac_mac_workspace_store_tab_open');;
 
 // ---------------------------------------------------------------------------
 // 4. Mac Workspace Store Tab Close & Split Collapse Policy
@@ -239,12 +212,4 @@ interface ClassifiedMacWorkspaceStoreTabCloseFacts {
   readonly closingActiveTab: boolean;
 }
 
-export const MAC_WORKSPACE_STORE_TAB_CLOSE_CHIPS: WasmMacChip<
-  readonly MacWorkspaceStoreTabCloseRow[],
-  MacWorkspaceStoreTabCloseHotInput,
-  MacWorkspaceStoreTabCloseAction
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacWorkspaceStoreTabCloseRow[]; input: MacWorkspaceStoreTabCloseHotInput }, MacWorkspaceStoreTabCloseAction>('mac_mac_workspace_store_tab_close', { table, input });
-    },
-  };
+export const MAC_WORKSPACE_STORE_TAB_CLOSE_CHIPS = networkWasmChip<readonly MacWorkspaceStoreTabCloseRow[], MacWorkspaceStoreTabCloseHotInput, MacWorkspaceStoreTabCloseAction>('mac_mac_workspace_store_tab_close');;

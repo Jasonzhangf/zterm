@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { networkWasmChip } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
-interface WasmCliClientChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // CLI Exec Session Selection & Stale Slot Rebind Policy
@@ -72,15 +69,4 @@ export interface CliExecSessionSelectOutput {
 }
 
 
-export const CLI_EXEC_SESSION_SELECT_CHIPS: WasmCliClientChip<
-  readonly CliExecSessionSelectRow[],
-  CliExecSessionSelectHotInput,
-  CliExecSessionSelectOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliExecSessionSelectRow[]; input: CliExecSessionSelectHotInput },
-      CliExecSessionSelectOutput
-    >('cli_exec_session_select', { table, input });
-  },
-};
+export const CLI_EXEC_SESSION_SELECT_CHIPS = networkWasmChip<readonly CliExecSessionSelectRow[], CliExecSessionSelectHotInput, CliExecSessionSelectOutput>('cli_exec_session_select');;

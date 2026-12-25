@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmSessionChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 import type {
   SessionBufferState,
   TerminalVisibleRange,
@@ -81,11 +78,7 @@ export interface BufferHeadPullChipOutput {
 
 
 
-export const BUFFER_HEAD_PULL_PLAN_CHIPS: WasmSessionChip<typeof BUFFER_HEAD_PULL_POLICY_TABLE, BufferHeadPullChipInput, BufferHeadPullChipOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof BUFFER_HEAD_PULL_POLICY_TABLE; input: BufferHeadPullChipInput }, BufferHeadPullChipOutput>('android_session_buffer_head_pull_plan', { table, input });
-  },
-};
+export const BUFFER_HEAD_PULL_PLAN_CHIPS = networkWasmChip<typeof BUFFER_HEAD_PULL_POLICY_TABLE, BufferHeadPullChipInput, BufferHeadPullChipOutput>('android_session_buffer_head_pull_plan');;
 
 // ---------------------------------------------------------------------------
 // 2. Buffer Pull Suppression Policy (@table:decisions + CompositeChip)
@@ -154,11 +147,7 @@ export interface BufferPullSuppressionChipOutput {
   readonly shouldDispatch: boolean;
 }
 
-export const BUFFER_PULL_SUPPRESSION_GATE_CHIPS: WasmSessionChip<typeof BUFFER_PULL_SUPPRESSION_TABLE, BufferPullSuppressionChipInput, BufferPullSuppressionChipOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof BUFFER_PULL_SUPPRESSION_TABLE; input: BufferPullSuppressionChipInput }, BufferPullSuppressionChipOutput>('android_session_buffer_pull_suppression', { table, input });
-  },
-};
+export const BUFFER_PULL_SUPPRESSION_GATE_CHIPS = networkWasmChip<typeof BUFFER_PULL_SUPPRESSION_TABLE, BufferPullSuppressionChipInput, BufferPullSuppressionChipOutput>('android_session_buffer_pull_suppression');;
 
 // ---------------------------------------------------------------------------
 // 3. Buffer Sync Epoch Gate & Post-Apply Follow-up (@table:decisions + CompositeChip)
@@ -204,11 +193,7 @@ export interface BufferSyncEpochGateInput {
   readonly isSparseWindow: boolean;
 }
 
-export const BUFFER_SYNC_EPOCH_GATE_CHIPS: WasmSessionChip<typeof BUFFER_SYNC_EPOCH_GATE_TABLE, BufferSyncEpochGateInput, BufferSyncEpochGateKind> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof BUFFER_SYNC_EPOCH_GATE_TABLE; input: BufferSyncEpochGateInput }, BufferSyncEpochGateKind>('android_session_buffer_sync_epoch_gate', { table, input });
-  },
-};
+export const BUFFER_SYNC_EPOCH_GATE_CHIPS = networkWasmChip<typeof BUFFER_SYNC_EPOCH_GATE_TABLE, BufferSyncEpochGateInput, BufferSyncEpochGateKind>('android_session_buffer_sync_epoch_gate');;
 
 export type BufferPostApplyFollowupAction =
   | 'tail-catchup'
@@ -236,8 +221,4 @@ export interface BufferPostApplyFollowupInput {
   readonly needsVisibleRangeRepair: boolean;
 }
 
-export const BUFFER_POST_APPLY_FOLLOWUP_CHIPS: WasmSessionChip<typeof BUFFER_POST_APPLY_FOLLOWUP_TABLE, BufferPostApplyFollowupInput, BufferPostApplyFollowupAction> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof BUFFER_POST_APPLY_FOLLOWUP_TABLE; input: BufferPostApplyFollowupInput }, BufferPostApplyFollowupAction>('android_session_buffer_post_apply_followup', { table, input });
-  },
-};
+export const BUFFER_POST_APPLY_FOLLOWUP_CHIPS = networkWasmChip<typeof BUFFER_POST_APPLY_FOLLOWUP_TABLE, BufferPostApplyFollowupInput, BufferPostApplyFollowupAction>('android_session_buffer_post_apply_followup');;

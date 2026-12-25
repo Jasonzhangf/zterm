@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { networkWasmChip } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
-interface WasmCliSyncChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // 1. CLI Sync Publish File Delta Policy
@@ -45,18 +42,7 @@ interface ClassifiedCliSyncPublishEntryFacts {
   readonly matchesPrevDigestAndSize: boolean;
 }
 
-export const CLI_SYNC_PUBLISH_ENTRY_DIFF_CHIPS: WasmCliSyncChip<
-  readonly CliSyncPublishEntryDiffRow[],
-  CliSyncPublishEntryDiffHotInput,
-  CliSyncPublishEntryAction
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSyncPublishEntryDiffRow[]; input: CliSyncPublishEntryDiffHotInput },
-      CliSyncPublishEntryAction
-    >('cli_sync_publish_entry_diff', { table, input });
-  },
-};
+export const CLI_SYNC_PUBLISH_ENTRY_DIFF_CHIPS = networkWasmChip<readonly CliSyncPublishEntryDiffRow[], CliSyncPublishEntryDiffHotInput, CliSyncPublishEntryAction>('cli_sync_publish_entry_diff');;
 
 // ---------------------------------------------------------------------------
 // 2. CLI Sync Pull File Disposition Policy
@@ -107,18 +93,7 @@ interface ClassifiedCliSyncPullEntryFacts {
   readonly cachedEntryMatchesStatAndSha: boolean;
 }
 
-export const CLI_SYNC_PULL_ENTRY_DISPOSITION_CHIPS: WasmCliSyncChip<
-  readonly CliSyncPullEntryDispositionRow[],
-  CliSyncPullEntryDispositionHotInput,
-  CliSyncPullEntryDisposition
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSyncPullEntryDispositionRow[]; input: CliSyncPullEntryDispositionHotInput },
-      CliSyncPullEntryDisposition
-    >('cli_sync_pull_entry_disposition', { table, input });
-  },
-};
+export const CLI_SYNC_PULL_ENTRY_DISPOSITION_CHIPS = networkWasmChip<readonly CliSyncPullEntryDispositionRow[], CliSyncPullEntryDispositionHotInput, CliSyncPullEntryDisposition>('cli_sync_pull_entry_disposition');;
 
 // ---------------------------------------------------------------------------
 // 3. CLI Sync Pull Prune Policy
@@ -149,18 +124,7 @@ export interface CliSyncPullPruneHotInput {
   readonly matchesPreservePattern: boolean;
 }
 
-export const CLI_SYNC_PULL_PRUNE_POLICY_CHIPS: WasmCliSyncChip<
-  readonly CliSyncPullPruneRow[],
-  CliSyncPullPruneHotInput,
-  CliSyncPullPruneAction
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSyncPullPruneRow[]; input: CliSyncPullPruneHotInput },
-      CliSyncPullPruneAction
-    >('cli_sync_pull_prune', { table, input });
-  },
-};
+export const CLI_SYNC_PULL_PRUNE_POLICY_CHIPS = networkWasmChip<readonly CliSyncPullPruneRow[], CliSyncPullPruneHotInput, CliSyncPullPruneAction>('cli_sync_pull_prune');;
 
 // ---------------------------------------------------------------------------
 // 4. CLI Sync OS Scheduler Backend Policy
@@ -205,15 +169,4 @@ export interface CliSyncOsSchedulerBackendOutput {
   readonly crontabIntervalMinutes: number;
 }
 
-export const CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS: WasmCliSyncChip<
-  readonly CliSyncOsSchedulerBackendRow[],
-  CliSyncOsSchedulerBackendHotInput,
-  CliSyncOsSchedulerBackendOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSyncOsSchedulerBackendRow[]; input: CliSyncOsSchedulerBackendHotInput },
-      CliSyncOsSchedulerBackendOutput
-    >('cli_sync_os_scheduler_backend', { table, input });
-  },
-};
+export const CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS = networkWasmChip<readonly CliSyncOsSchedulerBackendRow[], CliSyncOsSchedulerBackendHotInput, CliSyncOsSchedulerBackendOutput>('cli_sync_os_scheduler_backend');;

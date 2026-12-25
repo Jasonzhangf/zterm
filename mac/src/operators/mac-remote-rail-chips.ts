@@ -1,11 +1,8 @@
 // @policy-table
 import { REMOTE_WINDOW_QUALITY_PRESETS, type RemoteWindowKeyboardMode, type RemoteWindowQualityPreset, type RemoteWindowResolutionMode } from '@zterm/shared';
 
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmMacChip<TTable, TInput, TOutput> {
-  run(table: TTable, input: TInput): TOutput;
-}
 export type MacRailRoutePolicy = 'auto' | 'direct-only' | 'relay-only';
 export type MacRailRoutePolicyInput = MacRailRoutePolicy | 'webrtc-udp-ipv4' | 'webrtc-udp-ipv6';
 export type MacRailLayoutMode = 'corner' | 'sidebar';
@@ -71,15 +68,7 @@ interface ClassifiedMacRailSourceFacts {
   readonly active: boolean;
 }
 
-export const MAC_RAIL_SOURCE_LABEL_CHIPS: WasmMacChip<
-  readonly MacRailSourceLabelRow[],
-  MacRailSourceLabelInput,
-  MacRailSourceLabelProjection
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacRailSourceLabelRow[]; input: MacRailSourceLabelInput }, MacRailSourceLabelProjection>('mac_mac_remote_rail_source_label', { table, input });
-    },
-  };
+export const MAC_RAIL_SOURCE_LABEL_CHIPS = networkWasmChip<readonly MacRailSourceLabelRow[], MacRailSourceLabelInput, MacRailSourceLabelProjection>('mac_mac_remote_rail_source_label');;
 
 // ---------------------------------------------------------------------------
 // 2. Rail Action Routing Policy
@@ -121,15 +110,7 @@ export interface MacRailActionRoutePlan {
   readonly togglePanel: MacRailPanelTarget | null;
 }
 
-export const MAC_RAIL_ACTION_ROUTE_CHIPS: WasmMacChip<
-  readonly MacRailActionRouteRow[],
-  MacRailActionRouteInput,
-  MacRailActionRoutePlan
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacRailActionRouteRow[]; input: MacRailActionRouteInput }, MacRailActionRoutePlan>('mac_mac_remote_rail_action_route', { table, input });
-    },
-  };
+export const MAC_RAIL_ACTION_ROUTE_CHIPS = networkWasmChip<readonly MacRailActionRouteRow[], MacRailActionRouteInput, MacRailActionRoutePlan>('mac_mac_remote_rail_action_route');;
 
 // ---------------------------------------------------------------------------
 // 3. Status Tone & Display Metadata Policy
@@ -224,15 +205,7 @@ interface ClassifiedMacRailStatusFacts {
   readonly layout: MacRailLayoutMode;
 }
 
-export const MAC_RAIL_STATUS_TONE_CHIPS: WasmMacChip<
-  MacRailStatusToneColdPolicy,
-  MacRailStatusToneInput,
-  MacRailStatusToneProjection
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: MacRailStatusToneColdPolicy; input: MacRailStatusToneInput }, MacRailStatusToneProjection>('mac_mac_remote_rail_status_tone', { table, input });
-    },
-  };
+export const MAC_RAIL_STATUS_TONE_CHIPS = networkWasmChip<MacRailStatusToneColdPolicy, MacRailStatusToneInput, MacRailStatusToneProjection>('mac_mac_remote_rail_status_tone');;
 
 // ---------------------------------------------------------------------------
 // 4. Video Option Update Policy
@@ -288,15 +261,7 @@ export interface MacRailVideoOptionPatch {
   readonly gameMode?: boolean;
 }
 
-export const MAC_RAIL_VIDEO_OPTION_CHIPS: WasmMacChip<
-  MacRailVideoOptionColdPolicy,
-  MacRailVideoOptionInput,
-  MacRailVideoOptionPatch
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: MacRailVideoOptionColdPolicy; input: MacRailVideoOptionInput }, MacRailVideoOptionPatch>('mac_mac_remote_rail_video_option_update', { table, input });
-    },
-  };
+export const MAC_RAIL_VIDEO_OPTION_CHIPS = networkWasmChip<MacRailVideoOptionColdPolicy, MacRailVideoOptionInput, MacRailVideoOptionPatch>('mac_mac_remote_rail_video_option_update');;
 
 // ---------------------------------------------------------------------------
 // Static option tables consumed directly by RailPopovers

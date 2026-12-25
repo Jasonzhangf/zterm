@@ -270,3 +270,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
   - `appsdk verify .`：`status=ok`、`reuse_findings_count=0`。
   - `table_tool.py check-standard --root . --strict`：PASS（1,980 files / 717 table tags / 0 findings）。
   - `SessionContext.ws-refresh.test.tsx` + `session-context-infra-facade-runtime.test.ts`：161 passed；`tsc --noEmit` 通过。
+
+## Wave T24 — TS network wasm chip factory 统一
+
+- `packages/shared/src/remote-window/zterm-network-wasm.ts` 新增并导出 `NetworkWasmChip<TTable, THotInput, TOutput>` 与 `networkWasmChip(op)` 工厂：把 31 个 Android / CLI / mac 文件中重复的本地 `Wasm*Chip` 接口 + `run(table, input) { return evalNetworkWasm<{table; input}, O>(op, {table, input}); }` 手写包装收敛为单行声明。
+- 自动替换 116 处直接 `evalNetworkWasm` 包装，并删除各文件仅本地使用一次的 `Wasm*Chip` 接口；`evalNetworkWasm` 不再使用的文件同步清理其导入。行为保持（op 名、table/input 传参结构、泛型类型参数完全一致）。
+- 收益：31 文件 `+156 / -1,116`（净减 **960 行**），芯片调用入口统一到 shared 单工厂，后续新增/迁移网络芯片不再各自复制包装与接口声明。
+- 验证：`pnpm --dir android exec tsc --noEmit -p tsconfig.json` 通过；shared `tsc --noEmit` 无生产文件错误；Android `RemoteWindowOverlay.test.tsx`、`session-context-buffer-runtime.test.ts`、`TerminalView.dynamic-refresh.test.tsx` 343 passed；CLI operators 47 passed；mac operators 55 passed；hidden-debt 门禁通过（55 files/157 tokens，无回归）。

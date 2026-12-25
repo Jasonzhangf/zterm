@@ -3,7 +3,7 @@ import type {
   AccountClientErrorCode,
   AccountClientStage,
 } from '../account-client.js';
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { evalNetworkWasm, networkWasmChip } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
 interface WasmCliAccountClientChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -59,18 +59,7 @@ export interface CliAccountSlotServerErrorOutput {
   readonly resolvedCode: AccountClientErrorCode | null;
 }
 
-export const CLI_ACCOUNT_SLOT_SERVER_ERROR_CHIPS: WasmCliAccountClientChip<
-  readonly CliAccountSlotServerErrorRow[],
-  CliAccountSlotServerErrorHotInput,
-  CliAccountSlotServerErrorOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliAccountSlotServerErrorRow[]; input: CliAccountSlotServerErrorHotInput },
-      CliAccountSlotServerErrorOutput
-    >('cli_account_client_slot_server_error', { table, input });
-  },
-};
+export const CLI_ACCOUNT_SLOT_SERVER_ERROR_CHIPS = networkWasmChip<readonly CliAccountSlotServerErrorRow[], CliAccountSlotServerErrorHotInput, CliAccountSlotServerErrorOutput>('cli_account_client_slot_server_error');;
 
 // ---------------------------------------------------------------------------
 // 2. CLI Account Slot HTTP Recovery Action Policy
@@ -107,18 +96,7 @@ export interface CliAccountSlotHttpActionHotInput {
   readonly definitiveRejection: boolean;
 }
 
-export const CLI_ACCOUNT_SLOT_HTTP_ACTION_CHIPS: WasmCliAccountClientChip<
-  readonly CliAccountSlotHttpActionRow[],
-  CliAccountSlotHttpActionHotInput,
-  string
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliAccountSlotHttpActionRow[]; input: CliAccountSlotHttpActionHotInput },
-      string
-    >('cli_account_client_slot_http_action', { table, input });
-  },
-};
+export const CLI_ACCOUNT_SLOT_HTTP_ACTION_CHIPS = networkWasmChip<readonly CliAccountSlotHttpActionRow[], CliAccountSlotHttpActionHotInput, string>('cli_account_client_slot_http_action');;
 
 // ---------------------------------------------------------------------------
 // 3. CLI Account HTTP Response Routing Gate Policy
@@ -156,18 +134,7 @@ export interface CliAccountHttpResponseGateHotInput {
   readonly responseOk: boolean;
 }
 
-export const CLI_ACCOUNT_HTTP_RESPONSE_GATE_CHIPS: WasmCliAccountClientChip<
-  readonly CliAccountHttpResponseGateRow[],
-  CliAccountHttpResponseGateHotInput,
-  CliAccountHttpResponseGateAction
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliAccountHttpResponseGateRow[]; input: CliAccountHttpResponseGateHotInput },
-      CliAccountHttpResponseGateAction
-    >('cli_account_client_http_response_gate', { table, input });
-  },
-};
+export const CLI_ACCOUNT_HTTP_RESPONSE_GATE_CHIPS = networkWasmChip<readonly CliAccountHttpResponseGateRow[], CliAccountHttpResponseGateHotInput, CliAccountHttpResponseGateAction>('cli_account_client_http_response_gate');;
 
 // ---------------------------------------------------------------------------
 // 4. CLI Account Relay Base URL Validation Policy

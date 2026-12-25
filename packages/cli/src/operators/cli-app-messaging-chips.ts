@@ -1,10 +1,7 @@
 // @policy-table
 import type { AppErrorCode } from '../../../shared/src/connection/app-protocol.js';
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { networkWasmChip } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
-interface WasmCliAppMessagingChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // 1. CLI App Error Code Mapping Policy
@@ -79,18 +76,7 @@ export interface CliAppCliErrorCodeHotInput {
   readonly rawCliCode: string;
 }
 
-export const CLI_APP_ERROR_CODE_CHIPS: WasmCliAppMessagingChip<
-  readonly CliAppCliErrorCodeRow[],
-  CliAppCliErrorCodeHotInput,
-  AppErrorCode
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliAppCliErrorCodeRow[]; input: CliAppCliErrorCodeHotInput },
-      AppErrorCode
-    >('cli_app_messaging_cli_error_code', { table, input });
-  },
-};
+export const CLI_APP_ERROR_CODE_CHIPS = networkWasmChip<readonly CliAppCliErrorCodeRow[], CliAppCliErrorCodeHotInput, AppErrorCode>('cli_app_messaging_cli_error_code');;
 
 // ---------------------------------------------------------------------------
 // 2. CLI App Server Frame Exit Code Policy
@@ -124,18 +110,7 @@ export interface CliAppFrameExitCodeHotInput {
   readonly sendStatus?: string;
 }
 
-export const CLI_APP_FRAME_EXIT_CODE_CHIPS: WasmCliAppMessagingChip<
-  readonly CliAppFrameExitCodeRow[],
-  CliAppFrameExitCodeHotInput,
-  number
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliAppFrameExitCodeRow[]; input: CliAppFrameExitCodeHotInput },
-      number
-    >('cli_app_messaging_frame_exit_code', { table, input });
-  },
-};
+export const CLI_APP_FRAME_EXIT_CODE_CHIPS = networkWasmChip<readonly CliAppFrameExitCodeRow[], CliAppFrameExitCodeHotInput, number>('cli_app_messaging_frame_exit_code');;
 
 // ---------------------------------------------------------------------------
 // 3. CLI App File Transfer Start Continuation Policy
@@ -184,18 +159,7 @@ export interface CliAppFileStartContinuationOutput {
   readonly initialOffset: number;
 }
 
-export const CLI_APP_FILE_START_CONTINUATION_CHIPS: WasmCliAppMessagingChip<
-  readonly CliAppFileStartContinuationRow[],
-  CliAppFileStartContinuationHotInput,
-  CliAppFileStartContinuationOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliAppFileStartContinuationRow[]; input: CliAppFileStartContinuationHotInput },
-      CliAppFileStartContinuationOutput
-    >('cli_app_messaging_file_start_continuation', { table, input });
-  },
-};
+export const CLI_APP_FILE_START_CONTINUATION_CHIPS = networkWasmChip<readonly CliAppFileStartContinuationRow[], CliAppFileStartContinuationHotInput, CliAppFileStartContinuationOutput>('cli_app_messaging_file_start_continuation');;
 
 // ---------------------------------------------------------------------------
 // 4. CLI App File Transfer Chunk Step Policy
@@ -258,15 +222,4 @@ export interface CliAppFileChunkStepOutput {
   readonly nextOffset: number;
 }
 
-export const CLI_APP_FILE_CHUNK_STEP_CHIPS: WasmCliAppMessagingChip<
-  readonly CliAppFileChunkStepRow[],
-  CliAppFileChunkStepHotInput,
-  CliAppFileChunkStepOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliAppFileChunkStepRow[]; input: CliAppFileChunkStepHotInput },
-      CliAppFileChunkStepOutput
-    >('cli_app_messaging_file_chunk_step', { table, input });
-  },
-};
+export const CLI_APP_FILE_CHUNK_STEP_CHIPS = networkWasmChip<readonly CliAppFileChunkStepRow[], CliAppFileChunkStepHotInput, CliAppFileChunkStepOutput>('cli_app_messaging_file_chunk_step');;

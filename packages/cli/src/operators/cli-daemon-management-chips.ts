@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { networkWasmChip } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
-interface WasmCliDaemonManagementChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // 1. CLI Daemon Public Manifest Validation Policy
@@ -59,18 +56,7 @@ export interface CliDaemonPublicManifestOutput {
   readonly errorCode: CliDaemonPublicManifestErrorCode | null;
 }
 
-export const CLI_DAEMON_PUBLIC_MANIFEST_CHIPS: WasmCliDaemonManagementChip<
-  readonly CliDaemonPublicManifestRow[],
-  CliDaemonPublicManifestHotInput,
-  CliDaemonPublicManifestOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliDaemonPublicManifestRow[]; input: CliDaemonPublicManifestHotInput },
-      CliDaemonPublicManifestOutput
-    >('cli_daemon_management_public_manifest', { table, input });
-  },
-};
+export const CLI_DAEMON_PUBLIC_MANIFEST_CHIPS = networkWasmChip<readonly CliDaemonPublicManifestRow[], CliDaemonPublicManifestHotInput, CliDaemonPublicManifestOutput>('cli_daemon_management_public_manifest');;
 
 // ---------------------------------------------------------------------------
 // 2. CLI Daemon Payload Compatibility Policy
@@ -140,18 +126,7 @@ export interface CliDaemonPayloadCompatOutput {
   readonly errorCode: CliDaemonPayloadCompatErrorCode | null;
 }
 
-export const CLI_DAEMON_PAYLOAD_COMPAT_CHIPS: WasmCliDaemonManagementChip<
-  readonly CliDaemonPayloadCompatRow[],
-  CliDaemonPayloadCompatHotInput,
-  CliDaemonPayloadCompatOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliDaemonPayloadCompatRow[]; input: CliDaemonPayloadCompatHotInput },
-      CliDaemonPayloadCompatOutput
-    >('cli_daemon_management_payload_compat', { table, input });
-  },
-};
+export const CLI_DAEMON_PAYLOAD_COMPAT_CHIPS = networkWasmChip<readonly CliDaemonPayloadCompatRow[], CliDaemonPayloadCompatHotInput, CliDaemonPayloadCompatOutput>('cli_daemon_management_payload_compat');;
 
 // ---------------------------------------------------------------------------
 // 3. CLI Daemon Native & Darwin Helper Probe Policy
@@ -201,18 +176,7 @@ export interface CliDaemonNativeProbeOutput {
   readonly errorCode: CliDaemonNativeProbeErrorCode | null;
 }
 
-export const CLI_DAEMON_NATIVE_PROBE_CHIPS: WasmCliDaemonManagementChip<
-  readonly CliDaemonNativeProbeRow[],
-  CliDaemonNativeProbeHotInput,
-  CliDaemonNativeProbeOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliDaemonNativeProbeRow[]; input: CliDaemonNativeProbeHotInput },
-      CliDaemonNativeProbeOutput
-    >('cli_daemon_management_native_probe', { table, input });
-  },
-};
+export const CLI_DAEMON_NATIVE_PROBE_CHIPS = networkWasmChip<readonly CliDaemonNativeProbeRow[], CliDaemonNativeProbeHotInput, CliDaemonNativeProbeOutput>('cli_daemon_management_native_probe');;
 
 // ---------------------------------------------------------------------------
 // 4. CLI Daemon Read-Only Command Preflight Policy
@@ -268,15 +232,4 @@ export interface CliDaemonReadOnlyPreflightOutput {
   readonly errorCode: CliDaemonReadOnlyPreflightErrorCode | null;
 }
 
-export const CLI_DAEMON_READONLY_PREFLIGHT_CHIPS: WasmCliDaemonManagementChip<
-  readonly CliDaemonReadOnlyPreflightRow[],
-  CliDaemonReadOnlyPreflightHotInput,
-  CliDaemonReadOnlyPreflightOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliDaemonReadOnlyPreflightRow[]; input: CliDaemonReadOnlyPreflightHotInput },
-      CliDaemonReadOnlyPreflightOutput
-    >('cli_daemon_management_readonly_preflight', { table, input });
-  },
-};
+export const CLI_DAEMON_READONLY_PREFLIGHT_CHIPS = networkWasmChip<readonly CliDaemonReadOnlyPreflightRow[], CliDaemonReadOnlyPreflightHotInput, CliDaemonReadOnlyPreflightOutput>('cli_daemon_management_readonly_preflight');;

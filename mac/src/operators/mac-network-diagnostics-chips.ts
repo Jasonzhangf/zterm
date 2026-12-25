@@ -1,11 +1,8 @@
 // @policy-table
 
 
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmMacChip<TTable, TInput, TOutput> {
-  run(table: TTable, input: TInput): TOutput;
-}
 // ---------------------------------------------------------------------------
 // 1. Mac Network Self-Test Probe Verdict & Detail Mode Policy
 //    Chip Spec §2.1 Cold Slot = readonly MacDiagSelfTestProbeVerdictRow[]
@@ -73,15 +70,7 @@ export interface MacDiagSelfTestProbeVerdictOutput {
   readonly detailMode: MacDiagSelfTestDetailMode;
 }
 
-export const MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS: WasmMacChip<
-  readonly MacDiagSelfTestProbeVerdictRow[],
-  MacDiagSelfTestProbeVerdictHotInput,
-  MacDiagSelfTestProbeVerdictOutput
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacDiagSelfTestProbeVerdictRow[]; input: MacDiagSelfTestProbeVerdictHotInput }, MacDiagSelfTestProbeVerdictOutput>('mac_mac_network_diagnostics_self_test_verdict', { table, input });
-    },
-  };
+export const MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS = networkWasmChip<readonly MacDiagSelfTestProbeVerdictRow[], MacDiagSelfTestProbeVerdictHotInput, MacDiagSelfTestProbeVerdictOutput>('mac_mac_network_diagnostics_self_test_verdict');;
 
 // ---------------------------------------------------------------------------
 // 2. Mac Four-Layer Diagnostics Target Daemon Host & Label Resolution Policy
@@ -144,15 +133,7 @@ interface ClassifiedMacDiagTargetIdentityFacts {
   readonly hasQuaternaryMatch: boolean;
 }
 
-export const MAC_DIAG_TARGET_IDENTITY_CHIPS: WasmMacChip<
-  readonly MacDiagTargetIdentityRow[],
-  MacDiagTargetIdentityHotInput,
-  MacDiagTargetIdentitySource
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacDiagTargetIdentityRow[]; input: MacDiagTargetIdentityHotInput }, MacDiagTargetIdentitySource>('mac_mac_network_diagnostics_target_identity', { table, input });
-    },
-  };
+export const MAC_DIAG_TARGET_IDENTITY_CHIPS = networkWasmChip<readonly MacDiagTargetIdentityRow[], MacDiagTargetIdentityHotInput, MacDiagTargetIdentitySource>('mac_mac_network_diagnostics_target_identity');;
 
 // ---------------------------------------------------------------------------
 // 3. Mac Diagnostics Report Upload Endpoint & Auth Token Precedence Policy
@@ -204,15 +185,7 @@ export interface MacDiagUploadRouteOutput {
   readonly enableRelayWsFallback: boolean;
 }
 
-export const MAC_DIAG_UPLOAD_ROUTE_CHIPS: WasmMacChip<
-  readonly MacDiagUploadRouteRow[],
-  MacDiagUploadRouteHotInput,
-  MacDiagUploadRouteOutput
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacDiagUploadRouteRow[]; input: MacDiagUploadRouteHotInput }, MacDiagUploadRouteOutput>('mac_mac_network_diagnostics_upload_route', { table, input });
-    },
-  };
+export const MAC_DIAG_UPLOAD_ROUTE_CHIPS = networkWasmChip<readonly MacDiagUploadRouteRow[], MacDiagUploadRouteHotInput, MacDiagUploadRouteOutput>('mac_mac_network_diagnostics_upload_route');;
 
 // ---------------------------------------------------------------------------
 // 4. Mac Diagnostics Store Disk-Flush Throttle & Host Reachability Cache Policy
@@ -274,12 +247,4 @@ interface ClassifiedMacDiagStorePolicyFacts {
   readonly shouldUpsertHostReachability: boolean;
 }
 
-export const MAC_DIAG_STORE_FLUSH_AND_CACHE_CHIPS: WasmMacChip<
-  readonly MacDiagStoreFlushAndCacheRow[],
-  MacDiagStoreFlushAndCacheHotInput,
-  MacDiagStorePolicyAction
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacDiagStoreFlushAndCacheRow[]; input: MacDiagStoreFlushAndCacheHotInput }, MacDiagStorePolicyAction>('mac_mac_network_diagnostics_store_flush_and_cache', { table, input });
-    },
-  };
+export const MAC_DIAG_STORE_FLUSH_AND_CACHE_CHIPS = networkWasmChip<readonly MacDiagStoreFlushAndCacheRow[], MacDiagStoreFlushAndCacheHotInput, MacDiagStorePolicyAction>('mac_mac_network_diagnostics_store_flush_and_cache');;

@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { networkWasmChip } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
-interface WasmCliClientChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // CLI Auth Bootstrap & Daemon Relay Recovery Policy
@@ -50,15 +47,4 @@ export interface CliAuthBootstrapOutput {
 }
 
 
-export const CLI_AUTH_BOOTSTRAP_CHIPS: WasmCliClientChip<
-  readonly CliAuthBootstrapRow[],
-  CliAuthBootstrapHotInput,
-  CliAuthBootstrapOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliAuthBootstrapRow[]; input: CliAuthBootstrapHotInput },
-      CliAuthBootstrapOutput
-    >('cli_auth_bootstrap', { table, input });
-  },
-};
+export const CLI_AUTH_BOOTSTRAP_CHIPS = networkWasmChip<readonly CliAuthBootstrapRow[], CliAuthBootstrapHotInput, CliAuthBootstrapOutput>('cli_auth_bootstrap');;

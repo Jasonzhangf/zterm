@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { networkWasmChip } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
-interface WasmCliSlotCliChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // 1. CLI Slot Binding Launch & Server Identity Preflight Policy
@@ -76,18 +73,7 @@ export interface CliSlotBindingPreflightOutput {
     | null;
 }
 
-export const CLI_SLOT_BINDING_PREFLIGHT_CHIPS: WasmCliSlotCliChip<
-  readonly CliSlotBindingPreflightRow[],
-  CliSlotBindingPreflightHotInput,
-  CliSlotBindingPreflightOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotBindingPreflightRow[]; input: CliSlotBindingPreflightHotInput },
-      CliSlotBindingPreflightOutput
-    >('cli_slot_cli_binding_preflight', { table, input });
-  },
-};
+export const CLI_SLOT_BINDING_PREFLIGHT_CHIPS = networkWasmChip<readonly CliSlotBindingPreflightRow[], CliSlotBindingPreflightHotInput, CliSlotBindingPreflightOutput>('cli_slot_cli_binding_preflight');;
 
 // ---------------------------------------------------------------------------
 // 2. CLI Slot List & Relay Device Presence Projection Policy
@@ -134,18 +120,7 @@ export interface CliSlotListProjectionOutput {
   readonly clientBadge: 'client:online' | 'client:offline';
 }
 
-export const CLI_SLOT_LIST_PROJECTION_CHIPS: WasmCliSlotCliChip<
-  readonly CliSlotListProjectionRow[],
-  CliSlotListProjectionHotInput,
-  CliSlotListProjectionOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotListProjectionRow[]; input: CliSlotListProjectionHotInput },
-      CliSlotListProjectionOutput
-    >('cli_slot_cli_list_projection', { table, input });
-  },
-};
+export const CLI_SLOT_LIST_PROJECTION_CHIPS = networkWasmChip<readonly CliSlotListProjectionRow[], CliSlotListProjectionHotInput, CliSlotListProjectionOutput>('cli_slot_cli_list_projection');;
 
 // ---------------------------------------------------------------------------
 // 3. CLI Slot Sync Scope Parsing & Success Copy Selection Policy
@@ -211,18 +186,7 @@ export interface CliSlotSyncScopeOutput {
   readonly messageTemplate: CliSlotSyncMessageTemplate;
 }
 
-export const CLI_SLOT_SYNC_SCOPE_CHIPS: WasmCliSlotCliChip<
-  readonly CliSlotSyncScopeRow[],
-  CliSlotSyncScopeHotInput,
-  CliSlotSyncScopeOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotSyncScopeRow[]; input: CliSlotSyncScopeHotInput },
-      CliSlotSyncScopeOutput
-    >('cli_slot_cli_sync_scope', { table, input });
-  },
-};
+export const CLI_SLOT_SYNC_SCOPE_CHIPS = networkWasmChip<readonly CliSlotSyncScopeRow[], CliSlotSyncScopeHotInput, CliSlotSyncScopeOutput>('cli_slot_cli_sync_scope');;
 
 // ---------------------------------------------------------------------------
 // 4. CLI Slot Set Flag Validation & Snapshot Preview Render Policy
@@ -283,15 +247,4 @@ interface ClassifiedSlotSetAndPreviewFacts {
   readonly snapshotStatus: 'available' | 'failed' | 'unavailable';
 }
 
-export const CLI_SLOT_SET_AND_PREVIEW_CHIPS: WasmCliSlotCliChip<
-  readonly CliSlotSetAndPreviewRow[],
-  CliSlotSetAndPreviewHotInput,
-  CliSlotSetAndPreviewAction
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotSetAndPreviewRow[]; input: CliSlotSetAndPreviewHotInput },
-      CliSlotSetAndPreviewAction
-    >('cli_slot_cli_set_and_preview', { table, input });
-  },
-};
+export const CLI_SLOT_SET_AND_PREVIEW_CHIPS = networkWasmChip<readonly CliSlotSetAndPreviewRow[], CliSlotSetAndPreviewHotInput, CliSlotSetAndPreviewAction>('cli_slot_cli_set_and_preview');;

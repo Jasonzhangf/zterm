@@ -3,12 +3,9 @@ import type { CSSProperties } from 'react';
 import { type RemoteWindowDisplayMode } from '@zterm/shared';
 import type { MacRemoteWindowPhase } from './mac-remote-window-client-chips';
 
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
-interface WasmMacChip<TTable, TInput, TOutput> {
-  run(table: TTable, input: TInput): TOutput;
-}
 export type MacStageViewportRenderMode = 'in-panel-picker' | 'layout-preview' | 'cropped-aspect-box' | 'actual-1to1' | 'full-surface';
 
 export interface MacStageViewportModeRow {
@@ -93,12 +90,7 @@ const buildCropTransformStyle = (crop: NormalizedCropRect): CSSProperties => ({
   width: `${100 / crop.nw}%`, height: `${100 / crop.nh}%`,
 });
 
-export const MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS: WasmMacChip<MacStageViewportColdPolicy, MacStageViewportHotInput, MacStageViewportGeometryOutput> =
-  {
-    run(table, input) {
-      return evalNetworkWasm<{ table: MacStageViewportColdPolicy; input: MacStageViewportHotInput }, MacStageViewportGeometryOutput>('mac_mac_remote_window_stage_viewport_geometry', { table, input });
-    },
-  };
+export const MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS = networkWasmChip<MacStageViewportColdPolicy, MacStageViewportHotInput, MacStageViewportGeometryOutput>('mac_mac_remote_window_stage_viewport_geometry');;
 
 export type MacStageInterceptedKeyAction = 'paste-remote-and-suppress-up' | 'swallow-suppressed-cmd-v-up' | 'forward-key-and-pull-clipboard' | 'forward-key-only';
 
@@ -144,12 +136,7 @@ interface ClassifiedMacStageInterceptedKeyFacts {
   readonly isCmdCopyOrCutUp: boolean;
 }
 
-export const MAC_STAGE_INTERCEPTED_KEY_CHIPS: WasmMacChip<readonly MacStageInterceptedKeyRow[], MacStageInterceptedKeyHotInput, MacStageInterceptedKeyAction> =
-  {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacStageInterceptedKeyRow[]; input: MacStageInterceptedKeyHotInput }, MacStageInterceptedKeyAction>('mac_mac_remote_window_stage_intercepted_key', { table, input });
-    },
-  };
+export const MAC_STAGE_INTERCEPTED_KEY_CHIPS = networkWasmChip<readonly MacStageInterceptedKeyRow[], MacStageInterceptedKeyHotInput, MacStageInterceptedKeyAction>('mac_mac_remote_window_stage_intercepted_key');;
 
 export interface MacStageMenuAnchorRow { readonly hasRailAnchor: boolean; readonly positionMode: 'fixed-rail' | 'header-dropdown'; }
 
@@ -188,12 +175,7 @@ export interface MacStageMenuAnchorHotInput {
 interface ClassifiedMacStageMenuAnchor { readonly mode: 'fixed-rail' | 'header-dropdown'; readonly input: MacStageMenuAnchorHotInput; }
 export interface MacStageMenuAnchorOutput { readonly netStatsStyle: CSSProperties; readonly controlCenterStyle: CSSProperties; readonly appsMenuPositionStyle: CSSProperties; }
 
-export const MAC_STAGE_MENU_ANCHOR_CHIPS: WasmMacChip<MacStageMenuAnchorColdPolicy, MacStageMenuAnchorHotInput, MacStageMenuAnchorOutput> =
-  {
-    run(table, input) {
-      return evalNetworkWasm<{ table: MacStageMenuAnchorColdPolicy; input: MacStageMenuAnchorHotInput }, MacStageMenuAnchorOutput>('mac_mac_remote_window_stage_menu_anchor', { table, input });
-    },
-  };
+export const MAC_STAGE_MENU_ANCHOR_CHIPS = networkWasmChip<MacStageMenuAnchorColdPolicy, MacStageMenuAnchorHotInput, MacStageMenuAnchorOutput>('mac_mac_remote_window_stage_menu_anchor');;
 
 export function clampTargetCornerMenuPosition(
   triggerRect: { readonly right: number; readonly bottom: number },
@@ -264,11 +246,6 @@ export interface MacStageSlotCropHotInput {
   readonly targetCrop: NormalizedCropRect | null;
 }
 export interface MacStageSlotCropOutput { readonly activeCrop: NormalizedCropRect | null; readonly source: MacStageSlotCropSource; }
-export const MAC_STAGE_SLOT_CROP_RESOLUTION_CHIPS: WasmMacChip<MacStageSlotCropColdPolicy, MacStageSlotCropHotInput, MacStageSlotCropOutput> =
-  {
-    run(table, input) {
-      return evalNetworkWasm<{ table: MacStageSlotCropColdPolicy; input: MacStageSlotCropHotInput }, MacStageSlotCropOutput>('mac_mac_remote_window_stage_slot_crop', { table, input });
-    },
-  };
+export const MAC_STAGE_SLOT_CROP_RESOLUTION_CHIPS = networkWasmChip<MacStageSlotCropColdPolicy, MacStageSlotCropHotInput, MacStageSlotCropOutput>('mac_mac_remote_window_stage_slot_crop');;
 export const resolveMacStageSlotCrop = (input: MacStageSlotCropHotInput, policy: MacStageSlotCropColdPolicy = DEFAULT_MAC_STAGE_SLOT_CROP_POLICY): NormalizedCropRect | null =>
   MAC_STAGE_SLOT_CROP_RESOLUTION_CHIPS.run(policy, input).activeCrop;

@@ -5,11 +5,8 @@ import {
   type FileHubRoutePreference,
   type FileHubStorageKind,
 } from '../../../shared/src/operators/file-hub-chips.js';
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { networkWasmChip } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
-interface WasmCliHubChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // 1. CLI Hub Command & Subcommand Dispatch Policy
@@ -84,18 +81,7 @@ export interface CliHubCommandDispatchOutput {
   readonly action: CliHubCommandAction;
 }
 
-export const CLI_HUB_COMMAND_DISPATCH_CHIPS: WasmCliHubChip<
-  readonly CliHubCommandDispatchRow[],
-  CliHubCommandDispatchInput,
-  CliHubCommandDispatchOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliHubCommandDispatchRow[]; input: CliHubCommandDispatchInput },
-      CliHubCommandDispatchOutput
-    >('cli_hub_command_dispatch', { table, input });
-  },
-};
+export const CLI_HUB_COMMAND_DISPATCH_CHIPS = networkWasmChip<readonly CliHubCommandDispatchRow[], CliHubCommandDispatchInput, CliHubCommandDispatchOutput>('cli_hub_command_dispatch');;
 
 // ---------------------------------------------------------------------------
 // 2. CLI Hub TTL Parse Policy
@@ -133,18 +119,7 @@ export interface CliHubTtlParseOutput {
 }
 
 
-export const CLI_HUB_TTL_PARSE_CHIPS: WasmCliHubChip<
-  readonly CliHubTtlPolicyRow[],
-  CliHubTtlParseInput,
-  CliHubTtlParseOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliHubTtlPolicyRow[]; input: CliHubTtlParseInput },
-      CliHubTtlParseOutput
-    >('cli_hub_ttl_parse', { table, input });
-  },
-};
+export const CLI_HUB_TTL_PARSE_CHIPS = networkWasmChip<readonly CliHubTtlPolicyRow[], CliHubTtlParseInput, CliHubTtlParseOutput>('cli_hub_ttl_parse');;
 
 // ---------------------------------------------------------------------------
 // 3. CLI Hub Storage Backend Admission Policy
@@ -195,18 +170,7 @@ export interface CliHubBackendAdmissionInput {
 }
 
 
-export const CLI_HUB_BACKEND_ADMISSION_CHIPS: WasmCliHubChip<
-  readonly CliHubBackendAdmissionRow[],
-  CliHubBackendAdmissionInput,
-  { readonly decision: CliHubBackendDecision }
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliHubBackendAdmissionRow[]; input: CliHubBackendAdmissionInput },
-      { readonly decision: CliHubBackendDecision }
-    >('cli_hub_backend_admission', { table, input });
-  },
-};
+export const CLI_HUB_BACKEND_ADMISSION_CHIPS = networkWasmChip<readonly CliHubBackendAdmissionRow[], CliHubBackendAdmissionInput, { readonly decision: CliHubBackendDecision }>('cli_hub_backend_admission');;
 
 // ---------------------------------------------------------------------------
 // 4. CLI Hub Option & Direct Path Classification Policy
@@ -251,18 +215,7 @@ export interface CliHubOptionClassifyOutput {
 }
 
 
-export const CLI_HUB_OPTION_CLASSIFY_CHIPS: WasmCliHubChip<
-  readonly CliHubOptionClassifyRow[],
-  CliHubOptionClassifyInput,
-  CliHubOptionClassifyOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliHubOptionClassifyRow[]; input: CliHubOptionClassifyInput },
-      CliHubOptionClassifyOutput
-    >('cli_hub_option_classify', { table, input });
-  },
-};
+export const CLI_HUB_OPTION_CLASSIFY_CHIPS = networkWasmChip<readonly CliHubOptionClassifyRow[], CliHubOptionClassifyInput, CliHubOptionClassifyOutput>('cli_hub_option_classify');;
 
 export function isCliHubRoutePreference(value: string): value is FileHubRoutePreference {
   const result = CLI_HUB_OPTION_CLASSIFY_CHIPS.run(CLI_HUB_OPTION_CLASSIFY_TABLE, {

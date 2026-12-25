@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { networkWasmChip } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
-interface WasmCliMirrorConsumerChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 import type {
   BufferFrameAssemblyError,
 } from '../../../shared/src/terminal/buffer-frame-assembly/session-buffer-frame-assembly.js';
@@ -47,18 +44,7 @@ interface ClassifiedMirrorEffectiveBoundsFacts {
   readonly bodyMatchesSessionEpoch: boolean;
 }
 
-export const CLI_MIRROR_EFFECTIVE_BOUNDS_CHIPS: WasmCliMirrorConsumerChip<
-  readonly CliMirrorEffectiveBoundsRow[],
-  CliMirrorEffectiveBoundsHotInput,
-  CliMirrorBoundsSource
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliMirrorEffectiveBoundsRow[]; input: CliMirrorEffectiveBoundsHotInput },
-      CliMirrorBoundsSource
-    >('cli_mirror_effective_bounds', { table, input });
-  },
-};
+export const CLI_MIRROR_EFFECTIVE_BOUNDS_CHIPS = networkWasmChip<readonly CliMirrorEffectiveBoundsRow[], CliMirrorEffectiveBoundsHotInput, CliMirrorBoundsSource>('cli_mirror_effective_bounds');;
 
 // ---------------------------------------------------------------------------
 // 2. CLI Mirror Visible Buffer Request Route
@@ -100,18 +86,7 @@ interface ClassifiedMirrorVisibleRequestFacts {
   readonly needsTailRefresh: boolean;
 }
 
-export const CLI_MIRROR_VISIBLE_REQUEST_CHIPS: WasmCliMirrorConsumerChip<
-  readonly CliMirrorVisibleRequestRow[],
-  CliMirrorVisibleRequestHotInput,
-  CliMirrorVisibleRequestRouteAction
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliMirrorVisibleRequestRow[]; input: CliMirrorVisibleRequestHotInput },
-      CliMirrorVisibleRequestRouteAction
-    >('cli_mirror_visible_request', { table, input });
-  },
-};
+export const CLI_MIRROR_VISIBLE_REQUEST_CHIPS = networkWasmChip<readonly CliMirrorVisibleRequestRow[], CliMirrorVisibleRequestHotInput, CliMirrorVisibleRequestRouteAction>('cli_mirror_visible_request');;
 
 // ---------------------------------------------------------------------------
 // 3. CLI Mirror Head Epoch Transition Policy
@@ -160,18 +135,7 @@ export interface CliMirrorHeadEpochOutput {
   readonly nextRejectedCeiling: number | null;
 }
 
-export const CLI_MIRROR_HEAD_EPOCH_CHIPS: WasmCliMirrorConsumerChip<
-  readonly CliMirrorHeadEpochRow[],
-  CliMirrorHeadEpochHotInput,
-  CliMirrorHeadEpochOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliMirrorHeadEpochRow[]; input: CliMirrorHeadEpochHotInput },
-      CliMirrorHeadEpochOutput
-    >('cli_mirror_head_epoch', { table, input });
-  },
-};
+export const CLI_MIRROR_HEAD_EPOCH_CHIPS = networkWasmChip<readonly CliMirrorHeadEpochRow[], CliMirrorHeadEpochHotInput, CliMirrorHeadEpochOutput>('cli_mirror_head_epoch');;
 
 // ---------------------------------------------------------------------------
 // 4. CLI Mirror Frame Rejection Policy
@@ -226,15 +190,4 @@ export interface CliMirrorFrameRejectionOutput {
   readonly repairStatus: 'unavailable' | 'dispatched' | 'pending' | null;
 }
 
-export const CLI_MIRROR_FRAME_REJECTION_CHIPS: WasmCliMirrorConsumerChip<
-  readonly CliMirrorFrameRejectionRow[],
-  CliMirrorFrameRejectionHotInput,
-  CliMirrorFrameRejectionOutput
-> = {
-  run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliMirrorFrameRejectionRow[]; input: CliMirrorFrameRejectionHotInput },
-      CliMirrorFrameRejectionOutput
-    >('cli_mirror_frame_rejection', { table, input });
-  },
-};
+export const CLI_MIRROR_FRAME_REJECTION_CHIPS = networkWasmChip<readonly CliMirrorFrameRejectionRow[], CliMirrorFrameRejectionHotInput, CliMirrorFrameRejectionOutput>('cli_mirror_frame_rejection');;
