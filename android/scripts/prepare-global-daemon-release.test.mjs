@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -82,15 +83,19 @@ function runSupportScript(fixture, args) {
   });
 }
 
-test('Darwin support staging keeps the production macOS deployment target', { skip: process.platform !== 'darwin' }, () => {
+test('legacy Node daemon release staging fails closed after source retirement', () => {
   const output = mkdtempSync(join(tmpdir(), 'zterm-darwin-deployment-target-'));
   fixtures.push(output);
   const staged = spawnSync('bash', [generatorPath, '--stage-platform-support', output], { encoding: 'utf8' });
-  assert.equal(staged.status, 0, staged.stderr);
-  const binary = join(output, 'support', 'zterm-daemon');
-  const buildVersion = spawnSync('xcrun', ['vtool', '-show-build', binary], { encoding: 'utf8' });
-  assert.equal(buildVersion.status, 0, buildVersion.stderr);
-  assert.match(buildVersion.stdout, /\bminos\s+15\.0\s*$/m);
+  assert.notEqual(staged.status, 0);
+  assert.match(staged.stderr, /legacy Node daemon sources were retired in #244/u);
+  assert.equal(existsSync(join(output, 'support')), false);
+});
+
+test('keeps the production macOS deployment target in the native daemon recipe', () => {
+  const generator = readFileSync(generatorPath, 'utf8');
+  assert.match(generator, /MACOS_DEPLOYMENT_TARGET="15\.0"/u);
+  assert.match(generator, /-apple-macosx\$\{MACOS_DEPLOYMENT_TARGET\}/u);
 });
 
 test('restart help flags print usage without entering restart_service', () => {
