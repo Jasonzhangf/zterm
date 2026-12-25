@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStorageShim } from '../test-utils/storage-shim';
 import { createTerminalPageProps } from '../test-utils/terminal-page-props';
 import type { ComponentProps } from 'react';
-import { type Session, type TerminalViewportChangeHandler } from '../lib/types';
+import { type TerminalViewportChangeHandler } from '../lib/types';
 import { TerminalPage as TerminalPageBase } from './TerminalPage';
 import { TerminalQuickBar, type TerminalQuickBarProps } from '../components/terminal/TerminalQuickBar';
 import { renderTerminalShellUi } from '../lib/plugin-host/terminal-shell-ui-plugin';
+import { makeSession } from "../test-utils/session-fixtures";
 
 function renderQuickBar(props: TerminalQuickBarProps) {
   return <TerminalQuickBar {...props} />;
@@ -154,22 +155,6 @@ function setViewport(width: number, height: number) {
     value: height,
   });
   stubVisualViewport(width, height);
-}
-
-function makeSession(id: string): Session {
-  return {
-    id,
-    hostId: `host-${id}`,
-    connectionName: `conn-${id}`,
-    bridgeHost: '100.127.23.27',
-    bridgePort: 3333,
-    sessionName: `tmux-${id}`,
-    title: `tab-${id}`,
-    ws: null,
-    state: 'connected',
-    hasUnread: false,
-    createdAt: 1,
-  };
 }
 
 describe('TerminalPage real quickbar split integration', () => {

@@ -7,6 +7,7 @@ import type { ComponentProps } from 'react';
 import type { TerminalQuickBarProps } from '../components/terminal/TerminalQuickBar';
 import { TerminalPage as TerminalPageBase } from './TerminalPage';
 import { renderTerminalShellUi } from '../lib/plugin-host/terminal-shell-ui-plugin';
+import { makeSession as makeBaseSession } from "../test-utils/session-fixtures";
 
 // TerminalPage reads attachment counts from SessionContext (badge/drawer).
 // These page-level tests render TerminalPage directly without the app-level
@@ -114,20 +115,9 @@ vi.mock('../components/terminal/SessionScheduleSheet', () => ({
   ),
 }));
 
+
 function makeSession(id: string): Session {
-  return {
-    id,
-    hostId: `host-${id}`,
-    connectionName: `conn-${id}`,
-    bridgeHost: '100.127.23.27',
-    bridgePort: 3333,
-    sessionName: `tmux-${id}`,
-    title: `tmux-${id}`,
-    ws: null,
-    state: 'connected',
-    hasUnread: false,
-    createdAt: 1,
-  };
+  return makeBaseSession(id, { title: `tmux-${id}` });
 }
 
 function makeScheduleState(sessionName: string): SessionScheduleState {

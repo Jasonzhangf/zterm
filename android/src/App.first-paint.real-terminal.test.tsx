@@ -75,92 +75,29 @@ vi.mock('@capacitor/keyboard', () => ({
   },
 }));
 
-vi.mock('./hooks/useHostStorage', () => ({
-  useHostStorage: () => ({
-    hosts: [],
-    isLoaded: true,
-    addHost: vi.fn(),
-    upsertHost: (host: any) => ({
-      ...host,
-      id: host.id || `host:${host.bridgeHost}:${host.bridgePort}:${host.sessionName}`,
-      createdAt: host.createdAt || Date.now(),
-    }),
-    updateHost: vi.fn(),
-    deleteHost: vi.fn(),
-  }),
-}));
+vi.mock('./hooks/useHostStorage', async () => ({ useHostStorage: (await import('./test-utils/app-shell-mocks')).createHostStorageMock }));
 
-vi.mock('./hooks/useQuickActionStorage', () => ({
-  useQuickActionStorage: () => ({
-    quickActions: [],
-    setQuickActions: vi.fn(),
-  }),
-}));
+vi.mock('./hooks/useQuickActionStorage', async () => ({ useQuickActionStorage: (await import('./test-utils/app-shell-mocks')).createQuickActionStorageMock }));
 
-vi.mock('./hooks/useShortcutActionStorage', () => ({
-  useShortcutActionStorage: () => ({
-    shortcutActions: [],
-    setShortcutActions: vi.fn(),
-  }),
-}));
+vi.mock('./hooks/useShortcutActionStorage', async () => ({ useShortcutActionStorage: (await import('./test-utils/app-shell-mocks')).createShortcutActionStorageMock }));
 
-vi.mock('./hooks/useSessionDraftStorage', () => ({
-  useSessionDraftStorage: () => ({
-    drafts: {},
-    setDraft: vi.fn(),
-    clearDraft: vi.fn(),
-    pruneDrafts: vi.fn(),
-  }),
-}));
+vi.mock('./hooks/useSessionDraftStorage', async () => ({ useSessionDraftStorage: (await import('./test-utils/app-shell-mocks')).createSessionDraftStorageMock }));
 
-vi.mock('./hooks/useSessionHistoryStorage', () => ({
-  useSessionHistoryStorage: () => ({
-    sessionGroups: [],
-    setSessionGroupSelection: vi.fn(),
-    deleteSessionGroup: vi.fn(),
-    pruneSessionGroupSelectionToRemoteTruth: vi.fn(),
-  }),
-}));
+vi.mock('./hooks/useSessionHistoryStorage', async () => ({ useSessionHistoryStorage: (await import('./test-utils/app-shell-mocks')).createSessionHistoryStorageMock }));
 
-vi.mock('./hooks/useAppUpdate', () => ({
-  useAppUpdate: () => ({
-    preferences: { manifestUrl: '', autoCheckOnLaunch: false, ignoreUntilManualCheck: false, skippedVersionCode: undefined, lastCheckedAt: undefined, lastSeenVersionCode: undefined },
-    runtimeVersionCode: 1011491,
-    latestManifest: null,
-    availableManifest: null,
-    checking: false,
-    installing: false,
-    lastError: null,
-    updateStage: 'idle',
-    setPreferences: vi.fn(),
-    checkForUpdates: vi.fn(),
-    dismissAvailableManifest: vi.fn(),
-    skipCurrentVersion: vi.fn(),
-    ignoreUntilManualCheck: vi.fn(),
-    resetIgnorePolicy: vi.fn(),
-    startUpdate: vi.fn(),
-  }),
-}));
+vi.mock('./hooks/useAppUpdate', async () => ({ useAppUpdate: (await import('./test-utils/app-shell-mocks')).createAppUpdateMock }));
 
 vi.mock('./lib/tmux-sessions', () => ({
   fetchTmuxSessions: (...args: unknown[]) => fetchTmuxSessionsMock(...args),
 }));
 
-vi.mock('./components/tmux/TmuxSessionPickerSheet', () => ({
-  TmuxSessionPickerSheet: () => null,
-}));
+vi.mock('./components/tmux/TmuxSessionPickerSheet', async () => ({ TmuxSessionPickerSheet: (await import('./test-utils/app-shell-mocks')).TmuxSessionPickerSheet }));
 
-vi.mock('./pages/ConnectionsPage', () => ({
-  ConnectionsPage: () => <div data-testid="connections-page" />,
-}));
+vi.mock('./pages/ConnectionsPage', async () => ({ ConnectionsPage: (await import('./test-utils/app-shell-mocks')).ConnectionsPage }));
 
-vi.mock('./pages/ConnectionPropertiesPage', () => ({
-  ConnectionPropertiesPage: () => <div data-testid="connection-properties-page" />,
-}));
+vi.mock('./pages/ConnectionPropertiesPage', async () => ({ ConnectionPropertiesPage: (await import('./test-utils/app-shell-mocks')).ConnectionPropertiesPage }));
 
-vi.mock('./pages/SettingsPage', () => ({
-  SettingsPage: () => <div data-testid="settings-page" />,
-}));
+vi.mock('./pages/SettingsPage', async () => ({ SettingsPage: (await import('./test-utils/app-shell-mocks')).SettingsPage }));
 
 vi.mock('./components/terminal/TerminalHeader', () => ({
   TerminalHeader: ({ sessions, activeSession, onSwitchSession }: { sessions: Array<{ id: string }>; activeSession?: { id: string } | null; onSwitchSession: (sessionId: string) => void }) => (
@@ -174,17 +111,11 @@ vi.mock('./components/terminal/TerminalHeader', () => ({
   ),
 }));
 
-vi.mock('./components/terminal/TabManagerSheet', () => ({
-  TabManagerSheet: () => null,
-}));
+vi.mock('./components/terminal/TabManagerSheet', async () => ({ TabManagerSheet: (await import('./test-utils/app-shell-mocks')).TabManagerSheet }));
 
-vi.mock('./components/terminal/SessionScheduleSheet', () => ({
-  SessionScheduleSheet: () => null,
-}));
+vi.mock('./components/terminal/SessionScheduleSheet', async () => ({ SessionScheduleSheet: (await import('./test-utils/app-shell-mocks')).SessionScheduleSheet }));
 
-vi.mock('./components/terminal/TerminalQuickBar', () => ({
-  TerminalQuickBar: () => <div data-testid="terminal-quickbar" />,
-}));
+vi.mock('./components/terminal/TerminalQuickBar', async () => ({ TerminalQuickBar: (await import('./test-utils/app-shell-mocks')).TerminalQuickBarStub }));
 
 describe('App first paint regression with real TerminalPage/TerminalView', () => {
   const originalWebSocket = globalThis.WebSocket;

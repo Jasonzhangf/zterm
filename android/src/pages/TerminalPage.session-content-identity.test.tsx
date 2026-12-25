@@ -9,6 +9,7 @@ import { createSessionRenderBufferStore } from '../lib/session-render-buffer-sto
 import type { Session, SessionRenderBufferSnapshot, TerminalCell } from '../lib/types';
 import { TerminalPage as TerminalPageBase } from './TerminalPage';
 import { renderTerminalShellUi } from '../lib/plugin-host/terminal-shell-ui-plugin';
+import { makeSession as makeBaseSession, type TestSession } from "../test-utils/session-fixtures";
 
 function TerminalPage(props: ComponentProps<typeof TerminalPageBase>) {
   return (
@@ -165,33 +166,6 @@ function makeRenderSnapshot(rows: string[], revision: number): SessionRenderBuff
   };
 }
 
-type TestSession = Session & { buffer: import('../lib/types').SessionBufferState };
-
-function makeSession(id: string, name: string): TestSession {
-  return {
-    id,
-    hostId: `host-${id}`,
-    connectionName: `conn-${id}`,
-    bridgeHost: '127.0.0.1',
-    bridgePort: 3333,
-    sessionName: name,
-    title: name,
-    ws: null,
-    state: 'connected',
-    hasUnread: false,
-    createdAt: 1,
-    buffer: createSessionBufferState({
-      lines: [name].map((line) => Array.from(line).map(terminalCell)),
-      startIndex: 0,
-      endIndex: 1,
-      bufferTailEndIndex: 1,
-      cols: 80,
-      rows: 24,
-      revision: 1,
-      cacheLines: 200,
-    }),
-  };
-}
 
 function renderTerminalPage(options: {
   sessions: Session[];
@@ -223,6 +197,26 @@ updatedAt: 1,
 function readRenderedRows(container: HTMLElement) {
   return Array.from(container.querySelectorAll('[data-terminal-row="true"]'))
     .map((node) => (node.textContent || '').replace(/\s+$/u, ''));
+}
+
+function makeSession(id: string, name: string): TestSession {
+  return makeBaseSession(id, {
+    hostId: `host-${id}`,
+    connectionName: `conn-${id}`,
+    bridgeHost: "127.0.0.1",
+    sessionName: name,
+    title: name,
+    buffer: createSessionBufferState({
+      lines: [name].map((line) => Array.from(line).map(terminalCell)),
+      startIndex: 0,
+      endIndex: 1,
+      bufferTailEndIndex: 1,
+      cols: 80,
+      rows: 24,
+      revision: 1,
+      cacheLines: 200,
+    }),
+  });
 }
 
 describe('TerminalPage session content identity', () => {

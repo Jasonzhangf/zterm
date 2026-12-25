@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStorageShim } from '../test-utils/storage-shim';
 import { createTerminalPageProps } from '../test-utils/terminal-page-props';
 import type { ComponentProps } from 'react';
-import { STORAGE_KEYS, type Session, TerminalResizeHandler, TerminalViewportChangeHandler } from '../lib/types';
+import { STORAGE_KEYS, TerminalResizeHandler, TerminalViewportChangeHandler } from '../lib/types';
 import type { TerminalQuickBarProps } from '../components/terminal/TerminalQuickBar';
 import { TerminalPage as TerminalPageBase } from './TerminalPage';
 import { renderTerminalShellUi } from '../lib/plugin-host/terminal-shell-ui-plugin';
+import { makeSession } from "../test-utils/session-fixtures";
 
 // TerminalPage reads attachment counts from SessionContext (badge/drawer).
 // These page-level tests render TerminalPage directly without the app-level
@@ -151,22 +152,6 @@ function TerminalPage(props: ComponentProps<typeof TerminalPageBase>) {
       renderTerminalShell={renderTerminalShellUi}
     />
   );
-}
-
-function makeSession(id: string): Session {
-  return {
-    id,
-    hostId: `host-${id}`,
-    connectionName: `conn-${id}`,
-    bridgeHost: '100.127.23.27',
-    bridgePort: 3333,
-    sessionName: `tmux-${id}`,
-    title: `tab-${id}`,
-    ws: null,
-    state: 'connected',
-    hasUnread: false,
-    createdAt: 1,
-  };
 }
 
 describe('TerminalPage tab isolation', () => {

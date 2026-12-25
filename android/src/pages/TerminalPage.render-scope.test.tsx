@@ -13,6 +13,7 @@ import type { TerminalDebugOverlayProps } from '../lib/plugin-debug-console/debu
 import { TerminalPage as TerminalPageBase } from './TerminalPage';
 import { TerminalDebugOverlay } from './TerminalPageDebugOverlay';
 import { renderTerminalShellUi } from '../lib/plugin-host/terminal-shell-ui-plugin';
+import { makeSession } from "../test-utils/session-fixtures";
 
 function TerminalPage(props: ComponentProps<typeof TerminalPageBase>) {
   return (
@@ -198,22 +199,6 @@ vi.mock('../contexts/SessionContext', () => ({
     getPendingAttachments: () => [],
   }),
 }));
-
-function makeSession(id: string): Session {
-  return {
-    id,
-    hostId: `host-${id}`,
-    connectionName: `conn-${id}`,
-    bridgeHost: '100.127.23.27',
-    bridgePort: 3333,
-    sessionName: `tmux-${id}`,
-    title: `tab-${id}`,
-    ws: null,
-    state: 'connected',
-    hasUnread: false,
-    createdAt: 1,
-  };
-}
 
 function makeDebugMetrics(active: boolean) {
   return {
@@ -413,7 +398,7 @@ renderQuickBar={renderQuickBar}
       activePaneId: 'pane-1',
     }));
 
-    const sessions = ['s1', 's2', 's3', 's4'].map(makeSession);
+    const sessions = ['s1', 's2', 's3', 's4'].map((id) => makeSession(id));
     render(
       <TerminalPage
   {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}

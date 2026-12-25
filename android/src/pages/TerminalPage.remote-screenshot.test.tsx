@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTerminalPageProps } from '../test-utils/terminal-page-props';
 import type { ComponentProps } from 'react';
 import { Directory, Filesystem } from '@capacitor/filesystem';
-import type { RemoteScreenshotCapture, Session } from '../lib/types';
+import type { RemoteScreenshotCapture } from '../lib/types';
 import type { TerminalQuickBarProps } from '../components/terminal/TerminalQuickBar';
 import { TerminalPage as TerminalPageBase } from './TerminalPage';
 import { renderTerminalShellUi } from '../lib/plugin-host/terminal-shell-ui-plugin';
+import { makeSession } from "../test-utils/session-fixtures";
 
 function TerminalPage(props: ComponentProps<typeof TerminalPageBase>) {
   return (
@@ -94,22 +95,6 @@ const renderQuickBar = (props: TerminalQuickBarProps) => (
     </button>
   </div>
 );
-
-function makeSession(id: string): Session {
-  return {
-    id,
-    hostId: `host-${id}`,
-    connectionName: `conn-${id}`,
-    bridgeHost: '100.127.23.27',
-    bridgePort: 3333,
-    sessionName: `tmux-${id}`,
-    title: `tab-${id}`,
-    ws: null,
-    state: 'connected',
-    hasUnread: false,
-    createdAt: 1,
-  };
-}
 
 describe('TerminalPage remote screenshot preview', () => {
   beforeEach(() => {

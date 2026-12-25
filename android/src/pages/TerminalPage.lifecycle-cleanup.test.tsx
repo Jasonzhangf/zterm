@@ -29,6 +29,7 @@ vi.mock('../contexts/SessionContext', () => ({
 }));
 import { ImeAnchor } from '../plugins/ImeAnchorPlugin';
 import { Keyboard } from '@capacitor/keyboard';
+import { makeSession } from "../test-utils/session-fixtures";
 
 const imeRemoveMocks: any[] = [];
 const keyboardRemoveMocks: any[] = [];
@@ -100,22 +101,6 @@ vi.mock('../components/terminal/TerminalQuickBar', () => ({
 vi.mock('../components/TerminalView', () => ({
   TerminalView: ({ sessionId }: { sessionId: string }) => <div data-testid={`terminal-view-${sessionId}`} />,
 }));
-
-function makeSession(id: string): Session {
-  return {
-    id,
-    hostId: `host-${id}`,
-    connectionName: `conn-${id}`,
-    bridgeHost: '100.127.23.27',
-    bridgePort: 3333,
-    sessionName: `tmux-${id}`,
-    title: `tab-${id}`,
-    ws: null,
-    state: 'connected',
-    hasUnread: false,
-    createdAt: 1,
-  };
-}
 
 describe('TerminalPage lifecycle cleanup', () => {
   beforeEach(() => {

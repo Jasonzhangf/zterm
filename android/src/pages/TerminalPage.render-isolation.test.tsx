@@ -10,6 +10,7 @@ import type { TerminalQuickBarProps } from '../components/terminal/TerminalQuick
 import { STORAGE_KEYS, type Session } from '../lib/types';
 import { TerminalPage as TerminalPageBase } from './TerminalPage';
 import { renderTerminalShellUi } from '../lib/plugin-host/terminal-shell-ui-plugin';
+import { makeSession } from "../test-utils/session-fixtures";
 
 function TerminalPage(props: ComponentProps<typeof TerminalPageBase>) {
   return (
@@ -146,42 +147,6 @@ vi.mock('../components/TerminalView', () => ({
     );
   }),
 }));
-
-type TestSession = Session & {
-  buffer: import('../lib/types').SessionBufferState;
-  daemonHeadRevision?: number;
-  daemonHeadEndIndex?: number;
-};
-
-function makeSession(id: string): TestSession {
-  return {
-    id,
-    hostId: `host-${id}`,
-    connectionName: `conn-${id}`,
-    bridgeHost: '100.127.23.27',
-    bridgePort: 3333,
-    sessionName: `tmux-${id}`,
-    title: `tab-${id}`,
-    ws: null,
-    state: 'connected',
-    hasUnread: false,
-    createdAt: 1,
-    buffer: {
-      lines: [],
-      gapRanges: [],
-      startIndex: 0,
-      endIndex: 0,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 0,
-      cols: 80,
-      rows: 24,
-      cursorKeysApp: false,
-      cursor: null,
-      updateKind: 'replace',
-      revision: 1,
-    },
-  };
-}
 
 function renderTerminalPage(sessions: Session[], activeSession: Session | null) {
   const props = {

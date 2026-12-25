@@ -24,6 +24,7 @@ function TerminalPage(props: ComponentProps<typeof TerminalPageBase>) {
 import { TerminalDebugOverlay } from './TerminalPageDebugOverlay';
 import { RemoteWindowOverlay } from '../components/terminal/RemoteWindowOverlay';
 import type { RemoteWindowUiProps } from '../lib/plugin-remote-window/remote-window-contract';
+import { makeSession } from "../test-utils/session-fixtures";
 
 const renderDebugConsole = (props: TerminalDebugOverlayProps) => (
   <TerminalDebugOverlay {...props} />
@@ -143,22 +144,6 @@ vi.mock('../components/terminal/RemoteScreenshotSheet', () => ({
 vi.mock('../components/TerminalView', () => ({
   TerminalView: ({ sessionId }: { sessionId: string }) => <div data-testid={`terminal-view-${sessionId}`} />,
 }));
-
-function makeSession(id: string): Session {
-  return {
-    id,
-    hostId: `host-${id}`,
-    connectionName: `conn-${id}`,
-    bridgeHost: '100.127.23.27',
-    bridgePort: 3333,
-    sessionName: `tmux-${id}`,
-    title: `tab-${id}`,
-    ws: null,
-    state: 'connected',
-    hasUnread: false,
-    createdAt: 1,
-  };
-}
 
 function makeTarget(): RemoteWindowStreamTargetManifest {
   return {

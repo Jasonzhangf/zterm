@@ -17,24 +17,20 @@ vi.mock('../contexts/SessionContext', () => ({
   }),
 }));
 import type { Session } from "../lib/types";
+import { makeSession as makeBaseSession } from "../test-utils/session-fixtures";
 
 const imeListeners = new Map<string, (event?: any) => void>();
 const keyboardListeners = new Map<string, (event?: any) => void>();
 
+
 function makeSession(id: string): Session {
-  return {
-    id,
-    sessionName: "term-" + id,
-    state: "connected",
+  return makeBaseSession(id, {
+    sessionName: `term-${id}`,
     hostId: "h1",
     connectionName: "conn-1",
     bridgeHost: "127.0.0.1",
-    bridgePort: 3333,
-    title: "term-" + id,
-    ws: null,
-    hasUnread: false,
-    createdAt: 1,
-  };
+    title: `term-${id}`,
+  });
 }
 
 vi.mock("@capacitor/core", () => ({

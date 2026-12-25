@@ -4,7 +4,6 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStorageShim } from './test-utils/storage-shim';
 import { AppContent } from './App';
-import { DEFAULT_TERMINAL_CACHE_LINES } from './lib/mobile-config';
 import { STORAGE_KEYS } from './lib/types';
 
 class MockRelayWebSocket {
@@ -129,68 +128,14 @@ vi.mock('@capacitor/keyboard', () => ({
   },
 }));
 
-vi.mock('./hooks/useBridgeSettingsStorage', () => ({
-  useBridgeSettingsStorage: () => ({
-    settings: {
-      servers: [],
-      targetHost: '127.0.0.1',
-      targetPort: 3333,
-      targetAuthToken: '',
-      terminalCacheLines: DEFAULT_TERMINAL_CACHE_LINES,
-      terminalThemeId: 'default',
-      terminalWidthMode: 'mirror-fixed',
-    },
-    setSettings: vi.fn(),
-  }),
-}));
-vi.mock('./hooks/useHostStorage', () => ({
-  useHostStorage: () => ({ hosts: [], isLoaded: true, addHost: vi.fn(), updateHost: vi.fn(), deleteHost: vi.fn() }),
-}));
-vi.mock('./hooks/useQuickActionStorage', () => ({
-  useQuickActionStorage: () => ({ quickActions: [], setQuickActions: vi.fn() }),
-}));
-vi.mock('./hooks/useShortcutActionStorage', () => ({
-  useShortcutActionStorage: () => ({ shortcutActions: [], setShortcutActions: vi.fn() }),
-}));
-vi.mock('./hooks/useShortcutFrequencyStorage', () => ({
-  useShortcutFrequencyStorage: () => ({ frequency: {}, increment: vi.fn(), reset: vi.fn() }),
-}));
-vi.mock('./hooks/useSessionDraftStorage', () => ({
-  useSessionDraftStorage: () => ({ drafts: {}, setDraft: vi.fn(), clearDraft: vi.fn(), pruneDrafts: vi.fn() }),
-}));
-vi.mock('./hooks/useSessionHistoryStorage', () => ({
-  useSessionHistoryStorage: () => ({
-    sessionGroups: [],
-    setSessionGroupSelection: vi.fn(),
-    deleteSessionGroup: vi.fn(),
-    pruneSessionGroupSelectionToRemoteTruth: vi.fn(),
-  }),
-}));
-vi.mock('./hooks/useAppUpdate', () => ({
-  useAppUpdate: () => ({
-    preferences: { manifestUrl: '', autoCheckOnLaunch: false, ignoreUntilManualCheck: false, skippedVersionCode: undefined, lastCheckedAt: undefined, lastSeenVersionCode: undefined },
-    runtimeVersionCode: 1011491,
-    latestManifest: null,
-    availableManifest: null,
-    checking: false,
-    installing: false,
-    lastError: null,
-    updateStage: null,
-    hasNewVersion: false,
-    hasUpdateIgnorePolicy: false,
-    setPreferences: vi.fn(),
-    applyRelayManifestSource: vi.fn(),
-    checkForUpdates: vi.fn(),
-    dismissAvailableManifest: vi.fn(),
-    skipCurrentVersion: vi.fn(),
-    ignoreUntilManualCheck: vi.fn(),
-    resetIgnorePolicy: vi.fn(),
-    startUpdate: vi.fn(),
-    rollbackBackup: vi.fn(),
-    isRollingBack: false,
-    rollbackToPreviousVersion: vi.fn(),
-  }),
-}));
+vi.mock('./hooks/useBridgeSettingsStorage', async () => ({ useBridgeSettingsStorage: (await import('./test-utils/app-shell-mocks')).createBridgeSettingsStorageMock }));
+vi.mock('./hooks/useHostStorage', async () => ({ useHostStorage: (await import('./test-utils/app-shell-mocks')).createHostStorageMock }));
+vi.mock('./hooks/useQuickActionStorage', async () => ({ useQuickActionStorage: (await import('./test-utils/app-shell-mocks')).createQuickActionStorageMock }));
+vi.mock('./hooks/useShortcutActionStorage', async () => ({ useShortcutActionStorage: (await import('./test-utils/app-shell-mocks')).createShortcutActionStorageMock }));
+vi.mock('./hooks/useShortcutFrequencyStorage', async () => ({ useShortcutFrequencyStorage: (await import('./test-utils/app-shell-mocks')).createShortcutFrequencyStorageMock }));
+vi.mock('./hooks/useSessionDraftStorage', async () => ({ useSessionDraftStorage: (await import('./test-utils/app-shell-mocks')).createSessionDraftStorageMock }));
+vi.mock('./hooks/useSessionHistoryStorage', async () => ({ useSessionHistoryStorage: (await import('./test-utils/app-shell-mocks')).createSessionHistoryStorageMock }));
+vi.mock('./hooks/useAppUpdate', async () => ({ useAppUpdate: (await import('./test-utils/app-shell-mocks')).createRelayAppUpdateMock }));
 
 const mockSessionProvider = vi.fn();
 vi.mock('./contexts/SessionContext', async () => {
@@ -290,18 +235,12 @@ vi.mock('./components/connections/ConnectionsPage', () => ({
 vi.mock('./components/connection-form/ConnectionPropertiesPage', () => ({
   ConnectionPropertiesPage: () => <div data-testid="connection-properties-page" />,
 }));
-vi.mock('./pages/ConnectionPropertiesPage', () => ({
-  ConnectionPropertiesPage: () => <div data-testid="connection-properties-page" />,
-}));
-vi.mock('./pages/SettingsPage', () => ({
-  SettingsPage: () => <div data-testid="settings-page" />,
-}));
+vi.mock('./pages/ConnectionPropertiesPage', async () => ({ ConnectionPropertiesPage: (await import('./test-utils/app-shell-mocks')).ConnectionPropertiesPage }));
+vi.mock('./pages/SettingsPage', async () => ({ SettingsPage: (await import('./test-utils/app-shell-mocks')).SettingsPage }));
 vi.mock('./pages/TerminalPage', () => ({
   TerminalPage: () => <div data-testid="terminal-page" />,
 }));
-vi.mock('./components/tmux/TmuxSessionPickerSheet', () => ({
-  TmuxSessionPickerSheet: () => null,
-}));
+vi.mock('./components/tmux/TmuxSessionPickerSheet', async () => ({ TmuxSessionPickerSheet: (await import('./test-utils/app-shell-mocks')).TmuxSessionPickerSheet }));
 
 const storageShim = createStorageShim();
 

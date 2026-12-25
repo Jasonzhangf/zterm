@@ -12,7 +12,7 @@ import {
 import { useState, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTerminalPageProps } from "../test-utils/terminal-page-props";
-import { STORAGE_KEYS, type RemoteWindowStreamTargetManifest, type Session } from "../lib/types";
+import { STORAGE_KEYS, type RemoteWindowStreamTargetManifest } from "../lib/types";
 import {
   TerminalPage as TerminalPageBase,
   resolveKeyboardLiftPx,
@@ -25,6 +25,7 @@ import type { RemoteWindowUiProps } from "../lib/plugin-remote-window/remote-win
 import type { TerminalQuickBarProps } from "../components/terminal/TerminalQuickBar";
 import { renderTerminalShellUi } from "../lib/plugin-host/terminal-shell-ui-plugin";
 import { resetClientDebugSnapshotForTests } from "../lib/client-debug-snapshot";
+import { makeRemoteWindowTarget, makeSession, type TestSession } from "../test-utils/session-fixtures";
 
 const imeListeners = new Map<string, (event: any) => void>();
 const debugInputListeners = new Map<string, (event: any) => void>();
@@ -253,65 +254,6 @@ vi.mock("../contexts/SessionContext", () => ({
   }),
 }));
 
-type TestSession = Session & { buffer: import("../lib/types").SessionBufferState };
-
-function makeSession(id: string): TestSession {
-  return {
-    id,
-    hostId: `host-${id}`,
-    connectionName: `conn-${id}`,
-    bridgeHost: "100.127.23.27",
-    bridgePort: 3333,
-    sessionName: `tmux-${id}`,
-    title: `tab-${id}`,
-    ws: null,
-    state: "connected",
-    hasUnread: false,
-    createdAt: 1,
-    buffer: {
-      lines: [],
-      gapRanges: [],
-      startIndex: 0,
-      endIndex: 0,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 0,
-      cols: 80,
-      rows: 24,
-      cursorKeysApp: false,
-      cursor: null,
-      updateKind: "replace",
-      revision: 1,
-    },
-  };
-}
-
-function makeRemoteWindowTarget(): RemoteWindowStreamTargetManifest {
-  return {
-    streamTargetId: "app-1",
-    videoTarget: {
-      kind: "app-window",
-      appBundleId: "com.apple.TextEdit",
-      pid: 123,
-      windowId: "window-1",
-      title: "TextEdit",
-      windowBoundsTopLeftPx: { x: 10, y: 20, width: 800, height: 600 },
-      cropRectTopLeftPx: { x: 10, y: 40, width: 800, height: 560 },
-    },
-    inputTarget: {
-      kind: "app-window",
-    },
-    streamMode: "interactive",
-    focusPolicy: "bring-to-focus",
-    inputRoute: "os-event",
-    capture: {
-      source: "ScreenCaptureKit",
-      coordinateSpace: "macos-top-left-px",
-      scale: 1,
-      createdAt: "2026-07-19T00:00:00.000Z",
-    },
-  };
-}
-
 async function flushAndroidImeFocusTimer() {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 80));
@@ -370,6 +312,38 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLVideoElement.prototype, "requestVideoFrameCallback");
   Reflect.deleteProperty(HTMLVideoElement.prototype, "cancelVideoFrameCallback");
 });
+
+function installViewportMetrics(width: number, height: number) {
+  const saved = {
+    innerWidth: window.innerWidth,
+    innerHeight: window.innerHeight,
+    clientWidth: document.documentElement.clientWidth,
+    clientHeight: document.documentElement.clientHeight,
+    visualViewport: window.visualViewport,
+  };
+  const set = (target: object, key: string, value: unknown) => {
+    Object.defineProperty(target, key, { configurable: true, value });
+  };
+  set(window, "innerWidth", width);
+  set(window, "innerHeight", height);
+  set(document.documentElement, "clientWidth", width);
+  set(document.documentElement, "clientHeight", height);
+  set(window, "visualViewport", {
+    width,
+    height,
+    offsetTop: 0,
+    offsetLeft: 0,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  });
+  return () => {
+    set(window, "innerWidth", saved.innerWidth);
+    set(window, "innerHeight", saved.innerHeight);
+    set(document.documentElement, "clientWidth", saved.clientWidth);
+    set(document.documentElement, "clientHeight", saved.clientHeight);
+    set(window, "visualViewport", saved.visualViewport);
+  };
+}
 
 describe("TerminalPage Android IME bridge", () => {
 
@@ -1280,65 +1254,19 @@ appForegroundActive
       expect(screen.getByTestId("terminal-stage-shell").style.bottom).toBe("300px");
       expect(screen.getByTestId("terminal-corner-actions").style.bottom).toBe("300px");
     } finally {
-      Object.defineProperty(window, "innerHeight", {
-        configurable: true,
-        value: originalInnerHeight,
-      });
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: originalInnerWidth,
-      });
-      Object.defineProperty(document.documentElement, "clientHeight", {
-        configurable: true,
-        value: originalDocumentClientHeight,
-      });
-      Object.defineProperty(document.documentElement, "clientWidth", {
-        configurable: true,
-        value: originalDocumentClientWidth,
-      });
-      Object.defineProperty(window, "visualViewport", {
-        configurable: true,
-        value: originalVisualViewport,
-      });
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalInnerWidth });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: originalInnerHeight });
+      Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: originalDocumentClientWidth });
+      Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: originalDocumentClientHeight });
+      Object.defineProperty(window, "visualViewport", { configurable: true, value: originalVisualViewport });
     }
   });
 
   it("adds foldable portrait bottom chrome lift to the stage and corner controls", async () => {
-    const originalInnerHeight = window.innerHeight;
-    const originalInnerWidth = window.innerWidth;
-    const originalDocumentClientHeight = document.documentElement.clientHeight;
-    const originalDocumentClientWidth = document.documentElement.clientWidth;
-    const originalVisualViewport = window.visualViewport;
+    const restoreViewportMetrics = installViewportMetrics(712, 770);
     const session = makeSession("s1");
 
     try {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: 712,
-      });
-      Object.defineProperty(document.documentElement, "clientWidth", {
-        configurable: true,
-        value: 712,
-      });
-      Object.defineProperty(window, "innerHeight", {
-        configurable: true,
-        value: 770,
-      });
-      Object.defineProperty(document.documentElement, "clientHeight", {
-        configurable: true,
-        value: 770,
-      });
-      Object.defineProperty(window, "visualViewport", {
-        configurable: true,
-        value: {
-          width: 712,
-          height: 770,
-          offsetTop: 0,
-          offsetLeft: 0,
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        },
-      });
 
       render(
         <TerminalPage
@@ -1356,65 +1284,15 @@ appForegroundActive
       expect(screen.getByTestId("terminal-view-s1").getAttribute("data-has-onresize")).toBe("false");
       expect(screen.getByTestId("terminal-view-s1").getAttribute("data-has-onwidthmodechange")).toBe("false");
     } finally {
-      Object.defineProperty(window, "innerHeight", {
-        configurable: true,
-        value: originalInnerHeight,
-      });
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: originalInnerWidth,
-      });
-      Object.defineProperty(document.documentElement, "clientHeight", {
-        configurable: true,
-        value: originalDocumentClientHeight,
-      });
-      Object.defineProperty(document.documentElement, "clientWidth", {
-        configurable: true,
-        value: originalDocumentClientWidth,
-      });
-      Object.defineProperty(window, "visualViewport", {
-        configurable: true,
-        value: originalVisualViewport,
-      });
+      restoreViewportMetrics();
     }
   });
 
   it("adds compact landscape bottom chrome lift without entering the renderer resize path", async () => {
-    const originalInnerHeight = window.innerHeight;
-    const originalInnerWidth = window.innerWidth;
-    const originalDocumentClientHeight = document.documentElement.clientHeight;
-    const originalDocumentClientWidth = document.documentElement.clientWidth;
-    const originalVisualViewport = window.visualViewport;
+    const restoreViewportMetrics = installViewportMetrics(900, 393);
     const session = makeSession("s1");
 
     try {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: 900,
-      });
-      Object.defineProperty(document.documentElement, "clientWidth", {
-        configurable: true,
-        value: 900,
-      });
-      Object.defineProperty(window, "innerHeight", {
-        configurable: true,
-        value: 393,
-      });
-      Object.defineProperty(document.documentElement, "clientHeight", {
-        configurable: true,
-        value: 393,
-      });
-      Object.defineProperty(window, "visualViewport", {
-        configurable: true,
-        value: {
-          width: 900,
-          height: 393,
-          offsetTop: 0,
-          offsetLeft: 0,
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        },
-      });
 
       render(
         <TerminalPage
@@ -1432,65 +1310,15 @@ appForegroundActive
       expect(screen.getByTestId("terminal-view-s1").getAttribute("data-has-onresize")).toBe("false");
       expect(screen.getByTestId("terminal-view-s1").getAttribute("data-has-onwidthmodechange")).toBe("false");
     } finally {
-      Object.defineProperty(window, "innerHeight", {
-        configurable: true,
-        value: originalInnerHeight,
-      });
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: originalInnerWidth,
-      });
-      Object.defineProperty(document.documentElement, "clientHeight", {
-        configurable: true,
-        value: originalDocumentClientHeight,
-      });
-      Object.defineProperty(document.documentElement, "clientWidth", {
-        configurable: true,
-        value: originalDocumentClientWidth,
-      });
-      Object.defineProperty(window, "visualViewport", {
-        configurable: true,
-        value: originalVisualViewport,
-      });
+      restoreViewportMetrics();
     }
   });
 
   it("does not freeze the terminal shell height or add a second lift when Android already resized the viewport", async () => {
-    const originalInnerHeight = window.innerHeight;
-    const originalInnerWidth = window.innerWidth;
-    const originalDocumentClientHeight = document.documentElement.clientHeight;
-    const originalDocumentClientWidth = document.documentElement.clientWidth;
-    const originalVisualViewport = window.visualViewport;
+    const restoreViewportMetrics = installViewportMetrics(393, 900);
     const session = makeSession("s1");
 
     try {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: 393,
-      });
-      Object.defineProperty(document.documentElement, "clientWidth", {
-        configurable: true,
-        value: 393,
-      });
-      Object.defineProperty(window, "innerHeight", {
-        configurable: true,
-        value: 900,
-      });
-      Object.defineProperty(document.documentElement, "clientHeight", {
-        configurable: true,
-        value: 900,
-      });
-      Object.defineProperty(window, "visualViewport", {
-        configurable: true,
-        value: {
-          width: 393,
-          height: 900,
-          offsetTop: 0,
-          offsetLeft: 0,
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        },
-      });
 
       render(
         <TerminalPage
@@ -1529,26 +1357,7 @@ appForegroundActive
 
       expect(screen.getByTestId("terminal-stage-shell").style.bottom).toBe("0px");
     } finally {
-      Object.defineProperty(window, "innerHeight", {
-        configurable: true,
-        value: originalInnerHeight,
-      });
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: originalInnerWidth,
-      });
-      Object.defineProperty(document.documentElement, "clientHeight", {
-        configurable: true,
-        value: originalDocumentClientHeight,
-      });
-      Object.defineProperty(document.documentElement, "clientWidth", {
-        configurable: true,
-        value: originalDocumentClientWidth,
-      });
-      Object.defineProperty(window, "visualViewport", {
-        configurable: true,
-        value: originalVisualViewport,
-      });
+      restoreViewportMetrics();
     }
   });
 

@@ -190,3 +190,17 @@ U2 第一批先对 Top 10 测试文件的重复结构做 harness/工厂提取，
 - Top 25 测试文件 12 行归一化 exact-duplicate 窗口覆盖率只有 3%–33%（多数 <20%），因此“机械抽重复块”做不出 4–6 万行；第一批实测单位文件压缩率约 5%–22%。
 - 要达到 U2 的 4–6 万行目标，后续必须处理真正占行数的部分：Top 25 中大量逐条 `it` 的相似场景改 case table（共享 setup/act/assert 骨架），以及清理锁死私有实现签名的白盒测试；仅靠继续抽 helper 上限约 5k–8k 行。
 - 下一步按收益优先级：先做 U4 QoS/ABR 单源样板（给 U7 提供可复制模板），U2 继续按 Top 文件 case-table 批次推进，而不是再提交 <1k 的单文件 helper 清理。
+
+## 5.1 U2 第二批（2026-12-25，测试 harness 跨文件收口）
+
+本批不改产品行为、不删断言，把分散在多个 App/TerminalPage/Java 测试里的重复 mock、会话样本、反射样板和视口安装/恢复骨架统一到共享测试 harness；18 个代码/测试文件净减 **735 行**（+438 / -1,173，含新增 2 个共享 fixture 文件），另更新本审计文档。
+
+| 范围 | 净减 | 做法 |
+|---|---:|---|
+| `android/src/test-utils/session-fixtures.ts` + 11 个 `TerminalPage.*.test.tsx` | 268 | `makeSession` / `makeRemoteWindowTarget` 统一共享（支持 `overrides`、`buffer`、`daemonHead*`）；`android-ime` 视口安装/恢复骨架收敛为 `installViewportMetrics` |
+| `android/src/test-utils/app-shell-mocks.tsx` + 4 个 App 首屏/IME/Relay 测试 | 219 | 存储 hooks、App 更新 hook、占位页面/面板组件统一异步 mock 工厂，4 个 App 测试文件各删 61–88 行重复 mock 字面量 |
+| `AndroidConnectionServiceTransportTest.java` | 248 | `registerEventCollector`、`declaredMethod`（替代 94 处反射查找 + 93 处 `setAccessible`）、`configureReadyTransport` 收敛 20 处传输初始化样板 |
+
+验证：受影响 14 个 TS 测试文件 160 用例全过；`tsc --noEmit` 通过；Java `AndroidConnectionServiceTransportTest` 90 用例通过；`verify:local` 与隐藏债务门禁无回归。
+
+结论：这类 cross-file harness 仍属于 U2 低风险层，覆盖范围扩大后单批收益约 0.7k–1k 行；要冲击 4–6 万行测试压缩，下一批必须进入单文件内的 case table（共享 setup/act/assert）与白盒私有实现测试清理，而不是继续做 fixture 搬迁。
