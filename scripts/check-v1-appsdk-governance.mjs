@@ -86,7 +86,7 @@ function resolveAppsdkBin() {
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate;
   }
-  const probe = spawnSync("appsdk", ["--version"], { encoding: "utf8" });
+  const probe = spawnSync("appsdk", ["version"], { encoding: "utf8" });
   if (probe.status === 0 && !probe.error) return "appsdk";
   return null;
 }
@@ -110,7 +110,7 @@ export function checkV1AppsdkGovernance(root, options = {}) {
   } = options;
   const errors = [];
 
-  // 1. Governed AppSDK 0.1.0019 project contracts + requirements ledgers
+  // 1. Governed AppSDK 0.1.0045 project contracts + requirements ledgers
   for (const relProject of GOVERNED_PROJECTS) {
     const projDir = join(root, relProject);
     const projectJsonPath = join(projDir, ".appsdk", "project.json");
@@ -164,6 +164,19 @@ export function checkV1AppsdkGovernance(root, options = {}) {
         }
       } catch (err) {
         errors.push(`invalid JSON in ${relProject}/.appsdk/requirements.json: ${err.message}`);
+      }
+    }
+    const baselinePath = join(projDir, ".appsdk", "reuse-baseline.json");
+    if (!existsSync(baselinePath)) {
+      errors.push(`missing ${relProject}/.appsdk/reuse-baseline.json (generate with appsdk catalog baseline ${relProject} --write)`);
+    } else {
+      try {
+        const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
+        if (baseline.version !== 1 || !Array.isArray(baseline.findings)) {
+          errors.push(`${relProject}/.appsdk/reuse-baseline.json must have version 1 and a findings array`);
+        }
+      } catch (err) {
+        errors.push(`invalid JSON in ${relProject}/.appsdk/reuse-baseline.json: ${err.message}`);
       }
     }
   }
@@ -265,7 +278,7 @@ export function checkV1AppsdkGovernance(root, options = {}) {
     }
   }
 
-  // 6. Live AppSDK 0.1.0019 CLI & table_tool.py --strict verification (when available or required)
+  // 6. Live AppSDK 0.1.0045 CLI & table_tool.py --strict verification (when available or required)
   if (runExternalTools) {
     const appsdkBin = resolveAppsdkBin();
     if (!appsdkBin) {
@@ -330,14 +343,14 @@ function main() {
   const requireAppsdkCli = process.argv.includes("--require-appsdk-cli");
   const result = checkV1AppsdkGovernance(root, { requireAppsdkCli, runExternalTools: true });
   if (!result.ok) {
-    console.error("V1 AppSDK 0.1.0019 governance gate failed:");
+    console.error("V1 AppSDK 0.1.0045 governance gate failed:");
     for (const err of result.errors) {
       console.error(`- ${err}`);
     }
     process.exit(1);
   }
   console.log(
-    `V1 AppSDK 0.1.0019 governance gate passed (${GOVERNED_PROJECTS.length} governed projects, ${GOVERNED_TABLE_FILES.length} @table:* modules).`,
+    `V1 AppSDK 0.1.0045 governance gate passed (${GOVERNED_PROJECTS.length} governed projects, ${GOVERNED_TABLE_FILES.length} @table:* modules).`,
   );
 }
 

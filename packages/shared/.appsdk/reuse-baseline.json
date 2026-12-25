@@ -1,0 +1,260 @@
+{
+  "findings": [
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0bac06f6617b2413",
+      "location": "src/react/pane-profile.ts:154"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "16e9ae03ec070043",
+      "location": "src/connection/app-protocol.ts:872"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1b5faeb80f255561",
+      "location": "src/connection/traversal/config.ts:223"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1c31b4f6fc360bf5",
+      "location": "src/fsm/ui-projection-tables.ts:108"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1c7f9c20ea858411",
+      "location": "src/react/pane-profile.ts:205"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1eda16b67486f9a5",
+      "location": "src/workspace/split-tree-workspace.ts:41"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2e340f4bc6979744",
+      "location": "src/connection/traversal/config.ts:168"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "34211b6a1d608687",
+      "location": "src/react/pane-profile.ts:154"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "36a6bb9f1a739fba",
+      "location": "src/connection/traversal/config.ts:45"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "406c340f603a315d",
+      "location": "src/react/pane-profile.ts:205"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "41a4794da4ac434a",
+      "location": "src/remote-window/zterm-network-wasm.ts:50"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "42a4ce2a2686fd91",
+      "location": "src/react/pane-profile.ts:103"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "483762454e604036",
+      "location": "src/react/pane-profile.ts:103"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4e8adc9ed91c3406",
+      "location": "src/workspace/workspace-policy-wasm.ts:29"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "503edaa225f37a22",
+      "location": "src/react/pane-profile.ts:358"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "55684eba1ab12080",
+      "location": "src/react/pane-profile.ts:256"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5a24def176cc0db3",
+      "location": "src/terminal/renderer.ts:221"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5d38abac0f308842",
+      "location": "src/react/pane-profile.ts:256"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6091cc2a3b4a30e3",
+      "location": "src/connection/cli-slot-config.ts:69"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "63cbd980ab759dfe",
+      "location": "src/terminal/plugin-capability-registry.ts:33"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "65fe81f13d850e5b",
+      "location": "src/react/pane-profile.ts:307"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6ba2f778e33ebcb5",
+      "location": "src/react/pane-profile.ts:154"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6f39bdde2a58b0d1",
+      "location": "src/workspace/synced-layout.ts:860"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "770edcbb3040031e",
+      "location": "src/react/pane-profile.ts:205"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7ad036e5a4c95c4e",
+      "location": "src/workspace/terminal-layout-profile.ts:73"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "813524c87979ae1e",
+      "location": "src/react/pane-profile.ts:154"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8d16adb12ee335b9",
+      "location": "src/react/pane-profile.ts:154"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "934d5f1565852fb3",
+      "location": "src/react/pane-profile.ts:205"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9917c75d0db8a1e2",
+      "location": "src/workspace/terminal-layout-profile.ts:116"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a22abc52806d2d01",
+      "location": "src/workspace/terminal-layout-profile.ts:73"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a3461062ae169cbe",
+      "location": "src/remote-window/zterm-network-wasm.ts:93"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b984383bed897051",
+      "location": "src/connection/protocol.ts:853"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c0bdaba4ef7bef69",
+      "location": "src/react/pane-profile.ts:256"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c51fee3934dcb42b",
+      "location": "src/react/pane-profile.ts:103"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c6e2464ce808044e",
+      "location": "src/react/pane-profile.ts:103"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c830c4a7c9506d6a",
+      "location": "src/connection/cli-slot-config.ts:58"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c8c0ac101c489a89",
+      "location": "src/connection/cli-slot-config.ts:192"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ca735fface7293bc",
+      "location": "src/connection/app-protocol.ts:618"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "cd6597d5422dd0cc",
+      "location": "src/remote-window/remote-window-browser.ts:27"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "cf47999eefd25d9e",
+      "location": "src/terminal/renderer/follow.ts:79"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "cf4f1a0657321611",
+      "location": "src/connection/cli-slot-config.ts:164"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d0aa41574305e4bd",
+      "location": "src/react/pane-profile.ts:103"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d1f08b702c706147",
+      "location": "src/react/pane-profile.ts:103"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d85180cf5248b03e",
+      "location": "src/fsm/app-update-ota-fsm.ts:162"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d994c33f797c203f",
+      "location": "src/connection/protocol.ts:549"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "dad23e7a41db3005",
+      "location": "src/workspace/split-tree-workspace.ts:92"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "de77fc8d7f8713cc",
+      "location": "src/react/pane-profile.ts:307"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "df9728e363a034bc",
+      "location": "src/remote-window/stage-layout-config.ts:156"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e47aeb165942b87c",
+      "location": "src/connection/protocol.ts:549"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f5d567d234202f1b",
+      "location": "src/connection/traversal/config.ts:76"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f764af3ad89c3971",
+      "location": "src/remote-window/zterm-network-wasm.ts:59"
+    }
+  ],
+  "version": 1
+}

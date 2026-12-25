@@ -1,0 +1,80 @@
+{
+  "findings": [
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "19a95117c30da226",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:716"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1e90ec132040d812",
+      "location": "src/app/MacAppShell.tsx:227"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2a9d49b476bc46de",
+      "location": "src/app/file-hub/mac-remote-file-hub-client.ts:869"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3e1ad2cf34e140a6",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:257"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5d0b57fe1b02c904",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:305"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "68c58e22c0bce62a",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:1099"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "69d5ac7adc649377",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6c7df6338c00f923",
+      "location": "electron/permissions.ts:100"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "83b237b96b97515a",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "85765872088a635b",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:278"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "862d8bbe2cb70e97",
+      "location": "electron/local-tmux.ts:789"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a0dfbeea1ada192f",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:365"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b4821c6c8cd9d3a9",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:94"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c82c454dc9fd2c78",
+      "location": "src/lib/bridge-transport.ts:132"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e0eb4da1c2ec6f5c",
+      "location": "scripts/terminal-buffer-blackbox-gate.mjs:162"
+    }
+  ],
+  "version": 1
+}

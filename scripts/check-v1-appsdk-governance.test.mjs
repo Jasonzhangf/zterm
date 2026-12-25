@@ -51,6 +51,11 @@ function createPassingSyntheticFixture() {
         changes: [{ version: 1 }],
       }),
     );
+    writeFixtureFile(
+      root,
+      join(proj, ".appsdk/reuse-baseline.json"),
+      JSON.stringify({ version: 1, findings: [] }),
+    );
   }
 
   for (const manifest of [
@@ -86,7 +91,7 @@ function createPassingSyntheticFixture() {
   return root;
 }
 
-test("live repository passes V1 AppSDK 0.1.0019 governance gate", () => {
+test("live repository passes V1 AppSDK 0.1.0045 governance gate", () => {
   const result = checkV1AppsdkGovernance(repoRoot, { runExternalTools: true });
   assert.deepEqual(result.errors, []);
   assert.equal(result.ok, true);

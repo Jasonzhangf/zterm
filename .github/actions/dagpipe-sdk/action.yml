@@ -8,6 +8,6 @@ runs:
       shell: bash
       run: |
         git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
-        git -C "$RUNNER_TEMP/appsdk" checkout 5fbcede8f4499fc5942e17e3045a2f1a61b88032
+        git -C "$RUNNER_TEMP/appsdk" checkout 36bb96f909c801b4a03eee877b999f97a74f5c3a
         echo "DAGPIPE_SDK_PATH=$RUNNER_TEMP/appsdk/dagpipe" >> "$GITHUB_ENV"
         DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh

@@ -232,7 +232,7 @@ jobs:
           cargo install --path "$RUNNER_TEMP/appsdk/dagpipe" --locked
           cargo install --path "$RUNNER_TEMP/appsdk/rust" --locked
 
-      - name: Verify V1 and repo AppSDK 0.1.0031 contracts and ledgers
+      - name: Verify V1 and repo AppSDK 0.1.0045 contracts, reuse baselines and ledgers
         run: |
           node ./scripts/check-v1-appsdk-governance.mjs --require-appsdk-cli
           node ./scripts/check-repo-appsdk-governance.mjs --require-appsdk-cli
@@ -383,7 +383,7 @@ jobs:
       - name: Link AppSDK / DAGPipe SDK for daemon-lite
         run: |
           git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
-          git -C "$RUNNER_TEMP/appsdk" checkout 5fbcede8f4499fc5942e17e3045a2f1a61b88032
+          git -C "$RUNNER_TEMP/appsdk" checkout 36bb96f909c801b4a03eee877b999f97a74f5c3a
           DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh
 
       - name: Run isolated daemon/tmux empirical smoke

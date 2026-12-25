@@ -1,0 +1,10 @@
+{
+  "findings": [
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ceb1c602c53e5ad0",
+      "location": "src/windows-workspace.ts:119"
+    }
+  ],
+  "version": 1
+}
