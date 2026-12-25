@@ -24,6 +24,39 @@ fn bool_wildcard(expected: Option<bool>, actual: bool) -> bool {
     expected.map_or(true, |value| value == actual)
 }
 
+trait FactMatch<A> {
+    fn matches(&self, actual: &A) -> bool;
+}
+impl FactMatch<bool> for bool {
+    fn matches(&self, actual: &bool) -> bool { *self == *actual }
+}
+impl FactMatch<bool> for Option<bool> {
+    fn matches(&self, actual: &bool) -> bool { self.map_or(true, |value| value == *actual) }
+}
+
+macro_rules! all_facts_match {
+    ($row:ident, $facts:ident, []) => { true };
+    ($row:ident, $facts:ident, [$head:ident $(, $tail:ident)*]) => {
+        logic::and(
+            FactMatch::matches(&$row.$head, &$facts.$head),
+            all_facts_match!($row, $facts, [$($tail),*]),
+        )
+    };
+}
+
+macro_rules! bool_table_decide {
+    ($name:ident, $facts_ty:ty, $out_ty:ty, $err:literal, [$($field:ident),*], |$facts:ident, $row:ident| $body:expr) => {
+        fn $name(_: &NetworkDiagnosticsColdPolicy, $facts: $facts_ty) -> Result<$out_ty, String> {
+            let $row = $facts
+                .table
+                .iter()
+                .find(|$row| all_facts_match!($row, $facts, [$($field),*]))
+                .ok_or_else(|| $err.to_string())?;
+            $body
+        }
+    };
+}
+
 // ---------------------------------------------------------------------------
 // 1. Diagnostic layer status rollup
 // ---------------------------------------------------------------------------
@@ -253,28 +286,14 @@ fn chip_parse_dns_target_facts(
     })
 }
 
-fn chip_decide_dns_target_mode(
-    _: &NetworkDiagnosticsColdPolicy,
-    facts: DnsTargetFacts,
-) -> Result<DnsTargetOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
-            logic::and(
-                cmp::eq(row.has_valid_host, facts.has_valid_host),
-                logic::and(
-                    bool_wildcard(row.is_ip_literal, facts.is_ip_literal),
-                    bool_wildcard(row.has_custom_dns_lookup, facts.has_custom_dns_lookup),
-                ),
-            )
-        })
-        .ok_or_else(|| "dns target table has no matching row".to_string())?;
-    Ok(DnsTargetOutcome {
-        mode: row.mode.clone(),
-        host: facts.host,
-    })
-}
+bool_table_decide!(
+    chip_decide_dns_target_mode,
+    DnsTargetFacts,
+    DnsTargetOutcome,
+    "dns target table has no matching row",
+    [has_valid_host, is_ip_literal, has_custom_dns_lookup],
+    |facts, row| Ok(DnsTargetOutcome { mode: row.mode.clone(), host: facts.host })
+);
 
 zterm_chips_typed!(
     pub network_diagnostics_dns_target_classify_chips,
@@ -405,34 +424,14 @@ fn chip_derive_topology_predicates(
     })
 }
 
-fn chip_decide_topology_kind(
-    _: &NetworkDiagnosticsColdPolicy,
-    facts: TopologyFacts,
-) -> Result<TopologySummaryOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
-            logic::and(
-                cmp::eq(row.relay_and_direct_both_down, facts.relay_and_direct_both_down),
-                logic::and(
-                    bool_wildcard(
-                        row.daemon_offline_without_direct,
-                        facts.daemon_offline_without_direct,
-                    ),
-                    logic::and(
-                        bool_wildcard(row.has_reachable_direct, facts.has_reachable_direct),
-                        bool_wildcard(row.has_rtc_or_turn_channel, facts.has_rtc_or_turn_channel),
-                    ),
-                ),
-            )
-        })
-        .ok_or_else(|| "topology summary table has no matching row".to_string())?;
-    Ok(TopologySummaryOutcome {
-        kind: row.kind.clone(),
-        fastest_probe_index: facts.fastest_probe_index,
-    })
-}
+bool_table_decide!(
+    chip_decide_topology_kind,
+    TopologyFacts,
+    TopologySummaryOutcome,
+    "topology summary table has no matching row",
+    [relay_and_direct_both_down, daemon_offline_without_direct, has_reachable_direct, has_rtc_or_turn_channel],
+    |facts, row| Ok(TopologySummaryOutcome { kind: row.kind.clone(), fastest_probe_index: facts.fastest_probe_index })
+);
 
 zterm_chips_typed!(
     pub network_diagnostics_topology_summary_chips,
@@ -548,27 +547,14 @@ fn chip_inspect_upload_endpoints(
     })
 }
 
-fn chip_decide_report_upload_strategy(
-    _: &NetworkDiagnosticsColdPolicy,
-    facts: ReportUploadFacts,
-) -> Result<ReportUploadOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
-            logic::and(
-                cmp::eq(row.has_relay_ws_credentials, facts.has_relay_ws_credentials),
-                logic::and(
-                    bool_wildcard(row.has_reachable_daemon_http, facts.has_reachable_daemon_http),
-                    bool_wildcard(row.has_http_base_url, facts.has_http_base_url),
-                ),
-            )
-        })
-        .ok_or_else(|| "report upload route table has no matching row".to_string())?;
-    Ok(ReportUploadOutcome {
-        strategy: row.strategy.clone(),
-    })
-}
+bool_table_decide!(
+    chip_decide_report_upload_strategy,
+    ReportUploadFacts,
+    ReportUploadOutcome,
+    "report upload route table has no matching row",
+    [has_relay_ws_credentials, has_reachable_daemon_http, has_http_base_url],
+    |facts, row| Ok(ReportUploadOutcome { strategy: row.strategy.clone() })
+);
 
 zterm_chips_typed!(
     pub network_diagnostics_report_upload_route_chips,
