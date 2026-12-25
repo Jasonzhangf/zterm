@@ -64,20 +64,14 @@ fn pick(
     pred: impl Fn(&Value) -> bool,
     map: impl Fn(&Value) -> Value,
 ) -> Result<Value, String> {
-    lut::lookup_unique(table, pred)
-        .map(|row| map(row))
-        .map_err(|error| error.to_string())
+    crate::chip_decide::pick_row(table, pred).map(|row| map(&row))
 }
 
-fn row_out(row: &Value, fields: &[&str]) -> Value {
-    let mut out = serde_json::Map::new();
-    for field in fields {
-        out.insert(
-            (*field).to_string(),
-            row.get(*field).cloned().unwrap_or(Value::Null),
-        );
-    }
-    Value::Object(out)
+
+macro_rules! relay_decide {
+    ($name:ident, |$facts:ident| $body:block) => {
+        fn $name(_: &AndroidTraversalRelayColdPolicy, $facts: Value) -> Result<Value, String> $body
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -157,22 +151,19 @@ fn classify_host_registration(
     }))
 }
 
-fn decide_host_registration(
-    _: &AndroidTraversalRelayColdPolicy,
-    facts: Value,
-) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let valid = bool_at(&facts, "validRegistration");
-    let exists = bool_at(&facts, "hasExistingHost");
-    pick(
-        &table,
-        |row| {
-            bool_at(row, "validRegistration") == valid
-                && row_bool(row, "hasExistingHost", exists)
-        },
-        |row| row.get("action").cloned().unwrap_or(Value::Null),
-    )
-}
+relay_decide!(decide_host_registration, |facts| {
+        let table = facts["table"].as_array().cloned().unwrap_or_default();
+        let valid = bool_at(&facts, "validRegistration");
+        let exists = bool_at(&facts, "hasExistingHost");
+        pick(
+            &table,
+            |row| {
+                bool_at(row, "validRegistration") == valid
+                    && row_bool(row, "hasExistingHost", exists)
+            },
+            |row| row.get("action").cloned().unwrap_or(Value::Null),
+        )
+});
 
 zterm_chips_typed!(
     pub android_relay_host_registration_chips,
@@ -391,32 +382,29 @@ fn classify_update_static(
     }))
 }
 
-fn decide_update_static(
-    _: &AndroidTraversalRelayColdPolicy,
-    facts: Value,
-) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let file_exists = bool_at(&facts, "fileExists");
-    let has_range = bool_at(&facts, "hasApplicableRange");
-    let range_valid = bool_at(&facts, "rangeValid");
-    pick(
-        &table,
-        |row| {
-            bool_at(row, "fileExists") == file_exists
-                && row_bool(row, "hasApplicableRange", has_range)
-                && row_bool(row, "rangeValid", range_valid)
-        },
-        |row| {
-            json!({
-                "action": row.get("action").cloned().unwrap_or(Value::Null),
-                "statusCode": row.get("statusCode").cloned().unwrap_or(Value::Null),
-                "omitBody": bool_at(&facts, "omitBody"),
-                "rangeStart": facts.get("rangeStart").cloned().unwrap_or(json!(0)),
-                "rangeEnd": facts.get("rangeEnd").cloned().unwrap_or(json!(0)),
-            })
-        },
-    )
-}
+relay_decide!(decide_update_static, |facts| {
+        let table = facts["table"].as_array().cloned().unwrap_or_default();
+        let file_exists = bool_at(&facts, "fileExists");
+        let has_range = bool_at(&facts, "hasApplicableRange");
+        let range_valid = bool_at(&facts, "rangeValid");
+        pick(
+            &table,
+            |row| {
+                bool_at(row, "fileExists") == file_exists
+                    && row_bool(row, "hasApplicableRange", has_range)
+                    && row_bool(row, "rangeValid", range_valid)
+            },
+            |row| {
+                json!({
+                    "action": row.get("action").cloned().unwrap_or(Value::Null),
+                    "statusCode": row.get("statusCode").cloned().unwrap_or(Value::Null),
+                    "omitBody": bool_at(&facts, "omitBody"),
+                    "rangeStart": facts.get("rangeStart").cloned().unwrap_or(json!(0)),
+                    "rangeEnd": facts.get("rangeEnd").cloned().unwrap_or(json!(0)),
+                })
+            },
+        )
+});
 
 zterm_chips_typed!(
     pub android_relay_update_static_serve_chips,
@@ -466,31 +454,28 @@ fn classify_device_stream_frame(
     }))
 }
 
-fn decide_device_stream_frame(
-    _: &AndroidTraversalRelayColdPolicy,
-    facts: Value,
-) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let frame_type = str_at(&facts, "frameType");
-    let has_id = bool_at(&facts, "hasEffectiveDeviceId");
-    let payload_matches = bool_at(&facts, "payloadMatchesConnection");
-    pick(
-        &table,
-        |row| {
-            str_at(row, "frameType") == frame_type
-                && row_bool(row, "hasEffectiveDeviceId", has_id)
-                && row_bool(row, "payloadMatchesConnection", payload_matches)
-        },
-        |row| {
-            json!({
-                "action": row.get("action").cloned().unwrap_or(Value::Null),
-                "errorKind": row.get("errorKind").cloned().unwrap_or(Value::Null),
-                "effectiveDeviceId": facts.get("effectiveDeviceId").cloned().unwrap_or(json!("")),
-                "shouldBindConnectionDeviceId": bool_at(&facts, "shouldBindConnectionDeviceId"),
-            })
-        },
-    )
-}
+relay_decide!(decide_device_stream_frame, |facts| {
+        let table = facts["table"].as_array().cloned().unwrap_or_default();
+        let frame_type = str_at(&facts, "frameType");
+        let has_id = bool_at(&facts, "hasEffectiveDeviceId");
+        let payload_matches = bool_at(&facts, "payloadMatchesConnection");
+        pick(
+            &table,
+            |row| {
+                str_at(row, "frameType") == frame_type
+                    && row_bool(row, "hasEffectiveDeviceId", has_id)
+                    && row_bool(row, "payloadMatchesConnection", payload_matches)
+            },
+            |row| {
+                json!({
+                    "action": row.get("action").cloned().unwrap_or(Value::Null),
+                    "errorKind": row.get("errorKind").cloned().unwrap_or(Value::Null),
+                    "effectiveDeviceId": facts.get("effectiveDeviceId").cloned().unwrap_or(json!("")),
+                    "shouldBindConnectionDeviceId": bool_at(&facts, "shouldBindConnectionDeviceId"),
+                })
+            },
+        )
+});
 
 zterm_chips_typed!(
     pub android_relay_device_stream_frame_chips,
@@ -530,22 +515,19 @@ fn classify_client_signal_forward(
     }))
 }
 
-fn decide_client_signal_forward(
-    _: &AndroidTraversalRelayColdPolicy,
-    facts: Value,
-) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let close = bool_at(&facts, "isCloseSignal");
-    let open = bool_at(&facts, "isHostSocketOpen");
-    pick(
-        &table,
-        |row| {
-            bool_at(row, "isCloseSignal") == close
-                && bool_at(row, "isHostSocketOpen") == open
-        },
-        |row| row_out(row, &["action", "forwardToHost", "closePeerAfterForward"]),
-    )
-}
+relay_decide!(decide_client_signal_forward, |facts| {
+        let table = facts["table"].as_array().cloned().unwrap_or_default();
+        let close = bool_at(&facts, "isCloseSignal");
+        let open = bool_at(&facts, "isHostSocketOpen");
+        pick(
+            &table,
+            |row| {
+                bool_at(row, "isCloseSignal") == close
+                    && bool_at(row, "isHostSocketOpen") == open
+            },
+            |row| crate::chip_decide::out(row, &["action", "forwardToHost", "closePeerAfterForward"]),
+        )
+});
 
 zterm_chips_typed!(
     pub android_relay_client_signal_forward_chips,
@@ -623,35 +605,32 @@ fn classify_challenge_consume(
     }))
 }
 
-fn decide_challenge_consume(
-    _: &AndroidTraversalRelayColdPolicy,
-    facts: Value,
-) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let exists = bool_at(&facts, "challengeExists");
-    let expired = bool_at(&facts, "isExpired");
-    let matches = bool_at(&facts, "proofMatches");
-    pick(
-        &table,
-        |row| {
-            bool_at(row, "challengeExists") == exists
-                && row_bool(row, "isExpired", expired)
-                && row_bool(row, "proofMatches", matches)
-        },
-        |row| {
-            row_out(
-                row,
-                &[
-                    "disposition",
-                    "deleteStoredChallenge",
-                    "errorStatus",
-                    "errorCode",
-                    "errorMessage",
-                ],
-            )
-        },
-    )
-}
+relay_decide!(decide_challenge_consume, |facts| {
+        let table = facts["table"].as_array().cloned().unwrap_or_default();
+        let exists = bool_at(&facts, "challengeExists");
+        let expired = bool_at(&facts, "isExpired");
+        let matches = bool_at(&facts, "proofMatches");
+        pick(
+            &table,
+            |row| {
+                bool_at(row, "challengeExists") == exists
+                    && row_bool(row, "isExpired", expired)
+                    && row_bool(row, "proofMatches", matches)
+            },
+            |row| {
+                crate::chip_decide::out(
+                    row,
+                    &[
+                        "disposition",
+                        "deleteStoredChallenge",
+                        "errorStatus",
+                        "errorCode",
+                        "errorMessage",
+                    ],
+                )
+            },
+        )
+});
 
 zterm_chips_typed!(
     pub android_relay_store_challenge_consume_chips,
@@ -723,7 +702,7 @@ fn decide_offline_cleanup(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> 
                 && row_bool(row, "allRowsHaveDaemonHostId", daemon)
                 && row_bool(row, "hasPhysicalSocketConnection", physical)
         },
-        |row| row_out(row, &["disposition", "rejectReason"]),
+        |row| crate::chip_decide::out(row, &["disposition", "rejectReason"]),
     )
 }
 
@@ -785,7 +764,7 @@ fn decide_machine_enroll(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> R
                 && row_bool(row, "proofBoundToSameDevice", same)
                 && row_bool(row, "callerAlreadyHasDeviceEnrolled", enrolled)
         },
-        |row| row_out(row, &["disposition", "errorStatus", "errorCode", "errorMessage"]),
+        |row| crate::chip_decide::out(row, &["disposition", "errorStatus", "errorCode", "errorMessage"]),
     )
 }
 
@@ -848,7 +827,7 @@ fn decide_machine_access(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> R
                 && row_bool(row, "isActive", active)
                 && row_bool(row, "tokenHashMatches", matches)
         },
-        |row| row_out(row, &["disposition", "errorStatus", "errorCode", "errorMessage"]),
+        |row| crate::chip_decide::out(row, &["disposition", "errorStatus", "errorCode", "errorMessage"]),
     )
 }
 
@@ -909,7 +888,7 @@ fn decide_account_auth(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Res
                 && row_bool(row, "usernameExists", exists)
                 && row_bool(row, "passwordMatches", matches)
         },
-        |row| row_out(row, &["disposition", "errorMessage"]),
+        |row| crate::chip_decide::out(row, &["disposition", "errorMessage"]),
     )
 }
 
@@ -970,7 +949,7 @@ fn decide_token_lifecycle(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> 
                 && row_bool(row, "isRevoked", revoked)
                 && row_bool(row, "userExists", user)
         },
-        |row| row_out(row, &["disposition", "commitMutation", "errorMessage"]),
+        |row| crate::chip_decide::out(row, &["disposition", "commitMutation", "errorMessage"]),
     )
 }
 
@@ -1075,24 +1054,21 @@ fn classify_daemon_directory(
     }))
 }
 
-fn decide_daemon_directory(
-    _: &AndroidTraversalRelayColdPolicy,
-    facts: Value,
-) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let host = bool_at(&facts, "hasDaemonHostId");
-    let connected = bool_at(&facts, "daemonConnected");
-    let apps = bool_at(&facts, "hasApps");
-    pick(
-        &table,
-        |row| {
-            bool_at(row, "hasDaemonHostId") == host
-                && row_bool(row, "daemonConnected", connected)
-                && row_bool(row, "hasApps", apps)
-        },
-        |row| row_out(row, &["mode", "includeEndpoints", "includeSessions", "includeApps"]),
-    )
-}
+relay_decide!(decide_daemon_directory, |facts| {
+        let table = facts["table"].as_array().cloned().unwrap_or_default();
+        let host = bool_at(&facts, "hasDaemonHostId");
+        let connected = bool_at(&facts, "daemonConnected");
+        let apps = bool_at(&facts, "hasApps");
+        pick(
+            &table,
+            |row| {
+                bool_at(row, "hasDaemonHostId") == host
+                    && row_bool(row, "daemonConnected", connected)
+                    && row_bool(row, "hasApps", apps)
+            },
+            |row| crate::chip_decide::out(row, &["mode", "includeEndpoints", "includeSessions", "includeApps"]),
+        )
+});
 
 zterm_chips_typed!(
     pub android_relay_store_daemon_directory_chips,

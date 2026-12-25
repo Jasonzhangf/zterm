@@ -161,3 +161,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - 新增 `pick_fields`/`pick_ctx_fields`/`pick_rules_fields` 事实投影 helper，以及 `terminal_decide_field!`/`terminal_decide_projection!`/`terminal_decide_with!` 适配器宏；29 个重复 decide 函数改为声明式调用，保留输出字段与零分支约束。
 - 基线：rust `1545 → 780`，root `2393 → 1628`；对上一提交 baseline 做 fingerprint 差集，新增 0、净减少 765。
 - 验证：`cargo check --workspace`、`cargo test -p zterm-network --lib` (165 passed)、`zterm-input`/`zterm-terminal`/`zterm-capture-vt` (104 passed)、`pnpm run verify:local`、V1/Repo AppSDK governance gate、`appsdk verify .` / `appsdk verify rust` 均通过。
+
+## Wave T10 — dagpipe typed wrapper + mac/session/traversal decide consolidation
+
+- 将 `android/native/dagpipe/src` 的 35 个 `#[compile_chips(typed)]` wrapper 改为共享 `zterm_chips_typed!` 宏调用；dagpipe 通过 path dependency 复用 `zterm-chip-wrapper`，未改变 circuit 定义、port 或运行时语义。
+- 在 `zterm-network` 新增 `chip_decide.rs` 共享声明式决策 helper 与 `decide_fact_row!` / `decide_bool_row!` 宏；mac_chips 35 个、android_session_chips 29 个 decide 函数改为声明式调用；删除重复的 `out`/`row_out`/`pick` 模板，统一到共享 `chip_decide::pick_row`/`out` 与 traversal 的 `relay_decide!` 适配器。
+- 基线：rust `780 → 466`（-314），root `1628 → 963`（-665）；与上一提交 baseline 做 fingerprint 差集，新增 finding 为 0。
+- 验证：`cargo check --workspace`、`cargo test -p zterm-network --lib`（165 passed）、dagpipe `cargo test --no-default-features`（10 passed）、`pnpm run verify:local`、V1/Repo AppSDK governance gate、`appsdk verify .` / `appsdk verify rust` 全部通过。
