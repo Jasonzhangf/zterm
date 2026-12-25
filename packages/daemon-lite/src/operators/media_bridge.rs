@@ -222,13 +222,7 @@ impl MediaBridge {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
-        let external_media_host = matches!(
-            std::env::var("ZTERM_EXTERNAL_MEDIA_HOST")
-                .ok()
-                .as_deref()
-                .map(str::trim),
-            Some("1") | Some("true") | Some("TRUE") | Some("yes")
-        );
+        let external_media_host = crate::config::settings::env_flag_enabled("ZTERM_EXTERNAL_MEDIA_HOST");
 
         let bridge = Arc::new(Self {
             zterm_dir: zterm_dir.to_path_buf(),

@@ -4,10 +4,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AndroidHostActivationCommandResult,
+  AndroidHostConfigureUnlockPolicyOptions,
   AndroidHostConnectWorkerOptions,
+  AndroidHostExportMagiskResult,
   AndroidHostLocalPauseOptions,
   AndroidHostRomChecklist,
   AndroidHostStatus,
+  AndroidHostUnlockStatus,
 } from '../../plugins/AndroidDaemonHostPlugin';
 
 const listenerState = vi.hoisted(() => ({
@@ -26,6 +29,11 @@ const mockPlugin = vi.hoisted(() => ({
   connectPrivilegedWorker: vi.fn<[AndroidHostConnectWorkerOptions], Promise<AndroidHostStatus>>(),
   disconnectPrivilegedWorker: vi.fn<[], Promise<AndroidHostStatus>>(),
   getPrivilegedActivationCommand: vi.fn<[], Promise<AndroidHostActivationCommandResult>>(),
+  startRootWorker: vi.fn<[], Promise<AndroidHostStatus>>(),
+  stopRootWorker: vi.fn<[], Promise<AndroidHostStatus>>(),
+  getUnlockStatus: vi.fn<[], Promise<AndroidHostUnlockStatus>>(),
+  configureUnlockPolicy: vi.fn<[AndroidHostConfigureUnlockPolicyOptions], Promise<AndroidHostUnlockStatus>>(),
+  exportMagiskModule: vi.fn<[], Promise<AndroidHostExportMagiskResult>>(),
   openPermissionSettings: vi.fn(),
   addListener: vi.fn<[string, (status: AndroidHostStatus) => void], Promise<{ remove: () => Promise<void> }>>(),
 }));
@@ -63,6 +71,12 @@ function makeStatus(overrides: Partial<AndroidHostStatus> = {}): AndroidHostStat
     privilegedWorkerConnected: false,
     privacyScreenOffActive: false,
     privacyScreenOffSupported: false,
+    rootAvailable: false,
+    magiskModuleInstalled: false,
+    unlockCircuitBroken: false,
+    unlockConsecutiveFailures: 0,
+    unlockMaxAttempts: 3,
+    hasSavedUnlockCredential: false,
     ...overrides,
   };
 }
@@ -449,5 +463,96 @@ describe('AndroidHostSettingsSection', () => {
       expect(mockPlugin.disconnectPrivilegedWorker).toHaveBeenCalledTimes(1);
     });
     expect(screen.getByTestId('android-host-worker-badge').textContent).toBe('Worker 未连接');
+  });
+
+  it('starts/stops Tier 2 Root worker, exports Magisk module, and configures unlock security policy', async () => {
+    mockPlugin.getStatus.mockResolvedValue(makeStatus({
+      state: 'running',
+      pid: 1001,
+      rootAvailable: true,
+      magiskModuleInstalled: true,
+      unlockCircuitBroken: true,
+      unlockConsecutiveFailures: 3,
+      unlockMaxAttempts: 3,
+      hasSavedUnlockCredential: true,
+    }));
+    mockPlugin.startRootWorker.mockResolvedValue(makeStatus({
+      state: 'running',
+      pid: 1001,
+      tier: 'root',
+      rootAvailable: true,
+      privilegedWorkerConnected: true,
+      magiskModuleInstalled: true,
+    }));
+    mockPlugin.stopRootWorker.mockResolvedValue(makeStatus({
+      state: 'running',
+      pid: 1001,
+      tier: 'standard',
+      rootAvailable: true,
+      privilegedWorkerConnected: false,
+      magiskModuleInstalled: true,
+    }));
+    mockPlugin.exportMagiskModule.mockResolvedValue({
+      ok: true,
+      fileName: 'zterm-android-daemon-magisk-v0.1.6.zip',
+      path: '/sdcard/Download/zterm-android-daemon-magisk-v0.1.6.zip',
+      sizeBytes: 4096,
+    });
+    mockPlugin.configureUnlockPolicy
+      .mockResolvedValueOnce({
+        supported: true,
+        locked: false,
+        lockState: 'unlocked',
+        unlockMethodsSupported: ['pin'],
+        hasSavedCredential: true,
+        autoUnlockEnabled: false,
+        consecutiveFailures: 3,
+        maxAttemptsBeforeCircuitBreak: 2,
+        cooldownUntilMs: 0,
+        circuitBroken: true,
+      })
+      .mockResolvedValueOnce({
+        supported: true,
+        locked: false,
+        lockState: 'unlocked',
+        unlockMethodsSupported: ['pin'],
+        hasSavedCredential: false,
+        autoUnlockEnabled: false,
+        consecutiveFailures: 3,
+        maxAttemptsBeforeCircuitBreak: 2,
+        cooldownUntilMs: 0,
+        circuitBroken: true,
+      });
+
+    render(<AndroidHostSettingsSection mutedColor="#94a3b8" />);
+    await screen.findByTestId('android-host-tier2-card');
+
+    expect(screen.getByTestId('android-host-magisk-badge').textContent).toBe('模块已安装');
+    expect(screen.getByTestId('android-host-unlock-circuit-badge').textContent).toContain('已熔断');
+
+    fireEvent.click(screen.getByTestId('android-host-root-worker-btn'));
+    await waitFor(() => {
+      expect(mockPlugin.startRootWorker).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByTestId('android-host-tier-badge').textContent).toBe('Tier 2 Root');
+
+    fireEvent.click(screen.getByTestId('android-host-export-magisk-btn'));
+    const exportResult = await screen.findByTestId('android-host-magisk-export-result');
+    expect(exportResult.textContent).toContain('zterm-android-daemon-magisk-v0.1.6.zip');
+
+    fireEvent.click(screen.getByTestId('android-host-unlock-max-attempts-2'));
+    await waitFor(() => {
+      expect(mockPlugin.configureUnlockPolicy).toHaveBeenCalledWith({ maxAttempts: 2 });
+    });
+
+    fireEvent.click(screen.getByTestId('android-host-clear-unlock-cred-btn'));
+    await waitFor(() => {
+      expect(mockPlugin.configureUnlockPolicy).toHaveBeenCalledWith({ clearSaved: true });
+    });
+
+    fireEvent.click(screen.getByTestId('android-host-root-worker-btn'));
+    await waitFor(() => {
+      expect(mockPlugin.stopRootWorker).toHaveBeenCalledTimes(1);
+    });
   });
 });

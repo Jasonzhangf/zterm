@@ -63,6 +63,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private final Context appContext;
     private final AndroidInputLeaseManager leaseManager;
     private final AndroidPrivilegedWorkerClient workerClient;
+    private final AndroidUnlockManager unlockManager;
     private final Runnable statusChangedCallback;
 
     private final Object captureLock = new Object();
@@ -137,14 +138,63 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         AndroidPrivilegedWorkerClient workerClient,
         Runnable statusChangedCallback
     ) {
+        this(context, leaseManager, workerClient, null, statusChangedCallback);
+    }
+
+    AndroidMediaHostEngine(
+        Context context,
+        AndroidInputLeaseManager leaseManager,
+        AndroidPrivilegedWorkerClient workerClient,
+        AndroidUnlockManager unlockManager,
+        Runnable statusChangedCallback
+    ) {
         this.appContext = context.getApplicationContext();
         this.leaseManager = leaseManager;
         this.workerClient = workerClient;
+        this.unlockManager = unlockManager;
         this.statusChangedCallback = statusChangedCallback;
     }
 
     int getActiveStreamCount() {
         return activeStreams.size();
+    }
+
+    @Override
+    public JSONObject buildUnlockStatusJson() {
+        if (unlockManager == null) {
+            return AndroidMediaIpcServer.Handler.super.buildUnlockStatusJson();
+        }
+        try {
+            return unlockManager.getStatusJson(isPrivilegedWorkerActive());
+        } catch (JSONException ignored) {
+            return new JSONObject();
+        }
+    }
+
+    @Override
+    public JSONObject handleUnlockRequest(JSONObject body) {
+        if (unlockManager == null) {
+            return AndroidMediaIpcServer.Handler.super.handleUnlockRequest(body);
+        }
+        try {
+            return unlockManager.attemptUnlock(body, new AndroidUnlockManager.UnlockExecutor() {
+                @Override
+                public JSONObject execute(JSONObject request) throws JSONException {
+                    return workerClient.unlockScreen(request);
+                }
+
+                @Override
+                public boolean hasPrivilegedWorker() {
+                    return isPrivilegedWorkerActive();
+                }
+            });
+        } catch (JSONException error) {
+            try {
+                return new JSONObject().put("ok", false).put("error", "unlock_serialization_failed");
+            } catch (JSONException ignored) {
+                return new JSONObject();
+            }
+        }
     }
 
     @Override

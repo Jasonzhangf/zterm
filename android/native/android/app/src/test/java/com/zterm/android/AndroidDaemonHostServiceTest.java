@@ -132,7 +132,28 @@ public final class AndroidDaemonHostServiceTest {
         assertEquals("45678", extMediaEnv.get("ZTERM_MEDIA_RS_PORT"));
         assertEquals("ipc-tok-xyz", extMediaEnv.get("ZTERM_MEDIA_IPC_TOKEN"));
         assertEquals("Pixel 9", extMediaEnv.get("ZTERM_DEVICE_NAME"));
+        assertEquals("0", extMediaEnv.get("ZTERM_ANDROID_FULL_FS_ENABLED"));
         assertFalse(extMediaEnv.values().contains(secret));
+
+        // Full-FS flag must fail closed on Tier 1 even if fullFsEnabled=true.
+        AndroidDaemonHostService.HostLaunchOptions tier1FullFs = new AndroidDaemonHostService.HostLaunchOptions(
+            4444, "h", "d", "", "", "", true, "shizuku-adb", "", true
+        );
+        Map<String, String> tier1Env = AndroidDaemonHostService.buildEnvironment(
+            daemonHome, tier1FullFs, 34, "/storage/emulated/0", false
+        );
+        assertEquals("0", tier1Env.get("ZTERM_ANDROID_FULL_FS_ENABLED"));
+        assertEquals("0", tier1Env.get("ZTERM_ANDROID_FULL_FS"));
+
+        // Full-FS flag is enabled ONLY on Tier 2 root with explicit opt-in.
+        AndroidDaemonHostService.HostLaunchOptions rootFullFs = new AndroidDaemonHostService.HostLaunchOptions(
+            4444, "h", "d", "", "", "", true, "root", "", true
+        );
+        Map<String, String> rootEnv = AndroidDaemonHostService.buildEnvironment(
+            daemonHome, rootFullFs, 34, "/storage/emulated/0", false
+        );
+        assertEquals("1", rootEnv.get("ZTERM_ANDROID_FULL_FS_ENABLED"));
+        assertEquals("1", rootEnv.get("ZTERM_ANDROID_FULL_FS"));
     }
 
     @Test

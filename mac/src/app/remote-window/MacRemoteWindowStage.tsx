@@ -85,10 +85,12 @@ import {
 import {
   MacAndroidHostStageOverlay,
   applyMacAndroidPrivacyState,
+  applyMacAndroidUnlockMessage,
   buildMacAndroidStageFrameStyle,
   dispatchMacAndroidAction,
   handleMacAndroidStageWheel,
   resolveMacAndroidPrivacySupported,
+  type MacAndroidUnlockStatus,
 } from './MacAndroidHostQuickBar';
 import {
   buildSizedVirtualDisplayTarget,
@@ -729,10 +731,12 @@ const [hostMuteLocalAudio, setHostMuteLocalAudio] = useState<boolean>(true);
 const [androidPrivacySupportedOverride, setAndroidPrivacySupportedOverride] = useState<boolean | null>(null);
 const [androidPrivacyActive, setAndroidPrivacyActive] = useState<boolean>(false);
 const [androidUnlockOpen, setAndroidUnlockOpen] = useState<boolean>(false);
+const [androidUnlockStatus, setAndroidUnlockStatus] = useState<MacAndroidUnlockStatus | null>(null);
 useEffect(() => {
     setAndroidPrivacySupportedOverride(null);
     setAndroidPrivacyActive(false);
     setAndroidUnlockOpen(false);
+    setAndroidUnlockStatus(null);
   }, [snapshot.activeTarget?.streamTargetId]);
 useEffect(() => {
     const cs = snapshot.hostStreamControl?.currentState ?? hostEndpoint?.streamControl?.currentState;
@@ -750,6 +754,7 @@ const typed = msg as {
   type?: string;
   payload?: { privacyScreen?: boolean; muteLocalAudio?: boolean; supported?: boolean; active?: boolean };
 };
+applyMacAndroidUnlockMessage(typed as { type?: string; payload?: Record<string, unknown> }, setAndroidUnlockStatus);
 return (typed.type !== 'remote-window-host-privacy-state' || !typed.payload) ? (() => { return; })() : (() => {
 ((typeof typed.payload.privacyScreen === 'boolean') ? (() => {
         setHostPrivacyScreen(typed.payload.privacyScreen);
@@ -2536,6 +2541,7 @@ const renderAndroidQuickBar = () => (
     privacyScreenOffActive={androidPrivacyActive}
     transport={transport}
     unlockOpen={androidUnlockOpen}
+    unlockStatus={androidUnlockStatus}
     onUnlockOpenChange={setAndroidUnlockOpen}
     onSendAndroidAction={(action) =>
       dispatchMacAndroidAction(

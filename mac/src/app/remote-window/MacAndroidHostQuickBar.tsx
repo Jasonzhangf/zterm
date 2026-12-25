@@ -6,6 +6,8 @@ import {
   type RemoteWindowAndroidAction,
   type RemoteWindowInputEventPayload,
   type RemoteWindowStreamTargetManifest,
+  type RemoteWindowUnlockLockState,
+  type RemoteWindowUnlockMethod,
 } from '@zterm/shared';
 import { useState, type CSSProperties, type WheelEvent as ReactWheelEvent } from 'react';
 
@@ -26,6 +28,17 @@ export interface MacAndroidPrivacyStatePayload {
 export interface MacAndroidPrivacyStateSetters {
   readonly setSupported: (value: boolean) => void;
   readonly setActive: (value: boolean) => void;
+}
+
+export interface MacAndroidUnlockStatus {
+  readonly lockState?: RemoteWindowUnlockLockState;
+  readonly unlockMethodsSupported?: readonly RemoteWindowUnlockMethod[];
+  readonly consecutiveFailures?: number;
+  readonly maxAttemptsBeforeCircuitBreak?: number;
+  readonly cooldownUntilMs?: number;
+  readonly circuitBroken?: boolean;
+  readonly hasSavedCredential?: boolean;
+  readonly feedback?: string;
 }
 
 export interface MacAndroidWheelContext {
@@ -49,18 +62,67 @@ export interface MacAndroidHostStageOverlayProps {
   readonly privacyScreenOffActive: boolean;
   readonly transport: MacAndroidUnlockTransport | null;
   readonly unlockOpen: boolean;
+  readonly unlockStatus?: MacAndroidUnlockStatus | null;
   readonly onUnlockOpenChange: (open: boolean) => void;
   readonly onSendAndroidAction: (action: RemoteWindowAndroidAction) => void;
   readonly onTogglePrivacyScreenOff: () => void;
 }
 
-export type MacAndroidUnlockMethod = 'pin' | 'password' | 'pattern' | 'swipe';
+export type MacAndroidUnlockMethod = RemoteWindowUnlockMethod;
 
 const ACTION_GROUP_ORDER: readonly AndroidHostQuickActionGroup[] = Object.freeze([
   'nav',
   'system',
   'device',
 ]);
+
+const PATTERN_DOTS: readonly number[] = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+
+const DEFAULT_UNLOCK_METHODS: readonly MacAndroidUnlockMethod[] = Object.freeze([
+  'pin',
+  'password',
+  'pattern',
+  'swipe',
+]);
+
+const UNLOCK_METHOD_LABEL_TABLE: Readonly<Record<MacAndroidUnlockMethod, string>> = Object.freeze({
+  pin: 'PIN 码',
+  password: '密码',
+  pattern: '图案路径',
+  swipe: '仅滑动解锁',
+});
+
+const LOCK_STATE_META_TABLE: Readonly<Record<RemoteWindowUnlockLockState, {
+  readonly label: string;
+  readonly background: string;
+  readonly color: string;
+  readonly border: string;
+}>> = Object.freeze({
+  unlocked: Object.freeze({
+    label: '已解锁',
+    background: 'rgba(22, 163, 74, 0.22)',
+    color: '#86efac',
+    border: 'rgba(34, 197, 94, 0.45)',
+  }),
+  'locked-afu': Object.freeze({
+    label: '已锁定 (AFU)',
+    background: 'rgba(234, 179, 8, 0.22)',
+    color: '#fde047',
+    border: 'rgba(234, 179, 8, 0.45)',
+  }),
+  'locked-bfu': Object.freeze({
+    label: '加密锁定 (BFU)',
+    background: 'rgba(239, 68, 68, 0.24)',
+    color: '#fca5a5',
+    border: 'rgba(239, 68, 68, 0.5)',
+  }),
+  'screen-off': Object.freeze({
+    label: '屏幕已熄灭',
+    background: 'rgba(100, 116, 139, 0.24)',
+    color: '#cbd5e1',
+    border: 'rgba(148, 163, 184, 0.45)',
+  }),
+});
 
 const CONTAINER_STYLE: CSSProperties = {
   position: 'absolute',
@@ -122,18 +184,26 @@ const PINCH_SPREAD_TABLE: Readonly<Record<'in' | 'out', { readonly startSpread: 
   });
 
 const UNLOCK_PLACEHOLDER_TABLE: Readonly<Record<MacAndroidUnlockMethod, string>> = Object.freeze({
-  pin: '输入 PIN / 密码',
-  password: '输入 PIN / 密码',
-  pattern: '例如：1-2-3-6-9',
+  pin: '输入 PIN 码',
+  password: '输入解锁密码',
+  pattern: '例如：0-1-2-5-8',
   swipe: '',
 });
 
-const UNLOCK_CREDENTIAL_KEY_TABLE: Readonly<Record<Exclude<MacAndroidUnlockMethod, 'swipe'>, 'password' | 'patternPath'>> =
-  Object.freeze({
-    pin: 'password',
-    password: 'password',
-    pattern: 'patternPath',
-  });
+const UNLOCK_MESSAGE_TYPE_TABLE: Readonly<Record<string, 'status' | 'response'>> = Object.freeze({
+  'remote-window-unlock-status-response': 'status',
+  'remote-window-unlock-response': 'response',
+});
+
+export function parseMacAndroidPatternPath(raw: string): number[] {
+  const seen = new Set<number>();
+  return raw
+    .split(/[^0-8]+/)
+    .flatMap((chunk) => (chunk.length > 1 ? chunk.split('') : [chunk]))
+    .filter((token) => token.length > 0)
+    .map((token) => Number(token))
+    .filter((num) => Number.isInteger(num) && num >= 0 && num <= 8 && !seen.has(num) && Boolean(seen.add(num)));
+}
 
 export function resolveMacAndroidPrivacySupported(
   activeTarget: RemoteWindowStreamTargetManifest | null | undefined,
@@ -154,6 +224,36 @@ export function applyMacAndroidPrivacyState(
     typeof value === 'boolean' ? setter(value) : undefined;
   applyBool(payload.supported, setters.setSupported);
   applyBool(payload.active, setters.setActive);
+}
+
+export function applyMacAndroidUnlockMessage(
+  msg: { readonly type?: string; readonly payload?: Record<string, unknown> },
+  setUnlockStatus: (updater: (prev: MacAndroidUnlockStatus | null) => MacAndroidUnlockStatus | null) => void,
+): void {
+  const kind = UNLOCK_MESSAGE_TYPE_TABLE[msg.type ?? ''];
+  const payload = kind && msg.payload ? msg.payload : null;
+  const applyPatch = (p: Record<string, unknown>) =>
+    setUnlockStatus((prev) => ({
+      ...(prev ?? {}),
+      ...(typeof p.lockState === 'string' && p.lockState in LOCK_STATE_META_TABLE
+        ? { lockState: p.lockState as RemoteWindowUnlockLockState }
+        : {}),
+      ...(Array.isArray(p.unlockMethodsSupported)
+        ? { unlockMethodsSupported: p.unlockMethodsSupported.filter((m): m is MacAndroidUnlockMethod => typeof m === 'string' && m in UNLOCK_METHOD_LABEL_TABLE) }
+        : {}),
+      ...(typeof p.consecutiveFailures === 'number' ? { consecutiveFailures: p.consecutiveFailures } : {}),
+      ...(typeof p.maxAttemptsBeforeCircuitBreak === 'number'
+        ? { maxAttemptsBeforeCircuitBreak: p.maxAttemptsBeforeCircuitBreak }
+        : {}),
+      ...(typeof p.cooldownUntilMs === 'number' ? { cooldownUntilMs: p.cooldownUntilMs } : {}),
+      ...(typeof p.circuitBroken === 'boolean' ? { circuitBroken: p.circuitBroken } : {}),
+      ...(typeof p.hasSavedCredential === 'boolean' ? { hasSavedCredential: p.hasSavedCredential } : {}),
+      ...(kind === 'response' && typeof p.message === 'string' ? { feedback: p.message } : {}),
+      ...(kind === 'response' && p.ok === true && p.unlocked === true
+        ? { lockState: 'unlocked' as const, consecutiveFailures: 0, circuitBroken: false }
+        : {}),
+    }));
+  return payload ? applyPatch(payload) : undefined;
 }
 
 export function buildMacAndroidStageFrameStyle(
@@ -180,18 +280,29 @@ export function buildMacAndroidStageFrameStyle(
 export function buildMacAndroidUnlockPayload(
   method: MacAndroidUnlockMethod,
   secret: string,
-  nowMs: number = Date.now(),
+  options: {
+    readonly remember?: boolean;
+    readonly patternDots?: readonly number[];
+    readonly nowMs?: number;
+  } = {},
 ): Record<string, unknown> {
-  const base = {
+  const nowMs = options.nowMs ?? Date.now();
+  const remember = Boolean(options.remember);
+  const patternPath = options.patternDots && options.patternDots.length > 0
+    ? [...options.patternDots]
+    : parseMacAndroidPatternPath(secret);
+  const methodFieldsTable: Readonly<Record<MacAndroidUnlockMethod, Record<string, unknown>>> = {
+    swipe: {},
+    pattern: patternPath.length > 0 ? { patternPath } : {},
+    pin: secret ? { password: secret } : {},
+    password: secret ? { password: secret } : {},
+  };
+  return {
     requestId: `mac-android-unlock-${nowMs}`,
     unlockMethod: method,
+    remember,
+    ...methodFieldsTable[method],
   };
-  return method === 'swipe'
-    ? base
-    : {
-        ...base,
-        [UNLOCK_CREDENTIAL_KEY_TABLE[method]]: method === 'pattern' ? secret.trim() : secret,
-      };
 }
 
 export function dispatchMacAndroidAction(
@@ -334,12 +445,39 @@ export function MacAndroidHostStageOverlay({
   privacyScreenOffActive,
   transport,
   unlockOpen,
+  unlockStatus = null,
   onUnlockOpenChange,
   onSendAndroidAction,
   onTogglePrivacyScreenOff,
 }: MacAndroidHostStageOverlayProps) {
   const [unlockMethod, setUnlockMethod] = useState<MacAndroidUnlockMethod>('pin');
   const [unlockSecret, setUnlockSecret] = useState<string>('');
+  const [patternDots, setPatternDots] = useState<number[]>([]);
+  const [rememberCredential, setRememberCredential] = useState<boolean>(false);
+
+  const supportedMethods =
+    unlockStatus?.unlockMethodsSupported && unlockStatus.unlockMethodsSupported.length > 0
+      ? unlockStatus.unlockMethodsSupported
+      : DEFAULT_UNLOCK_METHODS;
+  const activeMethod = supportedMethods.includes(unlockMethod) ? unlockMethod : supportedMethods[0];
+  const lockStateMeta = unlockStatus?.lockState ? LOCK_STATE_META_TABLE[unlockStatus.lockState] : null;
+  const circuitBroken = unlockStatus?.circuitBroken === true;
+  const hasSavedCredential = unlockStatus?.hasSavedCredential === true;
+  const failureSummary =
+    typeof unlockStatus?.consecutiveFailures === 'number' && typeof unlockStatus?.maxAttemptsBeforeCircuitBreak === 'number'
+      ? `（失败 ${unlockStatus.consecutiveFailures}/${unlockStatus.maxAttemptsBeforeCircuitBreak} 次）`
+      : '';
+  const submitDisabled =
+    circuitBroken
+    || (activeMethod !== 'swipe'
+      && activeMethod !== 'pattern'
+      && !unlockSecret.trim()
+      && !hasSavedCredential)
+    || (activeMethod === 'pattern' && patternDots.length < 2 && !hasSavedCredential);
+
+  const togglePatternDot = (dot: number) => {
+    setPatternDots((prev) => (prev.includes(dot) ? prev : [...prev, dot]));
+  };
 
   return (
     <>
@@ -349,7 +487,16 @@ export function MacAndroidHostStageOverlay({
         privacyScreenOffActive={privacyScreenOffActive}
         onSendAndroidAction={onSendAndroidAction}
         onTogglePrivacyScreenOff={onTogglePrivacyScreenOff}
-        onOpenUnlockCard={() => onUnlockOpenChange(!unlockOpen)}
+        onOpenUnlockCard={() => {
+          const nextOpen = !unlockOpen;
+          onUnlockOpenChange(nextOpen);
+          return nextOpen
+            ? transport?.sendRawJson({
+                type: 'remote-window-unlock-status-request',
+                payload: { requestId: `mac-android-unlock-status-${Date.now()}` },
+              })
+            : undefined;
+        }}
       />
       {unlockOpen ? (
         <form
@@ -360,12 +507,19 @@ export function MacAndroidHostStageOverlay({
           onWheelCapture={(e) => e.stopPropagation()}
           onSubmit={(e) => {
             e.preventDefault();
-            transport?.sendRawJson({
-              type: 'remote-window-unlock-request',
-              payload: buildMacAndroidUnlockPayload(unlockMethod, unlockSecret),
-            });
-            setUnlockSecret('');
-            onUnlockOpenChange(false);
+            return submitDisabled
+              ? undefined
+              : (() => {
+                  transport?.sendRawJson({
+                    type: 'remote-window-unlock-request',
+                    payload: buildMacAndroidUnlockPayload(activeMethod, unlockSecret, {
+                      remember: rememberCredential,
+                      patternDots,
+                    }),
+                  });
+                  setUnlockSecret('');
+                  setPatternDots([]);
+                })();
           }}
           style={{
             position: 'absolute',
@@ -376,18 +530,38 @@ export function MacAndroidHostStageOverlay({
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
-            width: 264,
+            width: 280,
             padding: 12,
             borderRadius: 10,
             border: '1px solid rgba(148, 163, 184, 0.34)',
-            background: 'rgba(15, 23, 42, 0.94)',
+            background: 'rgba(15, 23, 42, 0.95)',
             color: '#e2e8f0',
-            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.4)',
+            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.42)',
             pointerEvents: 'auto',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, fontWeight: 600 }}>
-            <span>解锁 Android 设备</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+              <span>解锁 Android 设备</span>
+              {lockStateMeta ? (
+                <span
+                  data-testid="mac-android-lock-state-badge"
+                  data-lock-state={unlockStatus?.lockState}
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 600,
+                    padding: '1px 6px',
+                    borderRadius: 999,
+                    background: lockStateMeta.background,
+                    color: lockStateMeta.color,
+                    border: `1px solid ${lockStateMeta.border}`,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {lockStateMeta.label}
+                </span>
+              ) : null}
+            </div>
             <button
               type="button"
               className="mac-secondary-button"
@@ -397,10 +571,33 @@ export function MacAndroidHostStageOverlay({
               关闭
             </button>
           </div>
+          {circuitBroken ? (
+            <div
+              role="alert"
+              data-testid="mac-android-unlock-circuit-breaker"
+              style={{
+                fontSize: 11,
+                lineHeight: 1.4,
+                padding: '6px 8px',
+                borderRadius: 6,
+                background: 'rgba(127, 29, 29, 0.65)',
+                border: '1px solid rgba(248, 113, 113, 0.5)',
+                color: '#fecaca',
+              }}
+            >
+              远程解锁已熔断{failureSummary}，请等待冷却结束或在设备端物理解锁后自动重置。
+            </div>
+          ) : null}
           <select
             aria-label="解锁方式"
-            value={unlockMethod}
-            onChange={(e) => setUnlockMethod(e.target.value as MacAndroidUnlockMethod)}
+            data-testid="mac-android-unlock-method"
+            value={activeMethod}
+            disabled={circuitBroken}
+            onChange={(e) => {
+              setUnlockMethod(e.target.value as MacAndroidUnlockMethod);
+              setUnlockSecret('');
+              setPatternDots([]);
+            }}
             style={{
               padding: '5px 8px',
               borderRadius: 6,
@@ -410,17 +607,79 @@ export function MacAndroidHostStageOverlay({
               fontSize: 12,
             }}
           >
-            <option value="pin">PIN 码</option>
-            <option value="password">密码</option>
-            <option value="pattern">图案路径</option>
-            <option value="swipe">仅滑动解锁</option>
+            {supportedMethods.map((method) => (
+              <option key={method} value={method}>
+                {UNLOCK_METHOD_LABEL_TABLE[method]}
+              </option>
+            ))}
           </select>
-          {unlockMethod !== 'swipe' ? (
+          {activeMethod === 'pattern' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div
+                data-testid="mac-android-pattern-grid"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(3, 1fr)',
+                  gap: 6,
+                  padding: 8,
+                  borderRadius: 8,
+                  background: 'rgba(2, 6, 23, 0.7)',
+                  border: '1px solid rgba(148, 163, 184, 0.25)',
+                }}
+              >
+                {PATTERN_DOTS.map((dot) => {
+                  const orderIndex = patternDots.indexOf(dot);
+                  const selected = orderIndex >= 0;
+                  return (
+                    <button
+                      key={dot}
+                      type="button"
+                      data-testid={`mac-android-pattern-dot-${dot}`}
+                      aria-pressed={selected}
+                      disabled={circuitBroken}
+                      onClick={() => togglePatternDot(dot)}
+                      style={{
+                        height: 30,
+                        borderRadius: 999,
+                        border: selected
+                          ? '1px solid rgba(96, 165, 250, 0.9)'
+                          : '1px solid rgba(148, 163, 184, 0.35)',
+                        background: selected ? 'rgba(59, 130, 246, 0.35)' : 'rgba(15, 23, 42, 0.8)',
+                        color: selected ? '#bfdbfe' : '#cbd5e1',
+                        fontSize: 11,
+                        fontWeight: 600,
+                        cursor: circuitBroken ? 'not-allowed' : 'pointer',
+                      }}
+                    >
+                      {selected ? `${dot}(${orderIndex + 1})` : `${dot}`}
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, color: '#94a3b8' }}>
+                <span data-testid="mac-android-pattern-summary">
+                  {patternDots.length > 0 ? `路径：${patternDots.join('-')}` : '请依次点击 3×3 图案点'}
+                </span>
+                <button
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid="mac-android-pattern-clear"
+                  disabled={circuitBroken || patternDots.length === 0}
+                  style={{ fontSize: 10, padding: '2px 6px' }}
+                  onClick={() => setPatternDots([])}
+                >
+                  重置图案
+                </button>
+              </div>
+            </div>
+          ) : activeMethod !== 'swipe' ? (
             <input
               type="password"
+              data-testid="mac-android-unlock-secret"
               value={unlockSecret}
+              disabled={circuitBroken}
               onChange={(e) => setUnlockSecret(e.target.value)}
-              placeholder={UNLOCK_PLACEHOLDER_TABLE[unlockMethod]}
+              placeholder={hasSavedCredential ? '已记住凭据（可留空直接解锁）' : UNLOCK_PLACEHOLDER_TABLE[activeMethod]}
               style={{
                 padding: '6px 8px',
                 borderRadius: 6,
@@ -431,10 +690,23 @@ export function MacAndroidHostStageOverlay({
               }}
             />
           ) : null}
+          {activeMethod !== 'swipe' ? (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: '#cbd5e1' }}>
+              <input
+                type="checkbox"
+                data-testid="mac-android-unlock-remember"
+                checked={rememberCredential}
+                disabled={circuitBroken}
+                onChange={(e) => setRememberCredential(e.target.checked)}
+              />
+              <span>记住凭据（Keystore 加密存储，默认不保存）</span>
+            </label>
+          ) : null}
           <div style={{ display: 'flex', gap: 6 }}>
             <button
               type="button"
               className="mac-secondary-button"
+              data-testid="mac-android-unlock-wake"
               style={{ flex: 1, fontSize: 11 }}
               onClick={() => {
                 transport?.sendRawJson({
@@ -451,12 +723,37 @@ export function MacAndroidHostStageOverlay({
             <button
               type="submit"
               className="mac-primary-button"
-              disabled={unlockMethod !== 'swipe' && !unlockSecret.trim()}
+              data-testid="mac-android-unlock-submit"
+              disabled={submitDisabled}
               style={{ flex: 1, fontSize: 11 }}
             >
               发送解锁
             </button>
           </div>
+          {hasSavedCredential ? (
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-android-unlock-clear-saved"
+              style={{ fontSize: 11 }}
+              onClick={() => {
+                transport?.sendRawJson({
+                  type: 'remote-window-unlock-request',
+                  payload: {
+                    requestId: `mac-android-clear-cred-${Date.now()}`,
+                    clearSaved: true,
+                  },
+                });
+              }}
+            >
+              清除已保存凭据
+            </button>
+          ) : null}
+          {unlockStatus?.feedback ? (
+            <div data-testid="mac-android-unlock-feedback" style={{ fontSize: 11, color: '#fca5a5' }}>
+              {unlockStatus.feedback}
+            </div>
+          ) : null}
         </form>
       ) : null}
     </>

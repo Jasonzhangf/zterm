@@ -121,6 +121,24 @@ public class AndroidDaemonHostService extends Service {
     private static final AndroidPrivilegedWorkerClient SHARED_WORKER_CLIENT =
         new AndroidPrivilegedWorkerClient(AndroidDaemonHostService::notifyExternalStatusChanged);
 
+    private static final AndroidRootLauncher SHARED_ROOT_LAUNCHER = new AndroidRootLauncher();
+    private static volatile AndroidUnlockManager sharedUnlockManager = null;
+
+    private static AndroidUnlockManager getUnlockManager(Context context) {
+        if (sharedUnlockManager == null && context != null) {
+            synchronized (STATE_LOCK) {
+                if (sharedUnlockManager == null) {
+                    sharedUnlockManager = new AndroidUnlockManager(
+                        getDaemonHomeDir(context),
+                        context.getApplicationContext(),
+                        AndroidDaemonHostService::notifyExternalStatusChanged
+                    );
+                }
+            }
+        }
+        return sharedUnlockManager;
+    }
+
     private volatile boolean stopping = false;
     private volatile Process daemonProcess = null;
     private Thread supervisorThread = null;
@@ -238,6 +256,12 @@ public class AndroidDaemonHostService extends Service {
         final boolean privilegedWorkerConnected;
         final boolean privacyScreenOffActive;
         final boolean privacyScreenOffSupported;
+        final boolean rootAvailable;
+        final boolean magiskModuleInstalled;
+        final boolean unlockCircuitBroken;
+        final int unlockConsecutiveFailures;
+        final int unlockMaxAttempts;
+        final boolean hasSavedUnlockCredential;
 
         HostStatusSnapshot(
             boolean supported,
@@ -258,7 +282,13 @@ public class AndroidDaemonHostService extends Service {
             String activeInputLeaseHolder,
             boolean privilegedWorkerConnected,
             boolean privacyScreenOffActive,
-            boolean privacyScreenOffSupported
+            boolean privacyScreenOffSupported,
+            boolean rootAvailable,
+            boolean magiskModuleInstalled,
+            boolean unlockCircuitBroken,
+            int unlockConsecutiveFailures,
+            int unlockMaxAttempts,
+            boolean hasSavedUnlockCredential
         ) {
             this.supported = supported;
             this.apiLevel = apiLevel;
@@ -279,6 +309,12 @@ public class AndroidDaemonHostService extends Service {
             this.privilegedWorkerConnected = privilegedWorkerConnected;
             this.privacyScreenOffActive = privacyScreenOffActive;
             this.privacyScreenOffSupported = privacyScreenOffSupported;
+            this.rootAvailable = rootAvailable;
+            this.magiskModuleInstalled = magiskModuleInstalled;
+            this.unlockCircuitBroken = unlockCircuitBroken;
+            this.unlockConsecutiveFailures = unlockConsecutiveFailures;
+            this.unlockMaxAttempts = unlockMaxAttempts;
+            this.hasSavedUnlockCredential = hasSavedUnlockCredential;
         }
 
         JSONObject toJson() throws JSONException {
@@ -302,6 +338,12 @@ public class AndroidDaemonHostService extends Service {
             obj.put("privilegedWorkerConnected", privilegedWorkerConnected);
             obj.put("privacyScreenOffActive", privacyScreenOffActive);
             obj.put("privacyScreenOffSupported", privacyScreenOffSupported);
+            obj.put("rootAvailable", rootAvailable);
+            obj.put("magiskModuleInstalled", magiskModuleInstalled);
+            obj.put("unlockCircuitBroken", unlockCircuitBroken);
+            obj.put("unlockConsecutiveFailures", unlockConsecutiveFailures);
+            obj.put("unlockMaxAttempts", unlockMaxAttempts);
+            obj.put("hasSavedUnlockCredential", hasSavedUnlockCredential);
             return obj;
         }
     }
@@ -360,6 +402,51 @@ public class AndroidDaemonHostService extends Service {
 
     static void disconnectPrivilegedWorker() {
         SHARED_WORKER_CLIENT.disconnect(true);
+    }
+
+    static JSONObject startRootWorker(Context context) throws JSONException {
+        return SHARED_ROOT_LAUNCHER.startRootWorker(
+            context,
+            SHARED_WORKER_CLIENT,
+            SHARED_WORKER_CLIENT.getPort()
+        );
+    }
+
+    static void stopRootWorker() {
+        SHARED_ROOT_LAUNCHER.stopRootWorker(SHARED_WORKER_CLIENT);
+    }
+
+    static JSONObject getUnlockStatusJson(Context context) throws JSONException {
+        AndroidUnlockManager mgr = getUnlockManager(context);
+        if (mgr == null) {
+            return new JSONObject().put("unlockSupported", false).put("lockState", "unlocked");
+        }
+        return mgr.getStatusJson(SHARED_WORKER_CLIENT.isConnected());
+    }
+
+    static JSONObject configureUnlockPolicyJson(Context context, Integer maxAttempts, boolean clearSaved)
+        throws JSONException {
+        AndroidUnlockManager mgr = getUnlockManager(context);
+        if (mgr == null) {
+            return new JSONObject().put("ok", false).put("error", "unlock_manager_unavailable");
+        }
+        return mgr.configurePolicy(maxAttempts, clearSaved, SHARED_WORKER_CLIENT.isConnected());
+    }
+
+    static JSONObject exportMagiskModuleJson(Context context) throws IOException, JSONException {
+        String versionName = "0.1.6";
+        int versionCode = 1;
+        try {
+            android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            if (info.versionName != null && !info.versionName.trim().isEmpty()) {
+                versionName = info.versionName.trim();
+            }
+            versionCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? (int) Math.min(Integer.MAX_VALUE, info.getLongVersionCode())
+                : info.versionCode;
+        } catch (Throwable ignored) {
+        }
+        return AndroidMagiskModuleExporter.exportToAppFiles(context, versionName, versionCode);
     }
 
     static void handleEmergencyDisconnect() {
@@ -452,7 +539,9 @@ public class AndroidDaemonHostService extends Service {
         env.put("ZTERM_ANDROID_HOST_ENABLED", "1");
         env.put("ZTERM_ANDROID_HOST_TIER", opts.tier);
         env.put("ZTERM_ANDROID_API_LEVEL", String.valueOf(apiLevel));
-        env.put("ZTERM_ANDROID_FULL_FS", opts.fullFsEnabled ? "1" : "0");
+        boolean allowFullFs = "root".equals(opts.tier) && opts.fullFsEnabled;
+        env.put("ZTERM_ANDROID_FULL_FS", allowFullFs ? "1" : "0");
+        env.put("ZTERM_ANDROID_FULL_FS_ENABLED", allowFullFs ? "1" : "0");
         if (externalFileRoot != null && !externalFileRoot.trim().isEmpty()) {
             env.put("ZTERM_ANDROID_FILE_ROOT", externalFileRoot.trim());
         }
@@ -667,6 +756,13 @@ public class AndroidDaemonHostService extends Service {
         boolean workerConnected = SHARED_WORKER_CLIENT.isConnected();
         boolean privacyActive = SHARED_WORKER_CLIENT.isPrivacyScreenOffActive();
         boolean privacySupported = SHARED_WORKER_CLIENT.isPrivacyScreenOffSupported();
+        boolean rootAvailable = AndroidRootLauncher.isSuBinaryAvailable();
+        boolean magiskModuleInstalled = AndroidRootLauncher.isMagiskModuleInstalled();
+        AndroidUnlockManager unlockMgr = getUnlockManager(context);
+        boolean unlockCircuitBroken = unlockMgr != null && unlockMgr.isCircuitBroken();
+        int unlockConsecutiveFailures = unlockMgr != null ? unlockMgr.getConsecutiveFailures() : 0;
+        int unlockMaxAttempts = unlockMgr != null ? unlockMgr.getMaxAttempts() : AndroidUnlockManager.DEFAULT_MAX_ATTEMPTS;
+        boolean hasSavedUnlockCred = unlockMgr != null && unlockMgr.hasSavedCredentialFile();
         synchronized (STATE_LOCK) {
             String hostId = !currentHostId.isEmpty() ? currentHostId : readSavedHostId(ztermDir);
             String effectiveTier = workerConnected ? SHARED_WORKER_CLIENT.getActiveTier() : currentTier;
@@ -689,7 +785,13 @@ public class AndroidDaemonHostService extends Service {
                 activeLeaseHolder,
                 workerConnected,
                 privacyActive,
-                privacySupported
+                privacySupported,
+                rootAvailable,
+                magiskModuleInstalled,
+                unlockCircuitBroken,
+                unlockConsecutiveFailures,
+                unlockMaxAttempts,
+                hasSavedUnlockCred
             );
         }
     }
@@ -856,6 +958,7 @@ public class AndroidDaemonHostService extends Service {
             getApplicationContext(),
             SHARED_LEASE_MANAGER,
             SHARED_WORKER_CLIENT,
+            getUnlockManager(getApplicationContext()),
             () -> emitStatus(this)
         );
         mediaIpcServer = new AndroidMediaIpcServer(mediaIpcToken, mediaHostEngine);
@@ -931,9 +1034,18 @@ public class AndroidDaemonHostService extends Service {
                 pb.directory(daemonHome);
                 pb.redirectErrorStream(true);
                 Map<String, String> env = pb.environment();
+                String effectiveTier = SHARED_WORKER_CLIENT.isConnected()
+                    ? SHARED_WORKER_CLIENT.getActiveTier()
+                    : opts.tier;
+                HostLaunchOptions effectiveOpts = effectiveTier.equals(opts.tier)
+                    ? opts
+                    : new HostLaunchOptions(
+                        opts.port, opts.hostId, opts.deviceName, opts.relayUrl, opts.relayUsername,
+                        opts.relayPassword, opts.disableRelay, effectiveTier, opts.shellBackend, opts.fullFsEnabled
+                    );
                 env.putAll(buildEnvironment(
                     daemonHome,
-                    opts,
+                    effectiveOpts,
                     Build.VERSION.SDK_INT,
                     externalRoot,
                     relayConfigured,

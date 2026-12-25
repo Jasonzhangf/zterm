@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import type { RemoteWindowUnlockLockState, RemoteWindowUnlockMethod } from '@zterm/shared';
 
 export type AndroidHostState = 'stopped' | 'starting' | 'running' | 'error';
 
@@ -26,6 +27,12 @@ export interface AndroidHostStatus {
   privilegedWorkerConnected: boolean;
   privacyScreenOffActive: boolean;
   privacyScreenOffSupported: boolean;
+  rootAvailable: boolean;
+  magiskModuleInstalled: boolean;
+  unlockCircuitBroken: boolean;
+  unlockConsecutiveFailures: number;
+  unlockMaxAttempts: number;
+  hasSavedUnlockCredential: boolean;
 }
 
 export interface AndroidHostChecklistItem {
@@ -77,6 +84,32 @@ export interface AndroidHostActivationCommandResult {
   token?: string;
 }
 
+export interface AndroidHostUnlockStatus {
+  supported: boolean;
+  locked: boolean;
+  lockState: RemoteWindowUnlockLockState;
+  unlockMethodsSupported: RemoteWindowUnlockMethod[];
+  hasSavedCredential: boolean;
+  autoUnlockEnabled: boolean;
+  consecutiveFailures: number;
+  maxAttemptsBeforeCircuitBreak: number;
+  cooldownUntilMs: number;
+  circuitBroken: boolean;
+}
+
+export interface AndroidHostConfigureUnlockPolicyOptions {
+  maxAttempts?: number;
+  clearSaved?: boolean;
+}
+
+export interface AndroidHostExportMagiskResult {
+  ok: boolean;
+  fileName: string;
+  path: string;
+  sizeBytes: number;
+  errorMessage?: string | null;
+}
+
 export interface AndroidDaemonHostPluginInterface {
   getStatus(): Promise<AndroidHostStatus>;
   getRomChecklist(): Promise<AndroidHostRomChecklist>;
@@ -88,6 +121,11 @@ export interface AndroidDaemonHostPluginInterface {
   connectPrivilegedWorker(options: AndroidHostConnectWorkerOptions): Promise<AndroidHostStatus>;
   disconnectPrivilegedWorker(): Promise<AndroidHostStatus>;
   getPrivilegedActivationCommand(): Promise<AndroidHostActivationCommandResult>;
+  startRootWorker(): Promise<AndroidHostStatus>;
+  stopRootWorker(): Promise<AndroidHostStatus>;
+  getUnlockStatus(): Promise<AndroidHostUnlockStatus>;
+  configureUnlockPolicy(options: AndroidHostConfigureUnlockPolicyOptions): Promise<AndroidHostUnlockStatus>;
+  exportMagiskModule(): Promise<AndroidHostExportMagiskResult>;
   openPermissionSettings(options: AndroidHostOpenPermissionOptions): Promise<AndroidHostOpenPermissionResult>;
   addListener(
     eventName: 'hostStatusChanged',
@@ -118,6 +156,27 @@ function createWebUnsupportedStatus(): AndroidHostStatus {
     privilegedWorkerConnected: false,
     privacyScreenOffActive: false,
     privacyScreenOffSupported: false,
+    rootAvailable: false,
+    magiskModuleInstalled: false,
+    unlockCircuitBroken: false,
+    unlockConsecutiveFailures: 0,
+    unlockMaxAttempts: 3,
+    hasSavedUnlockCredential: false,
+  };
+}
+
+function createWebUnsupportedUnlockStatus(): AndroidHostUnlockStatus {
+  return {
+    supported: false,
+    locked: false,
+    lockState: 'unlocked',
+    unlockMethodsSupported: [],
+    hasSavedCredential: false,
+    autoUnlockEnabled: false,
+    consecutiveFailures: 0,
+    maxAttemptsBeforeCircuitBreak: 3,
+    cooldownUntilMs: 0,
+    circuitBroken: false,
   };
 }
 
@@ -144,6 +203,15 @@ export const AndroidDaemonHostPlugin = registerPlugin<AndroidDaemonHostPluginInt
       },
       disconnectPrivilegedWorker: async () => createWebUnsupportedStatus(),
       getPrivilegedActivationCommand: async () => ({ command: '' }),
+      startRootWorker: async () => {
+        throw new Error(WEB_UNSUPPORTED_ERROR_MESSAGE);
+      },
+      stopRootWorker: async () => createWebUnsupportedStatus(),
+      getUnlockStatus: async () => createWebUnsupportedUnlockStatus(),
+      configureUnlockPolicy: async () => createWebUnsupportedUnlockStatus(),
+      exportMagiskModule: async () => {
+        throw new Error(WEB_UNSUPPORTED_ERROR_MESSAGE);
+      },
       openPermissionSettings: async () => ({ opened: false }),
       addListener: async () => ({ remove: async () => undefined }),
     }),

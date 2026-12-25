@@ -107,6 +107,31 @@ public final class AndroidMediaIpcServerTest {
             HttpURLConnection notFoundConn = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/unknown").openConnection();
             assertEquals(404, notFoundConn.getResponseCode());
 
+            // GET /api/unlock/status without Bearer token -> 401
+            HttpURLConnection unlockUnauth = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/api/unlock/status").openConnection();
+            assertEquals(401, unlockUnauth.getResponseCode());
+
+            // GET /api/unlock/status with valid Bearer token -> 200
+            HttpURLConnection unlockAuth = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/api/unlock/status").openConnection();
+            unlockAuth.setRequestProperty("Authorization", "Bearer " + token);
+            assertEquals(200, unlockAuth.getResponseCode());
+
+            // POST /api/unlock without Bearer token -> 401
+            HttpURLConnection postUnauth = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/api/unlock").openConnection();
+            postUnauth.setRequestMethod("POST");
+            assertEquals(401, postUnauth.getResponseCode());
+
+            // POST /api/unlock with valid Bearer token -> 200
+            HttpURLConnection postAuth = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/api/unlock").openConnection();
+            postAuth.setRequestMethod("POST");
+            postAuth.setDoOutput(true);
+            postAuth.setRequestProperty("Authorization", "Bearer " + token);
+            postAuth.setRequestProperty("Content-Type", "application/json");
+            byte[] postBody = "{\"unlockMethod\":\"pin\"}".getBytes(StandardCharsets.UTF_8);
+            postAuth.setFixedLengthStreamingMode(postBody.length);
+            postAuth.getOutputStream().write(postBody);
+            assertEquals(200, postAuth.getResponseCode());
+
             // WS /ws without token -> 401
             assertTrue(rawUpgradeRequest(port, "/ws", "dGhlIHNhbXBsZSBub25jZQ==").startsWith("HTTP/1.1 401"));
             // WS /ws with wrong token -> 401

@@ -83,12 +83,28 @@ pub(crate) fn resolve_default_device_id(
     hostname.to_string()
 }
 
-fn is_android_host_mode() -> bool {
-    cfg!(target_os = "android")
-        || matches!(
-            env::var("ZTERM_ANDROID_HOST_ENABLED").ok().as_deref().map(str::trim),
-            Some("1") | Some("true") | Some("TRUE") | Some("yes")
-        )
+pub(crate) fn env_flag_enabled(key: &str) -> bool {
+    matches!(
+        env::var(key).ok().as_deref().map(str::trim),
+        Some("1") | Some("true") | Some("TRUE") | Some("yes")
+    )
+}
+
+pub(crate) fn is_android_host_mode() -> bool {
+    cfg!(target_os = "android") || env_flag_enabled("ZTERM_ANDROID_HOST_ENABLED")
+}
+
+pub(crate) fn android_host_tier_and_full_fs() -> (crate::operators::android_host_tier_policy::AndroidHostTier, bool) {
+    let tier = env_nonempty("ZTERM_ANDROID_HOST_TIER")
+        .map(|s| crate::operators::android_host_tier_policy::AndroidHostTier::parse(&s))
+        .unwrap_or(crate::operators::android_host_tier_policy::AndroidHostTier::Standard);
+    let requested_full_fs = env_flag_enabled("ZTERM_ANDROID_FULL_FS_ENABLED");
+    let effective_full_fs =
+        crate::operators::android_shell_file_scope_policy::resolve_android_full_fs_enabled(
+            tier,
+            requested_full_fs,
+        );
+    (tier, effective_full_fs)
 }
 
 pub fn hostname_string() -> String {
@@ -321,7 +337,7 @@ fn load_storage_config(storage_map: Option<&Map<String, Value>>) -> Option<Stora
             let s = get_str(storage_map, "role");
             if s.is_empty() { None } else { Some(s) }
         });
-    let default_root_path = env_nonempty("ZTERM_STORAGE_ROOT")
+    let raw_root_path = env_nonempty("ZTERM_STORAGE_ROOT")
         .or_else(|| {
             let s = get_str(storage_map, "defaultRootPath");
             if s.is_empty() { None } else { Some(s) }
@@ -330,6 +346,22 @@ fn load_storage_config(storage_map: Option<&Map<String, Value>>) -> Option<Stora
             let s = get_str(storage_map, "defaultStorageRoot");
             if s.is_empty() { None } else { Some(s) }
         })?;
+    let default_root_path = if is_android_host_mode() {
+        let (tier, full_fs) = android_host_tier_and_full_fs();
+        let shared = env_nonempty("ZTERM_ANDROID_FILE_ROOT")
+            .unwrap_or_else(|| "/storage/emulated/0".to_string());
+        let sandbox = default_zterm_dir().display().to_string();
+        crate::operators::android_shell_file_scope_policy::resolve_android_hub_root(
+            tier,
+            full_fs,
+            &raw_root_path,
+            &shared,
+            &sandbox,
+        )
+        .to_string()
+    } else {
+        raw_root_path
+    };
     if role.as_deref() != Some("storage") && storage_map.is_none() && env_nonempty("ZTERM_STORAGE_ROOT").is_none() {
         return None;
     }

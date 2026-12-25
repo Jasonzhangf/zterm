@@ -4453,7 +4453,10 @@
       "direct_relations": [
         "resource.runtime_home",
         "resource.android_media_host_engine",
-        "resource.android_privileged_worker"
+        "resource.android_privileged_worker",
+        "resource.android_root_worker_launcher",
+        "resource.android_unlock_manager",
+        "resource.android_magisk_module_exporter"
       ],
       "indirect_relations": [
         "resource.daemon_process"
@@ -4666,6 +4669,128 @@
         "shutdown_worker"
       ],
       "direct_relations": [],
+      "indirect_relations": [
+        "resource.daemon_process"
+      ],
+      "via_resources": [
+        "resource.android_daemon_host_service"
+      ],
+      "forbidden_direct_relations": [
+        "resource.open_tab",
+        "resource.active_session",
+        "resource.tmux_session",
+        "resource.mirror_store",
+        "resource.client_sparse_buffer",
+        "resource.renderer_window",
+        "resource.ui_projection"
+      ],
+      "required_gates": [
+        "src/lib/resource-registry-truth.test.ts",
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "canonical_docs": [
+        "docs/design/2026-12-25-android-host-daemon-spec.md",
+        "docs/resource-map.md"
+      ]
+    },
+    {
+      "resource_id": "resource.android_root_worker_launcher",
+      "resource_type": "platform_client_truth",
+      "status": "active",
+      "identity": "UID 0 root worker launcher invoking AndroidShellWorkerMain via su with a 0600 single-use token file, tracking PID/stop lifecycle, and detecting Magisk/KernelSU module installation.",
+      "owner_feature": "mainline_source.android",
+      "truth_store": "native/android/app/src/main/java/com/zterm/android/AndroidRootLauncher.java",
+      "allowed_operations": [
+        "check_root_available",
+        "check_magisk_module_installed",
+        "start_root_worker",
+        "stop_root_worker"
+      ],
+      "direct_relations": [
+        "resource.android_privileged_worker"
+      ],
+      "indirect_relations": [
+        "resource.daemon_process"
+      ],
+      "via_resources": [
+        "resource.android_daemon_host_service"
+      ],
+      "forbidden_direct_relations": [
+        "resource.open_tab",
+        "resource.active_session",
+        "resource.tmux_session",
+        "resource.mirror_store",
+        "resource.client_sparse_buffer",
+        "resource.renderer_window",
+        "resource.ui_projection"
+      ],
+      "required_gates": [
+        "src/lib/resource-registry-truth.test.ts",
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "canonical_docs": [
+        "docs/design/2026-12-25-android-host-daemon-spec.md",
+        "docs/resource-map.md"
+      ]
+    },
+    {
+      "resource_id": "resource.android_unlock_manager",
+      "resource_type": "platform_client_truth",
+      "status": "active",
+      "identity": "Android remote unlock owner managing BFU/AFU/screen-off lockState telemetry, durable failure counter with monotonic cooldown and 3-attempt circuit breaker, opt-in AndroidKeyStore AES-GCM credential storage, and real KeyguardManager unlock verification.",
+      "owner_feature": "mainline_source.android",
+      "truth_store": "native/android/app/src/main/java/com/zterm/android/AndroidUnlockManager.java",
+      "allowed_operations": [
+        "read_unlock_status",
+        "execute_remote_unlock",
+        "configure_unlock_policy",
+        "clear_saved_unlock_credential",
+        "record_unlock_failure",
+        "reset_on_physical_unlock"
+      ],
+      "direct_relations": [
+        "resource.android_privileged_worker"
+      ],
+      "indirect_relations": [
+        "resource.daemon_process"
+      ],
+      "via_resources": [
+        "resource.android_daemon_host_service"
+      ],
+      "forbidden_direct_relations": [
+        "resource.open_tab",
+        "resource.active_session",
+        "resource.tmux_session",
+        "resource.mirror_store",
+        "resource.client_sparse_buffer",
+        "resource.renderer_window",
+        "resource.ui_projection"
+      ],
+      "required_gates": [
+        "src/lib/resource-registry-truth.test.ts",
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "canonical_docs": [
+        "docs/design/2026-12-25-android-host-daemon-spec.md",
+        "docs/resource-map.md"
+      ]
+    },
+    {
+      "resource_id": "resource.android_magisk_module_exporter",
+      "resource_type": "platform_client_truth",
+      "status": "active",
+      "identity": "Flashable Magisk and KernelSU module zip exporter generating module.prop, META-INF installer scripts, AFU/BFU-aware boot service.sh, and uninstall.sh for persistent root host startup.",
+      "owner_feature": "mainline_source.android",
+      "truth_store": "native/android/app/src/main/java/com/zterm/android/AndroidMagiskModuleExporter.java",
+      "allowed_operations": [
+        "export_magisk_module_zip"
+      ],
+      "direct_relations": [
+        "resource.android_root_worker_launcher"
+      ],
       "indirect_relations": [
         "resource.daemon_process"
       ],

@@ -4,6 +4,7 @@ import { readTraversalRelayAccountState } from '../../lib/traversal-relay-client
 import {
   AndroidDaemonHostPlugin,
   type AndroidHostChecklistItemStatus,
+  type AndroidHostExportMagiskResult,
   type AndroidHostRomChecklist,
   type AndroidHostStartOptions,
   type AndroidHostState,
@@ -29,6 +30,7 @@ interface AndroidHostLocalPreferences {
 const HOST_PREFERENCES_STORAGE_KEY = 'zterm:android-host-preferences:v1';
 const MIN_ANDROID_HOST_API_LEVEL = 29;
 const DEFAULT_ANDROID_HOST_PORT = 3333;
+const UNLOCK_MAX_ATTEMPT_OPTIONS: readonly number[] = [1, 2, 3];
 
 const DEFAULT_PREFERENCES: AndroidHostLocalPreferences = {
   portDraft: String(DEFAULT_ANDROID_HOST_PORT),
@@ -197,6 +199,7 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
   const [activationCmd, setActivationCmd] = useState('');
   const [workerPortDraft, setWorkerPortDraft] = useState('');
   const [workerTokenDraft, setWorkerTokenDraft] = useState('');
+  const [magiskExport, setMagiskExport] = useState<AndroidHostExportMagiskResult | null>(null);
   // Monotonic event sequence preventing stale synchronous stopHost() snapshots from overwriting a newer hostStatusChanged event.
   const statusEventSeqRef = useRef(0);
 
@@ -259,6 +262,7 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
   const startGate = useMemo(() => resolveHostStartGate(status), [status]);
   const isActive = status?.state === 'running' || status?.state === 'starting';
   const isRootTier = status?.tier === 'root';
+  const rootWorkerRunning = Boolean(status?.tier === 'root' && status?.privilegedWorkerConnected);
   const effectiveFullFsEnabled = isRootTier && prefs.fullFsEnabled;
   const stateMeta = status ? HOST_STATE_META[status.state] : HOST_STATE_META.stopped;
   const tierMeta = status ? HOST_TIER_META[status.tier] : HOST_TIER_META.standard;
@@ -489,6 +493,110 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
     }
   }, [busy]);
 
+  const handleToggleRootWorker = useCallback(async () => {
+    if (!status || busy) {
+      return;
+    }
+    setFeedback(null);
+    setBusy(true);
+    const seqBefore = statusEventSeqRef.current;
+    try {
+      const nextStatus = rootWorkerRunning
+        ? await AndroidDaemonHostPlugin.stopRootWorker()
+        : await AndroidDaemonHostPlugin.startRootWorker();
+      if (statusEventSeqRef.current === seqBefore) {
+        setStatus(nextStatus);
+      }
+      setFeedback({
+        kind: nextStatus.state === 'error' ? 'error' : 'info',
+        message: rootWorkerRunning ? '已停止 Root Worker。' : '已启动 Tier 2 Root Worker（su）。',
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, rootWorkerRunning, status]);
+
+  const handleExportMagisk = useCallback(async () => {
+    if (busy) {
+      return;
+    }
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const result = await AndroidDaemonHostPlugin.exportMagiskModule();
+      setMagiskExport(result);
+      setFeedback({
+        kind: result.ok ? 'info' : 'error',
+        message: result.ok
+          ? `已导出 Magisk / KernelSU 模块：${result.fileName}`
+          : (result.errorMessage || '导出 Magisk / KernelSU 模块失败。'),
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [busy]);
+
+  const handleConfigureMaxAttempts = useCallback(async (maxAttempts: number) => {
+    if (busy) {
+      return;
+    }
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const unlockStatus = await AndroidDaemonHostPlugin.configureUnlockPolicy({ maxAttempts });
+      setStatus((current) => current ? {
+        ...current,
+        unlockMaxAttempts: unlockStatus.maxAttemptsBeforeCircuitBreak,
+        unlockConsecutiveFailures: unlockStatus.consecutiveFailures,
+        unlockCircuitBroken: unlockStatus.circuitBroken,
+        hasSavedUnlockCredential: unlockStatus.hasSavedCredential,
+      } : current);
+      setFeedback({ kind: 'info', message: `已更新连续失败熔断阈值为 ${unlockStatus.maxAttemptsBeforeCircuitBreak} 次。` });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [busy]);
+
+  const handleClearUnlockCred = useCallback(async () => {
+    if (busy) {
+      return;
+    }
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const unlockStatus = await AndroidDaemonHostPlugin.configureUnlockPolicy({ clearSaved: true });
+      setStatus((current) => current ? {
+        ...current,
+        hasSavedUnlockCredential: unlockStatus.hasSavedCredential,
+        unlockConsecutiveFailures: unlockStatus.consecutiveFailures,
+        unlockCircuitBroken: unlockStatus.circuitBroken,
+      } : current);
+      setFeedback({ kind: 'info', message: '已清除本机 Keystore 保存的解锁凭据。' });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [busy]);
+
   const handleOpenPermission = useCallback(async (actionKey: string, title: string) => {
     setFeedback(null);
     try {
@@ -546,7 +654,7 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
       </div>
 
       <div style={{ fontSize: '12px', lineHeight: 1.5, color: mutedColor }}>
-        开启后将在本机以后台前台服务运行 zterm-daemon-lite（arm64-v8a），支持跨设备终端、文件、剪贴板与 Tier 0/1 屏幕远控。要求 Android 10+（API 29+）。
+        开启后将在本机以后台前台服务运行 zterm-daemon-lite（arm64-v8a），支持跨设备终端、文件、剪贴板与 Tier 0/1/2 屏幕远控。要求 Android 10+（API 29+）。
       </div>
 
       {!loading && status && !startGate.allowed && !isActive && startGate.reason ? (
@@ -803,6 +911,147 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
             </AmbientButton>
           )}
         </div>
+      </div>
+
+      <div
+        data-testid="android-host-tier2-card"
+        style={{
+          padding: '12px',
+          borderRadius: '12px',
+          border: '1px solid var(--zterm-settings-border, #d5dde6)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '13px', fontWeight: 700 }}>Tier 2 完整档（Root / Magisk-KernelSU）</span>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <span
+              style={{
+                fontSize: '11px',
+                fontWeight: 700,
+                padding: '2px 8px',
+                borderRadius: '999px',
+                color: status?.rootAvailable ? '#ef4444' : '#94a3b8',
+                backgroundColor: status?.rootAvailable ? 'rgba(239, 68, 68, 0.16)' : 'rgba(148, 163, 184, 0.16)',
+              }}
+            >
+              {status?.rootAvailable ? 'Root 可用' : 'Root 不可用'}
+            </span>
+            <span
+              data-testid="android-host-magisk-badge"
+              style={{
+                fontSize: '11px',
+                fontWeight: 700,
+                padding: '2px 8px',
+                borderRadius: '999px',
+                color: status?.magiskModuleInstalled ? '#22c55e' : '#94a3b8',
+                backgroundColor: status?.magiskModuleInstalled ? 'rgba(34, 197, 94, 0.16)' : 'rgba(148, 163, 184, 0.16)',
+              }}
+            >
+              {status?.magiskModuleInstalled ? '模块已安装' : '未安装模块'}
+            </span>
+          </div>
+        </div>
+
+        <div style={{ fontSize: '12px', color: mutedColor, lineHeight: 1.5 }}>
+          通过 `su` 即时拉起 Root Worker（UID 0）解锁锁屏抓屏、远程解锁与硬件级注入；可选导出 Magisk / KernelSU 模块包实现开机常驻。
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <AmbientButton
+            type="button"
+            data-testid="android-host-root-worker-btn"
+            disabled={busy || loading || !status?.supported || (!rootWorkerRunning && !status?.rootAvailable)}
+            onClick={() => void handleToggleRootWorker()}
+            style={{ width: 'auto', minHeight: '38px', padding: '6px 12px', fontSize: '12px' }}
+          >
+            {rootWorkerRunning ? '停止 Root Worker' : '启动 Root Worker (su)'}
+          </AmbientButton>
+          <AmbientButton
+            type="button"
+            data-testid="android-host-export-magisk-btn"
+            disabled={busy || loading || !status?.supported}
+            onClick={() => void handleExportMagisk()}
+            style={{ width: 'auto', minHeight: '38px', padding: '6px 12px', fontSize: '12px' }}
+          >
+            导出 Magisk / KernelSU 模块 (.zip)
+          </AmbientButton>
+        </div>
+
+        {magiskExport ? (
+          <div
+            data-testid="android-host-magisk-export-result"
+            style={{ fontSize: '12px', color: magiskExport.ok ? '#86efac' : '#fca5a5', lineHeight: 1.4, wordBreak: 'break-all' }}
+          >
+            {magiskExport.ok
+              ? `已导出：${magiskExport.fileName}（${magiskExport.sizeBytes} 字节）· ${magiskExport.path}`
+              : (magiskExport.errorMessage || '导出失败')}
+          </div>
+        ) : null}
+      </div>
+
+      <div
+        data-testid="android-host-unlock-security-card"
+        style={{
+          padding: '12px',
+          borderRadius: '12px',
+          border: '1px solid var(--zterm-settings-border, #d5dde6)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '13px', fontWeight: 700 }}>远程解锁安全与熔断</span>
+          <span
+            data-testid="android-host-unlock-circuit-badge"
+            style={{
+              fontSize: '11px',
+              fontWeight: 700,
+              padding: '2px 8px',
+              borderRadius: '999px',
+              color: status?.unlockCircuitBroken ? '#ef4444' : '#22c55e',
+              backgroundColor: status?.unlockCircuitBroken ? 'rgba(239, 68, 68, 0.16)' : 'rgba(34, 197, 94, 0.16)',
+            }}
+          >
+            {status?.unlockCircuitBroken
+              ? `已熔断（失败 ${status.unlockConsecutiveFailures}/${status.unlockMaxAttempts}）`
+              : `正常（失败 ${status?.unlockConsecutiveFailures ?? 0}/${status?.unlockMaxAttempts ?? 3}）`}
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '12px', color: mutedColor }}>最大连续失败熔断次数</span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {UNLOCK_MAX_ATTEMPT_OPTIONS.map((count) => (
+              <AmbientButton
+                key={count}
+                type="button"
+                variant="settings-segment"
+                selected={(status?.unlockMaxAttempts ?? 3) === count}
+                aria-pressed={(status?.unlockMaxAttempts ?? 3) === count}
+                data-testid={`android-host-unlock-max-attempts-${count}`}
+                disabled={busy || loading || !status?.supported}
+                onClick={() => void handleConfigureMaxAttempts(count)}
+                style={{ minWidth: '2.5rem', minHeight: '34px', padding: '4px 10px', fontSize: '12px' }}
+              >
+                {count}
+              </AmbientButton>
+            ))}
+          </div>
+        </div>
+
+        <AmbientButton
+          type="button"
+          data-testid="android-host-clear-unlock-cred-btn"
+          disabled={busy || loading || !status?.supported || !status?.hasSavedUnlockCredential}
+          onClick={() => void handleClearUnlockCred()}
+          style={{ width: 'auto', minHeight: '36px', padding: '4px 12px', fontSize: '12px' }}
+        >
+          清除已保存解锁凭据
+        </AmbientButton>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>

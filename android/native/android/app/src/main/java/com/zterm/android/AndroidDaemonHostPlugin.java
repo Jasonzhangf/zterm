@@ -187,6 +187,63 @@ public class AndroidDaemonHostPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void startRootWorker(PluginCall call) {
+        Context context = getContext();
+        new Thread(() -> {
+            try {
+                org.json.JSONObject resp = AndroidDaemonHostService.startRootWorker(context);
+                if (!resp.optBoolean("ok", false)) {
+                    call.reject(resp.optString("error", "root_worker_start_failed"));
+                    return;
+                }
+                resolveStatus(call, context);
+            } catch (Throwable error) {
+                call.reject(error.getMessage() != null ? error.getMessage() : "root_worker_start_failed");
+            }
+        }, "zterm-root-worker-start").start();
+    }
+
+    @PluginMethod
+    public void stopRootWorker(PluginCall call) {
+        Context context = getContext();
+        new Thread(() -> {
+            AndroidDaemonHostService.stopRootWorker();
+            resolveStatus(call, context);
+        }, "zterm-root-worker-stop").start();
+    }
+
+    @PluginMethod
+    public void getUnlockStatus(PluginCall call) {
+        try {
+            call.resolve(JSObject.fromJSONObject(AndroidDaemonHostService.getUnlockStatusJson(getContext())));
+        } catch (JSONException error) {
+            call.reject("unlock status serialization failed: " + error.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void configureUnlockPolicy(PluginCall call) {
+        Integer maxAttempts = call.hasOption("maxAttempts") ? call.getInt("maxAttempts") : null;
+        boolean clearSaved = Boolean.TRUE.equals(call.getBoolean("clearSaved", false));
+        try {
+            call.resolve(JSObject.fromJSONObject(
+                AndroidDaemonHostService.configureUnlockPolicyJson(getContext(), maxAttempts, clearSaved)
+            ));
+        } catch (JSONException error) {
+            call.reject("unlock policy update failed: " + error.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void exportMagiskModule(PluginCall call) {
+        try {
+            call.resolve(JSObject.fromJSONObject(AndroidDaemonHostService.exportMagiskModuleJson(getContext())));
+        } catch (Throwable error) {
+            call.reject(error.getMessage() != null ? error.getMessage() : "magisk_module_export_failed");
+        }
+    }
+
+    @PluginMethod
     public void openPermissionSettings(PluginCall call) {
         String actionKey = call.getString("actionKey", "");
         boolean opened = AndroidHostDiagnostics.openPermissionSettings(getContext(), actionKey);

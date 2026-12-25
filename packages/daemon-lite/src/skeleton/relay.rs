@@ -1,4 +1,5 @@
 use crate::config::DaemonConfig;
+use crate::operators::android_shell_file_scope_policy::resolve_android_full_fs_enabled;
 use crate::operators::android_host_tier_policy::{
     resolve_android_host_tier, shell_backends_for_tier, AndroidHostTier, AndroidHostTierFacts,
     MIN_ANDROID_HOST_API_LEVEL,
@@ -188,17 +189,14 @@ fn build_android_host_registered_app_from_facts(
             "privacyScreenOffSupported": resolved.privacy_screen_off_supported,
             "rootModuleInstalled": resolved.root_module_installed,
             "shellBackends": shell_backends,
-            "fullFsEnabled": effective_tier == AndroidHostTier::Root && full_fs_enabled,
+            "fullFsEnabled": resolve_android_full_fs_enabled(effective_tier, full_fs_enabled),
         })),
         updated_at: now_iso.to_string(),
     })
 }
 
 fn env_flag_enabled(key: &str) -> bool {
-    matches!(
-        std::env::var(key).ok().as_deref().map(str::trim),
-        Some("1") | Some("true") | Some("TRUE") | Some("yes")
-    )
+    crate::config::settings::env_flag_enabled(key)
 }
 
 fn build_android_host_registered_app(

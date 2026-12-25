@@ -318,6 +318,47 @@ pub fn decide_file_path_scope(
     )
 }
 
+pub fn resolve_android_full_fs_enabled(tier: AndroidHostTier, requested_full_fs: bool) -> bool {
+    logic::and(tier == AndroidHostTier::Root, requested_full_fs)
+}
+
+pub fn resolve_android_hub_root<'a>(
+    tier: AndroidHostTier,
+    full_fs_toggle: bool,
+    candidate_root: &'a str,
+    shared_storage_root: &'a str,
+    app_sandbox_root: &str,
+) -> &'a str {
+    let effective_full_fs = resolve_android_full_fs_enabled(tier, full_fs_toggle);
+    let decision = decide_file_path_scope(tier, effective_full_fs, candidate_root, app_sandbox_root);
+    [shared_storage_root, candidate_root][usize::from(decision == ShellFileScopeDecision::Allow)]
+}
+
+pub fn check_android_file_read_allowed(
+    tier: AndroidHostTier,
+    full_fs_toggle: bool,
+    requested_path: &str,
+    app_sandbox_root: &str,
+) -> Result<(), &'static str> {
+    let effective_full_fs = resolve_android_full_fs_enabled(tier, full_fs_toggle);
+    let decision = decide_file_path_scope(tier, effective_full_fs, requested_path, app_sandbox_root);
+    let codes = [
+        (ShellFileScopeDecision::Allow, Ok(())),
+        (
+            ShellFileScopeDecision::DenyScope,
+            Err("ANDROID_FILE_SCOPE_DENIED"),
+        ),
+        (
+            ShellFileScopeDecision::DenyTier,
+            Err("ANDROID_TIER_DENIED"),
+        ),
+    ];
+    codes
+        .into_iter()
+        .find_map(|(k, v)| (k == decision).then_some(v))
+        .unwrap_or(Err("ANDROID_FILE_SCOPE_DENIED"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,6 +522,43 @@ mod tests {
                 SANDBOX
             ),
             ShellFileScopeDecision::DenyScope
+        );
+    }
+
+    #[test]
+    fn full_fs_env_gate_only_honors_root_tier_and_fails_closed_otherwise() {
+        let shared = "/storage/emulated/0/zterm-hub";
+        assert!(!resolve_android_full_fs_enabled(AndroidHostTier::Standard, true));
+        assert!(!resolve_android_full_fs_enabled(AndroidHostTier::ShizukuAdb, true));
+        assert!(!resolve_android_full_fs_enabled(AndroidHostTier::Root, false));
+        assert!(resolve_android_full_fs_enabled(AndroidHostTier::Root, true));
+
+        // Tier 0/1 must fail closed to shared storage root even when full_fs_toggle=true
+        assert_eq!(
+            resolve_android_hub_root(AndroidHostTier::Standard, true, "/data/adb", shared, SANDBOX),
+            shared
+        );
+        assert_eq!(
+            resolve_android_hub_root(AndroidHostTier::ShizukuAdb, true, "/system/etc", shared, SANDBOX),
+            shared
+        );
+        // Root with toggle off also fails closed
+        assert_eq!(
+            resolve_android_hub_root(AndroidHostTier::Root, false, "/data/adb", shared, SANDBOX),
+            shared
+        );
+        // Root with toggle on allows full path
+        assert_eq!(
+            resolve_android_hub_root(AndroidHostTier::Root, true, "/data/adb", shared, SANDBOX),
+            "/data/adb"
+        );
+        assert_eq!(
+            check_android_file_read_allowed(AndroidHostTier::Standard, true, "/system/etc/hosts", SANDBOX),
+            Err("ANDROID_FILE_SCOPE_DENIED")
+        );
+        assert_eq!(
+            check_android_file_read_allowed(AndroidHostTier::Root, true, "/system/etc/hosts", SANDBOX),
+            Ok(())
         );
     }
 }

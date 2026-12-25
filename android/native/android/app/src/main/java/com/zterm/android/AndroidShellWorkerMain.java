@@ -123,12 +123,58 @@ public final class AndroidShellWorkerMain {
                 }
             } else if ("--token".equals(arg) && i + 1 < rawArgs.length) {
                 token = rawArgs[++i].trim();
+            } else if ("--token-file".equals(arg) && i + 1 < rawArgs.length) {
+                token = readAndDeleteTokenFile(new java.io.File(rawArgs[++i].trim()));
             }
         }
         if (port < 0 || port > 65535 || token.isEmpty()) {
             return null;
         }
         return new WorkerArgs(port, token);
+    }
+
+    static String readAndDeleteTokenFile(java.io.File tokenFile) {
+        if (tokenFile == null || !tokenFile.exists() || !tokenFile.isFile()) {
+            return "";
+        }
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(tokenFile)) {
+            return new String(readAllBytes(fis), StandardCharsets.UTF_8).trim();
+        } catch (Throwable ignored) {
+            return "";
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            tokenFile.delete();
+        }
+    }
+
+    static float[] computePatternNodeCoord(int index, int displayWidth, int displayHeight) {
+        int clamped = Math.max(0, Math.min(8, index));
+        int row = clamped / 3;
+        int col = clamped % 3;
+        int size = Math.min(displayWidth, displayHeight);
+        float gridSpan = size * 0.56f;
+        float step = gridSpan / 2f;
+        float originX = (displayWidth - gridSpan) / 2f;
+        float originY = displayHeight * 0.56f - (gridSpan / 2f);
+        return new float[]{originX + col * step, originY + row * step};
+    }
+
+    static String escapeForInputText(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(raw.length() + 8);
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == ' ') {
+                sb.append("%s");
+            } else if ("\\\'\"`$&|;<>(){}[]!*?~#".indexOf(c) >= 0) {
+                sb.append('\\').append(c);
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
     }
 
     static String tierForUid(int uid) {
@@ -378,7 +424,7 @@ public final class AndroidShellWorkerMain {
             case "ping": {
                 int uid = Process.myUid();
                 int pid = Process.myPid();
-                JSONArray caps = new JSONArray(Arrays.asList("inject_input", "set_display_power", "capture_frame", "dump_ui_tree"));
+                JSONArray caps = new JSONArray(Arrays.asList("inject_input", "set_display_power", "capture_frame", "dump_ui_tree", "unlock_screen"));
                 return new JSONObject()
                     .put("ok", true)
                     .put("uid", uid)
@@ -395,6 +441,8 @@ public final class AndroidShellWorkerMain {
                 return handleCaptureFrame();
             case "dump_ui_tree":
                 return handleDumpUiTree(req.optInt("maxDepth", 6), req.optInt("maxNodes", 250));
+            case "unlock_screen":
+                return handleUnlockScreen(req);
             case "shutdown":
                 return new JSONObject().put("ok", true).put("shuttingDown", true);
             default:
@@ -548,6 +596,102 @@ public final class AndroidShellWorkerMain {
                 //noinspection ResultOfMethodCallIgnored
                 tempXml.delete();
             }
+        }
+    }
+
+    private JSONObject handleUnlockScreen(JSONObject req) throws JSONException {
+        // Never log secret or patternPath.
+        execExitZero("input", "keyevent", String.valueOf(KeyEvent.KEYCODE_WAKEUP));
+        if (req.optBoolean("wakeOnly", false)) {
+            return new JSONObject().put("ok", true).put("wakeOnly", true);
+        }
+        int width = Math.max(240, req.optInt("displayWidth", 1080));
+        int height = Math.max(240, req.optInt("displayHeight", 2400));
+        String method = req.optString("method", "pin").trim().toLowerCase(Locale.ROOT);
+
+        // Reveal lockscreen bouncer/keypad.
+        injectSwipeOrShell(width / 2f, height * 0.85f, width / 2f, height * 0.25f, 260L);
+        sleepQuietly(350L);
+
+        if ("swipe".equals(method)) {
+            return new JSONObject().put("ok", true).put("method", "swipe");
+        }
+        if ("pattern".equals(method)) {
+            JSONArray path = req.optJSONArray("patternPath");
+            if (path == null || path.length() < 2) {
+                return new JSONObject().put("ok", false).put("error", "invalid_pattern_path");
+            }
+            boolean ok = injectPatternStroke(path, width, height);
+            return new JSONObject().put("ok", ok).put("method", "pattern");
+        }
+        if ("pin".equals(method) || "password".equals(method)) {
+            String secret = req.optString("secret", "");
+            if (secret.isEmpty()) {
+                return new JSONObject().put("ok", false).put("error", "missing_secret");
+            }
+            boolean typed = execExitZero("sh", "-c", "input text " + escapeForInputText(secret));
+            execExitZero("input", "keyevent", String.valueOf(KeyEvent.KEYCODE_ENTER));
+            return new JSONObject().put("ok", typed).put("method", method);
+        }
+        return new JSONObject().put("ok", false).put("error", "unsupported_unlock_method");
+    }
+
+    private static boolean injectSwipeOrShell(float sx, float sy, float ex, float ey, long dur) {
+        return injectSwipe(sx, sy, ex, ey, dur) || execExitZero(
+            "input", "swipe",
+            String.valueOf(Math.round(sx)), String.valueOf(Math.round(sy)),
+            String.valueOf(Math.round(ex)), String.valueOf(Math.round(ey)),
+            String.valueOf(dur)
+        );
+    }
+
+    private static boolean injectPatternStroke(JSONArray path, int width, int height) {
+        int len = path.length();
+        float[] first = computePatternNodeCoord(path.optInt(0, 0), width, height);
+        long start = SystemClock.uptimeMillis();
+        MotionEvent down = MotionEvent.obtain(start, start, MotionEvent.ACTION_DOWN, first[0], first[1], 0);
+        try {
+            if (!injectInputEvent(down)) {
+                return false;
+            }
+        } finally {
+            down.recycle();
+        }
+        long elapsed = 0L;
+        for (int i = 1; i < len; i++) {
+            float[] prev = computePatternNodeCoord(path.optInt(i - 1, 0), width, height);
+            float[] curr = computePatternNodeCoord(path.optInt(i, 0), width, height);
+            int subSteps = 6;
+            for (int s = 1; s <= subSteps; s++) {
+                float t = (float) s / (float) subSteps;
+                elapsed += 18L;
+                float cx = prev[0] + (curr[0] - prev[0]) * t;
+                float cy = prev[1] + (curr[1] - prev[1]) * t;
+                MotionEvent move = MotionEvent.obtain(start, start + elapsed, MotionEvent.ACTION_MOVE, cx, cy, 0);
+                try {
+                    if (!injectInputEvent(move)) {
+                        return false;
+                    }
+                } finally {
+                    move.recycle();
+                }
+                sleepQuietly(12L);
+            }
+        }
+        float[] last = computePatternNodeCoord(path.optInt(len - 1, 0), width, height);
+        MotionEvent up = MotionEvent.obtain(start, start + elapsed + 20L, MotionEvent.ACTION_UP, last[0], last[1], 0);
+        try {
+            return injectInputEvent(up);
+        } finally {
+            up.recycle();
+        }
+    }
+
+    private static void sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 

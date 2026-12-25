@@ -1757,6 +1757,7 @@
         "src/components/terminal/four-corner-menu-policy.ts",
         "src/components/terminal/AndroidHostQuickBar.tsx",
         "src/components/terminal/AndroidHostQuickBar.test.tsx",
+        "src/components/terminal/RemoteWindowHostUnlockCard.test.tsx",
         "src/lib/floating-live-surface-registry.ts"
       ]
     },
@@ -2955,7 +2956,10 @@
         "resource.android_media_host_engine",
         "resource.android_control_accessibility_service",
         "resource.android_input_control_lease",
-        "resource.android_privileged_worker"
+        "resource.android_privileged_worker",
+        "resource.android_root_worker_launcher",
+        "resource.android_unlock_manager",
+        "resource.android_magisk_module_exporter"
       ],
       "consumed_resources": [
         "resource.runtime_home",

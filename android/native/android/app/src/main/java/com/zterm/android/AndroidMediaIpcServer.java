@@ -47,6 +47,22 @@ final class AndroidMediaIpcServer {
         JSONObject buildTargetsJson();
         void onWebSocketMessage(long connId, String text, ReplySender replySender);
         void onWebSocketClosed(long connId);
+
+        default JSONObject buildUnlockStatusJson() {
+            try {
+                return new JSONObject().put("unlockSupported", false).put("lockState", "unlocked");
+            } catch (org.json.JSONException ignored) {
+                return new JSONObject();
+            }
+        }
+
+        default JSONObject handleUnlockRequest(JSONObject body) {
+            try {
+                return new JSONObject().put("ok", false).put("error", "unsupported");
+            } catch (org.json.JSONException ignored) {
+                return new JSONObject();
+            }
+        }
     }
 
     private final String expectedToken;
@@ -177,6 +193,35 @@ final class AndroidMediaIpcServer {
             if ("GET".equals(method) && "/api/targets".equals(path)) {
                 JSONObject targets = handler.buildTargetsJson();
                 writeHttpResponse(out, "200 OK", "application/json", targets.toString());
+                return;
+            }
+
+            if ("GET".equals(method) && "/api/unlock/status".equals(path)) {
+                if (!verifyBearerAuth(headers.get("authorization"))) {
+                    writeHttpResponse(out, "401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}");
+                    return;
+                }
+                JSONObject unlockStatus = handler.buildUnlockStatusJson();
+                writeHttpResponse(out, "200 OK", "application/json", unlockStatus.toString());
+                return;
+            }
+
+            if ("POST".equals(method) && "/api/unlock".equals(path)) {
+                if (!verifyBearerAuth(headers.get("authorization"))) {
+                    writeHttpResponse(out, "401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}");
+                    return;
+                }
+                int contentLength = parseContentLength(headers.get("content-length"));
+                if (contentLength < 0 || contentLength > 64 * 1024) {
+                    writeHttpResponse(out, "400 Bad Request", "application/json", "{\"error\":\"invalid_content_length\"}");
+                    return;
+                }
+                byte[] bodyBytes = readExact(in, contentLength);
+                JSONObject reqBody = bodyBytes.length > 0
+                    ? new JSONObject(new String(bodyBytes, StandardCharsets.UTF_8))
+                    : new JSONObject();
+                JSONObject unlockResp = handler.handleUnlockRequest(reqBody);
+                writeHttpResponse(out, "200 OK", "application/json", unlockResp.toString());
                 return;
             }
 
@@ -424,6 +469,29 @@ final class AndroidMediaIpcServer {
             return URLDecoder.decode(raw, StandardCharsets.UTF_8.name());
         } catch (Exception ignored) {
             return raw;
+        }
+    }
+
+    private boolean verifyBearerAuth(String authHeader) {
+        if (authHeader == null) {
+            return false;
+        }
+        String trimmed = authHeader.trim();
+        if (trimmed.length() <= 7 || !trimmed.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            return false;
+        }
+        String provided = trimmed.substring(7).trim();
+        return tokensEqualConstantTime(expectedToken, provided);
+    }
+
+    private static int parseContentLength(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (NumberFormatException ignored) {
+            return -1;
         }
     }
 

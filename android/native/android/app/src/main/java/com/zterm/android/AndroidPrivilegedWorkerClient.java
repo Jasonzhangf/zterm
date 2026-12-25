@@ -151,6 +151,18 @@ final class AndroidPrivilegedWorkerClient {
             .put("maxNodes", maxNodes));
     }
 
+    JSONObject unlockScreen(JSONObject payload) throws JSONException {
+        JSONObject req = new JSONObject(payload.toString());
+        req.put("cmd", "unlock_screen");
+        return sendAuthenticated(req);
+    }
+
+    int getPort() {
+        synchronized (lock) {
+            return port;
+        }
+    }
+
     private JSONObject sendAuthenticated(JSONObject req) throws JSONException {
         int targetPort;
         String targetToken;
