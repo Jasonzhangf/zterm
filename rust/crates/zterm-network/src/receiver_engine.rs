@@ -6,6 +6,7 @@
 //! All cold policy rows and transition specs are supplied as data; this module
 //! only performs deterministic arithmetic, table lookup and state reduction.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -463,37 +464,14 @@ fn chip_decide_with_table(
     )
 }
 
-zterm_chips_typed!(
-    pub receiver_stats_recovery_chips,
-    CompositeChip< ReceiverEngineColdPolicy, ReceiverStatsRecoveryRequest, ReceiverStatsTickOutput, >,
-    StaticChain::bind_chips(
-        "receiver_engine.stats_recovery",
-        "receiver_stats_tick",
-        "receiver_recovery_plan",
-        [
-            Chip::new(
-                "receiver_engine.fold_stats_deltas",
-                "receiver_stats_tick",
-                "receiver_stats_folded",
-                Effect::Pure,
-                chip_fold_receiver_stats_with_table,
-            ),
-            Chip::new(
-                "receiver_engine.classify_decode_evidence",
-                "receiver_stats_folded",
-                "receiver_decode_facts",
-                Effect::Pure,
-                chip_classify_with_table,
-            ),
-            Chip::new(
-                "receiver_engine.decide_decode_recovery",
-                "receiver_decode_facts",
-                "receiver_recovery_plan",
-                Effect::Pure,
-                chip_decide_with_table,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub receiver_stats_recovery_chips, CompositeChip< ReceiverEngineColdPolicy, ReceiverStatsRecoveryRequest, ReceiverStatsTickOutput, >,
+    chain "receiver_engine.stats_recovery", "receiver_stats_tick", "receiver_recovery_plan",
+    stages [
+        ("receiver_engine.fold_stats_deltas", "receiver_stats_tick", "receiver_stats_folded", chip_fold_receiver_stats_with_table),
+        ("receiver_engine.classify_decode_evidence", "receiver_stats_folded", "receiver_decode_facts", chip_classify_with_table),
+        ("receiver_engine.decide_decode_recovery", "receiver_decode_facts", "receiver_recovery_plan", chip_decide_with_table),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -690,30 +668,13 @@ fn chip_transition_peer_lifecycle(
     })
 }
 
-zterm_chips_typed!(
-    pub receiver_peer_lifecycle_chips,
-    CompositeChip< ReceiverEngineColdPolicy, ReceiverPeerLifecycleRequest, ReceiverPeerLifecycleOutput, >,
-    StaticChain::bind_chips(
-        "receiver_engine.peer_lifecycle",
-        "receiver_peer_states",
-        "receiver_peer_plan",
-        [
-            Chip::new(
-                "receiver_engine.classify_peer_health",
-                "receiver_peer_states",
-                "receiver_peer_facts",
-                Effect::Pure,
-                chip_classify_peer_health,
-            ),
-            Chip::new(
-                "receiver_engine.transition_peer_lifecycle",
-                "receiver_peer_facts",
-                "receiver_peer_plan",
-                Effect::Pure,
-                chip_transition_peer_lifecycle,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub receiver_peer_lifecycle_chips, CompositeChip< ReceiverEngineColdPolicy, ReceiverPeerLifecycleRequest, ReceiverPeerLifecycleOutput, >,
+    chain "receiver_engine.peer_lifecycle", "receiver_peer_states", "receiver_peer_plan",
+    stages [
+        ("receiver_engine.classify_peer_health", "receiver_peer_states", "receiver_peer_facts", chip_classify_peer_health),
+        ("receiver_engine.transition_peer_lifecycle", "receiver_peer_facts", "receiver_peer_plan", chip_transition_peer_lifecycle),
+    ],
 );
 
 #[cfg(test)]

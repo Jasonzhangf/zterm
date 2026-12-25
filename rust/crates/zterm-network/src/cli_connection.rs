@@ -6,6 +6,7 @@
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use crate::chip_decide::unique_decide;
 use appsdk_chip_compiler::compile_chips;
@@ -136,30 +137,13 @@ unique_decide!(
 );
 
 
-zterm_chips_typed!(
-    pub cli_connection_target_response_settle_chips,
-    CompositeChip< CliConnectionColdPolicy, CliTargetResponseRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_connection.target_response_settle",
-        "cli_target_response_context",
-        "cli_target_response_action",
-        [
-            Chip::new(
-                "classify_target_response_payload",
-                "cli_target_response_context",
-                "classified_target_response",
-                Effect::Pure,
-                classify_target_response,
-            ),
-            Chip::new(
-                "decide_target_response_settlement",
-                "classified_target_response",
-                "cli_target_response_action",
-                Effect::Pure,
-                decide_target_response,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_connection_target_response_settle_chips, CompositeChip< CliConnectionColdPolicy, CliTargetResponseRequest, String, >,
+    chain "cli_connection.target_response_settle", "cli_target_response_context", "cli_target_response_action",
+    stages [
+        ("classify_target_response_payload", "cli_target_response_context", "classified_target_response", classify_target_response),
+        ("decide_target_response_settlement", "classified_target_response", "cli_target_response_action", decide_target_response),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -236,30 +220,13 @@ unique_decide!(
 );
 
 
-zterm_chips_typed!(
-    pub cli_connection_mux_ready_admission_chips,
-    CompositeChip< CliConnectionColdPolicy, CliMuxReadyAdmissionRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_connection.mux_ready_admission",
-        "mux_ready_handshake_context",
-        "mux_ready_admission_action",
-        [
-            Chip::new(
-                "inspect_mux_ready_handshake_guards",
-                "mux_ready_handshake_context",
-                "mux_ready_guard_facts",
-                Effect::Pure,
-                classify_mux_ready,
-            ),
-            Chip::new(
-                "decide_mux_ready_admission",
-                "mux_ready_guard_facts",
-                "mux_ready_admission_action",
-                Effect::Pure,
-                decide_mux_ready,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_connection_mux_ready_admission_chips, CompositeChip< CliConnectionColdPolicy, CliMuxReadyAdmissionRequest, String, >,
+    chain "cli_connection.mux_ready_admission", "mux_ready_handshake_context", "mux_ready_admission_action",
+    stages [
+        ("inspect_mux_ready_handshake_guards", "mux_ready_handshake_context", "mux_ready_guard_facts", classify_mux_ready),
+        ("decide_mux_ready_admission", "mux_ready_guard_facts", "mux_ready_admission_action", decide_mux_ready),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -332,30 +299,13 @@ unique_decide!(
 );
 
 
-zterm_chips_typed!(
-    pub cli_connection_channel_opened_admission_chips,
-    CompositeChip< CliConnectionColdPolicy, CliChannelOpenedAdmissionRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_connection.channel_opened_admission",
-        "channel_opened_frame_context",
-        "channel_opened_admission_action",
-        [
-            Chip::new(
-                "verify_opened_channel_identity",
-                "channel_opened_frame_context",
-                "verified_channel_identity",
-                Effect::Pure,
-                classify_channel_opened,
-            ),
-            Chip::new(
-                "decide_channel_opened_admission",
-                "verified_channel_identity",
-                "channel_opened_admission_action",
-                Effect::Pure,
-                decide_channel_opened,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_connection_channel_opened_admission_chips, CompositeChip< CliConnectionColdPolicy, CliChannelOpenedAdmissionRequest, String, >,
+    chain "cli_connection.channel_opened_admission", "channel_opened_frame_context", "channel_opened_admission_action",
+    stages [
+        ("verify_opened_channel_identity", "channel_opened_frame_context", "verified_channel_identity", classify_channel_opened),
+        ("decide_channel_opened_admission", "verified_channel_identity", "channel_opened_admission_action", decide_channel_opened),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -418,30 +368,13 @@ unique_decide!(
 );
 
 
-zterm_chips_typed!(
-    pub cli_connection_mux_error_disposition_chips,
-    CompositeChip< CliConnectionColdPolicy, CliMuxErrorDispositionRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_connection.mux_error_disposition",
-        "mux_error_frame_context",
-        "mux_error_disposition_action",
-        [
-            Chip::new(
-                "inspect_mux_error_routing_scope",
-                "mux_error_frame_context",
-                "mux_error_routing_facts",
-                Effect::Pure,
-                classify_mux_error,
-            ),
-            Chip::new(
-                "decide_mux_error_disposition",
-                "mux_error_routing_facts",
-                "mux_error_disposition_action",
-                Effect::Pure,
-                decide_mux_error,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_connection_mux_error_disposition_chips, CompositeChip< CliConnectionColdPolicy, CliMuxErrorDispositionRequest, String, >,
+    chain "cli_connection.mux_error_disposition", "mux_error_frame_context", "mux_error_disposition_action",
+    stages [
+        ("inspect_mux_error_routing_scope", "mux_error_frame_context", "mux_error_routing_facts", classify_mux_error),
+        ("decide_mux_error_disposition", "mux_error_routing_facts", "mux_error_disposition_action", decide_mux_error),
+    ],
 );
 
 #[cfg(test)]

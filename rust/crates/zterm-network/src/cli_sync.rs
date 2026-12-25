@@ -6,6 +6,7 @@
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
@@ -102,30 +103,13 @@ fn decide_publish_entry(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_sync_publish_entry_diff_chips,
-    CompositeChip< CliSyncColdPolicy, CliSyncPublishEntryDiffRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_sync.publish_entry_diff",
-        "sync_publish_entry_delta_facts",
-        "sync_publish_entry_action",
-        [
-            Chip::new(
-                "classify_sync_publish_entry_delta",
-                "sync_publish_entry_delta_facts",
-                "classified_sync_publish_entry_facts",
-                Effect::Pure,
-                classify_publish_entry,
-            ),
-            Chip::new(
-                "decide_sync_publish_entry_action",
-                "classified_sync_publish_entry_facts",
-                "sync_publish_entry_action",
-                Effect::Pure,
-                decide_publish_entry,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_sync_publish_entry_diff_chips, CompositeChip< CliSyncColdPolicy, CliSyncPublishEntryDiffRequest, String, >,
+    chain "cli_sync.publish_entry_diff", "sync_publish_entry_delta_facts", "sync_publish_entry_action",
+    stages [
+        ("classify_sync_publish_entry_delta", "sync_publish_entry_delta_facts", "classified_sync_publish_entry_facts", classify_publish_entry),
+        ("decide_sync_publish_entry_action", "classified_sync_publish_entry_facts", "sync_publish_entry_action", decide_publish_entry),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -225,30 +209,13 @@ fn decide_pull_entry(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_sync_pull_entry_disposition_chips,
-    CompositeChip< CliSyncColdPolicy, CliSyncPullEntryDispositionRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_sync.pull_entry_disposition",
-        "sync_pull_entry_local_facts",
-        "sync_pull_entry_disposition",
-        [
-            Chip::new(
-                "classify_sync_pull_entry_local_facts",
-                "sync_pull_entry_local_facts",
-                "classified_sync_pull_entry_facts",
-                Effect::Pure,
-                classify_pull_entry,
-            ),
-            Chip::new(
-                "decide_sync_pull_entry_disposition",
-                "classified_sync_pull_entry_facts",
-                "sync_pull_entry_disposition",
-                Effect::Pure,
-                decide_pull_entry,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_sync_pull_entry_disposition_chips, CompositeChip< CliSyncColdPolicy, CliSyncPullEntryDispositionRequest, String, >,
+    chain "cli_sync.pull_entry_disposition", "sync_pull_entry_local_facts", "sync_pull_entry_disposition",
+    stages [
+        ("classify_sync_pull_entry_local_facts", "sync_pull_entry_local_facts", "classified_sync_pull_entry_facts", classify_pull_entry),
+        ("decide_sync_pull_entry_disposition", "classified_sync_pull_entry_facts", "sync_pull_entry_disposition", decide_pull_entry),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -312,30 +279,13 @@ fn decide_pull_prune(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_sync_pull_prune_chips,
-    CompositeChip< CliSyncColdPolicy, CliSyncPullPruneRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_sync.pull_prune_policy",
-        "sync_pull_prune_facts",
-        "sync_pull_prune_action",
-        [
-            Chip::new(
-                "normalize_sync_pull_prune_facts",
-                "sync_pull_prune_facts",
-                "classified_sync_pull_prune_facts",
-                Effect::Pure,
-                classify_pull_prune,
-            ),
-            Chip::new(
-                "decide_sync_pull_prune_action",
-                "classified_sync_pull_prune_facts",
-                "sync_pull_prune_action",
-                Effect::Pure,
-                decide_pull_prune,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_sync_pull_prune_chips, CompositeChip< CliSyncColdPolicy, CliSyncPullPruneRequest, String, >,
+    chain "cli_sync.pull_prune_policy", "sync_pull_prune_facts", "sync_pull_prune_action",
+    stages [
+        ("normalize_sync_pull_prune_facts", "sync_pull_prune_facts", "classified_sync_pull_prune_facts", classify_pull_prune),
+        ("decide_sync_pull_prune_action", "classified_sync_pull_prune_facts", "sync_pull_prune_action", decide_pull_prune),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -420,30 +370,13 @@ fn decide_os_scheduler(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_sync_os_scheduler_backend_chips,
-    CompositeChip< CliSyncColdPolicy, CliSyncOsSchedulerBackendRequest, CliSyncOsSchedulerBackendOutput, >,
-    StaticChain::bind_chips(
-        "cli_sync.os_scheduler_backend",
-        "sync_os_scheduler_env_facts",
-        "sync_os_scheduler_backend_plan",
-        [
-            Chip::new(
-                "classify_sync_os_scheduler_env",
-                "sync_os_scheduler_env_facts",
-                "classified_sync_os_scheduler_facts",
-                Effect::Pure,
-                classify_os_scheduler,
-            ),
-            Chip::new(
-                "decide_sync_os_scheduler_backend_plan",
-                "classified_sync_os_scheduler_facts",
-                "sync_os_scheduler_backend_plan",
-                Effect::Pure,
-                decide_os_scheduler,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_sync_os_scheduler_backend_chips, CompositeChip< CliSyncColdPolicy, CliSyncOsSchedulerBackendRequest, CliSyncOsSchedulerBackendOutput, >,
+    chain "cli_sync.os_scheduler_backend", "sync_os_scheduler_env_facts", "sync_os_scheduler_backend_plan",
+    stages [
+        ("classify_sync_os_scheduler_env", "sync_os_scheduler_env_facts", "classified_sync_os_scheduler_facts", classify_os_scheduler),
+        ("decide_sync_os_scheduler_backend_plan", "classified_sync_os_scheduler_facts", "sync_os_scheduler_backend_plan", decide_os_scheduler),
+    ],
 );
 
 #[cfg(test)]

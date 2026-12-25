@@ -6,6 +6,7 @@
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
@@ -101,30 +102,13 @@ fn decide_effective_bounds(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_mirror_effective_bounds_chips,
-    CompositeChip< CliMirrorConsumerColdPolicy, CliMirrorEffectiveBoundsRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_mirror.effective_bounds",
-        "mirror_bounds_authority_facts",
-        "mirror_bounds_source",
-        [
-            Chip::new(
-                "classify_mirror_bounds_authority",
-                "mirror_bounds_authority_facts",
-                "classified_mirror_bounds_facts",
-                Effect::Pure,
-                classify_effective_bounds,
-            ),
-            Chip::new(
-                "decide_mirror_bounds_source",
-                "classified_mirror_bounds_facts",
-                "mirror_bounds_source",
-                Effect::Pure,
-                decide_effective_bounds,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_mirror_effective_bounds_chips, CompositeChip< CliMirrorConsumerColdPolicy, CliMirrorEffectiveBoundsRequest, String, >,
+    chain "cli_mirror.effective_bounds", "mirror_bounds_authority_facts", "mirror_bounds_source",
+    stages [
+        ("classify_mirror_bounds_authority", "mirror_bounds_authority_facts", "classified_mirror_bounds_facts", classify_effective_bounds),
+        ("decide_mirror_bounds_source", "classified_mirror_bounds_facts", "mirror_bounds_source", decide_effective_bounds),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -196,30 +180,13 @@ fn decide_visible_request(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_mirror_visible_request_chips,
-    CompositeChip< CliMirrorConsumerColdPolicy, CliMirrorVisibleRequestRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_mirror.visible_request_route",
-        "mirror_visible_demand_facts",
-        "mirror_visible_request_route",
-        [
-            Chip::new(
-                "classify_mirror_visible_demand_facts",
-                "mirror_visible_demand_facts",
-                "classified_mirror_visible_facts",
-                Effect::Pure,
-                classify_visible_request,
-            ),
-            Chip::new(
-                "decide_mirror_visible_request_route",
-                "classified_mirror_visible_facts",
-                "mirror_visible_request_route",
-                Effect::Pure,
-                decide_visible_request,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_mirror_visible_request_chips, CompositeChip< CliMirrorConsumerColdPolicy, CliMirrorVisibleRequestRequest, String, >,
+    chain "cli_mirror.visible_request_route", "mirror_visible_demand_facts", "mirror_visible_request_route",
+    stages [
+        ("classify_mirror_visible_demand_facts", "mirror_visible_demand_facts", "classified_mirror_visible_facts", classify_visible_request),
+        ("decide_mirror_visible_request_route", "classified_mirror_visible_facts", "mirror_visible_request_route", decide_visible_request),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -315,30 +282,13 @@ fn decide_head_epoch(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_mirror_head_epoch_chips,
-    CompositeChip< CliMirrorConsumerColdPolicy, CliMirrorHeadEpochRequest, CliMirrorHeadEpochOutput, >,
-    StaticChain::bind_chips(
-        "cli_mirror.head_epoch_transition",
-        "mirror_head_revision_facts",
-        "mirror_head_epoch_transition",
-        [
-            Chip::new(
-                "classify_mirror_head_epoch_boundary",
-                "mirror_head_revision_facts",
-                "classified_mirror_head_epoch_facts",
-                Effect::Pure,
-                classify_head_epoch,
-            ),
-            Chip::new(
-                "decide_mirror_head_epoch_transition",
-                "classified_mirror_head_epoch_facts",
-                "mirror_head_epoch_transition",
-                Effect::Pure,
-                decide_head_epoch,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_mirror_head_epoch_chips, CompositeChip< CliMirrorConsumerColdPolicy, CliMirrorHeadEpochRequest, CliMirrorHeadEpochOutput, >,
+    chain "cli_mirror.head_epoch_transition", "mirror_head_revision_facts", "mirror_head_epoch_transition",
+    stages [
+        ("classify_mirror_head_epoch_boundary", "mirror_head_revision_facts", "classified_mirror_head_epoch_facts", classify_head_epoch),
+        ("decide_mirror_head_epoch_transition", "classified_mirror_head_epoch_facts", "mirror_head_epoch_transition", decide_head_epoch),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -454,30 +404,13 @@ fn decide_frame_rejection(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_mirror_frame_rejection_chips,
-    CompositeChip< CliMirrorConsumerColdPolicy, CliMirrorFrameRejectionRequest, CliMirrorFrameRejectionOutput, >,
-    StaticChain::bind_chips(
-        "cli_mirror.frame_rejection",
-        "mirror_frame_rejection_facts",
-        "mirror_frame_rejection_plan",
-        [
-            Chip::new(
-                "classify_mirror_frame_rejection_facts",
-                "mirror_frame_rejection_facts",
-                "classified_mirror_frame_rejection_facts",
-                Effect::Pure,
-                classify_frame_rejection,
-            ),
-            Chip::new(
-                "decide_mirror_frame_rejection_plan",
-                "classified_mirror_frame_rejection_facts",
-                "mirror_frame_rejection_plan",
-                Effect::Pure,
-                decide_frame_rejection,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_mirror_frame_rejection_chips, CompositeChip< CliMirrorConsumerColdPolicy, CliMirrorFrameRejectionRequest, CliMirrorFrameRejectionOutput, >,
+    chain "cli_mirror.frame_rejection", "mirror_frame_rejection_facts", "mirror_frame_rejection_plan",
+    stages [
+        ("classify_mirror_frame_rejection_facts", "mirror_frame_rejection_facts", "classified_mirror_frame_rejection_facts", classify_frame_rejection),
+        ("decide_mirror_frame_rejection_plan", "classified_mirror_frame_rejection_facts", "mirror_frame_rejection_plan", decide_frame_rejection),
+    ],
 );
 
 #[cfg(test)]

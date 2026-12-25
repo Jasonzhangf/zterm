@@ -6,6 +6,7 @@
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use crate::chip_decide::unique_decide;
 use appsdk_chip_compiler::compile_chips;
@@ -129,30 +130,13 @@ unique_decide!(
 );
 
 
-zterm_chips_typed!(
-    pub cli_daemon_management_public_manifest_chips,
-    CompositeChip< CliDaemonManagementColdPolicy, CliDaemonPublicManifestRequest, CliDaemonPublicManifestOutput, >,
-    StaticChain::bind_chips(
-        "cli_daemon_management.public_manifest_validation",
-        "daemon_public_manifest_facts",
-        "daemon_public_manifest_plan",
-        [
-            Chip::new(
-                "classify_daemon_public_manifest_facts",
-                "daemon_public_manifest_facts",
-                "classified_daemon_public_manifest_facts",
-                Effect::Pure,
-                classify_daemon_public_manifest_facts,
-            ),
-            Chip::new(
-                "decide_daemon_public_manifest_validation",
-                "classified_daemon_public_manifest_facts",
-                "daemon_public_manifest_plan",
-                Effect::Pure,
-                decide_daemon_public_manifest_validation,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_daemon_management_public_manifest_chips, CompositeChip< CliDaemonManagementColdPolicy, CliDaemonPublicManifestRequest, CliDaemonPublicManifestOutput, >,
+    chain "cli_daemon_management.public_manifest_validation", "daemon_public_manifest_facts", "daemon_public_manifest_plan",
+    stages [
+        ("classify_daemon_public_manifest_facts", "daemon_public_manifest_facts", "classified_daemon_public_manifest_facts", classify_daemon_public_manifest_facts),
+        ("decide_daemon_public_manifest_validation", "classified_daemon_public_manifest_facts", "daemon_public_manifest_plan", decide_daemon_public_manifest_validation),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -272,30 +256,13 @@ unique_decide!(
 );
 
 
-zterm_chips_typed!(
-    pub cli_daemon_management_payload_compat_chips,
-    CompositeChip< CliDaemonManagementColdPolicy, CliDaemonPayloadCompatRequest, CliDaemonPayloadCompatOutput, >,
-    StaticChain::bind_chips(
-        "cli_daemon_management.payload_compatibility",
-        "daemon_payload_compat_facts",
-        "daemon_payload_compat_plan",
-        [
-            Chip::new(
-                "classify_daemon_payload_compat_facts",
-                "daemon_payload_compat_facts",
-                "classified_daemon_payload_compat_facts",
-                Effect::Pure,
-                classify_daemon_payload_compat_facts,
-            ),
-            Chip::new(
-                "decide_daemon_payload_compatibility",
-                "classified_daemon_payload_compat_facts",
-                "daemon_payload_compat_plan",
-                Effect::Pure,
-                decide_daemon_payload_compatibility,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_daemon_management_payload_compat_chips, CompositeChip< CliDaemonManagementColdPolicy, CliDaemonPayloadCompatRequest, CliDaemonPayloadCompatOutput, >,
+    chain "cli_daemon_management.payload_compatibility", "daemon_payload_compat_facts", "daemon_payload_compat_plan",
+    stages [
+        ("classify_daemon_payload_compat_facts", "daemon_payload_compat_facts", "classified_daemon_payload_compat_facts", classify_daemon_payload_compat_facts),
+        ("decide_daemon_payload_compatibility", "classified_daemon_payload_compat_facts", "daemon_payload_compat_plan", decide_daemon_payload_compatibility),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -391,30 +358,13 @@ unique_decide!(
 );
 
 
-zterm_chips_typed!(
-    pub cli_daemon_management_native_probe_chips,
-    CompositeChip< CliDaemonManagementColdPolicy, CliDaemonNativeProbeRequest, CliDaemonNativeProbeOutput, >,
-    StaticChain::bind_chips(
-        "cli_daemon_management.darwin_helper_probe",
-        "daemon_native_probe_facts",
-        "daemon_native_probe_plan",
-        [
-            Chip::new(
-                "classify_daemon_native_probe_facts",
-                "daemon_native_probe_facts",
-                "classified_daemon_native_probe_facts",
-                Effect::Pure,
-                classify_daemon_native_probe_facts,
-            ),
-            Chip::new(
-                "decide_daemon_native_probe_outcome",
-                "classified_daemon_native_probe_facts",
-                "daemon_native_probe_plan",
-                Effect::Pure,
-                decide_daemon_native_probe_outcome,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_daemon_management_native_probe_chips, CompositeChip< CliDaemonManagementColdPolicy, CliDaemonNativeProbeRequest, CliDaemonNativeProbeOutput, >,
+    chain "cli_daemon_management.darwin_helper_probe", "daemon_native_probe_facts", "daemon_native_probe_plan",
+    stages [
+        ("classify_daemon_native_probe_facts", "daemon_native_probe_facts", "classified_daemon_native_probe_facts", classify_daemon_native_probe_facts),
+        ("decide_daemon_native_probe_outcome", "classified_daemon_native_probe_facts", "daemon_native_probe_plan", decide_daemon_native_probe_outcome),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -509,30 +459,13 @@ unique_decide!(
 );
 
 
-zterm_chips_typed!(
-    pub cli_daemon_management_readonly_preflight_chips,
-    CompositeChip< CliDaemonManagementColdPolicy, CliDaemonReadOnlyPreflightRequest, CliDaemonReadOnlyPreflightOutput, >,
-    StaticChain::bind_chips(
-        "cli_daemon_management.readonly_command_preflight",
-        "daemon_readonly_preflight_facts",
-        "daemon_readonly_preflight_plan",
-        [
-            Chip::new(
-                "classify_daemon_readonly_preflight_facts",
-                "daemon_readonly_preflight_facts",
-                "classified_daemon_readonly_preflight_facts",
-                Effect::Pure,
-                classify_daemon_readonly_preflight_facts,
-            ),
-            Chip::new(
-                "decide_daemon_readonly_preflight_action",
-                "classified_daemon_readonly_preflight_facts",
-                "daemon_readonly_preflight_plan",
-                Effect::Pure,
-                decide_daemon_readonly_preflight_action,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_daemon_management_readonly_preflight_chips, CompositeChip< CliDaemonManagementColdPolicy, CliDaemonReadOnlyPreflightRequest, CliDaemonReadOnlyPreflightOutput, >,
+    chain "cli_daemon_management.readonly_command_preflight", "daemon_readonly_preflight_facts", "daemon_readonly_preflight_plan",
+    stages [
+        ("classify_daemon_readonly_preflight_facts", "daemon_readonly_preflight_facts", "classified_daemon_readonly_preflight_facts", classify_daemon_readonly_preflight_facts),
+        ("decide_daemon_readonly_preflight_action", "classified_daemon_readonly_preflight_facts", "daemon_readonly_preflight_plan", decide_daemon_readonly_preflight_action),
+    ],
 );
 
 #[cfg(test)]

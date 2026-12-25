@@ -7,6 +7,7 @@
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
@@ -107,30 +108,13 @@ fn decide_cli_local_command_route(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_terminal_session_local_command_chips,
-    CompositeChip< CliTerminalSessionColdPolicy, CliSessionLocalCommandRouteRequest, CliSessionLocalCommandRouteOutput, >,
-    StaticChain::bind_chips(
-        "cli_terminal_session.local_command_route",
-        "cli_local_command_facts",
-        "cli_local_command_route_plan",
-        [
-            Chip::new(
-                "normalize_cli_local_command_key",
-                "cli_local_command_facts",
-                "normalized_cli_local_command_key",
-                Effect::Pure,
-                classify_cli_local_command_key,
-            ),
-            Chip::new(
-                "decide_cli_local_command_route",
-                "normalized_cli_local_command_key",
-                "cli_local_command_route_plan",
-                Effect::Pure,
-                decide_cli_local_command_route,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_terminal_session_local_command_chips, CompositeChip< CliTerminalSessionColdPolicy, CliSessionLocalCommandRouteRequest, CliSessionLocalCommandRouteOutput, >,
+    chain "cli_terminal_session.local_command_route", "cli_local_command_facts", "cli_local_command_route_plan",
+    stages [
+        ("normalize_cli_local_command_key", "cli_local_command_facts", "normalized_cli_local_command_key", classify_cli_local_command_key),
+        ("decide_cli_local_command_route", "normalized_cli_local_command_key", "cli_local_command_route_plan", decide_cli_local_command_route),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -231,30 +215,13 @@ fn decide_cli_connection_event_action(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_terminal_session_connection_event_chips,
-    CompositeChip< CliTerminalSessionColdPolicy, CliSessionConnectionEventRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_terminal_session.connection_event_route",
-        "cli_connection_event_facts",
-        "cli_connection_event_action",
-        [
-            Chip::new(
-                "classify_cli_connection_event_facts",
-                "cli_connection_event_facts",
-                "classified_cli_connection_event_facts",
-                Effect::Pure,
-                classify_cli_connection_event_facts,
-            ),
-            Chip::new(
-                "decide_cli_connection_event_action",
-                "classified_cli_connection_event_facts",
-                "cli_connection_event_action",
-                Effect::Pure,
-                decide_cli_connection_event_action,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_terminal_session_connection_event_chips, CompositeChip< CliTerminalSessionColdPolicy, CliSessionConnectionEventRequest, String, >,
+    chain "cli_terminal_session.connection_event_route", "cli_connection_event_facts", "cli_connection_event_action",
+    stages [
+        ("classify_cli_connection_event_facts", "cli_connection_event_facts", "classified_cli_connection_event_facts", classify_cli_connection_event_facts),
+        ("decide_cli_connection_event_action", "classified_cli_connection_event_facts", "cli_connection_event_action", decide_cli_connection_event_action),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -393,30 +360,13 @@ fn decide_cli_terminal_exit_result(
     Ok(CliSessionTerminalExitOutput { exit_code, message })
 }
 
-zterm_chips_typed!(
-    pub cli_terminal_session_exit_synthesis_chips,
-    CompositeChip< CliTerminalSessionColdPolicy, CliSessionTerminalExitRequest, CliSessionTerminalExitOutput, >,
-    StaticChain::bind_chips(
-        "cli_terminal_session.exit_synthesis",
-        "cli_terminal_exit_facts",
-        "cli_terminal_exit_result",
-        [
-            Chip::new(
-                "classify_cli_terminal_exit_facts",
-                "cli_terminal_exit_facts",
-                "classified_cli_terminal_exit_facts",
-                Effect::Pure,
-                classify_cli_terminal_exit_facts,
-            ),
-            Chip::new(
-                "decide_cli_terminal_exit_result",
-                "classified_cli_terminal_exit_facts",
-                "cli_terminal_exit_result",
-                Effect::Pure,
-                decide_cli_terminal_exit_result,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_terminal_session_exit_synthesis_chips, CompositeChip< CliTerminalSessionColdPolicy, CliSessionTerminalExitRequest, CliSessionTerminalExitOutput, >,
+    chain "cli_terminal_session.exit_synthesis", "cli_terminal_exit_facts", "cli_terminal_exit_result",
+    stages [
+        ("classify_cli_terminal_exit_facts", "cli_terminal_exit_facts", "classified_cli_terminal_exit_facts", classify_cli_terminal_exit_facts),
+        ("decide_cli_terminal_exit_result", "classified_cli_terminal_exit_facts", "cli_terminal_exit_result", decide_cli_terminal_exit_result),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -520,30 +470,13 @@ fn decide_cli_stage_failure_plan(
     })
 }
 
-zterm_chips_typed!(
-    pub cli_terminal_session_stage_failure_chips,
-    CompositeChip< CliTerminalSessionColdPolicy, CliSessionStageFailureRequest, CliSessionStageFailureOutput, >,
-    StaticChain::bind_chips(
-        "cli_terminal_session.stage_failure_policy",
-        "cli_stage_failure_facts",
-        "cli_stage_failure_plan",
-        [
-            Chip::new(
-                "classify_cli_stage_failure_facts",
-                "cli_stage_failure_facts",
-                "classified_cli_stage_failure_facts",
-                Effect::Pure,
-                classify_cli_stage_failure_facts,
-            ),
-            Chip::new(
-                "decide_cli_stage_failure_plan",
-                "classified_cli_stage_failure_facts",
-                "cli_stage_failure_plan",
-                Effect::Pure,
-                decide_cli_stage_failure_plan,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_terminal_session_stage_failure_chips, CompositeChip< CliTerminalSessionColdPolicy, CliSessionStageFailureRequest, CliSessionStageFailureOutput, >,
+    chain "cli_terminal_session.stage_failure_policy", "cli_stage_failure_facts", "cli_stage_failure_plan",
+    stages [
+        ("classify_cli_stage_failure_facts", "cli_stage_failure_facts", "classified_cli_stage_failure_facts", classify_cli_stage_failure_facts),
+        ("decide_cli_stage_failure_plan", "classified_cli_stage_failure_facts", "cli_stage_failure_plan", decide_cli_stage_failure_plan),
+    ],
 );
 
 #[cfg(test)]

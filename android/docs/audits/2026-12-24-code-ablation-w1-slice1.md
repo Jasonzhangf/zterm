@@ -244,3 +244,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - `android/src/components/terminal/remote-window-overlay-geometry.ts` 删除无人调用且与 `android/src/lib/remote-window-video-quality.ts` 重复的 `REMOTE_WINDOW_QUALITY_SHORT_EDGE_TABLE` / `resolveRemoteWindowQualityStreamSize`，质量流尺寸保持单一 owner。
 - `android/src/lib/terminal-layout-profile.ts` 清理 label 转换 IIFE。
 - 收益：4 个文件 `+35 / -129`（净 -94）；shared pane-profile/terminal-layout 17 passed、android terminal-layout 9 passed、remote-window overlay/quality 80 passed、架构边界相关 33 passed；`tsc --noEmit` 与 `appsdk verify .` 通过，reuse findings 0。
+
+## Wave T21 — typed chip chain wiring single macro
+
+- `rust/crates/zterm-chip-wrapper/src/lib.rs` 新增 `zterm_chips_chain!`：把每个纯芯片电路重复的 `CompositeChip<...>` + `StaticChain::bind_chips(chain_id, input, output, [Chip::new(...), ...])` 样板收敛为统一声明式宏，保留现有 `zterm_chips_typed!` 的 `compile_chips(typed)` 与 `pre` 断言语义。
+- 新宏统一固定 `Effect::Pure` 纯芯片效应，chain/port/节点名全部以字面量参数传入，降低各文件手工拼 `Chip::new` 节点链的重复与漂移风险；支持 2/3/4/6 个 stage 的同一结构。
+- 54 个 `zterm-network` / `zterm-capture-vt` 文件共 221 处多行芯片接线改写为 `zterm_chips_chain!`；55 个文件合计 `+1,652 / -5,318`（净减 **3,666 行**）。
+- 验证：`cargo check -p zterm-network --lib`、`cargo check -p zterm-media-rs` 通过；`zterm-network` 165 个单测、`zterm-capture-vt` 64 个单测（2 ignored）通过；`appsdk verify .`（reuse findings 0）通过；`table_tool.py check-standard --root . --strict` PASS（717 table tags, 0 findings）。

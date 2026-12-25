@@ -7,6 +7,7 @@
 //! message capture remain in the TS shell; port normalization and plain
 //! host-literal parsing/assembly live in zero-import WASM circuits.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -63,30 +64,13 @@ fn chip_decide_port(
     })
 }
 
-zterm_chips_typed!(
-    pub bridge_endpoint_normalize_port_chips,
-    CompositeChip< BridgeEndpointColdPolicy, BridgeEndpointNormalizePortRequest, BridgeEndpointNormalizePortOutcome, >,
-    StaticChain::bind_chips(
-        "bridge_endpoint.normalize_port",
-        "bridge_endpoint_normalize_port_request",
-        "bridge_endpoint_normalize_port_outcome",
-        [
-            Chip::new(
-                "classify_bridge_endpoint_port",
-                "bridge_endpoint_normalize_port_request",
-                "bridge_endpoint_port_facts",
-                Effect::Pure,
-                chip_classify_port,
-            ),
-            Chip::new(
-                "decide_bridge_endpoint_port",
-                "bridge_endpoint_port_facts",
-                "bridge_endpoint_normalize_port_outcome",
-                Effect::Pure,
-                chip_decide_port,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub bridge_endpoint_normalize_port_chips, CompositeChip< BridgeEndpointColdPolicy, BridgeEndpointNormalizePortRequest, BridgeEndpointNormalizePortOutcome, >,
+    chain "bridge_endpoint.normalize_port", "bridge_endpoint_normalize_port_request", "bridge_endpoint_normalize_port_outcome",
+    stages [
+        ("classify_bridge_endpoint_port", "bridge_endpoint_normalize_port_request", "bridge_endpoint_port_facts", chip_classify_port),
+        ("decide_bridge_endpoint_port", "bridge_endpoint_port_facts", "bridge_endpoint_normalize_port_outcome", chip_decide_port),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -163,30 +147,13 @@ fn chip_assemble_plain_endpoint(
     })
 }
 
-zterm_chips_typed!(
-    pub bridge_endpoint_resolve_plain_chips,
-    CompositeChip< BridgeEndpointColdPolicy, BridgeEndpointResolvePlainRequest, BridgeEndpointResolvePlainOutcome, >,
-    StaticChain::bind_chips(
-        "bridge_endpoint.resolve_plain",
-        "bridge_endpoint_resolve_plain_request",
-        "bridge_endpoint_resolve_plain_outcome",
-        [
-            Chip::new(
-                "classify_bridge_endpoint_plain_facts",
-                "bridge_endpoint_resolve_plain_request",
-                "bridge_endpoint_plain_facts",
-                Effect::Pure,
-                chip_classify_plain_endpoint,
-            ),
-            Chip::new(
-                "assemble_bridge_endpoint_plain_outcome",
-                "bridge_endpoint_plain_facts",
-                "bridge_endpoint_resolve_plain_outcome",
-                Effect::Pure,
-                chip_assemble_plain_endpoint,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub bridge_endpoint_resolve_plain_chips, CompositeChip< BridgeEndpointColdPolicy, BridgeEndpointResolvePlainRequest, BridgeEndpointResolvePlainOutcome, >,
+    chain "bridge_endpoint.resolve_plain", "bridge_endpoint_resolve_plain_request", "bridge_endpoint_resolve_plain_outcome",
+    stages [
+        ("classify_bridge_endpoint_plain_facts", "bridge_endpoint_resolve_plain_request", "bridge_endpoint_plain_facts", chip_classify_plain_endpoint),
+        ("assemble_bridge_endpoint_plain_outcome", "bridge_endpoint_plain_facts", "bridge_endpoint_resolve_plain_outcome", chip_assemble_plain_endpoint),
+    ],
 );
 
 #[cfg(test)]

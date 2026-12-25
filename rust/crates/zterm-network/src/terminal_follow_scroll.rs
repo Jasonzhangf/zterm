@@ -9,6 +9,7 @@
 //! `network_wasm`. Renderer ownership of follow / reading / renderBottomIndex
 //! remains unchanged.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -213,30 +214,13 @@ fn chip_decide_enabled_ops(
     Ok(TerminalFollowScrollEnabledOpsOutcome { operations })
 }
 
-zterm_chips_typed!(
-    pub terminal_follow_scroll_enabled_ops_chips,
-    CompositeChip< TerminalFollowScrollColdPolicy, TerminalFollowScrollEnabledOpsRequest, TerminalFollowScrollEnabledOpsOutcome, >,
-    StaticChain::bind_chips(
-        "terminal_follow_scroll.fsm_enabled_ops",
-        "terminal_follow_scroll_enabled_ops_request",
-        "terminal_follow_scroll_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_terminal_follow_scroll_enabled_ops",
-                "terminal_follow_scroll_enabled_ops_request",
-                "terminal_follow_scroll_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_terminal_follow_scroll_enabled_ops",
-                "terminal_follow_scroll_enabled_ops_facts",
-                "terminal_follow_scroll_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub terminal_follow_scroll_enabled_ops_chips, CompositeChip< TerminalFollowScrollColdPolicy, TerminalFollowScrollEnabledOpsRequest, TerminalFollowScrollEnabledOpsOutcome, >,
+    chain "terminal_follow_scroll.fsm_enabled_ops", "terminal_follow_scroll_enabled_ops_request", "terminal_follow_scroll_enabled_ops_outcome",
+    stages [
+        ("prepare_terminal_follow_scroll_enabled_ops", "terminal_follow_scroll_enabled_ops_request", "terminal_follow_scroll_enabled_ops_facts", chip_prepare_enabled_ops),
+        ("decide_terminal_follow_scroll_enabled_ops", "terminal_follow_scroll_enabled_ops_facts", "terminal_follow_scroll_enabled_ops_outcome", chip_decide_enabled_ops),
+    ],
 );
 
 fn chip_prepare_transition(
@@ -339,30 +323,13 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-zterm_chips_typed!(
-    pub terminal_follow_scroll_transition_chips,
-    CompositeChip< TerminalFollowScrollColdPolicy, TerminalFollowScrollTransitionRequest, TerminalFollowScrollTransitionOutcome, >,
-    StaticChain::bind_chips(
-        "terminal_follow_scroll.fsm_transition",
-        "terminal_follow_scroll_transition_request",
-        "terminal_follow_scroll_transition_outcome",
-        [
-            Chip::new(
-                "prepare_terminal_follow_scroll_transition",
-                "terminal_follow_scroll_transition_request",
-                "terminal_follow_scroll_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_terminal_follow_scroll_transition",
-                "terminal_follow_scroll_transition_facts",
-                "terminal_follow_scroll_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub terminal_follow_scroll_transition_chips, CompositeChip< TerminalFollowScrollColdPolicy, TerminalFollowScrollTransitionRequest, TerminalFollowScrollTransitionOutcome, >,
+    chain "terminal_follow_scroll.fsm_transition", "terminal_follow_scroll_transition_request", "terminal_follow_scroll_transition_outcome",
+    stages [
+        ("prepare_terminal_follow_scroll_transition", "terminal_follow_scroll_transition_request", "terminal_follow_scroll_transition_facts", chip_prepare_transition),
+        ("decide_terminal_follow_scroll_transition", "terminal_follow_scroll_transition_facts", "terminal_follow_scroll_transition_outcome", chip_decide_transition),
+    ],
 );
 
 #[cfg(test)]

@@ -6,6 +6,7 @@
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{lut, mux};
@@ -131,30 +132,13 @@ fn decide_slot_server(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_slots_server_match_chips,
-    CompositeChip< CliSlotsColdPolicy, CliSlotServerMatchRequest, CliSlotServerMatchOutput, >,
-    StaticChain::bind_chips(
-        "cli_slots.server_match",
-        "slot_server_match_facts",
-        "slot_server_match_plan",
-        [
-            Chip::new(
-                "classify_slot_server_match_facts",
-                "slot_server_match_facts",
-                "classified_slot_server_match_facts",
-                Effect::Pure,
-                classify_slot_server,
-            ),
-            Chip::new(
-                "decide_slot_server_match_action",
-                "classified_slot_server_match_facts",
-                "slot_server_match_plan",
-                Effect::Pure,
-                decide_slot_server,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_slots_server_match_chips, CompositeChip< CliSlotsColdPolicy, CliSlotServerMatchRequest, CliSlotServerMatchOutput, >,
+    chain "cli_slots.server_match", "slot_server_match_facts", "slot_server_match_plan",
+    stages [
+        ("classify_slot_server_match_facts", "slot_server_match_facts", "classified_slot_server_match_facts", classify_slot_server),
+        ("decide_slot_server_match_action", "classified_slot_server_match_facts", "slot_server_match_plan", decide_slot_server),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -264,30 +248,13 @@ fn decide_slot_session(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_slots_session_match_chips,
-    CompositeChip< CliSlotsColdPolicy, CliSlotSessionMatchRequest, CliSlotSessionMatchOutput, >,
-    StaticChain::bind_chips(
-        "cli_slots.session_match",
-        "slot_session_match_facts",
-        "slot_session_match_plan",
-        [
-            Chip::new(
-                "classify_slot_session_match_facts",
-                "slot_session_match_facts",
-                "classified_slot_session_match_facts",
-                Effect::Pure,
-                classify_slot_session,
-            ),
-            Chip::new(
-                "decide_slot_session_match_action",
-                "classified_slot_session_match_facts",
-                "slot_session_match_plan",
-                Effect::Pure,
-                decide_slot_session,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_slots_session_match_chips, CompositeChip< CliSlotsColdPolicy, CliSlotSessionMatchRequest, CliSlotSessionMatchOutput, >,
+    chain "cli_slots.session_match", "slot_session_match_facts", "slot_session_match_plan",
+    stages [
+        ("classify_slot_session_match_facts", "slot_session_match_facts", "classified_slot_session_match_facts", classify_slot_session),
+        ("decide_slot_session_match_action", "classified_slot_session_match_facts", "slot_session_match_plan", decide_slot_session),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -389,30 +356,13 @@ fn decide_slot_preview(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_slots_preview_verify_chips,
-    CompositeChip< CliSlotsColdPolicy, CliSlotPreviewVerifyRequest, CliSlotPreviewVerifyOutput, >,
-    StaticChain::bind_chips(
-        "cli_slots.preview_verification",
-        "slot_preview_verify_facts",
-        "slot_preview_verify_plan",
-        [
-            Chip::new(
-                "classify_slot_preview_verify_facts",
-                "slot_preview_verify_facts",
-                "classified_slot_preview_verify_facts",
-                Effect::Pure,
-                classify_slot_preview,
-            ),
-            Chip::new(
-                "decide_slot_preview_verification",
-                "classified_slot_preview_verify_facts",
-                "slot_preview_verify_plan",
-                Effect::Pure,
-                decide_slot_preview,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_slots_preview_verify_chips, CompositeChip< CliSlotsColdPolicy, CliSlotPreviewVerifyRequest, CliSlotPreviewVerifyOutput, >,
+    chain "cli_slots.preview_verification", "slot_preview_verify_facts", "slot_preview_verify_plan",
+    stages [
+        ("classify_slot_preview_verify_facts", "slot_preview_verify_facts", "classified_slot_preview_verify_facts", classify_slot_preview),
+        ("decide_slot_preview_verification", "classified_slot_preview_verify_facts", "slot_preview_verify_plan", decide_slot_preview),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -489,30 +439,13 @@ fn decide_slot_mutation(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_slots_mutation_outcome_chips,
-    CompositeChip< CliSlotsColdPolicy, CliSlotMutationOutcomeRequest, CliSlotMutationOutcomeOutput, >,
-    StaticChain::bind_chips(
-        "cli_slots.mutation_outcome",
-        "slot_mutation_outcome_facts",
-        "slot_mutation_outcome_plan",
-        [
-            Chip::new(
-                "classify_slot_mutation_outcome_facts",
-                "slot_mutation_outcome_facts",
-                "classified_slot_mutation_outcome_facts",
-                Effect::Pure,
-                classify_slot_mutation,
-            ),
-            Chip::new(
-                "decide_slot_mutation_outcome",
-                "classified_slot_mutation_outcome_facts",
-                "slot_mutation_outcome_plan",
-                Effect::Pure,
-                decide_slot_mutation,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_slots_mutation_outcome_chips, CompositeChip< CliSlotsColdPolicy, CliSlotMutationOutcomeRequest, CliSlotMutationOutcomeOutput, >,
+    chain "cli_slots.mutation_outcome", "slot_mutation_outcome_facts", "slot_mutation_outcome_plan",
+    stages [
+        ("classify_slot_mutation_outcome_facts", "slot_mutation_outcome_facts", "classified_slot_mutation_outcome_facts", classify_slot_mutation),
+        ("decide_slot_mutation_outcome", "classified_slot_mutation_outcome_facts", "slot_mutation_outcome_plan", decide_slot_mutation),
+    ],
 );
 
 #[cfg(test)]

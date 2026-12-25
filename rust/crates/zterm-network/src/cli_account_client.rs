@@ -7,6 +7,7 @@
 //! `if` / `match` and composes `pipeline_runtime::operators`. WHATWG URL parsing
 //! and normalization stay in the TS host shell (same boundary as bridge endpoint).
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use crate::chip_decide::unique_decide;
 use appsdk_chip_compiler::compile_chips;
@@ -115,30 +116,13 @@ unique_decide!(
 );
 
 
-zterm_chips_typed!(
-    pub cli_account_client_slot_server_error_chips,
-    CompositeChip< CliAccountClientColdPolicy, CliAccountSlotServerErrorRequest, CliAccountSlotServerErrorOutput, >,
-    StaticChain::bind_chips(
-        "cli_account_client.slot_server_error",
-        "account_slot_server_error_facts",
-        "account_slot_server_error_plan",
-        [
-            Chip::new(
-                "classify_account_slot_server_error_facts",
-                "account_slot_server_error_facts",
-                "classified_account_slot_server_error_facts",
-                Effect::Pure,
-                classify_account_slot_server_error,
-            ),
-            Chip::new(
-                "decide_account_slot_server_error",
-                "classified_account_slot_server_error_facts",
-                "account_slot_server_error_plan",
-                Effect::Pure,
-                decide_account_slot_server_error,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_account_client_slot_server_error_chips, CompositeChip< CliAccountClientColdPolicy, CliAccountSlotServerErrorRequest, CliAccountSlotServerErrorOutput, >,
+    chain "cli_account_client.slot_server_error", "account_slot_server_error_facts", "account_slot_server_error_plan",
+    stages [
+        ("classify_account_slot_server_error_facts", "account_slot_server_error_facts", "classified_account_slot_server_error_facts", classify_account_slot_server_error),
+        ("decide_account_slot_server_error", "classified_account_slot_server_error_facts", "account_slot_server_error_plan", decide_account_slot_server_error),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -212,30 +196,13 @@ unique_decide!(
 );
 
 
-zterm_chips_typed!(
-    pub cli_account_client_slot_http_action_chips,
-    CompositeChip< CliAccountClientColdPolicy, CliAccountSlotHttpActionRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_account_client.slot_http_action",
-        "account_slot_http_action_facts",
-        "account_slot_http_action_text",
-        [
-            Chip::new(
-                "classify_account_slot_http_action_facts",
-                "account_slot_http_action_facts",
-                "classified_account_slot_http_action_facts",
-                Effect::Pure,
-                classify_account_slot_http_action,
-            ),
-            Chip::new(
-                "decide_account_slot_http_action_text",
-                "classified_account_slot_http_action_facts",
-                "account_slot_http_action_text",
-                Effect::Pure,
-                decide_account_slot_http_action,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_account_client_slot_http_action_chips, CompositeChip< CliAccountClientColdPolicy, CliAccountSlotHttpActionRequest, String, >,
+    chain "cli_account_client.slot_http_action", "account_slot_http_action_facts", "account_slot_http_action_text",
+    stages [
+        ("classify_account_slot_http_action_facts", "account_slot_http_action_facts", "classified_account_slot_http_action_facts", classify_account_slot_http_action),
+        ("decide_account_slot_http_action_text", "classified_account_slot_http_action_facts", "account_slot_http_action_text", decide_account_slot_http_action),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -312,30 +279,13 @@ unique_decide!(
 );
 
 
-zterm_chips_typed!(
-    pub cli_account_client_http_response_gate_chips,
-    CompositeChip< CliAccountClientColdPolicy, CliAccountHttpResponseGateRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_account_client.http_response_gate",
-        "account_http_response_gate_facts",
-        "account_http_response_gate_action",
-        [
-            Chip::new(
-                "classify_account_http_response_gate_facts",
-                "account_http_response_gate_facts",
-                "classified_account_http_response_gate_facts",
-                Effect::Pure,
-                classify_account_http_response_gate,
-            ),
-            Chip::new(
-                "decide_account_http_response_gate_action",
-                "classified_account_http_response_gate_facts",
-                "account_http_response_gate_action",
-                Effect::Pure,
-                decide_account_http_response_gate,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_account_client_http_response_gate_chips, CompositeChip< CliAccountClientColdPolicy, CliAccountHttpResponseGateRequest, String, >,
+    chain "cli_account_client.http_response_gate", "account_http_response_gate_facts", "account_http_response_gate_action",
+    stages [
+        ("classify_account_http_response_gate_facts", "account_http_response_gate_facts", "classified_account_http_response_gate_facts", classify_account_http_response_gate),
+        ("decide_account_http_response_gate_action", "classified_account_http_response_gate_facts", "account_http_response_gate_action", decide_account_http_response_gate),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -430,30 +380,13 @@ unique_decide!(
 );
 
 
-zterm_chips_typed!(
-    pub cli_account_client_relay_url_validate_chips,
-    CompositeChip< CliAccountClientColdPolicy, CliAccountRelayUrlValidateRequest, CliAccountRelayUrlValidateOutput, >,
-    StaticChain::bind_chips(
-        "cli_account_client.relay_url_validate",
-        "account_relay_url_facts",
-        "account_relay_url_plan",
-        [
-            Chip::new(
-                "classify_account_relay_url_facts",
-                "account_relay_url_facts",
-                "classified_account_relay_url_facts",
-                Effect::Pure,
-                classify_account_relay_url_facts,
-            ),
-            Chip::new(
-                "decide_account_relay_url_validation",
-                "classified_account_relay_url_facts",
-                "account_relay_url_plan",
-                Effect::Pure,
-                decide_account_relay_url_validation,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_account_client_relay_url_validate_chips, CompositeChip< CliAccountClientColdPolicy, CliAccountRelayUrlValidateRequest, CliAccountRelayUrlValidateOutput, >,
+    chain "cli_account_client.relay_url_validate", "account_relay_url_facts", "account_relay_url_plan",
+    stages [
+        ("classify_account_relay_url_facts", "account_relay_url_facts", "classified_account_relay_url_facts", classify_account_relay_url_facts),
+        ("decide_account_relay_url_validation", "classified_account_relay_url_facts", "account_relay_url_plan", decide_account_relay_url_validation),
+    ],
 );
 
 #[cfg(test)]

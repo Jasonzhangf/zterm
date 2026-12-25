@@ -7,6 +7,7 @@
 //! evaluate through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -233,30 +234,13 @@ fn chip_decide_enabled_ops(
     Ok(AppPageNavEnabledOpsOutcome { operations })
 }
 
-zterm_chips_typed!(
-    pub app_page_nav_enabled_ops_chips,
-    CompositeChip< AppPageNavColdPolicy, AppPageNavEnabledOpsRequest, AppPageNavEnabledOpsOutcome, >,
-    StaticChain::bind_chips(
-        "app_page_nav.fsm_enabled_ops",
-        "app_page_nav_enabled_ops_request",
-        "app_page_nav_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_app_page_nav_enabled_ops",
-                "app_page_nav_enabled_ops_request",
-                "app_page_nav_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_app_page_nav_enabled_ops",
-                "app_page_nav_enabled_ops_facts",
-                "app_page_nav_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub app_page_nav_enabled_ops_chips, CompositeChip< AppPageNavColdPolicy, AppPageNavEnabledOpsRequest, AppPageNavEnabledOpsOutcome, >,
+    chain "app_page_nav.fsm_enabled_ops", "app_page_nav_enabled_ops_request", "app_page_nav_enabled_ops_outcome",
+    stages [
+        ("prepare_app_page_nav_enabled_ops", "app_page_nav_enabled_ops_request", "app_page_nav_enabled_ops_facts", chip_prepare_enabled_ops),
+        ("decide_app_page_nav_enabled_ops", "app_page_nav_enabled_ops_facts", "app_page_nav_enabled_ops_outcome", chip_decide_enabled_ops),
+    ],
 );
 
 fn chip_prepare_transition(
@@ -390,30 +374,13 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-zterm_chips_typed!(
-    pub app_page_nav_transition_chips,
-    CompositeChip< AppPageNavColdPolicy, AppPageNavTransitionRequest, AppPageNavTransitionOutcome, >,
-    StaticChain::bind_chips(
-        "app_page_nav.fsm_transition",
-        "app_page_nav_transition_request",
-        "app_page_nav_transition_outcome",
-        [
-            Chip::new(
-                "prepare_app_page_nav_transition",
-                "app_page_nav_transition_request",
-                "app_page_nav_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_app_page_nav_transition",
-                "app_page_nav_transition_facts",
-                "app_page_nav_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub app_page_nav_transition_chips, CompositeChip< AppPageNavColdPolicy, AppPageNavTransitionRequest, AppPageNavTransitionOutcome, >,
+    chain "app_page_nav.fsm_transition", "app_page_nav_transition_request", "app_page_nav_transition_outcome",
+    stages [
+        ("prepare_app_page_nav_transition", "app_page_nav_transition_request", "app_page_nav_transition_facts", chip_prepare_transition),
+        ("decide_app_page_nav_transition", "app_page_nav_transition_facts", "app_page_nav_transition_outcome", chip_decide_transition),
+    ],
 );
 
 #[cfg(test)]

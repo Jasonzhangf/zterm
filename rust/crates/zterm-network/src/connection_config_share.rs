@@ -7,6 +7,7 @@
 //! the TS shell; field validation, action filtering/sorting and host payload
 //! normalization live in these zero-import WASM circuits.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -179,30 +180,13 @@ fn chip_sort_share_actions(
     })
 }
 
-zterm_chips_typed!(
-    pub connection_share_normalize_actions_chips,
-    CompositeChip< ConnectionShareColdPolicy, ConnectionShareNormalizeActionsRequest, ConnectionShareNormalizeActionsOutcome, >,
-    StaticChain::bind_chips(
-        "connection_share.normalize_actions",
-        "connection_share_actions_request",
-        "connection_share_actions_outcome",
-        [
-            Chip::new(
-                "extract_connection_share_actions",
-                "connection_share_actions_request",
-                "connection_share_action_facts",
-                Effect::Pure,
-                chip_extract_share_actions,
-            ),
-            Chip::new(
-                "sort_connection_share_actions",
-                "connection_share_action_facts",
-                "connection_share_actions_outcome",
-                Effect::Pure,
-                chip_sort_share_actions,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub connection_share_normalize_actions_chips, CompositeChip< ConnectionShareColdPolicy, ConnectionShareNormalizeActionsRequest, ConnectionShareNormalizeActionsOutcome, >,
+    chain "connection_share.normalize_actions", "connection_share_actions_request", "connection_share_actions_outcome",
+    stages [
+        ("extract_connection_share_actions", "connection_share_actions_request", "connection_share_action_facts", chip_extract_share_actions),
+        ("sort_connection_share_actions", "connection_share_action_facts", "connection_share_actions_outcome", chip_sort_share_actions),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -329,30 +313,13 @@ fn chip_build_share_host(
     })
 }
 
-zterm_chips_typed!(
-    pub connection_share_normalize_host_chips,
-    CompositeChip< ConnectionShareColdPolicy, ConnectionShareNormalizeHostRequest, ConnectionShareNormalizeHostOutcome, >,
-    StaticChain::bind_chips(
-        "connection_share.normalize_host",
-        "connection_share_host_request",
-        "connection_share_host_outcome",
-        [
-            Chip::new(
-                "classify_connection_share_host_facts",
-                "connection_share_host_request",
-                "connection_share_host_facts",
-                Effect::Pure,
-                chip_classify_share_host,
-            ),
-            Chip::new(
-                "build_connection_share_host_payload",
-                "connection_share_host_facts",
-                "connection_share_host_outcome",
-                Effect::Pure,
-                chip_build_share_host,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub connection_share_normalize_host_chips, CompositeChip< ConnectionShareColdPolicy, ConnectionShareNormalizeHostRequest, ConnectionShareNormalizeHostOutcome, >,
+    chain "connection_share.normalize_host", "connection_share_host_request", "connection_share_host_outcome",
+    stages [
+        ("classify_connection_share_host_facts", "connection_share_host_request", "connection_share_host_facts", chip_classify_share_host),
+        ("build_connection_share_host_payload", "connection_share_host_facts", "connection_share_host_outcome", chip_build_share_host),
+    ],
 );
 
 #[cfg(test)]

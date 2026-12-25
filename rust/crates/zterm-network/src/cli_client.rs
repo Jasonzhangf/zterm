@@ -7,6 +7,7 @@
 //! Cold tables / policies flow through requests; production code is zero
 //! handwritten `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
@@ -91,30 +92,13 @@ fn extract_subcommand(
     Ok(NormalizedCliArgs { subcommand, rest })
 }
 
-zterm_chips_typed!(
-    pub cli_argv_normalize_chips,
-    CompositeChip< CliClientColdPolicy, CliArgvNormalizeRequest, NormalizedCliArgs, >,
-    StaticChain::bind_chips(
-        "cli.argv.normalize",
-        "raw_argv",
-        "normalized_args",
-        [
-            Chip::new(
-                "strip_empty_tokens",
-                "raw_argv",
-                "tokens",
-                Effect::Pure,
-                strip_empty_tokens,
-            ),
-            Chip::new(
-                "extract_subcommand",
-                "tokens",
-                "normalized_args",
-                Effect::Pure,
-                extract_subcommand,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_argv_normalize_chips, CompositeChip< CliClientColdPolicy, CliArgvNormalizeRequest, NormalizedCliArgs, >,
+    chain "cli.argv.normalize", "raw_argv", "normalized_args",
+    stages [
+        ("strip_empty_tokens", "raw_argv", "tokens", strip_empty_tokens),
+        ("extract_subcommand", "tokens", "normalized_args", extract_subcommand),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -198,30 +182,13 @@ fn decide_auth_bootstrap(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_auth_bootstrap_chips,
-    CompositeChip< CliClientColdPolicy, CliAuthBootstrapRequest, CliAuthBootstrapOutput, >,
-    StaticChain::bind_chips(
-        "cli_auth.bootstrap",
-        "cli_auth_bootstrap_facts",
-        "cli_auth_bootstrap_plan",
-        [
-            Chip::new(
-                "classify_cli_auth_bootstrap_facts",
-                "cli_auth_bootstrap_facts",
-                "normalized_cli_auth_bootstrap_facts",
-                Effect::Pure,
-                classify_auth_bootstrap,
-            ),
-            Chip::new(
-                "decide_cli_auth_bootstrap_action",
-                "normalized_cli_auth_bootstrap_facts",
-                "cli_auth_bootstrap_plan",
-                Effect::Pure,
-                decide_auth_bootstrap,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_auth_bootstrap_chips, CompositeChip< CliClientColdPolicy, CliAuthBootstrapRequest, CliAuthBootstrapOutput, >,
+    chain "cli_auth.bootstrap", "cli_auth_bootstrap_facts", "cli_auth_bootstrap_plan",
+    stages [
+        ("classify_cli_auth_bootstrap_facts", "cli_auth_bootstrap_facts", "normalized_cli_auth_bootstrap_facts", classify_auth_bootstrap),
+        ("decide_cli_auth_bootstrap_action", "normalized_cli_auth_bootstrap_facts", "cli_auth_bootstrap_plan", decide_auth_bootstrap),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -333,30 +300,13 @@ fn decide_exec_session_select(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_exec_session_select_chips,
-    CompositeChip< CliClientColdPolicy, CliExecSessionSelectRequest, CliExecSessionSelectOutput, >,
-    StaticChain::bind_chips(
-        "cli_exec.session_select",
-        "cli_exec_session_select_facts",
-        "cli_exec_session_select_plan",
-        [
-            Chip::new(
-                "classify_cli_exec_session_select_facts",
-                "cli_exec_session_select_facts",
-                "classified_cli_exec_session_select_facts",
-                Effect::Pure,
-                classify_exec_session_select,
-            ),
-            Chip::new(
-                "decide_cli_exec_session_select_action",
-                "classified_cli_exec_session_select_facts",
-                "cli_exec_session_select_plan",
-                Effect::Pure,
-                decide_exec_session_select,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_exec_session_select_chips, CompositeChip< CliClientColdPolicy, CliExecSessionSelectRequest, CliExecSessionSelectOutput, >,
+    chain "cli_exec.session_select", "cli_exec_session_select_facts", "cli_exec_session_select_plan",
+    stages [
+        ("classify_cli_exec_session_select_facts", "cli_exec_session_select_facts", "classified_cli_exec_session_select_facts", classify_exec_session_select),
+        ("decide_cli_exec_session_select_action", "classified_cli_exec_session_select_facts", "cli_exec_session_select_plan", decide_exec_session_select),
+    ],
 );
 
 #[cfg(test)]

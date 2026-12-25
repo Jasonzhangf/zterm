@@ -7,6 +7,7 @@
 //! to these zero-import WASM circuits; WebRTC peers, sockets, timers and DOM
 //! wiring stay in the TS backend.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -132,30 +133,13 @@ fn chip_decide_ready_state(
     })
 }
 
-zterm_chips_typed!(
-    pub socket_backends_webrtc_ready_state_chips,
-    CompositeChip< SocketBackendsColdPolicy, WebRtcReadyStateRequest, WebRtcReadyStateOutcome, >,
-    StaticChain::bind_chips(
-        "socket_backends.webrtc_ready_state",
-        "webrtc_ready_state_request",
-        "webrtc_ready_state_outcome",
-        [
-            Chip::new(
-                "classify_webrtc_ready_state_facts",
-                "webrtc_ready_state_request",
-                "webrtc_ready_state_facts",
-                Effect::Pure,
-                chip_classify_ready_state,
-            ),
-            Chip::new(
-                "decide_webrtc_ready_state_code",
-                "webrtc_ready_state_facts",
-                "webrtc_ready_state_outcome",
-                Effect::Pure,
-                chip_decide_ready_state,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub socket_backends_webrtc_ready_state_chips, CompositeChip< SocketBackendsColdPolicy, WebRtcReadyStateRequest, WebRtcReadyStateOutcome, >,
+    chain "socket_backends.webrtc_ready_state", "webrtc_ready_state_request", "webrtc_ready_state_outcome",
+    stages [
+        ("classify_webrtc_ready_state_facts", "webrtc_ready_state_request", "webrtc_ready_state_facts", chip_classify_ready_state),
+        ("decide_webrtc_ready_state_code", "webrtc_ready_state_facts", "webrtc_ready_state_outcome", chip_decide_ready_state),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -283,30 +267,13 @@ fn chip_decide_resolved_route(
     })
 }
 
-zterm_chips_typed!(
-    pub socket_backends_webrtc_route_detect_chips,
-    CompositeChip< SocketBackendsColdPolicy, WebRtcResolvedRouteRequest, WebRtcResolvedRouteOutcome, >,
-    StaticChain::bind_chips(
-        "socket_backends.webrtc_route_detect",
-        "webrtc_route_detect_request",
-        "webrtc_route_detect_outcome",
-        [
-            Chip::new(
-                "classify_webrtc_route_detect_facts",
-                "webrtc_route_detect_request",
-                "webrtc_route_detect_facts",
-                Effect::Pure,
-                chip_classify_resolved_route,
-            ),
-            Chip::new(
-                "decide_webrtc_resolved_route",
-                "webrtc_route_detect_facts",
-                "webrtc_route_detect_outcome",
-                Effect::Pure,
-                chip_decide_resolved_route,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub socket_backends_webrtc_route_detect_chips, CompositeChip< SocketBackendsColdPolicy, WebRtcResolvedRouteRequest, WebRtcResolvedRouteOutcome, >,
+    chain "socket_backends.webrtc_route_detect", "webrtc_route_detect_request", "webrtc_route_detect_outcome",
+    stages [
+        ("classify_webrtc_route_detect_facts", "webrtc_route_detect_request", "webrtc_route_detect_facts", chip_classify_resolved_route),
+        ("decide_webrtc_resolved_route", "webrtc_route_detect_facts", "webrtc_route_detect_outcome", chip_decide_resolved_route),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -387,30 +354,13 @@ fn chip_decide_connection_state(
     })
 }
 
-zterm_chips_typed!(
-    pub socket_backends_webrtc_connection_state_chips,
-    CompositeChip< SocketBackendsColdPolicy, WebRtcConnectionStateRequest, WebRtcConnectionStateOutcome, >,
-    StaticChain::bind_chips(
-        "socket_backends.webrtc_connection_state",
-        "webrtc_connection_state_request",
-        "webrtc_connection_state_outcome",
-        [
-            Chip::new(
-                "classify_webrtc_connection_state_facts",
-                "webrtc_connection_state_request",
-                "webrtc_connection_state_facts",
-                Effect::Pure,
-                chip_classify_connection_state,
-            ),
-            Chip::new(
-                "decide_webrtc_connection_state_action",
-                "webrtc_connection_state_facts",
-                "webrtc_connection_state_outcome",
-                Effect::Pure,
-                chip_decide_connection_state,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub socket_backends_webrtc_connection_state_chips, CompositeChip< SocketBackendsColdPolicy, WebRtcConnectionStateRequest, WebRtcConnectionStateOutcome, >,
+    chain "socket_backends.webrtc_connection_state", "webrtc_connection_state_request", "webrtc_connection_state_outcome",
+    stages [
+        ("classify_webrtc_connection_state_facts", "webrtc_connection_state_request", "webrtc_connection_state_facts", chip_classify_connection_state),
+        ("decide_webrtc_connection_state_action", "webrtc_connection_state_facts", "webrtc_connection_state_outcome", chip_decide_connection_state),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -533,30 +483,13 @@ fn chip_decide_signal_frame(
     })
 }
 
-zterm_chips_typed!(
-    pub socket_backends_webrtc_signal_frame_chips,
-    CompositeChip< SocketBackendsColdPolicy, WebRtcSignalFrameRequest, WebRtcSignalFrameOutcome, >,
-    StaticChain::bind_chips(
-        "socket_backends.webrtc_signal_frame",
-        "webrtc_signal_frame_request",
-        "webrtc_signal_frame_outcome",
-        [
-            Chip::new(
-                "classify_webrtc_signal_frame_facts",
-                "webrtc_signal_frame_request",
-                "webrtc_signal_frame_facts",
-                Effect::Pure,
-                chip_classify_signal_frame,
-            ),
-            Chip::new(
-                "decide_webrtc_signal_frame_action",
-                "webrtc_signal_frame_facts",
-                "webrtc_signal_frame_outcome",
-                Effect::Pure,
-                chip_decide_signal_frame,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub socket_backends_webrtc_signal_frame_chips, CompositeChip< SocketBackendsColdPolicy, WebRtcSignalFrameRequest, WebRtcSignalFrameOutcome, >,
+    chain "socket_backends.webrtc_signal_frame", "webrtc_signal_frame_request", "webrtc_signal_frame_outcome",
+    stages [
+        ("classify_webrtc_signal_frame_facts", "webrtc_signal_frame_request", "webrtc_signal_frame_facts", chip_classify_signal_frame),
+        ("decide_webrtc_signal_frame_action", "webrtc_signal_frame_facts", "webrtc_signal_frame_outcome", chip_decide_signal_frame),
+    ],
 );
 
 #[cfg(test)]

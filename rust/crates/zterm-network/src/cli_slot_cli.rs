@@ -6,6 +6,7 @@
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{lut, mux};
@@ -121,30 +122,13 @@ fn decide_slot_binding_preflight(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_slot_cli_binding_preflight_chips,
-    CompositeChip< CliSlotCliColdPolicy, CliSlotBindingPreflightRequest, CliSlotBindingPreflightOutput, >,
-    StaticChain::bind_chips(
-        "cli_slot_cli.binding_preflight",
-        "cli_slot_binding_preflight_facts",
-        "cli_slot_binding_preflight_plan",
-        [
-            Chip::new(
-                "classify_cli_slot_binding_preflight_facts",
-                "cli_slot_binding_preflight_facts",
-                "classified_cli_slot_binding_preflight_facts",
-                Effect::Pure,
-                classify_slot_binding_preflight,
-            ),
-            Chip::new(
-                "decide_cli_slot_binding_preflight",
-                "classified_cli_slot_binding_preflight_facts",
-                "cli_slot_binding_preflight_plan",
-                Effect::Pure,
-                decide_slot_binding_preflight,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_slot_cli_binding_preflight_chips, CompositeChip< CliSlotCliColdPolicy, CliSlotBindingPreflightRequest, CliSlotBindingPreflightOutput, >,
+    chain "cli_slot_cli.binding_preflight", "cli_slot_binding_preflight_facts", "cli_slot_binding_preflight_plan",
+    stages [
+        ("classify_cli_slot_binding_preflight_facts", "cli_slot_binding_preflight_facts", "classified_cli_slot_binding_preflight_facts", classify_slot_binding_preflight),
+        ("decide_cli_slot_binding_preflight", "classified_cli_slot_binding_preflight_facts", "cli_slot_binding_preflight_plan", decide_slot_binding_preflight),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -243,30 +227,13 @@ fn decide_slot_list_projection(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_slot_cli_list_projection_chips,
-    CompositeChip< CliSlotCliColdPolicy, CliSlotListProjectionRequest, CliSlotListProjectionOutput, >,
-    StaticChain::bind_chips(
-        "cli_slot_cli.list_projection",
-        "cli_slot_list_projection_facts",
-        "cli_slot_list_projection_plan",
-        [
-            Chip::new(
-                "classify_cli_slot_list_projection_facts",
-                "cli_slot_list_projection_facts",
-                "classified_cli_slot_list_projection_facts",
-                Effect::Pure,
-                classify_slot_list_projection,
-            ),
-            Chip::new(
-                "decide_cli_slot_list_projection",
-                "classified_cli_slot_list_projection_facts",
-                "cli_slot_list_projection_plan",
-                Effect::Pure,
-                decide_slot_list_projection,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_slot_cli_list_projection_chips, CompositeChip< CliSlotCliColdPolicy, CliSlotListProjectionRequest, CliSlotListProjectionOutput, >,
+    chain "cli_slot_cli.list_projection", "cli_slot_list_projection_facts", "cli_slot_list_projection_plan",
+    stages [
+        ("classify_cli_slot_list_projection_facts", "cli_slot_list_projection_facts", "classified_cli_slot_list_projection_facts", classify_slot_list_projection),
+        ("decide_cli_slot_list_projection", "classified_cli_slot_list_projection_facts", "cli_slot_list_projection_plan", decide_slot_list_projection),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -361,30 +328,13 @@ fn decide_slot_sync_scope(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_slot_cli_sync_scope_chips,
-    CompositeChip< CliSlotCliColdPolicy, CliSlotSyncScopeRequest, CliSlotSyncScopeOutput, >,
-    StaticChain::bind_chips(
-        "cli_slot_cli.sync_scope",
-        "cli_slot_sync_scope_facts",
-        "cli_slot_sync_scope_plan",
-        [
-            Chip::new(
-                "classify_cli_slot_sync_scope_facts",
-                "cli_slot_sync_scope_facts",
-                "classified_cli_slot_sync_scope_facts",
-                Effect::Pure,
-                classify_slot_sync_scope,
-            ),
-            Chip::new(
-                "decide_cli_slot_sync_scope",
-                "classified_cli_slot_sync_scope_facts",
-                "cli_slot_sync_scope_plan",
-                Effect::Pure,
-                decide_slot_sync_scope,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_slot_cli_sync_scope_chips, CompositeChip< CliSlotCliColdPolicy, CliSlotSyncScopeRequest, CliSlotSyncScopeOutput, >,
+    chain "cli_slot_cli.sync_scope", "cli_slot_sync_scope_facts", "cli_slot_sync_scope_plan",
+    stages [
+        ("classify_cli_slot_sync_scope_facts", "cli_slot_sync_scope_facts", "classified_cli_slot_sync_scope_facts", classify_slot_sync_scope),
+        ("decide_cli_slot_sync_scope", "classified_cli_slot_sync_scope_facts", "cli_slot_sync_scope_plan", decide_slot_sync_scope),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -481,30 +431,13 @@ fn decide_slot_set_and_preview(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_slot_cli_set_and_preview_chips,
-    CompositeChip< CliSlotCliColdPolicy, CliSlotSetAndPreviewRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_slot_cli.set_and_preview",
-        "cli_slot_set_and_preview_facts",
-        "cli_slot_set_and_preview_action",
-        [
-            Chip::new(
-                "classify_cli_slot_set_and_preview_facts",
-                "cli_slot_set_and_preview_facts",
-                "classified_cli_slot_set_and_preview_facts",
-                Effect::Pure,
-                classify_slot_set_and_preview,
-            ),
-            Chip::new(
-                "decide_cli_slot_set_and_preview_action",
-                "classified_cli_slot_set_and_preview_facts",
-                "cli_slot_set_and_preview_action",
-                Effect::Pure,
-                decide_slot_set_and_preview,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_slot_cli_set_and_preview_chips, CompositeChip< CliSlotCliColdPolicy, CliSlotSetAndPreviewRequest, String, >,
+    chain "cli_slot_cli.set_and_preview", "cli_slot_set_and_preview_facts", "cli_slot_set_and_preview_action",
+    stages [
+        ("classify_cli_slot_set_and_preview_facts", "cli_slot_set_and_preview_facts", "classified_cli_slot_set_and_preview_facts", classify_slot_set_and_preview),
+        ("decide_cli_slot_set_and_preview_action", "classified_cli_slot_set_and_preview_facts", "cli_slot_set_and_preview_action", decide_slot_set_and_preview),
+    ],
 );
 
 #[cfg(test)]

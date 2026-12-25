@@ -6,6 +6,7 @@
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use crate::endpoint_host::{is_tailscale_cgnat_ipv4, parse_rfc1918_ipv4};
@@ -99,30 +100,13 @@ fn decide_command_dispatch(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_hub_command_dispatch_chips,
-    CompositeChip< CliHubColdPolicy, CliHubCommandDispatchRequest, CliHubCommandDispatchOutput, >,
-    StaticChain::bind_chips(
-        "cli_hub.command_dispatch",
-        "cli_hub_command_dispatch_facts",
-        "cli_hub_command_dispatch_plan",
-        [
-            Chip::new(
-                "classify_cli_hub_command_dispatch",
-                "cli_hub_command_dispatch_facts",
-                "classified_cli_hub_command_dispatch",
-                Effect::Pure,
-                classify_command_dispatch,
-            ),
-            Chip::new(
-                "l0.table_decide",
-                "classified_cli_hub_command_dispatch",
-                "cli_hub_command_dispatch_plan",
-                Effect::Pure,
-                decide_command_dispatch,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_hub_command_dispatch_chips, CompositeChip< CliHubColdPolicy, CliHubCommandDispatchRequest, CliHubCommandDispatchOutput, >,
+    chain "cli_hub.command_dispatch", "cli_hub_command_dispatch_facts", "cli_hub_command_dispatch_plan",
+    stages [
+        ("classify_cli_hub_command_dispatch", "cli_hub_command_dispatch_facts", "classified_cli_hub_command_dispatch", classify_command_dispatch),
+        ("l0.table_decide", "classified_cli_hub_command_dispatch", "cli_hub_command_dispatch_plan", decide_command_dispatch),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -248,30 +232,13 @@ fn decide_ttl_parse(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_hub_ttl_parse_chips,
-    CompositeChip< CliHubColdPolicy, CliHubTtlParseRequest, CliHubTtlParseOutput, >,
-    StaticChain::bind_chips(
-        "cli_hub.ttl_parse",
-        "cli_hub_ttl_parse_facts",
-        "cli_hub_ttl_parse_plan",
-        [
-            Chip::new(
-                "classify_cli_hub_ttl_token",
-                "cli_hub_ttl_parse_facts",
-                "classified_cli_hub_ttl_facts",
-                Effect::Pure,
-                classify_ttl_parse,
-            ),
-            Chip::new(
-                "l0.table_decide",
-                "classified_cli_hub_ttl_facts",
-                "cli_hub_ttl_parse_plan",
-                Effect::Pure,
-                decide_ttl_parse,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_hub_ttl_parse_chips, CompositeChip< CliHubColdPolicy, CliHubTtlParseRequest, CliHubTtlParseOutput, >,
+    chain "cli_hub.ttl_parse", "cli_hub_ttl_parse_facts", "cli_hub_ttl_parse_plan",
+    stages [
+        ("classify_cli_hub_ttl_token", "cli_hub_ttl_parse_facts", "classified_cli_hub_ttl_facts", classify_ttl_parse),
+        ("l0.table_decide", "classified_cli_hub_ttl_facts", "cli_hub_ttl_parse_plan", decide_ttl_parse),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -373,30 +340,13 @@ fn decide_backend_admission(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_hub_backend_admission_chips,
-    CompositeChip< CliHubColdPolicy, CliHubBackendAdmissionRequest, CliHubBackendAdmissionOutput, >,
-    StaticChain::bind_chips(
-        "cli_hub.backend_admission",
-        "cli_hub_backend_admission_facts",
-        "cli_hub_backend_admission_plan",
-        [
-            Chip::new(
-                "classify_cli_hub_backend_facts",
-                "cli_hub_backend_admission_facts",
-                "classified_cli_hub_backend_facts",
-                Effect::Pure,
-                classify_backend_admission,
-            ),
-            Chip::new(
-                "l0.table_decide",
-                "classified_cli_hub_backend_facts",
-                "cli_hub_backend_admission_plan",
-                Effect::Pure,
-                decide_backend_admission,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_hub_backend_admission_chips, CompositeChip< CliHubColdPolicy, CliHubBackendAdmissionRequest, CliHubBackendAdmissionOutput, >,
+    chain "cli_hub.backend_admission", "cli_hub_backend_admission_facts", "cli_hub_backend_admission_plan",
+    stages [
+        ("classify_cli_hub_backend_facts", "cli_hub_backend_admission_facts", "classified_cli_hub_backend_facts", classify_backend_admission),
+        ("l0.table_decide", "classified_cli_hub_backend_facts", "cli_hub_backend_admission_plan", decide_backend_admission),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -499,30 +449,13 @@ fn decide_option_value(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_hub_option_classify_chips,
-    CompositeChip< CliHubColdPolicy, CliHubOptionClassifyRequest, CliHubOptionClassifyOutput, >,
-    StaticChain::bind_chips(
-        "cli_hub.option_classify",
-        "cli_hub_option_classify_facts",
-        "cli_hub_option_classify_plan",
-        [
-            Chip::new(
-                "normalize_cli_hub_option_value",
-                "cli_hub_option_classify_facts",
-                "normalized_cli_hub_option_value",
-                Effect::Pure,
-                classify_option_value,
-            ),
-            Chip::new(
-                "l0.table_decide",
-                "normalized_cli_hub_option_value",
-                "cli_hub_option_classify_plan",
-                Effect::Pure,
-                decide_option_value,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_hub_option_classify_chips, CompositeChip< CliHubColdPolicy, CliHubOptionClassifyRequest, CliHubOptionClassifyOutput, >,
+    chain "cli_hub.option_classify", "cli_hub_option_classify_facts", "cli_hub_option_classify_plan",
+    stages [
+        ("normalize_cli_hub_option_value", "cli_hub_option_classify_facts", "normalized_cli_hub_option_value", classify_option_value),
+        ("l0.table_decide", "normalized_cli_hub_option_value", "cli_hub_option_classify_plan", decide_option_value),
+    ],
 );
 
 #[cfg(test)]

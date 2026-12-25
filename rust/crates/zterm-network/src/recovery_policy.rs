@@ -7,6 +7,7 @@
 //! the TS platform shell; timeout floor, endpoint filtering and winner/fallback
 //! classification evaluate through `pipeline_runtime::operators` chips.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -359,30 +360,13 @@ fn chip_decide_prepare_preflight(
     })
 }
 
-zterm_chips_typed!(
-    pub recovery_prepare_preflight_chips,
-    CompositeChip<RecoveryColdPolicy, RecoveryPreparePreflightRequest, RecoveryPreparePreflightOutcome>,
-    StaticChain::bind_chips(
-        "recovery.prepare_preflight",
-        "recovery_prepare_preflight_request",
-        "recovery_prepare_preflight_outcome",
-        [
-            Chip::new(
-                "classify_prepare_preflight",
-                "recovery_prepare_preflight_request",
-                "prepare_preflight_facts",
-                Effect::Pure,
-                chip_classify_prepare_preflight,
-            ),
-            Chip::new(
-                "decide_prepare_preflight",
-                "prepare_preflight_facts",
-                "recovery_prepare_preflight_outcome",
-                Effect::Pure,
-                chip_decide_prepare_preflight,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub recovery_prepare_preflight_chips, CompositeChip<RecoveryColdPolicy, RecoveryPreparePreflightRequest, RecoveryPreparePreflightOutcome>,
+    chain "recovery.prepare_preflight", "recovery_prepare_preflight_request", "recovery_prepare_preflight_outcome",
+    stages [
+        ("classify_prepare_preflight", "recovery_prepare_preflight_request", "prepare_preflight_facts", chip_classify_prepare_preflight),
+        ("decide_prepare_preflight", "prepare_preflight_facts", "recovery_prepare_preflight_outcome", chip_decide_prepare_preflight),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -414,30 +398,13 @@ fn chip_decide_filter_endpoints(
     })
 }
 
-zterm_chips_typed!(
-    pub recovery_filter_endpoints_chips,
-    CompositeChip<RecoveryColdPolicy, RecoveryFilterEndpointsRequest, RecoveryFilterEndpointsOutcome>,
-    StaticChain::bind_chips(
-        "recovery.filter_endpoints",
-        "recovery_filter_endpoints_request",
-        "recovery_filter_endpoints_outcome",
-        [
-            Chip::new(
-                "classify_filter_endpoints",
-                "recovery_filter_endpoints_request",
-                "filter_endpoints_facts",
-                Effect::Pure,
-                chip_classify_filter_endpoints,
-            ),
-            Chip::new(
-                "decide_filter_endpoints",
-                "filter_endpoints_facts",
-                "recovery_filter_endpoints_outcome",
-                Effect::Pure,
-                chip_decide_filter_endpoints,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub recovery_filter_endpoints_chips, CompositeChip<RecoveryColdPolicy, RecoveryFilterEndpointsRequest, RecoveryFilterEndpointsOutcome>,
+    chain "recovery.filter_endpoints", "recovery_filter_endpoints_request", "recovery_filter_endpoints_outcome",
+    stages [
+        ("classify_filter_endpoints", "recovery_filter_endpoints_request", "filter_endpoints_facts", chip_classify_filter_endpoints),
+        ("decide_filter_endpoints", "filter_endpoints_facts", "recovery_filter_endpoints_outcome", chip_decide_filter_endpoints),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -461,30 +428,13 @@ fn chip_decide_resolve_outcome(
     Ok(resolve_outcome_value(cold, facts.0))
 }
 
-zterm_chips_typed!(
-    pub recovery_resolve_outcome_chips,
-    CompositeChip<RecoveryColdPolicy, RecoveryResolveOutcomeRequest, RecoveryOutcome>,
-    StaticChain::bind_chips(
-        "recovery.resolve_outcome",
-        "recovery_resolve_outcome_request",
-        "recovery_resolve_outcome",
-        [
-            Chip::new(
-                "classify_resolve_outcome",
-                "recovery_resolve_outcome_request",
-                "resolve_outcome_facts",
-                Effect::Pure,
-                chip_classify_resolve_outcome,
-            ),
-            Chip::new(
-                "decide_resolve_outcome",
-                "resolve_outcome_facts",
-                "recovery_resolve_outcome",
-                Effect::Pure,
-                chip_decide_resolve_outcome,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub recovery_resolve_outcome_chips, CompositeChip<RecoveryColdPolicy, RecoveryResolveOutcomeRequest, RecoveryOutcome>,
+    chain "recovery.resolve_outcome", "recovery_resolve_outcome_request", "recovery_resolve_outcome",
+    stages [
+        ("classify_resolve_outcome", "recovery_resolve_outcome_request", "resolve_outcome_facts", chip_classify_resolve_outcome),
+        ("decide_resolve_outcome", "resolve_outcome_facts", "recovery_resolve_outcome", chip_decide_resolve_outcome),
+    ],
 );
 
 // ---------------------------------------------------------------------------

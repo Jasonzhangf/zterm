@@ -6,6 +6,7 @@
 //! Route-health cache lookups, timers, candidate object identity and
 //! transport orchestration stay in the TS shell.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use crate::network_diagnostics::{default_measured_route_policy, score_measured_route, MeasuredRouteCandidateInput};
 use crate::traversal_config::DEFAULT_TRAVERSAL_PATH_PRIORITY;
@@ -341,30 +342,13 @@ fn chip_decide_route_selection(
     Ok(select_outcome(cold, &facts.0))
 }
 
-zterm_chips_typed!(
-    pub route_selector_select_route_chips,
-    CompositeChip<RouteSelectorColdPolicy, RouteSelectorRequest, RouteSelectorOutcome>,
-    StaticChain::bind_chips(
-        "route_selector.select_route",
-        "route_selector_request",
-        "route_selector_outcome",
-        [
-            Chip::new(
-                "classify_route_candidates",
-                "route_selector_request",
-                "route_selector_facts",
-                Effect::Pure,
-                chip_classify_route_candidates,
-            ),
-            Chip::new(
-                "decide_route_selection",
-                "route_selector_facts",
-                "route_selector_outcome",
-                Effect::Pure,
-                chip_decide_route_selection,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub route_selector_select_route_chips, CompositeChip<RouteSelectorColdPolicy, RouteSelectorRequest, RouteSelectorOutcome>,
+    chain "route_selector.select_route", "route_selector_request", "route_selector_outcome",
+    stages [
+        ("classify_route_candidates", "route_selector_request", "route_selector_facts", chip_classify_route_candidates),
+        ("decide_route_selection", "route_selector_facts", "route_selector_outcome", chip_decide_route_selection),
+    ],
 );
 
 #[cfg(test)]

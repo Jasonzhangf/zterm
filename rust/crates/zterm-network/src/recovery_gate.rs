@@ -6,6 +6,7 @@
 //! Guarded transition specs, retry backoff rows and command rows are cold data;
 //! this module performs only deterministic state reduction and table lookup.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -201,30 +202,13 @@ fn chip_reconnect_plan(
     })
 }
 
-zterm_chips_typed!(
-    pub recovery_reconnect_gate_chips,
-    CompositeChip< RecoveryGateColdPolicy, ReconnectGateRequest, ReconnectGateOutcome, >,
-    StaticChain::bind_chips(
-        "shared.reconnect_gate",
-        "reconnect_gate_request",
-        "reconnect_gate_plan",
-        [
-            Chip::new(
-                "l0.fsm_guard_transition",
-                "reconnect_gate_request",
-                "reconnect_gate_evaluation",
-                Effect::Pure,
-                chip_reconnect_evaluate,
-            ),
-            Chip::new(
-                "l0.retry_backoff_fold",
-                "reconnect_gate_evaluation",
-                "reconnect_gate_plan",
-                Effect::Pure,
-                chip_reconnect_plan,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub recovery_reconnect_gate_chips, CompositeChip< RecoveryGateColdPolicy, ReconnectGateRequest, ReconnectGateOutcome, >,
+    chain "shared.reconnect_gate", "reconnect_gate_request", "reconnect_gate_plan",
+    stages [
+        ("l0.fsm_guard_transition", "reconnect_gate_request", "reconnect_gate_evaluation", chip_reconnect_evaluate),
+        ("l0.retry_backoff_fold", "reconnect_gate_evaluation", "reconnect_gate_plan", chip_reconnect_plan),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -333,37 +317,14 @@ fn chip_keyframe_command(
     })
 }
 
-zterm_chips_typed!(
-    pub recovery_keyframe_chips,
-    CompositeChip< RecoveryGateColdPolicy, KeyframeRecoveryRequest, KeyframeRecoveryOutcome, >,
-    StaticChain::bind_chips(
-        "shared.keyframe_recovery",
-        "keyframe_recovery_request",
-        "keyframe_recovery_plan",
-        [
-            Chip::new(
-                "l0.fsm_guard_transition",
-                "keyframe_recovery_request",
-                "keyframe_recovery_evaluation",
-                Effect::Pure,
-                chip_keyframe_evaluate,
-            ),
-            Chip::new(
-                "l0.retry_backoff_fold",
-                "keyframe_recovery_evaluation",
-                "keyframe_recovery_folded",
-                Effect::Pure,
-                chip_keyframe_fold,
-            ),
-            Chip::new(
-                "l0.table_decide",
-                "keyframe_recovery_folded",
-                "keyframe_recovery_plan",
-                Effect::Pure,
-                chip_keyframe_command,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub recovery_keyframe_chips, CompositeChip< RecoveryGateColdPolicy, KeyframeRecoveryRequest, KeyframeRecoveryOutcome, >,
+    chain "shared.keyframe_recovery", "keyframe_recovery_request", "keyframe_recovery_plan",
+    stages [
+        ("l0.fsm_guard_transition", "keyframe_recovery_request", "keyframe_recovery_evaluation", chip_keyframe_evaluate),
+        ("l0.retry_backoff_fold", "keyframe_recovery_evaluation", "keyframe_recovery_folded", chip_keyframe_fold),
+        ("l0.table_decide", "keyframe_recovery_folded", "keyframe_recovery_plan", chip_keyframe_command),
+    ],
 );
 
 #[cfg(test)]

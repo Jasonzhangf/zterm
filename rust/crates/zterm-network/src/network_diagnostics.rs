@@ -7,6 +7,7 @@
 //! stay in the TS shell; status rollups, DNS target mode, topology kind and
 //! report upload route are decided by these circuits.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -178,30 +179,13 @@ fn chip_decide_layer_status(
     })
 }
 
-zterm_chips_typed!(
-    pub network_diagnostics_layer_status_rollup_chips,
-    CompositeChip< NetworkDiagnosticsColdPolicy, LayerRollupRequest, LayerRollupOutcome, >,
-    StaticChain::bind_chips(
-        "diagnostics.layer_status_rollup",
-        "diagnostics_layer_status_rollup_request",
-        "diagnostics_layer_status_rollup_outcome",
-        [
-            Chip::new(
-                "aggregate_layer_check_counts",
-                "diagnostics_layer_status_rollup_request",
-                "aggregated_layer_facts",
-                Effect::Pure,
-                chip_aggregate_layer_counts,
-            ),
-            Chip::new(
-                "decide_layer_rollup_status",
-                "aggregated_layer_facts",
-                "diagnostics_layer_status_rollup_outcome",
-                Effect::Pure,
-                chip_decide_layer_status,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub network_diagnostics_layer_status_rollup_chips, CompositeChip< NetworkDiagnosticsColdPolicy, LayerRollupRequest, LayerRollupOutcome, >,
+    chain "diagnostics.layer_status_rollup", "diagnostics_layer_status_rollup_request", "diagnostics_layer_status_rollup_outcome",
+    stages [
+        ("aggregate_layer_check_counts", "diagnostics_layer_status_rollup_request", "aggregated_layer_facts", chip_aggregate_layer_counts),
+        ("decide_layer_rollup_status", "aggregated_layer_facts", "diagnostics_layer_status_rollup_outcome", chip_decide_layer_status),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -295,30 +279,13 @@ bool_table_decide!(
     |facts, row| Ok(DnsTargetOutcome { mode: row.mode.clone(), host: facts.host })
 );
 
-zterm_chips_typed!(
-    pub network_diagnostics_dns_target_classify_chips,
-    CompositeChip< NetworkDiagnosticsColdPolicy, DnsTargetRequest, DnsTargetOutcome, >,
-    StaticChain::bind_chips(
-        "diagnostics.dns_target_classify",
-        "diagnostics_dns_target_classify_request",
-        "diagnostics_dns_target_classify_outcome",
-        [
-            Chip::new(
-                "parse_dns_target_host_and_ip_literal",
-                "diagnostics_dns_target_classify_request",
-                "parsed_dns_target_facts",
-                Effect::Pure,
-                chip_parse_dns_target_facts,
-            ),
-            Chip::new(
-                "decide_dns_target_probe_mode",
-                "parsed_dns_target_facts",
-                "diagnostics_dns_target_classify_outcome",
-                Effect::Pure,
-                chip_decide_dns_target_mode,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub network_diagnostics_dns_target_classify_chips, CompositeChip< NetworkDiagnosticsColdPolicy, DnsTargetRequest, DnsTargetOutcome, >,
+    chain "diagnostics.dns_target_classify", "diagnostics_dns_target_classify_request", "diagnostics_dns_target_classify_outcome",
+    stages [
+        ("parse_dns_target_host_and_ip_literal", "diagnostics_dns_target_classify_request", "parsed_dns_target_facts", chip_parse_dns_target_facts),
+        ("decide_dns_target_probe_mode", "parsed_dns_target_facts", "diagnostics_dns_target_classify_outcome", chip_decide_dns_target_mode),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -433,30 +400,13 @@ bool_table_decide!(
     |facts, row| Ok(TopologySummaryOutcome { kind: row.kind.clone(), fastest_probe_index: facts.fastest_probe_index })
 );
 
-zterm_chips_typed!(
-    pub network_diagnostics_topology_summary_chips,
-    CompositeChip< NetworkDiagnosticsColdPolicy, TopologySummaryRequest, TopologySummaryOutcome, >,
-    StaticChain::bind_chips(
-        "diagnostics.topology_summary",
-        "diagnostics_topology_summary_request",
-        "diagnostics_topology_summary_outcome",
-        [
-            Chip::new(
-                "derive_topology_reachability_predicates",
-                "diagnostics_topology_summary_request",
-                "topology_reachability_predicates",
-                Effect::Pure,
-                chip_derive_topology_predicates,
-            ),
-            Chip::new(
-                "decide_and_format_topology_relationship",
-                "topology_reachability_predicates",
-                "diagnostics_topology_summary_outcome",
-                Effect::Pure,
-                chip_decide_topology_kind,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub network_diagnostics_topology_summary_chips, CompositeChip< NetworkDiagnosticsColdPolicy, TopologySummaryRequest, TopologySummaryOutcome, >,
+    chain "diagnostics.topology_summary", "diagnostics_topology_summary_request", "diagnostics_topology_summary_outcome",
+    stages [
+        ("derive_topology_reachability_predicates", "diagnostics_topology_summary_request", "topology_reachability_predicates", chip_derive_topology_predicates),
+        ("decide_and_format_topology_relationship", "topology_reachability_predicates", "diagnostics_topology_summary_outcome", chip_decide_topology_kind),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -556,30 +506,13 @@ bool_table_decide!(
     |facts, row| Ok(ReportUploadOutcome { strategy: row.strategy.clone() })
 );
 
-zterm_chips_typed!(
-    pub network_diagnostics_report_upload_route_chips,
-    CompositeChip< NetworkDiagnosticsColdPolicy, ReportUploadRequest, ReportUploadOutcome, >,
-    StaticChain::bind_chips(
-        "diagnostics.report_upload_route",
-        "diagnostics_report_upload_route_request",
-        "diagnostics_report_upload_route_outcome",
-        [
-            Chip::new(
-                "inspect_upload_endpoints_and_layer2_reachability",
-                "diagnostics_report_upload_route_request",
-                "normalized_upload_route_facts",
-                Effect::Pure,
-                chip_inspect_upload_endpoints,
-            ),
-            Chip::new(
-                "decide_diagnostics_report_upload_strategy",
-                "normalized_upload_route_facts",
-                "diagnostics_report_upload_route_outcome",
-                Effect::Pure,
-                chip_decide_report_upload_strategy,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub network_diagnostics_report_upload_route_chips, CompositeChip< NetworkDiagnosticsColdPolicy, ReportUploadRequest, ReportUploadOutcome, >,
+    chain "diagnostics.report_upload_route", "diagnostics_report_upload_route_request", "diagnostics_report_upload_route_outcome",
+    stages [
+        ("inspect_upload_endpoints_and_layer2_reachability", "diagnostics_report_upload_route_request", "normalized_upload_route_facts", chip_inspect_upload_endpoints),
+        ("decide_diagnostics_report_upload_strategy", "normalized_upload_route_facts", "diagnostics_report_upload_route_outcome", chip_decide_report_upload_strategy),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -857,30 +790,13 @@ fn chip_decide_packet_size_matrix_verdict(
     .map_err(str::to_string)
 }
 
-zterm_chips_typed!(
-    pub network_diagnostics_packet_size_matrix_verdict_chips,
-    CompositeChip< NetworkDiagnosticsColdPolicy, PacketSizeMatrixVerdictRequest, PacketSizeMatrixVerdictOutcome, >,
-    StaticChain::bind_chips(
-        "diagnostics.packet_size_matrix_verdict",
-        "diagnostics_packet_size_matrix_verdict_request",
-        "diagnostics_packet_size_matrix_verdict_outcome",
-        [
-            Chip::new(
-                "classify_packet_size_matrix_facts",
-                "diagnostics_packet_size_matrix_verdict_request",
-                "classified_packet_size_matrix_facts",
-                Effect::Pure,
-                chip_classify_packet_size_matrix,
-            ),
-            Chip::new(
-                "decide_packet_size_matrix_verdict",
-                "classified_packet_size_matrix_facts",
-                "diagnostics_packet_size_matrix_verdict_outcome",
-                Effect::Pure,
-                chip_decide_packet_size_matrix_verdict,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub network_diagnostics_packet_size_matrix_verdict_chips, CompositeChip< NetworkDiagnosticsColdPolicy, PacketSizeMatrixVerdictRequest, PacketSizeMatrixVerdictOutcome, >,
+    chain "diagnostics.packet_size_matrix_verdict", "diagnostics_packet_size_matrix_verdict_request", "diagnostics_packet_size_matrix_verdict_outcome",
+    stages [
+        ("classify_packet_size_matrix_facts", "diagnostics_packet_size_matrix_verdict_request", "classified_packet_size_matrix_facts", chip_classify_packet_size_matrix),
+        ("decide_packet_size_matrix_verdict", "classified_packet_size_matrix_facts", "diagnostics_packet_size_matrix_verdict_outcome", chip_decide_packet_size_matrix_verdict),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -1086,30 +1002,13 @@ fn chip_decide_nat_hole_punch_diagnosis(
     .map_err(str::to_string)
 }
 
-zterm_chips_typed!(
-    pub network_diagnostics_nat_hole_punch_chips,
-    CompositeChip< NetworkDiagnosticsColdPolicy, NatHolePunchDiagnosisRequest, NatHolePunchDiagnosisOutcome, >,
-    StaticChain::bind_chips(
-        "diagnostics.nat_hole_punch_diagnosis",
-        "diagnostics_nat_hole_punch_request",
-        "diagnostics_nat_hole_punch_outcome",
-        [
-            Chip::new(
-                "prepare_nat_hole_punch_facts",
-                "diagnostics_nat_hole_punch_request",
-                "prepared_nat_hole_punch_facts",
-                Effect::Pure,
-                chip_prepare_nat_hole_punch_facts,
-            ),
-            Chip::new(
-                "decide_nat_hole_punch_diagnosis",
-                "prepared_nat_hole_punch_facts",
-                "diagnostics_nat_hole_punch_outcome",
-                Effect::Pure,
-                chip_decide_nat_hole_punch_diagnosis,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub network_diagnostics_nat_hole_punch_chips, CompositeChip< NetworkDiagnosticsColdPolicy, NatHolePunchDiagnosisRequest, NatHolePunchDiagnosisOutcome, >,
+    chain "diagnostics.nat_hole_punch_diagnosis", "diagnostics_nat_hole_punch_request", "diagnostics_nat_hole_punch_outcome",
+    stages [
+        ("prepare_nat_hole_punch_facts", "diagnostics_nat_hole_punch_request", "prepared_nat_hole_punch_facts", chip_prepare_nat_hole_punch_facts),
+        ("decide_nat_hole_punch_diagnosis", "prepared_nat_hole_punch_facts", "diagnostics_nat_hole_punch_outcome", chip_decide_nat_hole_punch_diagnosis),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -1266,30 +1165,13 @@ fn chip_rank_measured_routes(
     })
 }
 
-zterm_chips_typed!(
-    pub network_diagnostics_measured_route_rank_chips,
-    CompositeChip< NetworkDiagnosticsColdPolicy, MeasuredRouteRankRequest, MeasuredRouteRankOutcome, >,
-    StaticChain::bind_chips(
-        "diagnostics.measured_route_rank",
-        "diagnostics_measured_route_rank_request",
-        "diagnostics_measured_route_rank_outcome",
-        [
-            Chip::new(
-                "score_measured_routes",
-                "diagnostics_measured_route_rank_request",
-                "scored_measured_routes",
-                Effect::Pure,
-                chip_score_measured_routes,
-            ),
-            Chip::new(
-                "rank_measured_routes",
-                "scored_measured_routes",
-                "diagnostics_measured_route_rank_outcome",
-                Effect::Pure,
-                chip_rank_measured_routes,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub network_diagnostics_measured_route_rank_chips, CompositeChip< NetworkDiagnosticsColdPolicy, MeasuredRouteRankRequest, MeasuredRouteRankOutcome, >,
+    chain "diagnostics.measured_route_rank", "diagnostics_measured_route_rank_request", "diagnostics_measured_route_rank_outcome",
+    stages [
+        ("score_measured_routes", "diagnostics_measured_route_rank_request", "scored_measured_routes", chip_score_measured_routes),
+        ("rank_measured_routes", "scored_measured_routes", "diagnostics_measured_route_rank_outcome", chip_rank_measured_routes),
+    ],
 );
 
 #[cfg(test)]

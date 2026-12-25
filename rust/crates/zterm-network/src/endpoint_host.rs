@@ -5,6 +5,7 @@
 //! Migrated from `packages/shared/src/connection/traversal/endpoint-host.ts`.
 //! Zero IO: platform WebSocket/fetch and route construction stay in shells.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -193,30 +194,13 @@ fn chip_decide_parse(
     })
 }
 
-zterm_chips_typed!(
-    pub endpoint_host_parse_chips,
-    CompositeChip<EndpointHostColdPolicy, EndpointHostParseRequest, EndpointHostParseOutcome>,
-    StaticChain::bind_chips(
-        "endpoint_host.parse",
-        "endpoint_host_parse_request",
-        "endpoint_host_parse_outcome",
-        [
-            Chip::new(
-                "classify_parse",
-                "endpoint_host_parse_request",
-                "parse_facts",
-                Effect::Pure,
-                chip_classify_parse,
-            ),
-            Chip::new(
-                "decide_parse",
-                "parse_facts",
-                "endpoint_host_parse_outcome",
-                Effect::Pure,
-                chip_decide_parse,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub endpoint_host_parse_chips, CompositeChip<EndpointHostColdPolicy, EndpointHostParseRequest, EndpointHostParseOutcome>,
+    chain "endpoint_host.parse", "endpoint_host_parse_request", "endpoint_host_parse_outcome",
+    stages [
+        ("classify_parse", "endpoint_host_parse_request", "parse_facts", chip_classify_parse),
+        ("decide_parse", "parse_facts", "endpoint_host_parse_outcome", chip_decide_parse),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -246,30 +230,13 @@ fn chip_decide_private_lan(
     })
 }
 
-zterm_chips_typed!(
-    pub endpoint_host_private_lan_chips,
-    CompositeChip<EndpointHostColdPolicy, EndpointHostPrivateLanRequest, EndpointHostPrivateLanOutcome>,
-    StaticChain::bind_chips(
-        "endpoint_host.private_lan",
-        "endpoint_host_private_lan_request",
-        "endpoint_host_private_lan_outcome",
-        [
-            Chip::new(
-                "classify_private_lan",
-                "endpoint_host_private_lan_request",
-                "host_facts",
-                Effect::Pure,
-                chip_classify_private_lan,
-            ),
-            Chip::new(
-                "decide_private_lan",
-                "host_facts",
-                "endpoint_host_private_lan_outcome",
-                Effect::Pure,
-                chip_decide_private_lan,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub endpoint_host_private_lan_chips, CompositeChip<EndpointHostColdPolicy, EndpointHostPrivateLanRequest, EndpointHostPrivateLanOutcome>,
+    chain "endpoint_host.private_lan", "endpoint_host_private_lan_request", "endpoint_host_private_lan_outcome",
+    stages [
+        ("classify_private_lan", "endpoint_host_private_lan_request", "host_facts", chip_classify_private_lan),
+        ("decide_private_lan", "host_facts", "endpoint_host_private_lan_outcome", chip_decide_private_lan),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -294,30 +261,13 @@ fn chip_decide_loopback(
     })
 }
 
-zterm_chips_typed!(
-    pub endpoint_host_loopback_chips,
-    CompositeChip<EndpointHostColdPolicy, EndpointHostLoopbackRequest, EndpointHostLoopbackOutcome>,
-    StaticChain::bind_chips(
-        "endpoint_host.loopback",
-        "endpoint_host_loopback_request",
-        "endpoint_host_loopback_outcome",
-        [
-            Chip::new(
-                "classify_loopback",
-                "endpoint_host_loopback_request",
-                "loopback_host_facts",
-                Effect::Pure,
-                chip_classify_loopback,
-            ),
-            Chip::new(
-                "decide_loopback",
-                "loopback_host_facts",
-                "endpoint_host_loopback_outcome",
-                Effect::Pure,
-                chip_decide_loopback,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub endpoint_host_loopback_chips, CompositeChip<EndpointHostColdPolicy, EndpointHostLoopbackRequest, EndpointHostLoopbackOutcome>,
+    chain "endpoint_host.loopback", "endpoint_host_loopback_request", "endpoint_host_loopback_outcome",
+    stages [
+        ("classify_loopback", "endpoint_host_loopback_request", "loopback_host_facts", chip_classify_loopback),
+        ("decide_loopback", "loopback_host_facts", "endpoint_host_loopback_outcome", chip_decide_loopback),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -357,30 +307,13 @@ fn chip_decide_split_port(
     Ok(EndpointHostSplitPortOutcome { valid, host, port })
 }
 
-zterm_chips_typed!(
-    pub endpoint_host_split_port_chips,
-    CompositeChip<EndpointHostColdPolicy, EndpointHostSplitPortRequest, EndpointHostSplitPortOutcome>,
-    StaticChain::bind_chips(
-        "endpoint_host.split_port",
-        "endpoint_host_split_port_request",
-        "endpoint_host_split_port_outcome",
-        [
-            Chip::new(
-                "classify_split_port",
-                "endpoint_host_split_port_request",
-                "split_port_facts",
-                Effect::Pure,
-                chip_classify_split_port,
-            ),
-            Chip::new(
-                "decide_split_port",
-                "split_port_facts",
-                "endpoint_host_split_port_outcome",
-                Effect::Pure,
-                chip_decide_split_port,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub endpoint_host_split_port_chips, CompositeChip<EndpointHostColdPolicy, EndpointHostSplitPortRequest, EndpointHostSplitPortOutcome>,
+    chain "endpoint_host.split_port", "endpoint_host_split_port_request", "endpoint_host_split_port_outcome",
+    stages [
+        ("classify_split_port", "endpoint_host_split_port_request", "split_port_facts", chip_classify_split_port),
+        ("decide_split_port", "split_port_facts", "endpoint_host_split_port_outcome", chip_decide_split_port),
+    ],
 );
 
 // ---------------------------------------------------------------------------

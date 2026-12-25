@@ -3,6 +3,7 @@
 //! Table-driven RTP pacer policy circuit (`net.pacer.policy`) and sleep quantum math.
 //! Reads configurable floors/bursts/multipliers/caps/sleep from `active_network_policy().profile.pacer`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::{active_network_policy, PacerPolicyConfig};
 use crate::scenario::{
@@ -146,43 +147,20 @@ fn chip_compute_pacer_bps(
     Ok(PacerPlan { policy, pacer_bps })
 }
 
-zterm_chips_typed!(
-    pub network_pacer_chips,
-    CompositeChip<PacerColdPolicy, PacerHotInput, PacerPlan>,
+zterm_chips_chain!(
+    pub network_pacer_chips, CompositeChip<PacerColdPolicy, PacerHotInput, PacerPlan>,
     pre {
 const { assert!(std::mem::size_of::<PacerHotInput>() <= 128) };
     const { assert!(std::mem::size_of::<PathClassified<PacerHotInput>>() <= 128) };
     const { assert!(std::mem::size_of::<SelectedPacerPolicy>() <= 128) };
     const { assert!(std::mem::size_of::<PacerPlan>() <= 128) };
     },
-    StaticChain::bind_chips(
-        "net.pacer.policy",
-        "pacer_request",
-        "pacer_plan",
-        [
-            Chip::new(
-                "classify_network_path",
-                "pacer_request",
-                "pacer_path",
-                Effect::Pure,
-                chip_classify_network_path,
-            ),
-            Chip::new(
-                "select_pacer_policy",
-                "pacer_path",
-                "pacer_policy",
-                Effect::Pure,
-                chip_select_pacer_policy,
-            ),
-            Chip::new(
-                "compute_pacer_bps",
-                "pacer_policy",
-                "pacer_plan",
-                Effect::Pure,
-                chip_compute_pacer_bps,
-            ),
-        ],
-    )
+    chain "net.pacer.policy", "pacer_request", "pacer_plan",
+    stages [
+        ("classify_network_path", "pacer_request", "pacer_path", chip_classify_network_path),
+        ("select_pacer_policy", "pacer_path", "pacer_policy", chip_select_pacer_policy),
+        ("compute_pacer_bps", "pacer_policy", "pacer_plan", chip_compute_pacer_bps),
+    ],
 );
 
 pub fn inspect_pacer_chips() -> Inspection {

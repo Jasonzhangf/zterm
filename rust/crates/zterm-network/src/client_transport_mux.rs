@@ -8,6 +8,7 @@
 //! enabled-op projection and atomic channel open/close evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use std::collections::BTreeMap;
 
@@ -349,30 +350,13 @@ fn chip_decide_enabled_ops(
     Ok(ClientTransportMuxEnabledOpsOutcome { operations })
 }
 
-zterm_chips_typed!(
-    pub client_transport_mux_enabled_ops_chips,
-    CompositeChip< ClientTransportMuxColdPolicy, ClientTransportMuxEnabledOpsRequest, ClientTransportMuxEnabledOpsOutcome, >,
-    StaticChain::bind_chips(
-        "client_transport_mux.fsm_enabled_ops",
-        "client_transport_mux_enabled_ops_request",
-        "client_transport_mux_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_client_transport_mux_enabled_ops",
-                "client_transport_mux_enabled_ops_request",
-                "client_transport_mux_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_client_transport_mux_enabled_ops",
-                "client_transport_mux_enabled_ops_facts",
-                "client_transport_mux_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub client_transport_mux_enabled_ops_chips, CompositeChip< ClientTransportMuxColdPolicy, ClientTransportMuxEnabledOpsRequest, ClientTransportMuxEnabledOpsOutcome, >,
+    chain "client_transport_mux.fsm_enabled_ops", "client_transport_mux_enabled_ops_request", "client_transport_mux_enabled_ops_outcome",
+    stages [
+        ("prepare_client_transport_mux_enabled_ops", "client_transport_mux_enabled_ops_request", "client_transport_mux_enabled_ops_facts", chip_prepare_enabled_ops),
+        ("decide_client_transport_mux_enabled_ops", "client_transport_mux_enabled_ops_facts", "client_transport_mux_enabled_ops_outcome", chip_decide_enabled_ops),
+    ],
 );
 
 fn chip_prepare_transition(
@@ -611,30 +595,13 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-zterm_chips_typed!(
-    pub client_transport_mux_transition_chips,
-    CompositeChip< ClientTransportMuxColdPolicy, ClientTransportMuxTransitionRequest, ClientTransportMuxTransitionOutcome, >,
-    StaticChain::bind_chips(
-        "client_transport_mux.fsm_transition",
-        "client_transport_mux_transition_request",
-        "client_transport_mux_transition_outcome",
-        [
-            Chip::new(
-                "prepare_client_transport_mux_transition",
-                "client_transport_mux_transition_request",
-                "client_transport_mux_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_client_transport_mux_transition",
-                "client_transport_mux_transition_facts",
-                "client_transport_mux_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub client_transport_mux_transition_chips, CompositeChip< ClientTransportMuxColdPolicy, ClientTransportMuxTransitionRequest, ClientTransportMuxTransitionOutcome, >,
+    chain "client_transport_mux.fsm_transition", "client_transport_mux_transition_request", "client_transport_mux_transition_outcome",
+    stages [
+        ("prepare_client_transport_mux_transition", "client_transport_mux_transition_request", "client_transport_mux_transition_facts", chip_prepare_transition),
+        ("decide_client_transport_mux_transition", "client_transport_mux_transition_facts", "client_transport_mux_transition_outcome", chip_decide_transition),
+    ],
 );
 
 #[cfg(test)]

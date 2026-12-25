@@ -6,6 +6,7 @@
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{lut, mux};
@@ -105,30 +106,13 @@ fn decide_app_cli_error_code(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_app_messaging_cli_error_code_chips,
-    CompositeChip< CliAppMessagingColdPolicy, CliAppCliErrorCodeRequest, String, >,
-    StaticChain::bind_chips(
-        "cli_app_messaging.cli_error_code",
-        "app_cli_error_code_facts",
-        "mapped_app_error_code",
-        [
-            Chip::new(
-                "classify_app_cli_error_code_facts",
-                "app_cli_error_code_facts",
-                "classified_app_cli_error_code_facts",
-                Effect::Pure,
-                classify_app_cli_error_code,
-            ),
-            Chip::new(
-                "decide_mapped_app_error_code",
-                "classified_app_cli_error_code_facts",
-                "mapped_app_error_code",
-                Effect::Pure,
-                decide_app_cli_error_code,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_app_messaging_cli_error_code_chips, CompositeChip< CliAppMessagingColdPolicy, CliAppCliErrorCodeRequest, String, >,
+    chain "cli_app_messaging.cli_error_code", "app_cli_error_code_facts", "mapped_app_error_code",
+    stages [
+        ("classify_app_cli_error_code_facts", "app_cli_error_code_facts", "classified_app_cli_error_code_facts", classify_app_cli_error_code),
+        ("decide_mapped_app_error_code", "classified_app_cli_error_code_facts", "mapped_app_error_code", decide_app_cli_error_code),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -219,30 +203,13 @@ fn decide_app_frame_exit_code(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_app_messaging_frame_exit_code_chips,
-    CompositeChip< CliAppMessagingColdPolicy, CliAppFrameExitCodeRequest, i64, >,
-    StaticChain::bind_chips(
-        "cli_app_messaging.frame_exit_code",
-        "app_frame_exit_code_facts",
-        "app_frame_exit_code",
-        [
-            Chip::new(
-                "classify_app_frame_exit_code_facts",
-                "app_frame_exit_code_facts",
-                "classified_app_frame_exit_code_facts",
-                Effect::Pure,
-                classify_app_frame_exit_code,
-            ),
-            Chip::new(
-                "decide_app_frame_exit_code",
-                "classified_app_frame_exit_code_facts",
-                "app_frame_exit_code",
-                Effect::Pure,
-                decide_app_frame_exit_code,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_app_messaging_frame_exit_code_chips, CompositeChip< CliAppMessagingColdPolicy, CliAppFrameExitCodeRequest, i64, >,
+    chain "cli_app_messaging.frame_exit_code", "app_frame_exit_code_facts", "app_frame_exit_code",
+    stages [
+        ("classify_app_frame_exit_code_facts", "app_frame_exit_code_facts", "classified_app_frame_exit_code_facts", classify_app_frame_exit_code),
+        ("decide_app_frame_exit_code", "classified_app_frame_exit_code_facts", "app_frame_exit_code", decide_app_frame_exit_code),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -347,30 +314,13 @@ fn decide_app_file_start_continuation(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_app_messaging_file_start_continuation_chips,
-    CompositeChip< CliAppMessagingColdPolicy, CliAppFileStartContinuationRequest, CliAppFileStartContinuationOutput, >,
-    StaticChain::bind_chips(
-        "cli_app_messaging.file_start_continuation",
-        "app_file_start_continuation_facts",
-        "app_file_start_continuation_plan",
-        [
-            Chip::new(
-                "classify_app_file_start_continuation_facts",
-                "app_file_start_continuation_facts",
-                "classified_app_file_start_continuation_facts",
-                Effect::Pure,
-                classify_app_file_start_continuation,
-            ),
-            Chip::new(
-                "decide_app_file_start_continuation",
-                "classified_app_file_start_continuation_facts",
-                "app_file_start_continuation_plan",
-                Effect::Pure,
-                decide_app_file_start_continuation,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_app_messaging_file_start_continuation_chips, CompositeChip< CliAppMessagingColdPolicy, CliAppFileStartContinuationRequest, CliAppFileStartContinuationOutput, >,
+    chain "cli_app_messaging.file_start_continuation", "app_file_start_continuation_facts", "app_file_start_continuation_plan",
+    stages [
+        ("classify_app_file_start_continuation_facts", "app_file_start_continuation_facts", "classified_app_file_start_continuation_facts", classify_app_file_start_continuation),
+        ("decide_app_file_start_continuation", "classified_app_file_start_continuation_facts", "app_file_start_continuation_plan", decide_app_file_start_continuation),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -526,30 +476,13 @@ fn decide_app_file_chunk_step(
     )
 }
 
-zterm_chips_typed!(
-    pub cli_app_messaging_file_chunk_step_chips,
-    CompositeChip< CliAppMessagingColdPolicy, CliAppFileChunkStepRequest, CliAppFileChunkStepOutput, >,
-    StaticChain::bind_chips(
-        "cli_app_messaging.file_chunk_step",
-        "app_file_chunk_step_facts",
-        "app_file_chunk_step_plan",
-        [
-            Chip::new(
-                "classify_app_file_chunk_step_facts",
-                "app_file_chunk_step_facts",
-                "classified_app_file_chunk_step_facts",
-                Effect::Pure,
-                classify_app_file_chunk_step,
-            ),
-            Chip::new(
-                "decide_app_file_chunk_step_action",
-                "classified_app_file_chunk_step_facts",
-                "app_file_chunk_step_plan",
-                Effect::Pure,
-                decide_app_file_chunk_step,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub cli_app_messaging_file_chunk_step_chips, CompositeChip< CliAppMessagingColdPolicy, CliAppFileChunkStepRequest, CliAppFileChunkStepOutput, >,
+    chain "cli_app_messaging.file_chunk_step", "app_file_chunk_step_facts", "app_file_chunk_step_plan",
+    stages [
+        ("classify_app_file_chunk_step_facts", "app_file_chunk_step_facts", "classified_app_file_chunk_step_facts", classify_app_file_chunk_step),
+        ("decide_app_file_chunk_step_action", "classified_app_file_chunk_step_facts", "app_file_chunk_step_plan", decide_app_file_chunk_step),
+    ],
 );
 
 #[cfg(test)]
