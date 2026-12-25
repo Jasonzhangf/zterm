@@ -1,8 +1,11 @@
 // @policy-table
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { getFloatingLiveSurface } from '../lib/floating-live-surface-registry';
+import type { RemoteWindowTouchSurfaceGeometry } from '../lib/remote-window-touch-action-types';
 import type { RemoteWindowInputEventPayload } from '../lib/types';
 import type { BusinessFloatingMode } from './WorkspaceFloatingWindowOverlay';
+import { RemoteWindowVirtualControlsOverlay } from '../components/terminal/RemoteWindowVirtualControlsOverlay';
+import type { VirtualMousePosition } from '../components/terminal/remote-window-virtual-mouse';
 import { decideFloatingMirrorRender } from './floating-live-mirror-policy';
 
 export interface FloatingLiveStreamMirrorProps {
@@ -114,6 +117,8 @@ export function FloatingLiveStreamMirror({
 }: FloatingLiveStreamMirrorProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const virtualMousePosRef = useRef<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
+  const [, setVirtualMousePos] = useState<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
   const activePointerIdRef = useRef<number | null>(null);
   const lastReportedAspectRef = useRef<number | null>(null);
   const onMeasuredAspectRef = useRef(onMeasuredAspect);
@@ -227,6 +232,51 @@ export function FloatingLiveStreamMirror({
           };
         })();
   }, [paneKey, renderDecision.runRafBlit]);
+
+  const resolveFloatingSurfaceGeometry = useCallback((): RemoteWindowTouchSurfaceGeometry | null => {
+    const canvas = canvasRef.current;
+    const rect = canvas ? canvas.getBoundingClientRect() : null;
+    const provider = getFloatingLiveSurface(paneKey);
+    const source = readDrawableSource(provider?.getDrawable() ?? null);
+    const srcW = source?.destW ?? (canvas && canvas.width > 0 ? canvas.width : rect?.width ?? 0);
+    const srcH = source?.destH ?? (canvas && canvas.height > 0 ? canvas.height : rect?.height ?? 0);
+    return (!rect || rect.width <= 0 || rect.height <= 0 || srcW <= 0 || srcH <= 0)
+      ? null
+      : (() => {
+          const scale = Math.min(rect.width / srcW, rect.height / srcH);
+          const drawW = srcW * scale;
+          const drawH = srcH * scale;
+          return {
+            surfaceRect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+            contentRect: {
+              left: (rect.width - drawW) / 2,
+              top: (rect.height - drawH) / 2,
+              width: drawW,
+              height: drawH,
+            },
+            sourceRect: { x: 0, y: 0, width: srcW, height: srcH },
+            atlasNormCrop: null,
+          };
+        })();
+  }, [paneKey]);
+
+  const emitFloatingActionInput = useCallback((
+    event: RemoteWindowInputEventPayload['event'],
+    _lane?: 'reliable' | 'continuous',
+  ) => {
+    const sessionCtx = getFloatingLiveSurface(paneKey)?.getSessionContext() ?? null;
+    return (!renderDecision.interactive || !sendInput || !sessionCtx)
+      ? undefined
+      : (() => {
+          sendInput(sessionCtx.sessionId, {
+            streamId: sessionCtx.streamId,
+            targetId: sessionCtx.targetId,
+            event,
+          });
+        })();
+  }, [paneKey, renderDecision.interactive, sendInput]);
+
+  const publishFloatingInputContext = useCallback(() => {}, []);
 
   const sendTextToFloating = (text: string) => {
     const sessionCtx = getFloatingLiveSurface(paneKey)?.getSessionContext() ?? null;
@@ -396,6 +446,15 @@ export function FloatingLiveStreamMirror({
           objectFit: 'contain',
           touchAction: 'none',
         }}
+      />
+      <RemoteWindowVirtualControlsOverlay
+        active={renderDecision.interactive}
+        virtualMousePosRef={virtualMousePosRef}
+        setVirtualMousePos={setVirtualMousePos}
+        resolveSurfaceInputGeometry={resolveFloatingSurfaceGeometry}
+        emitRemoteWindowActionInput={emitFloatingActionInput}
+        publishRemoteWindowInputContext={publishFloatingInputContext}
+        portalContainer={null}
       />
       {renderDecision.interactive && !inputOpen ? (
         <button

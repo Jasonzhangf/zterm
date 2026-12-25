@@ -136,10 +136,28 @@ describe('virtual-controls shared semantic owner', () => {
     expect(
       resolveVirtualControlLayerActive({
         phase: 'targetLocked',
+        mode: 'floating',
+        interactionEnabled: true,
+        hasInputAuthority: true,
+        pipActive: false,
+      }),
+    ).toBe(true);
+    expect(
+      resolveVirtualControlLayerActive({
+        phase: 'targetLocked',
         mode: 'fullscreen',
         interactionEnabled: true,
         hasInputAuthority: true,
         pipActive: true,
+      }),
+    ).toBe(false);
+    expect(
+      resolveVirtualControlLayerActive({
+        phase: 'targetLocked',
+        mode: 'floating',
+        interactionEnabled: false,
+        hasInputAuthority: true,
+        pipActive: false,
       }),
     ).toBe(false);
   });
