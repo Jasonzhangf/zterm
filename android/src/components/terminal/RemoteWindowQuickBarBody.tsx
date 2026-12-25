@@ -75,27 +75,44 @@ const SIX_KEY_CLUSTER_IDS = new Set([
   'rw-preset-arrow-right',
 ]);
 
-const UTILITY_KEY_IDS = new Set([
-  'rw-preset-tab',
-  'rw-preset-space',
-  'rw-preset-enter',
-]);
-
-const GRID_CELL_BTN_STYLE = {
-  minWidth: 0,
-  width: '100%',
-  padding: '0 6px',
-  fontSize: 12,
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-} as const;
-
 const KEYPAD_KEY_BTN_STYLE = {
   minWidth: 0,
   width: '100%',
   padding: 0,
   fontSize: 15,
 } as const;
+
+const MAC_TILE_BTN_STYLE = {
+  minWidth: 40,
+  height: 34,
+  minHeight: 34,
+  padding: '0 10px',
+  borderRadius: 8,
+  fontSize: 13,
+  fontWeight: 600,
+  whiteSpace: 'nowrap' as const,
+  flexShrink: 0,
+  width: 'auto',
+} as const;
+
+const MAC_CATEGORY_LABEL_STYLE = {
+  fontSize: 11,
+  fontWeight: 700,
+  color: 'var(--zterm-panel-muted)',
+  letterSpacing: '0.03em',
+} as const;
+
+const MAC_NAV_KEY_ORDER = new Map<string, number>([
+  ['rw-preset-esc', 0],
+  ['rw-preset-tab', 1],
+  ['rw-preset-enter', 2],
+  ['rw-preset-space', 3],
+  ['rw-preset-arrow-up', 4],
+  ['rw-preset-arrow-down', 5],
+  ['rw-preset-arrow-left', 6],
+  ['rw-preset-arrow-right', 7],
+  ['rw-preset-bksp', 8],
+]);
 
 const REMOTE_WINDOW_BUTTON_STYLE = {
   minWidth: 'var(--rw-key-min, 44px)',
@@ -168,11 +185,6 @@ const isComboShortcut = useCallback((action: RemoteWindowShortcutAction) => (
   ), []);
 const singleShortcutItems = useMemo(() => shortcutItems.filter((a) => !isComboShortcut(a)), [isComboShortcut, shortcutItems]);
 const comboShortcutItems = useMemo(() => shortcutItems.filter((a) => isComboShortcut(a)), [isComboShortcut, shortcutItems]);
-const streamUtilityKeys = useMemo(() => {
-    const map = new Map<string, RemoteWindowShortcutAction>();
-    for (const action of singleShortcutItems) if ((UTILITY_KEY_IDS.has(action.id))) map.set(action.id, action);
-    return map;
-  }, [singleShortcutItems]);
 const streamSixKeys = useMemo(() => {
     const map = new Map<string, RemoteWindowShortcutAction>();
     for (const action of singleShortcutItems) if ((SIX_KEY_CLUSTER_IDS.has(action.id))) map.set(action.id, action);
@@ -182,11 +194,17 @@ const nonClusterSingleShortcutItems = useMemo(
     () => singleShortcutItems.filter((a) => !SIX_KEY_CLUSTER_IDS.has(a.id)),
     [singleShortcutItems],
   );
-const extraBuiltInKeyItems = useMemo(
-    () => singleShortcutItems.filter((a) => Boolean(a.builtIn && a.keyInput && !SIX_KEY_CLUSTER_IDS.has(a.id) && !UTILITY_KEY_IDS.has(a.id))),
-    [singleShortcutItems],
-  );
 const hasSixKeyCluster = Array.from(ARROW_KEY_IDS).some((id) => streamSixKeys.has(id));
+const navTileShortcutItems = useMemo(() => (
+    singleShortcutItems
+      .filter((a) => Boolean(a.keyInput))
+      .slice()
+      .sort((a, b) => (MAC_NAV_KEY_ORDER.get(a.id) ?? 100) - (MAC_NAV_KEY_ORDER.get(b.id) ?? 100))
+  ), [singleShortcutItems]);
+const customPhraseShortcutItems = useMemo(
+    () => shortcutItems.filter((a) => !a.builtIn && Boolean(a.sequence)),
+    [shortcutItems],
+  );
 const streamTopComboItems = useMemo(() => {
 const sidebarIdx = comboShortcutItems.findIndex((a) => a.id === 'rw-preset-sidebar-toggle' || a.label.includes('边栏'));
 if ((sidebarIdx <= 0)) return comboShortcutItems;
@@ -224,10 +242,15 @@ const fireShortcutAction = useCallback((action: RemoteWindowShortcutAction) => {
     else if ((action.sequence)) onSendSequence?.(action.sequence);
     onShortcutUse?.(action.id);
   }, [onSendRemoteKeyboardInput, onSendSequence, onShortcutUse]);
-const renderShortcutBtn = (action: RemoteWindowShortcutAction, extraStyle?: Record<string, string | number>) => {
+const renderShortcutBtn = (
+    action: RemoteWindowShortcutAction,
+    extraStyle?: Record<string, string | number>,
+    preferTextLabel = false,
+  ) => {
     const isRepeating = repeatingId === action.id;
     const symbolSpec = KEY_SYMBOL_DISPLAY_TABLE[action.id];
     const displayLabel = symbolSpec?.display ?? action.label;
+    const textLabel = symbolSpec?.display ?? symbolSpec?.shortLabel ?? action.label;
     const ariaLabel = symbolSpec?.ariaLabel ?? (action.label === '远端⌘C' ? '远端复制' : action.label === '远端⌘V' ? '远端粘贴' : action.label);
     return (
       <AmbientButton variant="quickbar"
@@ -287,40 +310,15 @@ return undefined;
         }}
       >
         {isRepeating ? <RemoteWindowIcon name="kbd-repeat" size={13} /> : null}
-        {symbolSpec?.iconName ? (
+        {!preferTextLabel && symbolSpec?.iconName ? (
           <>
             <RemoteWindowIcon name={symbolSpec.iconName} size={symbolSpec.shortLabel ? 15 : 16} />
             {symbolSpec.shortLabel ? <span style={{ fontSize: 11, fontWeight: 700, lineHeight: 1 }}>{symbolSpec.shortLabel}</span> : null}
           </>
-        ) : displayLabel}
+        ) : (preferTextLabel ? textLabel : displayLabel)}
       </AmbientButton>
     );
   };
-const renderUtilityKeypad = () => {
-const tab = streamUtilityKeys.get('rw-preset-tab');
-const space = streamUtilityKeys.get('rw-preset-space');
-const enter = streamUtilityKeys.get('rw-preset-enter');
-return (!tab && !space && !enter) ? (null) : ((
-      <div
-        data-testid="remote-window-utility-keypad"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-          gridTemplateRows: 'repeat(2, var(--rw-key-height, 36px))',
-          gap: 5,
-          padding: 4,
-          borderRadius: 12,
-          border: 'none',
-          background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)',
-          boxSizing: 'border-box',
-        }}
-      >
-        {tab ? renderShortcutBtn(tab, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '1 / 2', gridRow: '1 / 2' }) : null}
-        {space ? renderShortcutBtn(space, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '2 / 3', gridRow: '1 / 2' }) : null}
-        {enter ? renderShortcutBtn(enter, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '1 / 3', gridRow: '2 / 3' }) : null}
-      </div>
-    ));
-};
 const renderSixKeyCluster = () => {
 if ((!hasSixKeyCluster)) return null;
 const esc = streamSixKeys.get('rw-preset-esc');
@@ -561,94 +559,92 @@ return (collapsed) ? ((
       ) : null}
       {shortcutsOnly ? (
         <>
-          <div data-testid="remote-window-quickbar-row-1" style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, width: '100%' }}>
-            <div data-testid="remote-window-quickbar-scroll-row-1" style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0, width: '100%' }}>
-              <div
-                data-testid="remote-window-quickbar-transfer-grid"
+          <div data-testid="remote-window-quickbar-row-1" style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0, width: '100%' }}>
+            <div
+              data-testid="remote-window-quickbar-transfer-grid"
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 6,
+                width: '100%',
+                paddingBottom: 8,
+                borderBottom: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)',
+              }}
+            >
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-phone-paste" aria-label="手机贴入"
+                title="将手机剪贴板文本输入到远程窗口" disabled={!onRemoteClipboard || clipboardBusy}
+                onClick={() => void transferClipboard('paste')} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...MAC_TILE_BTN_STYLE }}>贴入</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" aria-label="取回主机剪贴板文字"
+                title="将主机剪贴板文字复制到手机" disabled={!onRemoteClipboard || clipboardBusy}
+                onClick={() => void transferClipboard('pull')} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...MAC_TILE_BTN_STYLE }}>取回</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-image" aria-label="图片"
+                title="选择图片并粘贴到远程窗口" disabled={!imagePasteSupported}
+                onClick={() => imageInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...MAC_TILE_BTN_STYLE }}>传图</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位"
+                title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported}
+                onClick={() => sendFileRevealInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...MAC_TILE_BTN_STYLE }}>发文件</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-file" aria-label="文件"
+                title="选择文件传输并粘贴路径" disabled={!fileTransferSupported}
+                onClick={() => fileInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...MAC_TILE_BTN_STYLE }}>传文件</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-clipboard" aria-label="剪贴板"
+                title="选择图片写入远程剪贴板（不自动粘贴）" disabled={!imagePasteSupported}
+                onClick={() => clipboardImageInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...MAC_TILE_BTN_STYLE }}>写剪贴板</AmbientButton>
+              <AmbientButton variant="quickbar"
+                type="button"
+                data-testid="remote-window-quickbar-shortcut-edit"
+                aria-label="编辑快捷键"
+                onClick={() => onOpenShortcutEditor?.()}
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                  gap: 6,
-                  width: '100%',
+                  ...REMOTE_WINDOW_BUTTON_STYLE,
+                  ...MAC_TILE_BTN_STYLE,
+                  borderStyle: 'dashed',
                 }}
               >
-                <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-phone-paste" aria-label="手机贴入"
-                  title="将手机剪贴板文本输入到远程窗口" disabled={!onRemoteClipboard || clipboardBusy}
-                  onClick={() => void transferClipboard('paste')} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...GRID_CELL_BTN_STYLE }}>贴入</AmbientButton>
-                <AmbientButton variant="quickbar" type="button" aria-label="取回主机剪贴板文字"
-                  title="将主机剪贴板文字复制到手机" disabled={!onRemoteClipboard || clipboardBusy}
-                  onClick={() => void transferClipboard('pull')} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...GRID_CELL_BTN_STYLE }}>取回</AmbientButton>
-                <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-image" aria-label="图片"
-                  title="选择图片并粘贴到远程窗口" disabled={!imagePasteSupported}
-                  onClick={() => imageInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...GRID_CELL_BTN_STYLE }}>传图</AmbientButton>
-                <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位"
-                  title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported}
-                  onClick={() => sendFileRevealInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...GRID_CELL_BTN_STYLE }}>发文件</AmbientButton>
-              </div>
-              <div
-                data-testid="remote-window-quickbar-keypad-grid"
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 3fr)',
-                  gap: 8,
-                  alignItems: 'stretch',
-                  width: '100%',
-                }}
-              >
-                {renderUtilityKeypad()}
-                {renderSixKeyCluster()}
-              </div>
-              {extraBuiltInKeyItems.length > 0 ? (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6, width: '100%' }}>
-                  {extraBuiltInKeyItems.map((action) => renderShortcutBtn(action, GRID_CELL_BTN_STYLE))}
-                </div>
-              ) : null}
+                + 快捷键
+              </AmbientButton>
             </div>
+            <section
+              data-testid="remote-window-quickbar-category-nav"
+              aria-label="导航与控制"
+              style={{ display: 'flex', flexDirection: 'column', gap: 5 }}
+            >
+              <div style={MAC_CATEGORY_LABEL_STYLE}>导航与控制</div>
+              <div
+                data-testid="remote-window-quickbar-scroll-row-1"
+                style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, width: '100%', minWidth: 0 }}
+              >
+                {navTileShortcutItems.map((action) => renderShortcutBtn(action, MAC_TILE_BTN_STYLE, true))}
+              </div>
+            </section>
           </div>
-          <details
-            data-testid="remote-window-quickbar-advanced"
-            style={{
-              width: '100%',
-              padding: '6px 8px',
-              borderRadius: 10,
-              border: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)',
-              background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)',
-              boxSizing: 'border-box',
-            }}
-          >
-            <summary style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', cursor: 'pointer', listStylePosition: 'inside' }}>
-              更多组合键与扩展传输
-            </summary>
-            <div data-testid="remote-window-quickbar-row-2" style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, width: '100%', paddingTop: 6 }}>
+          <div data-testid="remote-window-quickbar-row-2" style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0, width: '100%' }}>
+            <section
+              data-testid="remote-window-quickbar-category-combo"
+              aria-label="组合键与系统"
+              style={{ display: 'flex', flexDirection: 'column', gap: 5 }}
+            >
+              <div style={MAC_CATEGORY_LABEL_STYLE}>组合键与系统</div>
               <div
                 data-testid="remote-window-quickbar-scroll-row-2"
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                  gap: 6,
-                  width: '100%',
-                  minWidth: 0,
-                }}
+                style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, width: '100%', minWidth: 0 }}
               >
-                {streamTopComboItems.map((action) => renderShortcutBtn(action, GRID_CELL_BTN_STYLE))}
-                <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...GRID_CELL_BTN_STYLE }}>传文件</AmbientButton>
-                <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-clipboard" aria-label="剪贴板" title="选择图片写入远程剪贴板（不自动粘贴）" disabled={!imagePasteSupported} onClick={() => clipboardImageInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...GRID_CELL_BTN_STYLE }}>写剪贴板</AmbientButton>
-                <AmbientButton variant="quickbar"
-                  type="button"
-                  data-testid="remote-window-quickbar-shortcut-edit"
-                  aria-label="编辑快捷键"
-                  onClick={() => onOpenShortcutEditor?.()}
-                  style={{
-                    ...REMOTE_WINDOW_BUTTON_STYLE,
-                    ...GRID_CELL_BTN_STYLE,
-                    borderStyle: 'dashed',
-                  }}
-                >
-                  + 快捷键
-                </AmbientButton>
+                {streamTopComboItems.map((action) => renderShortcutBtn(action, MAC_TILE_BTN_STYLE, true))}
               </div>
-            </div>
-          </details>
+            </section>
+            {customPhraseShortcutItems.length > 0 ? (
+              <section
+                data-testid="remote-window-quickbar-category-custom"
+                aria-label="短语与自定义"
+                style={{ display: 'flex', flexDirection: 'column', gap: 5 }}
+              >
+                <div style={MAC_CATEGORY_LABEL_STYLE}>短语与自定义</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, width: '100%', minWidth: 0 }}>
+                  {customPhraseShortcutItems.map((action) => renderShortcutBtn(action, MAC_TILE_BTN_STYLE, true))}
+                </div>
+              </section>
+            ) : null}
+          </div>
         </>
       ) : !inputFocused ? (
         <>

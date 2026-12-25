@@ -1315,7 +1315,7 @@ if ((cmd.kind === 'toggle-input')) h.triggerInputCornerToggle(); else if ((cmd.k
     : [];
   const showBottomQuickStrip = !suppressCornerTriggers
     && !imeOpen
-    && !landscapeFloating
+    && !pcKeyboardOpen
     && openCorner == null
     && !showInputCard
     && (
@@ -1528,10 +1528,10 @@ if ((event.key === 'Enter' && !event.shiftKey)) {
       ) : null}
       <style>{`
         .rw-tool-card [data-testid="remote-window-quickbar"] {
-          --rw-key-height: 36px;
-          --rw-key-inset: 6px;
-          --rw-key-min: 0px;
-          --rw-key-font: 12px;
+          --rw-key-height: 34px;
+          --rw-key-inset: 10px;
+          --rw-key-min: 40px;
+          --rw-key-font: 13px;
           display: flex !important;
           flex-direction: column !important;
           gap: 10px !important;
@@ -1543,38 +1543,15 @@ if ((event.key === 'Enter' && !event.shiftKey)) {
           padding: 0 !important;
           box-shadow: none !important;
         }
-        .rw-tool-card [data-testid="remote-window-quickbar-row-1"],
-        .rw-tool-card [data-testid="remote-window-quickbar-row-2"] {
-          display: flex !important;
-          flex-direction: column !important;
-          align-items: stretch !important;
-          gap: 6px !important;
-          width: 100%;
-          padding-top: 8px;
-          border-top: 1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent);
-        }
-        .rw-tool-card [data-testid="remote-window-quickbar-row-1"]::before,
-        .rw-tool-card [data-testid="remote-window-quickbar-row-2"]::before {
-          font-size: 11px;
-          font-weight: 700;
-          letter-spacing: 0.02em;
-          color: var(--zterm-panel-muted);
-        }
-        .rw-tool-card [data-testid="remote-window-quickbar-row-1"]::before {
-          content: '键盘与传输';
-        }
-        .rw-tool-card [data-testid="remote-window-quickbar-row-2"]::before {
-          content: '组合键与扩展';
-        }
         .rw-tool-card [data-testid="remote-window-quickbar"] button {
-          border-radius: 9px !important;
-          min-height: 36px !important;
-          height: 36px !important;
-          min-width: 0 !important;
-          width: 100%;
-          max-width: 100%;
-          overflow: hidden;
-          text-overflow: ellipsis;
+          border-radius: 8px !important;
+          min-height: 34px !important;
+          height: 34px !important;
+          min-width: 40px;
+          width: auto;
+          padding: 0 10px !important;
+          font-size: 13px !important;
+          font-weight: 600 !important;
           white-space: nowrap;
         }
         .rw-tool-card [data-testid="remote-window-quickbar-window-strip"] .stream-window {
@@ -1586,15 +1563,15 @@ if ((event.key === 'Enter' && !event.shiftKey)) {
           white-space: nowrap;
         }
         .rw-tool-card [data-testid="remote-window-tool-primary-grid"] > button {
-          width: 100% !important;
+          width: auto !important;
           min-width: 0 !important;
-          height: 36px !important;
-          min-height: 36px !important;
-          border-radius: 10px !important;
-          padding: 0 8px !important;
+          height: 32px !important;
+          min-height: 32px !important;
+          border-radius: 8px !important;
+          padding: 0 10px !important;
+          font-size: 13px !important;
+          font-weight: 600 !important;
           white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
         }
       `}</style>
       {!suppressCornerTriggers && openCorner !== 'tools' ? <button
@@ -1656,8 +1633,9 @@ onToggleQuickBar();
             borderRadius: 10,
             border: '1px solid var(--zterm-panel-border)',
             background: 'var(--zterm-panel-surface)',
-            maxWidth: 'calc(100vw - 176px)',
+            maxWidth: `calc(100% - ${176 + leftRailInsetPx + rightRailInsetPx}px)`,
             overflowX: 'auto',
+            scrollbarWidth: 'none',
           }}
         >
           {sendInput ? browserNavShortcuts.map((item) => (
@@ -1913,7 +1891,10 @@ if ((!sequence)) return undefined;
               color: 'var(--zterm-panel-text)', boxShadow: openCorner === 'tools' ? 'var(--zterm-settings-shadow)' : 'none', boxSizing: 'border-box' }}>
             {openCorner === 'tools' ? (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingBottom: 6, borderBottom: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)' }}>
-                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--zterm-panel-text)' }}>快捷工具</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: 'var(--zterm-panel-text)' }}>
+                  <RemoteWindowIcon name="keyboard" size={15} />
+                  <span>快捷工具</span>
+                </span>
                 <button
                   type="button"
                   data-testid="remote-window-tools-collapse-bar"
@@ -1921,9 +1902,9 @@ if ((!sequence)) return undefined;
                   aria-expanded="true"
                   className="stream-action"
                   onClick={() => onToggleCorner?.('tools')}
-                  style={{ minHeight: 28, padding: '0 10px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                  style={{ minHeight: 30, padding: '0 10px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
                 >
-                  收起
+                  − 收起
                 </button>
               </div>
             ) : null}
@@ -1932,24 +1913,21 @@ if ((!sequence)) return undefined;
                 ? { minHeight: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', display: 'flex', flexDirection: 'column', gap: 10 }
                 : { display: 'contents' }}>
             {openCorner === 'tools' ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.02em', color: 'var(--zterm-panel-muted)' }}>快捷操作</span>
-                <div data-testid="remote-window-tool-action-strip" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0, width: '100%' }}>
-                  <div
-                    data-testid="remote-window-tool-primary-grid"
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: decideFourCornerToolSurface({
-                        workspace: Boolean(workspace),
-                        hasTopNetworkHud: Boolean(workspace),
-                        hasTopFloatingToggle: Boolean(workspace),
-                      }).showToolsSettingsButton ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))',
-                      gap: 6,
-                      width: '100%',
-                    }}
-                  >
+              <div data-testid="remote-window-tool-action-strip" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0, width: '100%' }}>
+                <div
+                  data-testid="remote-window-tool-primary-grid"
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 6,
+                    width: '100%',
+                    paddingBottom: 8,
+                    borderBottom: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)',
+                  }}
+                >
                     <button type="button" aria-label="截屏远程窗口" aria-busy={screenshotBusy} data-no-drag="true" disabled={screenshotBusy} onClick={onScreenshot}
-                      style={{ ...pillBaseStyle, position: 'static', minHeight: 36, height: 36, borderRadius: 10, padding: '0 8px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: screenshotBusy ? 'wait' : 'pointer' }}>
+                      style={{ ...pillBaseStyle, position: 'static', minHeight: 32, height: 32, borderRadius: 8, padding: '0 10px', fontSize: 13, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: screenshotBusy ? 'wait' : 'pointer' }}>
                       <RemoteWindowIcon name="screenshot" size={15} /> 截图
                     </button>
                     <button
@@ -1962,11 +1940,11 @@ if ((!sequence)) return undefined;
                       style={{
                         ...pillBaseStyle,
                         position: 'static',
-                        minHeight: 36,
-                        height: 36,
-                        borderRadius: 10,
-                        padding: '0 8px',
-                        fontSize: 12,
+                        minHeight: 32,
+                        height: 32,
+                        borderRadius: 8,
+                        padding: '0 10px',
+                        fontSize: 13,
                         fontWeight: 600,
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -1989,7 +1967,7 @@ if ((!sequence)) return undefined;
                     }).showToolsSettingsButton ? (
                       <button type="button" aria-label="更多远程窗口控制" data-testid="remote-window-more-toggle" data-no-drag="true"
                         aria-expanded={moreOpen} onClick={onToggleMore}
-                        style={{ ...pillBaseStyle, position: 'static', minHeight: 36, height: 36, borderRadius: 10, padding: '0 8px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: 'pointer' }}>
+                        style={{ ...pillBaseStyle, position: 'static', minHeight: 32, height: 32, borderRadius: 8, padding: '0 10px', fontSize: 13, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: 'pointer' }}>
                         <RemoteWindowIcon name="settings" size={15} /> 设置
                       </button>
                     ) : null}
@@ -2067,7 +2045,6 @@ if ((!sequence)) return undefined;
                     </div>
                   ) : null}
                 </div>
-              </div>
             ) : null}
             {openCorner !== 'tools' && !inputDockExpanded && quickSlots.length >= 2 ? (
               <div

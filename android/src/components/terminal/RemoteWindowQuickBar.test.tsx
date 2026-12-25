@@ -135,51 +135,45 @@ describe('RemoteWindowQuickBar', () => {
     expect(screen.queryByTestId('shortcut-editor-overlay')).toBeNull();
   });
 
-  it('hides duplicate inline input and collapse button when shortcutsOnly is true while keeping tools, nav keys, and phrases unified', () => {
+  it('renders Mac-style categorized multi-row tiles when shortcutsOnly is true without hiding combo keys or transfer actions', () => {
     render(<RemoteWindowQuickBar shortcutsOnly />);
     expect(screen.getByTestId('remote-window-quickbar')).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: '发送到串流窗口' })).toBeNull();
     expect(screen.queryByRole('button', { name: '收起串流快捷栏' })).toBeNull();
     expect(screen.queryByTestId('remote-window-quickbar-direct-ime')).toBeNull();
     expect(screen.queryByTestId('remote-window-quickbar-stage-relayout')).toBeNull();
-    const row1 = screen.getByTestId('remote-window-quickbar-row-1');
-    const row2 = screen.getByTestId('remote-window-quickbar-row-2');
-    expect(within(row1).getByTestId('remote-window-quickbar-phone-paste')).toBeTruthy();
-    expect(within(row1).getByTestId('remote-window-quickbar-image')).toBeTruthy();
-    expect(within(row1).getByTestId('remote-window-quickbar-send-file')).toBeTruthy();
-    const utilityKeypad = within(row1).getByTestId('remote-window-utility-keypad');
-    expect(within(utilityKeypad).getByRole('button', { name: 'Tab' }).querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-tab');
-    expect(within(utilityKeypad).getByRole('button', { name: 'Space' }).querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-space');
-    expect(within(utilityKeypad).getByRole('button', { name: 'Enter' }).querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-enter');
-    expect(within(utilityKeypad).queryByTestId('remote-window-pc-keyboard-pill')).toBeNull();
-    const sixKeyCluster = within(row1).getByTestId('remote-window-arrow-cluster');
-    const keyEsc = within(sixKeyCluster).getByRole('button', { name: 'Esc' });
-    const arrowUp = within(sixKeyCluster).getByRole('button', { name: '↑' });
-    const keyBksp = within(sixKeyCluster).getByRole('button', { name: 'Bksp' });
-    const arrowLeft = within(sixKeyCluster).getByRole('button', { name: '←' });
-    const arrowDown = within(sixKeyCluster).getByRole('button', { name: '↓' });
-    const arrowRight = within(sixKeyCluster).getByRole('button', { name: '→' });
-    expect(keyEsc.querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-esc');
-    expect(keyBksp.querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-backspace');
-    expect(arrowUp.querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-arrow-up');
-    expect(arrowLeft.querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-arrow-left');
-    expect(arrowDown.querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-arrow-down');
-    expect(arrowRight.querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-arrow-right');
-    expect([keyEsc.style.gridColumn, keyEsc.style.gridRow]).toEqual(['1 / 2', '1 / 2']);
-    expect([arrowUp.style.gridColumn, arrowUp.style.gridRow]).toEqual(['2 / 3', '1 / 2']);
-    expect([keyBksp.style.gridColumn, keyBksp.style.gridRow]).toEqual(['3 / 4', '1 / 2']);
-    expect([arrowLeft.style.gridColumn, arrowLeft.style.gridRow]).toEqual(['1 / 2', '2 / 3']);
-    expect([arrowDown.style.gridColumn, arrowDown.style.gridRow]).toEqual(['2 / 3', '2 / 3']);
-    expect([arrowRight.style.gridColumn, arrowRight.style.gridRow]).toEqual(['3 / 4', '2 / 3']);
-    const row2Grid = within(row2).getByTestId('remote-window-quickbar-scroll-row-2');
-    expect(row2Grid.style.display).toBe('grid');
-    expect(row2Grid.style.gridTemplateColumns).toBe('repeat(4, minmax(0, 1fr))');
-    expect(within(row2).getByTestId('remote-window-quickbar-file')).toBeTruthy();
-    expect(within(row2).getByRole('button', { name: '边栏⌘B' })).toBeTruthy();
-    expect(within(row2).queryByRole('button', { name: '同意' })).toBeNull();
-    expect(within(row2).queryByRole('button', { name: '批准' })).toBeNull();
-    const addShortcutBtn = within(row2).getByTestId('remote-window-quickbar-shortcut-edit');
-    expect(addShortcutBtn).toBeTruthy();
+    expect(screen.queryByTestId('remote-window-quickbar-advanced')).toBeNull();
+
+    const transferGrid = screen.getByTestId('remote-window-quickbar-transfer-grid');
+    expect(transferGrid.style.flexWrap).toBe('wrap');
+    expect(within(transferGrid).getByTestId('remote-window-quickbar-phone-paste')).toBeTruthy();
+    expect(within(transferGrid).getByRole('button', { name: '取回主机剪贴板文字' })).toBeTruthy();
+    expect(within(transferGrid).getByTestId('remote-window-quickbar-image')).toBeTruthy();
+    expect(within(transferGrid).getByTestId('remote-window-quickbar-send-file')).toBeTruthy();
+    expect(within(transferGrid).getByTestId('remote-window-quickbar-file')).toBeTruthy();
+    expect(within(transferGrid).getByTestId('remote-window-quickbar-clipboard')).toBeTruthy();
+    expect(within(transferGrid).getByTestId('remote-window-quickbar-shortcut-edit')).toBeTruthy();
+
+    const navSection = screen.getByTestId('remote-window-quickbar-category-nav');
+    expect(navSection.getAttribute('aria-label')).toBe('导航与控制');
+    expect(within(navSection).getByRole('button', { name: 'Esc' }).textContent).toBe('Esc');
+    expect(within(navSection).getByRole('button', { name: 'Tab' }).textContent).toBe('Tab');
+    expect(within(navSection).getByRole('button', { name: 'Enter' }).textContent).toBe('Enter');
+    expect(within(navSection).getByRole('button', { name: 'Space' }).textContent).toBe('Space');
+    expect(within(navSection).getByRole('button', { name: '↑' }).textContent).toBe('↑');
+    expect(within(navSection).getByRole('button', { name: '↓' }).textContent).toBe('↓');
+    expect(within(navSection).getByRole('button', { name: '←' }).textContent).toBe('←');
+    expect(within(navSection).getByRole('button', { name: '→' }).textContent).toBe('→');
+    expect(within(navSection).getByRole('button', { name: 'Bksp' }).textContent).toBe('Bksp');
+
+    const comboSection = screen.getByTestId('remote-window-quickbar-category-combo');
+    expect(comboSection.getAttribute('aria-label')).toBe('组合键与系统');
+    expect(within(comboSection).getByRole('button', { name: '边栏⌘B' })).toBeTruthy();
+    expect(within(comboSection).getByRole('button', { name: '远端复制' }).textContent).toBe('⌘C');
+    expect(within(comboSection).getByRole('button', { name: '远端粘贴' }).textContent).toBe('⌘V');
+    expect(comboSection.closest('details')).toBeNull();
+    expect(within(comboSection).queryByRole('button', { name: '同意' })).toBeNull();
+    expect(within(comboSection).queryByRole('button', { name: '批准' })).toBeNull();
   });
 
   it('lifts quickbar bottom dynamically when multi-line input dock grows taller', () => {

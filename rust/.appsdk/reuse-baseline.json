@@ -73507,6 +73507,11 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4cca884aa04fbd07",
+      "location": "crates/zterm-network/src/android_terminal_chips.rs:97"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "4ccb03071c936e29",
       "location": "crates/zterm-network/src/android_session_chips.rs:581"
     },
