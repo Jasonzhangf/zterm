@@ -11,6 +11,8 @@
     "test:prebuild-gates:unit": "node --test ./scripts/run-prebuild-gates.test.mjs",
     "test:ci-gates": "node ./scripts/run-prebuild-gates.mjs --profile ci",
     "test:build-version": "node --test ./scripts/bump-build-version.test.mjs ./scripts/verify-update-manifest-version.test.mjs",
+    "test:harmony": "pnpm exec vite build --config ../harmony/scripts/vite.config.ts && node --test \"../harmony/tests/**/*.mjs\" && pnpm exec vitest run --config ../harmony/tests/web/vitest.config.ts && pnpm exec tsc -p ../harmony/tests/web/tsconfig.json --noEmit",
+    "test:android-scripts": "node --test ./scripts/platform-native-runner.test.mjs ./scripts/prepare-daemon-npm-package.test.mjs ./scripts/prepare-daemon-platform-release.test.mjs ./scripts/prepare-relay-server-npm-package.test.mjs ./scripts/prepare-update-bundle.test.mjs ./scripts/run-prebuild-gates.test.mjs",
     "test:daemon-service-script": "node --test ./scripts/prepare-global-daemon-release.test.mjs",
     "test:cli": "pnpm --dir ../packages/cli run test && pnpm --dir ../packages/cli run type-check",
     "test:android-network-identity": "pnpm exec vitest run src/lib/android-network-identity-truth.test.ts src/lib/client-daemon-connection.test.ts src/lib/network-identity.test.ts src/hooks/useOpenTabLifecycleEffects.test.tsx src/contexts/session-context-target-network-probe-runtime.test.ts src/contexts/session-context-transport-orchestration-runtime.test.ts src/App.dynamic-refresh.test.tsx",

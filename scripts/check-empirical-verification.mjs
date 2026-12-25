@@ -23,6 +23,7 @@ const REQUIRED_MARKERS = [
   ["evidence-outside guard", "assert_evidence_outside_run_dir()"],
   ["proof schema validation", "validate_evidence_dir()"],
   ["proof schema version", "schemaVersion"],
+  ["feature-specific proof assertions", "validate_feature_proof"],
   ["proof evidence kinds", "evidenceKinds"],
   ["pre-spawn resource registration", "write_resources_manifest"],
   ["descendant collection", "collect_descendant_pids"],

@@ -23,7 +23,7 @@ Preconditions:
 
 - **Drive feature.** Run `.agents/skills/verify-zterm/scripts/verify-zterm.sh drive daemon-app-lease --run-id <id> --evidence-dir <evidence-dir>`.
 - **Confirm fail-closed auth.** Inspect `daemon-app-lease.json`: `unauthCapabilities.status` is `401` and `capabilities.status` is `200`.
-- **Confirm lease lifecycle.** Inspect `daemon-app-lease.json`: `healthAfterRegister` equals `healthBefore + 1`, `heartbeat.status` is `200`, `delete.removed` is `true`, and `healthAfterDelete` equals `healthBefore`.
+- **Confirm lease lifecycle.** Inspect `daemon-app-lease.json`: `healthAfterRegister` equals `healthBefore + 1`, `heartbeat.status` is `200`, `healthAfterHeartbeat` equals `healthAfterRegister` (heartbeat must not duplicate entries), `delete.removed` is `true`, and `healthAfterDelete` equals `healthBefore`.
 
 ## Gotchas
 

@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -95,6 +96,7 @@ class InteractivePtyShell {
     this.output = '';
     this.closed = false;
     this.commandInFlight = false;
+    this.nativeResourcesDisposed = false;
     this.exitPromise = new Promise((resolve) => {
       terminal.onExit((event) => {
         this.closed = true;
@@ -252,8 +254,22 @@ class InteractivePtyShell {
     return await started.finish();
   }
 
+  disposeNativeResources() {
+    if (this.nativeResourcesDisposed) return;
+    this.nativeResourcesDisposed = true;
+    // node-pty keeps a ConPTY drain worker after a natural shell exit; without
+    // disposing it a Windows test runner child process cannot reach exit.
+    const worker = this.terminal?._agent?._conoutSocketWorker;
+    if (worker && typeof worker.dispose === 'function') {
+      worker.dispose();
+    }
+  }
+
   async close(timeoutMs = 5_000) {
-    if (this.closed) return { closed: true, forced: false };
+    if (this.closed) {
+      this.disposeNativeResources();
+      return { closed: true, forced: false };
+    }
     if (this.commandInFlight) {
       this.terminal.kill();
     } else {
@@ -271,26 +287,47 @@ class InteractivePtyShell {
         await sleep(30);
       }
     }
+    this.disposeNativeResources();
     return { closed: this.closed, forced };
   }
+}
+
+function stageNodePty(installation, stageRoot) {
+  const packageRoot = join(stageRoot, 'node-pty');
+  cpSync(installation.packageRoot, packageRoot, {
+    recursive: true,
+    dereference: true,
+  });
+  const stagedNative = join(packageRoot, installation.ptyNativeRelativePath);
+  if (!existsSync(stagedNative)) {
+    mkdirSync(dirname(stagedNative), { recursive: true });
+    copyFileSync(installation.ptyNativePath, stagedNative);
+  }
+  if (installation.conPtyNativePath) {
+    const stagedConPty = join(
+      packageRoot,
+      installation.conPtyNativePath.slice(installation.packageRoot.length + 1),
+    );
+    if (!existsSync(stagedConPty)) {
+      mkdirSync(dirname(stagedConPty), { recursive: true });
+      copyFileSync(installation.conPtyNativePath, stagedConPty);
+    }
+  }
+  const spawnHelper = join(
+    packageRoot,
+    installation.spawnHelperRelativePath,
+  );
+  if (process.platform !== 'win32' && existsSync(spawnHelper)) {
+    chmodSync(spawnHelper, 0o755);
+  }
+  return packageRoot;
 }
 
 function loadNodePty(ptyPackageRoot, stageRoot = undefined) {
   const installation = resolveRemoteNodePty(ptyPackageRoot);
   let packageRoot = installation.packageRoot;
   if (stageRoot) {
-    packageRoot = join(stageRoot, 'node-pty');
-    cpSync(installation.packageRoot, packageRoot, {
-      recursive: true,
-      dereference: true,
-    });
-    const spawnHelper = join(
-      packageRoot,
-      installation.spawnHelperRelativePath,
-    );
-    if (process.platform !== 'win32' && existsSync(spawnHelper)) {
-      chmodSync(spawnHelper, 0o755);
-    }
+    packageRoot = stageNodePty(installation, stageRoot);
   }
   const packageRequire = createRequire(installation.entry);
   const pty = packageRequire(packageRoot);
@@ -955,4 +992,5 @@ export {
   executeHarness,
   loadNodePty,
   main,
+  stageNodePty,
 };

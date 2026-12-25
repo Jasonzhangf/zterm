@@ -106,6 +106,10 @@ jobs:
       - name: Build runtime contracts
         run: pnpm --dir packages/runtime-contracts run build
 
+      - name: Build node-pty native module
+        if: matrix.platform == 'linux'
+        run: pnpm --dir android rebuild node-pty
+
       - name: Run CLI tests
         run: pnpm --dir packages/cli test
 
