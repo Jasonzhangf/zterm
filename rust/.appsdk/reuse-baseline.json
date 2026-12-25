@@ -66977,6 +66977,11 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "46129f4572f69a4e",
+      "location": "crates/zterm-network/src/shared_remote_window_chips.rs:79"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "46133cab0939cc1b",
       "location": "crates/zterm-network/src/ui_projection.rs:479"
     },
@@ -128654,6 +128659,11 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "869a3a56b48f9477",
       "location": "bins/zterm-media-rs/src/media_chips.rs:949"
+    },
+    {
+      "code": "REUSE_TABLE_OVERLAP",
+      "fingerprint": "869a9481bc302663",
+      "location": "crates/zterm-network/src/shared_remote_window_tables.rs:127"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",

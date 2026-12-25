@@ -203,6 +203,7 @@ export function MacTerminalPane({
   onOpenRelayLogin,
   onOpenNewTab,
   onOpenNewWindow,
+  onOpenHostInNewWindow,
   onOpenHostSession,
   onCommitMultiPaneBatch,
 }: {
@@ -321,6 +322,7 @@ export function MacTerminalPane({
   onOpenRelayLogin?: () => void;
   onOpenNewTab?: () => void;
   onOpenNewWindow?: () => void;
+  onOpenHostInNewWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
   onOpenHostSession?: (host: Host, sessionName: string) => void;
   onCommitMultiPaneBatch?: (
     items: readonly MacNewTabBatchItem[],
@@ -2303,6 +2305,7 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
             onOpenConnectionLauncher={() => onEmptyPaneClick(pane.id)}
             onOpenNewTab={onOpenNewTab}
             onOpenNewWindow={onOpenNewWindow}
+            onOpenHostInNewWindow={onOpenHostInNewWindow}
             onOpenRelayLogin={onOpenRelayLogin}
             onRefreshCloudLayouts={onRefreshCloudLayouts}
             onRefreshHostSharedGroups={onRefreshHostSharedGroups}

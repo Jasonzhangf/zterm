@@ -25,6 +25,7 @@ class FakeWindow implements MacManagedWindow {
   resizable = true;
   minimumSize: [number, number] = [640, 420];
   fullScreen = false;
+  fullScreenable = true;
   minimized = false;
   aspectRatio = 0;
   setAspectRatio = vi.fn((ratio: number) => {
@@ -44,6 +45,9 @@ class FakeWindow implements MacManagedWindow {
   });
   setFullScreen = vi.fn((flag: boolean) => {
     this.fullScreen = flag;
+  });
+  setFullScreenable = vi.fn((flag: boolean) => {
+    this.fullScreenable = flag;
   });
   isFullScreen = vi.fn(() => this.fullScreen);
   isMinimized = vi.fn(() => this.minimized);
@@ -77,7 +81,7 @@ class FakeWindow implements MacManagedWindow {
     }
   }
 
-  once(event: 'ready-to-show' | 'closed', listener: () => void): this {
+  once(event: 'ready-to-show' | 'closed' | 'leave-full-screen', listener: () => void): this {
     return this.on(event, listener);
   }
 
@@ -540,7 +544,8 @@ describe('MacWindowManager', () => {
     const win = created.window as FakeWindow;
     win.emit('ready-to-show');
     expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'floating');
-    expect(win.setVisibleOnAllWorkspaces).not.toHaveBeenCalled();
+    expect(win.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, { visibleOnFullScreen: true });
+    expect(win.setFullScreenable).toHaveBeenCalledWith(false);
 
     // Resize floating window manually to a custom size.
     const customBounds = { x: 220, y: 160, width: 520, height: 325 };
@@ -902,5 +907,109 @@ describe('MacWindowManager', () => {
     const created = manager.createWindow();
     windows[0]!.emit('closed');
     expect(store.load().map((record) => record.windowId)).toEqual([created.windowId]);
+  });
+
+  it('creates floating windows non-fullscreenable with compact bounds even for 1920x1080 streams', () => {
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      now: () => 5000,
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: '内建显示器',
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    };
+
+    const created = manager.createFloatingWindow({
+      title: 'Fullscreen Stream Float',
+      tab: { id: 'tab-fs', kind: 'remote-stream', title: 'Fullscreen Stream Float' },
+      aspectRatio: 16 / 9,
+      chromeHeight: 32,
+      preferredContentWidth: 1920,
+      preferredContentHeight: 1080,
+      displayContext: displayCtx,
+    });
+    const win = created.window as FakeWindow;
+    expect(win.options.fullscreenable).toBe(false);
+    expect(win.options.maximizable).toBe(false);
+    expect(win.options.resizable).toBe(true);
+    expect(win.fullScreenable).toBe(false);
+    expect(win.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, { visibleOnFullScreen: true });
+    const bounds = win.getBounds();
+    expect(bounds.width).toBeLessThanOrEqual(820);
+    expect(bounds.height).toBeLessThanOrEqual(540);
+    expect(win.minimumSize).toEqual([320, 220]);
+  });
+
+  it('exits native fullscreen asynchronously before applying compact floating bounds and restores fullscreenable on exit', () => {
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      now: () => 6000,
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: '内建显示器',
+      workArea: { x: 0, y: 0, width: 1920, height: 1080 },
+    };
+    const { windowId, window } = manager.createWindow();
+    const win = window as FakeWindow;
+    win.fullScreen = true;
+    win.setBounds({ x: 0, y: 0, width: 1920, height: 1080 });
+    win.emit('enter-full-screen');
+    win.setBounds.mockClear();
+
+    const floated = manager.applyWindowDisplayAction(windowId, 'toggle-floating', displayCtx, {
+      aspectRatio: 16 / 9,
+      chromeHeight: 32,
+    });
+    expect(floated?.floating).toBe(true);
+    expect(win.setFullScreen).toHaveBeenCalledWith(false);
+    expect(win.setBounds).not.toHaveBeenCalled();
+
+    // AppKit fires leave-full-screen asynchronously; only then do compact bounds apply.
+    win.fullScreen = false;
+    win.emit('leave-full-screen');
+    expect(win.setFullScreenable).toHaveBeenCalledWith(false);
+    expect(win.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, { visibleOnFullScreen: true });
+    expect(win.getBounds().width).toBeLessThanOrEqual(820);
+    expect(win.getBounds().height).toBeLessThanOrEqual(540);
+
+    const exited = manager.applyWindowDisplayAction(windowId, 'exit-floating', displayCtx);
+    expect(exited?.floating).toBe(false);
+    expect(win.setFullScreenable).toHaveBeenLastCalledWith(true);
+    expect(win.setVisibleOnAllWorkspaces).toHaveBeenLastCalledWith(false);
+  });
+
+  it('creates normal detached resizable window on target display with retrievable bootstrap payload', () => {
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      now: () => 7000,
+    });
+    const displayCtx = {
+      displayId: 2,
+      displayLabel: '外接显示器',
+      workArea: { x: 1440, y: 0, width: 1920, height: 1080 },
+    };
+    const created = manager.createDetachedWindow({
+      title: 'Detached Workspace Tab',
+      layout: { version: 2, layout: { appTabs: [] }, content: {} },
+      sourceWindowId: 'mac-win-1',
+      displayContext: displayCtx,
+    });
+    const win = created.window as FakeWindow;
+    expect(win.options.fullscreenable).not.toBe(false);
+    expect(manager.getWindowDisplayState(created.windowId, displayCtx).floating).toBe(false);
+    expect(manager.getWindowDisplayState(created.windowId, displayCtx).displayId).toBe(2);
+    expect(win.getBounds().x).toBeGreaterThanOrEqual(1440);
+    expect(manager.getFloatingPayload(created.windowId)?.title).toBe('Detached Workspace Tab');
   });
 });

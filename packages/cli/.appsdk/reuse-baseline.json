@@ -2,6 +2,11 @@
   "findings": [
     {
       "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "04673c2709e6c210",
+      "location": "src/operators/cli-mirror-consumer-chips.ts:75"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "06dda6a50483f9b9",
       "location": "scripts/remote-cli-blackbox-helper.mjs:118"
     },
@@ -27,6 +32,11 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "28979b6fccc99edb",
+      "location": "src/operators/cli-connection-chips.ts:238"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "381100a38a833179",
       "location": "src/node-websocket.ts:27"
     },
@@ -44,6 +54,16 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "5d3f9bb507b1694b",
       "location": "src/account-client.ts:701"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5fc212167af40fe5",
+      "location": "src/operators/cli-daemon-management-chips.ts:287"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7654db39963e3bef",
+      "location": "src/operators/cli-slots-chips.ts:101"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -82,8 +102,23 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "95b4e09dba7fe5d3",
+      "location": "src/operators/cli-auth-bootstrap-chips.ts:94"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "ad54ea67366da526",
       "location": "scripts/ci-remote-cli-helper.mjs:220"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b7a9eb35f33c7610",
+      "location": "src/operators/cli-mirror-consumer-chips.ts:160"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b7a9eb35f33c7610",
+      "location": "src/operators/cli-mirror-consumer-chips.ts:75"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -102,8 +137,28 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d537cfc6a18a7508",
+      "location": "src/operators/cli-connection-chips.ts:310"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d537cfc6a18a7508",
+      "location": "src/operators/cli-connection-chips.ts:370"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d57e3c86e3032208",
       "location": "src/account-client.ts:615"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "da8914a82666bc93",
+      "location": "src/operators/cli-connection-chips.ts:310"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "da8914a82666bc93",
+      "location": "src/operators/cli-connection-chips.ts:310"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",

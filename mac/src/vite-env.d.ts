@@ -98,6 +98,12 @@ declare global {
           preferredContentHeight?: number;
           layout?: unknown;
         }) => Promise<{ ok: boolean; windowId?: string; error?: string }>;
+        detachTabToWindow?: (payload: {
+          title: string;
+          tab?: unknown;
+          layout?: unknown;
+          displayId?: number;
+        }) => Promise<{ ok: boolean; windowId?: string; error?: string }>;
         getFloatingPayload?: (
           windowId?: string,
         ) => Promise<{
