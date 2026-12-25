@@ -1,0 +1,140 @@
+{
+  "findings": [
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "0adaf013e1aa24a2",
+      "location": "src/operators/mac-source-policy.ts:54"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "19a95117c30da226",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:716"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1e90ec132040d812",
+      "location": "src/app/MacAppShell.tsx:232"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2a9d49b476bc46de",
+      "location": "src/app/file-hub/mac-remote-file-hub-client.ts:869"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3e1ad2cf34e140a6",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:257"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5d0b57fe1b02c904",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:305"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "62fb8a68e8023a2b",
+      "location": "src/operators/mac-new-tab-home-policy.ts:75"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "68c58e22c0bce62a",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:1099"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "69d5ac7adc649377",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6c7df6338c00f923",
+      "location": "electron/permissions.ts:100"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "72af537c6e34c610",
+      "location": "src/app/operators/panel-drop-policy.ts:52"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7a52a1e1adc404c4",
+      "location": "src/app/workspace/workbench-model.ts:178"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "831deda4bf8eb70b",
+      "location": "src/components/FileHubDrawer.tsx:31"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "83b237b96b97515a",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "85765872088a635b",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:278"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "859155e046cac6c5",
+      "location": "src/app/remote-window/MacRemoteWindowStage.tsx:180"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "862d8bbe2cb70e97",
+      "location": "electron/local-tmux.ts:798"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9cfb3d7cf5c680b9",
+      "location": "src/app/remote-window/MacRemoteWindowClient.ts:689"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a0dfbeea1ada192f",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:365"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b4821c6c8cd9d3a9",
+      "location": "scripts/alpha-p0-packaged-smoke.mjs:94"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b635c027baa03c43",
+      "location": "src/app/workspace/workspace-store.ts:183"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c01e5730bdf886a5",
+      "location": "src/app/workspace/workbench-model.ts:178"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c82c454dc9fd2c78",
+      "location": "src/lib/bridge-transport.ts:132"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d164488bf39021e4",
+      "location": "src/app/workspace/workbench-model.ts:178"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "da706b76fe47d3a4",
+      "location": "src/lib/bridge-transport-table.ts:269"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e0eb4da1c2ec6f5c",
+      "location": "scripts/terminal-buffer-blackbox-gate.mjs:162"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fadba1817bef1d2d",
+      "location": "src/app/workspace/workspace-store.ts:183"
+    }
+  ],
+  "version": 1
+}

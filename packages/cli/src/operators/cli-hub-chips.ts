@@ -6,6 +6,7 @@ import {
   type FileHubStorageKind,
 } from '../../../shared/src/operators/file-hub-chips.js';
 import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { matchPolicyTable, tableExpr as E } from '../../../shared/src/operators/table-match.js';
 
 interface WasmCliHubChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -90,10 +91,21 @@ export const CLI_HUB_COMMAND_DISPATCH_CHIPS: WasmCliHubChip<
   CliHubCommandDispatchOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliHubCommandDispatchRow[]; input: CliHubCommandDispatchInput },
-      CliHubCommandDispatchOutput
-    >('cli_hub_command_dispatch', { table, input });
+    const subcommand = E.when(
+      E.eq(E.get('input.subcommand'), null),
+      '',
+      E.get('input.subcommand'),
+    );
+    return matchPolicyTable<CliHubCommandDispatchOutput>({
+      table,
+      input,
+      ordered: true,
+      factExprs: {
+        scope: E.get('input.scope'),
+        subcommand: E.trim(subcommand),
+      },
+      outputFields: ['action'],
+    });
   },
 };
 
@@ -257,10 +269,31 @@ export const CLI_HUB_BACKEND_ADMISSION_CHIPS: WasmCliHubChip<
   { readonly decision: CliHubBackendDecision }
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliHubBackendAdmissionRow[]; input: CliHubBackendAdmissionInput },
-      { readonly decision: CliHubBackendDecision }
-    >('cli_hub_backend_admission', { table, input });
+    return matchPolicyTable<{ readonly decision: CliHubBackendDecision }>({
+      table,
+      input,
+      factExprs: {
+        useExplicitOverride: E.and(
+          E.eq(E.get('input.selection'), 'explicit-mount-override'),
+          E.get('input.hasExplicitOverride'),
+        ),
+        useAccessibleLocalMount: E.and(
+          E.get('input.hasAccessibleLocalMount'),
+          E.or(
+            E.not(E.get('input.hasRequestedDeviceId')),
+            E.get('input.candidateHasLocalMountPath'),
+          ),
+        ),
+        isUnconfigured: E.and(
+          E.eq(E.get('input.selection'), 'unconfigured'),
+          E.not(E.get('input.hasTargetDeviceId')),
+        ),
+        hasAccount: E.get('input.hasAccount'),
+        serverConnected: E.get('input.serverConnected'),
+        hasEffectiveRoot: E.get('input.hasEffectiveRoot'),
+      },
+      outputFields: ['decision'],
+    });
   },
 };
 

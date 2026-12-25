@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { matchPolicyTable, tableExpr as E } from '../../../shared/src/operators/table-match.js';
 
 interface WasmCliSyncChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -71,10 +71,20 @@ export const CLI_SYNC_PUBLISH_ENTRY_DIFF_CHIPS: WasmCliSyncChip<
   CliSyncPublishEntryAction
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSyncPublishEntryDiffRow[]; input: CliSyncPublishEntryDiffHotInput },
-      CliSyncPublishEntryAction
-    >('cli_sync_publish_entry_diff', { table, input });
+    return matchPolicyTable<CliSyncPublishEntryAction>({
+      table,
+      input,
+      factExprs: {
+        force: E.get('input.force'),
+        hasPrevEntry: E.get('input.hasPrevEntry'),
+        matchesPrevDigestAndSize: E.and(
+          E.get('input.hasPrevEntry'),
+          E.eq(E.get('input.prevSha256'), E.get('input.currentSha256')),
+          E.eq(E.get('input.prevSize'), E.get('input.currentSize')),
+        ),
+      },
+      scalarField: 'action',
+    });
   },
 };
 
@@ -163,10 +173,26 @@ export const CLI_SYNC_PULL_ENTRY_DISPOSITION_CHIPS: WasmCliSyncChip<
   CliSyncPullEntryDisposition
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSyncPullEntryDispositionRow[]; input: CliSyncPullEntryDispositionHotInput },
-      CliSyncPullEntryDisposition
-    >('cli_sync_pull_entry_disposition', { table, input });
+    const localMatches = E.and(
+      E.get('input.localIsFile'),
+      E.eq(E.get('input.localSize'), E.get('input.expectedSize')),
+    );
+    return matchPolicyTable<CliSyncPullEntryDisposition>({
+      table,
+      input,
+      factExprs: {
+        matchesPreservePattern: E.get('input.matchesPreservePattern'),
+        force: E.get('input.force'),
+        localFileMatchesExpectedSize: localMatches,
+        cachedEntryMatchesStatAndSha: E.and(
+          localMatches,
+          E.eq(E.get('input.cachedSize'), E.get('input.expectedSize')),
+          E.eq(E.get('input.cachedMtimeMs'), E.get('input.localMtimeTruncMs')),
+          E.eq(E.get('input.cachedSha256'), E.get('input.expectedSha256')),
+        ),
+      },
+      scalarField: 'disposition',
+    });
   },
 };
 
@@ -217,10 +243,15 @@ export const CLI_SYNC_PULL_PRUNE_POLICY_CHIPS: WasmCliSyncChip<
   CliSyncPullPruneAction
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSyncPullPruneRow[]; input: CliSyncPullPruneHotInput },
-      CliSyncPullPruneAction
-    >('cli_sync_pull_prune', { table, input });
+    return matchPolicyTable<CliSyncPullPruneAction>({
+      table,
+      input,
+      factExprs: {
+        presentInManifest: E.get('input.presentInManifest'),
+        matchesPreservePattern: E.get('input.matchesPreservePattern'),
+      },
+      scalarField: 'action',
+    });
   },
 };
 
@@ -285,9 +316,25 @@ export const CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS: WasmCliSyncChip<
   CliSyncOsSchedulerBackendOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSyncOsSchedulerBackendRow[]; input: CliSyncOsSchedulerBackendHotInput },
-      CliSyncOsSchedulerBackendOutput
-    >('cli_sync_os_scheduler_backend', { table, input });
+    const launchdIntervalSeconds = E.max(
+      E.floor(E.add(E.mul(E.get('input.intervalMinutes'), 60), 0.5)),
+      60,
+    );
+    const crontabIntervalMinutes = E.max(
+      E.min(E.floor(E.add(E.get('input.intervalMinutes'), 0.5)), 59),
+      1,
+    );
+    return matchPolicyTable<CliSyncOsSchedulerBackendOutput>({
+      table,
+      input,
+      factExprs: {
+        skipByEnv: E.eq(E.get('input.skipEnvFlag'), '1'),
+        isDarwinPlatform: E.eq(E.get('input.platform'), 'darwin'),
+        launchdIntervalSeconds,
+        crontabIntervalMinutes,
+      },
+      outputFields: ['backend'],
+      outputExprs: { launchdIntervalSeconds, crontabIntervalMinutes },
+    });
   },
 };

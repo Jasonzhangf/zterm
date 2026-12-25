@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { matchPolicyTable, tableExpr as E } from '../../../shared/src/operators/table-match.js';
 
 interface WasmCliMirrorConsumerChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -73,10 +73,22 @@ export const CLI_MIRROR_EFFECTIVE_BOUNDS_CHIPS: WasmCliMirrorConsumerChip<
   CliMirrorBoundsSource
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliMirrorEffectiveBoundsRow[]; input: CliMirrorEffectiveBoundsHotInput },
-      CliMirrorBoundsSource
-    >('cli_mirror_effective_bounds', { table, input });
+    return matchPolicyTable<CliMirrorBoundsSource>({
+      table,
+      input,
+      factExprs: {
+        hasHead: E.get('input.hasHead'),
+        headNotBehindCurrentBody: E.and(
+          E.get('input.hasHead'),
+          E.or(
+            E.not(E.get('input.bodyMatchesSessionEpoch')),
+            E.gte(E.get('input.headRevision'), E.get('input.bodyRevision')),
+          ),
+        ),
+        bodyMatchesSessionEpoch: E.get('input.bodyMatchesSessionEpoch'),
+      },
+      scalarField: 'source',
+    });
   },
 };
 
@@ -146,10 +158,19 @@ export const CLI_MIRROR_VISIBLE_REQUEST_CHIPS: WasmCliMirrorConsumerChip<
   CliMirrorVisibleRequestRouteAction
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliMirrorVisibleRequestRow[]; input: CliMirrorVisibleRequestHotInput },
-      CliMirrorVisibleRequestRouteAction
-    >('cli_mirror_visible_request', { table, input });
+    return matchPolicyTable<CliMirrorVisibleRequestRouteAction>({
+      table,
+      input,
+      factExprs: {
+        hasVisibleDemand: E.get('input.hasVisibleDemand'),
+        hasHead: E.get('input.hasHead'),
+        needsTailRefresh: E.or(
+          E.not(E.get('input.bodyMatchesSessionEpoch')),
+          E.get('input.shouldPullFollowTail'),
+        ),
+      },
+      scalarField: 'route',
+    });
   },
 };
 
@@ -226,10 +247,34 @@ export const CLI_MIRROR_HEAD_EPOCH_CHIPS: WasmCliMirrorConsumerChip<
   CliMirrorHeadEpochOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliMirrorHeadEpochRow[]; input: CliMirrorHeadEpochHotInput },
-      CliMirrorHeadEpochOutput
-    >('cli_mirror_head_epoch', { table, input });
+    const startsNewEpoch = E.lt(
+      E.get('input.nextHeadRevision'),
+      E.get('input.resetBoundaryRevision'),
+    );
+    const hasPositiveCeiling = E.gt(E.get('input.maxKnownRevision'), 0);
+    const rejectedCeiling = E.get('input.rejectedEpochRevisionCeiling');
+    return matchPolicyTable<CliMirrorHeadEpochOutput>({
+      table,
+      input,
+      factExprs: {
+        startsNewEpoch,
+        hasPositiveCeiling,
+        clearsRejectedCeiling: E.when(
+          E.eq(rejectedCeiling, null),
+          false,
+          E.gt(E.get('input.nextHeadRevision'), rejectedCeiling),
+        ),
+      },
+      outputExprs: {
+        action: E.get('row.action'),
+        startsNewEpoch,
+        nextRejectedCeiling: E.when(
+          E.eq(E.get('row.action'), 'reset-epoch-with-ceiling'),
+          E.get('input.maxKnownRevision'),
+          null,
+        ),
+      },
+    });
   },
 };
 
@@ -327,9 +372,33 @@ export const CLI_MIRROR_FRAME_REJECTION_CHIPS: WasmCliMirrorConsumerChip<
   CliMirrorFrameRejectionOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliMirrorFrameRejectionRow[]; input: CliMirrorFrameRejectionHotInput },
-      CliMirrorFrameRejectionOutput
-    >('cli_mirror_frame_rejection', { table, input });
+    const currentError = E.get('input.currentErrorRevision');
+    const repairRevision = E.get('input.rejectionRepairRevision');
+    const headRevision = E.get('input.headRevision');
+    const targetRevision = E.when(
+      E.ne(repairRevision, null),
+      repairRevision,
+      E.when(E.and(E.ne(headRevision, null), E.gt(headRevision, 0)), headRevision, null),
+    );
+    return matchPolicyTable<CliMirrorFrameRejectionOutput>({
+      table,
+      input,
+      factExprs: {
+        isStaleFrame: E.eq(E.get('input.rejectionError'), 'stale-frame'),
+        isOlderThanRecordedError: E.and(
+          E.ne(currentError, null),
+          E.ne(repairRevision, null),
+          E.lt(repairRevision, currentError),
+        ),
+        hasRepairRange: E.get('input.hasRepairRange'),
+        alreadyDispatchedForTarget: E.when(
+          E.eq(targetRevision, null),
+          false,
+          E.contains(E.get('input.dispatchedRevisions'), targetRevision),
+        ),
+      },
+      outputFields: ['disposition', 'repairStatus'],
+      outputExprs: { targetRevision },
+    });
   },
 };

@@ -88,7 +88,6 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "rust/crates/zterm-network/src/ui_projection.rs",
   "rust/crates/zterm-network/src/file_browser.rs",
   "rust/crates/zterm-network/src/route_auth.rs",
-  "rust/crates/zterm-network/src/recovery_policy.rs",
   "rust/crates/zterm-network/src/endpoint_host.rs",
   "rust/crates/zterm-network/src/route_health.rs",
   "rust/crates/zterm-network/src/route_selector.rs",
@@ -97,18 +96,8 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "rust/crates/zterm-network/src/socket_backends.rs",
   "rust/crates/zterm-network/src/traversal_socket.rs",
   "rust/crates/zterm-network/src/network_diagnostics.rs",
-  "rust/crates/zterm-network/src/recovery_gate.rs",
   "rust/crates/zterm-network/src/cli_hub.rs",
   "rust/crates/zterm-network/src/cli_client.rs",
-  "rust/crates/zterm-network/src/cli_sync.rs",
-  "rust/crates/zterm-network/src/cli_connection.rs",
-  "rust/crates/zterm-network/src/cli_mirror_consumer.rs",
-  "rust/crates/zterm-network/src/cli_slots.rs",
-  "rust/crates/zterm-network/src/cli_slot_cli.rs",
-  "rust/crates/zterm-network/src/cli_account_client.rs",
-  "rust/crates/zterm-network/src/cli_app_messaging.rs",
-  "rust/crates/zterm-network/src/cli_daemon_management.rs",
-  "rust/crates/zterm-network/src/cli_terminal_session.rs",
   "rust/crates/zterm-network/src/android_traversal_relay.rs",
   "rust/crates/zterm-network/src/android_session_chips.rs",
   "rust/crates/zterm-network/src/android_terminal_chips.rs",
@@ -170,7 +159,6 @@ export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
   "rust/crates/zterm-network/src/ui_projection.rs",
   "rust/crates/zterm-network/src/file_browser.rs",
   "rust/crates/zterm-network/src/route_auth.rs",
-  "rust/crates/zterm-network/src/recovery_policy.rs",
   "rust/crates/zterm-network/src/endpoint_host.rs",
   "rust/crates/zterm-network/src/route_health.rs",
   "rust/crates/zterm-network/src/route_selector.rs",
@@ -179,7 +167,6 @@ export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
   "rust/crates/zterm-network/src/socket_backends.rs",
   "rust/crates/zterm-network/src/traversal_socket.rs",
   "rust/crates/zterm-network/src/network_diagnostics.rs",
-  "rust/crates/zterm-network/src/recovery_gate.rs",
   "rust/crates/zterm-network/src/receiver_engine.rs",
   "rust/crates/zterm-network/src/connection_config_share.rs",
   "rust/crates/zterm-network/src/traversal_config.rs",
@@ -193,15 +180,6 @@ export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
   "rust/crates/zterm-network/src/hub_policy.rs",
   "rust/crates/zterm-network/src/cli_hub.rs",
   "rust/crates/zterm-network/src/cli_client.rs",
-  "rust/crates/zterm-network/src/cli_sync.rs",
-  "rust/crates/zterm-network/src/cli_connection.rs",
-  "rust/crates/zterm-network/src/cli_mirror_consumer.rs",
-  "rust/crates/zterm-network/src/cli_slots.rs",
-  "rust/crates/zterm-network/src/cli_slot_cli.rs",
-  "rust/crates/zterm-network/src/cli_account_client.rs",
-  "rust/crates/zterm-network/src/cli_app_messaging.rs",
-  "rust/crates/zterm-network/src/cli_daemon_management.rs",
-  "rust/crates/zterm-network/src/cli_terminal_session.rs",
   "rust/crates/zterm-network/src/android_traversal_relay.rs",
   "rust/crates/zterm-network/src/android_session_chips.rs",
   "rust/crates/zterm-network/src/android_terminal_chips.rs",
@@ -560,7 +538,7 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
       for (const relUnit of ALL_GOVERNED_APPSDK_UNITS) {
         const unitDir = relUnit === "." ? root : join(root, relUnit);
         for (const subcmd of [["verify", unitDir], ["requirements", "verify", unitDir]]) {
-          const res = spawnSync(appsdkBin, subcmd, { encoding: "utf8" });
+          const res = spawnSync(appsdkBin, subcmd, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
           if (res.status !== 0) {
             errors.push(`appsdk ${subcmd[0]} failed for ${relUnit}: ${(res.stderr || res.stdout || "").trim()}`);
           }

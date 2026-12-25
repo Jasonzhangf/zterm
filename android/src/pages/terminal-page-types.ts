@@ -77,7 +77,7 @@ export interface TerminalPageProps {
   onEditWorkspace?: () => void;
   workspaceHosts?: Host[];
   workspaceControls?: Session[];
-  onPrepareStreamHost?: (host: Host) => string | void;
+  onPrepareStreamHost?: (host: Host, options?: { forceReconnect?: boolean }) => string | void;
   workspaceAutoRestore?: boolean;
   onWorkspaceAutoRestore?: (enabled: boolean) => void;
   onWorkspaceClose?: (id: string) => void;

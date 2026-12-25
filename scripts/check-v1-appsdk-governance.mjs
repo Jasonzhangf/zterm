@@ -276,7 +276,7 @@ export function checkV1AppsdkGovernance(root, options = {}) {
       for (const relProject of GOVERNED_PROJECTS) {
         const projDir = join(root, relProject);
         for (const subArgs of [["verify", projDir], ["requirements", "verify", projDir]]) {
-          const res = spawnSync(appsdkBin, subArgs, { encoding: "utf8" });
+          const res = spawnSync(appsdkBin, subArgs, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
           if (res.status !== 0 || res.error) {
             const detail = res.error?.message || res.stderr?.trim() || res.stdout?.trim() || `exit ${res.status}`;
             errors.push(`appsdk ${subArgs.slice(0, -1).join(" ")} failed for ${relProject}: ${detail}`);

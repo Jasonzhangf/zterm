@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { matchPolicyTable, tableExpr as E } from '../../../shared/src/operators/table-match.js';
 
 interface WasmCliConnectionChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -154,17 +154,35 @@ export const CLI_TARGET_RESPONSE_SETTLE_CHIPS: WasmCliConnectionChip<
   CliTargetResponseSettlementAction
 > = {
   run(coldSlot, input) {
-    return evalNetworkWasm<
-      {
-        table: readonly CliTargetResponseDecisionRow[];
-        catalogRequestKinds: readonly string[];
-        input: CliTargetResponseChipInput;
-      },
-      CliTargetResponseSettlementAction
-    >('cli_connection_target_response_settle', {
+    const messageType = E.get('input.message.type');
+    const snapshotPayload = E.and(
+      E.eq(E.get('input.requestKind'), 'snapshot'),
+      E.eq(messageType, 'terminal-snapshot-result'),
+    );
+    const availableSnapshot = E.and(
+      snapshotPayload,
+      E.eq(E.get('input.message.payload.status'), 'available'),
+    );
+    const snapshotMismatch = E.and(
+      availableSnapshot,
+      E.or(
+        E.ne(E.get('input.message.payload.stableId'), E.get('input.expectedStableId')),
+        E.ne(E.get('input.message.payload.backend'), E.get('input.expectedBackend')),
+      ),
+    );
+    return matchPolicyTable<CliTargetResponseSettlementAction>({
       table: coldSlot.table,
-      catalogRequestKinds: [...coldSlot.catalogRequestKinds],
-      input,
+      input: { ...input, catalogRequestKinds: [...coldSlot.catalogRequestKinds] },
+      factExprs: {
+        isServerError: E.eq(messageType, 'error'),
+        isCatalogSessions: E.and(
+          E.contains(E.get('input.catalogRequestKinds'), E.get('input.requestKind')),
+          E.eq(messageType, 'sessions'),
+        ),
+        isSnapshotIdentityMismatch: snapshotMismatch,
+        isValidSnapshotResult: E.and(snapshotPayload, E.not(snapshotMismatch)),
+      },
+      scalarField: 'action',
     });
   },
 };
@@ -218,10 +236,28 @@ export const CLI_MUX_READY_ADMISSION_CHIPS: WasmCliConnectionChip<
   CliMuxReadyAdmissionAction
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliMuxReadyAdmissionRow[]; input: CliMuxReadyAdmissionInput },
-      CliMuxReadyAdmissionAction
-    >('cli_connection_mux_ready_admission', { table, input });
+    return matchPolicyTable<CliMuxReadyAdmissionAction>({
+      table,
+      input,
+      factExprs: {
+        isExpectedAttemptState: E.and(
+          E.eq(E.get('input.currentAttemptId'), E.get('input.attemptId')),
+          E.not(E.get('input.readyCommitted')),
+          E.or(
+            E.eq(E.get('input.state'), 'awaiting-mux-ready'),
+            E.and(
+              E.get('input.helloSendInFlight'),
+              E.eq(E.get('input.state'), 'mux-hello'),
+            ),
+          ),
+        ),
+        isHostIdentityMatched: E.or(
+          E.eq(E.get('input.actualDaemonHostId'), null),
+          E.eq(E.get('input.actualDaemonHostId'), E.get('input.expectedDaemonHostId')),
+        ),
+      },
+      scalarField: 'action',
+    });
   },
 };
 
@@ -272,10 +308,19 @@ export const CLI_CHANNEL_OPENED_ADMISSION_CHIPS: WasmCliConnectionChip<
   CliChannelOpenedAdmissionAction
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliChannelOpenedAdmissionRow[]; input: CliChannelOpenedAdmissionInput },
-      CliChannelOpenedAdmissionAction
-    >('cli_connection_channel_opened_admission', { table, input });
+    return matchPolicyTable<CliChannelOpenedAdmissionAction>({
+      table,
+      input,
+      factExprs: {
+        hasPendingOpen: E.get('input.hasPendingOpen'),
+        identityMatches: E.and(
+          E.get('input.hasPendingOpen'),
+          E.eq(E.get('input.actualStableId'), E.get('input.expectedStableId')),
+          E.eq(E.get('input.actualSessionName'), E.get('input.expectedSessionName')),
+        ),
+      },
+      scalarField: 'action',
+    });
   },
 };
 
@@ -323,9 +368,14 @@ export const CLI_MUX_ERROR_DISPOSITION_CHIPS: WasmCliConnectionChip<
   CliMuxErrorDispositionAction
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliMuxErrorDispositionRow[]; input: CliMuxErrorDispositionInput },
-      CliMuxErrorDispositionAction
-    >('cli_connection_mux_error_disposition', { table, input });
+    return matchPolicyTable<CliMuxErrorDispositionAction>({
+      table,
+      input,
+      factExprs: {
+        hasPendingChannelOpen: E.get('input.hasPendingChannelOpenForId'),
+        isConnectionReady: E.eq(E.get('input.state'), 'ready'),
+      },
+      scalarField: 'action',
+    });
   },
 };

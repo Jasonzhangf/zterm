@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { matchPolicyTable, tableExpr as E } from '../../../shared/src/operators/table-match.js';
 
 interface WasmCliTerminalSessionChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -93,10 +93,24 @@ export const CLI_SESSION_LOCAL_COMMAND_ROUTE_CHIPS: WasmCliTerminalSessionChip<
   CliSessionLocalCommandRouteOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSessionLocalCommandRouteRow[]; input: CliSessionLocalCommandRouteHotInput },
-      CliSessionLocalCommandRouteOutput
-    >('cli_terminal_session_local_command', { table, input });
+    const knownCommands = [
+      'close',
+      'scroll-up',
+      'scroll-down',
+      'page-up',
+      'page-down',
+      'pan-left',
+      'pan-right',
+    ];
+    const trimmed = E.trim(E.when(E.eq(E.get('input.command'), null), '', E.get('input.command')));
+    return matchPolicyTable<CliSessionLocalCommandRouteOutput>({
+      table,
+      input,
+      factExprs: {
+        commandKey: E.when(E.contains(knownCommands, trimmed), trimmed, 'follow'),
+      },
+      outputFields: ['action', 'delta'],
+    });
   },
 };
 
@@ -232,10 +246,42 @@ export const CLI_SESSION_CONNECTION_EVENT_CHIPS: WasmCliTerminalSessionChip<
   CliSessionConnectionEventAction
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSessionConnectionEventRow[]; input: CliSessionConnectionEventHotInput },
-      CliSessionConnectionEventAction
-    >('cli_terminal_session_connection_event', { table, input });
+    const knownEvents = [
+      'channel-opened',
+      'channel-message',
+      'input-ack',
+      'channel-closed',
+      'closed',
+      'error',
+    ];
+    const eventType = E.get('input.eventType');
+    const eventKind = E.when(E.contains(knownEvents, eventType), eventType, 'other');
+    const matchesOpened = E.get('input.matchesOpenedChannelId');
+    return matchPolicyTable<CliSessionConnectionEventAction>({
+      table,
+      input,
+      factExprs: {
+        cleanupStarted: E.get('input.cleanupStarted'),
+        eventKind,
+        eligibleForCurrentSession: E.when(
+          E.eq(eventKind, 'channel-opened'),
+          E.and(
+            E.get('input.matchesBindingSessionAndStableId'),
+            E.not(E.get('input.hasOpenedChannelId')),
+          ),
+          E.when(
+            E.eq(eventKind, 'channel-message'),
+            E.and(matchesOpened, E.not(E.get('input.isInputAckChannelMessage'))),
+            E.when(
+              E.eq(eventKind, 'input-ack'),
+              E.and(matchesOpened, E.get('input.hasReliableQueue')),
+              E.when(E.eq(eventKind, 'channel-closed'), matchesOpened, true),
+            ),
+          ),
+        ),
+      },
+      scalarField: 'action',
+    });
   },
 };
 
@@ -307,10 +353,79 @@ export const CLI_SESSION_TERMINAL_EXIT_CHIPS: WasmCliTerminalSessionChip<
   CliSessionTerminalExitOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSessionTerminalExitRow[]; input: CliSessionTerminalExitHotInput },
-      CliSessionTerminalExitOutput
-    >('cli_terminal_session_exit_synthesis', { table, input });
+    const failureKind = E.get('input.inputFailureKind');
+    const failureCode = E.get('input.inputFailureCode');
+    const failureMessage = E.get('input.inputFailureMessage');
+    const terminalMessage = E.get('input.terminalMessage');
+    const stagesRaw = E.when(
+      E.eq(E.get('input.cleanupStagesCsv'), null),
+      '',
+      E.get('input.cleanupStagesCsv'),
+    );
+    const stagesLabel = E.when(
+      E.ne(E.trim(stagesRaw), ''),
+      E.trim(stagesRaw),
+      'cleanup',
+    );
+    const normalizedFailureCode = E.when(
+      E.and(E.ne(failureCode, null), E.ne(failureCode, '')),
+      failureCode,
+      'unknown_error',
+    );
+    const baseExitCode = E.when(
+      E.eq(E.get('input.terminalExitCode'), null),
+      0,
+      E.get('input.terminalExitCode'),
+    );
+    return matchPolicyTable<CliSessionTerminalExitOutput>({
+      table,
+      input,
+      factExprs: {
+        baseExitCode,
+        terminalMessage,
+        inputFailureKind: E.when(
+          E.or(E.eq(failureKind, 'uncertain'), E.eq(failureKind, 'rejected')),
+          failureKind,
+          'none',
+        ),
+        inputFailureCode: normalizedFailureCode,
+        inputFailureMessage: failureMessage,
+        cleanupFailed: E.get('input.cleanupFailed'),
+        cleanupStagesLabel: stagesLabel,
+      },
+      outputExprs: {
+        exitCode: E.when(
+          E.and(E.get('row.forceNonZeroExit'), E.eq(baseExitCode, 0)),
+          1,
+          baseExitCode,
+        ),
+        message: E.when(
+          E.eq(E.get('row.messageSource'), 'uncertain-input-failure'),
+          E.concat(
+            '部分输入可能已被远端接受，结果未确认。已停止后续输入并断开。请检查远端状态后重连。原因：',
+            normalizedFailureCode,
+          ),
+          E.when(
+            E.eq(E.get('row.messageSource'), 'rejected-input-failure'),
+            E.when(
+              E.and(E.ne(failureMessage, null), E.ne(failureMessage, '')),
+              failureMessage,
+              E.concat('输入未被接受（', normalizedFailureCode, '）。'),
+            ),
+            E.when(
+              E.eq(E.get('row.messageSource'), 'terminal-or-cleanup-failure'),
+              E.when(
+                E.ne(terminalMessage, null),
+                terminalMessage,
+                E.concat('本地终端恢复失败（', stagesLabel, '）。'),
+              ),
+              terminalMessage,
+            ),
+          ),
+        ),
+      },
+      omitNullFields: true,
+    });
   },
 };
 
@@ -425,9 +540,48 @@ export const CLI_SESSION_STAGE_FAILURE_CHIPS: WasmCliTerminalSessionChip<
   CliSessionStageFailureOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSessionStageFailureRow[]; input: CliSessionStageFailureHotInput },
-      CliSessionStageFailureOutput
-    >('cli_terminal_session_stage_failure', { table, input });
+    const namedStages = ['open', 'input', 'output', 'auth'];
+    const signal = E.get('input.signal');
+    const stage = E.get('input.stage');
+    const safeRaw = E.when(E.eq(E.get('input.safeCode'), null), '', E.get('input.safeCode'));
+    const safeCode = E.when(E.ne(E.trim(safeRaw), ''), E.trim(safeRaw), 'unknown_error');
+    const messagePrefix = E.get('row.messagePrefix');
+    return matchPolicyTable<CliSessionStageFailureOutput>({
+      table,
+      input,
+      factExprs: {
+        stageKey: E.when(
+          E.eq(signal, 'SIGINT'),
+          'signal-sigint',
+          E.when(
+            E.eq(signal, 'SIGTERM'),
+            'signal-sigterm',
+            E.when(
+              E.eq(signal, 'SIGHUP'),
+              'signal-sighup',
+              E.when(
+                E.and(E.eq(stage, 'output'), E.get('input.isEpipe')),
+                'output-epipe',
+                E.when(E.contains(namedStages, stage), stage, 'connection'),
+              ),
+            ),
+          ),
+        ),
+        safeCode,
+      },
+      outputFields: ['exitCode', 'cleanupKind'],
+      outputExprs: {
+        message: E.when(
+          E.eq(messagePrefix, null),
+          null,
+          E.when(
+            E.get('row.includeSafeCode'),
+            E.concat(messagePrefix, '（', safeCode, '）。'),
+            messagePrefix,
+          ),
+        ),
+      },
+      omitNullFields: true,
+    });
   },
 };
