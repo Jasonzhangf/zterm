@@ -1,10 +1,4 @@
-export type MinimalIconCategory =
-  | 'navigation'
-  | 'workspace'
-  | 'tools'
-  | 'media'
-  | 'keyboard'
-  | 'status';
+
 
 export type MinimalIconName =
   // Navigation & Chrome
@@ -107,12 +101,6 @@ export interface MinimalIconSvgSpec {
   filledPaths?: readonly string[];
   circles?: readonly { cx: number; cy: number; r: number; fill?: boolean }[];
   rects?: readonly { x: number; y: number; width: number; height: number; rx?: number }[];
-}
-
-export interface MinimalIconCatalogEntry {
-  readonly name: MinimalIconName;
-  readonly category: MinimalIconCategory;
-  readonly label: string;
 }
 
 /**
@@ -462,100 +450,3 @@ export const MINIMAL_ICON_SPECS: Record<MinimalIconName, MinimalIconSvgSpec> = {
     paths: ['M17 2l4 4-4 4', 'M3 11v-1a4 4 0 0 1 4-4h14', 'M7 22l-4-4 4-4', 'M21 13v1a4 4 0 0 1-4 4H3'],
   },
 };
-
-export const MINIMAL_ICON_CATALOG: readonly MinimalIconCatalogEntry[] = Object.freeze([
-  // Navigation & Chrome
-  { name: 'sidebar', category: 'navigation', label: '侧边栏' },
-  { name: 'plus', category: 'navigation', label: '新建' },
-  { name: 'minus', category: 'navigation', label: '减少' },
-  { name: 'close', category: 'navigation', label: '关闭' },
-  { name: 'close-window', category: 'navigation', label: '关闭窗口' },
-  { name: 'more', category: 'navigation', label: '更多' },
-  { name: 'back', category: 'navigation', label: '返回' },
-  { name: 'chevron-left', category: 'navigation', label: '向左' },
-  { name: 'chevron-right', category: 'navigation', label: '向右' },
-  { name: 'chevron-up', category: 'navigation', label: '向上' },
-  { name: 'chevron-down', category: 'navigation', label: '向下' },
-  { name: 'check', category: 'navigation', label: '勾选' },
-  { name: 'circle', category: 'navigation', label: '未选' },
-  { name: 'search', category: 'navigation', label: '搜索' },
-  { name: 'refresh', category: 'navigation', label: '刷新' },
-  { name: 'edit', category: 'navigation', label: '编辑' },
-  { name: 'trash', category: 'navigation', label: '删除' },
-  { name: 'star', category: 'navigation', label: '收藏' },
-  { name: 'star-filled', category: 'navigation', label: '已收藏' },
-  { name: 'pin', category: 'navigation', label: '置顶' },
-  { name: 'lock', category: 'navigation', label: '锁定' },
-  { name: 'unlock', category: 'navigation', label: '解锁' },
-  { name: 'settings', category: 'navigation', label: '设置' },
-  { name: 'sliders', category: 'navigation', label: '工具' },
-  { name: 'grid', category: 'navigation', label: '布局网格' },
-  // Workspace & Network
-  { name: 'network', category: 'workspace', label: '网络信号' },
-  { name: 'network-wave', category: 'workspace', label: '网络状态' },
-  { name: 'globe', category: 'workspace', label: '公网' },
-  { name: 'bolt', category: 'workspace', label: '直连' },
-  { name: 'relay', category: 'workspace', label: '中继' },
-  { name: 'display', category: 'workspace', label: '显示器' },
-  { name: 'window', category: 'workspace', label: '应用窗口' },
-  { name: 'split', category: 'workspace', label: '分屏' },
-  { name: 'split-horizontal', category: 'workspace', label: '上下分屏' },
-  { name: 'split-vertical', category: 'workspace', label: '左右分屏' },
-  { name: 'layout-quad', category: 'workspace', label: '四格布局' },
-  { name: 'layout-single', category: 'workspace', label: '单格布局' },
-  { name: 'fullscreen', category: 'workspace', label: '全屏' },
-  { name: 'exit-fullscreen', category: 'workspace', label: '退出全屏' },
-  { name: 'minimize', category: 'workspace', label: '最小化' },
-  { name: 'terminal', category: 'workspace', label: '终端' },
-  { name: 'mouse', category: 'workspace', label: '虚拟鼠标' },
-  // Tools, Files & Media
-  { name: 'screenshot', category: 'tools', label: '截图' },
-  { name: 'file-hub', category: 'tools', label: '中转站' },
-  { name: 'folder', category: 'tools', label: '文件夹' },
-  { name: 'file', category: 'tools', label: '文件' },
-  { name: 'file-text', category: 'tools', label: '文本' },
-  { name: 'file-transfer', category: 'tools', label: '文件传输' },
-  { name: 'paperclip', category: 'tools', label: '附件' },
-  { name: 'upload', category: 'tools', label: '上传' },
-  { name: 'download', category: 'tools', label: '下载' },
-  { name: 'image', category: 'media', label: '图片' },
-  { name: 'clipboard', category: 'tools', label: '剪贴板' },
-  { name: 'copy', category: 'tools', label: '复制' },
-  { name: 'paste', category: 'tools', label: '粘贴' },
-  { name: 'mic', category: 'media', label: '麦克风' },
-  { name: 'mic-off', category: 'media', label: '静音麦克风' },
-  { name: 'volume-on', category: 'media', label: '开启声音' },
-  { name: 'volume-off', category: 'media', label: '静音' },
-  { name: 'input-compose', category: 'tools', label: '文本输入' },
-  { name: 'send', category: 'tools', label: '发送' },
-  // Status
-  { name: 'info', category: 'status', label: '信息' },
-  { name: 'warning', category: 'status', label: '警告' },
-  { name: 'danger', category: 'status', label: '错误' },
-  // Keyboard & Keycap Symbols
-  { name: 'keyboard', category: 'keyboard', label: '电脑键盘' },
-  { name: 'kbd-cmd', category: 'keyboard', label: 'Command' },
-  { name: 'kbd-ctrl', category: 'keyboard', label: 'Control' },
-  { name: 'kbd-shift', category: 'keyboard', label: 'Shift' },
-  { name: 'kbd-alt', category: 'keyboard', label: 'Option / Alt' },
-  { name: 'kbd-win', category: 'keyboard', label: 'Win' },
-  { name: 'kbd-enter', category: 'keyboard', label: 'Enter' },
-  { name: 'kbd-backspace', category: 'keyboard', label: 'Backspace' },
-  { name: 'kbd-delete', category: 'keyboard', label: 'Delete' },
-  { name: 'kbd-tab', category: 'keyboard', label: 'Tab' },
-  { name: 'kbd-esc', category: 'keyboard', label: 'Esc' },
-  { name: 'kbd-space', category: 'keyboard', label: 'Space' },
-  { name: 'kbd-caps', category: 'keyboard', label: 'Caps Lock' },
-  { name: 'kbd-combo', category: 'keyboard', label: '组合键' },
-  { name: 'kbd-combo-active', category: 'keyboard', label: '组合键已开启' },
-  { name: 'kbd-arrow-up', category: 'keyboard', label: '上' },
-  { name: 'kbd-arrow-down', category: 'keyboard', label: '下' },
-  { name: 'kbd-arrow-left', category: 'keyboard', label: '左' },
-  { name: 'kbd-arrow-right', category: 'keyboard', label: '右' },
-  { name: 'kbd-home', category: 'keyboard', label: 'Home' },
-  { name: 'kbd-end', category: 'keyboard', label: 'End' },
-  { name: 'kbd-page-up', category: 'keyboard', label: 'PgUp' },
-  { name: 'kbd-page-down', category: 'keyboard', label: 'PgDn' },
-  { name: 'kbd-ime', category: 'keyboard', label: '直输输入法' },
-  { name: 'kbd-repeat', category: 'keyboard', label: '连发' },
-]);

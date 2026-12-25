@@ -85,3 +85,9 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - Deleted `mac/electron/screenshot-helper-launch-agent.ts` (46 lines) and its dedicated test after confirming no production or script references; its LaunchAgent plist builder was not on any packaging path.
 - Deleted `android/src/lib/server-color.ts` (25 lines) and its dedicated test; production uses `server-identity.ts` keys/labels plus theme CSS variables. Updated `zterm-mobile-dev` skill rule and module registry owned path.
 - Production `src` reduction ~71 lines; pending slice 7 audit record included; policy baseline ratcheted; Android/Mac `tsc` and feature-registry truth suite (110) pass.
+
+## Slice 9 — Remove unused minimal icon catalog metadata
+
+- Deleted `MINIMAL_ICON_CATALOG` plus its now-unused `MinimalIconCategory`/`MinimalIconCatalogEntry` types from `packages/shared/src/ui/minimal-icons.ts` (~103 prod lines); production continues to render from `MINIMAL_ICON_SPECS`.
+- Updated `MinimalIcon.test.tsx` to iterate `MINIMAL_ICON_SPECS` directly (still checks every icon's primitives and 24x24 render contract).
+- `android tsc --noEmit` and MinimalIcon test pass; policy baseline updated.
