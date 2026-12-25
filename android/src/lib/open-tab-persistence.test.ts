@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { beforeEach, describe, expect, it } from 'vitest';
+import { installWindowLocalStorageShim } from '../test-utils/storage-shim';
 import { STORAGE_KEYS } from './types';
 import type { Session } from './types';
 import {
@@ -38,22 +39,7 @@ function makeSession(overrides?: Partial<Session>): Session {
 
 describe('open-tab persistence truth', () => {
   beforeEach(() => {
-    const storage = new Map<string, string>();
-    Object.defineProperty(window, 'localStorage', {
-      configurable: true,
-      value: {
-        getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => {
-          storage.set(key, String(value));
-        },
-        removeItem: (key: string) => {
-          storage.delete(key);
-        },
-        clear: () => {
-          storage.clear();
-        },
-      },
-    });
+    installWindowLocalStorageShim();
   });
 
   it('reads legacy current-tab storage for migration inspection, not as a runtime restore claim', () => {

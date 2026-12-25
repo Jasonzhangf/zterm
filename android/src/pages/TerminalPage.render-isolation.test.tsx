@@ -4,6 +4,8 @@ import { memo } from 'react';
 import type { ComponentProps } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createStorageShim } from '../test-utils/storage-shim';
+import { createTerminalPageProps } from '../test-utils/terminal-page-props';
 import type { TerminalQuickBarProps } from '../components/terminal/TerminalQuickBar';
 import { STORAGE_KEYS, type Session } from '../lib/types';
 import { TerminalPage as TerminalPageBase } from './TerminalPage';
@@ -215,27 +217,7 @@ describe('TerminalPage render isolation', () => {
     terminalViewRenderCounter.clear();
     terminalHeaderRenderCounter.count = 0;
     terminalViewInstanceCounter.next = 1;
-    const storageBacking = new Map<string, string>();
-    const storageShim = {
-      get length() {
-        return storageBacking.size;
-      },
-      clear() {
-        storageBacking.clear();
-      },
-      getItem(key: string) {
-        return storageBacking.has(key) ? storageBacking.get(key)! : null;
-      },
-      key(index: number) {
-        return Array.from(storageBacking.keys())[index] ?? null;
-      },
-      removeItem(key: string) {
-        storageBacking.delete(key);
-      },
-      setItem(key: string, value: string) {
-        storageBacking.set(key, String(value));
-      },
-    } as Storage;
+    const storageShim = createStorageShim();
     vi.stubGlobal('localStorage', storageShim);
     localStorage.clear();
   });
@@ -283,24 +265,11 @@ describe('TerminalPage render isolation', () => {
     ));
     render(
       <TerminalPage
-        sessions={[session1]}
-        activeSession={session1}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-        resolveFileBrowserSessionPort={resolvePort}
-        renderFileBrowser={renderFileBrowser}
-        renderQuickBar={quickBarSlotRender}
-      />,
+  {...createTerminalPageProps({ sessions: [session1], activeSession: session1 })}
+resolveFileBrowserSessionPort={resolvePort}
+renderFileBrowser={renderFileBrowser}
+renderQuickBar={quickBarSlotRender}
+/>,
     );
 
     expect(renderFileBrowser).toHaveBeenCalled();
@@ -322,30 +291,17 @@ describe('TerminalPage render isolation', () => {
     const session1 = makeSession('s1');
     render(
       <TerminalPage
-        sessions={[session1]}
-        activeSession={session1}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-        resolveFileBrowserSessionPort={() => ({
-          daemonFileScopeId: 'daemon:s1',
-          sendJson: vi.fn(),
-          onFileTransferMessage: vi.fn(),
-          fileTransferRuntime: { getState: vi.fn(), open: vi.fn() },
-          onFileTransferStateChange: vi.fn(),
-          dispose: vi.fn(async () => undefined),
-        } as any)}
-        renderQuickBar={quickBarSlotRender}
-      />,
+  {...createTerminalPageProps({ sessions: [session1], activeSession: session1 })}
+resolveFileBrowserSessionPort={() => ({
+daemonFileScopeId: 'daemon:s1',
+sendJson: vi.fn(),
+onFileTransferMessage: vi.fn(),
+fileTransferRuntime: { getState: vi.fn(), open: vi.fn() },
+onFileTransferStateChange: vi.fn(),
+dispose: vi.fn(async () => undefined),
+} as any)}
+renderQuickBar={quickBarSlotRender}
+/>,
     );
 
     fireEvent.click(screen.getByText('open-file-transfer'));

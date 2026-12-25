@@ -2,6 +2,7 @@
 
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTerminalPageProps } from '../test-utils/terminal-page-props';
 import type { ComponentProps } from 'react';
 import { useTerminalPipEligibility } from '../hooks/useTerminalPipEligibility';
 import { Keyboard } from '@capacitor/keyboard';
@@ -289,31 +290,18 @@ describe('TerminalPage remote window overlay', () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onActiveBodySubscriptionSuppressedChange={onActiveBodySubscriptionSuppressedChange}
-        onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
-        onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
-        onSendRemoteWindowInput={onSendRemoteWindowInput}
-        onImagePaste={onImagePaste}
-        onQuickActionInput={onQuickActionInput}
-        onSessionDraftSend={onSessionDraftSend}
-        renderDebugConsole={renderDebugConsole}
-        renderRemoteWindow={renderRemoteWindow}
-        renderQuickBar={renderQuickBar}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+onActiveBodySubscriptionSuppressedChange={onActiveBodySubscriptionSuppressedChange}
+onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
+onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
+onSendRemoteWindowInput={onSendRemoteWindowInput}
+onImagePaste={onImagePaste}
+onQuickActionInput={onQuickActionInput}
+onSessionDraftSend={onSessionDraftSend}
+renderDebugConsole={renderDebugConsole}
+renderRemoteWindow={renderRemoteWindow}
+renderQuickBar={renderQuickBar}
+/>,
     );
 
     expect(screen.getByTestId('terminal-quickbar')).toBeTruthy();
@@ -979,28 +967,15 @@ describe('TerminalPage remote window overlay', () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        renderDebugConsole={renderDebugConsole}
-        renderRemoteWindow={renderRemoteWindow}
-        renderQuickBar={renderQuickBar}
-        onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
-        onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
-        onSendRemoteWindowInput={onSendRemoteWindowInput}
-        onRemoteWindowMessage={onRemoteWindowMessage}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+renderDebugConsole={renderDebugConsole}
+renderRemoteWindow={renderRemoteWindow}
+renderQuickBar={renderQuickBar}
+onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
+onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
+onSendRemoteWindowInput={onSendRemoteWindowInput}
+onRemoteWindowMessage={onRemoteWindowMessage}
+/>,
     );
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
@@ -1085,29 +1060,16 @@ describe('TerminalPage remote window overlay', () => {
 
     const renderPage = (appForegroundActive: boolean) => (
       <TerminalPage
-        appForegroundActive={appForegroundActive}
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        renderDebugConsole={renderDebugConsole}
-        renderRemoteWindow={renderRemoteWindow}
-        renderQuickBar={renderQuickBar}
-        onActiveBodySubscriptionSuppressedChange={onActiveBodySubscriptionSuppressedChange}
-        onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
-        onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
-        onStopRemoteWindowStream={onStopRemoteWindowStream}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+appForegroundActive={appForegroundActive}
+renderDebugConsole={renderDebugConsole}
+renderRemoteWindow={renderRemoteWindow}
+renderQuickBar={renderQuickBar}
+onActiveBodySubscriptionSuppressedChange={onActiveBodySubscriptionSuppressedChange}
+onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
+onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
+onStopRemoteWindowStream={onStopRemoteWindowStream}
+/>
     );
 
     const view = render(renderPage(true));
@@ -1181,28 +1143,15 @@ describe('TerminalPage remote window overlay', () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        renderDebugConsole={renderDebugConsole}
-        renderRemoteWindow={renderRemoteWindow}
-        renderQuickBar={renderQuickBar}
-        onRequestRemoteScreenshot={onRequestRemoteScreenshot}
-        onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
-        onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
-        onSendRemoteWindowInput={onSendRemoteWindowInput}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+renderDebugConsole={renderDebugConsole}
+renderRemoteWindow={renderRemoteWindow}
+renderQuickBar={renderQuickBar}
+onRequestRemoteScreenshot={onRequestRemoteScreenshot}
+onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
+onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
+onSendRemoteWindowInput={onSendRemoteWindowInput}
+/>,
     );
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
@@ -1255,25 +1204,12 @@ describe('TerminalPage remote window overlay', () => {
     }));
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        renderDebugConsole={renderDebugConsole}
-        renderRemoteWindow={renderRemoteWindow}
-        renderQuickBar={renderQuickBar}
-        onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+renderDebugConsole={renderDebugConsole}
+renderRemoteWindow={renderRemoteWindow}
+renderQuickBar={renderQuickBar}
+onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
+/>,
     );
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
@@ -1333,28 +1269,15 @@ describe('TerminalPage remote window overlay', () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        renderDebugConsole={renderDebugConsole}
-        renderRemoteWindow={renderRemoteWindow}
-        renderQuickBar={renderQuickBar}
-        onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
-        onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
-        onSendRemoteWindowInput={onSendRemoteWindowInput}
-        onQuickActionInput={onQuickActionInput}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+renderDebugConsole={renderDebugConsole}
+renderRemoteWindow={renderRemoteWindow}
+renderQuickBar={renderQuickBar}
+onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
+onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
+onSendRemoteWindowInput={onSendRemoteWindowInput}
+onQuickActionInput={onQuickActionInput}
+/>,
     );
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
@@ -1444,29 +1367,16 @@ describe('TerminalPage remote window input outcome projection', () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        renderDebugConsole={renderDebugConsole}
-        renderRemoteWindow={renderRemoteWindow}
-        renderQuickBar={renderQuickBar}
-        onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
-        onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
-        onSendRemoteWindowInput={onSendRemoteWindowInput}
-        onRemoteWindowMessage={onRemoteWindowMessage}
-        onRemoteWindowInputOutcome={onRemoteWindowInputOutcome}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+renderDebugConsole={renderDebugConsole}
+renderRemoteWindow={renderRemoteWindow}
+renderQuickBar={renderQuickBar}
+onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
+onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
+onSendRemoteWindowInput={onSendRemoteWindowInput}
+onRemoteWindowMessage={onRemoteWindowMessage}
+onRemoteWindowInputOutcome={onRemoteWindowInputOutcome}
+/>,
     );
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));

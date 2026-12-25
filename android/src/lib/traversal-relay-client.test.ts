@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { installWindowLocalStorageShim } from '../test-utils/storage-shim';
 import {
   connectTraversalRelayDevicesStream,
   getDefaultTraversalRelayBaseUrl,
@@ -99,19 +100,7 @@ const directoryPayload = {
 
 describe('traversal relay client truth', () => {
   beforeEach(() => {
-    const storage = new Map<string, string>();
-    Object.defineProperty(window, 'localStorage', {
-      configurable: true,
-      value: {
-        getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => {
-          storage.set(key, String(value));
-        },
-        removeItem: (key: string) => {
-          storage.delete(key);
-        },
-      },
-    });
+    installWindowLocalStorageShim();
     MockWebSocket.reset();
     vi.stubGlobal('WebSocket', MockWebSocket);
     vi.stubGlobal('fetch', vi.fn());

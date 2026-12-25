@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { installWindowLocalStorageShim } from '../test-utils/storage-shim';
 import {
   DEFAULT_RUNTIME_DEBUG_TTL_MS,
   MAX_RUNTIME_DEBUG_QUEUE,
@@ -17,22 +18,7 @@ import {
 
 describe('runtime debug storage flag', () => {
   beforeEach(() => {
-    const storage = new Map<string, string>();
-    Object.defineProperty(window, 'localStorage', {
-      configurable: true,
-      value: {
-        getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => {
-          storage.set(key, String(value));
-        },
-        removeItem: (key: string) => {
-          storage.delete(key);
-        },
-        clear: () => {
-          storage.clear();
-        },
-      },
-    });
+    installWindowLocalStorageShim();
     while (drainRuntimeDebugEntries().length > 0) {
       // drain shared queue between tests
     }

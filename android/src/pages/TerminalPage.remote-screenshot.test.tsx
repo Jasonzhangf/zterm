@@ -2,6 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTerminalPageProps } from '../test-utils/terminal-page-props';
 import type { ComponentProps } from 'react';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import type { RemoteScreenshotCapture, Session } from '../lib/types';
@@ -141,23 +142,10 @@ describe('TerminalPage remote screenshot preview', () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onRequestRemoteScreenshot={onRequestRemoteScreenshot}
-        renderQuickBar={renderQuickBar}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+onRequestRemoteScreenshot={onRequestRemoteScreenshot}
+renderQuickBar={renderQuickBar}
+/>,
     );
 
     fireEvent.click(screen.getByText('request-remote-screenshot'));
@@ -185,23 +173,10 @@ describe('TerminalPage remote screenshot preview', () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onRequestRemoteScreenshot={onRequestRemoteScreenshot}
-        renderQuickBar={renderQuickBar}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+onRequestRemoteScreenshot={onRequestRemoteScreenshot}
+renderQuickBar={renderQuickBar}
+/>,
     );
 
     fireEvent.click(screen.getByText('request-remote-screenshot'));
@@ -248,23 +223,10 @@ describe('TerminalPage remote screenshot preview', () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onRequestRemoteScreenshot={onRequestRemoteScreenshot}
-        renderQuickBar={renderQuickBar}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+onRequestRemoteScreenshot={onRequestRemoteScreenshot}
+renderQuickBar={renderQuickBar}
+/>,
     );
 
     fireEvent.click(screen.getByText('request-remote-screenshot'));
@@ -300,23 +262,10 @@ describe('TerminalPage remote screenshot preview', () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onRequestRemoteScreenshot={onRequestRemoteScreenshot}
-        renderQuickBar={renderQuickBar}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+onRequestRemoteScreenshot={onRequestRemoteScreenshot}
+renderQuickBar={renderQuickBar}
+/>,
     );
 
     fireEvent.click(screen.getByText('request-remote-screenshot'));
@@ -359,23 +308,10 @@ describe('TerminalPage remote screenshot preview', () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onRequestRemoteScreenshot={onRequestRemoteScreenshot}
-        renderQuickBar={renderQuickBar}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+onRequestRemoteScreenshot={onRequestRemoteScreenshot}
+renderQuickBar={renderQuickBar}
+/>,
     );
 
     fireEvent.click(screen.getByText('request-remote-screenshot'));
@@ -405,23 +341,10 @@ describe('TerminalPage remote screenshot preview', () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onRequestRemoteScreenshot={onRequestRemoteScreenshot}
-        renderQuickBar={renderQuickBar}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+onRequestRemoteScreenshot={onRequestRemoteScreenshot}
+renderQuickBar={renderQuickBar}
+/>,
     );
 
     fireEvent.click(screen.getByText('request-remote-screenshot'));

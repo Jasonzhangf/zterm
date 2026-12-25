@@ -4,6 +4,8 @@ import { useEffect } from 'react';
 import type { ComponentProps } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createStorageShim } from '../test-utils/storage-shim';
+import { createTerminalPageProps } from '../test-utils/terminal-page-props';
 import type { Session, SessionGroupHistory } from '../lib/types';
 import { STORAGE_KEYS } from '../lib/types';
 import type { TerminalQuickBarProps } from '../components/terminal/TerminalQuickBar';
@@ -236,25 +238,12 @@ function renderTerminalPage(
 ) {
   return render(
     <TerminalPage
-      sessions={sessions}
-      sessionGroups={sessionGroups}
-      activeSession={activeSession}
-      getSessionDebugMetrics={(sessionId) => makeDebugMetrics(activeSession?.id === sessionId)}
-      onSwitchSession={vi.fn()}
-      onMoveSession={vi.fn()}
-      onRenameSession={vi.fn()}
-      onCloseSession={vi.fn()}
-      onOpenConnections={vi.fn()}
-      onOpenQuickTabPicker={vi.fn()}
-      onResize={vi.fn()}
-      onTerminalInput={vi.fn()}
-      onTerminalViewportChange={vi.fn()}
-      renderDebugConsole={renderDebugConsole}
-      renderQuickBar={renderQuickBar}
-      quickActions={[]}
-      shortcutActions={[]}
-      sessionDraft=""
-    />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: activeSession })}
+sessionGroups={sessionGroups}
+getSessionDebugMetrics={(sessionId) => makeDebugMetrics(activeSession?.id === sessionId)}
+renderDebugConsole={renderDebugConsole}
+renderQuickBar={renderQuickBar}
+/>,
   );
 }
 
@@ -264,27 +253,7 @@ describe('TerminalPage renderer scope', () => {
     debugSnapshotState.registrations.clear();
     debugSnapshotState.producers.clear();
     vi.useFakeTimers();
-    const storageBacking = new Map<string, string>();
-    const storageShim = {
-      get length() {
-        return storageBacking.size;
-      },
-      clear() {
-        storageBacking.clear();
-      },
-      getItem(key: string) {
-        return storageBacking.has(key) ? storageBacking.get(key)! : null;
-      },
-      key(index: number) {
-        return Array.from(storageBacking.keys())[index] ?? null;
-      },
-      removeItem(key: string) {
-        storageBacking.delete(key);
-      },
-      setItem(key: string, value: string) {
-        storageBacking.set(key, String(value));
-      },
-    } as Storage;
+    const storageShim = createStorageShim();
     vi.stubGlobal('localStorage', storageShim);
     localStorage.clear();
   });
@@ -306,24 +275,11 @@ describe('TerminalPage renderer scope', () => {
 
     view.rerender(
       <TerminalPage
-        sessions={[session1, session2]}
-        activeSession={session2}
-        getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's2')}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        renderDebugConsole={renderDebugConsole}
-        renderQuickBar={renderQuickBar}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session1, session2], activeSession: session2 })}
+getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's2')}
+renderDebugConsole={renderDebugConsole}
+renderQuickBar={renderQuickBar}
+/>,
     );
 
     expect(screen.getByTestId('terminal-view-s2').getAttribute('data-active')).toBe('true');
@@ -415,24 +371,11 @@ describe('TerminalPage renderer scope', () => {
 
     view.rerender(
       <TerminalPage
-        sessions={[session1, session2]}
-        activeSession={session2}
-        getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's2')}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        renderDebugConsole={renderDebugConsole}
-        renderQuickBar={renderQuickBar}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session1, session2], activeSession: session2 })}
+getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's2')}
+renderDebugConsole={renderDebugConsole}
+renderQuickBar={renderQuickBar}
+/>,
     );
 
     expect(screen.getByText('reading')).not.toBeNull();
@@ -473,32 +416,19 @@ describe('TerminalPage renderer scope', () => {
     const sessions = ['s1', 's2', 's3', 's4'].map(makeSession);
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        getSessionDebugMetrics={(sessionId) => ({
-          ...makeDebugMetrics(sessionId === 's1'),
-          downlinkBps: sessionId === 's3' ? 4096 : 1024,
-          renderHz: sessionId === 's2' ? 7.5 : 15,
-          pullHz: sessionId === 's4' ? 2.5 : 10,
-          transportBufferedBytes: sessionId === 's4' ? 256 * 1024 : 0,
-          transportBackpressured: sessionId === 's4',
-          lastRenderCommitAt: 1000,
-        })}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        renderDebugConsole={renderDebugConsole}
-        renderQuickBar={renderQuickBar}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+getSessionDebugMetrics={(sessionId) => ({
+...makeDebugMetrics(sessionId === 's1'),
+downlinkBps: sessionId === 's3' ? 4096 : 1024,
+renderHz: sessionId === 's2' ? 7.5 : 15,
+pullHz: sessionId === 's4' ? 2.5 : 10,
+transportBufferedBytes: sessionId === 's4' ? 256 * 1024 : 0,
+transportBackpressured: sessionId === 's4',
+lastRenderCommitAt: 1000,
+})}
+renderDebugConsole={renderDebugConsole}
+renderQuickBar={renderQuickBar}
+/>,
     );
 
     clickTerminalTool('状态');
@@ -535,23 +465,10 @@ describe('TerminalPage renderer scope', () => {
 
     const view = render(
       <TerminalPage
-        sessions={[session1, session2]}
-        activeSession={session1}
-        getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's1')}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onLiveSessionIdsChange={onLiveSessionIdsChange}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session1, session2], activeSession: session1 })}
+getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's1')}
+onLiveSessionIdsChange={onLiveSessionIdsChange}
+/>,
     );
 
     expect(onLiveSessionIdsChange).toHaveBeenCalledTimes(1);
@@ -559,30 +476,16 @@ describe('TerminalPage renderer scope', () => {
 
     view.rerender(
       <TerminalPage
-        sessions={[
-          session1,
-          {
-            ...session2,
-            state: 'reconnecting',
-            lastError: 'probe timeout',
-          },
-        ]}
-        activeSession={session1}
-        getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's1')}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onLiveSessionIdsChange={onLiveSessionIdsChange}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({
+sessions: [
+session1,
+{ ...session2, state: 'reconnecting', lastError: 'probe timeout' },
+],
+activeSession: session1,
+})}
+getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's1')}
+onLiveSessionIdsChange={onLiveSessionIdsChange}
+/>,
     );
 
     expect(onLiveSessionIdsChange).toHaveBeenCalledTimes(1);
@@ -595,23 +498,10 @@ describe('TerminalPage renderer scope', () => {
 
     const view = render(
       <TerminalPage
-        sessions={[session1, session2]}
-        activeSession={session1}
-        getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's1')}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onLiveSessionIdsChange={onLiveSessionIdsChange}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session1, session2], activeSession: session1 })}
+getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's1')}
+onLiveSessionIdsChange={onLiveSessionIdsChange}
+/>,
     );
 
     expect(onLiveSessionIdsChange).toHaveBeenCalledTimes(1);
@@ -619,23 +509,10 @@ describe('TerminalPage renderer scope', () => {
 
     view.rerender(
       <TerminalPage
-        sessions={[session1, session2]}
-        activeSession={session2}
-        getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's2')}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onLiveSessionIdsChange={onLiveSessionIdsChange}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session1, session2], activeSession: session2 })}
+getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's2')}
+onLiveSessionIdsChange={onLiveSessionIdsChange}
+/>,
     );
 
     expect(onLiveSessionIdsChange).toHaveBeenCalledTimes(2);
@@ -649,23 +526,10 @@ describe('TerminalPage renderer scope', () => {
 
     const view = render(
       <TerminalPage
-        sessions={[session1]}
-        activeSession={session1}
-        getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's1')}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onLiveSessionIdsChange={onLiveSessionIdsChange}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session1], activeSession: session1 })}
+getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's1')}
+onLiveSessionIdsChange={onLiveSessionIdsChange}
+/>,
     );
 
     expect(onLiveSessionIdsChange).toHaveBeenCalledWith(['s1']);

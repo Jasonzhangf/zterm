@@ -3292,6 +3292,16 @@
       "from_module": "client.app_shell",
       "to_module": "client.monitor_probe",
       "status": "active"
+    },
+    {
+      "from_module": "shared.test_environment",
+      "to_module": "shared.terminal_types",
+      "status": "active"
+    },
+    {
+      "from_module": "shared.test_environment",
+      "to_module": "client.app_shell",
+      "status": "active"
     }
   ]
 }

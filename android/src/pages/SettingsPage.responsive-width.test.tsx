@@ -2,6 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installWindowLocalStorageShim } from '../test-utils/storage-shim';
 import { SettingsPage } from './SettingsPage';
 import { AppUpdateSection } from '../components/settings/AppUpdateSection';
 import {
@@ -82,22 +83,7 @@ function renderSettings() {
 
 describe('SettingsPage responsive width', () => {
   beforeEach(() => {
-    const storage = new Map<string, string>();
-    Object.defineProperty(window, 'localStorage', {
-      configurable: true,
-      value: {
-        getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => {
-          storage.set(key, String(value));
-        },
-        removeItem: (key: string) => {
-          storage.delete(key);
-        },
-        clear: () => {
-          storage.clear();
-        },
-      },
-    });
+    installWindowLocalStorageShim();
     Object.defineProperty(window, 'innerWidth', {
       configurable: true,
       value: 320,

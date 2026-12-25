@@ -109,6 +109,26 @@ function makePayload(revision: number): TerminalBufferPayload {
   };
 }
 
+
+type BufferSyncApplyOptions = Parameters<typeof applyIncomingBufferSyncRuntime>[0];
+type BufferSyncApplyTestOptions = Omit<
+  BufferSyncApplyOptions,
+  'resolveSessionCacheLines' | 'summarizeBufferPayload'
+> & Partial<Pick<BufferSyncApplyOptions, 'resolveSessionCacheLines' | 'summarizeBufferPayload'>>;
+
+function applyBufferSyncTestRuntime(options: BufferSyncApplyTestOptions) {
+  return applyIncomingBufferSyncRuntime({
+    ...options,
+    resolveSessionCacheLines: options.resolveSessionCacheLines ?? (() => 1000),
+    summarizeBufferPayload: options.summarizeBufferPayload ?? ((payload) => ({
+      revision: payload.revision,
+      startIndex: payload.startIndex,
+      endIndex: payload.endIndex,
+      lineCount: payload.lines.length,
+    })),
+  });
+}
+
 function makeLine(text: string) {
   return {
     index: 0,
@@ -270,7 +290,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       repairDispatchedRevisions: [11],
     }]]) };
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: makePayload(2),
       refs: {
@@ -282,7 +302,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         sessionVisibleRangeRef: { current: new Map() },
       },
       readSessionBufferSnapshot: () => session.buffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (payload) => ({
         revision: payload.revision,
         startIndex: payload.startIndex,
@@ -533,7 +552,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const requestSessionBufferSync = vi.fn(() => true);
     const runtimeDebug = vi.fn();
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 8,
@@ -568,13 +587,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -629,7 +641,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const scheduleSessionRenderCommit = vi.fn();
     const requestSessionBufferSync = vi.fn(() => true);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 8,
@@ -664,13 +676,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -710,7 +715,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const scheduleSessionRenderCommit = vi.fn();
     const requestSessionBufferSync = vi.fn(() => true);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 21,
@@ -748,13 +753,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -798,7 +796,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const requestSessionBufferSync = vi.fn(() => true);
     const runtimeDebug = vi.fn();
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 10,
@@ -838,13 +836,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -884,7 +875,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     }]]) };
     const commitSessionBufferUpdate = vi.fn(() => true);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: makePayload(0),
       refs: {
@@ -896,7 +887,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         sessionVisibleRangeRef: { current: new Map() },
       },
       readSessionBufferSnapshot: () => session.buffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: () => ({}),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate,
@@ -932,7 +922,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const commitSessionBufferUpdate = vi.fn()
       .mockReturnValueOnce(false)
       .mockReturnValueOnce(true);
-    const apply = () => applyIncomingBufferSyncRuntime({
+    const apply = () => applyBufferSyncTestRuntime({
       sessionId,
       payload: makePayload(2),
       refs: {
@@ -944,7 +934,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         sessionVisibleRangeRef: { current: new Map() },
       },
       readSessionBufferSnapshot: () => session.buffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: () => ({}),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate,
@@ -1002,7 +991,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       }]],
     });
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 10,
@@ -1037,13 +1026,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -1102,7 +1084,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       }]],
     });
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 10,
@@ -1141,13 +1123,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -1187,7 +1162,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const scheduleSessionRenderCommit = vi.fn();
     const requestSessionBufferSync = vi.fn(() => true);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 11,
@@ -1219,13 +1194,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -1312,7 +1280,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
           availableEndIndex: 105,
           seenAt: now,
         });
-        applyIncomingBufferSyncRuntime({
+        applyBufferSyncTestRuntime({
           sessionId,
           payload: {
             revision,
@@ -1329,13 +1297,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
           },
           refs,
           readSessionBufferSnapshot: () => localBuffer,
-          resolveSessionCacheLines: () => 1000,
-          summarizeBufferPayload: (payload) => ({
-            revision: payload.revision,
-            startIndex: payload.startIndex,
-            endIndex: payload.endIndex,
-            lineCount: payload.lines.length,
-          }),
           runtimeDebug,
           commitSessionBufferUpdate,
           scheduleSessionRenderCommit,
@@ -1416,12 +1377,11 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       };
 
-      const apply = (payload: TerminalBufferPayload) => applyIncomingBufferSyncRuntime({
+      const apply = (payload: TerminalBufferPayload) => applyBufferSyncTestRuntime({
         sessionId,
         payload,
         refs,
         readSessionBufferSnapshot: () => localBuffer,
-        resolveSessionCacheLines: () => 1000,
         summarizeBufferPayload: (item) => ({
           revision: item.revision,
           startIndex: item.startIndex,
@@ -1560,12 +1520,11 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       };
 
-      const apply = (payload: TerminalBufferPayload) => applyIncomingBufferSyncRuntime({
+      const apply = (payload: TerminalBufferPayload) => applyBufferSyncTestRuntime({
         sessionId,
         payload,
         refs,
         readSessionBufferSnapshot: () => localBuffer,
-        resolveSessionCacheLines: () => 1000,
         summarizeBufferPayload: (item) => ({
           revision: item.revision,
           startIndex: item.startIndex,
@@ -1691,12 +1650,11 @@ describe('session-context-buffer-runtime inactive gating', () => {
         current: new Map([[sessionId, { startIndex: 100, endIndex: 104, viewportRows: 4 }]]),
       },
     };
-    const apply = (payload: TerminalBufferPayload) => applyIncomingBufferSyncRuntime({
+    const apply = (payload: TerminalBufferPayload) => applyBufferSyncTestRuntime({
       sessionId,
       payload,
       refs,
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (item) => ({
         revision: item.revision,
         startIndex: item.startIndex,
@@ -1795,12 +1753,11 @@ describe('session-context-buffer-runtime inactive gating', () => {
       bufferFrameAssemblyRef: { current: new Map<string, any>() },
       sessionVisibleRangeRef: { current: new Map() },
     };
-    const apply = (payload: TerminalBufferPayload) => applyIncomingBufferSyncRuntime({
+    const apply = (payload: TerminalBufferPayload) => applyBufferSyncTestRuntime({
       sessionId,
       payload,
       refs,
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (item) => ({
         revision: item.revision,
         startIndex: item.startIndex,
@@ -1953,12 +1910,11 @@ describe('session-context-buffer-runtime inactive gating', () => {
       bufferFrameAssemblyRef: { current: new Map<string, any>() },
       sessionVisibleRangeRef: { current: new Map() },
     };
-    const apply = (payload: TerminalBufferPayload) => applyIncomingBufferSyncRuntime({
+    const apply = (payload: TerminalBufferPayload) => applyBufferSyncTestRuntime({
       sessionId,
       payload,
       refs,
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (item) => ({
         revision: item.revision,
         startIndex: item.startIndex,
@@ -2130,12 +2086,11 @@ describe('session-context-buffer-runtime inactive gating', () => {
         })),
       } as TerminalBufferPayload;
     };
-    const apply = (payload: TerminalBufferPayload) => applyIncomingBufferSyncRuntime({
+    const apply = (payload: TerminalBufferPayload) => applyBufferSyncTestRuntime({
       sessionId,
       payload,
       refs,
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: () => ({}),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate: vi.fn(() => false),
@@ -2238,7 +2193,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       repairDispatchedRevisions: [11],
     }]]) };
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 11,
@@ -2273,13 +2228,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -2388,7 +2336,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const tailRefreshStoreRef = makeTailRefreshStoreRef({ resume: [sessionId] });
     const commitSessionBufferUpdate = vi.fn(() => true);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 10,
@@ -2423,13 +2371,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit: vi.fn(),
@@ -2574,7 +2515,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     });
     const requestSessionBufferSync = vi.fn(() => true);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 11,
@@ -2594,7 +2535,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
       },
       refs,
       readSessionBufferSnapshot: () => session.buffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: () => ({}),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate: vi.fn(() => true),
@@ -2639,7 +2579,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const scheduleSessionRenderCommit = vi.fn();
     const runtimeDebug = vi.fn();
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 11,
@@ -2669,13 +2609,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         sessionVisibleRangeRef: { current: new Map() },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -2767,7 +2700,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     expect(tailRefreshStoreRef.current.hasSyncRequest(sessionId, 'tail-refresh')).toBe(true);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 10,
@@ -2794,13 +2727,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         sessionVisibleRangeRef: headRefs.sessionVisibleRangeRef,
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -2834,7 +2760,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const requestSessionBufferSync = vi.fn(() => true);
     const runtimeDebug = vi.fn();
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 11,
@@ -2869,13 +2795,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         sessionVisibleRangeRef: { current: new Map() },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -2939,7 +2858,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       }]]),
     };
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 1,
@@ -2966,13 +2885,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -3029,7 +2941,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       }]]),
     };
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 1,
@@ -3056,13 +2968,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -3110,7 +3015,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       }]]),
     };
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 1,
@@ -3135,13 +3040,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -3205,7 +3103,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       }]]),
     };
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 1,
@@ -3232,13 +3130,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -3321,7 +3212,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (payload: TerminalBufferPayload) => ({
         revision: payload.revision,
         startIndex: payload.startIndex,
@@ -3335,7 +3225,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       requestSessionBufferSync,
     };
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       ...baseOptions,
       payload: {
         revision: 1,
@@ -3375,7 +3265,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       expect.anything(),
     );
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       ...baseOptions,
       payload: {
         revision: 1,
@@ -3456,7 +3346,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         sessionId,
         refs,
         readSessionBufferSnapshot: () => localBuffer,
-        resolveSessionCacheLines: () => 1000,
         summarizeBufferPayload: (payload: TerminalBufferPayload) => ({
           revision: payload.revision,
           startIndex: payload.startIndex,
@@ -3470,7 +3359,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
         requestSessionBufferSync,
       };
 
-      applyIncomingBufferSyncRuntime({
+      applyBufferSyncTestRuntime({
         ...baseOptions,
         payload: {
           revision: 1,
@@ -3495,7 +3384,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       expect(refs.bufferFrameAssemblyRef.current.get(sessionId)?.pendingBodyFirstFrame?.chunks.size).toBe(1);
 
       now += TERMINAL_BUFFER_SYNC_FRAME_MAX_AGE_MS + 1;
-      applyIncomingBufferSyncRuntime({
+      applyBufferSyncTestRuntime({
         ...baseOptions,
         payload: {
           revision: 1,
@@ -3586,7 +3475,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
       sessionId,
       refs,
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (payload: TerminalBufferPayload) => ({
         revision: payload.revision,
         startIndex: payload.startIndex,
@@ -3600,7 +3488,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       requestSessionBufferSync,
     };
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       ...baseOptions,
       payload: {
         revision: 1,
@@ -3647,7 +3535,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     expect(resetResource?.pendingBodyFirstFrame).toBe(stagedFrame);
     expect(resetResource?.pendingBodyFirstFrame?.chunks.size).toBe(1);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       ...baseOptions,
       payload: {
         revision: 1,
@@ -3747,7 +3635,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
       sessionId,
       refs,
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (payload: TerminalBufferPayload) => ({
         revision: payload.revision,
         startIndex: payload.startIndex,
@@ -3761,7 +3648,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       requestSessionBufferSync,
     };
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       ...baseOptions,
       payload: {
         revision: 1,
@@ -3802,7 +3689,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       expect(localBuffer.lines.map(cellsToText)).toEqual(['old-generation-a', 'old-generation-b']);
     };
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       ...baseOptions,
       payload: {
         revision: 1,
@@ -3826,7 +3713,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     });
     assertRejectionPreservedStagedTruth();
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       ...baseOptions,
       payload: {
         revision: 1,
@@ -3853,7 +3740,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       throw new Error('expected staged body-first frame');
     }
     stagedFrame.retainedBytes = TERMINAL_BUFFER_SYNC_FRAME_MAX_RETAINED_BYTES;
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       ...baseOptions,
       payload: {
         revision: 1,
@@ -3957,7 +3844,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (payload: TerminalBufferPayload) => ({
         revision: payload.revision,
         startIndex: payload.startIndex,
@@ -3971,7 +3857,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       requestSessionBufferSync,
     };
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       ...baseOptions,
       payload: {
         revision: 1,
@@ -3991,7 +3877,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
         ],
       },
     });
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       ...baseOptions,
       payload: {
         revision: 1,
@@ -4045,7 +3931,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const commitSessionBufferUpdate = vi.fn(() => true);
     const runtimeDebug = vi.fn();
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 1,
@@ -4071,13 +3957,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit: vi.fn(),
@@ -4156,7 +4035,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       }]]),
     };
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 1,
@@ -4184,13 +4063,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -4236,7 +4108,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       current: new Map<string, BufferFrameAssemblyResourceState>(),
     };
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 1,
@@ -4267,13 +4139,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -4318,7 +4183,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const commitSessionBufferUpdate = vi.fn(() => true);
     const runtimeDebug = vi.fn();
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 1,
@@ -4345,13 +4210,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit: vi.fn(),
@@ -4394,7 +4252,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     });
     const scheduleSessionRenderCommit = vi.fn();
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 10,
@@ -4418,13 +4276,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         sessionVisibleRangeRef: { current: new Map() },
       },
       readSessionBufferSnapshot: () => localBuffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -4539,7 +4390,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const scheduleSessionRenderCommit = vi.fn();
     const runtimeDebug = vi.fn();
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: makePayload(2),
       refs: {
@@ -4551,7 +4402,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         sessionVisibleRangeRef: { current: new Map() },
       },
       readSessionBufferSnapshot: () => session.buffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (payload) => ({
         revision: payload.revision,
         startIndex: payload.startIndex,
@@ -4597,7 +4447,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     };
     const sessionHeadStoreRef = makeLiveHeadStoreRef([[sessionId, { revision: 3, latestEndIndex: 30, seenAt: 1 }]]);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 1,
@@ -4617,13 +4467,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
         sessionVisibleRangeRef: { current: new Map() },
       },
       readSessionBufferSnapshot: () => session.buffer,
-      resolveSessionCacheLines: () => 1000,
-      summarizeBufferPayload: (payload) => ({
-        revision: payload.revision,
-        startIndex: payload.startIndex,
-        endIndex: payload.endIndex,
-        lineCount: payload.lines.length,
-      }),
       runtimeDebug,
       commitSessionBufferUpdate,
       scheduleSessionRenderCommit,
@@ -6135,7 +5978,7 @@ describe('P5 post-apply catchup trimming', () => {
     const scheduleSessionRenderCommit = vi.fn();
     const requestSessionBufferSync = vi.fn(() => true);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 2,
@@ -6162,7 +6005,6 @@ describe('P5 post-apply catchup trimming', () => {
         sessionVisibleRangeRef: { current: new Map([[sessionId, buildDefaultSessionVisibleRange(session, undefined, session.buffer)]]) },
       },
       readSessionBufferSnapshot: () => session.buffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (payload) => ({ revision: payload.revision, startIndex: payload.startIndex, endIndex: payload.endIndex }),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate,
@@ -6194,7 +6036,7 @@ describe('P5 post-apply catchup trimming', () => {
 
     const requestSessionBufferSync = vi.fn(() => true);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 3,
@@ -6229,7 +6071,6 @@ describe('P5 post-apply catchup trimming', () => {
         } as any]]) },
       },
       readSessionBufferSnapshot: () => session.buffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (payload) => ({ revision: payload.revision, startIndex: payload.startIndex, endIndex: payload.endIndex }),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate: vi.fn(() => true),
@@ -6263,7 +6104,7 @@ describe('P5 post-apply catchup trimming', () => {
 
     const requestSessionBufferSync = vi.fn(() => true);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 6,
@@ -6305,7 +6146,6 @@ describe('P5 post-apply catchup trimming', () => {
         }]]) },
       },
       readSessionBufferSnapshot: () => session.buffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (payload) => ({ revision: payload.revision, startIndex: payload.startIndex, endIndex: payload.endIndex }),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate: vi.fn(() => true),
@@ -6339,7 +6179,7 @@ describe('P5 post-apply catchup trimming', () => {
 
     const requestSessionBufferSync = vi.fn(() => true);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 6,
@@ -6381,7 +6221,6 @@ describe('P5 post-apply catchup trimming', () => {
         }]]) },
       },
       readSessionBufferSnapshot: () => session.buffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (payload) => ({ revision: payload.revision, startIndex: payload.startIndex, endIndex: payload.endIndex }),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate: vi.fn(() => true),
@@ -6415,7 +6254,7 @@ describe('P5 post-apply catchup trimming', () => {
 
     const requestSessionBufferSync = vi.fn(() => true);
 
-    applyIncomingBufferSyncRuntime({
+    applyBufferSyncTestRuntime({
       sessionId,
       payload: {
         revision: 2,
@@ -6442,7 +6281,6 @@ describe('P5 post-apply catchup trimming', () => {
         sessionVisibleRangeRef: { current: new Map([[sessionId, buildDefaultSessionVisibleRange(session, undefined, session.buffer)]]) },
       },
       readSessionBufferSnapshot: () => session.buffer,
-      resolveSessionCacheLines: () => 1000,
       summarizeBufferPayload: (payload) => ({ revision: payload.revision, startIndex: payload.startIndex, endIndex: payload.endIndex }),
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate: vi.fn(() => true),

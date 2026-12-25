@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RemoteWindowOverlay } from './RemoteWindowOverlay';
 import { WorkspaceControlsProvider, WorkspaceControls, WORKSPACE_FOCUS_RULES, decideWorkspaceFocus, decideWorkspaceFocusErrorAction } from './WorkspaceControls';
@@ -125,6 +125,32 @@ function makeStartedPayload(
     },
     transport: { kind: 'webrtc-video' as const },
   };
+}
+
+function renderRemoteWindowOverlay(
+  props: Partial<ComponentProps<typeof RemoteWindowOverlay>> = {},
+) {
+  return render(<RemoteWindowOverlay activeSessionId="session-1" {...props} />);
+}
+
+
+function createOverlayStreamMocks() {
+  const mediaStream = { id: 'media-stream-1' } as MediaStream;
+  const requestTargets = vi.fn(async () => ({
+    requestId: 'rw-1',
+    targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
+  }));
+  const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+    streamId,
+    mediaStream,
+  }));
+  return { mediaStream, requestTargets, startStream };
+}
+
+async function openRemoteWindowStream(targetTestId = 'remote-window-target-app-1') {
+  fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+  fireEvent.click(await screen.findByTestId(targetTestId));
+  await screen.findByTestId('remote-window-video');
 }
 
 function createDeferred<T>() {
@@ -545,13 +571,7 @@ describe('RemoteWindowOverlay', () => {
       started: makeStartedPayload(streamId, target.streamTargetId, 1180, 792),
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-window:20594:3834'));
@@ -615,13 +635,7 @@ describe('RemoteWindowOverlay', () => {
       .mockResolvedValueOnce({ requestId: 'rw-ambiguous', targets: freshTargets });
     const startStream = vi.fn();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-window:20594:3834'));
@@ -767,17 +781,8 @@ describe('RemoteWindowOverlay', () => {
       mediaStream: { id: 'back-stack-stream' } as MediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-back-stack"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        stopStream={stopStream}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-back-stack'));
-    await screen.findByTestId('remote-window-video');
+    renderRemoteWindowOverlay({ activeSessionId: "session-back-stack", requestTargets: requestTargets, startStream: startStream, stopStream: stopStream });
+    await openRemoteWindowStream('remote-window-target-app-back-stack');
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
@@ -1401,9 +1406,7 @@ describe('RemoteWindowOverlay', () => {
         renderStreamQuickBar: () => <div style={{ height: 80 }}>Shortcuts</div>,
       };
       const { rerender } = render(<RemoteWindowOverlay {...props} />);
-      fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-      fireEvent.click(await screen.findByTestId('remote-window-target-tablet-rotation'));
-      await screen.findByTestId('remote-window-video');
+      await openRemoteWindowStream('remote-window-target-tablet-rotation');
       const overlay = screen.getByTestId('remote-window-locked-overlay');
       const surface = screen.getByTestId('remote-window-video-surface');
       const content = screen.getByTestId('remote-window-video-content');
@@ -1562,15 +1565,7 @@ describe('RemoteWindowOverlay', () => {
     }));
     const updateFocus = vi.fn();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        resizeTargetWindow={resizeTargetWindow}
-        startStream={startStream}
-        updateFocus={updateFocus}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, resizeTargetWindow: resizeTargetWindow, startStream: startStream, updateFocus: updateFocus });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123'));
@@ -1654,13 +1649,7 @@ describe('RemoteWindowOverlay', () => {
       mediaStream: { id: streamId } as MediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-default"
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-default", requestTargets: requestTargets, startStream: startStream });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-default'));
@@ -1696,19 +1685,9 @@ describe('RemoteWindowOverlay', () => {
     const updateStreamQuality = createAppliedQualityMock();
     const capabilityStatus = createCapabilityStatusChannel();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-bitrate"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        updateStreamQuality={updateStreamQuality}
-        onRemoteWindowMessage={capabilityStatus.onRemoteWindowMessage}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-bitrate", requestTargets: requestTargets, startStream: startStream, updateStreamQuality: updateStreamQuality, onRemoteWindowMessage: capabilityStatus.onRemoteWindowMessage });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-bitrate'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-bitrate');
     capabilityStatus.publishCapabilityStatus(startStream.mock.calls[0]![2] as string);
     await waitFor(() => expect(updateStreamQuality).toHaveBeenCalled());
     // The first/active stream owns quality: the request must bind to the exact
@@ -1776,19 +1755,9 @@ describe('RemoteWindowOverlay', () => {
       }));
     const capabilityStatus = createCapabilityStatusChannel();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-unsupported"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        updateStreamQuality={updateStreamQuality}
-        onRemoteWindowMessage={capabilityStatus.onRemoteWindowMessage}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-unsupported", requestTargets: requestTargets, startStream: startStream, updateStreamQuality: updateStreamQuality, onRemoteWindowMessage: capabilityStatus.onRemoteWindowMessage });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-unsupported'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-unsupported');
     capabilityStatus.publishCapabilityStatus(startStream.mock.calls[0]![2] as string);
     await waitFor(() => expect(updateStreamQuality).toHaveBeenCalledTimes(1));
     await waitFor(() => {
@@ -1829,14 +1798,7 @@ describe('RemoteWindowOverlay', () => {
     }));
     const stopStream = vi.fn();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        stopStream={stopStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, stopStream: stopStream });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
@@ -1883,13 +1845,7 @@ describe('RemoteWindowOverlay', () => {
       mediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
@@ -1931,18 +1887,9 @@ describe('RemoteWindowOverlay', () => {
       throw new Error('stop failed');
     });
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        stopStream={stopStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, stopStream: stopStream });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-active-app-switch-button'));
     fireEvent.click(screen.getByTestId('remote-window-active-app-switch-target-app-2'));
 
@@ -2067,14 +2014,7 @@ describe('RemoteWindowOverlay', () => {
     const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({ streamId, mediaStream }));
     const updateFocus = vi.fn();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        updateFocus={updateFocus}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, updateFocus: updateFocus });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123'));
@@ -2099,13 +2039,7 @@ describe('RemoteWindowOverlay', () => {
       mediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await act(async () => {
@@ -2167,12 +2101,7 @@ describe('RemoteWindowOverlay', () => {
       targets: [],
       errors: [{ requestId: 'rw-picker-close', code: 'channel-closed', message: 'requires an open daemon connection (socket=missing, target=daemon=mac-studio, channel=closed)' }],
     }));
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-picker-close"
-        requestTargets={requestTargets}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-picker-close", requestTargets: requestTargets });
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await waitFor(() => {
       expect(screen.queryByTestId('remote-window-connecting-overlay')).not.toBeNull();
@@ -2283,14 +2212,7 @@ describe('RemoteWindowOverlay', () => {
     }));
     const stopStream = vi.fn();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        stopStream={stopStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, stopStream: stopStream });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
@@ -2345,13 +2267,7 @@ describe('RemoteWindowOverlay', () => {
       }],
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream });
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-commit-updater'));
 
@@ -2409,16 +2325,7 @@ describe('RemoteWindowOverlay', () => {
     } as unknown as CanvasRenderingContext2D);
 
     try {
-      render(
-        <RemoteWindowOverlay
-          activeSessionId="session-capture-before-resolve"
-          onStreamPlaying={onStreamPlaying}
-          requestTargets={requestTargets}
-          startStream={startStream}
-          stopStream={stopStream}
-          onRemoteWindowMessage={statusChannel.onRemoteWindowMessage}
-        />,
-      );
+      renderRemoteWindowOverlay({ activeSessionId: "session-capture-before-resolve", onStreamPlaying: onStreamPlaying, requestTargets: requestTargets, startStream: startStream, stopStream: stopStream, onRemoteWindowMessage: statusChannel.onRemoteWindowMessage });
       fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
       fireEvent.click(await screen.findByTestId('remote-window-target-app-capture-before-resolve'));
       await waitFor(() => expect(startStream).toHaveBeenCalledTimes(1));
@@ -2495,14 +2402,7 @@ describe('RemoteWindowOverlay', () => {
     }));
     const stopStream = vi.fn();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        stopStream={stopStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, stopStream: stopStream });
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
     fireEvent.click(screen.getByTestId('remote-window-target-pane-no-frame-callback'));
@@ -2536,14 +2436,7 @@ describe('RemoteWindowOverlay', () => {
     });
     const stopStream = vi.fn();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        stopStream={stopStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, stopStream: stopStream });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
@@ -2568,31 +2461,13 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('publishes the active remote-window input context before requesting the keyboard', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
     const onInputContextChange = vi.fn();
     const onRequestKeyboard = vi.fn();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        onInputContextChange={onInputContextChange}
-        onRequestKeyboard={onRequestKeyboard}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, onInputContextChange: onInputContextChange, onRequestKeyboard: onRequestKeyboard });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     expect(screen.queryByRole('button', { name: '调起远程窗口键盘' })).toBeNull();
     expect(onInputContextChange).toHaveBeenCalledWith(expect.objectContaining({
@@ -2604,27 +2479,11 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('keeps the logo-only wallpaper behind an unplayed receiver video', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     const wallpaper = screen.getByTestId('remote-window-video-wallpaper');
     expect(wallpaper.textContent).not.toContain('ZTERM');
@@ -2643,24 +2502,10 @@ describe('RemoteWindowOverlay', () => {
       .mockImplementation(() => new Promise<void>((resolve) => {
         pendingPlay.resolve = resolve;
       }));
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
     try {
-      render(
-        <RemoteWindowOverlay
-          activeSessionId="session-1"
-          requestTargets={requestTargets}
-          startStream={startStream}
-        />,
-      );
+      renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream });
 
       fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
       fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
@@ -2728,13 +2573,7 @@ describe('RemoteWindowOverlay', () => {
     }));
 
     try {
-      render(
-        <RemoteWindowOverlay
-          activeSessionId="session-1"
-          requestTargets={requestTargets}
-          startStream={startStream}
-        />,
-      );
+      renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream });
 
       fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
       fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
@@ -2777,26 +2616,11 @@ describe('RemoteWindowOverlay', () => {
     const playSpy = vi
       .spyOn(HTMLMediaElement.prototype, 'play')
       .mockImplementation(() => Promise.reject(new Error('autoplay blocked')));
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
     const onVideoDebug = vi.fn();
 
     try {
-      render(
-        <RemoteWindowOverlay
-          activeSessionId="session-1"
-          requestTargets={requestTargets}
-          startStream={startStream}
-          onVideoDebug={onVideoDebug}
-        />,
-      );
+      renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, onVideoDebug: onVideoDebug });
 
       fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
       fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
@@ -2825,28 +2649,12 @@ describe('RemoteWindowOverlay', () => {
     const playSpy = vi
       .spyOn(HTMLMediaElement.prototype, 'play')
       .mockImplementation(() => Promise.resolve());
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
     try {
-      render(
-        <RemoteWindowOverlay
-          activeSessionId="session-1"
-          requestTargets={requestTargets}
-          startStream={startStream}
-        />,
-      );
+      renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream });
 
-      fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-      fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-      await screen.findByTestId('remote-window-video');
+      await openRemoteWindowStream('remote-window-target-app-1');
     fireEvent.click(getLayoutActionByRole('打开浮窗'));
       await waitFor(() => {
         expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
@@ -2873,31 +2681,13 @@ describe('RemoteWindowOverlay', () => {
         removeEventListener: vi.fn(),
       },
     });
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
     const updateStreamQuality = createAppliedQualityMock();
     const capabilityStatus = createCapabilityStatusChannel();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        updateStreamQuality={updateStreamQuality}
-        onRemoteWindowMessage={capabilityStatus.onRemoteWindowMessage}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, updateStreamQuality: updateStreamQuality, onRemoteWindowMessage: capabilityStatus.onRemoteWindowMessage });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     capabilityStatus.publishCapabilityStatus(startStream.mock.calls[0]![2] as string);
     expect(startStream).toHaveBeenCalledWith('session-1', expect.objectContaining({
       streamTargetId: 'app-1',
@@ -2943,19 +2733,9 @@ describe('RemoteWindowOverlay', () => {
     const updateStreamQuality = createAppliedQualityMock();
     const capabilityStatus = createCapabilityStatusChannel();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        updateStreamQuality={updateStreamQuality}
-        onRemoteWindowMessage={capabilityStatus.onRemoteWindowMessage}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, updateStreamQuality: updateStreamQuality, onRemoteWindowMessage: capabilityStatus.onRemoteWindowMessage });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     capabilityStatus.publishCapabilityStatus(startStream.mock.calls[0]![2] as string);
 
     await waitFor(() => expect(updateStreamQuality).toHaveBeenCalledTimes(1));
@@ -2978,18 +2758,9 @@ describe('RemoteWindowOverlay', () => {
       mediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-tall');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-tall'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-tall');
     fireEvent.click(getLayoutActionByRole('打开浮窗'));
 
     const overlayStyle = screen.getByTestId('remote-window-locked-overlay').getAttribute('style') || '';
@@ -3005,13 +2776,7 @@ describe('RemoteWindowOverlay', () => {
       targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        bottomInsetPx={320}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, bottomInsetPx: 320 });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await screen.findByTestId('remote-window-target-app-1');
@@ -3205,13 +2970,7 @@ describe('RemoteWindowOverlay', () => {
       throw new Error('ScreenCaptureKit capture start failure');
     });
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
@@ -3241,14 +3000,7 @@ describe('RemoteWindowOverlay', () => {
       targets: [makeTarget('pane-1', 'zterm pane', 'iterm2-pane')],
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        onOpenStateChange={onOpenStateChange}
-        onBodySubscriptionSuppressedChange={onBodySubscriptionSuppressedChange}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, onOpenStateChange: onOpenStateChange, onBodySubscriptionSuppressedChange: onBodySubscriptionSuppressedChange });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
@@ -3292,14 +3044,7 @@ describe('RemoteWindowOverlay', () => {
       mediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        onInputContextChange={onInputContextChange}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, onInputContextChange: onInputContextChange });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await screen.findByTestId('remote-window-target-app-1');
@@ -3354,16 +3099,7 @@ describe('RemoteWindowOverlay', () => {
       mediaStream,
     }));
 
-    const view = render(
-      <RemoteWindowOverlay
-        activeSessionId="session-embedded-pointer"
-        embedded
-        embeddedFullscreen={false}
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    const view = renderRemoteWindowOverlay({ activeSessionId: "session-embedded-pointer", embedded: true, embeddedFullscreen: false, requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
     fireEvent.click(await screen.findByTestId('remote-window-target-app-embedded-pointer'));
     await screen.findByTestId('remote-window-video');
@@ -3418,20 +3154,9 @@ describe('RemoteWindowOverlay', () => {
       mediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-        requestScreenshot={requestScreenshot}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput, requestScreenshot: requestScreenshot });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     expect(sendInput).not.toHaveBeenCalled();
 
     clickToolsAction('截屏远程窗口');
@@ -3471,15 +3196,7 @@ describe('RemoteWindowOverlay', () => {
       mediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-        onInputContextChange={onInputContextChange}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput, onInputContextChange: onInputContextChange });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
@@ -3627,13 +3344,7 @@ describe('RemoteWindowOverlay', () => {
       targets: [makeTarget('pane-1', 'zterm pane', 'iterm2-pane')],
     }));
 
-    const { rerender } = render(
-      <RemoteWindowOverlay
-        activeSessionId="session-layout-bounds"
-        requestTargets={requestTargets}
-        bottomInsetPx={0}
-      />,
-    );
+    const { rerender } = renderRemoteWindowOverlay({ activeSessionId: "session-layout-bounds", requestTargets: requestTargets, bottomInsetPx: 0 });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
@@ -3683,9 +3394,9 @@ describe('RemoteWindowOverlay', () => {
 
     rerender(
       <RemoteWindowOverlay
-        activeSessionId="session-layout-bounds"
-        requestTargets={requestTargets}
-        bottomInsetPx={12}
+      activeSessionId="session-layout-bounds"
+      requestTargets={requestTargets}
+      bottomInsetPx={12}
       />,
     );
 
@@ -3901,20 +3612,9 @@ describe('RemoteWindowOverlay', () => {
       targets: [makeTarget('app-remote-close-cancel', 'TextEdit', 'app-window')],
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-remote-close-cancel"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        stopStream={stopStream}
-        sendInput={sendInput}
-        closeRemoteWindowStream={closeRemoteWindowStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-remote-close-cancel", requestTargets: requestTargets, startStream: startStream, stopStream: stopStream, sendInput: sendInput, closeRemoteWindowStream: closeRemoteWindowStream });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-remote-close-cancel'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-remote-close-cancel');
 
     fireEvent.click(getToolsActionByTestId('remote-window-more-toggle'));
     fireEvent.click(screen.getByTestId('remote-window-remote-close'));
@@ -3949,20 +3649,9 @@ describe('RemoteWindowOverlay', () => {
       targets: [makeTarget('app-remote-close-typed', 'TextEdit', 'app-window')],
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-remote-close-typed"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        stopStream={stopStream}
-        sendInput={sendInput}
-        closeRemoteWindowStream={closeRemoteWindowStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-remote-close-typed", requestTargets: requestTargets, startStream: startStream, stopStream: stopStream, sendInput: sendInput, closeRemoteWindowStream: closeRemoteWindowStream });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-remote-close-typed'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-remote-close-typed');
 
     fireEvent.click(getToolsActionByTestId('remote-window-more-toggle'));
     fireEvent.click(screen.getByTestId('remote-window-remote-close'));
@@ -4256,30 +3945,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('maps video surface pointer input to selected remote window coordinates', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     expect(sendInput).not.toHaveBeenCalled();
 
     const surface = screen.getByTestId('remote-window-video-surface');
@@ -4326,30 +3997,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('maps a touch drag on the video surface to realtime remote scroll', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     expect(sendInput).not.toHaveBeenCalled();
 
     const surface = screen.getByTestId('remote-window-video-surface');
@@ -4387,15 +4040,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('marks the active stream failed when the daemon reports that the stream is missing', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
     const props = {
       activeSessionId: 'session-1',
       requestTargets,
@@ -4408,10 +4053,7 @@ describe('RemoteWindowOverlay', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     await waitFor(() => {
       expect(startStream).toHaveBeenCalledTimes(1);
     });
@@ -4436,30 +4078,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('maps an unzoomed touch drag to realtime scroll without release replay', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     expect(sendInput).not.toHaveBeenCalled();
 
     const surface = screen.getByTestId('remote-window-video-surface');
@@ -4491,30 +4115,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('keeps move-phase scroll valid and emits no delayed release replay', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     expect(sendInput).not.toHaveBeenCalled();
 
     const surface = screen.getByTestId('remote-window-video-surface');
@@ -4559,19 +4165,9 @@ describe('RemoteWindowOverlay', () => {
       started: makeStartedPayload(streamId, target.streamTargetId, 640, 360),
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     fireEvent.click(getLayoutActionByRole('打开浮窗'));
     const surface = screen.getByTestId('remote-window-video-surface');
     await waitFor(() => {
@@ -4580,31 +4176,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('sends unzoomed fullscreen touch drag as realtime scroll even when the IME inset is present', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-        bottomInsetPx={280}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput, bottomInsetPx: 280 });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -4644,30 +4221,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('keeps fullscreen video surface interactive for remote input at scale one', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -4722,18 +4281,9 @@ describe('RemoteWindowOverlay', () => {
       streamId,
       mediaStream,
     }));
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     const toolbar = screen.getByTestId('remote-window-locked-toolbar');
@@ -4826,19 +4376,9 @@ describe('RemoteWindowOverlay', () => {
       mediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        resizeTargetWindow={resizeTargetWindow}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, resizeTargetWindow: resizeTargetWindow });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     const toolbar = screen.getByTestId('remote-window-locked-toolbar');
@@ -4926,18 +4466,9 @@ describe('RemoteWindowOverlay', () => {
         mediaStream: { id: streamId } as MediaStream,
       }));
 
-      render(
-        <RemoteWindowOverlay
-          activeSessionId="session-1"
-          requestTargets={requestTargets}
-          startStream={startStream}
-          resizeTargetWindow={resizeTargetWindow}
-        />,
-      );
+      renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, resizeTargetWindow: resizeTargetWindow });
 
-      fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-      fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-      await screen.findByTestId('remote-window-video');
+      await openRemoteWindowStream('remote-window-target-app-1');
 
       const overlay = screen.getByTestId('remote-window-locked-overlay');
       const toolbar = screen.getByTestId('remote-window-locked-toolbar');
@@ -5021,19 +4552,9 @@ describe('RemoteWindowOverlay', () => {
         value: () => ({ x: 0, y: 100, left: 0, top: 100, right: 1280, bottom: 800, width: 1280, height: 700, toJSON: () => ({}) }),
       });
     };
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        resizeTargetWindow={resizeTargetWindow}
-        onRemoteWindowMessage={onRemoteWindowMessage}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, resizeTargetWindow: resizeTargetWindow, onRemoteWindowMessage: onRemoteWindowMessage });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     setWideFullscreenRects();
     await flushRemoteWindowSurfaceLayout();
     const firstStreamId = startStream.mock.calls[0]?.[2] as string;
@@ -5108,9 +4629,7 @@ describe('RemoteWindowOverlay', () => {
       });
     };
     const openFloatingStream = async () => {
-      fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-      fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-      await screen.findByTestId('remote-window-video');
+      await openRemoteWindowStream('remote-window-target-app-1');
     fireEvent.click(getLayoutActionByRole('打开浮窗'));
     };
     const props = {
@@ -5181,16 +4700,7 @@ describe('RemoteWindowOverlay', () => {
       _streamId: string,
     ) => startDeferred.promise);
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        embedded
-        embeddedFullscreen
-        requestTargets={requestTargets}
-        startStream={startStream}
-        resizeTargetWindow={resizeTargetWindow}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", embedded: true, embeddedFullscreen: true, requestTargets: requestTargets, startStream: startStream, resizeTargetWindow: resizeTargetWindow });
 
     await screen.findByTestId('remote-window-target-app-pending');
     fireEvent.click(screen.getByTestId('remote-window-target-app-pending'));
@@ -5710,19 +5220,9 @@ describe('RemoteWindowOverlay', () => {
       mediaStream: { id: 'iterm-media' } as MediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        resizeTargetWindow={resizeTargetWindow}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, resizeTargetWindow: resizeTargetWindow });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-iterm-app');
-    fireEvent.click(screen.getByTestId('remote-window-target-iterm-app'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-iterm-app');
 
     await waitFor(() => expect(screen.getByTestId('remote-window-locked-overlay')).toBeTruthy());
     expect(resizeTargetWindow).not.toHaveBeenCalled();
@@ -5747,15 +5247,7 @@ describe('RemoteWindowOverlay', () => {
       started: makeStartedPayload(streamId, 'app-1', 1620, 1080),
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        embedded
-        requestTargets={requestTargets}
-        startStream={startStream}
-        resizeTargetWindow={resizeTargetWindow}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", embedded: true, requestTargets: requestTargets, startStream: startStream, resizeTargetWindow: resizeTargetWindow });
 
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
@@ -5837,24 +5329,9 @@ describe('RemoteWindowOverlay', () => {
       configurable: true,
       value: { width: 390, height: 844, addEventListener: vi.fn(), removeEventListener: vi.fn() },
     });
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        embedded
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", embedded: true, requestTargets: requestTargets, startStream: startStream });
 
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
@@ -5902,15 +5379,7 @@ describe('RemoteWindowOverlay', () => {
       mediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        embedded
-        embeddedFullscreen={false}
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", embedded: true, embeddedFullscreen: false, requestTargets: requestTargets, startStream: startStream });
 
     fireEvent.click(await screen.findByTestId('remote-window-target-app-embedded-half'));
     await screen.findByTestId('remote-window-video-surface');
@@ -5955,18 +5424,9 @@ describe('RemoteWindowOverlay', () => {
       };
     });
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        onRemoteWindowMessage={onRemoteWindowMessage}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, onRemoteWindowMessage: onRemoteWindowMessage });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     fireEvent.click(getLayoutActionByRole('打开浮窗'));
     await waitFor(() => {
       expect(startStream).toHaveBeenCalledTimes(1);
@@ -6024,19 +5484,9 @@ describe('RemoteWindowOverlay', () => {
       mediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     fireEvent.click(getToolsActionByTestId('remote-window-more-toggle'));
     fireEvent.click(screen.getByTestId('remote-window-fullscreen-display-toggle'));
     fireEvent.click(screen.getByTestId('remote-window-fullscreen-display-toggle'));
@@ -6088,30 +5538,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('supports fullscreen pinch zoom, routes a zoomed single finger to a local pan with zero remote wire, and keeps zoomed two-finger remote scroll', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     expect(styles.fullscreenOverlay.paddingTop).toContain('safe-area-inset-top');
 
@@ -6195,30 +5627,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('routes floating two-finger vertical movement to realtime remote scroll actions without entering fullscreen', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     fireEvent.click(getLayoutActionByRole('打开浮窗'));
     expect(sendInput).not.toHaveBeenCalled();
 
@@ -6739,13 +6153,7 @@ describe('RemoteWindowOverlay', () => {
       streamId: string,
     ) => ({ streamId, mediaStream }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-floating-pinch"
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-floating-pinch", requestTargets: requestTargets, startStream: startStream });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-floating-pinch'));
@@ -6820,30 +6228,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('keeps nearly parallel two-finger vertical movement as scroll instead of pinch zoom', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -6886,30 +6276,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('keeps vertical two-finger movement as scroll when distance changes but pinch axis intent is not clear', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -6950,30 +6322,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('treats clear opposite-axis fullscreen pinch with vertical drift as zoom instead of scroll', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -7026,30 +6380,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('keeps an active two-finger scroll latched across later distance changes', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -7093,30 +6429,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('routes zoomed fullscreen two-finger vertical movement to remote scroll', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -7173,31 +6491,12 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('lifts the fullscreen display container above IME without stealing unzoomed remote scroll control', async () => {
-    const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const sendInput = vi.fn();
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
-      streamId,
-      mediaStream,
-    }));
+    const { requestTargets, startStream } = createOverlayStreamMocks();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-        bottomInsetPx={280}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput, bottomInsetPx: 280 });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     expect(overlay.style.paddingBottom).toBe('0px');
@@ -7252,21 +6551,9 @@ describe('RemoteWindowOverlay', () => {
       mediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-        bottomInsetPx={280}
-        bottomChromeInsetPx={80}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput, bottomInsetPx: 280, bottomChromeInsetPx: 80 });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
     expect(sendInput).not.toHaveBeenCalled();
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
@@ -7313,20 +6600,9 @@ describe('RemoteWindowOverlay', () => {
       mediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-        bottomInsetPx={280}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput, bottomInsetPx: 280 });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    await screen.findByTestId('remote-window-target-app-1');
-    fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     const surface = screen.getByTestId('remote-window-video-surface');
@@ -7380,14 +6656,7 @@ describe('RemoteWindowOverlay', () => {
     const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({ streamId, mediaStream }));
     const updateFocus = vi.fn();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        updateFocus={updateFocus}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, updateFocus: updateFocus });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123'));
@@ -7417,14 +6686,7 @@ describe('RemoteWindowOverlay', () => {
     const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({ streamId, mediaStream }));
     const updateFocus = vi.fn();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        updateFocus={updateFocus}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, updateFocus: updateFocus });
 
     const flush = () => act(async () => {
       await Promise.resolve();
@@ -7465,14 +6727,7 @@ describe('RemoteWindowOverlay', () => {
     const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({ streamId, mediaStream }));
     const updateFocus = vi.fn();
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        updateFocus={updateFocus}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, updateFocus: updateFocus });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123'));
@@ -7617,18 +6872,9 @@ describe('RemoteWindowOverlay', () => {
       targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
     }));
 
-    const { rerender } = render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        streamInvalidation={null}
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    const { rerender } = renderRemoteWindowOverlay({ activeSessionId: "session-1", streamInvalidation: null, requestTargets: requestTargets, startStream: startStream });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     rerender(
       <RemoteWindowOverlay
@@ -7665,21 +6911,9 @@ describe('RemoteWindowOverlay', () => {
       targets: [target],
     }));
 
-    const { rerender } = render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        bottomInsetPx={0}
-        bottomChromeInsetPx={40}
-        resizeTargetWindow={resizeTargetWindow}
-        onRemoteWindowMessage={onRemoteWindowMessage}
-        requestTargets={requestTargets}
-        startStream={startStream}
-      />,
-    );
+    const { rerender } = renderRemoteWindowOverlay({ activeSessionId: "session-1", bottomInsetPx: 0, bottomChromeInsetPx: 40, resizeTargetWindow: resizeTargetWindow, onRemoteWindowMessage: onRemoteWindowMessage, requestTargets: requestTargets, startStream: startStream });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -7718,13 +6952,13 @@ describe('RemoteWindowOverlay', () => {
     // Simulate IME popup ("上抬"): pan-layer moves up, base container size MUST NOT shrink
     rerender(
       <RemoteWindowOverlay
-        activeSessionId="session-1"
-        bottomInsetPx={260}
-        bottomChromeInsetPx={40}
-        resizeTargetWindow={resizeTargetWindow}
-        onRemoteWindowMessage={onRemoteWindowMessage}
-        requestTargets={requestTargets}
-        startStream={startStream}
+      activeSessionId="session-1"
+      bottomInsetPx={260}
+      bottomChromeInsetPx={40}
+      resizeTargetWindow={resizeTargetWindow}
+      onRemoteWindowMessage={onRemoteWindowMessage}
+      requestTargets={requestTargets}
+      startStream={startStream}
       />,
     );
     await waitFor(() => {
@@ -7815,20 +7049,9 @@ describe('RemoteWindowOverlay', () => {
       <div data-testid="mock-stream-quickbar" data-kb={String(props.keyboardVisible)} data-inset={String(props.keyboardInsetPx)} />
     );
 
-    const { rerender } = render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        bottomInsetPx={40}
-        bottomChromeInsetPx={40}
-        requestTargets={requestTargets}
-        startStream={startStream}
-        renderStreamQuickBar={renderQuickBar}
-      />,
-    );
+    const { rerender } = renderRemoteWindowOverlay({ activeSessionId: "session-1", bottomInsetPx: 40, bottomChromeInsetPx: 40, requestTargets: requestTargets, startStream: startStream, renderStreamQuickBar: renderQuickBar });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     openCornerForTest('工具');
     const dock = screen.getByTestId('remote-window-own-quickbar-dock');
@@ -7836,12 +7059,12 @@ describe('RemoteWindowOverlay', () => {
 
     rerender(
       <RemoteWindowOverlay
-        activeSessionId="session-1"
-        bottomInsetPx={320}
-        bottomChromeInsetPx={40}
-        requestTargets={requestTargets}
-        startStream={startStream}
-        renderStreamQuickBar={renderQuickBar}
+      activeSessionId="session-1"
+      bottomInsetPx={320}
+      bottomChromeInsetPx={40}
+      requestTargets={requestTargets}
+      startStream={startStream}
+      renderStreamQuickBar={renderQuickBar}
       />,
     );
 
@@ -7863,19 +7086,9 @@ describe('RemoteWindowOverlay', () => {
     }));
     const onOpenStateChange = vi.fn();
     const renderQuickBar = () => <div data-testid="mock-pip-quickbar" />;
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-1"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        onOpenStateChange={onOpenStateChange}
-        renderStreamQuickBar={renderQuickBar}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-1", requestTargets: requestTargets, startStream: startStream, onOpenStateChange: onOpenStateChange, renderStreamQuickBar: renderQuickBar });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
-    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-    await screen.findByTestId('remote-window-video');
+    await openRemoteWindowStream('remote-window-target-app-1');
 
     // Enter PiP
     act(() => {
@@ -7941,14 +7154,7 @@ describe('RemoteWindowOverlay', () => {
       mediaStream: { id: 'synthetic-unlocked' } as MediaStream,
     }));
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="win-session-1"
-        requestTargets={requestTargets}
-        unlockRemoteHost={unlockRemoteHost}
-        startStream={startStream}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "win-session-1", requestTargets: requestTargets, unlockRemoteHost: unlockRemoteHost, startStream: startStream });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     const passwordInput = await screen.findByTestId('remote-window-unlock-password');
@@ -7977,14 +7183,7 @@ describe('RemoteWindowOverlay', () => {
     }));
     const sendInput = vi.fn(() => 'hw-mode-req-1');
 
-    render(
-      <RemoteWindowOverlay
-        activeSessionId="session-hw-mode"
-        requestTargets={requestTargets}
-        startStream={startStream}
-        sendInput={sendInput}
-      />,
-    );
+    renderRemoteWindowOverlay({ activeSessionId: "session-hw-mode", requestTargets: requestTargets, startStream: startStream, sendInput: sendInput });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await waitFor(() => {

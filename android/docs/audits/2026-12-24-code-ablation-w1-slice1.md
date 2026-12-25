@@ -205,3 +205,14 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - `android/src/lib/terminal-quickbar-logic.ts`：`createDraftActionId`/`createShortcutActionId` 合并到 `createActionId(prefix)`；`moveShortcutActionWithinRow` 复用 `moveItem` 的结果判断，避免重复边界条件。
 - 基线：root `572 → 544`（-28，含 T14 rust 消融同步进 root catalog），rust 保持 `230`；fingerprint 差集新增 finding 为 0。
 - 验证：`pnpm --dir android exec tsc --noEmit -p tsconfig.json`、runtime/quickbar vitest 11 passed、`pnpm run verify:local`、`appsdk verify .` / `appsdk verify rust`、repo governance gate 通过。
+
+## Wave T16 — Top-5 test harness consolidation + shared test utilities
+
+- 新增 `android/src/test-utils/` 共享测试支撑：`storage-shim.ts`（复用 `test-support/vitest.setup.ts` 的 `createMemoryStorage`）、`mock-websocket.ts`（合并 3 份完全相同的 86 行 MockWebSocket）、`terminal-page-props.ts`（统一 TerminalPage 测试默认回调与空表）、`test-session.ts`。
+- `SessionContext.ws-refresh.test.tsx`：抽取 `renderSessionContext` / `connectMockSession` / `sendMockWsMessage`，替换 70 处 Provider 渲染、57 处建连与 272 处 triggerMessage 样板。
+- `TerminalView.dynamic-refresh.test.tsx`：抽取 `renderTerminalSession` / `rerenderTerminalSession` / `terminalSessionElement`，替换 116 处重复 JSX 渲染块。
+- `RemoteWindowOverlay.test.tsx`：抽取 `renderRemoteWindowOverlay`、`createOverlayStreamMocks`、`openRemoteWindowStream`，替换 78 处渲染、23 处流 mock 与 44 处打开/选目标/等视频流程。
+- `session-context-buffer-runtime.test.ts`：新增 `applyBufferSyncTestRuntime` 默认注入缓存行数/摘要器，移除 45 处重复默认项与 24 处重复 summarize 块。
+- `TerminalPage*.test.tsx` 9 个文件：统一 `createTerminalPageProps` 默认 props 与共享 session/storage 测试支撑，移除重复的 18 行 props 字面量；`terminalPageProps` 中业务自定义属性保持覆盖优先级。
+- 收益：36 个已跟踪文件 `+1345 / -5931`（净 -4586），新建共享测试工具 141 行，实际净减约 4,445 行；行为断言与 wire 语义未变。
+- 验证：改动涉及的 35 个 vitest 文件 959 passed / 2 skipped；`pnpm --dir android exec tsc --noEmit -p tsconfig.json`；`pnpm run verify:local`；V1/Repo AppSDK governance gate；`appsdk verify .` / `appsdk verify rust` 均通过；reuse baseline 保持 root 544 / rust 230（新增 finding 0）。

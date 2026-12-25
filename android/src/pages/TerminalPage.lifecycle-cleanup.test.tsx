@@ -2,6 +2,8 @@
 
 import { cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createStorageShim } from '../test-utils/storage-shim';
+import { createTerminalPageProps } from '../test-utils/terminal-page-props';
 import type { ComponentProps } from 'react';
 import type { Session } from '../lib/types';
 import { TerminalPage as TerminalPageBase } from './TerminalPage';
@@ -129,27 +131,7 @@ describe('TerminalPage lifecycle cleanup', () => {
     windowAddSpy.mockClear();
     windowRemoveSpy.mockClear();
 
-    const storageBacking = new Map<string, string>();
-    const storageShim = {
-      get length() {
-        return storageBacking.size;
-      },
-      clear() {
-        storageBacking.clear();
-      },
-      getItem(key: string) {
-        return storageBacking.has(key) ? storageBacking.get(key)! : null;
-      },
-      key(index: number) {
-        return Array.from(storageBacking.keys())[index] ?? null;
-      },
-      removeItem(key: string) {
-        storageBacking.delete(key);
-      },
-      setItem(key: string, value: string) {
-        storageBacking.set(key, String(value));
-      },
-    } as Storage;
+    const storageShim = createStorageShim();
     vi.stubGlobal('localStorage', storageShim);
 
     Object.defineProperty(window, 'visualViewport', {
@@ -182,21 +164,8 @@ describe('TerminalPage lifecycle cleanup', () => {
   function renderPage(activeSession: Session | null, sessions: Session[]) {
     return render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={activeSession}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: activeSession })}
+/>,
     );
   }
 
@@ -214,21 +183,8 @@ describe('TerminalPage lifecycle cleanup', () => {
 
     view.rerender(
       <TerminalPage
-        sessions={[session1, session2]}
-        activeSession={session2}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session1, session2], activeSession: session2 })}
+/>,
     );
 
     expect(vi.mocked(ImeAnchor.addListener).mock.calls.length).toBe(4);

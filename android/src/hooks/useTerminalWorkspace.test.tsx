@@ -2,6 +2,7 @@
 
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createStorageShim } from '../test-utils/storage-shim';
 import { STORAGE_KEYS, type Session } from '../lib/types';
 import { useTerminalWorkspace } from './useTerminalWorkspace';
 
@@ -23,27 +24,7 @@ function makeSession(id: string): Session {
 
 describe('useTerminalWorkspace explicit pane truth', () => {
   beforeEach(() => {
-    const storageBacking = new Map<string, string>();
-    const storageShim = {
-      get length() {
-        return storageBacking.size;
-      },
-      clear() {
-        storageBacking.clear();
-      },
-      getItem(key: string) {
-        return storageBacking.has(key) ? storageBacking.get(key)! : null;
-      },
-      key(index: number) {
-        return Array.from(storageBacking.keys())[index] ?? null;
-      },
-      removeItem(key: string) {
-        storageBacking.delete(key);
-      },
-      setItem(key: string, value: string) {
-        storageBacking.set(key, String(value));
-      },
-    } as Storage;
+    const storageShim = createStorageShim();
     vi.stubGlobal('localStorage', storageShim);
     localStorage.clear();
   });

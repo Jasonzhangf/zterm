@@ -2,6 +2,8 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createStorageShim } from '../test-utils/storage-shim';
+import { createTerminalPageProps } from '../test-utils/terminal-page-props';
 import type { ComponentProps } from 'react';
 import { type Session, type TerminalViewportChangeHandler } from '../lib/types';
 import { TerminalPage as TerminalPageBase } from './TerminalPage';
@@ -173,27 +175,7 @@ function makeSession(id: string): Session {
 describe('TerminalPage real quickbar split integration', () => {
   beforeEach(() => {
     cleanup();
-    const storageBacking = new Map<string, string>();
-    const storageShim = {
-      get length() {
-        return storageBacking.size;
-      },
-      clear() {
-        storageBacking.clear();
-      },
-      getItem(key: string) {
-        return storageBacking.has(key) ? storageBacking.get(key)! : null;
-      },
-      key(index: number) {
-        return Array.from(storageBacking.keys())[index] ?? null;
-      },
-      removeItem(key: string) {
-        storageBacking.delete(key);
-      },
-      setItem(key: string, value: string) {
-        storageBacking.set(key, String(value));
-      },
-    } as Storage;
+    const storageShim = createStorageShim();
     vi.stubGlobal('localStorage', storageShim);
     vi.stubGlobal('ResizeObserver', ResizeObserverMock);
     localStorage.clear();
@@ -224,25 +206,12 @@ describe('TerminalPage real quickbar split integration', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        resolveFileBrowserSessionPort={() => fileBrowserPort as any}
-        renderFileBrowser={(props) => (
-          <div data-testid="file-browser-slot" data-open={props.open ? 'true' : 'false'} data-mode={props.mode} />
-        )}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+resolveFileBrowserSessionPort={() => fileBrowserPort as any}
+renderFileBrowser={(props) => (
+<div data-testid="file-browser-slot" data-open={props.open ? 'true' : 'false'} data-mode={props.mode} />
+)}
+/>,
     );
 
     expect(screen.getByRole('button', { name: '工具' })).toBeTruthy();
@@ -291,21 +260,8 @@ describe('TerminalPage real quickbar split integration', () => {
     const session = makeSession('s1');
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     const toolsButton = screen.getByRole('button', { name: '工具' });
@@ -326,21 +282,8 @@ describe('TerminalPage real quickbar split integration', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+/>,
     );
 
     fireEvent.click(screen.getAllByRole('button', { name: '拆分窗格' })[0]);
@@ -358,21 +301,8 @@ describe('TerminalPage real quickbar split integration', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+/>,
     );
 
     for (let index = 0; index < 3; index += 1) {
@@ -391,21 +321,8 @@ describe('TerminalPage real quickbar split integration', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+/>,
     );
 
     fireEvent.click(screen.getByRole('button', { name: '工具' }));
@@ -423,23 +340,10 @@ describe('TerminalPage real quickbar split integration', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onImagePaste={onImagePaste}
-        onFileAttach={onFileAttach}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+onImagePaste={onImagePaste}
+onFileAttach={onFileAttach}
+/>,
     );
 
     fireEvent.click(screen.getByRole('button', { name: '工具' }));
@@ -477,21 +381,8 @@ describe('TerminalPage real quickbar split integration', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+/>,
     );
 
     fireEvent.click(screen.getByRole('button', { name: '工具' }));

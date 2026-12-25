@@ -2,6 +2,7 @@
 
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createStorageShim } from './test-utils/storage-shim';
 import { AppContent } from './App';
 import { DEFAULT_TERMINAL_CACHE_LINES } from './lib/mobile-config';
 import { STORAGE_KEYS } from './lib/types';
@@ -302,15 +303,7 @@ vi.mock('./components/tmux/TmuxSessionPickerSheet', () => ({
   TmuxSessionPickerSheet: () => null,
 }));
 
-const storageBacking = new Map<string, string>();
-const storageShim = {
-  get length() { return storageBacking.size; },
-  clear() { storageBacking.clear(); },
-  getItem(key: string) { return storageBacking.get(key) ?? null; },
-  key(index: number) { return Array.from(storageBacking.keys())[index] ?? null; },
-  removeItem(key: string) { storageBacking.delete(key); },
-  setItem(key: string, value: string) { storageBacking.set(key, String(value)); },
-} as Storage;
+const storageShim = createStorageShim();
 
 function setupRelayAccount(enabled: boolean) {
   if (enabled) {

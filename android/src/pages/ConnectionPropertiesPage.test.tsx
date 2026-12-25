@@ -2,6 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installWindowLocalStorageShim } from '../test-utils/storage-shim';
 import { parseConnectionConfigShareLink } from '@zterm/shared';
 import type { BridgeSettings } from '../lib/bridge-settings';
 import { DEFAULT_TERMINAL_CACHE_LINES } from '../lib/mobile-config';
@@ -89,19 +90,7 @@ function makeHost(overrides: Partial<Host> = {}): Host {
 
 describe('ConnectionPropertiesPage', () => {
   beforeEach(() => {
-    const storage = new Map<string, string>();
-    Object.defineProperty(window, 'localStorage', {
-      configurable: true,
-      value: {
-        getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => {
-          storage.set(key, String(value));
-        },
-        removeItem: (key: string) => {
-          storage.delete(key);
-        },
-      },
-    });
+    installWindowLocalStorageShim();
     tmuxSessionMocks.fetchTmuxSessions.mockReset();
     vi.spyOn(window, 'alert').mockImplementation(() => undefined);
     window.localStorage.removeItem?.(RELAY_ACCOUNT_STORAGE_KEY);

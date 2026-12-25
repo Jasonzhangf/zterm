@@ -2,6 +2,7 @@
 
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTerminalPageProps } from '../test-utils/terminal-page-props';
 import type { ComponentProps } from 'react';
 import { createSessionBufferState } from '../lib/terminal-buffer';
 import { createSessionRenderBufferStore } from '../lib/session-render-buffer-store';
@@ -200,35 +201,22 @@ function renderTerminalPage(options: {
 }) {
   return render(
     <TerminalPage
-      sessions={options.sessions}
-      activeSession={options.activeSession}
-      sessionBufferStore={options.sessionBufferStore}
-      getSessionDebugMetrics={() => ({
-        uplinkBps: 0,
-        downlinkBps: 0,
-        renderHz: 0,
-        pullHz: 0,
-        transportBufferedBytes: 0,
-        transportBackpressured: false,
-        lastRenderCommitAt: 0,
-        bufferPullActive: false,
-        status: 'waiting',
-        active: true,
-        updatedAt: 1,
-      })}
-      onSwitchSession={options.onSwitchSession || vi.fn()}
-      onMoveSession={vi.fn()}
-      onRenameSession={vi.fn()}
-      onCloseSession={vi.fn()}
-      onOpenConnections={vi.fn()}
-      onOpenQuickTabPicker={vi.fn()}
-      onResize={vi.fn()}
-      onTerminalInput={vi.fn()}
-      onTerminalViewportChange={vi.fn()}
-      quickActions={[]}
-      shortcutActions={[]}
-      sessionDraft=""
-    />,
+  {...createTerminalPageProps({ sessions: options.sessions, activeSession: options.activeSession })}
+sessionBufferStore={options.sessionBufferStore}
+getSessionDebugMetrics={() => ({
+uplinkBps: 0,
+downlinkBps: 0,
+renderHz: 0,
+pullHz: 0,
+transportBufferedBytes: 0,
+transportBackpressured: false,
+lastRenderCommitAt: 0,
+bufferPullActive: false,
+status: 'waiting',
+active: true,
+updatedAt: 1,
+})}
+/>,
   );
 }
 
@@ -378,35 +366,22 @@ describe('TerminalPage session content identity', () => {
 
     view.rerender(
       <TerminalPage
-        sessions={[alpha, beta]}
-        activeSession={beta}
-        sessionBufferStore={renderStore}
-        getSessionDebugMetrics={() => ({
-          uplinkBps: 0,
-          downlinkBps: 0,
-          renderHz: 0,
-          pullHz: 0,
-          transportBufferedBytes: 0,
-          transportBackpressured: false,
-          lastRenderCommitAt: 0,
-          bufferPullActive: false,
-          status: 'waiting',
-          active: true,
-          updatedAt: 1,
-        })}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [alpha, beta], activeSession: beta })}
+sessionBufferStore={renderStore}
+getSessionDebugMetrics={() => ({
+uplinkBps: 0,
+downlinkBps: 0,
+renderHz: 0,
+pullHz: 0,
+transportBufferedBytes: 0,
+transportBackpressured: false,
+lastRenderCommitAt: 0,
+bufferPullActive: false,
+status: 'waiting',
+active: true,
+updatedAt: 1,
+})}
+/>,
     );
 
     await waitFor(() => expect(readRenderedRows(view.container)).toContain('BETA_BODY_PROMPT'));
@@ -445,35 +420,22 @@ describe('TerminalPage session content identity', () => {
 
     view.rerender(
       <TerminalPage
-        sessions={[alpha, beta]}
-        activeSession={beta}
-        sessionBufferStore={renderStore}
-        getSessionDebugMetrics={() => ({
-          uplinkBps: 0,
-          downlinkBps: 0,
-          renderHz: 0,
-          pullHz: 0,
-          transportBufferedBytes: 0,
-          transportBackpressured: false,
-          lastRenderCommitAt: 0,
-          bufferPullActive: false,
-          status: 'waiting',
-          active: true,
-          updatedAt: 1,
-        })}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [alpha, beta], activeSession: beta })}
+sessionBufferStore={renderStore}
+getSessionDebugMetrics={() => ({
+uplinkBps: 0,
+downlinkBps: 0,
+renderHz: 0,
+pullHz: 0,
+transportBufferedBytes: 0,
+transportBackpressured: false,
+lastRenderCommitAt: 0,
+bufferPullActive: false,
+status: 'waiting',
+active: true,
+updatedAt: 1,
+})}
+/>,
     );
 
     await waitFor(() => expect(readRenderedRows(view.container)).toContain('BETA_PORTRAIT_BODY'));
@@ -490,36 +452,23 @@ describe('TerminalPage session content identity', () => {
 
     const view = render(
       <TerminalPage
-        sessions={[alpha]}
-        activeSession={alpha}
-        sessionBufferStore={renderStore}
-        terminalWidthMode="mirror-fixed"
-        getSessionDebugMetrics={() => ({
-          uplinkBps: 0,
-          downlinkBps: 0,
-          renderHz: 0,
-          pullHz: 0,
-          transportBufferedBytes: 0,
-          transportBackpressured: false,
-          lastRenderCommitAt: 0,
-          bufferPullActive: false,
-          status: 'waiting',
-          active: true,
-          updatedAt: 1,
-        })}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [alpha], activeSession: alpha })}
+sessionBufferStore={renderStore}
+terminalWidthMode="mirror-fixed"
+getSessionDebugMetrics={() => ({
+uplinkBps: 0,
+downlinkBps: 0,
+renderHz: 0,
+pullHz: 0,
+transportBufferedBytes: 0,
+transportBackpressured: false,
+lastRenderCommitAt: 0,
+bufferPullActive: false,
+status: 'waiting',
+active: true,
+updatedAt: 1,
+})}
+/>,
     );
 
     await waitFor(() => expect(readRenderedRows(view.container)).toContain('ROW_039_BODY'));

@@ -2,6 +2,7 @@
 
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { installWindowLocalStorageShim } from '../test-utils/storage-shim';
 import { useSessionHistoryStorage } from './useSessionHistoryStorage';
 import type { TraversalRelayDeviceSnapshot } from '../lib/types';
 
@@ -45,22 +46,7 @@ describe('useSessionHistoryStorage daemon-first truth', () => {
   };
 
   beforeEach(() => {
-    const storage = new Map<string, string>();
-    Object.defineProperty(window, 'localStorage', {
-      configurable: true,
-      value: {
-        getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => {
-          storage.set(key, String(value));
-        },
-        removeItem: (key: string) => {
-          storage.delete(key);
-        },
-        clear: () => {
-          storage.clear();
-        },
-      },
-    });
+    installWindowLocalStorageShim();
   });
 
   it('collapses server groups by daemonHostId even when bridge endpoints differ', () => {

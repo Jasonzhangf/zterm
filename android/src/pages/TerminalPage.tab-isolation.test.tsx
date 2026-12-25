@@ -2,6 +2,8 @@
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createStorageShim } from '../test-utils/storage-shim';
+import { createTerminalPageProps } from '../test-utils/terminal-page-props';
 import type { ComponentProps } from 'react';
 import { STORAGE_KEYS, type Session, TerminalResizeHandler, TerminalViewportChangeHandler } from '../lib/types';
 import type { TerminalQuickBarProps } from '../components/terminal/TerminalQuickBar';
@@ -170,27 +172,7 @@ function makeSession(id: string): Session {
 describe('TerminalPage tab isolation', () => {
   beforeEach(() => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
-    const storageBacking = new Map<string, string>();
-    const storageShim = {
-      get length() {
-        return storageBacking.size;
-      },
-      clear() {
-        storageBacking.clear();
-      },
-      getItem(key: string) {
-        return storageBacking.has(key) ? storageBacking.get(key)! : null;
-      },
-      key(index: number) {
-        return Array.from(storageBacking.keys())[index] ?? null;
-      },
-      removeItem(key: string) {
-        storageBacking.delete(key);
-      },
-      setItem(key: string, value: string) {
-        storageBacking.set(key, String(value));
-      },
-    } as Storage;
+    const storageShim = createStorageShim();
     vi.stubGlobal('localStorage', storageShim);
     localStorage.clear();
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 });
@@ -348,21 +330,8 @@ describe('TerminalPage tab isolation', () => {
     const sessions = [makeSession('s1'), makeSession('s2')];
     const view = render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+/>,
     );
 
     expect(screen.getByTestId('terminal-view-s1').getAttribute('data-active')).toBe('true');
@@ -370,21 +339,8 @@ describe('TerminalPage tab isolation', () => {
 
     view.rerender(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[1]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[1] })}
+/>,
     );
 
     expect(screen.getByTestId('terminal-view-s2').getAttribute('data-active')).toBe('true');
@@ -394,21 +350,8 @@ describe('TerminalPage tab isolation', () => {
   it('keeps the terminal stage empty when the last session is closed', () => {
     render(
       <TerminalPage
-        sessions={[]}
-        activeSession={null}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [], activeSession: null })}
+/>,
     );
 
     expect(screen.getByTestId('terminal-stage-shell')).toBeTruthy();
@@ -461,23 +404,10 @@ describe('TerminalPage tab isolation', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[1]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onTerminalWidthModeChange={onTerminalWidthModeChange}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-        terminalWidthMode="mirror-fixed"
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[1] })}
+onTerminalWidthModeChange={onTerminalWidthModeChange}
+terminalWidthMode="mirror-fixed"
+/>,
     );
 
     expect(screen.getByTestId('terminal-view-s2').getAttribute('data-has-onwidthmodechange')).toBe('true');
@@ -575,42 +505,16 @@ describe('TerminalPage tab isolation', () => {
 
     const view = render(
       <TerminalPage
-        sessions={[sessions[0], sessions[1]]}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [sessions[0], sessions[1]], activeSession: sessions[0] })}
+/>,
     );
 
     view.rerender(
       <TerminalPage
-        sessions={[sessions[0], sessions[1], sessions[2]]}
-        activeSession={sessions[2]}
-        pendingPaneAttachIntent={{ sessionIds: ['s3'], paneId: 'pane-2', nonce: 99 }}
-        onPaneAttachIntentApplied={vi.fn()}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [sessions[0], sessions[1], sessions[2]], activeSession: sessions[2] })}
+pendingPaneAttachIntent={{ sessionIds: ['s3'], paneId: 'pane-2', nonce: 99 }}
+onPaneAttachIntentApplied={vi.fn()}
+/>,
     );
 
     await waitFor(() => {
@@ -636,24 +540,11 @@ describe('TerminalPage tab isolation', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-        onQuickActionInput={onQuickActionInput}
-        onSessionDraftChange={onSessionDraftChange}
-        onSessionDraftSend={onSessionDraftSend}
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+onQuickActionInput={onQuickActionInput}
+onSessionDraftChange={onSessionDraftChange}
+onSessionDraftSend={onSessionDraftSend}
+/>,
     );
 
     expect(screen.getByTestId('terminal-quickbar').getAttribute('data-active-session-id')).toBe('s2');
@@ -679,23 +570,10 @@ describe('TerminalPage tab isolation', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[2]}
-        pendingPaneAttachIntent={{ sessionIds: ['s3'], paneId: 'pane-2', nonce: 1 }}
-        onPaneAttachIntentApplied={onPaneAttachIntentApplied}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[2] })}
+pendingPaneAttachIntent={{ sessionIds: ['s3'], paneId: 'pane-2', nonce: 1 }}
+onPaneAttachIntentApplied={onPaneAttachIntentApplied}
+/>,
     );
 
     await waitFor(() => {
@@ -774,22 +652,10 @@ describe('TerminalPage tab isolation', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={onSwitchSession}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-        terminalWidthMode="adaptive-phone"
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+onSwitchSession={onSwitchSession}
+terminalWidthMode="adaptive-phone"
+/>,
     );
 
     const surface = screen.getByTestId('terminal-swipe-surface-s1');
@@ -809,22 +675,10 @@ describe('TerminalPage tab isolation', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={onSwitchSession}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-        terminalWidthMode="mirror-fixed"
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+onSwitchSession={onSwitchSession}
+terminalWidthMode="mirror-fixed"
+/>,
     );
 
     const surface = screen.getByTestId('terminal-swipe-surface-s1');
@@ -852,21 +706,8 @@ describe('TerminalPage tab isolation', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+/>,
     );
 
     fireEvent.click(screen.getByText('toggle-split'));
@@ -892,21 +733,8 @@ describe('TerminalPage tab isolation', () => {
     const sessions = [makeSession('s1'), makeSession('s2')];
     const view = render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+/>,
     );
 
     fireEvent.click(screen.getByText('toggle-split'));
@@ -923,21 +751,8 @@ describe('TerminalPage tab isolation', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+/>,
     );
 
     expect(screen.getByTestId('terminal-quickbar').getAttribute('data-split-visible')).toBe('true');
@@ -947,42 +762,16 @@ describe('TerminalPage tab isolation', () => {
     const sessions = [makeSession('s1'), makeSession('s2')];
     const view = render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0] })}
+/>,
     );
 
     fireEvent.click(screen.getByText('toggle-split'));
 
     view.rerender(
       <TerminalPage
-        sessions={[sessions[0]]}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [sessions[0]], activeSession: sessions[0] })}
+/>,
     );
 
     expect(screen.getByTestId('terminal-quickbar').getAttribute('data-split-visible')).toBe('false');
@@ -1010,32 +799,19 @@ describe('TerminalPage tab isolation', () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-        workspaceId="ws-quad-tui"
-        workspaceLayout={{
-          activePaneId: 'pane-1',
-          quadLayout: 'bottom',
-          panes: [
-            { id: 'pane-1', size: 0.25, activeTabId: 'tab-1', tabs: [{ id: 'tab-1', sessionId: 's1', content: { kind: 'tui', sessionId: 's1', connectionRef: 'h1' } }] },
-            { id: 'pane-2', size: 0.25, activeTabId: 'tab-2', tabs: [{ id: 'tab-2', sessionId: '' }] },
-            { id: 'pane-3', size: 0.25, activeTabId: 'tab-3', tabs: [{ id: 'tab-3', sessionId: '' }] },
-            { id: 'pane-4', size: 0.25, activeTabId: 'tab-4', tabs: [{ id: 'tab-4', sessionId: '' }] },
-          ],
-        }}
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+workspaceId="ws-quad-tui"
+workspaceLayout={{
+activePaneId: 'pane-1',
+quadLayout: 'bottom',
+panes: [
+{ id: 'pane-1', size: 0.25, activeTabId: 'tab-1', tabs: [{ id: 'tab-1', sessionId: 's1', content: { kind: 'tui', sessionId: 's1', connectionRef: 'h1' } }] },
+{ id: 'pane-2', size: 0.25, activeTabId: 'tab-2', tabs: [{ id: 'tab-2', sessionId: '' }] },
+{ id: 'pane-3', size: 0.25, activeTabId: 'tab-3', tabs: [{ id: 'tab-3', sessionId: '' }] },
+{ id: 'pane-4', size: 0.25, activeTabId: 'tab-4', tabs: [{ id: 'tab-4', sessionId: '' }] },
+],
+}}
+/>,
     );
 
     expect(screen.queryByTestId('terminal-status-strip')).toBeNull();

@@ -2,6 +2,7 @@
 
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { installWindowLocalStorageShim } from '../test-utils/storage-shim';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { STORAGE_KEYS } from '../lib/types';
 import { APP_UPDATE_STORAGE_KEY } from '../lib/app-update';
@@ -69,19 +70,7 @@ function createCapacitorFilesystemStore() {
 describe('useConfigExport', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    const storage = new Map<string, string>();
-    Object.defineProperty(window, 'localStorage', {
-      configurable: true,
-      value: {
-        getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => {
-          storage.set(key, String(value));
-        },
-        removeItem: (key: string) => {
-          storage.delete(key);
-        },
-      },
-    });
+    installWindowLocalStorageShim();
   });
 
   it('exports config with a visible path/uri result instead of silent boolean success', async () => {

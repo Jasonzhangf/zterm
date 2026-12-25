@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { useState, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTerminalPageProps } from "../test-utils/terminal-page-props";
 import { STORAGE_KEYS, type RemoteWindowStreamTargetManifest, type Session } from "../lib/types";
 import {
   TerminalPage as TerminalPageBase,
@@ -377,21 +378,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     await waitFor(() => {
@@ -536,21 +524,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     const initialEpoch = Number(
@@ -876,21 +851,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     // copy mode not active: longpress does nothing
@@ -909,21 +871,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     const quickBar = screen.getByTestId("terminal-quickbar");
@@ -945,21 +894,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     await waitFor(() => expect(imeListeners.has("input")).toBe(true));
@@ -987,21 +923,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     const initialEpoch = Number(
@@ -1037,21 +960,8 @@ describe("TerminalPage Android IME bridge", () => {
           tabIndex={0}
         />
         <TerminalPage
-          sessions={[session]}
-          activeSession={session}
-          onSwitchSession={vi.fn()}
-          onMoveSession={vi.fn()}
-          onRenameSession={vi.fn()}
-          onCloseSession={vi.fn()}
-          onOpenConnections={vi.fn()}
-          onOpenQuickTabPicker={vi.fn()}
-          onResize={vi.fn()}
-          onTerminalInput={vi.fn()}
-          onTerminalViewportChange={vi.fn()}
-          quickActions={[]}
-          shortcutActions={[]}
-          sessionDraft=""
-        />
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>
       </>,
     );
 
@@ -1096,22 +1006,9 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-        renderQuickBar={editorQuickBar}
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+renderQuickBar={editorQuickBar}
+/>,
     );
 
     vi.mocked(ImeAnchor.show).mockClear();
@@ -1136,21 +1033,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     await waitFor(() => {
@@ -1193,21 +1077,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     vi.mocked(ImeAnchor.hide).mockClear();
@@ -1233,21 +1104,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     await waitFor(() => {
@@ -1295,21 +1153,9 @@ describe("TerminalPage Android IME bridge", () => {
             switch-to-s2
           </button>
           <TerminalPage
-            sessions={[session1, session2]}
-            activeSession={activeSession}
-            onSwitchSession={setActiveSessionId}
-            onMoveSession={vi.fn()}
-            onRenameSession={vi.fn()}
-            onCloseSession={vi.fn()}
-            onOpenConnections={vi.fn()}
-            onOpenQuickTabPicker={vi.fn()}
-            onResize={vi.fn()}
-            onTerminalInput={vi.fn()}
-            onTerminalViewportChange={vi.fn()}
-            quickActions={[]}
-            shortcutActions={[]}
-            sessionDraft=""
-          />
+  {...createTerminalPageProps({ sessions: [session1, session2], activeSession: activeSession })}
+onSwitchSession={setActiveSessionId}
+/>
         </>
       );
     }
@@ -1407,22 +1253,9 @@ describe("TerminalPage Android IME bridge", () => {
 
       const { container, rerender } = render(
         <TerminalPage
-          appForegroundActive={false}
-          sessions={[session]}
-          activeSession={session}
-          onSwitchSession={vi.fn()}
-          onMoveSession={vi.fn()}
-          onRenameSession={vi.fn()}
-          onCloseSession={vi.fn()}
-          onOpenConnections={vi.fn()}
-          onOpenQuickTabPicker={vi.fn()}
-          onResize={vi.fn()}
-          onTerminalInput={vi.fn()}
-          onTerminalViewportChange={vi.fn()}
-          quickActions={[]}
-          shortcutActions={[]}
-          sessionDraft=""
-        />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+appForegroundActive={false}
+/>,
       );
 
       const shell = container.querySelector(".zterm-terminal-shell") as HTMLElement;
@@ -1438,22 +1271,9 @@ describe("TerminalPage Android IME bridge", () => {
       });
       rerender(
         <TerminalPage
-          appForegroundActive
-          sessions={[session]}
-          activeSession={session}
-          onSwitchSession={vi.fn()}
-          onMoveSession={vi.fn()}
-          onRenameSession={vi.fn()}
-          onCloseSession={vi.fn()}
-          onOpenConnections={vi.fn()}
-          onOpenQuickTabPicker={vi.fn()}
-          onResize={vi.fn()}
-          onTerminalInput={vi.fn()}
-          onTerminalViewportChange={vi.fn()}
-          quickActions={[]}
-          shortcutActions={[]}
-          sessionDraft=""
-        />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+appForegroundActive
+/>,
       );
       expect(shell.style.height).toBe("852px");
     } finally {
@@ -1491,21 +1311,8 @@ describe("TerminalPage Android IME bridge", () => {
       const session = makeSession("s1");
       render(
         <TerminalPage
-          sessions={[session]}
-          activeSession={session}
-          onSwitchSession={vi.fn()}
-          onMoveSession={vi.fn()}
-          onRenameSession={vi.fn()}
-          onCloseSession={vi.fn()}
-          onOpenConnections={vi.fn()}
-          onOpenQuickTabPicker={vi.fn()}
-          onResize={vi.fn()}
-          onTerminalInput={vi.fn()}
-          onTerminalViewportChange={vi.fn()}
-          quickActions={[]}
-          shortcutActions={[]}
-          sessionDraft=""
-        />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
       );
 
       expect(screen.getByTestId("terminal-stage-shell").getAttribute("style") || "").toContain("top: 66px;");
@@ -1558,21 +1365,8 @@ describe("TerminalPage Android IME bridge", () => {
     try {
       render(
         <TerminalPage
-          sessions={[session]}
-          activeSession={session}
-          onSwitchSession={vi.fn()}
-          onMoveSession={vi.fn()}
-          onRenameSession={vi.fn()}
-          onCloseSession={vi.fn()}
-          onOpenConnections={vi.fn()}
-          onOpenQuickTabPicker={vi.fn()}
-          onResize={vi.fn()}
-          onTerminalInput={vi.fn()}
-          onTerminalViewportChange={vi.fn()}
-          quickActions={[]}
-          shortcutActions={[]}
-          sessionDraft=""
-        />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
       );
 
       await waitFor(() => {
@@ -1652,21 +1446,8 @@ describe("TerminalPage Android IME bridge", () => {
 
       render(
         <TerminalPage
-          sessions={[session]}
-          activeSession={session}
-          onSwitchSession={vi.fn()}
-          onMoveSession={vi.fn()}
-          onRenameSession={vi.fn()}
-          onCloseSession={vi.fn()}
-          onOpenConnections={vi.fn()}
-          onOpenQuickTabPicker={vi.fn()}
-          onResize={vi.fn()}
-          onTerminalInput={vi.fn()}
-          onTerminalViewportChange={vi.fn()}
-          quickActions={[]}
-          shortcutActions={[]}
-          sessionDraft=""
-        />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
       );
 
       openTerminalTools();
@@ -1741,21 +1522,8 @@ describe("TerminalPage Android IME bridge", () => {
 
       render(
         <TerminalPage
-          sessions={[session]}
-          activeSession={session}
-          onSwitchSession={vi.fn()}
-          onMoveSession={vi.fn()}
-          onRenameSession={vi.fn()}
-          onCloseSession={vi.fn()}
-          onOpenConnections={vi.fn()}
-          onOpenQuickTabPicker={vi.fn()}
-          onResize={vi.fn()}
-          onTerminalInput={vi.fn()}
-          onTerminalViewportChange={vi.fn()}
-          quickActions={[]}
-          shortcutActions={[]}
-          sessionDraft=""
-        />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
       );
 
       openTerminalTools();
@@ -1830,21 +1598,8 @@ describe("TerminalPage Android IME bridge", () => {
 
       render(
         <TerminalPage
-          sessions={[session]}
-          activeSession={session}
-          onSwitchSession={vi.fn()}
-          onMoveSession={vi.fn()}
-          onRenameSession={vi.fn()}
-          onCloseSession={vi.fn()}
-          onOpenConnections={vi.fn()}
-          onOpenQuickTabPicker={vi.fn()}
-          onResize={vi.fn()}
-          onTerminalInput={vi.fn()}
-          onTerminalViewportChange={vi.fn()}
-          quickActions={[]}
-          shortcutActions={[]}
-          sessionDraft=""
-        />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
       );
 
       openTerminalTools();
@@ -1931,21 +1686,8 @@ describe("TerminalPage Android IME bridge", () => {
 
       render(
         <TerminalPage
-          sessions={[session]}
-          activeSession={session}
-          onSwitchSession={vi.fn()}
-          onMoveSession={vi.fn()}
-          onRenameSession={vi.fn()}
-          onCloseSession={vi.fn()}
-          onOpenConnections={vi.fn()}
-          onOpenQuickTabPicker={vi.fn()}
-          onResize={vi.fn()}
-          onTerminalInput={vi.fn()}
-          onTerminalViewportChange={vi.fn()}
-          quickActions={[]}
-          shortcutActions={[]}
-          sessionDraft=""
-        />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
       );
 
       await waitFor(() => {
@@ -1990,23 +1732,10 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        onTerminalWidthModeChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-        terminalWidthMode="adaptive-phone"
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+onTerminalWidthModeChange={vi.fn()}
+terminalWidthMode="adaptive-phone"
+/>,
     );
 
     const terminalView = screen.getByTestId("terminal-view-s1");
@@ -2022,22 +1751,9 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-        terminalWidthMode="mirror-fixed"
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+terminalWidthMode="mirror-fixed"
+/>,
     );
 
     expect(
@@ -2050,21 +1766,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     expect(
@@ -2142,21 +1845,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     const stage = screen.getByTestId("terminal-stage-shell");
@@ -2190,21 +1880,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     await waitFor(() => {
@@ -2235,21 +1912,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     openTerminalTools();
@@ -2269,21 +1933,8 @@ describe("TerminalPage Android IME bridge", () => {
     try {
       render(
         <TerminalPage
-          sessions={[session]}
-          activeSession={session}
-          onSwitchSession={vi.fn()}
-          onMoveSession={vi.fn()}
-          onRenameSession={vi.fn()}
-          onCloseSession={vi.fn()}
-          onOpenConnections={vi.fn()}
-          onOpenQuickTabPicker={vi.fn()}
-          onResize={vi.fn()}
-          onTerminalInput={vi.fn()}
-          onTerminalViewportChange={vi.fn()}
-          quickActions={[]}
-          shortcutActions={[]}
-          sessionDraft=""
-        />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
       );
 
       await waitFor(() => {
@@ -2323,21 +1974,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     await waitFor(() => {
@@ -2365,21 +2003,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     const view = render(
       <TerminalPage
-        sessions={[sessionOne, sessionTwo]}
-        activeSession={sessionOne}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [sessionOne, sessionTwo], activeSession: sessionOne })}
+/>,
     );
 
     await waitFor(() => {
@@ -2400,21 +2025,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     view.rerender(
       <TerminalPage
-        sessions={[sessionOne, sessionTwo]}
-        activeSession={sessionTwo}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [sessionOne, sessionTwo], activeSession: sessionTwo })}
+/>,
     );
 
     await flushAndroidImeFocusTimer();
@@ -2549,21 +2161,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     await flushAndroidImeFocusTimer();
@@ -2599,21 +2198,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     await waitFor(() => {
@@ -2641,21 +2227,8 @@ describe("TerminalPage Android IME bridge", () => {
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
+  {...createTerminalPageProps({ sessions: [session], activeSession: session })}
+/>,
     );
 
     const terminalStage = screen.getByTestId("terminal-stage-shell");

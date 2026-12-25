@@ -1,5 +1,5 @@
 // @policy-table
-function createMemoryStorage(): Storage {
+export function createMemoryStorage(): Storage {
   const values = new Map<string, string>();
 
   return {

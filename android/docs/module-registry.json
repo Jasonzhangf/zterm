@@ -2274,7 +2274,8 @@
       ],
       "status": "active",
       "owned_paths": [
-        "test-support/vitest.setup.ts"
+        "test-support/vitest.setup.ts",
+        "src/test-utils/"
       ]
     },
     {
