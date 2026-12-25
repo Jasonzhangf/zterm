@@ -710,6 +710,7 @@ struct WindowsCaptureInner {
     last_keyframe: Mutex<Option<EncodedFrame>>,
     last_keyframe_at: Mutex<Option<Instant>>,
     intentional_restart: AtomicBool,
+    reset_fallback: AtomicBool,
     sampling_scale_pct: AtomicU32,
     lan_subscribers: AtomicUsize,
     encoder_priority_mode: AtomicU8,
@@ -1423,6 +1424,10 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
     let budget = inner.canvas_budget;
     let tiles = inner.tiles.clone();
     while !inner.stop_flag.load(Ordering::Relaxed) {
+        if inner.reset_fallback.swap(false, Ordering::AcqRel) {
+            fallback.force_gdi = false;
+            fallback.force_cpu_download = false;
+        }
         let cfg = inner.cfg.lock().unwrap().clone();
         let scale_pct = inner.sampling_scale_pct.load(Ordering::Relaxed);
         let route = match windows_capture_input_chips().run(
@@ -2543,6 +2548,7 @@ impl CaptureVtSession {
             last_keyframe: Mutex::new(None),
             last_keyframe_at: Mutex::new(None),
             intentional_restart: AtomicBool::new(false),
+            reset_fallback: AtomicBool::new(false),
             sampling_scale_pct: AtomicU32::new(100),
             lan_subscribers: AtomicUsize::new(0),
             encoder_priority_mode: AtomicU8::new(0),
@@ -2683,6 +2689,8 @@ impl CaptureVtSession {
     fn request_ffmpeg_restart(&self) {
         self.inner.intentional_restart.store(true, Ordering::Release);
         *self.inner.last_restart_at.lock().unwrap() = Instant::now();
+        *self.inner.last_keyframe.lock().unwrap() = None;
+        *self.inner.last_keyframe_at.lock().unwrap() = None;
         if let Some(c) = self.inner.child.lock().unwrap().as_mut() {
             let _ = c.kill();
         }
@@ -2750,7 +2758,16 @@ impl CaptureVtSession {
         self.inner.encoder_priority_mode.load(Ordering::Acquire)
     }
 
-    pub fn switch_display(&self, _display_id: u32, _width: u32, _height: u32) {}
+    pub fn switch_display(&self, display_id: u32, width: u32, height: u32) {
+        {
+            let mut cfg = self.inner.cfg.lock().unwrap();
+            cfg.target_display_id = display_id;
+            cfg.width = width.max(320);
+            cfg.height = height.max(240);
+        }
+        self.inner.reset_fallback.store(true, Ordering::Release);
+        self.request_ffmpeg_restart();
+    }
 
     pub fn supports_live_bitrate_reconfigure(&self) -> bool {
         false
@@ -2797,13 +2814,14 @@ impl CaptureVtSession {
             return;
         }
         let ceiling_bps = self.max_bitrate_bps().max(400_000);
-        let (cur_bps, fps, kf, shows_cursor) = self
+        let (cur_bps, fps, kf, shows_cursor, cur_w, cur_h) = self
             .inner
             .cfg
             .lock()
-            .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor))
-            .unwrap_or((8_000_000, 30, 4, true));
-        let clamped = target_bitrate_bps.clamp(400_000, ceiling_bps.max(target_bitrate_bps).min(80_000_000));
+            .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor, c.width, c.height))
+            .unwrap_or((8_000_000, 30, 4, true, 1920, 1080));
+        let area_max_bps = [20_000_000u32, 12_000_000u32][(u64::from(cur_w) * u64::from(cur_h) <= 1_000_000) as usize];
+        let clamped = target_bitrate_bps.clamp(400_000, ceiling_bps.max(target_bitrate_bps).min(area_max_bps));
         if clamped.abs_diff(cur_bps) * 100 >= cur_bps.max(1) * 35 {
             self.apply_runtime_encoding(clamped, fps, kf, shows_cursor, None);
         }
@@ -2814,14 +2832,15 @@ impl CaptureVtSession {
             return;
         }
         let (ceiling_bps, ceiling_fps) = *self.inner.ceiling.lock().unwrap();
-        let (cur_bps, cur_fps, kf, shows_cursor) = self
+        let (cur_bps, cur_fps, kf, shows_cursor, cur_w, cur_h) = self
             .inner
             .cfg
             .lock()
-            .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor))
-            .unwrap_or((8_000_000, 30, 4, true));
-        let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(target_bitrate_bps).min(80_000_000));
-        let clamped_fps = target_fps.clamp(10, ceiling_fps.max(target_fps).min(144));
+            .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor, c.width, c.height))
+            .unwrap_or((8_000_000, 30, 4, true, 1920, 1080));
+        let area_max_bps = [20_000_000u32, 12_000_000u32][(u64::from(cur_w) * u64::from(cur_h) <= 1_000_000) as usize];
+        let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(target_bitrate_bps).min(area_max_bps));
+        let clamped_fps = target_fps.clamp(10, ceiling_fps.max(target_fps).min(60));
         let significant_bps = clamped_bps.abs_diff(cur_bps) * 100 >= cur_bps.max(1) * 35;
         let significant_fps = clamped_fps.abs_diff(cur_fps) * 100 >= cur_fps.max(1) * 35;
         if significant_bps || significant_fps {
@@ -2839,16 +2858,17 @@ impl CaptureVtSession {
         let prev_scale = self.inner.sampling_scale_pct.load(Ordering::Acquire);
         let scale_changed = next_scale != prev_scale;
         let (ceiling_bps, ceiling_fps) = *self.inner.ceiling.lock().unwrap();
-        let (cur_bps, cur_fps, kf, shows_cursor, _game_mode) = self
+        let (cur_bps, cur_fps, kf, shows_cursor, _game_mode, cur_w, cur_h) = self
             .inner
             .cfg
             .lock()
-            .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor, c.game_mode))
-            .unwrap_or((8_000_000, 30, 4, true, false));
+            .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor, c.game_mode, c.width, c.height))
+            .unwrap_or((8_000_000, 30, 4, true, false, 1920, 1080));
         let cooldown = Duration::from_secs(8);
         let cooldown_elapsed = self.inner.last_restart_at.lock().unwrap().elapsed() >= cooldown;
-        let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(target_bitrate_bps).min(80_000_000));
-        let clamped_fps = target_fps.clamp(10, ceiling_fps.max(target_fps).min(144));
+        let area_max_bps = [20_000_000u32, 12_000_000u32][(u64::from(cur_w) * u64::from(cur_h) <= 1_000_000) as usize];
+        let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(target_bitrate_bps).min(area_max_bps));
+        let clamped_fps = target_fps.clamp(10, ceiling_fps.max(target_fps).min(60));
         let severe_drop = (clamped_bps < cur_bps && (cur_bps - clamped_bps) * 100 >= cur_bps.max(1) * 45)
             || (clamped_fps < cur_fps && (cur_fps - clamped_fps) * 100 >= cur_fps.max(1) * 45);
         let large_recovery = (clamped_bps > cur_bps && (clamped_bps - cur_bps) * 100 >= cur_bps.max(1) * 35)
@@ -3177,6 +3197,7 @@ mod tests {
             last_keyframe: Mutex::new(None),
             last_keyframe_at: Mutex::new(None),
             intentional_restart: AtomicBool::new(false),
+            reset_fallback: AtomicBool::new(false),
             sampling_scale_pct: AtomicU32::new(100),
             lan_subscribers: AtomicUsize::new(0),
             encoder_priority_mode: AtomicU8::new(0),
