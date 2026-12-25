@@ -1,3 +1,4 @@
+// @policy-table
 import { useSyncExternalStore } from 'react';
 import { DEFAULT_TERMINAL_CACHE_LINES } from './mobile-config';
 import type { SessionBufferState } from './types';
@@ -45,45 +46,36 @@ function gapRangesEqual(
   left: SessionBufferState['gapRanges'],
   right: SessionBufferState['gapRanges'],
 ) {
-if ((left === right)) {
-  return true;
-} else if ((left.length !== right.length)) {
-  return false;
-} else {
-    for (let index = 0; index < left.length; index += 1) {
-      if ((left[index]?.startIndex !== right[index]?.startIndex || left[index]?.endIndex !== right[index]?.endIndex)) {
-        return false;
-      }
-    }
-  return true;
-}
+  return left === right
+    ? true
+    : left.length !== right.length
+      ? false
+      : left.every(
+        (range, index) =>
+          range.startIndex === right[index]?.startIndex
+          && range.endIndex === right[index]?.endIndex,
+      );
 }
 
 function cursorEqual(
   left: SessionBufferState['cursor'],
   right: SessionBufferState['cursor'],
 ) {
-if ((left === right)) {
-  return true;
-} else {
-    return (
-      (left?.rowIndex ?? null) === (right?.rowIndex ?? null)
+  return left === right
+    ? true
+    : (left?.rowIndex ?? null) === (right?.rowIndex ?? null)
       && (left?.col ?? null) === (right?.col ?? null)
-      && (left?.visible ?? null) === (right?.visible ?? null)
-    );
-}
+      && (left?.visible ?? null) === (right?.visible ?? null);
 }
 
 function cloneCursor(cursor: SessionBufferState['cursor']) {
-if ((!cursor)) {
-  return null;
-} else {
-    return {
+  return !cursor
+    ? null
+    : {
       rowIndex: cursor.rowIndex,
       col: cursor.col,
       visible: cursor.visible,
     };
-}
 }
 
 /**
@@ -126,60 +118,30 @@ export function createSessionBufferStore(): SessionBufferStore {
     set.add(listener);
     listeners.set(sessionId, set);
     return () => {
-const current = listeners.get(sessionId);
-if ((!current)) {
-  return;
-} else {
-    current.delete(listener);
-  if ((current.size === 0)) {
-    listeners.delete(sessionId);
-  } else {
-
-  }
-  return undefined;
-}
-};
+      const current = listeners.get(sessionId);
+      current?.delete(listener);
+      current && current.size === 0 && listeners.delete(sessionId);
+    };
   };
 
   const notify = (sessionId: string) => {
-const set = listeners.get(sessionId);
-if ((!set)) {
-  return;
-} else {
-    for (const listener of Array.from(set)) {
-        listener();
-      }
-  return undefined;
-}
-};
+    listeners.get(sessionId)?.forEach((listener) => listener());
+  };
 
   const commitBuffer = (sessionId: string, buffer: SessionBufferState, options?: SessionBufferStoreCommitOptions) => {
-const previous = snapshots.get(sessionId);
-if ((!options?.skipEqualCheck && previous && sessionBuffersEqual(previous.buffer, buffer))) {
-  return false;
-} else {
-    snapshots.set(sessionId, {
-        revision: (previous?.revision || 0) + 1,
-        buffer: cloneSessionBuffer(buffer, previous),
-      });
-  notify(sessionId);
-  return true;
-}
-};
-
-  const setBuffer = (sessionId: string, buffer: SessionBufferState, options?: SessionBufferStoreCommitOptions) => {
-const previous = snapshots.get(sessionId);
-if ((!options?.skipEqualCheck && previous && sessionBuffersEqual(previous.buffer, buffer))) {
-  return false;
-} else {
-    snapshots.set(sessionId, {
-        revision: (previous?.revision || 0) + 1,
-        buffer: cloneSessionBuffer(buffer, previous),
-      });
-  notify(sessionId);
-  return true;
-}
-};
+    const previous = snapshots.get(sessionId);
+    return !options?.skipEqualCheck && previous && sessionBuffersEqual(previous.buffer, buffer)
+      ? false
+      : (() => {
+        snapshots.set(sessionId, {
+          revision: (previous?.revision || 0) + 1,
+          buffer: cloneSessionBuffer(buffer, previous),
+        });
+        notify(sessionId);
+        return true;
+      })();
+  };
+  const setBuffer = commitBuffer;
 
   const deleteSession = (sessionId: string) => {
     snapshots.delete(sessionId);

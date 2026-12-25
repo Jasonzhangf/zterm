@@ -547,12 +547,27 @@ pub const WS_PROTOCOL_ROUTES: &[WsProtocolRoute] = &[
     },
 ];
 
+fn cache_chip<T>(
+    slot: &'static OnceLock<Result<T, &'static str>>,
+    init: impl FnOnce() -> Result<T, &'static str>,
+) -> Result<&'static T, &'static str> {
+    slot.get_or_init(init).as_ref().map_err(|e| *e)
+}
+
+fn bind_population(
+    target: &'static str,
+) -> Result<(BoundRelation<'static>, Ownership<'static>), &'static str> {
+    let m = model()?;
+    let rel = m.relation("DaemonHost", "owns", target)?;
+    Ok((
+        rel.bind("downward")?,
+        Ownership::bind(rel.from, rel.rule, rel.to)?,
+    ))
+}
+
 pub fn model() -> Result<&'static Ontology<'static>, &'static str> {
     static MODEL: OnceLock<Result<Ontology<'static>, &'static str>> = OnceLock::new();
-    MODEL
-        .get_or_init(|| Ontology::load(OBJECTS, RELATIONS))
-        .as_ref()
-        .map_err(|e| *e)
+    cache_chip(&MODEL, || Ontology::load(OBJECTS, RELATIONS))
 }
 
 pub struct DeliveryOntologyChip {
@@ -563,17 +578,14 @@ pub struct DeliveryOntologyChip {
 
 pub fn delivery_chip() -> Result<&'static DeliveryOntologyChip, &'static str> {
     static CHIP: OnceLock<Result<DeliveryOntologyChip, &'static str>> = OnceLock::new();
-    CHIP.get_or_init(|| {
-        let m = model()?;
-        let rel = m.relation("DaemonHost", "owns", "DeliveryAttachment")?;
+    cache_chip(&CHIP, || {
+        let (population, ownership) = bind_population("DeliveryAttachment")?;
         Ok(DeliveryOntologyChip {
-            population: rel.bind("downward")?,
-            ownership: Ownership::bind(rel.from, rel.rule, rel.to)?,
-            transitions: m.transitions("DeliveryAttachment", DELIVERY_TRANSITIONS)?,
+            population,
+            ownership,
+            transitions: model()?.transitions("DeliveryAttachment", DELIVERY_TRANSITIONS)?,
         })
     })
-    .as_ref()
-    .map_err(|e| *e)
 }
 
 pub struct TransferOntologyChip {
@@ -583,16 +595,10 @@ pub struct TransferOntologyChip {
 
 pub fn transfer_chip() -> Result<&'static TransferOntologyChip, &'static str> {
     static CHIP: OnceLock<Result<TransferOntologyChip, &'static str>> = OnceLock::new();
-    CHIP.get_or_init(|| {
-        let m = model()?;
-        let rel = m.relation("DaemonHost", "owns", "FileTransfer")?;
-        Ok(TransferOntologyChip {
-            population: rel.bind("downward")?,
-            ownership: Ownership::bind(rel.from, rel.rule, rel.to)?,
-        })
+    cache_chip(&CHIP, || {
+        let (population, ownership) = bind_population("FileTransfer")?;
+        Ok(TransferOntologyChip { population, ownership })
     })
-    .as_ref()
-    .map_err(|e| *e)
 }
 
 pub struct AppLeaseOntologyChip {
@@ -603,17 +609,14 @@ pub struct AppLeaseOntologyChip {
 
 pub fn app_lease_chip() -> Result<&'static AppLeaseOntologyChip, &'static str> {
     static CHIP: OnceLock<Result<AppLeaseOntologyChip, &'static str>> = OnceLock::new();
-    CHIP.get_or_init(|| {
-        let m = model()?;
-        let rel = m.relation("DaemonHost", "owns", "RegisteredAppLease")?;
+    cache_chip(&CHIP, || {
+        let (population, ownership) = bind_population("RegisteredAppLease")?;
         Ok(AppLeaseOntologyChip {
-            population: rel.bind("downward")?,
-            ownership: Ownership::bind(rel.from, rel.rule, rel.to)?,
-            transitions: m.transitions("RegisteredAppLease", APP_LEASE_TRANSITIONS)?,
+            population,
+            ownership,
+            transitions: model()?.transitions("RegisteredAppLease", APP_LEASE_TRANSITIONS)?,
         })
     })
-    .as_ref()
-    .map_err(|e| *e)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -678,17 +681,14 @@ pub struct FileHubOntologyChip {
 
 pub fn file_hub_chip() -> Result<&'static FileHubOntologyChip, &'static str> {
     static CHIP: OnceLock<Result<FileHubOntologyChip, &'static str>> = OnceLock::new();
-    CHIP.get_or_init(|| {
-        let m = model()?;
-        let rel = m.relation("DaemonHost", "owns", "FileHubItem")?;
+    cache_chip(&CHIP, || {
+        let (population, ownership) = bind_population("FileHubItem")?;
         Ok(FileHubOntologyChip {
-            population: rel.bind("downward")?,
-            ownership: Ownership::bind(rel.from, rel.rule, rel.to)?,
-            transitions: m.transitions("FileHubItem", FILE_HUB_TRANSITIONS)?,
+            population,
+            ownership,
+            transitions: model()?.transitions("FileHubItem", FILE_HUB_TRANSITIONS)?,
         })
     })
-    .as_ref()
-    .map_err(|e| *e)
 }
 
 pub fn authorize_channel(channel: &str, target: &str, token_matches: bool) -> Result<(), &'static str> {
