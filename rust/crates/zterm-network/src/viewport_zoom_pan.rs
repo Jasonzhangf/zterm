@@ -8,6 +8,7 @@
 //! clamping, state resolution and memory reduction evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+include!("generated/viewport_zoom_pan_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
@@ -78,14 +79,6 @@ impl ViewportZoomPanEnabledOpRule {
     }
 }
 
-// @table:transitions object=ViewportZoomPanEnabledOps module=zterm_network
-pub const VIEWPORT_ZOOM_PAN_ENABLED_OPS_RULES: &[ViewportZoomPanEnabledOpRule] = &[
-    ViewportZoomPanEnabledOpRule::new("zoomIn", NON_PIP_STATES, EGUARD_ZOOM_IN, REASON_ZOOM_IN),
-    ViewportZoomPanEnabledOpRule::new("zoomOut", NON_PIP_STATES, EGUARD_ZOOM_OUT, REASON_ZOOM_OUT),
-    ViewportZoomPanEnabledOpRule::new("pan", NON_PIP_STATES, EGUARD_CAN_PAN, REASON_PAN),
-    ViewportZoomPanEnabledOpRule::new("resetZoom", NON_PIP_STATES, EGUARD_VIEWPORT_CHANGED, REASON_RESET),
-    ViewportZoomPanEnabledOpRule::new("switchDisplayMode", NON_PIP_STATES, EGUARD_NONE, REASON_SWITCH_MODE),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ViewportZoomPanTransitionRule {
@@ -103,22 +96,6 @@ impl ViewportZoomPanTransitionRule {
 }
 
 // Ordered rules; refusal rows precede the general pan action.
-// @table:transitions object=ViewportZoomPanTransitions module=zterm_network
-pub const VIEWPORT_ZOOM_PAN_TRANSITION_RULES: &[ViewportZoomPanTransitionRule] = &[
-    ViewportZoomPanTransitionRule::new(ALL_STATES, "SET_PIP", TGUARD_PIP_ACTIVE, ACTION_SET_PIP_LOCKED, ""),
-    ViewportZoomPanTransitionRule::new(ALL_STATES, "SET_PIP", TGUARD_NONE, ACTION_SET_PIP_RESTORE, ""),
-    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "SET_DISPLAY_MODE", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
-    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "ZOOM_TO", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
-    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "PAN_BY", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
-    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "RESET_VIEWPORT", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
-    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "IME_LIFT_CHANGED", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
-    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "SET_DISPLAY_MODE", TGUARD_NONE, ACTION_SET_DISPLAY_MODE, ""),
-    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "ZOOM_TO", TGUARD_NONE, ACTION_ZOOM_TO, ""),
-    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "PAN_BY", TGUARD_PAN_DISABLED, ACTION_REFUSE, "pan disabled at baseline fit"),
-    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "PAN_BY", TGUARD_NONE, ACTION_PAN_BY, ""),
-    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "RESET_VIEWPORT", TGUARD_NONE, ACTION_RESET_VIEWPORT, ""),
-    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "IME_LIFT_CHANGED", TGUARD_NONE, ACTION_IME_LIFT_CHANGED, ""),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct ViewportZoomPanColdPolicy {

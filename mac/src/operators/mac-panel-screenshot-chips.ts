@@ -1,19 +1,7 @@
+import { PANEL_SCREENSHOT_TRANSITIONS } from './mac-panel-screenshot-chips.tables.generated';
 // @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 
-// @table:transitions object=PanelScreenshot module=mac.panel_screenshot initial=idle
-export const PANEL_SCREENSHOT_TRANSITIONS = Object.freeze([
-  { from: 'idle', op: 'edit', to: 'edit' },
-  { from: 'idle', op: 'apps', to: 'apps' },
-  { from: 'edit', op: 'apps', to: 'apps' },
-  { from: 'apps', op: 'select', to: 'edit' },
-  { from: 'apps', op: 'back', to: 'edit' },
-  { from: 'edit', op: 'confirm', to: 'capture' },
-  { from: 'capture', op: 'failed', to: 'edit' },
-  { from: 'capture', op: 'copied', to: 'idle' },
-  { from: 'apps', op: 'cancel', to: 'idle' },
-  { from: 'edit', op: 'cancel', to: 'idle' },
-] as const);
 
 export type PanelScreenshotPhase = typeof PANEL_SCREENSHOT_TRANSITIONS[number]['from' | 'to'];
 export type PanelScreenshotAction = typeof PANEL_SCREENSHOT_TRANSITIONS[number]['op'];
@@ -35,3 +23,5 @@ export function runPanelScreenshotTransitionChip(
   >('mac_panel_screenshot_transition', { table: SCREENSHOT_FSM_ROWS, input: { state, action } });
   return out.matched ? out.state : null;
 }
+
+export { PANEL_SCREENSHOT_TRANSITIONS };

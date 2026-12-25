@@ -1,3 +1,4 @@
+import { HOST_STREAM_CONTROL_SOURCE_TABLE } from './host-stream-control.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 import type { RelayRegisteredApp } from '../connection/relay-directory';
@@ -44,20 +45,13 @@ export interface HostStreamControlResolution {
   readonly descriptor: HostStreamControlDescriptor | null;
 }
 
-interface HostStreamControlSourceRule {
+export interface HostStreamControlSourceRule {
   readonly hasLiveControl: boolean;
   readonly hasRelayControl: boolean;
   readonly status: HostStreamControlResolution['status'];
   readonly source: HostStreamControlResolution['source'];
 }
 
-// @table:decisions id=host_stream_control.host_stream_control_source_table object=HostStreamControl module=host_stream_control
-export const HOST_STREAM_CONTROL_SOURCE_TABLE: readonly HostStreamControlSourceRule[] = Object.freeze([
-  { hasLiveControl: true, hasRelayControl: true, status: 'host-authoritative', source: 'live-stream' },
-  { hasLiveControl: true, hasRelayControl: false, status: 'host-authoritative', source: 'live-stream' },
-  { hasLiveControl: false, hasRelayControl: true, status: 'host-authoritative', source: 'relay-heartbeat' },
-  { hasLiveControl: false, hasRelayControl: false, status: 'awaiting-host-sync', source: 'none' },
-]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -211,3 +205,5 @@ export function areHostStreamControlsEqual(
         ? a.digest === b.digest && a.revision === b.revision
         : JSON.stringify(a) === JSON.stringify(b);
 }
+
+export { HOST_STREAM_CONTROL_SOURCE_TABLE };

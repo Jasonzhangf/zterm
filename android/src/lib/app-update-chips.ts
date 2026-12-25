@@ -1,3 +1,4 @@
+import { APP_UPDATE_OTA_STATE_TABLE, APP_UPDATE_CANDIDATE_PRIORITY_TABLE, APP_UPDATE_ROUTE_MANIFEST_TABLE, APP_UPDATE_CHECK_PROJECTION_TABLE } from './app-update-chips.tables.generated';
 // @policy-table
 import {
   isLoopbackEndpointHost,
@@ -27,14 +28,6 @@ export interface AppUpdateOtaStateProjectionRow {
   readonly forcedState: AppUpdateOtaState | null;
 }
 
-// @table:decisions module=app_update_chips object=AppUpdateOtaStateProjection
-export const APP_UPDATE_OTA_STATE_TABLE: readonly AppUpdateOtaStateProjectionRow[] =
-  Object.freeze([
-    { installing: true, checking: undefined, isIdleStageWithAvailableManifest: undefined, source: 'active-installing', forcedState: 'DOWNLOADING' },
-    { installing: false, checking: true, isIdleStageWithAvailableManifest: undefined, source: 'active-checking', forcedState: 'CHECKING' },
-    { installing: false, checking: false, isIdleStageWithAvailableManifest: true, source: 'idle-available-manifest', forcedState: 'UPDATE_AVAILABLE' },
-    { installing: false, checking: false, isIdleStageWithAvailableManifest: false, source: 'stage-mapped', forcedState: null },
-  ]);
 
 export interface AppUpdateOtaStateHotInput {
   readonly installing: boolean;
@@ -103,15 +96,6 @@ export interface AppUpdateCandidatePriorityRow {
   readonly rank: number;
 }
 
-// @table:decisions module=app_update_chips object=AppUpdateCandidatePriorityPolicy
-export const APP_UPDATE_CANDIDATE_PRIORITY_TABLE: readonly AppUpdateCandidatePriorityRow[] =
-  Object.freeze([
-    { urlValid: false, isTailscaleNetwork: undefined, isPrivateLanOrLoopback: undefined, isRelayInjected: undefined, networkClass: 'fallback-unparsed', rank: 3 },
-    { urlValid: true, isTailscaleNetwork: true, isPrivateLanOrLoopback: undefined, isRelayInjected: undefined, networkClass: 'tailscale-priority', rank: 1 },
-    { urlValid: true, isTailscaleNetwork: false, isPrivateLanOrLoopback: true, isRelayInjected: undefined, networkClass: 'lan-direct-priority', rank: 0 },
-    { urlValid: true, isTailscaleNetwork: false, isPrivateLanOrLoopback: false, isRelayInjected: true, networkClass: 'relay-injected-priority', rank: 2 },
-    { urlValid: true, isTailscaleNetwork: false, isPrivateLanOrLoopback: false, isRelayInjected: false, networkClass: 'public-remote-priority', rank: 3 },
-  ]);
 
 export interface AppUpdateCandidatePriorityHotInput {
   readonly manifestUrl: string;
@@ -198,18 +182,6 @@ export interface AppUpdateRouteManifestRow {
   readonly source: AppUpdateRouteManifestSource;
 }
 
-// @table:decisions module=app_update_chips object=AppUpdateRouteManifestResolution
-export const APP_UPDATE_ROUTE_MANIFEST_TABLE: readonly AppUpdateRouteManifestRow[] =
-  Object.freeze([
-    { hasPinnedUserUrl: true, hasActiveRoute: undefined, isServerConnectedWithTailscale: undefined, hasCandidates: undefined, isRtcRelayRoute: undefined, hasExactEndpointMatch: undefined, isTailscaleRoute: undefined, source: 'persisted-pinned-url' },
-    { hasPinnedUserUrl: false, hasActiveRoute: false, isServerConnectedWithTailscale: true, hasCandidates: undefined, isRtcRelayRoute: undefined, hasExactEndpointMatch: undefined, isTailscaleRoute: undefined, source: 'server-connected-tailscale-url' },
-    { hasPinnedUserUrl: false, hasActiveRoute: false, isServerConnectedWithTailscale: false, hasCandidates: undefined, isRtcRelayRoute: undefined, hasExactEndpointMatch: undefined, isTailscaleRoute: undefined, source: 'persisted-fallback-url' },
-    { hasPinnedUserUrl: false, hasActiveRoute: true, isServerConnectedWithTailscale: undefined, hasCandidates: false, isRtcRelayRoute: undefined, hasExactEndpointMatch: undefined, isTailscaleRoute: undefined, source: 'empty-no-candidates-for-route' },
-    { hasPinnedUserUrl: false, hasActiveRoute: true, isServerConnectedWithTailscale: undefined, hasCandidates: true, isRtcRelayRoute: true, hasExactEndpointMatch: undefined, isTailscaleRoute: undefined, source: 'rtc-relay-candidate-url' },
-    { hasPinnedUserUrl: false, hasActiveRoute: true, isServerConnectedWithTailscale: undefined, hasCandidates: true, isRtcRelayRoute: false, hasExactEndpointMatch: true, isTailscaleRoute: undefined, source: 'exact-endpoint-candidate-url' },
-    { hasPinnedUserUrl: false, hasActiveRoute: true, isServerConnectedWithTailscale: undefined, hasCandidates: true, isRtcRelayRoute: false, hasExactEndpointMatch: false, isTailscaleRoute: true, source: 'tailscale-route-candidate-url' },
-    { hasPinnedUserUrl: false, hasActiveRoute: true, isServerConnectedWithTailscale: undefined, hasCandidates: true, isRtcRelayRoute: false, hasExactEndpointMatch: false, isTailscaleRoute: false, source: 'empty-unmatched-route' },
-  ]);
 
 export interface AppUpdateRouteManifestHotInput {
   readonly persistedUrl: string;
@@ -306,14 +278,6 @@ export interface AppUpdateCheckProjectionRow {
   readonly availableDisposition: AppUpdateAvailableManifestDisposition;
 }
 
-// @table:decisions module=app_update_chips object=AppUpdateCheckResultProjection
-export const APP_UPDATE_CHECK_PROJECTION_TABLE: readonly AppUpdateCheckProjectionRow[] =
-  Object.freeze([
-    { updateAvailable: false, isUnsuppressed: undefined, manualCheck: undefined, availableDisposition: 'clear-available-manifest' },
-    { updateAvailable: true, isUnsuppressed: true, manualCheck: undefined, availableDisposition: 'expose-resolved-manifest' },
-    { updateAvailable: true, isUnsuppressed: false, manualCheck: true, availableDisposition: 'clear-available-manifest' },
-    { updateAvailable: true, isUnsuppressed: false, manualCheck: false, availableDisposition: 'retain-previous-available-manifest' },
-  ]);
 
 export interface AppUpdateCheckProjectionHotInput {
   readonly manifestVersionCode: number;
@@ -364,3 +328,5 @@ export const APP_UPDATE_CHECK_PROJECTION_CHIPS: CompositeChip<
     exposeRollbackToPrevious: facts.exposeRollbackToPrevious,
   }),
 );
+
+export { APP_UPDATE_OTA_STATE_TABLE, APP_UPDATE_CANDIDATE_PRIORITY_TABLE, APP_UPDATE_ROUTE_MANIFEST_TABLE, APP_UPDATE_CHECK_PROJECTION_TABLE };

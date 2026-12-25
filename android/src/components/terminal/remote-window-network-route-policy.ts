@@ -1,3 +1,4 @@
+import { REMOTE_WINDOW_CONTROL_PATH_PROJECTION_TABLE, REMOTE_WINDOW_VIDEO_ICE_PATH_PROJECTION_TABLE } from './remote-window-network-route-policy.tables.generated';
 // @policy-table
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
@@ -17,28 +18,7 @@ export interface RemoteWindowVideoIcePathProjectionRow {
   readonly activeVideoMode: RemoteWindowVideoRouteMode;
 }
 
-// @table:decisions id=remote_window_network_route_policy.remote_window_control_path_projection_table module=remote_window_network_route_policy object=RemoteWindowNetworkRoutePolicy
-export const REMOTE_WINDOW_CONTROL_PATH_PROJECTION_TABLE: readonly RemoteWindowControlPathProjectionRow[] = Object.freeze([
-  { resolvedPath: 'lan', label: '局域网直连 (LAN)', activeControlMode: 'auto' },
-  { resolvedPath: 'ipv4', label: 'IPv4 直连', activeControlMode: 'auto' },
-  { resolvedPath: 'ipv6', label: 'IPv6 直连', activeControlMode: 'auto' },
-  { resolvedPath: 'tailscale', label: 'Tailscale 直连', activeControlMode: 'auto' },
-  { resolvedPath: 'rtc-direct', label: 'WebRTC P2P', activeControlMode: 'auto' },
-  { resolvedPath: 'rtc-relay', label: 'WebRTC 中继', activeControlMode: 'relay' },
-  { resolvedPath: 'relay', label: 'WebRTC 中继', activeControlMode: 'relay' },
-  { resolvedPath: 'ws', label: 'WebSocket 直连', activeControlMode: 'ws' },
-  { resolvedPath: 'websocket', label: 'WebSocket 直连', activeControlMode: 'ws' },
-  { resolvedPath: '*', label: '自动探测', activeControlMode: 'auto' },
-]);
 
-// @table:decisions id=remote_window_network_route_policy.remote_window_video_ice_path_projection_table module=remote_window_network_route_policy object=RemoteWindowNetworkRoutePolicy
-export const REMOTE_WINDOW_VIDEO_ICE_PATH_PROJECTION_TABLE: readonly RemoteWindowVideoIcePathProjectionRow[] = Object.freeze([
-  { icePathKind: 'lan', label: '局域网直连 (LAN)', activeVideoMode: 'auto' },
-  { icePathKind: 'tailscale', label: 'Tailscale 直连', activeVideoMode: 'auto' },
-  { icePathKind: 'p2p', label: '公网 P2P', activeVideoMode: 'auto' },
-  { icePathKind: 'relay', label: 'TURN 中继', activeVideoMode: 'relay' },
-  { icePathKind: '*', label: '协商中 / 未知', activeVideoMode: 'auto' },
-]);
 
 export function projectControlConnectionRoute(resolvedPath?: string | null): {
   label: string;
@@ -79,3 +59,5 @@ export function projectVideoConnectionRoute(
     activeVideoMode: selectedVideoPolicy ?? row.activeVideoMode,
   };
 }
+
+export { REMOTE_WINDOW_CONTROL_PATH_PROJECTION_TABLE, REMOTE_WINDOW_VIDEO_ICE_PATH_PROJECTION_TABLE };

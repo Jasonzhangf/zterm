@@ -1,3 +1,4 @@
+import { MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE, MAC_DIAG_TARGET_IDENTITY_TABLE, MAC_DIAG_UPLOAD_ROUTE_TABLE, MAC_DIAG_STORE_FLUSH_AND_CACHE_TABLE } from './mac-network-diagnostics-chips.tables.generated';
 // @policy-table
 
 
@@ -39,23 +40,6 @@ export interface MacDiagSelfTestProbeVerdictRow {
   readonly detailMode: MacDiagSelfTestDetailMode;
 }
 
-// @table:decisions module=mac_network_diagnostics_chips object=MacDiagnosticsSelfTestProbeVerdictPolicy
-export const MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE: readonly MacDiagSelfTestProbeVerdictRow[] =
-  Object.freeze([
-    { probeKind: 'relay-https', hasPrerequisiteConfig: false, hasRuntimeError: undefined, targetConfirmed: undefined, ok: false, includeRtt: false, detailMode: 'relay-missing-base-endpoint' },
-    { probeKind: 'relay-https', hasPrerequisiteConfig: true, hasRuntimeError: true, targetConfirmed: undefined, ok: false, includeRtt: true, detailMode: 'relay-fetch-error' },
-    { probeKind: 'relay-https', hasPrerequisiteConfig: true, hasRuntimeError: false, targetConfirmed: true, ok: true, includeRtt: true, detailMode: 'relay-http-ok' },
-    { probeKind: 'relay-https', hasPrerequisiteConfig: true, hasRuntimeError: false, targetConfirmed: false, ok: false, includeRtt: true, detailMode: 'relay-http-error' },
-    { probeKind: 'webrtc-stun-ipv4', hasPrerequisiteConfig: undefined, hasRuntimeError: true, targetConfirmed: undefined, ok: false, includeRtt: true, detailMode: 'stun-v4-gather-error' },
-    { probeKind: 'webrtc-stun-ipv4', hasPrerequisiteConfig: undefined, hasRuntimeError: false, targetConfirmed: true, ok: true, includeRtt: true, detailMode: 'stun-v4-srflx-ok' },
-    { probeKind: 'webrtc-stun-ipv4', hasPrerequisiteConfig: undefined, hasRuntimeError: false, targetConfirmed: false, ok: false, includeRtt: true, detailMode: 'stun-v4-missing-srflx' },
-    { probeKind: 'webrtc-stun-ipv6', hasPrerequisiteConfig: undefined, hasRuntimeError: undefined, targetConfirmed: true, ok: true, includeRtt: true, detailMode: 'stun-v6-udp-ok' },
-    { probeKind: 'webrtc-stun-ipv6', hasPrerequisiteConfig: undefined, hasRuntimeError: undefined, targetConfirmed: false, ok: false, includeRtt: false, detailMode: 'stun-v6-no-candidate' },
-    { probeKind: 'webrtc-turn-relay', hasPrerequisiteConfig: false, hasRuntimeError: undefined, targetConfirmed: undefined, ok: false, includeRtt: false, detailMode: 'turn-missing-ice-servers' },
-    { probeKind: 'webrtc-turn-relay', hasPrerequisiteConfig: true, hasRuntimeError: true, targetConfirmed: undefined, ok: false, includeRtt: true, detailMode: 'turn-gather-error' },
-    { probeKind: 'webrtc-turn-relay', hasPrerequisiteConfig: true, hasRuntimeError: false, targetConfirmed: true, ok: true, includeRtt: true, detailMode: 'turn-relay-allocated' },
-    { probeKind: 'webrtc-turn-relay', hasPrerequisiteConfig: true, hasRuntimeError: false, targetConfirmed: false, ok: false, includeRtt: true, detailMode: 'turn-allocate-timeout' },
-  ]);
 
 export interface MacDiagSelfTestProbeVerdictHotInput {
   readonly probeKind: MacDiagSelfTestProbeKind;
@@ -99,19 +83,6 @@ export interface MacDiagTargetIdentityRow {
   readonly source: MacDiagTargetIdentitySource;
 }
 
-// @table:decisions module=mac_network_diagnostics_chips object=MacDiagnosticsTargetIdentityPolicy
-export const MAC_DIAG_TARGET_IDENTITY_TABLE: readonly MacDiagTargetIdentityRow[] =
-  Object.freeze([
-    { mode: 'daemon-host-id', hasPrimaryMatch: true, hasSecondaryMatch: undefined, hasTertiaryMatch: undefined, hasQuaternaryMatch: undefined, source: 'matched-daemon-host-id' },
-    { mode: 'daemon-host-id', hasPrimaryMatch: false, hasSecondaryMatch: true, hasTertiaryMatch: undefined, hasQuaternaryMatch: undefined, source: 'matched-relay-host-id' },
-    { mode: 'daemon-host-id', hasPrimaryMatch: false, hasSecondaryMatch: false, hasTertiaryMatch: true, hasQuaternaryMatch: undefined, source: 'raw-target-hostname' },
-    { mode: 'daemon-host-id', hasPrimaryMatch: false, hasSecondaryMatch: false, hasTertiaryMatch: false, hasQuaternaryMatch: undefined, source: 'none' },
-    { mode: 'target-label', hasPrimaryMatch: true, hasSecondaryMatch: undefined, hasTertiaryMatch: undefined, hasQuaternaryMatch: undefined, source: 'matched-server-name' },
-    { mode: 'target-label', hasPrimaryMatch: false, hasSecondaryMatch: true, hasTertiaryMatch: undefined, hasQuaternaryMatch: undefined, source: 'active-target-title' },
-    { mode: 'target-label', hasPrimaryMatch: false, hasSecondaryMatch: false, hasTertiaryMatch: true, hasQuaternaryMatch: undefined, source: 'daemon-base-endpoint' },
-    { mode: 'target-label', hasPrimaryMatch: false, hasSecondaryMatch: false, hasTertiaryMatch: false, hasQuaternaryMatch: true, source: 'relay-base-endpoint' },
-    { mode: 'target-label', hasPrimaryMatch: false, hasSecondaryMatch: false, hasTertiaryMatch: false, hasQuaternaryMatch: false, source: 'default-mac-client' },
-  ]);
 
 export interface MacDiagTargetIdentityHotInput {
   readonly mode: MacDiagTargetIdentityMode;
@@ -159,16 +130,6 @@ export interface MacDiagUploadRouteRow {
   readonly authTokenOrder: MacDiagUploadAuthTokenOrder;
 }
 
-// @table:decisions module=mac_network_diagnostics_chips object=MacDiagnosticsUploadRoutePolicy
-export const MAC_DIAG_UPLOAD_ROUTE_TABLE: readonly MacDiagUploadRouteRow[] =
-  Object.freeze([
-    { hasProvenReportEndpoint: true, hasDaemonCandidateEndpoint: undefined, hasRelayBaseEndpoint: undefined, selectedEndpointMatchesRelayBase: true, endpointSource: 'proven-report-endpoint', authTokenOrder: 'relay-token-then-target-token' },
-    { hasProvenReportEndpoint: true, hasDaemonCandidateEndpoint: undefined, hasRelayBaseEndpoint: undefined, selectedEndpointMatchesRelayBase: false, endpointSource: 'proven-report-endpoint', authTokenOrder: 'target-token-only' },
-    { hasProvenReportEndpoint: false, hasDaemonCandidateEndpoint: true, hasRelayBaseEndpoint: undefined, selectedEndpointMatchesRelayBase: true, endpointSource: 'first-daemon-candidate', authTokenOrder: 'relay-token-then-target-token' },
-    { hasProvenReportEndpoint: false, hasDaemonCandidateEndpoint: true, hasRelayBaseEndpoint: undefined, selectedEndpointMatchesRelayBase: false, endpointSource: 'first-daemon-candidate', authTokenOrder: 'target-token-only' },
-    { hasProvenReportEndpoint: false, hasDaemonCandidateEndpoint: false, hasRelayBaseEndpoint: true, selectedEndpointMatchesRelayBase: undefined, endpointSource: 'relay-base-endpoint', authTokenOrder: 'relay-token-then-target-token' },
-    { hasProvenReportEndpoint: false, hasDaemonCandidateEndpoint: false, hasRelayBaseEndpoint: false, selectedEndpointMatchesRelayBase: undefined, endpointSource: 'empty', authTokenOrder: 'target-token-only' },
-  ]);
 
 export interface MacDiagUploadRouteHotInput {
   readonly hasProvenReportEndpoint: boolean;
@@ -213,17 +174,6 @@ export interface MacDiagStoreFlushAndCacheRow {
   readonly action: MacDiagStorePolicyAction;
 }
 
-// @table:decisions module=mac_network_diagnostics_chips object=MacDiagnosticsStoreFlushAndCachePolicy
-export const MAC_DIAG_STORE_FLUSH_AND_CACHE_TABLE: readonly MacDiagStoreFlushAndCacheRow[] =
-  Object.freeze([
-    { mode: 'flush-schedule', shouldFlushImmediately: true, hasPendingFlushTimer: undefined, reportFreshWithin5Min: undefined, isValidDaemonHostCheck: undefined, shouldUpsertHostReachability: undefined, action: 'flush-now-and-clear-timer' },
-    { mode: 'flush-schedule', shouldFlushImmediately: false, hasPendingFlushTimer: false, reportFreshWithin5Min: undefined, isValidDaemonHostCheck: undefined, shouldUpsertHostReachability: undefined, action: 'arm-delayed-flush-timer' },
-    { mode: 'flush-schedule', shouldFlushImmediately: false, hasPendingFlushTimer: true, reportFreshWithin5Min: undefined, isValidDaemonHostCheck: undefined, shouldUpsertHostReachability: undefined, action: 'keep-existing-flush-timer' },
-    { mode: 'host-reachability', shouldFlushImmediately: undefined, hasPendingFlushTimer: undefined, reportFreshWithin5Min: false, isValidDaemonHostCheck: undefined, shouldUpsertHostReachability: undefined, action: 'skip-stale-report' },
-    { mode: 'host-reachability', shouldFlushImmediately: undefined, hasPendingFlushTimer: undefined, reportFreshWithin5Min: true, isValidDaemonHostCheck: false, shouldUpsertHostReachability: undefined, action: 'skip-non-daemon-or-unparsed-check' },
-    { mode: 'host-reachability', shouldFlushImmediately: undefined, hasPendingFlushTimer: undefined, reportFreshWithin5Min: true, isValidDaemonHostCheck: true, shouldUpsertHostReachability: true, action: 'upsert-host-reachability' },
-    { mode: 'host-reachability', shouldFlushImmediately: undefined, hasPendingFlushTimer: undefined, reportFreshWithin5Min: true, isValidDaemonHostCheck: true, shouldUpsertHostReachability: false, action: 'retain-existing-host-reachability' },
-  ]);
 
 export interface MacDiagStoreFlushAndCacheHotInput {
   readonly mode: MacDiagStorePolicyMode;
@@ -248,3 +198,5 @@ interface ClassifiedMacDiagStorePolicyFacts {
 }
 
 export const MAC_DIAG_STORE_FLUSH_AND_CACHE_CHIPS = networkWasmChip<readonly MacDiagStoreFlushAndCacheRow[], MacDiagStoreFlushAndCacheHotInput, MacDiagStorePolicyAction>('mac_mac_network_diagnostics_store_flush_and_cache');;
+
+export { MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE, MAC_DIAG_TARGET_IDENTITY_TABLE, MAC_DIAG_UPLOAD_ROUTE_TABLE, MAC_DIAG_STORE_FLUSH_AND_CACHE_TABLE };

@@ -1,3 +1,4 @@
+import { MAC_NETWORK_POLICY_PROFILE_RULES, MAC_WORKSPACE_ATLAS_REQUEST_RULES } from './MacRemoteWindowClient.tables.generated';
 // @policy-table
 import { readMacNetworkPolicy } from '../server-directory/MacServerDirectory';
 import { macDiagnosticsStore } from './MacNetworkDiagnostics';
@@ -141,7 +142,7 @@ import {
   type MacRemoteStreamSourceKind,
 } from '../../operators/mac-source-policy';
 
-interface MacNetworkPolicyProfileRule {
+export interface MacNetworkPolicyProfileRule {
   readonly policy: ReturnType<typeof readMacNetworkPolicy>;
   readonly isLanHost: boolean | null;
   readonly sharpPreset: boolean | null;
@@ -158,28 +159,7 @@ return isPrivateLanIpv4EndpointHost(rawIp ?? null);
 }
 
 // Local LAN hosts, explicit 4K (2160p), or sharp preset ALWAYS override background weak-net policy clamping.
-// @table:decisions object=NetworkRoute module=MacRemoteWindowClient
-const MAC_NETWORK_POLICY_PROFILE_RULES: readonly MacNetworkPolicyProfileRule[] = Object.freeze([
-  { policy: 'weak-net-stable', isLanHost: true, sharpPreset: null, locked4k: null, applyWeakNetCap: false },
-  { policy: 'weak-net-stable', isLanHost: false, sharpPreset: false, locked4k: false, applyWeakNetCap: true },
-  { policy: 'weak-net-stable', isLanHost: false, sharpPreset: true, locked4k: null, applyWeakNetCap: false },
-  { policy: 'weak-net-stable', isLanHost: false, sharpPreset: false, locked4k: true, applyWeakNetCap: false },
-  { policy: 'auto', isLanHost: null, sharpPreset: null, locked4k: null, applyWeakNetCap: false },
-  { policy: 'high-quality', isLanHost: null, sharpPreset: null, locked4k: null, applyWeakNetCap: false },
-]);
 
-// @table:decisions object=MacRemoteWindowStage module=MacRemoteWindowClient
-const MAC_WORKSPACE_ATLAS_REQUEST_RULES: readonly {
-  readonly multiAppCount: boolean | null;
-  readonly allAppWindows: boolean | null;
-  readonly allAtlasEligible: boolean | null;
-  readonly useWorkspaceAtlas: boolean;
-}[] = Object.freeze([
-  { multiAppCount: true, allAppWindows: true, allAtlasEligible: true, useWorkspaceAtlas: true },
-  { multiAppCount: false, allAppWindows: null, allAtlasEligible: null, useWorkspaceAtlas: false },
-  { multiAppCount: true, allAppWindows: false, allAtlasEligible: null, useWorkspaceAtlas: false },
-  { multiAppCount: true, allAppWindows: true, allAtlasEligible: false, useWorkspaceAtlas: false },
-]);
 
 function shouldRequestWorkspaceAtlas(targets: readonly RemoteWindowStreamTargetManifest[]): boolean {
   const facts = {
@@ -2895,3 +2875,5 @@ this.setSnapshot({
 })();
 }
 }
+
+export { MAC_NETWORK_POLICY_PROFILE_RULES, MAC_WORKSPACE_ATLAS_REQUEST_RULES };

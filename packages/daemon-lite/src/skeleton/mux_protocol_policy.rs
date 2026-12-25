@@ -6,6 +6,7 @@
 //! adaptive-width/channel-open table decisions evaluate through the shared
 //! `pipeline_runtime::operators` base operator library (`logic`, `lut`).
 
+include!("generated/mux_protocol_policy_tables.rs");
 use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::ontology::CompositeChip;
 use pipeline_runtime::operators::{logic, lut, mux};
@@ -23,15 +24,6 @@ pub enum MuxOuterFrameKind {
     Unknown,
 }
 
-// @table:decisions id=daemon_lite.mux_outer_frame_rules object=MuxProtocolFrame module=daemon_lite
-pub const MUX_OUTER_FRAME_RULES: &[(&'static str, MuxOuterFrameKind)] = &[
-    ("mux-hello", MuxOuterFrameKind::Hello),
-    ("mux-ping", MuxOuterFrameKind::Ping),
-    ("mux-target-message", MuxOuterFrameKind::TargetMessage),
-    ("mux-channel-open", MuxOuterFrameKind::ChannelOpen),
-    ("mux-channel-message", MuxOuterFrameKind::ChannelMessage),
-    ("mux-channel-close", MuxOuterFrameKind::ChannelClose),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MuxTargetMessageKind {
@@ -51,45 +43,6 @@ pub struct MuxTargetMessageRule {
     pub bulk: bool,
 }
 
-// @table:decisions id=daemon_lite.mux_target_message_rules object=MuxProtocolFrame module=daemon_lite
-pub const MUX_TARGET_MESSAGE_RULES: &[MuxTargetMessageRule] = &[
-    MuxTargetMessageRule {
-        inner_type: "list-sessions",
-        kind: MuxTargetMessageKind::ListSessions,
-        error_code: "",
-        bulk: false,
-    },
-    MuxTargetMessageRule {
-        inner_type: "terminal-snapshot-request",
-        kind: MuxTargetMessageKind::TerminalSnapshotRequest,
-        error_code: "session_not_found",
-        bulk: true,
-    },
-    MuxTargetMessageRule {
-        inner_type: "tmux-create-session",
-        kind: MuxTargetMessageKind::TmuxCreateSession,
-        error_code: "tmux_create_failed",
-        bulk: false,
-    },
-    MuxTargetMessageRule {
-        inner_type: "tmux-update-session-ttl",
-        kind: MuxTargetMessageKind::TmuxUpdateSessionTtl,
-        error_code: "tmux_ttl_failed",
-        bulk: false,
-    },
-    MuxTargetMessageRule {
-        inner_type: "tmux-rename-session",
-        kind: MuxTargetMessageKind::TmuxRenameSession,
-        error_code: "tmux_rename_failed",
-        bulk: false,
-    },
-    MuxTargetMessageRule {
-        inner_type: "tmux-kill-session",
-        kind: MuxTargetMessageKind::TmuxKillSession,
-        error_code: "tmux_kill_failed",
-        bulk: false,
-    },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MuxChannelMessageKind {
@@ -100,14 +53,6 @@ pub enum MuxChannelMessageKind {
     BufferSyncRequest,
 }
 
-// @table:decisions id=daemon_lite.mux_channel_message_rules object=MuxProtocolFrame module=daemon_lite
-pub const MUX_CHANNEL_MESSAGE_RULES: &[(&'static str, MuxChannelMessageKind)] = &[
-    ("input", MuxChannelMessageKind::Input),
-    ("resize", MuxChannelMessageKind::Resize),
-    ("body-subscription", MuxChannelMessageKind::BodySubscription),
-    ("buffer-head-request", MuxChannelMessageKind::BufferHeadRequest),
-    ("buffer-sync-request", MuxChannelMessageKind::BufferSyncRequest),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdaptiveWidthAction {
@@ -124,33 +69,6 @@ pub struct MuxAdaptiveWidthRule {
     pub action: AdaptiveWidthAction,
 }
 
-// @table:decisions id=daemon_lite.mux_adaptive_width_rules object=MuxProtocolFrame module=daemon_lite
-pub const MUX_ADAPTIVE_WIDTH_RULES: &[MuxAdaptiveWidthRule] = &[
-    MuxAdaptiveWidthRule {
-        is_adaptive_mode: Some(true),
-        body_subscribed: Some(true),
-        has_explicit_cols: Some(true),
-        action: AdaptiveWidthAction::Acquire,
-    },
-    MuxAdaptiveWidthRule {
-        is_adaptive_mode: Some(true),
-        body_subscribed: Some(true),
-        has_explicit_cols: Some(false),
-        action: AdaptiveWidthAction::Noop,
-    },
-    MuxAdaptiveWidthRule {
-        is_adaptive_mode: Some(false),
-        body_subscribed: None,
-        has_explicit_cols: None,
-        action: AdaptiveWidthAction::Release,
-    },
-    MuxAdaptiveWidthRule {
-        is_adaptive_mode: Some(true),
-        body_subscribed: Some(false),
-        has_explicit_cols: None,
-        action: AdaptiveWidthAction::Release,
-    },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelOpenOutcome {
@@ -167,27 +85,6 @@ pub struct MuxChannelOpenRule {
     pub outcome: ChannelOpenOutcome,
 }
 
-// @table:decisions id=daemon_lite.mux_channel_open_plan_rules object=MuxProtocolFrame module=daemon_lite
-pub const MUX_CHANNEL_OPEN_PLAN_RULES: &[MuxChannelOpenRule] = &[
-    MuxChannelOpenRule {
-        has_expected_id: Some(true),
-        expected_found: Some(false),
-        snapshot_found: None,
-        outcome: ChannelOpenOutcome::RejectIdentityMismatch,
-    },
-    MuxChannelOpenRule {
-        has_expected_id: None,
-        expected_found: None,
-        snapshot_found: Some(false),
-        outcome: ChannelOpenOutcome::RejectSessionNotFound,
-    },
-    MuxChannelOpenRule {
-        has_expected_id: None,
-        expected_found: None,
-        snapshot_found: Some(true),
-        outcome: ChannelOpenOutcome::OpenSession,
-    },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct MuxProtocolPolicyTable {

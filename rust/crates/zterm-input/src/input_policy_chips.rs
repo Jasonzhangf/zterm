@@ -17,6 +17,7 @@
 //! - Rules are evaluated only through `appsdk_table_engine::{authorize, decide, find_rule}`.
 //! - IO/FFI stays outside in `windows.rs`, `macos/mod.rs`, and `macos/ax_window.rs`.
 
+include!("generated/input_policy_chips_tables.rs");
 use zterm_chip_wrapper::zterm_chips_typed;
 use crate::windows_keyboard_table::{
     WindowsKeyInjectionFacts, WindowsKeyInjectionMode, WindowsKeyInjectionRule,
@@ -137,13 +138,6 @@ pub enum UiaRequirement {
     TextEditPatternFocusable,
 }
 
-// @table:decisions object=WindowsEditableHit module=windows_accessibility
-pub const WINDOWS_UIA_EDITOR_RULES: &[(i32, UiaRequirement)] = &[
-    (UIA_EDIT_CONTROL_TYPE_ID, UiaRequirement::EnabledAndWritable),
-    (UIA_COMBO_BOX_CONTROL_TYPE_ID, UiaRequirement::FocusableCombo),
-    (UIA_DOCUMENT_CONTROL_TYPE_ID, UiaRequirement::DocumentCaretOrValue),
-    (UIA_CUSTOM_CONTROL_TYPE_ID, UiaRequirement::TextEditPatternFocusable),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct WindowsUiaRequirementPolicy {
@@ -884,8 +878,6 @@ const { assert!(std::mem::size_of::<MacFocusedFallbackInput>() <= 128); }
 // Circuit 8: macOS AX window focus guard  (classify -> decide already focused)
 // =============================================================================================
 
-// @table:decisions object=WindowFocus module=macos_accessibility
-pub const MAC_FOCUSED_TARGETS: &[(bool, Option<bool>)] = &[(true, None), (true, Some(true))];
 
 #[derive(Debug, Clone, Copy)]
 pub struct MacWindowFocusColdPolicy {
@@ -1299,15 +1291,6 @@ pub struct WindowReadinessRule {
     pub action: WindowReadinessAction,
 }
 
-// @table:decisions object=WindowCaptureReadiness module=zterm_input
-pub const WINDOW_READINESS_RULES: &[WindowReadinessRule] = &[
-    WindowReadinessRule {window_exists:Some(false), is_minimized:None, allow_restore:None, offscreen_clipped:None, action:WindowReadinessAction::RejectClosed,},
-    WindowReadinessRule {window_exists:Some(true), is_minimized:Some(true), allow_restore:Some(true), offscreen_clipped:None, action:WindowReadinessAction::RestoreNoActivateAndClamp,},
-    WindowReadinessRule {window_exists:Some(true), is_minimized:Some(true), allow_restore:Some(false), offscreen_clipped:None, action:WindowReadinessAction::AliveMinimized,},
-    WindowReadinessRule {window_exists:Some(true), is_minimized:Some(false), allow_restore:Some(true), offscreen_clipped:Some(true), action:WindowReadinessAction::ClampOnscreenNoActivate,},
-    WindowReadinessRule {window_exists:Some(true), is_minimized:Some(false), allow_restore:Some(true), offscreen_clipped:Some(false), action:WindowReadinessAction::Ready,},
-    WindowReadinessRule {window_exists:Some(true), is_minimized:Some(false), allow_restore:Some(false), offscreen_clipped:None, action:WindowReadinessAction::Ready,},
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct WindowReadinessColdPolicy {

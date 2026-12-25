@@ -1,3 +1,4 @@
+import { MAC_REMOTE_KEY_DOWN_RULES } from './useMacRemoteWindowInputHandlers.tables.generated';
 // @policy-table
 import {
   useCallback,
@@ -70,7 +71,7 @@ export type MacRemoteKeyDownAction =
   | 'send-key-without-prevent'
   | 'prevent-and-send-key';
 
-type MacRemoteKeyDownRule = {
+export type MacRemoteKeyDownRule = {
   readonly isComposing?: boolean;
   readonly isPlainPrintable?: boolean;
   readonly hardwarePassthrough?: boolean;
@@ -79,16 +80,6 @@ type MacRemoteKeyDownRule = {
   readonly action: MacRemoteKeyDownAction;
 };
 
-// @table:decisions module=use_mac_remote_window_input_handlers object=MacRemoteWindowStage
-const MAC_REMOTE_KEY_DOWN_RULES: readonly MacRemoteKeyDownRule[] = [
-  { isComposing: true, isImeInputFocused: true, action: 'pass-to-ime' },
-  { isComposing: true, isImeInputFocused: false, action: 'refocus-ime-and-pass' },
-  { hardwarePassthrough: true, action: 'prevent-and-send-key' },
-  { isPlainPrintable: true, isImeInputFocused: true, action: 'pass-to-ime' },
-  { isPlainPrintable: true, isImeInputFocused: false, action: 'refocus-ime-and-send-text' },
-  { isBareModifier: true, isImeInputFocused: true, action: 'send-key-without-prevent' },
-  { action: 'prevent-and-send-key' },
-];
 
 export function resolveMacRemoteKeyDownAction(input: {
   isComposing: boolean;
@@ -788,3 +779,5 @@ recordImeVerificationEcho(text);
     },
   };
 }
+
+export { MAC_REMOTE_KEY_DOWN_RULES };

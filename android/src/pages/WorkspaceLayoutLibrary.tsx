@@ -1,3 +1,4 @@
+import { SAVE_ROWS } from './WorkspaceLayoutLibrary.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useEffect, useState } from 'react';
@@ -54,11 +55,6 @@ const SYNC_STATUS_BADGES: Record<SyncedLayoutSyncStatus, string> = {
   'cloud-deleted': '云端已删',
 };
 
-// @table:decisions object=WorkspaceLayoutSave module=workspace_layout_editor
-const SAVE_ROWS = [
-  { exists: false, action: 'save' },
-  { exists: true, action: 'confirm' },
-] as const;
 
 export function WorkspaceLayoutLibrary({
   layout,
@@ -743,3 +739,5 @@ try {
     </section>
   );
 }
+
+export { SAVE_ROWS };

@@ -1,3 +1,4 @@
+import { WORKSPACE_FOCUS_ERROR_ACTION_ROWS, WORKSPACE_BACK } from './WorkspaceControls.tables.generated';
 // @policy-table
 import {
   createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
@@ -218,19 +219,6 @@ const RECOVERABLE_FOCUS_REASONS = new Set([
   'window_focus_failed',
 ]);
 
-// @table:decisions object=RemoteWindowOverlay module=workspace-controls
-const WORKSPACE_FOCUS_ERROR_ACTION_ROWS = [
-  { recoverable: true, reason: 'stream_not_found', action: 'recover-stream' },
-  { recoverable: true, reason: 'workspace_membership_requires_start_v2', action: 'recover-stream' },
-  { recoverable: true, reason: 'display_switch_requires_start_v2', action: 'recover-stream' },
-  { recoverable: true, reason: 'workspace_action_denied', action: 'recover-stream' },
-  { recoverable: true, reason: 'workspace_placement_pending', action: 'recover-stream' },
-  { recoverable: true, reason: 'workspace_focus_failed', action: 'recover-stream' },
-  { recoverable: true, reason: 'window_focus_failed', action: 'recover-stream' },
-  { recoverable: true, reason: 'focus_timeout', action: 'recover-stream' },
-  { recoverable: true, reason: 'transport_not_ready', action: 'recover-stream' },
-  { recoverable: false, reason: null, action: 'report-error' },
-] as const;
 
 export function decideWorkspaceFocusErrorAction(error: unknown): 'recover-stream' | 'report-error' {
   const rawReason = typeof error === 'object' && error !== null && 'focusSwitchReason' in error
@@ -392,12 +380,6 @@ export function WorkspaceDockBinding(props: Dock) {
   return null;
 }
 
-// @table:decisions object=WorkspaceBack module=workspace-controls
-const WORKSPACE_BACK = [
-  { editing: true, corner: null, action: 'editor' },
-  { editing: false, corner: true, action: 'dismiss' },
-  { editing: false, corner: false, action: 'exit' },
-] as const;
 
 export function decideWorkspaceBack(editing: boolean, corner: boolean) {
   return decideWorkspaceExact(WORKSPACE_BACK, { editing, corner }).action;
@@ -488,3 +470,5 @@ export const WORKSPACE_FOCUS_RULES: readonly WorkspaceFocusRule[] = [
 export function decideWorkspaceFocus(facts: FocusFacts) {
   return decideWorkspaceFocusTable<WorkspaceFocusRule>(WORKSPACE_FOCUS_RULES, facts).plan;
 }
+
+export { WORKSPACE_FOCUS_ERROR_ACTION_ROWS, WORKSPACE_BACK };

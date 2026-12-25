@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, relative } from "node:path";
+import { basename, dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const EXPECTED_TABLE_ENGINE_REV = "c1a255e95c34f57a87df61ed36e4897f766c4b09";
@@ -219,6 +219,7 @@ export function checkV1AppsdkGovernance(root, options = {}) {
   }
 
   // 5. Ontology + FixedChips + OnceLock CachedGraphPlan invariants
+  const tableExtractPaths = [];
   for (const tableFile of GOVERNED_TABLE_FILES) {
     const abs = join(root, tableFile);
     if (!existsSync(abs)) {
@@ -226,9 +227,20 @@ export function checkV1AppsdkGovernance(root, options = {}) {
       continue;
     }
     const text = readFileSync(abs, "utf8");
-    if (!/@table:(objects|relations|transitions|decisions|permissions|protocols)\b/.test(text)) {
+    const hasTag = /@table:(objects|relations|transitions|decisions|permissions|protocols)\b/.test(text);
+    const generatedRefs = [];
+    for (const match of text.matchAll(/include!\("([^"]*generated\/[^"]+)"\)/g)) {
+      generatedRefs.push(join(dirname(tableFile), match[1]).replaceAll("\\", "/"));
+    }
+    for (const match of text.matchAll(/from ['"]\.\/([^'"]+\.tables\.generated)['"]/g)) {
+      generatedRefs.push(join(dirname(tableFile), `${match[1]}.ts`).replaceAll("\\", "/"));
+    }
+    const resolved = [tableFile, ...generatedRefs].map((item) => normalize(item).replaceAll("\\", "/"));
+    const generatedText = generatedRefs.map((item) => (existsSync(join(root, item)) ? readFileSync(join(root, item), "utf8") : "")).join("\n");
+    if (!hasTag && !/@table:(objects|relations|transitions|decisions|permissions|protocols)\b/.test(generatedText)) {
       errors.push(`governed table file lacks @table:* annotations: ${tableFile}`);
     }
+    for (const item of resolved) if (!tableExtractPaths.includes(item)) tableExtractPaths.push(item);
   }
 
   for (const ontoFile of [
@@ -295,7 +307,7 @@ export function checkV1AppsdkGovernance(root, options = {}) {
           "--root",
           root,
           "--paths",
-          GOVERNED_TABLE_FILES.join(","),
+          tableExtractPaths.join(","),
           "--strict",
           "--json",
         ],

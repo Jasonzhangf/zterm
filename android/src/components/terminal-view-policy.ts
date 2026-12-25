@@ -1,3 +1,4 @@
+import { TERMINAL_MIRROR_FIXED_BOUNDS_TABLE, TERMINAL_FOLLOW_SCROLL_GUARD_TABLE, TERMINAL_SURFACE_CLICK_TABLE, TERMINAL_SURFACE_LAYER_STYLE_TABLE, TERMINAL_FOLLOW_SCROLL_TARGET_TABLE } from './terminal-view-policy.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
@@ -16,13 +17,6 @@ export interface TerminalMirrorFixedBoundsRow {
   readonly mode: TerminalMirrorFixedBoundsMode;
 }
 
-// @table:decisions module=terminal_view_policy object=TerminalMirrorFixedScaleBounds
-export const TERMINAL_MIRROR_FIXED_BOUNDS_TABLE: readonly TerminalMirrorFixedBoundsRow[] = Object.freeze([
-  { isMirrorFixed: false, hasPositiveGeometry: undefined, ratioLessThanOne: undefined, mode: 'non-mirror-fixed-identity' },
-  { isMirrorFixed: true, hasPositiveGeometry: false, ratioLessThanOne: undefined, mode: 'unmeasured-surface-identity' },
-  { isMirrorFixed: true, hasPositiveGeometry: true, ratioLessThanOne: true, mode: 'wide-grid-ratio-min-scale' },
-  { isMirrorFixed: true, hasPositiveGeometry: true, ratioLessThanOne: false, mode: 'narrow-grid-autofit-clamped-min-scale' },
-]);
 
 export interface TerminalMirrorFixedBoundsInput {
   readonly widthMode: string;
@@ -66,18 +60,6 @@ export interface TerminalFollowScrollGuardRow {
   readonly handled: boolean;
 }
 
-// @table:decisions module=terminal_view_policy object=TerminalFollowScrollGuardPolicy
-export const TERMINAL_FOLLOW_SCROLL_GUARD_TABLE: readonly TerminalFollowScrollGuardRow[] = Object.freeze([
-  { isReadingMode: true, hasRecentLayoutChange: undefined, hasPendingDriftWithTarget: undefined, hasPendingViewportRealign: undefined, hasPendingDriftGuard: undefined, scrollTopUnchanged: undefined, ignoredProgrammaticScroll: undefined, shouldRealignOffBottomNonUpward: undefined, action: 'pass-reading-mode', handled: false },
-  { isReadingMode: false, hasRecentLayoutChange: true, hasPendingDriftWithTarget: undefined, hasPendingViewportRealign: undefined, hasPendingDriftGuard: undefined, scrollTopUnchanged: undefined, ignoredProgrammaticScroll: undefined, shouldRealignOffBottomNonUpward: undefined, action: 'clear-layout-drift-and-realign', handled: true },
-  { isReadingMode: false, hasRecentLayoutChange: false, hasPendingDriftWithTarget: true, hasPendingViewportRealign: undefined, hasPendingDriftGuard: undefined, scrollTopUnchanged: undefined, ignoredProgrammaticScroll: undefined, shouldRealignOffBottomNonUpward: undefined, action: 'realign-pending-drift-target', handled: true },
-  { isReadingMode: false, hasRecentLayoutChange: false, hasPendingDriftWithTarget: false, hasPendingViewportRealign: true, hasPendingDriftGuard: undefined, scrollTopUnchanged: undefined, ignoredProgrammaticScroll: undefined, shouldRealignOffBottomNonUpward: undefined, action: 'realign-pending-viewport-drift', handled: true },
-  { isReadingMode: false, hasRecentLayoutChange: false, hasPendingDriftWithTarget: false, hasPendingViewportRealign: false, hasPendingDriftGuard: true, scrollTopUnchanged: true, ignoredProgrammaticScroll: undefined, shouldRealignOffBottomNonUpward: undefined, action: 'hold-unchanged-drift-guard', handled: true },
-  { isReadingMode: false, hasRecentLayoutChange: false, hasPendingDriftWithTarget: false, hasPendingViewportRealign: false, hasPendingDriftGuard: true, scrollTopUnchanged: false, ignoredProgrammaticScroll: undefined, shouldRealignOffBottomNonUpward: undefined, action: 'cancel-broken-drift-guard', handled: false },
-  { isReadingMode: false, hasRecentLayoutChange: false, hasPendingDriftWithTarget: false, hasPendingViewportRealign: false, hasPendingDriftGuard: false, scrollTopUnchanged: undefined, ignoredProgrammaticScroll: true, shouldRealignOffBottomNonUpward: undefined, action: 'consume-ignored-programmatic-scroll', handled: true },
-  { isReadingMode: false, hasRecentLayoutChange: false, hasPendingDriftWithTarget: false, hasPendingViewportRealign: false, hasPendingDriftGuard: false, scrollTopUnchanged: undefined, ignoredProgrammaticScroll: false, shouldRealignOffBottomNonUpward: true, action: 'realign-non-upward-off-bottom', handled: true },
-  { isReadingMode: false, hasRecentLayoutChange: false, hasPendingDriftWithTarget: false, hasPendingViewportRealign: false, hasPendingDriftGuard: false, scrollTopUnchanged: undefined, ignoredProgrammaticScroll: false, shouldRealignOffBottomNonUpward: false, action: 'pass-to-scroll-observer', handled: false },
-]);
 
 export interface TerminalFollowScrollGuardInput {
   readonly isReadingMode: boolean;
@@ -119,13 +101,6 @@ export interface TerminalSurfaceClickRow {
   readonly action: TerminalSurfaceClickAction;
 }
 
-// @table:decisions module=terminal_view_policy object=TerminalSurfaceClickDisposition
-export const TERMINAL_SURFACE_CLICK_TABLE: readonly TerminalSurfaceClickRow[] = Object.freeze([
-  { hasSession: false, previewProjection: undefined, allowDomFocus: undefined, action: 'ignore-missing-session' },
-  { hasSession: true, previewProjection: true, allowDomFocus: undefined, action: 'ignore-preview-projection' },
-  { hasSession: true, previewProjection: false, allowDomFocus: true, action: 'align-follow-and-focus-dom' },
-  { hasSession: true, previewProjection: false, allowDomFocus: false, action: 'align-follow-and-activate-input' },
-]);
 
 export interface TerminalSurfaceClickInput {
   readonly sessionId: string | null;
@@ -153,13 +128,6 @@ export interface TerminalSurfaceLayerStyleRow {
   readonly touchAction: 'none' | 'pan-y' | 'auto';
 }
 
-// @table:decisions module=terminal_view_policy object=TerminalSurfaceLayerStylePlan
-export const TERMINAL_SURFACE_LAYER_STYLE_TABLE: readonly TerminalSurfaceLayerStyleRow[] = Object.freeze([
-  { isMirrorFixed: true, copyModeActive: false, mode: 'mirror-fixed-gesture-capture', touchAction: 'none' },
-  { isMirrorFixed: true, copyModeActive: true, mode: 'copy-mode-vertical-pan', touchAction: 'pan-y' },
-  { isMirrorFixed: false, copyModeActive: true, mode: 'copy-mode-vertical-pan', touchAction: 'pan-y' },
-  { isMirrorFixed: false, copyModeActive: false, mode: 'default-native-scroll', touchAction: 'auto' },
-]);
 
 export interface TerminalSurfaceLayerStyleInput {
   readonly widthMode: string;
@@ -197,12 +165,6 @@ export interface TerminalFollowScrollTargetRow {
   readonly targetMode: TerminalFollowScrollTargetMode;
 }
 
-// @table:decisions module=terminal_view_policy object=TerminalFollowScrollTargetPolicy
-export const TERMINAL_FOLLOW_SCROLL_TARGET_TABLE: readonly TerminalFollowScrollTargetRow[] = Object.freeze([
-  { hasHost: false, isMirrorFixedZoomed: undefined, zoomScaleThreshold: 1, targetMode: 'cancel-no-host' },
-  { hasHost: true, isMirrorFixedZoomed: true, zoomScaleThreshold: 1, targetMode: 'dom-scroll-bottom' },
-  { hasHost: true, isMirrorFixedZoomed: false, zoomScaleThreshold: 1, targetMode: 'logical-render-bottom' },
-]);
 
 export interface TerminalFollowScrollTargetInput {
   readonly hasHost: boolean;
@@ -227,3 +189,5 @@ export const TERMINAL_FOLLOW_SCROLL_TARGET_CHIPS: WasmTerminalChip<readonly Term
 interface WasmTerminalChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
 }
+
+export { TERMINAL_MIRROR_FIXED_BOUNDS_TABLE, TERMINAL_FOLLOW_SCROLL_GUARD_TABLE, TERMINAL_SURFACE_CLICK_TABLE, TERMINAL_SURFACE_LAYER_STYLE_TABLE, TERMINAL_FOLLOW_SCROLL_TARGET_TABLE };

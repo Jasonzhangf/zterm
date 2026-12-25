@@ -9,6 +9,7 @@
 //! `network_wasm`. Renderer ownership of follow / reading / renderBottomIndex
 //! remains unchanged.
 
+include!("generated/terminal_follow_scroll_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
@@ -62,13 +63,6 @@ impl TerminalFollowScrollEnabledOpRule {
     }
 }
 
-// @table:transitions object=TerminalFollowScrollEnabledOps module=zterm_network
-pub const TERMINAL_FOLLOW_SCROLL_ENABLED_OPS_RULES: &[TerminalFollowScrollEnabledOpRule] = &[
-    TerminalFollowScrollEnabledOpRule::new("scrollToBottom", &[STATE_USER_READING], REASON_SCROLL_TO_BOTTOM),
-    TerminalFollowScrollEnabledOpRule::new("enterReading", READING_ALLOWED_STATES, REASON_ENTER_READING),
-    TerminalFollowScrollEnabledOpRule::new("beginLayoutSettle", SETTLE_ALLOWED_STATES, REASON_BEGIN_LAYOUT_SETTLE),
-    TerminalFollowScrollEnabledOpRule::new("autoFollowOutput", FOLLOWING_STATES, REASON_AUTO_FOLLOW_OUTPUT),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TerminalFollowScrollTransitionRule {
@@ -84,17 +78,6 @@ impl TerminalFollowScrollTransitionRule {
 }
 
 // Ordered rules: FOLLOWING_BOTTOM output-append row precedes the wildcard row.
-// @table:transitions object=TerminalFollowScrollTransitions module=zterm_network
-pub const TERMINAL_FOLLOW_SCROLL_TRANSITION_RULES: &[TerminalFollowScrollTransitionRule] = &[
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "USER_SCROLL_UP", ACTION_USER_SCROLL_UP),
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "USER_SCROLL_TO_BOTTOM", ACTION_USER_SCROLL_TO_BOTTOM),
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "PROGRAMMATIC_SCROLL_START", ACTION_PROGRAMMATIC_SCROLL_START),
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "PROGRAMMATIC_SCROLL_END", ACTION_SCROLL_END),
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "LAYOUT_SETTLE_END", ACTION_SCROLL_END),
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "LAYOUT_SETTLE_START", ACTION_LAYOUT_SETTLE_START),
-    TerminalFollowScrollTransitionRule::new(FOLLOWING_STATES, "OUTPUT_APPENDED", ACTION_OUTPUT_APPENDED_FOLLOW),
-    TerminalFollowScrollTransitionRule::new(ALL_STATES, "OUTPUT_APPENDED", ACTION_OUTPUT_APPENDED_PRESERVE),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct TerminalFollowScrollColdPolicy {

@@ -1,3 +1,4 @@
+import { ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE } from './image-viewer-touch-table.tables.generated';
 // @policy-table
 import { decideWorkspaceStateFactUnique } from '@zterm/shared/workspace/workspace-policy-wasm';
 
@@ -111,12 +112,6 @@ export function resolveImageViewerTouchMove(
 
 export type AttachmentBatchDownloadAction = 'saveReady' | 'fetchOriginal' | 'skip';
 
-// @table:decisions object=AttachmentBatchDownloadPolicy module=image-viewer-touch-table
-export const ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE = Object.freeze([
-  { state: 'selected', fact: 'hasOriginalUrl', op: 'saveReady' },
-  { state: 'selected', fact: 'canFetchOriginal', op: 'fetchOriginal' },
-  { state: 'selected', fact: 'unavailable', op: 'skip' },
-] as const);
 
 export function resolveAttachmentBatchDownloadAction(ctx: {
   readonly hasOriginalUrl: boolean;
@@ -129,3 +124,5 @@ export function resolveAttachmentBatchDownloadAction(ctx: {
   };
   return decideWorkspaceStateFactUnique(ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE, 'selected', facts).op;
 }
+
+export { ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE };

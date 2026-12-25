@@ -1,3 +1,4 @@
+import { TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE, TERMINAL_KEYBOARD_TOGGLE_TABLE, TERMINAL_IME_SESSION_EMIT_TABLE, TERMINAL_IME_KEY_ROUTE_TABLE, REMOTE_WINDOW_KEYBOARD_REQUEST_TABLE } from './terminal-keyboard-viewport-policy.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
@@ -15,14 +16,6 @@ export interface TerminalKeyboardShellHeightRow {
   readonly syncStableHeight: boolean;
 }
 
-// @table:decisions module=terminal_keyboard_viewport_policy object=TerminalKeyboardShellHeightPolicy
-export const TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE: readonly TerminalKeyboardShellHeightRow[] = Object.freeze([
-  { isAndroid: false, hasImeActivity: undefined, keyboardViewportAlreadyResized: undefined, hasPositiveRawHeight: undefined, keepPreImeHeight: false, heightSource: 'current-layout', syncStableHeight: true },
-  { isAndroid: true, hasImeActivity: true, keyboardViewportAlreadyResized: false, hasPositiveRawHeight: undefined, keepPreImeHeight: true, heightSource: 'stable-pre-ime', syncStableHeight: false },
-  { isAndroid: true, hasImeActivity: true, keyboardViewportAlreadyResized: true, hasPositiveRawHeight: undefined, keepPreImeHeight: true, heightSource: 'current-layout', syncStableHeight: false },
-  { isAndroid: true, hasImeActivity: false, keyboardViewportAlreadyResized: undefined, hasPositiveRawHeight: true, keepPreImeHeight: false, heightSource: 'current-layout', syncStableHeight: true },
-  { isAndroid: true, hasImeActivity: false, keyboardViewportAlreadyResized: undefined, hasPositiveRawHeight: false, keepPreImeHeight: false, heightSource: 'current-layout', syncStableHeight: false },
-]);
 
 export interface TerminalKeyboardShellHeightHotInput {
   readonly isAndroid: boolean;
@@ -61,13 +54,6 @@ export interface TerminalKeyboardToggleRow {
   readonly nextRequested: boolean;
 }
 
-// @table:decisions module=terminal_keyboard_viewport_policy object=TerminalKeyboardToggleActionPolicy
-export const TERMINAL_KEYBOARD_TOGGLE_TABLE: readonly TerminalKeyboardToggleRow[] = Object.freeze([
-  { isAndroid: true, androidKeyboardVisible: true, nonAndroidKeyboardActive: undefined, action: 'hide-android-ime', nextRequested: false },
-  { isAndroid: true, androidKeyboardVisible: false, nonAndroidKeyboardActive: undefined, action: 'show-android-ime', nextRequested: true },
-  { isAndroid: false, androidKeyboardVisible: undefined, nonAndroidKeyboardActive: true, action: 'hide-native-keyboard', nextRequested: false },
-  { isAndroid: false, androidKeyboardVisible: undefined, nonAndroidKeyboardActive: false, action: 'show-native-keyboard', nextRequested: true },
-]);
 
 export interface TerminalKeyboardToggleHotInput {
   readonly isAndroid: boolean;
@@ -104,13 +90,6 @@ export interface TerminalImeSessionEmitRow {
   readonly dropReason: TerminalImeSessionDropReason | null;
 }
 
-// @table:decisions module=terminal_keyboard_viewport_policy object=TerminalImeSessionEmitGate
-export const TERMINAL_IME_SESSION_EMIT_TABLE: readonly TerminalImeSessionEmitRow[] = Object.freeze([
-  { hasActiveSession: false, hasNonEmptyData: undefined, quickBarEditorFocused: undefined, shouldEmit: false, dropReason: 'missing-active-session' },
-  { hasActiveSession: true, hasNonEmptyData: false, quickBarEditorFocused: undefined, shouldEmit: false, dropReason: 'empty-input' },
-  { hasActiveSession: true, hasNonEmptyData: true, quickBarEditorFocused: true, shouldEmit: false, dropReason: 'quick-editor-focused' },
-  { hasActiveSession: true, hasNonEmptyData: true, quickBarEditorFocused: false, shouldEmit: true, dropReason: null },
-]);
 
 export interface TerminalImeSessionEmitHotInput {
   readonly hasActiveSession: boolean;
@@ -141,15 +120,6 @@ export interface TerminalImeKeyRouteRow {
   readonly action: TerminalImeKeyRouteAction;
 }
 
-// @table:decisions module=terminal_keyboard_viewport_policy object=TerminalImeKeyEventRoutePolicy
-export const TERMINAL_IME_KEY_ROUTE_TABLE: readonly TerminalImeKeyRouteRow[] = Object.freeze([
-  { sessionEligible: false, hasRemoteWindowInputContext: undefined, metaKey: undefined, hasCtrlChord: undefined, hasTerminalKeySequence: undefined, action: 'ignore-key' },
-  { sessionEligible: true, hasRemoteWindowInputContext: true, metaKey: undefined, hasCtrlChord: undefined, hasTerminalKeySequence: undefined, action: 'forward-remote-window-key' },
-  { sessionEligible: true, hasRemoteWindowInputContext: false, metaKey: true, hasCtrlChord: undefined, hasTerminalKeySequence: undefined, action: 'ignore-meta-shortcut' },
-  { sessionEligible: true, hasRemoteWindowInputContext: false, metaKey: false, hasCtrlChord: true, hasTerminalKeySequence: undefined, action: 'emit-ctrl-chord' },
-  { sessionEligible: true, hasRemoteWindowInputContext: false, metaKey: false, hasCtrlChord: false, hasTerminalKeySequence: true, action: 'emit-terminal-key' },
-  { sessionEligible: true, hasRemoteWindowInputContext: false, metaKey: false, hasCtrlChord: false, hasTerminalKeySequence: false, action: 'ignore-unmapped-key' },
-]);
 
 export interface TerminalImeKeyRouteHotInput {
   readonly disposed: boolean;
@@ -185,13 +155,6 @@ export interface RemoteWindowKeyboardRequestRow {
   readonly action: RemoteWindowKeyboardRequestAction;
 }
 
-// @table:decisions module=terminal_keyboard_viewport_policy object=RemoteWindowKeyboardRequestPolicy
-export const REMOTE_WINDOW_KEYBOARD_REQUEST_TABLE: readonly RemoteWindowKeyboardRequestRow[] = Object.freeze([
-  { isComposerOwner: true, isAndroid: undefined, hasHarmonyRemoteIme: undefined, action: 'noop' },
-  { isComposerOwner: false, isAndroid: true, hasHarmonyRemoteIme: undefined, action: 'android-ime-anchor' },
-  { isComposerOwner: false, isAndroid: false, hasHarmonyRemoteIme: true, action: 'harmony-native-remote-ime' },
-  { isComposerOwner: false, isAndroid: false, hasHarmonyRemoteIme: false, action: 'web-terminal-focus' },
-]);
 
 export interface RemoteWindowKeyboardRequestInput {
   readonly isComposerOwner: boolean;
@@ -212,3 +175,5 @@ export const decideRemoteWindowKeyboardRequest = (
 interface WasmTerminalChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
 }
+
+export { TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE, TERMINAL_KEYBOARD_TOGGLE_TABLE, TERMINAL_IME_SESSION_EMIT_TABLE, TERMINAL_IME_KEY_ROUTE_TABLE, REMOTE_WINDOW_KEYBOARD_REQUEST_TABLE };

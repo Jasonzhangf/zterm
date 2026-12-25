@@ -1,3 +1,4 @@
+import { REMOTE_WINDOW_STAGE_LABELS, REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE } from './remote-window-overlay-helpers.tables.generated';
 // @policy-table
 import { decideWorkspaceStateFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { RemoteWindowCanvasLayoutV1 } from '../../lib/types';
@@ -247,14 +248,6 @@ export function formatTargetSubtitle(target: RemoteWindowStreamTargetManifest) {
   return [tmux, `${geometry.width}x${geometry.height}`, route, inputMode].filter(Boolean).join(' · ');
 }
 
-// @table:protocols object=RemoteWindowStage kind=status_meta module=remote-window
-const REMOTE_WINDOW_STAGE_LABELS = {
-  starting: { label: '正在建立视频流' },
-  'awaiting-first-data': { label: '已完成信令协商，等待视频数据' },
-  'awaiting-first-frame': { label: '正在接收视频数据，等待首帧' },
-  streaming: { label: '画面已到达' },
-  error: { label: '视频流启动失败' },
-} as const;
 export type RemoteWindowStageStatus = keyof typeof REMOTE_WINDOW_STAGE_LABELS;
 
 /**
@@ -333,12 +326,6 @@ export function safeRemoteWindowGroupId(groupId: string) {
   return groupId.replace(/[^a-zA-Z0-9_-]+/g, '-');
 }
 
-// @table:decisions object=RemoteWindowLockedModePolicy module=remote-window-overlay-helpers
-export const REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE = [
-  { state: 'targetLocked', fact: 'isFullscreenMode', op: 'locked_fullscreen' },
-  { state: 'targetLocked', fact: 'isFloatingMode', op: 'locked_floating' },
-  { state: 'any', fact: 'default', op: 'unlocked' },
-] as const;
 
 function lockedMode(state: {
   readonly phase: string;
@@ -431,3 +418,5 @@ export function projectRemoteWindowCompositeFocus(
     : null;
   return { compositeLayout, effectiveFocusedId, focusedWindowSlot };
 }
+
+export { REMOTE_WINDOW_STAGE_LABELS, REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE };

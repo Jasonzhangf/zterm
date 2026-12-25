@@ -1,3 +1,4 @@
+import { SESSION_HISTORY_COLLAB_MERGE_TABLE, SESSION_HISTORY_GROUP_ADMISSION_TABLE, SESSION_HISTORY_LAST_OPENED_TABLE, SESSION_HISTORY_REMOTE_PRUNE_TABLE } from './session-history-storage-chips.tables.generated';
 // @policy-table
 import {
   type CompositeChip,
@@ -21,15 +22,6 @@ export interface SessionHistoryCollabMergeRow {
   readonly action: SessionHistoryCollabMergeAction;
 }
 
-// @table:decisions module=session_history_storage_chips object=SessionHistoryCollabMergePolicy
-export const SESSION_HISTORY_COLLAB_MERGE_TABLE: readonly SessionHistoryCollabMergeRow[] =
-  Object.freeze([
-    { isExplicitlyCleared: true, hasCanonicalCollabMap: false, hasMergedEntries: undefined, action: 'clear-authoritative-empty' },
-    { isExplicitlyCleared: true, hasCanonicalCollabMap: true, hasMergedEntries: true, action: 'emit-merged-collab' },
-    { isExplicitlyCleared: true, hasCanonicalCollabMap: true, hasMergedEntries: false, action: 'omit-empty-collab' },
-    { isExplicitlyCleared: false, hasCanonicalCollabMap: undefined, hasMergedEntries: true, action: 'emit-merged-collab' },
-    { isExplicitlyCleared: false, hasCanonicalCollabMap: undefined, hasMergedEntries: false, action: 'omit-empty-collab' },
-  ]);
 
 export interface SessionHistoryCollabMergeHotInput {
   readonly isExplicitlyCleared: boolean;
@@ -84,15 +76,6 @@ export interface SessionHistoryGroupAdmissionRow {
   readonly idSource: SessionHistoryGroupIdSource;
 }
 
-// @table:decisions module=session_history_storage_chips object=SessionHistoryGroupAdmissionAndKeyPolicy
-export const SESSION_HISTORY_GROUP_ADMISSION_TABLE: readonly SessionHistoryGroupAdmissionRow[] =
-  Object.freeze([
-    { hasOwnerEndpointOrDaemon: false, hasSessions: undefined, hasCandidateId: undefined, daemonHostCanonicalized: undefined, admit: false, idSource: 'none' },
-    { hasOwnerEndpointOrDaemon: true, hasSessions: false, hasCandidateId: undefined, daemonHostCanonicalized: undefined, admit: false, idSource: 'none' },
-    { hasOwnerEndpointOrDaemon: true, hasSessions: true, hasCandidateId: false, daemonHostCanonicalized: undefined, admit: true, idSource: 'computed-server-key' },
-    { hasOwnerEndpointOrDaemon: true, hasSessions: true, hasCandidateId: true, daemonHostCanonicalized: true, admit: true, idSource: 'computed-server-key' },
-    { hasOwnerEndpointOrDaemon: true, hasSessions: true, hasCandidateId: true, daemonHostCanonicalized: false, admit: true, idSource: 'preserve-candidate-id' },
-  ]);
 
 export interface SessionHistoryGroupAdmissionHotInput {
   readonly bridgeHost: string;
@@ -173,13 +156,6 @@ export interface SessionHistoryLastOpenedRow {
   readonly pick: SessionHistoryLastOpenedPick;
 }
 
-// @table:decisions module=session_history_storage_chips object=SessionHistoryLastOpenedResolutionPolicy
-export const SESSION_HISTORY_LAST_OPENED_TABLE: readonly SessionHistoryLastOpenedRow[] =
-  Object.freeze([
-    { isPrimaryEligible: true, isFallbackEligible: undefined, pick: 'primary' },
-    { isPrimaryEligible: false, isFallbackEligible: true, pick: 'fallback' },
-    { isPrimaryEligible: false, isFallbackEligible: false, pick: 'none' },
-  ]);
 
 export interface SessionHistoryLastOpenedHotInput {
   readonly primaryName?: string;
@@ -269,18 +245,6 @@ export interface SessionHistoryRemotePruneRow {
   readonly marksChanged: boolean;
 }
 
-// @table:decisions module=session_history_storage_chips object=SessionHistoryRemoteTruthPrunePolicy
-export const SESSION_HISTORY_REMOTE_PRUNE_TABLE: readonly SessionHistoryRemotePruneRow[] =
-  Object.freeze([
-    { mode: 'item', ownerMatches: false, hasRemoteSessions: undefined, projectionUnchanged: undefined, matchedAnyGroup: undefined, hasAuthoritativeCatalog: undefined, action: 'keep-unmatched-group', marksChanged: false },
-    { mode: 'item', ownerMatches: true, hasRemoteSessions: false, projectionUnchanged: undefined, matchedAnyGroup: undefined, hasAuthoritativeCatalog: undefined, action: 'drop-empty-remote-group', marksChanged: true },
-    { mode: 'item', ownerMatches: true, hasRemoteSessions: true, projectionUnchanged: true, matchedAnyGroup: undefined, hasAuthoritativeCatalog: undefined, action: 'keep-synced-group', marksChanged: false },
-    { mode: 'item', ownerMatches: true, hasRemoteSessions: true, projectionUnchanged: false, matchedAnyGroup: undefined, hasAuthoritativeCatalog: undefined, action: 'rewrite-pruned-group', marksChanged: true },
-    { mode: 'unmatched-tail', ownerMatches: undefined, hasRemoteSessions: undefined, projectionUnchanged: undefined, matchedAnyGroup: true, hasAuthoritativeCatalog: undefined, action: 'skip-tail-create', marksChanged: false },
-    { mode: 'unmatched-tail', ownerMatches: undefined, hasRemoteSessions: undefined, projectionUnchanged: undefined, matchedAnyGroup: false, hasAuthoritativeCatalog: false, action: 'skip-tail-create', marksChanged: false },
-    { mode: 'unmatched-tail', ownerMatches: undefined, hasRemoteSessions: false, projectionUnchanged: undefined, matchedAnyGroup: false, hasAuthoritativeCatalog: true, action: 'skip-tail-create', marksChanged: false },
-    { mode: 'unmatched-tail', ownerMatches: undefined, hasRemoteSessions: true, projectionUnchanged: undefined, matchedAnyGroup: false, hasAuthoritativeCatalog: true, action: 'create-catalog-group', marksChanged: true },
-  ]);
 
 export interface SessionHistoryRemotePruneHotInput {
   readonly mode: SessionHistoryRemotePruneMode;
@@ -332,3 +296,5 @@ export const SESSION_HISTORY_REMOTE_PRUNE_CHIPS: CompositeChip<
     marksChanged: row.marksChanged,
   }),
 );
+
+export { SESSION_HISTORY_COLLAB_MERGE_TABLE, SESSION_HISTORY_GROUP_ADMISSION_TABLE, SESSION_HISTORY_LAST_OPENED_TABLE, SESSION_HISTORY_REMOTE_PRUNE_TABLE };

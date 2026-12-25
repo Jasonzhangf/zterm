@@ -1,3 +1,4 @@
+import { PC_MODIFIER_LABEL_UI_TABLE, PC_KEYBOARD_OVERLAY_MUTUAL_EXCLUSION_TABLE, COMPOSER_IME_DECISION_TABLE, HARMONY_IME_ROUTE_TABLE, REMOTE_WINDOW_COMPOSER_ENTER_TABLE, REMOTE_WINDOW_DRAFT_ACK_TABLE, REMOTE_WINDOW_DOCK_OCCLUSION_TABLE, REMOTE_WINDOW_PC_KEY_DISPATCH_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE, REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE, REMOTE_WINDOW_EFFECTIVE_PASTE_SHORTCUT_TABLE, REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_ACTION_TABLE, REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE } from './remote-window-bottom-docks-policy.tables.generated';
 // @policy-table
 import {
   createTypedSignalChannel,
@@ -16,13 +17,6 @@ interface WasmTerminalChip<TTable, THotInput, TOutput> {
 export const PC_VIEWS = ['shortcuts', 'main', 'fn'] as const;
 export type PcKeyboardView = (typeof PC_VIEWS)[number];
 
-// @table:protocols object=PcVirtualKeyboard kind=pc_modifier_label_ui module=RemoteWindowBottomDocks
-export const PC_MODIFIER_LABEL_UI_TABLE = {
-  ctrl: { mac: 'Ctrl', win: 'Ctrl' },
-  shift: { mac: 'Shift', win: 'Shift' },
-  alt: { mac: 'Opt', win: 'Alt' },
-  meta: { mac: '⌘', win: 'Win' },
-} as const;
 
 export const resolvePcModifierLabel = (mod: keyof typeof PC_MODIFIER_LABEL_UI_TABLE, isMacHost: boolean): string =>
   isMacHost ? PC_MODIFIER_LABEL_UI_TABLE[mod].mac : PC_MODIFIER_LABEL_UI_TABLE[mod].win;
@@ -42,13 +36,6 @@ export interface PcKeyboardOverlayTransitionRow {
   readonly hideSystemIme: boolean;
 }
 
-// @table:decisions module=RemoteWindowBottomDocks object=PcVirtualKeyboard
-export const PC_KEYBOARD_OVERLAY_MUTUAL_EXCLUSION_TABLE: readonly PcKeyboardOverlayTransitionRow[] = Object.freeze([
-  { event: 'open-pc-keyboard', pcKeyboardOpen: true, closeCorner: true, openInputCorner: false, collapseInputDock: true, hideSystemIme: true },
-  { event: 'close-pc-keyboard', pcKeyboardOpen: false, closeCorner: false, openInputCorner: false, collapseInputDock: false, hideSystemIme: false },
-  { event: 'switch-to-text-input', pcKeyboardOpen: false, closeCorner: false, openInputCorner: true, collapseInputDock: false, hideSystemIme: false },
-  { event: 'open-tools-or-other-corner', pcKeyboardOpen: false, closeCorner: false, openInputCorner: false, collapseInputDock: false, hideSystemIme: false },
-]);
 
 export const decideRemoteWindowPcKeyboardTransition = (
   event: PcKeyboardOverlayEvent,
@@ -223,12 +210,6 @@ export const stepPcKeyboardView = (current: PcKeyboardView, delta: -1 | 1): PcKe
 export type ComposerImeBridgeAction = 'none' | 'arkweb' | 'capacitor';
 export interface ComposerImeRow { readonly editable: boolean; readonly harmony: boolean | undefined; readonly action: ComposerImeBridgeAction; }
 
-// @table:decisions module=remote_window_composer object=RemoteWindowComposer
-export const COMPOSER_IME_DECISION_TABLE: readonly ComposerImeRow[] = Object.freeze([
-  { editable: false, harmony: undefined, action: 'none' },
-  { editable: true, harmony: true, action: 'arkweb' },
-  { editable: true, harmony: false, action: 'capacitor' },
-]);
 
 export interface ComposerImeChipInput { readonly readOnly: boolean; readonly hasHarmonyShowBridge: boolean; }
 
@@ -259,20 +240,6 @@ export interface HarmonyImeRouteRow {
   readonly action: HarmonyImeRouteAction;
 }
 
-// @table:decisions module=remote_window_bottom_docks_policy object=HarmonyImeRoutePolicy
-export const HARMONY_IME_ROUTE_TABLE: readonly HarmonyImeRouteRow[] = Object.freeze([
-  { inputBlocked: true, inputDockExpanded: undefined, hasComposer: undefined, textKind: undefined, action: 'ignore' },
-  { inputBlocked: false, inputDockExpanded: undefined, hasComposer: undefined, textKind: 'empty', action: 'ignore' },
-  { inputBlocked: false, inputDockExpanded: true, hasComposer: true, textKind: 'enter-only', action: 'composer' },
-  { inputBlocked: false, inputDockExpanded: true, hasComposer: true, textKind: 'text-with-trailing-enter', action: 'composer' },
-  { inputBlocked: false, inputDockExpanded: true, hasComposer: true, textKind: 'plain-text', action: 'composer' },
-  { inputBlocked: false, inputDockExpanded: true, hasComposer: false, textKind: 'enter-only', action: 'direct-enter' },
-  { inputBlocked: false, inputDockExpanded: true, hasComposer: false, textKind: 'text-with-trailing-enter', action: 'direct-text-then-enter' },
-  { inputBlocked: false, inputDockExpanded: true, hasComposer: false, textKind: 'plain-text', action: 'direct-text' },
-  { inputBlocked: false, inputDockExpanded: false, hasComposer: undefined, textKind: 'enter-only', action: 'direct-enter' },
-  { inputBlocked: false, inputDockExpanded: false, hasComposer: undefined, textKind: 'text-with-trailing-enter', action: 'direct-text-then-enter' },
-  { inputBlocked: false, inputDockExpanded: false, hasComposer: undefined, textKind: 'plain-text', action: 'direct-text' },
-]);
 
 export interface HarmonyImeRouteInput {
   readonly inputBlocked: boolean;
@@ -311,14 +278,6 @@ export interface RemoteWindowComposerEnterRow {
   readonly action: RemoteWindowComposerEnterAction;
 }
 
-// @table:decisions module=remote_window_bottom_docks_policy object=RemoteWindowComposer
-export const REMOTE_WINDOW_COMPOSER_ENTER_TABLE: readonly RemoteWindowComposerEnterRow[] = Object.freeze([
-  { inputBlocked: true, isComposing: undefined, hasNonEmptyDraft: undefined, canSendDirectEnter: undefined, action: 'ignore' },
-  { inputBlocked: false, isComposing: true, hasNonEmptyDraft: undefined, canSendDirectEnter: undefined, action: 'ignore' },
-  { inputBlocked: false, isComposing: false, hasNonEmptyDraft: true, canSendDirectEnter: undefined, action: 'submit-draft' },
-  { inputBlocked: false, isComposing: false, hasNonEmptyDraft: false, canSendDirectEnter: true, action: 'send-remote-enter' },
-  { inputBlocked: false, isComposing: false, hasNonEmptyDraft: false, canSendDirectEnter: false, action: 'ignore' },
-]);
 
 export interface RemoteWindowComposerEnterInput {
   readonly inputBlocked: boolean;
@@ -356,14 +315,6 @@ export interface RemoteWindowDraftAckRow {
   readonly shouldScheduleAutoEnter: boolean;
 }
 
-// @table:decisions module=remote_window_bottom_docks_policy object=RemoteWindowDraftAckSettlement
-export const REMOTE_WINDOW_DRAFT_ACK_TABLE: readonly RemoteWindowDraftAckRow[] = Object.freeze([
-  { matchesPendingAck: false, currentDraftMatchesPending: undefined, needsTrailingAutoEnter: undefined, action: 'ignore-unmatched-ack', shouldClearDraft: false, shouldScheduleAutoEnter: false },
-  { matchesPendingAck: true, currentDraftMatchesPending: true, needsTrailingAutoEnter: true, action: 'clear-draft-and-schedule-auto-enter', shouldClearDraft: true, shouldScheduleAutoEnter: true },
-  { matchesPendingAck: true, currentDraftMatchesPending: true, needsTrailingAutoEnter: false, action: 'clear-draft-only', shouldClearDraft: true, shouldScheduleAutoEnter: false },
-  { matchesPendingAck: true, currentDraftMatchesPending: false, needsTrailingAutoEnter: true, action: 'schedule-auto-enter-keep-edited-draft', shouldClearDraft: false, shouldScheduleAutoEnter: true },
-  { matchesPendingAck: true, currentDraftMatchesPending: false, needsTrailingAutoEnter: false, action: 'settle-only-keep-edited-draft', shouldClearDraft: false, shouldScheduleAutoEnter: false },
-]);
 
 export interface RemoteWindowDraftAckInput {
   readonly pending: { readonly text: string; readonly sequence: string; readonly targetId: string } | null;
@@ -401,14 +352,6 @@ export interface RemoteWindowDockOcclusionRow {
   readonly mode: RemoteWindowDockOcclusionMode;
 }
 
-// @table:decisions module=remote_window_bottom_docks_policy object=RemoteWindowBottomDockOcclusionPlan
-export const REMOTE_WINDOW_DOCK_OCCLUSION_TABLE: readonly RemoteWindowDockOcclusionRow[] = Object.freeze([
-  { landscapeFloating: undefined, pcKeyboardOpen: true, pcKeyboardFloating: true, hasMeasuredPcHeight: undefined, mode: 'zero-landscape-floating' },
-  { landscapeFloating: undefined, pcKeyboardOpen: true, pcKeyboardFloating: false, hasMeasuredPcHeight: true, mode: 'pc-keyboard-measured-dominant' },
-  { landscapeFloating: undefined, pcKeyboardOpen: true, pcKeyboardFloating: false, hasMeasuredPcHeight: false, mode: 'pc-keyboard-fallback-dominant' },
-  { landscapeFloating: true, pcKeyboardOpen: false, pcKeyboardFloating: undefined, hasMeasuredPcHeight: undefined, mode: 'zero-landscape-floating' },
-  { landscapeFloating: false, pcKeyboardOpen: false, pcKeyboardFloating: undefined, hasMeasuredPcHeight: undefined, mode: 'base-dock-occlusion' },
-]);
 
 export interface RemoteWindowDockOcclusionColdPolicy {
   readonly rules: readonly RemoteWindowDockOcclusionRow[];
@@ -449,13 +392,6 @@ export interface RemoteWindowPcKeyDispatchRow {
   readonly action: RemoteWindowPcKeyDispatchAction;
 }
 
-// @table:decisions module=remote_window_bottom_docks_policy object=RemoteWindowPcKeyDispatchPolicy
-export const REMOTE_WINDOW_PC_KEY_DISPATCH_TABLE: readonly RemoteWindowPcKeyDispatchRow[] = Object.freeze([
-  { suppressedBySwipe: true, canSendInput: undefined, shouldClearStickyMods: undefined, action: 'suppress-recent-swipe' },
-  { suppressedBySwipe: false, canSendInput: false, shouldClearStickyMods: undefined, action: 'drop-unready-channel' },
-  { suppressedBySwipe: false, canSendInput: true, shouldClearStickyMods: true, action: 'dispatch-and-clear-sticky-mods' },
-  { suppressedBySwipe: false, canSendInput: true, shouldClearStickyMods: false, action: 'dispatch-keep-mods' },
-]);
 
 export interface RemoteWindowPcKeyDispatchColdPolicy {
   readonly rules: readonly RemoteWindowPcKeyDispatchRow[];
@@ -503,12 +439,6 @@ export interface RemoteWindowInputTriggerPresentationRow {
   readonly label: string;
 }
 
-// @table:decisions id=RemoteWindowBottomDocks.remote_window_input_trigger_presentation_table module=RemoteWindowBottomDocks object=RemoteWindowStream
-export const REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE: readonly RemoteWindowInputTriggerPresentationRow[] = Object.freeze([
-  { inputOpen: true, directImeInput: undefined, iconName: 'close', label: '收起' },
-  { inputOpen: false, directImeInput: true, iconName: 'kbd-ime', label: '输入' },
-  { inputOpen: false, directImeInput: false, iconName: 'input-compose', label: '输入' },
-]);
 
 export const resolveRemoteWindowInputTriggerPresentation = (
   input: { readonly inputOpen: boolean; readonly directImeInput: boolean },
@@ -535,11 +465,6 @@ export interface RemoteWindowQuickTransferActionRow {
   readonly commandKind: 'pick-image' | 'pick-file';
 }
 
-// @table:protocols object=RemoteWindowStream kind=quick_transfer_actions_ui module=RemoteWindowBottomDocks
-export const REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE: readonly RemoteWindowQuickTransferActionRow[] = Object.freeze([
-  { id: 'image', label: '传图', ariaLabel: '选择图片并粘贴', title: '多选图片并粘贴到远端窗口', iconName: 'image', commandKind: 'pick-image' },
-  { id: 'file', label: '传文件', ariaLabel: '发送文件并打开目录', title: '选择本地文件发送到目标主机并打开所在目录聚焦', iconName: 'file', commandKind: 'pick-file' },
-]);
 
 export interface ParsedRemoteWindowQuickPhrase {
   readonly text: string;
@@ -561,12 +486,6 @@ export interface RemoteWindowEffectivePasteShortcutRow {
   readonly effectiveShortcut: RemoteWindowPasteShortcutKind;
 }
 
-// @table:decisions id=RemoteWindowBottomDocks.remote_window_effective_paste_shortcut_table module=RemoteWindowBottomDocks object=RemoteWindowStream
-export const REMOTE_WINDOW_EFFECTIVE_PASTE_SHORTCUT_TABLE: readonly RemoteWindowEffectivePasteShortcutRow[] = Object.freeze([
-  { isNonMacTarget: true, preferredShortcut: undefined, effectiveShortcut: 'ctrl+v' },
-  { isNonMacTarget: false, preferredShortcut: 'ctrl+v', effectiveShortcut: 'ctrl+v' },
-  { isNonMacTarget: false, preferredShortcut: 'cmd+v', effectiveShortcut: 'cmd+v' },
-]);
 
 export function resolveRemoteWindowEffectivePasteShortcut(input: {
   readonly coordinateSpace?: string | null;
@@ -593,13 +512,6 @@ export interface RemoteWindowHostClipboardShortcutRow {
   readonly ctrlKey: boolean;
 }
 
-// @table:decisions id=RemoteWindowBottomDocks.remote_window_host_clipboard_shortcut_table module=RemoteWindowBottomDocks object=RemoteWindowStream
-export const REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE: readonly RemoteWindowHostClipboardShortcutRow[] = Object.freeze([
-  { actionId: 'copy', effectivePasteShortcut: 'cmd+v', label: '拷贝 ⌘C', title: '发送宿主机拷贝快捷键（⌘C）', key: 'c', code: 'KeyC', metaKey: true, ctrlKey: false },
-  { actionId: 'copy', effectivePasteShortcut: 'ctrl+v', label: '拷贝 Ctrl+C', title: '发送宿主机拷贝快捷键（Ctrl+C）', key: 'c', code: 'KeyC', metaKey: false, ctrlKey: true },
-  { actionId: 'paste', effectivePasteShortcut: 'cmd+v', label: '粘贴 ⌘V', title: '发送宿主机粘贴快捷键（⌘V）', key: 'v', code: 'KeyV', metaKey: true, ctrlKey: false },
-  { actionId: 'paste', effectivePasteShortcut: 'ctrl+v', label: '粘贴 Ctrl+V', title: '发送宿主机粘贴快捷键（Ctrl+V）', key: 'v', code: 'KeyV', metaKey: false, ctrlKey: true },
-]);
 
 export function resolveRemoteWindowHostClipboardShortcuts(input: {
   readonly coordinateSpace?: string | null;
@@ -629,11 +541,6 @@ export interface RemoteWindowInputTriggerActionRow {
   readonly action: RemoteWindowInputTriggerAction;
 }
 
-// @table:decisions id=RemoteWindowBottomDocks.remote_window_input_trigger_action_table module=RemoteWindowBottomDocks object=RemoteWindowStream
-export const REMOTE_WINDOW_INPUT_TRIGGER_ACTION_TABLE: readonly RemoteWindowInputTriggerActionRow[] = Object.freeze([
-  { inputOpen: true, directImeInput: undefined, imeOpen: undefined, action: 'close-composer' },
-  { inputOpen: false, directImeInput: undefined, imeOpen: undefined, action: 'open-composer' },
-]);
 
 export function decideRemoteWindowInputTriggerAction(input: {
   readonly inputOpen: boolean;
@@ -657,15 +564,6 @@ export interface RemoteWindowBrowserNavActionRow {
   readonly ctrlKey: boolean;
 }
 
-// @table:decisions id=RemoteWindowBottomDocks.remote_window_browser_nav_actions_table module=RemoteWindowBottomDocks object=RemoteWindowStream
-export const REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE: readonly RemoteWindowBrowserNavActionRow[] = Object.freeze([
-  { actionId: 'back', effectivePasteShortcut: 'cmd+v', label: '← 后退', title: '浏览器后退（⌘[）', key: '[', code: 'BracketLeft', metaKey: true, altKey: false, ctrlKey: false },
-  { actionId: 'forward', effectivePasteShortcut: 'cmd+v', label: '前进 →', title: '浏览器前进（⌘]）', key: ']', code: 'BracketRight', metaKey: true, altKey: false, ctrlKey: false },
-  { actionId: 'refresh', effectivePasteShortcut: 'cmd+v', label: '↻ 刷新', title: '刷新页面（⌘R）', key: 'r', code: 'KeyR', metaKey: true, altKey: false, ctrlKey: false },
-  { actionId: 'back', effectivePasteShortcut: 'ctrl+v', label: '← 后退', title: '浏览器后退（Alt+←）', key: 'ArrowLeft', code: 'ArrowLeft', metaKey: false, altKey: true, ctrlKey: false },
-  { actionId: 'forward', effectivePasteShortcut: 'ctrl+v', label: '前进 →', title: '浏览器前进（Alt+→）', key: 'ArrowRight', code: 'ArrowRight', metaKey: false, altKey: true, ctrlKey: false },
-  { actionId: 'refresh', effectivePasteShortcut: 'ctrl+v', label: '↻ 刷新', title: '刷新页面（Ctrl+R）', key: 'r', code: 'KeyR', metaKey: false, altKey: false, ctrlKey: true },
-]);
 
 export function resolveRemoteWindowBrowserNavShortcuts(input: {
   readonly coordinateSpace?: string | null;
@@ -699,3 +597,4 @@ export function isRemoteWindowBrowserStreamTarget(input: {
     || Boolean(activeTarget.adaptedAppTarget && isRemoteWindowBrowserTarget(activeTarget.adaptedAppTarget))
     || /chrome|chromium|edge|safari|firefox|ego|浏览器/i.test(title);
 }
+export { PC_MODIFIER_LABEL_UI_TABLE, PC_KEYBOARD_OVERLAY_MUTUAL_EXCLUSION_TABLE, COMPOSER_IME_DECISION_TABLE, HARMONY_IME_ROUTE_TABLE, REMOTE_WINDOW_COMPOSER_ENTER_TABLE, REMOTE_WINDOW_DRAFT_ACK_TABLE, REMOTE_WINDOW_DOCK_OCCLUSION_TABLE, REMOTE_WINDOW_PC_KEY_DISPATCH_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE, REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE, REMOTE_WINDOW_EFFECTIVE_PASTE_SHORTCUT_TABLE, REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE, REMOTE_WINDOW_INPUT_TRIGGER_ACTION_TABLE, REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE };

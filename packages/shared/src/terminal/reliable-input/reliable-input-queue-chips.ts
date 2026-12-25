@@ -1,3 +1,4 @@
+import { RELIABLE_INPUT_CLI_NO_REPLAY_TABLE, RELIABLE_INPUT_POLICY_APPLICATION_TABLE, RELIABLE_INPUT_PUMP_TRANSPORT_GATE_TABLE, RELIABLE_INPUT_ACK_ADMISSION_TABLE } from './reliable-input-queue-chips.tables.generated';
 // @policy-table
 interface WasmChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -30,16 +31,6 @@ export interface ReliableInputCliNoReplayRow {
   readonly failureStage: ReliableInputCliNoReplayFailureStage | null;
 }
 
-// @table:decisions module=reliable_input_queue_chips object=ReliableInputCliNoReplayPolicy
-export const RELIABLE_INPUT_CLI_NO_REPLAY_TABLE: readonly ReliableInputCliNoReplayRow[] =
-  Object.freeze([
-    { eventKind: 'ack', ackAccepted: true, decisionKind: 'accept', failureStage: null },
-    { eventKind: 'ack', ackAccepted: false, decisionKind: 'stop-uncertain', failureStage: 'nack' },
-    { eventKind: 'timeout', ackAccepted: undefined, decisionKind: 'stop-uncertain', failureStage: 'timeout' },
-    { eventKind: 'generation-change', ackAccepted: undefined, decisionKind: 'stop-uncertain', failureStage: 'generation' },
-    { eventKind: 'send-error', ackAccepted: undefined, decisionKind: 'stop-uncertain', failureStage: 'send' },
-    { eventKind: 'protocol-error', ackAccepted: undefined, decisionKind: 'stop-uncertain', failureStage: 'protocol' },
-  ]);
 
 export interface ReliableInputCliNoReplayHotInput {
   readonly eventKind: ReliableInputPolicyEventKind;
@@ -85,15 +76,6 @@ export interface ReliableInputPolicyApplicationRow {
   readonly immediatePumpOnRetry: boolean;
 }
 
-// @table:decisions module=reliable_input_queue_chips object=ReliableInputPolicyActionApplication
-export const RELIABLE_INPUT_POLICY_APPLICATION_TABLE: readonly ReliableInputPolicyApplicationRow[] =
-  Object.freeze([
-    { actionKind: 'accept', isZeroDelayRetry: undefined, settlementMode: 'settle-accepted', continuePump: true, immediatePumpOnRetry: false },
-    { actionKind: 'retry', isZeroDelayRetry: true, settlementMode: 'requeue-retry', continuePump: false, immediatePumpOnRetry: true },
-    { actionKind: 'retry', isZeroDelayRetry: false, settlementMode: 'requeue-retry', continuePump: false, immediatePumpOnRetry: false },
-    { actionKind: 'drop', isZeroDelayRetry: undefined, settlementMode: 'settle-drop', continuePump: true, immediatePumpOnRetry: false },
-    { actionKind: 'stop', isZeroDelayRetry: undefined, settlementMode: 'stop-queue', continuePump: false, immediatePumpOnRetry: false },
-  ]);
 
 export interface ReliableInputPolicyApplicationHotInput {
   readonly actionKind: ReliableInputActionKind;
@@ -146,16 +128,6 @@ export interface ReliableInputPumpTransportGateRow {
   readonly postGenAction: ReliableInputPumpPostGenAction;
 }
 
-// @table:decisions module=reliable_input_queue_chips object=ReliableInputPumpTransportGate
-export const RELIABLE_INPUT_PUMP_TRANSPORT_GATE_TABLE: readonly ReliableInputPumpTransportGateRow[] =
-  Object.freeze([
-    { queueClosed: true, hasActiveItems: undefined, transportClosed: undefined, transportReadyAndAvailable: undefined, transportBackpressured: undefined, entryAction: 'noop-closed', postGenAction: 'none' },
-    { queueClosed: false, hasActiveItems: false, transportClosed: undefined, transportReadyAndAvailable: undefined, transportBackpressured: undefined, entryAction: 'emit-idle', postGenAction: 'none' },
-    { queueClosed: false, hasActiveItems: true, transportClosed: true, transportReadyAndAvailable: undefined, transportBackpressured: undefined, entryAction: 'close-remaining', postGenAction: 'none' },
-    { queueClosed: false, hasActiveItems: true, transportClosed: false, transportReadyAndAvailable: false, transportBackpressured: undefined, entryAction: 'check-generation-then-gate', postGenAction: 'wait-transport-unavailable' },
-    { queueClosed: false, hasActiveItems: true, transportClosed: false, transportReadyAndAvailable: true, transportBackpressured: true, entryAction: 'check-generation-then-gate', postGenAction: 'wait-backpressure' },
-    { queueClosed: false, hasActiveItems: true, transportClosed: false, transportReadyAndAvailable: true, transportBackpressured: false, entryAction: 'check-generation-then-gate', postGenAction: 'proceed-timeout-and-send' },
-  ]);
 
 export interface ReliableInputPumpTransportGateHotInput {
   readonly queueClosed: boolean;
@@ -207,16 +179,6 @@ export interface ReliableInputAckAdmissionRow {
   readonly fixedReason: string | null;
 }
 
-// @table:decisions module=reliable_input_queue_chips object=ReliableInputAckAdmissionPolicy
-export const RELIABLE_INPUT_ACK_ADMISSION_TABLE: readonly ReliableInputAckAdmissionRow[] =
-  Object.freeze([
-    { hasStringSeq: false, sentItemFound: undefined, contextMatched: undefined, protocolEnvelopeValid: undefined, acceptedBytesMismatch: undefined, ackAction: 'ignore-invalid-payload', fixedReason: 'invalid-payload' },
-    { hasStringSeq: true, sentItemFound: false, contextMatched: undefined, protocolEnvelopeValid: undefined, acceptedBytesMismatch: undefined, ackAction: 'ignore-unknown-seq', fixedReason: 'unknown-seq' },
-    { hasStringSeq: true, sentItemFound: true, contextMatched: false, protocolEnvelopeValid: undefined, acceptedBytesMismatch: undefined, ackAction: 'ignore-stale-context', fixedReason: 'stale-context' },
-    { hasStringSeq: true, sentItemFound: true, contextMatched: true, protocolEnvelopeValid: false, acceptedBytesMismatch: undefined, ackAction: 'apply-protocol-conflict', fixedReason: 'protocol-error' },
-    { hasStringSeq: true, sentItemFound: true, contextMatched: true, protocolEnvelopeValid: true, acceptedBytesMismatch: true, ackAction: 'apply-bytes-mismatch', fixedReason: 'bytes-mismatch' },
-    { hasStringSeq: true, sentItemFound: true, contextMatched: true, protocolEnvelopeValid: true, acceptedBytesMismatch: false, ackAction: 'apply-ack-policy', fixedReason: null },
-  ]);
 
 export interface ReliableInputAckAdmissionHotInput {
   readonly hasStringSeq: boolean;
@@ -247,3 +209,5 @@ export const RELIABLE_INPUT_ACK_ADMISSION_CHIPS: WasmChip<
     >('terminal_reliable_input_ack_admission', { table, input });
   },
 };
+
+export { RELIABLE_INPUT_CLI_NO_REPLAY_TABLE, RELIABLE_INPUT_POLICY_APPLICATION_TABLE, RELIABLE_INPUT_PUMP_TRANSPORT_GATE_TABLE, RELIABLE_INPUT_ACK_ADMISSION_TABLE };

@@ -1,3 +1,4 @@
+import { OVERSCROLL_RULES } from './preview-rail-gesture.tables.generated';
 // @policy-table
 import { decideWorkspaceOrdered } from '../workspace/workspace-policy-wasm';
 
@@ -9,7 +10,7 @@ export const PREVIEW_RAIL_OVERSCROLL_MAX_PULL_PX = 96;
 
 export type PreviewRailOverscrollEdge = 'start' | 'end' | null;
 
-interface OverscrollRuleRow {
+export interface OverscrollRuleRow {
   readonly startedAtEdge: boolean;
   readonly dominantPrimary?: boolean;
   readonly atStart?: boolean;
@@ -18,15 +19,6 @@ interface OverscrollRuleRow {
   readonly edge: PreviewRailOverscrollEdge;
 }
 
-// @table:decisions id=zterm_shared.overscroll_rules object=PreviewRailGesture module=zterm_shared
-const OVERSCROLL_RULES: readonly OverscrollRuleRow[] = Object.freeze([
-  { startedAtEdge: false, edge: null },
-  { startedAtEdge: true, dominantPrimary: false, edge: null },
-  { startedAtEdge: true, dominantPrimary: true, atStart: true, pullingPositive: true, edge: 'start' },
-  { startedAtEdge: true, dominantPrimary: true, atEnd: true, pullingPositive: false, edge: 'end' },
-  { startedAtEdge: true, dominantPrimary: true, atStart: false, pullingPositive: true, edge: null },
-  { startedAtEdge: true, dominantPrimary: true, atEnd: false, pullingPositive: false, edge: null },
-]);
 
 export function resolvePreviewRailOverscroll(facts: {
   atStart: boolean;
@@ -90,3 +82,5 @@ export function reorderArrayItemById<T extends { id: string }>(
   moved ? next.splice(toIndex, 0, moved) : undefined;
   return canMove && moved ? next : [...items];
 }
+
+export { OVERSCROLL_RULES };

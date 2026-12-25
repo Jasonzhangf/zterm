@@ -1,3 +1,4 @@
+import { MAC_APP_STREAM_MODE_ENABLED_OPS_RULES } from './mac-app-stream-mode-chips.tables.generated';
 // @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 
@@ -13,11 +14,6 @@ export interface MacAppStreamEnabledOp {
   reason?: string;
 }
 
-// @table:decisions object=MacAppStreamMode module=mac.app-stream-mode
-export const MAC_APP_STREAM_MODE_ENABLED_OPS_RULES = Object.freeze([
-  { when: { $or: [ { $eq: [{ $get: 'row.allowedStates' }, '*'] }, { $contains: [{ $get: 'row.allowedStates' }, { $get: 'mode' }] }, ], }, result: { enabled: true } },
-  { result: { enabled: false, reason: { $get: 'row.disabledReason' } } },
-] as const);
 
 export const MAC_APP_STREAM_MODE_TRANSITION_TABLE = Object.freeze({
   eventPath: 'action.type',
@@ -232,3 +228,5 @@ export function runMacAppStreamModeTransitionChip<S extends { mode: string }, A>
     input: { state, action },
   });
 }
+
+export { MAC_APP_STREAM_MODE_ENABLED_OPS_RULES };

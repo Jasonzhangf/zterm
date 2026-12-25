@@ -1,3 +1,4 @@
+import { BUFFER_FRAME_REPAIR_PREFLIGHT_TABLE, BUFFER_FRAME_REJECTION_DISPOSITION_TABLE, BUFFER_POST_APPLY_VISIBLE_RANGE_TABLE, BUFFER_FULL_TAIL_AUTHORITY_TABLE } from './session-buffer-helpers-chips.tables.generated';
 // @policy-table
 import { networkWasmChip } from '@zterm/shared';
 
@@ -20,14 +21,6 @@ export interface BufferFrameRepairPreflightRow {
   readonly action: BufferFrameRepairPreflightAction;
 }
 
-// @table:decisions module=session_buffer_helpers_chips object=BufferFrameRepairPreflightPolicy
-export const BUFFER_FRAME_REPAIR_PREFLIGHT_TABLE: readonly BufferFrameRepairPreflightRow[] =
-  Object.freeze([
-    { hasPendingRepairRange: false, hasResolvedRepairRevision: undefined, alreadyDispatchedForRevision: undefined, action: 'noop-no-pending-repair' },
-    { hasPendingRepairRange: true, hasResolvedRepairRevision: false, alreadyDispatchedForRevision: undefined, action: 'await-head-revision' },
-    { hasPendingRepairRange: true, hasResolvedRepairRevision: true, alreadyDispatchedForRevision: true, action: 'mark-already-dispatched' },
-    { hasPendingRepairRange: true, hasResolvedRepairRevision: true, alreadyDispatchedForRevision: false, action: 'dispatch-repair-sync' },
-  ]);
 
 export interface BufferFrameRepairPreflightHotInput {
   readonly hasResource: boolean;
@@ -67,15 +60,6 @@ export interface BufferFrameRejectionDispositionRow {
   readonly triggerRepairDispatch: boolean;
 }
 
-// @table:decisions module=session_buffer_helpers_chips object=BufferFrameRejectionDisposition
-export const BUFFER_FRAME_REJECTION_DISPOSITION_TABLE: readonly BufferFrameRejectionDispositionRow[] =
-  Object.freeze([
-    { isStaleIncomingRejection: true, repairAlreadyDispatched: undefined, isStaleFrameError: undefined, canSchedulePendingRepair: undefined, status: 'ignore-stale-rejection', triggerRepairDispatch: false },
-    { isStaleIncomingRejection: false, repairAlreadyDispatched: true, isStaleFrameError: undefined, canSchedulePendingRepair: undefined, status: 'dispatched', triggerRepairDispatch: false },
-    { isStaleIncomingRejection: false, repairAlreadyDispatched: false, isStaleFrameError: true, canSchedulePendingRepair: undefined, status: 'not-required', triggerRepairDispatch: false },
-    { isStaleIncomingRejection: false, repairAlreadyDispatched: false, isStaleFrameError: false, canSchedulePendingRepair: true, status: 'pending', triggerRepairDispatch: true },
-    { isStaleIncomingRejection: false, repairAlreadyDispatched: false, isStaleFrameError: false, canSchedulePendingRepair: false, status: 'unavailable', triggerRepairDispatch: false },
-  ]);
 
 export interface BufferFrameRejectionDispositionHotInput {
   readonly incomingRevision: number | null;
@@ -112,13 +96,6 @@ export interface BufferPostApplyVisibleRangeRow {
   readonly action: BufferPostApplyVisibleRangeAction;
 }
 
-// @table:decisions module=session_buffer_helpers_chips object=BufferPostApplyVisibleRangePolicy
-export const BUFFER_POST_APPLY_VISIBLE_RANGE_TABLE: readonly BufferPostApplyVisibleRangeRow[] =
-  Object.freeze([
-    { hasCurrentVisibleRange: false, wasFollowingAndTailChanged: undefined, action: 'build-default-without-current' },
-    { hasCurrentVisibleRange: true, wasFollowingAndTailChanged: false, action: 'preserve-current-visible-range' },
-    { hasCurrentVisibleRange: true, wasFollowingAndTailChanged: true, action: 'recompute-following-tail-range' },
-  ]);
 
 export interface BufferPostApplyVisibleRangeHotInput {
   readonly hasCurrentVisibleRange: boolean;
@@ -144,15 +121,6 @@ export interface BufferFullTailAuthorityRow {
   readonly authoritative: boolean;
 }
 
-// @table:decisions module=session_buffer_helpers_chips object=BufferFullTailAuthorityPolicy
-export const BUFFER_FULL_TAIL_AUTHORITY_TABLE: readonly BufferFullTailAuthorityRow[] =
-  Object.freeze([
-    { hasValidOlderRevisionAndLines: false, hasValidPayloadWindow: undefined, frameShapeAndAvailableBoundsValid: undefined, linesAreContiguousOverPayloadWindow: undefined, authoritative: false },
-    { hasValidOlderRevisionAndLines: true, hasValidPayloadWindow: false, frameShapeAndAvailableBoundsValid: undefined, linesAreContiguousOverPayloadWindow: undefined, authoritative: false },
-    { hasValidOlderRevisionAndLines: true, hasValidPayloadWindow: true, frameShapeAndAvailableBoundsValid: false, linesAreContiguousOverPayloadWindow: undefined, authoritative: false },
-    { hasValidOlderRevisionAndLines: true, hasValidPayloadWindow: true, frameShapeAndAvailableBoundsValid: true, linesAreContiguousOverPayloadWindow: false, authoritative: false },
-    { hasValidOlderRevisionAndLines: true, hasValidPayloadWindow: true, frameShapeAndAvailableBoundsValid: true, linesAreContiguousOverPayloadWindow: true, authoritative: true },
-  ]);
 
 export interface BufferFullTailAuthorityHotInput {
   readonly incomingRevision: number | null;
@@ -175,3 +143,5 @@ export interface BufferFullTailAuthorityHotInput {
 
 
 export const BUFFER_FULL_TAIL_AUTHORITY_CHIPS = networkWasmChip<readonly BufferFullTailAuthorityRow[], BufferFullTailAuthorityHotInput, boolean>('android_session_full_tail_authority');;
+
+export { BUFFER_FRAME_REPAIR_PREFLIGHT_TABLE, BUFFER_FRAME_REJECTION_DISPOSITION_TABLE, BUFFER_POST_APPLY_VISIBLE_RANGE_TABLE, BUFFER_FULL_TAIL_AUTHORITY_TABLE };

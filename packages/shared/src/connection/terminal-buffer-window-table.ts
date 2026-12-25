@@ -1,3 +1,4 @@
+import { TERMINAL_BUFFER_WINDOW_DECISION_SPEC } from './terminal-buffer-window-table.tables.generated';
 // @policy-table
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 
@@ -14,12 +15,6 @@ export interface TerminalWindowBounds {
   readonly endIndex: number;
 }
 
-// @table:decisions object=TerminalBufferWindowPolicy module=terminal-buffer-window-table
-export const TERMINAL_BUFFER_WINDOW_DECISION_SPEC = [
-  { state: 'cache_trim', fact: 'hasStart', op: 'preferredStart' },
-  { state: 'cache_trim', fact: 'hasEnd', op: 'preferredEnd' },
-  { state: 'cache_trim', fact: 'otherwise', op: 'tail' },
-] as const;
 
 export function resolveTerminalCacheTrimBounds(input: TerminalCacheTrimInput): TerminalWindowBounds {
   return evalNetworkWasm<TerminalCacheTrimInput, TerminalWindowBounds>(
@@ -70,3 +65,5 @@ export function resolveTerminalBufferUpdateKind(
     { current: current ?? null, next },
   );
 }
+
+export { TERMINAL_BUFFER_WINDOW_DECISION_SPEC };

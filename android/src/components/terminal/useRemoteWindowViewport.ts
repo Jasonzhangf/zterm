@@ -1,3 +1,4 @@
+import { ORIENTATION_DISPLAY_POLICY, VIEWPORT_AUTO_PAN_RESET_TABLE } from './useRemoteWindowViewport.tables.generated';
 // @policy-table
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { resolveGameModeCapturePolicy } from '@zterm/shared';
@@ -50,20 +51,7 @@ export interface UseRemoteWindowViewportOptions {
   onResetGestures: () => void;
 }
 
-// @table:decisions object=RemoteWindowOrientationProjection module=android-remote-window-viewport
-const ORIENTATION_DISPLAY_POLICY = [
-  { state: 'fullscreen', fact: 'portrait', op: 'restore_preference', mode: 'saved', edgeToEdge: false, verticalAlign: 'center' },
-  { state: 'fullscreen', fact: 'landscape', op: 'adapt_source', mode: 'fill', edgeToEdge: true, verticalAlign: 'center' },
-  { state: 'fullscreen', fact: 'quad-portrait', op: 'fit_primary', mode: 'fit', edgeToEdge: false, verticalAlign: 'top' },
-  { state: 'fullscreen', fact: 'quad-landscape', op: 'fit_primary', mode: 'fit', edgeToEdge: true, verticalAlign: 'center' },
-] as const;
 
-// @table:decisions module=android-remote-window-viewport object=RemoteWindowStream
-const VIEWPORT_AUTO_PAN_RESET_TABLE = Object.freeze([
-  { hasPrevAutoPan: true, matchesPrevAutoPan: true, action: 'reset-pan-y' as const },
-  { hasPrevAutoPan: true, matchesPrevAutoPan: false, action: 'preserve-manual-pan-y' as const },
-  { hasPrevAutoPan: false, matchesPrevAutoPan: undefined, action: 'preserve-manual-pan-y' as const },
-]);
 
 function decideViewportAutoPanReset(input: {
   hasPrevAutoPan: boolean;
@@ -635,3 +623,5 @@ setFullscreenViewportState(clamped);
     viewportDebugSnapshot,
   };
 }
+
+export { ORIENTATION_DISPLAY_POLICY, VIEWPORT_AUTO_PAN_RESET_TABLE };
