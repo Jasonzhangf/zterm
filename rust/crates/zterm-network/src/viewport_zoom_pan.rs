@@ -9,8 +9,7 @@
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
 include!("generated/viewport_zoom_pan_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{arith, cmp, logic, lut, mux};
@@ -289,13 +288,10 @@ fn chip_decide_enabled_ops(
     Ok(ViewportZoomPanEnabledOpsOutcome { operations })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub viewport_zoom_pan_enabled_ops_chips, CompositeChip< ViewportZoomPanColdPolicy, ViewportZoomPanEnabledOpsRequest, ViewportZoomPanEnabledOpsOutcome, >,
-    chain "viewport.zoom_pan_enabled_ops", "viewport_zoom_pan_enabled_ops_request", "viewport_zoom_pan_enabled_ops_outcome",
-    stages [
-        ("prepare_viewport_zoom_pan_enabled_ops", "viewport_zoom_pan_enabled_ops_request", "viewport_zoom_pan_enabled_ops_facts", chip_prepare_enabled_ops),
-        ("decide_viewport_zoom_pan_enabled_ops", "viewport_zoom_pan_enabled_ops_facts", "viewport_zoom_pan_enabled_ops_outcome", chip_decide_enabled_ops),
-    ],
+    "viewport.zoom_pan_enabled_ops", "viewport_zoom_pan_enabled_ops_request", "viewport_zoom_pan_enabled_ops_facts", "viewport_zoom_pan_enabled_ops_outcome",
+    ("prepare_viewport_zoom_pan_enabled_ops", chip_prepare_enabled_ops), ("decide_viewport_zoom_pan_enabled_ops", chip_decide_enabled_ops),
 );
 
 fn chip_prepare_transition(
@@ -446,13 +442,10 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub viewport_zoom_pan_transition_chips, CompositeChip< ViewportZoomPanColdPolicy, ViewportZoomPanTransitionRequest, ViewportZoomPanTransitionOutcome, >,
-    chain "viewport.zoom_pan_transition", "viewport_zoom_pan_transition_request", "viewport_zoom_pan_transition_outcome",
-    stages [
-        ("prepare_viewport_zoom_pan_transition", "viewport_zoom_pan_transition_request", "viewport_zoom_pan_transition_facts", chip_prepare_transition),
-        ("decide_viewport_zoom_pan_transition", "viewport_zoom_pan_transition_facts", "viewport_zoom_pan_transition_outcome", chip_decide_transition),
-    ],
+    "viewport.zoom_pan_transition", "viewport_zoom_pan_transition_request", "viewport_zoom_pan_transition_facts", "viewport_zoom_pan_transition_outcome",
+    ("prepare_viewport_zoom_pan_transition", chip_prepare_transition), ("decide_viewport_zoom_pan_transition", chip_decide_transition),
 );
 
 #[cfg(test)]

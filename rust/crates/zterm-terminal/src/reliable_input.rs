@@ -6,7 +6,7 @@
 //! Every circuit is a two-chip chain: derive facts from the hot input, then
 //! lookup a unique cold decision row (undefined row fields are wildcards).
 
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -108,30 +108,10 @@ fn chip_decide_cli_no_replay(
     })
 }
 
-zterm_chips_typed!(
-    pub cli_no_replay_policy_chips,
-    CompositeChip< ReliableInputColdPolicy, CliNoReplayRequest, CliNoReplayOutput, >,
-    StaticChain::bind_chips(
-        "reliable_input.cli_no_replay_policy",
-        "reliable_input_policy_event_facts",
-        "reliable_input_cli_no_replay_decision",
-        [
-            Chip::new(
-                "reliable_input.classify_cli_no_replay_event_facts",
-                "reliable_input_policy_event_facts",
-                "classified_cli_no_replay_event_facts",
-                Effect::Pure,
-                chip_classify_cli_no_replay,
-            ),
-            Chip::new(
-                "l0.table_decide",
-                "classified_cli_no_replay_event_facts",
-                "reliable_input_cli_no_replay_decision",
-                Effect::Pure,
-                chip_decide_cli_no_replay,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub cli_no_replay_policy_chips, CompositeChip< ReliableInputColdPolicy, CliNoReplayRequest, CliNoReplayOutput, >,
+    "reliable_input.cli_no_replay_policy", "reliable_input_policy_event_facts", "classified_cli_no_replay_event_facts", "reliable_input_cli_no_replay_decision",
+    ("reliable_input.classify_cli_no_replay_event_facts", chip_classify_cli_no_replay), ("l0.table_decide", chip_decide_cli_no_replay),
 );
 
 // ---------------------------------------------------------------------------
@@ -211,30 +191,10 @@ fn chip_decide_policy_application(
     })
 }
 
-zterm_chips_typed!(
-    pub policy_application_chips,
-    CompositeChip< ReliableInputColdPolicy, PolicyApplicationRequest, PolicyApplicationOutput, >,
-    StaticChain::bind_chips(
-        "reliable_input.policy_application",
-        "reliable_input_policy_action_facts",
-        "reliable_input_policy_application_plan",
-        [
-            Chip::new(
-                "reliable_input.classify_policy_action_facts",
-                "reliable_input_policy_action_facts",
-                "classified_reliable_input_policy_action_facts",
-                Effect::Pure,
-                chip_classify_policy_application,
-            ),
-            Chip::new(
-                "l0.table_decide",
-                "classified_reliable_input_policy_action_facts",
-                "reliable_input_policy_application_plan",
-                Effect::Pure,
-                chip_decide_policy_application,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub policy_application_chips, CompositeChip< ReliableInputColdPolicy, PolicyApplicationRequest, PolicyApplicationOutput, >,
+    "reliable_input.policy_application", "reliable_input_policy_action_facts", "classified_reliable_input_policy_action_facts", "reliable_input_policy_application_plan",
+    ("reliable_input.classify_policy_action_facts", chip_classify_policy_application), ("l0.table_decide", chip_decide_policy_application),
 );
 
 // ---------------------------------------------------------------------------
@@ -345,30 +305,10 @@ fn chip_decide_pump_transport(
     })
 }
 
-zterm_chips_typed!(
-    pub pump_transport_gate_chips,
-    CompositeChip< ReliableInputColdPolicy, PumpTransportGateRequest, PumpTransportGateOutput, >,
-    StaticChain::bind_chips(
-        "reliable_input.pump_transport_gate",
-        "reliable_input_pump_transport_facts",
-        "reliable_input_pump_transport_plan",
-        [
-            Chip::new(
-                "reliable_input.classify_pump_transport_facts",
-                "reliable_input_pump_transport_facts",
-                "classified_reliable_input_pump_transport_facts",
-                Effect::Pure,
-                chip_classify_pump_transport,
-            ),
-            Chip::new(
-                "l0.table_decide",
-                "classified_reliable_input_pump_transport_facts",
-                "reliable_input_pump_transport_plan",
-                Effect::Pure,
-                chip_decide_pump_transport,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub pump_transport_gate_chips, CompositeChip< ReliableInputColdPolicy, PumpTransportGateRequest, PumpTransportGateOutput, >,
+    "reliable_input.pump_transport_gate", "reliable_input_pump_transport_facts", "classified_reliable_input_pump_transport_facts", "reliable_input_pump_transport_plan",
+    ("reliable_input.classify_pump_transport_facts", chip_classify_pump_transport), ("l0.table_decide", chip_decide_pump_transport),
 );
 
 // ---------------------------------------------------------------------------
@@ -490,30 +430,10 @@ fn chip_decide_ack_admission(
     })
 }
 
-zterm_chips_typed!(
-    pub ack_admission_chips,
-    CompositeChip< ReliableInputColdPolicy, AckAdmissionRequest, AckAdmissionOutput, >,
-    StaticChain::bind_chips(
-        "reliable_input.ack_admission",
-        "reliable_input_ack_facts",
-        "reliable_input_ack_admission_plan",
-        [
-            Chip::new(
-                "reliable_input.classify_ack_facts",
-                "reliable_input_ack_facts",
-                "classified_reliable_input_ack_facts",
-                Effect::Pure,
-                chip_classify_ack_admission,
-            ),
-            Chip::new(
-                "l0.table_decide",
-                "classified_reliable_input_ack_facts",
-                "reliable_input_ack_admission_plan",
-                Effect::Pure,
-                chip_decide_ack_admission,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub ack_admission_chips, CompositeChip< ReliableInputColdPolicy, AckAdmissionRequest, AckAdmissionOutput, >,
+    "reliable_input.ack_admission", "reliable_input_ack_facts", "classified_reliable_input_ack_facts", "reliable_input_ack_admission_plan",
+    ("reliable_input.classify_ack_facts", chip_classify_ack_admission), ("l0.table_decide", chip_decide_ack_admission),
 );
 
 #[cfg(test)]

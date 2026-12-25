@@ -2,8 +2,8 @@
 //! Pure Windows unlock policy tables and chips (no filesystem or process IO).
 
 include!("generated/windows_unlock_policy_tables.rs");
-use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::ontology::CompositeChip;
+use zterm_chip_wrapper::zterm_chips_stages;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnlockMessageKind {
@@ -240,33 +240,16 @@ fn chip_decide_unlock_action(
     })
 }
 
-zterm_chips_typed!(
-    pub evaluate_unlock_request_pipeline,
-    CompositeChip<UnlockPolicyTable, UnlockRequestFacts, UnlockRequestPlan>,
+zterm_chips_stages!(
+    pub evaluate_unlock_request_pipeline, CompositeChip<UnlockPolicyTable, UnlockRequestFacts, UnlockRequestPlan>,
     pre {
-use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    },
-    StaticChain::bind_chips(
-        "daemon.unlock.evaluate_request",
-        "request_facts",
-        "unlock_plan",
-        [
-            Chip::new(
-                "classify_unlock_request",
-                "request_facts",
-                "classified_facts",
-                Effect::Pure,
-                chip_classify_unlock_request,
-            ),
-            Chip::new(
-                "decide_unlock_action",
-                "classified_facts",
-                "unlock_plan",
-                Effect::Pure,
-                chip_decide_unlock_action,
-            ),
-        ],
-    )
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+        },
+    chain "daemon.unlock.evaluate_request", "request_facts", "unlock_plan",
+    [
+        ("classify_unlock_request", "request_facts", "classified_facts", Effect::Pure, chip_classify_unlock_request),
+        ("decide_unlock_action", "classified_facts", "unlock_plan", Effect::Pure, chip_decide_unlock_action),
+    ],
 );
 
 pub(crate) fn evaluate_unlock_request_inspection() -> pipeline_runtime::ontology::Inspection {

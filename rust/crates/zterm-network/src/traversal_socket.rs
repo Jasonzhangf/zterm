@@ -7,8 +7,7 @@
 //! fallback, initial control gate). Socket objects, timers, URL token parsing
 //! and object identity stay in the TS shell.
 
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use crate::chip_decide::typed_find_decide;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -220,13 +219,10 @@ typed_find_decide!(
 );
 
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub traversal_candidate_batch_plan_chips, CompositeChip< TraversalSocketColdPolicy, CandidateBatchPlanRequest, CandidateBatchPlanOutcome, >,
-    chain "traversal.candidate_batch_plan", "traversal_candidate_batch_plan_request", "traversal_candidate_batch_plan_outcome",
-    stages [
-        ("assemble_tier_or_standby_candidate_batch", "traversal_candidate_batch_plan_request", "assembled_candidate_batch", chip_assemble_candidate_batch),
-        ("decide_candidate_batch_dispatch", "assembled_candidate_batch", "traversal_candidate_batch_plan_outcome", chip_decide_candidate_batch),
-    ],
+    "traversal.candidate_batch_plan", "traversal_candidate_batch_plan_request", "assembled_candidate_batch", "traversal_candidate_batch_plan_outcome",
+    ("assemble_tier_or_standby_candidate_batch", chip_assemble_candidate_batch), ("decide_candidate_batch_dispatch", chip_decide_candidate_batch),
 );
 
 // ---------------------------------------------------------------------------
@@ -321,13 +317,10 @@ typed_find_decide!(
 );
 
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub traversal_standard_open_route_chips, CompositeChip< TraversalSocketColdPolicy, StandardOpenRequest, StandardOpenOutcome, >,
-    chain "traversal.standard_open_route", "traversal_standard_open_request", "traversal_standard_open_outcome",
-    stages [
-        ("normalize_standard_open_state", "traversal_standard_open_request", "normalized_standard_open_state", chip_classify_standard_open),
-        ("decide_standard_open_action", "normalized_standard_open_state", "traversal_standard_open_outcome", chip_decide_standard_open),
-    ],
+    "traversal.standard_open_route", "traversal_standard_open_request", "normalized_standard_open_state", "traversal_standard_open_outcome",
+    ("normalize_standard_open_state", chip_classify_standard_open), ("decide_standard_open_action", chip_decide_standard_open),
 );
 
 // ---------------------------------------------------------------------------
@@ -420,13 +413,10 @@ typed_find_decide!(
 );
 
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub traversal_standard_close_route_chips, CompositeChip< TraversalSocketColdPolicy, StandardCloseRequest, StandardCloseOutcome, >,
-    chain "traversal.standard_close_route", "traversal_standard_close_request", "traversal_standard_close_outcome",
-    stages [
-        ("normalize_standard_close_state", "traversal_standard_close_request", "normalized_standard_close_state", chip_classify_standard_close),
-        ("decide_standard_close_action", "normalized_standard_close_state", "traversal_standard_close_outcome", chip_decide_standard_close),
-    ],
+    "traversal.standard_close_route", "traversal_standard_close_request", "normalized_standard_close_state", "traversal_standard_close_outcome",
+    ("normalize_standard_close_state", chip_classify_standard_close), ("decide_standard_close_action", chip_decide_standard_close),
 );
 
 // ---------------------------------------------------------------------------
@@ -536,13 +526,10 @@ typed_find_decide!(
 );
 
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub traversal_initial_failure_fallback_chips, CompositeChip< TraversalSocketColdPolicy, InitialFailureFallbackRequest, InitialFailureFallbackOutcome, >,
-    chain "traversal.initial_failure_fallback", "traversal_initial_failure_fallback_request", "traversal_initial_failure_fallback_outcome",
-    stages [
-        ("inspect_direct_ws_unauthenticated_rtc_escape", "traversal_initial_failure_fallback_request", "inspected_initial_failure_facts", chip_inspect_initial_failure),
-        ("decide_initial_failure_settlement", "inspected_initial_failure_facts", "traversal_initial_failure_fallback_outcome", chip_decide_initial_failure),
-    ],
+    "traversal.initial_failure_fallback", "traversal_initial_failure_fallback_request", "inspected_initial_failure_facts", "traversal_initial_failure_fallback_outcome",
+    ("inspect_direct_ws_unauthenticated_rtc_escape", chip_inspect_initial_failure), ("decide_initial_failure_settlement", chip_decide_initial_failure),
 );
 
 // ---------------------------------------------------------------------------
@@ -643,13 +630,10 @@ typed_find_decide!(
 );
 
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub traversal_initial_control_gate_chips, CompositeChip< TraversalSocketColdPolicy, InitialControlGateRequest, InitialControlGateOutcome, >,
-    chain "traversal.initial_control_gate", "traversal_initial_control_gate_request", "traversal_initial_control_gate_outcome",
-    stages [
-        ("classify_initial_control_gate", "traversal_initial_control_gate_request", "classified_initial_control", chip_classify_initial_control),
-        ("decide_initial_control_gate", "classified_initial_control", "traversal_initial_control_gate_outcome", chip_decide_initial_control),
-    ],
+    "traversal.initial_control_gate", "traversal_initial_control_gate_request", "classified_initial_control", "traversal_initial_control_gate_outcome",
+    ("classify_initial_control_gate", chip_classify_initial_control), ("decide_initial_control_gate", chip_decide_initial_control),
 );
 
 // ---------------------------------------------------------------------------
@@ -761,13 +745,10 @@ typed_find_decide!(
 );
 
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub traversal_standard_message_route_chips, CompositeChip< TraversalSocketColdPolicy, StandardMessageRouteRequest, StandardMessageRouteOutcome, >,
-    chain "traversal.standard_message_route", "traversal_standard_message_route_request", "traversal_standard_message_route_outcome",
-    stages [
-        ("classify_standard_message_facts", "traversal_standard_message_route_request", "classified_standard_message_facts", chip_classify_standard_message),
-        ("decide_standard_message_action", "classified_standard_message_facts", "traversal_standard_message_route_outcome", chip_decide_standard_message),
-    ],
+    "traversal.standard_message_route", "traversal_standard_message_route_request", "classified_standard_message_facts", "traversal_standard_message_route_outcome",
+    ("classify_standard_message_facts", chip_classify_standard_message), ("decide_standard_message_action", chip_decide_standard_message),
 );
 
 // ---------------------------------------------------------------------------
@@ -878,13 +859,10 @@ typed_find_decide!(
 );
 
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub traversal_standby_control_gate_chips, CompositeChip< TraversalSocketColdPolicy, StandbyControlGateRequest, StandbyControlGateOutcome, >,
-    chain "traversal.standby_control_gate", "traversal_standby_control_gate_request", "traversal_standby_control_gate_outcome",
-    stages [
-        ("normalize_standby_control_facts", "traversal_standby_control_gate_request", "normalized_standby_control_facts", chip_classify_standby_control),
-        ("decide_standby_control_gate", "normalized_standby_control_facts", "traversal_standby_control_gate_outcome", chip_decide_standby_control),
-    ],
+    "traversal.standby_control_gate", "traversal_standby_control_gate_request", "normalized_standby_control_facts", "traversal_standby_control_gate_outcome",
+    ("normalize_standby_control_facts", chip_classify_standby_control), ("decide_standby_control_gate", chip_decide_standby_control),
 );
 
 // ---------------------------------------------------------------------------
@@ -981,13 +959,10 @@ typed_find_decide!(
 );
 
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub traversal_race_fallback_gate_chips, CompositeChip< TraversalSocketColdPolicy, RaceFallbackGateRequest, RaceFallbackGateOutcome, >,
-    chain "traversal.race_fallback_gate", "traversal_race_fallback_gate_request", "traversal_race_fallback_gate_outcome",
-    stages [
-        ("classify_race_fallback_eligibility", "traversal_race_fallback_gate_request", "classified_race_fallback_eligibility", chip_classify_race_fallback),
-        ("decide_race_fallback_action", "classified_race_fallback_eligibility", "traversal_race_fallback_gate_outcome", chip_decide_race_fallback),
-    ],
+    "traversal.race_fallback_gate", "traversal_race_fallback_gate_request", "classified_race_fallback_eligibility", "traversal_race_fallback_gate_outcome",
+    ("classify_race_fallback_eligibility", chip_classify_race_fallback), ("decide_race_fallback_action", chip_decide_race_fallback),
 );
 
 // ---------------------------------------------------------------------------
@@ -1126,13 +1101,10 @@ typed_find_decide!(
 );
 
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub traversal_initial_event_route_chips, CompositeChip< TraversalSocketColdPolicy, InitialEventRouteRequest, InitialEventRouteOutcome, >,
-    chain "traversal.initial_event_route", "traversal_initial_event_route_request", "traversal_initial_event_route_outcome",
-    stages [
-        ("classify_initial_event_generation_guard", "traversal_initial_event_route_request", "classified_initial_event_facts", chip_classify_initial_event),
-        ("decide_initial_event_action", "classified_initial_event_facts", "traversal_initial_event_route_outcome", chip_decide_initial_event),
-    ],
+    "traversal.initial_event_route", "traversal_initial_event_route_request", "classified_initial_event_facts", "traversal_initial_event_route_outcome",
+    ("classify_initial_event_generation_guard", chip_classify_initial_event), ("decide_initial_event_action", chip_decide_initial_event),
 );
 
 #[cfg(test)]

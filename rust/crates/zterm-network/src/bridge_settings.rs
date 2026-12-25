@@ -6,8 +6,7 @@
 //! The TS shell keeps cold-table data and delegates all policy decisions to
 //! these zero-import WASM circuits; UI/display formatting stays in TS.
 
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -438,13 +437,10 @@ fn chip_decide_server_name(
     server_name_value(&facts.0)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub bridge_settings_server_name_normalize_chips, CompositeChip< BridgeSettingsColdPolicy, BridgeServerNameNormalizeRequest, BridgeServerNameNormalizeOutcome, >,
-    chain "bridge_settings.server_name_normalize", "bridge_server_name_normalize_request", "bridge_server_name_normalize_outcome",
-    stages [
-        ("classify_bridge_server_name_facts", "bridge_server_name_normalize_request", "bridge_server_name_facts", chip_classify_server_name),
-        ("decide_bridge_server_name_source", "bridge_server_name_facts", "bridge_server_name_normalize_outcome", chip_decide_server_name),
-    ],
+    "bridge_settings.server_name_normalize", "bridge_server_name_normalize_request", "bridge_server_name_facts", "bridge_server_name_normalize_outcome",
+    ("classify_bridge_server_name_facts", chip_classify_server_name), ("decide_bridge_server_name_source", chip_decide_server_name),
 );
 
 #[derive(Debug, Clone)]
@@ -482,13 +478,10 @@ fn chip_decide_canonical_score(
     canonical_score_value(&facts.0)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub bridge_settings_server_canonical_score_chips, CompositeChip< BridgeSettingsColdPolicy, BridgeServerCanonicalScoreRequest, BridgeServerCanonicalScoreOutcome, >,
-    chain "bridge_settings.server_canonical_score", "bridge_server_canonical_score_request", "bridge_server_canonical_score_outcome",
-    stages [
-        ("classify_bridge_server_canonical_facts", "bridge_server_canonical_score_request", "bridge_server_canonical_facts", chip_classify_canonical_score),
-        ("decide_bridge_server_canonical_score", "bridge_server_canonical_facts", "bridge_server_canonical_score_outcome", chip_decide_canonical_score),
-    ],
+    "bridge_settings.server_canonical_score", "bridge_server_canonical_score_request", "bridge_server_canonical_facts", "bridge_server_canonical_score_outcome",
+    ("classify_bridge_server_canonical_facts", chip_classify_canonical_score), ("decide_bridge_server_canonical_score", chip_decide_canonical_score),
 );
 
 #[derive(Debug, Clone)]
@@ -524,13 +517,10 @@ fn chip_decide_drawer_filter(
     drawer_filter_value(&facts.0)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub bridge_settings_drawer_filter_mode_chips, CompositeChip< BridgeSettingsColdPolicy, BridgeDrawerFilterModeRequest, BridgeDrawerFilterModeOutcome, >,
-    chain "bridge_settings.drawer_filter_mode", "bridge_drawer_filter_mode_request", "bridge_drawer_filter_mode_outcome",
-    stages [
-        ("classify_bridge_drawer_filter_mode_facts", "bridge_drawer_filter_mode_request", "bridge_drawer_filter_mode_facts", chip_classify_drawer_filter),
-        ("decide_bridge_drawer_filter_mode", "bridge_drawer_filter_mode_facts", "bridge_drawer_filter_mode_outcome", chip_decide_drawer_filter),
-    ],
+    "bridge_settings.drawer_filter_mode", "bridge_drawer_filter_mode_request", "bridge_drawer_filter_mode_facts", "bridge_drawer_filter_mode_outcome",
+    ("classify_bridge_drawer_filter_mode_facts", chip_classify_drawer_filter), ("decide_bridge_drawer_filter_mode", chip_decide_drawer_filter),
 );
 
 #[derive(Debug, Clone)]
@@ -576,13 +566,10 @@ fn chip_decide_default_server(
     default_server_value(&facts.0)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub bridge_settings_default_server_resolve_chips, CompositeChip< BridgeSettingsColdPolicy, BridgeDefaultServerResolveRequest, BridgeDefaultServerResolveOutcome, >,
-    chain "bridge_settings.default_server_resolve", "bridge_default_server_resolve_request", "bridge_default_server_resolve_outcome",
-    stages [
-        ("classify_bridge_default_server_resolve_facts", "bridge_default_server_resolve_request", "bridge_default_server_resolve_facts", chip_classify_default_server),
-        ("decide_bridge_default_server_id", "bridge_default_server_resolve_facts", "bridge_default_server_resolve_outcome", chip_decide_default_server),
-    ],
+    "bridge_settings.default_server_resolve", "bridge_default_server_resolve_request", "bridge_default_server_resolve_facts", "bridge_default_server_resolve_outcome",
+    ("classify_bridge_default_server_resolve_facts", chip_classify_default_server), ("decide_bridge_default_server_id", chip_decide_default_server),
 );
 
 #[cfg(test)]

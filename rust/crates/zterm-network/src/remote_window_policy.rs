@@ -10,8 +10,7 @@
 //! and chips exported via `network_wasm`.
 
 include!("generated/remote_window_policy_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::flag_lut::{FlagRow, ANY, IS};
 use pipeline_runtime::operators::logic;
@@ -198,13 +197,10 @@ fn chip_decide_host_capability(
     Ok(HostStreamCapabilityOutcome { enabled })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub host_stream_capability_chips, CompositeChip<RemoteWindowPolicyColdPolicy, HostStreamCapabilityInput, HostStreamCapabilityOutcome>,
-    chain "window.stream_capability", "host_capability_input", "host_capability_outcome",
-    stages [
-        ("classify_host_capability", "host_capability_input", "host_capability_facts", chip_classify_host_capability),
-        ("decide_host_capability", "host_capability_facts", "host_capability_outcome", chip_decide_host_capability),
-    ],
+    "window.stream_capability", "host_capability_input", "host_capability_facts", "host_capability_outcome",
+    ("classify_host_capability", chip_classify_host_capability), ("decide_host_capability", chip_decide_host_capability),
 );
 
 // ---------------------------------------------------------------------------
@@ -291,13 +287,10 @@ fn chip_decide_stream_catalog(
     Ok(StreamCatalogOutcome { state, available_operations })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub host_stream_catalog_chips, CompositeChip<RemoteWindowPolicyColdPolicy, StreamCatalogInput, StreamCatalogOutcome>,
-    chain "window.stream_catalog", "stream_catalog_input", "stream_catalog_outcome",
-    stages [
-        ("classify_stream_catalog", "stream_catalog_input", "stream_catalog_facts", chip_classify_stream_catalog),
-        ("decide_stream_catalog", "stream_catalog_facts", "stream_catalog_outcome", chip_decide_stream_catalog),
-    ],
+    "window.stream_catalog", "stream_catalog_input", "stream_catalog_facts", "stream_catalog_outcome",
+    ("classify_stream_catalog", chip_classify_stream_catalog), ("decide_stream_catalog", chip_decide_stream_catalog),
 );
 
 // ---------------------------------------------------------------------------
@@ -386,13 +379,10 @@ fn chip_order_group_prompt_candidates(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub group_prompt_order_chips, CompositeChip<RemoteWindowPolicyColdPolicy, GroupPromptOrderRequest, GroupPromptOrderOutcome>,
-    chain "window.group_prompt_order", "group_prompt_request", "group_prompt_order",
-    stages [
-        ("classify_group_prompt_candidates", "group_prompt_request", "group_prompt_candidates", chip_classify_group_prompt_candidates),
-        ("order_group_prompt_candidates", "group_prompt_candidates", "group_prompt_order", chip_order_group_prompt_candidates),
-    ],
+    "window.group_prompt_order", "group_prompt_request", "group_prompt_candidates", "group_prompt_order",
+    ("classify_group_prompt_candidates", chip_classify_group_prompt_candidates), ("order_group_prompt_candidates", chip_order_group_prompt_candidates),
 );
 
 // ---------------------------------------------------------------------------
@@ -447,13 +437,10 @@ fn chip_decide_group_members_changed(
     Ok(GroupMembersChangedOutcome { changed })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub group_members_changed_chips, CompositeChip<RemoteWindowPolicyColdPolicy, GroupMembersChangedRequest, GroupMembersChangedOutcome>,
-    chain "window.group_members_changed", "group_members_changed_request", "group_members_changed_outcome",
-    stages [
-        ("classify_group_member_sets", "group_members_changed_request", "group_member_sets", chip_classify_group_member_sets),
-        ("decide_group_members_changed", "group_member_sets", "group_members_changed_outcome", chip_decide_group_members_changed),
-    ],
+    "window.group_members_changed", "group_members_changed_request", "group_member_sets", "group_members_changed_outcome",
+    ("classify_group_member_sets", chip_classify_group_member_sets), ("decide_group_members_changed", chip_decide_group_members_changed),
 );
 
 // ---------------------------------------------------------------------------
@@ -597,13 +584,10 @@ fn chip_decide_group_member_sync(
         .replace_with_incoming, (), |_| accept_plan.clone(), |_| live_plan))
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub group_member_sync_chips, CompositeChip<RemoteWindowPolicyColdPolicy, GroupMemberSyncRequest, GroupMemberSyncOutcome>,
-    chain "window.group_member_sync", "group_member_sync_request", "group_member_sync_outcome",
-    stages [
-        ("classify_group_member_sync", "group_member_sync_request", "group_member_sync_facts", chip_classify_group_member_sync),
-        ("decide_group_member_sync", "group_member_sync_facts", "group_member_sync_outcome", chip_decide_group_member_sync),
-    ],
+    "window.group_member_sync", "group_member_sync_request", "group_member_sync_facts", "group_member_sync_outcome",
+    ("classify_group_member_sync", chip_classify_group_member_sync), ("decide_group_member_sync", chip_decide_group_member_sync),
 );
 
 // ---------------------------------------------------------------------------

@@ -1,11 +1,12 @@
 //! DAGpipe Phase 4 compile-time 4-slot `#[compile_chips(typed)]` circuit for
+//! Circuits expand to `#[compile_chips(typed)]` + `StaticChain::bind_chips` via `zterm_chip_wrapper` macros.
 //! remote-window stream admission, overlay projection, and touch injection.
 //! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_chain;
 
 pub const REMOTE_WINDOW_GRAPH_ID: &str = "remote.window_stream_overlay";
 pub const PHASE4_GRAPH_VERSION: &str = "0.1";
@@ -138,41 +139,18 @@ fn chip_project_overlay_and_inject_touch(
     })
 }
 
-zterm_chips_typed!(
-    pub remote_window_overlay_chips,
-    CompositeChip<
+zterm_chips_chain!(
+    pub remote_window_overlay_chips, CompositeChip<
     RemoteWindowOverlayColdPolicy,
     RemoteWindowOverlayHotInput,
     RemoteWindowOverlayReceipt,
 >,
-    StaticChain::bind_chips(
-        "remote.window_stream_overlay.chips",
-        "overlay_request",
-        "overlay_receipt",
-        [
-            Chip::new(
-                "validate_overlay_catalog",
-                "overlay_request",
-                "validated_directory",
-                Effect::Pure,
-                chip_validate_overlay_catalog,
-            ),
-            Chip::new(
-                "authorize_stream_and_quality",
-                "validated_directory",
-                "authorized_capture",
-                Effect::Pure,
-                chip_authorize_stream_and_quality,
-            ),
-            Chip::new(
-                "project_overlay_and_inject_touch",
-                "authorized_capture",
-                "overlay_receipt",
-                Effect::Pure,
-                chip_project_overlay_and_inject_touch,
-            ),
-        ],
-    )
+    chain "remote.window_stream_overlay.chips", "overlay_request", "overlay_receipt",
+    stages [
+        ("validate_overlay_catalog", "overlay_request", "validated_directory", chip_validate_overlay_catalog),
+        ("authorize_stream_and_quality", "validated_directory", "authorized_capture", chip_authorize_stream_and_quality),
+        ("project_overlay_and_inject_touch", "authorized_capture", "overlay_receipt", chip_project_overlay_and_inject_touch),
+    ],
 );
 
 pub fn inspect_phase4_chips() -> [Inspection; 1] {

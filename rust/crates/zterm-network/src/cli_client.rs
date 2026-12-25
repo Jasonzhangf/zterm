@@ -3,11 +3,13 @@
 //!
 //! Migrated from `packages/cli/src/operators/cli-command-chips.ts`.
 //! Policy decisions live in client-shell tables and the shared table interpreter.
+//! Typed circuits expand to `#[compile_chips(typed)]` + `StaticChain::bind_chips` via `zterm_chip_wrapper` macros.
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
+use zterm_chip_wrapper::zterm_chips_linear;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CliClientColdPolicy;
@@ -83,31 +85,8 @@ fn extract_subcommand(
     Ok(NormalizedCliArgs { subcommand, rest })
 }
 
-#[compile_chips(typed)]
-pub fn cli_argv_normalize_chips() -> impl CompositeChip<
-    CliClientColdPolicy,
-    CliArgvNormalizeRequest,
-    NormalizedCliArgs,
-> {
-    StaticChain::bind_chips(
-        "cli.argv.normalize",
-        "raw_argv",
-        "normalized_args",
-        [
-            Chip::new(
-                "strip_empty_tokens",
-                "raw_argv",
-                "tokens",
-                Effect::Pure,
-                strip_empty_tokens,
-            ),
-            Chip::new(
-                "extract_subcommand",
-                "tokens",
-                "normalized_args",
-                Effect::Pure,
-                extract_subcommand,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub cli_argv_normalize_chips, CompositeChip< CliClientColdPolicy, CliArgvNormalizeRequest, NormalizedCliArgs, >,
+    "cli.argv.normalize", "raw_argv", "tokens", "normalized_args",
+    ("strip_empty_tokens", strip_empty_tokens), ("extract_subcommand", extract_subcommand),
+);

@@ -10,8 +10,7 @@
 //! `network_wasm`.
 
 include!("generated/network_transport_plane_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -292,13 +291,10 @@ fn chip_decide_enabled_ops(
     Ok(NetworkTransportPlaneEnabledOpsOutcome { operations })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub network_transport_plane_enabled_ops_chips, CompositeChip< NetworkTransportPlaneColdPolicy, NetworkTransportPlaneEnabledOpsRequest, NetworkTransportPlaneEnabledOpsOutcome, >,
-    chain "network_transport_plane.fsm_enabled_ops", "network_transport_plane_enabled_ops_request", "network_transport_plane_enabled_ops_outcome",
-    stages [
-        ("prepare_network_transport_plane_enabled_ops", "network_transport_plane_enabled_ops_request", "network_transport_plane_enabled_ops_facts", chip_prepare_enabled_ops),
-        ("decide_network_transport_plane_enabled_ops", "network_transport_plane_enabled_ops_facts", "network_transport_plane_enabled_ops_outcome", chip_decide_enabled_ops),
-    ],
+    "network_transport_plane.fsm_enabled_ops", "network_transport_plane_enabled_ops_request", "network_transport_plane_enabled_ops_facts", "network_transport_plane_enabled_ops_outcome",
+    ("prepare_network_transport_plane_enabled_ops", chip_prepare_enabled_ops), ("decide_network_transport_plane_enabled_ops", chip_decide_enabled_ops),
 );
 
 fn chip_prepare_transition(
@@ -396,13 +392,10 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub network_transport_plane_transition_chips, CompositeChip< NetworkTransportPlaneColdPolicy, NetworkTransportPlaneTransitionRequest, NetworkTransportPlaneTransitionOutcome, >,
-    chain "network_transport_plane.fsm_transition", "network_transport_plane_transition_request", "network_transport_plane_transition_outcome",
-    stages [
-        ("prepare_network_transport_plane_transition", "network_transport_plane_transition_request", "network_transport_plane_transition_facts", chip_prepare_transition),
-        ("decide_network_transport_plane_transition", "network_transport_plane_transition_facts", "network_transport_plane_transition_outcome", chip_decide_transition),
-    ],
+    "network_transport_plane.fsm_transition", "network_transport_plane_transition_request", "network_transport_plane_transition_facts", "network_transport_plane_transition_outcome",
+    ("prepare_network_transport_plane_transition", chip_prepare_transition), ("decide_network_transport_plane_transition", chip_decide_transition),
 );
 
 #[cfg(test)]

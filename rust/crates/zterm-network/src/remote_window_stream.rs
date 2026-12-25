@@ -8,8 +8,7 @@
 //! tables and chips exported via `network_wasm`.
 
 include!("generated/remote_window_stream_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{logic, lut};
 use pipeline_runtime::operators::mux;
@@ -173,13 +172,10 @@ fn chip_prepare_enabled_ops(
     Ok(request)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub stream_enabled_ops_chips, CompositeChip< RemoteWindowStreamColdPolicy, StreamEnabledOpsRequest, StreamEnabledOpsOutcome, >,
-    chain "window.stream_fsm_enabled_ops", "stream_enabled_ops_request", "stream_enabled_ops_outcome",
-    stages [
-        ("prepare_stream_enabled_ops", "stream_enabled_ops_request", "stream_enabled_ops_facts", chip_prepare_enabled_ops),
-        ("decide_stream_enabled_ops", "stream_enabled_ops_facts", "stream_enabled_ops_outcome", chip_decide_enabled_ops),
-    ],
+    "window.stream_fsm_enabled_ops", "stream_enabled_ops_request", "stream_enabled_ops_facts", "stream_enabled_ops_outcome",
+    ("prepare_stream_enabled_ops", chip_prepare_enabled_ops), ("decide_stream_enabled_ops", chip_decide_enabled_ops),
 );
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -341,13 +337,10 @@ fn chip_decide_stream_transition(
     }))
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub stream_transition_chips, CompositeChip< RemoteWindowStreamColdPolicy, StreamTransitionRequest, StreamTransitionOutcome, >,
-    chain "window.stream_fsm_transition", "stream_transition_request", "stream_transition_outcome",
-    stages [
-        ("prepare_stream_transition", "stream_transition_request", "stream_transition_facts", chip_prepare_stream_transition),
-        ("decide_stream_transition", "stream_transition_facts", "stream_transition_outcome", chip_decide_stream_transition),
-    ],
+    "window.stream_fsm_transition", "stream_transition_request", "stream_transition_facts", "stream_transition_outcome",
+    ("prepare_stream_transition", chip_prepare_stream_transition), ("decide_stream_transition", chip_decide_stream_transition),
 );
 
 #[derive(Debug, Clone, Deserialize)]
@@ -382,11 +375,8 @@ fn chip_decide_legacy_phase(
     Ok(LegacyPhaseOutcome { phase })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub stream_legacy_phase_chips, CompositeChip< RemoteWindowStreamColdPolicy, LegacyPhaseRequest, LegacyPhaseOutcome, >,
-    chain "window.stream_legacy_phase", "legacy_phase_request", "legacy_phase_outcome",
-    stages [
-        ("prepare_legacy_phase", "legacy_phase_request", "legacy_phase_state", chip_prepare_legacy_phase),
-        ("decide_legacy_phase", "legacy_phase_state", "legacy_phase_outcome", chip_decide_legacy_phase),
-    ],
+    "window.stream_legacy_phase", "legacy_phase_request", "legacy_phase_state", "legacy_phase_outcome",
+    ("prepare_legacy_phase", chip_prepare_legacy_phase), ("decide_legacy_phase", chip_decide_legacy_phase),
 );

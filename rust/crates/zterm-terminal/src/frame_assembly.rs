@@ -9,7 +9,7 @@
 //! contiguity all evaluate through this crate's table/flag circuits exported via
 //! `terminal_wasm`.
 
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{logic, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -1038,30 +1038,10 @@ pub struct FrameAssembleFacts {
     request: FrameAssembleRequest,
 }
 
-zterm_chips_typed!(
-    pub frame_assemble_chips,
-    CompositeChip<TerminalColdPolicy, FrameAssembleRequest, FrameAssemblyAction>,
-    StaticChain::bind_chips(
-        "terminal.frame.assemble",
-        "terminal_frame_assemble_request",
-        "terminal_frame_assemble_action",
-        [
-            Chip::new(
-                "terminal.prepare_frame_assemble_request",
-                "terminal_frame_assemble_request",
-                "terminal_frame_assemble_facts",
-                Effect::Pure,
-                chip_prepare_frame_assemble_request,
-            ),
-            Chip::new(
-                "terminal.decide_frame_assemble_action",
-                "terminal_frame_assemble_facts",
-                "terminal_frame_assemble_action",
-                Effect::Pure,
-                chip_decide_frame_assemble_action,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub frame_assemble_chips, CompositeChip<TerminalColdPolicy, FrameAssembleRequest, FrameAssemblyAction>,
+    "terminal.frame.assemble", "terminal_frame_assemble_request", "terminal_frame_assemble_facts", "terminal_frame_assemble_action",
+    ("terminal.prepare_frame_assemble_request", chip_prepare_frame_assemble_request), ("terminal.decide_frame_assemble_action", chip_decide_frame_assemble_action),
 );
 
 fn chip_prepare_frame_assemble_request(
@@ -1095,30 +1075,10 @@ pub struct FrameExpireFacts {
     request: FrameExpireRequest,
 }
 
-zterm_chips_typed!(
-    pub frame_expire_chips,
-    CompositeChip<TerminalColdPolicy, FrameExpireRequest, FrameExpireOutcome>,
-    StaticChain::bind_chips(
-        "terminal.frame.expire",
-        "terminal_frame_expire_request",
-        "terminal_frame_expire_action",
-        [
-            Chip::new(
-                "terminal.prepare_frame_expire_request",
-                "terminal_frame_expire_request",
-                "terminal_frame_expire_facts",
-                Effect::Pure,
-                chip_prepare_frame_expire_request,
-            ),
-            Chip::new(
-                "terminal.decide_frame_expire_action",
-                "terminal_frame_expire_facts",
-                "terminal_frame_expire_action",
-                Effect::Pure,
-                chip_decide_frame_expire_action,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub frame_expire_chips, CompositeChip<TerminalColdPolicy, FrameExpireRequest, FrameExpireOutcome>,
+    "terminal.frame.expire", "terminal_frame_expire_request", "terminal_frame_expire_facts", "terminal_frame_expire_action",
+    ("terminal.prepare_frame_expire_request", chip_prepare_frame_expire_request), ("terminal.decide_frame_expire_action", chip_decide_frame_expire_action),
 );
 
 fn chip_prepare_frame_expire_request(

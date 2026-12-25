@@ -9,8 +9,7 @@
 //! through `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
 include!("generated/last_stream_target_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{identity, logic};
 use pipeline_runtime::operators::mux;
@@ -901,13 +900,10 @@ fn chip_decide_app_name(
     Ok(AppNameOutcome { value })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub app_name_chips, CompositeChip< LastStreamTargetColdPolicy, AppNameRequest, AppNameOutcome, >,
-    chain "window.app_name", "app_name_request", "app_name_outcome",
-    stages [
-        ("prepare_app_name", "app_name_request", "app_name_facts", chip_prepare_app_name),
-        ("decide_app_name", "app_name_facts", "app_name_outcome", chip_decide_app_name),
-    ],
+    "window.app_name", "app_name_request", "app_name_facts", "app_name_outcome",
+    ("prepare_app_name", chip_prepare_app_name), ("decide_app_name", chip_decide_app_name),
 );
 
 fn chip_prepare_app_identity_matches(
@@ -926,13 +922,10 @@ fn chip_decide_app_identity_matches(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub app_identity_matches_chips, CompositeChip< LastStreamTargetColdPolicy, AppIdentityMatchesRequest, AppIdentityMatchesOutcome, >,
-    chain "window.app_identity_matches", "app_identity_matches_request", "app_identity_matches_outcome",
-    stages [
-        ("prepare_app_identity_matches", "app_identity_matches_request", "app_identity_matches_facts", chip_prepare_app_identity_matches),
-        ("decide_app_identity_matches", "app_identity_matches_facts", "app_identity_matches_outcome", chip_decide_app_identity_matches),
-    ],
+    "window.app_identity_matches", "app_identity_matches_request", "app_identity_matches_facts", "app_identity_matches_outcome",
+    ("prepare_app_identity_matches", chip_prepare_app_identity_matches), ("decide_app_identity_matches", chip_decide_app_identity_matches),
 );
 
 fn chip_prepare_resolve_target(
@@ -951,13 +944,10 @@ fn chip_decide_resolve_target(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub resolve_canonical_app_target_chips, CompositeChip< LastStreamTargetColdPolicy, ResolveCanonicalAppTargetRequest, ResolveCanonicalAppTargetOutcome, >,
-    chain "window.app_target_resolve", "app_target_resolve_request", "app_target_resolve_outcome",
-    stages [
-        ("prepare_app_target_resolve", "app_target_resolve_request", "app_target_resolve_facts", chip_prepare_resolve_target),
-        ("decide_app_target_resolve", "app_target_resolve_facts", "app_target_resolve_outcome", chip_decide_resolve_target),
-    ],
+    "window.app_target_resolve", "app_target_resolve_request", "app_target_resolve_facts", "app_target_resolve_outcome",
+    ("prepare_app_target_resolve", chip_prepare_resolve_target), ("decide_app_target_resolve", chip_decide_resolve_target),
 );
 
 fn chip_prepare_target_match(
@@ -974,13 +964,10 @@ fn chip_decide_target_match(
     Ok(evaluate_unique_target_match(cold, &request))
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub target_match_chips, CompositeChip< LastStreamTargetColdPolicy, TargetMatchRequest, TargetMatchOutcome, >,
-    chain "window.target_match", "target_match_request", "target_match_outcome",
-    stages [
-        ("prepare_target_match", "target_match_request", "target_match_facts", chip_prepare_target_match),
-        ("decide_target_match", "target_match_facts", "target_match_outcome", chip_decide_target_match),
-    ],
+    "window.target_match", "target_match_request", "target_match_facts", "target_match_outcome",
+    ("prepare_target_match", chip_prepare_target_match), ("decide_target_match", chip_decide_target_match),
 );
 
 fn chip_prepare_selection_decision(
@@ -997,11 +984,8 @@ fn chip_decide_selection_decision(
     Ok(selection_decision(cold, &request))
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub selection_decision_chips, CompositeChip< LastStreamTargetColdPolicy, SelectionDecisionRequest, SelectionDecisionOutcome, >,
-    chain "window.selection_decision", "selection_decision_request", "selection_decision_outcome",
-    stages [
-        ("prepare_selection_decision", "selection_decision_request", "selection_decision_facts", chip_prepare_selection_decision),
-        ("decide_selection_decision", "selection_decision_facts", "selection_decision_outcome", chip_decide_selection_decision),
-    ],
+    "window.selection_decision", "selection_decision_request", "selection_decision_facts", "selection_decision_outcome",
+    ("prepare_selection_decision", chip_prepare_selection_decision), ("decide_selection_decision", chip_decide_selection_decision),
 );

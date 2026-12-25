@@ -1,7 +1,7 @@
 //! Authoritative V1 Media Service Ontology, Scoped Populations, WS Permissions,
 //! and Compiled `CompositeChip` (`#[compile_chips(typed)]`) Stream Admission Pipeline (`media.stream.admit`).
+//! Typed circuits expand to `#[compile_chips(typed)]` + `StaticChain::bind_chips` via `zterm_chip_wrapper` macros.
 include!("generated/ontology_tables.rs");
-use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_table_engine as table_engine;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{
@@ -10,6 +10,7 @@ use pipeline_runtime::ontology::{
 };
 use serde_json::{json, Value};
 use std::sync::OnceLock;
+use zterm_chip_wrapper::zterm_chips_stages;
 pub struct WsPermissionRule {
     pub actor: &'static str,
     pub channel: &'static str,
@@ -184,37 +185,14 @@ fn chip_enforce_subscription_population(
         next_subscription_count: facts.next_subscription_count,
     })
 }
-zterm_chips_typed!(
-    stream_admit_pipeline,
-    CompositeChip<StreamAdmissionColdPolicy, StreamAdmissionInput, AdmittedStreamReceipt>,
-    StaticChain::bind_chips(
-        "media.stream.admit",
-        "request",
-        "admitted",
-        [
-            Chip::new(
-                "validate_capture_source",
-                "request",
-                "source_checked",
-                Effect::Pure,
-                chip_validate_capture_source,
-            ),
-            Chip::new(
-                "validate_turn_transport",
-                "source_checked",
-                "transport_checked",
-                Effect::Pure,
-                chip_validate_turn_transport,
-            ),
-            Chip::new(
-                "enforce_subscription_population",
-                "transport_checked",
-                "admitted",
-                Effect::Read,
-                chip_enforce_subscription_population,
-            ),
-        ],
-    )
+zterm_chips_stages!(
+    stream_admit_pipeline, CompositeChip<StreamAdmissionColdPolicy, StreamAdmissionInput, AdmittedStreamReceipt>,
+    chain "media.stream.admit", "request", "admitted",
+    [
+        ("validate_capture_source", "request", "source_checked", Effect::Pure, chip_validate_capture_source),
+        ("validate_turn_transport", "source_checked", "transport_checked", Effect::Pure, chip_validate_turn_transport),
+        ("enforce_subscription_population", "transport_checked", "admitted", Effect::Read, chip_enforce_subscription_population),
+    ],
 );
 pub fn admit_stream_start(input: &StreamAdmissionInput) -> Result<AdmittedStreamReceipt, String> {
     stream_admit_pipeline().run(&DEFAULT_STREAM_ADMISSION_COLD_POLICY, *input)

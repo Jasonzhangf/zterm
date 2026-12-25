@@ -1,5 +1,6 @@
 //! Authoritative V1 Client & Bridge Ontology, Operation Catalog (`Catalog::bind`),
 //! Compiled `CompositeChip` (`#[compile_chips(typed)]`) Linear Chains, and `inspect_dagpipe` Introspection.
+//! Typed circuits expand to `#[compile_chips(typed)]` + `StaticChain::bind_chips` via `zterm_chip_wrapper` macros.
 
 use pipeline_runtime::catalog::{checked, Catalog, Operation};
 use pipeline_runtime::ontology::{
@@ -8,7 +9,8 @@ use pipeline_runtime::ontology::{
 };
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_linear;
 
 pub type BridgeOperation = Operation<String, serde_json::Result<Value>>;
 
@@ -739,37 +741,14 @@ fn chip_input_emit(
     })
 }
 
-zterm_chips_typed!(
-    input_dispatch_chips,
-    CompositeChip<InputDispatchColdPolicy, InputDispatchHotInput, InputDispatchEmission>,
-    StaticChain::bind_chips(
-        "android.input_dispatch.chips",
-        "committed_text",
-        "mux_channel_send",
-        [
-            Chip::new(
-                "normalize_input",
-                "committed_text",
-                "normalized_text",
-                Effect::Pure,
-                chip_input_normalize,
-            ),
-            Chip::new(
-                "plan_input_batch",
-                "normalized_text",
-                "input_batch",
-                Effect::Pure,
-                chip_input_plan,
-            ),
-            Chip::new(
-                "emit_input",
-                "input_batch",
-                "mux_channel_send",
-                Effect::Pure,
-                chip_input_emit,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    input_dispatch_chips, CompositeChip<InputDispatchColdPolicy, InputDispatchHotInput, InputDispatchEmission>,
+    chain "android.input_dispatch.chips", "committed_text", "mux_channel_send",
+    stages [
+        ("normalize_input", "committed_text", "normalized_text", chip_input_normalize),
+        ("plan_input_batch", "normalized_text", "input_batch", chip_input_plan),
+        ("emit_input", "input_batch", "mux_channel_send", chip_input_emit),
+    ],
 );
 
 #[derive(Debug, Clone, Copy)]
@@ -842,37 +821,14 @@ fn chip_control_execute(
     })
 }
 
-zterm_chips_typed!(
-    control_command_chips,
-    CompositeChip<ControlCommandColdPolicy, ControlCommandHotInput, ControlCommandReceipt>,
-    StaticChain::bind_chips(
-        "android.control_command.chips",
-        "control_request",
-        "control_result",
-        [
-            Chip::new(
-                "authenticate_control",
-                "control_request",
-                "authenticated_command",
-                Effect::Pure,
-                chip_control_authenticate,
-            ),
-            Chip::new(
-                "gate_capability",
-                "authenticated_command",
-                "gated_command",
-                Effect::Pure,
-                chip_control_gate,
-            ),
-            Chip::new(
-                "execute_control",
-                "gated_command",
-                "control_result",
-                Effect::Pure,
-                chip_control_execute,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    control_command_chips, CompositeChip<ControlCommandColdPolicy, ControlCommandHotInput, ControlCommandReceipt>,
+    chain "android.control_command.chips", "control_request", "control_result",
+    stages [
+        ("authenticate_control", "control_request", "authenticated_command", chip_control_authenticate),
+        ("gate_capability", "authenticated_command", "gated_command", chip_control_gate),
+        ("execute_control", "gated_command", "control_result", chip_control_execute),
+    ],
 );
 
 pub fn run_control_command_chips(request: &Value) -> Value {
@@ -955,30 +911,10 @@ fn chip_finish_config_transfer(
     })
 }
 
-zterm_chips_typed!(
-    config_export_chips,
-    CompositeChip<ConfigTransferColdPolicy, ConfigTransferHotInput, ConfigTransferReceipt>,
-    StaticChain::bind_chips(
-        "android.config_export.chips",
-        "config_export_request",
-        "exported_config",
-        [
-            Chip::new(
-                "validate_export",
-                "config_export_request",
-                "export_validation",
-                Effect::Pure,
-                chip_validate_config_id,
-            ),
-            Chip::new(
-                "export_config",
-                "export_validation",
-                "exported_config",
-                Effect::Pure,
-                chip_finish_config_transfer,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    config_export_chips, CompositeChip<ConfigTransferColdPolicy, ConfigTransferHotInput, ConfigTransferReceipt>,
+    "android.config_export.chips", "config_export_request", "export_validation", "exported_config",
+    ("validate_export", chip_validate_config_id), ("export_config", chip_finish_config_transfer),
 );
 
 pub fn run_config_export_chips(request: &Value) -> Value {
@@ -1005,30 +941,10 @@ pub fn run_config_export_chips(request: &Value) -> Value {
     }
 }
 
-zterm_chips_typed!(
-    config_import_chips,
-    CompositeChip<ConfigTransferColdPolicy, ConfigTransferHotInput, ConfigTransferReceipt>,
-    StaticChain::bind_chips(
-        "android.config_import.chips",
-        "config_import_request",
-        "import_result",
-        [
-            Chip::new(
-                "validate_import",
-                "config_import_request",
-                "import_validation",
-                Effect::Pure,
-                chip_validate_config_id,
-            ),
-            Chip::new(
-                "import_config",
-                "import_validation",
-                "import_result",
-                Effect::Pure,
-                chip_finish_config_transfer,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    config_import_chips, CompositeChip<ConfigTransferColdPolicy, ConfigTransferHotInput, ConfigTransferReceipt>,
+    "android.config_import.chips", "config_import_request", "import_validation", "import_result",
+    ("validate_import", chip_validate_config_id), ("import_config", chip_finish_config_transfer),
 );
 
 pub fn run_config_import_chips(request: &Value) -> Value {

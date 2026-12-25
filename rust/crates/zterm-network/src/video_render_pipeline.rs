@@ -9,8 +9,7 @@
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
 include!("generated/video_render_pipeline_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -262,13 +261,10 @@ fn chip_decide_enabled_ops(
     Ok(VideoRenderPipelineEnabledOpsOutcome { operations })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub video_render_pipeline_enabled_ops_chips, CompositeChip< VideoRenderPipelineColdPolicy, VideoRenderPipelineEnabledOpsRequest, VideoRenderPipelineEnabledOpsOutcome, >,
-    chain "video_render_pipeline.fsm_enabled_ops", "video_render_pipeline_enabled_ops_request", "video_render_pipeline_enabled_ops_outcome",
-    stages [
-        ("prepare_video_render_pipeline_enabled_ops", "video_render_pipeline_enabled_ops_request", "video_render_pipeline_enabled_ops_facts", chip_prepare_enabled_ops),
-        ("decide_video_render_pipeline_enabled_ops", "video_render_pipeline_enabled_ops_facts", "video_render_pipeline_enabled_ops_outcome", chip_decide_enabled_ops),
-    ],
+    "video_render_pipeline.fsm_enabled_ops", "video_render_pipeline_enabled_ops_request", "video_render_pipeline_enabled_ops_facts", "video_render_pipeline_enabled_ops_outcome",
+    ("prepare_video_render_pipeline_enabled_ops", chip_prepare_enabled_ops), ("decide_video_render_pipeline_enabled_ops", chip_decide_enabled_ops),
 );
 
 fn chip_prepare_transition(
@@ -413,13 +409,10 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub video_render_pipeline_transition_chips, CompositeChip< VideoRenderPipelineColdPolicy, VideoRenderPipelineTransitionRequest, VideoRenderPipelineTransitionOutcome, >,
-    chain "video_render_pipeline.fsm_transition", "video_render_pipeline_transition_request", "video_render_pipeline_transition_outcome",
-    stages [
-        ("prepare_video_render_pipeline_transition", "video_render_pipeline_transition_request", "video_render_pipeline_transition_facts", chip_prepare_transition),
-        ("decide_video_render_pipeline_transition", "video_render_pipeline_transition_facts", "video_render_pipeline_transition_outcome", chip_decide_transition),
-    ],
+    "video_render_pipeline.fsm_transition", "video_render_pipeline_transition_request", "video_render_pipeline_transition_facts", "video_render_pipeline_transition_outcome",
+    ("prepare_video_render_pipeline_transition", chip_prepare_transition), ("decide_video_render_pipeline_transition", chip_decide_transition),
 );
 
 fn derive_render_state(request: &VideoRenderPipelineDeriveStateRequest) -> String {
@@ -468,13 +461,10 @@ fn chip_decide_derive_state(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub video_render_pipeline_derive_state_chips, CompositeChip< VideoRenderPipelineColdPolicy, VideoRenderPipelineDeriveStateRequest, VideoRenderPipelineDeriveStateOutcome, >,
-    chain "video_render_pipeline.derive_state", "video_render_pipeline_derive_state_request", "video_render_pipeline_derive_state_outcome",
-    stages [
-        ("prepare_video_render_pipeline_derive_state", "video_render_pipeline_derive_state_request", "video_render_pipeline_derive_state_facts", chip_prepare_derive_state),
-        ("decide_video_render_pipeline_derive_state", "video_render_pipeline_derive_state_facts", "video_render_pipeline_derive_state_outcome", chip_decide_derive_state),
-    ],
+    "video_render_pipeline.derive_state", "video_render_pipeline_derive_state_request", "video_render_pipeline_derive_state_facts", "video_render_pipeline_derive_state_outcome",
+    ("prepare_video_render_pipeline_derive_state", chip_prepare_derive_state), ("decide_video_render_pipeline_derive_state", chip_decide_derive_state),
 );
 
 #[cfg(test)]

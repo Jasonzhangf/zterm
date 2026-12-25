@@ -6,7 +6,7 @@
 //! Cold tables flow through requests; production code uses zero handwritten
 //! conditional branching.
 
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use crate::chip_decide::classify_value;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
@@ -1747,391 +1747,250 @@ fn decide_pc_key(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, Strin
 }
 
 // --- generated compile-time chains ---
-zterm_chips_typed!(
-    pub android_terminal_terminal_keyboard_shell_height_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_keyboard.shell_height.chips", "shell_height_facts", "shell_height_plan", [
-        Chip::new("classify_terminal_keyboard.shell_height.chips", "shell_height_facts", "classified_terminal_keyboard.shell_height.chips", Effect::Pure, classify_shell_height),
-        Chip::new("decide_terminal_keyboard.shell_height.chips", "classified_terminal_keyboard.shell_height.chips", "shell_height_plan", Effect::Pure, decide_shell_height),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_keyboard_shell_height_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_keyboard.shell_height.chips", "shell_height_facts", "classified_terminal_keyboard.shell_height.chips", "shell_height_plan",
+    ("classify_terminal_keyboard.shell_height.chips", classify_shell_height), ("decide_terminal_keyboard.shell_height.chips", decide_shell_height),
 );
-zterm_chips_typed!(
-    pub android_terminal_terminal_keyboard_toggle_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_keyboard.toggle.chips", "keyboard_toggle_facts", "keyboard_toggle_plan", [
-        Chip::new("classify_terminal_keyboard.toggle.chips", "keyboard_toggle_facts", "classified_terminal_keyboard.toggle.chips", Effect::Pure, classify_keyboard_toggle),
-        Chip::new("decide_terminal_keyboard.toggle.chips", "classified_terminal_keyboard.toggle.chips", "keyboard_toggle_plan", Effect::Pure, decide_keyboard_toggle),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_keyboard_toggle_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_keyboard.toggle.chips", "keyboard_toggle_facts", "classified_terminal_keyboard.toggle.chips", "keyboard_toggle_plan",
+    ("classify_terminal_keyboard.toggle.chips", classify_keyboard_toggle), ("decide_terminal_keyboard.toggle.chips", decide_keyboard_toggle),
 );
-zterm_chips_typed!(
-    pub android_terminal_terminal_keyboard_ime_emit_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_keyboard.ime_emit.chips", "ime_emit_facts", "ime_emit_gate", [
-        Chip::new("classify_terminal_keyboard.ime_emit.chips", "ime_emit_facts", "classified_terminal_keyboard.ime_emit.chips", Effect::Pure, classify_ime_emit),
-        Chip::new("decide_terminal_keyboard.ime_emit.chips", "classified_terminal_keyboard.ime_emit.chips", "ime_emit_gate", Effect::Pure, decide_ime_emit),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_keyboard_ime_emit_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_keyboard.ime_emit.chips", "ime_emit_facts", "classified_terminal_keyboard.ime_emit.chips", "ime_emit_gate",
+    ("classify_terminal_keyboard.ime_emit.chips", classify_ime_emit), ("decide_terminal_keyboard.ime_emit.chips", decide_ime_emit),
 );
-zterm_chips_typed!(
-    pub android_terminal_terminal_keyboard_ime_key_route_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_keyboard.ime_key_route.chips", "ime_key_facts", "ime_key_action", [
-        Chip::new("classify_terminal_keyboard.ime_key_route.chips", "ime_key_facts", "classified_terminal_keyboard.ime_key_route.chips", Effect::Pure, classify_ime_key_route),
-        Chip::new("decide_terminal_keyboard.ime_key_route.chips", "classified_terminal_keyboard.ime_key_route.chips", "ime_key_action", Effect::Pure, decide_ime_key_route),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_keyboard_ime_key_route_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_keyboard.ime_key_route.chips", "ime_key_facts", "classified_terminal_keyboard.ime_key_route.chips", "ime_key_action",
+    ("classify_terminal_keyboard.ime_key_route.chips", classify_ime_key_route), ("decide_terminal_keyboard.ime_key_route.chips", decide_ime_key_route),
 );
 
-zterm_chips_typed!(
-    pub android_terminal_terminal_quickbar_shell_surface_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_quickbar.shell_surface.chips", "quickbar_surface_facts", "quickbar_surface_state", [
-        Chip::new("classify_terminal_quickbar.shell_surface.chips", "quickbar_surface_facts", "classified_terminal_quickbar.shell_surface.chips", Effect::Pure, classify_quickbar_surface),
-        Chip::new("decide_terminal_quickbar.shell_surface.chips", "classified_terminal_quickbar.shell_surface.chips", "quickbar_surface_state", Effect::Pure, decide_quickbar_surface),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_quickbar_shell_surface_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_quickbar.shell_surface.chips", "quickbar_surface_facts", "classified_terminal_quickbar.shell_surface.chips", "quickbar_surface_state",
+    ("classify_terminal_quickbar.shell_surface.chips", classify_quickbar_surface), ("decide_terminal_quickbar.shell_surface.chips", decide_quickbar_surface),
 );
-zterm_chips_typed!(
-    pub android_terminal_terminal_quickbar_draft_sync_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_quickbar.draft_sync.chips", "quickbar_draft_facts", "quickbar_draft_action", [
-        Chip::new("classify_terminal_quickbar.draft_sync.chips", "quickbar_draft_facts", "classified_terminal_quickbar.draft_sync.chips", Effect::Pure, classify_quickbar_draft),
-        Chip::new("decide_terminal_quickbar.draft_sync.chips", "classified_terminal_quickbar.draft_sync.chips", "quickbar_draft_action", Effect::Pure, decide_quickbar_draft),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_quickbar_draft_sync_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_quickbar.draft_sync.chips", "quickbar_draft_facts", "classified_terminal_quickbar.draft_sync.chips", "quickbar_draft_action",
+    ("classify_terminal_quickbar.draft_sync.chips", classify_quickbar_draft), ("decide_terminal_quickbar.draft_sync.chips", decide_quickbar_draft),
 );
-zterm_chips_typed!(
-    pub android_terminal_terminal_quickbar_split_tool_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_quickbar.split_tool.chips", "quickbar_split_facts", "quickbar_split_plan", [
-        Chip::new("classify_terminal_quickbar.split_tool.chips", "quickbar_split_facts", "classified_terminal_quickbar.split_tool.chips", Effect::Pure, classify_quickbar_split),
-        Chip::new("decide_terminal_quickbar.split_tool.chips", "classified_terminal_quickbar.split_tool.chips", "quickbar_split_plan", Effect::Pure, decide_quickbar_split),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_quickbar_split_tool_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_quickbar.split_tool.chips", "quickbar_split_facts", "classified_terminal_quickbar.split_tool.chips", "quickbar_split_plan",
+    ("classify_terminal_quickbar.split_tool.chips", classify_quickbar_split), ("decide_terminal_quickbar.split_tool.chips", decide_quickbar_split),
 );
-zterm_chips_typed!(
-    pub android_terminal_terminal_quickbar_file_attach_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_quickbar.file_attach.chips", "quickbar_attach_facts", "quickbar_attach_action", [
-        Chip::new("classify_terminal_quickbar.file_attach.chips", "quickbar_attach_facts", "classified_terminal_quickbar.file_attach.chips", Effect::Pure, classify_quickbar_attach),
-        Chip::new("decide_terminal_quickbar.file_attach.chips", "classified_terminal_quickbar.file_attach.chips", "quickbar_attach_action", Effect::Pure, decide_quickbar_attach),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_quickbar_file_attach_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_quickbar.file_attach.chips", "quickbar_attach_facts", "classified_terminal_quickbar.file_attach.chips", "quickbar_attach_action",
+    ("classify_terminal_quickbar.file_attach.chips", classify_quickbar_attach), ("decide_terminal_quickbar.file_attach.chips", decide_quickbar_attach),
 );
-zterm_chips_typed!(
-    pub android_terminal_terminal_quickbar_row_layout_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_quickbar.row_layout.chips", "quickbar_orientation_facts", "quickbar_row_layout_plan", [
-        Chip::new("classify_terminal_quickbar.row_layout.chips", "quickbar_orientation_facts", "classified_terminal_quickbar.row_layout.chips", Effect::Pure, classify_quickbar_orientation),
-        Chip::new("decide_terminal_quickbar.row_layout.chips", "classified_terminal_quickbar.row_layout.chips", "quickbar_row_layout_plan", Effect::Pure, decide_quickbar_row_layout),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_quickbar_row_layout_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_quickbar.row_layout.chips", "quickbar_orientation_facts", "classified_terminal_quickbar.row_layout.chips", "quickbar_row_layout_plan",
+    ("classify_terminal_quickbar.row_layout.chips", classify_quickbar_orientation), ("decide_terminal_quickbar.row_layout.chips", decide_quickbar_row_layout),
 );
 
-zterm_chips_typed!(
-    pub android_terminal_terminal_page_pane_attach_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_page.pane_attach_admission.chips", "pane_attach_input", "pane_attach_plan", [
-        Chip::new("classify_terminal_page.pane_attach_admission.chips", "pane_attach_input", "classified_terminal_page.pane_attach_admission.chips", Effect::Pure, classify_pane_attach),
-        Chip::new("decide_terminal_page.pane_attach_admission.chips", "classified_terminal_page.pane_attach_admission.chips", "pane_attach_plan", Effect::Pure, decide_pane_attach),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_page_pane_attach_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_page.pane_attach_admission.chips", "pane_attach_input", "classified_terminal_page.pane_attach_admission.chips", "pane_attach_plan",
+    ("classify_terminal_page.pane_attach_admission.chips", classify_pane_attach), ("decide_terminal_page.pane_attach_admission.chips", decide_pane_attach),
 );
-zterm_chips_typed!(
-    pub android_terminal_terminal_page_tab_swipe_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_page.tab_swipe.chips", "tab_swipe_input", "tab_swipe_plan", [
-        Chip::new("classify_terminal_page.tab_swipe.chips", "tab_swipe_input", "classified_terminal_page.tab_swipe.chips", Effect::Pure, classify_tab_swipe),
-        Chip::new("decide_terminal_page.tab_swipe.chips", "classified_terminal_page.tab_swipe.chips", "tab_swipe_plan", Effect::Pure, decide_tab_swipe),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_page_tab_swipe_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_page.tab_swipe.chips", "tab_swipe_input", "classified_terminal_page.tab_swipe.chips", "tab_swipe_plan",
+    ("classify_terminal_page.tab_swipe.chips", classify_tab_swipe), ("decide_terminal_page.tab_swipe.chips", decide_tab_swipe),
 );
-zterm_chips_typed!(
-    pub android_terminal_terminal_page_workspace_pane_close_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_page.workspace_pane_close.chips", "pane_close_input", "pane_close_plan", [
-        Chip::new("classify_terminal_page.workspace_pane_close.chips", "pane_close_input", "classified_terminal_page.workspace_pane_close.chips", Effect::Pure, classify_pane_close),
-        Chip::new("decide_terminal_page.workspace_pane_close.chips", "classified_terminal_page.workspace_pane_close.chips", "pane_close_plan", Effect::Pure, decide_pane_close),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_page_workspace_pane_close_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_page.workspace_pane_close.chips", "pane_close_input", "classified_terminal_page.workspace_pane_close.chips", "pane_close_plan",
+    ("classify_terminal_page.workspace_pane_close.chips", classify_pane_close), ("decide_terminal_page.workspace_pane_close.chips", decide_pane_close),
 );
-zterm_chips_typed!(
-    pub android_terminal_terminal_page_workspace_restore_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_page.workspace_restore.chips", "workspace_restore_input", "workspace_restore_plan", [
-        Chip::new("classify_terminal_page.workspace_restore.chips", "workspace_restore_input", "classified_terminal_page.workspace_restore.chips", Effect::Pure, classify_workspace_restore),
-        Chip::new("decide_terminal_page.workspace_restore.chips", "classified_terminal_page.workspace_restore.chips", "workspace_restore_plan", Effect::Pure, decide_workspace_restore),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_page_workspace_restore_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_page.workspace_restore.chips", "workspace_restore_input", "classified_terminal_page.workspace_restore.chips", "workspace_restore_plan",
+    ("classify_terminal_page.workspace_restore.chips", classify_workspace_restore), ("decide_terminal_page.workspace_restore.chips", decide_workspace_restore),
 );
 
-zterm_chips_typed!(
-    pub android_terminal_remote_window_overlay_video_primary_mode_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_overlay.video_primary_mode.chips", "video_render_hot_facts", "video_render_mode_plan", [
-        Chip::new("classify_remote_window_overlay.video_primary_mode.chips", "video_render_hot_facts", "classified_remote_window_overlay.video_primary_mode.chips", Effect::Pure, classify_video_primary),
-        Chip::new("decide_remote_window_overlay.video_primary_mode.chips", "classified_remote_window_overlay.video_primary_mode.chips", "video_render_mode_plan", Effect::Pure, decide_video_primary),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_overlay_video_primary_mode_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_overlay.video_primary_mode.chips", "video_render_hot_facts", "classified_remote_window_overlay.video_primary_mode.chips", "video_render_mode_plan",
+    ("classify_remote_window_overlay.video_primary_mode.chips", classify_video_primary), ("decide_remote_window_overlay.video_primary_mode.chips", decide_video_primary),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_overlay_target_select_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_overlay.target_select.chips", "overlay_target_select_facts", "overlay_target_select_plan", [
-        Chip::new("classify_remote_window_overlay.target_select.chips", "overlay_target_select_facts", "classified_remote_window_overlay.target_select.chips", Effect::Pure, classify_target_select),
-        Chip::new("decide_remote_window_overlay.target_select.chips", "classified_remote_window_overlay.target_select.chips", "overlay_target_select_plan", Effect::Pure, decide_target_select),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_overlay_target_select_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_overlay.target_select.chips", "overlay_target_select_facts", "classified_remote_window_overlay.target_select.chips", "overlay_target_select_plan",
+    ("classify_remote_window_overlay.target_select.chips", classify_target_select), ("decide_remote_window_overlay.target_select.chips", decide_target_select),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_overlay_fresh_target_match_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_overlay.fresh_target_match.chips", "fresh_target_candidate_counts", "fresh_target_match_source", [
-        Chip::new("classify_remote_window_overlay.fresh_target_match.chips", "fresh_target_candidate_counts", "classified_remote_window_overlay.fresh_target_match.chips", Effect::Pure, classify_fresh_target),
-        Chip::new("decide_remote_window_overlay.fresh_target_match.chips", "classified_remote_window_overlay.fresh_target_match.chips", "fresh_target_match_source", Effect::Pure, decide_fresh_target),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_overlay_fresh_target_match_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_overlay.fresh_target_match.chips", "fresh_target_candidate_counts", "classified_remote_window_overlay.fresh_target_match.chips", "fresh_target_match_source",
+    ("classify_remote_window_overlay.fresh_target_match.chips", classify_fresh_target), ("decide_remote_window_overlay.fresh_target_match.chips", decide_fresh_target),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_overlay_stream_setup_admit_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_overlay.stream_setup_admit.chips", "stream_setup_request_facts", "stream_setup_admission_plan", [
-        Chip::new("classify_remote_window_overlay.stream_setup_admit.chips", "stream_setup_request_facts", "classified_remote_window_overlay.stream_setup_admit.chips", Effect::Pure, classify_stream_setup),
-        Chip::new("decide_remote_window_overlay.stream_setup_admit.chips", "classified_remote_window_overlay.stream_setup_admit.chips", "stream_setup_admission_plan", Effect::Pure, decide_stream_setup),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_overlay_stream_setup_admit_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_overlay.stream_setup_admit.chips", "stream_setup_request_facts", "classified_remote_window_overlay.stream_setup_admit.chips", "stream_setup_admission_plan",
+    ("classify_remote_window_overlay.stream_setup_admit.chips", classify_stream_setup), ("decide_remote_window_overlay.stream_setup_admit.chips", decide_stream_setup),
 );
 
-zterm_chips_typed!(
-    pub android_terminal_remote_window_stream_starter_admission_intent_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_stream_starter.admission_intent.chips", "stream_start_admission_facts", "stream_start_admission_intent", [
-        Chip::new("classify_remote_window_stream_starter.admission_intent.chips", "stream_start_admission_facts", "classified_remote_window_stream_starter.admission_intent.chips", Effect::Pure, classify_stream_start_admission),
-        Chip::new("decide_remote_window_stream_starter.admission_intent.chips", "classified_remote_window_stream_starter.admission_intent.chips", "stream_start_admission_intent", Effect::Pure, decide_stream_start_admission),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_stream_starter_admission_intent_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_stream_starter.admission_intent.chips", "stream_start_admission_facts", "classified_remote_window_stream_starter.admission_intent.chips", "stream_start_admission_intent",
+    ("classify_remote_window_stream_starter.admission_intent.chips", classify_stream_start_admission), ("decide_remote_window_stream_starter.admission_intent.chips", decide_stream_start_admission),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_stream_starter_video_profile_mode_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_stream_starter.video_profile_mode.chips", "stream_start_video_profile_facts", "stream_start_video_profile_mode", [
-        Chip::new("classify_remote_window_stream_starter.video_profile_mode.chips", "stream_start_video_profile_facts", "classified_remote_window_stream_starter.video_profile_mode.chips", Effect::Pure, classify_stream_video_profile),
-        Chip::new("decide_remote_window_stream_starter.video_profile_mode.chips", "classified_remote_window_stream_starter.video_profile_mode.chips", "stream_start_video_profile_mode", Effect::Pure, decide_stream_video_profile),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_stream_starter_video_profile_mode_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_stream_starter.video_profile_mode.chips", "stream_start_video_profile_facts", "classified_remote_window_stream_starter.video_profile_mode.chips", "stream_start_video_profile_mode",
+    ("classify_remote_window_stream_starter.video_profile_mode.chips", classify_stream_video_profile), ("decide_remote_window_stream_starter.video_profile_mode.chips", decide_stream_video_profile),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_stream_starter_launch_dispatch_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_stream_starter.launch_dispatch.chips", "stream_start_launch_facts", "stream_start_launch_action", [
-        Chip::new("classify_remote_window_stream_starter.launch_dispatch.chips", "stream_start_launch_facts", "classified_remote_window_stream_starter.launch_dispatch.chips", Effect::Pure, classify_stream_launch),
-        Chip::new("decide_remote_window_stream_starter.launch_dispatch.chips", "classified_remote_window_stream_starter.launch_dispatch.chips", "stream_start_launch_action", Effect::Pure, decide_stream_launch),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_stream_starter_launch_dispatch_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_stream_starter.launch_dispatch.chips", "stream_start_launch_facts", "classified_remote_window_stream_starter.launch_dispatch.chips", "stream_start_launch_action",
+    ("classify_remote_window_stream_starter.launch_dispatch.chips", classify_stream_launch), ("decide_remote_window_stream_starter.launch_dispatch.chips", decide_stream_launch),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_stream_starter_settlement_policy_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_stream_starter.settlement_policy.chips", "stream_start_settlement_facts", "stream_start_settlement_action", [
-        Chip::new("classify_remote_window_stream_starter.settlement_policy.chips", "stream_start_settlement_facts", "classified_remote_window_stream_starter.settlement_policy.chips", Effect::Pure, classify_stream_settlement),
-        Chip::new("decide_remote_window_stream_starter.settlement_policy.chips", "classified_remote_window_stream_starter.settlement_policy.chips", "stream_start_settlement_action", Effect::Pure, decide_stream_settlement),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_stream_starter_settlement_policy_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_stream_starter.settlement_policy.chips", "stream_start_settlement_facts", "classified_remote_window_stream_starter.settlement_policy.chips", "stream_start_settlement_action",
+    ("classify_remote_window_stream_starter.settlement_policy.chips", classify_stream_settlement), ("decide_remote_window_stream_starter.settlement_policy.chips", decide_stream_settlement),
 );
 
-zterm_chips_typed!(
-    pub android_terminal_terminal_view_mirror_fixed_bounds_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_view.mirror_fixed_bounds.chips", "mirror_fixed_bounds_input", "mirror_fixed_bounds_plan", [
-        Chip::new("classify_terminal_view.mirror_fixed_bounds.chips", "mirror_fixed_bounds_input", "classified_terminal_view.mirror_fixed_bounds.chips", Effect::Pure, classify_mirror_bounds),
-        Chip::new("decide_terminal_view.mirror_fixed_bounds.chips", "classified_terminal_view.mirror_fixed_bounds.chips", "mirror_fixed_bounds_plan", Effect::Pure, decide_mirror_bounds),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_view_mirror_fixed_bounds_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_view.mirror_fixed_bounds.chips", "mirror_fixed_bounds_input", "classified_terminal_view.mirror_fixed_bounds.chips", "mirror_fixed_bounds_plan",
+    ("classify_terminal_view.mirror_fixed_bounds.chips", classify_mirror_bounds), ("decide_terminal_view.mirror_fixed_bounds.chips", decide_mirror_bounds),
 );
-zterm_chips_typed!(
-    pub android_terminal_terminal_view_follow_scroll_guard_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_view.follow_scroll_guard.chips", "follow_scroll_guard_input", "follow_scroll_guard_plan", [
-        Chip::new("classify_terminal_view.follow_scroll_guard.chips", "follow_scroll_guard_input", "classified_terminal_view.follow_scroll_guard.chips", Effect::Pure, classify_follow_guard),
-        Chip::new("decide_terminal_view.follow_scroll_guard.chips", "classified_terminal_view.follow_scroll_guard.chips", "follow_scroll_guard_plan", Effect::Pure, decide_follow_guard),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_view_follow_scroll_guard_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_view.follow_scroll_guard.chips", "follow_scroll_guard_input", "classified_terminal_view.follow_scroll_guard.chips", "follow_scroll_guard_plan",
+    ("classify_terminal_view.follow_scroll_guard.chips", classify_follow_guard), ("decide_terminal_view.follow_scroll_guard.chips", decide_follow_guard),
 );
-zterm_chips_typed!(
-    pub android_terminal_terminal_view_surface_layer_style_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_view.surface_layer_style.chips", "surface_layer_style_input", "surface_layer_style_plan", [
-        Chip::new("classify_terminal_view.surface_layer_style.chips", "surface_layer_style_input", "classified_terminal_view.surface_layer_style.chips", Effect::Pure, classify_surface_layer),
-        Chip::new("decide_terminal_view.surface_layer_style.chips", "classified_terminal_view.surface_layer_style.chips", "surface_layer_style_plan", Effect::Pure, decide_surface_layer),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_view_surface_layer_style_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_view.surface_layer_style.chips", "surface_layer_style_input", "classified_terminal_view.surface_layer_style.chips", "surface_layer_style_plan",
+    ("classify_terminal_view.surface_layer_style.chips", classify_surface_layer), ("decide_terminal_view.surface_layer_style.chips", decide_surface_layer),
 );
-zterm_chips_typed!(
-    pub android_terminal_terminal_view_follow_scroll_target_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("terminal_view.follow_scroll_target.chips", "follow_scroll_target_input", "follow_scroll_target_plan", [
-        Chip::new("classify_terminal_view.follow_scroll_target.chips", "follow_scroll_target_input", "classified_terminal_view.follow_scroll_target.chips", Effect::Pure, classify_follow_target),
-        Chip::new("decide_terminal_view.follow_scroll_target.chips", "classified_terminal_view.follow_scroll_target.chips", "follow_scroll_target_plan", Effect::Pure, decide_follow_target),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_terminal_view_follow_scroll_target_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "terminal_view.follow_scroll_target.chips", "follow_scroll_target_input", "classified_terminal_view.follow_scroll_target.chips", "follow_scroll_target_plan",
+    ("classify_terminal_view.follow_scroll_target.chips", classify_follow_target), ("decide_terminal_view.follow_scroll_target.chips", decide_follow_target),
 );
 
-zterm_chips_typed!(
-    pub android_terminal_remote_window_overlay_projection_close_dialog_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_overlay.close_dialog.chips", "close_dialog_facts", "close_dialog_projection", [
-        Chip::new("classify_remote_window_overlay.close_dialog.chips", "close_dialog_facts", "classified_remote_window_overlay.close_dialog.chips", Effect::Pure, classify_close_dialog),
-        Chip::new("decide_remote_window_overlay.close_dialog.chips", "classified_remote_window_overlay.close_dialog.chips", "close_dialog_projection", Effect::Pure, decide_close_dialog),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_overlay_projection_close_dialog_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_overlay.close_dialog.chips", "close_dialog_facts", "classified_remote_window_overlay.close_dialog.chips", "close_dialog_projection",
+    ("classify_remote_window_overlay.close_dialog.chips", classify_close_dialog), ("decide_remote_window_overlay.close_dialog.chips", decide_close_dialog),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_overlay_projection_aspect_resize_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_overlay.aspect_resize.chips", "aspect_resize_facts", "aspect_resize_plan", [
-        Chip::new("classify_remote_window_overlay.aspect_resize.chips", "aspect_resize_facts", "classified_remote_window_overlay.aspect_resize.chips", Effect::Pure, classify_aspect_resize),
-        Chip::new("decide_remote_window_overlay.aspect_resize.chips", "classified_remote_window_overlay.aspect_resize.chips", "aspect_resize_plan", Effect::Pure, decide_aspect_resize),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_overlay_projection_aspect_resize_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_overlay.aspect_resize.chips", "aspect_resize_facts", "classified_remote_window_overlay.aspect_resize.chips", "aspect_resize_plan",
+    ("classify_remote_window_overlay.aspect_resize.chips", classify_aspect_resize), ("decide_remote_window_overlay.aspect_resize.chips", decide_aspect_resize),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_overlay_projection_controller_disposition_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_overlay.controller_disposition.chips", "controller_disposition_facts", "controller_disposition_plan", [
-        Chip::new("classify_remote_window_overlay.controller_disposition.chips", "controller_disposition_facts", "classified_remote_window_overlay.controller_disposition.chips", Effect::Pure, classify_controller_disposition),
-        Chip::new("decide_remote_window_overlay.controller_disposition.chips", "classified_remote_window_overlay.controller_disposition.chips", "controller_disposition_plan", Effect::Pure, decide_controller_disposition),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_overlay_projection_controller_disposition_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_overlay.controller_disposition.chips", "controller_disposition_facts", "classified_remote_window_overlay.controller_disposition.chips", "controller_disposition_plan",
+    ("classify_remote_window_overlay.controller_disposition.chips", classify_controller_disposition), ("decide_remote_window_overlay.controller_disposition.chips", decide_controller_disposition),
 );
 
-zterm_chips_typed!(
-    pub android_terminal_remote_window_message_input_enqueue_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window.input_enqueue_plan.chips", "raw_remote_window_input", "remote_window_input_enqueue_plan", [
-        Chip::new("classify_remote_window.input_enqueue_plan.chips", "raw_remote_window_input", "classified_remote_window.input_enqueue_plan.chips", Effect::Pure, classify_input_enqueue),
-        Chip::new("decide_remote_window.input_enqueue_plan.chips", "classified_remote_window.input_enqueue_plan.chips", "remote_window_input_enqueue_plan", Effect::Pure, decide_input_enqueue),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_message_input_enqueue_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window.input_enqueue_plan.chips", "raw_remote_window_input", "classified_remote_window.input_enqueue_plan.chips", "remote_window_input_enqueue_plan",
+    ("classify_remote_window.input_enqueue_plan.chips", classify_input_enqueue), ("decide_remote_window.input_enqueue_plan.chips", decide_input_enqueue),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_message_input_ack_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window.input_ack_disposition.chips", "remote_window_input_ack_frame", "remote_window_input_ack_action", [
-        Chip::new("classify_remote_window.input_ack_disposition.chips", "remote_window_input_ack_frame", "classified_remote_window.input_ack_disposition.chips", Effect::Pure, classify_input_ack),
-        Chip::new("decide_remote_window.input_ack_disposition.chips", "classified_remote_window.input_ack_disposition.chips", "remote_window_input_ack_action", Effect::Pure, decide_input_ack),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_message_input_ack_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window.input_ack_disposition.chips", "remote_window_input_ack_frame", "classified_remote_window.input_ack_disposition.chips", "remote_window_input_ack_action",
+    ("classify_remote_window.input_ack_disposition.chips", classify_input_ack), ("decide_remote_window.input_ack_disposition.chips", decide_input_ack),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_message_atlas_verify_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window.workspace_atlas_verify.chips", "stream_start_reply_context", "workspace_atlas_verification", [
-        Chip::new("classify_remote_window.workspace_atlas_verify.chips", "stream_start_reply_context", "classified_remote_window.workspace_atlas_verify.chips", Effect::Pure, classify_atlas_verify),
-        Chip::new("decide_remote_window.workspace_atlas_verify.chips", "classified_remote_window.workspace_atlas_verify.chips", "workspace_atlas_verification", Effect::Pure, decide_atlas_verify),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_message_atlas_verify_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window.workspace_atlas_verify.chips", "stream_start_reply_context", "classified_remote_window.workspace_atlas_verify.chips", "workspace_atlas_verification",
+    ("classify_remote_window.workspace_atlas_verify.chips", classify_atlas_verify), ("decide_remote_window.workspace_atlas_verify.chips", decide_atlas_verify),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_message_quality_settle_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window.quality_settle_outcome.chips", "stream_quality_result_status", "stream_quality_settle_outcome", [
-        Chip::new("classify_remote_window.quality_settle_outcome.chips", "stream_quality_result_status", "classified_remote_window.quality_settle_outcome.chips", Effect::Pure, classify_quality_settle),
-        Chip::new("decide_remote_window.quality_settle_outcome.chips", "classified_remote_window.quality_settle_outcome.chips", "stream_quality_settle_outcome", Effect::Pure, decide_quality_settle),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_message_quality_settle_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window.quality_settle_outcome.chips", "stream_quality_result_status", "classified_remote_window.quality_settle_outcome.chips", "stream_quality_settle_outcome",
+    ("classify_remote_window.quality_settle_outcome.chips", classify_quality_settle), ("decide_remote_window.quality_settle_outcome.chips", decide_quality_settle),
 );
 
-zterm_chips_typed!(
-    pub android_terminal_remote_window_video_quality_zoom_capture_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window.zoom_capture_factor.chips", "zoom_scale_observation", "zoom_capture_factor_decision", [
-        Chip::new("classify_remote_window.zoom_capture_factor.chips", "zoom_scale_observation", "classified_remote_window.zoom_capture_factor.chips", Effect::Pure, classify_zoom_capture),
-        Chip::new("decide_remote_window.zoom_capture_factor.chips", "classified_remote_window.zoom_capture_factor.chips", "zoom_capture_factor_decision", Effect::Pure, decide_zoom_capture),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_video_quality_zoom_capture_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window.zoom_capture_factor.chips", "zoom_scale_observation", "classified_remote_window.zoom_capture_factor.chips", "zoom_capture_factor_decision",
+    ("classify_remote_window.zoom_capture_factor.chips", classify_zoom_capture), ("decide_remote_window.zoom_capture_factor.chips", decide_zoom_capture),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_video_quality_pressure_classify_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window.video_pressure_classify.chips", "receiver_stats_sample", "classified_video_pressure", [
-        Chip::new("classify_remote_window.video_pressure_classify.chips", "receiver_stats_sample", "classified_remote_window.video_pressure_classify.chips", Effect::Pure, classify_video_pressure),
-        Chip::new("decide_remote_window.video_pressure_classify.chips", "classified_remote_window.video_pressure_classify.chips", "classified_video_pressure", Effect::Pure, decide_video_pressure),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_video_quality_pressure_classify_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window.video_pressure_classify.chips", "receiver_stats_sample", "classified_remote_window.video_pressure_classify.chips", "classified_video_pressure",
+    ("classify_remote_window.video_pressure_classify.chips", classify_video_pressure), ("decide_remote_window.video_pressure_classify.chips", decide_video_pressure),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_video_quality_adaptive_step_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window.video_adaptive_step.chips", "adaptive_step_facts", "adaptive_step_outcome", [
-        Chip::new("classify_remote_window.video_adaptive_step.chips", "adaptive_step_facts", "classified_remote_window.video_adaptive_step.chips", Effect::Pure, classify_adaptive_step),
-        Chip::new("decide_remote_window.video_adaptive_step.chips", "classified_remote_window.video_adaptive_step.chips", "adaptive_step_outcome", Effect::Pure, decide_adaptive_step),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_video_quality_adaptive_step_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window.video_adaptive_step.chips", "adaptive_step_facts", "classified_remote_window.video_adaptive_step.chips", "adaptive_step_outcome",
+    ("classify_remote_window.video_adaptive_step.chips", classify_adaptive_step), ("decide_remote_window.video_adaptive_step.chips", decide_adaptive_step),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_video_quality_initial_network_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window.initial_network_profile.chips", "network_quality_hint", "initial_network_tier", [
-        Chip::new("classify_remote_window.initial_network_profile.chips", "network_quality_hint", "classified_remote_window.initial_network_profile.chips", Effect::Pure, classify_initial_network),
-        Chip::new("decide_remote_window.initial_network_profile.chips", "classified_remote_window.initial_network_profile.chips", "initial_network_tier", Effect::Pure, decide_initial_network),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_video_quality_initial_network_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window.initial_network_profile.chips", "network_quality_hint", "classified_remote_window.initial_network_profile.chips", "initial_network_tier",
+    ("classify_remote_window.initial_network_profile.chips", classify_initial_network), ("decide_remote_window.initial_network_profile.chips", decide_initial_network),
 );
 
-zterm_chips_typed!(
-    pub android_terminal_remote_window_surface_source_rect_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_surface.source_rect.chips", "surface_source_facts", "surface_source_projection", [
-        Chip::new("classify_remote_window_surface.source_rect.chips", "surface_source_facts", "classified_remote_window_surface.source_rect.chips", Effect::Pure, classify_surface_source),
-        Chip::new("decide_remote_window_surface.source_rect.chips", "classified_remote_window_surface.source_rect.chips", "surface_source_projection", Effect::Pure, decide_surface_source),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_surface_source_rect_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_surface.source_rect.chips", "surface_source_facts", "classified_remote_window_surface.source_rect.chips", "surface_source_projection",
+    ("classify_remote_window_surface.source_rect.chips", classify_surface_source), ("decide_remote_window_surface.source_rect.chips", decide_surface_source),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_surface_pinch_disposition_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_surface.pinch_disposition.chips", "pinch_facts", "pinch_disposition", [
-        Chip::new("classify_remote_window_surface.pinch_disposition.chips", "pinch_facts", "classified_remote_window_surface.pinch_disposition.chips", Effect::Pure, classify_pinch_move),
-        Chip::new("decide_remote_window_surface.pinch_disposition.chips", "classified_remote_window_surface.pinch_disposition.chips", "pinch_disposition", Effect::Pure, decide_pinch_move),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_surface_pinch_disposition_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_surface.pinch_disposition.chips", "pinch_facts", "classified_remote_window_surface.pinch_disposition.chips", "pinch_disposition",
+    ("classify_remote_window_surface.pinch_disposition.chips", classify_pinch_move), ("decide_remote_window_surface.pinch_disposition.chips", decide_pinch_move),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_surface_classic_double_tap_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_surface.classic_double_tap.chips", "double_tap_facts", "double_tap_action", [
-        Chip::new("classify_remote_window_surface.classic_double_tap.chips", "double_tap_facts", "classified_remote_window_surface.classic_double_tap.chips", Effect::Pure, classify_double_tap),
-        Chip::new("decide_remote_window_surface.classic_double_tap.chips", "classified_remote_window_surface.classic_double_tap.chips", "double_tap_action", Effect::Pure, decide_double_tap),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_surface_classic_double_tap_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_surface.classic_double_tap.chips", "double_tap_facts", "classified_remote_window_surface.classic_double_tap.chips", "double_tap_action",
+    ("classify_remote_window_surface.classic_double_tap.chips", classify_double_tap), ("decide_remote_window_surface.classic_double_tap.chips", decide_double_tap),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_surface_wheel_route_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_surface.wheel_route.chips", "wheel_facts", "wheel_route", [
-        Chip::new("classify_remote_window_surface.wheel_route.chips", "wheel_facts", "classified_remote_window_surface.wheel_route.chips", Effect::Pure, classify_surface_wheel),
-        Chip::new("decide_remote_window_surface.wheel_route.chips", "classified_remote_window_surface.wheel_route.chips", "wheel_route", Effect::Pure, decide_surface_wheel),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_surface_wheel_route_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_surface.wheel_route.chips", "wheel_facts", "classified_remote_window_surface.wheel_route.chips", "wheel_route",
+    ("classify_remote_window_surface.wheel_route.chips", classify_surface_wheel), ("decide_remote_window_surface.wheel_route.chips", decide_surface_wheel),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_surface_workspace_pinch_stage_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_surface.workspace_pinch_stage.chips", "workspace_pinch_facts", "workspace_pinch_stage_action", [
-        Chip::new("classify_remote_window_surface.workspace_pinch_stage.chips", "workspace_pinch_facts", "classified_remote_window_surface.workspace_pinch_stage.chips", Effect::Pure, classify_workspace_pinch),
-        Chip::new("decide_remote_window_surface.workspace_pinch_stage.chips", "classified_remote_window_surface.workspace_pinch_stage.chips", "workspace_pinch_stage_action", Effect::Pure, decide_workspace_pinch),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_surface_workspace_pinch_stage_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_surface.workspace_pinch_stage.chips", "workspace_pinch_facts", "classified_remote_window_surface.workspace_pinch_stage.chips", "workspace_pinch_stage_action",
+    ("classify_remote_window_surface.workspace_pinch_stage.chips", classify_workspace_pinch), ("decide_remote_window_surface.workspace_pinch_stage.chips", decide_workspace_pinch),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_surface_pinch_fullscreen_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_surface.pinch_fullscreen_mode.chips", "pinch_fullscreen_facts", "pinch_fullscreen_action", [
-        Chip::new("classify_remote_window_surface.pinch_fullscreen_mode.chips", "pinch_fullscreen_facts", "classified_remote_window_surface.pinch_fullscreen_mode.chips", Effect::Pure, classify_pinch_fullscreen),
-        Chip::new("decide_remote_window_surface.pinch_fullscreen_mode.chips", "classified_remote_window_surface.pinch_fullscreen_mode.chips", "pinch_fullscreen_action", Effect::Pure, decide_pinch_fullscreen),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_surface_pinch_fullscreen_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_surface.pinch_fullscreen_mode.chips", "pinch_fullscreen_facts", "classified_remote_window_surface.pinch_fullscreen_mode.chips", "pinch_fullscreen_action",
+    ("classify_remote_window_surface.pinch_fullscreen_mode.chips", classify_pinch_fullscreen), ("decide_remote_window_surface.pinch_fullscreen_mode.chips", decide_pinch_fullscreen),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_surface_long_press_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_surface.long_press_action.chips", "surface_long_press_facts", "surface_long_press_action", [
-        Chip::new("classify_remote_window_surface.long_press_action.chips", "surface_long_press_facts", "classified_remote_window_surface.long_press_action.chips", Effect::Pure, classify_long_press),
-        Chip::new("decide_remote_window_surface.long_press_action.chips", "classified_remote_window_surface.long_press_action.chips", "surface_long_press_action", Effect::Pure, decide_long_press),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_surface_long_press_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_surface.long_press_action.chips", "surface_long_press_facts", "classified_remote_window_surface.long_press_action.chips", "surface_long_press_action",
+    ("classify_remote_window_surface.long_press_action.chips", classify_long_press), ("decide_remote_window_surface.long_press_action.chips", decide_long_press),
 );
 
-zterm_chips_typed!(
-    pub android_terminal_remote_window_docks_composer_ime_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_docks.composer_ime.chips", "composer_ime_facts", "composer_ime_action", [
-        Chip::new("classify_remote_window_docks.composer_ime.chips", "composer_ime_facts", "classified_remote_window_docks.composer_ime.chips", Effect::Pure, classify_composer_ime),
-        Chip::new("decide_remote_window_docks.composer_ime.chips", "classified_remote_window_docks.composer_ime.chips", "composer_ime_action", Effect::Pure, decide_composer_ime),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_docks_composer_ime_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_docks.composer_ime.chips", "composer_ime_facts", "classified_remote_window_docks.composer_ime.chips", "composer_ime_action",
+    ("classify_remote_window_docks.composer_ime.chips", classify_composer_ime), ("decide_remote_window_docks.composer_ime.chips", decide_composer_ime),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_docks_draft_ack_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_docks.draft_ack.chips", "draft_ack_facts", "draft_ack_settlement", [
-        Chip::new("classify_remote_window_docks.draft_ack.chips", "draft_ack_facts", "classified_remote_window_docks.draft_ack.chips", Effect::Pure, classify_draft_ack),
-        Chip::new("decide_remote_window_docks.draft_ack.chips", "classified_remote_window_docks.draft_ack.chips", "draft_ack_settlement", Effect::Pure, decide_draft_ack),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_docks_draft_ack_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_docks.draft_ack.chips", "draft_ack_facts", "classified_remote_window_docks.draft_ack.chips", "draft_ack_settlement",
+    ("classify_remote_window_docks.draft_ack.chips", classify_draft_ack), ("decide_remote_window_docks.draft_ack.chips", decide_draft_ack),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_docks_occlusion_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_docks.occlusion.chips", "dock_occlusion_facts", "dock_occlusion_plan", [
-        Chip::new("classify_remote_window_docks.occlusion.chips", "dock_occlusion_facts", "classified_remote_window_docks.occlusion.chips", Effect::Pure, classify_dock_occlusion),
-        Chip::new("decide_remote_window_docks.occlusion.chips", "classified_remote_window_docks.occlusion.chips", "dock_occlusion_plan", Effect::Pure, decide_dock_occlusion),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_docks_occlusion_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_docks.occlusion.chips", "dock_occlusion_facts", "classified_remote_window_docks.occlusion.chips", "dock_occlusion_plan",
+    ("classify_remote_window_docks.occlusion.chips", classify_dock_occlusion), ("decide_remote_window_docks.occlusion.chips", decide_dock_occlusion),
 );
-zterm_chips_typed!(
-    pub android_terminal_remote_window_docks_pc_key_dispatch_chips,
-    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
-    StaticChain::bind_chips("remote_window_docks.pc_key_dispatch.chips", "pc_key_facts", "pc_key_plan", [
-        Chip::new("classify_remote_window_docks.pc_key_dispatch.chips", "pc_key_facts", "classified_remote_window_docks.pc_key_dispatch.chips", Effect::Pure, classify_pc_key),
-        Chip::new("decide_remote_window_docks.pc_key_dispatch.chips", "classified_remote_window_docks.pc_key_dispatch.chips", "pc_key_plan", Effect::Pure, decide_pc_key),
-    ])
+zterm_chips_linear!(
+    pub android_terminal_remote_window_docks_pc_key_dispatch_chips, CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
+    "remote_window_docks.pc_key_dispatch.chips", "pc_key_facts", "classified_remote_window_docks.pc_key_dispatch.chips", "pc_key_plan",
+    ("classify_remote_window_docks.pc_key_dispatch.chips", classify_pc_key), ("decide_remote_window_docks.pc_key_dispatch.chips", decide_pc_key),
 );
 
 #[cfg(test)]

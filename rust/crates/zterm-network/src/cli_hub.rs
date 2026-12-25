@@ -3,6 +3,7 @@
 //!
 //! Command dispatch and backend admission tables are interpreted by the shared
 //! table matcher; remaining parsing/classification stays in zero-IO circuits.
+//! Typed circuits expand to `#[compile_chips(typed)]` + `StaticChain::bind_chips` via `zterm_chip_wrapper` macros.
 
 use appsdk_chip_compiler::compile_chips;
 use crate::endpoint_host::{is_tailscale_cgnat_ipv4, parse_rfc1918_ipv4};
@@ -10,6 +11,7 @@ use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
+use zterm_chip_wrapper::zterm_chips_linear;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CliHubColdPolicy;
@@ -151,34 +153,11 @@ fn decide_ttl_parse(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_hub_ttl_parse_chips() -> impl CompositeChip<
-    CliHubColdPolicy,
-    CliHubTtlParseRequest,
-    CliHubTtlParseOutput,
-> {
-    StaticChain::bind_chips(
-        "cli_hub.ttl_parse",
-        "cli_hub_ttl_parse_facts",
-        "cli_hub_ttl_parse_plan",
-        [
-            Chip::new(
-                "classify_cli_hub_ttl_token",
-                "cli_hub_ttl_parse_facts",
-                "classified_cli_hub_ttl_facts",
-                Effect::Pure,
-                classify_ttl_parse,
-            ),
-            Chip::new(
-                "l0.table_decide",
-                "classified_cli_hub_ttl_facts",
-                "cli_hub_ttl_parse_plan",
-                Effect::Pure,
-                decide_ttl_parse,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub cli_hub_ttl_parse_chips, CompositeChip< CliHubColdPolicy, CliHubTtlParseRequest, CliHubTtlParseOutput, >,
+    "cli_hub.ttl_parse", "cli_hub_ttl_parse_facts", "classified_cli_hub_ttl_facts", "cli_hub_ttl_parse_plan",
+    ("classify_cli_hub_ttl_token", classify_ttl_parse), ("l0.table_decide", decide_ttl_parse),
+);
 
 // ---------------------------------------------------------------------------
 // 4. CLI Hub option and direct path classification
@@ -280,34 +259,11 @@ fn decide_option_value(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_hub_option_classify_chips() -> impl CompositeChip<
-    CliHubColdPolicy,
-    CliHubOptionClassifyRequest,
-    CliHubOptionClassifyOutput,
-> {
-    StaticChain::bind_chips(
-        "cli_hub.option_classify",
-        "cli_hub_option_classify_facts",
-        "cli_hub_option_classify_plan",
-        [
-            Chip::new(
-                "normalize_cli_hub_option_value",
-                "cli_hub_option_classify_facts",
-                "normalized_cli_hub_option_value",
-                Effect::Pure,
-                classify_option_value,
-            ),
-            Chip::new(
-                "l0.table_decide",
-                "normalized_cli_hub_option_value",
-                "cli_hub_option_classify_plan",
-                Effect::Pure,
-                decide_option_value,
-            ),
-        ],
-    )
-}
+zterm_chips_linear!(
+    pub cli_hub_option_classify_chips, CompositeChip< CliHubColdPolicy, CliHubOptionClassifyRequest, CliHubOptionClassifyOutput, >,
+    "cli_hub.option_classify", "cli_hub_option_classify_facts", "normalized_cli_hub_option_value", "cli_hub_option_classify_plan",
+    ("normalize_cli_hub_option_value", classify_option_value), ("l0.table_decide", decide_option_value),
+);
 
 #[cfg(test)]
 mod tests {

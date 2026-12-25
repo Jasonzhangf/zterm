@@ -6,8 +6,8 @@
 //! All cold policy rows and transition specs are supplied as data; this module
 //! only performs deterministic arithmetic, table lookup and state reduction.
 
+use zterm_chip_wrapper::zterm_chips_linear;
 use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -668,13 +668,10 @@ fn chip_transition_peer_lifecycle(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub receiver_peer_lifecycle_chips, CompositeChip< ReceiverEngineColdPolicy, ReceiverPeerLifecycleRequest, ReceiverPeerLifecycleOutput, >,
-    chain "receiver_engine.peer_lifecycle", "receiver_peer_states", "receiver_peer_plan",
-    stages [
-        ("receiver_engine.classify_peer_health", "receiver_peer_states", "receiver_peer_facts", chip_classify_peer_health),
-        ("receiver_engine.transition_peer_lifecycle", "receiver_peer_facts", "receiver_peer_plan", chip_transition_peer_lifecycle),
-    ],
+    "receiver_engine.peer_lifecycle", "receiver_peer_states", "receiver_peer_facts", "receiver_peer_plan",
+    ("receiver_engine.classify_peer_health", chip_classify_peer_health), ("receiver_engine.transition_peer_lifecycle", chip_transition_peer_lifecycle),
 );
 
 #[cfg(test)]

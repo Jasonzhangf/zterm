@@ -8,8 +8,7 @@
 //! `network_wasm`.
 
 include!("generated/file_transfer_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -181,13 +180,10 @@ fn chip_decide_enabled_ops(
     Ok(FileTransferEnabledOpsOutcome { operations })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub file_transfer_enabled_ops_chips, CompositeChip< FileTransferColdPolicy, FileTransferEnabledOpsRequest, FileTransferEnabledOpsOutcome, >,
-    chain "transfer.fsm_enabled_ops", "file_transfer_enabled_ops_request", "file_transfer_enabled_ops_outcome",
-    stages [
-        ("prepare_file_transfer_enabled_ops", "file_transfer_enabled_ops_request", "file_transfer_enabled_ops_facts", chip_prepare_enabled_ops),
-        ("decide_file_transfer_enabled_ops", "file_transfer_enabled_ops_facts", "file_transfer_enabled_ops_outcome", chip_decide_enabled_ops),
-    ],
+    "transfer.fsm_enabled_ops", "file_transfer_enabled_ops_request", "file_transfer_enabled_ops_facts", "file_transfer_enabled_ops_outcome",
+    ("prepare_file_transfer_enabled_ops", chip_prepare_enabled_ops), ("decide_file_transfer_enabled_ops", chip_decide_enabled_ops),
 );
 
 fn find_transition<'a>(
@@ -271,13 +267,10 @@ fn chip_decide_transition(
     }))
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub file_transfer_transition_chips, CompositeChip< FileTransferColdPolicy, FileTransferTransitionRequest, FileTransferTransitionOutcome, >,
-    chain "transfer.fsm_transition", "file_transfer_transition_request", "file_transfer_transition_outcome",
-    stages [
-        ("prepare_file_transfer_transition", "file_transfer_transition_request", "file_transfer_transition_facts", chip_prepare_transition),
-        ("decide_file_transfer_transition", "file_transfer_transition_facts", "file_transfer_transition_outcome", chip_decide_transition),
-    ],
+    "transfer.fsm_transition", "file_transfer_transition_request", "file_transfer_transition_facts", "file_transfer_transition_outcome",
+    ("prepare_file_transfer_transition", chip_prepare_transition), ("decide_file_transfer_transition", chip_decide_transition),
 );
 
 #[cfg(test)]
