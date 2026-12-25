@@ -103,6 +103,17 @@ macro_rules! terminal_decide_projection {
         }
     };
 }
+macro_rules! terminal_decide_rules_projection {
+    ($name:ident, [$($key:literal),* $(,)?], [$($row_key:literal),* $(,)?], [$($input_key:literal),* $(,)?]) => {
+        fn $name(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
+            let row = pick_rules_fields(&f, &[$($key),*])?;
+            let mut out = serde_json::Map::new();
+            $(out.insert($row_key.to_string(), row[$row_key].clone());)*
+            $(out.insert($input_key.to_string(), f[$input_key].clone());)*
+            Ok(Value::Object(out))
+        }
+    };
+}
 fn js_round(v: f64) -> f64 { (v + 0.5).floor() }
 fn sel<T>(c: bool, a: T, b: T) -> T { c.then_some(a).unwrap_or(b) }
 fn sel_lazy<T>(c: bool, a: impl FnOnce() -> T, b: impl FnOnce() -> T) -> T { mux::mux2_lazy(c, (), |_| a(), |_| b()) }
@@ -1555,7 +1566,7 @@ classify_value!(
     },
 );
 
-terminal_decide_projection!(decide_surface_wheel, ["activeForWheel", "isCtrlPinchWheel", "shouldPanSplitSurface"], ["action"], ["splitPanDeltaY"]);
+terminal_decide_rules_projection!(decide_surface_wheel, ["activeForWheel", "isCtrlPinchWheel", "shouldPanSplitSurface"], ["action"], ["splitPanDeltaY"]);
 
 fn pinch_direction(ratio: f64) -> &'static str { sel(ratio > 1.0, "expand", sel(ratio < 1.0, "shrink", "neutral")) }
 fn pinch_crossed(dir: &str, ratio: f64) -> bool { (dir == "expand" && ratio >= 1.15) || (dir == "shrink" && ratio <= 0.85) }
