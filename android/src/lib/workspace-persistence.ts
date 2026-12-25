@@ -1,3 +1,4 @@
+import { WORKSPACE_HOST_RESOLUTION_ROWS } from './workspace-persistence.tables.generated';
 // @policy-table
 import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
@@ -223,13 +224,6 @@ function extractConnectionRefTokens(ref: string): {
   return { canonicalTokens, endpointTokens };
 }
 
-// @table:decisions object=SyncedWindowGroupSync module=workspace_persistence
-const WORKSPACE_HOST_RESOLUTION_ROWS = [
-  { tier: 'id', fact: 'id' },
-  { tier: 'canonical', fact: 'canonical' },
-  { tier: 'endpoint', fact: 'endpoint' },
-  { tier: 'none', fact: 'none' },
-] as const;
 
 /** Resolves a persisted workspace connectionRef to its live Host record across id, canonical IDs, and endpoint IPs. */
 export function resolveWorkspaceHostByConnectionRef(
@@ -643,3 +637,5 @@ try {
   }
 })();
 }
+
+export { WORKSPACE_HOST_RESOLUTION_ROWS };

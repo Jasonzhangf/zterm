@@ -7,6 +7,7 @@
 //! stay in the TS shell; status rollups, DNS target mode, topology kind and
 //! report upload route are decided by these circuits.
 
+include!("generated/network_diagnostics_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
@@ -540,14 +541,6 @@ pub struct PacketSizeProbeProfile {
 }
 
 // Declarative packet-size probe profiles shared across Relay, Daemon, and WebRTC.
-// @table:decisions id=zterm_network.packet_size_probe_profiles object=NetworkDiagnosticsPolicy module=zterm_network
-pub const PACKET_SIZE_PROBE_PROFILES: &[PacketSizeProbeProfile] = &[
-    PacketSizeProbeProfile {id:"small-4m", tier:PacketSizeProbeTier::Small, label:"小包 256B @ 4M", packet_bytes:256, target_kbps:4_000, duration_ms:1_200,},
-    PacketSizeProbeProfile {id:"medium-4m", tier:PacketSizeProbeTier::Medium, label:"中包 768B @ 4M", packet_bytes:768, target_kbps:4_000, duration_ms:1_200,},
-    PacketSizeProbeProfile {id:"large-4m", tier:PacketSizeProbeTier::Large, label:"大包 1150B @ 4M", packet_bytes:1_150, target_kbps:4_000, duration_ms:1_200,},
-    PacketSizeProbeProfile {id:"large-8m", tier:PacketSizeProbeTier::Large, label:"大包 1150B @ 8M", packet_bytes:1_150, target_kbps:8_000, duration_ms:1_200,},
-    PacketSizeProbeProfile {id:"mtu-edge-4m", tier:PacketSizeProbeTier::MtuEdge, label:"MTU 边缘 1380B @ 4M", packet_bytes:1_380, target_kbps:4_000, duration_ms:1_200,},
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -632,14 +625,6 @@ pub fn default_packet_size_matrix_verdict_rules() -> Vec<PacketSizeMatrixVerdict
     ]
 }
 
-// @table:decisions id=zterm_network.packet_size_matrix_verdict_rules object=NetworkDiagnosticsPolicy module=zterm_network
-pub const PACKET_SIZE_MATRIX_VERDICT_RULES: &[(&str, PacketSizeMatrixVerdictKind)] = &[
-    ("small_or_low_loss", PacketSizeMatrixVerdictKind::UnderlyingLinkLoss),
-    ("small_and_low_clean+large_or_mtu_drop", PacketSizeMatrixVerdictKind::MtuOrFragmentationDrop),
-    ("high_rate_only_drop", PacketSizeMatrixVerdictKind::RateCapOrBurstOvershoot),
-    ("jitter_or_gap_high", PacketSizeMatrixVerdictKind::RouteJitterInstability),
-    ("default", PacketSizeMatrixVerdictKind::Healthy),
-];
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -799,15 +784,6 @@ pub struct NatHolePunchDiagnosisRow {
     pub detail: String,
 }
 
-// @table:decisions id=zterm_network.nat_hole_punch_diagnosis_rules object=NetworkDiagnosticsPolicy module=zterm_network
-pub const NAT_HOLE_PUNCH_DIAGNOSIS_RULES: &[(&str, NatHolePunchDiagnosisKind)] = &[
-    ("direct_udp_succeeded", NatHolePunchDiagnosisKind::DirectReachable),
-    ("stun_fake_ip_detected", NatHolePunchDiagnosisKind::StunFakeIpPoisoned),
-    ("!stun_reachable", NatHolePunchDiagnosisKind::RelayRequired),
-    ("port_changes_by_dest", NatHolePunchDiagnosisKind::SymmetricRotatingPort),
-    ("unsolicited_inbound_dropped", NatHolePunchDiagnosisKind::DoubleNatOrRestrictedDrop),
-    ("default", NatHolePunchDiagnosisKind::FullConeOrPortPreserving),
-];
 
 pub fn default_nat_hole_punch_diagnosis_rules() -> Vec<NatHolePunchDiagnosisRow> {
     vec![
@@ -1012,12 +988,6 @@ pub struct MeasuredRoutePolicyConfig {
     pub unreachable_score: f64,
 }
 
-// @table:decisions id=zterm_network.measured_route_rank_rules object=NetworkDiagnosticsPolicy module=zterm_network
-pub const MEASURED_ROUTE_RANK_RULES: &[(&str, &str)] = &[
-    ("unreachable", "unreachable_score"),
-    ("stale_probe", "apply_stale_penalty"),
-    ("fresh_reachable", "goodput_minus_loss_rtt"),
-];
 
 pub fn default_measured_route_policy() -> MeasuredRoutePolicyConfig {
     MeasuredRoutePolicyConfig {

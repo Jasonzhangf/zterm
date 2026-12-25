@@ -1,3 +1,4 @@
+import { QUICKBAR_SHELL_SURFACE_TABLE, QUICKBAR_DRAFT_SYNC_TABLE, QUICKBAR_SPLIT_TOOL_TABLE, QUICKBAR_FILE_ATTACH_TABLE, QUICKBAR_ROW_LAYOUT_TABLE } from './terminal-quickbar-policy.tables.generated';
 // @policy-table
 import {
   evalNetworkWasm,
@@ -32,14 +33,6 @@ export interface QuickBarShellSurfaceRow {
   readonly showCollapsedReveal: boolean;
 }
 
-// @table:decisions module=terminal_quickbar_policy object=QuickBarShellSurfacePolicy
-export const QUICKBAR_SHELL_SURFACE_TABLE: readonly QuickBarShellSurfaceRow[] = Object.freeze([
-  { remoteWindowMode: true, isInlineMode: undefined, shellCollapsed: undefined, floatingMenuOpen: undefined, mode: 'remote-window-body', showInlineRows: false, showCollapsedReveal: false },
-  { remoteWindowMode: false, isInlineMode: true, shellCollapsed: false, floatingMenuOpen: false, mode: 'inline-expanded-rows', showInlineRows: true, showCollapsedReveal: false },
-  { remoteWindowMode: false, isInlineMode: true, shellCollapsed: true, floatingMenuOpen: false, mode: 'inline-collapsed-reveal', showInlineRows: false, showCollapsedReveal: true },
-  { remoteWindowMode: false, isInlineMode: true, shellCollapsed: undefined, floatingMenuOpen: true, mode: 'floating-or-overlay-suppressed', showInlineRows: false, showCollapsedReveal: false },
-  { remoteWindowMode: false, isInlineMode: false, shellCollapsed: undefined, floatingMenuOpen: undefined, mode: 'floating-or-overlay-suppressed', showInlineRows: false, showCollapsedReveal: false },
-]);
 
 export interface QuickBarShellSurfaceInput {
   readonly remoteWindowMode: boolean;
@@ -83,13 +76,6 @@ export interface QuickBarDraftSyncRow {
   readonly action: QuickBarDraftSyncAction;
 }
 
-// @table:decisions module=terminal_quickbar_policy object=QuickBarDraftSyncPolicy
-export const QUICKBAR_DRAFT_SYNC_TABLE: readonly QuickBarDraftSyncRow[] = Object.freeze([
-  { sessionChanged: true, preserveDirtyFocusedDraft: undefined, persistedEqualsCurrentRef: undefined, action: 'reset-for-session-switch' },
-  { sessionChanged: false, preserveDirtyFocusedDraft: true, persistedEqualsCurrentRef: undefined, action: 'preserve-focused-dirty-draft' },
-  { sessionChanged: false, preserveDirtyFocusedDraft: false, persistedEqualsCurrentRef: true, action: 'sync-persisted-and-clear-dirty' },
-  { sessionChanged: false, preserveDirtyFocusedDraft: false, persistedEqualsCurrentRef: false, action: 'sync-persisted-keep-dirty' },
-]);
 
 export interface QuickBarDraftSyncInput {
   readonly previousSessionId: string | null;
@@ -124,13 +110,6 @@ export interface QuickBarSplitToolRow {
   readonly mode: QuickBarSplitToolMode;
 }
 
-// @table:decisions module=terminal_quickbar_policy object=QuickBarSplitToolProjection
-export const QUICKBAR_SPLIT_TOOL_TABLE: readonly QuickBarSplitToolRow[] = Object.freeze([
-  { cornerDocked: true, splitAvailable: undefined, hasCountOptions: undefined, mode: 'hidden-corner-docked' },
-  { cornerDocked: false, splitAvailable: false, hasCountOptions: undefined, mode: 'hidden-split-unavailable' },
-  { cornerDocked: false, splitAvailable: true, hasCountOptions: true, mode: 'multi-count-pills' },
-  { cornerDocked: false, splitAvailable: true, hasCountOptions: false, mode: 'binary-split-toggle' },
-]);
 
 export interface QuickBarSplitToolInput {
   readonly cornerDocked: boolean;
@@ -170,13 +149,6 @@ export interface QuickBarFileAttachRow {
   readonly action: QuickBarFileAttachAction;
 }
 
-// @table:decisions module=terminal_quickbar_policy object=QuickBarFileAttachDisposition
-export const QUICKBAR_FILE_ATTACH_TABLE: readonly QuickBarFileAttachRow[] = Object.freeze([
-  { hasFile: false, hasTargetSession: undefined, isDownloadsReveal: undefined, action: 'ignore-empty-file' },
-  { hasFile: true, hasTargetSession: false, isDownloadsReveal: undefined, action: 'toast-missing-session' },
-  { hasFile: true, hasTargetSession: true, isDownloadsReveal: true, action: 'dispatch-downloads-reveal' },
-  { hasFile: true, hasTargetSession: true, isDownloadsReveal: false, action: 'dispatch-standard-attach' },
-]);
 
 export interface QuickBarFileAttachInput {
   readonly hasFile: boolean;
@@ -212,13 +184,6 @@ export interface QuickBarRowLayoutRow {
   readonly hideTopKeyboard: boolean;
 }
 
-// @table:decisions module=terminal_quickbar_policy object=QuickBarRowLayoutPolicy
-export const QUICKBAR_ROW_LAYOUT_TABLE: readonly QuickBarRowLayoutRow[] = Object.freeze([
-  { landscape: true, cornerDocked: true, mode: 'landscape-merged-docked', useMergedTopScroll: true, showBothTopEditors: true, embedToolsInSecondRow: true, compactToolRow: true, hideTopKeyboard: true },
-  { landscape: true, cornerDocked: false, mode: 'landscape-merged-standard', useMergedTopScroll: true, showBothTopEditors: true, embedToolsInSecondRow: true, compactToolRow: true, hideTopKeyboard: false },
-  { landscape: false, cornerDocked: true, mode: 'portrait-split-docked', useMergedTopScroll: false, showBothTopEditors: false, embedToolsInSecondRow: false, compactToolRow: false, hideTopKeyboard: true },
-  { landscape: false, cornerDocked: false, mode: 'portrait-split-standard', useMergedTopScroll: false, showBothTopEditors: false, embedToolsInSecondRow: false, compactToolRow: false, hideTopKeyboard: false },
-]);
 
 export interface QuickBarRowLayoutInput {
   readonly landscape: boolean;
@@ -248,3 +213,5 @@ export const decideQuickbarRowLayoutPlan = (
 interface WasmTerminalChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
 }
+
+export { QUICKBAR_SHELL_SURFACE_TABLE, QUICKBAR_DRAFT_SYNC_TABLE, QUICKBAR_SPLIT_TOOL_TABLE, QUICKBAR_FILE_ATTACH_TABLE, QUICKBAR_ROW_LAYOUT_TABLE };

@@ -1,3 +1,4 @@
+import { MAC_DISPLAY_TARGET_MATCH_TABLE } from './mac-virtual-display-policy.tables.generated';
 // @policy-table
 import {
   isDesktopDisplayTarget,
@@ -80,15 +81,6 @@ export interface MacDisplayTargetMatchRule {
   readonly disposition: MacDisplayTargetMatchDisposition;
 }
 
-// @table:decisions module=mac_virtual_display_policy object=MacDisplayTargetMatchDisposition
-export const MAC_DISPLAY_TARGET_MATCH_TABLE: readonly MacDisplayTargetMatchRule[] = Object.freeze([
-  { prefersVirtual: true, hasExactVirtual: true, hasVirtualTemplate: undefined, hasParsedVirtualDims: undefined, hasExactPhysical: undefined, disposition: 'virtual-exact' },
-  { prefersVirtual: true, hasExactVirtual: false, hasVirtualTemplate: true, hasParsedVirtualDims: true, hasExactPhysical: undefined, disposition: 'virtual-synthesize-sized' },
-  { prefersVirtual: true, hasExactVirtual: false, hasVirtualTemplate: true, hasParsedVirtualDims: false, hasExactPhysical: undefined, disposition: 'virtual-template' },
-  { prefersVirtual: true, hasExactVirtual: false, hasVirtualTemplate: false, hasParsedVirtualDims: undefined, hasExactPhysical: undefined, disposition: 'virtual-missing' },
-  { prefersVirtual: false, hasExactVirtual: undefined, hasVirtualTemplate: undefined, hasParsedVirtualDims: undefined, hasExactPhysical: true, disposition: 'physical-exact' },
-  { prefersVirtual: false, hasExactVirtual: undefined, hasVirtualTemplate: undefined, hasParsedVirtualDims: undefined, hasExactPhysical: false, disposition: 'physical-first' },
-]);
 
 function matchDisplayRuleField(
   expected: boolean | undefined,
@@ -142,3 +134,5 @@ export function resolvePreferredDisplayTarget(input: {
               ?? targets.find((t) => isDesktopDisplayTarget(t))
               ?? null);
 }
+
+export { MAC_DISPLAY_TARGET_MATCH_TABLE };

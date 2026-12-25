@@ -1,3 +1,4 @@
+import { MAC_QUICKBAR_BUTTON_ACTION_TABLE, MAC_QUICKBAR_DRAG_TABLE } from './mac-quickbar-chips.tables.generated';
 // @policy-table
 import { REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS, REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS } from '@zterm/shared';
 
@@ -69,13 +70,6 @@ export interface MacQuickBarButtonActionRow {
   readonly action: MacQuickBarClickAction;
 }
 
-// @table:decisions module=mac_quickbar_chips object=MacQuickBarButtonActionPolicy
-export const MAC_QUICKBAR_BUTTON_ACTION_TABLE: readonly MacQuickBarButtonActionRow[] = Object.freeze([
-  { keysEnabled: false, longPressTriggered: undefined, isRepeating: undefined, action: 'ignore-disabled' },
-  { keysEnabled: true, longPressTriggered: true, isRepeating: undefined, action: 'consume-long-press' },
-  { keysEnabled: true, longPressTriggered: false, isRepeating: true, action: 'stop-repeat' },
-  { keysEnabled: true, longPressTriggered: false, isRepeating: false, action: 'fire-shortcut' },
-]);
 
 export interface MacQuickBarButtonActionInput {
   readonly keysEnabled: boolean;
@@ -108,15 +102,6 @@ export interface MacQuickBarDragRow {
   readonly outcome: MacQuickBarDragOutcome;
 }
 
-// @table:decisions module=mac_quickbar_chips object=MacQuickBarDragCommitPolicy
-export const MAC_QUICKBAR_DRAG_TABLE: readonly MacQuickBarDragRow[] = Object.freeze([
-  { phase: 'move', pointerMatches: false, movedAfterEval: undefined, outcome: 'ignore' },
-  { phase: 'move', pointerMatches: true, movedAfterEval: false, outcome: 'noop' },
-  { phase: 'move', pointerMatches: true, movedAfterEval: true, outcome: 'update-offset' },
-  { phase: 'up', pointerMatches: false, movedAfterEval: undefined, outcome: 'ignore' },
-  { phase: 'up', pointerMatches: true, movedAfterEval: false, outcome: 'noop' },
-  { phase: 'up', pointerMatches: true, movedAfterEval: true, outcome: 'commit-offset-and-suppress-click' },
-]);
 
 export interface MacQuickBarDragColdPolicy {
   readonly rules: readonly MacQuickBarDragRow[];
@@ -183,3 +168,5 @@ export function formatShortcutDraftLabel(draft: {
 export function resolveQuickBarMicBadge(micPending: boolean, micActive: boolean): string | null {
   return micPending ? '…' : micActive ? '开' : null;
 }
+
+export { MAC_QUICKBAR_BUTTON_ACTION_TABLE, MAC_QUICKBAR_DRAG_TABLE };

@@ -1,3 +1,4 @@
+import { TERMINAL_PANE_ATTACH_ADMISSION_TABLE, TERMINAL_TAB_SWIPE_POLICY_TABLE, TERMINAL_WORKSPACE_PANE_CLOSE_TABLE, TERMINAL_WORKSPACE_RESTORE_TABLE, TERMINAL_SESSION_GROUP_SLOT_TABLE } from './terminal-page-policy.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
@@ -22,14 +23,6 @@ export interface TerminalPaneAttachAdmissionRow {
   readonly disposition: TerminalPaneAttachDisposition;
 }
 
-// @table:decisions module=terminal_page_policy object=TerminalPaneAttachAdmission
-export const TERMINAL_PANE_ATTACH_ADMISSION_TABLE: readonly TerminalPaneAttachAdmissionRow[] = Object.freeze([
-  { alreadyApplied: true, validPayload: undefined, paneExists: undefined, allSessionsPresent: undefined, disposition: 'skip-applied' },
-  { alreadyApplied: false, validPayload: false, paneExists: undefined, allSessionsPresent: undefined, disposition: 'reject-invalid' },
-  { alreadyApplied: false, validPayload: true, paneExists: false, allSessionsPresent: undefined, disposition: 'reject-missing-pane' },
-  { alreadyApplied: false, validPayload: true, paneExists: true, allSessionsPresent: false, disposition: 'wait-sessions' },
-  { alreadyApplied: false, validPayload: true, paneExists: true, allSessionsPresent: true, disposition: 'attach' },
-]);
 
 export interface TerminalPaneAttachChipInput {
   readonly intent: { readonly sessionIds: readonly string[]; readonly paneId: string; readonly nonce: number };
@@ -64,12 +57,6 @@ export interface TerminalTabSwipePolicyRow {
   readonly action: TerminalTabSwipeAction;
 }
 
-// @table:decisions module=terminal_page_policy object=TerminalTabSwipePolicy
-export const TERMINAL_TAB_SWIPE_POLICY_TABLE: readonly TerminalTabSwipePolicyRow[] = Object.freeze([
-  { openDrawerOnPrevious: true, hasTargetSession: undefined, action: 'open-drawer' },
-  { openDrawerOnPrevious: false, hasTargetSession: true, action: 'switch-pane-tab' },
-  { openDrawerOnPrevious: false, hasTargetSession: false, action: 'noop' },
-]);
 
 export interface TerminalTabSwipeChipInput {
   readonly sessionId: string;
@@ -104,12 +91,6 @@ export interface TerminalWorkspacePaneCloseRow {
   readonly strategy: TerminalWorkspacePaneCloseStrategy;
 }
 
-// @table:decisions module=terminal_page_policy object=TerminalWorkspacePaneClose
-export const TERMINAL_WORKSPACE_PANE_CLOSE_TABLE: readonly TerminalWorkspacePaneCloseRow[] = Object.freeze([
-  { isQuadLayout: true, singlePaneRemaining: undefined, strategy: 'quad-close' },
-  { isQuadLayout: false, singlePaneRemaining: true, strategy: 'clear-single-pane' },
-  { isQuadLayout: false, singlePaneRemaining: false, strategy: 'prune-and-focus-retained' },
-]);
 
 export interface TerminalWorkspacePaneCloseInput {
   readonly workspace: AndroidWorkspaceState;
@@ -147,14 +128,6 @@ export interface TerminalWorkspaceRestoreRow {
   readonly commitSnapshot: boolean;
 }
 
-// @table:decisions module=terminal_page_policy object=TerminalWorkspaceRestorePolicy
-export const TERMINAL_WORKSPACE_RESTORE_TABLE: readonly TerminalWorkspaceRestoreRow[] = Object.freeze([
-  { eligibleWorkspace: false, alreadyRestored: undefined, waitingInteractive: undefined, needsActiveSwitch: undefined, action: 'skip-inactive', commitSnapshot: false },
-  { eligibleWorkspace: true, alreadyRestored: true, waitingInteractive: undefined, needsActiveSwitch: undefined, action: 'skip-already-restored', commitSnapshot: false },
-  { eligibleWorkspace: true, alreadyRestored: false, waitingInteractive: true, needsActiveSwitch: undefined, action: 'wait-interactive-session', commitSnapshot: false },
-  { eligibleWorkspace: true, alreadyRestored: false, waitingInteractive: false, needsActiveSwitch: true, action: 'commit-and-switch', commitSnapshot: true },
-  { eligibleWorkspace: true, alreadyRestored: false, waitingInteractive: false, needsActiveSwitch: false, action: 'commit-only', commitSnapshot: true },
-]);
 
 export interface TerminalWorkspaceRestoreInput {
   readonly workspaceId?: string | null;
@@ -183,13 +156,6 @@ export interface TerminalSessionGroupSlotRow {
   readonly slot: 'top' | 'center' | 'bottom' | null;
 }
 
-// @table:decisions module=terminal_page_policy object=TerminalSessionGroupSlotLookup
-export const TERMINAL_SESSION_GROUP_SLOT_TABLE: readonly TerminalSessionGroupSlotRow[] = Object.freeze([
-  { matchKey: 'top', slot: 'top' },
-  { matchKey: 'center', slot: 'center' },
-  { matchKey: 'bottom', slot: 'bottom' },
-  { matchKey: 'none', slot: null },
-]);
 
 export function resolveTerminalSessionGroupSlot(
   slots: { readonly top: string | null; readonly center: string | null; readonly bottom: string | null },
@@ -198,3 +164,4 @@ export function resolveTerminalSessionGroupSlot(
   const matchKey = slots.top === sessionId ? 'top' : slots.center === sessionId ? 'center' : slots.bottom === sessionId ? 'bottom' : 'none';
   return decideWorkspaceExact(TERMINAL_SESSION_GROUP_SLOT_TABLE, { matchKey }).slot;
 }
+export { TERMINAL_PANE_ATTACH_ADMISSION_TABLE, TERMINAL_TAB_SWIPE_POLICY_TABLE, TERMINAL_WORKSPACE_PANE_CLOSE_TABLE, TERMINAL_WORKSPACE_RESTORE_TABLE, TERMINAL_SESSION_GROUP_SLOT_TABLE };

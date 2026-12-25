@@ -9,6 +9,7 @@
 //! clipboard filtering and idempotent sync classification evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+include!("generated/hub_policy_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
@@ -31,20 +32,6 @@ pub struct FileHubBestRouteRule {
     pub uses_t2s_hub: bool,
 }
 
-// @table:decisions object=FileHubBestRoutePolicy module=zterm_network
-pub const FILE_HUB_BEST_ROUTE_RULES: &[FileHubBestRouteRule] = &[
-    FileHubBestRouteRule { preference: Some("hub"), target_scope: None, t2s_available: Some(true), direct_path: None, route: "t2s-shared-hub", label: "共享存储中转 (Hub share)", uses_t2s_hub: true },
-    FileHubBestRouteRule { preference: Some("t2s"), target_scope: None, t2s_available: Some(true), direct_path: None, route: "t2s-shared-hub", label: "共享存储中转 (Hub share)", uses_t2s_hub: true },
-    FileHubBestRouteRule { preference: Some("direct"), target_scope: None, t2s_available: None, direct_path: Some("lan"), route: "direct-lan-p2p", label: "LAN 直传", uses_t2s_hub: false },
-    FileHubBestRouteRule { preference: Some("direct"), target_scope: None, t2s_available: None, direct_path: Some("tailscale"), route: "direct-tailscale-p2p", label: "Tailscale 直传", uses_t2s_hub: false },
-    FileHubBestRouteRule { preference: Some("direct"), target_scope: None, t2s_available: None, direct_path: None, route: "direct-relay-fallback", label: "Relay 兜底", uses_t2s_hub: false },
-    FileHubBestRouteRule { preference: Some("auto"), target_scope: Some("single-online"), t2s_available: None, direct_path: Some("lan"), route: "direct-lan-p2p", label: "LAN 直传", uses_t2s_hub: false },
-    FileHubBestRouteRule { preference: Some("auto"), target_scope: Some("multi-or-offline"), t2s_available: Some(true), direct_path: None, route: "t2s-shared-hub", label: "共享存储中转 (Hub share)", uses_t2s_hub: true },
-    FileHubBestRouteRule { preference: Some("auto"), target_scope: Some("single-online"), t2s_available: None, direct_path: Some("tailscale"), route: "direct-tailscale-p2p", label: "Tailscale 直传", uses_t2s_hub: false },
-    FileHubBestRouteRule { preference: Some("auto"), target_scope: None, t2s_available: Some(true), direct_path: None, route: "t2s-shared-hub", label: "共享存储中转 (Hub share)", uses_t2s_hub: true },
-    FileHubBestRouteRule { preference: None, target_scope: None, t2s_available: Some(false), direct_path: Some("tailscale"), route: "direct-tailscale-p2p", label: "Tailscale 直传", uses_t2s_hub: false },
-    FileHubBestRouteRule { preference: None, target_scope: None, t2s_available: None, direct_path: None, route: "direct-relay-fallback", label: "Relay 兜底", uses_t2s_hub: false },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileHubStorageSelectionRule {
@@ -55,14 +42,6 @@ pub struct FileHubStorageSelectionRule {
     pub selection: &'static str,
 }
 
-// @table:decisions object=FileHubStorageSelectionPolicy module=zterm_network
-pub const FILE_HUB_STORAGE_SELECTION_RULES: &[FileHubStorageSelectionRule] = &[
-    FileHubStorageSelectionRule { has_explicit_mount_override: Some(true), has_account_default_device: None, has_registered_storage_device: None, has_local_mount_hint: None, selection: "explicit-mount-override" },
-    FileHubStorageSelectionRule { has_explicit_mount_override: Some(false), has_account_default_device: Some(true), has_registered_storage_device: None, has_local_mount_hint: None, selection: "configured-storage-device" },
-    FileHubStorageSelectionRule { has_explicit_mount_override: Some(false), has_account_default_device: Some(false), has_registered_storage_device: Some(true), has_local_mount_hint: None, selection: "first-registered-storage-device" },
-    FileHubStorageSelectionRule { has_explicit_mount_override: Some(false), has_account_default_device: Some(false), has_registered_storage_device: Some(false), has_local_mount_hint: Some(true), selection: "local-mount-hint" },
-    FileHubStorageSelectionRule { has_explicit_mount_override: None, has_account_default_device: None, has_registered_storage_device: None, has_local_mount_hint: None, selection: "unconfigured" },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClipboardFilterRule {
@@ -71,14 +50,6 @@ pub struct ClipboardFilterRule {
     pub include: bool,
 }
 
-// @table:decisions object=ClipboardHubFilterPolicy module=zterm_network
-pub const CLIPBOARD_FILTER_RULES: &[ClipboardFilterRule] = &[
-    ClipboardFilterRule { filter_mode: "mixed-chronological", entry_kind: None, include: true },
-    ClipboardFilterRule { filter_mode: "text-only", entry_kind: Some("text"), include: true },
-    ClipboardFilterRule { filter_mode: "text-only", entry_kind: Some("image"), include: false },
-    ClipboardFilterRule { filter_mode: "images-only", entry_kind: Some("image"), include: true },
-    ClipboardFilterRule { filter_mode: "images-only", entry_kind: Some("text"), include: false },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClipboardIdempotentSyncRule {
@@ -88,13 +59,6 @@ pub struct ClipboardIdempotentSyncRule {
     pub action: &'static str,
 }
 
-// @table:decisions object=ClipboardIdempotentSyncPolicy module=zterm_network
-pub const CLIPBOARD_IDEMPOTENT_SYNC_RULES: &[ClipboardIdempotentSyncRule] = &[
-    ClipboardIdempotentSyncRule { has_content: false, matches_hub_echo: None, matches_last_synced: None, action: "ignore-empty" },
-    ClipboardIdempotentSyncRule { has_content: true, matches_hub_echo: Some(true), matches_last_synced: None, action: "ignore-hub-echo" },
-    ClipboardIdempotentSyncRule { has_content: true, matches_hub_echo: Some(false), matches_last_synced: Some(true), action: "ignore-duplicate" },
-    ClipboardIdempotentSyncRule { has_content: true, matches_hub_echo: Some(false), matches_last_synced: Some(false), action: "publish-to-hub" },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct HubPolicyColdPolicy {

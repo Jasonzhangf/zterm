@@ -4,6 +4,7 @@
 //! and SDP rewriting (`net.ice.schedule`). Reads configurable delays/priorities from
 //! `active_network_policy().profile.ice`.
 
+include!("generated/ice_policy_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::{active_network_policy, IcePolicyConfig};
@@ -92,13 +93,6 @@ pub enum IceAddrClass {
     TailscaleCgnat,
     Other,
 }// lower-cased SDP `typ` token -> typ class (unlisted tokens are `Other`)
-// @table:decisions id=zterm_network.ice_typ_class_rules object=NetworkIcePolicy module=zterm_network
-pub const ICE_TYP_CLASS_RULES: &[(&'static str, IceTypClass)] = &[
-    ("relay", IceTypClass::Relay),
-    ("srflx", IceTypClass::Reflexive),
-    ("prflx", IceTypClass::Reflexive),
-    ("host", IceTypClass::Host),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct IceCandidateKindRule {
@@ -108,16 +102,6 @@ pub struct IceCandidateKindRule {
 }
 
 // (typ_class, addr_class) -> candidate kind
-// @table:decisions id=zterm_network.ice_candidate_kind_rules object=NetworkIcePolicy module=zterm_network
-pub const ICE_CANDIDATE_KIND_RULES: &[IceCandidateKindRule] = &[
-    IceCandidateKindRule {typ:IceTypClass::Relay, addr:None, kind:IceCandidateKind::Relay,},
-    IceCandidateKindRule {typ:IceTypClass::Reflexive, addr:None, kind:IceCandidateKind::PublicPeerReflexive,},
-    IceCandidateKindRule {typ:IceTypClass::Host, addr:Some(IceAddrClass::SameSubnetLan), kind:IceCandidateKind::SameSubnetLanHost,},
-    IceCandidateKindRule {typ:IceTypClass::Host, addr:Some(IceAddrClass::OtherLan), kind:IceCandidateKind::OtherLanHost,},
-    IceCandidateKindRule {typ:IceTypClass::Host, addr:Some(IceAddrClass::TailscaleCgnat), kind:IceCandidateKind::TailscaleHost,},
-    IceCandidateKindRule {typ:IceTypClass::Host, addr:Some(IceAddrClass::Other), kind:IceCandidateKind::Other,},
-    IceCandidateKindRule {typ:IceTypClass::Other, addr:None, kind:IceCandidateKind::Other,},
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IceScheduleSlot {
@@ -140,17 +124,6 @@ pub struct IceCandidateScheduleRule {
 }
 
 // (kind, relay_only, has_local_lan) -> schedule slot resolved against locked IcePolicyConfig
-// @table:decisions id=zterm_network.ice_candidate_schedule_rules object=NetworkIcePolicy module=zterm_network
-pub const ICE_CANDIDATE_SCHEDULE_RULES: &[IceCandidateScheduleRule] = &[
-    IceCandidateScheduleRule {kind:IceCandidateKind::SameSubnetLanHost, relay_only:None, has_local_lan:None, slot:IceScheduleSlot::SameSubnetLan,},
-    IceCandidateScheduleRule {kind:IceCandidateKind::OtherLanHost, relay_only:None, has_local_lan:Some(true), slot:IceScheduleSlot::OtherLanWithLocalLan,},
-    IceCandidateScheduleRule {kind:IceCandidateKind::OtherLanHost, relay_only:None, has_local_lan:Some(false), slot:IceScheduleSlot::OtherLanNoLocalLan,},
-    IceCandidateScheduleRule {kind:IceCandidateKind::PublicPeerReflexive, relay_only:None, has_local_lan:None, slot:IceScheduleSlot::PublicP2p,},
-    IceCandidateScheduleRule {kind:IceCandidateKind::TailscaleHost, relay_only:None, has_local_lan:None, slot:IceScheduleSlot::TailscaleImmediate,},
-    IceCandidateScheduleRule {kind:IceCandidateKind::Relay, relay_only:Some(true), has_local_lan:None, slot:IceScheduleSlot::RelayImmediate,},
-    IceCandidateScheduleRule {kind:IceCandidateKind::Relay, relay_only:Some(false), has_local_lan:None, slot:IceScheduleSlot::RelayStaggered,},
-    IceCandidateScheduleRule {kind:IceCandidateKind::Other, relay_only:None, has_local_lan:None, slot:IceScheduleSlot::Unchanged,},
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct IceScheduleColdPolicy {

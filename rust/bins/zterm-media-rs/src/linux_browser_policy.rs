@@ -2,6 +2,7 @@
 //! Pure policy circuit for Linux virtual-display browser 1:1 container sizing,
 //! device scale factor selection, and mobile User-Agent profile lookup.
 
+include!("generated/linux_browser_policy_tables.rs");
 use pipeline_runtime::operators::{arith, cmp, logic, mux};// @table:decisions id=linux_browser_policy.linux_browser_ua_profiles object=LinuxBrowserPolicy module=linux_browser_policy
 pub const LINUX_BROWSER_UA_PROFILES: &[(&'static str, &'static str)] = &[
     ("android", "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"),
@@ -15,10 +16,6 @@ pub struct LinuxBrowserScaleRule {
     pub min_logical_h: u32,
 }
 
-// @table:decisions id=linux_browser_policy.linux_browser_scale_rules object=LinuxBrowserPolicy module=linux_browser_policy
-pub const LINUX_BROWSER_SCALE_RULES: &[LinuxBrowserScaleRule] = &[
-    LinuxBrowserScaleRule {min_width_for_2x:640, min_logical_w:320, min_logical_h:240,},
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinuxBrowserDimensionLimits {
@@ -28,10 +25,6 @@ pub struct LinuxBrowserDimensionLimits {
     pub default_h: u32,
 }
 
-// @table:decisions id=linux_browser_policy.linux_browser_dimension_limits object=LinuxBrowserPolicy module=linux_browser_policy
-pub const LINUX_BROWSER_DIMENSION_LIMITS: &[LinuxBrowserDimensionLimits] = &[
-    LinuxBrowserDimensionLimits {min_side:320, max_long_side:1280, default_w:720, default_h:1280,},
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinuxBrowserLaunchPlan {

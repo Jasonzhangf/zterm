@@ -1,3 +1,4 @@
+import { PROPORTIONAL_PREVIEW_RAIL_RULES } from './preview-rail-layout.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 
@@ -26,11 +27,6 @@ export interface ProportionalRailPolicyRow {
   readonly defaultAspect: number;
 }
 
-// @table:decisions id=zterm_shared.proportional_preview_rail_rules object=PreviewRailGesture module=zterm_shared
-export const PROPORTIONAL_PREVIEW_RAIL_RULES: readonly ProportionalRailPolicyRow[] = Object.freeze([
-  { mode: 'bottom', railFraction: 0.2, minThicknessPx: 92, maxThicknessPx: 168, minTileLengthPx: 64, maxTileViewportRatio: 0.45, maxTileAspectRatio: 2.2, addTileLengthPx: 44, defaultAspect: 1.0 },
-  { mode: 'left', railFraction: 0.22, minThicknessPx: 112, maxThicknessPx: 220, minTileLengthPx: 56, maxTileViewportRatio: 0.45, maxTileAspectRatio: 1.8, addTileLengthPx: 44, defaultAspect: 1.0 },
-]);
 
 export interface ProportionalPreviewRailItem {
   readonly id: string;
@@ -151,3 +147,5 @@ export function projectProportionalPreviewRail(params: {
     addButtonRect,
   };
 }
+
+export { PROPORTIONAL_PREVIEW_RAIL_RULES };

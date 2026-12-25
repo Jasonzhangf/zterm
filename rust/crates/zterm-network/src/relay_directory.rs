@@ -8,6 +8,7 @@
 //! normalization and app-id directory filtering all evaluate through
 //! `pipeline_runtime::operators` tables and chips exported via `network_wasm`.
 
+include!("generated/relay_directory_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
@@ -28,15 +29,6 @@ pub enum RelayEndpointKind {
     RelayRtc,
 }
 
-// @table:protocols id=zterm_network.relay_endpoint_kind_rules
-pub const RELAY_ENDPOINT_KIND_RULES: &[(RelayEndpointKind, &str)] = &[
-    (RelayEndpointKind::Lan, "lan"),
-    (RelayEndpointKind::RtcDirect, "rtc-direct"),
-    (RelayEndpointKind::Tailscale, "tailscale"),
-    (RelayEndpointKind::Ipv6, "ipv6"),
-    (RelayEndpointKind::Ipv4, "ipv4"),
-    (RelayEndpointKind::RelayRtc, "relay-rtc"),
-];
 
 pub const RELAY_COLLAB_ROLE_RULES: &[&str] = &["ceo", "master", "worker"];
 

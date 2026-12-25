@@ -1,3 +1,4 @@
+import { RELAY_CHALLENGE_VERIFICATION_TABLE, RELAY_OFFLINE_DEVICE_CLEANUP_TABLE, RELAY_MACHINE_ENROLL_TABLE, RELAY_MACHINE_ACCESS_GATE_TABLE, RELAY_STORE_WAVE3_OBJECTS, RELAY_STORE_WAVE3_RELATIONS, RELAY_ACCOUNT_AUTH_TABLE, RELAY_TOKEN_LIFECYCLE_TABLE, RELAY_TOKEN_RETENTION_TABLE, RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE } from './relay-store-chips.tables.generated';
 // @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 
@@ -26,12 +27,6 @@ export type RelayChallengeVerificationRow = {
   readonly errorMessage: string | null;
 };
 
-// @table:decisions module=relay_store_chips object=RelayMachineChallengeVerification
-export const RELAY_CHALLENGE_VERIFICATION_TABLE: readonly RelayChallengeVerificationRow[] = Object.freeze([
-  { challengeExists: false, isExpired: undefined, proofMatches: undefined, disposition: 'reject-not-found', deleteStoredChallenge: false, errorStatus: 404, errorCode: 'challenge_not_found', errorMessage: 'machine challenge was not found' },
-  { challengeExists: true, isExpired: true, proofMatches: undefined, disposition: 'reject-expired', deleteStoredChallenge: true, errorStatus: 410, errorCode: 'challenge_expired', errorMessage: 'machine challenge has expired' },
-  { challengeExists: true, isExpired: false, proofMatches: false, disposition: 'reject-invalid-proof', deleteStoredChallenge: true, errorStatus: 403, errorCode: 'challenge_invalid', errorMessage: 'machine challenge proof is invalid' },
-  { challengeExists: true, isExpired: false, proofMatches: true, disposition: 'accept-challenge', deleteStoredChallenge: true, errorStatus: null, errorCode: null, errorMessage: null, },]);
 
 export interface RelayChallengeConsumeInput {
   readonly storedChallenge: {
@@ -83,14 +78,6 @@ export type RelayOfflineDeviceCleanupRow = {
   readonly rejectReason: RelayDeviceCleanupRejectReason | null;
 };
 
-// @table:decisions module=relay_store_chips object=RelayOfflineDeviceCleanupPolicy
-export const RELAY_OFFLINE_DEVICE_CLEANUP_TABLE: readonly RelayOfflineDeviceCleanupRow[] = Object.freeze([
-  { hasOwnedRows: false, ownedByForeignAccount: true, hasStoredConnectionFlag: undefined, allRowsHaveDaemonHostId: undefined, hasPhysicalSocketConnection: undefined, disposition: 'reject-not-owned', rejectReason: 'not_owned' },
-  { hasOwnedRows: false, ownedByForeignAccount: false, hasStoredConnectionFlag: undefined, allRowsHaveDaemonHostId: undefined, hasPhysicalSocketConnection: undefined, disposition: 'mark-absent', rejectReason: null },
-  { hasOwnedRows: true, ownedByForeignAccount: undefined, hasStoredConnectionFlag: true, allRowsHaveDaemonHostId: undefined, hasPhysicalSocketConnection: undefined, disposition: 'reject-stored-online', rejectReason: 'online' },
-  { hasOwnedRows: true, ownedByForeignAccount: undefined, hasStoredConnectionFlag: false, allRowsHaveDaemonHostId: false, hasPhysicalSocketConnection: undefined, disposition: 'reject-not-daemon', rejectReason: 'not_daemon' },
-  { hasOwnedRows: true, ownedByForeignAccount: undefined, hasStoredConnectionFlag: false, allRowsHaveDaemonHostId: true, hasPhysicalSocketConnection: true, disposition: 'reject-physically-online', rejectReason: 'online' },
-  { hasOwnedRows: true, ownedByForeignAccount: undefined, hasStoredConnectionFlag: false, allRowsHaveDaemonHostId: true, hasPhysicalSocketConnection: false, disposition: 'remove-offline-daemon', rejectReason: null, },]);
 
 export interface RelayOfflineDeviceCleanupInput {
   readonly deviceId: string;
@@ -170,44 +157,6 @@ export type RelayMachineEnrollRow = {
   readonly errorMessage: string | null;
 };
 
-// @table:decisions module=relay_store_chips object=RelayMachineEnrollDisposition
-export const RELAY_MACHINE_ENROLL_TABLE: readonly RelayMachineEnrollRow[] = Object.freeze([
-  {
-    hasExistingProofMatch: true,
-    proofOwnedByCaller: false,
-    proofMachineActive: undefined,
-    proofBoundToSameDevice: undefined,
-    callerAlreadyHasDeviceEnrolled: undefined,
-    disposition: 'reject-owned-by-other-account',
-    errorStatus: 409,
-    errorCode: 'machine_already_owned',
-    errorMessage: 'machine proof is already owned by another account',
-  },
-  { hasExistingProofMatch: true, proofOwnedByCaller: true, proofMachineActive: false, proofBoundToSameDevice: undefined, callerAlreadyHasDeviceEnrolled: undefined, disposition: 'reject-proof-revoked', errorStatus: 403, errorCode: 'machine_revoked', errorMessage: 'machine is revoked' },
-  {
-    hasExistingProofMatch: true,
-    proofOwnedByCaller: true,
-    proofMachineActive: true,
-    proofBoundToSameDevice: false,
-    callerAlreadyHasDeviceEnrolled: undefined,
-    disposition: 'reject-proof-device-conflict',
-    errorStatus: 409,
-    errorCode: 'machine_device_conflict',
-    errorMessage: 'machine proof is already bound to another deviceId',
-  },
-  { hasExistingProofMatch: true, proofOwnedByCaller: true, proofMachineActive: true, proofBoundToSameDevice: true, callerAlreadyHasDeviceEnrolled: undefined, disposition: 'reuse-existing-machine-idempotent', errorStatus: null, errorCode: null, errorMessage: null },
-  {
-    hasExistingProofMatch: false,
-    proofOwnedByCaller: undefined,
-    proofMachineActive: undefined,
-    proofBoundToSameDevice: undefined,
-    callerAlreadyHasDeviceEnrolled: true,
-    disposition: 'reject-device-already-enrolled',
-    errorStatus: 409,
-    errorCode: 'machine_device_conflict',
-    errorMessage: 'deviceId is already enrolled for this account',
-  },
-  { hasExistingProofMatch: false, proofOwnedByCaller: undefined, proofMachineActive: undefined, proofBoundToSameDevice: undefined, callerAlreadyHasDeviceEnrolled: false, disposition: 'create-new-active-machine', errorStatus: null, errorCode: null, errorMessage: null, },]);
 
 export interface RelayMachineEnrollInput {
   readonly callerUserId: string;
@@ -276,17 +225,6 @@ export type RelayMachineAccessGateRow = {
   readonly errorMessage: string | null;
 };
 
-// @table:decisions module=relay_store_chips object=RelayMachinePossessionAndRevokeGate
-export const RELAY_MACHINE_ACCESS_GATE_TABLE: readonly RelayMachineAccessGateRow[] = Object.freeze([
-  { machineExists: false, ownedByCaller: undefined, operation: undefined, isActive: undefined, tokenHashMatches: undefined, disposition: 'reject-machine-not-found', errorStatus: 404, errorCode: 'machine_not_found', errorMessage: 'machine was not found' },
-  { machineExists: true, ownedByCaller: false, operation: undefined, isActive: undefined, tokenHashMatches: undefined, disposition: 'reject-machine-not-owned', errorStatus: 403, errorCode: 'machine_not_owned', errorMessage: 'machine is not owned by this account' },
-  { machineExists: true, ownedByCaller: true, operation: 'revoke', isActive: false, tokenHashMatches: undefined, disposition: 'noop-already-revoked', errorStatus: null, errorCode: null, errorMessage: null },
-  { machineExists: true, ownedByCaller: true, operation: 'revoke', isActive: true, tokenHashMatches: undefined, disposition: 'commit-revoke-machine', errorStatus: null, errorCode: null, errorMessage: null },
-  { machineExists: true, ownedByCaller: true, operation: 'create-possession', isActive: false, tokenHashMatches: undefined, disposition: 'reject-machine-revoked', errorStatus: 403, errorCode: 'machine_revoked', errorMessage: 'machine is revoked' },
-  { machineExists: true, ownedByCaller: true, operation: 'create-possession', isActive: true, tokenHashMatches: undefined, disposition: 'issue-possession-challenge', errorStatus: null, errorCode: null, errorMessage: null },
-  { machineExists: true, ownedByCaller: true, operation: 'verify-possession', isActive: false, tokenHashMatches: undefined, disposition: 'reject-machine-revoked', errorStatus: 403, errorCode: 'machine_revoked', errorMessage: 'machine is revoked' },
-  { machineExists: true, ownedByCaller: true, operation: 'verify-possession', isActive: true, tokenHashMatches: false, disposition: 'reject-possession-invalid', errorStatus: 403, errorCode: 'possession_invalid', errorMessage: 'device proof is invalid' },
-  { machineExists: true, ownedByCaller: true, operation: 'verify-possession', isActive: true, tokenHashMatches: true, disposition: 'grant-possession-verified', errorStatus: null, errorCode: null, errorMessage: null, },]);
 
 export interface RelayMachineAccessGateInput {
   readonly operation: RelayMachineAccessOperation;
@@ -324,21 +262,7 @@ export const RELAY_MACHINE_ACCESS_GATE_CHIPS: WasmRelayChip<typeof RELAY_MACHINE
 // Wave 3 Ontology declarations (new store policy objects only)
 // ---------------------------------------------------------------------------
 
-// @table:objects module=relay_store_chips
-export const RELAY_STORE_WAVE3_OBJECTS = Object.freeze([
-  { object: 'RelayAccountAuthAdmission', idField: 'username', authorityStore: 'relay-store-chips', derivedViews: 'TraversalRelayStore', owner: 'relay_store_chips', stateful: false },
-  { object: 'RelayTokenLifecyclePolicy', idField: 'token', authorityStore: 'relay-store-chips', derivedViews: 'TraversalRelayStore', owner: 'relay_store_chips', stateful: false },
-  { object: 'RelayTokenRetentionPolicy', idField: 'userId', authorityStore: 'relay-store-chips', derivedViews: 'TraversalRelayStore', owner: 'relay_store_chips', stateful: false },
-  { object: 'RelayDaemonDirectoryProjectionPolicy', idField: 'deviceId', authorityStore: 'relay-store-chips', derivedViews: 'TraversalRelayStore', owner: 'relay_store_chips', stateful: false },
-]);
 
-// @table:relations module=relay_store_chips
-export const RELAY_STORE_WAVE3_RELATIONS = Object.freeze([
-  { from: 'TraversalRelayService', relation: 'admits_account_auth_via', to: 'RelayAccountAuthAdmission', cardinality: '0..1', direction: 'downward' },
-  { from: 'TraversalRelayService', relation: 'governs_token_lifecycle_via', to: 'RelayTokenLifecyclePolicy', cardinality: '0..64', direction: 'downward' },
-  { from: 'TraversalRelayService', relation: 'retains_tokens_via', to: 'RelayTokenRetentionPolicy', cardinality: '0..1', direction: 'downward' },
-  { from: 'TraversalRelayService', relation: 'projects_daemon_directory_via', to: 'RelayDaemonDirectoryProjectionPolicy', cardinality: '0..64', direction: 'downward' },
-]);
 
 // ---------------------------------------------------------------------------
 // 5. Account Auth Admission (@table:decisions + CompositeChip)
@@ -364,16 +288,6 @@ export type RelayAccountAuthRow = {
   readonly errorMessage: string | null;
 };
 
-// @table:decisions module=relay_store_chips object=RelayAccountAuthAdmission
-export const RELAY_ACCOUNT_AUTH_TABLE: readonly RelayAccountAuthRow[] = Object.freeze([
-  { operation: 'register', hasUsername: false, hasPassword: undefined, usernameExists: undefined, passwordMatches: undefined, disposition: 'reject-username-required', errorMessage: 'username is required' },
-  { operation: 'register', hasUsername: true, hasPassword: false, usernameExists: undefined, passwordMatches: undefined, disposition: 'reject-password-required', errorMessage: 'password is required' },
-  { operation: 'register', hasUsername: true, hasPassword: true, usernameExists: true, passwordMatches: undefined, disposition: 'reject-username-exists', errorMessage: 'username already exists' },
-  { operation: 'register', hasUsername: true, hasPassword: true, usernameExists: false, passwordMatches: undefined, disposition: 'accept-register', errorMessage: null },
-  { operation: 'login', hasUsername: undefined, hasPassword: undefined, usernameExists: false, passwordMatches: undefined, disposition: 'reject-invalid-credentials', errorMessage: 'invalid username or password' },
-  { operation: 'login', hasUsername: undefined, hasPassword: undefined, usernameExists: true, passwordMatches: false, disposition: 'reject-invalid-credentials', errorMessage: 'invalid username or password' },
-  { operation: 'login', hasUsername: undefined, hasPassword: undefined, usernameExists: true, passwordMatches: true, disposition: 'accept-login', errorMessage: null },
-]);
 
 export interface RelayAccountAuthInput {
   readonly operation: RelayAccountAuthOperation;
@@ -428,23 +342,6 @@ export type RelayTokenLifecycleRow = {
   readonly errorMessage: string | null;
 };
 
-// @table:decisions module=relay_store_chips object=RelayTokenLifecyclePolicy
-export const RELAY_TOKEN_LIFECYCLE_TABLE: readonly RelayTokenLifecycleRow[] = Object.freeze([
-  { operation: 'authenticate', hasToken: false, tokenExists: undefined, isRevoked: undefined, userExists: undefined, disposition: 'reject-token-missing', commitMutation: false, errorMessage: null },
-  { operation: 'authenticate', hasToken: true, tokenExists: false, isRevoked: undefined, userExists: undefined, disposition: 'reject-token-missing', commitMutation: false, errorMessage: null },
-  { operation: 'authenticate', hasToken: true, tokenExists: true, isRevoked: true, userExists: undefined, disposition: 'reject-token-revoked', commitMutation: false, errorMessage: null },
-  { operation: 'authenticate', hasToken: true, tokenExists: true, isRevoked: false, userExists: false, disposition: 'reject-user-missing', commitMutation: false, errorMessage: null },
-  { operation: 'authenticate', hasToken: true, tokenExists: true, isRevoked: false, userExists: true, disposition: 'accept-authenticate', commitMutation: true, errorMessage: null },
-  { operation: 'refresh', hasToken: false, tokenExists: undefined, isRevoked: undefined, userExists: undefined, disposition: 'reject-refresh-required', commitMutation: false, errorMessage: 'refreshToken is required' },
-  { operation: 'refresh', hasToken: true, tokenExists: false, isRevoked: undefined, userExists: undefined, disposition: 'reject-refresh-invalid', commitMutation: false, errorMessage: 'invalid refresh token' },
-  { operation: 'refresh', hasToken: true, tokenExists: true, isRevoked: true, userExists: undefined, disposition: 'reject-refresh-invalid', commitMutation: false, errorMessage: 'invalid refresh token' },
-  { operation: 'refresh', hasToken: true, tokenExists: true, isRevoked: false, userExists: false, disposition: 'reject-refresh-invalid', commitMutation: false, errorMessage: 'invalid refresh token' },
-  { operation: 'refresh', hasToken: true, tokenExists: true, isRevoked: false, userExists: true, disposition: 'accept-refresh', commitMutation: true, errorMessage: null },
-  { operation: 'revoke', hasToken: false, tokenExists: undefined, isRevoked: undefined, userExists: undefined, disposition: 'noop-revoke-empty', commitMutation: false, errorMessage: null },
-  { operation: 'revoke', hasToken: true, tokenExists: false, isRevoked: undefined, userExists: undefined, disposition: 'noop-revoke-missing', commitMutation: false, errorMessage: null },
-  { operation: 'revoke', hasToken: true, tokenExists: true, isRevoked: true, userExists: undefined, disposition: 'noop-revoke-already-revoked', commitMutation: false, errorMessage: null },
-  { operation: 'revoke', hasToken: true, tokenExists: true, isRevoked: false, userExists: undefined, disposition: 'accept-revoke', commitMutation: true, errorMessage: null },
-]);
 
 export interface RelayTokenLifecycleInput {
   readonly operation: RelayTokenLifecycleOperation;
@@ -485,12 +382,6 @@ export type RelayTokenRetentionRow = {
   readonly action: RelayTokenRetentionAction;
 };
 
-// @table:decisions module=relay_store_chips object=RelayTokenRetentionPolicy
-export const RELAY_TOKEN_RETENTION_TABLE: readonly RelayTokenRetentionRow[] = Object.freeze([
-  { quotaPositive: false, exceedsQuota: undefined, action: 'drop-invalid-bucket' },
-  { quotaPositive: true, exceedsQuota: false, action: 'keep-all-tokens' },
-  { quotaPositive: true, exceedsQuota: true, action: 'prune-oldest-to-quota' },
-]);
 
 export interface RelayTokenRetentionInput {
   readonly bucketLength: number;
@@ -531,13 +422,6 @@ export type RelayDaemonDirectoryProjectionRow = {
   readonly includeApps: boolean;
 };
 
-// @table:decisions module=relay_store_chips object=RelayDaemonDirectoryProjectionPolicy
-export const RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE: readonly RelayDaemonDirectoryProjectionRow[] = Object.freeze([
-  { hasDaemonHostId: false, daemonConnected: undefined, hasApps: undefined, mode: 'no-daemon', includeEndpoints: false, includeSessions: false, includeApps: false },
-  { hasDaemonHostId: true, daemonConnected: false, hasApps: undefined, mode: 'offline-metadata-only', includeEndpoints: false, includeSessions: false, includeApps: false },
-  { hasDaemonHostId: true, daemonConnected: true, hasApps: false, mode: 'online-without-apps', includeEndpoints: true, includeSessions: true, includeApps: false },
-  { hasDaemonHostId: true, daemonConnected: true, hasApps: true, mode: 'online-with-apps', includeEndpoints: true, includeSessions: true, includeApps: true },
-]);
 
 export interface RelayDaemonDirectoryProjectionInput {
   readonly daemonHostId: string;
@@ -560,3 +444,5 @@ export const RELAY_DAEMON_DIRECTORY_PROJECTION_CHIPS: WasmRelayChip<typeof RELAY
     );
   },
 };
+
+export { RELAY_CHALLENGE_VERIFICATION_TABLE, RELAY_OFFLINE_DEVICE_CLEANUP_TABLE, RELAY_MACHINE_ENROLL_TABLE, RELAY_MACHINE_ACCESS_GATE_TABLE, RELAY_STORE_WAVE3_OBJECTS, RELAY_STORE_WAVE3_RELATIONS, RELAY_ACCOUNT_AUTH_TABLE, RELAY_TOKEN_LIFECYCLE_TABLE, RELAY_TOKEN_RETENTION_TABLE, RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE };

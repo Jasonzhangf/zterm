@@ -1,3 +1,4 @@
+import { REMOTE_WINDOW_STOPPED_STATUS_RULES } from './useRemoteWindowControlMessages.tables.generated';
 // @policy-table
 import {
   haveGroupMembersChanged,
@@ -117,7 +118,7 @@ type StoppedStatusDetailKind =
   | 'custom'
   | 'empty';
 
-type StoppedStatusRule =
+export type StoppedStatusRule =
   | {
       readonly scope: 'handoff-previous';
       readonly action: 'mark-handoff-invalidated';
@@ -133,41 +134,6 @@ type StoppedStatusRule =
       readonly fixedMessage: string | null;
     };
 
-// @table:decisions module=use_remote_window_control_messages object=RemoteWindowStream
-const REMOTE_WINDOW_STOPPED_STATUS_RULES: ReadonlyArray<StoppedStatusRule> = [
-  { scope: 'handoff-previous', action: 'mark-handoff-invalidated' },
-  { scope: 'stop-ack', action: 'ignore-stop-ack' },
-  {
-    scope: 'fail',
-    detailKind: 'takeover',
-    action: 'fail',
-    fixedMessage: '当前远程窗口已被其他设备接替',
-  },
-  {
-    scope: 'fail',
-    detailKind: 'source-unavailable',
-    action: 'fail',
-    fixedMessage: '远程窗口已关闭或不可用',
-  },
-  {
-    scope: 'fail',
-    detailKind: 'stream-disconnected',
-    action: 'background-reconnect',
-    fixedMessage: '网络重连中…',
-  },
-  {
-    scope: 'fail',
-    detailKind: 'custom',
-    action: 'fail',
-    fixedMessage: null,
-  },
-  {
-    scope: 'fail',
-    detailKind: 'empty',
-    action: 'background-reconnect',
-    fixedMessage: '网络重连中…',
-  },
-];
 
 export type RemoteWindowStoppedStatusDisposition =
   | { action: 'mark-handoff-invalidated' }
@@ -555,3 +521,5 @@ remoteWindowInputAckSignalChannel.publish({
     onSharedGroupMembersChanged,
   ]);
 }
+
+export { REMOTE_WINDOW_STOPPED_STATUS_RULES };

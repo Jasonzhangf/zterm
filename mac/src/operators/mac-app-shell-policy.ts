@@ -1,3 +1,4 @@
+import { MAC_SHELL_OTA_PROGRESS_TABLE, MAC_SHELL_OTA_CHECK_OUTCOME_TABLE, MAC_SHELL_RESTORE_DISPOSITION_TABLE, MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE, MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE, MAC_SHELL_SHARED_WORKSPACE_ROUTE_TABLE } from './mac-app-shell-policy.tables.generated';
 // @policy-table
 
 
@@ -17,15 +18,6 @@ export interface MacShellOtaProgressRow {
   readonly fsmEventKind: MacShellOtaFsmEventKind;
 }
 
-// @table:decisions module=mac_app_shell_policy object=MacShellOtaInstallProgressPolicy
-export const MAC_SHELL_OTA_PROGRESS_TABLE: readonly MacShellOtaProgressRow[] = Object.freeze([
-  { phase: 'downloading', hasNumericPercent: true, hasPositiveBytes: undefined, labelFormat: 'downloading-percent', staticLabel: '下载中…', fsmEventKind: 'DOWNLOAD_PROGRESS' },
-  { phase: 'downloading', hasNumericPercent: false, hasPositiveBytes: true, labelFormat: 'downloading-megabytes', staticLabel: '下载中…', fsmEventKind: null },
-  { phase: 'downloading', hasNumericPercent: false, hasPositiveBytes: false, labelFormat: 'downloading-generic', staticLabel: '下载中…', fsmEventKind: null },
-  { phase: 'extracting', hasNumericPercent: undefined, hasPositiveBytes: undefined, labelFormat: 'static-label', staticLabel: '解压中…', fsmEventKind: 'DOWNLOAD_COMPLETE' },
-  { phase: 'installing', hasNumericPercent: undefined, hasPositiveBytes: undefined, labelFormat: 'static-label', staticLabel: '安装中…', fsmEventKind: 'EXTRACT_COMPLETE' },
-  { phase: 'restarting', hasNumericPercent: undefined, hasPositiveBytes: undefined, labelFormat: 'static-label', staticLabel: '正在自动重启…', fsmEventKind: 'INSTALL_COMPLETE' },
-]);
 
 export interface MacShellOtaProgressHotInput {
   readonly phase: MacShellOtaPhase;
@@ -58,13 +50,6 @@ export interface MacShellOtaCheckOutcomeRow {
   readonly action: MacShellOtaCheckAction;
 }
 
-// @table:decisions module=mac_app_shell_policy object=MacShellOtaCheckOutcomePolicy
-export const MAC_SHELL_OTA_CHECK_OUTCOME_TABLE: readonly MacShellOtaCheckOutcomeRow[] = Object.freeze([
-  { isUpdateAvailableWithPackage: true, manual: undefined, isErrorStatus: undefined, action: 'apply-check-available' },
-  { isUpdateAvailableWithPackage: false, manual: true, isErrorStatus: true, action: 'apply-fail' },
-  { isUpdateAvailableWithPackage: false, manual: true, isErrorStatus: false, action: 'apply-up-to-date' },
-  { isUpdateAvailableWithPackage: false, manual: false, isErrorStatus: undefined, action: 'retain-base-memory' },
-]);
 
 export interface MacShellOtaCheckOutcomeHotInput {
   readonly status: 'up-to-date' | 'update-available' | 'error';
@@ -92,13 +77,6 @@ export interface MacShellRestoreDispositionRow {
   readonly disposition: MacShellRestoreDisposition;
 }
 
-// @table:decisions module=mac_app_shell_policy object=MacShellLayoutRestoreDisposition
-export const MAC_SHELL_RESTORE_DISPOSITION_TABLE: readonly MacShellRestoreDispositionRow[] = Object.freeze([
-  { hasRestorableItems: false, shouldPrompt: undefined, isManualRestoreMode: undefined, disposition: 'clear-empty-restore' },
-  { hasRestorableItems: true, shouldPrompt: true, isManualRestoreMode: undefined, disposition: 'pause-all-and-prompt' },
-  { hasRestorableItems: true, shouldPrompt: false, isManualRestoreMode: true, disposition: 'pause-all-silent' },
-  { hasRestorableItems: true, shouldPrompt: false, isManualRestoreMode: false, disposition: 'auto-restore-checked' },
-]);
 
 export interface MacShellRestoreDispositionHotInput {
   readonly restorableCount: number;
@@ -128,14 +106,6 @@ export interface MacShellDraftSaveRouteRow {
   readonly action: MacShellDraftSaveAction;
 }
 
-// @table:decisions module=mac_app_shell_policy object=MacShellHostDraftSaveRoute
-export const MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE: readonly MacShellDraftSaveRouteRow[] = Object.freeze([
-  { hasRequiredEndpointAndSession: false, isEditingExistingHost: undefined, connectAfterSave: undefined, action: 'reject-missing-endpoint' },
-  { hasRequiredEndpointAndSession: true, isEditingExistingHost: true, connectAfterSave: true, action: 'update-host-and-open-connection' },
-  { hasRequiredEndpointAndSession: true, isEditingExistingHost: true, connectAfterSave: false, action: 'update-host-and-close-launcher' },
-  { hasRequiredEndpointAndSession: true, isEditingExistingHost: false, connectAfterSave: true, action: 'create-host-and-open-connection' },
-  { hasRequiredEndpointAndSession: true, isEditingExistingHost: false, connectAfterSave: false, action: 'create-host-and-close-launcher' },
-]);
 
 export interface MacShellDraftSaveRouteHotInput {
   readonly bridgeHost: string;
@@ -166,17 +136,6 @@ export interface MacShellTabRuntimeEnsureRow {
   readonly connectionPlane: 'control-only' | 'terminal' | null;
 }
 
-// @table:decisions module=mac_app_shell_policy object=MacShellTabRuntimeEnsurePolicy
-export const MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE: readonly MacShellTabRuntimeEnsureRow[] = Object.freeze([
-  { hasRuntimeKey: false, tabKindCategory: undefined, hasTargetPayload: undefined, action: 'reject-no-runtime', connectionPlane: null },
-  { hasRuntimeKey: true, tabKindCategory: 'local-tmux', hasTargetPayload: true, action: 'admit-local-tmux', connectionPlane: null },
-  { hasRuntimeKey: true, tabKindCategory: 'local-tmux', hasTargetPayload: false, action: 'reject-missing-tmux-session', connectionPlane: null },
-  { hasRuntimeKey: true, tabKindCategory: 'remote-stream', hasTargetPayload: true, action: 'admit-remote-control-only', connectionPlane: 'control-only' },
-  { hasRuntimeKey: true, tabKindCategory: 'remote-stream', hasTargetPayload: false, action: 'reject-unsupported-kind', connectionPlane: null },
-  { hasRuntimeKey: true, tabKindCategory: 'connection', hasTargetPayload: true, action: 'admit-remote-terminal', connectionPlane: 'terminal' },
-  { hasRuntimeKey: true, tabKindCategory: 'connection', hasTargetPayload: false, action: 'reject-unsupported-kind', connectionPlane: null },
-  { hasRuntimeKey: true, tabKindCategory: 'other', hasTargetPayload: undefined, action: 'reject-unsupported-kind', connectionPlane: null },
-]);
 
 export interface MacShellTabRuntimeEnsureHotInput {
   readonly tabKind?: string | null;
@@ -208,13 +167,6 @@ export interface MacShellSharedWorkspaceRouteRow {
   readonly statusMessage: string;
 }
 
-// @table:decisions module=mac_app_shell_policy object=MacShellSharedWorkspaceRoutePolicy
-export const MAC_SHELL_SHARED_WORKSPACE_ROUTE_TABLE: readonly MacShellSharedWorkspaceRouteRow[] = Object.freeze([
-  { hasStorage: false, isSaveAction: undefined, hasSavedProfile: undefined, routeAction: 'reject-no-storage', statusMessage: '当前环境不支持本地存储。' },
-  { hasStorage: true, isSaveAction: true, hasSavedProfile: undefined, routeAction: 'export-and-save-profile', statusMessage: '已保存当前应用标签页的共享工作台。' },
-  { hasStorage: true, isSaveAction: false, hasSavedProfile: false, routeAction: 'reject-missing-profile', statusMessage: '还没有已保存的共享工作台。' },
-  { hasStorage: true, isSaveAction: false, hasSavedProfile: true, routeAction: 'restore-saved-profile', statusMessage: '已恢复当前应用标签页的共享工作台。' },
-]);
 
 export interface MacShellSharedWorkspaceRouteInput {
   readonly action: 'save' | 'restore';
@@ -228,3 +180,5 @@ export interface MacShellSharedWorkspaceRouteOutput {
 }
 
 export const MAC_SHELL_SHARED_WORKSPACE_ROUTE_CHIPS = networkWasmChip<readonly MacShellSharedWorkspaceRouteRow[], MacShellSharedWorkspaceRouteInput, MacShellSharedWorkspaceRouteOutput>('mac_mac_app_shell_shared_workspace_route');;
+
+export { MAC_SHELL_OTA_PROGRESS_TABLE, MAC_SHELL_OTA_CHECK_OUTCOME_TABLE, MAC_SHELL_RESTORE_DISPOSITION_TABLE, MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE, MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE, MAC_SHELL_SHARED_WORKSPACE_ROUTE_TABLE };

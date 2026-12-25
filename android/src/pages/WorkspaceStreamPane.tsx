@@ -1,3 +1,4 @@
+import { MEMBER_CHECKS, HOST_DISPLAY, PREPARATION } from './WorkspaceStreamPane.tables.generated';
 // @policy-table
 import { decideWorkspaceExact, decideWorkspaceStreamMember } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -81,30 +82,12 @@ type Props = Pick<TerminalPageProps, 'workspaceControls' | 'workspaceHosts' | 'o
   select: () => void;
 };
 
-// @table:decisions object=WorkspaceStreamSelection module=workspace-stream-pane
-const MEMBER_CHECKS = [
-  { issue: '分区仅支持同主机的 2 至 5 个窗口', check: 'kind-count' },
-  { issue: '位置无效或重复，请重新选择', check: 'slot-pattern' },
-  { issue: '主机返回的窗口像素尺寸不完整', check: 'pixel-size' },
-  { issue: '请选择单个应用窗口', check: 'app-window' },
-  { issue: '无法识别这个窗口，请重新选择', check: 'window-identity' },
-  { issue: '同一窗口已在其他格中', check: 'duplicate' },
-  { issue: '这个窗口无法与其他窗口一起显示，请换一个窗口', check: 'atlas-capable' },
-  { issue: '这个窗口无法放在指定位置，请换一个窗口', check: 'slot-capable' },
-] as const;
 
 export const WORKSPACE_STREAM_SELECTION = MEMBER_CHECKS.flatMap(({ issue, check }) => [
   { issue, check, accept: true, op: 'bind' as const },
   { issue, check, accept: false, op: 'reject' as const },
 ]);
 
-// @table:decisions object=WorkspaceHostDisplay module=workspace-stream-pane
-const HOST_DISPLAY = [
-  { multi: false, positions: false, mode: 'single' },
-  { multi: true, positions: true, mode: 'atlas' },
-  { multi: true, positions: false, mode: 'reject', issue: '这台主机暂时无法按指定位置显示多个窗口。请更新主机上的 ZTerm，或只选择一个窗口。' },
-  { multi: false, positions: true, mode: 'reject', issue: '这台主机返回的窗口信息不完整。请更新主机上的 ZTerm，再重新选择窗口。' },
-] as const;
 
 function resolveGroup(targets: RemoteWindowStreamTargetManifest[], ids: string[], slots: number[],
   kinds: WorkspaceStreamTargetKind[], bindings: SavedApplication[]) {
@@ -152,12 +135,6 @@ return { windows, refs, activeSlots, mode: windows.length === 1 ? 'solo' as cons
 })();
 }
 
-// @table:decisions object=WorkspacePreparation module=workspace-stream-pane
-const PREPARATION = [
-  { candidate: false, transactions: null, op: 'live' },
-  { candidate: true, transactions: true, op: 'host' },
-  { candidate: true, transactions: false, op: 'local' },
-] as const;
 
 export function WorkspaceStreamPane(props: Props) {
   const { content, atlasTargets } = props;
@@ -564,3 +541,5 @@ transaction.current = control;
   })}{notice && <span className="workspace-binding-notice" role="status">{notice}</span>}</Fragment>;
 })();
 }
+
+export { MEMBER_CHECKS, HOST_DISPLAY, PREPARATION };

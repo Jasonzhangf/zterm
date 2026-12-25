@@ -1,3 +1,4 @@
+import { MAC_WORKBENCH_TAB_CLOSE_TABLE, MAC_WORKBENCH_CONNECTION_OPEN_TABLE, MAC_WORKBENCH_TILED_SYNC_TABLE, MAC_WORKBENCH_TARGET_RESOLVE_TABLE, MAC_WORKBENCH_APP_TAB_LIFECYCLE_TABLE, MAC_WORKBENCH_PANE_MUTATION_TABLE, MAC_WORKBENCH_PANE_SPLIT_TABLE, MAC_WORKBENCH_TAB_MOVE_TABLE } from './mac-workbench-model-chips.tables.generated';
 // @policy-table
 
 import { networkWasmChip } from '@zterm/shared';
@@ -14,15 +15,6 @@ export interface MacWorkbenchTabCloseRow {
   readonly closingActiveTab: boolean | undefined;
   readonly action: MacWorkbenchTabCloseAction;
 }
-// @table:decisions module=mac_workbench_model_chips object=MacWorkbenchTabCloseDisposition
-export const MAC_WORKBENCH_TAB_CLOSE_TABLE: readonly MacWorkbenchTabCloseRow[] = Object.freeze([
-  { paneFound: false, isOnlyTabInPane: undefined, isOnlyPaneInWorkspace: undefined, hasPaneTreeRoot: undefined, closingActiveTab: undefined, action: 'noop-missing-tab' },
-  { paneFound: true, isOnlyTabInPane: true, isOnlyPaneInWorkspace: true, hasPaneTreeRoot: undefined, closingActiveTab: undefined, action: 'reset-last-pane-with-empty-tab' },
-  { paneFound: true, isOnlyTabInPane: true, isOnlyPaneInWorkspace: false, hasPaneTreeRoot: false, closingActiveTab: undefined, action: 'remove-pane-from-flat-workspace' },
-  { paneFound: true, isOnlyTabInPane: true, isOnlyPaneInWorkspace: false, hasPaneTreeRoot: true, closingActiveTab: undefined, action: 'remove-pane-and-collapse-split-tree' },
-  { paneFound: true, isOnlyTabInPane: false, isOnlyPaneInWorkspace: undefined, hasPaneTreeRoot: undefined, closingActiveTab: true, action: 'remove-tab-select-tail-neighbor' },
-  { paneFound: true, isOnlyTabInPane: false, isOnlyPaneInWorkspace: undefined, hasPaneTreeRoot: undefined, closingActiveTab: false, action: 'remove-tab-preserve-active' },
-]);
 export interface MacWorkbenchTabCloseHotInput {
   readonly paneFound: boolean;
   readonly paneTabCount: number;
@@ -44,17 +36,6 @@ export interface MacWorkbenchConnectionOpenRow {
   readonly activeTabIsEmpty: boolean | undefined;
   readonly action: MacWorkbenchConnectionOpenAction;
 }
-// @table:decisions module=mac_workbench_model_chips object=MacWorkbenchConnectionOpenRoute
-export const MAC_WORKBENCH_CONNECTION_OPEN_TABLE: readonly MacWorkbenchConnectionOpenRow[] = Object.freeze([
-  { forceAppend: false, hasExistingMatchingConnectionTab: true, hasPendingReplacement: undefined, pendingReplacementValid: undefined, hasTargetPane: undefined, activeTabIsEmpty: undefined, action: 'activate-existing-connection-tab' },
-  { forceAppend: false, hasExistingMatchingConnectionTab: false, hasPendingReplacement: true, pendingReplacementValid: true, hasTargetPane: undefined, activeTabIsEmpty: undefined, action: 'replace-pending-session-tab' },
-  { forceAppend: false, hasExistingMatchingConnectionTab: false, hasPendingReplacement: true, pendingReplacementValid: false, hasTargetPane: undefined, activeTabIsEmpty: undefined, action: 'clear-stale-pending-replacement' },
-  { forceAppend: false, hasExistingMatchingConnectionTab: false, hasPendingReplacement: false, pendingReplacementValid: undefined, hasTargetPane: false, activeTabIsEmpty: undefined, action: 'noop-missing-pane' },
-  { forceAppend: false, hasExistingMatchingConnectionTab: false, hasPendingReplacement: false, pendingReplacementValid: undefined, hasTargetPane: true, activeTabIsEmpty: true, action: 'replace-active-empty-tab' },
-  { forceAppend: false, hasExistingMatchingConnectionTab: false, hasPendingReplacement: false, pendingReplacementValid: undefined, hasTargetPane: true, activeTabIsEmpty: false, action: 'append-tab-to-pane' },
-  { forceAppend: true, hasExistingMatchingConnectionTab: undefined, hasPendingReplacement: undefined, pendingReplacementValid: undefined, hasTargetPane: false, activeTabIsEmpty: undefined, action: 'noop-missing-pane' },
-  { forceAppend: true, hasExistingMatchingConnectionTab: undefined, hasPendingReplacement: undefined, pendingReplacementValid: undefined, hasTargetPane: true, activeTabIsEmpty: undefined, action: 'append-tab-to-pane' },
-]);
 export interface MacWorkbenchConnectionOpenHotInput {
   readonly forceAppend: boolean;
   readonly hasExistingMatchingConnectionTab: boolean;
@@ -75,15 +56,6 @@ export interface MacWorkbenchTiledSyncRow {
   readonly hasExistingSplitLayout: boolean | undefined;
   readonly action: MacWorkbenchTiledSyncAction;
 }
-// @table:decisions module=mac_workbench_model_chips object=MacWorkbenchTiledSyncDisposition
-export const MAC_WORKBENCH_TILED_SYNC_TABLE: readonly MacWorkbenchTiledSyncRow[] = Object.freeze([
-  { hasSourcePaneAndTab: false, isMultiSlotLayout: undefined, hasAnySlotOrFollowersToClear: undefined, allFollowerIdsMatch: undefined, hasExistingSplitLayout: undefined, action: 'noop-missing-source' },
-  { hasSourcePaneAndTab: true, isMultiSlotLayout: false, hasAnySlotOrFollowersToClear: false, allFollowerIdsMatch: undefined, hasExistingSplitLayout: undefined, action: 'noop-already-unslotted' },
-  { hasSourcePaneAndTab: true, isMultiSlotLayout: false, hasAnySlotOrFollowersToClear: true, allFollowerIdsMatch: undefined, hasExistingSplitLayout: undefined, action: 'clear-slots-in-place' },
-  { hasSourcePaneAndTab: true, isMultiSlotLayout: true, hasAnySlotOrFollowersToClear: undefined, allFollowerIdsMatch: true, hasExistingSplitLayout: undefined, action: 'update-followers-in-place' },
-  { hasSourcePaneAndTab: true, isMultiSlotLayout: true, hasAnySlotOrFollowersToClear: undefined, allFollowerIdsMatch: false, hasExistingSplitLayout: true, action: 'rebind-existing-panes-in-place' },
-  { hasSourcePaneAndTab: true, isMultiSlotLayout: true, hasAnySlotOrFollowersToClear: undefined, allFollowerIdsMatch: false, hasExistingSplitLayout: false, action: 'update-followers-in-place' },
-]);
 export interface MacWorkbenchTiledSyncHotInput {
   readonly hasSourcePaneAndTab: boolean;
   readonly slotCount: number;
@@ -102,13 +74,6 @@ export interface MacWorkbenchTargetResolveRow {
   readonly hasDraftTarget: boolean | undefined;
   readonly source: MacWorkbenchTargetResolveSource;
 }
-// @table:decisions module=mac_workbench_model_chips object=MacWorkbenchTabTargetResolution
-export const MAC_WORKBENCH_TARGET_RESOLVE_TABLE: readonly MacWorkbenchTargetResolveRow[] = Object.freeze([
-  { isRemoteTargetTabKind: false, canResolvePersistedHost: undefined, hasDraftTarget: undefined, source: 'reject-unsupported-tab-kind' },
-  { isRemoteTargetTabKind: true, canResolvePersistedHost: true, hasDraftTarget: undefined, source: 'resolve-from-persisted-host' },
-  { isRemoteTargetTabKind: true, canResolvePersistedHost: false, hasDraftTarget: true, source: 'resolve-from-draft-target' },
-  { isRemoteTargetTabKind: true, canResolvePersistedHost: false, hasDraftTarget: false, source: 'reject-missing-target' },
-]);
 export interface MacWorkbenchTargetResolveHotInput {
   readonly tabKind?: string | null;
   readonly hasPersistedHostId: boolean;
@@ -126,16 +91,6 @@ export interface MacWorkbenchAppTabLifecycleRow {
   readonly isSingleAppTab: boolean | undefined;
   readonly action: MacWorkbenchAppTabLifecycleAction;
 }
-// @table:decisions module=mac_workbench_model_chips object=MacWorkbenchAppTabLifecyclePolicy
-export const MAC_WORKBENCH_APP_TAB_LIFECYCLE_TABLE: readonly MacWorkbenchAppTabLifecycleRow[] = Object.freeze([
-  { op: 'activate', targetFound: undefined, isAlreadyActive: true, isSingleAppTab: undefined, action: 'sync-active-container' },
-  { op: 'activate', targetFound: false, isAlreadyActive: false, isSingleAppTab: undefined, action: 'noop-missing-app-tab' },
-  { op: 'activate', targetFound: true, isAlreadyActive: false, isSingleAppTab: undefined, action: 'switch-to-target-app-tab' },
-  { op: 'close', targetFound: false, isAlreadyActive: undefined, isSingleAppTab: undefined, action: 'noop-missing-app-tab' },
-  { op: 'close', targetFound: true, isAlreadyActive: undefined, isSingleAppTab: true, action: 'reset-single-fresh-app-tab' },
-  { op: 'close', targetFound: true, isAlreadyActive: true, isSingleAppTab: false, action: 'remove-and-activate-neighbor' },
-  { op: 'close', targetFound: true, isAlreadyActive: false, isSingleAppTab: false, action: 'remove-and-retain-active' },
-]);
 export interface MacWorkbenchAppTabLifecycleHotInput {
   readonly op: 'activate' | 'close';
   readonly targetIndex: number;
@@ -159,15 +114,6 @@ export interface MacWorkbenchPaneMutationRow {
   readonly hasPaneTreeRoot: boolean | undefined;
   readonly action: MacWorkbenchPaneMutationAction;
 }
-// @table:decisions module=mac_workbench_model_chips object=MacWorkbenchPaneMutationPolicy
-export const MAC_WORKBENCH_PANE_MUTATION_TABLE: readonly MacWorkbenchPaneMutationRow[] = Object.freeze([
-  { paneFound: false, op: undefined, activeTabIsEmpty: undefined, isOnlyPane: undefined, hasPaneTreeRoot: undefined, action: 'noop-missing-pane' },
-  { paneFound: true, op: 'set-content', activeTabIsEmpty: true, isOnlyPane: undefined, hasPaneTreeRoot: undefined, action: 'replace-empty-tab-in-place' },
-  { paneFound: true, op: 'set-content', activeTabIsEmpty: false, isOnlyPane: undefined, hasPaneTreeRoot: undefined, action: 'reset-pane-to-single-tab' },
-  { paneFound: true, op: 'close-pane', activeTabIsEmpty: undefined, isOnlyPane: true, hasPaneTreeRoot: undefined, action: 'reset-only-pane-to-empty' },
-  { paneFound: true, op: 'close-pane', activeTabIsEmpty: undefined, isOnlyPane: false, hasPaneTreeRoot: true, action: 'close-split-tree-and-remove-pane' },
-  { paneFound: true, op: 'close-pane', activeTabIsEmpty: undefined, isOnlyPane: false, hasPaneTreeRoot: false, action: 'remove-flat-pane' },
-]);
 export interface MacWorkbenchPaneMutationHotInput {
   readonly op: 'set-content' | 'close-pane';
   readonly paneFound: boolean;
@@ -183,13 +129,6 @@ export interface MacWorkbenchPaneSplitRow {
   readonly prependInSplitNode: boolean | undefined;
   readonly action: MacWorkbenchPaneSplitAction;
 }
-// @table:decisions module=mac_workbench_model_chips object=MacWorkbenchPaneSplitPolicy
-export const MAC_WORKBENCH_PANE_SPLIT_TABLE: readonly MacWorkbenchPaneSplitRow[] = Object.freeze([
-  { targetFound: false, exceedsLimit: undefined, prependInSplitNode: undefined, action: 'noop-missing-pane' },
-  { targetFound: true, exceedsLimit: true, prependInSplitNode: undefined, action: 'noop-max-panes-reached' },
-  { targetFound: true, exceedsLimit: false, prependInSplitNode: true, action: 'split-and-swap-order' },
-  { targetFound: true, exceedsLimit: false, prependInSplitNode: false, action: 'split-keep-order' },
-]);
 export interface MacWorkbenchPaneSplitColdPolicy { readonly rules: readonly MacWorkbenchPaneSplitRow[]; readonly maxWorkspacePanes: number; }
 export const DEFAULT_MAC_WORKBENCH_PANE_SPLIT_POLICY: MacWorkbenchPaneSplitColdPolicy = Object.freeze({ rules: MAC_WORKBENCH_PANE_SPLIT_TABLE, maxWorkspacePanes: 4 });
 export interface MacWorkbenchPaneSplitHotInput {
@@ -217,14 +156,6 @@ export interface MacWorkbenchTabMoveRow {
   readonly refillSourceWithEmpty: boolean;
   readonly replaceTargetEmpty: boolean;
 }
-// @table:decisions module=mac_workbench_model_chips object=MacWorkbenchTabMovePolicy
-export const MAC_WORKBENCH_TAB_MOVE_TABLE: readonly MacWorkbenchTabMoveRow[] = Object.freeze([
-  { validMove: false, sourceBecomesEmpty: undefined, targetHasSingleEmptyTab: undefined, action: 'noop-invalid-move', refillSourceWithEmpty: false, replaceTargetEmpty: false },
-  { validMove: true, sourceBecomesEmpty: true, targetHasSingleEmptyTab: true, action: 'move-refill-source-replace-target', refillSourceWithEmpty: true, replaceTargetEmpty: true },
-  { validMove: true, sourceBecomesEmpty: true, targetHasSingleEmptyTab: false, action: 'move-refill-source-append-target', refillSourceWithEmpty: true, replaceTargetEmpty: false },
-  { validMove: true, sourceBecomesEmpty: false, targetHasSingleEmptyTab: true, action: 'move-keep-source-replace-target', refillSourceWithEmpty: false, replaceTargetEmpty: true },
-  { validMove: true, sourceBecomesEmpty: false, targetHasSingleEmptyTab: false, action: 'move-keep-source-append-target', refillSourceWithEmpty: false, replaceTargetEmpty: false },
-]);
 export interface MacWorkbenchTabMoveHotInput {
   readonly samePane: boolean;
   readonly hasSourceAndTargetPane: boolean;
@@ -238,3 +169,5 @@ export interface MacWorkbenchTabMoveOutput {
   readonly replaceTargetEmpty: boolean;
 }
 export const MAC_WORKBENCH_TAB_MOVE_CHIPS = networkWasmChip<readonly MacWorkbenchTabMoveRow[], MacWorkbenchTabMoveHotInput, MacWorkbenchTabMoveOutput>('mac_mac_workbench_tab_move');;
+
+export { MAC_WORKBENCH_TAB_CLOSE_TABLE, MAC_WORKBENCH_CONNECTION_OPEN_TABLE, MAC_WORKBENCH_TILED_SYNC_TABLE, MAC_WORKBENCH_TARGET_RESOLVE_TABLE, MAC_WORKBENCH_APP_TAB_LIFECYCLE_TABLE, MAC_WORKBENCH_PANE_MUTATION_TABLE, MAC_WORKBENCH_PANE_SPLIT_TABLE, MAC_WORKBENCH_TAB_MOVE_TABLE };

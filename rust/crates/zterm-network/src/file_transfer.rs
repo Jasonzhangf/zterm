@@ -7,6 +7,7 @@
 //! evaluate through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+include!("generated/file_transfer_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
@@ -28,14 +29,6 @@ impl FileTransferEnabledOpRule {
     }
 }
 
-// @table:transitions object=FileTransferEnabledOps module=zterm_network
-pub const FILE_TRANSFER_ENABLED_OP_RULES: &[FileTransferEnabledOpRule] = &[
-    FileTransferEnabledOpRule::new("start", &["IDLE"], 0),
-    FileTransferEnabledOpRule::new("pause", &["TRANSFERRING"], 1),
-    FileTransferEnabledOpRule::new("resume", &["PAUSED"], 2),
-    FileTransferEnabledOpRule::new("retry", &["ERROR"], 3),
-    FileTransferEnabledOpRule::new("cancel", &["TRANSFERRING", "PAUSED", "ERROR"], 4),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileTransferTransitionRule {
@@ -55,22 +48,6 @@ impl FileTransferTransitionRule {
 
 // Effects: 0 START, 1 CHUNK_PROGRESS, 2 PAUSE, 3 RESUME, 4 RETRY,
 // 5 BEGIN_SAVE, 6 COMPLETE, 7 CANCEL, 8 FAIL.
-// @table:transitions object=FileTransferTransitions module=zterm_network
-pub const FILE_TRANSFER_TRANSITION_RULES: &[FileTransferTransitionRule] = &[
-    FileTransferTransitionRule::new(&["IDLE"], "START", "TRANSFERRING", 0, "开始文件传输", false),
-    FileTransferTransitionRule::new(&["TRANSFERRING"], "CHUNK_PROGRESS", "TRANSFERRING", 1, "传输进度推进", false),
-    FileTransferTransitionRule::new(&["TRANSFERRING"], "PAUSE", "PAUSED", 2, "已暂停传输", false),
-    FileTransferTransitionRule::new(&["PAUSED"], "RESUME", "TRANSFERRING", 3, "从暂停位置续传", false),
-    FileTransferTransitionRule::new(&["ERROR"], "RETRY", "TRANSFERRING", 4, "从错误态断点重试", false),
-    FileTransferTransitionRule::new(&["TRANSFERRING"], "BEGIN_SAVE", "SAVING", 5, "传输完成，落盘校验中", false),
-    FileTransferTransitionRule::new(&["TRANSFERRING"], "COMPLETE", "DONE", 6, "文件传输完成", true),
-    FileTransferTransitionRule::new(&["SAVING"], "COMPLETE", "DONE", 6, "文件传输完成", true),
-    FileTransferTransitionRule::new(&["TRANSFERRING"], "CANCEL", "CANCELLED", 7, "用户取消传输", true),
-    FileTransferTransitionRule::new(&["PAUSED"], "CANCEL", "CANCELLED", 7, "用户取消传输", true),
-    FileTransferTransitionRule::new(&["ERROR"], "CANCEL", "CANCELLED", 7, "用户取消传输", true),
-    FileTransferTransitionRule::new(&["TRANSFERRING"], "FAIL", "ERROR", 8, "transfer failed", true),
-    FileTransferTransitionRule::new(&["SAVING"], "FAIL", "ERROR", 8, "transfer failed", true),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct FileTransferColdPolicy {

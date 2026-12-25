@@ -1,3 +1,4 @@
+import { SUPERHUB_DROP_ROUTE_RULES } from './harmony-drop-bridge.tables.generated';
 // @policy-table
 import { createTypedSignalChannel } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -30,13 +31,6 @@ export interface ResolvedSuperHubDropItem {
 export type SuperHubDropRouteChoice = 'direct-remote' | 'file-hub' | 'cancel';
 export type SuperHubDropRouteOutcome = 'dispatch-remote-paste' | 'stage-file-hub' | 'cancel';
 
-// @table:decisions object=FileTransferSession module=harmony_drop_bridge
-const SUPERHUB_DROP_ROUTE_RULES = [
-  { hasActiveRemoteWindow: true, choice: 'direct-remote', outcome: 'dispatch-remote-paste' },
-  { hasActiveRemoteWindow: false, choice: 'direct-remote', outcome: 'stage-file-hub' },
-  { hasActiveRemoteWindow: null, choice: 'file-hub', outcome: 'stage-file-hub' },
-  { hasActiveRemoteWindow: null, choice: 'cancel', outcome: 'cancel' },
-] as const;
 
 export function decideSuperHubDropRoute(
   hasActiveRemoteWindow: boolean,
@@ -212,3 +206,5 @@ export function dropItemToUploadFile(item: ResolvedSuperHubDropItem): File {
     return new File([text], `clip-${Date.now()}.txt`, { type: 'text/plain;charset=utf-8' });
   })();
 }
+
+export { SUPERHUB_DROP_ROUTE_RULES };

@@ -8,6 +8,7 @@
 //! evaluate through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+include!("generated/workspace_ui_shell_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
@@ -60,14 +61,6 @@ impl WorkspaceUiShellEnabledOpRule {
     }
 }
 
-// @table:transitions object=WorkspaceUiShellEnabledOps module=zterm_network
-pub const WORKSPACE_UI_SHELL_ENABLED_OPS_RULES: &[WorkspaceUiShellEnabledOpRule] = &[
-    WorkspaceUiShellEnabledOpRule::new("openPanel", NON_PIP_PANELS, "panels disabled in PiP"),
-    WorkspaceUiShellEnabledOpRule::new("togglePanel", NON_PIP_PANELS, "panels disabled in PiP"),
-    WorkspaceUiShellEnabledOpRule::new("closePanel", OPEN_PANELS, "no open panel"),
-    WorkspaceUiShellEnabledOpRule::new("enterPip", NON_PIP_PANELS, "already in PiP"),
-    WorkspaceUiShellEnabledOpRule::new("exitPip", PIP_STATES, "not in PiP"),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorkspaceUiShellTransitionRule {
@@ -83,19 +76,6 @@ impl WorkspaceUiShellTransitionRule {
     }
 }
 
-// @table:transitions object=WorkspaceUiShellTransitions module=zterm_network
-pub const WORKSPACE_UI_SHELL_TRANSITION_RULES: &[WorkspaceUiShellTransitionRule] = &[
-    WorkspaceUiShellTransitionRule::new(PIP_STATES, "OPEN_PANEL", ACTION_REFUSE, "cannot open panel in PiP"),
-    WorkspaceUiShellTransitionRule::new(NON_PIP_PANELS, "OPEN_PANEL", ACTION_OPEN_PANEL, ""),
-    WorkspaceUiShellTransitionRule::new(PIP_STATES, "TOGGLE_PANEL", ACTION_REFUSE, "cannot toggle panel in PiP"),
-    WorkspaceUiShellTransitionRule::new(NON_PIP_PANELS, "TOGGLE_PANEL", ACTION_TOGGLE_PANEL, ""),
-    WorkspaceUiShellTransitionRule::new(OPEN_PANELS, "CLOSE_PANEL", ACTION_CLOSE_PANEL, ""),
-    WorkspaceUiShellTransitionRule::new(NO_OPEN_PANEL_STATES, "CLOSE_PANEL", ACTION_REFUSE, "no active panel to close"),
-    WorkspaceUiShellTransitionRule::new(NON_PIP_PANELS, "ENTER_PIP", ACTION_ENTER_PIP, ""),
-    WorkspaceUiShellTransitionRule::new(PIP_STATES, "ENTER_PIP", ACTION_REFUSE, "already in PiP"),
-    WorkspaceUiShellTransitionRule::new(PIP_STATES, "EXIT_PIP", ACTION_EXIT_PIP, ""),
-    WorkspaceUiShellTransitionRule::new(NON_PIP_PANELS, "EXIT_PIP", ACTION_REFUSE, "not in PiP"),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct WorkspaceUiShellColdPolicy {

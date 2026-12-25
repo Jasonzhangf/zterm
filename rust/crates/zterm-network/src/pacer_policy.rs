@@ -3,6 +3,7 @@
 //! Table-driven RTP pacer policy circuit (`net.pacer.policy`) and sleep quantum math.
 //! Reads configurable floors/bursts/multipliers/caps/sleep from `active_network_policy().profile.pacer`.
 
+include!("generated/pacer_policy_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::{active_network_policy, PacerPolicyConfig};
@@ -27,12 +28,6 @@ pub struct PacerPolicy {
     pub min_sleep_ms: u64,
 }
 
-// @table:decisions object=NetworkPacerPolicy module=zterm_network
-pub const PACER_POLICY_RULES: &[(NetworkPathClass, bool)] = &[
-    (NetworkPathClass::Relay, false),
-    (NetworkPathClass::WanDirect, false),
-    (NetworkPathClass::LanDirect, true),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct PacerColdPolicy {

@@ -1,3 +1,4 @@
+import { REOPEN } from './useWorkspaceBook.tables.generated';
 // @policy-table
 import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -80,12 +81,6 @@ function updateStreamSlot(book: WorkspaceBook, { page, pane, content }: StreamSl
     })();
 }
 
-// @table:decisions object=WorkspaceStreamSelection module=workspace_book
-const REOPEN = [
-  { fact: 'exactWindow', action: 'focus' },
-  { fact: 'uniqueAppWindow', action: 'rebind' },
-  { fact: 'otherwise', action: 'append' },
-] as const;
 
 function openSelectedStream(book: WorkspaceBook, selected: WorkspaceStreamSelection) {
   // Prefer the active page for duplicate layouts, but an exact window on any page wins.
@@ -237,3 +232,5 @@ export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: str
   const activePage = book.pages.find((page) => page.id === book.activeWorkspaceId) ?? book.pages[0]!;
   return { book, activePage, createWorkspace, selectWorkspace, closeWorkspace, closeTui, setLayout, restoreWorkspace, setAutoRestore, attachContent, confirmTarget };
 }
+
+export { REOPEN };

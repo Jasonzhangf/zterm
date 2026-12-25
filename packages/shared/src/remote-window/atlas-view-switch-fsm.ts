@@ -1,3 +1,4 @@
+import { ATLAS_FRAME_COMMIT_GATE_TABLE } from './atlas-view-switch-fsm.tables.generated';
 // @policy-table
 import { evalNetworkWasm } from './zterm-network-wasm';
 import type { RemoteWindowCanvasLayoutV1, RemoteWindowTiledLayout } from '../connection/remote-window-protocol';
@@ -539,14 +540,6 @@ export interface AtlasFrameCommitGateRow {
   readonly reason: AtlasFrameCommitGateReason;
 }
 
-// @table:decisions object=AtlasViewSwitch module=atlas-view-switch-fsm
-export const ATLAS_FRAME_COMMIT_GATE_TABLE: readonly AtlasFrameCommitGateRow[] = Object.freeze([
-  { dimsReady: false, action: 'hold-frozen-frame', reason: 'video-or-layout-dims-missing' },
-  { dimsReady: true, aspectAligned: false, action: 'hold-frozen-frame', reason: 'atlas-aspect-mismatch' },
-  { dimsReady: true, aspectAligned: true, transitionBlocked: true, action: 'hold-frozen-frame', reason: 'switch-or-expansion-pending' },
-  { dimsReady: true, aspectAligned: true, transitionBlocked: false, freshFrameSatisfied: false, action: 'hold-frozen-frame', reason: 'awaiting-post-layout-frame' },
-  { dimsReady: true, aspectAligned: true, transitionBlocked: false, freshFrameSatisfied: true, action: 'paint-live-frame', reason: 'aligned-live-frame' },
-]);
 
 export function decideAtlasFrameCommitGate(
   input: AtlasFrameCommitGateInput,
@@ -577,3 +570,5 @@ export function decideAtlasFrameCommitGate(
   };
 }
 
+
+export { ATLAS_FRAME_COMMIT_GATE_TABLE };

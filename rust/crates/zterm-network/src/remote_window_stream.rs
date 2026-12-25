@@ -7,6 +7,7 @@
 //! reduction and legacy phase mapping evaluate through `pipeline_runtime` cold
 //! tables and chips exported via `network_wasm`.
 
+include!("generated/remote_window_stream_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
@@ -51,16 +52,6 @@ impl StreamEnabledOpRule {
     }
 }
 
-// @table:transitions object=RemoteWindowStreamEnabledOps module=zterm_network
-pub const STREAM_ENABLED_OP_RULES: &[StreamEnabledOpRule] = &[
-    StreamEnabledOpRule::new("loadTargets", NON_STOPPING_STATES, false, false, 0),
-    StreamEnabledOpRule::new("startStream", &["IDLE", "LOADING_TARGETS", "ERROR"], true, false, 1),
-    StreamEnabledOpRule::new("switchTarget", &["STREAMING", "AWAITING_FIRST_FRAME", "CONNECTING", "OCCUPIED"], true, false, 2),
-    StreamEnabledOpRule::new("takeover", &["OCCUPIED"], true, false, 3),
-    StreamEnabledOpRule::new("stopStream", ACTIVE_STOPPABLE_STATES, false, false, 4),
-    StreamEnabledOpRule::new("confirmCleanup", &["STOPPING", "CLEANUP_PENDING"], false, false, 5),
-    StreamEnabledOpRule::new("retry", &["CONNECTING", "AWAITING_FIRST_FRAME", "SWITCHING_TARGET", "STOPPING", "CLEANUP_PENDING", "ERROR"], true, true, 6),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StreamTransitionRule {
@@ -82,38 +73,8 @@ impl StreamTransitionRule {
 // Emit codes: 0 catalog_loading, 1 catalog_ready, 2 takeover_requested, 3 offer_sent,
 // 4 target_switching, 5 rtc_negotiated, 6 video_live, 7 occupied_notice, 8 stream_failed,
 // 9 stop_resources, 10 cleanup_resources, 11 retry_offer.
-// @table:transitions object=RemoteWindowStreamTransitions module=zterm_network
-pub const STREAM_TRANSITION_RULES: &[StreamTransitionRule] = &[
-    StreamTransitionRule::new(NON_STOPPING_STATES, "LOAD_TARGETS", 0, "LOADING_TARGETS", 0),
-    StreamTransitionRule::new(&["LOADING_TARGETS"], "TARGETS_LOADED", 0, "IDLE", 1),
-    StreamTransitionRule::new(&["OCCUPIED"], "START_STREAM", 3, "CONNECTING", 2),
-    StreamTransitionRule::new(&["IDLE", "LOADING_TARGETS", "ERROR"], "START_STREAM", 2, "CONNECTING", 3),
-    StreamTransitionRule::new(&["STREAMING", "AWAITING_FIRST_FRAME", "CONNECTING", "OCCUPIED"], "SWITCH_TARGET", 1, "SWITCHING_TARGET", 4),
-    StreamTransitionRule::new(&["CONNECTING", "SWITCHING_TARGET"], "OFFER_ACCEPTED", 0, "AWAITING_FIRST_FRAME", 5),
-    StreamTransitionRule::new(&["CONNECTING", "AWAITING_FIRST_FRAME", "SWITCHING_TARGET"], "FIRST_FRAME_RENDERED", 0, "STREAMING", 6),
-    StreamTransitionRule::new(&["LOADING_TARGETS", "CONNECTING", "AWAITING_FIRST_FRAME", "STREAMING", "SWITCHING_TARGET", "OCCUPIED", "ERROR"], "STREAM_OCCUPIED", 0, "OCCUPIED", 7),
-    StreamTransitionRule::new(&["LOADING_TARGETS", "CONNECTING", "AWAITING_FIRST_FRAME", "STREAMING", "SWITCHING_TARGET", "OCCUPIED", "ERROR"], "STREAM_ERROR", 0, "ERROR", 8),
-    StreamTransitionRule::new(ACTIVE_STOPPABLE_STATES, "STOP_REQUESTED", 5, "CLEANUP_PENDING", 9),
-    StreamTransitionRule::new(ACTIVE_STOPPABLE_STATES, "STOP_REQUESTED", 6, "IDLE", 9),
-    StreamTransitionRule::new(&["STOPPING", "CLEANUP_PENDING"], "CLEANUP_CONFIRMED", 0, "IDLE", 10),
-    StreamTransitionRule::new(&["STOPPING", "CLEANUP_PENDING"], "CLEANUP_TIMEOUT", 0, "IDLE", 10),
-    StreamTransitionRule::new(&["CONNECTING", "AWAITING_FIRST_FRAME", "SWITCHING_TARGET", "STOPPING", "CLEANUP_PENDING", "ERROR"], "RETRY", 4, "CONNECTING", 11),
-];
 
 
-// @table:decisions object=RemoteWindowStreamLegacyPhase module=zterm_network
-pub const LEGACY_PHASE_RULES: &[(&'static str, &'static str)] = &[
-    ("IDLE", "idle"),
-    ("LOADING_TARGETS", "loading-targets"),
-    ("CONNECTING", "connecting"),
-    ("AWAITING_FIRST_FRAME", "connecting"),
-    ("SWITCHING_TARGET", "connecting"),
-    ("STREAMING", "streaming"),
-    ("STOPPING", "stopping"),
-    ("CLEANUP_PENDING", "cleanup-pending"),
-    ("OCCUPIED", "error"),
-    ("ERROR", "error"),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct RemoteWindowStreamColdPolicy {

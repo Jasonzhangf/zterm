@@ -1,3 +1,4 @@
+import { MAC_PANE_MICRO_HEADER_TABLE, MAC_DUAL_SWITCHER_ROUTE_TABLE, MAC_STAGE_FOUR_CORNER_SPEC_TABLE, MAC_STAGE_INPUT_CORNER_TAB_TABLE } from './mac-ui-hierarchy-chips.tables.generated';
 // @policy-table
 import type { CSSProperties } from 'react';
 
@@ -27,41 +28,6 @@ export interface MacPaneMicroHeaderRow {
   readonly canOpenDualSwitcher: boolean;
 }
 
-// @table:decisions module=mac_ui_hierarchy_chips object=MacPaneMicroHeaderProjection
-export const MAC_PANE_MICRO_HEADER_TABLE: readonly MacPaneMicroHeaderRow[] = Object.freeze([
-  { kind: 'empty', isPaused: undefined, connClass: undefined, hasMultipleTabs: false, statusTone: 'idle', modeBadge: '新建', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'empty', isPaused: undefined, connClass: undefined, hasMultipleTabs: true, statusTone: 'idle', modeBadge: '新建', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'remote-stream', isPaused: true, connClass: undefined, hasMultipleTabs: false, statusTone: 'paused', modeBadge: '串流', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'remote-stream', isPaused: true, connClass: undefined, hasMultipleTabs: true, statusTone: 'paused', modeBadge: '串流', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'remote-stream', isPaused: false, connClass: 'connected', hasMultipleTabs: false, statusTone: 'live', modeBadge: '串流', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'remote-stream', isPaused: false, connClass: 'connected', hasMultipleTabs: true, statusTone: 'live', modeBadge: '串流', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'remote-stream', isPaused: false, connClass: 'connecting', hasMultipleTabs: false, statusTone: 'connecting', modeBadge: '串流', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'remote-stream', isPaused: false, connClass: 'connecting', hasMultipleTabs: true, statusTone: 'connecting', modeBadge: '串流', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'remote-stream', isPaused: false, connClass: 'error', hasMultipleTabs: false, statusTone: 'error', modeBadge: '串流', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'remote-stream', isPaused: false, connClass: 'error', hasMultipleTabs: true, statusTone: 'error', modeBadge: '串流', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'remote-stream', isPaused: false, connClass: 'idle', hasMultipleTabs: false, statusTone: 'idle', modeBadge: '串流', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'remote-stream', isPaused: false, connClass: 'idle', hasMultipleTabs: true, statusTone: 'idle', modeBadge: '串流', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'connection', isPaused: true, connClass: undefined, hasMultipleTabs: false, statusTone: 'paused', modeBadge: 'TUI', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'connection', isPaused: true, connClass: undefined, hasMultipleTabs: true, statusTone: 'paused', modeBadge: 'TUI', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'connection', isPaused: false, connClass: 'connected', hasMultipleTabs: false, statusTone: 'live', modeBadge: 'TUI', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'connection', isPaused: false, connClass: 'connected', hasMultipleTabs: true, statusTone: 'live', modeBadge: 'TUI', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'connection', isPaused: false, connClass: 'connecting', hasMultipleTabs: false, statusTone: 'connecting', modeBadge: 'TUI', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'connection', isPaused: false, connClass: 'connecting', hasMultipleTabs: true, statusTone: 'connecting', modeBadge: 'TUI', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'connection', isPaused: false, connClass: 'error', hasMultipleTabs: false, statusTone: 'error', modeBadge: 'TUI', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'connection', isPaused: false, connClass: 'error', hasMultipleTabs: true, statusTone: 'error', collapseInnerTabStrip: false, modeBadge: 'TUI', canOpenDualSwitcher: true },
-  { kind: 'connection', isPaused: false, connClass: 'idle', hasMultipleTabs: false, statusTone: 'idle', modeBadge: 'TUI', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'connection', isPaused: false, connClass: 'idle', hasMultipleTabs: true, statusTone: 'idle', modeBadge: 'TUI', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'local-tmux', isPaused: undefined, connClass: 'connected', hasMultipleTabs: false, statusTone: 'live', modeBadge: 'tmux', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'local-tmux', isPaused: undefined, connClass: 'connected', hasMultipleTabs: true, statusTone: 'live', modeBadge: 'tmux', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'local-tmux', isPaused: undefined, connClass: 'connecting', hasMultipleTabs: false, statusTone: 'connecting', modeBadge: 'tmux', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'local-tmux', isPaused: undefined, connClass: 'connecting', hasMultipleTabs: true, statusTone: 'connecting', modeBadge: 'tmux', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'local-tmux', isPaused: undefined, connClass: 'error', hasMultipleTabs: false, statusTone: 'error', modeBadge: 'tmux', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'local-tmux', isPaused: undefined, connClass: 'error', hasMultipleTabs: true, statusTone: 'error', modeBadge: 'tmux', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'local-tmux', isPaused: undefined, connClass: 'idle', hasMultipleTabs: false, statusTone: 'idle', modeBadge: 'tmux', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'local-tmux', isPaused: undefined, connClass: 'idle', hasMultipleTabs: true, statusTone: 'idle', modeBadge: 'tmux', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-  { kind: 'web', isPaused: undefined, connClass: undefined, hasMultipleTabs: false, statusTone: 'live', modeBadge: 'Web', collapseInnerTabStrip: true, canOpenDualSwitcher: true },
-  { kind: 'web', isPaused: undefined, connClass: undefined, hasMultipleTabs: true, statusTone: 'live', modeBadge: 'Web', collapseInnerTabStrip: false, canOpenDualSwitcher: true },
-]);
 
 export interface MacPaneMicroHeaderColdPolicy {
   readonly rules: readonly MacPaneMicroHeaderRow[];
@@ -153,24 +119,6 @@ export interface MacDualSwitcherRouteRow {
   readonly action: MacDualSwitcherRouteAction;
 }
 
-// @table:decisions module=mac_ui_hierarchy_chips object=MacDualColumnSwitcherRoutePolicy
-export const MAC_DUAL_SWITCHER_ROUTE_TABLE: readonly MacDualSwitcherRouteRow[] = Object.freeze([
-  { placement: 'new-window', itemKind: undefined, canUseLiveStreamMenu: undefined, mergeAppIntoGroup: undefined, action: 'open-new-window-projection' },
-  { placement: 'split-right', itemKind: 'server-tui', canUseLiveStreamMenu: undefined, mergeAppIntoGroup: undefined, action: 'split-right-tui' },
-  { placement: 'split-right', itemKind: 'display', canUseLiveStreamMenu: undefined, mergeAppIntoGroup: undefined, action: 'split-right-remote-stream' },
-  { placement: 'split-right', itemKind: 'app-window', canUseLiveStreamMenu: undefined, mergeAppIntoGroup: undefined, action: 'split-right-remote-stream' },
-  { placement: 'split-right', itemKind: 'active-group', canUseLiveStreamMenu: undefined, mergeAppIntoGroup: undefined, action: 'split-right-remote-stream' },
-  { placement: 'split-right', itemKind: 'server-stream', canUseLiveStreamMenu: undefined, mergeAppIntoGroup: undefined, action: 'split-right-remote-stream' },
-  { placement: 'inplace', itemKind: 'server-tui', canUseLiveStreamMenu: undefined, mergeAppIntoGroup: undefined, action: 'rebind-pane-tui' },
-  { placement: 'inplace', itemKind: 'display', canUseLiveStreamMenu: true, mergeAppIntoGroup: undefined, action: 'hot-switch-live-display' },
-  { placement: 'inplace', itemKind: 'display', canUseLiveStreamMenu: false, mergeAppIntoGroup: undefined, action: 'rebind-pane-remote-stream' },
-  { placement: 'inplace', itemKind: 'app-window', canUseLiveStreamMenu: true, mergeAppIntoGroup: true, action: 'hot-switch-live-app-merged' },
-  { placement: 'inplace', itemKind: 'app-window', canUseLiveStreamMenu: true, mergeAppIntoGroup: false, action: 'hot-switch-live-app-standalone' },
-  { placement: 'inplace', itemKind: 'app-window', canUseLiveStreamMenu: false, mergeAppIntoGroup: undefined, action: 'rebind-pane-remote-stream' },
-  { placement: 'inplace', itemKind: 'active-group', canUseLiveStreamMenu: true, mergeAppIntoGroup: undefined, action: 'join-live-encoder-group' },
-  { placement: 'inplace', itemKind: 'active-group', canUseLiveStreamMenu: false, mergeAppIntoGroup: undefined, action: 'rebind-pane-remote-stream' },
-  { placement: 'inplace', itemKind: 'server-stream', canUseLiveStreamMenu: undefined, mergeAppIntoGroup: undefined, action: 'rebind-pane-remote-stream' },
-]);
 
 export interface MacDualSwitcherRouteHotInput {
   readonly placement: MacDualSwitcherPlacementIntent;
@@ -214,13 +162,6 @@ export interface MacStageCornerSpecRow {
   readonly preferredMaxHeightPx: number;
 }
 
-// @table:decisions module=mac_ui_hierarchy_chips object=MacStageFourCornerCapsulePolicy
-export const MAC_STAGE_FOUR_CORNER_SPEC_TABLE: readonly MacStageCornerSpecRow[] = Object.freeze([
-  { cornerId: 'source', verticalEdge: 'top', horizontalEdge: 'left', preferredWidthPx: 380, preferredMaxHeightPx: 400 },
-  { cornerId: 'view', verticalEdge: 'top', horizontalEdge: 'right', preferredWidthPx: 268, preferredMaxHeightPx: 340 },
-  { cornerId: 'link', verticalEdge: 'bottom', horizontalEdge: 'left', preferredWidthPx: 336, preferredMaxHeightPx: 380 },
-  { cornerId: 'input', verticalEdge: 'bottom', horizontalEdge: 'right', preferredWidthPx: 320, preferredMaxHeightPx: 360 },
-]);
 
 export interface MacStageFourCornerColdPolicy {
   readonly specs: readonly MacStageCornerSpecRow[];
@@ -283,14 +224,6 @@ export interface MacStageInputTabRow {
   readonly allowRemotePasteAndUpload: boolean;
 }
 
-// @table:decisions module=mac_ui_hierarchy_chips object=MacStageInputCornerTabPolicy
-export const MAC_STAGE_INPUT_CORNER_TAB_TABLE: readonly MacStageInputTabRow[] = Object.freeze([
-  { requestedTab: 'keys', hasTransport: undefined, activeTab: 'keys', allowRemotePasteAndUpload: true },
-  { requestedTab: 'clipboard', hasTransport: true, activeTab: 'clipboard', allowRemotePasteAndUpload: true },
-  { requestedTab: 'clipboard', hasTransport: false, activeTab: 'clipboard', allowRemotePasteAndUpload: false },
-  { requestedTab: 'transfer', hasTransport: true, activeTab: 'transfer', allowRemotePasteAndUpload: true },
-  { requestedTab: 'transfer', hasTransport: false, activeTab: 'transfer', allowRemotePasteAndUpload: false },
-]);
 
 export interface MacStageInputTabHotInput {
   readonly requestedTab: MacStageInputCornerTab;
@@ -311,3 +244,5 @@ export const MAC_STAGE_INPUT_CORNER_TAB_CHIPS: WasmMacChip<
       return evalNetworkWasm<{ table: readonly MacStageInputTabRow[]; input: MacStageInputTabHotInput }, MacStageInputTabPlan>('mac_mac_ui_hierarchy_input_corner_tab', { table, input });
     },
   };
+
+export { MAC_PANE_MICRO_HEADER_TABLE, MAC_DUAL_SWITCHER_ROUTE_TABLE, MAC_STAGE_FOUR_CORNER_SPEC_TABLE, MAC_STAGE_INPUT_CORNER_TAB_TABLE };
