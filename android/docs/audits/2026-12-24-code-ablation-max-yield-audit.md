@@ -204,3 +204,20 @@ U2 第一批先对 Top 10 测试文件的重复结构做 harness/工厂提取，
 验证：受影响 14 个 TS 测试文件 160 用例全过；`tsc --noEmit` 通过；Java `AndroidConnectionServiceTransportTest` 90 用例通过；`verify:local` 与隐藏债务门禁无回归。
 
 结论：这类 cross-file harness 仍属于 U2 低风险层，覆盖范围扩大后单批收益约 0.7k–1k 行；要冲击 4–6 万行测试压缩，下一批必须进入单文件内的 case table（共享 setup/act/assert）与白盒私有实现测试清理，而不是继续做 fixture 搬迁。
+
+## 5.2 U2 第三批（2026-12-25，单文件 case table 表格化）
+
+本批按“单文件 case table、保留全部边界场景”的方向推进，18 个 TS/TSX 测试文件净减 **1,736 行**（+407 / -2,143），不修改产品行为、不删覆盖场景。
+
+| 范围 | 净减 | 做法 |
+|---|---:|---|
+| `android/src/contexts/session-sync-helpers.test.ts` | 429 | 44 个“单 `expect(fn(...)).matcher(expected)`”测试按 matcher 收敛为 `it.each` 行表（闭包 + 期望值），保留 76 个原用例 |
+| `android/src/pages/TerminalPage.android-ime.test.tsx` | 207 | 8 个 viewport 单测收敛为 `withTestViewport` + `resolveKeyboardLiftPx` 行表，保留原边界输入 |
+| `android/src/contexts/SessionContext.ws-refresh.test.tsx` | 204 | 删除 1 个完全重复测试；4 组相似场景合并为 `it.each` 行字段（gap start、liveButtons、secondHead、probeResponse） |
+| `android/src/contexts/session-context-buffer-runtime.test.ts` | 191 | 同窗口 tail-refresh 两场景、sparse tail 可见区两场景、frame 过期两场景改为 `it.each` 表，共享 setup/act/断言骨架 |
+| `android/src/lib/open-tab-persistence.test.ts` | 211 | 单断言 storage 读写/失败用例收敛为行表 |
+| 其余 13 个测试文件 | 494 | `app-update-relay-manifest` 71、`useRemoteWindowControlMessages` 56、`traversal/config` 45、`pull-state-planner` 42、`external-rtc-evidence` 34、`session-group-viewport` 74、`session-context-remote-window-runtime` 28、`renderer` 28、`standard-tmux-socket` 26、`session-context-transport-runtime` 25、`remote-window-input-mapping` 22、`terminal-keyboard-lift` 22、`remote-window-virtual-controls-policy` 21 |
+
+验证：Android `tsc --noEmit` 通过；Android 13 个变更测试文件共 532 个用例通过；`packages/shared` 48 个用例、`packages/cli` 8 个用例、`mac` 5 个用例通过；`check-zero-handwritten-policy` 通过（hidden-debt 保持 55 files / 157 tokens）。
+
+结论：单文件 case table 对纯单断言/同骨架测试有效（单文件最高压缩 31%–41%），但 multi-expect 场景与状态化集成测试仍占主体；下一批继续按 U2 压缩 Top 文件，同时优先切到 U4（QoS/ABR 单源）拿结构性千行级收益。

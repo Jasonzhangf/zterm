@@ -89,359 +89,92 @@ function makeSession(overrides?: Partial<TestSession>): TestSession {
 }
 
 describe('session sync helper refresh planner', () => {
-  it('requests head on explicit resume for active open transport', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connected',
-      wsReadyState: WebSocket.OPEN,
-      reconnectInFlight: false,
-      pendingTransportOpen: false,
-      transportStale: false,
-      source: 'explicit-resume',
-    })).toEqual({
-      action: 'request-head',
-      resetPullBookkeeping: true,
-    });
-  });
-
-  it('keeps an open active transport on active tick even when recent server activity is stale', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connected',
-      wsReadyState: WebSocket.OPEN,
-      reconnectInFlight: false,
-      pendingTransportOpen: false,
-      transportStale: true,
-      source: 'active-tick',
-    })).toEqual({
-      action: 'request-head',
-      resetPullBookkeeping: false,
-    });
-  });
-
-  it('does not probe or reconnect an open transport during active reentry even when activity is stale', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connected',
-      wsReadyState: WebSocket.OPEN,
-      reconnectInFlight: false,
-      pendingTransportOpen: false,
-      transportStale: true,
-      source: 'active-reentry',
-    })).toEqual({
-      action: 'request-head',
-      resetPullBookkeeping: true,
-    });
-  });
-
-  it('does not probe or reconnect an open transport during explicit resume even when activity is stale', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connected',
-      wsReadyState: WebSocket.OPEN,
-      reconnectInFlight: false,
-      pendingTransportOpen: false,
-      transportStale: true,
-      source: 'explicit-resume',
-    })).toEqual({
-      action: 'request-head',
-      resetPullBookkeeping: true,
-    });
-  });
-
-  it('allows explicit resume to reconnect a closed session transport', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'closed',
-      wsReadyState: WebSocket.CLOSED,
-      reconnectInFlight: false,
-      pendingTransportOpen: false,
-      transportStale: false,
-      source: 'explicit-resume',
-    })).toEqual({ action: 'reconnect' });
-  });
-
-  it('skips active tick when reconnect is already in flight', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'reconnecting',
-      wsReadyState: WebSocket.CLOSED,
-      reconnectInFlight: true,
-      pendingTransportOpen: false,
-      transportStale: false,
-      source: 'active-tick',
-    })).toEqual({ action: 'skip', reason: 'tick-blocked-by-reconnect' });
-  });
-
-  it('requests head during active tick for an already-open transport', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'reconnecting',
-      wsReadyState: WebSocket.OPEN,
-      reconnectInFlight: false,
-      pendingTransportOpen: false,
-      transportStale: false,
-      source: 'active-tick',
-    })).toEqual({
-      action: 'request-head',
-      resetPullBookkeeping: false,
-    });
-  });
-
-  it('requests head for a live non-focused pane target during active tick', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connected',
-      wsReadyState: WebSocket.OPEN,
-      reconnectInFlight: false,
-      pendingTransportOpen: false,
-      transportStale: false,
-      source: 'active-tick',
-    })).toEqual({
-      action: 'request-head',
-      resetPullBookkeeping: false,
-    });
+  it.each([
+    ['requests head on explicit resume for active open transport', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connected', wsReadyState: WebSocket.OPEN, reconnectInFlight: false, pendingTransportOpen: false, transportStale: false, source: 'explicit-resume', }), { action: 'request-head', resetPullBookkeeping: true, }],
+    ['keeps an open active transport on active tick even when recent server activity is stale', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connected', wsReadyState: WebSocket.OPEN, reconnectInFlight: false, pendingTransportOpen: false, transportStale: true, source: 'active-tick', }), { action: 'request-head', resetPullBookkeeping: false, }],
+    ['does not probe or reconnect an open transport during active reentry even when activity is stale', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connected', wsReadyState: WebSocket.OPEN, reconnectInFlight: false, pendingTransportOpen: false, transportStale: true, source: 'active-reentry', }), { action: 'request-head', resetPullBookkeeping: true, }],
+    ['does not probe or reconnect an open transport during explicit resume even when activity is stale', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connected', wsReadyState: WebSocket.OPEN, reconnectInFlight: false, pendingTransportOpen: false, transportStale: true, source: 'explicit-resume', }), { action: 'request-head', resetPullBookkeeping: true, }],
+    ['allows explicit resume to reconnect a closed session transport', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'closed', wsReadyState: WebSocket.CLOSED, reconnectInFlight: false, pendingTransportOpen: false, transportStale: false, source: 'explicit-resume', }), { action: 'reconnect' }],
+    ['skips active tick when reconnect is already in flight', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'reconnecting', wsReadyState: WebSocket.CLOSED, reconnectInFlight: true, pendingTransportOpen: false, transportStale: false, source: 'active-tick', }), { action: 'skip', reason: 'tick-blocked-by-reconnect' }],
+    ['requests head during active tick for an already-open transport', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'reconnecting', wsReadyState: WebSocket.OPEN, reconnectInFlight: false, pendingTransportOpen: false, transportStale: false, source: 'active-tick', }), { action: 'request-head', resetPullBookkeeping: false, }],
+    ['requests head for a live non-focused pane target during active tick', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connected', wsReadyState: WebSocket.OPEN, reconnectInFlight: false, pendingTransportOpen: false, transportStale: false, source: 'active-tick', }), { action: 'request-head', resetPullBookkeeping: false, }],
+    ['still requests head during active tick while the session is connecting', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connecting', wsReadyState: WebSocket.OPEN, reconnectInFlight: false, pendingTransportOpen: false, transportStale: false, source: 'active-tick', }), { action: 'request-head', resetPullBookkeeping: false, }],
+    ['keeps active tick on the same client-owned head refresh path for connected panes', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connected', wsReadyState: WebSocket.OPEN, reconnectInFlight: false, pendingTransportOpen: false, transportStale: false, source: 'active-tick', }), { action: 'request-head', resetPullBookkeeping: false, }],
+    ['keeps lifecycle refresh from rebuilding stale pending transport-open bookkeeping', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connecting', wsReadyState: null, reconnectInFlight: false, pendingTransportOpen: true, pendingTransportOpenStale: true, transportStale: false, source: 'active-reentry', }), { action: 'skip', reason: 'transport-unavailable' }],
+    ['lets explicit resume rebuild an orphaned pending transport-open that has no live socket', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connecting', wsReadyState: null, reconnectInFlight: false, pendingTransportOpen: true, pendingTransportOpenStale: false, transportStale: false, source: 'explicit-resume', }), { action: 'reconnect' }],
+    ['keeps active tick from force-replacing a fresh pending transport open', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connecting', wsReadyState: WebSocket.CONNECTING, reconnectInFlight: true, pendingTransportOpen: true, pendingTransportOpenStale: false, transportStale: false, source: 'active-tick', }), { action: 'skip', reason: 'tick-blocked-by-reconnect' }],
+    ['keeps an over-budget explicit resume pending transport open instead of replacing it', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connecting', wsReadyState: WebSocket.CONNECTING, reconnectInFlight: true, pendingTransportOpen: true, pendingTransportOpenStale: true, transportStale: false, source: 'explicit-resume', }), { action: 'skip', reason: 'transport-open-pending' }],
+    ['keeps an over-budget explicit resume connecting transport after its control intent settled', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connecting', wsReadyState: WebSocket.CONNECTING, reconnectInFlight: false, pendingTransportOpen: false, pendingTransportOpenStale: false, transportStale: false, source: 'explicit-resume', }), { action: 'skip', reason: 'transport-open-pending' }],
+    ['keeps explicit resume from replacing a fresh connecting transport after its control intent settled', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connecting', wsReadyState: WebSocket.CONNECTING, reconnectInFlight: false, pendingTransportOpen: false, pendingTransportOpenStale: false, transportStale: false, source: 'explicit-resume', }), { action: 'skip', reason: 'transport-open-pending' }],
+    ['keeps stale reconnect bookkeeping from creating a second websocket on explicit resume', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'reconnecting', wsReadyState: null, reconnectInFlight: true, pendingTransportOpen: false, pendingTransportOpenStale: false, transportStale: false, source: 'explicit-resume', }), { action: 'skip', reason: 'transport-unavailable' }],
+    ['reconnects an unavailable transport inside the keepalive grace window because no socket can be reused', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connected', wsReadyState: WebSocket.CLOSED, reconnectInFlight: false, pendingTransportOpen: false, keepaliveGraceActive: true, transportStale: false, source: 'explicit-resume', }), { action: 'reconnect' }],
+    ['allows reconnect after the keepalive grace window expires', () => buildActiveSessionRefreshPlan({ hasSession: true, isRefreshTarget: true, sessionState: 'connected', wsReadyState: WebSocket.CLOSED, reconnectInFlight: false, pendingTransportOpen: false, keepaliveGraceActive: false, transportStale: true, source: 'explicit-resume', }), { action: 'reconnect' }],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toEqual(expected);
   });
 
 
-  it('still requests head during active tick while the session is connecting', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connecting',
-      wsReadyState: WebSocket.OPEN,
-      reconnectInFlight: false,
-      pendingTransportOpen: false,
-      transportStale: false,
-      source: 'active-tick',
-    })).toEqual({
-      action: 'request-head',
-      resetPullBookkeeping: false,
-    });
-  });
 
-  it('keeps active tick on the same client-owned head refresh path for connected panes', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connected',
-      wsReadyState: WebSocket.OPEN,
-      reconnectInFlight: false,
-      pendingTransportOpen: false,
-      transportStale: false,
-      source: 'active-tick',
-    })).toEqual({
-      action: 'request-head',
-      resetPullBookkeeping: false,
-    });
-  });
 
-  it('keeps lifecycle refresh from rebuilding stale pending transport-open bookkeeping', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connecting',
-      wsReadyState: null,
-      reconnectInFlight: false,
-      pendingTransportOpen: true,
-      pendingTransportOpenStale: true,
-      transportStale: false,
-      source: 'active-reentry',
-    })).toEqual({ action: 'skip', reason: 'transport-unavailable' });
-  });
 
-  it('lets explicit resume rebuild an orphaned pending transport-open that has no live socket', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connecting',
-      wsReadyState: null,
-      reconnectInFlight: false,
-      pendingTransportOpen: true,
-      pendingTransportOpenStale: false,
-      transportStale: false,
-      source: 'explicit-resume',
-    })).toEqual({ action: 'reconnect' });
-  });
 
-  it('keeps active tick from force-replacing a fresh pending transport open', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connecting',
-      wsReadyState: WebSocket.CONNECTING,
-      reconnectInFlight: true,
-      pendingTransportOpen: true,
-      pendingTransportOpenStale: false,
-      transportStale: false,
-      source: 'active-tick',
-    })).toEqual({ action: 'skip', reason: 'tick-blocked-by-reconnect' });
-  });
 
-  it('keeps an over-budget explicit resume pending transport open instead of replacing it', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connecting',
-      wsReadyState: WebSocket.CONNECTING,
-      reconnectInFlight: true,
-      pendingTransportOpen: true,
-      pendingTransportOpenStale: true,
-      transportStale: false,
-      source: 'explicit-resume',
-    })).toEqual({ action: 'skip', reason: 'transport-open-pending' });
-  });
 
-  it('keeps an over-budget explicit resume connecting transport after its control intent settled', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connecting',
-      wsReadyState: WebSocket.CONNECTING,
-      reconnectInFlight: false,
-      pendingTransportOpen: false,
-      pendingTransportOpenStale: false,
-      transportStale: false,
-      source: 'explicit-resume',
-    })).toEqual({ action: 'skip', reason: 'transport-open-pending' });
-  });
 
-  it('keeps explicit resume from replacing a fresh connecting transport after its control intent settled', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connecting',
-      wsReadyState: WebSocket.CONNECTING,
-      reconnectInFlight: false,
-      pendingTransportOpen: false,
-      pendingTransportOpenStale: false,
-      transportStale: false,
-      source: 'explicit-resume',
-    })).toEqual({ action: 'skip', reason: 'transport-open-pending' });
-  });
 
-  it('keeps stale reconnect bookkeeping from creating a second websocket on explicit resume', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'reconnecting',
-      wsReadyState: null,
-      reconnectInFlight: true,
-      pendingTransportOpen: false,
-      pendingTransportOpenStale: false,
-      transportStale: false,
-      source: 'explicit-resume',
-    })).toEqual({ action: 'skip', reason: 'transport-unavailable' });
-  });
 
-  it('reconnects an unavailable transport inside the keepalive grace window because no socket can be reused', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connected',
-      wsReadyState: WebSocket.CLOSED,
-      reconnectInFlight: false,
-      pendingTransportOpen: false,
-      keepaliveGraceActive: true,
-      transportStale: false,
-      source: 'explicit-resume',
-    })).toEqual({ action: 'reconnect' });
-  });
 
-  it('allows reconnect after the keepalive grace window expires', () => {
-    expect(buildActiveSessionRefreshPlan({
-      hasSession: true,
-      isRefreshTarget: true,
-      sessionState: 'connected',
-      wsReadyState: WebSocket.CLOSED,
-      reconnectInFlight: false,
-      pendingTransportOpen: false,
-      keepaliveGraceActive: false,
-      transportStale: true,
-      source: 'explicit-resume',
-    })).toEqual({ action: 'reconnect' });
-  });
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 });
 
 describe('session transport reuse planner', () => {
   const targetKey = '127.0.0.1:3333:';
 
-  it('reuses an open same-target session transport for reconnect requests', () => {
-    expect(buildSessionTransportReusePlan({
-      currentTargetKey: targetKey,
-      requestedTargetKey: targetKey,
-      wsReadyState: WebSocket.OPEN,
-      pendingTransportOpen: false,
-      source: 'reconnect',
-    })).toEqual({
-      action: 'reuse-open',
-      reason: 'open-same-target',
-    });
+  it.each([
+    ['reuses an open same-target session transport for reconnect requests', () => buildSessionTransportReusePlan({ currentTargetKey: targetKey, requestedTargetKey: targetKey, wsReadyState: WebSocket.OPEN, pendingTransportOpen: false, source: 'reconnect', }), { action: 'reuse-open', reason: 'open-same-target', }],
+    ['waits for an existing connecting same-target transport instead of queueing a duplicate open', () => buildSessionTransportReusePlan({ currentTargetKey: targetKey, requestedTargetKey: targetKey, wsReadyState: WebSocket.CONNECTING, pendingTransportOpen: true, pendingTransportOpenStale: false, source: 'connect', }), { action: 'wait-existing-open', reason: 'pending-open', }],
+    ['routes stale pending open bookkeeping back to the transport owner', () => buildSessionTransportReusePlan({ currentTargetKey: targetKey, requestedTargetKey: targetKey, wsReadyState: null, pendingTransportOpen: true, pendingTransportOpenStale: true, source: 'connect', }), { action: 'rebuild', reason: 'stale-pending-open', }],
+    ['rebuilds an orphaned pending open whose socket is already gone', () => buildSessionTransportReusePlan({ currentTargetKey: targetKey, requestedTargetKey: targetKey, wsReadyState: null, pendingTransportOpen: true, pendingTransportOpenStale: false, source: 'reconnect', }), { action: 'rebuild', reason: 'orphaned-pending-open', }],
+    ['rebuilds an orphaned pending open whose socket already closed', () => buildSessionTransportReusePlan({ currentTargetKey: targetKey, requestedTargetKey: targetKey, wsReadyState: WebSocket.CLOSED, pendingTransportOpen: true, pendingTransportOpenStale: false, source: 'reconnect', }), { action: 'rebuild', reason: 'orphaned-pending-open', }],
+    ['does not reuse a socket from another target', () => buildSessionTransportReusePlan({ currentTargetKey: '127.0.0.1:3333:', requestedTargetKey: '100.66.1.82:3333:', wsReadyState: WebSocket.OPEN, pendingTransportOpen: false, source: 'connect', }), { action: 'rebuild', reason: 'target-mismatch', }],
+    ['keeps manual-close truth from becoming an implicit reconnect', () => buildSessionTransportReusePlan({ currentTargetKey: targetKey, requestedTargetKey: targetKey, wsReadyState: WebSocket.CLOSED, pendingTransportOpen: false, manualClosed: true, source: 'reconnect', }), { action: 'skip', reason: 'manual-closed', }],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toEqual(expected);
   });
 
-  it('waits for an existing connecting same-target transport instead of queueing a duplicate open', () => {
-    expect(buildSessionTransportReusePlan({
-      currentTargetKey: targetKey,
-      requestedTargetKey: targetKey,
-      wsReadyState: WebSocket.CONNECTING,
-      pendingTransportOpen: true,
-      pendingTransportOpenStale: false,
-      source: 'connect',
-    })).toEqual({
-      action: 'wait-existing-open',
-      reason: 'pending-open',
-    });
-  });
 
-  it('routes stale pending open bookkeeping back to the transport owner', () => {
-    expect(buildSessionTransportReusePlan({
-      currentTargetKey: targetKey,
-      requestedTargetKey: targetKey,
-      wsReadyState: null,
-      pendingTransportOpen: true,
-      pendingTransportOpenStale: true,
-      source: 'connect',
-    })).toEqual({
-      action: 'rebuild',
-      reason: 'stale-pending-open',
-    });
-  });
 
-  it('rebuilds an orphaned pending open whose socket is already gone', () => {
-    expect(buildSessionTransportReusePlan({
-      currentTargetKey: targetKey,
-      requestedTargetKey: targetKey,
-      wsReadyState: null,
-      pendingTransportOpen: true,
-      pendingTransportOpenStale: false,
-      source: 'reconnect',
-    })).toEqual({
-      action: 'rebuild',
-      reason: 'orphaned-pending-open',
-    });
-  });
 
-  it('rebuilds an orphaned pending open whose socket already closed', () => {
-    expect(buildSessionTransportReusePlan({
-      currentTargetKey: targetKey,
-      requestedTargetKey: targetKey,
-      wsReadyState: WebSocket.CLOSED,
-      pendingTransportOpen: true,
-      pendingTransportOpenStale: false,
-      source: 'reconnect',
-    })).toEqual({
-      action: 'rebuild',
-      reason: 'orphaned-pending-open',
-    });
-  });
+
+
+
+
+
 
   it('allows rebuild for closed or missing session transports', () => {
     expect(buildSessionTransportReusePlan({
@@ -467,67 +200,27 @@ describe('session transport reuse planner', () => {
     });
   });
 
-  it('does not reuse a socket from another target', () => {
-    expect(buildSessionTransportReusePlan({
-      currentTargetKey: '127.0.0.1:3333:',
-      requestedTargetKey: '100.66.1.82:3333:',
-      wsReadyState: WebSocket.OPEN,
-      pendingTransportOpen: false,
-      source: 'connect',
-    })).toEqual({
-      action: 'rebuild',
-      reason: 'target-mismatch',
-    });
-  });
 
-  it('keeps manual-close truth from becoming an implicit reconnect', () => {
-    expect(buildSessionTransportReusePlan({
-      currentTargetKey: targetKey,
-      requestedTargetKey: targetKey,
-      wsReadyState: WebSocket.CLOSED,
-      pendingTransportOpen: false,
-      manualClosed: true,
-      source: 'reconnect',
-    })).toEqual({
-      action: 'skip',
-      reason: 'manual-closed',
-    });
-  });
+
+
 });
 
 describe('session sync helper reconnect ownership', () => {
-  it('allows reconnect for the interactive active session', () => {
-    expect(shouldAutoReconnectSession({
-      sessionId: 'session-1',
-      activeSessionId: 'session-1',
-      liveSessionIds: [],
-    })).toBe(true);
+  it.each([
+    ['allows reconnect for the interactive active session', () => shouldAutoReconnectSession({ sessionId: 'session-1', activeSessionId: 'session-1', liveSessionIds: [], }), true],
+    ['allows reconnect for visible live panes even when they are not the interactive active session', () => shouldAutoReconnectSession({ sessionId: 'session-2', activeSessionId: 'session-1', liveSessionIds: ['session-2', 'session-3'], }), true],
+    ['blocks reconnect for sessions that are neither active nor visible live panes', () => shouldAutoReconnectSession({ sessionId: 'session-4', activeSessionId: 'session-1', liveSessionIds: ['session-2', 'session-3'], }), false],
+    ['still forces reconnect when explicitly requested', () => shouldAutoReconnectSession({ sessionId: 'session-4', activeSessionId: 'session-1', liveSessionIds: [], force: true, }), true],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toBe(expected);
   });
 
-  it('allows reconnect for visible live panes even when they are not the interactive active session', () => {
-    expect(shouldAutoReconnectSession({
-      sessionId: 'session-2',
-      activeSessionId: 'session-1',
-      liveSessionIds: ['session-2', 'session-3'],
-    })).toBe(true);
-  });
 
-  it('blocks reconnect for sessions that are neither active nor visible live panes', () => {
-    expect(shouldAutoReconnectSession({
-      sessionId: 'session-4',
-      activeSessionId: 'session-1',
-      liveSessionIds: ['session-2', 'session-3'],
-    })).toBe(false);
-  });
 
-  it('still forces reconnect when explicitly requested', () => {
-    expect(shouldAutoReconnectSession({
-      sessionId: 'session-4',
-      activeSessionId: 'session-1',
-      liveSessionIds: [],
-      force: true,
-    })).toBe(true);
-  });
+
+
+
+
 });
 
 describe('session sync helper session connection config truth', () => {
@@ -545,42 +238,30 @@ describe('session sync helper session connection config truth', () => {
     autoCommand: 'top',
   };
 
-  it('builds stable session connection fields from host identity', () => {
-    expect(buildSessionConnectionFields(host, 'tmux-resolved')).toEqual({
-      hostId: 'host-1',
-      connectionName: 'conn-1',
-      bridgeHost: '100.127.23.27',
-      bridgePort: 3333,
-      daemonHostId: undefined,
-      sessionName: 'tmux-resolved',
-      terminalBackend: 'tmux',
-      authToken: 'token-1',
-      autoCommand: 'top',
-    });
+  it.each([
+    ['builds stable session connection fields from host identity', () => buildSessionConnectionFields(host, 'tmux-resolved'), { hostId: 'host-1', connectionName: 'conn-1', bridgeHost: '100.127.23.27', bridgePort: 3333, daemonHostId: undefined, sessionName: 'tmux-resolved', terminalBackend: 'tmux', authToken: 'token-1', autoCommand: 'top', }],
+    ['builds schedule loading state from session name only', () => buildSessionScheduleLoadingState('tmux-resolved'), { sessionName: 'tmux-resolved', jobs: [], loading: true, }],
+    ['builds schedule error state by stopping loading and attaching error', () => buildSessionScheduleErrorState({ sessionName: 'tmux-resolved', jobs: [], loading: true, error: undefined, }, 'boom'), { sessionName: 'tmux-resolved', jobs: [], loading: false, error: 'boom', }],
+    ['builds reconnect attempt progress updates without duplicating shape at call sites', () => buildSessionReconnectAttemptProgressUpdates(3), { state: 'reconnecting', reconnectAttempt: 3, lastError: undefined, }],
+    ['builds connecting label updates from handshake session name only', () => buildSessionConnectingLabelUpdates('tmux-renamed'), { state: 'connecting', sessionName: 'tmux-renamed', }],
+    ['builds reconnect-blocked idle updates as single truth', () => buildSessionIdleAfterReconnectBlockedUpdates('skip'), { state: 'idle', lastError: 'skip', reconnectAttempt: 0, ws: null, }],
+    ['builds reconnecting failure updates with preserved next attempt', () => buildSessionReconnectingFailureUpdates('boom', 4), { state: 'reconnecting', lastError: 'boom', reconnectAttempt: 4, ws: null, }],
+    ['builds connected updates as single truth', () => buildSessionConnectedUpdates(), { state: 'connected', reconnectAttempt: 0, lastError: undefined, }],
+    ['builds schedule-list loading state on connected', () => buildSessionScheduleListLoadingState({ sessionName: 'old', jobs: [], loading: false, error: 'old-error', }, 'new-name'), { sessionName: 'new-name', jobs: [], loading: true, error: undefined, }],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toEqual(expected);
   });
 
-  it('builds connecting updates without duplicating field assembly at call sites', () => {
-    expect(buildSessionConnectingUpdates(host, 'tmux-resolved')).toMatchObject({
-      hostId: 'host-1',
-      connectionName: 'conn-1',
-      sessionName: 'tmux-resolved',
-      state: 'connecting',
-      reconnectAttempt: 0,
-      lastError: undefined,
-    });
+
+  it.each([
+    ['builds connecting updates without duplicating field assembly at call sites', () => buildSessionConnectingUpdates(host, 'tmux-resolved'), { hostId: 'host-1', connectionName: 'conn-1', sessionName: 'tmux-resolved', state: 'connecting', reconnectAttempt: 0, lastError: undefined, }],
+    ['builds reconnecting updates with ws reset truth', () => buildSessionReconnectingUpdates(host, 'tmux-resolved'), { hostId: 'host-1', connectionName: 'conn-1', sessionName: 'tmux-resolved', state: 'reconnecting', reconnectAttempt: 0, lastError: undefined, ws: null, }],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toMatchObject(expected);
   });
 
-  it('builds reconnecting updates with ws reset truth', () => {
-    expect(buildSessionReconnectingUpdates(host, 'tmux-resolved')).toMatchObject({
-      hostId: 'host-1',
-      connectionName: 'conn-1',
-      sessionName: 'tmux-resolved',
-      state: 'reconnecting',
-      reconnectAttempt: 0,
-      lastError: undefined,
-      ws: null,
-    });
-  });
+
+
 
   it('builds transport prime state as single pre-open truth for connect and reconnect', () => {
     expect(buildSessionTransportPrimeState(host, 'connect')).toEqual({
@@ -610,42 +291,13 @@ describe('session sync helper session connection config truth', () => {
     });
   });
 
-  it('builds schedule loading state from session name only', () => {
-    expect(buildSessionScheduleLoadingState('tmux-resolved')).toEqual({
-      sessionName: 'tmux-resolved',
-      jobs: [],
-      loading: true,
-    });
-  });
 
-  it('builds schedule error state by stopping loading and attaching error', () => {
-    expect(buildSessionScheduleErrorState({
-      sessionName: 'tmux-resolved',
-      jobs: [],
-      loading: true,
-      error: undefined,
-    }, 'boom')).toEqual({
-      sessionName: 'tmux-resolved',
-      jobs: [],
-      loading: false,
-      error: 'boom',
-    });
-  });
 
-  it('builds reconnect attempt progress updates without duplicating shape at call sites', () => {
-    expect(buildSessionReconnectAttemptProgressUpdates(3)).toEqual({
-      state: 'reconnecting',
-      reconnectAttempt: 3,
-      lastError: undefined,
-    });
-  });
 
-  it('builds connecting label updates from handshake session name only', () => {
-    expect(buildSessionConnectingLabelUpdates('tmux-renamed')).toEqual({
-      state: 'connecting',
-      sessionName: 'tmux-renamed',
-    });
-  });
+
+
+
+
 
   it('builds session error updates with optional ws reset', () => {
     expect(buildSessionErrorUpdates('boom')).toEqual({
@@ -659,23 +311,9 @@ describe('session sync helper session connection config truth', () => {
     });
   });
 
-  it('builds reconnect-blocked idle updates as single truth', () => {
-    expect(buildSessionIdleAfterReconnectBlockedUpdates('skip')).toEqual({
-      state: 'idle',
-      lastError: 'skip',
-      reconnectAttempt: 0,
-      ws: null,
-    });
-  });
 
-  it('builds reconnecting failure updates with preserved next attempt', () => {
-    expect(buildSessionReconnectingFailureUpdates('boom', 4)).toEqual({
-      state: 'reconnecting',
-      lastError: 'boom',
-      reconnectAttempt: 4,
-      ws: null,
-    });
-  });
+
+
 
   it('detects whether a session already has a local buffer window', () => {
     const windowSession = makeSession();
@@ -715,13 +353,7 @@ describe('session sync helper session connection config truth', () => {
     expect(doesSessionPullStateMatchExactLocalSnapshot(pullState, payload, 7)).toBe(false);
   });
 
-  it('builds connected updates as single truth', () => {
-    expect(buildSessionConnectedUpdates()).toEqual({
-      state: 'connected',
-      reconnectAttempt: 0,
-      lastError: undefined,
-    });
-  });
+
 
   it('preserves existing daemon identity by not emitting daemonHostId when connected payload omits it', () => {
     expect(buildSessionConnectedUpdates()).not.toHaveProperty('daemonHostId');
@@ -743,19 +375,7 @@ describe('session sync helper session connection config truth', () => {
     });
   });
 
-  it('builds schedule-list loading state on connected', () => {
-    expect(buildSessionScheduleListLoadingState({
-      sessionName: 'old',
-      jobs: [],
-      loading: false,
-      error: 'old-error',
-    }, 'new-name')).toEqual({
-      sessionName: 'new-name',
-      jobs: [],
-      loading: true,
-      error: undefined,
-    });
-  });
+
 
   it('builds connected head refresh plan from active/live-window truth', () => {
     expect(buildConnectedHeadRefreshPlan({
@@ -1260,44 +880,16 @@ describe('session sync helper managed session reuse truth', () => {
 });
 
 describe('session sync helper pull-state truth', () => {
-  it('does not let an older in-flight pull cover a new request from a newer local snapshot', () => {
-    expect(doesSessionPullStateCoverRequest({
-      purpose: 'tail-refresh',
-      startedAt: 1,
-      targetHeadRevision: 71737,
-      targetStartIndex: 187513,
-      targetEndIndex: 187577,
-      requestKnownRevision: 71688,
-      requestLocalStartIndex: 186512,
-      requestLocalEndIndex: 187512,
-    }, {
-      knownRevision: 71736,
-      localStartIndex: 186513,
-      localEndIndex: 187513,
-      requestStartIndex: 187519,
-      requestEndIndex: 187550,
-    })).toBe(false);
+  it.each([
+    ['does not let an older in-flight pull cover a new request from a newer local snapshot', () => doesSessionPullStateCoverRequest({ purpose: 'tail-refresh', startedAt: 1, targetHeadRevision: 71737, targetStartIndex: 187513, targetEndIndex: 187577, requestKnownRevision: 71688, requestLocalStartIndex: 186512, requestLocalEndIndex: 187512, }, { knownRevision: 71736, localStartIndex: 186513, localEndIndex: 187513, requestStartIndex: 187519, requestEndIndex: 187550, }), false],
+    ['still treats a narrower request from the same local snapshot as covered by the current in-flight pull', () => doesSessionPullStateCoverRequest({ purpose: 'tail-refresh', startedAt: 1, targetHeadRevision: 71737, targetStartIndex: 187513, targetEndIndex: 187577, requestKnownRevision: 71736, requestLocalStartIndex: 186513, requestLocalEndIndex: 187513, }, { knownRevision: 71736, localStartIndex: 186513, localEndIndex: 187513, requestStartIndex: 187519, requestEndIndex: 187550, targetHeadRevision: 71737, }), true],
+    ['treats a compact same-end tail payload as settling an existing-window refresh', () => settleSessionPullStatesWithBufferSync({ 'tail-refresh': { purpose: 'tail-refresh', startedAt: 1, targetHeadRevision: 7, targetStartIndex: 48, targetEndIndex: 120, requestKnownRevision: 5, requestLocalStartIndex: 0, requestLocalEndIndex: 120, }, }, { revision: 7, startIndex: 96, endIndex: 120, cols: 80, rows: 24, cursorKeysApp: false, lines: [{ index: 96, cells: [] }], }), null],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toBe(expected);
   });
 
-  it('still treats a narrower request from the same local snapshot as covered by the current in-flight pull', () => {
-    expect(doesSessionPullStateCoverRequest({
-      purpose: 'tail-refresh',
-      startedAt: 1,
-      targetHeadRevision: 71737,
-      targetStartIndex: 187513,
-      targetEndIndex: 187577,
-      requestKnownRevision: 71736,
-      requestLocalStartIndex: 186513,
-      requestLocalEndIndex: 187513,
-    }, {
-      knownRevision: 71736,
-      localStartIndex: 186513,
-      localEndIndex: 187513,
-      requestStartIndex: 187519,
-      requestEndIndex: 187550,
-      targetHeadRevision: 71737,
-    })).toBe(true);
-  });
+
+
 
   it('treats same-gap reading repair requests as covered and different-gap requests as uncovered', () => {
     const pullState = {
@@ -1331,26 +923,5 @@ describe('session sync helper pull-state truth', () => {
     })).toBe(false);
   });
 
-  it('treats a compact same-end tail payload as settling an existing-window refresh', () => {
-    expect(settleSessionPullStatesWithBufferSync({
-      'tail-refresh': {
-        purpose: 'tail-refresh',
-        startedAt: 1,
-        targetHeadRevision: 7,
-        targetStartIndex: 48,
-        targetEndIndex: 120,
-        requestKnownRevision: 5,
-        requestLocalStartIndex: 0,
-        requestLocalEndIndex: 120,
-      },
-    }, {
-      revision: 7,
-      startIndex: 96,
-      endIndex: 120,
-      cols: 80,
-      rows: 24,
-      cursorKeysApp: false,
-      lines: [{ index: 96, cells: [] }],
-    })).toBe(null);
-  });
+
 });

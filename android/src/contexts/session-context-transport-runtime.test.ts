@@ -427,40 +427,15 @@ describe('adaptive width wire guard', () => {
 });
 
 describe('terminal backend mux identity', () => {
-  it('opens the selected Rex opaque identity as existing-only', () => {
-    expect(buildSessionMuxChannelOpenFrame({
-      channel: { channelId: 'rex-channel', sessionName: 'shared', bodySubscribed: true },
-      host: { terminalBackend: 'rex', expectedSessionIdentity: 'rex:pane/a+b 雪' },
-    })).toMatchObject({
-      type: 'mux-channel-open',
-      payload: {
-        channelId: 'rex-channel', sessionName: 'shared', backend: 'rex',
-        expectedSessionIdentity: 'rex:pane/a+b 雪', existingOnly: true,
-      },
-    });
+  it.each([
+    ['opens the selected Rex opaque identity as existing-only', () => buildSessionMuxChannelOpenFrame({ channel: { channelId: 'rex-channel', sessionName: 'shared', bodySubscribed: true }, host: { terminalBackend: 'rex', expectedSessionIdentity: 'rex:pane/a+b 雪' }, }), { type: 'mux-channel-open', payload: { channelId: 'rex-channel', sessionName: 'shared', backend: 'rex', expectedSessionIdentity: 'rex:pane/a+b 雪', existingOnly: true, }, }],
+    ['forwards the selected Herdr backend on channel open', () => buildSessionMuxChannelOpenFrame({ channel: { channelId: 'herdr-channel', sessionName: 'herdr-session', bodySubscribed: true, }, sessionName: 'herdr-session', host: { terminalBackend: 'herdr', }, }), { type: 'mux-channel-open', payload: { channelId: 'herdr-channel', sessionName: 'herdr-session', backend: 'herdr', bodySubscribed: true, }, }],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toMatchObject(expected);
   });
 
-  it('forwards the selected Herdr backend on channel open', () => {
-    expect(buildSessionMuxChannelOpenFrame({
-      channel: {
-        channelId: 'herdr-channel',
-        sessionName: 'herdr-session',
-        bodySubscribed: true,
-      },
-      sessionName: 'herdr-session',
-      host: {
-        terminalBackend: 'herdr',
-      },
-    })).toMatchObject({
-      type: 'mux-channel-open',
-      payload: {
-        channelId: 'herdr-channel',
-        sessionName: 'herdr-session',
-        backend: 'herdr',
-        bodySubscribed: true,
-      },
-    });
-  });
+
+
 
   it('rejects a Rex channel open that has no exact opaque identity', () => {
     expect(() => buildSessionMuxChannelOpenFrame({

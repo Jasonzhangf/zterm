@@ -293,39 +293,17 @@ describe('open-tab persistence truth', () => {
     expect(result.ok === false && result.error).toMatchObject({ message: 'storage write blocked' });
   });
 
-  it('deduplicates persisted tabs only by physical sessionId, not by bridge target + tmux session', () => {
-    expect(dedupePersistedOpenTabs([
-      {
-        sessionId: 'old',
-        hostId: 'host-z',
-        connectionName: 'Conn Z',
-        bridgeHost: '100.127.23.27',
-        bridgePort: 3333,
-        sessionName: 'zterm',
-        authToken: 'token-z',
-        createdAt: 1,
-      },
-      {
-        sessionId: 'new',
-        hostId: 'host-z',
-        connectionName: 'Conn Z',
-        bridgeHost: '100.127.23.27',
-        bridgePort: 3333,
-        sessionName: 'zterm',
-        authToken: 'token-z',
-        customName: 'Keep Me',
-        createdAt: 2,
-      },
-    ])).toEqual([
-      expect.objectContaining({
-        sessionId: 'old',
-      }),
-      expect.objectContaining({
-        sessionId: 'new',
-        customName: 'Keep Me',
-      }),
-    ]);
+  it.each([
+    ['deduplicates persisted tabs only by physical sessionId, not by bridge target + tmux session', () => dedupePersistedOpenTabs([ { sessionId: 'old', hostId: 'host-z', connectionName: 'Conn Z', bridgeHost: '100.127.23.27', bridgePort: 3333, sessionName: 'zterm', authToken: 'token-z', createdAt: 1, }, { sessionId: 'new', hostId: 'host-z', connectionName: 'Conn Z', bridgeHost: '100.127.23.27', bridgePort: 3333, sessionName: 'zterm', authToken: 'token-z', customName: 'Keep Me', createdAt: 2, }, ]), [ expect.objectContaining({ sessionId: 'old', }), expect.objectContaining({ sessionId: 'new', customName: 'Keep Me', }), ]],
+    ['prefers the exact persisted host id over ambiguous endpoint projections', () => resolveHostForPersistedOpenTab({ tab: { sessionId: 'saved-zterm', hostId: 'host-stale', connectionName: 'Conn stale', bridgeHost: '100.127.23.27', bridgePort: 3333, daemonHostId: 'daemon-old', sessionName: 'zterm', authToken: 'token-old', createdAt: 1, }, hosts: [ { id: 'host-stale', createdAt: 1, name: 'Conn stale', bridgeHost: '100.127.23.27', bridgePort: 3333, daemonHostId: 'daemon-old', relayHostId: 'daemon-old', sessionName: 'zterm', authToken: 'token-old', authType: 'password', tags: [], pinned: false, lastConnected: 11, }, { id: 'host-fresh', createdAt: 2, name: 'Conn fresh', bridgeHost: '100.127.23.27', bridgePort: 3333, daemonHostId: 'daemon-new', relayHostId: 'daemon-new', sessionName: '', authToken: 'token-fresh', authType: 'password', tags: ['relay-directory'], pinned: true, lastConnected: 99, }, ], fallbackIdPrefix: 'saved', fallbackLastConnected: 9, }), expect.objectContaining({ id: 'host-stale', name: 'Conn stale', bridgeHost: '100.127.23.27', bridgePort: 3333, daemonHostId: 'daemon-old', relayHostId: 'daemon-old', sessionName: 'zterm', authToken: 'token-old', lastConnected: 11, })],
+    ['uses a unique endpoint projection when the persisted host id is gone', () => resolveHostForPersistedOpenTab({ tab: { sessionId: 'saved-zterm', hostId: 'host-stale', connectionName: 'Conn stale', bridgeHost: '100.127.23.27', bridgePort: 3333, daemonHostId: 'daemon-old', sessionName: 'zterm', authToken: 'token-old', createdAt: 1, }, hosts: [ { id: 'host-fresh', createdAt: 2, name: 'Conn fresh', bridgeHost: '100.127.23.27', bridgePort: 3333, daemonHostId: 'daemon-new', relayHostId: 'daemon-new', sessionName: '', authToken: 'token-fresh', authType: 'password', tags: ['relay-directory'], pinned: true, lastConnected: 99, }, ], fallbackIdPrefix: 'saved', fallbackLastConnected: 9, }), expect.objectContaining({ id: 'host-fresh', name: 'Conn fresh', bridgeHost: '100.127.23.27', bridgePort: 3333, daemonHostId: 'daemon-new', relayHostId: 'daemon-new', sessionName: 'zterm', authToken: 'token-fresh', lastConnected: 99, })],
+    ['resolves a persisted tab into a restorable host with a single shared mapping rule', () => resolveHostForPersistedOpenTab({ tab: { sessionId: 'saved-b', hostId: 'host-b', connectionName: 'Conn B', bridgeHost: '100.127.23.27', bridgePort: 3333, sessionName: 'beta', authToken: 'token-b', customName: 'Keep Me', createdAt: 2, }, hosts: [], fallbackIdPrefix: 'saved', fallbackLastConnected: 9, }), expect.objectContaining({ id: 'host-b', name: 'Conn B', bridgeHost: '100.127.23.27', bridgePort: 3333, sessionName: 'beta', authToken: 'token-b', lastConnected: 9, })],
+    ['prefers the current semantic host truth when the persisted host id is gone but the same daemon/session was re-saved under a new host id', () => resolveHostForPersistedOpenTab({ tab: { sessionId: 'saved-main', hostId: 'host-stale', connectionName: 'Conn stale', bridgeHost: '100.64.0.10', bridgePort: 3333, daemonHostId: 'daemon-a', sessionName: 'main', authToken: 'token-stale', createdAt: 1, }, hosts: [{ id: 'host-fresh', createdAt: 2, name: 'Conn fresh', bridgeHost: '100.127.23.27', bridgePort: 4444, daemonHostId: 'daemon-a', relayHostId: 'daemon-a', sessionName: 'main', authToken: 'token-fresh', authType: 'password', tags: [], pinned: true, lastConnected: 99, }], fallbackIdPrefix: 'saved', fallbackLastConnected: 9, }), expect.objectContaining({ id: 'host-fresh', name: 'Conn fresh', bridgeHost: '100.127.23.27', bridgePort: 4444, daemonHostId: 'daemon-a', sessionName: 'main', authToken: 'token-fresh', lastConnected: 99, })],
+    ['builds a persisted open tab from imported host/session truth with one mapping rule', () => buildPersistedOpenTabFromHostSession({ sessionId: 'saved-b-new', host: { id: 'host-b', name: 'Conn B', bridgeHost: '100.127.23.27', bridgePort: 3333, sessionName: 'beta', authToken: 'token-b', autoCommand: 'pwd', }, customName: ' Keep Me ', createdAt: 2, }), expect.objectContaining({ sessionId: 'saved-b-new', hostId: 'host-b', connectionName: 'Conn B', sessionName: 'beta', authToken: 'token-b', autoCommand: 'pwd', customName: 'Keep Me', })],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toEqual(expected);
   });
+
 
   it('only reuses an open tab when the persisted sessionId matches a managed session exactly', () => {
     const active = makeSession({
@@ -385,204 +363,15 @@ describe('open-tab persistence truth', () => {
     })).toBeNull();
   });
 
-  it('prefers the exact persisted host id over ambiguous endpoint projections', () => {
-    expect(resolveHostForPersistedOpenTab({
-      tab: {
-        sessionId: 'saved-zterm',
-        hostId: 'host-stale',
-        connectionName: 'Conn stale',
-        bridgeHost: '100.127.23.27',
-        bridgePort: 3333,
-        daemonHostId: 'daemon-old',
-        sessionName: 'zterm',
-        authToken: 'token-old',
-        createdAt: 1,
-      },
-      hosts: [
-        {
-          id: 'host-stale',
-          createdAt: 1,
-          name: 'Conn stale',
-          bridgeHost: '100.127.23.27',
-          bridgePort: 3333,
-          daemonHostId: 'daemon-old',
-          relayHostId: 'daemon-old',
-          sessionName: 'zterm',
-          authToken: 'token-old',
-          authType: 'password',
-          tags: [],
-          pinned: false,
-          lastConnected: 11,
-        },
-        {
-          id: 'host-fresh',
-          createdAt: 2,
-          name: 'Conn fresh',
-          bridgeHost: '100.127.23.27',
-          bridgePort: 3333,
-          daemonHostId: 'daemon-new',
-          relayHostId: 'daemon-new',
-          sessionName: '',
-          authToken: 'token-fresh',
-          authType: 'password',
-          tags: ['relay-directory'],
-          pinned: true,
-          lastConnected: 99,
-        },
-      ],
-      fallbackIdPrefix: 'saved',
-      fallbackLastConnected: 9,
-    })).toEqual(expect.objectContaining({
-      id: 'host-stale',
-      name: 'Conn stale',
-      bridgeHost: '100.127.23.27',
-      bridgePort: 3333,
-      daemonHostId: 'daemon-old',
-      relayHostId: 'daemon-old',
-      sessionName: 'zterm',
-      authToken: 'token-old',
-      lastConnected: 11,
-    }));
-  });
 
-  it('uses a unique endpoint projection when the persisted host id is gone', () => {
-    expect(resolveHostForPersistedOpenTab({
-      tab: {
-        sessionId: 'saved-zterm',
-        hostId: 'host-stale',
-        connectionName: 'Conn stale',
-        bridgeHost: '100.127.23.27',
-        bridgePort: 3333,
-        daemonHostId: 'daemon-old',
-        sessionName: 'zterm',
-        authToken: 'token-old',
-        createdAt: 1,
-      },
-      hosts: [
-        {
-          id: 'host-fresh',
-          createdAt: 2,
-          name: 'Conn fresh',
-          bridgeHost: '100.127.23.27',
-          bridgePort: 3333,
-          daemonHostId: 'daemon-new',
-          relayHostId: 'daemon-new',
-          sessionName: '',
-          authToken: 'token-fresh',
-          authType: 'password',
-          tags: ['relay-directory'],
-          pinned: true,
-          lastConnected: 99,
-        },
-      ],
-      fallbackIdPrefix: 'saved',
-      fallbackLastConnected: 9,
-    })).toEqual(expect.objectContaining({
-      id: 'host-fresh',
-      name: 'Conn fresh',
-      bridgeHost: '100.127.23.27',
-      bridgePort: 3333,
-      daemonHostId: 'daemon-new',
-      relayHostId: 'daemon-new',
-      sessionName: 'zterm',
-      authToken: 'token-fresh',
-      lastConnected: 99,
-    }));
-  });
 
-  it('resolves a persisted tab into a restorable host with a single shared mapping rule', () => {
-    expect(resolveHostForPersistedOpenTab({
-      tab: {
-        sessionId: 'saved-b',
-        hostId: 'host-b',
-        connectionName: 'Conn B',
-        bridgeHost: '100.127.23.27',
-        bridgePort: 3333,
-        sessionName: 'beta',
-        authToken: 'token-b',
-        customName: 'Keep Me',
-        createdAt: 2,
-      },
-      hosts: [],
-      fallbackIdPrefix: 'saved',
-      fallbackLastConnected: 9,
-    })).toEqual(expect.objectContaining({
-      id: 'host-b',
-      name: 'Conn B',
-      bridgeHost: '100.127.23.27',
-      bridgePort: 3333,
-      sessionName: 'beta',
-      authToken: 'token-b',
-      lastConnected: 9,
-    }));
-  });
 
-  it('prefers the current semantic host truth when the persisted host id is gone but the same daemon/session was re-saved under a new host id', () => {
-    expect(resolveHostForPersistedOpenTab({
-      tab: {
-        sessionId: 'saved-main',
-        hostId: 'host-stale',
-        connectionName: 'Conn stale',
-        bridgeHost: '100.64.0.10',
-        bridgePort: 3333,
-        daemonHostId: 'daemon-a',
-        sessionName: 'main',
-        authToken: 'token-stale',
-        createdAt: 1,
-      },
-      hosts: [{
-        id: 'host-fresh',
-        createdAt: 2,
-        name: 'Conn fresh',
-        bridgeHost: '100.127.23.27',
-        bridgePort: 4444,
-        daemonHostId: 'daemon-a',
-        relayHostId: 'daemon-a',
-        sessionName: 'main',
-        authToken: 'token-fresh',
-        authType: 'password',
-        tags: [],
-        pinned: true,
-        lastConnected: 99,
-      }],
-      fallbackIdPrefix: 'saved',
-      fallbackLastConnected: 9,
-    })).toEqual(expect.objectContaining({
-      id: 'host-fresh',
-      name: 'Conn fresh',
-      bridgeHost: '100.127.23.27',
-      bridgePort: 4444,
-      daemonHostId: 'daemon-a',
-      sessionName: 'main',
-      authToken: 'token-fresh',
-      lastConnected: 99,
-    }));
-  });
 
-  it('builds a persisted open tab from imported host/session truth with one mapping rule', () => {
-    expect(buildPersistedOpenTabFromHostSession({
-      sessionId: 'saved-b-new',
-      host: {
-        id: 'host-b',
-        name: 'Conn B',
-        bridgeHost: '100.127.23.27',
-        bridgePort: 3333,
-        sessionName: 'beta',
-        authToken: 'token-b',
-        autoCommand: 'pwd',
-      },
-      customName: ' Keep Me ',
-      createdAt: 2,
-    })).toEqual(expect.objectContaining({
-      sessionId: 'saved-b-new',
-      hostId: 'host-b',
-      connectionName: 'Conn B',
-      sessionName: 'beta',
-      authToken: 'token-b',
-      autoCommand: 'pwd',
-      customName: 'Keep Me',
-    }));
-  });
+
+
+
+
+
 
   it('clears all semantic closed-tab tombstone variants for a reopened owner through one helper', () => {
     const keys = new Set([

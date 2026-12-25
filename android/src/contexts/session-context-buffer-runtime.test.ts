@@ -2388,7 +2388,10 @@ describe('session-context-buffer-runtime inactive gating', () => {
     expect(tailRefreshStoreRef.current.hasPendingResumeTailRefresh(sessionId)).toBe(true);
   });
 
-  it('expires retained frame chunks from the head cadence and dispatches one exact-range repair', () => {
+  it.each([
+    ['expires retained frame chunks from the head cadence and dispatches one exact-range repair', 'pending', false],
+    ['expires a staged body-first frame from the head cadence without retaining it', 'pendingBodyFirstFrame', true],
+  ])('%s', (_label, pendingKey, expectNoBodyFirst) => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
     const refs = makeHeadRuntimeRefs({
@@ -2396,25 +2399,26 @@ describe('session-context-buffer-runtime inactive gating', () => {
       activeSessionId: sessionId,
       visibleRangeEntries: [[sessionId, { startIndex: 100, endIndex: 104, viewportRows: 4 }]],
     });
+    const staleFrame = {
+      frameKey: '11:100:104:1234:2',
+      revision: 11,
+      frameStartIndex: 100,
+      frameEndIndex: 104,
+      frameChunkCount: 2,
+      generatedAt: 1234,
+      firstReceivedAt: Date.now() - TERMINAL_BUFFER_SYNC_FRAME_MAX_AGE_MS - 1,
+      retainedBytes: 100,
+      chunks: new Map(),
+    };
     refs.bufferFrameAssemblyRef.current.set(sessionId, {
-      pending: {
-        frameKey: '11:100:104:1234:2',
-        revision: 11,
-        frameStartIndex: 100,
-        frameEndIndex: 104,
-        frameChunkCount: 2,
-        generatedAt: 1234,
-        firstReceivedAt: Date.now() - TERMINAL_BUFFER_SYNC_FRAME_MAX_AGE_MS - 1,
-        retainedBytes: 100,
-        chunks: new Map(),
-      },
+      pending: pendingKey === 'pending' ? staleFrame : null,
+      ...(pendingKey === 'pendingBodyFirstFrame' ? { pendingBodyFirstFrame: staleFrame } : {}),
       repairDispatchedRevisions: [],
       error: null,
     });
     const requestSessionBufferSync = vi.fn((_requestedSessionId: string, requestOptions?: { reason?: string }) => (
       requestOptions?.reason === 'buffer-sync-frame-frame-assembly-expired'
     ));
-
     handleBufferHeadRuntime({
       sessionId,
       latestRevision: 11,
@@ -2430,87 +2434,17 @@ describe('session-context-buffer-runtime inactive gating', () => {
       runtimeDebug: vi.fn(),
       requestSessionBufferSync,
     });
-
     expect(requestSessionBufferSync).toHaveBeenCalledWith(sessionId, expect.objectContaining({
       reason: 'buffer-sync-frame-frame-assembly-expired',
-      requestWindowOverride: {
-        requestStartIndex: 100,
-        requestEndIndex: 104,
-      },
-    }));
-    expect(refs.bufferFrameAssemblyRef.current.get(sessionId)).toMatchObject({
-      pending: null,
-      repairDispatchedRevisions: [11],
-      error: {
-        error: 'frame-assembly-expired',
-        revision: 11,
-        repair: { status: 'dispatched' },
-      },
-    });
-  });
-
-  it('expires a staged body-first frame from the head cadence without retaining it', () => {
-    const sessionId = 'session-1';
-    const session = makeSession(sessionId);
-    const refs = makeHeadRuntimeRefs({
-      sessions: [session],
-      activeSessionId: sessionId,
-      visibleRangeEntries: [[sessionId, { startIndex: 100, endIndex: 104, viewportRows: 4 }]],
-    });
-    refs.bufferFrameAssemblyRef.current.set(sessionId, {
-      pending: null,
-      pendingBodyFirstFrame: {
-        frameKey: '11:100:104:1234:2',
-        revision: 11,
-        frameStartIndex: 100,
-        frameEndIndex: 104,
-        frameChunkCount: 2,
-        generatedAt: 1234,
-        firstReceivedAt: Date.now() - TERMINAL_BUFFER_SYNC_FRAME_MAX_AGE_MS - 1,
-        retainedBytes: 100,
-        chunks: new Map(),
-      },
-      repairDispatchedRevisions: [],
-      error: null,
-    });
-    const requestSessionBufferSync = vi.fn((_requestedSessionId: string, requestOptions?: { reason?: string }) => (
-      requestOptions?.reason === 'buffer-sync-frame-frame-assembly-expired'
-    ));
-
-    handleBufferHeadRuntime({
-      sessionId,
-      latestRevision: 11,
-      latestEndIndex: 104,
-      availableStartIndex: 100,
-      availableEndIndex: 104,
-      refs,
-      readSessionTransportSocket: () => ({ readyState: WebSocket.OPEN } as any),
-      readSessionBufferSnapshot: () => session.buffer,
-      commitSessionBufferUpdate: vi.fn(() => false),
-      scheduleSessionRenderCommit: vi.fn(),
-      isSessionTransportActive: () => true,
-      runtimeDebug: vi.fn(),
-      requestSessionBufferSync,
-    });
-
-    expect(requestSessionBufferSync).toHaveBeenCalledWith(sessionId, expect.objectContaining({
-      reason: 'buffer-sync-frame-frame-assembly-expired',
-      requestWindowOverride: {
-        requestStartIndex: 100,
-        requestEndIndex: 104,
-      },
+      requestWindowOverride: { requestStartIndex: 100, requestEndIndex: 104 },
     }));
     const retainedResource = refs.bufferFrameAssemblyRef.current.get(sessionId);
     expect(retainedResource).toMatchObject({
       pending: null,
       repairDispatchedRevisions: [11],
-      error: {
-        error: 'frame-assembly-expired',
-        revision: 11,
-        repair: { status: 'dispatched' },
-      },
+      error: { error: 'frame-assembly-expired', revision: 11, repair: { status: 'dispatched' } },
     });
-    expect(retainedResource).not.toHaveProperty('pendingBodyFirstFrame');
+    if (expectNoBodyFirst) expect(retainedResource).not.toHaveProperty('pendingBodyFirstFrame');
   });
 
   it('records the exact authoritative range when frame limits reject assembly', () => {
@@ -5260,7 +5194,10 @@ describe('session-context-buffer-runtime inactive gating', () => {
     }
   });
 
-  it('keeps same-end resume tail-refresh scoped to the visible tail window', () => {
+  it.each([
+    ['keeps same-end resume tail-refresh scoped to the visible tail window', 'explicit-resume', { resume: ['session-1'] }],
+    ['keeps input-driven same-end tail refresh scoped to the current visible tail screen instead of hidden cache rows', 'input', { input: [['session-1', { requestedAt: 1, localRevision: 5 }]] }],
+  ])('%s', (_label, reason, tailSeed) => {
     const sessionId = 'session-1';
     const session: TestSession = {
       ...makeSession(sessionId),
@@ -5281,19 +5218,15 @@ describe('session-context-buffer-runtime inactive gating', () => {
     session.buffer.gapRanges = [{ startIndex: 68, endIndex: 69 }];
     const ws = { readyState: WebSocket.OPEN } as any;
     const sendSocketPayload = vi.fn();
-
     const requested = requestSessionBufferSyncRuntime({
       sessionId,
-      requestOptions: {
-        reason: 'explicit-resume',
-        purpose: 'tail-refresh',
-      },
+      requestOptions: { reason, purpose: 'tail-refresh' },
       refs: {
         stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
         sessionVisibleRangeRef: { current: new Map([[sessionId, { startIndex: 56, endIndex: 80, viewportRows: 24 }]]) },
         sessionHeadStoreRef: makeLiveHeadStoreRef([[sessionId, { revision: 6, latestEndIndex: 80, seenAt: 1 }]]),
         sessionPullStateRef: { current: new Map() },
-        tailRefreshStoreRef: makeTailRefreshStoreRef({ resume: [sessionId] }),
+        tailRefreshStoreRef: makeTailRefreshStoreRef(tailSeed as Parameters<typeof makeTailRefreshStoreRef>[0]),
       },
       readSessionTransportSocket: () => ws,
       readSessionBufferSnapshot: () => session.buffer,
@@ -5302,65 +5235,6 @@ describe('session-context-buffer-runtime inactive gating', () => {
       runtimeDebug: vi.fn(),
       resolveTerminalRefreshCadence: () => ({ pullRequestStaleMs: 1500, minTailRefreshGapMs: 33, readingSyncDelayMs: 24 }),
     });
-
-    expect(requested).toBe(true);
-    expect(JSON.parse(sendSocketPayload.mock.calls[0][2])).toEqual({
-      type: 'buffer-sync-request',
-      payload: expect.objectContaining({
-        knownRevision: 5,
-        localStartIndex: 8,
-        localEndIndex: 80,
-        requestStartIndex: 56,
-        requestEndIndex: 80,
-      }),
-    });
-  });
-
-  it('keeps input-driven same-end tail refresh scoped to the current visible tail screen instead of hidden cache rows', () => {
-    const sessionId = 'session-1';
-    const session: TestSession = {
-      ...makeSession(sessionId),
-      daemonHeadRevision: 6,
-      daemonHeadEndIndex: 80,
-      buffer: createSessionBufferState({
-        lines: Array.from({ length: 72 }, (_, offset) => `row-${String(8 + offset).padStart(3, '0')}`),
-        startIndex: 8,
-        endIndex: 80,
-        bufferHeadStartIndex: 0,
-        bufferTailEndIndex: 80,
-        cols: 80,
-        rows: 24,
-        revision: 5,
-        cacheLines: 1000,
-      }),
-    };
-    session.buffer.gapRanges = [{ startIndex: 68, endIndex: 69 }];
-    const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
-
-    const requested = requestSessionBufferSyncRuntime({
-      sessionId,
-      requestOptions: {
-        reason: 'input',
-        purpose: 'tail-refresh',
-      },
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
-        sessionVisibleRangeRef: { current: new Map([[sessionId, { startIndex: 56, endIndex: 80, viewportRows: 24 }]]) },
-        sessionHeadStoreRef: makeLiveHeadStoreRef([[sessionId, { revision: 6, latestEndIndex: 80, seenAt: 1 }]]),
-        sessionPullStateRef: { current: new Map() },
-        tailRefreshStoreRef: makeTailRefreshStoreRef({
-          input: [[sessionId, { requestedAt: 1, localRevision: 5 }]],
-        }),
-      },
-      readSessionTransportSocket: () => ws,
-      readSessionBufferSnapshot: () => session.buffer,
-      clearSessionPullState: vi.fn(),
-      sendSocketPayload,
-      runtimeDebug: vi.fn(),
-      resolveTerminalRefreshCadence: () => ({ pullRequestStaleMs: 1500, minTailRefreshGapMs: 33, readingSyncDelayMs: 24 }),
-    });
-
     expect(requested).toBe(true);
     expect(JSON.parse(sendSocketPayload.mock.calls[0][2])).toEqual({
       type: 'buffer-sync-request',
@@ -5919,8 +5793,10 @@ describe('P5 post-apply catchup trimming', () => {
     );
   });
 
-  it('requests visible tail repair when a sparse tail payload jumps beyond the previous follow viewport', () => {
-    const sessionId = 'session-p5-tail-gap';
+  it.each([
+    ['requests visible tail repair when a sparse tail payload jumps beyond the previous follow viewport', 'session-p5-tail-gap', 96, 120, true],
+    ['does not reinterpret a reading visible range as tail after a sparse tail jump', 'session-p5-reading-gap', 40, 64, false],
+  ])('%s', (_label, sessionId, visibleStart, visibleEnd, expectedRequested) => {
     const session = makeSession(sessionId);
     session.buffer = createSessionBufferState({
       lines: Array.from({ length: 120 }, (_, index) => `old-${String(index + 1).padStart(3, '0')}`),
@@ -5935,9 +5811,7 @@ describe('P5 post-apply catchup trimming', () => {
     });
     session.daemonHeadRevision = 6;
     session.daemonHeadEndIndex = 240;
-
     const requestSessionBufferSync = vi.fn(() => true);
-
     applyBufferSyncTestRuntime({
       sessionId,
       payload: {
@@ -5970,8 +5844,8 @@ describe('P5 post-apply catchup trimming', () => {
           seenAt: 100,
         }]]),
         sessionVisibleRangeRef: { current: new Map([[sessionId, {
-          startIndex: 96,
-          endIndex: 120,
+          startIndex: visibleStart,
+          endIndex: visibleEnd,
           viewportRows: 24,
         }]]) },
       }),
@@ -5983,82 +5857,17 @@ describe('P5 post-apply catchup trimming', () => {
       isSessionTransportActive: () => true,
       requestSessionBufferSync,
     });
-
-    expect(requestSessionBufferSync).toHaveBeenCalledWith(
-      sessionId,
-      expect.objectContaining({ reason: 'buffer-sync-visible-range-repair-catchup', purpose: 'reading-repair' }),
-    );
-  });
-
-  it('does not reinterpret a reading visible range as tail after a sparse tail jump', () => {
-    const sessionId = 'session-p5-reading-gap';
-    const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: Array.from({ length: 120 }, (_, index) => `old-${String(index + 1).padStart(3, '0')}`),
-      startIndex: 0,
-      endIndex: 120,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 120,
-      cols: 80,
-      rows: 24,
-      revision: 5,
-      cacheLines: 1000,
-    });
-    session.daemonHeadRevision = 6;
-    session.daemonHeadEndIndex = 240;
-
-    const requestSessionBufferSync = vi.fn(() => true);
-
-    applyBufferSyncTestRuntime({
-      sessionId,
-      payload: {
-        revision: 6,
-        startIndex: 168,
-        endIndex: 240,
-        availableStartIndex: 0,
-        availableEndIndex: 240,
-        lines: [{
-          index: 239,
-          cells: Array.from('new-tail').map((char) => ({
-            char: char.codePointAt(0) || 32,
-            fg: 256,
-            bg: 256,
-            flags: 0,
-            width: 1,
-          })),
-        }],
-        cols: 80,
-        rows: 24,
-        cursor: null,
-        cursorKeysApp: false,
-      },
-      refs: makeBufferSyncRefs(sessionId, session, {
-        sessionHeadStoreRef: makeLiveHeadStoreRef([[sessionId, {
-          revision: 6,
-          latestEndIndex: 240,
-          availableStartIndex: 0,
-          availableEndIndex: 240,
-          seenAt: 100,
-        }]]),
-        sessionVisibleRangeRef: { current: new Map([[sessionId, {
-          startIndex: 40,
-          endIndex: 64,
-          viewportRows: 24,
-        }]]) },
-      }),
-      readSessionBufferSnapshot: () => session.buffer,
-      summarizeBufferPayload: (payload) => ({ revision: payload.revision, startIndex: payload.startIndex, endIndex: payload.endIndex }),
-      runtimeDebug: vi.fn(),
-      commitSessionBufferUpdate: vi.fn(() => true),
-      scheduleSessionRenderCommit: vi.fn(),
-      isSessionTransportActive: () => true,
-      requestSessionBufferSync,
-    });
-
-    expect(requestSessionBufferSync).not.toHaveBeenCalledWith(
-      sessionId,
-      expect.objectContaining({ reason: 'buffer-sync-visible-range-repair-catchup', purpose: 'reading-repair' }),
-    );
+    if (expectedRequested) {
+      expect(requestSessionBufferSync).toHaveBeenCalledWith(
+        sessionId,
+        expect.objectContaining({ reason: 'buffer-sync-visible-range-repair-catchup', purpose: 'reading-repair' }),
+      );
+    } else {
+      expect(requestSessionBufferSync).not.toHaveBeenCalledWith(
+        sessionId,
+        expect.objectContaining({ reason: 'buffer-sync-visible-range-repair-catchup', purpose: 'reading-repair' }),
+      );
+    }
   });
 
   it('still requests tail-refresh catchup when liveHead revision is ahead of local buffer', () => {

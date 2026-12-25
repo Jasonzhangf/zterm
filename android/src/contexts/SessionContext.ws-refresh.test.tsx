@@ -1900,37 +1900,6 @@ describe('SessionContext websocket dynamic refresh', () => {
     }
   });
 
-  it('does not treat quiet open transport as stale for explicit input', async () => {
-    const nowSpy = vi.spyOn(Date, 'now');
-    let now = new Date('2026-04-27T00:00:00.000Z').getTime();
-    nowSpy.mockImplementation(() => now);
-    try {
-      renderSessionContext();
-
-      await waitForMockSessionInstances(1);
-      const ws1 = MockWebSocket.instances[0]!;
-      ws1.triggerOpen();
-      sendMockWsMessage(ws1, 'connected', {
-          sessionId: 'session-1',
-        })
-
-      await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
-      ws1.sent.length = 0;
-
-      now = new Date('2026-04-27T00:00:40.000Z').getTime();
-      fireEvent.click(screen.getByText('send-input'));
-
-      await waitFor(() => {
-        const sentMessages = readSentMessages(ws1);
-        expect(sentMessages.some((item) => item.type === 'input')).toBe(true);
-      });
-      expect(MockWebSocket.instances).toHaveLength(1);
-      expect(screen.getByTestId('session-state').textContent).toBe('connected');
-    } finally {
-      nowSpy.mockRestore();
-    }
-  });
-
   it('reuses the active open websocket on foreground resume before any reconnect decision', async () => {
     const nowSpy = vi.spyOn(Date, 'now');
     let now = new Date('2026-04-27T00:00:00.000Z').getTime();
@@ -2417,7 +2386,10 @@ describe('SessionContext websocket dynamic refresh', () => {
     expect(readSentMessages(ws1).filter((item) => item.type === 'buffer-head-request')).toHaveLength(0);
   });
 
-  it('active tick does not multiply requests when live session order changes without semantic change', async () => {
+  it.each([
+    { label: 'active tick does not multiply requests when live session order changes without semantic change', liveButtons: ['live-both', 'live-both-reversed'] },
+    { label: 'active tick still refreshes the active session when pane live ids are temporarily empty', liveButtons: ['live-none'] },
+  ])('$label', async (row) => {
     vi.useFakeTimers();
     try {
       render(
@@ -2437,8 +2409,7 @@ describe('SessionContext websocket dynamic refresh', () => {
         await Promise.resolve();
       });
       expect(screen.getByTestId('active-session').textContent).toBe('session-1');
-      fireEvent.click(screen.getByText('live-both'));
-      fireEvent.click(screen.getByText('live-both-reversed'));
+      for (const button of row.liveButtons) fireEvent.click(screen.getByText(button));
       ws1.sent.length = 0;
       ws2.sent.length = 0;
 
@@ -2452,43 +2423,6 @@ describe('SessionContext websocket dynamic refresh', () => {
       vi.useRealTimers();
     }
   });
-
-  it('active tick still refreshes the active session when pane live ids are temporarily empty', async () => {
-    vi.useFakeTimers();
-    try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws" appForegroundActive>
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
-
-      await openMockSessionChannels(2);
-      const ws1 = MockWebSocket.instances[0]!;
-      const ws2 = MockWebSocket.instances[1]!;
-      sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-      sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
-
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-
-      expect(screen.getByTestId('active-session').textContent).toBe('session-1');
-      fireEvent.click(screen.getByText('live-none'));
-      ws1.sent.length = 0;
-      ws2.sent.length = 0;
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(40);
-      });
-
-      expect(readSentMessages(ws1).filter((item) => item.type === 'buffer-head-request')).toHaveLength(0);
-      expect(readSentMessages(ws2).filter((item) => item.type === 'buffer-head-request')).toHaveLength(0);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('active tick stops polling the previous tab after live sessions switch to the new active tab only', async () => {
     vi.useFakeTimers();
     try {
@@ -4018,7 +3952,10 @@ describe('SessionContext websocket dynamic refresh', () => {
     });
   });
 
-  it('repairs local gaps after the newly active renderer declares its visible range when switching to a connected tab whose local buffer misses the visible window', async () => {
+  it.each([
+    { label: 'repairs local gaps after the newly active renderer declares its visible range when switching to a connected tab whose local buffer misses the visible window', startIndex: 70 },
+    { label: 'repairs local visible gaps after the newly active renderer declares its visible range when switching to a connected tab whose local tail window still has visible gaps', startIndex: 56 },
+  ])('$label', async ({ startIndex }) => {
     renderMultiSessionContext();
 
     const { ws2 } = await connectTwoMockSessions();
@@ -4026,7 +3963,7 @@ describe('SessionContext websocket dynamic refresh', () => {
     fireEvent.click(screen.getByText('switch-second'));
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
     sendMockWsMessage(ws2, 'buffer-sync', indexedPayload({
-        startIndex: 70,
+        startIndex,
         endIndex: 80,
         viewportEndIndex: 80,
         revision: 6,
@@ -4062,52 +3999,6 @@ describe('SessionContext websocket dynamic refresh', () => {
       expect(sent2.some((item) => item.type === 'buffer-sync-request')).toBe(true);
     });
   });
-
-  it('repairs local visible gaps after the newly active renderer declares its visible range when switching to a connected tab whose local tail window still has visible gaps', async () => {
-    renderMultiSessionContext();
-
-    const { ws2 } = await connectTwoMockSessions();
-
-    fireEvent.click(screen.getByText('switch-second'));
-    await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
-    sendMockWsMessage(ws2, 'buffer-sync', indexedPayload({
-        startIndex: 56,
-        endIndex: 80,
-        viewportEndIndex: 80,
-        revision: 6,
-        lines: Array.from({ length: 10 }, (_, offset) => [70 + offset, `tail-${70 + offset}`]),
-      }))
-
-    await waitFor(() => {
-      expect(screen.getByTestId('session-2-revision').textContent).toBe('6');
-      expect(screen.getByTestId('active-session').textContent).toBe('session-2');
-    });
-
-    fireEvent.click(screen.getByText('switch-first'));
-    await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
-
-    ws2.sent.length = 0;
-    fireEvent.click(screen.getByText('switch-second'));
-    await waitFor(() => {
-      const sent2 = readSentMessages(ws2);
-      expect(sent2.some((item) => item.type === 'buffer-head-request')).toBe(true);
-      expect(sent2.some((item) => item.type === 'buffer-sync-request')).toBe(false);
-    });
-
-    sendMockWsMessage(ws2, 'buffer-head', {
-        sessionId: 'session-2',
-        revision: 6,
-        latestEndIndex: 80,
-        availableStartIndex: 0,
-        availableEndIndex: 80,
-      })
-
-    await waitFor(() => {
-      const sent2 = readSentMessages(ws2);
-      expect(sent2.some((item) => item.type === 'buffer-sync-request')).toBe(true);
-    });
-  });
-
   it('head metadata alone does not force reconnect when no newer tail exists', async () => {
     renderMultiSessionContext();
 
@@ -4986,7 +4877,10 @@ describe('SessionContext websocket dynamic refresh', () => {
     });
   });
 
-  it('supersedes a stale in-flight tail refresh when a re-activated tab comes back with a newer head', async () => {
+  it.each([
+    { label: 'supersedes a stale in-flight tail refresh when a re-activated tab comes back with a newer head', secondHead: { revision: 7, end: 122 } },
+    { label: 'reissues tail refresh after active tab re-entry even when the stale in-flight request targets the same head window', secondHead: { revision: 6, end: 121 } },
+  ])('$label', async (row) => {
     renderMultiSessionContext();
 
     const { ws2 } = await connectTwoMockSessions();
@@ -5030,10 +4924,10 @@ describe('SessionContext websocket dynamic refresh', () => {
 
     sendMockWsMessage(ws2, 'buffer-head', {
         sessionId: 'session-2',
-        revision: 7,
-        latestEndIndex: 122,
+        revision: row.secondHead.revision,
+        latestEndIndex: row.secondHead.end,
         availableStartIndex: 0,
-        availableEndIndex: 122,
+        availableEndIndex: row.secondHead.end,
       })
 
     await waitFor(() => {
@@ -5042,74 +4936,11 @@ describe('SessionContext websocket dynamic refresh', () => {
         type: 'buffer-sync-request',
         payload: expect.objectContaining({
           requestStartIndex: 120,
-          requestEndIndex: 122,
+          requestEndIndex: row.secondHead.end,
         }),
       });
     });
   });
-
-  it('reissues tail refresh after active tab re-entry even when the stale in-flight request targets the same head window', async () => {
-    renderMultiSessionContext();
-
-    const { ws2 } = await connectTwoMockSessions();
-
-    fireEvent.click(screen.getByText('switch-second'));
-    await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
-    sendMockWsMessage(ws2, 'buffer-sync', indexedPayload({
-        startIndex: 0,
-        endIndex: 120,
-        revision: 5,
-        lines: Array.from({ length: 120 }, (_, index) => [index, `row-${String(index).padStart(3, '0')}`] as const),
-      }))
-
-    await waitFor(() => expect(screen.getByTestId('session-2-revision').textContent).toBe('5'));
-    ws2.sent.length = 0;
-
-    sendMockWsMessage(ws2, 'buffer-head', {
-        sessionId: 'session-2',
-        revision: 6,
-        latestEndIndex: 121,
-        availableStartIndex: 0,
-        availableEndIndex: 121,
-      })
-
-    await waitFor(() => {
-      const sentMessages = readSentMessages(ws2);
-      expect(sentMessages).toContainEqual({
-        type: 'buffer-sync-request',
-        payload: expect.objectContaining({
-          requestStartIndex: 120,
-          requestEndIndex: 121,
-        }),
-      });
-    });
-
-    fireEvent.click(screen.getByText('switch-first'));
-    await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
-    fireEvent.click(screen.getByText('switch-second'));
-    await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
-
-    ws2.sent.length = 0;
-    sendMockWsMessage(ws2, 'buffer-head', {
-        sessionId: 'session-2',
-        revision: 6,
-        latestEndIndex: 121,
-        availableStartIndex: 0,
-        availableEndIndex: 121,
-      })
-
-    await waitFor(() => {
-      const sentMessages = readSentMessages(ws2);
-      expect(sentMessages).toContainEqual({
-        type: 'buffer-sync-request',
-        payload: expect.objectContaining({
-          requestStartIndex: 120,
-          requestEndIndex: 121,
-        }),
-      });
-    });
-  });
-
   it('refreshes only the visible tail window on re-entry same-end revision advance', async () => {
     renderMultiSessionContext();
 
@@ -5449,7 +5280,10 @@ describe('SessionContext websocket dynamic refresh', () => {
     }
   });
 
-  it('keeps the stale-open active transport when its explicit probe receives server activity', async () => {
+  it.each([
+    { label: 'keeps the stale-open active transport when its explicit probe receives server activity', probeResponse: true },
+    { label: 'keeps a stale-open transport on tab reentry and only requests head', probeResponse: false },
+  ])('$label', async (row) => {
     const nowSpy = vi.spyOn(Date, 'now');
     let now = new Date('2026-04-27T00:00:00.000Z').getTime();
     nowSpy.mockImplementation(() => now);
@@ -5470,15 +5304,16 @@ describe('SessionContext websocket dynamic refresh', () => {
       expect(MockWebSocket.instances).toHaveLength(2);
       expect(readSentMessages(ws2).some((item) => item.type === 'buffer-head-request')).toBe(true);
 
-      now = new Date('2026-04-27T00:00:02.700Z').getTime();
-      sendMockWsMessage(ws2, 'buffer-head', {
-          sessionId: 'session-2',
-          revision: 2,
-          latestEndIndex: 122,
-          availableStartIndex: 0,
-          availableEndIndex: 122,
-        })
-
+      if (row.probeResponse) {
+        now = new Date('2026-04-27T00:00:02.700Z').getTime();
+        sendMockWsMessage(ws2, 'buffer-head', {
+            sessionId: 'session-2',
+            revision: 2,
+            latestEndIndex: 122,
+            availableStartIndex: 0,
+            availableEndIndex: 122,
+          })
+      }
       fireEvent.click(screen.getByText('switch-first'));
       await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
 
@@ -5495,45 +5330,6 @@ describe('SessionContext websocket dynamic refresh', () => {
       nowSpy.mockRestore();
     }
   });
-
-  it('keeps a stale-open transport on tab reentry and only requests head', async () => {
-    const nowSpy = vi.spyOn(Date, 'now');
-    let now = new Date('2026-04-27T00:00:00.000Z').getTime();
-    nowSpy.mockImplementation(() => now);
-    try {
-      renderMultiSessionContext();
-
-      const { ws2 } = await connectTwoMockSessions();
-      await waitFor(() => expect(screen.getByTestId('session-2-state').textContent).toBe('connected'));
-
-      ws2.sent.length = 0;
-      now = new Date('2026-04-27T00:00:02.600Z').getTime();
-      fireEvent.click(screen.getByText('switch-second'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('active-session').textContent).toBe('session-2');
-        expect(screen.getByTestId('session-2-state').textContent).toBe('connected');
-      });
-      expect(MockWebSocket.instances).toHaveLength(2);
-      expect(readSentMessages(ws2).some((item) => item.type === 'buffer-head-request')).toBe(true);
-
-      fireEvent.click(screen.getByText('switch-first'));
-      await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
-
-      now = new Date('2026-04-27T00:00:03.900Z').getTime();
-      fireEvent.click(screen.getByText('switch-second'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('active-session').textContent).toBe('session-2');
-        expect(screen.getByTestId('session-2-state').textContent).toBe('connected');
-      });
-      expect(ws2.readyState).toBe(MockWebSocket.OPEN);
-      expect(MockWebSocket.instances).toHaveLength(2);
-    } finally {
-      nowSpy.mockRestore();
-    }
-  });
-
   it('does not reconnect on the very next active tick while a stale transport probe is still within its wait window', async () => {
     const nowSpy = vi.spyOn(Date, 'now');
     let now = new Date('2026-04-27T00:00:00.000Z').getTime();

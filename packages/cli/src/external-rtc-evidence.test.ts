@@ -28,62 +28,28 @@ describe('external RTC relay evidence gate', () => {
     });
   });
 
-  it('rejects a direct path the previous gate accepted', () => {
-    expect(() => assertExternalRtcRelayEvidence({
-      ...openTurnRelayPair(),
-      resolvedPath: 'rtc-direct',
-      resolvedRelayTransport: 'direct',
-      selectedIcePair: {
-        local: { candidateType: 'host' },
-        remote: { candidateType: 'host' },
-      },
-    })).toThrow();
+  it.each([
+    ['rejects a direct path the previous gate accepted', () => () => assertExternalRtcRelayEvidence({ ...openTurnRelayPair(), resolvedPath: 'rtc-direct', resolvedRelayTransport: 'direct', selectedIcePair: { local: { candidateType: 'host' }, remote: { candidateType: 'host' }, }, }), ],
+    ['rejects a mixed relay/host pair the previous gate accepted', () => () => assertExternalRtcRelayEvidence({ ...openTurnRelayPair(), selectedIcePair: { local: { candidateType: 'relay' }, remote: { candidateType: 'host' }, }, }), ],
+    ['rejects a missing selected ICE pair', () => () => assertExternalRtcRelayEvidence({ ...openTurnRelayPair(), selectedIcePair: undefined, }), ],
+    ['rejects a path that is not open', () => () => assertExternalRtcRelayEvidence({ ...openTurnRelayPair(), stage: 'connecting', }), ],
+    ['rejects a non-relay resolved path', () => () => assertExternalRtcRelayEvidence({ ...openTurnRelayPair(), resolvedPath: 'tailscale', resolvedRelayTransport: 'direct', selectedIcePair: { local: { candidateType: 'host' }, remote: { candidateType: 'host' }, }, }), ],
+    ['rejects a relay path without TURN transport', () => () => assertExternalRtcRelayEvidence({ ...openTurnRelayPair(), resolvedRelayTransport: 'direct', }), ],
+    ['rejects missing diagnostics', () => () => assertExternalRtcRelayEvidence(null), ],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toThrow(expected);
   });
 
-  it('rejects a mixed relay/host pair the previous gate accepted', () => {
-    expect(() => assertExternalRtcRelayEvidence({
-      ...openTurnRelayPair(),
-      selectedIcePair: {
-        local: { candidateType: 'relay' },
-        remote: { candidateType: 'host' },
-      },
-    })).toThrow();
-  });
 
-  it('rejects a missing selected ICE pair', () => {
-    expect(() => assertExternalRtcRelayEvidence({
-      ...openTurnRelayPair(),
-      selectedIcePair: undefined,
-    })).toThrow();
-  });
 
-  it('rejects a path that is not open', () => {
-    expect(() => assertExternalRtcRelayEvidence({
-      ...openTurnRelayPair(),
-      stage: 'connecting',
-    })).toThrow();
-  });
 
-  it('rejects a non-relay resolved path', () => {
-    expect(() => assertExternalRtcRelayEvidence({
-      ...openTurnRelayPair(),
-      resolvedPath: 'tailscale',
-      resolvedRelayTransport: 'direct',
-      selectedIcePair: {
-        local: { candidateType: 'host' },
-        remote: { candidateType: 'host' },
-      },
-    })).toThrow();
-  });
 
-  it('rejects a relay path without TURN transport', () => {
-    expect(() => assertExternalRtcRelayEvidence({
-      ...openTurnRelayPair(),
-      resolvedRelayTransport: 'direct',
-    })).toThrow();
-  });
 
-  it('rejects missing diagnostics', () => {
-    expect(() => assertExternalRtcRelayEvidence(null)).toThrow();
-  });
+
+
+
+
+
+
+
 });

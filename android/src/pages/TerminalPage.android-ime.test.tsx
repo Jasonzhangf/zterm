@@ -2077,268 +2077,61 @@ terminalWidthMode="mirror-fixed"
   });
 });
 
+function withTestViewport(
+  metrics: { innerHeight?: number; clientHeight?: number; visualViewport?: { height?: number; offsetTop?: number } },
+  run: () => void,
+) {
+  const original = {
+    innerHeight: window.innerHeight,
+    clientHeight: document.documentElement.clientHeight,
+    visualViewport: window.visualViewport,
+  };
+  Object.defineProperty(window, "innerHeight", { configurable: true, value: metrics.innerHeight ?? original.innerHeight });
+  Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: metrics.clientHeight ?? original.clientHeight });
+  Object.defineProperty(window, "visualViewport", { configurable: true, value: metrics.visualViewport ?? original.visualViewport });
+  try {
+    run();
+  } finally {
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: original.innerHeight });
+    Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: original.clientHeight });
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: original.visualViewport });
+  }
+}
+
 describe("resolveKeyboardLiftPx", () => {
-  it("falls back to reported keyboard inset when WebView viewport metrics do not expose IME occlusion", () => {
-    const originalInnerHeight = window.innerHeight;
-    const originalVisualViewport = window.visualViewport;
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: 900,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: {
-        height: 900,
-        offsetTop: 0,
-      },
-    });
-
-    expect(resolveKeyboardLiftPx(320)).toBe(320);
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: originalInnerHeight,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: originalVisualViewport,
-    });
-  });
-
-  it("caps reported keyboard inset when layout and visual viewport bottoms are already aligned", () => {
-    const originalInnerHeight = window.innerHeight;
-    const originalDocumentClientHeight = document.documentElement.clientHeight;
-    const originalVisualViewport = window.visualViewport;
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: 600,
-    });
-    Object.defineProperty(document.documentElement, "clientHeight", {
-      configurable: true,
-      value: 600,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: {
-        height: 598,
-        offsetTop: 2,
-      },
-    });
-
-    expect(resolveKeyboardLiftPx(320, 600)).toBe(228);
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: originalInnerHeight,
-    });
-    Object.defineProperty(document.documentElement, "clientHeight", {
-      configurable: true,
-      value: originalDocumentClientHeight,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: originalVisualViewport,
-    });
-  });
-  it("caps the lift to the actual occluded bottom height when the keyboard overlays content", () => {
-    const originalInnerHeight = window.innerHeight;
-    const originalVisualViewport = window.visualViewport;
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: 900,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: {
-        height: 620,
-        offsetTop: 0,
-      },
-    });
-
-    expect(resolveKeyboardLiftPx(400)).toBe(280);
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: originalInnerHeight,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: originalVisualViewport,
-    });
-  });
-
-  it("does not over-lift when innerHeight has already shrunk to visualViewport height on Android", () => {
-    const originalInnerHeight = window.innerHeight;
-    const originalDocumentClientHeight = document.documentElement.clientHeight;
-    const originalVisualViewport = window.visualViewport;
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: 620,
-    });
-    Object.defineProperty(document.documentElement, "clientHeight", {
-      configurable: true,
-      value: 900,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: {
-        height: 620,
-        offsetTop: 0,
-      },
-    });
-
-    expect(resolveKeyboardLiftPx(280)).toBe(280);
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: originalInnerHeight,
-    });
-    Object.defineProperty(document.documentElement, "clientHeight", {
-      configurable: true,
-      value: originalDocumentClientHeight,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: originalVisualViewport,
-    });
-  });
-
-  it("does not add lift when the stable shell proves WebView already resized to keyboard top", () => {
-    const originalInnerHeight = window.innerHeight;
-    const originalDocumentClientHeight = document.documentElement.clientHeight;
-    const originalVisualViewport = window.visualViewport;
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: 620,
-    });
-    Object.defineProperty(document.documentElement, "clientHeight", {
-      configurable: true,
-      value: 620,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: {
-        height: 618,
-        offsetTop: 2,
-      },
-    });
-
-    expect(resolveKeyboardLiftPx(320, 900)).toBe(0);
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: originalInnerHeight,
-    });
-    Object.defineProperty(document.documentElement, "clientHeight", {
-      configurable: true,
-      value: originalDocumentClientHeight,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: originalVisualViewport,
+  it.each([
+    ["falls back to reported keyboard inset when WebView viewport metrics do not expose IME occlusion", { innerHeight: 900, visualViewport: { height: 900, offsetTop: 0 } }, 320, undefined, 320],
+    ["caps reported keyboard inset when layout and visual viewport bottoms are already aligned", { innerHeight: 600, clientHeight: 600, visualViewport: { height: 598, offsetTop: 2 } }, 320, 600, 228],
+    ["caps the lift to the actual occluded bottom height when the keyboard overlays content", { innerHeight: 900, visualViewport: { height: 620, offsetTop: 0 } }, 400, undefined, 280],
+    ["does not over-lift when innerHeight has already shrunk to visualViewport height on Android", { innerHeight: 620, clientHeight: 900, visualViewport: { height: 620, offsetTop: 0 } }, 280, undefined, 280],
+    ["does not add lift when the stable shell proves WebView already resized to keyboard top", { innerHeight: 620, clientHeight: 620, visualViewport: { height: 618, offsetTop: 2 } }, 320, 900, 0],
+  ])("%s", (_title, metrics, keyboardHeight, stableHeight, expected) => {
+    withTestViewport(metrics, () => {
+      expect(resolveKeyboardLiftPx(keyboardHeight, stableHeight)).toBe(expected);
     });
   });
 });
 
 describe("resolveTerminalHeaderTopInsetPx", () => {
   it("keeps Android header inset stable when visualViewport offsetTop jumps during IME popup", () => {
-    const originalVisualViewport = window.visualViewport;
-
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: {
-        offsetTop: 96,
-      },
-    });
-
-    expect(resolveTerminalHeaderTopInsetPx(true)).toBe(16);
-
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: originalVisualViewport,
+    withTestViewport({ visualViewport: { offsetTop: 96 } }, () => {
+      expect(resolveTerminalHeaderTopInsetPx(true)).toBe(16);
     });
   });
 });
 
 describe("resolveLayoutViewportHeight", () => {
   it("prefers stable layout viewport height when Android IME shrinks innerHeight on a tablet", () => {
-    const originalInnerHeight = window.innerHeight;
-    const originalDocumentClientHeight = document.documentElement.clientHeight;
-    const originalVisualViewport = window.visualViewport;
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: 620,
-    });
-    Object.defineProperty(document.documentElement, "clientHeight", {
-      configurable: true,
-      value: 1366,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: {
-        height: 620,
-        offsetTop: 0,
-      },
-    });
-
-    expect(resolveLayoutViewportHeight()).toBe(1366);
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: originalInnerHeight,
-    });
-    Object.defineProperty(document.documentElement, "clientHeight", {
-      configurable: true,
-      value: originalDocumentClientHeight,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: originalVisualViewport,
+    withTestViewport({ innerHeight: 620, clientHeight: 1366, visualViewport: { height: 620, offsetTop: 0 } }, () => {
+      expect(resolveLayoutViewportHeight()).toBe(1366);
     });
   });
 });
 
 describe("resolveKeyboardLiftPx with stable layout viewport height override", () => {
   it("does not use stable layout height as extra lift when Android already resized all viewport metrics", () => {
-    const originalInnerHeight = window.innerHeight;
-    const originalDocumentClientHeight = document.documentElement.clientHeight;
-    const originalVisualViewport = window.visualViewport;
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: 328,
-    });
-    Object.defineProperty(document.documentElement, "clientHeight", {
-      configurable: true,
-      value: 328,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: {
-        height: 328,
-        offsetTop: 0,
-      },
-    });
-
-    expect(resolveKeyboardLiftPx(303, 615)).toBe(0);
-
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: originalInnerHeight,
-    });
-    Object.defineProperty(document.documentElement, "clientHeight", {
-      configurable: true,
-      value: originalDocumentClientHeight,
-    });
-    Object.defineProperty(window, "visualViewport", {
-      configurable: true,
-      value: originalVisualViewport,
+    withTestViewport({ innerHeight: 328, clientHeight: 328, visualViewport: { height: 328, offsetTop: 0 } }, () => {
+      expect(resolveKeyboardLiftPx(303, 615)).toBe(0);
     });
   });
 

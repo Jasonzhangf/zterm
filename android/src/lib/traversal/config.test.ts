@@ -454,25 +454,13 @@ describe('buildTraversalPlan', () => {
     ]);
   });
 
-  it('requires explicit signal url in webrtc mode', () => {
-    expect(() =>
-      buildTraversalPlan(
-        {
-          bridgeHost: '203.0.113.10',
-          bridgePort: 3333,
-          authToken: 'token',
-          transportMode: 'webrtc',
-        },
-        {
-          signalUrl: '',
-          turnServerUrl: 'turn:turn.example.com:3478?transport=udp',
-          turnUsername: 'alice',
-          turnCredential: 'secret',
-          transportMode: 'webrtc',
-          traversalRelay: undefined,
-        },
-      )).toThrow('WebRTC mode requires explicit signalUrl and relay daemon target');
+  it.each([
+    ['requires explicit signal url in webrtc mode', () => () => buildTraversalPlan( { bridgeHost: '203.0.113.10', bridgePort: 3333, authToken: 'token', transportMode: 'webrtc', }, { signalUrl: '', turnServerUrl: 'turn:turn.example.com:3478?transport=udp', turnUsername: 'alice', turnCredential: 'secret', transportMode: 'webrtc', traversalRelay: undefined, }, ), 'WebRTC mode requires explicit signalUrl and relay daemon target'],
+    ['fails fast in webrtc relay mode when no relay daemon device is selected', () => () => buildTraversalPlan( { bridgeHost: '100.64.0.10', bridgePort: 3333, authToken: 'token-a', transportMode: 'webrtc', }, { signalUrl: '', turnServerUrl: '', turnUsername: '', turnCredential: '', transportMode: 'webrtc', traversalRelay: { relayBaseUrl: 'http://159.75.134.56/relay/', accessToken: 'access-1', userId: 'user-1', username: 'jason', deviceId: 'tablet-1', deviceName: 'Jason Tablet', platform: 'android', wsDevicesUrl: 'ws://159.75.134.56/relay/ws/devices', wsHostUrl: 'ws://159.75.134.56/relay/ws/host', wsClientUrl: 'ws://159.75.134.56/relay/ws/client', turnUrl: 'turn:154.40.36.9:3479?transport=udp', turnUsername: 'ztermturn', turnCredential: 'turn-pass', updatedAt: 1, }, }, ), 'WebRTC relay mode requires selecting an online relay daemon device'],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toThrow(expected);
   });
+
 
   it('builds direct-first RTC candidate with TURN as the lowest-priority fallback', () => {
     const plan = buildTraversalPlan(
@@ -679,40 +667,7 @@ describe('buildTraversalPlan', () => {
     ]);
   });
 
-  it('fails fast in webrtc relay mode when no relay daemon device is selected', () => {
-    expect(() =>
-      buildTraversalPlan(
-        {
-          bridgeHost: '100.64.0.10',
-          bridgePort: 3333,
-          authToken: 'token-a',
-          transportMode: 'webrtc',
-        },
-        {
-          signalUrl: '',
-          turnServerUrl: '',
-          turnUsername: '',
-          turnCredential: '',
-          transportMode: 'webrtc',
-          traversalRelay: {
-            relayBaseUrl: 'http://159.75.134.56/relay/',
-            accessToken: 'access-1',
-            userId: 'user-1',
-            username: 'jason',
-            deviceId: 'tablet-1',
-            deviceName: 'Jason Tablet',
-            platform: 'android',
-            wsDevicesUrl: 'ws://159.75.134.56/relay/ws/devices',
-            wsHostUrl: 'ws://159.75.134.56/relay/ws/host',
-            wsClientUrl: 'ws://159.75.134.56/relay/ws/client',
-            turnUrl: 'turn:154.40.36.9:3479?transport=udp',
-            turnUsername: 'ztermturn',
-            turnCredential: 'turn-pass',
-            updatedAt: 1,
-          },
-        },
-      )).toThrow('WebRTC relay mode requires selecting an online relay daemon device');
-  });
+
 });
 
 describe('buildTraversalPlanCached', () => {

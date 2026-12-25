@@ -624,13 +624,13 @@ describe('session context remote window runtime', () => {
     expect(requestTargets).not.toHaveBeenCalled();
   });
 
-  it('rejects catalog requests through daemon connection when no socket is open', () => {
-    expect(() => resolveRemoteWindowCatalogTransport({
-      sessionId: 'session-1',
-      sessions: [{ ...baseSession, state: 'connecting' }],
-      daemonConnection: makeDaemonConnection({ ...makeSocket(), readyState: 3 }),
-    })).toThrow('Remote window catalog requires an open daemon connection (socket=closed');
+  it.each([
+    ['rejects catalog requests through daemon connection when no socket is open', () => () => resolveRemoteWindowCatalogTransport({ sessionId: 'session-1', sessions: [{ ...baseSession, state: 'connecting' }], daemonConnection: makeDaemonConnection({ ...makeSocket(), readyState: 3 }), }), 'Remote window catalog requires an open daemon connection (socket=closed'],
+    ['rejects remote-window input without an open stream transport', () => () => sendRemoteWindowInputRuntime({ sessionId: 'session-1', payload: { streamId: 'stream-1', targetId: 'target-1', event: { kind: 'key', phase: 'down', key: 'a', code: 'KeyA', text: 'a', }, }, sessions: [{ ...baseSession, state: 'connecting' }], daemonConnection: makeDaemonConnection({ ...makeSocket(), readyState: 3 }), remoteWindowMessageRuntime: { requestTargets: vi.fn(), requestStreamStart: vi.fn(), requestStreamClose: vi.fn(), sendStreamQuality: vi.fn(), sendStreamUpdateFocus: vi.fn(), sendStreamIceCandidate: vi.fn(), stopStream: vi.fn(), sendInputEvent: vi.fn(), }, sendSocketPayload: vi.fn(), }), 'Remote window stream requires an open daemon connection (socket=closed'],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toThrow(expected);
   });
+
 
   it('starts a receiver-backed stream over the existing open session transport', async () => {
     const ws = makeSocket();
@@ -1246,35 +1246,7 @@ describe('session context remote window runtime', () => {
     );
   });
 
-  it('rejects remote-window input without an open stream transport', () => {
-    expect(() => sendRemoteWindowInputRuntime({
-      sessionId: 'session-1',
-      payload: {
-        streamId: 'stream-1',
-        targetId: 'target-1',
-        event: {
-          kind: 'key',
-          phase: 'down',
-          key: 'a',
-          code: 'KeyA',
-          text: 'a',
-        },
-      },
-      sessions: [{ ...baseSession, state: 'connecting' }],
-      daemonConnection: makeDaemonConnection({ ...makeSocket(), readyState: 3 }),
-      remoteWindowMessageRuntime: {
-        requestTargets: vi.fn(),
-        requestStreamStart: vi.fn(),
-        requestStreamClose: vi.fn(),
-        sendStreamQuality: vi.fn(),
-        sendStreamUpdateFocus: vi.fn(),
-        sendStreamIceCandidate: vi.fn(),
-        stopStream: vi.fn(),
-        sendInputEvent: vi.fn(),
-      },
-      sendSocketPayload: vi.fn(),
-    })).toThrow('Remote window stream requires an open daemon connection (socket=closed');
-  });
+
 
   it('keeps the local teardown and preserves the exact remaining resources when the daemon reports cleanup failure', async () => {
     const ws = makeSocket();

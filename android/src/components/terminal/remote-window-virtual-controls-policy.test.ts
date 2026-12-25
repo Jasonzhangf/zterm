@@ -2,36 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { decideVirtualControlsCommand } from './RemoteWindowVirtualControlsOverlay';
 
 describe('remote-window-virtual-controls-policy', () => {
-  it('hides overlay and resets editing/picker on toggle-visible when visible', () => {
-    expect(
-      decideVirtualControlsCommand({
-        command: 'toggle-visible',
-        currentlyVisible: true,
-        opacityMode: 'standard',
-      }),
-    ).toMatchObject({
-      action: 'hide-overlay',
-      nextVisible: false,
-      forceEdit: false,
-      forcePicker: false,
-      clearEditingWidgetId: false,
-    });
+  it.each([
+    ['hides overlay and resets editing/picker on toggle-visible when visible', () => decideVirtualControlsCommand({ command: 'toggle-visible', currentlyVisible: true, opacityMode: 'standard', }), { action: 'hide-overlay', nextVisible: false, forceEdit: false, forcePicker: false, clearEditingWidgetId: false, }],
+    ['shows overlay on toggle-visible when hidden', () => decideVirtualControlsCommand({ command: 'toggle-visible', currentlyVisible: false, opacityMode: 'translucent', }), { action: 'show-overlay', nextVisible: true, forceEdit: undefined, forcePicker: undefined, }],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toMatchObject(expected);
   });
 
-  it('shows overlay on toggle-visible when hidden', () => {
-    expect(
-      decideVirtualControlsCommand({
-        command: 'toggle-visible',
-        currentlyVisible: false,
-        opacityMode: 'translucent',
-      }),
-    ).toMatchObject({
-      action: 'show-overlay',
-      nextVisible: true,
-      forceEdit: undefined,
-      forcePicker: undefined,
-    });
-  });
+
+
 
   it('shows and enters edit when toggle-edit arrives while hidden, toggles otherwise', () => {
     expect(

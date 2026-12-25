@@ -12,9 +12,17 @@ describe("terminal-keyboard-lift", () => {
     vi.unstubAllGlobals();
   });
 
-  it("returns 0 when inset is zero", () => {
-    expect(resolveKeyboardLiftPx(0, 1000)).toBe(0);
+  it.each([
+    ['returns 0 when inset is zero', () => resolveKeyboardLiftPx(0, 1000), 0],
+    ['does not add bottom chrome lift for normal portrait phone width', () => resolveTerminalBottomChromeLiftPx({ viewportWidth: 393, viewportHeight: 852, landscape: false, }), 0],
+    ['raises foldable portrait bottom chrome above the bottom quick controls', () => resolveTerminalBottomChromeLiftPx({ viewportWidth: 712, viewportHeight: 770, landscape: false, }), 14],
+    ['raises landscape bottom chrome with a compact shell lift', () => resolveTerminalBottomChromeLiftPx({ viewportWidth: 900, viewportHeight: 393, landscape: true, }), 10],
+    ['does not add bottom chrome lift for desktop-like landscape height', () => resolveTerminalBottomChromeLiftPx({ viewportWidth: 1024, viewportHeight: 768, landscape: true, }), 0],
+    ['does not treat a wide short viewport as foldable portrait when orientation input is stale', () => resolveTerminalBottomChromeLiftPx({ viewportWidth: 1024, viewportHeight: 768, landscape: false, }), 0],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toBe(expected);
   });
+
 
   it("caps reported inset by actual occluded bottom", () => {
     vi.stubGlobal("window", {
@@ -189,43 +197,13 @@ describe("terminal-keyboard-lift", () => {
     expect(resolveTerminalHeaderTopInsetPx(true)).toBe(44);
   });
 
-  it("does not add bottom chrome lift for normal portrait phone width", () => {
-    expect(resolveTerminalBottomChromeLiftPx({
-      viewportWidth: 393,
-      viewportHeight: 852,
-      landscape: false,
-    })).toBe(0);
-  });
 
-  it("raises foldable portrait bottom chrome above the bottom quick controls", () => {
-    expect(resolveTerminalBottomChromeLiftPx({
-      viewportWidth: 712,
-      viewportHeight: 770,
-      landscape: false,
-    })).toBe(14);
-  });
 
-  it("raises landscape bottom chrome with a compact shell lift", () => {
-    expect(resolveTerminalBottomChromeLiftPx({
-      viewportWidth: 900,
-      viewportHeight: 393,
-      landscape: true,
-    })).toBe(10);
-  });
 
-  it("does not add bottom chrome lift for desktop-like landscape height", () => {
-    expect(resolveTerminalBottomChromeLiftPx({
-      viewportWidth: 1024,
-      viewportHeight: 768,
-      landscape: true,
-    })).toBe(0);
-  });
 
-  it("does not treat a wide short viewport as foldable portrait when orientation input is stale", () => {
-    expect(resolveTerminalBottomChromeLiftPx({
-      viewportWidth: 1024,
-      viewportHeight: 768,
-      landscape: false,
-    })).toBe(0);
-  });
+
+
+
+
+
 });

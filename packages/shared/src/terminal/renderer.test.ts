@@ -275,46 +275,18 @@ describe('shared terminal renderer pure helpers', () => {
     expect(emitReadingDemandCalls).toEqual([132]);
   });
 
-  it('detects large follow padding shifts that need same-frame scroll realignment', () => {
-    expect(computeFollowRealignAfterBufferShift({
-      refreshActive: true,
-      readingMode: false,
-      previousPaddingTopPx: 102,
-      nextPaddingTopPx: 15440,
-      viewportClientHeightPx: 497,
-      maxScrollTop: 15502,
-    })).toEqual({
-      needsImmediateRealign: true,
-      targetScrollTop: 15502,
-      paddingDeltaPx: 15338,
-    });
+  it.each([
+    ['detects large follow padding shifts that need same-frame scroll realignment', () => computeFollowRealignAfterBufferShift({ refreshActive: true, readingMode: false, previousPaddingTopPx: 102, nextPaddingTopPx: 15440, viewportClientHeightPx: 497, maxScrollTop: 15502, }), { needsImmediateRealign: true, targetScrollTop: 15502, paddingDeltaPx: 15338, }],
+    ['detects large reading padding shifts that would leave the rendered rows out of the viewport', () => computeTerminalReadingRealignAfterBufferShift({ refreshActive: true, readingMode: true, previousPaddingTopPx: 1564, nextPaddingTopPx: 0, viewportClientHeightPx: 408, }), { needsReadingRealign: true, paddingDeltaPx: 1564, }],
+    ['keeps reading scroll untouched for small padding shifts that can still preserve visible rows', () => computeTerminalReadingRealignAfterBufferShift({ refreshActive: true, readingMode: true, previousPaddingTopPx: 68, nextPaddingTopPx: 0, viewportClientHeightPx: 408, }), { needsReadingRealign: false, paddingDeltaPx: 68, }],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toEqual(expected);
   });
 
-  it('detects large reading padding shifts that would leave the rendered rows out of the viewport', () => {
-    expect(computeTerminalReadingRealignAfterBufferShift({
-      refreshActive: true,
-      readingMode: true,
-      previousPaddingTopPx: 1564,
-      nextPaddingTopPx: 0,
-      viewportClientHeightPx: 408,
-    })).toEqual({
-      needsReadingRealign: true,
-      paddingDeltaPx: 1564,
-    });
-  });
 
-  it('keeps reading scroll untouched for small padding shifts that can still preserve visible rows', () => {
-    expect(computeTerminalReadingRealignAfterBufferShift({
-      refreshActive: true,
-      readingMode: true,
-      previousPaddingTopPx: 68,
-      nextPaddingTopPx: 0,
-      viewportClientHeightPx: 408,
-    })).toEqual({
-      needsReadingRealign: false,
-      paddingDeltaPx: 68,
-    });
-  });
+
+
+
 
   it('does not realign large padding shifts while reading or before a previous frame exists', () => {
     expect(computeFollowRealignAfterBufferShift({

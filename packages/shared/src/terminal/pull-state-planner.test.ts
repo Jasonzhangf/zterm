@@ -62,21 +62,22 @@ function makeRequest(overrides?: Partial<BufferSyncRequestSnapshot>): BufferSync
 }
 
 describe('doesBufferSyncSatisfyPullState', () => {
-  it('satisfies tail-refresh when payload covers target and revision advances', () => {
-    expect(doesBufferSyncSatisfyPullState(makeTailPull(), makePayload())).toBe(true);
+  it.each([
+    ['satisfies tail-refresh when payload covers target and revision advances', () => doesBufferSyncSatisfyPullState(makeTailPull(), makePayload()), true],
+    ['rejects tail-refresh when payload revision is too low', () => doesBufferSyncSatisfyPullState(makeTailPull(), makePayload({ revision: 5 })), false],
+    ['satisfies reading-repair when payload covers target', () => doesBufferSyncSatisfyPullState(makeReadingPull(), makePayload({ startIndex: 0, endIndex: 100 })), true],
+    ['rejects reading-repair when payload endIndex is too low', () => doesBufferSyncSatisfyPullState(makeReadingPull(), makePayload({ endIndex: 70 })), false],
+    ['rejects tail-refresh when payload revision too low AND target not covered', () => doesBufferSyncSatisfyPullState( makeTailPull({ targetStartIndex: 150 }), makePayload({ revision: 5, endIndex: 100 }) ), false],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toBe(expected);
   });
 
-  it('rejects tail-refresh when payload revision is too low', () => {
-    expect(doesBufferSyncSatisfyPullState(makeTailPull(), makePayload({ revision: 5 }))).toBe(false);
-  });
 
-  it('satisfies reading-repair when payload covers target', () => {
-    expect(doesBufferSyncSatisfyPullState(makeReadingPull(), makePayload({ startIndex: 0, endIndex: 100 }))).toBe(true);
-  });
 
-  it('rejects reading-repair when payload endIndex is too low', () => {
-    expect(doesBufferSyncSatisfyPullState(makeReadingPull(), makePayload({ endIndex: 70 }))).toBe(false);
-  });
+
+
+
+
 
   it('rejects tail-refresh when target range is far ahead (targetStartIndex > payload endIndex)', () => {
     // target range starts beyond what payload covers
@@ -86,87 +87,44 @@ describe('doesBufferSyncSatisfyPullState', () => {
     )).toBe(false);
   });
 
-  it('rejects tail-refresh when payload revision too low AND target not covered', () => {
-    expect(doesBufferSyncSatisfyPullState(
-      makeTailPull({ targetStartIndex: 150 }),
-      makePayload({ revision: 5, endIndex: 100 })
-    )).toBe(false);
-  });
+
 });
 
 describe('doesPullStateCoverRequest', () => {
-  it('returns true when pull state exactly matches request', () => {
-    expect(doesPullStateCoverRequest(makeTailPull({ requestKnownRevision: 5, requestLocalStartIndex: 0, requestLocalEndIndex: 50 }), makeRequest({ targetHeadRevision: 10 }))).toBe(true);
+  it.each([
+    ['returns true when pull state exactly matches request', () => doesPullStateCoverRequest(makeTailPull({ requestKnownRevision: 5, requestLocalStartIndex: 0, requestLocalEndIndex: 50 }), makeRequest({ targetHeadRevision: 10 })), true],
+    ['returns false when knownRevision differs', () => doesPullStateCoverRequest(makeTailPull({ requestKnownRevision: 3 }), makeRequest({ targetHeadRevision: 10 })), false],
+    ['returns false when target range does not cover request', () => doesPullStateCoverRequest(makeTailPull({ targetStartIndex: 50, targetEndIndex: 150 }), makeRequest({ targetHeadRevision: 10 })), false],
+    ['returns false when repair signature differs even if the window matches', () => doesPullStateCoverRequest( makeReadingPull({ requestKnownRevision: 5, requestLocalStartIndex: 0, requestLocalEndIndex: 60, targetStartIndex: 20, targetEndIndex: 80, repairSignature: buildBufferSyncRepairSignature([{ startIndex: 60, endIndex: 61 }]), }), makeRequest({ knownRevision: 5, localStartIndex: 0, localEndIndex: 60, requestStartIndex: 20, requestEndIndex: 80, targetHeadRevision: 10, repairSignature: buildBufferSyncRepairSignature([{ startIndex: 70, endIndex: 71 }]), }), ), false],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toBe(expected);
   });
 
-  it('returns false when knownRevision differs', () => {
-    expect(doesPullStateCoverRequest(makeTailPull({ requestKnownRevision: 3 }), makeRequest({ targetHeadRevision: 10 }))).toBe(false);
-  });
 
-  it('returns false when target range does not cover request', () => {
-    expect(doesPullStateCoverRequest(makeTailPull({ targetStartIndex: 50, targetEndIndex: 150 }), makeRequest({ targetHeadRevision: 10 }))).toBe(false);
-  });
 
-  it('returns false when repair signature differs even if the window matches', () => {
-    expect(doesPullStateCoverRequest(
-      makeReadingPull({
-        requestKnownRevision: 5,
-        requestLocalStartIndex: 0,
-        requestLocalEndIndex: 60,
-        targetStartIndex: 20,
-        targetEndIndex: 80,
-        repairSignature: buildBufferSyncRepairSignature([{ startIndex: 60, endIndex: 61 }]),
-      }),
-      makeRequest({
-        knownRevision: 5,
-        localStartIndex: 0,
-        localEndIndex: 60,
-        requestStartIndex: 20,
-        requestEndIndex: 80,
-        targetHeadRevision: 10,
-        repairSignature: buildBufferSyncRepairSignature([{ startIndex: 70, endIndex: 71 }]),
-      }),
-    )).toBe(false);
-  });
+
+
+
+
 });
 
 describe('doesPullStateMatchExactSnapshot', () => {
-  it('returns true when snapshot matches exactly', () => {
-    expect(doesPullStateMatchExactSnapshot(makeTailPull({ requestKnownRevision: 5, requestLocalStartIndex: 0, requestLocalEndIndex: 50, targetStartIndex: 0, targetEndIndex: 100, targetHeadRevision: 10 }), makeRequest(), 10)).toBe(true);
+  it.each([
+    ['returns true when snapshot matches exactly', () => doesPullStateMatchExactSnapshot(makeTailPull({ requestKnownRevision: 5, requestLocalStartIndex: 0, requestLocalEndIndex: 50, targetStartIndex: 0, targetEndIndex: 100, targetHeadRevision: 10 }), makeRequest(), 10), true],
+    ['returns false when targetHeadRevision differs', () => doesPullStateMatchExactSnapshot(makeTailPull({ targetHeadRevision: 10 }), makeRequest(), 15), false],
+    ['returns true when targetHeadRevision is null (ignored)', () => doesPullStateMatchExactSnapshot(makeTailPull({ targetHeadRevision: 10 }), makeRequest(), null), true],
+    ['returns false when requestStartIndex differs', () => doesPullStateMatchExactSnapshot(makeTailPull({ targetStartIndex: 10 }), makeRequest(), 10), false],
+    ['returns false when repair signature differs', () => doesPullStateMatchExactSnapshot( makeReadingPull({ requestKnownRevision: 5, requestLocalStartIndex: 0, requestLocalEndIndex: 60, targetStartIndex: 20, targetEndIndex: 80, targetHeadRevision: 10, repairSignature: buildBufferSyncRepairSignature([{ startIndex: 60, endIndex: 61 }]), }), makeRequest({ knownRevision: 5, localStartIndex: 0, localEndIndex: 60, requestStartIndex: 20, requestEndIndex: 80, repairSignature: buildBufferSyncRepairSignature([{ startIndex: 70, endIndex: 71 }]), }), 10, ), false],
+  ])('%s', (_label, actual, expected) => {
+    expect(actual()).toBe(expected);
   });
 
-  it('returns false when targetHeadRevision differs', () => {
-    expect(doesPullStateMatchExactSnapshot(makeTailPull({ targetHeadRevision: 10 }), makeRequest(), 15)).toBe(false);
-  });
 
-  it('returns true when targetHeadRevision is null (ignored)', () => {
-    expect(doesPullStateMatchExactSnapshot(makeTailPull({ targetHeadRevision: 10 }), makeRequest(), null)).toBe(true);
-  });
 
-  it('returns false when requestStartIndex differs', () => {
-    expect(doesPullStateMatchExactSnapshot(makeTailPull({ targetStartIndex: 10 }), makeRequest(), 10)).toBe(false);
-  });
 
-  it('returns false when repair signature differs', () => {
-    expect(doesPullStateMatchExactSnapshot(
-      makeReadingPull({
-        requestKnownRevision: 5,
-        requestLocalStartIndex: 0,
-        requestLocalEndIndex: 60,
-        targetStartIndex: 20,
-        targetEndIndex: 80,
-        targetHeadRevision: 10,
-        repairSignature: buildBufferSyncRepairSignature([{ startIndex: 60, endIndex: 61 }]),
-      }),
-      makeRequest({
-        knownRevision: 5,
-        localStartIndex: 0,
-        localEndIndex: 60,
-        requestStartIndex: 20,
-        requestEndIndex: 80,
-        repairSignature: buildBufferSyncRepairSignature([{ startIndex: 70, endIndex: 71 }]),
-      }),
-      10,
-    )).toBe(false);
-  });
+
+
+
+
+
 });
