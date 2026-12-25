@@ -42,6 +42,8 @@ pub mod traversal_config;
 pub mod remote_window_policy;
 pub mod remote_window_semantics;
 pub mod workspace_synced_layout;
+pub mod atlas_bandwidth_policy;
+pub mod shared_remote_window_tables;
 pub mod cli_client;
 pub mod cli_hub;
 pub mod android_traversal_relay;
@@ -101,7 +103,7 @@ pub use qos_tables::{
     resolve_subscriber_qos_apply_mode, resolve_wan_early_brake_action, resolve_wan_fps_plus_gate,
     should_lock_full_resolution, PliRecoveryAction, PliRecoveryPlan,
     QosAdaptiveCeilingProbePolicy, QosAdaptiveCeilingProbeRule, QosDegradeBitrateOp,
-    QosDegradationStageRule, QosPreferencePriorityPolicy, QosPreferencePriorityRule,
+    QosDegradationStageRule, QosPreferencePriorityPolicy,
     QosProbeAxisRule, QosProbeStreakOp, QosProbeStreakRule, QosRampPhasePolicy, QosRampPhaseRule,
     QosRecoverOp, QosRecoveryStageRule, QosRoutePreferencePolicy, QosRoutePreferenceRule,
     QueueOverflowAttributionRule, ResolutionDegradeAction, ResolvedSteadyGopRate,
@@ -130,7 +132,7 @@ pub struct NetworkChipWiringEdge {
 }
 
 // Declarative chip-to-chip wiring table across the entire zterm-network policy graph.
-// @table:decisions object=NetworkPolicyProfile module=zterm_network
+// @table:decisions id=zterm_network.network_chip_wiring_table object=NetworkPolicyProfile module=zterm_network
 pub const NETWORK_CHIP_WIRING_TABLE: &[NetworkChipWiringEdge] = &[
     NetworkChipWiringEdge {
         from_chip: "classify_network_path",

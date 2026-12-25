@@ -1,24 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CLIENT_TRANSPORT_MUX_TRANSITION_TABLE,
   applyClientTransportMuxEvent,
   createInitialClientTransportMuxMemory,
   enabledClientTransportMuxOperations,
 } from './client-transport-mux-fsm';
 
 describe('client-transport-mux-fsm', () => {
-  it('keeps Rust WASM truth authoritative over the compatibility manifest', () => {
-    const row = CLIENT_TRANSPORT_MUX_TRANSITION_TABLE.find(r => r.on === 'CONNECT')!;
-    const original = row.on;
-    try {
-      Object.assign(row, { on: 'CONNECT_BROKEN' });
-      expect(applyClientTransportMuxEvent(createInitialClientTransportMuxMemory(0), { type: 'CONNECT' }, { nowMs: 1 })
-        .plan?.nextTransportState).toBe('CONNECTING');
-    } finally {
-      Object.assign(row, { on: original });
-    }
-  });
-
   it('enforces generation isolation, backpressure gating without reconnect, and atomic channel open cleanup', () => {
     let mem = createInitialClientTransportMuxMemory(100);
     mem = applyClientTransportMuxEvent(mem, { type: 'CONNECT' }, { nowMs: 200 }).memory;

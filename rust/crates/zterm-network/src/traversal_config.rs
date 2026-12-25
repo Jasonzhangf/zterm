@@ -15,36 +15,24 @@ use pipeline_runtime::operators::{cmp, logic, lut};
 use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TraversalPathRule {
-    pub path: &'static str,
-}
-
-// @table:decisions object=TraversalPathRule module=zterm_network
-pub const DEFAULT_TRAVERSAL_PATH_PRIORITY: &[TraversalPathRule] = &[
-    TraversalPathRule { path: "lan" },
-    TraversalPathRule { path: "rtc-direct" },
-    TraversalPathRule { path: "tailscale" },
-    TraversalPathRule { path: "rtc-relay" },
-    TraversalPathRule { path: "ipv4" },
-    TraversalPathRule { path: "ipv6" },
+pub const DEFAULT_TRAVERSAL_PATH_PRIORITY: &[&str] = &[
+    "lan",
+    "rtc-direct",
+    "tailscale",
+    "rtc-relay",
+    "ipv4",
+    "ipv6",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TraversalStunHostRule {
-    pub url: &'static str,
-}
-
-// @table:decisions object=TraversalStunHostRule module=zterm_network
-pub const PUBLIC_UDP_HOLE_PUNCH_STUN_HOSTS: &[TraversalStunHostRule] = &[
-    TraversalStunHostRule { url: "stun:stun.chat.bilibili.com:3478" },
-    TraversalStunHostRule { url: "stun:stun.hitv.com:3478" },
+pub const PUBLIC_UDP_HOLE_PUNCH_STUN_HOSTS: &[&str] = &[
+    "stun:stun.chat.bilibili.com:3478",
+    "stun:stun.hitv.com:3478",
 ];
 
 #[derive(Debug, Clone, Copy)]
 pub struct TraversalConfigColdPolicy {
-    pub default_path_priority: &'static [TraversalPathRule],
-    pub public_stun_hosts: &'static [TraversalStunHostRule],
+    pub default_path_priority: &'static [&'static str],
+    pub public_stun_hosts: &'static [&'static str],
     pub endpoint_host: EndpointHostColdPolicy,
 }
 
@@ -191,7 +179,7 @@ fn trimmed(value: Option<&str>) -> &str {
 }
 
 fn known_path(cold: &TraversalConfigColdPolicy, path: &str) -> bool {
-    lut::lookup_unique(cold.default_path_priority, |rule| rule.path == path).is_ok()
+    cold.default_path_priority.contains(&path)
 }
 
 fn normalize_path_priority(cold: &TraversalConfigColdPolicy, input: &[String]) -> Vec<String> {
@@ -202,8 +190,8 @@ fn normalize_path_priority(cold: &TraversalConfigColdPolicy, input: &[String]) -
         .for_each(|path| {
             mux::mux2_lazy((!next.contains(path)), (), |_| Some( next.push(path.clone())), |_| None);
         });
-    cold.default_path_priority.iter().for_each(|rule| {
-        let path = rule.path.to_string();
+    cold.default_path_priority.iter().for_each(|path| {
+        let path = path.to_string();
         mux::mux2_lazy((!next.contains(&path)), (), |_| Some( next.push(path)), |_| None);
     });
     next
@@ -213,7 +201,7 @@ fn resolve_path_order_value(cold: &TraversalConfigColdPolicy, request: &Traversa
     let default_paths = || {
         cold.default_path_priority
             .iter()
-            .map(|rule| rule.path.to_string())
+            .map(|path| path.to_string())
             .collect::<Vec<String>>()
     };
     mux::mux2_owned(
@@ -355,8 +343,8 @@ fn direct_ice_value(cold: &TraversalConfigColdPolicy, request: &TraversalDirectI
         username: None,
         credential: None,
     });
-    let public = cold.public_stun_hosts.iter().map(|rule| TraversalIceServerOutcome {
-        urls: rule.url.to_string(),
+    let public = cold.public_stun_hosts.iter().map(|url| TraversalIceServerOutcome {
+        urls: url.to_string(),
         username: None,
         credential: None,
     });

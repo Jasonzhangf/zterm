@@ -88,7 +88,7 @@ pub(crate) struct MoveAppToDisplayAction {
     pub(crate) track_virtual_restore: bool,
 }
 
-// @table:decisions object=VirtualDisplay module=virtual_display
+// @table:decisions id=virtual_display.move_app_to_display_rules object=VirtualDisplay module=virtual_display
 pub(crate) const MOVE_APP_TO_DISPLAY_RULES: &[(MoveAppToDisplayFacts, MoveAppToDisplayAction)] = &[
     (
         MoveAppToDisplayFacts {
@@ -163,7 +163,7 @@ struct VirtualDisplaySubscriberRankRule {
 }
 
 // Last-writer-wins virtual display resolution policy: whoever requested a size change most recently takes effect.
-// @table:decisions object=VirtualDisplay module=virtual_display
+// @table:decisions id=virtual_display.virtual_display_resize_policy_rules object=VirtualDisplay module=virtual_display
 pub(crate) const VIRTUAL_DISPLAY_RESIZE_POLICY_RULES: &[VirtualDisplaySubscriberRankRule] = &[
     VirtualDisplaySubscriberRankRule {
         when: |f| !f.video_paused,

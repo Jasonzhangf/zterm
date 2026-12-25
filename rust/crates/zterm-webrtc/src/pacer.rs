@@ -185,7 +185,7 @@ mod tests {
     use std::time::Duration;
     use zterm_network::pacer_policy::{
         default_pacer_cold_policy, network_pacer_chips, resolve_pacer_plan, PacerColdPolicy,
-        PacerHotInput, PacerPolicyRule, PACER_POLICY_RULES,
+        PacerHotInput, PACER_POLICY_RULES,
     };
     use zterm_network::NetworkPathClass;
 
@@ -202,10 +202,7 @@ mod tests {
         assert_eq!(default_plan.pacer_bps, 7_000_000);
         assert!(!default_plan.policy.bypass);
 
-        static WAN_BYPASS_RULES: &[PacerPolicyRule] = &[PacerPolicyRule {
-            path_class: NetworkPathClass::WanDirect,
-            bypass: true,
-        }];
+        static WAN_BYPASS_RULES: &[(NetworkPathClass, bool)] = &[(NetworkPathClass::WanDirect, true)];
         let cold = PacerColdPolicy {
             rules: WAN_BYPASS_RULES,
             ..default_pacer_cold_policy()
@@ -216,7 +213,7 @@ mod tests {
 
     #[test]
     fn pacer_policy_rejects_incomplete_cold_table_instead_of_falling_back() {
-        static LAN_ONLY_RULES: &[PacerPolicyRule] = &[PACER_POLICY_RULES[2]];
+        static LAN_ONLY_RULES: &[(NetworkPathClass, bool)] = &[PACER_POLICY_RULES[2]];
         let cold = PacerColdPolicy {
             rules: LAN_ONLY_RULES,
             ..default_pacer_cold_policy()

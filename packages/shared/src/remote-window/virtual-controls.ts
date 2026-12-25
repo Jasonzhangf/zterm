@@ -867,53 +867,12 @@ return '';
 })();
 }
 
-export interface VirtualControlTapActionRow {
-  readonly ruleId: string;
-  readonly when: (widget: Pick<VirtualControlWidget, 'keySpec' | 'keySequence' | 'textSequence'>) => boolean;
-  readonly action: VirtualControlTapActionKind;
-}
-
-/**
- * @table:decisions 虚拟浮钮点击动作分派表：
- * - 单一修饰键 -> 开关锁存状态（Ctrl/Alt/Shift/Win）
- * - 多步键序列 -> 按顺序依次发送各步组合键
- * - 文本/指令序列 -> 发送文本与控制符（含可选自动回车）
- * - 单键或组合键 -> 发送按键 down/up 事件
- */
-export const VIRTUAL_CONTROL_TAP_ACTION_TABLE: readonly VirtualControlTapActionRow[] = Object.freeze([
-  {
-    ruleId: 'latched-modifier',
-    when: (widget) => Boolean(resolveVirtualControlModifier(widget.keySpec) && !widget.keySequence?.length && !widget.textSequence),
-    action: 'latched-modifier',
-  },
-  {
-    ruleId: 'key-sequence-macro',
-    when: (widget) => Boolean(widget.keySequence && widget.keySequence.length > 0),
-    action: 'key-sequence',
-  },
-  {
-    ruleId: 'text-sequence-command',
-    when: (widget) => Boolean(widget.textSequence && widget.textSequence.length > 0),
-    action: 'text-sequence',
-  },
-  {
-    ruleId: 'single-key-spec',
-    when: (widget) => Boolean(widget.keySpec?.key && widget.keySpec?.code),
-    action: 'single-key',
-  },
-  {
-    ruleId: 'no-op',
-    when: () => true,
-    action: 'none',
-  },
-]);
-
 export function resolveVirtualControlTapAction(
   widget: Pick<VirtualControlWidget, 'keySpec' | 'keySequence' | 'textSequence'>,
 ): VirtualControlTapActionKind {
-  return evalNetworkWasm<{ table: typeof VIRTUAL_CONTROL_TAP_ACTION_TABLE; input: Pick<VirtualControlWidget, 'keySpec' | 'keySequence' | 'textSequence'> }, { action: VirtualControlTapActionKind }>(
+  return evalNetworkWasm<{ input: Pick<VirtualControlWidget, 'keySpec' | 'keySequence' | 'textSequence'> }, { action: VirtualControlTapActionKind }>(
     'shared_remote_window_virtual_control_tap_action',
-    { table: VIRTUAL_CONTROL_TAP_ACTION_TABLE, input: widget },
+    { input: widget },
   ).action;
 }
 
@@ -1282,54 +1241,6 @@ return state.widgets.some((w) => w.kind === 'virtual-mouse' && !w.collapsed);
 })();
 }
 
-export interface VirtualControlDragPolicyRow {
-  readonly ruleId: string;
-  readonly when: (facts: {
-    kind: VirtualControlKind;
-    collapsed: boolean;
-    editing: boolean;
-    isDragHandle: boolean;
-    isScrollZone?: boolean;
-  }) => boolean;
-  readonly mode: VirtualControlDragMode;
-}
-
-/**
- * @table:decisions 虚拟键鼠拖拽交互策略表：
- * - 编辑态：所有控件支持短按立即拖动摆位
- * - 虚拟鼠标收起（悬浮球）：短按拖动即可移动
- * - 虚拟鼠标展开滚轮区：保留滚轮局部滑动交互
- * - 虚拟鼠标展开本体（含左/右键及拖动区）：短按立即拖动整只鼠标
- * - 其余固定按键/滑轮/轮盘：默认固定，长按解锁移动
- */
-export const VIRTUAL_CONTROL_DRAG_POLICY_TABLE: readonly VirtualControlDragPolicyRow[] = Object.freeze([
-  {
-    ruleId: 'editing-immediate-drag',
-    when: (facts) => facts.editing,
-    mode: 'immediate-drag',
-  },
-  {
-    ruleId: 'collapsed-virtual-mouse-short-drag',
-    when: (facts) => !facts.editing && facts.kind === 'virtual-mouse' && facts.collapsed,
-    mode: 'immediate-drag',
-  },
-  {
-    ruleId: 'expanded-mouse-wheel-local',
-    when: (facts) => !facts.editing && facts.kind === 'virtual-mouse' && !facts.collapsed && Boolean(facts.isScrollZone),
-    mode: 'widget-local',
-  },
-  {
-    ruleId: 'expanded-mouse-body-short-drag',
-    when: (facts) => !facts.editing && facts.kind === 'virtual-mouse' && !facts.collapsed,
-    mode: 'immediate-drag',
-  },
-  {
-    ruleId: 'fixed-widget-long-press-drag',
-    when: () => true,
-    mode: 'long-press-drag',
-  },
-]);
-
 export function resolveVirtualControlDragMode(facts: {
   kind: VirtualControlKind;
   collapsed: boolean;
@@ -1337,9 +1248,9 @@ export function resolveVirtualControlDragMode(facts: {
   isDragHandle: boolean;
   isScrollZone?: boolean;
 }): VirtualControlDragMode {
-  return evalNetworkWasm<{ table: typeof VIRTUAL_CONTROL_DRAG_POLICY_TABLE; input: typeof facts }, { mode: VirtualControlDragMode }>(
+  return evalNetworkWasm<{ input: typeof facts }, { mode: VirtualControlDragMode }>(
     'shared_remote_window_virtual_control_drag_mode',
-    { table: VIRTUAL_CONTROL_DRAG_POLICY_TABLE, input: facts },
+    { input: facts },
   ).mode;
 }
 

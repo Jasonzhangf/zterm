@@ -1,7 +1,7 @@
 // @policy-table
 import { useState, type CSSProperties } from 'react';
 import {
-  ATLAS_BANDWIDTH_STRATEGY_RULES,
+  ATLAS_BANDWIDTH_STRATEGY_OPTIONS,
   REMOTE_WINDOW_QUALITY_PRESETS,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   readAtlasBandwidthStrategy,
@@ -465,7 +465,7 @@ try {
                   data-testid="mac-atlas-strategy-selector"
                   style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 4 }}
                 >
-                  {ATLAS_BANDWIDTH_STRATEGY_RULES.map((rule) => {
+                  {ATLAS_BANDWIDTH_STRATEGY_OPTIONS.map((rule) => {
                     const active = atlasStrategy === rule.strategy;
                     return (
                       <button

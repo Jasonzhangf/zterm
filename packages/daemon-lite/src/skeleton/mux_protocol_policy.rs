@@ -21,20 +21,14 @@ pub enum MuxOuterFrameKind {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct MuxOuterFrameRule {
-    pub wire_type: &'static str,
-    pub kind: MuxOuterFrameKind,
-}
-
-// @table:decisions object=MuxProtocolFrame module=daemon_lite
-pub const MUX_OUTER_FRAME_RULES: &[MuxOuterFrameRule] = &[
-    MuxOuterFrameRule { wire_type: "mux-hello", kind: MuxOuterFrameKind::Hello },
-    MuxOuterFrameRule { wire_type: "mux-ping", kind: MuxOuterFrameKind::Ping },
-    MuxOuterFrameRule { wire_type: "mux-target-message", kind: MuxOuterFrameKind::TargetMessage },
-    MuxOuterFrameRule { wire_type: "mux-channel-open", kind: MuxOuterFrameKind::ChannelOpen },
-    MuxOuterFrameRule { wire_type: "mux-channel-message", kind: MuxOuterFrameKind::ChannelMessage },
-    MuxOuterFrameRule { wire_type: "mux-channel-close", kind: MuxOuterFrameKind::ChannelClose },
+// @table:decisions id=daemon_lite.mux_outer_frame_rules object=MuxProtocolFrame module=daemon_lite
+pub const MUX_OUTER_FRAME_RULES: &[(&'static str, MuxOuterFrameKind)] = &[
+    ("mux-hello", MuxOuterFrameKind::Hello),
+    ("mux-ping", MuxOuterFrameKind::Ping),
+    ("mux-target-message", MuxOuterFrameKind::TargetMessage),
+    ("mux-channel-open", MuxOuterFrameKind::ChannelOpen),
+    ("mux-channel-message", MuxOuterFrameKind::ChannelMessage),
+    ("mux-channel-close", MuxOuterFrameKind::ChannelClose),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +49,7 @@ pub struct MuxTargetMessageRule {
     pub bulk: bool,
 }
 
-// @table:decisions object=MuxProtocolFrame module=daemon_lite
+// @table:decisions id=daemon_lite.mux_target_message_rules object=MuxProtocolFrame module=daemon_lite
 pub const MUX_TARGET_MESSAGE_RULES: &[MuxTargetMessageRule] = &[
     MuxTargetMessageRule {
         inner_type: "list-sessions",
@@ -104,19 +98,13 @@ pub enum MuxChannelMessageKind {
     BufferSyncRequest,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct MuxChannelMessageRule {
-    pub inner_type: &'static str,
-    pub kind: MuxChannelMessageKind,
-}
-
-// @table:decisions object=MuxProtocolFrame module=daemon_lite
-pub const MUX_CHANNEL_MESSAGE_RULES: &[MuxChannelMessageRule] = &[
-    MuxChannelMessageRule { inner_type: "input", kind: MuxChannelMessageKind::Input },
-    MuxChannelMessageRule { inner_type: "resize", kind: MuxChannelMessageKind::Resize },
-    MuxChannelMessageRule { inner_type: "body-subscription", kind: MuxChannelMessageKind::BodySubscription },
-    MuxChannelMessageRule { inner_type: "buffer-head-request", kind: MuxChannelMessageKind::BufferHeadRequest },
-    MuxChannelMessageRule { inner_type: "buffer-sync-request", kind: MuxChannelMessageKind::BufferSyncRequest },
+// @table:decisions id=daemon_lite.mux_channel_message_rules object=MuxProtocolFrame module=daemon_lite
+pub const MUX_CHANNEL_MESSAGE_RULES: &[(&'static str, MuxChannelMessageKind)] = &[
+    ("input", MuxChannelMessageKind::Input),
+    ("resize", MuxChannelMessageKind::Resize),
+    ("body-subscription", MuxChannelMessageKind::BodySubscription),
+    ("buffer-head-request", MuxChannelMessageKind::BufferHeadRequest),
+    ("buffer-sync-request", MuxChannelMessageKind::BufferSyncRequest),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,7 +122,7 @@ pub struct MuxAdaptiveWidthRule {
     pub action: AdaptiveWidthAction,
 }
 
-// @table:decisions object=MuxProtocolFrame module=daemon_lite
+// @table:decisions id=daemon_lite.mux_adaptive_width_rules object=MuxProtocolFrame module=daemon_lite
 pub const MUX_ADAPTIVE_WIDTH_RULES: &[MuxAdaptiveWidthRule] = &[
     MuxAdaptiveWidthRule {
         is_adaptive_mode: Some(true),
@@ -177,7 +165,7 @@ pub struct MuxChannelOpenRule {
     pub outcome: ChannelOpenOutcome,
 }
 
-// @table:decisions object=MuxProtocolFrame module=daemon_lite
+// @table:decisions id=daemon_lite.mux_channel_open_plan_rules object=MuxProtocolFrame module=daemon_lite
 pub const MUX_CHANNEL_OPEN_PLAN_RULES: &[MuxChannelOpenRule] = &[
     MuxChannelOpenRule {
         has_expected_id: Some(true),
@@ -203,9 +191,9 @@ pub const MUX_CHANNEL_OPEN_PLAN_RULES: &[MuxChannelOpenRule] = &[
 pub struct MuxProtocolPolicyTable {
     pub min_adaptive_cols: u64,
     pub adaptive_width_mode: &'static str,
-    pub outer_rules: &'static [MuxOuterFrameRule],
+    pub outer_rules: &'static [(&'static str, MuxOuterFrameKind)],
     pub target_rules: &'static [MuxTargetMessageRule],
-    pub channel_rules: &'static [MuxChannelMessageRule],
+    pub channel_rules: &'static [(&'static str, MuxChannelMessageKind)],
     pub adaptive_width_rules: &'static [MuxAdaptiveWidthRule],
 }
 
@@ -264,9 +252,9 @@ fn chip_classify_outer_frame<'a>(
     cold: &MuxProtocolPolicyTable,
     raw: MuxRouteInput<'a>,
 ) -> Result<MuxOuterClassified<'a>, String> {
-    let rule = unique_rule_or_none(cold.outer_rules, |r| r.wire_type == raw.outer_type)?;
+    let rule = unique_rule_or_none(cold.outer_rules, |r| r.0 == raw.outer_type)?;
     Ok(MuxOuterClassified {
-        outer_kind: rule.map_or(MuxOuterFrameKind::Unknown, |r| r.kind),
+        outer_kind: rule.map_or(MuxOuterFrameKind::Unknown, |r| r.1),
         inner_type: raw.inner_type,
     })
 }
@@ -295,9 +283,9 @@ fn chip_resolve_inner_route(
         (),
         |_| -> Result<Option<MuxResolvedRoute>, String> {
             let rule = unique_rule_or_none(cold.channel_rules, |r| {
-                r.inner_type == classified.inner_type
+                r.0 == classified.inner_type
             })?;
-            Ok(Some(rule.map_or(MuxResolvedRoute::Ignore, |r| MuxResolvedRoute::Channel(r.kind))))
+            Ok(Some(rule.map_or(MuxResolvedRoute::Ignore, |r| MuxResolvedRoute::Channel(r.1))))
         },
         |_| Ok(None),
     )?;

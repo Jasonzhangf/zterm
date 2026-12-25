@@ -51,13 +51,19 @@ pub struct WorkspaceUiShellEnabledOpRule {
     pub disabled_reason: &'static str,
 }
 
-// @table:decisions object=WorkspaceUiShellEnabledOps module=zterm_network
+impl WorkspaceUiShellEnabledOpRule {
+    pub const fn new(op: &'static str, allowed_states: &'static [&'static str], disabled_reason: &'static str) -> Self {
+        Self { op, allowed_states, disabled_reason }
+    }
+}
+
+// @table:transitions object=WorkspaceUiShellEnabledOps module=zterm_network
 pub const WORKSPACE_UI_SHELL_ENABLED_OPS_RULES: &[WorkspaceUiShellEnabledOpRule] = &[
-    WorkspaceUiShellEnabledOpRule { op: "openPanel", allowed_states: NON_PIP_PANELS, disabled_reason: "panels disabled in PiP" },
-    WorkspaceUiShellEnabledOpRule { op: "togglePanel", allowed_states: NON_PIP_PANELS, disabled_reason: "panels disabled in PiP" },
-    WorkspaceUiShellEnabledOpRule { op: "closePanel", allowed_states: OPEN_PANELS, disabled_reason: "no open panel" },
-    WorkspaceUiShellEnabledOpRule { op: "enterPip", allowed_states: NON_PIP_PANELS, disabled_reason: "already in PiP" },
-    WorkspaceUiShellEnabledOpRule { op: "exitPip", allowed_states: PIP_STATES, disabled_reason: "not in PiP" },
+    WorkspaceUiShellEnabledOpRule::new("openPanel", NON_PIP_PANELS, "panels disabled in PiP"),
+    WorkspaceUiShellEnabledOpRule::new("togglePanel", NON_PIP_PANELS, "panels disabled in PiP"),
+    WorkspaceUiShellEnabledOpRule::new("closePanel", OPEN_PANELS, "no open panel"),
+    WorkspaceUiShellEnabledOpRule::new("enterPip", NON_PIP_PANELS, "already in PiP"),
+    WorkspaceUiShellEnabledOpRule::new("exitPip", PIP_STATES, "not in PiP"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,18 +74,24 @@ pub struct WorkspaceUiShellTransitionRule {
     pub refusal: &'static str,
 }
 
-// @table:decisions object=WorkspaceUiShellTransitions module=zterm_network
+impl WorkspaceUiShellTransitionRule {
+    pub const fn new(states: &'static [&'static str], op: &'static str, action: u8, refusal: &'static str) -> Self {
+        Self { states, op, action, refusal }
+    }
+}
+
+// @table:transitions object=WorkspaceUiShellTransitions module=zterm_network
 pub const WORKSPACE_UI_SHELL_TRANSITION_RULES: &[WorkspaceUiShellTransitionRule] = &[
-    WorkspaceUiShellTransitionRule { states: PIP_STATES, op: "OPEN_PANEL", action: ACTION_REFUSE, refusal: "cannot open panel in PiP" },
-    WorkspaceUiShellTransitionRule { states: NON_PIP_PANELS, op: "OPEN_PANEL", action: ACTION_OPEN_PANEL, refusal: "" },
-    WorkspaceUiShellTransitionRule { states: PIP_STATES, op: "TOGGLE_PANEL", action: ACTION_REFUSE, refusal: "cannot toggle panel in PiP" },
-    WorkspaceUiShellTransitionRule { states: NON_PIP_PANELS, op: "TOGGLE_PANEL", action: ACTION_TOGGLE_PANEL, refusal: "" },
-    WorkspaceUiShellTransitionRule { states: OPEN_PANELS, op: "CLOSE_PANEL", action: ACTION_CLOSE_PANEL, refusal: "" },
-    WorkspaceUiShellTransitionRule { states: NO_OPEN_PANEL_STATES, op: "CLOSE_PANEL", action: ACTION_REFUSE, refusal: "no active panel to close" },
-    WorkspaceUiShellTransitionRule { states: NON_PIP_PANELS, op: "ENTER_PIP", action: ACTION_ENTER_PIP, refusal: "" },
-    WorkspaceUiShellTransitionRule { states: PIP_STATES, op: "ENTER_PIP", action: ACTION_REFUSE, refusal: "already in PiP" },
-    WorkspaceUiShellTransitionRule { states: PIP_STATES, op: "EXIT_PIP", action: ACTION_EXIT_PIP, refusal: "" },
-    WorkspaceUiShellTransitionRule { states: NON_PIP_PANELS, op: "EXIT_PIP", action: ACTION_REFUSE, refusal: "not in PiP" },
+    WorkspaceUiShellTransitionRule::new(PIP_STATES, "OPEN_PANEL", ACTION_REFUSE, "cannot open panel in PiP"),
+    WorkspaceUiShellTransitionRule::new(NON_PIP_PANELS, "OPEN_PANEL", ACTION_OPEN_PANEL, ""),
+    WorkspaceUiShellTransitionRule::new(PIP_STATES, "TOGGLE_PANEL", ACTION_REFUSE, "cannot toggle panel in PiP"),
+    WorkspaceUiShellTransitionRule::new(NON_PIP_PANELS, "TOGGLE_PANEL", ACTION_TOGGLE_PANEL, ""),
+    WorkspaceUiShellTransitionRule::new(OPEN_PANELS, "CLOSE_PANEL", ACTION_CLOSE_PANEL, ""),
+    WorkspaceUiShellTransitionRule::new(NO_OPEN_PANEL_STATES, "CLOSE_PANEL", ACTION_REFUSE, "no active panel to close"),
+    WorkspaceUiShellTransitionRule::new(NON_PIP_PANELS, "ENTER_PIP", ACTION_ENTER_PIP, ""),
+    WorkspaceUiShellTransitionRule::new(PIP_STATES, "ENTER_PIP", ACTION_REFUSE, "already in PiP"),
+    WorkspaceUiShellTransitionRule::new(PIP_STATES, "EXIT_PIP", ACTION_EXIT_PIP, ""),
+    WorkspaceUiShellTransitionRule::new(NON_PIP_PANELS, "EXIT_PIP", ACTION_REFUSE, "not in PiP"),
 ];
 
 #[derive(Debug, Clone, Copy)]

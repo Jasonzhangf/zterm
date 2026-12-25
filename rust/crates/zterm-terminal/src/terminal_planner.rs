@@ -28,17 +28,11 @@ pub enum AvailableEndSource {
     BufferEnd = 2,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AvailableEndSourceRule {
-    pub id: &'static str,
-    pub source: AvailableEndSource,
-}
-
 // @table:decisions object=TerminalAvailableEndSourceRule module=zterm_terminal
-pub const AVAILABLE_END_SOURCE_RULES: &[AvailableEndSourceRule] = &[
-    AvailableEndSourceRule { id: "headAvailableEnd", source: AvailableEndSource::HeadAvailableEnd },
-    AvailableEndSourceRule { id: "headLatestEnd", source: AvailableEndSource::HeadLatestEnd },
-    AvailableEndSourceRule { id: "bufferEnd", source: AvailableEndSource::BufferEnd },
+pub const AVAILABLE_END_SOURCE_RULES: &[(&'static str, AvailableEndSource)] = &[
+    ("headAvailableEnd", AvailableEndSource::HeadAvailableEnd),
+    ("headLatestEnd", AvailableEndSource::HeadLatestEnd),
+    ("bufferEnd", AvailableEndSource::BufferEnd),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,19 +44,13 @@ pub enum AuthoritativeEndSource {
     BufferEnd = 4,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AuthoritativeEndSourceRule {
-    pub id: &'static str,
-    pub source: AuthoritativeEndSource,
-}
-
 // @table:decisions object=TerminalAuthoritativeEndSourceRule module=zterm_terminal
-pub const AUTHORITATIVE_END_SOURCE_RULES: &[AuthoritativeEndSourceRule] = &[
-    AuthoritativeEndSourceRule { id: "headAvailableEnd", source: AuthoritativeEndSource::HeadAvailableEnd },
-    AuthoritativeEndSourceRule { id: "headLatestEnd", source: AuthoritativeEndSource::HeadLatestEnd },
-    AuthoritativeEndSourceRule { id: "daemonHead", source: AuthoritativeEndSource::DaemonHead },
-    AuthoritativeEndSourceRule { id: "bufferTailEnd", source: AuthoritativeEndSource::BufferTailEnd },
-    AuthoritativeEndSourceRule { id: "bufferEnd", source: AuthoritativeEndSource::BufferEnd },
+pub const AUTHORITATIVE_END_SOURCE_RULES: &[(&'static str, AuthoritativeEndSource)] = &[
+    ("headAvailableEnd", AuthoritativeEndSource::HeadAvailableEnd),
+    ("headLatestEnd", AuthoritativeEndSource::HeadLatestEnd),
+    ("daemonHead", AuthoritativeEndSource::DaemonHead),
+    ("bufferTailEnd", AuthoritativeEndSource::BufferTailEnd),
+    ("bufferEnd", AuthoritativeEndSource::BufferEnd),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,26 +96,20 @@ pub enum ForegroundStateAction {
     Visible = 2,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ForegroundStateActionRule {
-    pub token: &'static str,
-    pub action: ForegroundStateAction,
-}
-
 // @table:decisions object=ForegroundStateActionRule module=zterm_terminal
-pub const FOREGROUND_STATE_ACTION_RULES: &[ForegroundStateActionRule] = &[
-    ForegroundStateActionRule { token: "create", action: ForegroundStateAction::Create },
-    ForegroundStateActionRule { token: "hidden", action: ForegroundStateAction::Hidden },
-    ForegroundStateActionRule { token: "visible", action: ForegroundStateAction::Visible },
+pub const FOREGROUND_STATE_ACTION_RULES: &[(&'static str, ForegroundStateAction)] = &[
+    ("create", ForegroundStateAction::Create),
+    ("hidden", ForegroundStateAction::Hidden),
+    ("visible", ForegroundStateAction::Visible),
 ];
 
 #[derive(Debug, Clone, Copy)]
 pub struct TerminalColdPolicy {
-    pub available_end_sources: &'static [AvailableEndSourceRule],
-    pub authoritative_end_sources: &'static [AuthoritativeEndSourceRule],
+    pub available_end_sources: &'static [(&'static str, AvailableEndSource)],
+    pub authoritative_end_sources: &'static [(&'static str, AuthoritativeEndSource)],
     pub foreground_resume_rules: &'static [FlagRow<ForegroundResumeOutcome, 4>],
     pub tail_refresh_branches: &'static [FlagRow<TailRefreshBranch, 4>],
-    pub foreground_state_rules: &'static [ForegroundStateActionRule],
+    pub foreground_state_rules: &'static [(&'static str, ForegroundStateAction)],
 }
 
 pub const DEFAULT_TERMINAL_COLD_POLICY: TerminalColdPolicy = TerminalColdPolicy {
@@ -1506,7 +1488,7 @@ fn chip_resolve_head_inspect_bounds(
         .and_then(|head| {
             cold.available_end_sources
                 .iter()
-                .find_map(|rule| read_available_end_candidate(rule.source, head, &request.buffer))
+                .find_map(|rule| read_available_end_candidate(rule.1, head, &request.buffer))
         })
         .map(floor_nonneg_raw);
     Ok(HeadBoundsFacts {
@@ -1638,7 +1620,7 @@ fn chip_select_authoritative_end(
     let selected = cold
         .authoritative_end_sources
         .iter()
-        .find_map(|rule| ordered[rule.source as usize]);
+        .find_map(|rule| ordered[rule.1 as usize]);
     Ok(AuthoritativeEndValue(selected))
 }
 
@@ -1867,8 +1849,8 @@ fn chip_resolve_foreground_state_action(
     request: ForegroundStateRequest,
 ) -> Result<ForegroundStateFacts, String> {
     let token = request.mark.as_str();
-    let action = lut::lookup_unique(cold.foreground_state_rules, |rule| rule.token == token)
-        .map(|rule| rule.action)
+    let action = lut::lookup_unique(cold.foreground_state_rules, |rule| rule.0 == token)
+        .map(|rule| rule.1)
         .map_err(str::to_string)?;
     Ok(ForegroundStateFacts {
         prev: request.prev,

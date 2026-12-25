@@ -34,8 +34,6 @@ import {
 import { loadWorkspaceProfile, saveWorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
 import { exportMacWorkbenchProfile, restoreMacWorkbenchProfile } from './workspace/workbench-profile';
 import { ConnectionLauncher } from '../components/ConnectionLauncher';
-import { ClipboardDrawer } from '../components/ClipboardDrawer';
-import { FileHubDrawer } from '../components/FileHubDrawer';
 import { UnifiedTransferHubDrawer } from '../components/UnifiedTransferHubDrawer';
 import {
   downloadRemoteHubFileBytes,
@@ -145,11 +143,8 @@ import {
   RelayLayoutSyncClient,
   SYNCED_LAYOUT_DELETE_CLOUD_CHIP,
   SYNCED_LAYOUT_DOWNLOAD_CHIP,
-  SYNCED_LAYOUT_DOWNLOAD_ROWS,
   SYNCED_LAYOUT_RENAME_CLOUD_CHIP,
-  SYNCED_LAYOUT_STATUS_ROWS,
   SYNCED_LAYOUT_UPLOAD_CHIP,
-  SYNCED_LAYOUT_UPLOAD_ROWS,
   computeSyncedLayoutContentHash,
   type DesktopPresentationArrangement,
   type SyncedWindowGroup,
@@ -755,8 +750,6 @@ const [workbench, setWorkbench] = useState<MacWorkbenchState>(() => initialStart
 const [pausedTabIds, setPausedTabIds] = useState<Set<string>>(() => initialStartupRef.current!.pausedTabIds);
 const [startupRestoreItems, setStartupRestoreItems] = useState<MacRestorableItem[]>(() => initialStartupRef.current!.startupRestoreItems);
 const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
-const [fileHubOpen, setFileHubOpen] = useState(false);
-const [clipboardDrawerOpen, setClipboardDrawerOpen] = useState(false);
 const [transferHubOpen, setTransferHubOpen] = useState(false);
 const [transferHubRequestedTab, setTransferHubRequestedTab] = useState<{ tab: 'text' | 'image' | 'file'; seq: number } | null>(null);
 const [deliveryRevision, setDeliveryRevision] = useState(0);
@@ -779,8 +772,6 @@ const getActivePaneDelivery = useCallback((): MacPanelDeliveryHandler | null => 
 const openTransferHubTab = useCallback((tab: 'text' | 'image' | 'file') => {
     setFileBrowserOpen(false);
     setSettingsMenuOpen(false);
-    setFileHubOpen(false);
-    setClipboardDrawerOpen(false);
     setTransferHubRequestedTab((prev) => ({ tab, seq: (prev?.seq ?? 0) + 1 }));
     setTransferHubOpen(true);
   }, []);
@@ -1626,8 +1617,6 @@ try {
       const outcome = await SYNCED_LAYOUT_UPLOAD_CHIP.run(
         {
           client,
-          statusRows: SYNCED_LAYOUT_STATUS_ROWS,
-          uploadRows: SYNCED_LAYOUT_UPLOAD_ROWS,
           deviceId: 'mac-desktop',
         },
         { draft, binding: profile.syncBinding, forceOverwrite },
@@ -1666,7 +1655,7 @@ setPendingLayoutConflict(null);
 try {
       let existingLocal: MacLayoutProfile | undefined;
       const outcome = await SYNCED_LAYOUT_DOWNLOAD_CHIP.run(
-        { client, downloadRows: SYNCED_LAYOUT_DOWNLOAD_ROWS },
+        { client },
         {
           cloudId,
           forceOverwrite,
@@ -2445,8 +2434,7 @@ try {
             title="本机与远端文件浏览 (Files)"
             onClick={() => {
               setSettingsMenuOpen(false);
-              setFileHubOpen(false);
-              openFiles();
+                        openFiles();
             }}
           >
             <MinimalIcon name="folder" /><span className="mac-action-label">文件</span>
@@ -2948,25 +2936,6 @@ void (async () => {
 return true;
 })();
 }}
-      />
-      <FileHubDrawer
-        open={fileHubOpen}
-        hosts={hosts}
-        onOpenSettings={() => {
-          setFileHubOpen(false);
-          setSettingsMenuOpen(true);
-        }}
-        onClose={() => setFileHubOpen(false)}
-      />
-      <ClipboardDrawer
-        open={clipboardDrawerOpen}
-        onClose={() => setClipboardDrawerOpen(false)}
-        hasActiveRemoteTarget={Boolean(activeRuntimeKey)}
-        onSendTextToRemote={(text) => {
-          ((activeRuntimeKey) ? (() => {
-            runtimeRegistry.sendInput(activeRuntimeKey, text);
-          })() : undefined);
-        }}
       />
       <MacRelayLoginModal
         open={relayLoginOpen}

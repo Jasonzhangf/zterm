@@ -72,7 +72,7 @@ interface NewTabLayoutModeRule extends MacNewTabLayoutConfig {
   readonly maxExclusive?: number;
 }
 
-// @table:decisions object=MacWorkbench module=mac_new_tab_home_policy
+// @table:decisions id=mac_new_tab_home_policy.new_tab_layout_mode_rules object=MacWorkbench module=mac_new_tab_home_policy
 export const NEW_TAB_LAYOUT_MODE_RULES: readonly NewTabLayoutModeRule[] = Object.freeze([
   { mode: 'wide', hostColumns: 2, cloudColumns: 1, splitTwoColumn: true, minInclusive: 920 },
   { mode: 'medium', hostColumns: 2, cloudColumns: 2, splitTwoColumn: false, minInclusive: 600, maxExclusive: 920 },
@@ -105,7 +105,7 @@ interface BatchLayoutRule {
   readonly portrait?: boolean;
 }
 
-// @table:decisions object=MacWorkbench module=mac_new_tab_home_policy
+// @table:decisions id=mac_new_tab_home_policy.multi_pane_batch_layout_rules object=MacWorkbench module=mac_new_tab_home_policy
 export const MULTI_PANE_BATCH_LAYOUT_RULES: readonly BatchLayoutRule[] = Object.freeze([
   { shape: 'single', countLe1: true },
   { shape: 'linear-row', countGt1: true, presetHorizontal: true },

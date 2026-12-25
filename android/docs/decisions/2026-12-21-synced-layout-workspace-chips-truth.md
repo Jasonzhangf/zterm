@@ -13,9 +13,8 @@
 `packages/shared/src/workspace/synced-layout.ts` 只保留类型、JSON 校验/解析、HTTP
 `RelayLayoutSyncClient`、内容 hash、异步 chip 编排与 split-tree 结构组装；图集网格、host
 解析优先级、桌面排列、手机窗口池、同步状态、上传/下载动作与自适应舞台判定全部走 wasm 薄壳。
-导出的 `WORKSPACE_ATLAS_GRID_RULES` / `HOST_RESOLUTION_PRIORITY_ROWS` / `DESKTOP_ARRANGEMENT_ROWS` /
-`SYNCED_LAYOUT_STATUS_ROWS` / `SYNCED_LAYOUT_UPLOAD_ROWS` / `SYNCED_LAYOUT_DOWNLOAD_ROWS` /
-`ADAPTIVE_STAGE_LAYOUT_ROWS` 仅作为 UI/审计兼容 manifest，决策必须以 Rust wasm 为唯一真源。
+TS 侧不保留任何并行决策表或行 manifest（原 `WORKSPACE_ATLAS_GRID_RULES`、host 解析优先级、
+桌面排列、同步状态、上传/下载动作、自适应舞台行已全部删除），决策唯一真源是 Rust wasm 表。
 
 ## 边界
 
@@ -32,7 +31,8 @@
   `selectActivePhoneWindowPool`、`computeSyncedLayoutSyncStatus`、
   `decideSyncedLayoutUploadAction`、`decideSyncedLayoutDownloadAction`、`resolveAdaptiveStagePresentation`
   调用 wasm；异步 `SYNCED_LAYOUT_UPLOAD_CHIP` / `SYNCED_LAYOUT_DOWNLOAD_CHIP` 的
-  status/action 判定改走上述 wasm 决策函数，保留原有 `inspect().execution` 与 `graph.nodes` 契约。
+  status/action 判定改走上述 wasm 决策函数，context 不再携带 `statusRows`/`uploadRows`/`downloadRows`
+  影子行；保留原有 `inspect().execution` 与 `graph.nodes` 契约。
 
 ## 验证门禁
 

@@ -534,9 +534,9 @@
       "conditionalLoop": 4
     },
     "android/src/hooks/useOpenTabRuntime.ts": {
-      "total": 25,
+      "total": 23,
       "hiddenId": 0,
-      "hiddenIife": 25,
+      "hiddenIife": 23,
       "conditionalLoop": 0
     },
     "android/src/hooks/useQuickActionStorage.ts": {
@@ -1392,9 +1392,9 @@
       "conditionalLoop": 2
     },
     "android/src/lib/traversal-relay-client.ts": {
-      "total": 67,
+      "total": 63,
       "hiddenId": 18,
-      "hiddenIife": 40,
+      "hiddenIife": 36,
       "conditionalLoop": 9
     },
     "android/src/lib/traversal-relay-devices.ts": {
@@ -3162,9 +3162,9 @@
       "conditionalLoop": 0
     },
     "mac/src/app/MacAppShell.tsx": {
-      "total": 210,
+      "total": 209,
       "hiddenId": 21,
-      "hiddenIife": 180,
+      "hiddenIife": 179,
       "conditionalLoop": 9
     },
     "mac/src/app/MacDesktopApp.tsx": {
@@ -3269,23 +3269,11 @@
       "hiddenIife": 2,
       "conditionalLoop": 0
     },
-    "mac/src/components/ClipboardDrawer.tsx": {
-      "total": 14,
-      "hiddenId": 2,
-      "hiddenIife": 11,
-      "conditionalLoop": 1
-    },
     "mac/src/components/ConnectionLauncher.tsx": {
       "total": 6,
       "hiddenId": 0,
       "hiddenIife": 6,
       "conditionalLoop": 0
-    },
-    "mac/src/components/FileHubDrawer.tsx": {
-      "total": 32,
-      "hiddenId": 8,
-      "hiddenIife": 20,
-      "conditionalLoop": 4
     },
     "mac/src/components/FileTransferSheet.tsx": {
       "total": 66,
@@ -3366,9 +3354,9 @@
       "conditionalLoop": 0
     },
     "mac/electron/window-manager.ts": {
-      "total": 95,
+      "total": 90,
       "hiddenId": 8,
-      "hiddenIife": 83,
+      "hiddenIife": 78,
       "conditionalLoop": 4
     },
     "win/src/windows-profile-store.ts": {

@@ -1,19 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  DESKTOP_ARRANGEMENT_ROWS,
   HOST_MAX_ATLAS_SLOTS,
-  HOST_RESOLUTION_PRIORITY_ROWS,
   LayoutSyncValidationError,
   RelayLayoutSyncClient,
   RelayLayoutSyncError,
   SYNCED_LAYOUT_DELETE_CLOUD_CHIP,
   SYNCED_LAYOUT_DOWNLOAD_CHIP,
-  SYNCED_LAYOUT_DOWNLOAD_ROWS,
   SYNCED_LAYOUT_RENAME_CLOUD_CHIP,
-  SYNCED_LAYOUT_STATUS_ROWS,
   SYNCED_LAYOUT_UPLOAD_CHIP,
-  SYNCED_LAYOUT_UPLOAD_ROWS,
-  WORKSPACE_ATLAS_GRID_RULES,
   computeSyncedLayoutContentHash,
   computeSyncedLayoutSyncStatus,
   decideSyncedLayoutDownloadAction,
@@ -164,7 +158,6 @@ describe('synced-layout shared contract and operators', () => {
     expect(poolEnd.map(item => item.id)).toEqual(['w7', 'w8', 'w9', 'w10']);
 
     expect(HOST_MAX_ATLAS_SLOTS).toBe(5);
-    expect(WORKSPACE_ATLAS_GRID_RULES).toHaveLength(2);
     expect(resolveWorkspaceAtlasGrid(1)).toEqual({ cols: 2, rows: 2 });
     expect(resolveWorkspaceAtlasGrid(4)).toEqual({ cols: 2, rows: 2 });
     expect(resolveWorkspaceAtlasGrid(5)).toEqual({ cols: 3, rows: 2 });
@@ -192,12 +185,6 @@ describe('synced-layout shared contract and operators', () => {
     expect(SYNCED_LAYOUT_DOWNLOAD_CHIP.inspect().graph.nodes).toEqual([
       'fetch_cloud_layout',
       'evaluate_download_policy',
-    ]);
-    expect(DESKTOP_ARRANGEMENT_ROWS.length).toBeGreaterThanOrEqual(5);
-    expect(HOST_RESOLUTION_PRIORITY_ROWS.map(r => r.field)).toEqual([
-      'daemonHostId',
-      'deviceId',
-      'hostname',
     ]);
 
     const draft = makeDraft(2, 'ChipSync');
@@ -240,7 +227,7 @@ describe('synced-layout shared contract and operators', () => {
       accessToken: 'tok-chip',
     });
     const up = await SYNCED_LAYOUT_UPLOAD_CHIP.run(
-      { client, statusRows: SYNCED_LAYOUT_STATUS_ROWS, uploadRows: SYNCED_LAYOUT_UPLOAD_ROWS, deviceId: 'mac-1' },
+      { client, deviceId: 'mac-1' },
       { draft, forceOverwrite: false },
     );
     expect(up.kind).toBe('uploaded');
@@ -248,7 +235,7 @@ describe('synced-layout shared contract and operators', () => {
     expect(up.cloud.id).toBe(created.id);
 
     const conflictDown = await SYNCED_LAYOUT_DOWNLOAD_CHIP.run(
-      { client, downloadRows: SYNCED_LAYOUT_DOWNLOAD_ROWS },
+      { client },
       {
         cloudId: created.id,
         forceOverwrite: false,
@@ -258,7 +245,7 @@ describe('synced-layout shared contract and operators', () => {
     expect(conflictDown.kind).toBe('conflict');
 
     const readyDown = await SYNCED_LAYOUT_DOWNLOAD_CHIP.run(
-      { client, downloadRows: SYNCED_LAYOUT_DOWNLOAD_ROWS },
+      { client },
       {
         cloudId: created.id,
         forceOverwrite: true,

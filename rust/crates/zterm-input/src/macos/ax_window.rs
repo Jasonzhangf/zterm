@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
+use crate::windows_ime_table::point_in_rect;
 use super::ffi::*;
 
 pub fn main_display_bounds() -> Option<(f64, f64, f64, f64)> {
@@ -646,7 +647,7 @@ fn editor_hit_excludes_adjacent_controls() {
 
 #[test]
 fn editable_hit_requires_explicit_write_support_and_rejects_read_only_elements() {
-    let editable_hit = |roles: &'static [(&'static str, bool)], role: &str, enabled, read_only, editable, value, selected| {
+    let editable_hit = |roles: &'static [&'static str], role: &str, enabled, read_only, editable, value, selected| {
         authorize_editor(roles, role, || (enabled, read_only, editable, value, selected))
     };
     let role = "AXGroup";
@@ -660,7 +661,7 @@ fn editable_hit_requires_explicit_write_support_and_rejects_read_only_elements()
     assert!(!editable_hit(EDITOR_ROLES, role, Some(false), None, None, true, true));
     assert!(!editable_hit(EDITOR_ROLES, role, None, Some(true), None, true, true));
     assert!(!editable_hit(EDITOR_ROLES, role, None, None, Some(false), true, true));
-    const DUP_ROLES: &[(&str, bool)] = &[("AXGroup", true), ("AXGroup", true)];
+    const DUP_ROLES: &[&str] = &["AXGroup", "AXGroup"];
     assert!(!editable_hit(DUP_ROLES, role, None, None, Some(true), true, true));
 }
 
@@ -675,7 +676,7 @@ use crate::input_policy_chips::{
 use pipeline_runtime::ontology::CompositeChip;
 
 fn authorize_editor(
-    roles: &'static [(&'static str, bool)], role: &str,
+    roles: &'static [&'static str], role: &str,
     attributes: impl Fn() -> (Option<bool>, Option<bool>, Option<bool>, bool, bool),
 ) -> bool {
     let cold = MacEditableHitColdPolicy {

@@ -42,15 +42,21 @@ pub struct StreamEnabledOpRule {
     pub reason_code: u8,
 }
 
-// @table:decisions object=RemoteWindowStreamEnabledOps module=zterm_network
+impl StreamEnabledOpRule {
+    pub const fn new(op: &'static str, allowed_states: &'static [&'static str], requires_target: bool, requires_unoccupied: bool, reason_code: u8) -> Self {
+        Self { op, allowed_states, requires_target, requires_unoccupied, reason_code }
+    }
+}
+
+// @table:transitions object=RemoteWindowStreamEnabledOps module=zterm_network
 pub const STREAM_ENABLED_OP_RULES: &[StreamEnabledOpRule] = &[
-    StreamEnabledOpRule { op: "loadTargets", allowed_states: NON_STOPPING_STATES, requires_target: false, requires_unoccupied: false, reason_code: 0 },
-    StreamEnabledOpRule { op: "startStream", allowed_states: &["IDLE", "LOADING_TARGETS", "ERROR"], requires_target: true, requires_unoccupied: false, reason_code: 1 },
-    StreamEnabledOpRule { op: "switchTarget", allowed_states: &["STREAMING", "AWAITING_FIRST_FRAME", "CONNECTING", "OCCUPIED"], requires_target: true, requires_unoccupied: false, reason_code: 2 },
-    StreamEnabledOpRule { op: "takeover", allowed_states: &["OCCUPIED"], requires_target: true, requires_unoccupied: false, reason_code: 3 },
-    StreamEnabledOpRule { op: "stopStream", allowed_states: ACTIVE_STOPPABLE_STATES, requires_target: false, requires_unoccupied: false, reason_code: 4 },
-    StreamEnabledOpRule { op: "confirmCleanup", allowed_states: &["STOPPING", "CLEANUP_PENDING"], requires_target: false, requires_unoccupied: false, reason_code: 5 },
-    StreamEnabledOpRule { op: "retry", allowed_states: &["CONNECTING", "AWAITING_FIRST_FRAME", "SWITCHING_TARGET", "STOPPING", "CLEANUP_PENDING", "ERROR"], requires_target: true, requires_unoccupied: true, reason_code: 6 },
+    StreamEnabledOpRule::new("loadTargets", NON_STOPPING_STATES, false, false, 0),
+    StreamEnabledOpRule::new("startStream", &["IDLE", "LOADING_TARGETS", "ERROR"], true, false, 1),
+    StreamEnabledOpRule::new("switchTarget", &["STREAMING", "AWAITING_FIRST_FRAME", "CONNECTING", "OCCUPIED"], true, false, 2),
+    StreamEnabledOpRule::new("takeover", &["OCCUPIED"], true, false, 3),
+    StreamEnabledOpRule::new("stopStream", ACTIVE_STOPPABLE_STATES, false, false, 4),
+    StreamEnabledOpRule::new("confirmCleanup", &["STOPPING", "CLEANUP_PENDING"], false, false, 5),
+    StreamEnabledOpRule::new("retry", &["CONNECTING", "AWAITING_FIRST_FRAME", "SWITCHING_TARGET", "STOPPING", "CLEANUP_PENDING", "ERROR"], true, true, 6),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,54 +68,55 @@ pub struct StreamTransitionRule {
     pub emit: u8,
 }
 
+impl StreamTransitionRule {
+    pub const fn new(states: &'static [&'static str], op: &'static str, guard: u8, to: &'static str, emit: u8) -> Self {
+        Self { states, op, guard, to, emit }
+    }
+}
+
 // Guard codes: 0 '-', 1 hasTarget, 2 ordinary_and_hasTarget, 3 takeover_and_hasTarget,
 // 4 hasTarget_and_unoccupied, 5 awaitCleanup, 6 immediate.
 // Emit codes: 0 catalog_loading, 1 catalog_ready, 2 takeover_requested, 3 offer_sent,
 // 4 target_switching, 5 rtc_negotiated, 6 video_live, 7 occupied_notice, 8 stream_failed,
 // 9 stop_resources, 10 cleanup_resources, 11 retry_offer.
-// @table:decisions object=RemoteWindowStreamTransitions module=zterm_network
+// @table:transitions object=RemoteWindowStreamTransitions module=zterm_network
 pub const STREAM_TRANSITION_RULES: &[StreamTransitionRule] = &[
-    StreamTransitionRule { states: NON_STOPPING_STATES, op: "LOAD_TARGETS", guard: 0, to: "LOADING_TARGETS", emit: 0 },
-    StreamTransitionRule { states: &["LOADING_TARGETS"], op: "TARGETS_LOADED", guard: 0, to: "IDLE", emit: 1 },
-    StreamTransitionRule { states: &["OCCUPIED"], op: "START_STREAM", guard: 3, to: "CONNECTING", emit: 2 },
-    StreamTransitionRule { states: &["IDLE", "LOADING_TARGETS", "ERROR"], op: "START_STREAM", guard: 2, to: "CONNECTING", emit: 3 },
-    StreamTransitionRule { states: &["STREAMING", "AWAITING_FIRST_FRAME", "CONNECTING", "OCCUPIED"], op: "SWITCH_TARGET", guard: 1, to: "SWITCHING_TARGET", emit: 4 },
-    StreamTransitionRule { states: &["CONNECTING", "SWITCHING_TARGET"], op: "OFFER_ACCEPTED", guard: 0, to: "AWAITING_FIRST_FRAME", emit: 5 },
-    StreamTransitionRule { states: &["CONNECTING", "AWAITING_FIRST_FRAME", "SWITCHING_TARGET"], op: "FIRST_FRAME_RENDERED", guard: 0, to: "STREAMING", emit: 6 },
-    StreamTransitionRule { states: &["LOADING_TARGETS", "CONNECTING", "AWAITING_FIRST_FRAME", "STREAMING", "SWITCHING_TARGET", "OCCUPIED", "ERROR"], op: "STREAM_OCCUPIED", guard: 0, to: "OCCUPIED", emit: 7 },
-    StreamTransitionRule { states: &["LOADING_TARGETS", "CONNECTING", "AWAITING_FIRST_FRAME", "STREAMING", "SWITCHING_TARGET", "OCCUPIED", "ERROR"], op: "STREAM_ERROR", guard: 0, to: "ERROR", emit: 8 },
-    StreamTransitionRule { states: ACTIVE_STOPPABLE_STATES, op: "STOP_REQUESTED", guard: 5, to: "CLEANUP_PENDING", emit: 9 },
-    StreamTransitionRule { states: ACTIVE_STOPPABLE_STATES, op: "STOP_REQUESTED", guard: 6, to: "IDLE", emit: 9 },
-    StreamTransitionRule { states: &["STOPPING", "CLEANUP_PENDING"], op: "CLEANUP_CONFIRMED", guard: 0, to: "IDLE", emit: 10 },
-    StreamTransitionRule { states: &["STOPPING", "CLEANUP_PENDING"], op: "CLEANUP_TIMEOUT", guard: 0, to: "IDLE", emit: 10 },
-    StreamTransitionRule { states: &["CONNECTING", "AWAITING_FIRST_FRAME", "SWITCHING_TARGET", "STOPPING", "CLEANUP_PENDING", "ERROR"], op: "RETRY", guard: 4, to: "CONNECTING", emit: 11 },
+    StreamTransitionRule::new(NON_STOPPING_STATES, "LOAD_TARGETS", 0, "LOADING_TARGETS", 0),
+    StreamTransitionRule::new(&["LOADING_TARGETS"], "TARGETS_LOADED", 0, "IDLE", 1),
+    StreamTransitionRule::new(&["OCCUPIED"], "START_STREAM", 3, "CONNECTING", 2),
+    StreamTransitionRule::new(&["IDLE", "LOADING_TARGETS", "ERROR"], "START_STREAM", 2, "CONNECTING", 3),
+    StreamTransitionRule::new(&["STREAMING", "AWAITING_FIRST_FRAME", "CONNECTING", "OCCUPIED"], "SWITCH_TARGET", 1, "SWITCHING_TARGET", 4),
+    StreamTransitionRule::new(&["CONNECTING", "SWITCHING_TARGET"], "OFFER_ACCEPTED", 0, "AWAITING_FIRST_FRAME", 5),
+    StreamTransitionRule::new(&["CONNECTING", "AWAITING_FIRST_FRAME", "SWITCHING_TARGET"], "FIRST_FRAME_RENDERED", 0, "STREAMING", 6),
+    StreamTransitionRule::new(&["LOADING_TARGETS", "CONNECTING", "AWAITING_FIRST_FRAME", "STREAMING", "SWITCHING_TARGET", "OCCUPIED", "ERROR"], "STREAM_OCCUPIED", 0, "OCCUPIED", 7),
+    StreamTransitionRule::new(&["LOADING_TARGETS", "CONNECTING", "AWAITING_FIRST_FRAME", "STREAMING", "SWITCHING_TARGET", "OCCUPIED", "ERROR"], "STREAM_ERROR", 0, "ERROR", 8),
+    StreamTransitionRule::new(ACTIVE_STOPPABLE_STATES, "STOP_REQUESTED", 5, "CLEANUP_PENDING", 9),
+    StreamTransitionRule::new(ACTIVE_STOPPABLE_STATES, "STOP_REQUESTED", 6, "IDLE", 9),
+    StreamTransitionRule::new(&["STOPPING", "CLEANUP_PENDING"], "CLEANUP_CONFIRMED", 0, "IDLE", 10),
+    StreamTransitionRule::new(&["STOPPING", "CLEANUP_PENDING"], "CLEANUP_TIMEOUT", 0, "IDLE", 10),
+    StreamTransitionRule::new(&["CONNECTING", "AWAITING_FIRST_FRAME", "SWITCHING_TARGET", "STOPPING", "CLEANUP_PENDING", "ERROR"], "RETRY", 4, "CONNECTING", 11),
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LegacyPhaseRule {
-    pub state: &'static str,
-    pub phase: &'static str,
-}
 
 // @table:decisions object=RemoteWindowStreamLegacyPhase module=zterm_network
-pub const LEGACY_PHASE_RULES: &[LegacyPhaseRule] = &[
-    LegacyPhaseRule { state: "IDLE", phase: "idle" },
-    LegacyPhaseRule { state: "LOADING_TARGETS", phase: "loading-targets" },
-    LegacyPhaseRule { state: "CONNECTING", phase: "connecting" },
-    LegacyPhaseRule { state: "AWAITING_FIRST_FRAME", phase: "connecting" },
-    LegacyPhaseRule { state: "SWITCHING_TARGET", phase: "connecting" },
-    LegacyPhaseRule { state: "STREAMING", phase: "streaming" },
-    LegacyPhaseRule { state: "STOPPING", phase: "stopping" },
-    LegacyPhaseRule { state: "CLEANUP_PENDING", phase: "cleanup-pending" },
-    LegacyPhaseRule { state: "OCCUPIED", phase: "error" },
-    LegacyPhaseRule { state: "ERROR", phase: "error" },
+pub const LEGACY_PHASE_RULES: &[(&'static str, &'static str)] = &[
+    ("IDLE", "idle"),
+    ("LOADING_TARGETS", "loading-targets"),
+    ("CONNECTING", "connecting"),
+    ("AWAITING_FIRST_FRAME", "connecting"),
+    ("SWITCHING_TARGET", "connecting"),
+    ("STREAMING", "streaming"),
+    ("STOPPING", "stopping"),
+    ("CLEANUP_PENDING", "cleanup-pending"),
+    ("OCCUPIED", "error"),
+    ("ERROR", "error"),
 ];
 
 #[derive(Debug, Clone, Copy)]
 pub struct RemoteWindowStreamColdPolicy {
     pub enabled_ops: &'static [StreamEnabledOpRule],
     pub transitions: &'static [StreamTransitionRule],
-    pub legacy_phases: &'static [LegacyPhaseRule],
+    pub legacy_phases: &'static [(&'static str, &'static str)],
 }
 
 pub const DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY: RemoteWindowStreamColdPolicy =
@@ -443,8 +450,8 @@ fn chip_decide_legacy_phase(
 ) -> Result<LegacyPhaseOutcome, String> {
     let phase = lut::ordered_rule_decide(
         cold.legacy_phases,
-        |rule| rule.state == state,
-        |rule| Ok(rule.phase.to_string()),
+        |rule| rule.0 == state,
+        |rule| Ok(rule.1.to_string()),
         "error".to_string(),
     )
     .unwrap_or("error".to_string());

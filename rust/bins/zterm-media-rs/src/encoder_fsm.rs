@@ -67,6 +67,12 @@ pub(crate) struct EncoderTransitionRule {
     op: fn(&EncoderMemory, &EncoderEvent, &()) -> Result<(EncoderMemory, bool), &'static str>,
 }
 
+impl EncoderTransitionRule {
+    pub(crate) const fn new(state: fn(EncoderLifecycleState) -> bool, fact: fn(&EncoderMemory, &EncoderEvent, &()) -> bool, op: fn(&EncoderMemory, &EncoderEvent, &()) -> Result<(EncoderMemory, bool), &'static str>) -> Self {
+        Self { state, fact, op }
+    }
+}
+
 fn is_active_state(state: EncoderLifecycleState) -> bool {
     ACTIVE_STATES.contains(&state)
 }
@@ -232,58 +238,18 @@ fn apply_release_confirmed(
     ))
 }
 
-// @table:decisions object=EncoderLifecycle module=encoder_fsm
+// @table:transitions object=EncoderLifecycle module=encoder_fsm
 pub(crate) const ENCODER_TRANSITIONS: &[EncoderTransitionRule] = &[
-    EncoderTransitionRule {
-        state: is_releasing,
-        fact: guard_subscriber_attached,
-        op: refuse_attach_while_releasing,
-    },
-    EncoderTransitionRule {
-        state: is_attachable_state,
-        fact: attach_focused,
-        op: apply_focused,
-    },
-    EncoderTransitionRule {
-        state: is_attachable_state,
-        fact: attach_background,
-        op: apply_background,
-    },
-    EncoderTransitionRule {
-        state: any_state,
-        fact: guard_detach_zero,
-        op: refuse_detach_zero,
-    },
-    EncoderTransitionRule {
-        state: any_state,
-        fact: guard_detach_last,
-        op: apply_detach_last,
-    },
-    EncoderTransitionRule {
-        state: any_state,
-        fact: guard_detach_remaining,
-        op: apply_detach_remaining,
-    },
-    EncoderTransitionRule {
-        state: is_active_state,
-        fact: focus_on,
-        op: apply_focused,
-    },
-    EncoderTransitionRule {
-        state: is_active_state,
-        fact: focus_off,
-        op: apply_background,
-    },
-    EncoderTransitionRule {
-        state: any_state,
-        fact: guard_focus_changed_inactive,
-        op: refuse_focus_when_inactive,
-    },
-    EncoderTransitionRule {
-        state: any_state,
-        fact: guard_release_confirmed,
-        op: apply_release_confirmed,
-    },
+    EncoderTransitionRule::new(is_releasing, guard_subscriber_attached, refuse_attach_while_releasing),
+    EncoderTransitionRule::new(is_attachable_state, attach_focused, apply_focused),
+    EncoderTransitionRule::new(is_attachable_state, attach_background, apply_background),
+    EncoderTransitionRule::new(any_state, guard_detach_zero, refuse_detach_zero),
+    EncoderTransitionRule::new(any_state, guard_detach_last, apply_detach_last),
+    EncoderTransitionRule::new(any_state, guard_detach_remaining, apply_detach_remaining),
+    EncoderTransitionRule::new(is_active_state, focus_on, apply_focused),
+    EncoderTransitionRule::new(is_active_state, focus_off, apply_background),
+    EncoderTransitionRule::new(any_state, guard_focus_changed_inactive, refuse_focus_when_inactive),
+    EncoderTransitionRule::new(any_state, guard_release_confirmed, apply_release_confirmed),
 ];
 
 fn evaluate_encoder_transition(

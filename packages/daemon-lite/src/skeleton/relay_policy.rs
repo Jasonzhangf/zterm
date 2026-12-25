@@ -9,7 +9,7 @@ struct RelayReconnectBackoffRule {
 }
 
 // consecutive disconnect attempts -> reconnect delay (ms)
-// @table:decisions object=RelayBinding module=daemon_lite
+// @table:decisions id=daemon_lite.relay_reconnect_backoff_rules object=RelayBinding module=daemon_lite
 const RELAY_RECONNECT_BACKOFF_RULES: &[RelayReconnectBackoffRule] = &[
     RelayReconnectBackoffRule { min_attempt: 0, max_attempt_excl: 1, delay_ms: 500 },
     RelayReconnectBackoffRule { min_attempt: 1, max_attempt_excl: 2, delay_ms: 1_000 },
@@ -39,7 +39,7 @@ struct RelayWsSchemeRule {
     to_scheme: &'static str,
 }
 
-// @table:decisions object=RelayBinding module=daemon_lite
+// @table:decisions id=daemon_lite.relay_ws_scheme_rules object=RelayBinding module=daemon_lite
 const RELAY_WS_SCHEME_RULES: &[RelayWsSchemeRule] = &[
     RelayWsSchemeRule { from_scheme: Some("http"), to_scheme: "ws" },
     RelayWsSchemeRule { from_scheme: Some("https"), to_scheme: "wss" },

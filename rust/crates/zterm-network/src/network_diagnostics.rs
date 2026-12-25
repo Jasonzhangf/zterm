@@ -631,7 +631,7 @@ pub struct PacketSizeProbeProfile {
 }
 
 // Declarative packet-size probe profiles shared across Relay, Daemon, and WebRTC.
-// @table:decisions object=NetworkDiagnosticsPolicy module=zterm_network
+// @table:decisions id=zterm_network.packet_size_probe_profiles object=NetworkDiagnosticsPolicy module=zterm_network
 pub const PACKET_SIZE_PROBE_PROFILES: &[PacketSizeProbeProfile] = &[
     PacketSizeProbeProfile {
         id: "small-4m",
@@ -758,7 +758,7 @@ pub fn default_packet_size_matrix_verdict_rules() -> Vec<PacketSizeMatrixVerdict
     ]
 }
 
-// @table:decisions object=NetworkDiagnosticsPolicy module=zterm_network
+// @table:decisions id=zterm_network.packet_size_matrix_verdict_rules object=NetworkDiagnosticsPolicy module=zterm_network
 pub const PACKET_SIZE_MATRIX_VERDICT_RULES: &[(&str, PacketSizeMatrixVerdictKind)] = &[
     ("small_or_low_loss", PacketSizeMatrixVerdictKind::UnderlyingLinkLoss),
     ("small_and_low_clean+large_or_mtu_drop", PacketSizeMatrixVerdictKind::MtuOrFragmentationDrop),
@@ -945,7 +945,7 @@ pub struct NatHolePunchDiagnosisRow {
     pub detail: String,
 }
 
-// @table:decisions object=NetworkDiagnosticsPolicy module=zterm_network
+// @table:decisions id=zterm_network.nat_hole_punch_diagnosis_rules object=NetworkDiagnosticsPolicy module=zterm_network
 pub const NAT_HOLE_PUNCH_DIAGNOSIS_RULES: &[(&str, NatHolePunchDiagnosisKind)] = &[
     ("direct_udp_succeeded", NatHolePunchDiagnosisKind::DirectReachable),
     ("stun_fake_ip_detected", NatHolePunchDiagnosisKind::StunFakeIpPoisoned),
@@ -1178,7 +1178,7 @@ pub struct MeasuredRoutePolicyConfig {
     pub unreachable_score: f64,
 }
 
-// @table:decisions object=NetworkDiagnosticsPolicy module=zterm_network
+// @table:decisions id=zterm_network.measured_route_rank_rules object=NetworkDiagnosticsPolicy module=zterm_network
 pub const MEASURED_ROUTE_RANK_RULES: &[(&str, &str)] = &[
     ("unreachable", "unreachable_score"),
     ("stale_probe", "apply_stale_penalty"),

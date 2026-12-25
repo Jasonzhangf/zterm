@@ -18,7 +18,7 @@ interface OverscrollRuleRow {
   readonly edge: PreviewRailOverscrollEdge;
 }
 
-// @table:decisions object=PreviewRailGesture module=zterm_shared
+// @table:decisions id=zterm_shared.overscroll_rules object=PreviewRailGesture module=zterm_shared
 const OVERSCROLL_RULES: readonly OverscrollRuleRow[] = Object.freeze([
   { startedAtEdge: false, edge: null },
   { startedAtEdge: true, dominantPrimary: false, edge: null },

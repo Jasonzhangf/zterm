@@ -24,7 +24,7 @@ pub struct PeerDeliverDecisionRule {
     pub persist: bool,
 }
 
-// @table:decisions object=PublicV1HttpPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.peer_deliver_decision_rules object=PublicV1HttpPolicy module=daemon_lite
 pub const PEER_DELIVER_DECISION_RULES: &[PeerDeliverDecisionRule] = &[
     PeerDeliverDecisionRule {
         app_online: true,
@@ -66,7 +66,7 @@ pub struct SseEventDeliveryRule {
     pub emit_file_hub_item: bool,
 }
 
-// @table:decisions object=PublicV1HttpPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.sse_event_delivery_rules object=PublicV1HttpPolicy module=daemon_lite
 pub const SSE_EVENT_DELIVERY_RULES: &[SseEventDeliveryRule] = &[
     SseEventDeliveryRule { delivered_online: false, is_file_hub_topic: None, emit_message: false, emit_file_hub_item: false },
     SseEventDeliveryRule { delivered_online: true, is_file_hub_topic: Some(false), emit_message: true, emit_file_hub_item: false },
@@ -80,7 +80,7 @@ pub struct PublicV1AppErrorRule {
     pub code: &'static str,
 }
 
-// @table:decisions object=PublicV1HttpPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.public_v1_app_error_rules object=PublicV1HttpPolicy module=daemon_lite
 pub const PUBLIC_V1_APP_ERROR_RULES: &[PublicV1AppErrorRule] = &[
     PublicV1AppErrorRule { prefix: Some("NOT_FOUND:"), status_code: 404, code: "not_found" },
     PublicV1AppErrorRule { prefix: Some("INVALID_REQUEST:"), status_code: 400, code: "invalid_request" },

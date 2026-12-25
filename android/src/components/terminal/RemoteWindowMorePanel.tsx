@@ -12,7 +12,7 @@ import {
   type RemoteWindowVideoQualitySettings,
 } from '../../lib/remote-window-video-quality';
 import {
-  ATLAS_BANDWIDTH_STRATEGY_RULES,
+  ATLAS_BANDWIDTH_STRATEGY_OPTIONS,
   readAtlasBandwidthStrategy,
   readAtlasPrimarySecondaryScaling,
   readAutoRemoteAudioEnabled,
@@ -1266,7 +1266,7 @@ const parsed = Number(trimmed);
                           data-testid="android-atlas-strategy-selector"
                           style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '6px' }}
                         >
-                          {ATLAS_BANDWIDTH_STRATEGY_RULES.map((rule) => (
+                          {ATLAS_BANDWIDTH_STRATEGY_OPTIONS.map((rule) => (
                             <AmbientButton
                               key={rule.strategy}
                               type="button"

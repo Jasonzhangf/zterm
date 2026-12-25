@@ -20,7 +20,7 @@ pub struct WsAuthDecisionRule {
     pub decision: WsAuthDecision,
 }
 
-// @table:decisions object=WsTransportPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.ws_auth_decision_rules object=WsTransportPolicy module=daemon_lite
 pub const WS_AUTH_DECISION_RULES: &[WsAuthDecisionRule] = &[
     WsAuthDecisionRule { expected_empty: Some(true), bearer_matches: None, query_matches: None, decision: WsAuthDecision::AllowEmptyPolicy },
     WsAuthDecisionRule { expected_empty: Some(false), bearer_matches: Some(true), query_matches: None, decision: WsAuthDecision::AllowBearer },
@@ -39,21 +39,15 @@ pub enum WsInnerDispatchRoute {
     MuxCore,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct WsInnerDispatchRule {
-    pub match_key: &'static str,
-    pub route: WsInnerDispatchRoute,
-}
-
-// @table:decisions object=WsTransportPolicy module=daemon_lite
-pub const WS_INNER_DISPATCH_RULES: &[WsInnerDispatchRule] = &[
-    WsInnerDispatchRule { match_key: "remote-window-targets-request", route: WsInnerDispatchRoute::CatalogTargets },
-    WsInnerDispatchRule { match_key: "unlock", route: WsInnerDispatchRoute::Unlock },
-    WsInnerDispatchRule { match_key: "diagnostics-report-upload", route: WsInnerDispatchRoute::DiagnosticsUpload },
-    WsInnerDispatchRule { match_key: "delivery", route: WsInnerDispatchRoute::Delivery },
-    WsInnerDispatchRule { match_key: "transfer", route: WsInnerDispatchRoute::Transfer },
-    WsInnerDispatchRule { match_key: "media", route: WsInnerDispatchRoute::Media },
-    WsInnerDispatchRule { match_key: "mux-core", route: WsInnerDispatchRoute::MuxCore },
+// @table:decisions id=daemon_lite.ws_inner_dispatch_rules object=WsTransportPolicy module=daemon_lite
+pub const WS_INNER_DISPATCH_RULES: &[(&'static str, WsInnerDispatchRoute)] = &[
+    ("remote-window-targets-request", WsInnerDispatchRoute::CatalogTargets),
+    ("unlock", WsInnerDispatchRoute::Unlock),
+    ("diagnostics-report-upload", WsInnerDispatchRoute::DiagnosticsUpload),
+    ("delivery", WsInnerDispatchRoute::Delivery),
+    ("transfer", WsInnerDispatchRoute::Transfer),
+    ("media", WsInnerDispatchRoute::Media),
+    ("mux-core", WsInnerDispatchRoute::MuxCore),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -62,7 +56,7 @@ pub struct UpdateContentTypeRule {
     pub content_type: &'static str,
 }
 
-// @table:decisions object=WsTransportPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.update_content_type_rules object=WsTransportPolicy module=daemon_lite
 pub const UPDATE_CONTENT_TYPE_RULES: &[UpdateContentTypeRule] = &[
     UpdateContentTypeRule { extension: Some(".json"), content_type: "application/json; charset=utf-8" },
     UpdateContentTypeRule { extension: Some(".apk"), content_type: "application/vnd.android.package-archive" },
@@ -83,7 +77,7 @@ pub struct HttpRangeResponseRule {
     pub plan: UpdateFileRangePlan,
 }
 
-// @table:decisions object=WsTransportPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.http_range_response_rules object=WsTransportPolicy module=daemon_lite
 pub const HTTP_RANGE_RESPONSE_RULES: &[HttpRangeResponseRule] = &[
     HttpRangeResponseRule { has_range_header: false, range_parsed: None, plan: UpdateFileRangePlan::Full200 },
     HttpRangeResponseRule { has_range_header: true, range_parsed: Some(true), plan: UpdateFileRangePlan::Partial206 },
@@ -97,7 +91,7 @@ pub struct MediaReplyLaneRule {
     pub emit_on_target: bool,
 }
 
-// @table:decisions object=WsTransportPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.media_reply_lane_rules object=WsTransportPolicy module=daemon_lite
 pub const MEDIA_REPLY_LANE_RULES: &[MediaReplyLaneRule] = &[
     MediaReplyLaneRule { is_channel_lane: false, is_target_lane_reply: None, emit_on_target: true },
     MediaReplyLaneRule { is_channel_lane: true, is_target_lane_reply: Some(true), emit_on_target: true },
@@ -107,7 +101,7 @@ pub const MEDIA_REPLY_LANE_RULES: &[MediaReplyLaneRule] = &[
 #[derive(Debug, Clone, Copy)]
 pub struct WsTransportPolicyTable {
     pub auth_rules: &'static [WsAuthDecisionRule],
-    pub dispatch_rules: &'static [WsInnerDispatchRule],
+    pub dispatch_rules: &'static [(&'static str, WsInnerDispatchRoute)],
     pub max_diagnostics_reports: usize,
 }
 
@@ -233,10 +227,10 @@ fn chip_decide_inbound_route(
     classified: ClassifiedInboundKey,
 ) -> Result<WsInnerDispatchRoute, String> {
     let rule = table_engine::find_rule(cold.dispatch_rules, |r| {
-        r.match_key == classified.match_key
+        r.0 == classified.match_key
     })
     .map_err(str::to_string)?;
-    Ok(rule.map_or(WsInnerDispatchRoute::MuxCore, |r| r.route))
+    Ok(rule.map_or(WsInnerDispatchRoute::MuxCore, |r| r.1))
 }
 
 #[appsdk_chip_compiler::compile_chips(typed)]

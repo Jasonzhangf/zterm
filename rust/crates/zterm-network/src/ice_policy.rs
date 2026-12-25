@@ -88,33 +88,13 @@ pub enum IceAddrClass {
     OtherLan,
     TailscaleCgnat,
     Other,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct IceTypRule {
-    pub typ: &'static str,
-    pub class: IceTypClass,
-}
-
-// lower-cased SDP `typ` token -> typ class (unlisted tokens are `Other`)
-// @table:decisions object=NetworkIcePolicy module=zterm_network
-pub const ICE_TYP_CLASS_RULES: &[IceTypRule] = &[
-    IceTypRule {
-        typ: "relay",
-        class: IceTypClass::Relay,
-    },
-    IceTypRule {
-        typ: "srflx",
-        class: IceTypClass::Reflexive,
-    },
-    IceTypRule {
-        typ: "prflx",
-        class: IceTypClass::Reflexive,
-    },
-    IceTypRule {
-        typ: "host",
-        class: IceTypClass::Host,
-    },
+}// lower-cased SDP `typ` token -> typ class (unlisted tokens are `Other`)
+// @table:decisions id=zterm_network.ice_typ_class_rules object=NetworkIcePolicy module=zterm_network
+pub const ICE_TYP_CLASS_RULES: &[(&'static str, IceTypClass)] = &[
+    ("relay", IceTypClass::Relay),
+    ("srflx", IceTypClass::Reflexive),
+    ("prflx", IceTypClass::Reflexive),
+    ("host", IceTypClass::Host),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -125,7 +105,7 @@ pub struct IceCandidateKindRule {
 }
 
 // (typ_class, addr_class) -> candidate kind
-// @table:decisions object=NetworkIcePolicy module=zterm_network
+// @table:decisions id=zterm_network.ice_candidate_kind_rules object=NetworkIcePolicy module=zterm_network
 pub const ICE_CANDIDATE_KIND_RULES: &[IceCandidateKindRule] = &[
     IceCandidateKindRule {
         typ: IceTypClass::Relay,
@@ -185,7 +165,7 @@ pub struct IceCandidateScheduleRule {
 }
 
 // (kind, relay_only, has_local_lan) -> schedule slot resolved against locked IcePolicyConfig
-// @table:decisions object=NetworkIcePolicy module=zterm_network
+// @table:decisions id=zterm_network.ice_candidate_schedule_rules object=NetworkIcePolicy module=zterm_network
 pub const ICE_CANDIDATE_SCHEDULE_RULES: &[IceCandidateScheduleRule] = &[
     IceCandidateScheduleRule {
         kind: IceCandidateKind::SameSubnetLanHost,
@@ -239,7 +219,7 @@ pub const ICE_CANDIDATE_SCHEDULE_RULES: &[IceCandidateScheduleRule] = &[
 
 #[derive(Debug, Clone, Copy)]
 pub struct IceScheduleColdPolicy {
-    pub typ_rules: &'static [IceTypRule],
+    pub typ_rules: &'static [(&'static str, IceTypClass)],
     pub kind_rules: &'static [IceCandidateKindRule],
     pub schedule_rules: &'static [IceCandidateScheduleRule],
     pub config: IcePolicyConfig,
@@ -294,9 +274,9 @@ fn chip_classify_ice_candidate(
     cold: &IceScheduleColdPolicy,
     hot: IceCandidateHotInput<'_>,
 ) -> Result<ClassifiedIceCandidate, String> {
-    let typ = table_engine::find_rule(cold.typ_rules, |r| hot.typ.eq_ignore_ascii_case(r.typ))
+    let typ = table_engine::find_rule(cold.typ_rules, |r| hot.typ.eq_ignore_ascii_case(r.0))
         .map_err(str::to_string)?
-        .map_or(IceTypClass::Other, |r| r.class);
+        .map_or(IceTypClass::Other, |r| r.1);
     let addr = classify_ice_addr(hot.ip, hot.local_lan_prefixes);
     let kind = table_engine::find_rule(cold.kind_rules, |r| {
         r.typ == typ && r.addr.is_none_or(|v| v == addr)

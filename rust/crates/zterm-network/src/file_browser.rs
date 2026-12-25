@@ -17,78 +17,70 @@ use serde::{Deserialize, Serialize};
 // Cold decision tables
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FileBrowserTokenRule {
-    pub token: &'static str,
-}
-
-// @table:decisions object=FileBrowserToken module=zterm_network
-pub const FILE_BROWSER_TEXT_EXTENSIONS: &[FileBrowserTokenRule] = &[
-    FileBrowserTokenRule { token: ".bash" },
-    FileBrowserTokenRule { token: ".c" },
-    FileBrowserTokenRule { token: ".conf" },
-    FileBrowserTokenRule { token: ".cpp" },
-    FileBrowserTokenRule { token: ".css" },
-    FileBrowserTokenRule { token: ".csv" },
-    FileBrowserTokenRule { token: ".env" },
-    FileBrowserTokenRule { token: ".go" },
-    FileBrowserTokenRule { token: ".h" },
-    FileBrowserTokenRule { token: ".hpp" },
-    FileBrowserTokenRule { token: ".html" },
-    FileBrowserTokenRule { token: ".ini" },
-    FileBrowserTokenRule { token: ".java" },
-    FileBrowserTokenRule { token: ".js" },
-    FileBrowserTokenRule { token: ".json" },
-    FileBrowserTokenRule { token: ".jsx" },
-    FileBrowserTokenRule { token: ".log" },
-    FileBrowserTokenRule { token: ".md" },
-    FileBrowserTokenRule { token: ".mjs" },
-    FileBrowserTokenRule { token: ".rs" },
-    FileBrowserTokenRule { token: ".sh" },
-    FileBrowserTokenRule { token: ".sql" },
-    FileBrowserTokenRule { token: ".swift" },
-    FileBrowserTokenRule { token: ".toml" },
-    FileBrowserTokenRule { token: ".ts" },
-    FileBrowserTokenRule { token: ".tsx" },
-    FileBrowserTokenRule { token: ".txt" },
-    FileBrowserTokenRule { token: ".xml" },
-    FileBrowserTokenRule { token: ".yaml" },
-    FileBrowserTokenRule { token: ".yml" },
-    FileBrowserTokenRule { token: ".zsh" },
+pub const FILE_BROWSER_TEXT_EXTENSIONS: &[&str] = &[
+    ".bash",
+    ".c",
+    ".conf",
+    ".cpp",
+    ".css",
+    ".csv",
+    ".env",
+    ".go",
+    ".h",
+    ".hpp",
+    ".html",
+    ".ini",
+    ".java",
+    ".js",
+    ".json",
+    ".jsx",
+    ".log",
+    ".md",
+    ".mjs",
+    ".rs",
+    ".sh",
+    ".sql",
+    ".swift",
+    ".toml",
+    ".ts",
+    ".tsx",
+    ".txt",
+    ".xml",
+    ".yaml",
+    ".yml",
+    ".zsh",
 ];
 
-// @table:decisions object=FileBrowserToken module=zterm_network
-pub const FILE_BROWSER_TEXT_FILENAMES: &[FileBrowserTokenRule] = &[
-    FileBrowserTokenRule { token: "dockerfile" },
-    FileBrowserTokenRule { token: "makefile" },
-    FileBrowserTokenRule { token: "readme" },
+pub const FILE_BROWSER_TEXT_FILENAMES: &[&str] = &[
+    "dockerfile",
+    "makefile",
+    "readme",
 ];
 
-// @table:decisions object=FileBrowserToken module=zterm_network
-pub const FILE_BROWSER_BINARY_EXTENSIONS: &[FileBrowserTokenRule] = &[
-    FileBrowserTokenRule { token: ".7z" },
-    FileBrowserTokenRule { token: ".app" },
-    FileBrowserTokenRule { token: ".bin" },
-    FileBrowserTokenRule { token: ".bmp" },
-    FileBrowserTokenRule { token: ".class" },
-    FileBrowserTokenRule { token: ".dmg" },
-    FileBrowserTokenRule { token: ".exe" },
-    FileBrowserTokenRule { token: ".gif" },
-    FileBrowserTokenRule { token: ".gz" },
-    FileBrowserTokenRule { token: ".heic" },
-    FileBrowserTokenRule { token: ".ico" },
-    FileBrowserTokenRule { token: ".jar" },
-    FileBrowserTokenRule { token: ".jpeg" },
-    FileBrowserTokenRule { token: ".jpg" },
-    FileBrowserTokenRule { token: ".mov" },
-    FileBrowserTokenRule { token: ".mp3" },
-    FileBrowserTokenRule { token: ".mp4" },
-    FileBrowserTokenRule { token: ".pdf" },
-    FileBrowserTokenRule { token: ".png" },
-    FileBrowserTokenRule { token: ".tar" },
-    FileBrowserTokenRule { token: ".tiff" },
-    FileBrowserTokenRule { token: ".webp" },
-    FileBrowserTokenRule { token: ".zip" },
+pub const FILE_BROWSER_BINARY_EXTENSIONS: &[&str] = &[
+    ".7z",
+    ".app",
+    ".bin",
+    ".bmp",
+    ".class",
+    ".dmg",
+    ".exe",
+    ".gif",
+    ".gz",
+    ".heic",
+    ".ico",
+    ".jar",
+    ".jpeg",
+    ".jpg",
+    ".mov",
+    ".mp3",
+    ".mp4",
+    ".pdf",
+    ".png",
+    ".tar",
+    ".tiff",
+    ".webp",
+    ".zip",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,9 +151,9 @@ pub const FILE_BROWSER_PREVIEW_RULES: &[FileBrowserPreviewRule] = &[
 
 #[derive(Debug, Clone, Copy)]
 pub struct FileBrowserColdPolicy {
-    pub text_extensions: &'static [FileBrowserTokenRule],
-    pub text_filenames: &'static [FileBrowserTokenRule],
-    pub binary_extensions: &'static [FileBrowserTokenRule],
+    pub text_extensions: &'static [&'static str],
+    pub text_filenames: &'static [&'static str],
+    pub binary_extensions: &'static [&'static str],
     pub preview_rules: &'static [FileBrowserPreviewRule],
 }
 
@@ -290,8 +282,8 @@ fn extension_of(file_name: &str) -> String {
         .unwrap_or_default()
 }
 
-fn token_in(rows: &[FileBrowserTokenRule], token: &str) -> bool {
-    lut::lookup_unique(rows, |r| cmp::eq(r.token, token)).is_ok()
+fn token_in(rows: &[&str], token: &str) -> bool {
+    rows.iter().any(|item| *item == token)
 }
 
 // ---------------------------------------------------------------------------

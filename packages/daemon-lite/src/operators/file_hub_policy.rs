@@ -220,7 +220,7 @@ struct FileHubBackendSelectionRule {
     choice: FileHubBackendChoice,
 }
 
-// @table:decisions object=FileHubItem module=daemon_lite
+// @table:decisions id=daemon_lite.file_hub_backend_selection_rules object=FileHubItem module=daemon_lite
 const FILE_HUB_BACKEND_SELECTION_RULES: &[FileHubBackendSelectionRule] = &[
     FileHubBackendSelectionRule {
         has_explicit_mount_override: Some(true),
@@ -304,7 +304,7 @@ struct FileHubUploadModeRule {
     mode: FileHubUploadMode,
 }
 
-// @table:decisions object=FileHubItem module=daemon_lite
+// @table:decisions id=daemon_lite.file_hub_upload_mode_rules object=FileHubItem module=daemon_lite
 const FILE_HUB_UPLOAD_MODE_RULES: &[FileHubUploadModeRule] = &[
     FileHubUploadModeRule {
         is_json: true,

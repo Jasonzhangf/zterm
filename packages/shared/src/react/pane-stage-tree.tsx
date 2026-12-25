@@ -13,7 +13,7 @@ import { projectProportionalPreviewRail } from './preview-rail-layout';
 
 type ScrollableTileClipMode = 'reorder' | 'offscreen' | 'partial' | 'visible';
 
-// @table:decisions object=PreviewRailGesture module=zterm_shared
+// @table:decisions id=zterm_shared.scrollable_tile_clip_rules object=PreviewRailGesture module=zterm_shared
 const SCROLLABLE_TILE_CLIP_RULES: ReadonlyArray<{
   readonly reordering: boolean | undefined;
   readonly fullyOutside: boolean | undefined;
@@ -77,7 +77,7 @@ projectTree(node.second, second, divider, sizes, preview, panes, splits);
 })();
 }
 
-// @table:decisions object=PreviewRailGesture module=zterm_shared
+// @table:decisions id=zterm_shared.tree_seam_policy_rules object=PreviewRailGesture module=zterm_shared
 const TREE_SEAM_POLICY_RULES: ReadonlyArray<{
   readonly desktop: boolean;
   readonly seamPx: number;

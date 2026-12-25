@@ -9,6 +9,7 @@
 //! and chips exported via `network_wasm`.
 
 use appsdk_chip_compiler::compile_chips;
+use pipeline_runtime::operators::flag_lut::{FlagRow, ANY, IS};
 use pipeline_runtime::operators::logic;
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -20,46 +21,15 @@ use std::collections::HashSet;
 // Cold policy tables
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HostCapabilityRule {
-    pub id: &'static str,
-    /// Facts order: [healthDenied, healthAvailable, relayUnavailable, relayOnline, legacyDesktop, noMediaEvidence]
-    pub when: [Option<bool>; 6],
-    pub enabled: bool,
-}
-
-// @table:decisions object=HostStreamCapability module=zterm_network
-pub const HOST_STREAM_CAPABILITY_RULES: &[HostCapabilityRule] = &[
-    HostCapabilityRule {
-        id: "healthDenied",
-        when: [Some(true), None, None, None, None, None],
-        enabled: false,
-    },
-    HostCapabilityRule {
-        id: "healthAvailable",
-        when: [None, Some(true), None, None, None, None],
-        enabled: true,
-    },
-    HostCapabilityRule {
-        id: "relayUnavailable",
-        when: [None, None, Some(true), None, None, None],
-        enabled: false,
-    },
-    HostCapabilityRule {
-        id: "relayOnline",
-        when: [None, None, None, Some(true), None, None],
-        enabled: true,
-    },
-    HostCapabilityRule {
-        id: "legacyDesktop",
-        when: [None, None, None, None, Some(true), None],
-        enabled: true,
-    },
-    HostCapabilityRule {
-        id: "noMediaEvidence",
-        when: [None, None, None, None, None, Some(true)],
-        enabled: false,
-    },
+// @table:decisions id=zterm_network.host_stream_capability_rules object=HostStreamCapability module=zterm_network
+pub const HOST_STREAM_CAPABILITY_RULES: &[FlagRow<bool, 6>] = &[
+    // Facts order: [healthDenied, healthAvailable, relayUnavailable, relayOnline, legacyDesktop, noMediaEvidence]
+    FlagRow { when: [IS, ANY, ANY, ANY, ANY, ANY], out: false },
+    FlagRow { when: [ANY, IS, ANY, ANY, ANY, ANY], out: true },
+    FlagRow { when: [ANY, ANY, IS, ANY, ANY, ANY], out: false },
+    FlagRow { when: [ANY, ANY, ANY, IS, ANY, ANY], out: true },
+    FlagRow { when: [ANY, ANY, ANY, ANY, IS, ANY], out: true },
+    FlagRow { when: [ANY, ANY, ANY, ANY, ANY, IS], out: false },
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,14 +39,20 @@ pub struct HostStreamCatalogTransitionRule {
     pub to: &'static str,
 }
 
-// @table:decisions object=HostStreamCatalog module=zterm_network
+impl HostStreamCatalogTransitionRule {
+    pub const fn new(from: &'static str, op: &'static str, to: &'static str) -> Self {
+        Self { from, op, to }
+    }
+}
+
+// @table:transitions object=HostStreamCatalog module=zterm_network
 pub const HOST_STREAM_CATALOG_TRANSITIONS: &[HostStreamCatalogTransitionRule] = &[
-    HostStreamCatalogTransitionRule { from: "discoverable", op: "mediaUnavailable", to: "unavailable" },
-    HostStreamCatalogTransitionRule { from: "discoverable", op: "catalogPending", to: "checking" },
-    HostStreamCatalogTransitionRule { from: "discoverable", op: "catalogFailed", to: "failed" },
-    HostStreamCatalogTransitionRule { from: "discoverable", op: "catalogEmpty", to: "empty" },
-    HostStreamCatalogTransitionRule { from: "discoverable", op: "targetsObserved", to: "ready" },
-    HostStreamCatalogTransitionRule { from: "discoverable", op: "catalogUnrequested", to: "discoverable" },
+    HostStreamCatalogTransitionRule::new("discoverable", "mediaUnavailable", "unavailable"),
+    HostStreamCatalogTransitionRule::new("discoverable", "catalogPending", "checking"),
+    HostStreamCatalogTransitionRule::new("discoverable", "catalogFailed", "failed"),
+    HostStreamCatalogTransitionRule::new("discoverable", "catalogEmpty", "empty"),
+    HostStreamCatalogTransitionRule::new("discoverable", "targetsObserved", "ready"),
+    HostStreamCatalogTransitionRule::new("discoverable", "catalogUnrequested", "discoverable"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,18 +62,16 @@ pub struct HostStreamCatalogOperationRule {
     pub disabled_reason: &'static str,
 }
 
-// @table:decisions object=HostStreamCatalogOperation module=zterm_network
+impl HostStreamCatalogOperationRule {
+    pub const fn new(op: &'static str, allowed_states: &'static [&'static str], disabled_reason: &'static str) -> Self {
+        Self { op, allowed_states, disabled_reason }
+    }
+}
+
+// @table:transitions object=HostStreamCatalogOperation module=zterm_network
 pub const HOST_STREAM_CATALOG_OPERATIONS: &[HostStreamCatalogOperationRule] = &[
-    HostStreamCatalogOperationRule {
-        op: "readCatalog",
-        allowed_states: &["discoverable", "failed", "empty", "ready"],
-        disabled_reason: "catalog_unavailable_or_loading",
-    },
-    HostStreamCatalogOperationRule {
-        op: "startStream",
-        allowed_states: &["ready"],
-        disabled_reason: "current_catalog_has_no_selectable_targets",
-    },
+    HostStreamCatalogOperationRule::new("readCatalog", &["discoverable", "failed", "empty", "ready"], "catalog_unavailable_or_loading"),
+    HostStreamCatalogOperationRule::new("startStream", &["ready"], "current_catalog_has_no_selectable_targets"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,7 +81,7 @@ pub struct GroupPriorityRule {
     pub rank: u32,
 }
 
-// @table:decisions object=SyncedWindowGroupSync module=zterm_network
+// @table:decisions id=zterm_network.group_priority_rules object=SyncedWindowGroupSync module=zterm_network
 pub const GROUP_PRIORITY_RULES: &[GroupPriorityRule] = &[
     GroupPriorityRule { kind: "app-group", suggested: false, rank: 0 },
     GroupPriorityRule { kind: "app-group", suggested: true, rank: 1 },
@@ -125,7 +99,7 @@ pub struct GroupSyncRule {
     pub preserve_existing_on_add: bool,
 }
 
-// @table:decisions object=SyncedWindowGroupSync module=zterm_network
+// @table:decisions id=zterm_network.group_sync_rules object=SyncedWindowGroupSync module=zterm_network
 pub const GROUP_SYNC_RULES: &[GroupSyncRule] = &[
     GroupSyncRule {
         mode: "accept-supported-group",
@@ -143,7 +117,7 @@ pub const GROUP_SYNC_RULES: &[GroupSyncRule] = &[
 
 #[derive(Debug, Clone, Copy)]
 pub struct RemoteWindowPolicyColdPolicy {
-    pub host_capability_rules: &'static [HostCapabilityRule],
+    pub host_capability_rules: &'static [FlagRow<bool, 6>],
     pub catalog_transitions: &'static [HostStreamCatalogTransitionRule],
     pub catalog_operations: &'static [HostStreamCatalogOperationRule],
     pub group_priority_rules: &'static [GroupPriorityRule],
@@ -263,7 +237,7 @@ fn chip_decide_host_capability(
                 .zip(fact_vector.iter())
                 .all(|(expected, actual)| expected.map_or(true, |want| want == *actual))
         })
-        .map(|rule| rule.enabled)
+        .map(|rule| rule.out)
         .unwrap_or(false);
     Ok(HostStreamCapabilityOutcome { enabled })
 }

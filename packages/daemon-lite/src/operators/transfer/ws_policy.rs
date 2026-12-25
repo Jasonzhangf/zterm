@@ -21,7 +21,7 @@ pub struct WsTransferRouteRule {
     pub bulk_reply: bool,
 }
 
-// @table:decisions object=WsTransferPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.ws_transfer_route_rules object=WsTransferPolicy module=daemon_lite
 pub const WS_TRANSFER_ROUTE_RULES: &[WsTransferRouteRule] = &[
     WsTransferRouteRule { wire_type: "file-list-request", op: WsTransferOp::FileList, bulk_reply: false },
     WsTransferRouteRule { wire_type: "file-create-directory-request", op: WsTransferOp::FileCreateDir, bulk_reply: false },
@@ -34,16 +34,11 @@ pub const WS_TRANSFER_ROUTE_RULES: &[WsTransferRouteRule] = &[
     WsTransferRouteRule { wire_type: "file-download-request", op: WsTransferOp::FileDownloadRequest, bulk_reply: true },
 ];
 
-#[derive(Debug, Clone, Copy)]
-pub struct UploadFinalizeModeRule {
-    pub is_paste_staging: bool,
-    pub mode: &'static str,
-}
 
-// @table:decisions object=WsTransferPolicy module=daemon_lite
-pub const UPLOAD_FINALIZE_MODE_RULES: &[UploadFinalizeModeRule] = &[
-    UploadFinalizeModeRule { is_paste_staging: true, mode: "paste-image" },
-    UploadFinalizeModeRule { is_paste_staging: false, mode: "upload-file" },
+// @table:decisions id=daemon_lite.upload_finalize_mode_rules object=WsTransferPolicy module=daemon_lite
+pub const UPLOAD_FINALIZE_MODE_RULES: &[(bool, &'static str)] = &[
+    (true, "paste-image"),
+    (false, "upload-file"),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -52,7 +47,7 @@ pub struct AttachDestModeRule {
     pub mode: &'static str,
 }
 
-// @table:decisions object=WsTransferPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.attach_dest_mode_rules object=WsTransferPolicy module=daemon_lite
 pub const ATTACH_DEST_MODE_RULES: &[AttachDestModeRule] = &[
     AttachDestModeRule { target_kind: Some("downloads-reveal"), mode: "downloads-reveal" },
     AttachDestModeRule { target_kind: None, mode: "attach-file" },
@@ -72,7 +67,7 @@ pub struct WsUploadResumeRule {
     pub action: UploadStartAction,
 }
 
-// @table:decisions object=WsTransferPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.ws_upload_resume_rules object=WsTransferPolicy module=daemon_lite
 pub const WS_UPLOAD_RESUME_RULES: &[WsUploadResumeRule] = &[
     WsUploadResumeRule { resume_or_part_exists: false, has_resumed_chunks: false, action: UploadStartAction::TruncateAndStart },
     WsUploadResumeRule { resume_or_part_exists: true, has_resumed_chunks: false, action: UploadStartAction::ResumeQuiet },
@@ -98,7 +93,7 @@ pub struct DownloadProofCheckRule {
     pub error_message: &'static str,
 }
 
-// @table:decisions object=WsTransferPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.download_proof_check_rules object=WsTransferPolicy module=daemon_lite
 pub const DOWNLOAD_PROOF_CHECK_RULES: &[DownloadProofCheckRule] = &[
     DownloadProofCheckRule {
         has_proof: Some(false),
@@ -149,7 +144,7 @@ pub struct DirEntryKindRule {
     pub kind: &'static str,
 }
 
-// @table:decisions object=WsTransferPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.dir_entry_kind_rules object=WsTransferPolicy module=daemon_lite
 pub const DIR_ENTRY_KIND_RULES: &[DirEntryKindRule] = &[
     DirEntryKindRule { is_symlink: Some(true), is_dir: None, kind: "symlink" },
     DirEntryKindRule { is_symlink: Some(false), is_dir: Some(true), kind: "directory" },
@@ -160,7 +155,7 @@ pub const DIR_ENTRY_KIND_RULES: &[DirEntryKindRule] = &[
 pub struct WsTransferPolicyTable {
     pub paste_staging_dir: &'static str,
     pub route_rules: &'static [WsTransferRouteRule],
-    pub finalize_mode_rules: &'static [UploadFinalizeModeRule],
+    pub finalize_mode_rules: &'static [(bool, &'static str)],
     pub attach_mode_rules: &'static [AttachDestModeRule],
     pub download_proof_rules: &'static [DownloadProofCheckRule],
 }
@@ -218,8 +213,8 @@ fn chip_plan_ws_transfer_mode(
         table_engine::decide(
             cold.finalize_mode_rules,
             table_engine::Mode::Unique,
-            |r| r.is_paste_staging == is_staging,
-            |r| Ok(r.mode),
+            |r| r.0 == is_staging,
+            |r| Ok(r.1),
         )
         .map_err(str::to_string)?[0]
     };
@@ -395,8 +390,8 @@ pub fn resolve_upload_finalize_mode(target_dir: &str) -> &'static str {
     table_engine::decide(
         UPLOAD_FINALIZE_MODE_RULES,
         table_engine::Mode::Unique,
-        |r| r.is_paste_staging == is_staging,
-        |r| Ok(r.mode),
+        |r| r.0 == is_staging,
+        |r| Ok(r.1),
     )
     .map(|p| p[0])
     .unwrap_or("upload-file")

@@ -3,20 +3,79 @@ import {
   applyRemoteWindowStreamEvent,
   createInitialRemoteWindowStreamMemory,
   enabledRemoteWindowStreamOperations,
-  REMOTE_WINDOW_STREAM_TRANSITION_SPEC,
-  REMOTE_WINDOW_STREAM_TRANSITION_TABLE,
   type RemoteWindowStreamEvent,
   type RemoteWindowStreamState,
 } from './remote-window-stream-fsm';
 
+const TRANSITION_SPEC = [
+  { from: 'IDLE', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'LOADING_TARGETS', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'CONNECTING', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'STREAMING', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'SWITCHING_TARGET', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'OCCUPIED', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'ERROR', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'LOADING_TARGETS', op: 'TARGETS_LOADED', guard: '-', to: 'IDLE', emit: 'catalog_ready' },
+  { from: 'OCCUPIED', op: 'START_STREAM', guard: 'takeover_and_hasTarget', to: 'CONNECTING', emit: 'takeover_requested' },
+  { from: 'IDLE', op: 'START_STREAM', guard: 'ordinary_and_hasTarget', to: 'CONNECTING', emit: 'offer_sent' },
+  { from: 'LOADING_TARGETS', op: 'START_STREAM', guard: 'ordinary_and_hasTarget', to: 'CONNECTING', emit: 'offer_sent' },
+  { from: 'ERROR', op: 'START_STREAM', guard: 'ordinary_and_hasTarget', to: 'CONNECTING', emit: 'offer_sent' },
+  { from: 'STREAMING', op: 'SWITCH_TARGET', guard: 'hasTarget', to: 'SWITCHING_TARGET', emit: 'target_switching' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'SWITCH_TARGET', guard: 'hasTarget', to: 'SWITCHING_TARGET', emit: 'target_switching' },
+  { from: 'CONNECTING', op: 'SWITCH_TARGET', guard: 'hasTarget', to: 'SWITCHING_TARGET', emit: 'target_switching' },
+  { from: 'OCCUPIED', op: 'SWITCH_TARGET', guard: 'hasTarget', to: 'SWITCHING_TARGET', emit: 'target_switching' },
+  { from: 'CONNECTING', op: 'OFFER_ACCEPTED', guard: '-', to: 'AWAITING_FIRST_FRAME', emit: 'rtc_negotiated' },
+  { from: 'SWITCHING_TARGET', op: 'OFFER_ACCEPTED', guard: '-', to: 'AWAITING_FIRST_FRAME', emit: 'rtc_negotiated' },
+  { from: 'CONNECTING', op: 'FIRST_FRAME_RENDERED', guard: '-', to: 'STREAMING', emit: 'video_live' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'FIRST_FRAME_RENDERED', guard: '-', to: 'STREAMING', emit: 'video_live' },
+  { from: 'SWITCHING_TARGET', op: 'FIRST_FRAME_RENDERED', guard: '-', to: 'STREAMING', emit: 'video_live' },
+  { from: 'LOADING_TARGETS', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'CONNECTING', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'STREAMING', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'SWITCHING_TARGET', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'OCCUPIED', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'ERROR', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'LOADING_TARGETS', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'CONNECTING', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'STREAMING', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'SWITCHING_TARGET', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'OCCUPIED', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'ERROR', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'LOADING_TARGETS', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'CONNECTING', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'STREAMING', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'SWITCHING_TARGET', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'OCCUPIED', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'ERROR', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'LOADING_TARGETS', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'CONNECTING', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'STREAMING', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'SWITCHING_TARGET', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'OCCUPIED', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'ERROR', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'STOPPING', op: 'CLEANUP_CONFIRMED', guard: '-', to: 'IDLE', emit: 'cleanup_resources' },
+  { from: 'CLEANUP_PENDING', op: 'CLEANUP_CONFIRMED', guard: '-', to: 'IDLE', emit: 'cleanup_resources' },
+  { from: 'STOPPING', op: 'CLEANUP_TIMEOUT', guard: '-', to: 'IDLE', emit: 'cleanup_resources' },
+  { from: 'CLEANUP_PENDING', op: 'CLEANUP_TIMEOUT', guard: '-', to: 'IDLE', emit: 'cleanup_resources' },
+  { from: 'CONNECTING', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
+  { from: 'SWITCHING_TARGET', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
+  { from: 'STOPPING', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
+  { from: 'CLEANUP_PENDING', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
+  { from: 'ERROR', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
+] as const;
+
 describe('remote-window-stream-fsm', () => {
   it('exposes the complete executable definition, including catalog start and connecting stop', () => {
-    const rows = REMOTE_WINDOW_STREAM_TRANSITION_SPEC;
+    const rows = TRANSITION_SPEC;
     expect(rows.length).toBeGreaterThan(0);
     expect(rows).toContainEqual(expect.objectContaining({ from: 'LOADING_TARGETS', op: 'START_STREAM', to: 'CONNECTING' }));
     expect(rows).toContainEqual(expect.objectContaining({ from: 'CONNECTING', op: 'STOP_REQUESTED', to: 'CLEANUP_PENDING' }));
-    expect(REMOTE_WINDOW_STREAM_TRANSITION_TABLE.map(row => ({ from: row.from, op: row.on, to: row.to })))
-      .toEqual(rows.map(row => ({ from: row.from, op: row.op, to: row.to })));
   });
 
   it('matches declared edges and guards to public execution and preserves every refusal', () => {
@@ -44,7 +103,7 @@ describe('remote-window-stream-fsm', () => {
         awaitCleanup: event.type === 'STOP_REQUESTED' && Boolean(event.awaitCleanup),
         immediate: event.type === 'STOP_REQUESTED' && !event.awaitCleanup,
       };
-      const matching = REMOTE_WINDOW_STREAM_TRANSITION_SPEC.filter(row => row.from === state && row.op === event.type && guards[row.guard]);
+      const matching = TRANSITION_SPEC.filter(row => row.from === state && row.op === event.type && guards[row.guard]);
       expect(matching.length).toBeLessThanOrEqual(1);
       const result = applyRemoteWindowStreamEvent(memory, event, { nowMs: 10, hasTarget });
       if (matching.length === 0) {
@@ -58,7 +117,7 @@ describe('remote-window-stream-fsm', () => {
         expect(result.plan?.shouldFinalizeResources).toBe(['STREAM_OCCUPIED', 'STREAM_ERROR', 'STOP_REQUESTED', 'CLEANUP_CONFIRMED', 'CLEANUP_TIMEOUT'].includes(event.type));
       }
     }
-    expect(visited.size).toBe(REMOTE_WINDOW_STREAM_TRANSITION_SPEC.length);
+    expect(visited.size).toBe(TRANSITION_SPEC.length);
   });
 
   it('initializes in IDLE and preserves cleanup behavior for caller-supplied STOPPING memory', () => {

@@ -226,19 +226,15 @@ pub enum UplinkAllocationMode {
     KeepRequested,
     ScaleProportionalWithFloor,
 }
-#[derive(Debug, Clone, Copy)]
-pub struct UplinkAllocationRule {
-    pub exceeds_host_uplink: bool,
-    pub mode: UplinkAllocationMode,
-}
+
 // @table:decisions object=EncoderUplinkAllocationPolicy module=media_chips
-pub const ENCODER_UPLINK_ALLOCATION_TABLE: &[UplinkAllocationRule] = &[
-    UplinkAllocationRule { exceeds_host_uplink: false, mode: UplinkAllocationMode::KeepRequested },
-    UplinkAllocationRule { exceeds_host_uplink: true, mode: UplinkAllocationMode::ScaleProportionalWithFloor },
+pub const ENCODER_UPLINK_ALLOCATION_TABLE: &[(bool, UplinkAllocationMode)] = &[
+    (false, UplinkAllocationMode::KeepRequested),
+    (true, UplinkAllocationMode::ScaleProportionalWithFloor),
 ];
 #[derive(Debug, Clone, Copy)]
 pub struct EncoderUplinkColdPolicy {
-    pub rules: &'static [UplinkAllocationRule],
+    pub rules: &'static [(bool, UplinkAllocationMode)],
     pub min_encoder_bitrate_bps: u32,
 }
 #[derive(Debug, Clone, Copy)]
@@ -259,11 +255,11 @@ fn chip_classify_uplink_demand(
     hot: EncoderUplinkHotInput,
 ) -> Result<ClassifiedUplinkDemand, String> {
     let exceeds = hot.total_demanded_bps > hot.max_uplink_bps as u64;
-    let row = table_engine::find_rule(cold.rules, |r| r.exceeds_host_uplink == exceeds)
+    let row = table_engine::find_rule(cold.rules, |r| r.0 == exceeds)
         .map_err(str::to_string)?
         .ok_or_else(|| "UPLINK_ALLOCATION_NO_MATCH".to_string())?;
     Ok(ClassifiedUplinkDemand {
-        mode: row.mode,
+        mode: row.1,
         demand_bitrate_bps: hot.demand_bitrate_bps,
         total_demanded_bps: hot.total_demanded_bps,
         max_uplink_bps: hot.max_uplink_bps,
@@ -692,28 +688,17 @@ pub struct ClipboardPasteTargetRule {
     pub has_parsed_window: Option<bool>,
     pub action: PasteRouteAction,
 }
-#[derive(Debug, Clone, Copy)]
-pub struct DesktopTargetPrefixRule {
-    pub prefix: &'static str,
-    pub is_desktop_or_display: bool,
-}
-// @table:decisions object=ClipboardPasteTargetPolicy module=media_chips
-pub const DESKTOP_OR_DISPLAY_TARGET_PREFIX_TABLE: &[DesktopTargetPrefixRule] = &[
-    DesktopTargetPrefixRule { prefix: "desktop:", is_desktop_or_display: true },
-    DesktopTargetPrefixRule { prefix: "display:", is_desktop_or_display: true },
-    DesktopTargetPrefixRule { prefix: "app-window:0:display:", is_desktop_or_display: true },
+
+pub const DESKTOP_OR_DISPLAY_TARGET_PREFIXES: &[&str] = &[
+    "desktop:",
+    "display:",
+    "app-window:0:display:",
 ];
 pub fn is_desktop_or_display_target_id(target_id: &str) -> bool {
     let trimmed = target_id.trim();
-    table_engine::find_rule(DESKTOP_OR_DISPLAY_TARGET_PREFIX_TABLE, |r| {
-        trimmed.starts_with(r.prefix)
-    })
-    .ok()
-    .flatten()
-    .map(|r| r.is_desktop_or_display)
-    .unwrap_or(false)
+    DESKTOP_OR_DISPLAY_TARGET_PREFIXES.iter().any(|prefix| trimmed.starts_with(*prefix))
 }
-// @table:decisions object=ClipboardPasteTargetPolicy module=media_chips
+// @table:decisions id=media_chips.clipboard_paste_target_table object=ClipboardPasteTargetPolicy module=media_chips
 pub const CLIPBOARD_PASTE_TARGET_TABLE: &[ClipboardPasteTargetRule] = &[
     ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(true), has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
     ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(true), has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
@@ -1028,7 +1013,7 @@ impl Lanes<5> for EncodingDemand {
     }
 }
 // Multi-subscriber shared encoder: never downgrade a peer (max quality, shortest GOP, any cursor).
-// @table:decisions object=HardwareEncoder module=media_chips
+// @table:decisions id=media_chips.encoder_demand_aggregation_table object=HardwareEncoder module=media_chips
 pub(crate) const ENCODER_DEMAND_AGGREGATION_TABLE: &[LaneFoldRule] = &[
     LaneFoldRule { lane: 0, fold: LaneFold::Max },
     LaneFoldRule { lane: 1, fold: LaneFold::Max },
@@ -1091,7 +1076,7 @@ const TALLY_ANY_LAN: usize = 1;
 const TALLY_ACTIVE_LAN: usize = 2;
 const TALLY_ACTIVE_CONSTRAINED: usize = 3;
 // (video_paused, lan_direct, smooth_lane, focused) -> tally increments
-// @table:decisions object=HardwareEncoder module=media_chips
+// @table:decisions id=media_chips.shared_encoder_cohort_tally_table object=HardwareEncoder module=media_chips
 pub(crate) const SHARED_ENCODER_COHORT_TALLY_TABLE: &[FlagRow<CohortTally, 4>] = &[
     FlagRow { when: [IS, ANY, ANY, ANY], out: CohortTally { lanes: [0, 0, 0, 0] } },
     FlagRow { when: [NOT, IS, NOT, IS], out: CohortTally { lanes: [1, 1, 1, 0] } },
@@ -1152,7 +1137,7 @@ pub(crate) struct CohortPlan {
     pub path_constrained: bool,
 }
 // (has_active_lan, has_active_constrained, has_any_lan) -> winning subscriber cohort
-// @table:decisions object=HardwareEncoder module=media_chips
+// @table:decisions id=media_chips.shared_encoder_focus_cohort_table object=HardwareEncoder module=media_chips
 pub(crate) const SHARED_ENCODER_FOCUS_COHORT_TABLE: &[FlagRow<CohortPlan, 3>] = &[
     // active LAN
     FlagRow { when: [IS, ANY, ANY], out: CohortPlan { lan_filter: IS, focus_filter: IS, protect_lane: Some(TALLY_ACTIVE_LAN), path_constrained: false } },
@@ -1250,7 +1235,7 @@ pub(crate) struct SubscriberDemandPlan {
     pub shape: DemandShape,
 }
 // (video_paused, matches_cohort_lan_filter, matches_cohort_focus_filter) -> encoder demand share
-// @table:decisions object=HardwareEncoder module=media_chips
+// @table:decisions id=media_chips.shared_encoder_subscriber_demand_table object=HardwareEncoder module=media_chips
 pub(crate) const SHARED_ENCODER_SUBSCRIBER_DEMAND_TABLE: &[FlagRow<SubscriberDemandPlan, 3>] = &[
     FlagRow { when: [IS, ANY, ANY], out: SubscriberDemandPlan { include: true, shape: DemandShape::PausedFloor } },
     FlagRow { when: [NOT, IS, IS], out: SubscriberDemandPlan { include: true, shape: DemandShape::Keep } },
@@ -1356,7 +1341,7 @@ pub(crate) struct FocusClaimPlan {
     pub focus_host_window: bool,
 }
 // (candidate, overview, has_other_focused_slot, host_focus_enabled, has_window_target) -> focus claim
-// @table:decisions object=StreamSubscription module=media_chips
+// @table:decisions id=media_chips.stream_start_focus_claim_table object=StreamSubscription module=media_chips
 pub(crate) const STREAM_START_FOCUS_CLAIM_TABLE: &[FlagRow<FocusClaimPlan, 5>] = &[
     FlagRow { when: [NOT, NOT, NOT, IS, IS], out: FocusClaimPlan { claim_subscriber_focus: true, focus_host_window: true } },
     FlagRow { when: [NOT, NOT, NOT, IS, NOT], out: FocusClaimPlan { claim_subscriber_focus: true, focus_host_window: false } },
@@ -1500,7 +1485,7 @@ pub(crate) fn virtual_admission_chips(
 
 // (group_start, same_conn, slot_differs, stream_differs, active_overview, active_has_atlas,
 //  active_display_capture, active_single_request, active_has_focused_window, member_overlap) -> subsume
-// @table:decisions object=StreamSubscription module=media_chips
+// @table:decisions id=media_chips.standalone_stream_subsumption_table object=StreamSubscription module=media_chips
 pub(crate) const STANDALONE_STREAM_SUBSUMPTION_TABLE: &[FlagRow<bool, 10>] = &[
     FlagRow { when: [IS, IS, IS, IS, NOT, NOT, NOT, IS, IS, IS], out: true },
     FlagRow { when: [NOT, ANY, ANY, ANY, ANY, ANY, ANY, ANY, ANY, ANY], out: false },
@@ -1690,7 +1675,7 @@ pub struct CodecNegotiationRule {
     pub action: CodecNegotiationAction,
 }
 
-// @table:decisions object=HardwareEncoder module=media_chips
+// @table:decisions id=media_chips.codec_negotiation_table object=HardwareEncoder module=media_chips
 pub const CODEC_NEGOTIATION_TABLE: &[CodecNegotiationRule] = &[
     CodecNegotiationRule { existing: ExistingGroupCodec::None, host_supports_hevc: Some(true), client_initiated_hevc: Some(true), client_supports_hevc: None, action: CodecNegotiationAction::StartFreshHevc },
     CodecNegotiationRule { existing: ExistingGroupCodec::None, host_supports_hevc: Some(true), client_initiated_hevc: Some(false), client_supports_hevc: None, action: CodecNegotiationAction::StartFreshH264 },

@@ -45,7 +45,7 @@ pub struct WindowsEncoderProfile {
     pub emit_args: WindowsEncoderArgEmitter,
 }
 
-// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+// @table:decisions id=zterm_capture_vt.windows_encoder_profile_table object=WindowsCaptureInputPolicy module=zterm_capture_vt
 pub const WINDOWS_ENCODER_PROFILE_TABLE: &[WindowsEncoderProfile] = &[
     WindowsEncoderProfile {
         backend: WindowsEncoderBackend::Nvenc,
@@ -141,7 +141,7 @@ pub struct WindowsEncoderSelectRule {
     pub source: WindowsEncoderSource,
 }
 
-// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+// @table:decisions id=zterm_capture_vt.windows_encoder_select_rules object=WindowsCaptureInputPolicy module=zterm_capture_vt
 pub const WINDOWS_ENCODER_SELECT_RULES: &[WindowsEncoderSelectRule] = &[
     WindowsEncoderSelectRule {
         force_software: Some(true),
@@ -197,7 +197,7 @@ pub struct WindowsCaptureInputRule {
     pub kind: WindowsCaptureInputKind,
 }
 
-// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+// @table:decisions id=zterm_capture_vt.windows_capture_input_rules object=WindowsCaptureInputPolicy module=zterm_capture_vt
 pub const WINDOWS_CAPTURE_INPUT_RULES: &[WindowsCaptureInputRule] = &[
     WindowsCaptureInputRule {
         has_tiles: Some(true),
@@ -278,7 +278,7 @@ pub struct WindowsDisplayInputRule {
     pub mode: WindowsDisplayInputMode,
 }
 
-// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+// @table:decisions id=zterm_capture_vt.windows_display_input_rules object=WindowsCaptureInputPolicy module=zterm_capture_vt
 pub const WINDOWS_DISPLAY_INPUT_RULES: &[WindowsDisplayInputRule] = &[
     WindowsDisplayInputRule {
         dda_requested: Some(false),
@@ -341,7 +341,7 @@ pub struct WindowsNvencPresetRule {
     pub preset: &'static str,
 }
 
-// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+// @table:decisions id=zterm_capture_vt.windows_nvenc_preset_rules object=WindowsCaptureInputPolicy module=zterm_capture_vt
 pub const WINDOWS_NVENC_PRESET_RULES: &[WindowsNvencPresetRule] = &[
     WindowsNvencPresetRule { game_mode: Some(true), high_fps: Some(true), preset: "p3" },
     WindowsNvencPresetRule { game_mode: Some(true), high_fps: Some(false), preset: "p4" },
@@ -383,7 +383,7 @@ pub struct WindowsCaptureFailureRule {
     pub decision: WindowsCaptureFailureDecision,
 }
 
-// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+// @table:decisions id=zterm_capture_vt.windows_capture_failure_recovery_rules object=WindowsCaptureInputPolicy module=zterm_capture_vt
 pub const WINDOWS_CAPTURE_FAILURE_RECOVERY_RULES: &[WindowsCaptureFailureRule] = &[
     WindowsCaptureFailureRule {
         intentional_restart: Some(true),
@@ -507,7 +507,7 @@ pub struct WindowsCaptureFallbackAction {
     pub warn: Option<&'static str>,
 }
 
-// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+// @table:decisions id=zterm_capture_vt.windows_capture_fallback_actions object=WindowsCaptureInputPolicy module=zterm_capture_vt
 pub const WINDOWS_CAPTURE_FALLBACK_ACTIONS: &[WindowsCaptureFallbackAction] = &[
     WindowsCaptureFallbackAction {
         decision: WindowsCaptureFailureDecision::NoFallback,
@@ -566,7 +566,7 @@ pub struct WindowsFfmpegReconfigureRule {
     pub decision: WindowsFfmpegReconfigureDecision,
 }
 
-// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+// @table:decisions id=zterm_capture_vt.windows_ffmpeg_reconfigure_rules object=WindowsCaptureInputPolicy module=zterm_capture_vt
 pub const WINDOWS_FFMPEG_RECONFIGURE_RULES: &[WindowsFfmpegReconfigureRule] = &[
     WindowsFfmpegReconfigureRule {
         cooldown_elapsed: Some(false),
@@ -634,7 +634,7 @@ pub struct WindowsGameInitialFpsRule {
     pub max_initial_fps: u32,
 }
 
-// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+// @table:decisions id=zterm_capture_vt.windows_game_initial_fps_rules object=WindowsCaptureInputPolicy module=zterm_capture_vt
 pub const WINDOWS_GAME_INITIAL_FPS_RULES: &[WindowsGameInitialFpsRule] = &[
     WindowsGameInitialFpsRule {
         game_mode: Some(true),

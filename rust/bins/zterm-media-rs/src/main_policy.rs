@@ -1,6 +1,6 @@
 //! Pure main-loop stream/quality/paste policy tables.
 
-// @table:decisions object=HardwareEncoder module=main
+// @table:decisions id=main.encoder_group_kind_rules object=HardwareEncoder module=main
 pub(crate) const ENCODER_GROUP_KIND_RULES: &[(bool, bool, &str)] = &[
     (true, false, "display"),
     (true, true, "display"),
@@ -96,7 +96,7 @@ pub(crate) enum QualityKeyframeOp {
     KeepGop,
 }
 
-// @table:decisions object=HardwareEncoder module=main
+// @table:decisions id=main.quality_keyframe_trigger_rules object=HardwareEncoder module=main
 pub(crate) const QUALITY_KEYFRAME_TRIGGER_RULES: &[(bool, Option<bool>, QualityKeyframeOp)] = &[
     (true, None, QualityKeyframeOp::ForceKeyframe),
     (false, Some(true), QualityKeyframeOp::ForceKeyframe),
@@ -122,7 +122,7 @@ pub(crate) fn resolve_quality_keyframe_op(
     .unwrap_or(QualityKeyframeOp::KeepGop)
 }
 
-// @table:decisions object=HardwareEncoder module=main
+// @table:decisions id=main.target_already_in_capture_rules object=HardwareEncoder module=main
 pub(crate) const TARGET_ALREADY_IN_CAPTURE_RULES: &[(Option<bool>, Option<bool>, Option<bool>, bool)] = &[
     (Some(true), Some(true), None, true),
     (Some(true), Some(false), Some(true), true),
@@ -147,7 +147,7 @@ pub(crate) fn decide_target_already_in_capture(
     .unwrap_or(false)
 }
 
-// @table:decisions object=HardwareEncoder module=main
+// @table:decisions id=main.desktop_stage_switch_eligible_rules object=HardwareEncoder module=main
 pub(crate) const DESKTOP_STAGE_SWITCH_ELIGIBLE_RULES: &[(Option<bool>, Option<bool>, Option<bool>, bool)] = &[
     (Some(true), Some(false), Some(true), true),
     (Some(true), Some(false), Some(false), false),
@@ -171,7 +171,7 @@ pub(crate) fn decide_desktop_stage_switch_eligible(
     .unwrap_or(false)
 }
 
-// @table:decisions object=HardwareEncoder module=main
+// @table:decisions id=main.host_paste_shortcut_rules object=HardwareEncoder module=main
 pub(crate) const HOST_PASTE_SHORTCUT_RULES: &[(bool, Option<bool>, bool)] = &[
     (false, None, true),
     (true, Some(true), true),
