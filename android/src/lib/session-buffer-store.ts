@@ -46,46 +46,36 @@ function gapRangesEqual(
   left: SessionBufferState['gapRanges'],
   right: SessionBufferState['gapRanges'],
 ) {
-return (left === right) ? (() => {
-    return true;
-  })() : (left.length !== right.length) ? (() => {
-    return false;
-  })() : (() => {
-for (let index = 0; index < left.length; index += 1) {
-    for (let __policyOnce1 = (left[index]?.startIndex !== right[index]?.startIndex
-      || left[index]?.endIndex !== right[index]?.endIndex) ? 1 : 0; __policyOnce1-- > 0;) {
-      return false;
-    }
-  }
-return true;
-})();
+  return left === right
+    ? true
+    : left.length !== right.length
+      ? false
+      : left.every(
+        (range, index) =>
+          range.startIndex === right[index]?.startIndex
+          && range.endIndex === right[index]?.endIndex,
+      );
 }
 
 function cursorEqual(
   left: SessionBufferState['cursor'],
   right: SessionBufferState['cursor'],
 ) {
-return (left === right) ? (() => {
-    return true;
-  })() : (() => {
-return (
-    (left?.rowIndex ?? null) === (right?.rowIndex ?? null)
-    && (left?.col ?? null) === (right?.col ?? null)
-    && (left?.visible ?? null) === (right?.visible ?? null)
-  );
-})();
+  return left === right
+    ? true
+    : (left?.rowIndex ?? null) === (right?.rowIndex ?? null)
+      && (left?.col ?? null) === (right?.col ?? null)
+      && (left?.visible ?? null) === (right?.visible ?? null);
 }
 
 function cloneCursor(cursor: SessionBufferState['cursor']) {
-return (!cursor) ? (() => {
-    return null;
-  })() : (() => {
-return {
-    rowIndex: cursor.rowIndex,
-    col: cursor.col,
-    visible: cursor.visible,
-  };
-})();
+  return !cursor
+    ? null
+    : {
+      rowIndex: cursor.rowIndex,
+      col: cursor.col,
+      visible: cursor.visible,
+    };
 }
 
 /**
@@ -128,56 +118,30 @@ export function createSessionBufferStore(): SessionBufferStore {
     set.add(listener);
     listeners.set(sessionId, set);
     return () => {
-const current = listeners.get(sessionId);
-return (!current) ? (() => {
-        return;
-      })() : (() => {
-current.delete(listener);
-((current.size === 0) ? (() => {
-        listeners.delete(sessionId);
-      })() : undefined);
-})();
-};
+      const current = listeners.get(sessionId);
+      current?.delete(listener);
+      current && current.size === 0 && listeners.delete(sessionId);
+    };
   };
 
   const notify = (sessionId: string) => {
-const set = listeners.get(sessionId);
-return (!set) ? (() => {
-      return;
-    })() : (() => {
-for (const listener of Array.from(set)) {
-      listener();
-    }
-})();
-};
+    listeners.get(sessionId)?.forEach((listener) => listener());
+  };
 
   const commitBuffer = (sessionId: string, buffer: SessionBufferState, options?: SessionBufferStoreCommitOptions) => {
-const previous = snapshots.get(sessionId);
-return (!options?.skipEqualCheck && previous && sessionBuffersEqual(previous.buffer, buffer)) ? (() => {
-      return false;
-    })() : (() => {
-snapshots.set(sessionId, {
-      revision: (previous?.revision || 0) + 1,
-      buffer: cloneSessionBuffer(buffer, previous),
-    });
-notify(sessionId);
-return true;
-})();
-};
-
-  const setBuffer = (sessionId: string, buffer: SessionBufferState, options?: SessionBufferStoreCommitOptions) => {
-const previous = snapshots.get(sessionId);
-return (!options?.skipEqualCheck && previous && sessionBuffersEqual(previous.buffer, buffer)) ? (() => {
-      return false;
-    })() : (() => {
-snapshots.set(sessionId, {
-      revision: (previous?.revision || 0) + 1,
-      buffer: cloneSessionBuffer(buffer, previous),
-    });
-notify(sessionId);
-return true;
-})();
-};
+    const previous = snapshots.get(sessionId);
+    return !options?.skipEqualCheck && previous && sessionBuffersEqual(previous.buffer, buffer)
+      ? false
+      : (() => {
+        snapshots.set(sessionId, {
+          revision: (previous?.revision || 0) + 1,
+          buffer: cloneSessionBuffer(buffer, previous),
+        });
+        notify(sessionId);
+        return true;
+      })();
+  };
+  const setBuffer = commitBuffer;
 
   const deleteSession = (sessionId: string) => {
     snapshots.delete(sessionId);

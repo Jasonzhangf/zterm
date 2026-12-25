@@ -183,3 +183,11 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - `packages/shared/src/react/pane-profile.ts` 7 个重复 profile builder 合并为单一 `PROFILE_SPECS` 声明表 + `buildProfile` + `resolvePlatformProfile` 选择器，保留原有 platform/gesture/quickBar/outerPadding 语义与 topInset 行为。
 - 基线：root `736 → 609`（-127），rust 保持 `239`；与上一提交 baseline 做 fingerprint 差集，新增 finding 为 0。
 - 验证：daemon-lite `cargo test`（62 passed）、pane-profile vitest（9 passed）、`pnpm run verify:local`、V1/Repo AppSDK governance gate、`appsdk verify .` / `appsdk verify rust` 全部通过。
+
+## Wave T13 — DAGpipe compile response, daemon ontology chip cache, buffer store dedupe
+
+- `android/native/dagpipe/src/lib.rs`：6 个 `compile_phaseN` napi 入口复用 `compile_phase_response`，删除重复的 JSON 编码/错误处理分支。
+- `packages/daemon-lite/src/config/ontology.rs`：新增 `cache_chip` + `bind_population`，5 个 `OnceLock` chip getter 共用缓存与关系绑定逻辑。
+- `android/src/lib/session-buffer-store.ts`：`setBuffer` 直接复用 `commitBuffer`，`gapRangesEqual`/`cursorEqual`/`cloneCursor`/监听器清理改写为无分支表达式，保持 `@policy-table` 零手写策略分支基线。
+- 基线：root `609 → 572`（-37），rust 保持 `239`，fingerprint 差集新增 finding 为 0。
+- 验证：daemon-lite `cargo test` 62 passed、dagpipe `--no-default-features` `cargo test` 通过、session-buffer-store vitest 4 passed、`pnpm run verify:local`、`appsdk verify .` / `appsdk verify rust` 通过。

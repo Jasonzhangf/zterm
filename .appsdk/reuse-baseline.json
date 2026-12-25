@@ -147,11 +147,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0a08255402817cf2",
-      "location": "packages/daemon-lite/src/config/ontology.rs:679"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "0a0ee0f371fecb6d",
       "location": "android/src/lib/clipboard-hub-sync-client.ts:137"
     },
@@ -212,11 +207,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0be8158d444ca87f",
-      "location": "android/src/lib/plugin-debug-console/debug-console-contract.ts:25"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "0bf55bd61a4a1242",
       "location": "rust/crates/zterm-network/src/cli_slots.rs:477"
     },
@@ -237,11 +227,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0dadc96ab3d40614",
-      "location": "android/native/dagpipe/src/lib.rs:174"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "0e6dc9ec5b803b68",
       "location": "rust/crates/zterm-network/src/cli_daemon_management.rs:479"
     },
@@ -254,11 +239,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "0f4e49e11817dbbd",
       "location": "rust/patches/webrtc-dtls/src/flight/flight1.rs:119"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0f7ea59532a958bf",
-      "location": "android/native/dagpipe/src/ontology.rs:517"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -308,7 +288,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "12ea18bf190cf179",
-      "location": "android/native/dagpipe/src/lib.rs:41"
+      "location": "android/native/dagpipe/src/lib.rs:53"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -329,11 +309,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "15b207baaacf04e4",
       "location": "rust/crates/zterm-input/src/linux.rs:20"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "176c06ef1ec2dd85",
-      "location": "android/native/dagpipe/src/lib.rs:78"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -502,18 +477,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2ac4d4551d7a6a41",
-      "location": "android/native/dagpipe/src/lib.rs:150"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "2b56b5b4d7eb23d5",
       "location": "android/scripts/check-relay-default-address-leak.mjs:18"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2b9d5a8fcd9cec87",
-      "location": "android/native/dagpipe/src/ontology.rs:543"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -539,11 +504,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "2cd3e7970e70ef61",
       "location": "mac/src/app/file-browser/MacFileBrowserPanel.tsx:69"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2d3658f6dbaa5796",
-      "location": "android/native/dagpipe/src/lib.rs:78"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -652,16 +612,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "3625b2cf63be56b1",
-      "location": "packages/daemon-lite/src/config/ontology.rs:604"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "366aa83d36bf7e54",
-      "location": "packages/daemon-lite/src/config/ontology.rs:550"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "36d4b77e69fa8244",
       "location": "packages/shared/src/terminal/renderer/follow.ts:79"
     },
@@ -684,11 +634,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "3818284653ae13f7",
       "location": "rust/crates/zterm-capture-vt/src/windows_capture_chips.rs:849"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "3893907add5f6d62",
-      "location": "android/native/dagpipe/src/lib.rs:150"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -792,11 +737,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4143edc7c08a1052",
-      "location": "android/native/dagpipe/src/lib.rs:78"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "417591df04be78c3",
       "location": "rust/crates/zterm-network/src/network_transport_plane.rs:291"
     },
@@ -882,11 +822,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4cc9380e5e074883",
-      "location": "android/native/dagpipe/src/lib.rs:102"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "4d479948f4315cb1",
       "location": "rust/crates/zterm-network/src/cli_account_client.rs:399"
     },
@@ -904,11 +839,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "4fffb3d00e255f38",
       "location": "rust/crates/zterm-capture-vt/src/lib.rs:1410"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "50567f20e23384c2",
-      "location": "packages/daemon-lite/src/config/ontology.rs:564"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -973,7 +903,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "55453a9e70776e6a",
-      "location": "packages/daemon-lite/src/config/ontology.rs:564"
+      "location": "packages/daemon-lite/src/config/ontology.rs:579"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1088,7 +1018,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "5d3ee1e4954cf325",
-      "location": "android/src/lib/session-buffer-store.ts:197"
+      "location": "android/src/lib/session-buffer-store.ts:161"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1207,11 +1137,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "6852c29b0d030444",
-      "location": "android/native/dagpipe/src/ontology.rs:543"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "68b7e4790a99dde2",
       "location": "rust/bins/zterm-media-rs/src/encoder_pool_policy.rs:162"
     },
@@ -1269,11 +1194,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "6fe41bdc97d18152",
       "location": "rust/crates/zterm-network/src/client_abr.rs:1269"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7151c9d4470c27c7",
-      "location": "packages/daemon-lite/src/config/ontology.rs:584"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1382,18 +1302,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7a3693a0bce86677",
-      "location": "android/native/dagpipe/src/lib.rs:102"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "7a7e6fb88d59436f",
       "location": "rust/crates/zterm-network/src/cli_mirror_consumer.rs:184"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7a987e73ef222024",
-      "location": "android/src/lib/session-buffer-store.ts:45"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1507,11 +1417,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "823d53788a37f844",
-      "location": "android/src/lib/session-buffer-store.ts:45"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "82c35044711d0d43",
       "location": "rust/crates/zterm-network/src/cli_hub.rs:356"
     },
@@ -1617,11 +1522,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8f0be11a66bdbfc9",
-      "location": "android/native/dagpipe/src/lib.rs:132"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "8f79c633fe87bcd0",
       "location": "rust/crates/zterm-input/src/lib.rs:73"
     },
@@ -1707,11 +1607,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "99d5ea36da621002",
-      "location": "packages/daemon-lite/src/config/ontology.rs:584"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "9ab886ce00ff8f6c",
       "location": "rust/crates/zterm-network/src/network_transport_plane.rs:273"
     },
@@ -1767,11 +1662,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "9eaa3ab8af0503c0",
-      "location": "android/native/dagpipe/src/ontology.rs:543"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "9f17c3386210de4b",
       "location": "packages/cli/scripts/remote-cli-blackbox-helper.mjs:788"
     },
@@ -1799,11 +1689,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "a1dfbceb422204b2",
       "location": "packages/cli/scripts/daemon-install-blackbox.mjs:265"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a1f7826d45b4769c",
-      "location": "android/native/dagpipe/src/lib.rs:132"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2002,11 +1887,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "b27808762dca03eb",
-      "location": "android/src/lib/session-buffer-store.ts:118"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "b27ea9720e60a963",
       "location": "android/src/contexts/session-context-public-facade-runtime.ts:370"
     },
@@ -2064,11 +1944,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "b5b1d3d2a3a0bd99",
       "location": "packages/shared/src/remote-window/zterm-network-wasm.ts:50"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "b5c6ec7e38cd461c",
-      "location": "android/native/dagpipe/src/lib.rs:78"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2237,11 +2112,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c4991fee4480eb39",
-      "location": "android/native/dagpipe/src/lib.rs:102"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "c4cf5e66ab44dd7e",
       "location": "rust/crates/zterm-network/src/app_page_navigation.rs:359"
     },
@@ -2268,7 +2138,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "c6ea16569f77b8cc",
-      "location": "android/src/lib/session-buffer-store.ts:197"
+      "location": "android/src/lib/session-buffer-store.ts:161"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2428,7 +2298,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d47ea2eab731750b",
-      "location": "packages/daemon-lite/src/config/ontology.rs:604"
+      "location": "packages/daemon-lite/src/config/ontology.rs:610"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2457,16 +2327,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d59e02387fcfa419",
-      "location": "android/native/dagpipe/src/ontology.rs:543"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d5f859aa93ef329b",
-      "location": "android/src/lib/session-buffer-store.ts:79"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d61b8b375745c5e5",
       "location": "android/src/lib/terminal-quickbar-logic.ts:262"
     },
@@ -2478,7 +2338,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d6938c3e36b66889",
-      "location": "packages/daemon-lite/src/config/ontology.rs:564"
+      "location": "packages/daemon-lite/src/config/ontology.rs:579"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2489,16 +2349,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d7463373816e9655",
       "location": "rust/crates/zterm-network/src/cli_client.rs:183"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d783f4af16b31266",
-      "location": "packages/daemon-lite/src/config/ontology.rs:564"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d863df84e87c4c04",
-      "location": "android/src/lib/session-buffer-store.ts:64"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2677,11 +2527,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "e52d463829d64e4c",
-      "location": "packages/daemon-lite/src/config/ontology.rs:584"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "e57da72c7c64fbcd",
       "location": "rust/crates/zterm-capture-vt/src/linux.rs:715"
     },
@@ -2817,11 +2662,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "f0a5d087d54775f9",
-      "location": "android/src/lib/session-buffer-store.ts:79"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "f0ba4bc63bf791b7",
       "location": "packages/cli/src/account-client.ts:701"
     },
@@ -2849,11 +2689,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "f25ac9b342b7905e",
       "location": "packages/cli/src/commands/app-messaging.ts:487"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "f283111d6d953dc0",
-      "location": "android/native/dagpipe/src/lib.rs:132"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2957,11 +2792,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "fb27c842c529a672",
-      "location": "android/src/lib/session-buffer-store.ts:64"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "fb58d906f93de72b",
       "location": "android/src/lib/file-transfer-session-chips.ts:14"
     },
@@ -2979,11 +2809,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "fc0d1ab72be115c5",
       "location": "android/src/modules/monitor/MockMonitorViews.tsx:14"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "fc71589d644bcf5f",
-      "location": "android/native/dagpipe/src/lib.rs:102"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -3017,18 +2842,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "fe16dab7541f2b0d",
-      "location": "android/src/lib/session-buffer-store.ts:79"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "fe644a136e8d1e52",
-      "location": "android/native/dagpipe/src/lib.rs:78"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "fe7345c5b51a6222",
-      "location": "android/src/lib/session-buffer-store.ts:197"
+      "location": "android/src/lib/session-buffer-store.ts:161"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
