@@ -139,7 +139,7 @@ describe('MacPaneWorkbench pointer drag & final merged layout preview', () => {
         setWorkbench={vi.fn()}
         hosts={hosts}
         platform="desktop"
-        splitVisible={false}
+        splitVisible
         runtimeRegistry={createMacRuntimeRegistry()}
         bridgeSettings={{ targetHost: '127.0.0.1', targetPort: 3333, servers: [] } as never}
         onBindPaneHost={vi.fn()}

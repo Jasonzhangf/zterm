@@ -77,7 +77,7 @@ import {
 import { useFileBrowserSessionPortOwner } from './lib/plugin-file-browser/file-browser-session-port';
 import { buildAppUpdateManifestCandidates } from './lib/app-update-relay-manifest';
 import type { AppUpdateManifestCandidate, AppUpdateRouteSnapshot } from './lib/app-update';
-import { openConnectionsPage, openTerminalPage } from './lib/page-state';
+import { openConnectionsPage, openStreamPage, openTerminalPage } from './lib/page-state';
 import {
   buildHarmonyContinuationSnapshot,
   consumeHarmonyContinuationSnapshot,
@@ -517,7 +517,10 @@ void networkIdentity.resample().catch((error: unknown) => {
   ), [onRemoteWindowMessage]);
   const { remoteWindowShortcutActions, setRemoteWindowShortcutActions } = useRemoteWindowShortcutStorage(subscribeRemoteWindowShortcuts);
   useEffect(() => {
-const sid = state.activeSessionId;
+const controlSession = state.sessions.find(
+  (s) => s.sessionName === '__zterm_stream_control__' && canSessionSendConnectedControl(s),
+);
+const sid = controlSession?.id ?? state.activeSessionId;
 return (!sid) ? (() => { return; })() : (() => {
 const sess = state.sessions.find((s) => s.id === sid);
 return (!canSessionSendConnectedControl(sess)) ? (() => { return; })() : (() => {
@@ -587,6 +590,14 @@ sendMessageRaw(sid, {
   }, []);
   const hasWorkspace = exitedWorkspace || book.pages.length > 1 || book.pages.some(page =>
     page.layout.panes.length > 1 || page.layout.panes.some(pane => pane.tabs.length > 0));
+  const hasWorkspaceTuiPane = book.pages.some(page =>
+    page.layout.panes.some(pane => pane.tabs.some(tab => tab.content?.kind === 'tui')));
+  const activeWorkspaceHasTuiPane = activePage.layout.panes.some(pane =>
+    pane.tabs.some(tab => tab.content?.kind === 'tui'));
+  const hasWorkspaceStreamOnly = !hasWorkspaceTuiPane && book.pages.some(page =>
+    page.layout.panes.some(pane => pane.tabs.some(tab => tab.content && tab.content.kind !== 'tui')));
+  const activeWorkspaceStreamOnly = !activeWorkspaceHasTuiPane && activePage.layout.panes.some(pane =>
+    pane.tabs.some(tab => tab.content && tab.content.kind !== 'tui'));
   const workspaceTabs = useMemo(() => book.pages.map(page => {
     const pane = page.layout.panes.find(item => item.id === page.layout.activePaneId);
     const content = pane?.tabs.find(tab => tab.id === pane.activeTabId)?.content;
@@ -652,6 +663,16 @@ sendMessageRaw(sid, {
     ));
   }, []);
 
+  const ensureWorkspacePageVisible = useCallback((layoutOverride?: AndroidWorkspaceState) => {
+    const layout = layoutOverride ?? activePage.layout;
+    const layoutHasTui = layout.panes.some((pane) => pane.tabs.some((tab) => tab.content?.kind === 'tui'));
+    setPageState((current) => (
+      layoutHasTui
+        ? (current.kind === 'terminal' ? current : openTerminalPage())
+        : (current.kind === 'stream' ? current : openStreamPage())
+    ));
+  }, [activePage.layout]);
+
 
   const {
     pageState,
@@ -674,6 +695,7 @@ sendMessageRaw(sid, {
     deleteHost,
     ensureTerminalPageVisible,
     restoreWorkspaceOnLaunch: Boolean(initialStream) || (book.autoRestore && hasWorkspace),
+    allowPersistedTerminalAutoJump: !initialStream && !activeWorkspaceStreamOnly,
     syncSavedHostToServerPreset: (hostData) => {
       persistBridgeSettings((current) => upsertBridgeServer(current, {
         name: hostData.name, targetHost: hostData.bridgeHost, targetPort: hostData.bridgePort, authToken: hostData.authToken,
@@ -743,6 +765,7 @@ return {
     hosts: homeSavedConnections,
     hostsLoaded,
     restoreSwitchReason: (pageState.kind === 'terminal' || hadPersistedTerminalPage) ? 'explicit-resume' : 'restore-sync',
+    allowColdRestoreTui: !initialStream && !hasWorkspaceStreamOnly,
     sessions,
     sessionGroups,
     relayDevices,
@@ -1182,7 +1205,7 @@ workspacePickerOriginRef.current = null;
   const dismissWorkspacePicker = () => {
     workspacePickerOriginRef.current = null;
     edit('back');
-    ((pageState.kind !== 'terminal' && pageState.kind !== 'stream') ? (() => { ensureTerminalPageVisible(); })() : undefined);
+    ((pageState.kind !== 'terminal' && pageState.kind !== 'stream') ? (() => { ensureWorkspacePageVisible(editor?.layout); })() : undefined);
   };
   const exitWorkspace = useCallback(() => {
     // Capture current frame before unmounting receivers, keeping tabs intact.
@@ -1297,7 +1320,7 @@ workspacePickerOriginRef.current = null;
     })() : (() => {
       edit('choose', { pane: paneId });
     })());
-    ensureTerminalPageVisible();
+    ensureWorkspacePageVisible(layoutOverride ?? activePage.layout);
   };
   useEffect(() => {
     ((editor && editor.page !== activePage.id) ? (() => {
@@ -1312,7 +1335,8 @@ workspacePickerOriginRef.current = null;
     workspacePickerOriginRef.current = null;
     discard();
     workspaceBook.selectWorkspace(id);
-    ensureTerminalPageVisible();
+    const targetPage = book.pages.find((page) => page.id === id);
+    ensureWorkspacePageVisible(targetPage?.layout);
   };
   const addWorkspace = () => {
     ((pageState.kind !== 'connections') ? (() => {
@@ -1325,7 +1349,7 @@ workspacePickerOriginRef.current = null;
       panes: [{ id: pane, size: 1, activeTabId: '', tabs: [] }],
     }, 'bottom');
     edit('edit', { page: { id, title: '', layout: starter } });
-    ensureTerminalPageVisible();
+    ensureWorkspacePageVisible(starter);
   };
   const chooseHostFromHome = () => {
     const id = generateWorkspaceId('workspace');
@@ -1343,7 +1367,7 @@ workspacePickerOriginRef.current = null;
       },
       pane,
     });
-    ensureTerminalPageVisible();
+    ensureWorkspacePageVisible(starter);
   };
   const applySavedLayoutFromHome = (layout: AndroidWorkspaceState, name: string) => {
     const id = hasWorkspace ? generateWorkspaceId('workspace') : activePage.id;
@@ -1351,7 +1375,7 @@ workspacePickerOriginRef.current = null;
       page: { id, title: name, layout },
       layout,
     });
-    ensureTerminalPageVisible();
+    ensureWorkspacePageVisible(layout);
   };
   const attachTui = (sessionId: string) => {
 const origin = workspacePickerOriginRef.current;
@@ -1645,7 +1669,7 @@ setExitedWorkspace(false);
               onApplyLayout={applySavedLayoutFromHome}
               onOpenSettings={handleOpenSettingsPage}
             />
-            {hasWorkspace && <button type="button" className="workspace-primary" onClick={ensureTerminalPageVisible}>恢复上次布局</button>}
+            {hasWorkspace && <button type="button" className="workspace-primary" onClick={() => ensureWorkspacePageVisible()}>恢复上次布局</button>}
             <button
               type="button"
               data-testid="workspace-home-choose-host"
@@ -2039,9 +2063,13 @@ workspacePickerOriginRef.current = null;
             onShortcutActionsChange={setShortcutActions}
             onRemoteWindowShortcutActionsChange={(nextActions) => {
               setRemoteWindowShortcutActions(nextActions);
-              ((terminalActiveSession?.id) ? (() => {
+              const shortcutControlId = activeStreamSession?.id
+                ?? streamControlSessions.find((s) => s.state === 'connected')?.id
+                ?? terminalActiveSession?.id
+                ?? null;
+              ((shortcutControlId) ? (() => {
                 const customItems = nextActions.filter((a) => !a.builtIn);
-                sendMessageRaw(terminalActiveSession.id, {
+                sendMessageRaw(shortcutControlId, {
                   type: 'remote-window-shortcuts-sync-request',
                   payload: {
                     requestId: `android-shortcuts-sync-${Date.now()}`,

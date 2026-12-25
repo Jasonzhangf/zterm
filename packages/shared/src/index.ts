@@ -99,3 +99,4 @@ export * from './operators/file-hub-chips';
 export * from './operators/clipboard-hub-chips';
 export * from './operators/transfer-hub-policy';
 export * from './remote-window/android-host-controls';
+export * from './remote-window/render-port-registry';

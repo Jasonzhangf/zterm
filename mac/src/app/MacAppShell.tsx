@@ -78,6 +78,12 @@ import {
 } from './server-directory/MacRelayAccount';
 import { MacRelayLoginModal } from './server-directory/MacRelayLoginModal';
 import {
+  MacFloatingPortalHost,
+  resolveMacFloatingPortalSize,
+  type MacFloatingPortalItem,
+} from './window/MacFloatingPortalHost';
+import { releaseMacRemoteStreamScope } from './remote-window/MacRemoteWindowStage';
+import {
   activateAppTab,
   activateTab,
   appendEmptyAppTab,
@@ -95,6 +101,7 @@ import {
   openLocalTmuxInWorkbench,
   resolveActiveTab,
   resolveLocalTmuxSessionName,
+  resolveMacTabRemoteStreamScope,
   resolveTabTarget,
   resolveTabRuntimeKey,
   setLauncherOpen,
@@ -474,6 +481,94 @@ const [activeContentAspect, setActiveContentAspect] = useState<{
   } | null>(null);
 const lastSyncedFloatAspectRef = useRef<number | null>(props.initialAspectRatio ?? null);
 const terminalStageRef = useRef<HTMLElement | null>(null);
+const [floatingPortals, setFloatingPortals] = useState<MacFloatingPortalItem[]>([]);
+const floatingPortalsRef = useRef<MacFloatingPortalItem[]>([]);
+floatingPortalsRef.current = floatingPortals;
+const dockingBackIdsRef = useRef<Set<string>>(new Set());
+const floatingPortalStreamScopes = useMemo(
+  () => new Set(floatingPortals.map((item) => item.sourceScope)),
+  [floatingPortals],
+);
+const floatingPortalRuntimeKeys = useMemo(
+  () => new Set(floatingPortals.map((item) => item.runtimeKey).filter((k): k is MacRuntimeKey => Boolean(k))),
+  [floatingPortals],
+);
+useEffect(() => () => {
+  floatingPortalsRef.current.forEach((item) => {
+    dockingBackIdsRef.current.add(item.id);
+    try { item.childWindow.close(); } catch {}
+  });
+}, []);
+const openSameProcessFloatingPortal = useCallback((
+  tab: MacWorkbenchTab,
+  info: { title: string; aspectRatio: number; contentWidth?: number; contentHeight?: number },
+  onDetached: () => void,
+): boolean => {
+  const isStream = tab.kind === 'remote-stream';
+  const openFn = typeof window !== 'undefined' ? window.open : undefined;
+  const runtimeKey = isStream ? resolveTabRuntimeKey(tab, hostsRef.current) : null;
+  const hostEndpoint = isStream ? resolveTabTarget(tab, hostsRef.current) : null;
+  const isTouchTarget = Boolean(
+    tab.remoteStreamTargetId?.startsWith('android-display:')
+    || hostEndpoint?.hostCapabilities?.includes('android-host'),
+  );
+  const size = resolveMacFloatingPortalSize({
+    aspectRatio: info.aspectRatio,
+    isTouchTarget,
+    contentWidth: info.contentWidth,
+    contentHeight: info.contentHeight,
+  });
+  const portalId = `fp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const childWin = isStream && openFn
+    ? openFn('about:blank', `zterm-float-${portalId}`, `width=${size.width},height=${size.height},resizable=yes`)
+    : null;
+  return (!childWin || !childWin.document?.body) ? false : (() => {
+    const portalRoot = childWin.document.createElement('div');
+    portalRoot.id = 'zterm-floating-portal-root';
+    portalRoot.style.width = '100vw';
+    portalRoot.style.height = '100vh';
+    portalRoot.style.overflow = 'hidden';
+    childWin.document.body.innerHTML = '';
+    childWin.document.body.appendChild(portalRoot);
+    const sourceScope = runtimeKey ? resolveMacTabRemoteStreamScope(runtimeKey, tab) : tab.id;
+    const item: MacFloatingPortalItem = {
+      id: portalId,
+      title: info.title || tab.title || 'ZTerm Float',
+      tab,
+      sourceScope,
+      runtimeKey,
+      hostEndpoint,
+      childWindow: childWin,
+      portalRoot,
+    };
+    setFloatingPortals((prev) => [...prev, item]);
+    onDetached();
+    return true;
+  })();
+}, []);
+const handleDockBackFloatingPortal = useCallback((portalId: string) => {
+  const item = floatingPortalsRef.current.find((entry) => entry.id === portalId);
+  return (!item) ? undefined : (() => {
+    dockingBackIdsRef.current.add(portalId);
+    setWorkbench((current) => {
+      const withTab = appendEmptyAppTab(current);
+      const activePane = withTab.workspace.panes.find((p) => p.id === withTab.workspace.activePaneId)
+        ?? withTab.workspace.panes[0];
+      return activePane ? setPaneContentTab(withTab, activePane.id, item.tab) : withTab;
+    });
+    setFloatingPortals((prev) => prev.filter((entry) => entry.id !== portalId));
+    try { item.childWindow.close(); } catch {}
+  })();
+}, []);
+const handleCloseFloatingPortal = useCallback((portalId: string) => {
+  const item = floatingPortalsRef.current.find((entry) => entry.id === portalId);
+  return (!item) ? undefined : (() => {
+    dockingBackIdsRef.current.add(portalId);
+    setFloatingPortals((prev) => prev.filter((entry) => entry.id !== portalId));
+    try { (!item.childWindow.closed) && item.childWindow.close(); } catch {}
+    releaseMacRemoteStreamScope(item.sourceScope);
+  })();
+}, []);
 const refreshLocalDisplays = useCallback(async () => {
     const [dispRes, instRes] = await Promise.all([
       window.ztermMac?.windowManager?.listDisplays?.(),
@@ -614,10 +709,22 @@ const handleDetachAppTabToFloating = useCallback((targetAppTabId: string) => {
     domWidth: rect?.width,
     domHeight: rect?.height,
   });
-  const layout = targetTab
+  const portalOpened = targetTab && primaryTab
+    ? openSameProcessFloatingPortal(
+        primaryTab,
+        {
+          title: targetTab.title || primaryTab.title || 'ZTerm Float',
+          aspectRatio: resolved.aspectRatio,
+          contentWidth: resolved.contentWidth,
+          contentHeight: resolved.contentHeight,
+        },
+        () => setWorkbench((current) => closeAppTab(current, targetAppTabId)),
+      )
+    : false;
+  const layout = !portalOpened && targetTab
     ? serializeMacSessionTwoLayer({ appTabs: [targetTab], activeAppTabId: targetTab.id })
     : null;
-  detachFloat && targetTab && preparedTab && layout && void detachFloat({
+  !portalOpened && detachFloat && targetTab && preparedTab && layout && void detachFloat({
     tab: preparedTab,
     title: targetTab.title || preparedTab.title || 'ZTerm Float',
     aspectRatio: resolved.aspectRatio,
@@ -628,13 +735,18 @@ const handleDetachAppTabToFloating = useCallback((targetAppTabId: string) => {
   }).then((res) => {
     res?.ok && setWorkbench((current) => closeAppTab(current, targetAppTabId));
   });
-}, [activeContentAspect]);
+}, [activeContentAspect, openSameProcessFloatingPortal]);
 const handleToggleWindowFloating = useCallback((floating?: boolean) => {
     const view = ensureAppTabs(workbenchRef.current);
+    const activeApp = view.appTabs.find((t) => t.id === view.activeAppTabId) ?? view.appTabs[0];
+    const activePaneRef = activeApp?.workspace.panes.find((p) => p.id === activeApp.workspace.activePaneId)
+      ?? activeApp?.workspace.panes[0];
+    const activeLeafTab = activePaneRef?.tabs.find((t) => t.id === activePaneRef.activeTabId)
+      ?? activePaneRef?.tabs[0];
     const wantsEnterFloating = floating !== false && !windowDisplayState.floating;
     const detachActiveTab = wantsEnterFloating
-      && view.appTabs.length > 1
-      && Boolean(window.ztermMac?.windowManager?.detachPaneToFloatingWindow);
+      && (view.appTabs.length > 1 || activeLeafTab?.kind === 'remote-stream')
+      && (Boolean(window.ztermMac?.windowManager?.detachPaneToFloatingWindow) || activeLeafTab?.kind === 'remote-stream');
     const rect = terminalStageRef.current?.getBoundingClientRect();
     const resolved = activeContentAspect ?? resolveFloatingContentAspect({
       domWidth: rect?.width,
@@ -978,8 +1090,20 @@ const platform: PanePlatform = 'desktop';
 const activeTarget = useMemo(() => resolveTabTarget(activeTab, hosts), [activeTab, hosts]);
 const activeRuntimeKey = useMemo(() => resolveTabRuntimeKey(activeTab, hosts), [activeTab, hosts]);
 const activeRuntimeEnsureTarget = useMemo(() => resolveTabRuntimeEnsureTarget(activeTab, hosts), [activeTab, hosts]);
-const runtimeEnsureTargets = useMemo(() => resolveWorkbenchRuntimeEnsureTargets(workbench, hosts), [workbench, hosts]);
-const liveRuntimeKeys = useMemo(() => new Set(listWorkbenchRuntimeKeys(workbench, hosts)), [workbench, hosts]);
+const runtimeEnsureTargets = useMemo(() => {
+  const base = resolveWorkbenchRuntimeEnsureTargets(workbench, hosts);
+  const seen = new Set(base.map((t) => t.runtimeKey));
+  const extra = floatingPortals.flatMap((portal) => {
+    const target = resolveTabRuntimeEnsureTarget(portal.tab, hosts);
+    return target && !seen.has(target.runtimeKey) ? (seen.add(target.runtimeKey), [target]) : [];
+  });
+  return extra.length > 0 ? [...base, ...extra] : base;
+}, [floatingPortals, hosts, workbench]);
+const liveRuntimeKeys = useMemo(() => {
+  const keys = new Set(listWorkbenchRuntimeKeys(workbench, hosts));
+  floatingPortalRuntimeKeys.forEach((key) => keys.add(key));
+  return keys;
+}, [floatingPortalRuntimeKeys, hosts, workbench]);
 const openSessionKeys = useMemo(() => resolveWorkbenchOpenSessionKeys(workbench, hosts), [workbench, hosts]);
 const serverDirectoryProjection = useMemo(() => projectMacServerDirectory({
     bridgeSettings,
@@ -2242,7 +2366,7 @@ const normalized: EditableHost = {
 const saveAction = decideMacShellDraftSaveRoute(MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE,
       {
         bridgeHost: normalized.bridgeHost,
-        sessionName: normalized.sessionName,
+        sessionName: normalized.sessionName || (!connectAfterSave ? '__stream_host__' : ''),
         editingHostId,
         connectAfterSave: Boolean(connectAfterSave),
       },
@@ -2277,10 +2401,20 @@ const handleFloatPane = useCallback((paneId: string, info: {
     contentHeight: number;
     orientation: FloatingContentOrientation;
   }) => {
-const detach = window.ztermMac?.windowManager?.detachPaneToFloatingWindow;
-return (!detach) ? (() => { return; })() : (() => {
-const preparedTab = prepareTabForFloatingWindow(info.tab);
-void detach({
+  const portalOpened = openSameProcessFloatingPortal(
+    info.tab,
+    {
+      title: info.tab.title || 'ZTerm Float',
+      aspectRatio: info.aspectRatio,
+      contentWidth: info.contentWidth,
+      contentHeight: info.contentHeight,
+    },
+    () => setWorkbench((current) => detachFloatedTabFromWorkbench(current, paneId, info.tab.id)),
+  );
+  const detach = !portalOpened ? window.ztermMac?.windowManager?.detachPaneToFloatingWindow : undefined;
+  return (!detach) ? undefined : (() => {
+    const preparedTab = prepareTabForFloatingWindow(info.tab);
+    void detach({
       tab: preparedTab,
       title: preparedTab.title || 'ZTerm Float',
       aspectRatio: info.aspectRatio,
@@ -2288,12 +2422,10 @@ void detach({
       preferredContentWidth: info.contentWidth,
       preferredContentHeight: info.contentHeight,
     }).then((res) => {
-return (!res?.ok) ? (() => { return; })() : (() => {
-setWorkbench((current) => detachFloatedTabFromWorkbench(current, paneId, info.tab.id));
-})();
-});
-})();
-}, []);
+      return (!res?.ok) ? undefined : setWorkbench((current) => detachFloatedTabFromWorkbench(current, paneId, info.tab.id));
+    });
+  })();
+}, [openSameProcessFloatingPortal]);
 const handleCommitMultiPaneBatch = useCallback((
     items: readonly MacNewTabBatchItem[],
     preset: MacNewTabBatchPreset,
@@ -2533,7 +2665,7 @@ try {
                   ) : (
                     <button type="button" title={appTab.title} aria-pressed={isActive}>{appTab.title}</button>
                   )}
-                  {appTabView.appTabs.length > 1 ? (
+                  {appTabView.appTabs.length > 1 || appTab.workspace.panes.some((p) => p.tabs.some((t) => t.kind !== 'empty')) ? (
                     <button
                       type="button"
                       aria-label={`Close ${appTab.title}`}
@@ -2774,6 +2906,7 @@ return hosts.find((h) => h.id === onlineServer.id || h.bridgeHost === parseEndpo
             splitVisible={splitVisible}
             runtimeRegistry={runtimeRegistry}
             bridgeSettings={bridgeSettings}
+            externalRetainedStreamScopes={floatingPortalStreamScopes}
             pausedTabIds={pausedTabIds}
             onResumePausedTab={handleResumePausedTab}
             onBindPaneHost={handleBindPaneHost}
@@ -3155,6 +3288,15 @@ syncRelayHosts(next);
           {shellNotice}
         </div>
       ) : null}
+      <MacFloatingPortalHost
+        portals={floatingPortals}
+        hosts={hosts}
+        runtimeRegistry={runtimeRegistry}
+        bridgeSettings={bridgeSettings}
+        onDockBack={handleDockBackFloatingPortal}
+        onClosePortal={handleCloseFloatingPortal}
+        dockingBackIdsRef={dockingBackIdsRef}
+      />
       {addTabMenu ? (
         <div
           className="mac-pane-context-menu"

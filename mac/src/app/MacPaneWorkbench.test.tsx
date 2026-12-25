@@ -251,9 +251,29 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
     expect(container.querySelectorAll('[data-testid="pane-stage-frame"]').length).toBe(2);
   });
 
-  it('renders shared PaneTabs container with stable pane-tabs-{paneId} testid', () => {
+  it('never renders inner PaneTabs bar or single-panel rex header (strict single-layer Tab -> Panel)', () => {
+    let singleWb: MacWorkbenchState = createInitialWorkbenchState();
+    singleWb = openConnectionInWorkbench(singleWb, makeTarget('dev'));
+    const singlePaneId = singleWb.workspace.panes[0].id;
+    const singleView = render(
+      <MacPaneWorkbench
+        workbench={singleWb}
+        setWorkbench={vi.fn()}
+        hosts={[]}
+        platform="desktop"
+        splitVisible={false}
+        runtimeRegistry={makeRuntimeRegistryStub()}
+        bridgeSettings={makeBridgeSettings()}
+      />,
+    );
+    expect(singleView.container.querySelector(`[data-testid="pane-tabs-${singlePaneId}"]`)).toBeNull();
+    expect(singleView.container.querySelectorAll('[data-testid^="pane-tab-close-"]').length).toBe(0);
+    expect(singleView.container.querySelectorAll('[data-testid^="mac-pane-rex-header-"]').length).toBe(0);
+    singleView.unmount();
+
     let workbench: MacWorkbenchState = createInitialWorkbenchState();
     workbench = openConnectionInWorkbench(workbench, makeTarget('dev'));
+    workbench = openConnectionInWorkbench(workbench, makeTarget('staging'), { append: true });
     const { container } = render(
       <MacPaneWorkbench
         workbench={workbench}
@@ -266,7 +286,9 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
       />,
     );
     const paneId = workbench.workspace.panes[0].id;
-    expect(container.querySelector(`[data-testid="pane-tabs-${paneId}"]`)).toBeTruthy();
+    expect(container.querySelector(`[data-testid="pane-tabs-${paneId}"]`)).toBeNull();
+    expect(container.querySelectorAll('[data-testid^="pane-tab-close-"]').length).toBe(0);
+    expect(container.querySelectorAll('[data-testid^="mac-pane-rex-header-"]').length).toBe(0);
   });
 
   it('does not connect targets from pane rendering on rerender', () => {
@@ -398,29 +420,6 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
     expect(registry.sendInput).toHaveBeenCalledWith('remote:127.0.0.1:3333:dev', 'x');
   });
 
-  it('forwards onSelectTab via shared PaneTabs callback (click a non-active tab)', () => {
-    let workbench: MacWorkbenchState = createInitialWorkbenchState();
-    workbench = openConnectionInWorkbench(workbench, makeTarget('a'));
-    workbench = openConnectionInWorkbench(workbench, makeTarget('b'), { append: true });
-    const { container } = render(
-      <MacPaneWorkbench
-        workbench={workbench}
-        setWorkbench={vi.fn()}
-        hosts={[]}
-        platform="desktop"
-        splitVisible={false}
-        runtimeRegistry={makeRuntimeRegistryStub()}
-        bridgeSettings={makeBridgeSettings()}
-      />,
-    );
-    // shared PaneTabs 渲染的 tab button
-    const tabB = container.querySelector('[data-tab-id]:not([data-tab-active="true"])') as HTMLElement | null;
-    expect(tabB).toBeTruthy();
-    fireEvent.click(tabB!);
-    // MacPaneWorkbench onSelectTab 触发 setWorkbench
-    // 红测只验证 setWorkbench 被调用（具体 transition 留给 workbench 测）
-  });
-
   it('closing the active pane routes through workbench owner and keeps activePaneId valid', () => {
     let workbench: MacWorkbenchState = createInitialWorkbenchState();
     workbench = openLocalTmuxInWorkbench(workbench, 'zterm_mac_goal_a');
@@ -450,9 +449,10 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
     expect(nextWorkbench.workspace.activePaneId).not.toBe(activePane.id);
   });
 
-  it('renders right-click context menu trigger on desktop (PaneTabs data-testid)', () => {
+  it('renders right-click context menu trigger on desktop single panel without inner PaneTabs', () => {
     let workbench: MacWorkbenchState = createInitialWorkbenchState();
     workbench = openConnectionInWorkbench(workbench, makeTarget('dev'));
+    const pane = workbench.workspace.panes[0]!;
     const { container } = render(
       <MacPaneWorkbench
         workbench={workbench}
@@ -464,16 +464,17 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
         bridgeSettings={makeBridgeSettings()}
       />,
     );
-    const tab = container.querySelector('[data-tab-id]') as HTMLElement | null;
-    expect(tab).toBeTruthy();
-    // desktop 上 right-click 不应被 prevent
-    fireEvent.contextMenu(tab!, { clientX: 100, clientY: 200 });
+    expect(container.querySelectorAll('[data-testid^="pane-tabs-"]').length).toBe(0);
+    const panel = container.querySelector(`[data-testid="pane-stage-frame"]`) as HTMLElement | null;
+    expect(panel).toBeTruthy();
+    fireEvent.contextMenu(container.querySelector(`[data-testid="mac-pane-${pane.id}"]`) ?? panel!.firstElementChild!, { clientX: 100, clientY: 200 });
     expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeTruthy();
   });
 
   it('dismisses the pane context menu on Escape and outside pointer down', () => {
     let workbench: MacWorkbenchState = createInitialWorkbenchState();
     workbench = openConnectionInWorkbench(workbench, makeTarget('dev'));
+    const pane = workbench.workspace.panes[0]!;
     const { container } = render(
       <MacPaneWorkbench
         workbench={workbench}
@@ -485,14 +486,14 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
         bridgeSettings={makeBridgeSettings()}
       />,
     );
-    const tab = container.querySelector('[data-tab-id]') as HTMLElement;
+    const target = (container.querySelector(`[data-testid="mac-pane-${pane.id}"]`) ?? container.querySelector('[data-testid="pane-stage-frame"]')!.firstElementChild!) as HTMLElement;
 
-    fireEvent.contextMenu(tab, { clientX: 100, clientY: 200 });
+    fireEvent.contextMenu(target, { clientX: 100, clientY: 200 });
     expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeTruthy();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeNull();
 
-    fireEvent.contextMenu(tab, { clientX: 100, clientY: 200 });
+    fireEvent.contextMenu(target, { clientX: 100, clientY: 200 });
     expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeTruthy();
     fireEvent.pointerDown(document.body);
     expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeNull();
@@ -501,6 +502,8 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
   it('dismisses the pane context menu when the referenced tab disappears', () => {
     let workbench: MacWorkbenchState = createInitialWorkbenchState();
     workbench = openConnectionInWorkbench(workbench, makeTarget('dev'));
+    workbench = openConnectionInWorkbench(workbench, makeTarget('staging'), { append: true });
+    workbench = splitActivePaneRight(workbench);
     const pane = workbench.workspace.panes[0]!;
     const { container, rerender } = render(
       <MacPaneWorkbench
@@ -508,23 +511,24 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
         setWorkbench={vi.fn()}
         hosts={[]}
         platform="desktop"
-        splitVisible={false}
+        splitVisible
         runtimeRegistry={makeRuntimeRegistryStub()}
         bridgeSettings={makeBridgeSettings()}
       />,
     );
 
-    fireEvent.contextMenu(container.querySelector('[data-tab-id]')!, { clientX: 100, clientY: 200 });
+    const firstTabId = pane.activeTabId;
+    fireEvent.contextMenu(container.querySelector(`[data-testid="mac-pane-rex-header-${pane.id}"]`)!, { clientX: 100, clientY: 200 });
     expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeTruthy();
 
-    workbench = closeTab(workbench, pane.activeTabId);
+    workbench = closeTab(workbench, firstTabId);
     rerender(
       <MacPaneWorkbench
         workbench={workbench}
         setWorkbench={vi.fn()}
         hosts={[]}
         platform="desktop"
-        splitVisible={false}
+        splitVisible
         runtimeRegistry={makeRuntimeRegistryStub()}
         bridgeSettings={makeBridgeSettings()}
       />,
@@ -562,6 +566,7 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
   it('right-click menu opens a scoped replacement chooser without removing the live tab', () => {
     let workbench: MacWorkbenchState = createInitialWorkbenchState();
     workbench = openLocalTmuxInWorkbench(workbench, 'zterm_mac_goal_a');
+    workbench = openLocalTmuxInWorkbench(workbench, 'zterm_mac_goal_b', { append: true });
     const pane = workbench.workspace.panes[0];
     const tabId = pane.activeTabId;
     let nextWorkbench = workbench;
@@ -580,14 +585,14 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
       />,
     );
 
-    fireEvent.contextMenu(container.querySelector('[data-tab-id]')!, { clientX: 100, clientY: 200 });
+    const paneTarget = (container.querySelector(`[data-testid="mac-pane-${pane.id}"]`) ?? container.querySelector('[data-testid="pane-stage-frame"]')!.firstElementChild!) as HTMLElement;
+    fireEvent.contextMenu(paneTarget, { clientX: 100, clientY: 200 });
     fireEvent.click(container.querySelector('[data-testid="mac-pane-change-session"]')!);
 
     expect(nextWorkbench.workspace.activePaneId).toBe(pane.id);
     expect(nextWorkbench.launcherOpen).toBe(true);
     expect(nextWorkbench.pendingSessionReplacement).toEqual({ paneId: pane.id, tabId });
-    expect(nextWorkbench.workspace.panes[0].tabs[0].kind).toBe('local-tmux');
-    expect(nextWorkbench.workspace.panes[0].tabs[0].id).toBe(tabId);
+    expect(nextWorkbench.workspace.panes[0].tabs.find((t) => t.id === tabId)?.kind).toBe('local-tmux');
   });
 
   it('right-click menu moves a tab to an explicitly numbered pane', () => {

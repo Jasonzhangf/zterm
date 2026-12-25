@@ -1036,6 +1036,54 @@ void window.loadFile(target.filePath!, { query: target.query });
       },
     });
     windows.set(windowId, window);
+    const webContentsAny = window.webContents as {
+      setWindowOpenHandler?: (handler: (details: { url: string; frameName: string; features: string }) => unknown) => void;
+      on?: (
+        event: string,
+        listener: (
+          childWindow: {
+            setVisibleOnAllWorkspaces?: (visible: boolean, options?: { visibleOnFullScreen?: boolean }) => void;
+            setAlwaysOnTop?: (flag: boolean, level?: string) => void;
+          },
+          details: { frameName?: string },
+        ) => void,
+      ) => void;
+    } | undefined;
+    webContentsAny?.setWindowOpenHandler?.(({ frameName, features }) => {
+      const parseDim = (key: string, fallback: number, min: number, max: number) => {
+        const match = features?.match(new RegExp(`(?:^|,)\\s*${key}=(\\d+)`, 'i'));
+        const parsed = match ? Number(match[1]) : fallback;
+        return Number.isFinite(parsed) ? Math.max(min, Math.min(max, Math.round(parsed))) : fallback;
+      };
+      return !frameName || !frameName.startsWith('zterm-float-')
+        ? { action: 'deny' }
+        : {
+            action: 'allow',
+            overrideBrowserWindowOptions: {
+              width: parseDim('width', 390, 280, 1600),
+              height: parseDim('height', 820, 220, 1200),
+              minWidth: 280,
+              minHeight: 220,
+              alwaysOnTop: true,
+              frame: true,
+              titleBarStyle: 'hiddenInset',
+              backgroundColor: '#0b1020',
+              resizable: true,
+              fullscreenable: false,
+              maximizable: false,
+              autoHideMenuBar: true,
+              webPreferences: {
+                contextIsolation: true,
+                nodeIntegration: false,
+              },
+            },
+          };
+    });
+    webContentsAny?.on?.('did-create-window', (childWin, details) => {
+      const isFloatPortal = Boolean(details?.frameName?.startsWith('zterm-float-'));
+      isFloatPortal && childWin.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
+      isFloatPortal && childWin.setAlwaysOnTop?.(true, 'floating');
+    });
     ((isFloating && floatingRatio) ? (() => {
       const restoredAlwaysOnTop = restoredRecord?.alwaysOnTop ?? true;
       ((restoredAlwaysOnTop) ? (() => { pinnedWindowIds.add(windowId); })() : undefined);

@@ -66,6 +66,7 @@ import {
   startScreenshotHelperServer,
   type ScreenshotHelperServerController,
 } from './screenshot-helper.js';
+import { ensureEmbeddedMacDaemonInstalledAndRunning, launchEmbeddedMacDaemonHost } from './embedded-daemon.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -86,6 +87,7 @@ const desktopCommandHandler = new DesktopCommandHandler({
 });
 const alphaSmokeMode = process.argv.includes('--zterm-alpha-smoke');
 const screenshotHelperOnlyMode = process.argv.includes('--screenshot-helper');
+const daemonHostOnlyMode = process.argv.includes('--zterm-daemon-host');
 // Advertise Tailscale/VPN 100.x host IPs in WebRTC ICE instead of masking them behind .local mDNS.
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 // Gate experimental Chromium 126 H.265 WebRTC flags behind explicit opt-in so H.264/Windows
@@ -2162,7 +2164,7 @@ async function runZtermHubCli(args: string[]): Promise<Record<string, unknown>> 
   }
 }
 
-app.whenReady().then(async () => {
+async function startNormalAppReady() {
   ((screenshotHelperOnlyMode) ? (() => {
     app.setName('ZTerm Screenshot Helper');
   })() : (() => {
@@ -2191,6 +2193,11 @@ app.whenReady().then(async () => {
       resolveDisplayContextForWindow,
     });
     installMainAppMenu(macWindowManager);
+    void ensureEmbeddedMacDaemonInstalledAndRunning({
+      skip: alphaSmokeMode || screenshotHelperOnlyMode || Boolean(remoteDebugArg),
+    }).catch((err) => {
+      console.warn('[MAIN] embedded daemon reconcile failed:', err);
+    });
   })());
 
   ipcMain.on('zterm:remote-window:capture-shortcuts', (event, active: boolean) => {
@@ -2259,7 +2266,18 @@ return (screenshotHelperOnlyMode) ? (() => {
 macWindowManager?.restoreOrCreateWindow();
 })();
 });
-});
+}
+
+app.whenReady().then(() =>
+  daemonHostOnlyMode
+    ? launchEmbeddedMacDaemonHost({
+        execPath: process.execPath,
+        hideDock: () => app.dock?.hide(),
+        setActivationPolicy: (policy) => (app as { setActivationPolicy?: (p: string) => void }).setActivationPolicy?.(policy),
+        exit: (code) => app.exit(code),
+      })
+    : startNormalAppReady(),
+);
 
 app.on('window-all-closed', () => {
   void localTmuxManager.dispose();

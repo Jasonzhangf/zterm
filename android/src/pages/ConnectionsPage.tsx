@@ -804,9 +804,6 @@ setWorkspaceVirtualCandidate(null);
 setWorkspaceVirtualError(null);
 return (!multiSelectActive || !host) ? (() => { return; })() : (() => {
 setWorkspacePickerKind('stream');
-((onListWorkspaceSessions) ? (() => {
-      loadHostTuiSessions(host);
-    })() : undefined);
 ((onRequestStreamTargets && (
       onPrepareStreamHost
       || allStreamLookupSessions.some((item) => item.state === 'connected' && sessionSemanticOwnersMatch(host, item))

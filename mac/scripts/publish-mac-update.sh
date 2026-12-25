@@ -39,22 +39,33 @@ if [[ -z "$SIGN_IDENTITY" ]]; then
   exit 1
 fi
 echo "[mac-publish] signing ZTerm.app with identity: $SIGN_IDENTITY"
-if [[ -f "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap" ]]; then
-  codesign --force --sign "$SIGN_IDENTITY" "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap"
-fi
+for helper in \
+  "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap" \
+  "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/MacOS/zterm-daemon-lite" \
+  "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/MacOS/zterm-media-rs"; do
+  if [[ -f "$helper" ]]; then
+    chmod 755 "$helper"
+    codesign --force --sign "$SIGN_IDENTITY" "$helper"
+  fi
+done
 codesign --force --deep --sign "$SIGN_IDENTITY" "$MAC_DIR/out/mac-arm64/ZTerm.app"
 codesign --verify --deep --strict "$MAC_DIR/out/mac-arm64/ZTerm.app"
 if codesign -dv "$MAC_DIR/out/mac-arm64/ZTerm.app" 2>&1 | grep -q "Signature=adhoc"; then
   echo "[mac-publish] ERROR: ZTerm.app ended up with adhoc signature" >&2
   exit 1
 fi
-if [[ -f "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap" ]]; then
-  codesign --verify --strict "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap"
-  if codesign -dv "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap" 2>&1 | grep -q "Signature=adhoc"; then
-    echo "[mac-publish] ERROR: zterm-hotkey-tap ended up with adhoc signature" >&2
-    exit 1
+for helper in \
+  "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/Resources/zterm-hotkey-tap" \
+  "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/MacOS/zterm-daemon-lite" \
+  "$MAC_DIR/out/mac-arm64/ZTerm.app/Contents/MacOS/zterm-media-rs"; do
+  if [[ -f "$helper" ]]; then
+    codesign --verify --strict "$helper"
+    if codesign -dv "$helper" 2>&1 | grep -q "Signature=adhoc"; then
+      echo "[mac-publish] ERROR: $helper ended up with adhoc signature" >&2
+      exit 1
+    fi
   fi
-fi
+done
 
 mkdir -p "$UPDATES_DIR"
 TAR_PATH="$UPDATES_DIR/$ARCHIVE_NAME"

@@ -4,7 +4,6 @@ import { TerminalTabWizardAction as TabAction, TerminalTabWizardStep as TabStep,
 import {
   DEFAULT_BRIDGE_PORT,
   MacTerminalView,
-  PaneTabs,
   isDesktopDisplayTarget,
   resolveUiSurfaceLayout,
   supportsRemoteWindowHost,
@@ -12,7 +11,6 @@ import {
   type Host,
   type PanePlatform,
   type PaneProfile,
-  type PaneTabDescriptor,
   type RemoteWindowStreamTargetManifest,
   type WorkspacePane,
 } from '@zterm/shared';
@@ -83,20 +81,21 @@ import {
 // @table:decisions module=MacTerminalPane object=MacWorkbench
 export const MAC_PANE_TAB_BAR_VISIBILITY_RULES: readonly {
   readonly splitVisible: boolean | null;
+  readonly hasMultipleTabs: boolean | null;
   readonly isSoloRemoteStream: boolean | null;
   readonly showInnerTabBar: boolean;
 }[] = Object.freeze([
-  { splitVisible: true, isSoloRemoteStream: null, showInnerTabBar: false },
-  { splitVisible: false, isSoloRemoteStream: true, showInnerTabBar: false },
-  { splitVisible: false, isSoloRemoteStream: false, showInnerTabBar: true },
+  { splitVisible: null, hasMultipleTabs: null, isSoloRemoteStream: null, showInnerTabBar: false },
 ]);
 
 export function resolveMacPaneInnerTabBarVisible(
   splitVisible: boolean,
   isSoloRemoteStream: boolean,
+  hasMultipleTabs = false,
 ): boolean {
   return decideWorkspaceExact(MAC_PANE_TAB_BAR_VISIBILITY_RULES, {
     splitVisible,
+    hasMultipleTabs,
     isSoloRemoteStream,
   }).showInnerTabBar;
 }
@@ -573,20 +572,6 @@ return undefined;
     onRegisterDeliveryHandler?.(pane.id, handler);
   }, [onRegisterDeliveryHandler, pane.id]);
 
-  const tabDescriptors: PaneTabDescriptor[] = pane.tabs.map((tab) => ({
-    id: tab.id,
-    title: tab.title,
-    isActive: tab.id === pane.activeTabId,
-    badge: tab.kind === 'connection'
-      ? '·'
-      : tab.kind === 'local-tmux'
-        ? 'tmux'
-        : tab.kind === 'remote-stream'
-          ? '串流'
-          : tab.kind === 'web'
-            ? 'web'
-            : undefined,
-  }));
   const [webUrlDraft, setWebUrlDraft] = useState(activeTab?.webUrl || 'https://www.google.com');
   const [webUrlActive, setWebUrlActive] = useState(activeTab?.webUrl || 'https://www.google.com');
   const webviewRef = useRef<HTMLElement & {
@@ -759,9 +744,6 @@ window.addEventListener('keydown', onKeyDown, true);
 })();
 };
 
-  const isSoloRemoteStream = activeTab?.kind === 'remote-stream' && pane.tabs.length === 1;
-  const showInnerTabBar = resolveMacPaneInnerTabBarVisible(Boolean(splitVisible), isSoloRemoteStream);
-  const canDragActiveTab = Boolean(activeTab);
   const isActiveTabPaused = Boolean(activeTab && pausedTabIds?.has(activeTab.id));
   const microHeader = MAC_PANE_MICRO_HEADER_PROJECTION_CHIPS.run(
     DEFAULT_MAC_PANE_MICRO_HEADER_POLICY,
@@ -928,9 +910,13 @@ try {
         }
 })();
 }}
-      onContextMenu={undefined}
+      onContextMenu={splitVisible || paneFullscreen || isFloatingWindow || !activeTab ? undefined : (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.clientY });
+      }}
     >
-      {activeTab || splitVisible || paneFullscreen || isFloatingWindow ? (
+      {splitVisible || paneFullscreen || isFloatingWindow ? (
         <div
           data-testid={isFloatingWindow ? 'mac-floating-window-header' : `mac-pane-rex-header-${pane.id}`}
           className={isFloatingWindow ? 'mac-pane-heading mac-pane-heading--floating' : 'mac-pane-heading'}
@@ -1862,31 +1848,6 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
               </>
             )}
           </div>
-        </div>
-      ) : null}
-      {showInnerTabBar ? (
-        <div
-          data-testid={`mac-pane-drag-handle-${pane.id}`}
-          onPointerDown={(e) => {
-return ((e.target as HTMLElement | null)?.closest('button,input')) ? (() => { return; })() : (() => {
-startPointerPaneDrag(e);
-})();
-}}
-          style={{ cursor: canDragActiveTab ? 'grab' : undefined }}
-        >
-          <PaneTabs
-            platform={platform}
-            profile={profile}
-            paneId={pane.id}
-            paneIndex={paneIndex}
-            isActivePane={isActivePane}
-            tabs={tabDescriptors}
-            onSelectTab={(tabId) => onSelectTab(pane.id, tabId)}
-            onCloseTab={(tabId) => onCloseTab(pane.id, tabId)}
-            onActivatePane={onActivatePane}
-            onContextMenuTab={(tabId, anchor) => onContextMenuTab(pane.id, tabId, anchor)}
-            onRenameTab={(tabId) => onRenameTab(pane.id, tabId)}
-          />
         </div>
       ) : null}
       {renamingTab?.paneId === pane.id ? (

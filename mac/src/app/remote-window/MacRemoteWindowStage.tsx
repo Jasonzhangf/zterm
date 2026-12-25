@@ -1,5 +1,5 @@
 // @policy-table
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
   applyWorkspaceUiShellEvent,
@@ -11,6 +11,7 @@ import {
   decomposeAtlasBandwidthStrategy,
   extractCanonicalAppName,
   formatSupportedGroupMembers,
+  globalRenderPortRegistry,
   HOST_MAX_ATLAS_SLOTS,
   isAndroidRemoteTarget,
   isDesktopDisplayTarget,
@@ -392,6 +393,12 @@ const embeddedStreamCache = new Map<string, {
   transport: MacRemoteWindowTransportPort;
 }>();
 const embeddedStreamCacheSignal = createTypedSignalChannel<string>();
+export function hasMacRemoteStreamScope(scope: string): boolean {
+  return embeddedStreamCache.has(scope);
+}
+export function listMacRemoteStreamScopes(): string[] {
+  return Array.from(embeddedStreamCache.keys());
+}
 export function releaseMacRemoteStreamScope(scope: string): void {
   const stream = embeddedStreamCache.get(scope);
   embeddedStreamCache.delete(scope);
@@ -459,6 +466,17 @@ useEffect(() => {
     }, 6000);
     return () => window.clearTimeout(timer);
   }, [bridgeSettings]);
+const renderPortId = useId();
+useLayoutEffect(() => {
+  const scope = persistKey || sourcePersistKey;
+  return (!open || !scope) ? undefined : (() => {
+    const containerKind = isFloatingWindow ? 'floating-window' : 'tab-panel';
+    globalRenderPortRegistry.attachPort(`mac-stage:${renderPortId}`, scope, containerKind);
+    return () => {
+      globalRenderPortRegistry.detachPort(`mac-stage:${renderPortId}`);
+    };
+  })();
+}, [isFloatingWindow, open, persistKey, renderPortId, sourcePersistKey]);
 const clientRef = useRef<MacRemoteWindowClient | null>(null);
 const micRef = useRef<MacVirtualMicController | null>(null);
 const videoRef = useRef<HTMLVideoElement | null>(null);

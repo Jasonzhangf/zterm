@@ -1310,4 +1310,46 @@ describe('ConnectionsPage workspace app & browser routing policy', () => {
     expect(opts).toEqual({ autoApply: true });
     expect(items.map((item: { category: string }) => item.category)).toEqual(['stream', 'host-browser', 'tui']);
   });
+
+  it('does not query TUI sessions when selecting a host in stream mode until TUI tab is clicked', async () => {
+    const host: Host = {
+      id: 'h-lazy-tui',
+      name: 'OnePlus PLZ110',
+      bridgeHost: '192.168.0.56',
+      bridgePort: 3333,
+      authType: 'password',
+      authToken: 'tok',
+      sessionName: '',
+      tags: [],
+      pinned: false,
+      createdAt: 1,
+      lastConnected: 1,
+    };
+    const onListWorkspaceSessions = vi.fn(async () => ['main']);
+    render(
+      <ConnectionsPage
+        workspacePicker
+        workspacePickerMultiSelect
+        savedConnections={[host]}
+        streamControlSessions={[makeActiveSession({
+          id: 'ctrl-lazy-tui',
+          connectionName: host.name,
+          bridgeHost: host.bridgeHost,
+          bridgePort: host.bridgePort,
+          sessionName: '__zterm_stream_control__',
+          title: 'control',
+          state: 'connected',
+        })]}
+        onListWorkspaceSessions={onListWorkspaceSessions}
+        onRequestStreamTargets={async () => ({ requestId: 'r-lazy', targets: [] })}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByText(host.name));
+    expect(onListWorkspaceSessions).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /TUI/ }));
+    await vi.waitFor(() => expect(onListWorkspaceSessions).toHaveBeenCalledTimes(1));
+  });
 });

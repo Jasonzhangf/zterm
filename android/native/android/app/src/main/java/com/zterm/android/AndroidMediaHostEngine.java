@@ -80,7 +80,10 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private VideoTrack sharedVideoTrack;
     private String sharedCaptureSource = "AndroidMediaProjection";
     private final AtomicBoolean privilegedCapturerRunning = new AtomicBoolean(false);
+    private final Object privilegedFrameDeliveryLock = new Object();
     private Thread privilegedCapturerThread = null;
+    private Thread privilegedPacerThread = null;
+    private JavaI420Buffer latestPrivilegedBuffer = null;
     private int captureWidth = 0;
     private int captureHeight = 0;
     private int captureFps = DEFAULT_FPS;
@@ -99,6 +102,8 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         final AndroidMediaIpcServer.ReplySender reply;
         PeerConnection peerConnection;
         RtpSender videoSender;
+        volatile boolean remoteDescriptionSet = false;
+        final List<IceCandidate> pendingRemoteIceCandidates = new ArrayList<>();
         int width;
         int height;
         int fps;
@@ -289,6 +294,20 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 case "remote-window-stream-stop-request":
                     handleStreamStop(requestId, payload, replySender);
                     break;
+                case "remote-window-stream-update-focus":
+                    handleStreamUpdateFocus(requestId, payload, replySender);
+                    break;
+                case "remote-window-shortcuts-get-request":
+                    handleShortcutsGet(requestId, replySender);
+                    break;
+                case "remote-window-encoder-priority-request":
+                case "remote-window-stage-relayout-request":
+                case "remote-window-stage-font-scale-request":
+                case "remote-window-move-app-to-display-request":
+                case "remote-window-stream-switch-target":
+                case "remote-window-shortcuts-save-request":
+                    Log.d(TAG, "Ignoring desktop-only message on Android host: " + type);
+                    break;
                 case "remote-window-input":
                     handleRemoteInput(connId, payload, replySender);
                     break;
@@ -400,10 +419,16 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
         VideoTrack videoTrack;
         PeerConnectionFactory factory;
+        int actualW;
+        int actualH;
+        int actualFps;
         synchronized (captureLock) {
             ensureSharedPipelineLocked(targetSize[0], targetSize[1], fps);
             videoTrack = sharedVideoTrack;
             factory = peerConnectionFactory;
+            actualW = captureWidth > 0 ? captureWidth : targetSize[0];
+            actualH = captureHeight > 0 ? captureHeight : targetSize[1];
+            actualFps = captureFps > 0 ? captureFps : fps;
         }
         if (videoTrack == null || factory == null) {
             sendError(reply, requestId, streamId, "capture_init_failed", "Failed to initialize Android screen capture pipeline.");
@@ -417,13 +442,22 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             rtcConfig.iceTransportsType = PeerConnection.IceTransportsType.RELAY;
         }
 
-        StreamSession session = new StreamSession(streamId, requestId, TARGET_DISPLAY_ID, connId, reply, targetSize[0], targetSize[1], fps);
+        JSONObject targetObj = payload.optJSONObject("target");
+        String requestedTargetId = targetObj != null
+            ? targetObj.optString("streamTargetId", TARGET_DISPLAY_ID).trim()
+            : TARGET_DISPLAY_ID;
+        if (requestedTargetId.isEmpty()) {
+            requestedTargetId = TARGET_DISPLAY_ID;
+        }
+        StreamSession session = new StreamSession(streamId, requestId, requestedTargetId, connId, reply, actualW, actualH, actualFps);
+        Log.i(TAG, "Starting stream " + streamId + " target=" + requestedTargetId + " size=" + actualW + "x" + actualH + "@" + actualFps + " source=" + sharedCaptureSource + " icePolicy=" + payload.optString("iceTransportPolicy", "all"));
         PeerConnection pc = factory.createPeerConnection(rtcConfig, new PeerConnection.Observer() {
             @Override
             public void onSignalingChange(PeerConnection.SignalingState state) {}
 
             @Override
             public void onIceConnectionChange(PeerConnection.IceConnectionState state) {
+                Log.i(TAG, "ICE state stream=" + streamId + " -> " + state);
                 if (state == PeerConnection.IceConnectionState.FAILED || state == PeerConnection.IceConnectionState.CLOSED) {
                     StreamSession removed = activeStreams.remove(streamId);
                     if (removed != null) {
@@ -584,6 +618,18 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         session.peerConnection.setRemoteDescription(new SimpleSdpObserver() {
             @Override
             public void onSetSuccess() {
+                List<IceCandidate> buffered;
+                synchronized (session.pendingRemoteIceCandidates) {
+                    session.remoteDescriptionSet = true;
+                    buffered = new ArrayList<>(session.pendingRemoteIceCandidates);
+                    session.pendingRemoteIceCandidates.clear();
+                }
+                for (IceCandidate cand : buffered) {
+                    try {
+                        session.peerConnection.addIceCandidate(cand);
+                    } catch (Throwable ignored) {
+                    }
+                }
                 try {
                     JSONObject status = new JSONObject();
                     status.put("type", "remote-window-stream-status");
@@ -622,11 +668,23 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         if (sdp.isEmpty()) {
             return;
         }
-        session.peerConnection.addIceCandidate(new IceCandidate(
+        IceCandidate candidate = new IceCandidate(
             cand.optString("sdpMid", "0"),
             cand.optInt("sdpMLineIndex", 0),
             sdp
-        ));
+        );
+        boolean addNow;
+        synchronized (session.pendingRemoteIceCandidates) {
+            if (session.remoteDescriptionSet) {
+                addNow = true;
+            } else {
+                session.pendingRemoteIceCandidates.add(candidate);
+                addNow = false;
+            }
+        }
+        if (addNow) {
+            session.peerConnection.addIceCandidate(candidate);
+        }
     }
 
     private void handleQualityRequest(String requestId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply)
@@ -1332,14 +1390,22 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 .setVideoDecoderFactory(decoderFactory)
                 .createPeerConnectionFactory();
         }
-        captureWidth = width;
-        captureHeight = height;
-        captureFps = usePrivilegedFallback ? Math.min(fps, 5) : fps;
+        if (usePrivilegedFallback) {
+            int[] capped = fitWithin(width, height, 720, 1280);
+            captureWidth = capped[0];
+            captureHeight = capped[1];
+            captureFps = Math.min(fps, 10);
+        } else {
+            captureWidth = Math.max(16, width & ~15);
+            captureHeight = Math.max(16, height & ~15);
+            captureFps = fps;
+        }
         if (grantData != null) {
             if (surfaceTextureHelper == null) {
                 surfaceTextureHelper = SurfaceTextureHelper.create("zterm-android-cap", eglBase.getEglBaseContext());
             }
             videoSource = peerConnectionFactory.createVideoSource(true);
+            videoSource.adaptOutputFormat(captureWidth, captureHeight, captureFps);
             screenCapturer = new ScreenCapturerAndroid(grantData, new MediaProjection.Callback() {
                 @Override
                 public void onStop() {
@@ -1349,12 +1415,13 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 }
             });
             screenCapturer.initialize(surfaceTextureHelper, appContext, videoSource.getCapturerObserver());
-            screenCapturer.startCapture(width, height, fps);
+            screenCapturer.startCapture(captureWidth, captureHeight, captureFps);
             sharedCaptureSource = "AndroidMediaProjection";
         } else {
             videoSource = peerConnectionFactory.createVideoSource(false);
+            videoSource.adaptOutputFormat(captureWidth, captureHeight, captureFps);
             sharedCaptureSource = "AndroidSurfaceControl";
-            startPrivilegedFrameCapturerLocked(videoSource, width, height, captureFps);
+            startPrivilegedFrameCapturerLocked(videoSource, captureWidth, captureHeight, captureFps);
         }
         sharedVideoTrack = peerConnectionFactory.createVideoTrack("zterm-screen-video", videoSource);
         sharedVideoTrack.setEnabled(true);
@@ -1363,39 +1430,83 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private void startPrivilegedFrameCapturerLocked(VideoSource source, int targetW, int targetH, int fps) {
         stopPrivilegedFrameCapturerLocked();
         privilegedCapturerRunning.set(true);
-        final long frameIntervalMs = Math.max(100L, 1000L / Math.max(1, fps));
-        source.getCapturerObserver().onCapturerStarted(true);
+        final int outW = Math.max(16, targetW & ~15);
+        final int outH = Math.max(16, targetH & ~15);
+        final long paceIntervalMs = Math.max(50L, 1000L / Math.max(1, fps));
+        synchronized (privilegedFrameDeliveryLock) {
+            if (videoSource == source) {
+                source.getCapturerObserver().onCapturerStarted(true);
+            }
+        }
+        Log.i(TAG, "PrivilegedFrameCapturer started target=" + outW + "x" + outH + "@" + fps + "fps (pace=" + paceIntervalMs + "ms)");
         privilegedCapturerThread = new Thread(() -> {
+            long frameCount = 0L;
+            BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
+            decodeOpts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            decodeOpts.inSampleSize = 2;
             while (privilegedCapturerRunning.get() && isPrivilegedWorkerActive()) {
                 long startedMs = System.currentTimeMillis();
                 Bitmap raw = null;
                 Bitmap scaled = null;
-                VideoFrame frame = null;
+                JavaI420Buffer i420 = null;
                 try {
                     JSONObject shot = workerClient.captureFrame();
+                    if (!privilegedCapturerRunning.get()) {
+                        break;
+                    }
                     if (shot.optBoolean("ok", false)) {
                         String b64 = shot.optString("dataBase64", "");
                         if (!b64.isEmpty()) {
                             byte[] png = Base64.decode(b64, Base64.DEFAULT);
-                            raw = BitmapFactory.decodeByteArray(png, 0, png.length);
+                            raw = BitmapFactory.decodeByteArray(png, 0, png.length, decodeOpts);
                             if (raw != null) {
-                                int outW = Math.max(2, targetW & ~1);
-                                int outH = Math.max(2, targetH & ~1);
                                 if (raw.getWidth() != outW || raw.getHeight() != outH) {
                                     scaled = Bitmap.createScaledBitmap(raw, outW, outH, true);
                                 }
                                 Bitmap src = scaled != null ? scaled : raw;
-                                JavaI420Buffer i420 = argbBitmapToI420(src);
-                                frame = new VideoFrame(i420, 0, System.nanoTime());
-                                source.getCapturerObserver().onFrameCaptured(frame);
+                                i420 = argbBitmapToI420(src);
+                                boolean shouldStop = false;
+                                synchronized (privilegedFrameDeliveryLock) {
+                                    if (!privilegedCapturerRunning.get() || videoSource != source) {
+                                        i420.release();
+                                        i420 = null;
+                                        shouldStop = true;
+                                    } else {
+                                        if (latestPrivilegedBuffer != null) {
+                                            latestPrivilegedBuffer.release();
+                                        }
+                                        latestPrivilegedBuffer = i420;
+                                        i420 = null;
+                                        latestPrivilegedBuffer.retain();
+                                        VideoFrame frame = new VideoFrame(latestPrivilegedBuffer, 0, System.nanoTime());
+                                        try {
+                                            source.getCapturerObserver().onFrameCaptured(frame);
+                                        } finally {
+                                            frame.release();
+                                        }
+                                    }
+                                }
+                                if (shouldStop) {
+                                    break;
+                                }
+                                frameCount++;
+                                if (frameCount == 1L || frameCount % 10L == 0L) {
+                                    Log.i(TAG, "PrivilegedFrameCapturer frame #" + frameCount + " " + outW + "x" + outH + " elapsedMs=" + (System.currentTimeMillis() - startedMs));
+                                }
+                            } else {
+                                Log.w(TAG, "PrivilegedFrameCapturer decoded null bitmap bytes=" + png.length);
                             }
+                        } else {
+                            Log.w(TAG, "PrivilegedFrameCapturer empty dataBase64");
                         }
+                    } else {
+                        Log.w(TAG, "PrivilegedFrameCapturer captureFrame failed: " + shot.optString("error", "unknown"));
                     }
                 } catch (Throwable error) {
                     Log.w(TAG, "PrivilegedFrameCapturer frame error: " + error.getMessage());
                 } finally {
-                    if (frame != null) {
-                        frame.release();
+                    if (i420 != null) {
+                        i420.release();
                     }
                     if (scaled != null && scaled != raw) {
                         scaled.recycle();
@@ -1405,7 +1516,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                     }
                 }
                 long elapsed = System.currentTimeMillis() - startedMs;
-                long sleepMs = frameIntervalMs - elapsed;
+                long sleepMs = paceIntervalMs - elapsed;
                 if (sleepMs > 0L) {
                     try {
                         Thread.sleep(sleepMs);
@@ -1414,31 +1525,75 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                     }
                 }
             }
-            try {
-                source.getCapturerObserver().onCapturerStopped();
-            } catch (Throwable ignored) {
-            }
+            Log.i(TAG, "PrivilegedFrameCapturer stopped frames=" + frameCount);
         }, "zterm-priv-cap");
         privilegedCapturerThread.setDaemon(true);
         privilegedCapturerThread.start();
+
+        privilegedPacerThread = new Thread(() -> {
+            while (privilegedCapturerRunning.get()) {
+                try {
+                    Thread.sleep(paceIntervalMs);
+                } catch (InterruptedException ignored) {
+                    break;
+                }
+                synchronized (privilegedFrameDeliveryLock) {
+                    if (!privilegedCapturerRunning.get() || videoSource != source) {
+                        break;
+                    }
+                    if (latestPrivilegedBuffer != null) {
+                        latestPrivilegedBuffer.retain();
+                        VideoFrame frame = new VideoFrame(latestPrivilegedBuffer, 0, System.nanoTime());
+                        try {
+                            source.getCapturerObserver().onFrameCaptured(frame);
+                        } catch (Throwable error) {
+                            Log.w(TAG, "PrivilegedFramePacer frame error: " + error.getMessage());
+                        } finally {
+                            frame.release();
+                        }
+                    }
+                }
+            }
+        }, "zterm-priv-pace");
+        privilegedPacerThread.setDaemon(true);
+        privilegedPacerThread.start();
     }
 
     private void stopPrivilegedFrameCapturerLocked() {
         privilegedCapturerRunning.set(false);
-        Thread t = privilegedCapturerThread;
+        Thread cap = privilegedCapturerThread;
+        Thread pace = privilegedPacerThread;
         privilegedCapturerThread = null;
-        if (t != null) {
-            t.interrupt();
+        privilegedPacerThread = null;
+        if (cap != null) {
+            cap.interrupt();
+        }
+        if (pace != null) {
+            pace.interrupt();
+        }
+        if (pace != null) {
             try {
-                t.join(500L);
+                pace.join(200L);
             } catch (InterruptedException ignored) {
+            }
+        }
+        if (cap != null) {
+            try {
+                cap.join(200L);
+            } catch (InterruptedException ignored) {
+            }
+        }
+        synchronized (privilegedFrameDeliveryLock) {
+            if (latestPrivilegedBuffer != null) {
+                latestPrivilegedBuffer.release();
+                latestPrivilegedBuffer = null;
             }
         }
     }
 
     private static JavaI420Buffer argbBitmapToI420(Bitmap bitmap) {
-        int width = Math.max(2, bitmap.getWidth() & ~1);
-        int height = Math.max(2, bitmap.getHeight() & ~1);
+        int width = Math.max(16, bitmap.getWidth() & ~15);
+        int height = Math.max(16, bitmap.getHeight() & ~15);
         int[] argb = new int[width * height];
         bitmap.getPixels(argb, 0, width, 0, 0, width, height);
         JavaI420Buffer buffer = JavaI420Buffer.allocate(width, height);
@@ -1448,25 +1603,41 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         int yStride = buffer.getStrideY();
         int uStride = buffer.getStrideU();
         int vStride = buffer.getStrideV();
+        int chromaW = width >> 1;
+        byte[] yRowBuf = new byte[width];
+        byte[] uRowBuf = new byte[chromaW];
+        byte[] vRowBuf = new byte[chromaW];
         for (int j = 0; j < height; j++) {
             int rowOff = j * width;
-            int yRow = j * yStride;
-            int uvRow = (j >> 1);
+            boolean sampleUv = (j & 1) == 0;
             for (int i = 0; i < width; i++) {
                 int c = argb[rowOff + i];
                 int r = (c >> 16) & 0xFF;
                 int g = (c >> 8) & 0xFF;
                 int b = c & 0xFF;
                 int y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
-                yPlane.put(yRow + i, (byte) Math.max(0, Math.min(255, y)));
-                if ((j & 1) == 0 && (i & 1) == 0) {
+                yRowBuf[i] = (byte) (y < 0 ? 0 : (y > 255 ? 255 : y));
+                if (sampleUv && (i & 1) == 0) {
                     int u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
                     int v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
-                    uPlane.put(uvRow * uStride + (i >> 1), (byte) Math.max(0, Math.min(255, u)));
-                    vPlane.put(uvRow * vStride + (i >> 1), (byte) Math.max(0, Math.min(255, v)));
+                    int uvIdx = i >> 1;
+                    uRowBuf[uvIdx] = (byte) (u < 0 ? 0 : (u > 255 ? 255 : u));
+                    vRowBuf[uvIdx] = (byte) (v < 0 ? 0 : (v > 255 ? 255 : v));
                 }
             }
+            yPlane.position(j * yStride);
+            yPlane.put(yRowBuf, 0, width);
+            if (sampleUv) {
+                int uvRow = j >> 1;
+                uPlane.position(uvRow * uStride);
+                uPlane.put(uRowBuf, 0, chromaW);
+                vPlane.position(uvRow * vStride);
+                vPlane.put(vRowBuf, 0, chromaW);
+            }
         }
+        yPlane.position(0);
+        uPlane.position(0);
+        vPlane.position(0);
         return buffer;
     }
 
@@ -1494,19 +1665,27 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             }
             screenCapturer = null;
         }
-        if (sharedVideoTrack != null) {
-            try {
-                sharedVideoTrack.dispose();
-            } catch (Throwable ignored) {
+        synchronized (privilegedFrameDeliveryLock) {
+            if (videoSource != null && "AndroidSurfaceControl".equals(sharedCaptureSource)) {
+                try {
+                    videoSource.getCapturerObserver().onCapturerStopped();
+                } catch (Throwable ignored) {
+                }
             }
-            sharedVideoTrack = null;
-        }
-        if (videoSource != null) {
-            try {
-                videoSource.dispose();
-            } catch (Throwable ignored) {
+            if (sharedVideoTrack != null) {
+                try {
+                    sharedVideoTrack.dispose();
+                } catch (Throwable ignored) {
+                }
+                sharedVideoTrack = null;
             }
-            videoSource = null;
+            if (videoSource != null) {
+                try {
+                    videoSource.dispose();
+                } catch (Throwable ignored) {
+                }
+                videoSource = null;
+            }
         }
         if (surfaceTextureHelper != null) {
             try {
@@ -1572,9 +1751,40 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         int boundedW = maxW > 0 ? maxW : srcW;
         int boundedH = maxH > 0 ? maxH : srcH;
         double scale = Math.min(1.0, Math.min((double) boundedW / Math.max(1, srcW), (double) boundedH / Math.max(1, srcH)));
-        int outW = Math.max(2, ((int) Math.round(srcW * scale)) & ~1);
-        int outH = Math.max(2, ((int) Math.round(srcH * scale)) & ~1);
+        int outW = Math.max(16, ((int) Math.round(srcW * scale)) & ~15);
+        int outH = Math.max(16, ((int) Math.round(srcH * scale)) & ~15);
         return new int[]{outW, outH};
+    }
+
+    private void handleStreamUpdateFocus(String requestId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply) throws JSONException {
+        String streamId = payload.optString("streamId", "");
+        long revision = payload.optLong("revision", 0L);
+        JSONObject target = payload.optJSONObject("target");
+        String targetId = target != null ? target.optString("streamTargetId", TARGET_DISPLAY_ID) : TARGET_DISPLAY_ID;
+        if (targetId.isEmpty()) {
+            targetId = TARGET_DISPLAY_ID;
+        }
+        JSONObject msg = new JSONObject();
+        msg.put("type", "remote-window-stream-focus-result");
+        JSONObject body = new JSONObject();
+        body.put("requestId", requestId);
+        body.put("streamId", streamId);
+        body.put("revision", revision);
+        body.put("targetId", targetId);
+        body.put("phase", "ready");
+        msg.put("payload", body);
+        reply.send(msg.toString());
+    }
+
+    private void handleShortcutsGet(String requestId, AndroidMediaIpcServer.ReplySender reply) throws JSONException {
+        JSONObject msg = new JSONObject();
+        msg.put("type", "remote-window-shortcuts-state");
+        JSONObject body = new JSONObject();
+        body.put("requestId", requestId);
+        body.put("items", new JSONArray());
+        body.put("updatedAt", System.currentTimeMillis());
+        msg.put("payload", body);
+        reply.send(msg.toString());
     }
 
     private static float resolveCoord(JSONObject obj, String normKey, String pxKey, int dim) {

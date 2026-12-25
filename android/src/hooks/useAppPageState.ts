@@ -47,6 +47,7 @@ interface UseAppPageStateOptions {
   ensureTerminalPageVisible: () => void;
   syncSavedHostToServerPreset?: (host: Omit<Host, 'id' | 'createdAt'>) => void;
   restoreWorkspaceOnLaunch?: boolean;
+  allowPersistedTerminalAutoJump?: boolean;
 }
 
 export interface AppPageStateResult {
@@ -75,6 +76,7 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     ensureTerminalPageVisible,
     syncSavedHostToServerPreset,
     restoreWorkspaceOnLaunch,
+    allowPersistedTerminalAutoJump = true,
   } = options;
 
   const initialPersistedTerminalPageRef = useRef<boolean | null>(null);
@@ -91,7 +93,12 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
   const [pageState, setPageState] = useState<AppPageState>(() =>
     restoreWorkspaceOnLaunch
       ? openTerminalPage()
-      : readPersistedPageState({ allowTerminal: restoreWorkspaceOnLaunch !== false && initialActiveSessionOwnsTerminal }),
+      : readPersistedPageState({
+          allowTerminal:
+            restoreWorkspaceOnLaunch !== false
+            && allowPersistedTerminalAutoJump !== false
+            && initialActiveSessionOwnsTerminal,
+        }),
   );
   const navMemoryRef = useRef<AppPageNavMemory>(
     deriveAppPageNavMemory(pageState, initialActiveSessionOwnsTerminal ? runtimeActiveSessionId : null),
@@ -143,7 +150,7 @@ listener = registered;
   }, [dispatchNavEvent]);
 
   useEffect(() => {
-return (restoredRouteHandledRef.current || !initialPersistedTerminalPageRef.current) ? (() => {
+return (restoredRouteHandledRef.current || !initialPersistedTerminalPageRef.current || allowPersistedTerminalAutoJump === false) ? (() => {
       return;
     })() : (pageState.kind !== 'terminal' && (pageState.kind !== 'connections' || pageState.entryMode)) ? (() => {
       restoredRouteHandledRef.current = true;
@@ -153,7 +160,7 @@ restoredRouteHandledRef.current = true;
 dispatchNavEvent({ type: 'OPEN_TUI_SESSION', sessionId: activeSession.id });
 ensureTerminalPageVisible();
 })();
-}, [activeSession, dispatchNavEvent, ensureTerminalPageVisible, pageState]);
+}, [activeSession, allowPersistedTerminalAutoJump, dispatchNavEvent, ensureTerminalPageVisible, pageState]);
 
   useEffect(() => {
     APP_PAGE_STATE_STORAGE_TABLE.activePage.write(resolvePersistedPageStateTruth(pageState));

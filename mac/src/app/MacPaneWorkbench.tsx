@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TerminalTabWizardAction as TabAction, TerminalTabWizardStep as TabStep, stepWorkspaceNewTab } from '@zterm/shared/workspace/terminal-tab-wizard';
-import { DEFAULT_BRIDGE_PORT, PaneStage, extractCanonicalAppName, resolvePaneProfile, resizePaneRatio, setActivePane } from '@zterm/shared';
+import { DEFAULT_BRIDGE_PORT, PaneStage, extractCanonicalAppName, globalRenderPortRegistry, resolvePaneProfile, resizePaneRatio, setActivePane } from '@zterm/shared';
 import type {
   BridgeSettings,
   Host,
@@ -96,6 +96,7 @@ interface MacPaneWorkbenchProps {
   splitVisible: boolean;
   runtimeRegistry: MacRuntimeRegistry;
   bridgeSettings: BridgeSettings;
+  externalRetainedStreamScopes?: ReadonlySet<string>;
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
   onBindPaneHost?: (paneId: string, host: Host, mode: MacBindPaneHostMode) => boolean | void;
@@ -173,6 +174,7 @@ export function MacPaneWorkbench({
   splitVisible,
   runtimeRegistry,
   bridgeSettings,
+  externalRetainedStreamScopes,
   pausedTabIds,
   onResumePausedTab,
   onBindPaneHost,
@@ -211,15 +213,24 @@ export function MacPaneWorkbench({
   onCommitMultiPaneBatch,
 }: MacPaneWorkbenchProps) {
   const retainedStreamScopes = useRef(new Set<string>());
+  const externalRetainedRef = useRef<ReadonlySet<string> | undefined>(externalRetainedStreamScopes);
+  externalRetainedRef.current = externalRetainedStreamScopes;
   useLayoutEffect(() => {
     const nextScopes = listWorkbenchRemoteStreamScopes(workbench, hosts);
     for (const scope of retainedStreamScopes.current) {
-      ((!nextScopes.has(scope)) ? (() => { releaseMacRemoteStreamScope(scope); })() : undefined);
+      !nextScopes.has(scope)
+        && !externalRetainedStreamScopes?.has(scope)
+        && !globalRenderPortRegistry.isScopeRetained(scope)
+        && releaseMacRemoteStreamScope(scope);
     }
     retainedStreamScopes.current = nextScopes;
-  }, [hosts, workbench]);
+  }, [externalRetainedStreamScopes, hosts, workbench]);
   useLayoutEffect(() => () => {
-    for (const scope of retainedStreamScopes.current) releaseMacRemoteStreamScope(scope);
+    for (const scope of retainedStreamScopes.current) {
+      !externalRetainedRef.current?.has(scope)
+        && !globalRenderPortRegistry.isScopeRetained(scope)
+        && releaseMacRemoteStreamScope(scope);
+    }
     retainedStreamScopes.current.clear();
   }, []);
   const profile = resolvePaneProfile({ platform, splitVisible });

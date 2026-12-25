@@ -153,6 +153,7 @@ describe('MacTerminalPane floating header', () => {
         onEmptyPaneClick={vi.fn()}
         onSelectPaneContent={vi.fn()}
         onSplitPane={vi.fn()}
+        splitVisible
         onMinimizeFloatingToOrb={onMinimizeOrb}
       />,
     );

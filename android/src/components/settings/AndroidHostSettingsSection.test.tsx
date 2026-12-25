@@ -203,6 +203,7 @@ describe('AndroidHostSettingsSection', () => {
       relayUrl: 'https://relay.example.com/relay/',
       relayUsername: 'alice',
       relayPassword: 'secret-password',
+      relayAccessToken: 'tok-123',
       disableRelay: false,
       tier: 'standard',
       shellBackend: 'sh',
