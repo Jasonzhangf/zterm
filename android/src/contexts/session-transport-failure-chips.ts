@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '@zterm/shared';
+import { evalNetworkWasm, networkWasmChip } from '@zterm/shared';
 
 interface WasmSessionChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -75,11 +75,7 @@ export interface MuxChannelCloseChipOutput {
 
 
 
-export const MUX_CHANNEL_CLOSE_CHIPS: WasmSessionChip<typeof MUX_CHANNEL_CLOSE_DISPOSITION_TABLE, MuxChannelCloseChipInput, MuxChannelCloseChipOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof MUX_CHANNEL_CLOSE_DISPOSITION_TABLE; input: MuxChannelCloseChipInput }, MuxChannelCloseChipOutput>('android_session_mux_channel_close', { table, input });
-  },
-};
+export const MUX_CHANNEL_CLOSE_CHIPS = networkWasmChip<typeof MUX_CHANNEL_CLOSE_DISPOSITION_TABLE, MuxChannelCloseChipInput, MuxChannelCloseChipOutput>('android_session_mux_channel_close');;
 
 // ---------------------------------------------------------------------------
 // 2. Mux Channel Control-Status Outcome (@table:decisions + CompositeChip)
@@ -117,11 +113,7 @@ export interface MuxChannelControlStatusInput {
   readonly shouldReconnectNow: boolean;
 }
 
-export const MUX_CHANNEL_CONTROL_STATUS_CHIPS: WasmSessionChip<typeof MUX_CHANNEL_CONTROL_STATUS_TABLE, MuxChannelControlStatusInput, MuxChannelControlStatusAction> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof MUX_CHANNEL_CONTROL_STATUS_TABLE; input: MuxChannelControlStatusInput }, MuxChannelControlStatusAction>('android_session_mux_channel_control_status', { table, input });
-  },
-};
+export const MUX_CHANNEL_CONTROL_STATUS_CHIPS = networkWasmChip<typeof MUX_CHANNEL_CONTROL_STATUS_TABLE, MuxChannelControlStatusInput, MuxChannelControlStatusAction>('android_session_mux_channel_control_status');;
 
 // ---------------------------------------------------------------------------
 // 3. Target Socket Failure Route & Per-Channel Replay Plan (@table:decisions + CompositeChip)
@@ -193,11 +185,7 @@ export interface TargetMuxChannelFailureChipInput {
   readonly retryable: boolean;
 }
 
-export const TARGET_MUX_CHANNEL_FAILURE_CHIPS: WasmSessionChip<typeof TARGET_MUX_CHANNEL_FAILURE_TABLE, TargetMuxChannelFailureChipInput, TargetMuxChannelFailurePlanKind> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof TARGET_MUX_CHANNEL_FAILURE_TABLE; input: TargetMuxChannelFailureChipInput }, TargetMuxChannelFailurePlanKind>('android_session_target_mux_channel_failure', { table, input });
-  },
-};
+export const TARGET_MUX_CHANNEL_FAILURE_CHIPS = networkWasmChip<typeof TARGET_MUX_CHANNEL_FAILURE_TABLE, TargetMuxChannelFailureChipInput, TargetMuxChannelFailurePlanKind>('android_session_target_mux_channel_failure');;
 
 // ---------------------------------------------------------------------------
 // Runtime Executors Backed by Compiled CompositeChips

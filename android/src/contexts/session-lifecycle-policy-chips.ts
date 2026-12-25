@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmSessionChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 import type { ReconnectHostCandidate } from '../lib/reconnect-host-fallback';
 import { buildReconnectHostFallback } from '../lib/reconnect-host-fallback';
 import { probeHostReachable } from '../lib/reconnect-host-probe';
@@ -55,11 +52,7 @@ export interface SessionConnectReuseChipOutput {
   readonly purgeStaleOrOrphanedPendingIntent: boolean;
 }
 
-export const SESSION_CONNECT_REUSE_DISPOSITION_CHIPS: WasmSessionChip<typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE, SessionConnectReuseChipInput, SessionConnectReuseChipOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE; input: SessionConnectReuseChipInput }, SessionConnectReuseChipOutput>('android_session_session_connect_reuse', { table, input });
-  },
-};
+export const SESSION_CONNECT_REUSE_DISPOSITION_CHIPS = networkWasmChip<typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE, SessionConnectReuseChipInput, SessionConnectReuseChipOutput>('android_session_session_connect_reuse');;
 
 // ---------------------------------------------------------------------------
 // 2. Session Close Disposition Policy (@table:decisions + CompositeChip)
@@ -102,11 +95,7 @@ export interface SessionCloseDispositionOutput {
   readonly purgeSessionStores: boolean;
 }
 
-export const SESSION_CLOSE_DISPOSITION_CHIPS: WasmSessionChip<typeof SESSION_CLOSE_DISPOSITION_TABLE, SessionCloseDispositionInput, SessionCloseDispositionOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof SESSION_CLOSE_DISPOSITION_TABLE; input: SessionCloseDispositionInput }, SessionCloseDispositionOutput>('android_session_session_close_disposition', { table, input });
-  },
-};
+export const SESSION_CLOSE_DISPOSITION_CHIPS = networkWasmChip<typeof SESSION_CLOSE_DISPOSITION_TABLE, SessionCloseDispositionInput, SessionCloseDispositionOutput>('android_session_session_close_disposition');;
 
 // ---------------------------------------------------------------------------
 // 3. Schedule Reconnect Gate (@table:decisions + CompositeChip)
@@ -158,11 +147,7 @@ export const SESSION_SCHEDULE_RECONNECT_COLD_SLOT = Object.freeze({
   maxReconnectAttempts: MAX_RECONNECT_ATTEMPTS,
 });
 
-export const SESSION_SCHEDULE_RECONNECT_GATE_CHIPS: WasmSessionChip<typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT, SessionScheduleReconnectGateInput, SessionScheduleReconnectGateOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT; input: SessionScheduleReconnectGateInput }, SessionScheduleReconnectGateOutput>('android_session_session_schedule_reconnect', { table, input });
-  },
-};
+export const SESSION_SCHEDULE_RECONNECT_GATE_CHIPS = networkWasmChip<typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT, SessionScheduleReconnectGateInput, SessionScheduleReconnectGateOutput>('android_session_session_schedule_reconnect');;
 
 // ---------------------------------------------------------------------------
 // Diagnostic Reconnect Host Probe Helper

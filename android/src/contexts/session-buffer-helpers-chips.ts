@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmSessionChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // 1. Buffer Frame Repair Preflight Policy
@@ -47,11 +44,7 @@ export interface BufferFrameRepairPreflightOutput {
   readonly repairRevision: number | null;
 }
 
-export const BUFFER_FRAME_REPAIR_PREFLIGHT_CHIPS: WasmSessionChip<readonly BufferFrameRepairPreflightRow[], BufferFrameRepairPreflightHotInput, BufferFrameRepairPreflightOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly BufferFrameRepairPreflightRow[]; input: BufferFrameRepairPreflightHotInput }, BufferFrameRepairPreflightOutput>('android_session_buffer_frame_repair_preflight', { table, input });
-  },
-};
+export const BUFFER_FRAME_REPAIR_PREFLIGHT_CHIPS = networkWasmChip<readonly BufferFrameRepairPreflightRow[], BufferFrameRepairPreflightHotInput, BufferFrameRepairPreflightOutput>('android_session_buffer_frame_repair_preflight');;
 
 // ---------------------------------------------------------------------------
 // 2. Buffer Frame Rejection Disposition
@@ -101,11 +94,7 @@ export interface BufferFrameRejectionDispositionOutput {
   readonly triggerRepairDispatch: boolean;
 }
 
-export const BUFFER_FRAME_REJECTION_DISPOSITION_CHIPS: WasmSessionChip<readonly BufferFrameRejectionDispositionRow[], BufferFrameRejectionDispositionHotInput, BufferFrameRejectionDispositionOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly BufferFrameRejectionDispositionRow[]; input: BufferFrameRejectionDispositionHotInput }, BufferFrameRejectionDispositionOutput>('android_session_frame_rejection_disposition', { table, input });
-  },
-};
+export const BUFFER_FRAME_REJECTION_DISPOSITION_CHIPS = networkWasmChip<readonly BufferFrameRejectionDispositionRow[], BufferFrameRejectionDispositionHotInput, BufferFrameRejectionDispositionOutput>('android_session_frame_rejection_disposition');;
 
 // ---------------------------------------------------------------------------
 // 3. Buffer Post-Apply Visible Range Policy
@@ -140,11 +129,7 @@ export interface BufferPostApplyVisibleRangeHotInput {
   readonly visibleEndIndex: number;
 }
 
-export const BUFFER_POST_APPLY_VISIBLE_RANGE_CHIPS: WasmSessionChip<readonly BufferPostApplyVisibleRangeRow[], BufferPostApplyVisibleRangeHotInput, BufferPostApplyVisibleRangeAction> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly BufferPostApplyVisibleRangeRow[]; input: BufferPostApplyVisibleRangeHotInput }, BufferPostApplyVisibleRangeAction>('android_session_post_apply_visible_range', { table, input });
-  },
-};
+export const BUFFER_POST_APPLY_VISIBLE_RANGE_CHIPS = networkWasmChip<readonly BufferPostApplyVisibleRangeRow[], BufferPostApplyVisibleRangeHotInput, BufferPostApplyVisibleRangeAction>('android_session_post_apply_visible_range');;
 
 // ---------------------------------------------------------------------------
 // 4. Buffer Full-Tail Authority Policy
@@ -189,8 +174,4 @@ export interface BufferFullTailAuthorityHotInput {
 }
 
 
-export const BUFFER_FULL_TAIL_AUTHORITY_CHIPS: WasmSessionChip<readonly BufferFullTailAuthorityRow[], BufferFullTailAuthorityHotInput, boolean> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly BufferFullTailAuthorityRow[]; input: BufferFullTailAuthorityHotInput }, boolean>('android_session_full_tail_authority', { table, input });
-  },
-};
+export const BUFFER_FULL_TAIL_AUTHORITY_CHIPS = networkWasmChip<readonly BufferFullTailAuthorityRow[], BufferFullTailAuthorityHotInput, boolean>('android_session_full_tail_authority');;

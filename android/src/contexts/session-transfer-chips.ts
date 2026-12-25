@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmSessionChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // 1. Image Paste Mux Session Lane Policy (absorbs ImagePasteMuxSession)
@@ -53,11 +50,7 @@ export interface ImagePasteLaneOutput {
   readonly errorMessage: string | null;
 }
 
-export const SESSION_IMAGE_PASTE_LANE_CHIPS: WasmSessionChip<readonly ImagePasteMuxSessionRow[], ImagePasteLaneHotInput, ImagePasteLaneOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly ImagePasteMuxSessionRow[]; input: ImagePasteLaneHotInput }, ImagePasteLaneOutput>('android_session_session_image_paste_lane', { table, input });
-  },
-};
+export const SESSION_IMAGE_PASTE_LANE_CHIPS = networkWasmChip<readonly ImagePasteMuxSessionRow[], ImagePasteLaneHotInput, ImagePasteLaneOutput>('android_session_session_image_paste_lane');;
 
 // ---------------------------------------------------------------------------
 // 2. Target Image Paste Receipt Disposition
@@ -102,11 +95,7 @@ export interface TargetImagePasteReceiptOutput {
   readonly resolvedErrorMessage: string;
 }
 
-export const SESSION_TARGET_PASTE_RECEIPT_CHIPS: WasmSessionChip<readonly TargetImagePasteReceiptRow[], TargetImagePasteReceiptHotInput, TargetImagePasteReceiptOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly TargetImagePasteReceiptRow[]; input: TargetImagePasteReceiptHotInput }, TargetImagePasteReceiptOutput>('android_session_session_target_paste_receipt', { table, input });
-  },
-};
+export const SESSION_TARGET_PASTE_RECEIPT_CHIPS = networkWasmChip<readonly TargetImagePasteReceiptRow[], TargetImagePasteReceiptHotInput, TargetImagePasteReceiptOutput>('android_session_session_target_paste_receipt');;
 
 // ---------------------------------------------------------------------------
 // 3. Paste Transport Recovery Policy
@@ -148,11 +137,7 @@ export interface PasteTransportRecoveryOutput {
   readonly reasonMessage: string | null;
 }
 
-export const SESSION_PASTE_TRANSPORT_RECOVERY_CHIPS: WasmSessionChip<readonly PasteTransportRecoveryRow[], PasteTransportRecoveryHotInput, PasteTransportRecoveryOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly PasteTransportRecoveryRow[]; input: PasteTransportRecoveryHotInput }, PasteTransportRecoveryOutput>('android_session_session_paste_transport_recovery', { table, input });
-  },
-};
+export const SESSION_PASTE_TRANSPORT_RECOVERY_CHIPS = networkWasmChip<readonly PasteTransportRecoveryRow[], PasteTransportRecoveryHotInput, PasteTransportRecoveryOutput>('android_session_session_paste_transport_recovery');;
 
 // ---------------------------------------------------------------------------
 // 4. Direct HTTP Transfer Eligibility Policy
@@ -197,11 +182,7 @@ export interface DirectHttpTransferEligibilityOutput {
   readonly formattedHostPort: string;
 }
 
-export const SESSION_HTTP_TRANSFER_ELIGIBILITY_CHIPS: WasmSessionChip<readonly DirectHttpTransferEligibilityRow[], DirectHttpTransferEligibilityHotInput, DirectHttpTransferEligibilityOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly DirectHttpTransferEligibilityRow[]; input: DirectHttpTransferEligibilityHotInput }, DirectHttpTransferEligibilityOutput>('android_session_session_http_transfer_eligibility', { table, input });
-  },
-};
+export const SESSION_HTTP_TRANSFER_ELIGIBILITY_CHIPS = networkWasmChip<readonly DirectHttpTransferEligibilityRow[], DirectHttpTransferEligibilityHotInput, DirectHttpTransferEligibilityOutput>('android_session_session_http_transfer_eligibility');;
 
 // ---------------------------------------------------------------------------
 // 5. Direct HTTP Transfer Response Policy
@@ -242,8 +223,4 @@ export interface DirectHttpTransferResponseHotInput {
 }
 
 
-export const SESSION_HTTP_TRANSFER_RESPONSE_CHIPS: WasmSessionChip<readonly DirectHttpTransferResponseRow[], DirectHttpTransferResponseHotInput, DirectHttpTransferResponseAction> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly DirectHttpTransferResponseRow[]; input: DirectHttpTransferResponseHotInput }, DirectHttpTransferResponseAction>('android_session_session_http_transfer_response', { table, input });
-  },
-};
+export const SESSION_HTTP_TRANSFER_RESPONSE_CHIPS = networkWasmChip<readonly DirectHttpTransferResponseRow[], DirectHttpTransferResponseHotInput, DirectHttpTransferResponseAction>('android_session_session_http_transfer_response');;
