@@ -3,7 +3,6 @@ import {
   applyVideoRenderPipelineEvent,
   createInitialVideoRenderPipelineMemory,
   deriveVideoRenderPipelineState,
-  VIDEO_RENDER_PIPELINE_TRANSITION_TABLE,
 } from './video-render-pipeline-fsm';
 
 describe('video render transitions', () => {
@@ -29,22 +28,6 @@ describe('video render transitions', () => {
       .toBe('RENDERING_FROZEN_PLACEHOLDER');
   });
 
-  it('keeps Rust WASM truth authoritative over the compatibility manifest', () => {
-    const row = VIDEO_RENDER_PIPELINE_TRANSITION_TABLE.find(
-      entry => Array.isArray(entry.on) && entry.on.includes('DETACH_STREAM'),
-    );
-    const original = row ? [...row.on] : [];
-    try {
-      if (row) {
-        Object.assign(row, { on: [...original, 'UNKNOWN_EVENT'] });
-      }
-      expect(applyVideoRenderPipelineEvent(active, { type: 'DETACH_STREAM' }, 2).memory.state).toBe('IDLE');
-    } finally {
-      if (row) {
-        Object.assign(row, { on: original });
-      }
-    }
-  });
 
   it('derives render state through the Rust WASM chip in priority order', () => {
     expect(deriveVideoRenderPipelineState({

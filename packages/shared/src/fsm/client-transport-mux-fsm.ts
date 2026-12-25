@@ -2,8 +2,7 @@
  * Pure zero-IO client physical transport + mux channel lifecycle operator.
  * Enforces strict generation isolation and atomic mux channel open/close.
  * Runtime truth is owned by the pure Rust circuit module
- * `zterm_network::client_transport_mux` through zero-import `network_wasm`;
- * exported tables below are compatibility/audit data only.
+ * `zterm_network::client_transport_mux` through zero-import `network_wasm`.
  */
 
 import type { FsmEnabledOp } from './index';
@@ -59,30 +58,6 @@ export type ClientTransportMuxTransitionResult =
   | { ok: true; plan: ClientTransportMuxTransitionPlan }
   | { ok: false; reason: string };
 
-export const CLIENT_TRANSPORT_MUX_TRANSITION_TABLE: readonly {
-  readonly from: ClientTransportState | readonly ClientTransportState[] | '*';
-  readonly on: ClientTransportMuxEvent['type'] | readonly ClientTransportMuxEvent['type'][];
-}[] = Object.freeze([
-  {
-    from: '*',
-    on: [
-      'TRANSPORT_OPENED',
-      'BACKPRESSURE_HIGH',
-      'BACKPRESSURE_CLEARED',
-      'TRANSPORT_CLOSED',
-      'CHANNEL_OPEN_ACK',
-      'CHANNEL_OPEN_FAILED',
-    ],
-  },
-  { from: 'DISCONNECTED', on: 'CONNECT' },
-  { from: 'CONNECTING', on: ['TRANSPORT_OPENED', 'TRANSPORT_CLOSED'] },
-  {
-    from: ['OPEN', 'BACKPRESSURED'],
-    on: ['BACKPRESSURE_HIGH', 'BACKPRESSURE_CLEARED', 'TRANSPORT_CLOSED', 'CHANNEL_OPEN_START'],
-  },
-  { from: 'CLOSING', on: 'TRANSPORT_CLOSED' },
-  { from: '*', on: ['CHANNEL_OPEN_ACK', 'CHANNEL_OPEN_FAILED', 'CHANNEL_CLOSE'] },
-]);
 
 export function createInitialClientTransportMuxMemory(nowMs = Date.now()): ClientTransportMuxMemory {
   return {
