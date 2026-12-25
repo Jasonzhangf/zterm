@@ -6,16 +6,21 @@
 
 use pipeline_runtime::ontology::CompositeChip;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::slice;
 use zterm_network::policy_table;
 use zterm_network::client_abr::{
-    decide_profile_apply_action, eval_client_codec_negotiation, evaluate_client_link_telemetry, resolve_preferred_codec_order,
-    resolve_resolution_dimensions, resolve_stream_resolution, update_baseline_rtt_ms, ClientCodecNegotiationInput,
-    ClientCodecNegotiationRow, ClientLinkTelemetryInput, ClientLinkTelemetryState, Dimensions,
-    ProfileShape, ResolutionMode,
-    ResolutionPreset,
+    apply_bitrate_to_resolution, classify_loss_attribution_full, decide_profile_apply_action,
+    eval_auto_route_switch, eval_client_codec_negotiation, evaluate_client_link_telemetry,
+    is_baseline_relative_rtt_healthy, is_baseline_relative_rtt_spike,
+    resolve_adaptive_abr_ceiling_policy, resolve_preferred_codec_order,
+    resolve_resolution_dimensions, resolve_slow_start_bitrate_bps, resolve_stream_resolution,
+    step_remote_window_abr, update_baseline_rtt_ms, AbrAutoRouteSwitchInput,
+    AbrLossAttribution, AbrPathKind, AbrPreference, AutoRouteSwitchTarget,
+    ClientCodecNegotiationInput, ClientCodecNegotiationRow, ClientLinkTelemetryInput,
+    ClientLinkTelemetryState, Dimensions, ProfileShape, RemoteWindowAbrState,
+    RemoteWindowAbrStepInput, ResolutionMode, ResolutionPreset,
 };
 use zterm_network::client_route::{
     client_candidate_selection_chips, DEFAULT_CLIENT_CANDIDATE_SELECTION_COLD,
@@ -66,9 +71,11 @@ use zterm_network::socket_backends::{
 };
 use zterm_network::network_diagnostics::{
     network_diagnostics_dns_target_classify_chips, network_diagnostics_layer_status_rollup_chips,
-    network_diagnostics_measured_route_rank_chips,
+    network_diagnostics_measured_route_rank_chips, network_diagnostics_nat_hole_punch_chips,
+    network_diagnostics_packet_size_matrix_verdict_chips,
     network_diagnostics_report_upload_route_chips, network_diagnostics_topology_summary_chips,
-    DnsTargetRequest, LayerRollupRequest, MeasuredRouteRankRequest, ReportUploadRequest, TopologySummaryRequest,
+    DnsTargetRequest, LayerRollupRequest, MeasuredRouteRankRequest, NatHolePunchDiagnosisRequest,
+    PacketSizeMatrixVerdictRequest, ReportUploadRequest, TopologySummaryRequest,
     DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY,
 };
 use zterm_network::traversal_socket::{
@@ -92,8 +99,10 @@ use zterm_network::traversal_config::{
 };
 use zterm_network::route_auth::{
     route_auth_classify_direct_route_chips, route_auth_classify_host_chips,
-    route_auth_extract_host_chips, route_auth_is_auth_failure_chips, RouteAuthClassifyDirectRouteRequest,
-    RouteAuthClassifyHostRequest, RouteAuthExtractHostRequest, RouteAuthIsAuthFailureRequest, DEFAULT_ROUTE_AUTH_COLD_POLICY,
+    route_auth_extract_host_chips, route_auth_is_auth_failure_chips,
+    route_auth_normalize_close_code_chips, RouteAuthClassifyDirectRouteRequest,
+    RouteAuthClassifyHostRequest, RouteAuthExtractHostRequest, RouteAuthIsAuthFailureRequest,
+    RouteAuthNormalizeCloseCodeRequest, DEFAULT_ROUTE_AUTH_COLD_POLICY,
 };
 use zterm_network::endpoint_host::{
     endpoint_host_loopback_chips, endpoint_host_parse_chips, endpoint_host_private_lan_chips,
@@ -102,8 +111,9 @@ use zterm_network::endpoint_host::{
     DEFAULT_ENDPOINT_HOST_COLD_POLICY,
 };
 use zterm_network::file_browser::{
-    file_browser_join_path_chips,
-    file_browser_normalize_path_chips, file_browser_parent_path_chips, file_browser_preview_chips, FileBrowserJoinPathRequest, FileBrowserNormalizePathRequest,
+    file_browser_extension_chips, file_browser_join_path_chips,
+    file_browser_normalize_path_chips, file_browser_parent_path_chips, file_browser_preview_chips,
+    FileBrowserExtensionRequest, FileBrowserJoinPathRequest, FileBrowserNormalizePathRequest,
     FileBrowserParentPathRequest, FileBrowserPreviewRequest, DEFAULT_FILE_BROWSER_COLD_POLICY,
 };
 use zterm_network::relay_directory::{
@@ -369,8 +379,10 @@ use zterm_network::mac_chips::{
     mac_mac_pane_drop_zone_chips,
     mac_mac_pane_drop_preview_style_chips,
     mac_mac_pane_layout_rects_chips,
+    mac_mac_floating_orientation_chips,
+    mac_mac_floating_format_label_chips,
     mac_mac_floating_aspect_resolve_chips,
-    mac_panel_screenshot_transition_chips, mac_app_stream_mode_transition_chips,
+    mac_panel_screenshot_transition_chips, mac_app_stream_mode_enabled_ops_chips, mac_app_stream_mode_transition_chips,
     MacValueRequest, DEFAULT_MAC_COLD_POLICY,
 };
 use zterm_network::hub_policy::{
@@ -423,7 +435,7 @@ use zterm_network::remote_window_policy::{
     StreamCatalogInput, DEFAULT_REMOTE_WINDOW_POLICY_COLD_POLICY,
 };
 use zterm_network::path_prober::{
-    apply_post_switch_rollback_penalty,
+    apply_post_switch_rollback_penalty, compute_historical_success_rate,
     compute_path_quality_score, create_initial_path_health, create_post_switch_guard,
     evaluate_post_switch_health, is_path_due_for_probe, record_active_path_telemetry,
     record_multi_path_probe_result, select_best_healthy_path, should_probe_entry,
@@ -843,6 +855,13 @@ simple_dispatch! {
     "shared_business_terminal_cache_trim" : serde_json::Value => |v| shared_business_terminal_cache_trim_chips().run(&DEFAULT_SHARED_BUSINESS_COLD_POLICY, v)?,
     "shared_business_terminal_local_window" : serde_json::Value => |v| shared_business_terminal_local_window_chips().run(&DEFAULT_SHARED_BUSINESS_COLD_POLICY, v)?,
     "shared_business_terminal_update_kind" : serde_json::Value => |v| shared_business_terminal_update_kind_chips().run(&DEFAULT_SHARED_BUSINESS_COLD_POLICY, v)?,
+    "mac_mac_floating_orientation" : MacValueRequest => |r| mac_mac_floating_orientation_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?,
+    "mac_mac_floating_format_label" : MacValueRequest => |r| mac_mac_floating_format_label_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?,
+    "mac_app_stream_mode_enabled_ops" : MacValueRequest => |r| mac_app_stream_mode_enabled_ops_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?,
+    "diagnostics_packet_size_matrix_verdict" : PacketSizeMatrixVerdictRequest => |req| network_diagnostics_packet_size_matrix_verdict_chips().run(&DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY, req)?,
+    "diagnostics_nat_hole_punch_diagnosis" : NatHolePunchDiagnosisRequest => |req| network_diagnostics_nat_hole_punch_chips().run(&DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY, req)?,
+    "route_auth_normalize_close_code" : RouteAuthNormalizeCloseCodeRequest => |req| route_auth_normalize_close_code_chips().run(&DEFAULT_ROUTE_AUTH_COLD_POLICY, req)?,
+    "file_browser_extension" : FileBrowserExtensionRequest => |req| file_browser_extension_chips().run(&DEFAULT_FILE_BROWSER_COLD_POLICY, req)?,
 }
 
 fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
@@ -864,6 +883,155 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
                 "baselineSha256": p.baseline_sha256,
                 "activeSha256": p.active_sha256,
             }))
+        }
+"abr_apply_bitrate_to_resolution" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                base_width: f64,
+                base_height: f64,
+                bitrate_bps: f64,
+                #[serde(default)]
+                preference: Option<AbrPreference>,
+                #[serde(default)]
+                at_final_stage: Option<bool>,
+                #[serde(default)]
+                current_scale: Option<f64>,
+            }
+            let r: Req = parse(req)?;
+            let out = apply_bitrate_to_resolution(
+                r.base_width,
+                r.base_height,
+                r.bitrate_bps,
+                r.preference.unwrap_or(AbrPreference::Balanced),
+                r.at_final_stage,
+                r.current_scale,
+            )?;
+            to_json(&out)
+        }
+
+"abr_resolve_auto_route" => {
+            let input: AbrAutoRouteSwitchInput = parse(req)?;
+            let out = eval_auto_route_switch(input, None, None)?;
+            match out.switch_to {
+                Some(AutoRouteSwitchTarget::RelayOnly) => to_json(&json!({
+                    "switchTo": "relay-only",
+                    "reason": format!(
+                        "当前路由高延迟抖动 ({}ms)，Auto 自动切换至 Relay TURN ({}ms)",
+                        out.current_observed_rtt_ms,
+                        out.relay_probe_rtt_ms.map(|v| v.to_string()).unwrap_or_else(|| "null".to_string())
+                    )
+                })),
+                None => to_json(&json!({ "switchTo": Value::Null, "reason": Value::Null })),
+            }
+        }
+
+"abr_slow_start_bitrate" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                target_bitrate_bps: f64,
+                #[serde(default)]
+                user_locked_bitrate: bool,
+                #[serde(default)]
+                bypass_slow_start: bool,
+            }
+            let r: Req = parse(req)?;
+            to_json(&resolve_slow_start_bitrate_bps(
+                r.target_bitrate_bps,
+                r.user_locked_bitrate,
+                r.bypass_slow_start,
+            ))
+        }
+
+"abr_baseline_rtt_spike" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(default)]
+                rtt_ms: Option<f64>,
+                #[serde(default)]
+                baseline_rtt_ms: Option<f64>,
+            }
+            let r: Req = parse(req)?;
+            to_json(&is_baseline_relative_rtt_spike(r.rtt_ms, r.baseline_rtt_ms))
+        }
+
+"abr_baseline_rtt_healthy" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(default)]
+                rtt_ms: Option<f64>,
+                #[serde(default)]
+                baseline_rtt_ms: Option<f64>,
+            }
+            let r: Req = parse(req)?;
+            to_json(&is_baseline_relative_rtt_healthy(r.rtt_ms, r.baseline_rtt_ms))
+        }
+
+"abr_classify_loss_attribution" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                current_bitrate_bps: f64,
+                #[serde(default)]
+                estimated_ceiling_bps: Option<f64>,
+                ewma_loss_pct: f64,
+                clamped_loss: f64,
+                #[serde(default)]
+                rtt_ms: Option<f64>,
+                #[serde(default)]
+                baseline_rtt_ms: Option<f64>,
+                rtt_congested: bool,
+                congested: bool,
+                #[serde(default)]
+                playback_stalled: bool,
+            }
+            let r: Req = parse(req)?;
+            let (attribution, diagnosis): (AbrLossAttribution, String) =
+                classify_loss_attribution_full(
+                    r.current_bitrate_bps,
+                    r.estimated_ceiling_bps,
+                    r.ewma_loss_pct,
+                    r.clamped_loss,
+                    r.rtt_ms,
+                    r.baseline_rtt_ms,
+                    r.rtt_congested,
+                    r.congested,
+                    r.playback_stalled,
+                )?;
+            to_json(&json!({ "attribution": attribution, "diagnosis": diagnosis }))
+        }
+
+"abr_step" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                prev: RemoteWindowAbrState,
+                input: RemoteWindowAbrStepInput,
+            }
+            let r: Req = parse(req)?;
+            let out = step_remote_window_abr(&r.prev, &r.input)?;
+            to_json(&out)
+        }
+
+"abr_adaptive_ceiling" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                path_kind: AbrPathKind,
+                high_res_4k: bool,
+                game_mode: bool,
+            }
+            let r: Req = parse(req)?;
+            let out = resolve_adaptive_abr_ceiling_policy(r.path_kind, r.high_res_4k, r.game_mode)?;
+            to_json(&out)
+        }
+
+"prober_historical_success_rate" => {
+            let health: MachinePathHealth = parse(req)?;
+            to_json(&compute_historical_success_rate(&health))
         }
 "route_derive_ice_transport" => {
             let mem: NetworkRouteMemory = parse(req)?;
