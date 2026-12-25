@@ -144437,6 +144437,11 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "841e1ca1b0c6e0cf",
+      "location": "rust/crates/zterm-network/src/android_terminal_chips.rs:97"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "841f934c9f40f21d",
       "location": "rust/crates/zterm-network/src/connection_config_share.rs:334"
     },
@@ -149209,6 +149214,11 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "886d46aee39f9a5c",
       "location": "rust/crates/zterm-network/src/app_page_navigation.rs:383"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "886e93af9a032ef7",
+      "location": "packages/cli/src/commands/hub.ts:146"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
