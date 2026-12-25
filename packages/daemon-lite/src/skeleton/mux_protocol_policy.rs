@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure mux protocol route and adaptive-width policy chips for daemon-lite.
 //!
 //! Zero handwritten `if` / `match`: outer-frame/route classification and
 //! adaptive-width/channel-open table decisions evaluate through the shared
 //! `pipeline_runtime::operators` base operator library (`logic`, `lut`).
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::ontology::CompositeChip;
 use pipeline_runtime::operators::{logic, lut, mux};
 
@@ -306,10 +308,12 @@ fn chip_resolve_inner_route(
         .ok_or_else(|| "unknown mux outer frame kind".to_string())
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-pub fn route_mux_frame_pipeline<'a>(
-) -> impl CompositeChip<MuxProtocolPolicyTable, MuxRouteInput<'a>, MuxResolvedRoute> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    pub route_mux_frame_pipeline<'a>,
+    CompositeChip<MuxProtocolPolicyTable, MuxRouteInput<'a>, MuxResolvedRoute>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.protocol.route_frame",
         "raw_frame",
@@ -331,7 +335,7 @@ pub fn route_mux_frame_pipeline<'a>(
             ),
         ],
     )
-}
+);
 
 pub(crate) fn route_frame_inspection() -> pipeline_runtime::ontology::Inspection {
     route_mux_frame_pipeline().inspect()
@@ -394,10 +398,12 @@ fn chip_decide_adaptive_width(
     })
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-pub fn adaptive_width_pipeline<'a>(
-) -> impl CompositeChip<MuxProtocolPolicyTable, AdaptiveWidthInput<'a>, AdaptiveWidthPlan> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    pub adaptive_width_pipeline<'a>,
+    CompositeChip<MuxProtocolPolicyTable, AdaptiveWidthInput<'a>, AdaptiveWidthPlan>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.protocol.adaptive_width_plan",
         "width_facts",
@@ -419,7 +425,7 @@ pub fn adaptive_width_pipeline<'a>(
             ),
         ],
     )
-}
+);
 
 pub(crate) fn adaptive_width_inspection() -> pipeline_runtime::ontology::Inspection {
     adaptive_width_pipeline().inspect()

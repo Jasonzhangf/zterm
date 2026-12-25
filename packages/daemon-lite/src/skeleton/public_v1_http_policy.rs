@@ -1,3 +1,5 @@
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::operators::file_hub::FILE_HUB_ITEM_TOPIC;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -176,10 +178,12 @@ fn chip_decide_peer_delivery_plan(
     })
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-pub fn peer_deliver_pipeline<'a>(
-) -> impl CompositeChip<PublicV1HttpPolicyTable, PeerDeliverInput<'a>, PeerDeliverPlan> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    pub peer_deliver_pipeline<'a>,
+    CompositeChip<PublicV1HttpPolicyTable, PeerDeliverInput<'a>, PeerDeliverPlan>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.public_v1.peer_deliver",
         "peer_deliver_facts",
@@ -201,7 +205,7 @@ pub fn peer_deliver_pipeline<'a>(
             ),
         ],
     )
-}
+);
 
 pub fn peer_deliver_inspection() -> pipeline_runtime::ontology::Inspection {
     peer_deliver_pipeline().inspect()
