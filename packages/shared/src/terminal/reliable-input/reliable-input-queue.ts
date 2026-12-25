@@ -401,8 +401,8 @@ const closeRemaining = (except?: ReliableInputItem) => {
     closed = true;
     clearTimer();
     const remaining = [...activeItems];
-    __policyT1: for (const item of remaining) {
-      if ((item === except)) continue __policyT1;
+    flowLabel1: for (const item of remaining) {
+      if ((item === except)) continue flowLabel1;
             if ((item.state === 'sent')) settle(
           item,
           'uncertain',
@@ -470,53 +470,49 @@ const applyPolicy = (
         safeRetryDelayMs,
       },
     );
-    __policySw2: {
-const __policyDisc2 = (applicationPlan.settlementMode);
-let __policyActive2 = false;
-__policyActive2 = __policyActive2 || __policyDisc2 === ('settle-accepted');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-settle(item, 'accepted');
-return {
-          retryDelayMs: null,
-          continuePump: applicationPlan.continuePump,
-          immediatePumpOnRetry: false,
-        };
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('requeue-retry');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-        const delayMs = applyRetry(
-          event,
-          item,
-          action.action === 'retry' ? action.delayMs : safeRetryDelayMs,
-        );
-        return {
-          retryDelayMs: delayMs,
-          continuePump: applicationPlan.continuePump,
-          immediatePumpOnRetry: applicationPlan.immediatePumpOnRetry,
-        };
-      }
-__policyActive2 = __policyActive2 || __policyDisc2 === ('settle-drop');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-if ((action.action === 'drop')) settle(item, action.outcome, action.error);
-return {
-          retryDelayMs: null,
-          continuePump: applicationPlan.continuePump,
-          immediatePumpOnRetry: false,
-        };
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('stop-queue');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-}
-__policyActive2 = __policyActive2 || true;
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-if ((action.action === 'stop')) stop(item, action.outcome, action.error);
-return {
-          retryDelayMs: null,
-          continuePump: applicationPlan.continuePump,
-          immediatePumpOnRetry: false,
-        };
-}
-}
+        switchBlock2: switch ((applicationPlan.settlementMode)) {
+      case ('settle-accepted'):
+        {
+          settle(item, 'accepted');
+          return {
+                    retryDelayMs: null,
+                    continuePump: applicationPlan.continuePump,
+                    immediatePumpOnRetry: false,
+                  };
+        }
+      case ('requeue-retry'):
+        {
+          const delayMs = applyRetry(
+                    event,
+                    item,
+                    action.action === 'retry' ? action.delayMs : safeRetryDelayMs,
+                  );
+                  return {
+                    retryDelayMs: delayMs,
+                    continuePump: applicationPlan.continuePump,
+                    immediatePumpOnRetry: applicationPlan.immediatePumpOnRetry,
+                  };
+        }
+      case ('settle-drop'):
+        {
+          if ((action.action === 'drop')) settle(item, action.outcome, action.error);
+          return {
+                    retryDelayMs: null,
+                    continuePump: applicationPlan.continuePump,
+                    immediatePumpOnRetry: false,
+                  };
+        }
+      case ('stop-queue'):
+      default:
+        {
+          if ((action.action === 'stop')) stop(item, action.outcome, action.error);
+          return {
+                    retryDelayMs: null,
+                    continuePump: applicationPlan.continuePump,
+                    immediatePumpOnRetry: false,
+                  };
+        }
+    }
 return { retryDelayMs: null, continuePump: applicationPlan.continuePump, immediatePumpOnRetry: false };
   };
 const handleSendFailure = (item: ReliableInputItem, error: unknown) => {
@@ -578,9 +574,9 @@ return;
 }
 if ((gate.entryAction !== 'check-generation-then-gate')) return undefined;
 const sentItems = activeItems.filter((item) => item.state === 'sent');
-__policyT2: for (const item of sentItems) {
+flowLabel2: for (const item of sentItems) {
       if ((item.channel === transport.channel
-        && item.generation === transport.generation)) continue __policyT2;
+        && item.generation === transport.generation)) continue flowLabel2;
       const event: ReliableInputPolicyEvent = {
         kind: 'generation-change',
         item: toSnapshot(item),
@@ -615,8 +611,8 @@ emit({
 scheduleNext(retryIntervalMs);
 return;
 }
-__policyT3: for (const sentItem of activeItems) {
-      if ((sentItem.state !== 'sent' || sentItem.sentAt === null)) continue __policyT3;
+flowLabel3: for (const sentItem of activeItems) {
+      if ((sentItem.state !== 'sent' || sentItem.sentAt === null)) continue flowLabel3;
       const ageMs = Math.max(0, now() - sentItem.sentAt!);
       if ((ageMs >= ackTimeoutMs)) {
         const decision = applyPolicy({
@@ -636,9 +632,9 @@ let inFlight = activeItems.reduce(
       0,
     );
 let sentInPump = 0;
-__policyT4: for (const item of activeItems) {
-      if ((inFlight >= options.policy.maxInFlight)) break __policyT4;
-      if ((item.state !== 'queued')) continue __policyT4;
+flowLabel4: for (const item of activeItems) {
+      if ((inFlight >= options.policy.maxInFlight)) break flowLabel4;
+      if ((item.state !== 'queued')) continue flowLabel4;
       if ((!sendItem(item, transport))) return;
       inFlight += 1;
       sentInPump += 1;
@@ -646,7 +642,7 @@ __policyT4: for (const item of activeItems) {
       if ((afterSend.closed
         || !afterSend.available
         || !afterSend.ready
-        || afterSend.backpressured)) break __policyT4;
+        || afterSend.backpressured)) break flowLabel4;
     }
 if ((closed)) return undefined;
 if ((activeItems.length === 0)) {
@@ -675,8 +671,8 @@ return undefined;
 const enqueueChunks = (chunks: readonly string[]): ReliableInputEnqueueResult => {
 if ((closed)) return { enqueued: 0, depth: settledItems.length };
 let enqueued = 0;
-__policyT5: for (const data of chunks) {
-      if ((typeof data !== 'string' || data.length === 0)) continue __policyT5;
+flowLabel5: for (const data of chunks) {
+      if ((typeof data !== 'string' || data.length === 0)) continue flowLabel5;
       sequence += 1;
       activeItems.push({
         seq: `${connectionId}:input:${sequence}`,

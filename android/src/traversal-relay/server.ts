@@ -299,8 +299,8 @@ function buildAuthPayload(
 function broadcastDevices(userId: string) {
   const devices = store.listDevices(userId);
   const directory = store.getAccountDirectory(userId);
-  __policyT1: for (const connection of deviceStreams.values()) {
-    if ((connection.userId !== userId)) continue __policyT1;
+  flowLabel1: for (const connection of deviceStreams.values()) {
+    if ((connection.userId !== userId)) continue flowLabel1;
     sendDeviceEnvelope(connection.socket, {
       type: 'devices-snapshot',
       payload: { devices },
@@ -427,13 +427,13 @@ try {
       'X-Zterm-Target-Kbps': String(targetKbps),
     });
     const startNs = process.hrtime.bigint();
-    __policyT2: for (let seq = 0; seq < totalFrames; seq += 1) {
-      if ((aborted || response.destroyed)) { break __policyT2; }
+    flowLabel2: for (let seq = 0; seq < totalFrames; seq += 1) {
+      if ((aborted || response.destroyed)) { break flowLabel2; }
       const nowNs = process.hrtime.bigint();
       const targetNs = startNs + BigInt(Math.round(seq * intervalMs * 1_000_000));
       const waitMs = Number(targetNs - nowNs) / 1_000_000;
       if ((waitMs >= 1)) await new Promise((r) => setTimeout(r, Math.floor(waitMs)));
-      if ((aborted || response.destroyed)) { break __policyT2; }
+      if ((aborted || response.destroyed)) { break flowLabel2; }
       const sentUs = process.hrtime.bigint() / 1000n;
       const frame = buildZprbFrame(probeHash, seq, sentUs, packetBytes);
       response.write(frame);
@@ -860,8 +860,8 @@ return;
 return (async () => {
 const requestId = randomUUID();
 let delivered = 0;
-__policyT3: for (const connection of deviceStreams.values()) {
-        if ((connection.userId !== user.id || connection.deviceId !== deviceId)) { continue __policyT3; }
+flowLabel3: for (const connection of deviceStreams.values()) {
+        if ((connection.userId !== user.id || connection.deviceId !== deviceId)) { continue flowLabel3; }
         sendDeviceEnvelope(connection.socket, {
           type: 'client-debug-request',
           payload: {
@@ -899,12 +899,12 @@ async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: S
 
   let matchedRow: RelayHttpRouteRow | null = null;
   let matchedPathTail = '';
-  if ((method !== 'OPTIONS')) __policyT4: for (const row of RELAY_HTTP_ROUTE_TABLE) {
+  if ((method !== 'OPTIONS')) flowLabel4: for (const row of RELAY_HTTP_ROUTE_TABLE) {
       const pathTail = matchRelayRouteRow(row, method, pathname);
       if ((pathTail !== null)) {
         matchedRow = row;
         matchedPathTail = pathTail!;
-        break __policyT4;
+        break flowLabel4;
       }
     }
 
@@ -914,93 +914,91 @@ async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: S
     hasBodySchema: Boolean(matchedRow?.bodySchema),
   });
 
-  __policySw1: {
-const __policyDisc1 = (gateAction);
-let __policyActive1 = false;
-__policyActive1 = __policyActive1 || __policyDisc1 === ('respond-options-204');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-      response.statusCode = 204;
-      response.end();
-      return;
-    }
-__policyActive1 = __policyActive1 || __policyDisc1 === ('respond-not-found-404');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-      serveJson(response, { ok: false, message: 'not found' }, 404);
-      return;
-    }
-__policyActive1 = __policyActive1 || __policyDisc1 === ('dispatch-public');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-      await matchedRow!.handle({
-        request,
-        response,
-        url,
-        pathname,
-        pathTail: matchedPathTail,
-        user: null as unknown as TraversalRelayPublicUser,
-        body: {},
-      });
-      return;
-    }
-__policyActive1 = __policyActive1 || __policyDisc1 === ('authenticate-token-or-query');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-      const accessToken = extractAccessToken(request, url);
-      const user = accessToken ? store.authenticate(accessToken) : null;
-      if ((!user)) {
-        serveJson(response, { ok: false, message: 'unauthorized' }, 401);
-        return;
+    switchBlock1: switch ((gateAction)) {
+    case ('respond-options-204'):
+      {
+        response.statusCode = 204;
+              response.end();
+              return;
       }
-      const liveUser = user!;
-      await matchedRow!.handle({
-        request,
-        response,
-        url,
-        pathname,
-        pathTail: matchedPathTail,
-        user: liveUser,
-        body: {},
-      });
-      return;
-    }
-__policyActive1 = __policyActive1 || __policyDisc1 === ('authenticate-bearer-and-validate-body');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-      try {
-        const user = authenticateBearerRequest(request);
-        const schema = matchedRow!.bodySchema!;
-        const body = await readBoundedJsonObject(request, schema.errorCode);
-        rejectUnknownBodyKeys(body, [...schema.allowedKeys], schema.errorCode);
+    case ('respond-not-found-404'):
+      {
+        serveJson(response, { ok: false, message: 'not found' }, 404);
+              return;
+      }
+    case ('dispatch-public'):
+      {
         await matchedRow!.handle({
-          request,
-          response,
-          url,
-          pathname,
-          pathTail: matchedPathTail,
-          user,
-          body,
-        });
-      } catch (error) {
-        handleApiRouteError(response, error);
+                request,
+                response,
+                url,
+                pathname,
+                pathTail: matchedPathTail,
+                user: null as unknown as TraversalRelayPublicUser,
+                body: {},
+              });
+              return;
       }
-      return;
-    }
-__policyActive1 = __policyActive1 || __policyDisc1 === ('authenticate-bearer-only');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-      try {
-        const user = authenticateBearerRequest(request);
-        await matchedRow!.handle({
-          request,
-          response,
-          url,
-          pathname,
-          pathTail: matchedPathTail,
-          user,
-          body: {},
-        });
-      } catch (error) {
-        handleApiRouteError(response, error);
+    case ('authenticate-token-or-query'):
+      {
+        const accessToken = extractAccessToken(request, url);
+              const user = accessToken ? store.authenticate(accessToken) : null;
+              if ((!user)) {
+                serveJson(response, { ok: false, message: 'unauthorized' }, 401);
+                return;
+              }
+              const liveUser = user!;
+              await matchedRow!.handle({
+                request,
+                response,
+                url,
+                pathname,
+                pathTail: matchedPathTail,
+                user: liveUser,
+                body: {},
+              });
+              return;
       }
-      return;
-    }
-}
+    case ('authenticate-bearer-and-validate-body'):
+      {
+        try {
+                const user = authenticateBearerRequest(request);
+                const schema = matchedRow!.bodySchema!;
+                const body = await readBoundedJsonObject(request, schema.errorCode);
+                rejectUnknownBodyKeys(body, [...schema.allowedKeys], schema.errorCode);
+                await matchedRow!.handle({
+                  request,
+                  response,
+                  url,
+                  pathname,
+                  pathTail: matchedPathTail,
+                  user,
+                  body,
+                });
+              } catch (error) {
+                handleApiRouteError(response, error);
+              }
+              return;
+      }
+    case ('authenticate-bearer-only'):
+      {
+        try {
+                const user = authenticateBearerRequest(request);
+                await matchedRow!.handle({
+                  request,
+                  response,
+                  url,
+                  pathname,
+                  pathTail: matchedPathTail,
+                  user,
+                  body: {},
+                });
+              } catch (error) {
+                handleApiRouteError(response, error);
+              }
+              return;
+      }
+  }
 }
 
 async function handleHttpRequest(request: IncomingMessage, response: ServerResponse) {
@@ -1113,8 +1111,8 @@ function bindClientPeerSocket(client: RelayClientConnection, socket: WebSocket, 
 }
 
 function clearIdleClientPeersForHost(userId: string, hostId: string, reason: string) {
-  __policyT5: for (const [leaseKey, client] of [...idleClients.entries()]) {
-    if ((client.userId !== userId || client.hostId !== hostId)) continue __policyT5;
+  flowLabel5: for (const [leaseKey, client] of [...idleClients.entries()]) {
+    if ((client.userId !== userId || client.hostId !== hostId)) continue flowLabel5;
     idleClients.delete(leaseKey);
         if ((client.idleTimer)) {
       clearTimeout(client.idleTimer);

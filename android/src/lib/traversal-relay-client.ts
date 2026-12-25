@@ -694,9 +694,7 @@ export function subscribeGlobalNetworkPolicy(
   listener: (policy: GlobalNetworkPriorityPolicy) => void,
 ): () => void {
   globalNetworkPolicyListeners.add(listener);
-  ((latestGlobalNetworkPolicy) ? (() => {
-    listener(latestGlobalNetworkPolicy);
-  })() : undefined);
+    if ((latestGlobalNetworkPolicy)) listener(latestGlobalNetworkPolicy);
   return () => {
     globalNetworkPolicyListeners.delete(listener);
   };

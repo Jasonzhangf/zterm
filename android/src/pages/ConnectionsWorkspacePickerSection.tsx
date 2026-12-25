@@ -1,5 +1,5 @@
 import { WORKSPACE_PICKER_ITEM_ACTION_RULES } from './ConnectionsWorkspacePickerSection.tables.generated';
-// @policy-table
+// @policy-pep
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useState } from 'react';
 import {
@@ -257,12 +257,10 @@ export function ConnectionsWorkspacePickerSection({
   };
   const triggerLaunchApp = (appName: string) => {
     const trimmed = appName.trim();
-    !trimmed || launchingTargetBusy || !onLaunchWorkspacePickerTarget
-      ? undefined
-      : (() => {
-        persistAppLaunchShortcuts(recordRemoteAppLaunchUse(appLaunchShortcuts, trimmed));
-        onLaunchWorkspacePickerTarget({ kind: 'app', appName: trimmed });
-      })();
+        if (!(!trimmed || launchingTargetBusy || !onLaunchWorkspacePickerTarget)) {
+    persistAppLaunchShortcuts(recordRemoteAppLaunchUse(appLaunchShortcuts, trimmed));
+    onLaunchWorkspacePickerTarget({ kind: 'app', appName: trimmed });
+    }
   };
   const { top: topAppLaunchShortcuts, rest: restAppLaunchShortcuts } = projectTopRemoteAppLaunchShortcuts(
     appLaunchShortcuts,
@@ -743,12 +741,10 @@ export function ConnectionsWorkspacePickerSection({
                             placeholder="输入应用名称（如 Safari、Antigravity）"
                             onChange={(event) => setLaunchAppName(event.currentTarget.value)}
                             onKeyDown={(event) => {
-                              event.key === 'Enter' && launchAppName.trim() && !launchingTargetBusy
-                                ? (() => {
-                                  triggerLaunchApp(launchAppName);
-                                  setLaunchAppName('');
-                                })()
-                                : undefined;
+                                                            if (event.key === 'Enter' && launchAppName.trim() && !launchingTargetBusy) {
+                              triggerLaunchApp(launchAppName);
+                              setLaunchAppName('');
+                              }
                             }}
                             style={{
                               flex: '1 1 160px',
@@ -785,12 +781,10 @@ export function ConnectionsWorkspacePickerSection({
                             disabled={launchingTargetBusy || !launchAppName.trim()}
                             onClick={() => {
                               const name = launchAppName.trim();
-                              name
-                                ? (() => {
-                                  triggerLaunchApp(name);
-                                  setLaunchAppName('');
-                                })()
-                                : undefined;
+                                                            if (name) {
+                              triggerLaunchApp(name);
+                              setLaunchAppName('');
+                              }
                             }}
                             style={{ ...homeAction, flexShrink: 0, minHeight: 38 }}
                           >
@@ -802,19 +796,17 @@ export function ConnectionsWorkspacePickerSection({
                             disabled={!launchAppName.trim()}
                             onClick={() => {
                               const name = launchAppName.trim();
-                              name
-                                ? (() => {
-                                  persistAppLaunchShortcuts(
-                                    upsertRemoteAppLaunchShortcut(appLaunchShortcuts, {
-                                      appName: name,
-                                      label: name,
-                                      shortcutKey: launchShortcutKey,
-                                    }),
-                                  );
-                                  setLaunchAppName('');
-                                  setLaunchShortcutKey('');
-                                })()
-                                : undefined;
+                                                            if (name) {
+                              persistAppLaunchShortcuts(
+                                upsertRemoteAppLaunchShortcut(appLaunchShortcuts, {
+                                  appName: name,
+                                  label: name,
+                                  shortcutKey: launchShortcutKey,
+                                }),
+                              );
+                              setLaunchAppName('');
+                              setLaunchShortcutKey('');
+                              }
                             }}
                             style={{ ...homeAction, flexShrink: 0, minHeight: 38 }}
                           >

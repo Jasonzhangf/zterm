@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import {
   RemoteWindowFrozenFrameBuffer,
@@ -47,15 +47,14 @@ function parsePreviewContentRect(canvas: HTMLCanvasElement): FrozenFrameSourceRe
   const raw = canvas.dataset?.paneContentRect;
   const parts = raw ? raw.split(',').map((item) => Number(item)) : [];
   const valid = parts.length === 4 && parts.every((n) => Number.isFinite(n)) && parts[2]! > 0 && parts[3]! > 0;
-  return !valid
-    ? null
-    : (() => {
-        const sx = Math.max(0, Math.min(canvas.width, parts[0]!));
-        const sy = Math.max(0, Math.min(canvas.height, parts[1]!));
-        const sw = Math.max(1, Math.min(canvas.width - sx, parts[2]!));
-        const sh = Math.max(1, Math.min(canvas.height - sy, parts[3]!));
-        return { sx, sy, sw, sh };
-      })();
+    if (!valid) return null;
+  {
+    const sx = Math.max(0, Math.min(canvas.width, parts[0]!));
+    const sy = Math.max(0, Math.min(canvas.height, parts[1]!));
+    const sw = Math.max(1, Math.min(canvas.width - sx, parts[2]!));
+    const sh = Math.max(1, Math.min(canvas.height - sy, parts[3]!));
+    return { sx, sy, sw, sh };
+  }
 }
 
 export function useRemoteWindowFrozenFrame({
@@ -169,48 +168,44 @@ export function useRemoteWindowFrozenFrame({
             ? parsePreviewContentRect(previewCanvas)
             : null;
           const activeCrop = captureFromVideo ? videoCrop : previewCrop;
-          return (!mediaSource)
-            ? false
-            : (() => {
-                const sourceWidth = captureFromVideo
-                  ? videoSize!.width
-                  : captureFromLiveCanvas
-                    ? liveCanvas!.width
-                    : (previewCanvas?.width ?? 0);
-                const sourceHeight = captureFromVideo
-                  ? videoSize!.height
-                  : captureFromLiveCanvas
-                    ? liveCanvas!.height
-                    : (previewCanvas?.height ?? 0);
-                const destWidth = activeCrop && activeCrop.sw > 0
-                  ? Math.max(1, Math.round(activeCrop.sw))
-                  : sourceWidth;
-                const destHeight = activeCrop && activeCrop.sh > 0
-                  ? Math.max(1, Math.round(activeCrop.sh))
-                  : sourceHeight;
-                const existingIsCrisp = Boolean(existingSize && Math.max(existingSize.width, existingSize.height) >= 480);
-                const incomingIsTiny = Math.max(destWidth, destHeight) < 360;
-                const downgradeBlocked = existingIsCrisp && incomingIsTiny;
-                return (downgradeBlocked)
-                  ? false
-                  : (() => {
-                      const ok = buffer.captureFromCanvas(
-                        targetKey,
-                        mediaSource,
-                        destWidth,
-                        destHeight,
-                        Date.now(),
-                        activeCrop,
-                      );
-                      ((ok)
-                        ? (() => {
-                            setCapturedKey((prev) => (prev === targetKey ? prev : targetKey));
-                            setPaintFailedKey((prev) => (prev === targetKey ? null : prev));
-                          })()
-                        : undefined);
-                      return ok;
-                    })();
-              })();
+                    if ((!mediaSource)) return false;
+          {
+            const sourceWidth = captureFromVideo
+              ? videoSize!.width
+              : captureFromLiveCanvas
+                ? liveCanvas!.width
+                : (previewCanvas?.width ?? 0);
+            const sourceHeight = captureFromVideo
+              ? videoSize!.height
+              : captureFromLiveCanvas
+                ? liveCanvas!.height
+                : (previewCanvas?.height ?? 0);
+            const destWidth = activeCrop && activeCrop.sw > 0
+              ? Math.max(1, Math.round(activeCrop.sw))
+              : sourceWidth;
+            const destHeight = activeCrop && activeCrop.sh > 0
+              ? Math.max(1, Math.round(activeCrop.sh))
+              : sourceHeight;
+            const existingIsCrisp = Boolean(existingSize && Math.max(existingSize.width, existingSize.height) >= 480);
+            const incomingIsTiny = Math.max(destWidth, destHeight) < 360;
+            const downgradeBlocked = existingIsCrisp && incomingIsTiny;
+                        if ((downgradeBlocked)) return false;
+            {
+              const ok = buffer.captureFromCanvas(
+                targetKey,
+                mediaSource,
+                destWidth,
+                destHeight,
+                Date.now(),
+                activeCrop,
+              );
+                            if ((ok)) {
+              setCapturedKey((prev) => (prev === targetKey ? prev : targetKey));
+              setPaintFailedKey((prev) => (prev === targetKey ? null : prev));
+              }
+              return ok;
+            }
+          }
         })(), [buffer, targetKey, videoRef]);
 
   useLayoutEffect(() => (!targetKey || decoded || !hasStoredFrame || !canvasRef.current)
@@ -224,38 +219,35 @@ export function useRemoteWindowFrozenFrame({
       ? undefined
       : (() => {
           captureNow();
-          return (!streaming)
-            ? undefined
-            : (() => {
-                const timer = window.setInterval(captureNow, 2000);
-                return () => window.clearInterval(timer);
-              })();
+                    if ((!streaming)) return undefined;
+          {
+            const timer = window.setInterval(captureNow, 2000);
+            return () => window.clearInterval(timer);
+          }
         })(), [captureNow, decoded, frameHeight, frameWidth, streaming, targetKey]);
 
   useEffect(() => {
     const enteringBackground = prevForegroundRef.current && appForegroundActive === false;
     prevForegroundRef.current = appForegroundActive;
-    ((enteringBackground) ? (() => { captureNow(); })() : undefined);
+    if ((enteringBackground)) { captureNow(); }
   }, [appForegroundActive, captureNow]);
 
   useEffect(() => {
     const leavingStreaming = prevStreamingRef.current && !streaming;
     prevStreamingRef.current = streaming;
-    ((leavingStreaming) ? (() => { captureNow(); })() : undefined);
+    if ((leavingStreaming)) { captureNow(); }
   }, [captureNow, streaming]);
 
   useEffect(() => {
     const onVisibilityChange = () => {
-      ((typeof document !== 'undefined' && document.visibilityState === 'hidden')
-        ? (() => { captureNow(); })()
-        : undefined);
+            if ((typeof document !== 'undefined' && document.visibilityState === 'hidden')) captureNow();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [captureNow]);
 
   useEffect(() => () => {
-    ((clearOnUnmount) ? (() => { buffer.clearAll(); })() : undefined);
+    if ((clearOnUnmount)) { buffer.clearAll(); }
   }, [buffer, clearOnUnmount]);
 
   return { buffer, available, captureNow };

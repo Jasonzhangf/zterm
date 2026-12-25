@@ -210,9 +210,7 @@ export function commitProgrammaticTerminalScroll(
 ) {
   options.ignoredProgrammaticScrollTopRef.current = nextTarget;
   options.suppressProgrammaticScrollRef.current = true;
-  ((Math.abs(host.scrollTop - nextTarget) > 1) ? (() => {
-    host.scrollTop = nextTarget;
-  })() : undefined);
+    if ((Math.abs(host.scrollTop - nextTarget) > 1)) host.scrollTop = nextTarget;
   options.suppressProgrammaticScrollRef.current = false;
   options.lastSettledScrollTopRef.current = nextTarget;
   options.hasSettledFollowFrameRef.current = true;

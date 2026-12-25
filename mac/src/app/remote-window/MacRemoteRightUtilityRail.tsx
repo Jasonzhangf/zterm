@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
@@ -432,7 +432,8 @@ function RailPopovers({
                   </div>
                   {MAC_RAIL_TOPOLOGY_SEGMENTS.map(({ seg, title }) => {
 const segLinks = linkTestReport.topology!.links.filter((l) => l.segment === seg);
-return (segLinks.length === 0) ? (() => { return null; })() : (() => (
+if ((segLinks.length === 0)) return null;
+return (
                       <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: 2, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 4 }}>
                         <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>{title}</div>
                         {segLinks.map((lnk) => (
@@ -447,7 +448,7 @@ return (segLinks.length === 0) ? (() => { return null; })() : (() => (
                           </div>
                         ))}
                       </div>
-                    ))();
+                    );
 })}
                 </div>
               ) : null}
@@ -531,10 +532,10 @@ const routeMenuOpen = railPanelMemory.activePanel === 'ROUTE_MENU';
 const qualityMenuOpen = railPanelMemory.activePanel === 'QUALITY_MENU';
 const linkTestOpen = railPanelMemory.activePanel === 'DIAGNOSTICS';
 const railShellOps = enabledWorkspaceUiShellOperations(railPanelMemory);
-const closeRailPanel = () => (!isFsmOpEnabled(railShellOps, 'closePanel')) ? (() => { return; })() : (() => {
+const closeRailPanel = () => (!isFsmOpEnabled(railShellOps, 'closePanel')) ? undefined : (() => {
 setRailPanelMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
 })();
-const toggleRailPanel = (panel: 'ROUTE_MENU' | 'QUALITY_MENU' | 'DIAGNOSTICS') => (!isFsmOpEnabled(railShellOps, 'togglePanel')) ? (() => { return; })() : (() => {
+const toggleRailPanel = (panel: 'ROUTE_MENU' | 'QUALITY_MENU' | 'DIAGNOSTICS') => (!isFsmOpEnabled(railShellOps, 'togglePanel')) ? undefined : (() => {
 setRailPanelMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'TOGGLE_PANEL', panel }).memory);
 })();
 const [relayoutFeedback, setRelayoutFeedback] = useState(false);
@@ -549,61 +550,57 @@ const dispatchRailAction = (actionId: MacRailActionId, event?: MouseEvent<HTMLBu
       actionId,
       hasAnchorRect: Boolean(event?.currentTarget),
     });
-    ((plan.shouldUpdateAnchor && event?.currentTarget) ? (() => {
-      const rect = event.currentTarget.getBoundingClientRect();
-      onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
-    })() : undefined);
-    ((plan.shouldCloseRailPanel) ? (() => { closeRailPanel(); })() : undefined);
-    ((plan.shouldDismissOuterMenus) ? (() => { onDismissOuterMenus(); })() : undefined);
-    ((plan.togglePanel) ? (() => { toggleRailPanel(plan.togglePanel); })() : undefined);
-    __policyT1: __policySw1: {
+        if ((plan.shouldUpdateAnchor && event?.currentTarget)) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
+    }
+    if ((plan.shouldCloseRailPanel)) { closeRailPanel(); }
+    if ((plan.shouldDismissOuterMenus)) { onDismissOuterMenus(); }
+    if ((plan.togglePanel)) { toggleRailPanel(plan.togglePanel); }
+    flowLabel1: __policySw1: {
 const __policyDisc1 = (plan.actionId);
 let __policyActive1 = false;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('apps');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 onToggleAppsMenu?.();
-break __policyT1;
+break flowLabel1;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('net-stats');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 onToggleNetStats();
-break __policyT1;
+break flowLabel1;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('control-center');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 onToggleControlCenter();
-break __policyT1;
+break flowLabel1;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('file-transfer');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 onOpenFileTransfer();
-break __policyT1;
+break flowLabel1;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('transfer-hub');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-((onOpenTransferHub) ? (() => {
-          onOpenTransferHub();
-        })() : (() => {
-          onOpenFileTransfer();
-        })());
-break __policyT1;
+if ((onOpenTransferHub)) onOpenTransferHub(); else onOpenFileTransfer();
+break flowLabel1;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('keyboard-mode');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 onToggleKeyboardMode?.();
-break __policyT1;
+break flowLabel1;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('mic');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 onToggleMic();
-break __policyT1;
+break flowLabel1;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('relayout');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 onStageRelayout?.();
 setRelayoutFeedback(true);
 window.setTimeout(() => setRelayoutFeedback(false), 1500);
-break __policyT1;
+break flowLabel1;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('quality');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
@@ -612,10 +609,10 @@ __policyActive1 = __policyActive1 || __policyDisc1 === ('route');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('diagnostics');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) break __policyT1;
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) break flowLabel1;
 }
   };
-const handleRunLinkTest = async () => (linkTestRunning) ? (() => { return; })() : (async () => {
+const handleRunLinkTest = async () => (linkTestRunning) ? undefined : (async () => {
 setLinkTestRunning(true);
 setLinkTestUploadResult(null);
 try {
@@ -625,7 +622,7 @@ try {
       setLinkTestRunning(false);
     }
 })();
-const handleUploadLinkTest = async () => (!linkTestReport || linkTestUploading) ? (() => { return; })() : (async () => {
+const handleUploadLinkTest = async () => (!linkTestReport || linkTestUploading) ? undefined : (async () => {
 setLinkTestUploading(true);
 try {
       const result = await sendMacDiagnosticsToServer(linkTestReport);
@@ -634,17 +631,14 @@ try {
       setLinkTestUploading(false);
     }
 })();
-useEffect(() => (railPanelMemory.activePanel === 'NONE') ? (() => { return undefined; })() : (() => {
+useEffect(() => (railPanelMemory.activePanel === 'NONE') ? (undefined) : (() => {
 const onPointerDownOutside = (event: PointerEvent) => {
 const target = event.target as HTMLElement | null;
-return (target?.closest?.('[data-mac-stage-popover-root="true"]')) ? (() => {
-        return;
-      })() : (() => {
+if ((target?.closest?.('[data-mac-stage-popover-root="true"]'))) return;
 closeRailPanel();
-})();
 };
 const onKeyDown = (event: KeyboardEvent) => {
-      ((event.key === 'Escape') ? (() => { closeRailPanel(); })() : undefined);
+      if ((event.key === 'Escape')) { closeRailPanel(); }
     };
 window.addEventListener('pointerdown', onPointerDownOutside, true);
 window.addEventListener('keydown', onKeyDown, true);
@@ -696,152 +690,153 @@ const popovers = (
       onUploadLinkTest={() => void handleUploadLinkTest()}
     />
   );
-return (cornerLayout) ? (() => {
-    const bottomLeftCorner = (
-        <div
-          className="mac-remote-stage-corner mac-remote-stage-corner--bottom-left"
-          data-testid="mac-stream-corner-bottom-left"
-          data-expand-direction="up"
-          role="group"
-          aria-label="链路"
-        >
-          <div className="mac-corner-micro-capsule">
-            <button
-              type="button"
-              className="mac-secondary-button"
-              data-testid="mac-rail-net-stats"
-              onClick={(e) => dispatchRailAction('net-stats', e)}
-              title="实时网络状态与网卡切换"
-              style={activeHighlight(netStatsOpen)}
-            >
-              <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 999, background: statusProjection.rttColor }} />
-              <span>{statusProjection.rttLabel}</span>
-            </button>
-            <button
-              type="button"
-              className="mac-secondary-button"
-              data-testid="mac-rail-route-policy"
-              onClick={(e) => dispatchRailAction('route', e)}
-              title="网络路由策略（自动 / 仅直连 / 仅中继）"
-              style={activeHighlight(routeMenuOpen)}
-            >
-              <span>{statusProjection.routeShortLabel}</span>
-            </button>
-            <button
-              type="button"
-              className="mac-secondary-button"
-              data-testid="mac-rail-link-test"
-              onClick={(e) => dispatchRailAction('diagnostics', e)}
-              title="分层次四层链路诊断"
-              style={activeHighlight(linkTestOpen)}
-            >
-              <span>4 层诊断</span>
-            </button>
-          </div>
-        </div>
-    );
-    const bottomRightCorner = (
-        <div
-          className="mac-remote-stage-corner mac-remote-stage-corner--bottom-right"
-          data-testid="mac-stream-corner-bottom-right"
-          data-expand-direction="up"
-          role="group"
-          aria-label="输入与中转站"
-        >
-          <div className="mac-corner-micro-capsule">
-            {onToggleKeyboardMode ? (
-              <button
-                type="button"
-                className="mac-secondary-button"
-                data-testid="mac-keyboard-mode-toggle"
-                onClick={() => dispatchRailAction('keyboard-mode')}
-                title={statusProjection.keyboardTitle}
-                style={activeHighlight(statusProjection.keyboardActive)}
-              >
-                <span>{statusProjection.keyboardLabel}</span>
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="mac-secondary-button"
-              aria-label="语音虚拟麦克风"
-              aria-pressed={micActive}
-              onClick={() => dispatchRailAction('mic')}
-              title="语音虚拟麦克风"
-              style={activeHighlight(micActive)}
-            >
-              <MinimalIcon name="mic" size={14} />
-              {micActive ? <span>开</span> : null}
-            </button>
-            <button
-              type="button"
-              className="mac-secondary-button"
-              data-testid="mac-rail-transfer-hub"
-              onClick={() => dispatchRailAction('transfer-hub')}
-              title="打开中转站（全局剪贴板 / 图片 / 中转文件）"
-            >
-              <MinimalIcon name="file-transfer" size={14} />
-              <span>中转站</span>
-            </button>
-            {bottomRightExtra}
-          </div>
-        </div>
-    );
-    return (
-      <aside
-        className="mac-remote-right-rail"
-        data-mac-stage-popover-root="true"
-        data-testid="mac-remote-right-utility-rail"
-        onPointerDown={(e) => e.stopPropagation()}
-        onMouseDown={(e) => e.stopPropagation()}
-        onWheelCapture={(e) => e.stopPropagation()}
-        style={{
-          position: 'static',
-          width: 0,
-          height: 0,
-          padding: 0,
-          border: 0,
-          overflow: 'visible',
-          background: 'var(--shell-panelSurface)',
-          color: 'var(--shell-panelText)',
-          userSelect: 'none',
-        }}
+if ((cornerLayout)) {
+  const bottomLeftCorner = (
+      <div
+        className="mac-remote-stage-corner mac-remote-stage-corner--bottom-left"
+        data-testid="mac-stream-corner-bottom-left"
+        data-expand-direction="up"
+        role="group"
+        aria-label="链路"
       >
-        <div
-          className="mac-remote-stage-corner mac-remote-stage-corner--top-left"
-          data-testid="mac-stream-corner-top-left"
-          data-expand-direction="down"
-          role="group"
-          aria-label="源切"
-        >
-          {onToggleAppsMenu && !hideTargetButton ? (
+        <div className="mac-corner-micro-capsule">
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid="mac-rail-net-stats"
+            onClick={(e) => dispatchRailAction('net-stats', e)}
+            title="实时网络状态与网卡切换"
+            style={activeHighlight(netStatsOpen)}
+          >
+            <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 999, background: statusProjection.rttColor }} />
+            <span>{statusProjection.rttLabel}</span>
+          </button>
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid="mac-rail-route-policy"
+            onClick={(e) => dispatchRailAction('route', e)}
+            title="网络路由策略（自动 / 仅直连 / 仅中继）"
+            style={activeHighlight(routeMenuOpen)}
+          >
+            <span>{statusProjection.routeShortLabel}</span>
+          </button>
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid="mac-rail-link-test"
+            onClick={(e) => dispatchRailAction('diagnostics', e)}
+            title="分层次四层链路诊断"
+            style={activeHighlight(linkTestOpen)}
+          >
+            <span>4 层诊断</span>
+          </button>
+        </div>
+      </div>
+  );
+  const bottomRightCorner = (
+      <div
+        className="mac-remote-stage-corner mac-remote-stage-corner--bottom-right"
+        data-testid="mac-stream-corner-bottom-right"
+        data-expand-direction="up"
+        role="group"
+        aria-label="输入与中转站"
+      >
+        <div className="mac-corner-micro-capsule">
+          {onToggleKeyboardMode ? (
             <button
               type="button"
-              className="mac-secondary-button mac-remote-stage-corner-entry"
-              data-testid="mac-rail-apps-mode"
-              aria-label="目标"
-              aria-expanded={appsMenuOpen}
-              onClick={(e) => dispatchRailAction('apps', e)}
-              title="快速切换远端服务器、显示器或应用窗口"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, maxWidth: 240, ...activeHighlight(sourceProjection.active) }}
+              className="mac-secondary-button"
+              data-testid="mac-keyboard-mode-toggle"
+              onClick={() => dispatchRailAction('keyboard-mode')}
+              title={statusProjection.keyboardTitle}
+              style={activeHighlight(statusProjection.keyboardActive)}
             >
-              <MinimalIcon name="display" size={15} />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {sourceProjection.text}
-              </span>
-              <span aria-hidden="true" style={{ fontSize: 11, opacity: 0.75 }}>▾</span>
+              <span>{statusProjection.keyboardLabel}</span>
             </button>
           ) : null}
-          {topLeftExtra}
+          <button
+            type="button"
+            className="mac-secondary-button"
+            aria-label="语音虚拟麦克风"
+            aria-pressed={micActive}
+            onClick={() => dispatchRailAction('mic')}
+            title="语音虚拟麦克风"
+            style={activeHighlight(micActive)}
+          >
+            <MinimalIcon name="mic" size={14} />
+            {micActive ? <span>开</span> : null}
+          </button>
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid="mac-rail-transfer-hub"
+            onClick={() => dispatchRailAction('transfer-hub')}
+            title="打开中转站（全局剪贴板 / 图片 / 中转文件）"
+          >
+            <MinimalIcon name="file-transfer" size={14} />
+            <span>中转站</span>
+          </button>
+          {bottomRightExtra}
         </div>
-
-        {bottomLeftCorner}
-        {bottomRightCorner}
-
-        {popovers}
-      </aside>
-    );
-  })() : (() => (
+      </div>
+  );
+  return (
+    <aside
+      className="mac-remote-right-rail"
+      data-mac-stage-popover-root="true"
+      data-testid="mac-remote-right-utility-rail"
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onWheelCapture={(e) => e.stopPropagation()}
+      style={{
+        position: 'static',
+        width: 0,
+        height: 0,
+        padding: 0,
+        border: 0,
+        overflow: 'visible',
+        background: 'var(--shell-panelSurface)',
+        color: 'var(--shell-panelText)',
+        userSelect: 'none',
+      }}
+    >
+      <div
+        className="mac-remote-stage-corner mac-remote-stage-corner--top-left"
+        data-testid="mac-stream-corner-top-left"
+        data-expand-direction="down"
+        role="group"
+        aria-label="源切"
+      >
+        {onToggleAppsMenu && !hideTargetButton ? (
+          <button
+            type="button"
+            className="mac-secondary-button mac-remote-stage-corner-entry"
+            data-testid="mac-rail-apps-mode"
+            aria-label="目标"
+            aria-expanded={appsMenuOpen}
+            onClick={(e) => dispatchRailAction('apps', e)}
+            title="快速切换远端服务器、显示器或应用窗口"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, maxWidth: 240, ...activeHighlight(sourceProjection.active) }}
+          >
+            <MinimalIcon name="display" size={15} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {sourceProjection.text}
+            </span>
+            <span aria-hidden="true" style={{ fontSize: 11, opacity: 0.75 }}>▾</span>
+          </button>
+        ) : null}
+        {topLeftExtra}
+      </div>
+  
+      {bottomLeftCorner}
+      {bottomRightCorner}
+  
+      {popovers}
+    </aside>
+  );
+}
+return (
     <aside
       className="mac-remote-right-rail"
       data-mac-stage-popover-root="true"
@@ -997,5 +992,5 @@ return (cornerLayout) ? (() => {
 
       {popovers}
     </aside>
-  ))();
+  );
 }

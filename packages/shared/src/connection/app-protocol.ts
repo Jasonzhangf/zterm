@@ -429,14 +429,10 @@ return APP_PROTOCOL_VERSION as 1;
 }
 
 export function validateAppHello(value: unknown): AppHelloPayload {
-  ((!isRecord(value)) ? (() => {
-    throwInvalidFrame('hello must be an object', 'admission');
-  })() : undefined);
+    if ((!isRecord(value))) throwInvalidFrame('hello must be an object', 'admission');
   const requestId = requiredString(value.requestId, 'requestId', 'admission');
   const role = value.role;
-  ((role !== 'local' && role !== 'peer') ? (() => {
-    throwInvalidFrame('role must be local or peer', 'admission', requestId);
-  })() : undefined);
+    if ((role !== 'local' && role !== 'peer')) throwInvalidFrame('role must be local or peer', 'admission', requestId);
   assertAppProtocolVersion(value.protocolVersion);
   return {
     protocolVersion: APP_PROTOCOL_VERSION,
@@ -450,37 +446,27 @@ export function validateAppHello(value: unknown): AppHelloPayload {
 }
 
 export function validateAppTarget(value: unknown, stage: string): AppTarget {
-  ((!isRecord(value)) ? (() => {
-    throwInvalidFrame('target must be an object', stage);
-  })() : undefined);
+    if ((!isRecord(value))) throwInvalidFrame('target must be an object', stage);
   const target: AppTarget = {
     deviceId: requiredString(value.deviceId, 'target.deviceId', stage),
     daemonHostId: requiredString(value.daemonHostId, 'target.daemonHostId', stage),
     wsUrl: requiredString(value.wsUrl, 'target.wsUrl', stage),
     authToken: typeof value.authToken === 'string' ? value.authToken : '',
   };
-  ((value.endpoints !== undefined) ? (() => {
-    ((!Array.isArray(value.endpoints)) ? (() => {
-      throwInvalidFrame('target.endpoints must be an array', stage);
-    })() : undefined);
-    target.endpoints = value.endpoints.map((endpoint, index) => {
-      ((!isRecord(endpoint)) ? (() => {
-        throwInvalidFrame(`target.endpoints[${index}] must be an object`, stage);
-      })() : undefined);
-      const kind = endpoint.kind;
-      ((kind !== undefined && (typeof kind !== 'string' || !APP_TARGET_DIRECT_ENDPOINT_KIND_SET.has(kind))) ? (() => {
-        throwInvalidFrame(`target.endpoints[${index}].kind must be one of lan, ipv6, ipv4, tailscale`, stage);
-      })() : undefined);
-      ((typeof endpoint.authToken !== 'string') ? (() => {
-        throwInvalidFrame(`target.endpoints[${index}].authToken must be a string`, stage);
-      })() : undefined);
-      return {
-        ...(kind === undefined ? {} : { kind: kind as AppTargetDirectEndpointKind }),
-        wsUrl: requiredString(endpoint.wsUrl, `target.endpoints[${index}].wsUrl`, stage),
-        authToken: endpoint.authToken,
-      };
-    });
-  })() : undefined);
+    if ((value.endpoints !== undefined)) {
+    if ((!Array.isArray(value.endpoints))) throwInvalidFrame('target.endpoints must be an array', stage);
+  target.endpoints = value.endpoints.map((endpoint, index) => {
+        if ((!isRecord(endpoint))) throwInvalidFrame(`target.endpoints[${index}] must be an object`, stage);
+    const kind = endpoint.kind;
+        if ((kind !== undefined && (typeof kind !== 'string' || !APP_TARGET_DIRECT_ENDPOINT_KIND_SET.has(kind)))) throwInvalidFrame(`target.endpoints[${index}].kind must be one of lan, ipv6, ipv4, tailscale`, stage);
+        if ((typeof endpoint.authToken !== 'string')) throwInvalidFrame(`target.endpoints[${index}].authToken must be a string`, stage);
+    return {
+      ...(kind === undefined ? {} : { kind: kind as AppTargetDirectEndpointKind }),
+      wsUrl: requiredString(endpoint.wsUrl, `target.endpoints[${index}].wsUrl`, stage),
+      authToken: endpoint.authToken,
+    };
+  });
+  }
   return target;
 }
 
@@ -605,12 +591,8 @@ export const APP_CLIENT_FRAME_VALIDATOR_TABLE: AppClientFrameValidatorTable = Ob
 );
 
 export function validateAppClientFrame(value: unknown): AppClientFrame {
-  ((!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.payload)) ? (() => {
-    throwInvalidFrame('frame must have a type and payload object', 'frame');
-  })() : undefined);
-  ((!Object.prototype.hasOwnProperty.call(APP_CLIENT_FRAME_VALIDATOR_TABLE, value.type)) ? (() => {
-    throwInvalidFrame(`unsupported frame: ${value.type}`, 'frame');
-  })() : undefined);
+    if ((!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.payload))) throwInvalidFrame('frame must have a type and payload object', 'frame');
+    if ((!Object.prototype.hasOwnProperty.call(APP_CLIENT_FRAME_VALIDATOR_TABLE, value.type))) throwInvalidFrame(`unsupported frame: ${value.type}`, 'frame');
   const validate = APP_CLIENT_FRAME_VALIDATOR_TABLE[value.type as AppClientFrame['type']] as (
     payload: Record<string, unknown>,
   ) => AppClientFrame;
@@ -760,18 +742,14 @@ export function validateAppServerFrame(value: unknown): AppServerFrame {
 }
 
 export function validateMessageBody(value: unknown): string {
-((typeof value !== 'string') ? (() => {
-    throwInvalidFrame('body must be a string', 'validate');
-  })() : undefined);
+if ((typeof value !== 'string')) throwInvalidFrame('body must be a string', 'validate');
 const bytes = new TextEncoder().encode(value).length;
 if ((bytes > APP_MAX_MESSAGE_BYTES)) throw new AppProtocolError({ code: 'message_too_large', message: 'message body exceeds 1 MiB', stage: 'validate' });
 return value;
 }
 
 export function validateAppFileMetadata(value: unknown, stage: string): AppFileMetadata {
-((!isRecord(value)) ? (() => {
-    throwInvalidFrame('file metadata must be an object', stage);
-  })() : undefined);
+if ((!isRecord(value))) throwInvalidFrame('file metadata must be an object', stage);
 const transferId = requiredString(value.transferId, 'transferId', stage);
 const fileName = validateSafeFileName(value.fileName, stage);
 const totalBytes = requiredInteger(value.totalBytes, 'totalBytes', stage, 0);
@@ -811,13 +789,9 @@ export function validateOffset(value: unknown, stage: string): number {
 }
 
 export function encodeAppPathSegment(value: string): string {
-  ((value.length === 0) ? (() => {
-    throwInvalidFrame('identity segment is empty', 'storage');
-  })() : undefined);
+    if ((value.length === 0)) throwInvalidFrame('identity segment is empty', 'storage');
   const bytes = new TextEncoder().encode(value);
-  ((bytes.length > APP_MAX_PATH_IDENTITY_BYTES) ? (() => {
-    throwInvalidFrame('identity segment exceeds 191 UTF-8 bytes', 'storage');
-  })() : undefined);
+    if ((bytes.length > APP_MAX_PATH_IDENTITY_BYTES)) throwInvalidFrame('identity segment exceeds 191 UTF-8 bytes', 'storage');
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
   const base64 = (globalThis as unknown as { btoa?: (input: string) => string }).btoa?.(binary)
