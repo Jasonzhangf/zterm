@@ -49,23 +49,21 @@ export function TmuxPickerConfigShareSection({
     [shareableHosts],
   );
   const selectedShareLink = useMemo(() => {
-return (shareableHosts.length === 0) ? (() => {
-      return '';
-    })() : (shareScope === 'single') ? (() => {
-      return selectedShareHost
-        ? buildConnectionConfigShareLink({
-            host: selectedShareHost,
-            exportedAt: selectedShareHost.lastConnected || selectedShareHost.createdAt || shareExportedAt,
-          })
-        : '';
-    })() : (() => {
+if ((shareableHosts.length === 0)) return '';
+if ((shareScope === 'single')) {
+  return selectedShareHost
+    ? buildConnectionConfigShareLink({
+        host: selectedShareHost,
+        exportedAt: selectedShareHost.lastConnected || selectedShareHost.createdAt || shareExportedAt,
+      })
+    : '';
+}
 return buildConnectionConfigShareLink({
       hosts: shareableHosts,
       quickActions,
       shortcutActions,
       exportedAt: shareExportedAt,
     });
-})();
 }, [quickActions, selectedShareHost, shareExportedAt, shareScope, shareableHosts, shortcutActions]);
 
   const shareTitle = shareScope === 'single' && selectedShareHost
@@ -76,29 +74,25 @@ return buildConnectionConfigShareLink({
     : '另一台机器导入后会同步本机全部已保存连接和快捷指令配置。';
 
   useEffect(() => {
-return (!open) ? (() => {
-      return;
-    })() : (() => {
+if ((!open)) return;
 setConnectionImportInput('');
 setConnectionImportStatus('');
 setShareScope('all');
 setSelectedShareHostId(shareableHosts[0]?.id || '');
 setShareQrSvg('');
 setShareCopyStatus('');
-})();
 }, [open, shareableHostIds]);
 
   useEffect(() => {
-return (shareableHosts.length === 0) ? (() => {
-      if ((selectedShareHostId)) {
-        setSelectedShareHostId('');
-      }
-      return;
-    })() : (() => {
+if ((shareableHosts.length === 0)) {
+  if ((selectedShareHostId)) {
+    setSelectedShareHostId('');
+  }
+  return;
+}
 if ((!selectedShareHostId || !shareableHosts.some((host) => host.id === selectedShareHostId))) {
       setSelectedShareHostId(shareableHosts[0]!.id);
     }
-})();
 }, [selectedShareHostId, shareableHostIds, shareableHosts]);
 
   useEffect(() => {
@@ -142,23 +136,22 @@ if ((!onImportConnectionLink)) {
       return;
     } else {
 const result = onImportConnectionLink(input);
-return (!result.ok) ? (() => {
-      setConnectionImportStatus(`导入失败：${result.error}`);
-      return;
-    })() : (() => {
+if ((!result.ok)) {
+  setConnectionImportStatus(`导入失败：${result.error}`);
+  return;
+}
 setConnectionImportInput('');
 setConnectionImportStatus(`已导入：${result.name}`);
-})();
 }
 };
 
   const handleCopyShareLink = async () => {
-return (!selectedShareLink) ? (() => {
-      return;
-    })() : (!navigator.clipboard?.writeText) ? (() => {
-      setShareCopyStatus('系统剪贴板不可用，无法复制分享链接。');
-      return;
-    })() : (async () => {
+if ((!selectedShareLink)) return;
+if ((!navigator.clipboard?.writeText)) {
+  setShareCopyStatus('系统剪贴板不可用，无法复制分享链接。');
+  return;
+}
+return (async () => {
 try {
       await navigator.clipboard.writeText(selectedShareLink);
       setShareCopyStatus('分享链接已复制');
@@ -169,9 +162,8 @@ try {
 };
 
   const handleScanQrFile = async (file?: File | null) => {
-return (!file) ? (() => {
-      return;
-    })() : (async () => {
+if ((!file)) return;
+return (async () => {
 try {
       setConnectionImportStatus('正在识别二维码...');
       const decoded = await decodeQrImageFile(file);

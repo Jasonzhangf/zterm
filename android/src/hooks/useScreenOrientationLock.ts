@@ -38,13 +38,9 @@ export function resolveOrientationFromGamma(
   gamma: number,
 ): LockedOrientation | null {
 const abs = Math.abs(gamma);
-return (abs < 45 || abs > 135) ? (() => {
-    return 'portrait' as LockedOrientation;
-  })() : (abs >= 45 && abs <= 135) ? (() => {
-    return 'landscape' as LockedOrientation;
-  })() : (() => {
+if ((abs < 45 || abs > 135)) return 'portrait' as LockedOrientation;
+if ((abs >= 45 && abs <= 135)) return 'landscape' as LockedOrientation;
 return null;
-})();
 }
 
 /**
@@ -84,16 +80,13 @@ export function useScreenOrientationLock(
 
   const requestOrientationSwitch = useCallback(() => {
 const target = pendingTargetRef.current;
-return (target === null) ? (() => {
-      return;
-    })() : (() => {
+if ((target === null)) return;
 void setOrientation(target);
 pendingTargetRef.current = null;
 lockedOrientationRef.current = target;
 setLockedOrientation(target);
 setPendingTarget(null);
 setShowSwitchButton(false);
-})();
 }, [setOrientation]);
 
   useEffect(() => {
@@ -107,11 +100,8 @@ const addListener =
       options?.addDeviceOrientationListener ??
       ((listener: (gamma: number) => void) => {
         const handler = (event: DeviceOrientationEvent) => {
-return (event.gamma === null || Number.isNaN(event.gamma)) ? (() => {
-            return;
-          })() : (() => {
+if ((event.gamma === null || Number.isNaN(event.gamma))) return;
 listener(event.gamma);
-})();
 };
         window.addEventListener('deviceorientation', handler);
         return () => window.removeEventListener('deviceorientation', handler);
@@ -131,9 +121,7 @@ if ((lastPoseCountRef.current < 2)) {
         return;
       } else {
 const locked = lockedOrientationRef.current;
-return (locked === null) ? (() => {
-        return;
-      })() : (() => {
+if ((locked === null)) return;
 if ((pose === locked)) {
         pendingTargetRef.current = null;
         setPendingTarget(null);
@@ -143,7 +131,6 @@ if ((pose === locked)) {
         setPendingTarget(pose);
         setShowSwitchButton(true);
       }
-})();
 }
 }
 });

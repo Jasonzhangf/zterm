@@ -127,10 +127,12 @@ const hostHasMultiWindow = targets.some(item => item.workspaceAtlas === true);
 const hostHasPositions = targets.some(item => item.workspaceAtlasSlots === true);
 const display = decideWorkspaceExact(HOST_DISPLAY, { multi: hostHasMultiWindow, positions: hostHasPositions });
 if ((display.mode === 'reject')) { throw new Error(display.issue); } else {
-__policyT1: for (const [index, id] of ids.entries()) {
+flowLabel1: for (const [index, id] of ids.entries()) {
     const kind = kinds[index];
     const target = resolveWorkspaceStreamTarget(targets, id, kind, bindings[index], reserved);
-    for (let __policyOnce1 = (!target) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
+        if ((!target)) {
+      continue flowLabel1; 
+    }
     const facts = {
       target: target!,
       targetIsDesktop: isDesktopDisplayTarget(target!),
@@ -230,7 +232,7 @@ return encoderBudgetConflictSignalChannel.subscribe((detail) => {
 }
 }, [workspaceCandidate]);
 useEffect(() => {
-return (launch || connectedId || !host || error) ? (() => { return; })() : (() => {
+if ((launch || connectedId || !host || error)) return;
 try {
       const id = requested.current ?? onPrepareStreamHost?.(host);
       if ((!id)) { throw new Error('无法建立主机连接'); }
@@ -239,7 +241,6 @@ try {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '无法连接主机');
     }
-})();
 }, [host, connectedId, launch, error, onPrepareStreamHost]);
 const awaitingRegistration = Boolean(pendingId && !launch && !session);
 useEffect(() => {
@@ -259,10 +260,9 @@ const selection = grouped ? resolveGroup(targets, members, slots, kinds, binding
 const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
         : resolveWorkspaceStreamTarget(targets, primary, kinds[0], bindings[0]);
 const target = adaptPhoneBrowserTargetIfNeeded(targets, baseTarget, kinds[0], grouped);
-return (!target) ? (() => { throw new Error('当前主机没有可用的应用窗口，请打开应用后重试'); })() : (() => {
+if ((!target)) throw new Error('当前主机没有可用的应用窗口，请打开应用后重试');
 setGroup(selection);
 setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
-})();
 }
 }).catch(cause => {
       if ((current)) { setError(cause instanceof Error ? cause.message : '无法读取主机窗口'); }
@@ -281,9 +281,9 @@ if ((!launch || workspaceCandidate)) { return; } else {
 const changes = members.flatMap((id, i) => {
 const target = group ? group.windows[group.refs.indexOf(id)] : launch.target;
 const label = group ? `第 ${slots[i]} 格` : '';
-return (!target) ? (() => { return [`${label}暂时没有可用窗口`]; })() : (target.streamTargetId === id) ? (() => { return []; })() : (() => {
+if ((!target)) return [`${label}暂时没有可用窗口`];
+if ((target.streamTargetId === id)) return [];
 return [`${label}已切换到 ${target.videoTarget.ownerName || target.videoTarget.title || '应用'} 的当前窗口`];
-})();
 });
 if ((!changes.length)) { return; } else {
 setNotice(changes.join('，'));
@@ -333,36 +333,37 @@ useLayoutEffect(() => {
     return () => { mounted.current = false; };
   }, []);
 function failure(reason: string) {
-return (currentIntent.current !== intent || phase.current === 'failed' || phase.current === 'cancelled' || !mounted.current || !onWorkspaceFailure) ? (() => { return; })() : (() => {
-phase.current = 'failed';
-const captured = latestConflictRef.current;
-const conflict: WorkspaceLayoutConflict | undefined = captured && (
-      (captured.activeGroups?.length ?? 0) > 0 || (captured.activeStreams?.length ?? 0) > 0
-    )
-      ? {
-          failedStreamId: captured.failedStreamId,
-          connectionRef: content.connectionRef,
-          maxEncoders: captured.maxEncoders ?? 2,
-          message: captured.message || reason,
-          ...(captured.activeGroups?.length
-            ? {
-                activeGroups: captured.activeGroups.map((group) => ({
-                  ...group,
-                  streamIds: [...group.streamIds],
-                  members: group.members.map((member) => ({ ...member })),
-                })),
-              }
-            : {}),
-          ...(captured.activeStreams?.length ? { activeStreams: [...captured.activeStreams] } : {}),
-          ...(catalogTargetsRef.current.length ? { catalogTargets: catalogTargetsRef.current } : {}),
-        }
-      : undefined;
-if ((conflict)) {
-      onWorkspaceFailure(reason, conflict);
-    } else {
-      onWorkspaceFailure(reason);
-    }
-})();
+if ((currentIntent.current !== intent || phase.current === 'failed' || phase.current === 'cancelled' || !mounted.current || !onWorkspaceFailure)) return;
+{
+  phase.current = 'failed';
+  const captured = latestConflictRef.current;
+  const conflict: WorkspaceLayoutConflict | undefined = captured && (
+        (captured.activeGroups?.length ?? 0) > 0 || (captured.activeStreams?.length ?? 0) > 0
+      )
+        ? {
+            failedStreamId: captured.failedStreamId,
+            connectionRef: content.connectionRef,
+            maxEncoders: captured.maxEncoders ?? 2,
+            message: captured.message || reason,
+            ...(captured.activeGroups?.length
+              ? {
+                  activeGroups: captured.activeGroups.map((group) => ({
+                    ...group,
+                    streamIds: [...group.streamIds],
+                    members: group.members.map((member) => ({ ...member })),
+                  })),
+                }
+              : {}),
+            ...(captured.activeStreams?.length ? { activeStreams: [...captured.activeStreams] } : {}),
+            ...(catalogTargetsRef.current.length ? { catalogTargets: catalogTargetsRef.current } : {}),
+          }
+        : undefined;
+  if ((conflict)) {
+        onWorkspaceFailure(reason, conflict);
+      } else {
+        onWorkspaceFailure(reason);
+      }
+}
 }
 useEffect(() => {
     if ((message)) { failure(message); } else { if ((workspaceCandidate && launch && !connectedId)) { failure('应用布局时与主机的连接已中断'); } }
@@ -396,10 +397,10 @@ return <Fragment key={intent.target.streamTargetId}>{renderRemoteWindow({
     onStreamPlaying: (id, target) => {
 if ((!matchesReceiver(id, target))) { return; } else {
 failedSelection.current = null;
-return (!workspaceCandidate) ? (() => { return overlay.onStreamPlaying?.(id, target); })() : (phase.current !== 'waiting' || target.streamTargetId !== focus) ? (() => { return; })() : (() => {
+if ((!workspaceCandidate)) return overlay.onStreamPlaying?.(id, target);
+if ((phase.current !== 'waiting' || target.streamTargetId !== focus)) return;
 phase.current = 'ready';
 onWorkspaceReady?.();
-})();
 }
 },
     workspaceAtlasTargets: shared, workspaceAtlasFocus: shared ? focus : undefined,
@@ -445,10 +446,12 @@ return adaptPhoneBrowserTargetIfNeeded(targets, base, kind, grouped);
           if ((!onWorkspacePrepared)) { throw new Error('暂时无法应用布局，请重新打开布局设置'); }
           onWorkspacePrepared({
             commit: async () => {
-return (!mounted.current || phase.current !== 'ready') ? (() => { throw new Error('窗口画面尚未就绪，请重试'); })() : (policy.op === 'local') ? (() => { return; })() : (!transaction.current) ? (() => { throw new Error('主机尚未准备分区'); })() : (async () => {
+if ((!mounted.current || phase.current !== 'ready')) throw new Error('窗口画面尚未就绪，请重试');
+if ((policy.op === 'local')) return;
+if ((!transaction.current)) throw new Error('主机尚未准备分区');
+return (async () => {
 await transaction.current!.commit();
-return (phase.current !== 'ready') ? (() => { throw new Error('应用布局时窗口连接已中断'); })() : (() => {
-})();
+if ((phase.current !== 'ready')) throw new Error('应用布局时窗口连接已中断');
 })();
 },
             cancel: async () => {
@@ -458,9 +461,8 @@ return (phase.current !== 'ready') ? (() => { throw new Error('应用布局时�
           });
         }
         const register: WorkspacePreparation = control => {
-return (!mounted.current || phase.current !== 'waiting' || transaction.current) ? (() => { throw new Error('本次布局已失效，请重新应用'); })() : (() => {
+if ((!mounted.current || phase.current !== 'waiting' || transaction.current)) throw new Error('本次布局已失效，请重新应用');
 transaction.current = control;
-})();
 };
         const consumedJoinGroupId = !options.joinGroupId ? consumePendingJoinGroupId?.() : undefined;
         const effectiveJoinGroupId = options.joinGroupId || consumedJoinGroupId;

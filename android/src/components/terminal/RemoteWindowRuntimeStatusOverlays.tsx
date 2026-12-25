@@ -60,14 +60,11 @@ export function useRemoteWindowRuntimeStatus(options: {
     } }
   }, [currentLockedStreamId]);
   const applyNetworkPriorityLww = useCallback((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => {
-return (updatedAtMs > 0 && activeNetworkPriorityUpdatedAtRef.current > 0 && updatedAtMs < activeNetworkPriorityUpdatedAtRef.current) ? (() => {
-      return;
-    })() : (() => {
+if ((updatedAtMs > 0 && activeNetworkPriorityUpdatedAtRef.current > 0 && updatedAtMs < activeNetworkPriorityUpdatedAtRef.current)) return;
 if ((updatedAtMs > 0)) {
       activeNetworkPriorityUpdatedAtRef.current = updatedAtMs;
     }
 setActiveNetworkPriority(primaryNetwork);
-})();
 }, []);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -122,14 +119,14 @@ const updatedAtMs = Date.now();
 applyNetworkPriorityLww(primaryNetwork, updatedAtMs);
 if ((!activeSessionId)) { return; } else {
 const streamId = prompt?.streamId ?? (state.phase === 'targetLocked' ? state.streamId : '');
-return (state.phase === 'targetLocked' && streamId && sendStageControl) ? (() => {
-      sendStageControl(activeSessionId, 'remote-window-encoder-priority-request', {
-        streamId,
-        primaryNetwork,
-        updatedAtMs,
-      });
-      return;
-    })() : (() => {
+if ((state.phase === 'targetLocked' && streamId && sendStageControl)) {
+  sendStageControl(activeSessionId, 'remote-window-encoder-priority-request', {
+    streamId,
+    primaryNetwork,
+    updatedAtMs,
+  });
+  return;
+}
 if ((state.phase === 'targetLocked')) {
       pendingNetworkPriorityPreferenceRef.current = {
         targetId: state.target.streamTargetId,
@@ -137,7 +134,6 @@ if ((state.phase === 'targetLocked')) {
       };
       startSelectedTargetRef.current?.(state.target, state.targets, ++streamRequestEpochRef.current);
     }
-})();
 }
 }, [activeSessionId, applyNetworkPriorityLww, networkPriorityPrompt, pendingNetworkPriorityPreferenceRef, sendStageControl, startSelectedTargetRef, state, streamRequestEpochRef]);
 

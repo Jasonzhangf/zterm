@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { DEFAULT_TERMINAL_CACHE_LINES, WTERM_CONFIG_DISPLAY_PATH } from './mobile-config.ts';
 import { isLikelyTailscaleHost } from './network-target.ts';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config.ts';
@@ -176,14 +176,11 @@ export function buildDaemonStartCommand(settings: BridgeSettings) {
 }
 
 export function formatBridgeTarget(settings: BridgeSettings) {
-return (!settings.targetHost.trim()) ? (() => {
-    return `未设置:${settings.targetPort || DEFAULT_BRIDGE_PORT}`;
-  })() : (() => {
+if ((!settings.targetHost.trim())) return `未设置:${settings.targetPort || DEFAULT_BRIDGE_PORT}`;
 return formatBridgeEndpointLabel({
     bridgeHost: settings.targetHost,
     bridgePort: settings.targetPort,
   });
-})();
 }
 
 export function buildServerPresetId(targetHost: string, targetPort: number) {
@@ -232,50 +229,43 @@ function asString(value: unknown) {
 }
 
 function normalizeTraversalRelayClientSettings(input: unknown): TraversalRelayClientSettings | undefined {
-return (!input || typeof input !== 'object') ? (() => {
-    return undefined;
-  })() : (() => {
-const candidate = input as Partial<TraversalRelayClientSettings>;
-const relayBaseUrl = asString(candidate.relayBaseUrl).trim();
-const accessToken = asString(candidate.accessToken).trim();
-const wsDevicesUrl = asString(candidate.wsDevicesUrl).trim();
-const wsHostUrl = asString(candidate.wsHostUrl).trim();
-const wsClientUrl = asString(candidate.wsClientUrl).trim();
-return (!relayBaseUrl || !accessToken || !wsDevicesUrl || !wsHostUrl || !wsClientUrl) ? (() => {
-    return undefined;
-  })() : (() => {
-return {
-    relayBaseUrl,
-    accessToken,
-    userId: asString(candidate.userId).trim(),
-    username: asString(candidate.username).trim(),
-    deviceId: asString(candidate.deviceId).trim(),
-    deviceName: asString(candidate.deviceName).trim(),
-    platform: asString(candidate.platform).trim(),
-    wsDevicesUrl,
-    wsHostUrl,
-    wsClientUrl,
-    turnUrl: asString(candidate.turnUrl).trim(),
-    turnUsername: asString(candidate.turnUsername),
-    turnCredential: asString(candidate.turnCredential),
-    updatedAt:
-      typeof candidate.updatedAt === 'number' && Number.isFinite(candidate.updatedAt)
-        ? candidate.updatedAt
-        : Date.now(),
-  };
-})();
-})();
+if ((!input || typeof input !== 'object')) return undefined;
+{
+  const candidate = input as Partial<TraversalRelayClientSettings>;
+  const relayBaseUrl = asString(candidate.relayBaseUrl).trim();
+  const accessToken = asString(candidate.accessToken).trim();
+  const wsDevicesUrl = asString(candidate.wsDevicesUrl).trim();
+  const wsHostUrl = asString(candidate.wsHostUrl).trim();
+  const wsClientUrl = asString(candidate.wsClientUrl).trim();
+    if ((!relayBaseUrl || !accessToken || !wsDevicesUrl || !wsHostUrl || !wsClientUrl)) return undefined;
+  return {
+      relayBaseUrl,
+      accessToken,
+      userId: asString(candidate.userId).trim(),
+      username: asString(candidate.username).trim(),
+      deviceId: asString(candidate.deviceId).trim(),
+      deviceName: asString(candidate.deviceName).trim(),
+      platform: asString(candidate.platform).trim(),
+      wsDevicesUrl,
+      wsHostUrl,
+      wsClientUrl,
+      turnUrl: asString(candidate.turnUrl).trim(),
+      turnUsername: asString(candidate.turnUsername),
+      turnCredential: asString(candidate.turnCredential),
+      updatedAt:
+        typeof candidate.updatedAt === 'number' && Number.isFinite(candidate.updatedAt)
+          ? candidate.updatedAt
+          : Date.now(),
+    };
+}
 }
 
 export function sortBridgeServers(servers: BridgeServerPreset[]) {
   return [...servers].sort((a, b) => {
 const aTs = isLikelyTailscaleHost(a.targetHost) ? 1 : 0;
 const bTs = isLikelyTailscaleHost(b.targetHost) ? 1 : 0;
-return (aTs !== bTs) ? (() => {
-      return bTs - aTs;
-    })() : (() => {
+if ((aTs !== bTs)) return bTs - aTs;
 return a.name.localeCompare(b.name);
-})();
 });
 }
 
@@ -294,54 +284,54 @@ function canonicalBridgeServerAliases(servers: BridgeServerPreset[]) {
     const authToken = server.authToken?.trim() || '';
     const relayDeviceId = server.relayDeviceId?.trim() || '';
     const relayHostId = resolveBridgePresetDaemonHostId(server);
-    ((authToken && relayHostId) ? (() => {
-      const existing = serversByAuthToken.get(authToken) || [];
-      existing.push(server);
-      serversByAuthToken.set(authToken, existing);
-    })() : undefined);
-    ((relayDeviceId && relayHostId) ? (() => {
-      const existing = serversByRelayDeviceId.get(relayDeviceId) || [];
-      existing.push(server);
-      serversByRelayDeviceId.set(relayDeviceId, existing);
-    })() : undefined);
+        if ((authToken && relayHostId)) {
+    const existing = serversByAuthToken.get(authToken) || [];
+    existing.push(server);
+    serversByAuthToken.set(authToken, existing);
+    }
+        if ((relayDeviceId && relayHostId)) {
+    const existing = serversByRelayDeviceId.get(relayDeviceId) || [];
+    existing.push(server);
+    serversByRelayDeviceId.set(relayDeviceId, existing);
+    }
   }
 
-  __policyT1: for (const group of serversByAuthToken.values()) {
+  flowLabel1: for (const group of serversByAuthToken.values()) {
     const relayHostIds = [...new Set(group.map((server) => resolveBridgePresetDaemonHostId(server)))];
-    for (let __policyOnce3 = (relayHostIds.length <= 1) ? 1 : 0; __policyOnce3-- > 0;) {
-      continue __policyT1;
+        if ((relayHostIds.length <= 1)) {
+      continue flowLabel1;
     }
     const deviceBackedHostIds = new Set(
       group
         .filter((server) => server.relayDeviceId?.trim())
         .map((server) => resolveBridgePresetDaemonHostId(server)),
     );
-    for (let __policyOnce4 = (deviceBackedHostIds.size !== 1) ? 1 : 0; __policyOnce4-- > 0;) {
-      continue __policyT1;
+        if ((deviceBackedHostIds.size !== 1)) {
+      continue flowLabel1;
     }
     const canonicalHostId = [...deviceBackedHostIds][0]!;
     for (const relayHostId of relayHostIds) {
-      ((relayHostId !== canonicalHostId) ? (() => {
-        hostIdAliases.set(relayHostId, canonicalHostId);
-      })() : undefined);
+            if ((relayHostId !== canonicalHostId)) {
+      hostIdAliases.set(relayHostId, canonicalHostId);
+      }
     }
   }
 
-  __policyT2: for (const group of serversByRelayDeviceId.values()) {
+  flowLabel2: for (const group of serversByRelayDeviceId.values()) {
     const relayHostIds = [...new Set(group.map((server) => resolveBridgePresetDaemonHostId(server)))];
     const relayDeviceId = group[0]!.relayDeviceId!.trim();
-    for (let __policyOnce1 = (relayHostIds.length !== 1) ? 1 : 0; __policyOnce1-- > 0;) {
+        if ((relayHostIds.length !== 1)) {
       const selfNamedHostIds = relayHostIds.filter((hostId) => hostId === relayDeviceId);
-      ((selfNamedHostIds.length === 1) ? (() => {
-        const canonicalHostId = selfNamedHostIds[0]!;
-        for (const relayHostId of relayHostIds) {
-          ((relayHostId !== canonicalHostId) ? (() => {
-            hostIdAliases.set(relayHostId, canonicalHostId);
-          })() : undefined);
+            if ((selfNamedHostIds.length === 1)) {
+      const canonicalHostId = selfNamedHostIds[0]!;
+      for (const relayHostId of relayHostIds) {
+                if ((relayHostId !== canonicalHostId)) {
+        hostIdAliases.set(relayHostId, canonicalHostId);
         }
-        deviceIdAliases.set(relayDeviceId, canonicalHostId);
-      })() : undefined);
-      continue __policyT2;
+      }
+      deviceIdAliases.set(relayDeviceId, canonicalHostId);
+      }
+      continue flowLabel2;
     }
     deviceIdAliases.set(relayDeviceId, relayHostIds[0]!);
   }
@@ -363,7 +353,7 @@ export function canonicalizeBridgeServerPresets(servers: BridgeServerPreset[]): 
     targetPort: number;
   }> = [];
 
-  __policyT3: for (const server of servers) {
+  flowLabel3: for (const server of servers) {
     const relayDeviceId = server.relayDeviceId?.trim() || '';
     const currentHostId = resolveBridgePresetDaemonHostId(server);
     const aliasCanonicalHostId = (
@@ -371,7 +361,7 @@ export function canonicalizeBridgeServerPresets(servers: BridgeServerPreset[]): 
       || (relayDeviceId ? deviceIdAliases.get(relayDeviceId) : '')
       || ''
     ).trim();
-    for (let __policyOnce7 = (aliasCanonicalHostId && aliasCanonicalHostId !== currentHostId) ? 1 : 0; __policyOnce7-- > 0;) {
+        if ((aliasCanonicalHostId && aliasCanonicalHostId !== currentHostId)) {
       aliasEntries.push({
         sourceId: server.id,
         canonicalHostId: aliasCanonicalHostId,
@@ -380,7 +370,7 @@ export function canonicalizeBridgeServerPresets(servers: BridgeServerPreset[]): 
         targetHost: server.targetHost,
         targetPort: server.targetPort,
       });
-      continue __policyT3;
+      continue flowLabel3;
     }
     const canonicalHostId = (
       aliasCanonicalHostId
@@ -407,10 +397,10 @@ export function canonicalizeBridgeServerPresets(servers: BridgeServerPreset[]): 
         existingScore: existing ? (scoreById.get(entityKey) ?? 0) : null,
       },
     );
-    ((scoreDecision.shouldStoreCandidate) ? (() => {
-      nextById.set(entityKey, canonicalized);
-      scoreById.set(entityKey, scoreDecision.score);
-    })() : undefined);
+        if ((scoreDecision.shouldStoreCandidate)) {
+    nextById.set(entityKey, canonicalized);
+    scoreById.set(entityKey, scoreDecision.score);
+    }
     idAliases.set(server.id, nextById.get(entityKey)!.id);
   }
 
@@ -458,55 +448,52 @@ const targetHost = resolveNormalizedBridgeHost({
     bridgePort: targetPort,
   });
 const authToken = input.authToken?.trim() || '';
-return (!targetHost) ? (() => {
-    return settings;
-  })() : (() => {
-const relayHostId = input.relayHostId?.trim() || undefined;
-const relayDeviceId = input.relayDeviceId?.trim() || undefined;
-const existing = settings.servers.find((server) => (
-    (relayHostId && server.relayHostId?.trim() === relayHostId)
-    || (relayDeviceId && server.relayDeviceId?.trim() === relayDeviceId)
-  ));
-const id = existing?.id || buildBridgeServerPresetIdentityId(targetHost, targetPort, relayHostId);
-const preset: BridgeServerPreset = {
-    id,
-    name: normalizeServerName(
-      input.name || existing?.name || '',
+if ((!targetHost)) return settings;
+{
+  const relayHostId = input.relayHostId?.trim() || undefined;
+  const relayDeviceId = input.relayDeviceId?.trim() || undefined;
+  const existing = settings.servers.find((server) => (
+      (relayHostId && server.relayHostId?.trim() === relayHostId)
+      || (relayDeviceId && server.relayDeviceId?.trim() === relayDeviceId)
+    ));
+  const id = existing?.id || buildBridgeServerPresetIdentityId(targetHost, targetPort, relayHostId);
+  const preset: BridgeServerPreset = {
+      id,
+      name: normalizeServerName(
+        input.name || existing?.name || '',
+        targetHost,
+        input.relayDeviceName || existing?.relayDeviceName,
+      ),
       targetHost,
-      input.relayDeviceName || existing?.relayDeviceName,
-    ),
-    targetHost,
-    targetPort,
-    authToken,
-    relayHostId,
-    relayDeviceId,
-    relayDeviceName: input.relayDeviceName?.trim() || undefined,
-  };
-const canonicalized = canonicalizeBridgeServerPresets(
-    existing
-      ? settings.servers.map((server) => (server.id === id ? { ...server, ...preset } : server))
-      : [...settings.servers, preset],
-  );
-const servers = canonicalized.servers;
-const canonicalDefaultServerId = settings.defaultServerId
-    ? canonicalized.idAliases.get(settings.defaultServerId) || settings.defaultServerId
-    : id;
-return {
-    ...settings,
-    targetHost,
-    targetPort,
-    targetAuthToken: authToken,
-    servers,
-    defaultServerId: canonicalDefaultServerId,
-  };
-})();
+      targetPort,
+      authToken,
+      relayHostId,
+      relayDeviceId,
+      relayDeviceName: input.relayDeviceName?.trim() || undefined,
+    };
+  const canonicalized = canonicalizeBridgeServerPresets(
+      existing
+        ? settings.servers.map((server) => (server.id === id ? { ...server, ...preset } : server))
+        : [...settings.servers, preset],
+    );
+  const servers = canonicalized.servers;
+  const canonicalDefaultServerId = settings.defaultServerId
+      ? canonicalized.idAliases.get(settings.defaultServerId) || settings.defaultServerId
+      : id;
+  return {
+      ...settings,
+      targetHost,
+      targetPort,
+      targetAuthToken: authToken,
+      servers,
+      defaultServerId: canonicalDefaultServerId,
+    };
+}
 }
 
 export function setDefaultBridgeServer(settings: BridgeSettings, serverId: string): BridgeSettings {
 const server = settings.servers.find((item) => item.id === serverId);
-return (!server) ? (() => {
-    return settings;
-  })() : (() => {
+if ((!server)) return settings;
 return {
     ...settings,
     defaultServerId: server.id,
@@ -514,7 +501,6 @@ return {
     targetPort: server.targetPort,
     targetAuthToken: server.authToken || '',
   };
-})();
 }
 
 export function getDefaultBridgeServer(settings: BridgeSettings) {
@@ -522,24 +508,23 @@ export function getDefaultBridgeServer(settings: BridgeSettings) {
 }
 
 function normalizeNameList(names: unknown): string[] {
-return (!Array.isArray(names)) ? (() => {
-    return [];
-  })() : (() => {
-const seen = new Set<string>();
-const normalized: string[] = [];
-__policyT4: for (const raw of names) {
-    for (let __policyOnce9 = (typeof raw !== 'string') ? 1 : 0; __policyOnce9-- > 0;) {
-      continue __policyT4;
+if ((!Array.isArray(names))) return [];
+{
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  flowLabel4: for (const raw of names) {
+            if ((typeof raw !== 'string')) {
+        continue flowLabel4;
+      }
+      const name = raw.trim();
+            if ((!name || seen.has(name))) {
+        continue flowLabel4;
+      }
+      seen.add(name);
+      normalized.push(name);
     }
-    const name = raw.trim();
-    for (let __policyOnce10 = (!name || seen.has(name)) ? 1 : 0; __policyOnce10-- > 0;) {
-      continue __policyT4;
-    }
-    seen.add(name);
-    normalized.push(name);
-  }
-return normalized;
-})();
+  return normalized;
+}
 }
 
 function normalizeSessionDrawerFilterSettings(value: unknown): SessionDrawerFilterSettings | undefined {
@@ -554,27 +539,23 @@ const decision = BRIDGE_DRAWER_FILTER_MODE_CHIPS.run(
       rawMode: typeof candidate?.mode === 'string' ? candidate.mode : undefined,
     },
   );
-return (!decision.includeFilter) ? (() => {
-    return undefined;
-  })() : (() => {
+if ((!decision.includeFilter)) return undefined;
 return {
     version: 2,
     mode: decision.resolvedMode,
     hiddenSessionNames: normalizeNameList(candidate?.hiddenSessionNames),
   };
-})();
 }
 
 export function normalizeBridgeSettings(input: unknown): BridgeSettings {
-return (!input || typeof input !== 'object') ? (() => {
-    return DEFAULT_BRIDGE_SETTINGS;
-  })() : (() => {
-const candidate = input as Partial<BridgeSettings>;
-const servers: BridgeServerPreset[] = [];
-for (let __policyOnce2 = (Array.isArray(candidate.servers)) ? 1 : 0; __policyOnce2-- > 0;) {
-    __policyT5: for (const item of candidate.servers!) {
-      for (let __policyOnce11 = (!item || typeof item !== 'object') ? 1 : 0; __policyOnce11-- > 0;) {
-        continue __policyT5;
+if ((!input || typeof input !== 'object')) return DEFAULT_BRIDGE_SETTINGS;
+{
+  const candidate = input as Partial<BridgeSettings>;
+  const servers: BridgeServerPreset[] = [];
+    if ((Array.isArray(candidate.servers))) {
+    flowLabel5: for (const item of candidate.servers!) {
+            if ((!item || typeof item !== 'object')) {
+        continue flowLabel5;
       }
 
       const server = item as Partial<BridgeServerPreset>;
@@ -591,8 +572,8 @@ for (let __policyOnce2 = (Array.isArray(candidate.servers)) ? 1 : 0; __policyOnc
         bridgeHost: rawTargetHost,
         bridgePort: targetPort,
       });
-      for (let __policyOnce12 = (!targetHost) ? 1 : 0; __policyOnce12-- > 0;) {
-        continue __policyT5;
+            if ((!targetHost)) {
+        continue flowLabel5;
       }
 
       servers.push({
@@ -614,182 +595,182 @@ for (let __policyOnce2 = (Array.isArray(candidate.servers)) ? 1 : 0; __policyOnc
       });
     }
   }
-const rawTargetHost =
-    typeof candidate.targetHost === 'string' ? candidate.targetHost.trim() : DEFAULT_BRIDGE_SETTINGS.targetHost;
-const targetPort =
-    typeof candidate.targetPort === 'number' && Number.isFinite(candidate.targetPort)
-      ? resolveEffectiveBridgePort({
-          bridgeHost: rawTargetHost,
-          bridgePort: candidate.targetPort,
-        })
-      : DEFAULT_BRIDGE_SETTINGS.targetPort;
-const targetHost = resolveNormalizedBridgeHost({
-    bridgeHost: rawTargetHost,
-    bridgePort: targetPort,
-  });
-const targetAuthToken =
-    typeof candidate.targetAuthToken === 'string'
-      ? candidate.targetAuthToken
-      : DEFAULT_BRIDGE_SETTINGS.targetAuthToken;
-const terminalCacheLines =
-    typeof candidate.terminalCacheLines === 'number' && Number.isFinite(candidate.terminalCacheLines)
-      ? Math.max(MIN_TERMINAL_CACHE_LINES, Math.floor(candidate.terminalCacheLines))
-      : DEFAULT_TERMINAL_CACHE_LINES;
-const signalUrl =
-    typeof candidate.signalUrl === 'string'
-      ? candidate.signalUrl.trim()
-      : DEFAULT_BRIDGE_SETTINGS.signalUrl;
-const turnServerUrl =
-    typeof candidate.turnServerUrl === 'string'
-      ? candidate.turnServerUrl.trim()
-      : DEFAULT_BRIDGE_SETTINGS.turnServerUrl;
-const turnUsername =
-    typeof candidate.turnUsername === 'string'
-      ? candidate.turnUsername
-      : DEFAULT_BRIDGE_SETTINGS.turnUsername;
-const turnCredential =
-    typeof candidate.turnCredential === 'string'
-      ? candidate.turnCredential
-      : DEFAULT_BRIDGE_SETTINGS.turnCredential;
-const transportMode =
-    candidate.transportMode === 'websocket' || candidate.transportMode === 'webrtc'
-      ? candidate.transportMode
-      : DEFAULT_BRIDGE_SETTINGS.transportMode;
-const terminalThemeId = normalizeTerminalThemeId(candidate.terminalThemeId);
-const terminalShellSkin: TerminalShellSkin =
-    candidate.terminalShellSkin === 'auto'
-      || candidate.terminalShellSkin === 'light'
-      || candidate.terminalShellSkin === 'blue'
-      || candidate.terminalShellSkin === 'black'
-      ? candidate.terminalShellSkin
-      : 'auto';
-const terminalFontSize: TerminalFontSize =
-    candidate.terminalFontSize === 'small'
-      || candidate.terminalFontSize === 'medium'
-      || candidate.terminalFontSize === 'large'
-      || candidate.terminalFontSize === 'minimum'
-      ? candidate.terminalFontSize as TerminalFontSize
-      : DEFAULT_BRIDGE_SETTINGS.terminalFontSize || 'minimum';
-const terminalWidthMode: TerminalWidthMode =
-    candidate.terminalWidthMode === 'mirror-fixed' ? 'mirror-fixed' : 'adaptive-phone';
-const terminalSessionGroupLayoutMode: TerminalSessionGroupLayoutMode =
-    candidate.terminalSessionGroupLayoutMode === 'horizontal' || candidate.terminalSessionGroupLayoutMode === 'vertical'
-      ? candidate.terminalSessionGroupLayoutMode
-      : 'auto';
-const traversalPathPriority = Array.isArray(candidate.traversalPathPriority)
-    ? candidate.traversalPathPriority.filter((item): item is NonNullable<BridgeSettings['traversalPathPriority']>[number] => (
-      item === 'lan'
-      || item === 'rtc-direct'
-      || item === 'tailscale'
-      || item === 'ipv6'
-      || item === 'ipv4'
-      || item === 'rtc-relay'
-    ))
-    : undefined;
-const canonicalizedServers = canonicalizeBridgeServerPresets(servers);
-const canonicalServers = canonicalizedServers.servers;
-const mergedServers =
-    targetHost && canonicalServers.every((server) => server.targetHost !== targetHost || server.targetPort !== targetPort)
-      ? sortBridgeServers([
-          ...canonicalServers,
-          {
-            id: buildBridgeServerPresetIdentityId(targetHost, targetPort),
-            name: targetHost,
-            targetHost,
-            targetPort,
-            authToken: targetAuthToken || '',
-          },
-        ])
-      : canonicalServers;
-const rawDefaultServerId =
-    typeof candidate.defaultServerId === 'string'
-      ? candidate.defaultServerId.trim()
-      : '';
-const aliasDefaultServerId = rawDefaultServerId
-    ? canonicalizedServers.idAliases.get(rawDefaultServerId)
-    : undefined;
-const matchingLegacyServers = rawDefaultServerId
-    ? mergedServers.filter(
-        (server) =>
-          buildServerPresetId(server.targetHost, server.targetPort)
-          === rawDefaultServerId,
-      )
-    : [];
-const activeEndpointServerId = mergedServers.find(
-    (server) =>
-      server.targetHost === targetHost && server.targetPort === targetPort,
-  )?.id;
-const resolvedDefaultServerId = BRIDGE_DEFAULT_SERVER_RESOLVE_CHIPS.run(
-    BRIDGE_DEFAULT_SERVER_RESOLVE_TABLE,
-    {
-      rawDefaultServerId,
-      aliasServerId: aliasDefaultServerId,
-      aliasPresentInMerged: Boolean(
-        aliasDefaultServerId
-          && mergedServers.some((server) => server.id === aliasDefaultServerId),
-      ),
-      directPresentInMerged: Boolean(
-        rawDefaultServerId
-          && mergedServers.some((server) => server.id === rawDefaultServerId),
-      ),
-      legacyEndpointMatchCount: matchingLegacyServers.length,
-      firstLegacyMatchedServerId: matchingLegacyServers[0]?.id,
-      activeEndpointServerId,
-    },
-  ).defaultServerId;
-const sessionDrawerFilter = normalizeSessionDrawerFilterSettings(
-    (candidate as { sessionDrawerFilter?: unknown }).sessionDrawerFilter,
-  );
-const rawMonitor = (candidate as { monitorSettings?: unknown }).monitorSettings;
-const monitorSettings: MonitorSettings | undefined =
-    rawMonitor && typeof rawMonitor === 'object'
-      ? {
-          rccHealthUrl:
-            typeof (rawMonitor as Record<string, unknown>).rccHealthUrl === 'string'
-              ? ((rawMonitor as Record<string, unknown>).rccHealthUrl as string).trim() || undefined
-              : undefined,
-          routerNodes: Array.isArray((rawMonitor as Record<string, unknown>).routerNodes)
-            ? ((rawMonitor as Record<string, unknown>).routerNodes as MonitorEndpointNode[])
-            : undefined,
-          vpsNodes: Array.isArray((rawMonitor as Record<string, unknown>).vpsNodes)
-            ? ((rawMonitor as Record<string, unknown>).vpsNodes as MonitorEndpointNode[])
-            : undefined,
-          enableCrossModuleAlertBadge:
-            typeof (rawMonitor as Record<string, unknown>).enableCrossModuleAlertBadge === 'boolean'
-              ? ((rawMonitor as Record<string, unknown>).enableCrossModuleAlertBadge as boolean)
-              : true,
-          pollIntervalSec:
-            (rawMonitor as Record<string, unknown>).pollIntervalSec === 0 ||
-            (rawMonitor as Record<string, unknown>).pollIntervalSec === 5 ||
-            (rawMonitor as Record<string, unknown>).pollIntervalSec === 15 ||
-            (rawMonitor as Record<string, unknown>).pollIntervalSec === 30
-              ? ((rawMonitor as Record<string, unknown>).pollIntervalSec as 0 | 5 | 15 | 30)
-              : 15,
-        }
+  const rawTargetHost =
+      typeof candidate.targetHost === 'string' ? candidate.targetHost.trim() : DEFAULT_BRIDGE_SETTINGS.targetHost;
+  const targetPort =
+      typeof candidate.targetPort === 'number' && Number.isFinite(candidate.targetPort)
+        ? resolveEffectiveBridgePort({
+            bridgeHost: rawTargetHost,
+            bridgePort: candidate.targetPort,
+          })
+        : DEFAULT_BRIDGE_SETTINGS.targetPort;
+  const targetHost = resolveNormalizedBridgeHost({
+      bridgeHost: rawTargetHost,
+      bridgePort: targetPort,
+    });
+  const targetAuthToken =
+      typeof candidate.targetAuthToken === 'string'
+        ? candidate.targetAuthToken
+        : DEFAULT_BRIDGE_SETTINGS.targetAuthToken;
+  const terminalCacheLines =
+      typeof candidate.terminalCacheLines === 'number' && Number.isFinite(candidate.terminalCacheLines)
+        ? Math.max(MIN_TERMINAL_CACHE_LINES, Math.floor(candidate.terminalCacheLines))
+        : DEFAULT_TERMINAL_CACHE_LINES;
+  const signalUrl =
+      typeof candidate.signalUrl === 'string'
+        ? candidate.signalUrl.trim()
+        : DEFAULT_BRIDGE_SETTINGS.signalUrl;
+  const turnServerUrl =
+      typeof candidate.turnServerUrl === 'string'
+        ? candidate.turnServerUrl.trim()
+        : DEFAULT_BRIDGE_SETTINGS.turnServerUrl;
+  const turnUsername =
+      typeof candidate.turnUsername === 'string'
+        ? candidate.turnUsername
+        : DEFAULT_BRIDGE_SETTINGS.turnUsername;
+  const turnCredential =
+      typeof candidate.turnCredential === 'string'
+        ? candidate.turnCredential
+        : DEFAULT_BRIDGE_SETTINGS.turnCredential;
+  const transportMode =
+      candidate.transportMode === 'websocket' || candidate.transportMode === 'webrtc'
+        ? candidate.transportMode
+        : DEFAULT_BRIDGE_SETTINGS.transportMode;
+  const terminalThemeId = normalizeTerminalThemeId(candidate.terminalThemeId);
+  const terminalShellSkin: TerminalShellSkin =
+      candidate.terminalShellSkin === 'auto'
+        || candidate.terminalShellSkin === 'light'
+        || candidate.terminalShellSkin === 'blue'
+        || candidate.terminalShellSkin === 'black'
+        ? candidate.terminalShellSkin
+        : 'auto';
+  const terminalFontSize: TerminalFontSize =
+      candidate.terminalFontSize === 'small'
+        || candidate.terminalFontSize === 'medium'
+        || candidate.terminalFontSize === 'large'
+        || candidate.terminalFontSize === 'minimum'
+        ? candidate.terminalFontSize as TerminalFontSize
+        : DEFAULT_BRIDGE_SETTINGS.terminalFontSize || 'minimum';
+  const terminalWidthMode: TerminalWidthMode =
+      candidate.terminalWidthMode === 'mirror-fixed' ? 'mirror-fixed' : 'adaptive-phone';
+  const terminalSessionGroupLayoutMode: TerminalSessionGroupLayoutMode =
+      candidate.terminalSessionGroupLayoutMode === 'horizontal' || candidate.terminalSessionGroupLayoutMode === 'vertical'
+        ? candidate.terminalSessionGroupLayoutMode
+        : 'auto';
+  const traversalPathPriority = Array.isArray(candidate.traversalPathPriority)
+      ? candidate.traversalPathPriority.filter((item): item is NonNullable<BridgeSettings['traversalPathPriority']>[number] => (
+        item === 'lan'
+        || item === 'rtc-direct'
+        || item === 'tailscale'
+        || item === 'ipv6'
+        || item === 'ipv4'
+        || item === 'rtc-relay'
+      ))
       : undefined;
-return {
-    targetHost,
-    targetPort,
-    targetAuthToken,
-    signalUrl,
-    turnServerUrl,
-    turnUsername,
-    turnCredential,
-    transportMode,
-    terminalCacheLines,
-    terminalThemeId,
-    terminalShellSkin,
-    raisedControls: candidate.raisedControls === true,
-    terminalFontSize,
-    terminalWidthMode,
-    terminalSessionGroupLayoutMode,
-    shortcutSmartSort: typeof (candidate as any).shortcutSmartSort === 'boolean' ? (candidate as any).shortcutSmartSort : DEFAULT_BRIDGE_SETTINGS.shortcutSmartSort,
-    servers: mergedServers,
-    defaultServerId: resolvedDefaultServerId,
-    traversalRelay: normalizeTraversalRelayClientSettings((candidate as { traversalRelay?: unknown }).traversalRelay),
-    traversalPathPriority,
-    ...(sessionDrawerFilter ? { sessionDrawerFilter } : {}),
-    ...(monitorSettings ? { monitorSettings } : {}),
-  };
-})();
+  const canonicalizedServers = canonicalizeBridgeServerPresets(servers);
+  const canonicalServers = canonicalizedServers.servers;
+  const mergedServers =
+      targetHost && canonicalServers.every((server) => server.targetHost !== targetHost || server.targetPort !== targetPort)
+        ? sortBridgeServers([
+            ...canonicalServers,
+            {
+              id: buildBridgeServerPresetIdentityId(targetHost, targetPort),
+              name: targetHost,
+              targetHost,
+              targetPort,
+              authToken: targetAuthToken || '',
+            },
+          ])
+        : canonicalServers;
+  const rawDefaultServerId =
+      typeof candidate.defaultServerId === 'string'
+        ? candidate.defaultServerId.trim()
+        : '';
+  const aliasDefaultServerId = rawDefaultServerId
+      ? canonicalizedServers.idAliases.get(rawDefaultServerId)
+      : undefined;
+  const matchingLegacyServers = rawDefaultServerId
+      ? mergedServers.filter(
+          (server) =>
+            buildServerPresetId(server.targetHost, server.targetPort)
+            === rawDefaultServerId,
+        )
+      : [];
+  const activeEndpointServerId = mergedServers.find(
+      (server) =>
+        server.targetHost === targetHost && server.targetPort === targetPort,
+    )?.id;
+  const resolvedDefaultServerId = BRIDGE_DEFAULT_SERVER_RESOLVE_CHIPS.run(
+      BRIDGE_DEFAULT_SERVER_RESOLVE_TABLE,
+      {
+        rawDefaultServerId,
+        aliasServerId: aliasDefaultServerId,
+        aliasPresentInMerged: Boolean(
+          aliasDefaultServerId
+            && mergedServers.some((server) => server.id === aliasDefaultServerId),
+        ),
+        directPresentInMerged: Boolean(
+          rawDefaultServerId
+            && mergedServers.some((server) => server.id === rawDefaultServerId),
+        ),
+        legacyEndpointMatchCount: matchingLegacyServers.length,
+        firstLegacyMatchedServerId: matchingLegacyServers[0]?.id,
+        activeEndpointServerId,
+      },
+    ).defaultServerId;
+  const sessionDrawerFilter = normalizeSessionDrawerFilterSettings(
+      (candidate as { sessionDrawerFilter?: unknown }).sessionDrawerFilter,
+    );
+  const rawMonitor = (candidate as { monitorSettings?: unknown }).monitorSettings;
+  const monitorSettings: MonitorSettings | undefined =
+      rawMonitor && typeof rawMonitor === 'object'
+        ? {
+            rccHealthUrl:
+              typeof (rawMonitor as Record<string, unknown>).rccHealthUrl === 'string'
+                ? ((rawMonitor as Record<string, unknown>).rccHealthUrl as string).trim() || undefined
+                : undefined,
+            routerNodes: Array.isArray((rawMonitor as Record<string, unknown>).routerNodes)
+              ? ((rawMonitor as Record<string, unknown>).routerNodes as MonitorEndpointNode[])
+              : undefined,
+            vpsNodes: Array.isArray((rawMonitor as Record<string, unknown>).vpsNodes)
+              ? ((rawMonitor as Record<string, unknown>).vpsNodes as MonitorEndpointNode[])
+              : undefined,
+            enableCrossModuleAlertBadge:
+              typeof (rawMonitor as Record<string, unknown>).enableCrossModuleAlertBadge === 'boolean'
+                ? ((rawMonitor as Record<string, unknown>).enableCrossModuleAlertBadge as boolean)
+                : true,
+            pollIntervalSec:
+              (rawMonitor as Record<string, unknown>).pollIntervalSec === 0 ||
+              (rawMonitor as Record<string, unknown>).pollIntervalSec === 5 ||
+              (rawMonitor as Record<string, unknown>).pollIntervalSec === 15 ||
+              (rawMonitor as Record<string, unknown>).pollIntervalSec === 30
+                ? ((rawMonitor as Record<string, unknown>).pollIntervalSec as 0 | 5 | 15 | 30)
+                : 15,
+          }
+        : undefined;
+  return {
+      targetHost,
+      targetPort,
+      targetAuthToken,
+      signalUrl,
+      turnServerUrl,
+      turnUsername,
+      turnCredential,
+      transportMode,
+      terminalCacheLines,
+      terminalThemeId,
+      terminalShellSkin,
+      raisedControls: candidate.raisedControls === true,
+      terminalFontSize,
+      terminalWidthMode,
+      terminalSessionGroupLayoutMode,
+      shortcutSmartSort: typeof (candidate as any).shortcutSmartSort === 'boolean' ? (candidate as any).shortcutSmartSort : DEFAULT_BRIDGE_SETTINGS.shortcutSmartSort,
+      servers: mergedServers,
+      defaultServerId: resolvedDefaultServerId,
+      traversalRelay: normalizeTraversalRelayClientSettings((candidate as { traversalRelay?: unknown }).traversalRelay),
+      traversalPathPriority,
+      ...(sessionDrawerFilter ? { sessionDrawerFilter } : {}),
+      ...(monitorSettings ? { monitorSettings } : {}),
+    };
+}
 }

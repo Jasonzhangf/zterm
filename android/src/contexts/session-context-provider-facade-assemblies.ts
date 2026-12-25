@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useMemo } from 'react';
 import { CLIENT_RUNTIME_DEBUG_FLUSH_INTERVAL_MS } from '../lib/runtime-debug-http-exporter';
 import { runtimeDebug } from '../lib/runtime-debug';
@@ -22,9 +22,9 @@ import type {
 const IMAGE_PASTE_READY_TIMEOUT_MS = 6000;
 function resolveActiveTransportProbeWaitMs(resolveCadence: (sessionId?: string | null) => { headTickMs: number }) {
 const cadence = resolveCadence();
-return (cadence.headTickMs >= 120) ? (() => { return 500; })() : (cadence.headTickMs >= 66) ? (() => { return 900; })() : (() => {
+if ((cadence.headTickMs >= 120)) return 500;
+if ((cadence.headTickMs >= 66)) return 900;
 return 1200;
-})();
 }
 const DEFAULT_TERMINAL_SESSION_VIEWPORT = {
   cols: 80,
@@ -139,15 +139,15 @@ export function useSessionProviderFacadeAssemblies(
     const refreshSource = switchOptions?.refreshSource || 'active-reentry';
     const prev = options.stateRef.current.activeSessionId;
     const targetSession = options.stateRef.current.sessions.find((session) => session.id === id) || null;
-    ((prev && prev !== id) ? (() => {
-      core.resetSessionTransportPullBookkeeping(prev, 'tab-switch-out');
-      lastActiveReentryAtRef.current.delete(prev);
-    })() : undefined);
+        if ((prev && prev !== id)) {
+    core.resetSessionTransportPullBookkeeping(prev, 'tab-switch-out');
+    lastActiveReentryAtRef.current.delete(prev);
+    }
     lastActivatedSessionIdRef.current = id;
     core.setActiveSessionSync(id);
-    ((targetSession?.state !== 'connected') ? (() => {
-      core.resetSessionTransportPullBookkeeping(id, 'tab-switch-in');
-    })() : undefined);
+        if ((targetSession?.state !== 'connected')) {
+    core.resetSessionTransportPullBookkeeping(id, 'tab-switch-in');
+    }
     ensureActiveSessionFresh({
       sessionId: id,
       source: refreshSource,

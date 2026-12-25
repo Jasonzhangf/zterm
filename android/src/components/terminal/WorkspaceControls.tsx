@@ -84,31 +84,32 @@ export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
 
   const flushStoreChange = useCallback(() => {
 notifyScheduledRef.current = false;
-return (!mountedRef.current) ? (() => { return; })() : (() => {
-const nextToolbar = toolbarRef.current;
-snapshotRef.current = {
-      toolbar: nextToolbar,
-      dock: dockRef.current,
-      version: snapshotRef.current.version + 1,
-    };
-for (const listener of listenersRef.current) {
-      listener();
-    }
-const nextMeta = {
-      hasStreamToolbar: Boolean(nextToolbar),
-      moreOpen: Boolean(nextToolbar?.moreOpen),
-      displayOrientation: nextToolbar?.displayOrientation,
-      hasOrientationToggle: Boolean(nextToolbar?.onToggleOrientation),
-    };
-setToolbarMeta((prev) =>
-      prev.hasStreamToolbar === nextMeta.hasStreamToolbar
-      && prev.moreOpen === nextMeta.moreOpen
-      && prev.displayOrientation === nextMeta.displayOrientation
-      && prev.hasOrientationToggle === nextMeta.hasOrientationToggle
-        ? prev
-        : nextMeta,
-    );
-})();
+if ((!mountedRef.current)) return;
+{
+  const nextToolbar = toolbarRef.current;
+  snapshotRef.current = {
+        toolbar: nextToolbar,
+        dock: dockRef.current,
+        version: snapshotRef.current.version + 1,
+      };
+  for (const listener of listenersRef.current) {
+        listener();
+      }
+  const nextMeta = {
+        hasStreamToolbar: Boolean(nextToolbar),
+        moreOpen: Boolean(nextToolbar?.moreOpen),
+        displayOrientation: nextToolbar?.displayOrientation,
+        hasOrientationToggle: Boolean(nextToolbar?.onToggleOrientation),
+      };
+  setToolbarMeta((prev) =>
+        prev.hasStreamToolbar === nextMeta.hasStreamToolbar
+        && prev.moreOpen === nextMeta.moreOpen
+        && prev.displayOrientation === nextMeta.displayOrientation
+        && prev.hasOrientationToggle === nextMeta.hasOrientationToggle
+          ? prev
+          : nextMeta,
+      );
+}
 }, []);
 
   const emitStoreChange = useCallback((immediate: boolean) => {
@@ -119,33 +120,31 @@ if ((!syncBurstResetScheduledRef.current)) {
         syncBurstResetScheduledRef.current = false;
       });
     }
-return (immediate && syncBurstCountRef.current < 24) ? (() => {
-      syncBurstCountRef.current += 1;
-      notifyScheduledRef.current = false;
-      flushStoreChange();
-      return;
-    })() : (notifyScheduledRef.current) ? (() => { return; })() : (() => {
+if ((immediate && syncBurstCountRef.current < 24)) {
+  syncBurstCountRef.current += 1;
+  notifyScheduledRef.current = false;
+  flushStoreChange();
+  return;
+}
+if ((notifyScheduledRef.current)) return;
 notifyScheduledRef.current = true;
 queueMicrotask(flushStoreChange);
-})();
 }, [flushStoreChange]);
 
   const setToolbar = useCallback<Register<Toolbar>>((update) => {
 const prev = toolbarRef.current;
 const next = typeof update === 'function' ? update(prev) : update;
-return (Object.is(next, prev)) ? (() => { return; })() : (() => {
+if ((Object.is(next, prev))) return;
 toolbarRef.current = next;
 emitStoreChange(true);
-})();
 }, [emitStoreChange]);
 
   const setDock = useCallback<Register<Dock>>((update) => {
 const prev = dockRef.current;
 const next = typeof update === 'function' ? update(prev) : update;
-return (Object.is(next, prev)) ? (() => { return; })() : (() => {
+if ((Object.is(next, prev))) return;
 dockRef.current = next;
 emitStoreChange(true);
-})();
 }, [emitStoreChange]);
 
   const hasStreamToolbar = toolbarMeta.hasStreamToolbar;
@@ -290,50 +289,50 @@ const registration = { session, restore: () => {
       setReceipt(undefined);
       const { target, update } = latest.current;
       void (async () => {
-return (!target || !/^[1-9]\d*$/.test(target.videoTarget.windowId)) ? (() => { throw new Error('无法确认窗口编号'); })() : (async () => {
+if ((!target || !/^[1-9]\d*$/.test(target.videoTarget.windowId))) throw new Error('无法确认窗口编号');
+return (async () => {
 const result = update?.(session, streamId, target, request, true);
-return (!result) ? (() => { throw new Error('当前连接不支持窗口焦点确认'); })() : (async () => {
+if ((!result)) throw new Error('当前连接不支持窗口焦点确认');
+return (async () => {
 await result;
 })();
 })();
 })().then(() => {
-return (owner.current !== registration || request !== revision) ? (() => { return; })() : (() => {
-const slotId = latest.current.workspaceSlotId;
-if ((target)) { setFocus(current => {
-const receiptMatches = Boolean(
-            slotId
-            && current.workspaceReceipt?.slotId === slotId
-            && current.workspaceReceipt.sessionId === session
-            && current.workspaceReceipt.streamId === streamId,
-          );
-if ((!receiptMatches)) { return current; } else {
-const targetId = target.streamTargetId;
-const alreadyCommitted = current.phase === 'focus-committed'
-            && current.activeTargetId === targetId
-            && !current.pendingTargetId
-            && !current.unresolvedAcceptance
-            && current.focusStreamId === streamId
-            && current.workspaceReceipt?.revision === current.revision;
-if ((alreadyCommitted)) { return current; } else {
-const pending = beginRemoteWindowDualStreamSwitch(current, targetId);
-return commitRemoteWindowFocusProjection(acceptRemoteWindowFocusReady(pending, {
-            targetId, streamId, revision: pending.revision,
-          }));
+if ((owner.current !== registration || request !== revision)) return;
+{
+  const slotId = latest.current.workspaceSlotId;
+  if ((target)) { setFocus(current => {
+  const receiptMatches = Boolean(
+              slotId
+              && current.workspaceReceipt?.slotId === slotId
+              && current.workspaceReceipt.sessionId === session
+              && current.workspaceReceipt.streamId === streamId,
+            );
+  if ((!receiptMatches)) { return current; } else {
+  const targetId = target.streamTargetId;
+  const alreadyCommitted = current.phase === 'focus-committed'
+              && current.activeTargetId === targetId
+              && !current.pendingTargetId
+              && !current.unresolvedAcceptance
+              && current.focusStreamId === streamId
+              && current.workspaceReceipt?.revision === current.revision;
+  if ((alreadyCommitted)) { return current; } else {
+  const pending = beginRemoteWindowDualStreamSwitch(current, targetId);
+  return commitRemoteWindowFocusProjection(acceptRemoteWindowFocusReady(pending, {
+              targetId, streamId, revision: pending.revision,
+            }));
+  }
+  }
+  }); }
+  setReceipt({ identity });
 }
-}
-}); }
-setReceipt({ identity });
-})();
 }, error => {
 if ((owner.current !== registration || request !== revision)) { return; } else {
 const recoveryTarget = latest.current.target;
-return (decideWorkspaceFocusErrorAction(error) === 'recover-stream'
+if ((decideWorkspaceFocusErrorAction(error) === 'recover-stream'
           && recoveryTarget
-          && latest.current.onRecoverStream?.(streamId, recoveryTarget)) ? (() => {
-          return;
-        })() : (() => {
+          && latest.current.onRecoverStream?.(streamId, recoveryTarget))) return;
 setReceipt({ identity, error: error instanceof Error ? error.message : String(error) });
-})();
 }
 });
     } };
@@ -343,9 +342,8 @@ return () => { if ((owner.current === registration)) { owner.current = null; } }
 }
 }, [owner, identity, session, setFocus]);
   useLayoutEffect(() => {
-return (!owner || !session || !stream || !decoded || grant.input || grant.request) ? (() => { return; })() : (() => {
+if ((!owner || !session || !stream || !decoded || grant.input || grant.request)) return;
 if ((owner.current?.session === session)) { owner.current.restore(); }
-})();
 }, [owner, session, stream, decoded]);
   const prevResumeSignalRef = useRef({
     transportReady: facts.transportReady,
@@ -359,12 +357,11 @@ prevResumeSignalRef.current = {
     };
 const transportBecameReady = Boolean(facts.transportReady && prev.transportReady === false);
 const appBecameForeground = Boolean(facts.appForegroundActive && prev.appForegroundActive === false);
-return (!owner || (!transportBecameReady && !appBecameForeground)) ? (() => { return; })() : (() => {
+if ((!owner || (!transportBecameReady && !appBecameForeground))) return;
 if ((owner.current?.session === session
       && ((receipt?.identity === identity && receipt.error) || (grant.request && !grant.input)))) {
       owner.current?.restore();
     }
-})();
 }, [facts.appForegroundActive, facts.transportReady, grant.input, grant.request, identity, owner, receipt, session]);
   const current = receipt?.identity === identity ? receipt : undefined;
   return { ...grant, request: grant.request && !requiresFocus,
@@ -372,28 +369,30 @@ if ((owner.current?.session === session
 }
 
 function shallowEqualProps<T extends object>(a: T | null, b: T | null): boolean {
-return (Object.is(a, b)) ? (() => { return true; })() : (!a || !b) ? (() => { return false; })() : (() => {
-const keysA = Object.keys(a) as Array<keyof T>;
-const keysB = Object.keys(b) as Array<keyof T>;
-if ((keysA.length !== keysB.length)) { return false; } else {
-for (const key of keysA) {
-    if ((!Object.prototype.hasOwnProperty.call(b, key) || !Object.is(a[key], b[key]))) {
-      return false;
+if ((Object.is(a, b))) return true;
+if ((!a || !b)) return false;
+{
+  const keysA = Object.keys(a) as Array<keyof T>;
+  const keysB = Object.keys(b) as Array<keyof T>;
+  if ((keysA.length !== keysB.length)) { return false; } else {
+  for (const key of keysA) {
+      if ((!Object.prototype.hasOwnProperty.call(b, key) || !Object.is(a[key], b[key]))) {
+        return false;
+      }
     }
+  return true;
   }
-return true;
 }
-})();
 }
 
 // Registrations have no DOM. An old pane's cleanup can only revoke its own snapshot.
 function useRegistration<T extends object>(register: Register<T> | null, props: T) {
   const registeredRef = useRef<T | null>(null);
   useLayoutEffect(() => {
-return (!register) ? (() => { return; })() : (shallowEqualProps(registeredRef.current, props)) ? (() => { return; })() : (() => {
+if ((!register)) return;
+if ((shallowEqualProps(registeredRef.current, props))) return;
 registeredRef.current = props;
 register(props);
-})();
 });
   useLayoutEffect(() => {
 if ((!register)) { return; } else {

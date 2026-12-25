@@ -160,48 +160,48 @@ return [...prev, item];
     sessionName?: string,
   ) => {
 setActionError('');
-return (mode === 'multi') ? (() => {
-      const labelBase = host.name || host.bridgeHost;
-      if ((actionKind === 'tui')) {
-        const effSession = sessionName || host.sessionName || 'main';
-        toggleBatchItem({
-          key: `tui:${host.id}:${effSession}`,
-          kind: 'tui',
-          label: `${labelBase} · ${effSession}`,
-          host,
-          sessionName: effSession,
-        });
-      } else { if ((actionKind === 'stream:fullscreen')) {
-        toggleBatchItem({
-          key: `stream-full:${host.id}`,
-          kind: 'stream:fullscreen',
-          label: `${labelBase} · 独立全屏`,
-          host,
-        });
-      } else { if ((actionKind === 'stream:standalone')) {
-        toggleBatchItem({
-          key: `stream-app:${host.id}`,
-          kind: 'stream:standalone',
-          label: `${labelBase} · 独立应用`,
-          host,
-        });
-      } else { if ((actionKind === 'browser')) {
-        toggleBatchItem({
-          key: `browser:${host.id}`,
-          kind: 'remote-browser',
-          label: `${labelBase} · 浏览器`,
-          host,
-        });
-      } else {
-        toggleBatchItem({
-          key: `stream:${host.id}`,
-          kind: 'remote-stream',
-          label: `${labelBase} · 组合`,
-          host,
-        });
-      } } } }
-      return;
-    })() : (() => {
+if ((mode === 'multi')) {
+  const labelBase = host.name || host.bridgeHost;
+  if ((actionKind === 'tui')) {
+    const effSession = sessionName || host.sessionName || 'main';
+    toggleBatchItem({
+      key: `tui:${host.id}:${effSession}`,
+      kind: 'tui',
+      label: `${labelBase} · ${effSession}`,
+      host,
+      sessionName: effSession,
+    });
+  } else { if ((actionKind === 'stream:fullscreen')) {
+    toggleBatchItem({
+      key: `stream-full:${host.id}`,
+      kind: 'stream:fullscreen',
+      label: `${labelBase} · 独立全屏`,
+      host,
+    });
+  } else { if ((actionKind === 'stream:standalone')) {
+    toggleBatchItem({
+      key: `stream-app:${host.id}`,
+      kind: 'stream:standalone',
+      label: `${labelBase} · 独立应用`,
+      host,
+    });
+  } else { if ((actionKind === 'browser')) {
+    toggleBatchItem({
+      key: `browser:${host.id}`,
+      kind: 'remote-browser',
+      label: `${labelBase} · 浏览器`,
+      host,
+    });
+  } else {
+    toggleBatchItem({
+      key: `stream:${host.id}`,
+      kind: 'remote-stream',
+      label: `${labelBase} · 组合`,
+      host,
+    });
+  } } } }
+  return;
+}
 try {
       if ((actionKind === 'tui' && sessionName && onOpenHostSession)) {
         onOpenHostSession!(host, sessionName!);
@@ -211,11 +211,10 @@ try {
     } catch (error) {
       setActionError(error instanceof Error ? error.message : String(error));
     }
-})();
 };
 
   const handleCommitBatch = () => {
-return (batchItems.length === 0 || !onCommitMultiPaneBatch) ? (() => { return; })() : (() => {
+if ((batchItems.length === 0 || !onCommitMultiPaneBatch)) return;
 setActionError('');
 try {
       onCommitMultiPaneBatch(batchItems, batchPreset, containerIsPortrait);
@@ -224,7 +223,6 @@ try {
     } catch (error) {
       setActionError(error instanceof Error ? error.message : String(error));
     }
-})();
 };
 
   return (

@@ -50,7 +50,8 @@ export function RemoteWindowAppSwitchPanel({
   onChangeHostOrTarget,
   onCloseStream,
 }: RemoteWindowLockedAppSwitchProps) {
-return (!visible) ? (() => { return null; })() : (!currentTarget) ? (() => { throw new Error("Remote window target-locked app switch requires a current target"); })() : (() => {
+if ((!visible)) return null;
+if ((!currentTarget)) throw new Error("Remote window target-locked app switch requires a current target");
 return (
     <RemoteWindowAppSwitch
       targets={targets}
@@ -65,7 +66,6 @@ return (
       onCloseStream={onCloseStream}
     />
   );
-})();
 }
 
 export function RemoteWindowAppSwitch({
@@ -113,7 +113,7 @@ export function RemoteWindowAppSwitch({
         data-testid={`remote-window-active-app-${'switch'}-target-${target.streamTargetId}`}
         aria-current={active ? 'true' : undefined}
         onPointerDown={() => {
-return (!favoriteKey) ? (() => { return; })() : (() => {
+if ((!favoriteKey)) return;
 longPressTriggeredRef.current = false;
 clearLongPress();
 longPressTimerRef.current = window.setTimeout(() => {
@@ -122,24 +122,21 @@ longPressTimerRef.current = window.setTimeout(() => {
             setMenuGroupKey(favoriteKey);
             setRenamingKey(null);
           }, 450);
-})();
 }}
         onPointerUp={clearLongPress}
         onPointerCancel={clearLongPress}
         onContextMenu={(event) => {
-return (!favoriteKey) ? (() => { return; })() : (() => {
+if ((!favoriteKey)) return;
 event.preventDefault();
 setMenuGroupKey(favoriteKey);
 setRenamingKey(null);
-})();
 }}
         onClick={() => {
-return (longPressTriggeredRef.current) ? (() => {
-            longPressTriggeredRef.current = false;
-            return;
-          })() : (() => {
+if ((longPressTriggeredRef.current)) {
+  longPressTriggeredRef.current = false;
+  return;
+}
 if ((active)) { onDismiss(); } else { onSelectTarget(target); }
-})();
 }}
         style={active ? styles.appSwitchTargetRowActive : styles.appSwitchTargetRow}
       >

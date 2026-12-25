@@ -82,27 +82,28 @@ return Array.from(
 
   const handleQuickBarRowsTouchStart = useCallback((event: TouchEvent<HTMLDivElement>) => {
 const target = event.target as HTMLElement | null;
-return (event.touches.length !== 1) ? (() => {
-      quickBarPanRef.current.active = false;
-      quickBarPanRef.current.axis = null;
-      return;
-    })() : (() => {
-const touch = event.touches[0];
-const horizontalPanAllowed = !(
-      target?.closest('[data-quickbar-scroll-track="true"]') ||
-      shouldAllowQuickBarShellPointerEvent(target)
-    );
-quickBarPanRef.current = {
-      active: true,
-      axis: null,
-      horizontalPanAllowed,
-      startX: touch.clientX,
-      startY: touch.clientY,
-      lastX: touch.clientX,
-      lastY: touch.clientY,
-      startScrollLeft: getQuickBarPrimaryScrollLeft(),
-    };
-})();
+if ((event.touches.length !== 1)) {
+  quickBarPanRef.current.active = false;
+  quickBarPanRef.current.axis = null;
+  return;
+}
+{
+  const touch = event.touches[0];
+  const horizontalPanAllowed = !(
+        target?.closest('[data-quickbar-scroll-track="true"]') ||
+        shouldAllowQuickBarShellPointerEvent(target)
+      );
+  quickBarPanRef.current = {
+        active: true,
+        axis: null,
+        horizontalPanAllowed,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        lastX: touch.clientX,
+        lastY: touch.clientY,
+        startScrollLeft: getQuickBarPrimaryScrollLeft(),
+      };
+}
 }, [getQuickBarPrimaryScrollLeft]);
 
   const handleQuickBarRowsTouchMove = useCallback((event: TouchEvent<HTMLDivElement>) => {
@@ -122,14 +123,10 @@ if ((!pan.axis)) {
       }
       pan.axis = Math.abs(deltaX) >= Math.abs(deltaY) ? "horizontal" : "vertical";
     }
-return (pan.axis !== "horizontal") ? (() => {
-      return;
-    })() : (!pan.horizontalPanAllowed) ? (() => {
-      return;
-    })() : (() => {
+if ((pan.axis !== "horizontal")) return;
+if ((!pan.horizontalPanAllowed)) return;
 event.preventDefault();
 setQuickBarScrollLeft(pan.startScrollLeft - deltaX);
-})();
 }
 }, [setQuickBarScrollLeft]);
 
@@ -157,36 +154,36 @@ setQuickBarScrollLeft(pan.startScrollLeft - deltaX);
   ]);
 
   const handleCollapsedRevealTouchStart = useCallback((event: TouchEvent<HTMLDivElement>) => {
-return (event.touches.length !== 1) ? (() => {
-      collapsedRevealPanRef.current.active = false;
-      return;
-    })() : (() => {
-const touch = event.touches[0];
-collapsedRevealPanRef.current = {
-      active: true,
-      startX: touch.clientX,
-      startY: touch.clientY,
-      lastX: touch.clientX,
-      lastY: touch.clientY,
-    };
-})();
+if ((event.touches.length !== 1)) {
+  collapsedRevealPanRef.current.active = false;
+  return;
+}
+{
+  const touch = event.touches[0];
+  collapsedRevealPanRef.current = {
+        active: true,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        lastX: touch.clientX,
+        lastY: touch.clientY,
+      };
+}
 }, []);
 
   const handleCollapsedRevealTouchMove = useCallback((event: TouchEvent<HTMLDivElement>) => {
 const touch = event.touches[0];
 const pan = collapsedRevealPanRef.current;
-return (!pan.active || !touch || event.touches.length !== 1) ? (() => {
-      return;
-    })() : (() => {
-pan.lastX = touch.clientX;
-pan.lastY = touch.clientY;
-const deltaX = touch.clientX - pan.startX;
-const deltaY = touch.clientY - pan.startY;
-if ((Math.abs(deltaY) > Math.abs(deltaX) && deltaY < 0)) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-})();
+if ((!pan.active || !touch || event.touches.length !== 1)) return;
+{
+  pan.lastX = touch.clientX;
+  pan.lastY = touch.clientY;
+  const deltaX = touch.clientX - pan.startX;
+  const deltaY = touch.clientY - pan.startY;
+  if ((Math.abs(deltaY) > Math.abs(deltaX) && deltaY < 0)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+}
 }, []);
 
   const handleCollapsedRevealTouchEnd = useCallback(() => {

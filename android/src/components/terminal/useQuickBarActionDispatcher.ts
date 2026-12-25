@@ -96,63 +96,69 @@ return (
 
   const triggerActionSequence = useCallback(
     (action: QuickBarActionItem) => {
-return (isRemoteWindowTerminalOnlyAction(action.id)) ? (() => {
-        return;
-      })() : (action.id === 'keyboard') ? (() => {
-        onToggleKeyboard?.();
-        return;
-      })() : (action.id === 'tmux-copy') ? (() => {
-        onToggleCopyMode?.();
-        return;
-      })() : (action.id === 'debug-overlay') ? (() => {
-        onToggleDebugOverlay?.();
-        return;
-      })() : (action.id === 'line-numbers') ? (() => {
-        onToggleAbsoluteLineNumbers?.();
-        return;
-      })() : (action.id === 'attachment-drawer') ? (() => {
-        onOpenAttachment?.();
-        return;
-      })() : (action.id.startsWith('split-count-')) ? (() => {
-        const count = Number.parseInt(action.id.slice('split-count-'.length), 10);
-        if ((Number.isFinite(count))) {
-          onSetSplitCount?.(count);
-        }
-        return;
-      })() : (action.id === 'split-toggle') ? (() => {
-        onToggleSplitLayout?.();
-        return;
-      })() : (action.id === 'virtual-mic') ? (() => {
-if ((!virtualMicSupported)) {
-          showToast('当前连接的 daemon 未启用虚拟麦克风');
-          return;
-        } else {
-onToggleVirtualMic?.();
-return;
+if ((isRemoteWindowTerminalOnlyAction(action.id))) return;
+if ((action.id === 'keyboard')) {
+  onToggleKeyboard?.();
+  return;
 }
-})() : (action.id === 'remote-screenshot') ? (() => {
-return (!remoteScreenshotSupported) ? (() => {
-          return;
-        })() : (!activeSessionId) ? (() => {
-          showToast('当前没有可用的目标 session');
-          return;
-        })() : (() => {
-void Promise.resolve(onRequestRemoteScreenshot?.(activeSessionId)).catch((error) => {
-          showToast(error instanceof Error ? `远程截图失败：${error.message}` : '远程截图失败');
-        });
-return;
-})();
-})() : (action.id === 'paste' ||
-        (action.label === 'Paste' && action.sequence === '\x16')) ? (() => {
-        void handleClipboardPaste();
-        return;
-      })() : (action.id.startsWith('shortcut-editor')) ? (() => {
-        openShortcutEditor();
-        return;
-      })() : (() => {
+if ((action.id === 'tmux-copy')) {
+  onToggleCopyMode?.();
+  return;
+}
+if ((action.id === 'debug-overlay')) {
+  onToggleDebugOverlay?.();
+  return;
+}
+if ((action.id === 'line-numbers')) {
+  onToggleAbsoluteLineNumbers?.();
+  return;
+}
+if ((action.id === 'attachment-drawer')) {
+  onOpenAttachment?.();
+  return;
+}
+if ((action.id.startsWith('split-count-'))) {
+  const count = Number.parseInt(action.id.slice('split-count-'.length), 10);
+  if ((Number.isFinite(count))) {
+    onSetSplitCount?.(count);
+  }
+  return;
+}
+if ((action.id === 'split-toggle')) {
+  onToggleSplitLayout?.();
+  return;
+}
+if ((action.id === 'virtual-mic')) {
+  if ((!virtualMicSupported)) {
+            showToast('当前连接的 daemon 未启用虚拟麦克风');
+            return;
+          } else {
+  onToggleVirtualMic?.();
+  return;
+  }
+}
+if ((action.id === 'remote-screenshot')) {
+    if ((!remoteScreenshotSupported)) return;
+  if ((!activeSessionId)) {
+    showToast('当前没有可用的目标 session');
+    return;
+  }
+  void Promise.resolve(onRequestRemoteScreenshot?.(activeSessionId)).catch((error) => {
+            showToast(error instanceof Error ? `远程截图失败：${error.message}` : '远程截图失败');
+          });
+  return;
+}
+if ((action.id === 'paste' ||
+        (action.label === 'Paste' && action.sequence === '\x16'))) {
+  void handleClipboardPaste();
+  return;
+}
+if ((action.id.startsWith('shortcut-editor'))) {
+  openShortcutEditor();
+  return;
+}
 onSendSequence?.(action.sequence);
 onShortcutUse?.(action.id);
-})();
 },
     [
       activeSessionId,
@@ -177,32 +183,25 @@ onShortcutUse?.(action.id);
   );
 
   const isRepeatableAction = useCallback((action: QuickBarActionItem) => {
-return (!action.sequence) ? (() => {
-      return false;
-    })() : (action.id === 'keyboard' ||
+if ((!action.sequence)) return false;
+if ((action.id === 'keyboard' ||
       action.id === 'remote-screenshot' ||
       action.id === 'debug-overlay' ||
       action.id === 'tmux-copy' ||
-      action.id === 'paste') ? (() => {
-      return false;
-    })() : (action.id.startsWith('shortcut-editor')) ? (() => {
-      return false;
-    })() : (() => {
+      action.id === 'paste')) return false;
+if ((action.id.startsWith('shortcut-editor'))) return false;
 return true;
-})();
 }, []);
 
   const triggerCopyModeFromPressStart = useCallback(
     (action: QuickBarActionItem) => {
-return (isRemoteWindowTerminalOnlyAction(action.id)) ? (() => {
-        return true;
-      })() : (action.id !== 'tmux-copy') ? (() => {
-        return false;
-      })() : (tmuxCopyPressActiveRef.current) ? (() => {
-        tmuxCopySuppressClickRef.current = true;
-        suppressActionClickRef.current = action.id;
-        return true;
-      })() : (() => {
+if ((isRemoteWindowTerminalOnlyAction(action.id))) return true;
+if ((action.id !== 'tmux-copy')) return false;
+if ((tmuxCopyPressActiveRef.current)) {
+  tmuxCopySuppressClickRef.current = true;
+  suppressActionClickRef.current = action.id;
+  return true;
+}
 tmuxCopyPressActiveRef.current = true;
 tmuxCopySuppressClickRef.current = true;
 suppressActionClickRef.current = action.id;
@@ -211,7 +210,6 @@ if ((repeatingActionId)) {
       }
 triggerActionSequence(action);
 return true;
-})();
 },
     [isRemoteWindowTerminalOnlyAction, repeatingActionId, stopRepeatingAction, triggerActionSequence],
   );

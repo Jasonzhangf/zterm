@@ -75,21 +75,21 @@ return () => window.clearTimeout(handle);
 }
 }, [autoDismissMs, onConfirm, open]);
 useEffect(() => {
-return (open) ? (() => {
-      triggerRef.current = document.activeElement;
-      setClosing(false);
-      setRendered(true);
-      return;
-    })() : (!rendered) ? (() => {
-      return;
-    })() : (() => {
-setClosing(true);
-const handle = window.setTimeout(() => {
-      setRendered(false);
-      setClosing(false);
-    }, 150);
-return () => window.clearTimeout(handle);
-})();
+if ((open)) {
+  triggerRef.current = document.activeElement;
+  setClosing(false);
+  setRendered(true);
+  return;
+}
+if ((!rendered)) return;
+{
+  setClosing(true);
+  const handle = window.setTimeout(() => {
+        setRendered(false);
+        setClosing(false);
+      }, 150);
+  return () => window.clearTimeout(handle);
+}
 }, [open, rendered]);
 useEffect(() => {
 if ((!open || !rendered)) {
@@ -109,48 +109,48 @@ if ((!open || !rendered)) {
       return;
     } else {
 const handleKeyDown = (event: KeyboardEvent) => {
-return (event.key === 'Escape') ? (() => {
-        event.preventDefault();
-        event.stopPropagation();
-        if ((!busy)) {
-          onCancel?.();
+if ((event.key === 'Escape')) {
+  event.preventDefault();
+  event.stopPropagation();
+  if ((!busy)) {
+    onCancel?.();
+  }
+  return;
+}
+if ((event.key !== 'Tab')) return;
+{
+  const panel = panelRef.current;
+  if ((!panel)) {
+          return;
+        } else {
+  const focusable = Array.from(panel.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href]',
+        ));
+  if ((focusable.length === 0)) {
+          event.preventDefault();
+          panel.focus();
+          return;
+        } else {
+  const first = focusable[0]!;
+  const last = focusable[focusable.length - 1]!;
+  const active = document.activeElement;
+    if ((event.shiftKey && (active === first || active === panel))) {
+    event.preventDefault();
+    last.focus();
+    return;
+  }
+  if ((!event.shiftKey && (active === panel || active === first))) {
+    event.preventDefault();
+    first.focus();
+    return;
+  }
+  if ((!event.shiftKey && active === last)) {
+          event.preventDefault();
+          first.focus();
         }
-        return;
-      })() : (event.key !== 'Tab') ? (() => {
-        return;
-      })() : (() => {
-const panel = panelRef.current;
-if ((!panel)) {
-        return;
-      } else {
-const focusable = Array.from(panel.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href]',
-      ));
-if ((focusable.length === 0)) {
-        event.preventDefault();
-        panel.focus();
-        return;
-      } else {
-const first = focusable[0]!;
-const last = focusable[focusable.length - 1]!;
-const active = document.activeElement;
-return (event.shiftKey && (active === first || active === panel)) ? (() => {
-        event.preventDefault();
-        last.focus();
-        return;
-      })() : (!event.shiftKey && (active === panel || active === first)) ? (() => {
-        event.preventDefault();
-        first.focus();
-        return;
-      })() : (() => {
-if ((!event.shiftKey && active === last)) {
-        event.preventDefault();
-        first.focus();
-      }
-})();
+  }
+  }
 }
-}
-})();
 };
 document.addEventListener('keydown', handleKeyDown, true);
 return () => document.removeEventListener('keydown', handleKeyDown, true);
@@ -161,18 +161,12 @@ if ((!rendered)) {
   } else {
 const accent = toneAccent[tone];
 const handleConfirm = () => {
-return (busy) ? (() => {
-      return;
-    })() : (() => {
+if ((busy)) return;
 onConfirm?.();
-})();
 };
 const handleCancel = () => {
-return (busy) ? (() => {
-      return;
-    })() : (() => {
+if ((busy)) return;
 onCancel?.();
-})();
 };
 const dialog = (
     <div

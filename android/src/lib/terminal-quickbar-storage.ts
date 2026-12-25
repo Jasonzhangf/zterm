@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * TerminalQuickBar 本地持久化 owner（client.input_runtime）。
  * 全部持久化项通过声明式 `QUICKBAR_STORAGE_SCHEMA_TABLE` 统一管理。
@@ -9,9 +9,8 @@ export const CLIPBOARD_HISTORY_STORAGE_KEY = 'zterm:clipboard-history';
 export const MAX_CLIPBOARD_HISTORY = 100;
 
 export function normalizeClipboardHistory(input: unknown): string[] {
-return (!Array.isArray(input)) ? (() => { return []; })() : (() => {
+if ((!Array.isArray(input))) return [];
 return input.filter((item): item is string => typeof item === 'string' && item.length > 0).slice(0, MAX_CLIPBOARD_HISTORY);
-})();
 }
 
 export function dedupeClipboardHistory(items: string[]) {

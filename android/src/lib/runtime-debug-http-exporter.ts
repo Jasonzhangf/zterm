@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import type {
   DebugObservabilityClientRequest,
@@ -92,9 +92,9 @@ async function postObservabilityRequest(
       'Content-Type': 'application/json',
       ...buildDebugAuthHeaders(target),
     });
-    ((!result.ok) ? (() => {
-      console.warn(`[debug-observability] ${path} rejected with HTTP ${result.status}: ${result.text}`);
-    })() : undefined);
+        if ((!result.ok)) {
+    console.warn(`[debug-observability] ${path} rejected with HTTP ${result.status}: ${result.text}`);
+    }
     return result.ok;
   } catch (error) {
     console.warn(
@@ -108,9 +108,8 @@ async function flushPendingObservabilityRequests(
   target: DebugObservabilityTarget,
   transport: DebugObservabilityHttpTransport,
 ) {
-return (flushInFlight) ? (() => {
-    return;
-  })() : (async () => {
+if ((flushInFlight)) return;
+return (async () => {
 flushInFlight = true;
 try {
     while (pendingLogBatches.length > 0) {
@@ -121,9 +120,9 @@ try {
         '/logs',
         { kind: 'logs', payload: request },
       );
-      ((!accepted) ? (() => {
-        droppedLogBatches += 1;
-      })() : undefined);
+            if ((!accepted)) {
+      droppedLogBatches += 1;
+      }
     }
     while (pendingSnapshots.length > 0) {
       const request = pendingSnapshots.shift()!;
@@ -133,9 +132,9 @@ try {
         '/snapshot',
         { kind: 'snapshot', payload: request },
       );
-      ((!accepted) ? (() => {
-        droppedSnapshots += 1;
-      })() : undefined);
+            if ((!accepted)) {
+      droppedSnapshots += 1;
+      }
     }
   } finally {
     flushInFlight = false;
@@ -145,19 +144,19 @@ try {
 
 function enqueueLogBatch(target: DebugObservabilityTarget, transport: DebugObservabilityHttpTransport, request: DebugObservabilityLogRequest) {
   pendingLogBatches.push(request);
-  ((pendingLogBatches.length > MAX_PENDING_LOG_BATCHES) ? (() => {
-    pendingLogBatches.shift();
-    droppedLogBatches += 1;
-  })() : undefined);
+    if ((pendingLogBatches.length > MAX_PENDING_LOG_BATCHES)) {
+  pendingLogBatches.shift();
+  droppedLogBatches += 1;
+  }
   void flushPendingObservabilityRequests(target, transport);
 }
 
 function enqueueSnapshot(target: DebugObservabilityTarget, transport: DebugObservabilityHttpTransport, request: DebugObservabilitySnapshotRequest) {
   pendingSnapshots.push(request);
-  ((pendingSnapshots.length > MAX_PENDING_SNAPSHOTS) ? (() => {
-    pendingSnapshots.shift();
-    droppedSnapshots += 1;
-  })() : undefined);
+    if ((pendingSnapshots.length > MAX_PENDING_SNAPSHOTS)) {
+  pendingSnapshots.shift();
+  droppedSnapshots += 1;
+  }
   void flushPendingObservabilityRequests(target, transport);
 }
 
@@ -190,22 +189,20 @@ export function flushRuntimeDebugLogs(input: {
 }) {
 const debugEnabled = isRuntimeDebugEnabled();
 const pendingEntryCount = getPendingRuntimeDebugEntryCount();
-return (!debugEnabled && !isForceFlushEnabled()) ? (() => {
-    return false;
-  })() : (() => {
-const target = input.target;
-return (!target || !target.targetHost?.trim()) ? (() => {
-    return false;
-  })() : (() => {
-const transport = input.transport || defaultDebugObservabilityHttpTransport;
-const now = input.now?.() || Date.now();
-const targetKey = buildDebugTargetKey(target);
-const entries = drainRuntimeDebugEntries();
-((entries.length > 0 || pendingEntryCount > 0) ? (() => {
+if ((!debugEnabled && !isForceFlushEnabled())) return false;
+{
+  const target = input.target;
+    if ((!target || !target.targetHost?.trim())) return false;
+  {
+    const transport = input.transport || defaultDebugObservabilityHttpTransport;
+    const now = input.now?.() || Date.now();
+    const targetKey = buildDebugTargetKey(target);
+    const entries = drainRuntimeDebugEntries();
+        if ((entries.length > 0 || pendingEntryCount > 0)) {
     enqueueLogBatch(target, transport, { entries });
-  })() : undefined);
-const previousSnapshotSentAt = lastSnapshotSentAtByTarget.get(targetKey) || 0;
-((debugEnabled && now - previousSnapshotSentAt >= CLIENT_RUNTIME_DEBUG_SNAPSHOT_INTERVAL_MS) ? (() => {
+    }
+    const previousSnapshotSentAt = lastSnapshotSentAtByTarget.get(targetKey) || 0;
+        if ((debugEnabled && now - previousSnapshotSentAt >= CLIENT_RUNTIME_DEBUG_SNAPSHOT_INTERVAL_MS)) {
     enqueueSnapshot(target, transport, {
       snapshot: collectClientDebugSnapshot({
         source: 'debug-observability-http',
@@ -213,8 +210,8 @@ const previousSnapshotSentAt = lastSnapshotSentAtByTarget.get(targetKey) || 0;
       }),
     });
     lastSnapshotSentAtByTarget.set(targetKey, now);
-  })() : undefined);
-return true;
-})();
-})();
+    }
+    return true;
+  }
+}
 }

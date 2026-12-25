@@ -49,20 +49,19 @@ export function useTerminalFileAndResourceDomain({
 
   useEffect(() => {
     return subscribeTerminalUiIntent((intent) => {
-return (intent.kind === 'open-attachment-drawer') ? (() => {
-        setAttachmentDrawerOpen(true);
-        if ((intent.previewAttachmentId)) {
-          setRequestedAttachmentPreview({
-            attachmentId: intent.previewAttachmentId,
-            nonce: Date.now(),
-          });
-        }
-        return;
-      })() : (() => {
+if ((intent.kind === 'open-attachment-drawer')) {
+  setAttachmentDrawerOpen(true);
+  if ((intent.previewAttachmentId)) {
+    setRequestedAttachmentPreview({
+      attachmentId: intent.previewAttachmentId,
+      nonce: Date.now(),
+    });
+  }
+  return;
+}
 if ((intent.kind === 'open-file-transfer')) {
         handleQuickBarOpenFileTransfer(intent.mode, intent.remoteCwd);
       }
-})();
 });
   }, [handleQuickBarOpenFileTransfer]);
 
@@ -86,16 +85,14 @@ const pasteTarget = context
           pasteShortcut: context.pasteShortcut ?? ('cmd+v' as const),
         }
       : undefined;
-return (pasteOptions?.clipboardOnly) ? (() => {
-      return onImagePaste?.(sessionId, file, {
-        clipboardOnly: true,
-        ...(pasteTarget ? { pasteTarget } : {}),
-      });
-    })() : (pasteTarget) ? (() => {
-      return onImagePaste?.(sessionId, file, { pasteTarget });
-    })() : (() => {
+if ((pasteOptions?.clipboardOnly)) {
+  return onImagePaste?.(sessionId, file, {
+    clipboardOnly: true,
+    ...(pasteTarget ? { pasteTarget } : {}),
+  });
+}
+if ((pasteTarget)) return onImagePaste?.(sessionId, file, { pasteTarget });
 return onImagePaste?.(sessionId, file);
-})();
 }, [onImagePaste, remoteWindowInputContextRef]);
 
   const handleQuickBarFileAttach = useCallback((

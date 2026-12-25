@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { resolvePaneProfileHeader } from '../react/pane-profile';
 export interface TerminalLayoutProfile {
   mode: 'single-pane' | 'phone-portrait-vertical-group' | 'tablet-portrait-horizontal-group' | 'split-default' | 'split-landscape';

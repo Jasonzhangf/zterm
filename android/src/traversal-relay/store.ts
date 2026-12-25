@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   closeSync,
   existsSync,
@@ -218,37 +218,36 @@ function hashDeviceToken(value: string) {
 function asStoredDevice(record: Partial<TraversalRelayDeviceRecord>): TraversalRelayDeviceRecord | null {
 const userId = typeof record.userId === 'string' ? record.userId.trim() : '';
 const deviceId = typeof record.deviceId === 'string' ? normalizeDeviceId(record.deviceId) : '';
-return (!userId || !deviceId) ? (() => {
-    return null;
-  })() : (() => {
-const createdAt = typeof record.createdAt === 'string' && record.createdAt.trim() ? record.createdAt : stableNow();
-const updatedAt = typeof record.updatedAt === 'string' && record.updatedAt.trim() ? record.updatedAt : createdAt;
-const lastSeenAt = typeof record.lastSeenAt === 'string' && record.lastSeenAt.trim() ? record.lastSeenAt : updatedAt;
-const clientLastSeenAt = typeof record.clientLastSeenAt === 'string' ? record.clientLastSeenAt : '';
-const daemonLastSeenAt = typeof record.daemonLastSeenAt === 'string' ? record.daemonLastSeenAt : '';
-return {
-    userId,
-    deviceId,
-    deviceName: typeof record.deviceName === 'string' ? record.deviceName.trim() : '',
-    platform: typeof record.platform === 'string' ? record.platform.trim() : '',
-    appVersion: typeof record.appVersion === 'string' ? record.appVersion.trim() : '',
-    createdAt,
-    updatedAt,
-    lastSeenAt,
-    // Connection flags describe the process that wrote this file. A restarted
-    // relay has no live sockets yet, so loading them as online would create
-    // permanent ghost devices. Sockets re-establish presence after startup.
-    clientConnected: false,
-    clientLastSeenAt,
-    daemonConnected: false,
-    daemonLastSeenAt,
-    daemonHostId: typeof record.daemonHostId === 'string' ? record.daemonHostId.trim() : '',
-    daemonVersion: typeof record.daemonVersion === 'string' ? record.daemonVersion.trim() : '',
-    daemonDirectoryPublishedAt: typeof record.daemonDirectoryPublishedAt === 'string' ? record.daemonDirectoryPublishedAt : '',
-    daemonEndpoints: normalizeRelayEndpointCandidates(record.daemonEndpoints, updatedAt),
-    daemonSessions: normalizeRelayTmuxSessionSnapshots(record.daemonSessions, updatedAt),
-  };
-})();
+if ((!userId || !deviceId)) return null;
+{
+  const createdAt = typeof record.createdAt === 'string' && record.createdAt.trim() ? record.createdAt : stableNow();
+  const updatedAt = typeof record.updatedAt === 'string' && record.updatedAt.trim() ? record.updatedAt : createdAt;
+  const lastSeenAt = typeof record.lastSeenAt === 'string' && record.lastSeenAt.trim() ? record.lastSeenAt : updatedAt;
+  const clientLastSeenAt = typeof record.clientLastSeenAt === 'string' ? record.clientLastSeenAt : '';
+  const daemonLastSeenAt = typeof record.daemonLastSeenAt === 'string' ? record.daemonLastSeenAt : '';
+  return {
+      userId,
+      deviceId,
+      deviceName: typeof record.deviceName === 'string' ? record.deviceName.trim() : '',
+      platform: typeof record.platform === 'string' ? record.platform.trim() : '',
+      appVersion: typeof record.appVersion === 'string' ? record.appVersion.trim() : '',
+      createdAt,
+      updatedAt,
+      lastSeenAt,
+      // Connection flags describe the process that wrote this file. A restarted
+      // relay has no live sockets yet, so loading them as online would create
+      // permanent ghost devices. Sockets re-establish presence after startup.
+      clientConnected: false,
+      clientLastSeenAt,
+      daemonConnected: false,
+      daemonLastSeenAt,
+      daemonHostId: typeof record.daemonHostId === 'string' ? record.daemonHostId.trim() : '',
+      daemonVersion: typeof record.daemonVersion === 'string' ? record.daemonVersion.trim() : '',
+      daemonDirectoryPublishedAt: typeof record.daemonDirectoryPublishedAt === 'string' ? record.daemonDirectoryPublishedAt : '',
+      daemonEndpoints: normalizeRelayEndpointCandidates(record.daemonEndpoints, updatedAt),
+      daemonSessions: normalizeRelayTmuxSessionSnapshots(record.daemonSessions, updatedAt),
+    };
+}
 }
 
 function asStoredMachine(record: Partial<TraversalRelayMachineRecord>): TraversalRelayMachineRecord | null {
@@ -256,22 +255,21 @@ const machineId = typeof record.machineId === 'string' ? record.machineId.trim()
 const ownerAccountId = typeof record.ownerAccountId === 'string' ? record.ownerAccountId.trim() : '';
 const deviceId = typeof record.deviceId === 'string' ? normalizeDeviceId(record.deviceId) : '';
 const deviceTokenHash = typeof record.deviceTokenHash === 'string' ? record.deviceTokenHash.trim() : '';
-return (!machineId || !ownerAccountId || !deviceId || !deviceTokenHash) ? (() => {
-    return null;
-  })() : (() => {
-const createdAt = typeof record.createdAt === 'string' && record.createdAt.trim() ? record.createdAt : stableNow();
-const updatedAt = typeof record.updatedAt === 'string' && record.updatedAt.trim() ? record.updatedAt : createdAt;
-return {
-    machineId,
-    ownerAccountId,
-    deviceId,
-    displayName: typeof record.displayName === 'string' ? record.displayName.trim() : '',
-    status: record.status === 'revoked' ? 'revoked' : 'active',
-    deviceTokenHash,
-    createdAt,
-    updatedAt,
-  };
-})();
+if ((!machineId || !ownerAccountId || !deviceId || !deviceTokenHash)) return null;
+{
+  const createdAt = typeof record.createdAt === 'string' && record.createdAt.trim() ? record.createdAt : stableNow();
+  const updatedAt = typeof record.updatedAt === 'string' && record.updatedAt.trim() ? record.updatedAt : createdAt;
+  return {
+      machineId,
+      ownerAccountId,
+      deviceId,
+      displayName: typeof record.displayName === 'string' ? record.displayName.trim() : '',
+      status: record.status === 'revoked' ? 'revoked' : 'active',
+      deviceTokenHash,
+      createdAt,
+      updatedAt,
+    };
+}
 }
 
 function toPublicUser(user: TraversalRelayUserRecord): TraversalRelayPublicUser {
@@ -322,10 +320,7 @@ function assertMachineOutcome(outcome: {
   readonly errorCode: string | null;
   readonly errorMessage: string | null;
 }): void {
-return (outcome.errorStatus !== null && outcome.errorCode && outcome.errorMessage) ? (() => {
-    throw new MachineIdentityError(outcome.errorStatus, outcome.errorCode, outcome.errorMessage);
-  })() : (() => {
-})();
+if ((outcome.errorStatus !== null && outcome.errorCode && outcome.errorMessage)) throw new MachineIdentityError(outcome.errorStatus, outcome.errorCode, outcome.errorMessage);
 }
 
 function toDirectoryDevice(record: TraversalRelayDeviceRecord): RelayDirectoryDevice {
@@ -388,31 +383,31 @@ function pruneTokensPerUser(
   maxPerUser = MAX_TOKENS_PER_USER,
 ): TraversalRelayTokenRecord[] {
   const byUser = new Map<string, TraversalRelayTokenRecord[]>();
-  __policyT1: for (const token of tokens) {
-    for (let __policyOnce1 = (!token || typeof token.userId !== 'string' || typeof token.token !== 'string') ? 1 : 0; __policyOnce1-- > 0;) {
-      continue __policyT1;
+  flowLabel1: for (const token of tokens) {
+        if ((!token || typeof token.userId !== 'string' || typeof token.token !== 'string')) {
+      continue flowLabel1;
     }
     let list = byUser.get(token.userId);
-    ((!list) ? (() => {
-      list = [];
-      byUser.set(token.userId, list);
-    })() : undefined);
+        if ((!list)) {
+    list = [];
+    byUser.set(token.userId, list);
+    }
     list.push(token);
   }
   const kept = new Set<TraversalRelayTokenRecord>();
-  __policyT2: for (const list of byUser.values()) {
+  flowLabel2: for (const list of byUser.values()) {
     const retention = RELAY_TOKEN_RETENTION_CHIPS.run(RELAY_TOKEN_RETENTION_TABLE, {
       bucketLength: list.length,
       maxPerUser,
     });
-    for (let __policyOnce3 = (retention.action === 'drop-invalid-bucket') ? 1 : 0; __policyOnce3-- > 0;) {
-      continue __policyT2;
+        if ((retention.action === 'drop-invalid-bucket')) {
+      continue flowLabel2;
     }
-    for (let __policyOnce4 = (retention.action === 'keep-all-tokens') ? 1 : 0; __policyOnce4-- > 0;) {
+        if ((retention.action === 'keep-all-tokens')) {
       for (const item of list) {
         kept.add(item);
       }
-      continue __policyT2;
+      continue flowLabel2;
     }
     const sorted = [...list].sort((left, right) => {
       const leftTime = left.lastUsedAt || left.createdAt || '';
@@ -437,39 +432,37 @@ export class TraversalRelayStore {
   }
 
   private load(): TraversalRelayStoreData {
-return (!existsSync(this.path)) ? (() => {
-      return createEmptyStore();
-    })() : (() => {
-const descriptor = openSync(this.path, 'r');
-let raw: string;
-try {
-      fchmodSync(descriptor, 0o600);
-      raw = readFileSync(descriptor, 'utf-8');
-    } finally {
-      closeSync(descriptor);
-    }
-return (!raw.trim()) ? (() => {
-      return createEmptyStore();
-    })() : (() => {
-const parsed = JSON.parse(raw) as Partial<TraversalRelayStoreData>;
-return {
-      users: Array.isArray(parsed.users) ? parsed.users as TraversalRelayUserRecord[] : [],
-      tokens: Array.isArray(parsed.tokens)
-        ? pruneTokensPerUser(parsed.tokens as TraversalRelayTokenRecord[])
-        : [],
-      devices: Array.isArray(parsed.devices)
-        ? parsed.devices
-            .map((entry) => asStoredDevice(entry as Partial<TraversalRelayDeviceRecord>))
-            .filter((entry): entry is TraversalRelayDeviceRecord => entry !== null)
-        : [],
-        machines: Array.isArray(parsed.machines)
-          ? parsed.machines
-              .map((entry) => asStoredMachine(entry as Partial<TraversalRelayMachineRecord>))
-              .filter((entry): entry is TraversalRelayMachineRecord => entry !== null)
-          : [],
-    };
-})();
-})();
+if ((!existsSync(this.path))) return createEmptyStore();
+{
+  const descriptor = openSync(this.path, 'r');
+  let raw: string;
+  try {
+        fchmodSync(descriptor, 0o600);
+        raw = readFileSync(descriptor, 'utf-8');
+      } finally {
+        closeSync(descriptor);
+      }
+    if ((!raw.trim())) return createEmptyStore();
+  {
+    const parsed = JSON.parse(raw) as Partial<TraversalRelayStoreData>;
+    return {
+          users: Array.isArray(parsed.users) ? parsed.users as TraversalRelayUserRecord[] : [],
+          tokens: Array.isArray(parsed.tokens)
+            ? pruneTokensPerUser(parsed.tokens as TraversalRelayTokenRecord[])
+            : [],
+          devices: Array.isArray(parsed.devices)
+            ? parsed.devices
+                .map((entry) => asStoredDevice(entry as Partial<TraversalRelayDeviceRecord>))
+                .filter((entry): entry is TraversalRelayDeviceRecord => entry !== null)
+            : [],
+            machines: Array.isArray(parsed.machines)
+              ? parsed.machines
+                  .map((entry) => asStoredMachine(entry as Partial<TraversalRelayMachineRecord>))
+                  .filter((entry): entry is TraversalRelayMachineRecord => entry !== null)
+              : [],
+        };
+  }
+}
 }
 
   private persist(data: TraversalRelayStoreData) {
@@ -484,13 +477,13 @@ return {
       descriptor = undefined;
       renameSync(tempPath, this.path);
     } catch (error) {
-      ((descriptor !== undefined) ? (() => {
-        try {
-          closeSync(descriptor);
-        } catch {
-          // Keep the original persistence error.
-        }
-      })() : undefined);
+            if ((descriptor !== undefined)) {
+      try {
+        closeSync(descriptor);
+      } catch {
+        // Keep the original persistence error.
+      }
+      }
       try {
         unlinkSync(tempPath);
       } catch {
@@ -505,22 +498,16 @@ return {
   ) {
 const candidate = cloneStoreData(this.data);
 const { result, commit } = mutate(candidate);
-return (!commit) ? (() => {
-      return result;
-    })() : (() => {
+if ((!commit)) return result;
 this.persist(candidate);
 this.data = candidate;
 return result;
-})();
 }
 
   private requireUserById(data: TraversalRelayStoreData, userId: string) {
 const user = data.users.find((entry) => entry.id === userId);
-return (!user) ? (() => {
-      throw new Error(`user ${userId} not found`);
-    })() : (() => {
+if ((!user)) throw new Error(`user ${userId} not found`);
 return user;
-})();
 }
 
   private challengeKey(userId: string, requestId: string) {
@@ -532,9 +519,9 @@ return user;
     nowMs = Date.now(),
   ) {
     for (const [key, challenge] of challenges) {
-      ((Date.parse(challenge.expiresAt) <= nowMs) ? (() => {
-        challenges.delete(key);
-      })() : undefined);
+            if ((Date.parse(challenge.expiresAt) <= nowMs)) {
+      challenges.delete(key);
+      }
     }
   }
 
@@ -551,46 +538,44 @@ return user;
       providedChallengeValue: challengeValue,
       nowMs: Date.now(),
     });
-    ((outcome.deleteStoredChallenge) ? (() => {
-      challenges.delete(key);
-    })() : undefined);
+        if ((outcome.deleteStoredChallenge)) {
+    challenges.delete(key);
+    }
     assertMachineOutcome(outcome);
     return challenge!;
   }
 
   private getOrCreateDevice(data: TraversalRelayStoreData, userId: string, deviceId: string) {
 const normalizedDeviceId = normalizeDeviceId(deviceId);
-return (!normalizedDeviceId) ? (() => {
-      throw new Error('deviceId is required');
-    })() : (() => {
-let device = data.devices.find((entry) => entry.userId === userId && entry.deviceId === normalizedDeviceId);
-return (device) ? (() => {
-      return device;
-    })() : (() => {
-const now = stableNow();
-device = {
-      userId,
-      deviceId: normalizedDeviceId,
-      deviceName: '',
-      platform: '',
-      appVersion: '',
-      createdAt: now,
-      updatedAt: now,
-      lastSeenAt: now,
-      clientConnected: false,
-      clientLastSeenAt: '',
-      daemonConnected: false,
-      daemonLastSeenAt: '',
-      daemonHostId: '',
-      daemonVersion: '',
-      daemonDirectoryPublishedAt: '',
-      daemonEndpoints: [],
-      daemonSessions: [],
-    };
-data.devices.push(device);
-return device;
-})();
-})();
+if ((!normalizedDeviceId)) throw new Error('deviceId is required');
+{
+  let device = data.devices.find((entry) => entry.userId === userId && entry.deviceId === normalizedDeviceId);
+    if ((device)) return device;
+  {
+    const now = stableNow();
+    device = {
+          userId,
+          deviceId: normalizedDeviceId,
+          deviceName: '',
+          platform: '',
+          appVersion: '',
+          createdAt: now,
+          updatedAt: now,
+          lastSeenAt: now,
+          clientConnected: false,
+          clientLastSeenAt: '',
+          daemonConnected: false,
+          daemonLastSeenAt: '',
+          daemonHostId: '',
+          daemonVersion: '',
+          daemonDirectoryPublishedAt: '',
+          daemonEndpoints: [],
+          daemonSessions: [],
+        };
+    data.devices.push(device);
+    return device;
+  }
+}
 }
 
   private patchDeviceIdentity(
@@ -604,15 +589,15 @@ return device;
     const nextDeviceName = typeof input.deviceName === 'string' ? input.deviceName.trim() : '';
     const nextPlatform = typeof input.platform === 'string' ? input.platform.trim() : '';
     const nextAppVersion = typeof input.appVersion === 'string' ? input.appVersion.trim() : '';
-    ((nextDeviceName) ? (() => {
-      device.deviceName = nextDeviceName;
-    })() : undefined);
-    ((nextPlatform) ? (() => {
-      device.platform = nextPlatform;
-    })() : undefined);
-    ((nextAppVersion) ? (() => {
-      device.appVersion = nextAppVersion;
-    })() : undefined);
+        if ((nextDeviceName)) {
+    device.deviceName = nextDeviceName;
+    }
+        if ((nextPlatform)) {
+    device.platform = nextPlatform;
+    }
+        if ((nextAppVersion)) {
+    device.appVersion = nextAppVersion;
+    }
   }
 
   public register(username: string, password: string) {
@@ -624,23 +609,22 @@ const auth = RELAY_ACCOUNT_AUTH_CHIPS.run(RELAY_ACCOUNT_AUTH_TABLE, {
       usernameExists: this.data.users.some((user) => user.username === normalizedUsername),
       passwordMatches: false,
     });
-return (auth.errorMessage) ? (() => {
-      throw new Error(auth.errorMessage);
-    })() : (() => {
-const salt = randomHex(16);
-const now = stableNow();
-const record: TraversalRelayUserRecord = {
-      id: randomHex(16),
-      username: normalizedUsername,
-      passwordSalt: salt,
-      passwordHash: hashPassword(password, salt),
-      createdAt: now,
-    };
-return this.commitCandidate((candidate) => {
-      candidate.users.push({ ...record });
-      return { result: toPublicUser(record), commit: true };
-    });
-})();
+if ((auth.errorMessage)) throw new Error(auth.errorMessage);
+{
+  const salt = randomHex(16);
+  const now = stableNow();
+  const record: TraversalRelayUserRecord = {
+        id: randomHex(16),
+        username: normalizedUsername,
+        passwordSalt: salt,
+        passwordHash: hashPassword(password, salt),
+        createdAt: now,
+      };
+  return this.commitCandidate((candidate) => {
+        candidate.users.push({ ...record });
+        return { result: toPublicUser(record), commit: true };
+      });
+}
 }
 
   public login(username: string, password: string) {
@@ -660,33 +644,32 @@ const auth = RELAY_ACCOUNT_AUTH_CHIPS.run(RELAY_ACCOUNT_AUTH_TABLE, {
       usernameExists: Boolean(user),
       passwordMatches,
     });
-return (auth.errorMessage || !user) ? (() => {
-      throw new Error(auth.errorMessage ?? 'invalid username or password');
-    })() : (() => {
-const now = stableNow();
-const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-const tokenRecord: TraversalRelayTokenRecord = {
-      token: randomHex(24),
-      refreshToken: randomHex(24),
-      expiresAt,
-      userId: user.id,
-      createdAt: now,
-      lastUsedAt: now,
-    };
-return this.commitCandidate((candidate) => {
-      candidate.tokens.push({ ...tokenRecord });
-      candidate.tokens = pruneTokensPerUser(candidate.tokens);
-      return {
-        result: {
-          token: tokenRecord.token,
-          refreshToken: tokenRecord.refreshToken!,
-          expiresAt,
-          user: toPublicUser(user),
-        },
-        commit: true,
+if ((auth.errorMessage || !user)) throw new Error(auth.errorMessage ?? 'invalid username or password');
+{
+  const now = stableNow();
+  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const tokenRecord: TraversalRelayTokenRecord = {
+        token: randomHex(24),
+        refreshToken: randomHex(24),
+        expiresAt,
+        userId: user.id,
+        createdAt: now,
+        lastUsedAt: now,
       };
-    });
-})();
+  return this.commitCandidate((candidate) => {
+        candidate.tokens.push({ ...tokenRecord });
+        candidate.tokens = pruneTokensPerUser(candidate.tokens);
+        return {
+          result: {
+            token: tokenRecord.token,
+            refreshToken: tokenRecord.refreshToken!,
+            expiresAt,
+            user: toPublicUser(user),
+          },
+          commit: true,
+        };
+      });
+}
 }
 
   public refreshToken(refreshToken: string) {
@@ -706,37 +689,36 @@ const lifecycle = RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
       isRevoked: Boolean(existing?.revokedAt),
       userExists: Boolean(user),
     });
-return (lifecycle.errorMessage || !existing || !user) ? (() => {
-      throw new Error(lifecycle.errorMessage ?? 'invalid refresh token');
-    })() : (() => {
-const now = stableNow();
-const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-const nextRecord: TraversalRelayTokenRecord = {
-      token: randomHex(24),
-      refreshToken: randomHex(24),
-      expiresAt,
-      userId: user.id,
-      createdAt: now,
-      lastUsedAt: now,
-    };
-return this.commitCandidate((candidate) => {
-      const old = candidate.tokens.find((entry) => entry.token === existing.token);
-      ((old) ? (() => {
-        old.revokedAt = now;
-      })() : undefined);
-      candidate.tokens.push({ ...nextRecord });
-      candidate.tokens = pruneTokensPerUser(candidate.tokens);
-      return {
-        result: {
-          token: nextRecord.token,
-          refreshToken: nextRecord.refreshToken!,
-          expiresAt,
-          user: toPublicUser(user),
-        },
-        commit: lifecycle.commitMutation,
+if ((lifecycle.errorMessage || !existing || !user)) throw new Error(lifecycle.errorMessage ?? 'invalid refresh token');
+{
+  const now = stableNow();
+  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const nextRecord: TraversalRelayTokenRecord = {
+        token: randomHex(24),
+        refreshToken: randomHex(24),
+        expiresAt,
+        userId: user.id,
+        createdAt: now,
+        lastUsedAt: now,
       };
-    });
-})();
+  return this.commitCandidate((candidate) => {
+        const old = candidate.tokens.find((entry) => entry.token === existing.token);
+                if ((old)) {
+        old.revokedAt = now;
+        }
+        candidate.tokens.push({ ...nextRecord });
+        candidate.tokens = pruneTokensPerUser(candidate.tokens);
+        return {
+          result: {
+            token: nextRecord.token,
+            refreshToken: nextRecord.refreshToken!,
+            expiresAt,
+            user: toPublicUser(user),
+          },
+          commit: lifecycle.commitMutation,
+        };
+      });
+}
 }
 
   public authenticate(token: string) {
@@ -754,20 +736,16 @@ const lifecycle = RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
       isRevoked: Boolean(record?.revokedAt),
       userExists: Boolean(user),
     });
-return (!lifecycle.commitMutation || !record || !user) ? (() => {
-      return null;
-    })() : (() => {
-const lastUsedAt = stableNow();
-return this.commitCandidate((candidate) => {
-const candidateRecord = candidate.tokens.find((entry) => entry.token === record.token);
-return (!candidateRecord) ? (() => {
-        throw new Error(`token ${record.token} not found`);
-      })() : (() => {
-candidateRecord.lastUsedAt = lastUsedAt;
-return { result: toPublicUser(user), commit: true };
-})();
-});
-})();
+if ((!lifecycle.commitMutation || !record || !user)) return null;
+{
+  const lastUsedAt = stableNow();
+  return this.commitCandidate((candidate) => {
+  const candidateRecord = candidate.tokens.find((entry) => entry.token === record.token);
+    if ((!candidateRecord)) throw new Error(`token ${record.token} not found`);
+  candidateRecord.lastUsedAt = lastUsedAt;
+  return { result: toPublicUser(user), commit: true };
+  });
+}
 }
 
   public revokeToken(token: string) {
@@ -784,12 +762,9 @@ const lifecycle = RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
         isRevoked: Boolean(record?.revokedAt),
         userExists: false,
       });
-return (!lifecycle.commitMutation || !record) ? (() => {
-        return { result: false, commit: false };
-      })() : (() => {
+if ((!lifecycle.commitMutation || !record)) return { result: false, commit: false };
 record.revokedAt = now;
 return { result: true, commit: true };
-})();
 });
   }
 
@@ -832,30 +807,29 @@ return { result: true, commit: true };
     const publishedAt = options.publishedAt?.trim() || now;
     return this.commitCandidate((candidate) => {
 this.requireUserById(candidate, options.userId);
-return (!hostId) ? (() => {
-        throw new Error('hostId is required');
-      })() : (() => {
-const device = this.getOrCreateDevice(candidate, options.userId, options.deviceId);
-this.patchDeviceIdentity(device, options);
-device.daemonConnected = true;
-device.daemonHostId = hostId;
-device.daemonLastSeenAt = now;
-device.daemonDirectoryPublishedAt = publishedAt;
-device.updatedAt = now;
-device.lastSeenAt = now;
-((typeof options.daemonVersion === 'string' && options.daemonVersion.trim()) ? (() => {
-        device.daemonVersion = options.daemonVersion.trim();
-      })() : undefined);
-device.daemonEndpoints = normalizeRelayEndpointCandidates(options.endpoints, publishedAt)
-        .map((endpoint) => ({ ...endpoint }));
-device.daemonSessions = normalizeRelayTmuxSessionSnapshots(options.sessions, publishedAt)
-        .map((session) => ({ ...session }));
-((options.apps !== undefined) ? (() => {
-        device.daemonApps = normalizeRelayRegisteredApps(options.apps, publishedAt)
-          .map((app) => ({ ...app, capabilities: [...app.capabilities] }));
-      })() : undefined);
-return { result: toDirectoryDevice(device), commit: true };
-})();
+if ((!hostId)) throw new Error('hostId is required');
+{
+  const device = this.getOrCreateDevice(candidate, options.userId, options.deviceId);
+  this.patchDeviceIdentity(device, options);
+  device.daemonConnected = true;
+  device.daemonHostId = hostId;
+  device.daemonLastSeenAt = now;
+  device.daemonDirectoryPublishedAt = publishedAt;
+  device.updatedAt = now;
+  device.lastSeenAt = now;
+    if ((typeof options.daemonVersion === 'string' && options.daemonVersion.trim())) {
+  device.daemonVersion = options.daemonVersion.trim();
+  }
+  device.daemonEndpoints = normalizeRelayEndpointCandidates(options.endpoints, publishedAt)
+          .map((endpoint) => ({ ...endpoint }));
+  device.daemonSessions = normalizeRelayTmuxSessionSnapshots(options.sessions, publishedAt)
+          .map((session) => ({ ...session }));
+    if ((options.apps !== undefined)) {
+  device.daemonApps = normalizeRelayRegisteredApps(options.apps, publishedAt)
+    .map((app) => ({ ...app, capabilities: [...app.capabilities] }));
+  }
+  return { result: toDirectoryDevice(device), commit: true };
+}
 });
   }
 
@@ -873,21 +847,20 @@ return { result: toDirectoryDevice(device), commit: true };
     const now = stableNow();
     return this.commitCandidate((candidate) => {
 this.requireUserById(candidate, options.userId);
-return (!hostId) ? (() => {
-        throw new Error('hostId is required');
-      })() : (() => {
-const device = this.getOrCreateDevice(candidate, options.userId, options.deviceId);
-this.patchDeviceIdentity(device, options);
-device.daemonConnected = options.connected;
-device.daemonHostId = hostId;
-device.daemonLastSeenAt = now;
-device.updatedAt = now;
-device.lastSeenAt = now;
-((typeof options.daemonVersion === 'string' && options.daemonVersion.trim()) ? (() => {
-        device.daemonVersion = options.daemonVersion.trim();
-      })() : undefined);
-return { result: toDeviceSnapshot(device), commit: true };
-})();
+if ((!hostId)) throw new Error('hostId is required');
+{
+  const device = this.getOrCreateDevice(candidate, options.userId, options.deviceId);
+  this.patchDeviceIdentity(device, options);
+  device.daemonConnected = options.connected;
+  device.daemonHostId = hostId;
+  device.daemonLastSeenAt = now;
+  device.updatedAt = now;
+  device.lastSeenAt = now;
+    if ((typeof options.daemonVersion === 'string' && options.daemonVersion.trim())) {
+  device.daemonVersion = options.daemonVersion.trim();
+  }
+  return { result: toDeviceSnapshot(device), commit: true };
+}
 });
   }
 
@@ -901,30 +874,29 @@ return { result: toDeviceSnapshot(device), commit: true };
     const now = stableNow();
     return this.commitCandidate((candidate) => {
 this.requireUserById(candidate, options.userId);
-return (!deviceId || !hostId) ? (() => {
-        return { result: false, commit: false };
-      })() : (() => {
-let changed = false;
-__policyT3: for (const device of candidate.devices) {
-        for (let __policyOnce15 = (device.userId !== options.userId
-          || device.deviceId === deviceId
-          || device.daemonHostId !== hostId
-          || !device.daemonConnected) ? 1 : 0; __policyOnce15-- > 0;) {
-          continue __policyT3;
+if ((!deviceId || !hostId)) return { result: false, commit: false };
+{
+  let changed = false;
+  flowLabel3: for (const device of candidate.devices) {
+                    if ((device.userId !== options.userId
+            || device.deviceId === deviceId
+            || device.daemonHostId !== hostId
+            || !device.daemonConnected)) {
+            continue flowLabel3;
+          }
+          device.daemonConnected = false;
+          device.daemonLastSeenAt = '';
+          device.daemonHostId = '';
+          device.daemonVersion = '';
+          device.daemonDirectoryPublishedAt = '';
+          device.daemonEndpoints = [];
+          device.daemonSessions = [];
+          device.updatedAt = now;
+          device.lastSeenAt = now;
+          changed = true;
         }
-        device.daemonConnected = false;
-        device.daemonLastSeenAt = '';
-        device.daemonHostId = '';
-        device.daemonVersion = '';
-        device.daemonDirectoryPublishedAt = '';
-        device.daemonEndpoints = [];
-        device.daemonSessions = [];
-        device.updatedAt = now;
-        device.lastSeenAt = now;
-        changed = true;
-      }
-return { result: changed, commit: changed };
-})();
+  return { result: changed, commit: changed };
+}
 });
   }
 
@@ -934,79 +906,82 @@ return { result: changed, commit: changed };
     isPhysicallyConnected: (deviceId: string, daemonHostId: string) => boolean,
   ): { removedDeviceIds: string[]; absentDeviceIds: string[] } {
 this.requireUserById(this.data, userId);
-return (!Array.isArray(deviceIds) || deviceIds.length < 1 || deviceIds.length > 100) ? (() => {
-      throw new Error('deviceIds must contain between 1 and 100 unique exact IDs');
-    })() : (() => {
-const requestedDeviceIds = Array.from(deviceIds);
-const requested = new Set<string>();
-for (const deviceId of requestedDeviceIds) {
-      ((typeof deviceId !== 'string'
-        || deviceId.length === 0
-        || deviceId.trim() !== deviceId
-        || requested.has(deviceId)) ? (() => {
+if ((!Array.isArray(deviceIds) || deviceIds.length < 1 || deviceIds.length > 100)) throw new Error('deviceIds must contain between 1 and 100 unique exact IDs');
+{
+  const requestedDeviceIds = Array.from(deviceIds);
+  const requested = new Set<string>();
+  for (const deviceId of requestedDeviceIds) {
+                if ((typeof deviceId !== 'string'
+          || deviceId.length === 0
+          || deviceId.trim() !== deviceId
+          || requested.has(deviceId))) {
         throw new Error('deviceIds must contain between 1 and 100 unique exact IDs');
-      })() : undefined);
-      requested.add(deviceId);
-    }
-const ownedRowsByDeviceId = new Map<string, TraversalRelayDeviceRecord[]>();
-const foreignDeviceIds = new Set<string>();
-__policyT4: for (const device of this.data.devices) {
-      for (let __policyOnce17 = (!requested.has(device.deviceId)) ? 1 : 0; __policyOnce17-- > 0;) {
-        continue __policyT4;
+        }
+        requested.add(deviceId);
       }
-      ((device.userId === userId) ? (() => {
+  const ownedRowsByDeviceId = new Map<string, TraversalRelayDeviceRecord[]>();
+  const foreignDeviceIds = new Set<string>();
+  flowLabel4: for (const device of this.data.devices) {
+                if ((!requested.has(device.deviceId))) {
+          continue flowLabel4;
+        }
+                if ((device.userId === userId)) {
         const rows = ownedRowsByDeviceId.get(device.deviceId) ?? [];
         rows.push(device);
         ownedRowsByDeviceId.set(device.deviceId, rows);
-      })() : (() => {
+        } else {
         foreignDeviceIds.add(device.deviceId);
-      })());
-    }
-const removedDeviceIds: string[] = [];
-const absentDeviceIds: string[] = [];
-const rejected: Array<{
-      deviceId: string;
-      reason: 'online' | 'not_owned' | 'not_daemon';
-    }> = [];
-for (const deviceId of requestedDeviceIds) {
-      const ownedRows = ownedRowsByDeviceId.get(deviceId) ?? [];
-      const outcome = RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS.run(RELAY_OFFLINE_DEVICE_CLEANUP_TABLE, {
-        deviceId,
-        ownedRows,
-        ownedByForeignAccount: foreignDeviceIds.has(deviceId),
-        isPhysicallyConnected,
-      });
-      ((outcome.rejectReason !== null) ? (() => {
+        }
+      }
+  const removedDeviceIds: string[] = [];
+  const absentDeviceIds: string[] = [];
+  const rejected: Array<{
+        deviceId: string;
+        reason: 'online' | 'not_owned' | 'not_daemon';
+      }> = [];
+  for (const deviceId of requestedDeviceIds) {
+        const ownedRows = ownedRowsByDeviceId.get(deviceId) ?? [];
+        const outcome = RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS.run(RELAY_OFFLINE_DEVICE_CLEANUP_TABLE, {
+          deviceId,
+          ownedRows,
+          ownedByForeignAccount: foreignDeviceIds.has(deviceId),
+          isPhysicallyConnected,
+        });
+                if ((outcome.rejectReason !== null)) {
         rejected.push({ deviceId, reason: outcome.rejectReason });
-      })() : (() => { ((outcome.disposition === 'mark-absent') ? (() => {
+        } else {
+                if ((outcome.disposition === 'mark-absent')) {
         absentDeviceIds.push(deviceId);
-      })() : (() => { ((outcome.disposition === 'remove-offline-daemon') ? (() => {
+        } else {
+                if ((outcome.disposition === 'remove-offline-daemon')) {
         removedDeviceIds.push(deviceId);
-      })() : undefined); })()); })());
-    }
-return (rejected.length > 0) ? (() => {
-      throw new DeviceCleanupRejectedError(rejected);
-    })() : (removedDeviceIds.length === 0) ? (() => {
-      return {
-        removedDeviceIds: [],
-        absentDeviceIds: absentDeviceIds.slice(),
-      };
-    })() : (() => {
-const removed = new Set(removedDeviceIds);
-return this.commitCandidate((candidate) => {
-      candidate.devices = candidate.devices.filter(
-        (device) => device.userId !== userId || !removed.has(device.deviceId),
-      );
-      return {
-        result: {
-          removedDeviceIds: removedDeviceIds.slice(),
-          absentDeviceIds: absentDeviceIds.slice(),
-        },
-        commit: true,
-      };
-    });
-})();
-})();
+        }
+        }
+        }
+      }
+    if ((rejected.length > 0)) throw new DeviceCleanupRejectedError(rejected);
+  if ((removedDeviceIds.length === 0)) {
+    return {
+      removedDeviceIds: [],
+      absentDeviceIds: absentDeviceIds.slice(),
+    };
+  }
+  {
+    const removed = new Set(removedDeviceIds);
+    return this.commitCandidate((candidate) => {
+          candidate.devices = candidate.devices.filter(
+            (device) => device.userId !== userId || !removed.has(device.deviceId),
+          );
+          return {
+            result: {
+              removedDeviceIds: removedDeviceIds.slice(),
+              absentDeviceIds: absentDeviceIds.slice(),
+            },
+            commit: true,
+          };
+        });
+  }
+}
 }
 
   public listDevices(userId: string) {
@@ -1020,26 +995,25 @@ return this.commitCandidate((candidate) => {
   public createEnrollChallenge(userId: string, deviceId: string) {
 this.requireUserById(this.data, userId);
 const normalizedDeviceId = normalizeDeviceId(deviceId);
-return (!normalizedDeviceId) ? (() => {
-      throw new MachineIdentityError(400, 'invalid_machine_request', 'deviceId is required');
-    })() : (() => {
-this.pruneExpiredChallenges(this.enrollChallenges);
-const requestId = randomHex(16);
-const challenge: TraversalRelayMachineChallenge = {
-      requestId,
-      challenge: randomHex(24),
-      userId,
-      deviceId: normalizedDeviceId,
-      machineId: '',
-      expiresAt: new Date(Date.now() + MACHINE_CHALLENGE_TTL_MS).toISOString(),
-    };
-this.enrollChallenges.set(this.challengeKey(userId, requestId), challenge);
-return {
-      requestId: challenge.requestId,
-      challenge: challenge.challenge,
-      expiresAt: challenge.expiresAt,
-    };
-})();
+if ((!normalizedDeviceId)) throw new MachineIdentityError(400, 'invalid_machine_request', 'deviceId is required');
+{
+  this.pruneExpiredChallenges(this.enrollChallenges);
+  const requestId = randomHex(16);
+  const challenge: TraversalRelayMachineChallenge = {
+        requestId,
+        challenge: randomHex(24),
+        userId,
+        deviceId: normalizedDeviceId,
+        machineId: '',
+        expiresAt: new Date(Date.now() + MACHINE_CHALLENGE_TTL_MS).toISOString(),
+      };
+  this.enrollChallenges.set(this.challengeKey(userId, requestId), challenge);
+  return {
+        requestId: challenge.requestId,
+        challenge: challenge.challenge,
+        expiresAt: challenge.expiresAt,
+      };
+}
 }
 
   public verifyEnrollChallenge(options: {
@@ -1057,53 +1031,53 @@ const pending = this.consumeChallenge(
       options.challenge,
     );
 const deviceToken = options.deviceToken;
-return (!deviceToken.trim()) ? (() => {
-      throw new MachineIdentityError(
-        400,
-        'invalid_machine_request',
-        'deviceToken is required',
-      );
-    })() : (() => {
-const deviceTokenHash = hashDeviceToken(deviceToken);
-const now = stableNow();
-return this.commitCandidate((candidate) => {
-this.requireUserById(candidate, options.userId);
-const existingByProof =
-        candidate.machines.find(
-          (machine) => machine.deviceTokenHash === deviceTokenHash,
-        ) ?? null;
-const existingDevice = candidate.machines.find(
-        (machine) => (
-          machine.ownerAccountId === options.userId
-          && machine.deviceId === pending.deviceId
-        ),
-      );
-const enrollOutcome = RELAY_MACHINE_ENROLL_DECISION_CHIPS.run(RELAY_MACHINE_ENROLL_TABLE, {
-        callerUserId: options.userId,
-        targetDeviceId: pending.deviceId,
-        existingByProof,
-        hasExistingAccountDeviceBinding: Boolean(existingDevice),
-      });
-assertMachineOutcome(enrollOutcome);
-return (enrollOutcome.disposition === 'reuse-existing-machine-idempotent'
-        && existingByProof) ? (() => {
-        return { result: toMachineSnapshot(existingByProof), commit: false };
-      })() : (() => {
-const machine: TraversalRelayMachineRecord = {
-        machineId: `mach_${randomHex(16)}`,
-        ownerAccountId: options.userId,
-        deviceId: pending.deviceId,
-        displayName: options.displayName?.trim() || pending.deviceId,
-        status: 'active',
-        deviceTokenHash,
-        createdAt: now,
-        updatedAt: now,
-      };
-candidate.machines.push({ ...machine });
-return { result: toMachineSnapshot(machine), commit: true };
-})();
-});
-})();
+if ((!deviceToken.trim())) {
+  throw new MachineIdentityError(
+    400,
+    'invalid_machine_request',
+    'deviceToken is required',
+  );
+}
+{
+  const deviceTokenHash = hashDeviceToken(deviceToken);
+  const now = stableNow();
+  return this.commitCandidate((candidate) => {
+  this.requireUserById(candidate, options.userId);
+  const existingByProof =
+          candidate.machines.find(
+            (machine) => machine.deviceTokenHash === deviceTokenHash,
+          ) ?? null;
+  const existingDevice = candidate.machines.find(
+          (machine) => (
+            machine.ownerAccountId === options.userId
+            && machine.deviceId === pending.deviceId
+          ),
+        );
+  const enrollOutcome = RELAY_MACHINE_ENROLL_DECISION_CHIPS.run(RELAY_MACHINE_ENROLL_TABLE, {
+          callerUserId: options.userId,
+          targetDeviceId: pending.deviceId,
+          existingByProof,
+          hasExistingAccountDeviceBinding: Boolean(existingDevice),
+        });
+  assertMachineOutcome(enrollOutcome);
+    if ((enrollOutcome.disposition === 'reuse-existing-machine-idempotent'
+          && existingByProof)) return { result: toMachineSnapshot(existingByProof), commit: false };
+  {
+    const machine: TraversalRelayMachineRecord = {
+            machineId: `mach_${randomHex(16)}`,
+            ownerAccountId: options.userId,
+            deviceId: pending.deviceId,
+            displayName: options.displayName?.trim() || pending.deviceId,
+            status: 'active',
+            deviceTokenHash,
+            createdAt: now,
+            updatedAt: now,
+          };
+    candidate.machines.push({ ...machine });
+    return { result: toMachineSnapshot(machine), commit: true };
+  }
+  });
+}
 }
 
   public createPossessionChallenge(userId: string, machineId: string) {
@@ -1170,13 +1144,10 @@ const gateOutcome = RELAY_MACHINE_ACCESS_GATE_CHIPS.run(RELAY_MACHINE_ACCESS_GAT
       });
 assertMachineOutcome(gateOutcome);
 const verifiedMachine = machine!;
-return (gateOutcome.disposition === 'noop-already-revoked') ? (() => {
-        return { result: toMachineSnapshot(verifiedMachine), commit: false };
-      })() : (() => {
+if ((gateOutcome.disposition === 'noop-already-revoked')) return { result: toMachineSnapshot(verifiedMachine), commit: false };
 verifiedMachine.status = 'revoked';
 verifiedMachine.updatedAt = now;
 return { result: toMachineSnapshot(verifiedMachine), commit: true };
-})();
 });
   }
 

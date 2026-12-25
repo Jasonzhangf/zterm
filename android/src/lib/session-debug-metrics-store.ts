@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { SessionDebugOverlayMetrics, SessionState } from './types';
 
 export interface SessionWireStatsSnapshot {
@@ -61,21 +61,19 @@ function sessionDebugMetricsEqual(
 ) {
 const leftKeys = Object.keys(left);
 const rightKeys = Object.keys(right);
-return (leftKeys.length !== rightKeys.length) ? (() => {
-    return false;
-  })() : (() => {
-__policyT1: for (const key of leftKeys) {
+if ((leftKeys.length !== rightKeys.length)) return false;
+flowLabel1: for (const key of leftKeys) {
     const leftItem = left[key];
     const rightItem = right[key];
-    for (let __policyOnce1 = (!leftItem && !rightItem) ? 1 : 0; __policyOnce1-- > 0;) {
-      continue __policyT1;
+        if ((!leftItem && !rightItem)) {
+      continue flowLabel1;
     }
-    for (let __policyOnce2 = (!leftItem || !rightItem) ? 1 : 0; __policyOnce2-- > 0;) {
+        if ((!leftItem || !rightItem)) {
       return false;
     }
     const leftValue = leftItem!;
     const rightValue = rightItem!;
-    for (let __policyOnce3 = (leftValue.uplinkBps !== rightValue.uplinkBps
+        if ((leftValue.uplinkBps !== rightValue.uplinkBps
       || leftValue.downlinkBps !== rightValue.downlinkBps
       || leftValue.renderHz !== rightValue.renderHz
       || leftValue.pullHz !== rightValue.pullHz
@@ -84,12 +82,11 @@ __policyT1: for (const key of leftKeys) {
       || leftValue.lastRenderCommitAt !== rightValue.lastRenderCommitAt
       || leftValue.bufferPullActive !== rightValue.bufferPullActive
       || leftValue.status !== rightValue.status
-      || leftValue.active !== rightValue.active) ? 1 : 0; __policyOnce3-- > 0;) {
+      || leftValue.active !== rightValue.active)) {
       return false;
     }
   }
 return true;
-})();
 }
 
 export function createSessionDebugMetricsStore() {
@@ -99,22 +96,18 @@ export function createSessionDebugMetricsStore() {
 
   const ensureWireStats = (sessionId: string) => {
 const current = currentWireStats.get(sessionId);
-return (current) ? (() => {
-      return current;
-    })() : (() => {
-const initial = cloneWireStats(DEFAULT_WIRE_STATS);
-currentWireStats.set(sessionId, initial);
-return initial;
-})();
+if ((current)) return current;
+{
+  const initial = cloneWireStats(DEFAULT_WIRE_STATS);
+  currentWireStats.set(sessionId, initial);
+  return initial;
+}
 };
 
   return {
     estimateWireBytes(data: string | ArrayBuffer) {
-return (typeof data === 'string') ? (() => {
-        return new TextEncoder().encode(data).byteLength;
-      })() : (() => {
+if ((typeof data === 'string')) return new TextEncoder().encode(data).byteLength;
 return data.byteLength;
-})();
 },
     recordTxBytes(sessionId: string, data: string | ArrayBuffer) {
       ensureWireStats(sessionId).txBytes += this.estimateWireBytes(data);
@@ -132,11 +125,11 @@ return data.byteLength;
     clearSession(sessionId: string) {
       currentWireStats.delete(sessionId);
       previousWireStats.delete(sessionId);
-      ((sessionId in metricsBySessionId) ? (() => {
-        const next = { ...metricsBySessionId };
-        delete next[sessionId];
-        metricsBySessionId = next;
-      })() : undefined);
+            if ((sessionId in metricsBySessionId)) {
+      const next = { ...metricsBySessionId };
+      delete next[sessionId];
+      metricsBySessionId = next;
+      }
     },
     refresh(inputs: SessionDebugMetricsRefreshInput[], now = Date.now()) {
       const nextMetrics: Record<string, SessionDebugOverlayMetrics | undefined> = {};
@@ -171,40 +164,35 @@ return data.byteLength;
         });
       }
 
-      ((!sessionDebugMetricsEqual(metricsBySessionId, nextMetrics)) ? (() => {
-        metricsBySessionId = nextMetrics;
-      })() : undefined);
+            if ((!sessionDebugMetricsEqual(metricsBySessionId, nextMetrics))) {
+      metricsBySessionId = nextMetrics;
+      }
 
       return metricsBySessionId;
     },
     getMetrics(sessionId: string, sessionState: SessionState | null, active: boolean, now = Date.now()) {
 const metrics = metricsBySessionId[sessionId] || null;
-return (!metrics) ? (() => {
-return (!sessionState) ? (() => {
-          return null;
-        })() : (() => {
-return {
-          uplinkBps: 0,
-          downlinkBps: 0,
-          renderHz: 0,
-          pullHz: 0,
-          transportBufferedBytes: 0,
-          transportBackpressured: false,
-          lastRenderCommitAt: 0,
-          bufferPullActive: false,
-          status: resolveDebugStatus(sessionState, null),
-          active,
-          updatedAt: now,
-        } satisfies SessionDebugOverlayMetrics;
-})();
-})() : (metrics.active === active) ? (() => {
-        return metrics;
-      })() : (() => {
+if ((!metrics)) {
+    if ((!sessionState)) return null;
+  return {
+            uplinkBps: 0,
+            downlinkBps: 0,
+            renderHz: 0,
+            pullHz: 0,
+            transportBufferedBytes: 0,
+            transportBackpressured: false,
+            lastRenderCommitAt: 0,
+            bufferPullActive: false,
+            status: resolveDebugStatus(sessionState, null),
+            active,
+            updatedAt: now,
+          } satisfies SessionDebugOverlayMetrics;
+}
+if ((metrics.active === active)) return metrics;
 return {
         ...metrics,
         active,
       };
-})();
 },
   };
 }

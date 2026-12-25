@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { RelayRegisteredApp } from '../connection/relay-directory';
 import { createStorageSchemaTable, type StorageLike } from '../fsm/storage-schema-table';
 import { evalNetworkWasm } from './zterm-network-wasm';
@@ -81,12 +81,13 @@ export const REMOTE_STREAM_HISTORY_STORAGE_TABLE = createStorageSchemaTable({
     key: REMOTE_STREAM_HISTORY_STORAGE_KEY,
     fallback: [] as RemoteStreamHistoryEntry[],
     parse(raw) {
-return (!raw) ? (() => { return []; })() : (() => {
-const parsed = JSON.parse(raw);
-return Array.isArray(parsed)
-        ? parsed.filter(isRemoteStreamHistoryEntry).slice(0, MAX_STREAM_HISTORY_ENTRIES)
-        : [];
-})();
+if ((!raw)) return [];
+{
+  const parsed = JSON.parse(raw);
+  return Array.isArray(parsed)
+          ? parsed.filter(isRemoteStreamHistoryEntry).slice(0, MAX_STREAM_HISTORY_ENTRIES)
+          : [];
+}
 },
     serialize: (entries) => JSON.stringify(entries),
   },
@@ -101,9 +102,9 @@ const toStorageLike = (
       ? {
           getItem: (key) => storage.getItem(key),
           setItem: (key, value) => {
-            (('setItem' in storage && typeof storage.setItem === 'function') ? (() => {
-              storage.setItem(key, value);
-            })() : undefined);
+                        if (('setItem' in storage && typeof storage.setItem === 'function')) {
+            storage.setItem(key, value);
+            }
           },
           removeItem: () => {},
         }

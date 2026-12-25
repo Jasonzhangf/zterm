@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { BridgeServerMessage } from './protocol';
 import type { TerminalSessionBackendKind } from './terminal-session-protocol';
 
@@ -94,13 +94,13 @@ export function wrapMuxOutboundJson(data: string, channelId: string, nowMs = Dat
   try {
     const parsed = JSON.parse(data) as { type?: string };
     const msgType = parsed?.type ?? '';
-    for (let __policyOnce2 = (msgType.startsWith('mux-')) ? 1 : 0; __policyOnce2-- > 0;) {
+        if ((msgType.startsWith('mux-'))) {
       return data;
     }
-    for (let __policyOnce3 = (msgType === 'ping') ? 1 : 0; __policyOnce3-- > 0;) {
+        if ((msgType === 'ping')) {
       return JSON.stringify({ type: 'mux-ping', payload: { sentAt: nowMs } });
     }
-    for (let __policyOnce4 = (MUX_TARGET_LANE_MESSAGE_TYPES.has(msgType)) ? 1 : 0; __policyOnce4-- > 0;) {
+        if ((MUX_TARGET_LANE_MESSAGE_TYPES.has(msgType))) {
       return JSON.stringify({ type: 'mux-target-message', payload: { message: parsed } });
     }
     return JSON.stringify({ type: 'mux-channel-message', payload: { channelId, message: parsed } });
@@ -124,13 +124,9 @@ interface RawMuxWireEnvelope {
 
 const unwrapInnerMuxMessage = (raw: RawMuxWireEnvelope, includeRequestId: boolean): UnwrappedMuxFrame => {
 const inner = raw.payload?.message as BridgeServerMessage | undefined;
-return (!inner || typeof inner.type !== 'string') ? (() => {
-    return { kind: 'ignore' };
-  })() : (includeRequestId && typeof raw.payload?.requestId === 'string') ? (() => {
-    return { kind: 'message', message: inner, requestId: raw.payload.requestId };
-  })() : (() => {
+if ((!inner || typeof inner.type !== 'string')) return { kind: 'ignore' };
+if ((includeRequestId && typeof raw.payload?.requestId === 'string')) return { kind: 'message', message: inner, requestId: raw.payload.requestId };
 return { kind: 'message', message: inner };
-})();
 };
 
 export const MUX_SERVER_FRAME_UNWRAP_TABLE: Readonly<
@@ -170,11 +166,7 @@ try {
   } catch {
     return { kind: 'ignore' };
   }
-return (typeof raw.type === 'string' && Object.prototype.hasOwnProperty.call(MUX_SERVER_FRAME_UNWRAP_TABLE, raw.type)) ? (() => {
-    return MUX_SERVER_FRAME_UNWRAP_TABLE[raw.type]!(raw);
-  })() : (typeof raw.type === 'string' && !raw.type.startsWith('mux-')) ? (() => {
-    return { kind: 'message', message: raw as unknown as BridgeServerMessage };
-  })() : (() => {
+if ((typeof raw.type === 'string' && Object.prototype.hasOwnProperty.call(MUX_SERVER_FRAME_UNWRAP_TABLE, raw.type))) return MUX_SERVER_FRAME_UNWRAP_TABLE[raw.type]!(raw);
+if ((typeof raw.type === 'string' && !raw.type.startsWith('mux-'))) return { kind: 'message', message: raw as unknown as BridgeServerMessage };
 return { kind: 'ignore' };
-})();
 }

@@ -264,13 +264,9 @@ const plan = MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS.run(MAC_SHELL_TAB_RUNTIME_ENSURE
     hasLocalTmuxSession: Boolean(sessionName),
     hasRemoteTarget: Boolean(target),
   });
-return (plan.action === 'admit-local-tmux' && tab && runtimeKey) ? (() => {
-    return { kind: 'local-tmux', runtimeKey, sessionName, title: tab.title };
-  })() : ((plan.action === 'admit-remote-control-only' || plan.action === 'admit-remote-terminal') && runtimeKey && target && plan.connectionPlane) ? (() => {
-    return { kind: 'remote', runtimeKey, target, connectionPlane: plan.connectionPlane };
-  })() : (() => {
+if ((plan.action === 'admit-local-tmux' && tab && runtimeKey)) return { kind: 'local-tmux', runtimeKey, sessionName, title: tab.title };
+if (((plan.action === 'admit-remote-control-only' || plan.action === 'admit-remote-terminal') && runtimeKey && target && plan.connectionPlane)) return { kind: 'remote', runtimeKey, target, connectionPlane: plan.connectionPlane };
 return null;
-})();
 }
 function resolveWorkbenchRuntimeEnsureTargets(
   workbench: MacWorkbenchState,
@@ -281,12 +277,9 @@ function resolveWorkbenchRuntimeEnsureTargets(
   workbench.workspace.panes.forEach((pane) => {
     pane.tabs.forEach((tab) => {
 const target = resolveTabRuntimeEnsureTarget(tab, hosts);
-return (!target || seen.has(target.runtimeKey)) ? (() => {
-        return;
-      })() : (() => {
+if ((!target || seen.has(target.runtimeKey))) return;
 seen.add(target.runtimeKey);
 targets.push(target);
-})();
 });
   });
   return targets;
@@ -296,24 +289,23 @@ if ((typeof window === 'undefined')) {
     return;
   } else {
 const smoke = (window as any).__ztermAlphaSmoke;
-return (!smoke || typeof smoke !== 'object') ? (() => {
-    return;
-  })() : (() => {
-const sessionName = target.kind === 'local-tmux'
-    ? target.sessionName
-    : target.target.sessionName;
-const calls = Array.isArray(smoke.runtimeEnsureCalls)
-    ? smoke.runtimeEnsureCalls
-    : [];
-calls.push({
-    at: Date.now(),
-    runtimeKey: target.runtimeKey,
-    kind: target.kind,
-    sessionName,
-    connect,
-  });
-smoke.runtimeEnsureCalls = calls;
-})();
+if ((!smoke || typeof smoke !== 'object')) return;
+{
+  const sessionName = target.kind === 'local-tmux'
+      ? target.sessionName
+      : target.target.sessionName;
+  const calls = Array.isArray(smoke.runtimeEnsureCalls)
+      ? smoke.runtimeEnsureCalls
+      : [];
+  calls.push({
+      at: Date.now(),
+      runtimeKey: target.runtimeKey,
+      kind: target.kind,
+      sessionName,
+      connect,
+    });
+  smoke.runtimeEnsureCalls = calls;
+}
 }
 }
 function resolveWorkbenchOpenSessionKeys(workbench: MacWorkbenchState, hosts: Host[]) {
@@ -324,12 +316,11 @@ if ((tab.kind !== 'connection')) {
         return;
       } else {
 const target = resolveTabTarget(tab, hosts);
-return (!target) ? (() => {
-        return;
-      })() : (() => {
-const serverId = buildBridgeServerPresetIdentityId(target.bridgeHost, target.bridgePort, (target as Host).daemonHostId || (target as Host).relayHostId);
-sessionKeys.add(buildMacServerDirectorySessionKey(serverId, target.sessionName));
-})();
+if ((!target)) return;
+{
+  const serverId = buildBridgeServerPresetIdentityId(target.bridgeHost, target.bridgePort, (target as Host).daemonHostId || (target as Host).relayHostId);
+  sessionKeys.add(buildMacServerDirectorySessionKey(serverId, target.sessionName));
+}
 }
 });
   });
@@ -500,7 +491,7 @@ useEffect(() => {
       }
     });
     const unsubHighlight = window.ztermMac?.windowManager?.onHighlightFlash?.((payload) => {
-return (payload?.windowId !== windowId) ? (() => { return; })() : (() => {
+if ((payload?.windowId !== windowId)) return;
 if ((highlightTimerRef.current !== null)) {
         window.clearTimeout(highlightTimerRef.current);
       }
@@ -509,31 +500,31 @@ highlightTimerRef.current = window.setTimeout(() => {
         highlightTimerRef.current = null;
         setHighlightFlashing(false);
       }, 1400);
-})();
 });
     const unsubApplyLayout = window.ztermMac?.windowManager?.onApplyLayoutPreset?.((payload) => {
-return (payload?.windowId !== windowId) ? (() => { return; })() : (() => {
-const preset = payload.layoutPreset;
-setWorkbench((current) => {
-if ((preset === 'single')) {
-const activePane = current.workspace.panes.find((p) => p.id === current.workspace.activePaneId)
-            ?? current.workspace.panes[0];
-if ((!activePane || current.workspace.panes.length <= 1)) { return current; } else {
-return {
-            ...current,
-            workspace: {
-              ...current.workspace,
-              activePaneId: activePane.id,
-              panes: [{ ...activePane }],
-              splitTree: { kind: 'pane', paneId: activePane.id },
-            },
-          };
+if ((payload?.windowId !== windowId)) return;
+{
+  const preset = payload.layoutPreset;
+  setWorkbench((current) => {
+  if ((preset === 'single')) {
+  const activePane = current.workspace.panes.find((p) => p.id === current.workspace.activePaneId)
+              ?? current.workspace.panes[0];
+  if ((!activePane || current.workspace.panes.length <= 1)) { return current; } else {
+  return {
+              ...current,
+              workspace: {
+                ...current.workspace,
+                activePaneId: activePane.id,
+                panes: [{ ...activePane }],
+                splitTree: { kind: 'pane', paneId: activePane.id },
+              },
+            };
+  }
+  } else {
+  return applyInitialDisplayPaneLayout(current, preset);
+  }
+  });
 }
-} else {
-return applyInitialDisplayPaneLayout(current, preset);
-}
-});
-})();
 });
     return () => {
       unsubDisplays?.();
@@ -756,14 +747,13 @@ const [deliveryRevision, setDeliveryRevision] = useState(0);
 const paneDeliveryHandlersRef = useRef(new Map<string, MacPanelDeliveryHandler>());
 const handleRegisterPaneDelivery = useCallback((paneId: string, handler: MacPanelDeliveryHandler | null) => {
 const prev = paneDeliveryHandlersRef.current.get(paneId) ?? null;
-return (prev === handler) ? (() => { return; })() : (() => {
+if ((prev === handler)) return;
 if ((handler)) {
       paneDeliveryHandlersRef.current.set(paneId, handler);
     } else {
       paneDeliveryHandlersRef.current.delete(paneId);
     }
 setDeliveryRevision((r) => r + 1);
-})();
 }, []);
 const getActivePaneDelivery = useCallback((): MacPanelDeliveryHandler | null => {
     const activeId = workbenchRef.current.workspace.activePaneId;
@@ -790,13 +780,9 @@ const [relayAccount, setRelayAccount] = useState<MacRelayAccountState | null>(()
 const [globalNetworkPriority, setGlobalNetworkPriority] = useState<{ primaryNetwork: 'lan' | 'wan'; updatedAtMs: number } | null>(null);
 const applyGlobalNetworkPriorityLww = useCallback((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => {
     setGlobalNetworkPriority((prev) => {
-return (prev && updatedAtMs > 0 && updatedAtMs < prev.updatedAtMs) ? (() => {
-        return prev;
-      })() : (prev && prev.primaryNetwork === primaryNetwork && prev.updatedAtMs === updatedAtMs) ? (() => {
-        return prev;
-      })() : (() => {
+if ((prev && updatedAtMs > 0 && updatedAtMs < prev.updatedAtMs)) return prev;
+if ((prev && prev.primaryNetwork === primaryNetwork && prev.updatedAtMs === updatedAtMs)) return prev;
 return { primaryNetwork, updatedAtMs: updatedAtMs > 0 ? updatedAtMs : Date.now() };
-})();
 });
   }, []);
 const handleGlobalNetworkPriorityChange = useCallback((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => {
@@ -858,44 +844,45 @@ const appTabView = useMemo(() => ensureAppTabs(workbench), [workbench]);
 const switchWindow = (id: string) => setWorkbench(current => activateAppTab(current, id));
 useEffect(() => {
 const report = window.ztermMac?.windowManager?.reportSummary;
-return (!report) ? (() => { return; })() : (() => {
-const panes: MacWindowPaneSummaryInfo[] = workbench.workspace.panes.map((pane, index) => {
-const tab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0];
-if ((!tab)) {
-        return { paneId: pane.id, tabId: '', kind: 'empty', title: `分屏 ${index + 1}` };
-      } else {
-const resolvedHost = tab.persistedHostId ? hosts.find((h) => h.id === tab.persistedHostId) : undefined;
-const hostName = resolvedHost?.name || tab.draftTarget?.name || resolvedHost?.bridgeHost || tab.draftTarget?.bridgeHost;
-const bridgeHost = resolvedHost?.bridgeHost || tab.draftTarget?.bridgeHost;
-const bridgePort = resolvedHost?.bridgePort || tab.draftTarget?.bridgePort;
-const kind: MacWindowPaneSummaryInfo['kind'] =
-        tab.kind === 'remote-stream' || tab.kind === 'web' ? tab.kind : 'tui';
-return {
-        paneId: pane.id,
-        tabId: tab.id,
-        kind,
-        title: tab.remoteStreamSlot?.title || tab.title || `分屏 ${index + 1}`,
-        ...(hostName ? { hostName } : {}),
-        ...(bridgeHost && bridgePort ? { hostEndpoint: `${bridgeHost}:${bridgePort}` } : {}),
-        ...(tab.remoteStreamTargetId ? { targetLabel: tab.remoteStreamTargetId } : {}),
-        streamActive: tab.kind === 'remote-stream',
-      };
+if ((!report)) return;
+{
+  const panes: MacWindowPaneSummaryInfo[] = workbench.workspace.panes.map((pane, index) => {
+  const tab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0];
+  if ((!tab)) {
+          return { paneId: pane.id, tabId: '', kind: 'empty', title: `分屏 ${index + 1}` };
+        } else {
+  const resolvedHost = tab.persistedHostId ? hosts.find((h) => h.id === tab.persistedHostId) : undefined;
+  const hostName = resolvedHost?.name || tab.draftTarget?.name || resolvedHost?.bridgeHost || tab.draftTarget?.bridgeHost;
+  const bridgeHost = resolvedHost?.bridgeHost || tab.draftTarget?.bridgeHost;
+  const bridgePort = resolvedHost?.bridgePort || tab.draftTarget?.bridgePort;
+  const kind: MacWindowPaneSummaryInfo['kind'] =
+          tab.kind === 'remote-stream' || tab.kind === 'web' ? tab.kind : 'tui';
+  return {
+          paneId: pane.id,
+          tabId: tab.id,
+          kind,
+          title: tab.remoteStreamSlot?.title || tab.title || `分屏 ${index + 1}`,
+          ...(hostName ? { hostName } : {}),
+          ...(bridgeHost && bridgePort ? { hostEndpoint: `${bridgeHost}:${bridgePort}` } : {}),
+          ...(tab.remoteStreamTargetId ? { targetLabel: tab.remoteStreamTargetId } : {}),
+          streamActive: tab.kind === 'remote-stream',
+        };
+  }
+  });
+  const activeAppTab = appTabView.appTabs.find((t) => t.id === appTabView.activeAppTabId);
+  const layoutPreset =
+        workbench.workspace.panes.length <= 1
+          ? 'single'
+          : workbench.workspace.panes.length === 2
+            ? 'split-horizontal'
+            : 'grid-2x2';
+  void report({
+        windowId,
+        panes,
+        layoutPreset,
+        ...(activeAppTab?.title ? { activeAppTabTitle: activeAppTab.title } : {}),
+      });
 }
-});
-const activeAppTab = appTabView.appTabs.find((t) => t.id === appTabView.activeAppTabId);
-const layoutPreset =
-      workbench.workspace.panes.length <= 1
-        ? 'single'
-        : workbench.workspace.panes.length === 2
-          ? 'split-horizontal'
-          : 'grid-2x2';
-void report({
-      windowId,
-      panes,
-      layoutPreset,
-      ...(activeAppTab?.title ? { activeAppTabTitle: activeAppTab.title } : {}),
-    });
-})();
 }, [appTabView.activeAppTabId, appTabView.appTabs, hosts, windowId, workbench]);
 const activeWindow = useRef<HTMLDivElement>(null);
 useEffect(() => {
@@ -947,7 +934,8 @@ await Promise.all(
           }
         }),
       );
-return (cancelled || Object.keys(updates).length === 0) ? (() => { return; })() : (async () => {
+if ((cancelled || Object.keys(updates).length === 0)) return;
+return (async () => {
 setHealthMediaAvailableByServerId((prev) => {
         let changed = false;
         const next = { ...prev };
@@ -988,40 +976,41 @@ const fetchPayload = window.ztermMac?.windowManager?.getFloatingPayload;
 if ((!fetchPayload)) { return; } else {
 let active = true;
 void fetchPayload(windowId).then((res) => {
-return (!active || !res?.ok || !res.payload?.tab) ? (() => { return; })() : (() => {
-const detachedTab = res.payload.tab as MacWorkbenchTab;
-if ((res.payload.aspectRatio > 0)) {
-        const aspect = res.payload.aspectRatio;
-        const orient: FloatingContentOrientation = aspect < 0.95 ? 'portrait' : aspect > 1.05 ? 'landscape' : 'square';
-        setActiveContentAspect((prev) => prev ?? {
-          aspectRatio: aspect,
-          contentWidth: orient === 'portrait' ? 420 : 760,
-          contentHeight: Math.round((orient === 'portrait' ? 420 : 760) / aspect),
-          orientation: orient,
-          label: orient === 'portrait' ? '竖屏' : orient === 'landscape' ? '横屏' : '方屏',
-        });
-      }
-const restoredLayout = res.payload.layout ? restoreMacSessionTwoLayer(res.payload.layout) : null;
-const restoredActiveTab = restoredLayout?.appTabs?.length
-  ? (restoredLayout.appTabs.find((t) => t.id === restoredLayout.activeAppTabId) ?? restoredLayout.appTabs[0]!)
-  : null;
-setWorkbench((current) => {
-if (restoredActiveTab) {
-  return {
-    ...current,
-    workspace: restoredActiveTab.workspace,
-    paneTreeRoot: restoredActiveTab.paneTreeRoot,
-    appTabs: restoredLayout!.appTabs,
-    activeAppTabId: restoredActiveTab.id,
-  };
-} else {
-const firstPane = current.workspace.panes[0];
-if ((!firstPane)) { return current; } else {
-return setPaneContentTab(current, firstPane.id, detachedTab);
+if ((!active || !res?.ok || !res.payload?.tab)) return;
+{
+  const detachedTab = res.payload.tab as MacWorkbenchTab;
+  if ((res.payload.aspectRatio > 0)) {
+          const aspect = res.payload.aspectRatio;
+          const orient: FloatingContentOrientation = aspect < 0.95 ? 'portrait' : aspect > 1.05 ? 'landscape' : 'square';
+          setActiveContentAspect((prev) => prev ?? {
+            aspectRatio: aspect,
+            contentWidth: orient === 'portrait' ? 420 : 760,
+            contentHeight: Math.round((orient === 'portrait' ? 420 : 760) / aspect),
+            orientation: orient,
+            label: orient === 'portrait' ? '竖屏' : orient === 'landscape' ? '横屏' : '方屏',
+          });
+        }
+  const restoredLayout = res.payload.layout ? restoreMacSessionTwoLayer(res.payload.layout) : null;
+  const restoredActiveTab = restoredLayout?.appTabs?.length
+    ? (restoredLayout.appTabs.find((t) => t.id === restoredLayout.activeAppTabId) ?? restoredLayout.appTabs[0]!)
+    : null;
+  setWorkbench((current) => {
+  if (restoredActiveTab) {
+    return {
+      ...current,
+      workspace: restoredActiveTab.workspace,
+      paneTreeRoot: restoredActiveTab.paneTreeRoot,
+      appTabs: restoredLayout!.appTabs,
+      activeAppTabId: restoredActiveTab.id,
+    };
+  } else {
+  const firstPane = current.workspace.panes[0];
+  if ((!firstPane)) { return current; } else {
+  return setPaneContentTab(current, firstPane.id, detachedTab);
+  }
+  }
+  });
 }
-}
-});
-})();
 });
 return () => { active = false; };
 }
@@ -1039,9 +1028,8 @@ const flushWorkbenchPersistence = useCallback((snapshotWorkbench: MacWorkbenchSt
     } else {
       const isFloating = Boolean(props.initialFloating);
       const hasNonEmpty = hasAnyNonEmptyWorkbenchTab(ensureAppTabs(snapshotWorkbench).appTabs);
-      return (isFloating && !hasNonEmpty) ? (() => {
-        return;
-      })() : (() => {
+            if ((isFloating && !hasNonEmpty)) return;
+      {
         const previousRecord = store.load(windowId);
         store.save(createWorkspaceRecordFromWorkbenchState(snapshotWorkbench, {
           windowId,
@@ -1052,7 +1040,7 @@ const flushWorkbenchPersistence = useCallback((snapshotWorkbench: MacWorkbenchSt
           ...(isFloating ? { updateLastSession: false } : {}),
           ...(force ? { force: true } : {}),
         });
-      })();
+      }
     }
   }
 }, [props.__initialWorkbench, props.initialFloating, windowId]);
@@ -1132,12 +1120,11 @@ useEffect(() => {
     }
   }, [activeRuntimeEnsureTarget, activeTab, liveRuntimeKeys, pausedTabIds, runtimeEnsureTargets, runtimeRegistry, visibleStreamRuntimeKeys]);
 useEffect(() => {
-return (activeRuntimeKey && !liveRuntimeKeys.has(activeRuntimeKey)) ? (() => {
-      runtimeRegistry.setActiveRuntimeKey(null);
-      return;
-    })() : (() => {
+if ((activeRuntimeKey && !liveRuntimeKeys.has(activeRuntimeKey))) {
+  runtimeRegistry.setActiveRuntimeKey(null);
+  return;
+}
 runtimeRegistry.setActiveRuntimeKey(activeRuntimeKey);
-})();
 }, [activeRuntimeKey, liveRuntimeKeys, runtimeRegistry]);
 const rememberTarget = (target: EditableHost) => {
     return setBridgeSettings((current) => {
@@ -1171,10 +1158,10 @@ const handleOpenServerDirectorySession = (serverId: string, sessionName: string,
     }));
   };
 const upsertDirectoryServerHost = (server: (typeof serverDirectoryProjection.servers)[number], patch: { name?: string; pinned?: boolean }) => {
-return (server.primaryHostId) ? (() => {
-      updateHost(server.primaryHostId, patch);
-      return;
-    })() : (() => {
+if ((server.primaryHostId)) {
+  updateHost(server.primaryHostId, patch);
+  return;
+}
 addHost({
       name: patch.name ?? server.name,
       bridgeHost: server.targetHost,
@@ -1185,7 +1172,6 @@ addHost({
       tags: [],
       pinned: patch.pinned ?? server.pinned,
     });
-})();
 };
 const handleTogglePinServer = (serverId: string, pinned: boolean) => {
     const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
@@ -1193,19 +1179,15 @@ const handleTogglePinServer = (serverId: string, pinned: boolean) => {
   };
 const handleRenameServer = (serverId: string, nextName: string) => {
 const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
-return (!server) ? (() => { return; })() : (() => {
+if ((!server)) return;
 setBridgeSettings((current) => upsertBridgeServer(current, {
       name: nextName, targetHost: server.targetHost, targetPort: server.targetPort, authToken: server.authToken,
     }));
 upsertDirectoryServerHost(server, { name: nextName });
-})();
 };
 const openUnifiedRemoteStream = (target: EditableHost, persistedHostId?: string) => {
-return (isSelfOrLoopbackHost(target, localSelfIdentity)) ? (() => {
-      throw new Error('不允许本机回环串流自己，请选择其他在线机器');
-    })() : (() => {
+if ((isSelfOrLoopbackHost(target, localSelfIdentity))) throw new Error('不允许本机回环串流自己，请选择其他在线机器');
 setWorkbench((current) => openRemoteStreamAsAppTab(current, target, hosts, persistedHostId));
-})();
 };
 const handleBindPaneHost = (paneId: string, host: Host, mode: MacBindPaneHostMode) => {
 const normalized = normalizeBindPaneHostMode(mode);
@@ -1214,22 +1196,22 @@ if ((normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity))) {
     } else {
 const target = toEditableHost(host);
 const persisted = rememberTarget(target);
-return (persisted?.ok === false) ? (() => { throw persisted.error; })() : (normalized !== 'tui') ? (() => {
-      setWorkbench((current) => setPaneContentTab(
-        current,
-        paneId,
-        createRemoteStreamTab(target, host.id, {
-          sourceKind: normalized,
-          ...(normalized === 'browser' ? { preferredTargetKind: 'browser' } : {}),
-        }),
-      ));
-      return;
-    })() : (() => {
+if ((persisted?.ok === false)) throw persisted.error;
+if ((normalized !== 'tui')) {
+  setWorkbench((current) => setPaneContentTab(
+    current,
+    paneId,
+    createRemoteStreamTab(target, host.id, {
+      sourceKind: normalized,
+      ...(normalized === 'browser' ? { preferredTargetKind: 'browser' } : {}),
+    }),
+  ));
+  return;
+}
 setWorkbench((current) => {
       const focused = { ...current, workspace: { ...current.workspace, activePaneId: paneId } };
       return openConnectionInWorkbench(focused, target, { persistedHostId: host.id, append: false });
     });
-})();
 }
 };
 const handleSplitAndBindPaneHost = (paneId: string, host: Host, mode: MacBindPaneHostMode) => {
@@ -1239,18 +1221,19 @@ if ((normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity))) {
     } else {
 const target = toEditableHost(host);
 const persisted = rememberTarget(target);
-return (persisted?.ok === false) ? (() => { throw persisted.error; })() : (() => {
-const nextTab = normalized !== 'tui'
-      ? createRemoteStreamTab(target, host.id, {
-          sourceKind: normalized,
-          ...(normalized === 'browser' ? { preferredTargetKind: 'browser' } : {}),
-        })
-      : createConnectionTab(target, host.id);
-setWorkbench((current) => {
-      const afterSplit = splitPaneInDirection(current, paneId, 'right');
-      return setPaneContentTab(afterSplit, afterSplit.workspace.activePaneId, nextTab);
-    });
-})();
+if ((persisted?.ok === false)) throw persisted.error;
+{
+  const nextTab = normalized !== 'tui'
+        ? createRemoteStreamTab(target, host.id, {
+            sourceKind: normalized,
+            ...(normalized === 'browser' ? { preferredTargetKind: 'browser' } : {}),
+          })
+        : createConnectionTab(target, host.id);
+  setWorkbench((current) => {
+        const afterSplit = splitPaneInDirection(current, paneId, 'right');
+        return setPaneContentTab(afterSplit, afterSplit.workspace.activePaneId, nextTab);
+      });
+}
 }
 };
 const resolveHostForServer = (server: (typeof serverDirectoryProjection.servers)[number]): Host => {
@@ -1301,7 +1284,8 @@ const updater = (window.ztermMac as {
         }) => Promise<{ versionCode: number } | null>;
       };
     } | undefined)?.appUpdate;
-return (!updater) ? (() => { return; })() : (async () => {
+if ((!updater)) return;
+return (async () => {
 if ((manual)) {
       setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'CHECK_START' }, { nowMs: Date.now() }).memory);
     }
@@ -1337,24 +1321,21 @@ const checkAction = decideMacShellOtaCheckOutcome(MAC_SHELL_OTA_CHECK_OUTCOME_TA
             manual,
           },
         );
-return (checkAction === 'apply-check-available' && res.latest) ? (() => {
-          return applyAppUpdateOtaEvent(
-            checking,
-            {
-              type: 'CHECK_AVAILABLE',
-              versionName: res.latest.versionName,
-              versionCode: res.latest.versionCode,
-              packageUrl: res.latest.resolvedPackageUrl,
-            },
-            { nowMs },
-          ).memory;
-        })() : (checkAction === 'apply-fail') ? (() => {
-          return applyAppUpdateOtaEvent(checking, { type: 'FAIL', message: res.error || '检查更新失败' }, { nowMs }).memory;
-        })() : (checkAction === 'apply-up-to-date') ? (() => {
-          return applyAppUpdateOtaEvent(checking, { type: 'CHECK_UP_TO_DATE' }, { nowMs }).memory;
-        })() : (() => {
+if ((checkAction === 'apply-check-available' && res.latest)) {
+  return applyAppUpdateOtaEvent(
+    checking,
+    {
+      type: 'CHECK_AVAILABLE',
+      versionName: res.latest.versionName,
+      versionCode: res.latest.versionCode,
+      packageUrl: res.latest.resolvedPackageUrl,
+    },
+    { nowMs },
+  ).memory;
+}
+if ((checkAction === 'apply-fail')) return applyAppUpdateOtaEvent(checking, { type: 'FAIL', message: res.error || '检查更新失败' }, { nowMs }).memory;
+if ((checkAction === 'apply-up-to-date')) return applyAppUpdateOtaEvent(checking, { type: 'CHECK_UP_TO_DATE' }, { nowMs }).memory;
 return base;
-})();
 });
     } catch (err) {
       if ((manual)) {
@@ -1377,19 +1358,20 @@ useEffect(() => {
     } | undefined)?.appUpdate;
     if ((updater?.getStagedUpdate)) {
       void updater.getStagedUpdate().then((staged) => {
-return (!staged) ? (() => { return; })() : (() => {
-stagedVersionCodeRef.current = staged.versionCode;
-const action = decideAppUpdateDeliveryAction({
-          trigger: 'startup',
-          suppressed: false,
-          hasStagedReadyPackage: true,
-          updateAvailable: true,
-          alreadyDownloading: false,
-        });
-if ((action === 'prompt-staged-upgrade')) {
-          setStagedStartupUpdate(staged);
-        }
-})();
+if ((!staged)) return;
+{
+  stagedVersionCodeRef.current = staged.versionCode;
+  const action = decideAppUpdateDeliveryAction({
+            trigger: 'startup',
+            suppressed: false,
+            hasStagedReadyPackage: true,
+            updateAvailable: true,
+            alreadyDownloading: false,
+          });
+  if ((action === 'prompt-staged-upgrade')) {
+            setStagedStartupUpdate(staged);
+          }
+}
 }).catch(() => undefined);
     }
     void runMacUpdateCheck(false);
@@ -1446,14 +1428,12 @@ const areHostSharedGroupSummariesEqual = (
     prev: HostSharedGroupSummary | undefined,
     next: HostSharedGroupSummary,
   ): boolean => {
-return (!prev) ? (() => { return false; })() : (prev.status !== next.status
+if ((!prev)) return false;
+if ((prev.status !== next.status
       || prev.groupId !== next.groupId
       || prev.subscriberCount !== next.subscriberCount
-      || prev.members.length !== next.members.length) ? (() => {
-      return false;
-    })() : (() => {
+      || prev.members.length !== next.members.length)) return false;
 return prev.members.every((m, idx) => m.targetId === next.members[idx]?.targetId);
-})();
 };
 const probeAllHostSharedGroups = useCallback((manual = false) => {
 const currentHosts = hostsRef.current;
@@ -1465,13 +1445,15 @@ const candidates = [host.tailscaleHost?.trim(), host.bridgeHost?.trim()].filter(
       );
 if ((candidates.length === 0)) { return null; } else {
 const reachable = candidates.find((ip) => reachability.get(ip.toLowerCase())?.ok === true);
-return (reachable) ? (() => { return reachable; })() : (host.tailscaleHost?.trim()) ? (() => { return host.tailscaleHost.trim(); })() : (() => {
-const first = candidates[0]!;
-const obs = reachability.get(first.toLowerCase());
-if ((!manual && obs && !obs.ok)) { return null; } else {
-return first;
+if ((reachable)) return reachable;
+if ((host.tailscaleHost?.trim())) return host.tailscaleHost.trim();
+{
+  const first = candidates[0]!;
+  const obs = reachability.get(first.toLowerCase());
+  if ((!manual && obs && !obs.ok)) { return null; } else {
+  return first;
+  }
 }
-})();
 }
 };
 const isLocalOrTailscale = (ip: string) =>
@@ -1488,11 +1470,11 @@ const targets = currentHosts
         return { host, probeHost, dirOnline };
       })
       .filter(({ probeHost, dirOnline }) => {
-return (!probeHost) ? (() => { return false; })() : (manual) ? (() => { return true; })() : (() => {
+if ((!probeHost)) return false;
+if ((manual)) return true;
 return dirOnline || isLocalOrTailscale(probeHost);
-})();
 });
-return (targets.length === 0) ? (() => { return; })() : (() => {
+if ((targets.length === 0)) return;
 setHostSharedGroups((prev) => {
       let changed = false;
       const next = { ...prev };
@@ -1534,23 +1516,22 @@ for (const { host, probeHost } of targets) {
           ));
         });
     }
-})();
 }, [probeHostKeySig]);
 const hasEmptyHomePane = useMemo(
     () => workbench.workspace.panes.some((pane) => pane.tabs.every((t) => t.kind === 'empty') || pane.tabs.find((t) => t.id === pane.activeTabId)?.kind === 'empty'),
     [workbench.workspace.panes],
   );
 useEffect(() => {
-return (!hasEmptyHomePane) ? (() => { return; })() : (() => {
+if ((!hasEmptyHomePane)) return;
 probeAllHostSharedGroups(false);
-})();
 }, [hasEmptyHomePane, probeAllHostSharedGroups]);
 const handleRefreshCloudLayouts = async () => {
 const client = createSyncClient();
-return (!client) ? (() => {
-      setLayoutSyncMessage('请先登录 ZTerm 账号。');
-      return;
-    })() : (async () => {
+if ((!client)) {
+  setLayoutSyncMessage('请先登录 ZTerm 账号。');
+  return;
+}
+return (async () => {
 setLayoutSyncBusy(true);
 try {
       const list = await client.listLayouts();
@@ -1604,12 +1585,14 @@ const handleChangeProfilePresentation = (
   };
 const handleUploadProfile = async (profileId: string, forceOverwrite = false) => {
 const client = createSyncClient();
-return (!client) ? (() => {
-      setLayoutSyncMessage('请先登录 ZTerm 账号。');
-      return;
-    })() : (async () => {
+if ((!client)) {
+  setLayoutSyncMessage('请先登录 ZTerm 账号。');
+  return;
+}
+return (async () => {
 const profile = layoutProfiles.find((p) => p.id === profileId);
-return (!profile) ? (() => { return; })() : (async () => {
+if ((!profile)) return;
+return (async () => {
 setLayoutSyncBusy(true);
 setPendingLayoutConflict(null);
 try {
@@ -1649,7 +1632,8 @@ try {
 };
 const handleDownloadCloudLayout = async (cloudId: string, forceOverwrite = false) => {
 const client = createSyncClient();
-return (!client) ? (() => { return; })() : (async () => {
+if ((!client)) return;
+return (async () => {
 setLayoutSyncBusy(true);
 setPendingLayoutConflict(null);
 try {
@@ -1711,7 +1695,8 @@ return {
 const handleRenameCloudLayout = async (cloudId: string, nextName: string) => {
 const client = createSyncClient();
 const target = cloudLayouts.find((item) => item.id === cloudId);
-return (!client || !target) ? (() => { return; })() : (async () => {
+if ((!client || !target)) return;
+return (async () => {
 setLayoutSyncBusy(true);
 try {
       const updated = await SYNCED_LAYOUT_RENAME_CLOUD_CHIP.run(
@@ -1742,7 +1727,8 @@ try {
 const handleDeleteCloudLayout = async (cloudId: string) => {
 const client = createSyncClient();
 const target = cloudLayouts.find((item) => item.id === cloudId);
-return (!client || !target) ? (() => { return; })() : (async () => {
+if ((!client || !target)) return;
+return (async () => {
 setLayoutSyncBusy(true);
 try {
       await SYNCED_LAYOUT_DELETE_CLOUD_CHIP.run(
@@ -1824,33 +1810,34 @@ floatingAppTabs.forEach((appTab) => {
     layout: serializeMacSessionTwoLayer({ appTabs: [appTab], activeAppTabId: appTab.id }),
   }) : undefined;
 });
-return (shouldUnpauseAllOnLocalProfileRestore(true)) ? (() => {
-      setPausedTabIds(new Set());
-      setStartupRestoreItems([]);
-      return;
-    })() : (() => {
-const items = extractRestorableItems(nextWb, hosts, appPreferences);
-const restoreDisposition = decideMacShellRestoreDisposition(MAC_SHELL_RESTORE_DISPOSITION_TABLE,
-      {
-        restorableCount: items.length,
-        shouldPrompt: items.length > 0 && shouldPromptStartupRestore(items, appPreferences),
-        startupRestoreMode: appPreferences.startupRestoreMode,
-      },
-    );
-if ((restoreDisposition === 'clear-empty-restore')) {
-      setPausedTabIds(new Set());
-      setStartupRestoreItems([]);
-    } else { if ((restoreDisposition === 'pause-all-and-prompt')) {
-      setPausedTabIds(new Set(items.map((i) => i.tabId)));
-      setStartupRestoreItems(items);
-    } else { if ((restoreDisposition === 'pause-all-silent')) {
-      setPausedTabIds(new Set(items.map((i) => i.tabId)));
-      setStartupRestoreItems([]);
-    } else {
-      setPausedTabIds(resolvePausedTabIds(items, new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId))));
-      setStartupRestoreItems([]);
-    } } }
-})();
+if ((shouldUnpauseAllOnLocalProfileRestore(true))) {
+  setPausedTabIds(new Set());
+  setStartupRestoreItems([]);
+  return;
+}
+{
+  const items = extractRestorableItems(nextWb, hosts, appPreferences);
+  const restoreDisposition = decideMacShellRestoreDisposition(MAC_SHELL_RESTORE_DISPOSITION_TABLE,
+        {
+          restorableCount: items.length,
+          shouldPrompt: items.length > 0 && shouldPromptStartupRestore(items, appPreferences),
+          startupRestoreMode: appPreferences.startupRestoreMode,
+        },
+      );
+  if ((restoreDisposition === 'clear-empty-restore')) {
+        setPausedTabIds(new Set());
+        setStartupRestoreItems([]);
+      } else { if ((restoreDisposition === 'pause-all-and-prompt')) {
+        setPausedTabIds(new Set(items.map((i) => i.tabId)));
+        setStartupRestoreItems(items);
+      } else { if ((restoreDisposition === 'pause-all-silent')) {
+        setPausedTabIds(new Set(items.map((i) => i.tabId)));
+        setStartupRestoreItems([]);
+      } else {
+        setPausedTabIds(resolvePausedTabIds(items, new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId))));
+        setStartupRestoreItems([]);
+      } } }
+}
 }
 };
 const handleUpdatePreferences = (next: MacAppPreferences) => {
@@ -1890,16 +1877,16 @@ const handleLaunchStream = (serverId: string) => {
 const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
 if ((!server)) { return; } else {
 const host = hosts.find((h) => h.id === server.id || h.bridgeHost === parseEndpointHost(server.endpointLabel));
-return (host) ? (() => {
-      openUnifiedRemoteStream({
-        ...toEditableHost(host),
-        sessionName: '',
-        authType: host.authType ?? 'none',
-        tags: host.tags ?? [],
-        pinned: host.pinned ?? false,
-      }, host.id);
-      return;
-    })() : (() => {
+if ((host)) {
+  openUnifiedRemoteStream({
+    ...toEditableHost(host),
+    sessionName: '',
+    authType: host.authType ?? 'none',
+    tags: host.tags ?? [],
+    pinned: host.pinned ?? false,
+  }, host.id);
+  return;
+}
 openUnifiedRemoteStream({
       name: server.endpointLabel || server.id,
       bridgeHost: server.targetHost || '127.0.0.1',
@@ -1919,22 +1906,21 @@ openUnifiedRemoteStream({
       signalUrl: server.signalUrl,
       transportMode: server.transportMode,
     }, server.primaryHostId ?? server.id);
-})();
 }
 };
 const handleRefreshServerDirectoryServer = (serverId: string) => {
 const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
-return (!server) ? (() => {
-      setServerRefreshStates((current) => ({
-        ...current,
-        [serverId]: {
-          status: 'error',
-          error: `Unknown Mac server: ${serverId}`,
-          refreshedAt: Date.now(),
-        },
-      }));
-      return;
-    })() : (() => {
+if ((!server)) {
+  setServerRefreshStates((current) => ({
+    ...current,
+    [serverId]: {
+      status: 'error',
+      error: `Unknown Mac server: ${serverId}`,
+      refreshedAt: Date.now(),
+    },
+  }));
+  return;
+}
 setServerRefreshStates((current) => ({
       ...current,
       [serverId]: {
@@ -1966,11 +1952,10 @@ void fetchMacServerDirectoryLiveSessionSnapshot(server)
           },
         }));
       });
-})();
 };
 const syncRelayHosts = (nextAccount: MacRelayAccountState) => {
     const projected = projectRelayDirectoryToHosts(nextAccount.directory);
-    __policyT1: for (const item of projected) {
+    flowLabel1: for (const item of projected) {
       const cs = item.streamControl?.currentState as { networkPriority?: unknown; networkPriorityUpdatedAtMs?: unknown } | undefined;
       if ((cs && (cs.networkPriority === 'lan' || cs.networkPriority === 'wan'))) {
         const ts = typeof cs.networkPriorityUpdatedAtMs === 'number' ? cs.networkPriorityUpdatedAtMs : 0;
@@ -1982,7 +1967,7 @@ const syncRelayHosts = (nextAccount: MacRelayAccountState) => {
           || (h.bridgeHost === item.bridgeHost && h.bridgePort === item.bridgePort)
           || Boolean(item.relayEndpointCandidates?.some((c) => c.host && c.host === h.bridgeHost && (c.port || DEFAULT_BRIDGE_PORT) === h.bridgePort)),
       );
-      for (const __policyCond9 of [(existing)]) { for (let __policyOnce9 = __policyCond9 ? 1 : 0; __policyOnce9-- > 0;) {
+            if ((existing)) {
         const liveExisting = existing!;
         const relayManagedTags = new Set(['relay', 'online', 'offline', 'lite']);
         const userTags = (liveExisting.tags ?? []).filter((tag) => !relayManagedTags.has(tag));
@@ -2014,7 +1999,7 @@ const syncRelayHosts = (nextAccount: MacRelayAccountState) => {
           liveExisting.streamControl?.digest === nextUpdates.streamControl?.digest
           && liveExisting.streamControl?.revision === nextUpdates.streamControl?.revision
         );
-        for (let __policyOnce54 = (liveExisting.name === nextUpdates.name
+                if ((liveExisting.name === nextUpdates.name
           && liveExisting.bridgeHost === nextUpdates.bridgeHost
           && liveExisting.bridgePort === nextUpdates.bridgePort
           && (liveExisting.authToken || '') === (nextUpdates.authToken || '')
@@ -2028,17 +2013,17 @@ const syncRelayHosts = (nextAccount: MacRelayAccountState) => {
           && sameTags
           && sameCaps
           && sameCandidates
-          && sameStreamControl) ? 1 : 0; __policyOnce54-- > 0;) {
-          continue __policyT1;
+          && sameStreamControl)) {
+          continue flowLabel1;
         }
         updateHost(liveExisting.id, nextUpdates);
-      } for (let __policyElse9 = __policyCond9 ? 0 : 1; __policyElse9-- > 0;) {
+      } else {
         addHost(item);
-      } }
+      }
     }
   };
 useEffect(() => {
-return (!isLoaded || !relayAccount) ? (() => { return; })() : (() => {
+if ((!isLoaded || !relayAccount)) return;
 syncRelayHosts(relayAccount);
 void refreshMacRelayAccount(relayAccount)
       .then((fresh) => {
@@ -2052,7 +2037,6 @@ void refreshMacRelayAccount(relayAccount)
         }
       })
       .catch((err) => { console.warn('[MacAppShell] relay account refresh failed:', err); });
-})();
 }, [isLoaded]);
 const handleCreateWindow = () => {
     void window.ztermMac?.windowManager?.createWindow();
@@ -2084,23 +2068,24 @@ if ((saveAction === 'reject-missing-endpoint')) {
       return;
     } else {
 rememberTarget(normalized);
-return (saveAction === 'update-host-and-open-connection' && editingHostId) ? (() => {
-      updateHost(editingHostId, normalized);
-      setWorkbench((current) => openConnectionInWorkbench(current, normalized, { persistedHostId: editingHostId }));
-      return;
-    })() : (saveAction === 'update-host-and-close-launcher' && editingHostId) ? (() => {
-      updateHost(editingHostId, normalized);
-      setWorkbench((current) => setLauncherOpen(current, false));
-      return;
-    })() : (() => {
-const saved = addHost(normalized);
-return (saveAction === 'create-host-and-open-connection') ? (() => {
-      setWorkbench((current) => openConnectionInWorkbench(current, toEditableHost(saved), { persistedHostId: saved.id }));
-      return;
-    })() : (() => {
-setWorkbench((current) => setLauncherOpen(current, false));
-})();
-})();
+if ((saveAction === 'update-host-and-open-connection' && editingHostId)) {
+  updateHost(editingHostId, normalized);
+  setWorkbench((current) => openConnectionInWorkbench(current, normalized, { persistedHostId: editingHostId }));
+  return;
+}
+if ((saveAction === 'update-host-and-close-launcher' && editingHostId)) {
+  updateHost(editingHostId, normalized);
+  setWorkbench((current) => setLauncherOpen(current, false));
+  return;
+}
+{
+  const saved = addHost(normalized);
+    if ((saveAction === 'create-host-and-open-connection')) {
+    setWorkbench((current) => openConnectionInWorkbench(current, toEditableHost(saved), { persistedHostId: saved.id }));
+    return;
+  }
+  setWorkbench((current) => setLauncherOpen(current, false));
+}
 }
 };
 const handleFloatPane = useCallback((paneId: string, info: {
@@ -2111,21 +2096,21 @@ const handleFloatPane = useCallback((paneId: string, info: {
     orientation: FloatingContentOrientation;
   }) => {
 const detach = window.ztermMac?.windowManager?.detachPaneToFloatingWindow;
-return (!detach) ? (() => { return; })() : (() => {
-const preparedTab = prepareTabForFloatingWindow(info.tab);
-void detach({
-      tab: preparedTab,
-      title: preparedTab.title || 'ZTerm Float',
-      aspectRatio: info.aspectRatio,
-      chromeHeight: FLOATING_CHROME_HEIGHT,
-      preferredContentWidth: info.contentWidth,
-      preferredContentHeight: info.contentHeight,
-    }).then((res) => {
-return (!res?.ok) ? (() => { return; })() : (() => {
-setWorkbench((current) => detachFloatedTabFromWorkbench(current, paneId, info.tab.id));
-})();
-});
-})();
+if ((!detach)) return;
+{
+  const preparedTab = prepareTabForFloatingWindow(info.tab);
+  void detach({
+        tab: preparedTab,
+        title: preparedTab.title || 'ZTerm Float',
+        aspectRatio: info.aspectRatio,
+        chromeHeight: FLOATING_CHROME_HEIGHT,
+        preferredContentWidth: info.contentWidth,
+        preferredContentHeight: info.contentHeight,
+      }).then((res) => {
+    if ((!res?.ok)) return;
+  setWorkbench((current) => detachFloatedTabFromWorkbench(current, paneId, info.tab.id));
+  });
+}
 }, []);
 const handleCommitMultiPaneBatch = useCallback((
     items: readonly MacNewTabBatchItem[],
@@ -2142,7 +2127,7 @@ const group = cloudLayouts.find((item) => item.id === cloudId);
 if ((!group)) { return; } else {
 const profile = syncedGroupToMacLayoutProfile(group, hosts);
 const targetTab = profile.appTabs[0];
-return (!targetTab) ? (() => { return; })() : (() => {
+if ((!targetTab)) return;
 setWorkbench((current) => {
       const { appTabs, activeAppTabId } = ensureAppTabs(current);
       const nextAppTabs = appTabs.map((t) => (
@@ -2159,7 +2144,6 @@ setWorkbench((current) => {
         launcherOpen: false,
       };
     });
-})();
 }
 }, [cloudLayouts, hosts]);
 const handleOpenHostSession = useCallback((host: Host, sessionName: string) => {
@@ -2285,7 +2269,7 @@ return (
             onDrop={(e) => {
 setTabBarDragOver(false);
 const raw = e.dataTransfer.getData('application/x-zterm-pane-tab');
-return (!raw) ? (() => { return; })() : (() => {
+if ((!raw)) return;
 e.preventDefault();
 try {
                 const payload = JSON.parse(raw) as { sourcePaneId?: string; sourceTabId?: string };
@@ -2294,7 +2278,6 @@ try {
                 }
               } catch {
               }
-})();
 }}
             style={{
               display: 'flex',
@@ -2722,54 +2705,54 @@ const updater = (window.ztermMac as {
                     } | undefined)?.appUpdate;
 if ((!updater)) { return; } else {
 const startRes = applyAppUpdateOtaEvent(macOtaMemory, { type: 'DOWNLOAD_START' }, { nowMs: Date.now() });
-return (startRes.refusedReason) ? (() => { return; })() : (() => {
-setMacOtaMemory(startRes.memory);
-setMacOtaProgressLabel('连接下载…');
-const offProgress = updater.onProgress?.((p) => {
-return (p.phase !== 'downloading'
-                        && p.phase !== 'extracting'
-                        && p.phase !== 'installing'
-                        && p.phase !== 'restarting') ? (() => {
-                        return;
-                      })() : (() => {
-const projection = decideMacShellOtaProgress(MAC_SHELL_OTA_PROGRESS_TABLE,
-                        {
-                          phase: p.phase,
-                          percent: p.percent,
-                          receivedBytes: p.receivedBytes,
-                        },
-                      );
-const nowMs = Date.now();
-setMacOtaProgressLabel(projection.label);
-if ((projection.fsmEventKind === 'DOWNLOAD_PROGRESS' && projection.percent !== null)) {
-                        setMacOtaMemory((prev) =>
-                          applyAppUpdateOtaEvent(
-                            prev,
-                            { type: 'DOWNLOAD_PROGRESS', percent: projection.percent! },
-                            { nowMs },
-                          ).memory,
-                        );
-                      } else { if ((projection.fsmEventKind === 'DOWNLOAD_COMPLETE'
-                        || projection.fsmEventKind === 'EXTRACT_COMPLETE'
-                        || projection.fsmEventKind === 'INSTALL_COMPLETE')) {
-                        const kind = projection.fsmEventKind;
-                        setMacOtaMemory((prev) =>
-                          applyAppUpdateOtaEvent(prev, { type: kind }, { nowMs }).memory,
-                        );
-                      } }
-})();
-});
-void updater.installUpdate(macOtaMemory.packageUrl).then((res) => {
-                      offProgress?.();
-                      if ((!res.ok)) {
-                        setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: res.error || '更新失败' }, { nowMs: Date.now() }).memory);
-                      }
-                    }).catch((err: unknown) => {
-                      offProgress?.();
-                      const msg = err instanceof Error ? err.message : String(err);
-                      setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: msg }, { nowMs: Date.now() }).memory);
-                    });
-})();
+if ((startRes.refusedReason)) return;
+{
+  setMacOtaMemory(startRes.memory);
+  setMacOtaProgressLabel('连接下载…');
+  const offProgress = updater.onProgress?.((p) => {
+    if ((p.phase !== 'downloading'
+                          && p.phase !== 'extracting'
+                          && p.phase !== 'installing'
+                          && p.phase !== 'restarting')) return;
+  {
+    const projection = decideMacShellOtaProgress(MAC_SHELL_OTA_PROGRESS_TABLE,
+                            {
+                              phase: p.phase,
+                              percent: p.percent,
+                              receivedBytes: p.receivedBytes,
+                            },
+                          );
+    const nowMs = Date.now();
+    setMacOtaProgressLabel(projection.label);
+    if ((projection.fsmEventKind === 'DOWNLOAD_PROGRESS' && projection.percent !== null)) {
+                            setMacOtaMemory((prev) =>
+                              applyAppUpdateOtaEvent(
+                                prev,
+                                { type: 'DOWNLOAD_PROGRESS', percent: projection.percent! },
+                                { nowMs },
+                              ).memory,
+                            );
+                          } else { if ((projection.fsmEventKind === 'DOWNLOAD_COMPLETE'
+                            || projection.fsmEventKind === 'EXTRACT_COMPLETE'
+                            || projection.fsmEventKind === 'INSTALL_COMPLETE')) {
+                            const kind = projection.fsmEventKind;
+                            setMacOtaMemory((prev) =>
+                              applyAppUpdateOtaEvent(prev, { type: kind }, { nowMs }).memory,
+                            );
+                          } }
+  }
+  });
+  void updater.installUpdate(macOtaMemory.packageUrl).then((res) => {
+                        offProgress?.();
+                        if ((!res.ok)) {
+                          setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: res.error || '更新失败' }, { nowMs: Date.now() }).memory);
+                        }
+                      }).catch((err: unknown) => {
+                        offProgress?.();
+                        const msg = err instanceof Error ? err.message : String(err);
+                        setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: msg }, { nowMs: Date.now() }).memory);
+                      });
+}
 }
 }
 },
@@ -2889,22 +2872,22 @@ return (
         onClose={() => setTransferHubOpen(false)}
         onDeliverText={(text) => {
 const handler = getActivePaneDelivery();
-return (handler) ? (() => {
-            handler.deliverText(text);
-            return true;
-          })() : (activeRuntimeKey) ? (() => {
-            runtimeRegistry.sendInput(activeRuntimeKey, text);
-            return true;
-          })() : (() => {
+if ((handler)) {
+  handler.deliverText(text);
+  return true;
+}
+if ((activeRuntimeKey)) {
+  runtimeRegistry.sendInput(activeRuntimeKey, text);
+  return true;
+}
 return false;
-})();
 }}
         onDeliverImage={(pngBase64) => {
 const handler = getActivePaneDelivery();
-return (!handler) ? (() => { return false; })() : (handler.canDeliverImage === false) ? (() => { return false; })() : (() => {
+if ((!handler)) return false;
+if ((handler.canDeliverImage === false)) return false;
 handler.deliverImage(pngBase64);
 return true;
-})();
 }}
         onDeliverFile={(item) => {
 const handler = getActivePaneDelivery();
@@ -2947,7 +2930,8 @@ return true;
           syncRelayHosts(next);
         }}
         onRefresh={async () => {
-return (!relayAccount) ? (() => { return; })() : (async () => {
+if ((!relayAccount)) return;
+return (async () => {
 const next = await refreshMacRelayAccount(relayAccount);
 setRelayAccount(next);
 syncRelayHosts(next);

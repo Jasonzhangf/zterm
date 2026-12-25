@@ -410,13 +410,14 @@ if ((!g.longPressDragSelection)) { return; } else {
 g.longPressDragSelection = false;
 setLongPressDragActive(false);
 const geometry = resolveSurfaceInputGeometry();
-return (!geometry) ? (() => { return; })() : (() => {
-const expandedWidget = stateRef.current.widgets.find((item) => item.id === g.widgetId && !item.collapsed) ?? null;
-const pos = resolveExpandedVirtualMouseCursorPos(expandedWidget, geometry) ?? virtualMousePosRef.current;
-virtualMousePosRef.current = pos;
-setVirtualMousePos(pos);
-emitRemoteWindowActionInput(buildVirtualMousePointerEvent(pos, geometry, 'up', 'left', 0), 'reliable');
-})();
+if ((!geometry)) return;
+{
+  const expandedWidget = stateRef.current.widgets.find((item) => item.id === g.widgetId && !item.collapsed) ?? null;
+  const pos = resolveExpandedVirtualMouseCursorPos(expandedWidget, geometry) ?? virtualMousePosRef.current;
+  virtualMousePosRef.current = pos;
+  setVirtualMousePos(pos);
+  emitRemoteWindowActionInput(buildVirtualMousePointerEvent(pos, geometry, 'up', 'left', 0), 'reliable');
+}
 }
 }, [
     emitRemoteWindowActionInput,
@@ -451,13 +452,12 @@ if ((g.mouseDragHoldTimerId !== null)) {
       window.clearTimeout(g.mouseDragHoldTimerId);
       g.mouseDragHoldTimerId = null;
     }
-return (g.dragMode !== 'long-press-drag' || g.dragging) ? (() => { return; })() : (() => {
+if ((g.dragMode !== 'long-press-drag' || g.dragging)) return;
 if ((g.timerId !== null)) {
       window.clearTimeout(g.timerId);
       g.timerId = null;
     }
 g.cancelledByMove = true;
-})();
 }
 }, []);
 const isTapSuppressed = useCallback((widgetId: string) => {
@@ -505,11 +505,8 @@ if ((!active || !state.visible || !expandedVirtualMouseId || editing || dragLock
     } else {
 const timer = window.setTimeout(() => {
 const current = stateRef.current;
-return (!current.widgets.some((w) => w.id === expandedVirtualMouseId && !w.collapsed)) ? (() => {
-        return;
-      })() : (() => {
+if ((!current.widgets.some((w) => w.id === expandedVirtualMouseId && !w.collapsed))) return;
 updateState(toggleVirtualControlCollapsed(current, expandedVirtualMouseId));
-})();
 }, VIRTUAL_MOUSE_IDLE_SHRINK_MS);
 return () => window.clearTimeout(timer);
 }
@@ -532,11 +529,8 @@ const timer = window.setTimeout(() => {
     }, 4000);
 const handleWindowPointerDown = (event: PointerEvent) => {
 const targetEl = event.target as HTMLElement | null;
-return (targetEl?.closest(`[data-testid="virtual-widget-${quickActionWidgetId}"]`)) ? (() => {
-        return;
-      })() : (() => {
+if ((targetEl?.closest(`[data-testid="virtual-widget-${quickActionWidgetId}"]`))) return;
 setQuickActionWidgetId(null);
-})();
 };
 window.addEventListener('pointerdown', handleWindowPointerDown, true);
 return () => {
@@ -577,17 +571,17 @@ if ((plan.nextOpacityMode !== undefined)) {
       } else { if ((plan.nextVisible !== undefined)) {
         updateState(setVirtualControlsVisible(stateRef.current, plan.nextVisible));
       } }
-return (plan.action === 'toggle-edit') ? (() => {
-        setEditing((prev) => {
-          const next = !prev;
-          if ((!next)) {
-            setPickerOpen(false);
-            setEditingWidgetId(null);
-          }
-          return next;
-        });
-        return;
-      })() : (() => {
+if ((plan.action === 'toggle-edit')) {
+  setEditing((prev) => {
+    const next = !prev;
+    if ((!next)) {
+      setPickerOpen(false);
+      setEditingWidgetId(null);
+    }
+    return next;
+  });
+  return;
+}
 if ((plan.forceEdit !== undefined)) {
         setEditing(plan.forceEdit);
       }
@@ -597,7 +591,6 @@ if ((plan.clearEditingWidgetId)) {
 if ((plan.forcePicker !== undefined)) {
         setPickerOpen(plan.forcePicker);
       }
-})();
 });
 }
 }, [active, updateState]);
@@ -611,27 +604,30 @@ const activeLatchedModifierList = (): VirtualControlModifierKind[] =>
       .filter((row) => latchedModifiers[row.modifier])
       .map((row) => row.modifier);
 const emitLatchedModifierChord = (phase: 'down' | 'up', activeMods: VirtualControlModifierKind[]) => {
-return (activeMods.length === 0) ? (() => { return; })() : (() => {
-const hw = readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode();
-__policyT1: for (const mod of activeMods) {
-      const row = VIRTUAL_CONTROL_MODIFIER_KEY_TABLE.find((entry) => entry.modifier === mod);
-      for (let __policyOnce15 = (!row) ? 1 : 0; __policyOnce15-- > 0;) { continue __policyT1; }
-      emitRemoteWindowActionInput(
-        {
-          kind: 'key',
-          phase,
-          key: row!.key,
-          code: row!.codes[0]!,
-          ctrlKey: mod === 'ctrl' || latchedModifiers.ctrl,
-          altKey: mod === 'alt' || latchedModifiers.alt,
-          shiftKey: mod === 'shift' || latchedModifiers.shift,
-          metaKey: mod === 'meta' || latchedModifiers.meta,
-          ...(hw ? { hardwareKeycode: true } : {}),
-        },
-        'reliable',
-      );
-    }
-})();
+if ((activeMods.length === 0)) return;
+{
+  const hw = readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode();
+  flowLabel1: for (const mod of activeMods) {
+        const row = VIRTUAL_CONTROL_MODIFIER_KEY_TABLE.find((entry) => entry.modifier === mod);
+                if ((!row)) {
+          continue flowLabel1; 
+        }
+        emitRemoteWindowActionInput(
+          {
+            kind: 'key',
+            phase,
+            key: row!.key,
+            code: row!.codes[0]!,
+            ctrlKey: mod === 'ctrl' || latchedModifiers.ctrl,
+            altKey: mod === 'alt' || latchedModifiers.alt,
+            shiftKey: mod === 'shift' || latchedModifiers.shift,
+            metaKey: mod === 'meta' || latchedModifiers.meta,
+            ...(hw ? { hardwareKeycode: true } : {}),
+          },
+          'reliable',
+        );
+      }
+}
 };
 const ensureCurrentMouseCursorPos = (geometry: RemoteWindowTouchSurfaceGeometry): VirtualMousePosition => {
 const widget = stateRef.current.widgets.find((item) => item.kind === 'virtual-mouse' && !item.collapsed) ?? null;
@@ -652,47 +648,50 @@ const geometry = resolveSurfaceInputGeometry();
 if ((!geometry)) { return; } else {
 const cursorPos = ensureCurrentMouseCursorPos(geometry);
 publishRemoteWindowInputContext();
-return (button === 'left' && dragLockActiveRef.current) ? (() => {
-      emitRemoteWindowActionInput(
-        buildVirtualMousePointerEvent(cursorPos, geometry, 'up', 'left', 0),
-        'reliable',
-      );
-      setDragLockActive(false);
-      return;
-    })() : (() => {
-const activeMods = activeLatchedModifierList();
-emitLatchedModifierChord('down', activeMods);
-emitRemoteWindowActionInput(buildVirtualMouseClickEvent(cursorPos, geometry, button), 'reliable');
-emitLatchedModifierChord('up', activeMods);
-})();
+if ((button === 'left' && dragLockActiveRef.current)) {
+  emitRemoteWindowActionInput(
+    buildVirtualMousePointerEvent(cursorPos, geometry, 'up', 'left', 0),
+    'reliable',
+  );
+  setDragLockActive(false);
+  return;
+}
+{
+  const activeMods = activeLatchedModifierList();
+  emitLatchedModifierChord('down', activeMods);
+  emitRemoteWindowActionInput(buildVirtualMouseClickEvent(cursorPos, geometry, button), 'reliable');
+  emitLatchedModifierChord('up', activeMods);
+}
 }
 };
 const toggleMouseDragLock = () => {
 const geometry = resolveSurfaceInputGeometry();
-return (!geometry) ? (() => { return; })() : (() => {
-const cursorPos = ensureCurrentMouseCursorPos(geometry);
-publishRemoteWindowInputContext();
-const next = !dragLockActiveRef.current;
-emitRemoteWindowActionInput(
-      buildVirtualMousePointerEvent(
-        cursorPos,
-        geometry,
-        next ? 'down' : 'up',
-        'left',
-        next ? 1 : 0,
-      ),
-      'reliable',
-    );
-setDragLockActive(next);
-})();
+if ((!geometry)) return;
+{
+  const cursorPos = ensureCurrentMouseCursorPos(geometry);
+  publishRemoteWindowInputContext();
+  const next = !dragLockActiveRef.current;
+  emitRemoteWindowActionInput(
+        buildVirtualMousePointerEvent(
+          cursorPos,
+          geometry,
+          next ? 'down' : 'up',
+          'left',
+          next ? 1 : 0,
+        ),
+        'reliable',
+      );
+  setDragLockActive(next);
+}
 };
 const fireMouseWheel = (deltaY: number) => {
 const geometry = resolveSurfaceInputGeometry();
-return (!geometry) ? (() => { return; })() : (() => {
-const cursorPos = ensureCurrentMouseCursorPos(geometry);
-publishRemoteWindowInputContext();
-emitRemoteWindowActionInput(buildVirtualMouseScrollEvent(cursorPos, geometry, deltaY), 'continuous');
-})();
+if ((!geometry)) return;
+{
+  const cursorPos = ensureCurrentMouseCursorPos(geometry);
+  publishRemoteWindowInputContext();
+  emitRemoteWindowActionInput(buildVirtualMouseScrollEvent(cursorPos, geometry, deltaY), 'continuous');
+}
 };
 const emitKeyTap = (spec: VirtualControlKeySpec) => {
     publishRemoteWindowInputContext();
@@ -716,40 +715,40 @@ const emitKeyTap = (spec: VirtualControlKeySpec) => {
   };
 const pressVirtualKey = (spec: VirtualControlKeySpec) => {
 const mod = resolveVirtualControlModifier(spec);
-return (mod) ? (() => {
-      setLatchedModifiers((prev) => ({ ...prev, [mod]: !prev[mod] }));
-      return;
-    })() : (() => {
+if ((mod)) {
+  setLatchedModifiers((prev) => ({ ...prev, [mod]: !prev[mod] }));
+  return;
+}
 emitKeyTap(spec);
-})();
 };
 const activateVirtualWidget = (widget: VirtualControlWidget) => {
 const action = resolveVirtualControlTapAction(widget);
-return (action === 'latched-modifier' && widget.keySpec) ? (() => {
-      pressVirtualKey(widget.keySpec);
-      return;
-    })() : (action === 'key-sequence' && widget.keySequence) ? (() => {
-      for (const step of widget.keySequence) {
-        emitKeyTap(step);
-      }
-      return;
-    })() : (action === 'text-sequence' && widget.textSequence) ? (() => {
-      publishRemoteWindowInputContext();
-      const hw = readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode();
-      const seqEvents = buildRemoteWindowKeyInputEventsFromSequence(widget.textSequence);
-      const events = seqEvents.length > 0 ? seqEvents : buildRemoteWindowTextInputEvents(widget.textSequence);
-      for (const ev of events) {
-        emitRemoteWindowActionInput(
-          hw ? { ...ev, hardwareKeycode: true } : ev,
-          'reliable',
-        );
-      }
-      return;
-    })() : (() => {
+if ((action === 'latched-modifier' && widget.keySpec)) {
+  pressVirtualKey(widget.keySpec);
+  return;
+}
+if ((action === 'key-sequence' && widget.keySequence)) {
+  for (const step of widget.keySequence) {
+    emitKeyTap(step);
+  }
+  return;
+}
+if ((action === 'text-sequence' && widget.textSequence)) {
+  publishRemoteWindowInputContext();
+  const hw = readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode();
+  const seqEvents = buildRemoteWindowKeyInputEventsFromSequence(widget.textSequence);
+  const events = seqEvents.length > 0 ? seqEvents : buildRemoteWindowTextInputEvents(widget.textSequence);
+  for (const ev of events) {
+    emitRemoteWindowActionInput(
+      hw ? { ...ev, hardwareKeycode: true } : ev,
+      'reliable',
+    );
+  }
+  return;
+}
 if ((action === 'single-key' && widget.keySpec)) {
       emitKeyTap(widget.keySpec);
     }
-})();
 };
 const applyWidgetReposition = (
     g: NonNullable<typeof widgetGestureRef.current>,
@@ -797,25 +796,26 @@ if ((g.mouseDragHoldTimerId !== null)) {
       g.mouseDragHoldTimerId = null;
     }
 const geometry = resolveSurfaceInputGeometry();
-return (!geometry) ? (() => { return; })() : (() => {
-const widget = stateRef.current.widgets.find((item) => item.id === g.widgetId && !item.collapsed) ?? null;
-const pos = resolveExpandedVirtualMouseCursorPos(widget, geometry) ?? virtualMousePosRef.current;
-virtualMousePosRef.current = pos;
-setVirtualMousePos(pos);
-g.longPressDragSelection = true;
-g.dragging = true;
-suppressedTapUntilRef.current.set(g.widgetId, Date.now() + 800);
-try {
-      g.wrapperEl.setPointerCapture?.(g.pointerId);
-    } catch {
-      // Ignore pointer capture errors when pointer originates outside ArkWeb frame.
-    }
-setActiveDragWidgetId(g.widgetId);
-setLongPressDragActive(true);
-publishRemoteWindowInputContext();
-emitRemoteWindowActionInput(buildVirtualMousePointerEvent(pos, geometry, 'down', 'left', 1), 'reliable');
-markVirtualMouseActivity();
-})();
+if ((!geometry)) return;
+{
+  const widget = stateRef.current.widgets.find((item) => item.id === g.widgetId && !item.collapsed) ?? null;
+  const pos = resolveExpandedVirtualMouseCursorPos(widget, geometry) ?? virtualMousePosRef.current;
+  virtualMousePosRef.current = pos;
+  setVirtualMousePos(pos);
+  g.longPressDragSelection = true;
+  g.dragging = true;
+  suppressedTapUntilRef.current.set(g.widgetId, Date.now() + 800);
+  try {
+        g.wrapperEl.setPointerCapture?.(g.pointerId);
+      } catch {
+        // Ignore pointer capture errors when pointer originates outside ArkWeb frame.
+      }
+  setActiveDragWidgetId(g.widgetId);
+  setLongPressDragActive(true);
+  publishRemoteWindowInputContext();
+  emitRemoteWindowActionInput(buildVirtualMousePointerEvent(pos, geometry, 'down', 'left', 1), 'reliable');
+  markVirtualMouseActivity();
+}
 }
 };
 const processWidgetPointerMove = (
@@ -827,56 +827,56 @@ const processWidgetPointerMove = (
 const g = widgetGestureRef.current;
 if ((!g || g.pointerId !== pointerId)) { return; } else {
 const dist = Math.hypot(clientX - g.startX, clientY - g.startY);
-return (g.dragMode === 'immediate-drag') ? (() => {
-if ((!g.dragging && dist <= SHORT_DRAG_THRESHOLD_PX)) { return; } else {
-if ((!g.dragging)) {
-        if ((g.mouseDragHoldTimerId !== null)) {
-          window.clearTimeout(g.mouseDragHoldTimerId);
-          g.mouseDragHoldTimerId = null;
-        }
-        if ((g.allowLongPressDragSelection
-          && !dragLockActiveRef.current
-          && Date.now() - g.startAtMs >= REMOTE_WINDOW_TOUCH_DRAG_HOLD_MS)) {
-          engageVirtualMouseLongPressDrag(g);
-        } else {
-          g.dragging = true;
-          suppressedTapUntilRef.current.set(g.widgetId, Date.now() + 500);
-          try {
-            g.wrapperEl.setPointerCapture?.(g.pointerId);
-          } catch {
-            // Ignore pointer capture errors when pointer originates outside ArkWeb frame.
+if ((g.dragMode === 'immediate-drag')) {
+  if ((!g.dragging && dist <= SHORT_DRAG_THRESHOLD_PX)) { return; } else {
+  if ((!g.dragging)) {
+          if ((g.mouseDragHoldTimerId !== null)) {
+            window.clearTimeout(g.mouseDragHoldTimerId);
+            g.mouseDragHoldTimerId = null;
           }
-          setActiveDragWidgetId(g.widgetId);
+          if ((g.allowLongPressDragSelection
+            && !dragLockActiveRef.current
+            && Date.now() - g.startAtMs >= REMOTE_WINDOW_TOUCH_DRAG_HOLD_MS)) {
+            engageVirtualMouseLongPressDrag(g);
+          } else {
+            g.dragging = true;
+            suppressedTapUntilRef.current.set(g.widgetId, Date.now() + 500);
+            try {
+              g.wrapperEl.setPointerCapture?.(g.pointerId);
+            } catch {
+              // Ignore pointer capture errors when pointer originates outside ArkWeb frame.
+            }
+            setActiveDragWidgetId(g.widgetId);
+          }
         }
-      }
-rawEvent?.preventDefault?.();
-rawEvent?.stopPropagation?.();
-const movedWidget = applyWidgetReposition(g, clientX, clientY);
-g.lastX = clientX;
-g.lastY = clientY;
-if ((g.syncCursorWithMouse && movedWidget)) {
-        const dragButtons = dragLockActiveRef.current || g.longPressDragSelection ? 1 : 0;
-        syncCursorToExpandedMouse(movedWidget, true, dragButtons);
-      }
-if ((g.isVirtualMouse)) {
-        markVirtualMouseActivity();
-      }
-return;
+  rawEvent?.preventDefault?.();
+  rawEvent?.stopPropagation?.();
+  const movedWidget = applyWidgetReposition(g, clientX, clientY);
+  g.lastX = clientX;
+  g.lastY = clientY;
+  if ((g.syncCursorWithMouse && movedWidget)) {
+          const dragButtons = dragLockActiveRef.current || g.longPressDragSelection ? 1 : 0;
+          syncCursorToExpandedMouse(movedWidget, true, dragButtons);
+        }
+  if ((g.isVirtualMouse)) {
+          markVirtualMouseActivity();
+        }
+  return;
+  }
 }
-})() : (!g.dragging) ? (() => {
-      if ((!g.cancelledByMove && dist > LONG_PRESS_CANCEL_PX)) {
-        if ((g.timerId !== null)) {
-          window.clearTimeout(g.timerId);
-          g.timerId = null;
-        }
-        g.cancelledByMove = true;
-      }
-      return;
-    })() : (() => {
+if ((!g.dragging)) {
+  if ((!g.cancelledByMove && dist > LONG_PRESS_CANCEL_PX)) {
+    if ((g.timerId !== null)) {
+      window.clearTimeout(g.timerId);
+      g.timerId = null;
+    }
+    g.cancelledByMove = true;
+  }
+  return;
+}
 rawEvent?.preventDefault?.();
 rawEvent?.stopPropagation?.();
 applyWidgetReposition(g, clientX, clientY);
-})();
 }
 };
 const processWidgetPointerUp = (
@@ -895,13 +895,13 @@ rawEvent?.stopPropagation?.();
 if ((shouldCommitCanvasLift)) {
       onCommitCanvasLiftRef.current?.();
     }
-return (wasDragging) ? (() => {
-      suppressedTapUntilRef.current.set(widgetId, Date.now() + 400);
-      if ((wasVirtualMouse)) {
-        markVirtualMouseActivity();
-      }
-      return;
-    })() : (() => {
+if ((wasDragging)) {
+  suppressedTapUntilRef.current.set(widgetId, Date.now() + 400);
+  if ((wasVirtualMouse)) {
+    markVirtualMouseActivity();
+  }
+  return;
+}
 if ((wasCollapsedBallTap)) {
       const nextState = toggleVirtualControlCollapsed(stateRef.current, widgetId);
       updateState(nextState);
@@ -911,77 +911,72 @@ if ((wasCollapsedBallTap)) {
       }
       markVirtualMouseActivity();
     }
-})();
 }
 };
 const processWidgetPointerCancel = (pointerId: number) => {
 const g = widgetGestureRef.current;
-return (!g || g.pointerId !== pointerId) ? (() => { return; })() : (() => {
-const shouldCommitCanvasLift = g.syncCursorWithMouse && g.dragging;
-clearWidgetGesture();
-if ((shouldCommitCanvasLift)) {
-      onCommitCanvasLiftRef.current?.();
-    }
-})();
-};
-const attachWindowGestureListeners = () => {
-return (typeof window === 'undefined') ? (() => { return; })() : (() => {
-windowGestureCleanupRef.current?.();
-const onWindowMove = (ev: PointerEvent) => {
-return (handledGestureNativeEventsRef.current.has(ev)) ? (() => { return; })() : (() => {
-handledGestureNativeEventsRef.current.add(ev);
-processWidgetPointerMove(ev.pointerId, ev.clientX, ev.clientY, ev);
-})();
-};
-const onWindowUp = (ev: PointerEvent) => {
-return (handledGestureNativeEventsRef.current.has(ev)) ? (() => { return; })() : (() => {
-handledGestureNativeEventsRef.current.add(ev);
-processWidgetPointerUp(ev.pointerId, ev);
-})();
-};
-const onWindowCancel = (ev: PointerEvent) => {
-return (handledGestureNativeEventsRef.current.has(ev)) ? (() => { return; })() : (() => {
-handledGestureNativeEventsRef.current.add(ev);
-processWidgetPointerCancel(ev.pointerId);
-})();
-};
-const onWindowTouchMove = (ev: TouchEvent) => {
-const g = widgetGestureRef.current;
-if ((!g)) { return; } else {
-const touch = ev.touches[0];
-return (!touch) ? (() => { return; })() : (() => {
-ev.preventDefault();
-processWidgetPointerMove(g.pointerId, touch.clientX, touch.clientY, ev);
-})();
+if ((!g || g.pointerId !== pointerId)) return;
+{
+  const shouldCommitCanvasLift = g.syncCursorWithMouse && g.dragging;
+  clearWidgetGesture();
+  if ((shouldCommitCanvasLift)) {
+        onCommitCanvasLiftRef.current?.();
+      }
 }
 };
-const onWindowTouchEnd = (ev: TouchEvent) => {
-const g = widgetGestureRef.current;
-return (!g) ? (() => { return; })() : (() => {
-processWidgetPointerUp(g.pointerId, ev);
-})();
-};
-const onWindowTouchCancel = () => {
-const g = widgetGestureRef.current;
-return (!g) ? (() => { return; })() : (() => {
-processWidgetPointerCancel(g.pointerId);
-})();
-};
-window.addEventListener('pointermove', onWindowMove, { passive: false });
-window.addEventListener('pointerup', onWindowUp);
-window.addEventListener('pointercancel', onWindowCancel);
-window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
-window.addEventListener('touchend', onWindowTouchEnd);
-window.addEventListener('touchcancel', onWindowTouchCancel);
-windowGestureCleanupRef.current = () => {
-      window.removeEventListener('pointermove', onWindowMove);
-      window.removeEventListener('pointerup', onWindowUp);
-      window.removeEventListener('pointercancel', onWindowCancel);
-      window.removeEventListener('touchmove', onWindowTouchMove);
-      window.removeEventListener('touchend', onWindowTouchEnd);
-      window.removeEventListener('touchcancel', onWindowTouchCancel);
-    };
-})();
+const attachWindowGestureListeners = () => {
+if ((typeof window === 'undefined')) return;
+{
+  windowGestureCleanupRef.current?.();
+  const onWindowMove = (ev: PointerEvent) => {
+    if ((handledGestureNativeEventsRef.current.has(ev))) return;
+  handledGestureNativeEventsRef.current.add(ev);
+  processWidgetPointerMove(ev.pointerId, ev.clientX, ev.clientY, ev);
+  };
+  const onWindowUp = (ev: PointerEvent) => {
+    if ((handledGestureNativeEventsRef.current.has(ev))) return;
+  handledGestureNativeEventsRef.current.add(ev);
+  processWidgetPointerUp(ev.pointerId, ev);
+  };
+  const onWindowCancel = (ev: PointerEvent) => {
+    if ((handledGestureNativeEventsRef.current.has(ev))) return;
+  handledGestureNativeEventsRef.current.add(ev);
+  processWidgetPointerCancel(ev.pointerId);
+  };
+  const onWindowTouchMove = (ev: TouchEvent) => {
+  const g = widgetGestureRef.current;
+  if ((!g)) { return; } else {
+  const touch = ev.touches[0];
+    if ((!touch)) return;
+  ev.preventDefault();
+  processWidgetPointerMove(g.pointerId, touch.clientX, touch.clientY, ev);
+  }
+  };
+  const onWindowTouchEnd = (ev: TouchEvent) => {
+  const g = widgetGestureRef.current;
+    if ((!g)) return;
+  processWidgetPointerUp(g.pointerId, ev);
+  };
+  const onWindowTouchCancel = () => {
+  const g = widgetGestureRef.current;
+    if ((!g)) return;
+  processWidgetPointerCancel(g.pointerId);
+  };
+  window.addEventListener('pointermove', onWindowMove, { passive: false });
+  window.addEventListener('pointerup', onWindowUp);
+  window.addEventListener('pointercancel', onWindowCancel);
+  window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
+  window.addEventListener('touchend', onWindowTouchEnd);
+  window.addEventListener('touchcancel', onWindowTouchCancel);
+  windowGestureCleanupRef.current = () => {
+        window.removeEventListener('pointermove', onWindowMove);
+        window.removeEventListener('pointerup', onWindowUp);
+        window.removeEventListener('pointercancel', onWindowCancel);
+        window.removeEventListener('touchmove', onWindowTouchMove);
+        window.removeEventListener('touchend', onWindowTouchEnd);
+        window.removeEventListener('touchcancel', onWindowTouchCancel);
+      };
+}
 };
 const handleWidgetPointerDown = (event: ReactPointerEvent<HTMLDivElement>, widget: VirtualControlWidget) => {
 const targetEl = event.target as HTMLElement | null;
@@ -1016,35 +1011,81 @@ const startCenterY = validRect ? widget.yPct * validRect.height : null;
 const syncCursorWithMouse = !editing && isVirtualMouse && !widget.collapsed;
 const allowLongPressDragSelection = !editing && isVirtualMouse && !widget.collapsed && !isDragHandle;
 const startAtMs = Date.now();
-return (dragMode === 'immediate-drag') ? (() => {
-      const startDraggingImmediately = editing && !isVirtualMouse;
-      const captureOnPointerDown = editing || isCollapsedMouseBall || isDragHandle;
-      if ((captureOnPointerDown)) {
-        event.preventDefault();
-        try {
-          wrapperEl.setPointerCapture?.(event.pointerId);
+if ((dragMode === 'immediate-drag')) {
+  const startDraggingImmediately = editing && !isVirtualMouse;
+  const captureOnPointerDown = editing || isCollapsedMouseBall || isDragHandle;
+  if ((captureOnPointerDown)) {
+    event.preventDefault();
+    try {
+      wrapperEl.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Ignore pointer capture errors when target is synthetic.
+    }
+  }
+        const mouseDragHoldTimerId = allowLongPressDragSelection && !dragLockActiveRef.current
+          ? window.setTimeout(() => {
+  const activeGesture = widgetGestureRef.current;
+    if ((!activeGesture || activeGesture.pointerId !== event.pointerId || activeGesture.widgetId !== widget.id || activeGesture.dragging)) return;
+  engageVirtualMouseLongPressDrag(activeGesture);
+  }, REMOTE_WINDOW_LONG_PRESS_MS)
+          : null;
+  widgetGestureRef.current = {
+    pointerId: event.pointerId,
+    widgetId: widget.id,
+    dragMode,
+    isCollapsedMouseBall,
+    isVirtualMouse,
+    syncCursorWithMouse,
+    allowLongPressDragSelection,
+    longPressDragSelection: false,
+    startAtMs,
+    startX: event.clientX,
+    startY: event.clientY,
+    lastX: event.clientX,
+    lastY: event.clientY,
+    startCenterX,
+    startCenterY,
+    widgetXPct: widget.xPct,
+    widgetYPct: widget.yPct,
+    dragging: startDraggingImmediately,
+    cancelledByMove: false,
+    timerId: null,
+    mouseDragHoldTimerId,
+    wrapperEl,
+    rect: validRect,
+  };
+  attachWindowGestureListeners();
+  if ((startDraggingImmediately)) {
+    setActiveDragWidgetId(widget.id);
+  }
+  return;
+}
+{
+  const timerId = window.setTimeout(() => {
+  const activeGesture = widgetGestureRef.current;
+    if ((!activeGesture
+          || activeGesture.pointerId !== event.pointerId
+          || activeGesture.widgetId !== widget.id
+          || activeGesture.cancelledByMove)) return;
+  activeGesture.dragging = true;
+  activeGesture.timerId = null;
+  suppressedTapUntilRef.current.set(widget.id, Date.now() + 800);
+  try {
+          activeGesture.wrapperEl.setPointerCapture?.(activeGesture.pointerId);
         } catch {
-          // Ignore pointer capture errors when target is synthetic.
+          // Ignore capture errors when pointer originates outside frame.
         }
-      }
-      const mouseDragHoldTimerId = allowLongPressDragSelection && !dragLockActiveRef.current
-        ? window.setTimeout(() => {
-const activeGesture = widgetGestureRef.current;
-return (!activeGesture || activeGesture.pointerId !== event.pointerId || activeGesture.widgetId !== widget.id || activeGesture.dragging) ? (() => {
-              return;
-            })() : (() => {
-engageVirtualMouseLongPressDrag(activeGesture);
-})();
-}, REMOTE_WINDOW_LONG_PRESS_MS)
-        : null;
-      widgetGestureRef.current = {
+  setActiveDragWidgetId(widget.id);
+  setQuickActionWidgetId(widget.id);
+  }, LONG_PRESS_MOVE_MS);
+  widgetGestureRef.current = {
         pointerId: event.pointerId,
         widgetId: widget.id,
         dragMode,
         isCollapsedMouseBall,
         isVirtualMouse,
         syncCursorWithMouse,
-        allowLongPressDragSelection,
+        allowLongPressDragSelection: false,
         longPressDragSelection: false,
         startAtMs,
         startX: event.clientX,
@@ -1055,66 +1096,15 @@ engageVirtualMouseLongPressDrag(activeGesture);
         startCenterY,
         widgetXPct: widget.xPct,
         widgetYPct: widget.yPct,
-        dragging: startDraggingImmediately,
+        dragging: false,
         cancelledByMove: false,
-        timerId: null,
-        mouseDragHoldTimerId,
+        timerId,
+        mouseDragHoldTimerId: null,
         wrapperEl,
         rect: validRect,
       };
-      attachWindowGestureListeners();
-      if ((startDraggingImmediately)) {
-        setActiveDragWidgetId(widget.id);
-      }
-      return;
-    })() : (() => {
-const timerId = window.setTimeout(() => {
-const activeGesture = widgetGestureRef.current;
-return (!activeGesture
-        || activeGesture.pointerId !== event.pointerId
-        || activeGesture.widgetId !== widget.id
-        || activeGesture.cancelledByMove) ? (() => {
-        return;
-      })() : (() => {
-activeGesture.dragging = true;
-activeGesture.timerId = null;
-suppressedTapUntilRef.current.set(widget.id, Date.now() + 800);
-try {
-        activeGesture.wrapperEl.setPointerCapture?.(activeGesture.pointerId);
-      } catch {
-        // Ignore capture errors when pointer originates outside frame.
-      }
-setActiveDragWidgetId(widget.id);
-setQuickActionWidgetId(widget.id);
-})();
-}, LONG_PRESS_MOVE_MS);
-widgetGestureRef.current = {
-      pointerId: event.pointerId,
-      widgetId: widget.id,
-      dragMode,
-      isCollapsedMouseBall,
-      isVirtualMouse,
-      syncCursorWithMouse,
-      allowLongPressDragSelection: false,
-      longPressDragSelection: false,
-      startAtMs,
-      startX: event.clientX,
-      startY: event.clientY,
-      lastX: event.clientX,
-      lastY: event.clientY,
-      startCenterX,
-      startCenterY,
-      widgetXPct: widget.xPct,
-      widgetYPct: widget.yPct,
-      dragging: false,
-      cancelledByMove: false,
-      timerId,
-      mouseDragHoldTimerId: null,
-      wrapperEl,
-      rect: validRect,
-    };
-attachWindowGestureListeners();
-})();
+  attachWindowGestureListeners();
+}
 }
 }
 };
@@ -1145,11 +1135,11 @@ const handleWidgetPointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => 
 const toggleEditorMode = () => {
 suppressedTapUntilRef.current.clear();
 setQuickActionWidgetId(null);
-return (!stateRef.current.visible) ? (() => {
-      updateState(setVirtualControlsVisible(stateRef.current, true));
-      setEditing(true);
-      return;
-    })() : (() => {
+if ((!stateRef.current.visible)) {
+  updateState(setVirtualControlsVisible(stateRef.current, true));
+  setEditing(true);
+  return;
+}
 setEditing((prev) => {
       const next = !prev;
       if ((!next)) {
@@ -1158,7 +1148,6 @@ setEditing((prev) => {
       }
       return next;
     });
-})();
 };
 const layerNode = (
     <div

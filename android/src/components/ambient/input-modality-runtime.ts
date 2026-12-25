@@ -26,10 +26,7 @@ export function createInputModalityRuntime(root: HTMLElement, target: EventTarge
 }
 
 export function installInputModalityRuntime() {
-return (installed || typeof document === 'undefined') ? (() => {
-    return;
-  })() : (() => {
+if ((installed || typeof document === 'undefined')) return;
 createInputModalityRuntime(document.documentElement, document);
 installed = true;
-})();
 }

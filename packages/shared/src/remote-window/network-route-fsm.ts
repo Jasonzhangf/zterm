@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * Thin synchronous WASM delegator for zterm remote-window network connection &
  * route selection. All decision tables, FSM transitions, candidate scoring, and
@@ -224,11 +224,8 @@ export function applyNetworkRouteEvent(
   ctx: NetworkRouteEvalContext,
 ): { memory: NetworkRouteMemory; plan?: NetworkRouteTransitionPlan; refusedReason?: string } {
 const result = evaluateNetworkRouteTransition(memory, event, ctx);
-return (!result.ok) ? (() => {
-    return { memory, refusedReason: result.reason };
-  })() : (() => {
+if ((!result.ok)) return { memory, refusedReason: result.reason };
 return { memory: result.plan.nextMemory, plan: result.plan };
-})();
 }
 
 export type TraversalCandidatePathKey =

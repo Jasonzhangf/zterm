@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useRef } from 'react';
 import {
   extractNormalizedEndpointHost,
@@ -43,81 +43,83 @@ export function createFileBrowserSessionPort(input: {
   downloadStore?: FileTransferDownloadStore;
   fetchBinary?: typeof fetch;
 }): FileBrowserSessionPort {
-return (!input.session?.id.trim()) ? (() => { throw new Error('file browser session is required'); })() : (typeof input.send !== 'function') ? (() => { throw new Error('file browser send capability is required'); })() : (typeof input.subscribe !== 'function') ? (() => { throw new Error('file browser subscription capability is required'); })() : (() => {
-const { id, daemonHostId, bridgeHost, bridgePort, authToken, resolvedPath, resolvedEndpoint } = input.session;
-const directDownloadPath = resolvedPath === 'lan' || resolvedPath === 'tailscale'
-    ? resolvedPath
-    : undefined;
-const effectiveBinaryPath = directDownloadPath
-    || (!resolvedPath && bridgeHost && isPrivateLanBridgeHost(bridgeHost)
-      ? 'lan' as const
-      : undefined);
-const endpoint = directDownloadPath ? parseResolvedEndpoint(resolvedEndpoint) : undefined;
-const { send, subscribe } = input;
-const downloadStore = input.downloadStore ?? createFileTransferDownloadStore(StoragePermissionPlugin);
-const binaryDownloader = createFileTransferBinaryDownload({
-    resolvedPath: effectiveBinaryPath,
-    host: endpoint?.host ?? bridgeHost,
-    port: endpoint?.port ?? bridgePort,
-    token: authToken,
-    store: downloadStore,
-    fetch: input.fetchBinary,
+if ((!input.session?.id.trim())) throw new Error('file browser session is required');
+if ((typeof input.send !== 'function')) throw new Error('file browser send capability is required');
+if ((typeof input.subscribe !== 'function')) throw new Error('file browser subscription capability is required');
+{
+  const { id, daemonHostId, bridgeHost, bridgePort, authToken, resolvedPath, resolvedEndpoint } = input.session;
+  const directDownloadPath = resolvedPath === 'lan' || resolvedPath === 'tailscale'
+      ? resolvedPath
+      : undefined;
+  const effectiveBinaryPath = directDownloadPath
+      || (!resolvedPath && bridgeHost && isPrivateLanBridgeHost(bridgeHost)
+        ? 'lan' as const
+        : undefined);
+  const endpoint = directDownloadPath ? parseResolvedEndpoint(resolvedEndpoint) : undefined;
+  const { send, subscribe } = input;
+  const downloadStore = input.downloadStore ?? createFileTransferDownloadStore(StoragePermissionPlugin);
+  const binaryDownloader = createFileTransferBinaryDownload({
+      resolvedPath: effectiveBinaryPath,
+      host: endpoint?.host ?? bridgeHost,
+      port: endpoint?.port ?? bridgePort,
+      token: authToken,
+      store: downloadStore,
+      fetch: input.fetchBinary,
+    });
+  const runtime = createFileTransferSessionRuntime({
+      binaryPath: effectiveBinaryPath,
+      downloadStore,
+      fetchBinaryFile: async (options) => { await binaryDownloader(options); },
+    });
+  const messageListeners = new Set<(message: FileTransferMessage) => void>();
+  const stateListeners = new Set<() => void>();
+  const pendingMessageApplications = new Set<Promise<unknown>>();
+  let disposed = false;
+  const unsubscribe = subscribe((message) => {
+    if ((disposed)) return;
+    if ((message.type !== 'remote-screenshot-status')) {
+  const application = runtime.applyMessage(message).then(() => {
+    for (const listener of Array.from(stateListeners)) listener();
   });
-const runtime = createFileTransferSessionRuntime({
-    binaryPath: effectiveBinaryPath,
-    downloadStore,
-    fetchBinaryFile: async (options) => { await binaryDownloader(options); },
+  pendingMessageApplications.add(application);
+  void application.finally(() => {
+    pendingMessageApplications.delete(application);
   });
-const messageListeners = new Set<(message: FileTransferMessage) => void>();
-const stateListeners = new Set<() => void>();
-const pendingMessageApplications = new Set<Promise<unknown>>();
-let disposed = false;
-const unsubscribe = subscribe((message) => {
-return (disposed) ? (() => { return; })() : (() => {
-((message.type !== 'remote-screenshot-status') ? (() => {
-      const application = runtime.applyMessage(message).then(() => {
-        for (const listener of Array.from(stateListeners)) listener();
-      });
-      pendingMessageApplications.add(application);
-      void application.finally(() => {
-        pendingMessageApplications.delete(application);
-      });
-    })() : undefined);
-for (const listener of Array.from(messageListeners)) listener(message);
-})();
-});
-return {
-    daemonFileScopeId: daemonHostId ? `daemon:${daemonHostId}` : `endpoint:${bridgeHost}:${bridgePort}`,
-    fileTransferRuntime: runtime,
-    sendJson: (message) => {
-return (disposed) ? (() => { throw new Error('file browser session port is disposed'); })() : (() => {
-send(id, message);
-})();
-},
-    onFileTransferMessage: (handler) => {
-      messageListeners.add(handler);
-      return () => {
-        messageListeners.delete(handler);
-      };
-    },
-    onFileTransferStateChange: (handler) => {
-      stateListeners.add(handler);
-      return () => {
-        stateListeners.delete(handler);
-      };
-    },
-    dispose: async () => {
-return (disposed) ? (() => { return; })() : (async () => {
-disposed = true;
-await runtime.dispose();
-await Promise.allSettled(Array.from(pendingMessageApplications));
-unsubscribe();
-messageListeners.clear();
-stateListeners.clear();
-})();
-},
-  };
-})();
+  }
+  for (const listener of Array.from(messageListeners)) listener(message);
+  });
+  return {
+      daemonFileScopeId: daemonHostId ? `daemon:${daemonHostId}` : `endpoint:${bridgeHost}:${bridgePort}`,
+      fileTransferRuntime: runtime,
+      sendJson: (message) => {
+    if ((disposed)) throw new Error('file browser session port is disposed');
+  send(id, message);
+  },
+      onFileTransferMessage: (handler) => {
+        messageListeners.add(handler);
+        return () => {
+          messageListeners.delete(handler);
+        };
+      },
+      onFileTransferStateChange: (handler) => {
+        stateListeners.add(handler);
+        return () => {
+          stateListeners.delete(handler);
+        };
+      },
+      dispose: async () => {
+    if ((disposed)) return;
+  return (async () => {
+  disposed = true;
+  await runtime.dispose();
+  await Promise.allSettled(Array.from(pendingMessageApplications));
+  unsubscribe();
+  messageListeners.clear();
+  stateListeners.clear();
+  })();
+  },
+    };
+}
 }
 
 export function createFileBrowserSessionPortOwner(input: {
@@ -146,43 +148,40 @@ export function createFileBrowserSessionPortOwner(input: {
 
   return {
     resolve({ session }) {
-return (disposed) ? (() => {
-        throw new Error('file browser session port owner is disposed');
-      })() : (() => {
-const sessionId = session?.id.trim() || '';
-return (!sessionId) ? (() => {
-        throw new Error('file browser session is required');
-      })() : (() => {
-const nextKey = buildPortKey(session);
-const cached = ports.get(sessionId);
-return (cached && portKeys.get(sessionId) === nextKey) ? (() => {
-        return cached;
-      })() : (() => {
-((cached) ? (() => {
-        ports.delete(sessionId);
-        portKeys.delete(sessionId);
-        void cached.dispose();
-      })() : undefined);
-const port = createFileBrowserSessionPort({
-        session,
-        send: input.send,
-        subscribe: input.subscribe,
-        downloadStore: input.downloadStore,
-        fetchBinary: input.fetchBinary,
-      });
-ports.set(sessionId, port);
-portKeys.set(sessionId, nextKey);
-return port;
-})();
-})();
-})();
+if ((disposed)) throw new Error('file browser session port owner is disposed');
+{
+  const sessionId = session?.id.trim() || '';
+    if ((!sessionId)) throw new Error('file browser session is required');
+  {
+    const nextKey = buildPortKey(session);
+    const cached = ports.get(sessionId);
+        if ((cached && portKeys.get(sessionId) === nextKey)) return cached;
+    {
+            if ((cached)) {
+      ports.delete(sessionId);
+      portKeys.delete(sessionId);
+      void cached.dispose();
+      }
+      const port = createFileBrowserSessionPort({
+              session,
+              send: input.send,
+              subscribe: input.subscribe,
+              downloadStore: input.downloadStore,
+              fetchBinary: input.fetchBinary,
+            });
+      ports.set(sessionId, port);
+      portKeys.set(sessionId, nextKey);
+      return port;
+    }
+  }
+}
 },
 
     reconcile(liveSessionIds) {
       const live = new Set(liveSessionIds);
-      __policyT1: for (const [sessionId, port] of ports) {
-        for (let __policyOnce3 = (live.has(sessionId)) ? 1 : 0; __policyOnce3-- > 0;) {
-          continue __policyT1;
+      flowLabel1: for (const [sessionId, port] of ports) {
+                if ((live.has(sessionId))) {
+          continue flowLabel1;
         }
         ports.delete(sessionId);
         portKeys.delete(sessionId);
@@ -191,9 +190,8 @@ return port;
     },
 
     async dispose() {
-return (disposed) ? (() => {
-        return;
-      })() : (async () => {
+if ((disposed)) return;
+return (async () => {
 disposed = true;
 const pending = Array.from(ports.values(), (port) => port.dispose());
 ports.clear();
@@ -209,9 +207,9 @@ export function useFileBrowserSessionPortOwner(input: {
   subscribe: FileBrowserSessionPort['onFileTransferMessage'];
 }): FileBrowserSessionPortOwner {
   const ownerRef = useRef<FileBrowserSessionPortOwner | null>(null);
-  ((!ownerRef.current) ? (() => {
-    ownerRef.current = createFileBrowserSessionPortOwner(input);
-  })() : undefined);
+    if ((!ownerRef.current)) {
+  ownerRef.current = createFileBrowserSessionPortOwner(input);
+  }
   const owner = ownerRef.current;
   const mountedRef = useRef(false);
 
@@ -220,9 +218,9 @@ export function useFileBrowserSessionPortOwner(input: {
     return () => {
       mountedRef.current = false;
       queueMicrotask(() => {
-        ((!mountedRef.current) ? (() => {
-          void owner.dispose();
-        })() : undefined);
+                if ((!mountedRef.current)) {
+        void owner.dispose();
+        }
       });
     };
   }, [owner]);

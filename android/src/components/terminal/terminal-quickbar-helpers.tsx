@@ -38,34 +38,32 @@ function QuickBarGlyph({ kind }: { kind: 'folder' | 'paperclip' }) {
 }
 
 export function renderShortcutVisualNode(label: string, variant: 'button' | 'list' | 'token' = 'button') {
-return (label === '📎') ? (() => {
-    return <QuickBarGlyph kind="paperclip" />;
-  })() : (!shouldRenderShortcutKeycap(label)) ? (() => {
-    return resolveShortcutVisualLabel(label);
-  })() : (() => {
-const metrics = variant === 'list'
-    ? { minWidth: '44px', height: '30px', padding: '0 12px', borderWidth: '2px', fontSize: '18px', fontWeight: 800, radius: '10px' }
-    : variant === 'token'
-      ? { minWidth: '34px', height: '24px', padding: '0 8px', borderWidth: '1.8px', fontSize: '13px', fontWeight: 800, radius: '8px' }
-      : { minWidth: '30px', height: '22px', padding: '0 8px', borderWidth: '1.8px', fontSize: '13px', fontWeight: 800, radius: '8px' };
-if ((isSpaceShortcutLabel(label))) {
-    const spaceMetrics = variant === 'list'
-      ? { width: '52px', height: '20px' }
+if ((label === '📎')) return <QuickBarGlyph kind="paperclip" />;
+if ((!shouldRenderShortcutKeycap(label))) return resolveShortcutVisualLabel(label);
+{
+  const metrics = variant === 'list'
+      ? { minWidth: '44px', height: '30px', padding: '0 12px', borderWidth: '2px', fontSize: '18px', fontWeight: 800, radius: '10px' }
       : variant === 'token'
-        ? { width: '40px', height: '18px' }
-        : { width: '38px', height: '16px' };
-
-    return (
-      <span data-shortcut-keycap="space" data-shortcut-space-visual="true" aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: spaceMetrics.width, height: spaceMetrics.height, borderRadius: variant === 'list' ? '10px' : '8px', border: `${metrics.borderWidth} solid currentColor`, boxSizing: 'border-box', verticalAlign: 'middle', backgroundColor: 'color-mix(in srgb, currentColor 5%, transparent)', boxShadow: 'inset 0 -1px 0 color-mix(in srgb, currentColor 12%, transparent)' }}>
-        <span style={{ display: 'block', width: variant === 'list' ? '28px' : variant === 'token' ? '22px' : '20px', height: variant === 'list' ? '3px' : '2.5px', borderRadius: '999px', backgroundColor: 'currentColor', opacity: 0.92 }} />
+        ? { minWidth: '34px', height: '24px', padding: '0 8px', borderWidth: '1.8px', fontSize: '13px', fontWeight: 800, radius: '8px' }
+        : { minWidth: '30px', height: '22px', padding: '0 8px', borderWidth: '1.8px', fontSize: '13px', fontWeight: 800, radius: '8px' };
+  if ((isSpaceShortcutLabel(label))) {
+      const spaceMetrics = variant === 'list'
+        ? { width: '52px', height: '20px' }
+        : variant === 'token'
+          ? { width: '40px', height: '18px' }
+          : { width: '38px', height: '16px' };
+  
+      return (
+        <span data-shortcut-keycap="space" data-shortcut-space-visual="true" aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: spaceMetrics.width, height: spaceMetrics.height, borderRadius: variant === 'list' ? '10px' : '8px', border: `${metrics.borderWidth} solid currentColor`, boxSizing: 'border-box', verticalAlign: 'middle', backgroundColor: 'color-mix(in srgb, currentColor 5%, transparent)', boxShadow: 'inset 0 -1px 0 color-mix(in srgb, currentColor 12%, transparent)' }}>
+          <span style={{ display: 'block', width: variant === 'list' ? '28px' : variant === 'token' ? '22px' : '20px', height: variant === 'list' ? '3px' : '2.5px', borderRadius: '999px', backgroundColor: 'currentColor', opacity: 0.92 }} />
+        </span>
+      );
+    } else {
+  return (
+      <span data-shortcut-keycap={resolveShortcutTokenDisplayLabel(label)} aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: metrics.minWidth, height: metrics.height, padding: metrics.padding, borderRadius: metrics.radius, border: `${metrics.borderWidth} solid currentColor`, boxSizing: 'border-box', verticalAlign: 'middle', backgroundColor: 'color-mix(in srgb, currentColor 5%, transparent)', boxShadow: 'inset 0 -1px 0 color-mix(in srgb, currentColor 12%, transparent)', fontSize: metrics.fontSize, fontWeight: metrics.fontWeight, letterSpacing: resolveShortcutVisualLabel(label).length > 2 ? '-0.01em' : 0, lineHeight: 1, whiteSpace: 'nowrap' }}>
+        {resolveShortcutVisualLabel(label)}
       </span>
     );
-  } else {
-return (
-    <span data-shortcut-keycap={resolveShortcutTokenDisplayLabel(label)} aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: metrics.minWidth, height: metrics.height, padding: metrics.padding, borderRadius: metrics.radius, border: `${metrics.borderWidth} solid currentColor`, boxSizing: 'border-box', verticalAlign: 'middle', backgroundColor: 'color-mix(in srgb, currentColor 5%, transparent)', boxShadow: 'inset 0 -1px 0 color-mix(in srgb, currentColor 12%, transparent)', fontSize: metrics.fontSize, fontWeight: metrics.fontWeight, letterSpacing: resolveShortcutVisualLabel(label).length > 2 ? '-0.01em' : 0, lineHeight: 1, whiteSpace: 'nowrap' }}>
-      {resolveShortcutVisualLabel(label)}
-    </span>
-  );
+  }
 }
-})();
 }

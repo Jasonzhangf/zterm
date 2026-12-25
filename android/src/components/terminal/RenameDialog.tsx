@@ -42,11 +42,8 @@ if ((!open)) {
   } else {
 const submit = () => {
 const next = value.trim();
-return (!next) ? (() => {
-      return;
-    })() : (() => {
+if ((!next)) return;
 onSubmit(next);
-})();
 };
 return (
     <div

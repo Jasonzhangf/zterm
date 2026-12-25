@@ -131,231 +131,233 @@ const wallpaper = (
       <img data-testid="remote-window-video-wallpaper-logo" src={ztermRemoteWindowLogoUrl} alt="" style={styles.videoWallpaperLogo} />
     </div>
   );
-return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnectCopy.holdFrozenBackground) ? (() => {
-    return (
-      <>
-        {wallpaper}
-        {renderVisibility.showStageStatus && !hasFrozenScene && graceElapsed ? (
-          <div data-testid="remote-window-stage-status" style={{ ...styles.videoStatus, position: 'absolute', zIndex: 3, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-            <span>{formatRemoteWindowReconnectUserCopy(streamStatus, false)}</span>
-          </div>
-        ) : null}
-        {showDelayedReconnectPill ? (
-          <div
-            data-testid="remote-window-reconnect-delayed-status"
-            style={{
-              position: 'absolute',
-              top: 14,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              zIndex: 4,
-              padding: '5px 12px',
-              borderRadius: 999,
-              background: 'rgba(15, 23, 42, 0.78)',
-              color: '#e2e8f0',
-              border: '1px solid rgba(148, 163, 184, 0.35)',
-              fontSize: 12,
-              whiteSpace: 'nowrap',
-              pointerEvents: 'none',
-            }}
-          >
-            {reconnectStatusText || formatRemoteWindowReconnectUserCopy(streamStatus, true)}
-          </div>
-        ) : null}
-        {renderVisibility.showOverviewCrop ? (
-          <canvas
-            ref={overviewCanvasRef}
-            data-testid="remote-window-overview-crop"
-            style={{
-              ...styles.videoElement,
-              position: 'absolute',
-              inset: 0,
-              width: '100%',
-              height: '100%',
-              objectFit: 'contain',
-              objectPosition: '50% 50%',
-              zIndex: 2,
-              opacity: 1,
-              transition: 'none',
-            }}
-          />
-        ) : frozenDisplayCanvasRef ? (
-          <>
-            {compositeSource && focusDisplayCanvasRef ? (
-              <canvas
-                ref={focusDisplayCanvasRef}
-                data-testid="remote-window-focus-display-canvas"
-                style={{
-                  ...styles.videoElement,
-                  position: 'absolute',
-                  inset: 0,
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'contain',
-                  objectPosition: '50% 50%',
-                  zIndex: 2,
-                  opacity: renderVisibility.showLiveVideo ? 1 : 0,
-                  transition: 'none',
-                }}
-              />
-            ) : null}
-            {hasFrozenScene && !renderVisibility.showLiveVideo ? (
-              <canvas
-                ref={frozenDisplayCanvasRef}
-                data-testid="remote-window-frozen-frame-canvas"
-                style={{
-                  ...styles.videoElement,
-                  position: 'absolute',
-                  inset: 0,
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'contain',
-                  objectPosition: '50% 50%',
-                  zIndex: 3,
-                  opacity: 1,
-                  transition: 'none',
-                  pointerEvents: 'none',
-                }}
-              />
-            ) : null}
-          </>
-        ) : (compositeSource || (hasFrozenScene && !renderVisibility.showLiveVideo)) && focusDisplayCanvasRef ? (
-          <canvas
-            ref={focusDisplayCanvasRef}
-            data-testid="remote-window-focus-display-canvas"
-            style={{
-              ...styles.videoElement,
-              position: 'absolute',
-              inset: 0,
-              width: '100%',
-              height: '100%',
-              objectFit: 'contain',
-              objectPosition: '50% 50%',
-              zIndex: 2,
-              // Driven declaratively by VIDEO_RENDER_VISIBILITY_TABLE[renderPipelineState].
-              opacity: renderVisibility.focusCanvasOpacity,
-              transition: 'none',
-            }}
-          />
-        ) : null}
-        {(hasFrozenScene ? showFrozenErrorOverlay : (streamStatus === 'error' && !silentRetryActive)) ? (
-          <div
-            data-testid="remote-window-stream-error"
-            {...localRecoveryEvents}
-            style={{
-              ...styles.videoStatus,
-              pointerEvents: 'auto',
-              position: 'absolute',
-              zIndex: 4,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 8,
-              padding: '12px 16px',
-              borderRadius: 12,
-              border: '1px solid var(--zterm-panel-border)',
-            }}
-          >
-            <span>{streamErrorMessage || reconnectStatusText || formatRemoteWindowReconnectUserCopy(streamStatus, hasFrozenScene)}</span>
-            {hostUnlockPrompt && onSubmitHostUnlock ? (
-              <RemoteWindowHostUnlockCard
-                prompt={hostUnlockPrompt}
-                onSubmit={onSubmitHostUnlock}
-                onClearSaved={onClearSavedHostUnlock}
-              />
-            ) : null}
-            {onTakeoverStream ? <button type="button" className="stream-action" data-testid="remote-window-takeover-stream" onClick={onTakeoverStream}>接管一次</button> : null}
-            {onRetryStream ? (
-              <button
-                type="button"
-                data-testid="remote-window-retry-stream"
-                onClick={onRetryStream}
-                className="stream-action"
-              >
-                立即重连
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-        <video
-          data-testid="remote-window-video"
-          ref={videoElementRef}
-          autoPlay
-          muted={!audioEnabled}
-          controls={false}
-          disablePictureInPicture
-          preload="auto"
-          poster={ztermRemoteWindowLogoUrl}
-          playsInline
-          onLoadedMetadata={() => onVideoLifecycle('loadedmetadata')}
-          onLoadedData={() => onVideoLifecycle('loadeddata')}
-          onCanPlay={() => onVideoLifecycle('canplay')}
-          onPause={() => { if ((videoElementRef.current && !videoElementRef.current.ended)) { void videoElementRef.current.play().catch(() => undefined); } }}
+if (((streamStarted && receiverAttached) || frozenFrameAvailable || reconnectCopy.holdFrozenBackground)) {
+  return (
+    <>
+      {wallpaper}
+      {renderVisibility.showStageStatus && !hasFrozenScene && graceElapsed ? (
+        <div data-testid="remote-window-stage-status" style={{ ...styles.videoStatus, position: 'absolute', zIndex: 3, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+          <span>{formatRemoteWindowReconnectUserCopy(streamStatus, false)}</span>
+        </div>
+      ) : null}
+      {showDelayedReconnectPill ? (
+        <div
+          data-testid="remote-window-reconnect-delayed-status"
+          style={{
+            position: 'absolute',
+            top: 14,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 4,
+            padding: '5px 12px',
+            borderRadius: 999,
+            background: 'rgba(15, 23, 42, 0.78)',
+            color: '#e2e8f0',
+            border: '1px solid rgba(148, 163, 184, 0.35)',
+            fontSize: 12,
+            whiteSpace: 'nowrap',
+            pointerEvents: 'none',
+          }}
+        >
+          {reconnectStatusText || formatRemoteWindowReconnectUserCopy(streamStatus, true)}
+        </div>
+      ) : null}
+      {renderVisibility.showOverviewCrop ? (
+        <canvas
+          ref={overviewCanvasRef}
+          data-testid="remote-window-overview-crop"
           style={{
             ...styles.videoElement,
-            ...focusedVideoStyle,
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
             objectFit: 'contain',
             objectPosition: '50% 50%',
-            // A WebView can decode both layers but only composite one of them.
-            // Never expose an uncropped atlas underneath the selected window,
-            // and hide the underlying decoder surface from Android's compositor
-            // while composite canvases render the active frame.
-            opacity: renderVisibility.showLiveVideo && !compositeSource ? 1 : 0,
+            zIndex: 2,
+            opacity: 1,
             transition: 'none',
-            visibility: compositeSource && renderVisibility.showLiveVideo ? 'hidden' : 'visible',
           }}
         />
-        <video
-          ref={overviewVideoElementRef}
-          data-testid="remote-window-overview-video"
-          autoPlay
-          muted
-          controls={false}
-          disablePictureInPicture
-          playsInline
-          style={{ display: 'none' }}
+      ) : frozenDisplayCanvasRef ? (
+        <>
+          {compositeSource && focusDisplayCanvasRef ? (
+            <canvas
+              ref={focusDisplayCanvasRef}
+              data-testid="remote-window-focus-display-canvas"
+              style={{
+                ...styles.videoElement,
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                objectFit: 'contain',
+                objectPosition: '50% 50%',
+                zIndex: 2,
+                opacity: renderVisibility.showLiveVideo ? 1 : 0,
+                transition: 'none',
+              }}
+            />
+          ) : null}
+          {hasFrozenScene && !renderVisibility.showLiveVideo ? (
+            <canvas
+              ref={frozenDisplayCanvasRef}
+              data-testid="remote-window-frozen-frame-canvas"
+              style={{
+                ...styles.videoElement,
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                objectFit: 'contain',
+                objectPosition: '50% 50%',
+                zIndex: 3,
+                opacity: 1,
+                transition: 'none',
+                pointerEvents: 'none',
+              }}
+            />
+          ) : null}
+        </>
+      ) : (compositeSource || (hasFrozenScene && !renderVisibility.showLiveVideo)) && focusDisplayCanvasRef ? (
+        <canvas
+          ref={focusDisplayCanvasRef}
+          data-testid="remote-window-focus-display-canvas"
+          style={{
+            ...styles.videoElement,
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'contain',
+            objectPosition: '50% 50%',
+            zIndex: 2,
+            // Driven declaratively by VIDEO_RENDER_VISIBILITY_TABLE[renderPipelineState].
+            opacity: renderVisibility.focusCanvasOpacity,
+            transition: 'none',
+          }}
         />
-      </>
-    );
-  })() : (streamStatus === 'starting') ? (() => {
-    return (
-      <div style={styles.videoFrame}>
-        {wallpaper}
-        {graceElapsed ? (
-          <div data-testid="remote-window-stage-status" style={styles.videoStatus}>
-            {formatRemoteWindowReconnectUserCopy(streamStatus, false)}
-          </div>
-        ) : null}
-      </div>
-    );
-  })() : (streamStatus === 'error') ? (() => {
-    return (
-      <div data-testid="remote-window-stream-error" {...localRecoveryEvents} style={{ ...styles.videoFrame, ...styles.videoError, pointerEvents: 'auto' }}>
-        {wallpaper}
-        <div style={styles.videoStatus}>{reconnectStatusText || formatRemoteWindowReconnectUserCopy(streamStatus, false)}</div>
-        <div style={styles.videoMeta}>{streamErrorMessage || 'remote window stream failed'}</div>
-        {hostUnlockPrompt && onSubmitHostUnlock ? (
-          <RemoteWindowHostUnlockCard
-            prompt={hostUnlockPrompt}
-            onSubmit={onSubmitHostUnlock}
-            onClearSaved={onClearSavedHostUnlock}
-          />
-        ) : null}
-        {onTakeoverStream ? <button type="button" className="stream-action" data-testid="remote-window-takeover-stream" onClick={onTakeoverStream} style={{ position: 'relative', zIndex: 3 }}>接管一次</button> : null}
-        {onRetryStream && !silentRetryActive ? (
-          <button
-            type="button"
-            data-testid="remote-window-retry-stream"
-            onClick={onRetryStream}
-            className="stream-action"
-            style={{ marginTop: 8, position: 'relative', zIndex: 3 }}
-          >
-            立即重连
-          </button>
-        ) : null}
-      </div>
-    );
-  })() : (() => {
+      ) : null}
+      {(hasFrozenScene ? showFrozenErrorOverlay : (streamStatus === 'error' && !silentRetryActive)) ? (
+        <div
+          data-testid="remote-window-stream-error"
+          {...localRecoveryEvents}
+          style={{
+            ...styles.videoStatus,
+            pointerEvents: 'auto',
+            position: 'absolute',
+            zIndex: 4,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 8,
+            padding: '12px 16px',
+            borderRadius: 12,
+            border: '1px solid var(--zterm-panel-border)',
+          }}
+        >
+          <span>{streamErrorMessage || reconnectStatusText || formatRemoteWindowReconnectUserCopy(streamStatus, hasFrozenScene)}</span>
+          {hostUnlockPrompt && onSubmitHostUnlock ? (
+            <RemoteWindowHostUnlockCard
+              prompt={hostUnlockPrompt}
+              onSubmit={onSubmitHostUnlock}
+              onClearSaved={onClearSavedHostUnlock}
+            />
+          ) : null}
+          {onTakeoverStream ? <button type="button" className="stream-action" data-testid="remote-window-takeover-stream" onClick={onTakeoverStream}>接管一次</button> : null}
+          {onRetryStream ? (
+            <button
+              type="button"
+              data-testid="remote-window-retry-stream"
+              onClick={onRetryStream}
+              className="stream-action"
+            >
+              立即重连
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <video
+        data-testid="remote-window-video"
+        ref={videoElementRef}
+        autoPlay
+        muted={!audioEnabled}
+        controls={false}
+        disablePictureInPicture
+        preload="auto"
+        poster={ztermRemoteWindowLogoUrl}
+        playsInline
+        onLoadedMetadata={() => onVideoLifecycle('loadedmetadata')}
+        onLoadedData={() => onVideoLifecycle('loadeddata')}
+        onCanPlay={() => onVideoLifecycle('canplay')}
+        onPause={() => { if ((videoElementRef.current && !videoElementRef.current.ended)) { void videoElementRef.current.play().catch(() => undefined); } }}
+        style={{
+          ...styles.videoElement,
+          ...focusedVideoStyle,
+          objectFit: 'contain',
+          objectPosition: '50% 50%',
+          // A WebView can decode both layers but only composite one of them.
+          // Never expose an uncropped atlas underneath the selected window,
+          // and hide the underlying decoder surface from Android's compositor
+          // while composite canvases render the active frame.
+          opacity: renderVisibility.showLiveVideo && !compositeSource ? 1 : 0,
+          transition: 'none',
+          visibility: compositeSource && renderVisibility.showLiveVideo ? 'hidden' : 'visible',
+        }}
+      />
+      <video
+        ref={overviewVideoElementRef}
+        data-testid="remote-window-overview-video"
+        autoPlay
+        muted
+        controls={false}
+        disablePictureInPicture
+        playsInline
+        style={{ display: 'none' }}
+      />
+    </>
+  );
+}
+if ((streamStatus === 'starting')) {
+  return (
+    <div style={styles.videoFrame}>
+      {wallpaper}
+      {graceElapsed ? (
+        <div data-testid="remote-window-stage-status" style={styles.videoStatus}>
+          {formatRemoteWindowReconnectUserCopy(streamStatus, false)}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+if ((streamStatus === 'error')) {
+  return (
+    <div data-testid="remote-window-stream-error" {...localRecoveryEvents} style={{ ...styles.videoFrame, ...styles.videoError, pointerEvents: 'auto' }}>
+      {wallpaper}
+      <div style={styles.videoStatus}>{reconnectStatusText || formatRemoteWindowReconnectUserCopy(streamStatus, false)}</div>
+      <div style={styles.videoMeta}>{streamErrorMessage || 'remote window stream failed'}</div>
+      {hostUnlockPrompt && onSubmitHostUnlock ? (
+        <RemoteWindowHostUnlockCard
+          prompt={hostUnlockPrompt}
+          onSubmit={onSubmitHostUnlock}
+          onClearSaved={onClearSavedHostUnlock}
+        />
+      ) : null}
+      {onTakeoverStream ? <button type="button" className="stream-action" data-testid="remote-window-takeover-stream" onClick={onTakeoverStream} style={{ position: 'relative', zIndex: 3 }}>接管一次</button> : null}
+      {onRetryStream && !silentRetryActive ? (
+        <button
+          type="button"
+          data-testid="remote-window-retry-stream"
+          onClick={onRetryStream}
+          className="stream-action"
+          style={{ marginTop: 8, position: 'relative', zIndex: 3 }}
+        >
+          立即重连
+        </button>
+      ) : null}
+    </div>
+  );
+}
 return (
     <div style={styles.videoFrame}>
       {wallpaper}
@@ -366,5 +368,4 @@ return (
       ) : null}
     </div>
   );
-})();
 }

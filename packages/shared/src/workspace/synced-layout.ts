@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   asyncChip,
   bindAsyncTypedChips,
@@ -161,11 +161,8 @@ const UNSAFE_CHAR_PATTERN =
 const utf8Encoder = new TextEncoder();
 
 function requireRecord(value: unknown, field: string): Record<string, unknown> {
-return (typeof value !== 'object' || value === null || Array.isArray(value)) ? (() => {
-    throw new LayoutSyncValidationError(field, 'must be an object');
-  })() : (() => {
+if ((typeof value !== 'object' || value === null || Array.isArray(value))) throw new LayoutSyncValidationError(field, 'must be an object');
 return value as Record<string, unknown>;
-})();
 }
 
 function assertAllowedKeys(
@@ -175,9 +172,9 @@ function assertAllowedKeys(
 ): void {
   const allowedSet = new Set(allowed);
   for (const key of Object.keys(record)) {
-    ((!allowedSet.has(key)) ? (() => {
-      throw new LayoutSyncValidationError(`${field}.${key}`, 'unknown field');
-    })() : undefined);
+        if ((!allowedSet.has(key))) {
+    throw new LayoutSyncValidationError(`${field}.${key}`, 'unknown field');
+    }
   }
 }
 
@@ -187,20 +184,14 @@ function requireSafeString(
   maxBytes = 512,
   trim = false,
 ): string {
-return (typeof value !== 'string') ? (() => {
-    throw new LayoutSyncValidationError(field, 'must be a string');
-  })() : (() => {
-const normalized = trim ? value.trim() : value;
-return (!normalized) ? (() => {
-    throw new LayoutSyncValidationError(field, 'must not be empty');
-  })() : (UNSAFE_CHAR_PATTERN.test(normalized)) ? (() => {
-    throw new LayoutSyncValidationError(field, 'contains unsafe control characters');
-  })() : (utf8Encoder.encode(normalized).byteLength > maxBytes) ? (() => {
-    throw new LayoutSyncValidationError(field, `must be at most ${maxBytes} UTF-8 bytes`);
-  })() : (() => {
-return normalized;
-})();
-})();
+if ((typeof value !== 'string')) throw new LayoutSyncValidationError(field, 'must be a string');
+{
+  const normalized = trim ? value.trim() : value;
+    if ((!normalized)) throw new LayoutSyncValidationError(field, 'must not be empty');
+  if ((UNSAFE_CHAR_PATTERN.test(normalized))) throw new LayoutSyncValidationError(field, 'contains unsafe control characters');
+  if ((utf8Encoder.encode(normalized).byteLength > maxBytes)) throw new LayoutSyncValidationError(field, `must be at most ${maxBytes} UTF-8 bytes`);
+  return normalized;
+}
 }
 
 function optionalSafeString(
@@ -209,21 +200,19 @@ function optionalSafeString(
   maxBytes = 512,
   trim = false,
 ): string | undefined {
-return (value === undefined) ? (() => { return undefined; })() : (() => {
+if ((value === undefined)) return undefined;
 return requireSafeString(value, field, maxBytes, trim);
-})();
 }
 
 export function normalizeSyncedLayoutName(rawName: unknown, field = 'name'): string {
 const normalized = requireSafeString(rawName, field, 512, true);
-return (Array.from(normalized).length > SYNCED_LAYOUT_MAX_NAME_LENGTH) ? (() => {
-    throw new LayoutSyncValidationError(
-      field,
-      `must be at most ${SYNCED_LAYOUT_MAX_NAME_LENGTH} characters`,
-    );
-  })() : (() => {
+if ((Array.from(normalized).length > SYNCED_LAYOUT_MAX_NAME_LENGTH)) {
+  throw new LayoutSyncValidationError(
+    field,
+    `must be at most ${SYNCED_LAYOUT_MAX_NAME_LENGTH} characters`,
+  );
+}
 return normalized;
-})();
 }
 
 export function parseSyncedHostRef(value: unknown, field = 'host'): SyncedHostRef {
@@ -233,70 +222,70 @@ const daemonHostId = optionalSafeString(record.daemonHostId, `${field}.daemonHos
 const deviceId = optionalSafeString(record.deviceId, `${field}.deviceId`, 256, true);
 const hostname = optionalSafeString(record.hostname, `${field}.hostname`, 256, true);
 const displayName = optionalSafeString(record.displayName, `${field}.displayName`, 256, true);
-return (!daemonHostId && !deviceId && !hostname) ? (() => {
-    throw new LayoutSyncValidationError(
-      field,
-      'must include at least one of daemonHostId, deviceId, or hostname',
-    );
-  })() : (() => {
+if ((!daemonHostId && !deviceId && !hostname)) {
+  throw new LayoutSyncValidationError(
+    field,
+    'must include at least one of daemonHostId, deviceId, or hostname',
+  );
+}
 return {
     ...(daemonHostId ? { daemonHostId } : {}),
     ...(deviceId ? { deviceId } : {}),
     ...(hostname ? { hostname } : {}),
     ...(displayName ? { displayName } : {}),
   };
-})();
 }
 
 export function parseSyncedWindowTarget(value: unknown, field = 'target'): SyncedWindowTarget {
 const record = requireRecord(value, field);
-return (record.kind === 'window') ? (() => {
-    assertAllowedKeys(record, ['kind', 'appBundleId', 'appName', 'windowTitle', 'targetId', 'mode'], field);
-    const appBundleId = optionalSafeString(record.appBundleId, `${field}.appBundleId`, 256, true);
-    const appName = requireSafeString(record.appName, `${field}.appName`, 256, true);
-    const windowTitle = optionalSafeString(record.windowTitle, `${field}.windowTitle`, 512, true);
-    const targetId = optionalSafeString(record.targetId, `${field}.targetId`, 256, true);
-    const mode = (record.mode === undefined)
-      ? undefined
-      : (record.mode === 'fullscreen-app')
-        ? 'fullscreen-app' as const
-        : (() => {
-            throw new LayoutSyncValidationError(`${field}.mode`, 'must be fullscreen-app');
-          })();
-    return {
-      kind: 'window',
-      ...(appBundleId ? { appBundleId } : {}),
-      appName,
-      ...(windowTitle ? { windowTitle } : {}),
-      ...(targetId ? { targetId } : {}),
-      ...(mode ? { mode } : {}),
-    };
-  })() : (record.kind === 'display') ? (() => {
-    assertAllowedKeys(record, ['kind', 'displayName', 'targetId'], field);
-    const targetId = optionalSafeString(record.targetId, `${field}.targetId`, 256, true);
-    return {
-      kind: 'display',
-      displayName: requireSafeString(record.displayName, `${field}.displayName`, 256, true),
-      ...(targetId ? { targetId } : {}),
-    };
-  })() : (record.kind === 'terminal') ? (() => {
-    assertAllowedKeys(record, ['kind', 'sessionName', 'backend'], field);
-    const sessionName = optionalSafeString(record.sessionName, `${field}.sessionName`, 256, true);
-    let backend: 'tmux' | 'herdr' | undefined;
-    ((record.backend !== undefined) ? (() => {
-      ((record.backend !== 'tmux' && record.backend !== 'herdr') ? (() => {
-        throw new LayoutSyncValidationError(`${field}.backend`, 'must be tmux or herdr');
-      })() : undefined);
-      backend = record.backend;
-    })() : undefined);
-    return {
-      kind: 'terminal',
-      ...(sessionName ? { sessionName } : {}),
-      ...(backend ? { backend } : {}),
-    };
-  })() : (() => {
+if ((record.kind === 'window')) {
+  assertAllowedKeys(record, ['kind', 'appBundleId', 'appName', 'windowTitle', 'targetId', 'mode'], field);
+  const appBundleId = optionalSafeString(record.appBundleId, `${field}.appBundleId`, 256, true);
+  const appName = requireSafeString(record.appName, `${field}.appName`, 256, true);
+  const windowTitle = optionalSafeString(record.windowTitle, `${field}.windowTitle`, 512, true);
+  const targetId = optionalSafeString(record.targetId, `${field}.targetId`, 256, true);
+  const mode = (record.mode === undefined)
+    ? undefined
+    : (record.mode === 'fullscreen-app')
+      ? 'fullscreen-app' as const
+      : (() => {
+          throw new LayoutSyncValidationError(`${field}.mode`, 'must be fullscreen-app');
+        })();
+  return {
+    kind: 'window',
+    ...(appBundleId ? { appBundleId } : {}),
+    appName,
+    ...(windowTitle ? { windowTitle } : {}),
+    ...(targetId ? { targetId } : {}),
+    ...(mode ? { mode } : {}),
+  };
+}
+if ((record.kind === 'display')) {
+  assertAllowedKeys(record, ['kind', 'displayName', 'targetId'], field);
+  const targetId = optionalSafeString(record.targetId, `${field}.targetId`, 256, true);
+  return {
+    kind: 'display',
+    displayName: requireSafeString(record.displayName, `${field}.displayName`, 256, true),
+    ...(targetId ? { targetId } : {}),
+  };
+}
+if ((record.kind === 'terminal')) {
+  assertAllowedKeys(record, ['kind', 'sessionName', 'backend'], field);
+  const sessionName = optionalSafeString(record.sessionName, `${field}.sessionName`, 256, true);
+  let backend: 'tmux' | 'herdr' | undefined;
+    if ((record.backend !== undefined)) {
+    if ((record.backend !== 'tmux' && record.backend !== 'herdr')) {
+  throw new LayoutSyncValidationError(`${field}.backend`, 'must be tmux or herdr');
+  }
+  backend = record.backend;
+  }
+  return {
+    kind: 'terminal',
+    ...(sessionName ? { sessionName } : {}),
+    ...(backend ? { backend } : {}),
+  };
+}
 throw new LayoutSyncValidationError(`${field}.kind`, 'must be window, display, or terminal');
-})();
 }
 
 export function parseSyncedWindowItem(value: unknown, field = 'item'): SyncedWindowItem {
@@ -306,15 +295,15 @@ export function parseSyncedWindowItem(value: unknown, field = 'item'): SyncedWin
   const host = parseSyncedHostRef(record.host, `${field}.host`);
   const target = parseSyncedWindowTarget(record.target, `${field}.target`);
   let widthMode: 'adaptive-phone' | 'mirror-fixed' | undefined;
-  ((record.widthMode !== undefined) ? (() => {
-    ((record.widthMode !== 'adaptive-phone' && record.widthMode !== 'mirror-fixed') ? (() => {
-      throw new LayoutSyncValidationError(
-        `${field}.widthMode`,
-        'must be adaptive-phone or mirror-fixed',
-      );
-    })() : undefined);
-    widthMode = record.widthMode;
-  })() : undefined);
+    if ((record.widthMode !== undefined)) {
+    if ((record.widthMode !== 'adaptive-phone' && record.widthMode !== 'mirror-fixed')) {
+  throw new LayoutSyncValidationError(
+    `${field}.widthMode`,
+    'must be adaptive-phone or mirror-fixed',
+  );
+  }
+  widthMode = record.widthMode;
+  }
   return {
     id,
     host,
@@ -332,9 +321,9 @@ function parseSyncedLayoutTabWindow(
   assertAllowedKeys(record, ['id', 'title', 'floating', 'itemIds', 'activeItemId'], field);
   const id = requireSafeString(record.id, `${field}.id`, 128, true);
   const title = optionalSafeString(record.title, `${field}.title`, 512, true);
-  ((record.floating !== undefined && typeof record.floating !== 'boolean') ? (() => {
-    throw new LayoutSyncValidationError(`${field}.floating`, 'must be a boolean');
-  })() : undefined);
+    if ((record.floating !== undefined && typeof record.floating !== 'boolean')) {
+  throw new LayoutSyncValidationError(`${field}.floating`, 'must be a boolean');
+  }
   const rawItemIds = Array.isArray(record.itemIds)
     ? (record.itemIds.length >= 1 && record.itemIds.length <= SYNCED_LAYOUT_MAX_ITEMS
         ? record.itemIds
@@ -353,19 +342,19 @@ function parseSyncedLayoutTabWindow(
   const localSeen = new Set<string>();
   const itemIds = rawItemIds.map((rawItem, i) => {
     const itemId = requireSafeString(rawItem, `${field}.itemIds[${i}]`, 128, true);
-    ((!validItemIds.has(itemId)) ? (() => {
-      throw new LayoutSyncValidationError(`${field}.itemIds[${i}]`, 'must reference an item in items');
-    })() : undefined);
-    (localSeen.has(itemId) ? (() => {
-      throw new LayoutSyncValidationError(`${field}.itemIds[${i}]`, 'duplicate item id');
-    })() : undefined);
+        if ((!validItemIds.has(itemId))) {
+    throw new LayoutSyncValidationError(`${field}.itemIds[${i}]`, 'must reference an item in items');
+    }
+        if (localSeen.has(itemId)) {
+    throw new LayoutSyncValidationError(`${field}.itemIds[${i}]`, 'duplicate item id');
+    }
     localSeen.add(itemId);
     return itemId;
   });
   const activeItemId = optionalSafeString(record.activeItemId, `${field}.activeItemId`, 128, true);
-  ((activeItemId !== undefined && !localSeen.has(activeItemId)) ? (() => {
-    throw new LayoutSyncValidationError(`${field}.activeItemId`, 'must be one of the window itemIds');
-  })() : undefined);
+    if ((activeItemId !== undefined && !localSeen.has(activeItemId))) {
+  throw new LayoutSyncValidationError(`${field}.activeItemId`, 'must be one of the window itemIds');
+  }
   return {
     id,
     ...(title ? { title } : {}),
@@ -380,7 +369,8 @@ function parseSyncedLayoutTabWindows(
   validItemIds: ReadonlySet<string>,
   field: string,
 ): SyncedLayoutTabWindow[] | undefined {
-  return value === undefined ? undefined : (() => {
+    if (value === undefined) return undefined;
+  {
     const rawWindows = Array.isArray(value)
       ? (value.length >= 1 && value.length <= SYNCED_LAYOUT_MAX_ITEMS
           ? value
@@ -400,23 +390,23 @@ function parseSyncedLayoutTabWindows(
     const assignedItemIds = new Set<string>();
     const windows = rawWindows.map((rawWindow, i) => {
       const parsed = parseSyncedLayoutTabWindow(rawWindow, validItemIds, `${field}[${i}]`);
-      (seenWindowIds.has(parsed.id) ? (() => {
-        throw new LayoutSyncValidationError(`${field}[${i}].id`, 'duplicate window id');
-      })() : undefined);
+            if (seenWindowIds.has(parsed.id)) {
+      throw new LayoutSyncValidationError(`${field}[${i}].id`, 'duplicate window id');
+      }
       seenWindowIds.add(parsed.id);
       parsed.itemIds.forEach((itemId) => {
-        (assignedItemIds.has(itemId) ? (() => {
-          throw new LayoutSyncValidationError(`${field}[${i}].itemIds`, `item ${itemId} is assigned to multiple windows`);
-        })() : undefined);
+                if (assignedItemIds.has(itemId)) {
+        throw new LayoutSyncValidationError(`${field}[${i}].itemIds`, `item ${itemId} is assigned to multiple windows`);
+        }
         assignedItemIds.add(itemId);
       });
       return parsed;
     });
-    ((assignedItemIds.size !== validItemIds.size) ? (() => {
-      throw new LayoutSyncValidationError(field, 'every item must belong to exactly one tab window');
-    })() : undefined);
+        if ((assignedItemIds.size !== validItemIds.size)) {
+    throw new LayoutSyncValidationError(field, 'every item must belong to exactly one tab window');
+    }
     return windows;
-  })();
+  }
 }
 
 function parseSyncedSplitTreeNode(
@@ -425,38 +415,32 @@ function parseSyncedSplitTreeNode(
   field: string,
   depth = 0,
 ): SyncedSplitTreeNode {
-return (depth > 8) ? (() => {
-    throw new LayoutSyncValidationError(field, 'split tree exceeds max depth');
-  })() : (() => {
-const record = requireRecord(value, field);
-return (record.type === 'leaf') ? (() => {
-assertAllowedKeys(record, ['type', 'itemId'], field);
-const itemId = requireSafeString(record.itemId, `${field}.itemId`, 128, true);
-return (!validItemIds.has(itemId)) ? (() => {
-      throw new LayoutSyncValidationError(`${field}.itemId`, 'must reference an item in items');
-    })() : (() => {
-return { type: 'leaf', itemId };
-})();
-})() : (record.type === 'split') ? (() => {
-assertAllowedKeys(record, ['type', 'direction', 'ratio', 'first', 'second'], field);
-return (record.direction !== 'row' && record.direction !== 'column') ? (() => {
-      throw new LayoutSyncValidationError(`${field}.direction`, 'must be row or column');
-    })() : (typeof record.ratio !== 'number' || !Number.isFinite(record.ratio)) ? (() => {
-      throw new LayoutSyncValidationError(`${field}.ratio`, 'must be a finite number');
-    })() : (() => {
-const ratio = Math.max(0.05, Math.min(0.95, record.ratio));
-return {
-      type: 'split',
-      direction: record.direction,
-      ratio,
-      first: parseSyncedSplitTreeNode(record.first, validItemIds, `${field}.first`, depth + 1),
-      second: parseSyncedSplitTreeNode(record.second, validItemIds, `${field}.second`, depth + 1),
-    };
-})();
-})() : (() => {
-throw new LayoutSyncValidationError(`${field}.type`, 'must be leaf or split');
-})();
-})();
+if ((depth > 8)) throw new LayoutSyncValidationError(field, 'split tree exceeds max depth');
+{
+  const record = requireRecord(value, field);
+    if ((record.type === 'leaf')) {
+    assertAllowedKeys(record, ['type', 'itemId'], field);
+    const itemId = requireSafeString(record.itemId, `${field}.itemId`, 128, true);
+        if ((!validItemIds.has(itemId))) throw new LayoutSyncValidationError(`${field}.itemId`, 'must reference an item in items');
+    return { type: 'leaf', itemId };
+  }
+  if ((record.type === 'split')) {
+    assertAllowedKeys(record, ['type', 'direction', 'ratio', 'first', 'second'], field);
+        if ((record.direction !== 'row' && record.direction !== 'column')) throw new LayoutSyncValidationError(`${field}.direction`, 'must be row or column');
+    if ((typeof record.ratio !== 'number' || !Number.isFinite(record.ratio))) throw new LayoutSyncValidationError(`${field}.ratio`, 'must be a finite number');
+    {
+      const ratio = Math.max(0.05, Math.min(0.95, record.ratio));
+      return {
+            type: 'split',
+            direction: record.direction,
+            ratio,
+            first: parseSyncedSplitTreeNode(record.first, validItemIds, `${field}.first`, depth + 1),
+            second: parseSyncedSplitTreeNode(record.second, validItemIds, `${field}.second`, depth + 1),
+          };
+    }
+  }
+  throw new LayoutSyncValidationError(`${field}.type`, 'must be leaf or split');
+}
 }
 
 export function parseSyncedWindowGroupDraft(
@@ -466,44 +450,45 @@ export function parseSyncedWindowGroupDraft(
 const record = requireRecord(value, field);
 assertAllowedKeys(record, ['name', 'primaryItemId', 'items', 'windows', 'desktopSplitTree'], field);
 const name = normalizeSyncedLayoutName(record.name, `${field}.name`);
-return (!Array.isArray(record.items)) ? (() => {
-    throw new LayoutSyncValidationError(`${field}.items`, 'must be an array');
-  })() : (record.items.length < 1 || record.items.length > SYNCED_LAYOUT_MAX_ITEMS) ? (() => {
-    throw new LayoutSyncValidationError(
-      `${field}.items`,
-      `must contain between 1 and ${SYNCED_LAYOUT_MAX_ITEMS} items`,
-    );
-  })() : (() => {
-const items: SyncedWindowItem[] = [];
-const seenIds = new Set<string>();
-for (let i = 0; i < record.items.length; i++) {
-    const parsed = parseSyncedWindowItem(record.items[i], `${field}.items[${i}]`);
-    ((seenIds.has(parsed.id)) ? (() => {
+if ((!Array.isArray(record.items))) throw new LayoutSyncValidationError(`${field}.items`, 'must be an array');
+if ((record.items.length < 1 || record.items.length > SYNCED_LAYOUT_MAX_ITEMS)) {
+  throw new LayoutSyncValidationError(
+    `${field}.items`,
+    `must contain between 1 and ${SYNCED_LAYOUT_MAX_ITEMS} items`,
+  );
+}
+{
+  const items: SyncedWindowItem[] = [];
+  const seenIds = new Set<string>();
+  for (let i = 0; i < record.items.length; i++) {
+      const parsed = parseSyncedWindowItem(record.items[i], `${field}.items[${i}]`);
+            if ((seenIds.has(parsed.id))) {
       throw new LayoutSyncValidationError(`${field}.items[${i}].id`, 'duplicate item id');
-    })() : undefined);
-    seenIds.add(parsed.id);
-    items.push(parsed);
-  }
-const primaryItemId = requireSafeString(record.primaryItemId, `${field}.primaryItemId`, 128, true);
-return (!seenIds.has(primaryItemId)) ? (() => {
+      }
+      seenIds.add(parsed.id);
+      items.push(parsed);
+    }
+  const primaryItemId = requireSafeString(record.primaryItemId, `${field}.primaryItemId`, 128, true);
+    if ((!seenIds.has(primaryItemId))) {
     throw new LayoutSyncValidationError(
       `${field}.primaryItemId`,
       'must match one item id in items',
     );
-  })() : (() => {
-const windows = parseSyncedLayoutTabWindows(record.windows, seenIds, `${field}.windows`);
-const desktopSplitTree = record.desktopSplitTree !== undefined
-    ? parseSyncedSplitTreeNode(record.desktopSplitTree, seenIds, `${field}.desktopSplitTree`)
-    : undefined;
-return {
-    name,
-    primaryItemId,
-    items,
-    ...(windows ? { windows } : {}),
-    ...(desktopSplitTree ? { desktopSplitTree } : {}),
-  };
-})();
-})();
+  }
+  {
+    const windows = parseSyncedLayoutTabWindows(record.windows, seenIds, `${field}.windows`);
+    const desktopSplitTree = record.desktopSplitTree !== undefined
+        ? parseSyncedSplitTreeNode(record.desktopSplitTree, seenIds, `${field}.desktopSplitTree`)
+        : undefined;
+    return {
+        name,
+        primaryItemId,
+        items,
+        ...(windows ? { windows } : {}),
+        ...(desktopSplitTree ? { desktopSplitTree } : {}),
+      };
+  }
+}
 }
 
 export function parseSyncedWindowGroup(value: unknown, field = 'layout'): SyncedWindowGroup {
@@ -525,48 +510,47 @@ assertAllowedKeys(
     ],
     field,
   );
-return (record.schemaVersion !== SYNCED_LAYOUT_LEGACY_SCHEMA_VERSION && record.schemaVersion !== SYNCED_LAYOUT_SCHEMA_VERSION) ? (() => {
-    throw new LayoutSyncValidationError(
-      `${field}.schemaVersion`,
-      `must be ${SYNCED_LAYOUT_LEGACY_SCHEMA_VERSION} or ${SYNCED_LAYOUT_SCHEMA_VERSION}`,
+if ((record.schemaVersion !== SYNCED_LAYOUT_LEGACY_SCHEMA_VERSION && record.schemaVersion !== SYNCED_LAYOUT_SCHEMA_VERSION)) {
+  throw new LayoutSyncValidationError(
+    `${field}.schemaVersion`,
+    `must be ${SYNCED_LAYOUT_LEGACY_SCHEMA_VERSION} or ${SYNCED_LAYOUT_SCHEMA_VERSION}`,
+  );
+}
+{
+  const id = requireSafeString(record.id, `${field}.id`, 128, true);
+  const draft = parseSyncedWindowGroupDraft(
+      {
+        name: record.name,
+        primaryItemId: record.primaryItemId,
+        items: record.items,
+        ...(record.windows !== undefined ? { windows: record.windows } : {}),
+        ...(record.desktopSplitTree !== undefined ? { desktopSplitTree: record.desktopSplitTree } : {}),
+      },
+      field,
     );
-  })() : (() => {
-const id = requireSafeString(record.id, `${field}.id`, 128, true);
-const draft = parseSyncedWindowGroupDraft(
+    if ((typeof record.version !== 'number' || !Number.isInteger(record.version) || record.version < 1)) throw new LayoutSyncValidationError(`${field}.version`, 'must be a positive integer');
+  {
+    const contentHash = requireSafeString(record.contentHash, `${field}.contentHash`, 128, true);
+        if ((typeof record.updatedAt !== 'number' || !Number.isFinite(record.updatedAt) || record.updatedAt < 0)) throw new LayoutSyncValidationError(`${field}.updatedAt`, 'must be a non-negative timestamp');
     {
-      name: record.name,
-      primaryItemId: record.primaryItemId,
-      items: record.items,
-      ...(record.windows !== undefined ? { windows: record.windows } : {}),
-      ...(record.desktopSplitTree !== undefined ? { desktopSplitTree: record.desktopSplitTree } : {}),
-    },
-    field,
-  );
-return (typeof record.version !== 'number' || !Number.isInteger(record.version) || record.version < 1) ? (() => {
-    throw new LayoutSyncValidationError(`${field}.version`, 'must be a positive integer');
-  })() : (() => {
-const contentHash = requireSafeString(record.contentHash, `${field}.contentHash`, 128, true);
-return (typeof record.updatedAt !== 'number' || !Number.isFinite(record.updatedAt) || record.updatedAt < 0) ? (() => {
-    throw new LayoutSyncValidationError(`${field}.updatedAt`, 'must be a non-negative timestamp');
-  })() : (() => {
-const updatedByDeviceId = optionalSafeString(
-    record.updatedByDeviceId,
-    `${field}.updatedByDeviceId`,
-    256,
-    true,
-  );
-return {
-    schemaVersion: record.schemaVersion,
-    id,
-    ...draft,
-    version: record.version,
-    contentHash,
-    updatedAt: record.updatedAt,
-    ...(updatedByDeviceId ? { updatedByDeviceId } : {}),
-  };
-})();
-})();
-})();
+      const updatedByDeviceId = optionalSafeString(
+          record.updatedByDeviceId,
+          `${field}.updatedByDeviceId`,
+          256,
+          true,
+        );
+      return {
+          schemaVersion: record.schemaVersion,
+          id,
+          ...draft,
+          version: record.version,
+          contentHash,
+          updatedAt: record.updatedAt,
+          ...(updatedByDeviceId ? { updatedByDeviceId } : {}),
+        };
+    }
+  }
+}
 }
 
 const SHA256_K = new Uint32Array([
@@ -635,28 +619,28 @@ function canonicalHost(host: SyncedHostRef) {
 }
 
 function canonicalTarget(target: SyncedWindowTarget) {
-return (target.kind === 'window') ? (() => {
-    return {
-      kind: 'window',
-      appBundleId: target.appBundleId ?? null,
-      appName: target.appName,
-      windowTitle: target.windowTitle ?? null,
-      ...(target.targetId ? { targetId: target.targetId } : {}),
-      ...(target.mode ? { mode: target.mode } : {}),
-    };
-  })() : (target.kind === 'display') ? (() => {
-    return {
-      kind: 'display',
-      displayName: target.displayName,
-      ...(target.targetId ? { targetId: target.targetId } : {}),
-    };
-  })() : (() => {
+if ((target.kind === 'window')) {
+  return {
+    kind: 'window',
+    appBundleId: target.appBundleId ?? null,
+    appName: target.appName,
+    windowTitle: target.windowTitle ?? null,
+    ...(target.targetId ? { targetId: target.targetId } : {}),
+    ...(target.mode ? { mode: target.mode } : {}),
+  };
+}
+if ((target.kind === 'display')) {
+  return {
+    kind: 'display',
+    displayName: target.displayName,
+    ...(target.targetId ? { targetId: target.targetId } : {}),
+  };
+}
 return {
     kind: 'terminal',
     sessionName: target.sessionName ?? null,
     backend: target.backend ?? null,
   };
-})();
 }
 
 export function computeSyncedLayoutContentHash(draft: SyncedWindowGroupDraft): string {
@@ -685,10 +669,10 @@ export function computeSyncedLayoutContentHash(draft: SyncedWindowGroupDraft): s
 
 export function toSyncedHostRef(host: SyncedHostRef): SyncedHostRef {
   const out: SyncedHostRef = {};
-  ((host.daemonHostId?.trim()) ? (() => { out.daemonHostId = host.daemonHostId.trim(); })() : undefined);
-  ((host.deviceId?.trim()) ? (() => { out.deviceId = host.deviceId.trim(); })() : undefined);
-  ((host.hostname?.trim()) ? (() => { out.hostname = host.hostname.trim(); })() : undefined);
-  ((host.displayName?.trim()) ? (() => { out.displayName = host.displayName.trim(); })() : undefined);
+  if ((host.daemonHostId?.trim())) { out.daemonHostId = host.daemonHostId.trim(); }
+  if ((host.deviceId?.trim())) { out.deviceId = host.deviceId.trim(); }
+  if ((host.hostname?.trim())) { out.hostname = host.hostname.trim(); }
+  if ((host.displayName?.trim())) { out.displayName = host.displayName.trim(); }
   return out;
 }
 
@@ -799,45 +783,45 @@ export class RelayLayoutSyncClient {
     path: string,
     init: RequestInit = {},
   ): Promise<T> {
-return (!this.baseUrl || !this.accessToken) ? (() => {
-      throw new RelayLayoutSyncError(401, 'unauthorized', 'Relay account is not signed in');
-    })() : (async () => {
+if ((!this.baseUrl || !this.accessToken)) throw new RelayLayoutSyncError(401, 'unauthorized', 'Relay account is not signed in');
+return (async () => {
 const headers = new Headers(init.headers ?? {});
 headers.set('Authorization', `Bearer ${this.accessToken}`);
-((init.body !== undefined && !headers.has('Content-Type')) ? (() => {
-      headers.set('Content-Type', 'application/json');
-    })() : undefined);
+if ((init.body !== undefined && !headers.has('Content-Type'))) {
+  headers.set('Content-Type', 'application/json');
+}
 const response = await fetch(`${this.baseUrl}${path}`, {
       ...init,
       headers,
     });
 const text = await response.text();
 let payload: Record<string, unknown> | undefined;
-((text) ? (() => {
-      try {
-        payload = JSON.parse(text) as Record<string, unknown>;
-      } catch {
-        payload = undefined;
-      }
-    })() : undefined);
-return (!response.ok) ? (() => {
-      const errorObj = payload?.error && typeof payload.error === 'object'
-        ? (payload.error as Record<string, unknown>)
-        : undefined;
-      const code = typeof errorObj?.code === 'string' ? errorObj.code : 'request_failed';
-      const message = typeof errorObj?.message === 'string'
-        ? errorObj.message
-        : `Relay request failed (${response.status})`;
-      let currentCloud: SyncedWindowGroup | undefined;
-      ((payload?.current !== undefined) ? (() => {
-        try {
-          currentCloud = parseSyncedWindowGroup(payload.current, 'current');
-        } catch {
-          currentCloud = undefined;
-        }
-      })() : undefined);
-      throw new RelayLayoutSyncError(response.status, code, message, currentCloud);
-    })() : (async () => {
+if ((text)) {
+  try {
+    payload = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    payload = undefined;
+  }
+}
+if ((!response.ok)) {
+  const errorObj = payload?.error && typeof payload.error === 'object'
+    ? (payload.error as Record<string, unknown>)
+    : undefined;
+  const code = typeof errorObj?.code === 'string' ? errorObj.code : 'request_failed';
+  const message = typeof errorObj?.message === 'string'
+    ? errorObj.message
+    : `Relay request failed (${response.status})`;
+  let currentCloud: SyncedWindowGroup | undefined;
+    if ((payload?.current !== undefined)) {
+  try {
+    currentCloud = parseSyncedWindowGroup(payload.current, 'current');
+  } catch {
+    currentCloud = undefined;
+  }
+  }
+  throw new RelayLayoutSyncError(response.status, code, message, currentCloud);
+}
+return (async () => {
 return (payload ?? {}) as T;
 })();
 })();
@@ -1016,31 +1000,34 @@ export const SYNCED_LAYOUT_UPLOAD_CHIP: AsyncCompositeChip<
         readonly action: SyncedLayoutUploadAction;
       },
     ): Promise<SyncedLayoutUploadOutcome> => {
-return (plan.action === 'confirm-replace-same-name') ? (() => {
-        return {
-          kind: 'conflict',
-          reason: 'replace-same-name',
-          actionLabel: '覆盖云端',
-          message: `云端已有同名布局「${plan.draft.name}」，是否用本地布局覆盖云端？`,
-          cloudLayouts: plan.latestList,
-        };
-      })() : (plan.action === 'confirm-recreate-deleted-cloud') ? (() => {
-        return {
-          kind: 'conflict',
-          reason: 'recreate-deleted-cloud',
-          actionLabel: '覆盖云端',
-          message: `原云端布局「${plan.draft.name}」已删除，是否重新创建到云端？`,
-          cloudLayouts: plan.latestList,
-        };
-      })() : (plan.action === 'confirm-overwrite-cloud') ? (() => {
-        return {
-          kind: 'conflict',
-          reason: 'overwrite-cloud',
-          actionLabel: '覆盖云端',
-          message: `云端「${plan.draft.name}」有更新或分歧，是否覆盖云端版本？`,
-          cloudLayouts: plan.latestList,
-        };
-      })() : (async () => {
+if ((plan.action === 'confirm-replace-same-name')) {
+  return {
+    kind: 'conflict',
+    reason: 'replace-same-name',
+    actionLabel: '覆盖云端',
+    message: `云端已有同名布局「${plan.draft.name}」，是否用本地布局覆盖云端？`,
+    cloudLayouts: plan.latestList,
+  };
+}
+if ((plan.action === 'confirm-recreate-deleted-cloud')) {
+  return {
+    kind: 'conflict',
+    reason: 'recreate-deleted-cloud',
+    actionLabel: '覆盖云端',
+    message: `原云端布局「${plan.draft.name}」已删除，是否重新创建到云端？`,
+    cloudLayouts: plan.latestList,
+  };
+}
+if ((plan.action === 'confirm-overwrite-cloud')) {
+  return {
+    kind: 'conflict',
+    reason: 'overwrite-cloud',
+    actionLabel: '覆盖云端',
+    message: `云端「${plan.draft.name}」有更新或分歧，是否覆盖云端版本？`,
+    cloudLayouts: plan.latestList,
+  };
+}
+return (async () => {
 try {
         const savedCloud = plan.action === 'create-cloud'
           ? await ctx.client.createLayout({
@@ -1067,7 +1054,7 @@ try {
           cloudLayouts,
         };
       } catch (error) {
-        for (let __policyOnce12 = (error instanceof RelayLayoutSyncError && error.statusCode === 409) ? 1 : 0; __policyOnce12-- > 0;) {
+                if ((error instanceof RelayLayoutSyncError && error.statusCode === 409)) {
           const cloudLayouts = await ctx.client.listLayouts().catch(() => plan.latestList);
           return {
             kind: 'conflict',
@@ -1150,15 +1137,15 @@ const action = decideSyncedLayoutDownloadAction({
         localDirty,
         forceOverwrite: stage.input.forceOverwrite,
       });
-return (action === 'confirm-overwrite-local' && localMatch) ? (() => {
-        return {
-          kind: 'conflict',
-          existingName: localMatch.existingName,
-          actionLabel: '覆盖本地',
-          message: `本地布局「${localMatch.existingName}」有未上传修改，是否用云端版本覆盖本地？`,
-          cloud: stage.cloud,
-        };
-      })() : (() => {
+if ((action === 'confirm-overwrite-local' && localMatch)) {
+  return {
+    kind: 'conflict',
+    existingName: localMatch.existingName,
+    actionLabel: '覆盖本地',
+    message: `本地布局「${localMatch.existingName}」有未上传修改，是否用云端版本覆盖本地？`,
+    cloud: stage.cloud,
+  };
+}
 return {
         kind: 'ready',
         cloud: stage.cloud,
@@ -1170,7 +1157,6 @@ return {
         },
         existingName: localMatch?.existingName ?? null,
       };
-})();
 },
   ),
 ]);
@@ -1228,49 +1214,51 @@ function combineBalancedSplitNodes<TTab extends SplitTreeTab>(
   direction: SplitTreeDirection,
   idPrefix: string,
 ): SplitTreeNode<TTab> {
-return (nodes.length === 1) ? (() => {
-    return nodes[0]!;
-  })() : (() => {
-const first = nodes[0]!;
-const rest = nodes.slice(1);
-return {
-    id: `${idPrefix}-${nodes.length}`,
-    type: 'split',
-    direction,
-    ratio: 1 / nodes.length,
-    first,
-    second: combineBalancedSplitNodes(rest, direction, idPrefix),
-  };
-})();
+if ((nodes.length === 1)) return nodes[0]!;
+{
+  const first = nodes[0]!;
+  const rest = nodes.slice(1);
+  return {
+      id: `${idPrefix}-${nodes.length}`,
+      type: 'split',
+      direction,
+      ratio: 1 / nodes.length,
+      first,
+      second: combineBalancedSplitNodes(rest, direction, idPrefix),
+    };
+}
 }
 
 export function buildAdaptiveSplitTreeFromPanes<TTab extends SplitTreeTab = SplitTreeTab>(
   panes: readonly SplitTreePane<TTab>[],
 ): SplitTreeNode<TTab> | undefined {
-return (panes.length < 2) ? (() => {
-    return panes[0]
-      ? {
-          id: `adaptive-leaf-${panes[0].id}`,
-          type: 'leaf',
-          pane: panes[0],
-        }
-      : undefined;
-  })() : (() => {
-const arrangement = planDesktopGroupArrangement(panes.length, 'auto');
-const rowNodes: SplitTreeNode<TTab>[] = [];
-__policyT1: for (let r = 0; r < arrangement.rows; r += 1) {
-    const start = r * arrangement.cols;
-    const rowPanes = panes.slice(start, start + arrangement.cols);
-    for (let __policyOnce13 = (rowPanes.length === 0) ? 1 : 0; __policyOnce13-- > 0;) { continue __policyT1; }
-    const leaves: SplitTreeNode<TTab>[] = rowPanes.map((pane) => ({
-      id: `adaptive-leaf-${pane.id}`,
-      type: 'leaf',
-      pane,
-    }));
-    rowNodes.push(combineBalancedSplitNodes(leaves, 'row', `adaptive-row-${r}`));
-  }
-return combineBalancedSplitNodes(rowNodes, 'column', 'adaptive-col');
-})();
+if ((panes.length < 2)) {
+  return panes[0]
+    ? {
+        id: `adaptive-leaf-${panes[0].id}`,
+        type: 'leaf',
+        pane: panes[0],
+      }
+    : undefined;
+}
+{
+  const arrangement = planDesktopGroupArrangement(panes.length, 'auto');
+  const rowNodes: SplitTreeNode<TTab>[] = [];
+  flowLabel1: for (let r = 0; r < arrangement.rows; r += 1) {
+      const start = r * arrangement.cols;
+      const rowPanes = panes.slice(start, start + arrangement.cols);
+            if ((rowPanes.length === 0)) {
+        continue flowLabel1; 
+      }
+      const leaves: SplitTreeNode<TTab>[] = rowPanes.map((pane) => ({
+        id: `adaptive-leaf-${pane.id}`,
+        type: 'leaf',
+        pane,
+      }));
+      rowNodes.push(combineBalancedSplitNodes(leaves, 'row', `adaptive-row-${r}`));
+    }
+  return combineBalancedSplitNodes(rowNodes, 'column', 'adaptive-col');
+}
 }
 
 export function resolveAdaptiveStagePresentation<TTab extends SplitTreeTab = SplitTreeTab>(params: {

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * Pure Layer-2 Mux frame codec for AndroidConnectionService.
  * Translates wire mux frames into typed native service commands without
@@ -27,9 +27,9 @@ export const MUX_CHANNEL_OPEN_OPTION_KEYS = [
 export function collectMuxChannelOpenOptions(payload: Record<string, unknown>) {
   const options: Record<string, unknown> = {};
   for (const key of MUX_CHANNEL_OPEN_OPTION_KEYS) {
-    ((payload[key] !== undefined) ? (() => {
-      options[key] = payload[key];
-    })() : undefined);
+        if ((payload[key] !== undefined)) {
+    options[key] = payload[key];
+    }
   }
   return Object.keys(options).length > 0 ? options : null;
 }
@@ -46,15 +46,16 @@ export const MUX_FRAME_TO_SERVICE_COMMAND_TABLE: Readonly<
 > = Object.freeze({
   'mux-channel-open': (payload, channelId) => {
 const sessionName = typeof payload.sessionName === 'string' ? payload.sessionName : '';
-return (!channelId || !sessionName) ? (() => { return null; })() : (() => {
-const options = collectMuxChannelOpenOptions(payload);
-return {
-      type: 'open-channel',
-      channelId,
-      sessionName,
-      ...(options ? { options } : {}),
-    };
-})();
+if ((!channelId || !sessionName)) return null;
+{
+  const options = collectMuxChannelOpenOptions(payload);
+  return {
+        type: 'open-channel',
+        channelId,
+        sessionName,
+        ...(options ? { options } : {}),
+      };
+}
 },
   'mux-channel-message': (payload, channelId) =>
     channelId && isRecord(payload.message)
@@ -83,13 +84,12 @@ return {
 });
 
 export function mapFrameToCommand(frame: Record<string, unknown>): MappedServiceMuxCommand | null {
-return (typeof frame.type !== 'string' || !Object.prototype.hasOwnProperty.call(MUX_FRAME_TO_SERVICE_COMMAND_TABLE, frame.type)) ? (() => {
-    return null;
-  })() : (() => {
-const payload = isRecord(frame.payload) ? frame.payload : {};
-const channelId = typeof payload.channelId === 'string' ? payload.channelId : '';
-return MUX_FRAME_TO_SERVICE_COMMAND_TABLE[frame.type]!(payload, channelId);
-})();
+if ((typeof frame.type !== 'string' || !Object.prototype.hasOwnProperty.call(MUX_FRAME_TO_SERVICE_COMMAND_TABLE, frame.type))) return null;
+{
+  const payload = isRecord(frame.payload) ? frame.payload : {};
+  const channelId = typeof payload.channelId === 'string' ? payload.channelId : '';
+  return MUX_FRAME_TO_SERVICE_COMMAND_TABLE[frame.type]!(payload, channelId);
+}
 }
 
 export function readCommandChannelId(command: MappedServiceMuxCommand) {

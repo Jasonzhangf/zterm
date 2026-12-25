@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { createStorageSchemaTable, createTypedSignalChannel } from '../fsm/storage-schema-table';
 import { evalNetworkWasm } from './zterm-network-wasm';
 
@@ -29,29 +29,27 @@ export function encodeVirtualMicBinaryFrame(
   const frame = new Uint8Array(REMOTE_AUDIO_HEADER_BYTES + pcmByteLen);
   frame.set(VIRTUAL_MIC_BINARY_MAGIC, 0);
   new DataView(frame.buffer, frame.byteOffset, REMOTE_AUDIO_HEADER_BYTES).setUint32(4, rate, true);
-  return pcm16 instanceof Uint8Array
-    ? (() => {
-      frame.set(
-        pcmByteLen === pcm16.byteLength ? pcm16 : pcm16.subarray(0, pcmByteLen),
-        REMOTE_AUDIO_HEADER_BYTES,
-      );
-      return frame;
-    })()
-    : IS_LITTLE_ENDIAN
-      ? (() => {
-        frame.set(
-          new Uint8Array(pcm16.buffer, pcm16.byteOffset, pcmByteLen),
-          REMOTE_AUDIO_HEADER_BYTES,
-        );
-        return frame;
-      })()
-      : (() => {
-        const pcmView = new DataView(frame.buffer, frame.byteOffset + REMOTE_AUDIO_HEADER_BYTES, pcmByteLen);
-        for (let i = 0; i < pcm16.length; i += 1) {
-          pcmView.setInt16(i * 2, pcm16[i]!, true);
-        }
-        return frame;
-      })();
+    if (pcm16 instanceof Uint8Array) {
+    frame.set(
+      pcmByteLen === pcm16.byteLength ? pcm16 : pcm16.subarray(0, pcmByteLen),
+      REMOTE_AUDIO_HEADER_BYTES,
+    );
+    return frame;
+  }
+  if (IS_LITTLE_ENDIAN) {
+    frame.set(
+      new Uint8Array(pcm16.buffer, pcm16.byteOffset, pcmByteLen),
+      REMOTE_AUDIO_HEADER_BYTES,
+    );
+    return frame;
+  }
+  {
+    const pcmView = new DataView(frame.buffer, frame.byteOffset + REMOTE_AUDIO_HEADER_BYTES, pcmByteLen);
+    for (let i = 0; i < pcm16.length; i += 1) {
+      pcmView.setInt16(i * 2, pcm16[i]!, true);
+    }
+    return frame;
+  }
 }
 
 export interface ParsedRemoteAudioBinaryFrame {
@@ -71,21 +69,24 @@ export function parseRemoteAudioBinaryFrame(
     && bytes[1] === REMOTE_AUDIO_BINARY_MAGIC[1]
     && bytes[2] === REMOTE_AUDIO_BINARY_MAGIC[2]
     && bytes[3] === REMOTE_AUDIO_BINARY_MAGIC[3];
-  return bytes.byteLength <= REMOTE_AUDIO_HEADER_BYTES || !hasMagic ? null : (() => {
+    if (bytes.byteLength <= REMOTE_AUDIO_HEADER_BYTES || !hasMagic) return null;
+  {
     const pcmByteLen = bytes.byteLength - REMOTE_AUDIO_HEADER_BYTES;
-    return pcmByteLen % 2 !== 0 ? null : (() => {
+        if (pcmByteLen % 2 !== 0) return null;
+    {
       const view = new DataView(bytes.buffer, bytes.byteOffset, REMOTE_AUDIO_HEADER_BYTES);
       const sampleRate = view.getUint32(4, true);
-      return !Number.isFinite(sampleRate) || sampleRate < 8000 ? null : (() => {
+            if (!Number.isFinite(sampleRate) || sampleRate < 8000) return null;
+      {
         const pcmOffset = bytes.byteOffset + REMOTE_AUDIO_HEADER_BYTES;
         const sampleCount = pcmByteLen / 2;
         const samples = pcmOffset % 2 === 0
           ? new Int16Array(bytes.buffer, pcmOffset, sampleCount)
           : new Int16Array(bytes.slice(REMOTE_AUDIO_HEADER_BYTES).buffer);
         return { sampleRate, samples };
-      })();
-    })();
-  })();
+      }
+    }
+  }
 }
 
 export const remoteAutoAudioSignalChannel = createTypedSignalChannel<boolean>();
@@ -163,22 +164,20 @@ export class RemoteAudioPlaybackController {
   private nextPlayTime = 0;
 
   private ensureContext(sampleRate: number): AudioContext | null {
-    return typeof window === 'undefined' ? null : (() => {
+        if (typeof window === 'undefined') return null;
+    {
       const AudioCtx = window.AudioContext
         || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      return !AudioCtx ? null : (() => {
-        !this.ctx
-          ? (() => {
-            this.ctx = new AudioCtx({ sampleRate });
-            this.nextPlayTime = this.ctx.currentTime;
-          })()
-          : undefined;
-        this.ctx!.state === 'suspended'
-          ? void this.ctx!.resume().catch(() => {})
-          : undefined;
-        return this.ctx;
-      })();
-    })();
+            if (!AudioCtx) return null;
+            if (!this.ctx) {
+      this.ctx = new AudioCtx({ sampleRate });
+      this.nextPlayTime = this.ctx.currentTime;
+      }
+      this.ctx!.state === 'suspended'
+        ? void this.ctx!.resume().catch(() => {})
+        : undefined;
+      return this.ctx;
+    }
   }
 
   private scheduleBuffer(ctx: AudioContext, buffer: AudioBuffer): void {
@@ -200,7 +199,7 @@ export class RemoteAudioPlaybackController {
   pushPcm16Binary(buffer: ArrayBuffer | Uint8Array): boolean {
     const parsed = parseRemoteAudioBinaryFrame(buffer);
     const ctx = parsed ? this.ensureContext(parsed.sampleRate) : null;
-    return parsed && ctx ? (() => {
+        if (parsed && ctx) {
       const audioBuffer = ctx.createBuffer(1, parsed.samples.length, parsed.sampleRate);
       const channel = audioBuffer.getChannelData(0);
       for (let i = 0; i < parsed.samples.length; i += 1) {
@@ -208,32 +207,33 @@ export class RemoteAudioPlaybackController {
       }
       this.scheduleBuffer(ctx, audioBuffer);
       return true;
-    })() : false;
+    }
+    return false;
   }
 
   pushPcm16Base64(dataBase64: string, sampleRate = 24000): void {
     const ctx = dataBase64 ? this.ensureContext(sampleRate) : null;
     const bin = ctx ? atob(dataBase64) : '';
     const sampleCount = Math.floor(bin.length / 2);
-    ctx && sampleCount > 0 ? (() => {
-      const buffer = ctx.createBuffer(1, sampleCount, sampleRate);
-      const channel = buffer.getChannelData(0);
-      for (let i = 0; i < sampleCount; i += 1) {
-        const lo = bin.charCodeAt(i * 2);
-        const hi = bin.charCodeAt(i * 2 + 1);
-        const raw = (hi << 8) | lo;
-        channel[i] = (raw >= 0x8000 ? raw - 0x10000 : raw) / 32768;
-      }
-      this.scheduleBuffer(ctx, buffer);
-    })() : undefined;
+        if (ctx && sampleCount > 0) {
+    const buffer = ctx.createBuffer(1, sampleCount, sampleRate);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i += 1) {
+      const lo = bin.charCodeAt(i * 2);
+      const hi = bin.charCodeAt(i * 2 + 1);
+      const raw = (hi << 8) | lo;
+      channel[i] = (raw >= 0x8000 ? raw - 0x10000 : raw) / 32768;
+    }
+    this.scheduleBuffer(ctx, buffer);
+    }
   }
 
   dispose(): void {
     const ctx = this.ctx;
-    ctx ? (() => {
-      void ctx.close().catch(() => {});
-      this.ctx = null;
-    })() : undefined;
+        if (ctx) {
+    void ctx.close().catch(() => {});
+    this.ctx = null;
+    }
     this.nextPlayTime = 0;
   }
 }

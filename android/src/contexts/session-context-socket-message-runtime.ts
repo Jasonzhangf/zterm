@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { evaluateFrameDispatchTable, type FrameDispatchRow } from '@zterm/shared';
 import {
   buildConnectedHeadRefreshPlan,
@@ -148,14 +148,13 @@ const SESSION_ERROR_DISPATCH_TABLE: readonly SessionErrorRuleRow[] = [
   {
     match: (code) => Boolean(code && IMAGE_PASTE_NOT_READY_CODES.has(code)),
     handle: (payload, { params, imagePasteWaiterRuntime, runtimeDebug }) => {
-return (!imagePasteWaiterRuntime?.reject(params.sessionId, payload.message)) ? (() => { return false; })() : (() => {
+if ((!imagePasteWaiterRuntime?.reject(params.sessionId, payload.message))) return false;
 runtimeDebug(`session.ws.${params.debugScope}.image-paste-failed`, {
         sessionId: params.sessionId,
         code: payload.code,
         message: payload.message,
       });
 return true;
-})();
 },
   },
   {
@@ -228,16 +227,16 @@ const SESSION_SOCKET_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<
     on: 'connected',
     handle: (raw, { options, currentSession }) => {
       const msg = raw as Extract<ServerMessage, { type: 'connected' }>;
-      ((msg.payload.daemonHostId) ? (() => {
-        options.recordRelayHostConnection?.(msg.payload.daemonHostId);
-      })() : undefined);
+            if ((msg.payload.daemonHostId)) {
+      options.recordRelayHostConnection?.(msg.payload.daemonHostId);
+      }
       options.updateSessionSync(options.params.sessionId, buildSessionConnectedUpdates({
         daemonHostId: msg.payload.daemonHostId,
         reliableInputSupported: msg.payload.capabilities?.reliableInput?.version === 1,
       }));
-      ((currentSession?.state !== 'connected') ? (() => {
-        options.params.onConnected();
-      })() : undefined);
+            if ((currentSession?.state !== 'connected')) {
+      options.params.onConnected();
+      }
     },
   },
   {
@@ -245,39 +244,40 @@ const SESSION_SOCKET_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<
     handle: (raw, { options, shouldAcceptLiveBufferPayload, shouldPromoteConnectedFromLiveBuffer }) => {
 const msg = raw as Extract<ServerMessage, { type: 'buffer-sync' }>;
 const { params } = options;
-return (!shouldAcceptLiveBufferPayload) ? (() => {
-        options.runtimeDebug(`session.ws.${params.debugScope}.buffer-sync.inactive-drop`, {
+if ((!shouldAcceptLiveBufferPayload)) {
+  options.runtimeDebug(`session.ws.${params.debugScope}.buffer-sync.inactive-drop`, {
+    sessionId: params.sessionId,
+    activeSessionId: options.refs.stateRef.current.activeSessionId,
+    lineCount: Array.isArray(msg.payload.lines) ? msg.payload.lines.length : 0,
+    revision: msg.payload.revision,
+    startIndex: msg.payload.startIndex,
+    endIndex: msg.payload.endIndex,
+  });
+  return;
+}
+{
+    if ((shouldPromoteConnectedFromLiveBuffer)) {
+  params.onConnected();
+  }
+  const rev = Math.max(0, Math.floor(msg.payload.revision || 0));
+  runtimeDebugPrechecked('terminal.performance.trace', {
           sessionId: params.sessionId,
-          activeSessionId: options.refs.stateRef.current.activeSessionId,
+          traceId: `${params.sessionId}:${rev}`,
+          mirrorRevision: rev,
+          subscriberId: params.sessionId,
+          stage: 'client-rx',
+          at: Date.now(),
+          bytes: Number.isFinite(params.rawFrameBytes) ? Math.max(0, Math.floor(params.rawFrameBytes || 0)) : 0,
           lineCount: Array.isArray(msg.payload.lines) ? msg.payload.lines.length : 0,
-          revision: msg.payload.revision,
-          startIndex: msg.payload.startIndex,
-          endIndex: msg.payload.endIndex,
         });
-        return;
-      })() : (() => {
-((shouldPromoteConnectedFromLiveBuffer) ? (() => {
-        params.onConnected();
-      })() : undefined);
-const rev = Math.max(0, Math.floor(msg.payload.revision || 0));
-runtimeDebugPrechecked('terminal.performance.trace', {
-        sessionId: params.sessionId,
-        traceId: `${params.sessionId}:${rev}`,
-        mirrorRevision: rev,
-        subscriberId: params.sessionId,
-        stage: 'client-rx',
-        at: Date.now(),
-        bytes: Number.isFinite(params.rawFrameBytes) ? Math.max(0, Math.floor(params.rawFrameBytes || 0)) : 0,
-        lineCount: Array.isArray(msg.payload.lines) ? msg.payload.lines.length : 0,
-      });
-options.settleSessionPullState(params.sessionId, msg.payload);
-options.runtimeDebug(`session.ws.${params.debugScope}.buffer-sync`, {
-        sessionId: params.sessionId,
-        payload: options.summarizeBufferPayload(msg.payload),
-        activeSessionId: options.refs.stateRef.current.activeSessionId,
-      });
-options.applyIncomingBufferSync(params.sessionId, normalizeIncomingBufferPayload(msg.payload));
-})();
+  options.settleSessionPullState(params.sessionId, msg.payload);
+  options.runtimeDebug(`session.ws.${params.debugScope}.buffer-sync`, {
+          sessionId: params.sessionId,
+          payload: options.summarizeBufferPayload(msg.payload),
+          activeSessionId: options.refs.stateRef.current.activeSessionId,
+        });
+  options.applyIncomingBufferSync(params.sessionId, normalizeIncomingBufferPayload(msg.payload));
+}
 },
   },
   {
@@ -285,20 +285,20 @@ options.applyIncomingBufferSync(params.sessionId, normalizeIncomingBufferPayload
     handle: (raw, { options, shouldAcceptLiveBufferPayload, shouldPromoteConnectedFromLiveBuffer }) => {
 const msg = raw as Extract<ServerMessage, { type: 'buffer-head' }>;
 const { params } = options;
-return (!shouldAcceptLiveBufferPayload) ? (() => {
-        options.runtimeDebug(`session.ws.${params.debugScope}.buffer-head.inactive-drop`, {
-          sessionId: params.sessionId,
-          activeSessionId: options.refs.stateRef.current.activeSessionId,
-          revision: msg.payload.revision,
-          latestEndIndex: msg.payload.latestEndIndex,
-          availableStartIndex: msg.payload.availableStartIndex ?? null,
-          availableEndIndex: msg.payload.availableEndIndex ?? null,
-        });
-        return;
-      })() : (() => {
-((shouldPromoteConnectedFromLiveBuffer) ? (() => {
-        params.onConnected();
-      })() : undefined);
+if ((!shouldAcceptLiveBufferPayload)) {
+  options.runtimeDebug(`session.ws.${params.debugScope}.buffer-head.inactive-drop`, {
+    sessionId: params.sessionId,
+    activeSessionId: options.refs.stateRef.current.activeSessionId,
+    revision: msg.payload.revision,
+    latestEndIndex: msg.payload.latestEndIndex,
+    availableStartIndex: msg.payload.availableStartIndex ?? null,
+    availableEndIndex: msg.payload.availableEndIndex ?? null,
+  });
+  return;
+}
+if ((shouldPromoteConnectedFromLiveBuffer)) {
+  params.onConnected();
+}
 options.handleBufferHead(
         params.sessionId,
         Math.max(0, Math.floor(msg.payload.revision || 0)),
@@ -308,7 +308,6 @@ options.handleBufferHead(
         normalizeTerminalCursorState(msg.payload.cursor),
         typeof msg.payload.cursorKeysApp === 'boolean' ? msg.payload.cursorKeysApp : undefined,
       );
-})();
 },
   },
   {
@@ -374,9 +373,9 @@ options.handleBufferHead(
   {
     on: FILE_TRANSFER_MESSAGE_TYPES,
     handle: (msg, { options }) => {
-      ((isFileTransferMessage(msg)) ? (() => {
-        options.fileTransferMessageRuntime.dispatch(msg);
-      })() : undefined);
+            if ((isFileTransferMessage(msg))) {
+      options.fileTransferMessageRuntime.dispatch(msg);
+      }
     },
   },
   {
@@ -390,7 +389,7 @@ options.handleBufferHead(
     handle: (raw, { options }) => {
       const { payload } = raw as Extract<ServerMessage, { type: 'error' }>;
       for (const rule of SESSION_ERROR_DISPATCH_TABLE) {
-        for (let __policyOnce6 = (rule.match(payload.code) && rule.handle(payload, options)) ? 1 : 0; __policyOnce6-- > 0;) {
+                if ((rule.match(payload.code) && rule.handle(payload, options))) {
           return;
         }
       }
@@ -472,15 +471,15 @@ export function handleSocketConnectedBaselineRuntime(options: {
     shouldLiveRefresh: true,
     hadLocalWindowBeforeConnected,
   });
-  ((connectedHeadRefreshPlan.shouldMarkPendingConnectTailRefresh) ? (() => {
-    options.refs.tailRefreshStore.markPendingConnectTailRefresh(options.sessionId);
-  })() : undefined);
-  ((connectedHeadRefreshPlan.shouldRequestHead) ? (() => {
-    options.requestSessionBufferHead(options.sessionId, options.ws, {
-      force: true,
-      trackProbe: false,
-    });
-  })() : undefined);
+    if ((connectedHeadRefreshPlan.shouldMarkPendingConnectTailRefresh)) {
+  options.refs.tailRefreshStore.markPendingConnectTailRefresh(options.sessionId);
+  }
+    if ((connectedHeadRefreshPlan.shouldRequestHead)) {
+  options.requestSessionBufferHead(options.sessionId, options.ws, {
+    force: true,
+    trackProbe: false,
+  });
+  }
   options.sendSocketPayload(options.sessionId, options.ws, JSON.stringify({
     type: 'schedule-list',
     payload: { sessionName: options.sessionName },
@@ -511,31 +510,32 @@ export function finalizeSocketFailureBaselineRuntime(options: {
       | ((current: SessionScheduleState) => SessionScheduleState),
   ) => void;
 }) {
-return (!options.markCompleted()) ? (() => {
-    return {
-      shouldContinue: false,
-      manualClosed: false,
-    };
-  })() : (() => {
-options.cleanupSocket(options.sessionId);
-deletePendingSessionTransportOpenIntent(
-    options.refs.pendingSessionTransportOpenIntentsRef.current as Parameters<typeof deletePendingSessionTransportOpenIntent>[0],
-    options.sessionId,
-  );
-options.writeSessionTransportToken(options.sessionId, null);
-options.updateSessionSync(
-    options.sessionId,
-    buildSessionClosedUpdates(options.message),
-  );
-options.setScheduleStateForSession(options.sessionId, (current) => ({
-    ...current,
-    loading: false,
-    error: options.message,
-  }));
-const manualClosed = options.refs.reconnectStore.isManualClosed(options.sessionId);
-return {
-    shouldContinue: !manualClosed,
-    manualClosed,
+if ((!options.markCompleted())) {
+  return {
+    shouldContinue: false,
+    manualClosed: false,
   };
-})();
+}
+{
+  options.cleanupSocket(options.sessionId);
+  deletePendingSessionTransportOpenIntent(
+      options.refs.pendingSessionTransportOpenIntentsRef.current as Parameters<typeof deletePendingSessionTransportOpenIntent>[0],
+      options.sessionId,
+    );
+  options.writeSessionTransportToken(options.sessionId, null);
+  options.updateSessionSync(
+      options.sessionId,
+      buildSessionClosedUpdates(options.message),
+    );
+  options.setScheduleStateForSession(options.sessionId, (current) => ({
+      ...current,
+      loading: false,
+      error: options.message,
+    }));
+  const manualClosed = options.refs.reconnectStore.isManualClosed(options.sessionId);
+  return {
+      shouldContinue: !manualClosed,
+      manualClosed,
+    };
+}
 }

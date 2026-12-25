@@ -186,14 +186,15 @@ const {
   } = options;
 const input = io?.stdin ?? process.stdin;
 const output = io?.stdout ?? process.stdout;
-return (signal?.aborted) ? (() => {
-    try {
-      connection.close('terminal_session_cancelled');
-    } catch {
-      // The caller already cancelled this attempt.
-    }
-    return { exitCode: 1, message: '终端会话已取消。' };
-  })() : (async () => {
+if ((signal?.aborted)) {
+  try {
+    connection.close('terminal_session_cancelled');
+  } catch {
+    // The caller already cancelled this attempt.
+  }
+  return { exitCode: 1, message: '终端会话已取消。' };
+}
+return (async () => {
 let initialLoginId: string;
 try {
     const auth = await readStoredCliAuth(store, signal);
@@ -346,9 +347,8 @@ function finishTerminal(cleanup: TerminalCleanupResult) {
     resolveTerminal(synthesized);
   }
 async function requestCleanup(cause: TerminalCleanupCause) {
-return (cleanupStarted) ? (() => {
-      return;
-    })() : (async () => {
+if ((cleanupStarted)) return;
+return (async () => {
 cleanupStarted = true;
 acceptingInput = false;
 openAbortController.abort(cause);
@@ -395,7 +395,7 @@ const mirror = createMirrorConsumer({
     visibleCols: viewport.cols,
     visibleRows: viewport.rows,
     sendRequest(message) {
-return (!channel || channelClosed || cleanupStarted) ? (() => { return false; })() : (() => {
+if ((!channel || channelClosed || cleanupStarted)) return false;
 try {
         channel.send(message);
         return true;
@@ -403,7 +403,6 @@ try {
         requestFailure({ kind: 'network-error', error }, 'connection', error);
         return false;
       }
-})();
 },
     onMetadata(event) {
       const demand = renderer.setHead(event.effectiveBounds);
@@ -480,12 +479,15 @@ function invalidateLogin() {
     void requestCleanup({ kind: 'network-error' });
   }
 async function verifyLogin() {
-return (cleanupStarted || !acceptingInput) ? (() => { return false; })() : (async () => {
+if ((cleanupStarted || !acceptingInput)) return false;
+return (async () => {
 const currentLoginId = await readCurrentLoginId();
-return (cleanupStarted) ? (() => { return false; })() : (currentLoginId !== initialLoginId) ? (() => {
-      invalidateLogin();
-      return false;
-    })() : (async () => {
+if ((cleanupStarted)) return false;
+if ((currentLoginId !== initialLoginId)) {
+  invalidateLogin();
+  return false;
+}
+return (async () => {
 return true;
 })();
 })();
@@ -504,33 +506,35 @@ const plan = CLI_SESSION_LOCAL_COMMAND_ROUTE_CHIPS.run(
       CLI_SESSION_LOCAL_COMMAND_ROUTE_TABLE,
       { command },
     );
-return (plan.action === 'request-normal-cleanup') ? (() => {
-      void requestCleanup({ kind: 'normal' });
-      return;
-    })() : (() => {
-const snapshot =
-      plan.action === 'scroll-lines'
-        ? renderer.scrollLines(plan.delta)
-        : plan.action === 'scroll-pages'
-          ? renderer.scrollPages(plan.delta)
-          : plan.action === 'pan-columns'
-            ? renderer.panColumns(plan.delta)
-            : renderer.follow();
-publishRendererSnapshot(snapshot);
-})();
+if ((plan.action === 'request-normal-cleanup')) {
+  void requestCleanup({ kind: 'normal' });
+  return;
+}
+{
+  const snapshot =
+        plan.action === 'scroll-lines'
+          ? renderer.scrollLines(plan.delta)
+          : plan.action === 'scroll-pages'
+            ? renderer.scrollPages(plan.delta)
+            : plan.action === 'pan-columns'
+              ? renderer.panColumns(plan.delta)
+              : renderer.follow();
+  publishRendererSnapshot(snapshot);
+}
 }
 async function processIntent(intent: LocalInputIntent) {
-return (cleanupStarted) ? (() => { return; })() : (intent.kind === 'local-command') ? (() => {
-      runLocalCommand(intent.command);
-      return;
-    })() : (!(await verifyLogin())) ? (() => { return; })() : (cleanupStarted || !reliableQueue) ? (() => { return; })() : (async () => {
+if ((cleanupStarted)) return;
+if ((intent.kind === 'local-command')) {
+  runLocalCommand(intent.command);
+  return;
+}
+if ((!(await verifyLogin()))) return;
+if ((cleanupStarted || !reliableQueue)) return;
+return (async () => {
 const rendererSnapshot = renderer.noteRemoteInput();
 publishRendererSnapshot(rendererSnapshot);
 const enqueued = reliableQueue.enqueueText(intent.data);
-return (enqueued.enqueued === 0 && reliableQueue.snapshot().closed) ? (() => {
-      throw codedError('input_queue_closed');
-    })() : (() => {
-})();
+if ((enqueued.enqueued === 0 && reliableQueue.snapshot().closed)) throw codedError('input_queue_closed');
 })();
 }
 let inputChain: Promise<void> = Promise.resolve();
@@ -551,20 +555,21 @@ function enqueueInputIntents(intents: readonly LocalInputIntent[]) {
     }
   }
 function onInputData(value: string | Uint8Array) {
-return (!acceptingInput || cleanupStarted) ? (() => { return; })() : (() => {
-const bytes = typeof value === 'string' ? Buffer.from(value, 'utf8') : value;
-const parsed = parser.feed(bytes);
-enqueueInputIntents(parsed.intents);
-if ((parsed.kind === 'failed')) {
-      acceptingInput = false;
-      recordFailure(1, failureMessage('input', parsed.error));
-      const chain = inputChain;
-      void chain.then(() => requestCleanup({
-        kind: 'input-failure',
-        error: parsed.error,
-      }));
-    }
-})();
+if ((!acceptingInput || cleanupStarted)) return;
+{
+  const bytes = typeof value === 'string' ? Buffer.from(value, 'utf8') : value;
+  const parsed = parser.feed(bytes);
+  enqueueInputIntents(parsed.intents);
+  if ((parsed.kind === 'failed')) {
+        acceptingInput = false;
+        recordFailure(1, failureMessage('input', parsed.error));
+        const chain = inputChain;
+        void chain.then(() => requestCleanup({
+          kind: 'input-failure',
+          error: parsed.error,
+        }));
+      }
+}
 }
 function waitForQueueIdle(timeoutMs: number) {
 if ((reliableQueue?.snapshot().activeDepth === 0)) {
@@ -585,18 +590,22 @@ return new Promise<boolean>((resolve) => {
 }
 async function finishInput(chain: Promise<void>, parserFailed: boolean) {
 await chain;
-return (cleanupStarted || !reliableQueue) ? (() => { return; })() : (parserFailed) ? (async () => {
+if ((cleanupStarted || !reliableQueue)) return;
+if ((parserFailed)) return (async () => {
       await requestCleanup({
         kind: 'input-failure',
         error: codedError('input_encoding_invalid'),
       });
       return;
-    })() : (reliableQueue.snapshot().activeDepth === 0) ? (async () => {
+    })();
+if ((reliableQueue.snapshot().activeDepth === 0)) return (async () => {
       await requestCleanup({ kind: 'normal' });
       return;
-    })() : (async () => {
+    })();
+return (async () => {
 const drained = await waitForQueueIdle(EOF_DRAIN_TIMEOUT_MS);
-return (cleanupStarted) ? (() => { return; })() : (drained) ? (async () => {
+if ((cleanupStarted)) return;
+return (drained) ? (async () => {
       await requestCleanup({ kind: 'normal' });
       return;
     })() : (async () => {
@@ -613,16 +622,17 @@ await requestCleanup({
 })();
 }
 function onInputEnd() {
-return (!acceptingInput || cleanupStarted) ? (() => { return; })() : (() => {
-input.removeListener('data', onInputData);
-const parsed = parser.finish();
-enqueueInputIntents(parsed.intents);
-const failed = parsed.kind === 'failed';
-if ((failed)) {
-      recordFailure(1, failureMessage('input', parsed.error));
-    }
-void finishInput(inputChain, failed);
-})();
+if ((!acceptingInput || cleanupStarted)) return;
+{
+  input.removeListener('data', onInputData);
+  const parsed = parser.finish();
+  enqueueInputIntents(parsed.intents);
+  const failed = parsed.kind === 'failed';
+  if ((failed)) {
+        recordFailure(1, failureMessage('input', parsed.error));
+      }
+  void finishInput(inputChain, failed);
+}
 }
 function onInputError(error: unknown) {
     requestFailure({ kind: 'input-failure', error }, 'input', error);
@@ -634,12 +644,13 @@ const promise = new Promise<void>((settle) => {
       resolve = settle;
     });
 const listener = () => {
-return (!drainWaiter) ? (() => { return; })() : (() => {
-const waiter = drainWaiter;
-drainWaiter = null;
-output.removeListener('drain', listener);
-waiter.resolve();
-})();
+if ((!drainWaiter)) return;
+{
+  const waiter = drainWaiter;
+  drainWaiter = null;
+  output.removeListener('drain', listener);
+  waiter.resolve();
+}
 };
 drainWaiter = { promise, resolve, listener };
 output.once('drain', listener);
@@ -647,12 +658,13 @@ return promise;
 }
 }
 function releaseOutputDrainWaiter() {
-return (!drainWaiter) ? (() => { return; })() : (() => {
-const waiter = drainWaiter;
-drainWaiter = null;
-output.removeListener('drain', waiter.listener);
-waiter.resolve();
-})();
+if ((!drainWaiter)) return;
+{
+  const waiter = drainWaiter;
+  drainWaiter = null;
+  output.removeListener('drain', waiter.listener);
+  waiter.resolve();
+}
 }
 async function resumeProjectionAfterBackpressure(result: AnsiProjectionCommit) {
     let current = result;
@@ -669,13 +681,11 @@ function flushResize() {
 resizeTimer = null;
 const next = pendingResize;
 pendingResize = null;
-return (!next
+if ((!next
       || binding.widthMode !== 'adaptive-phone'
       || !channel
       || channelClosed
-      || cleanupStarted) ? (() => {
-      return;
-    })() : (() => {
+      || cleanupStarted)) return;
 try {
       channel.send({
         type: 'resize',
@@ -688,45 +698,44 @@ try {
     } catch (error) {
       requestFailure({ kind: 'network-error', error }, 'connection', error);
     }
-})();
 }
 function scheduleResize(next: Viewport) {
 pendingResize = { ...next };
-return (resizeTimer) ? (() => { return; })() : (() => {
+if ((resizeTimer)) return;
 resizeTimer = setTimeout(flushResize, RESIZE_DEBOUNCE_MS);
 timerUnref(resizeTimer);
-})();
 }
 function onViewportResize() {
-return (cleanupStarted) ? (() => { return; })() : (() => {
-const nextViewport = {
-      cols: positiveDimension(output.columns, viewport.cols),
-      rows: positiveDimension(output.rows, viewport.rows),
-    };
-const resizePlan = resolveTerminalResizeCommitPlan({
-      sessionId: openedChannelId,
-      widthMode: binding.widthMode,
-      previousViewport,
-      nextViewport: {
-        ...nextViewport,
-        resolvedRowHeight: '',
-        resolvedCellWidthPx: 0,
-      },
-    });
-viewport = nextViewport;
-previousViewport = { ...nextViewport };
-const rendererSnapshot = renderer.setViewport({
-      visibleCols: viewport.cols,
-      visibleRows: viewport.rows,
-    });
-publishRendererSnapshot(rendererSnapshot);
-if ((resizePlan.action === 'emit-resize')) {
-      scheduleResize(resizePlan.viewport);
-    }
-})();
+if ((cleanupStarted)) return;
+{
+  const nextViewport = {
+        cols: positiveDimension(output.columns, viewport.cols),
+        rows: positiveDimension(output.rows, viewport.rows),
+      };
+  const resizePlan = resolveTerminalResizeCommitPlan({
+        sessionId: openedChannelId,
+        widthMode: binding.widthMode,
+        previousViewport,
+        nextViewport: {
+          ...nextViewport,
+          resolvedRowHeight: '',
+          resolvedCellWidthPx: 0,
+        },
+      });
+  viewport = nextViewport;
+  previousViewport = { ...nextViewport };
+  const rendererSnapshot = renderer.setViewport({
+        visibleCols: viewport.cols,
+        visibleRows: viewport.rows,
+      });
+  publishRendererSnapshot(rendererSnapshot);
+  if ((resizePlan.action === 'emit-resize')) {
+        scheduleResize(resizePlan.viewport);
+      }
+}
 }
 function sendBodySubscription() {
-return (!channel || channelClosed || cleanupStarted) ? (() => { return; })() : (() => {
+if ((!channel || channelClosed || cleanupStarted)) return;
 try {
       channel.send({
         type: 'body-subscription',
@@ -745,7 +754,6 @@ try {
     } catch (error) {
       requestFailure({ kind: 'network-error', error }, 'connection', error);
     }
-})();
 }
 function onConnectionEvent(event: SessionConnectionEvent) {
 const action = CLI_SESSION_CONNECTION_EVENT_CHIPS.run(
@@ -765,39 +773,41 @@ const action = CLI_SESSION_CONNECTION_EVENT_CHIPS.run(
         hasReliableQueue: Boolean(reliableQueue),
       },
     );
-return (action === 'ignore-event') ? (() => {
-      return;
-    })() : (action === 'register-opened-channel' && event.type === 'channel-opened') ? (() => {
-      openedChannelId = event.channelId;
-      currentGeneration();
-      mirror.registerSession(event.channelId, {
-        cols: viewport.cols,
-        rows: viewport.rows,
-      });
-      return;
-    })() : (action === 'forward-mirror-message' && event.type === 'channel-message') ? (() => {
-      mirror.handleMessage(event.channelId, event.message);
-      return;
-    })() : (action === 'forward-input-ack' && event.type === 'input-ack' && reliableQueue) ? (() => {
-      reliableQueue.handleAck(event.payload, {
-        channel: event.channelId,
-        generation: currentGeneration(),
-      });
-      return;
-    })() : (action === 'fail-channel-closed' && event.type === 'channel-closed') ? (() => {
-      channelClosed = true;
-      const error = codedError(event.code || 'channel_closed');
-      requestFailure({ kind: 'network-error', error }, 'connection', error);
-      return;
-    })() : (action === 'fail-connection-closed') ? (() => {
-      const error = codedError('connection_closed');
-      requestFailure({ kind: 'network-error', error }, 'connection', error);
-      return;
-    })() : (() => {
+if ((action === 'ignore-event')) return;
+if ((action === 'register-opened-channel' && event.type === 'channel-opened')) {
+  openedChannelId = event.channelId;
+  currentGeneration();
+  mirror.registerSession(event.channelId, {
+    cols: viewport.cols,
+    rows: viewport.rows,
+  });
+  return;
+}
+if ((action === 'forward-mirror-message' && event.type === 'channel-message')) {
+  mirror.handleMessage(event.channelId, event.message);
+  return;
+}
+if ((action === 'forward-input-ack' && event.type === 'input-ack' && reliableQueue)) {
+  reliableQueue.handleAck(event.payload, {
+    channel: event.channelId,
+    generation: currentGeneration(),
+  });
+  return;
+}
+if ((action === 'fail-channel-closed' && event.type === 'channel-closed')) {
+  channelClosed = true;
+  const error = codedError(event.code || 'channel_closed');
+  requestFailure({ kind: 'network-error', error }, 'connection', error);
+  return;
+}
+if ((action === 'fail-connection-closed')) {
+  const error = codedError('connection_closed');
+  requestFailure({ kind: 'network-error', error }, 'connection', error);
+  return;
+}
 if ((action === 'fail-connection-error' && event.type === 'error')) {
       requestFailure({ kind: 'network-error', error: event.error }, 'connection', event.error);
     }
-})();
 }
 function onSettled(settlement: ReliableInputSettlement) {
     if ((settlement.outcome === 'uncertain' || settlement.outcome === 'rejected')) {
@@ -848,29 +858,29 @@ reliableQueue = createReliableInputQueue({
     policy: cliNoReplayPolicy,
     readTransport,
     send(item) {
-return (!channel || channelClosed || cleanupStarted) ? (() => {
-        throw codedError('input_transport_unavailable');
-      })() : (() => {
-const payload: TerminalReliableInputPayload = {
-        version: 1,
-        seq: item.seq,
-        data: item.data,
-        sentAt: item.sentAt,
-        attempt: item.attempt,
-      };
-channel.send({ type: 'input', payload });
-})();
+if ((!channel || channelClosed || cleanupStarted)) throw codedError('input_transport_unavailable');
+{
+  const payload: TerminalReliableInputPayload = {
+          version: 1,
+          seq: item.seq,
+          data: item.data,
+          sentAt: item.sentAt,
+          attempt: item.attempt,
+        };
+  channel.send({ type: 'input', payload });
+}
 },
     onSettled,
     onEvent: onQueueEvent,
   });
 const started = await lifecycle.start();
-return (started.kind !== 'ok') ? (() => {
-    return {
-      exitCode: 1,
-      message: `终端初始化失败（${started.error.stage}）。`,
-    };
-  })() : (async () => {
+if ((started.kind !== 'ok')) {
+  return {
+    exitCode: 1,
+    message: `终端初始化失败（${started.error.stage}）。`,
+  };
+}
+return (async () => {
 output.on('resize', onViewportResize);
 output.on('error', onOutputError);
 input.on('data', onInputData);
@@ -895,10 +905,11 @@ const abortListener = () => {
   };
 signal?.addEventListener('abort', abortListener, { once: true });
 if ((signal?.aborted)) { abortListener(); }
-return (cleanupStarted) ? (async () => {
+if ((cleanupStarted)) return (async () => {
     signal?.removeEventListener('abort', abortListener);
     return await terminalResult;
-  })() : (async () => {
+  })();
+return (async () => {
 try {
     output.write(
       '本地命令：Ctrl+] q 断开；Ctrl+] Ctrl+] 发送字面前缀；'
@@ -907,10 +918,11 @@ try {
   } catch (error) {
     handleOutputFailure(error);
   }
-return (cleanupStarted) ? (async () => {
+if ((cleanupStarted)) return (async () => {
     signal?.removeEventListener('abort', abortListener);
     return await terminalResult;
-  })() : (async () => {
+  })();
+return (async () => {
 eventUnsubscribe = connection.onEvent(onConnectionEvent);
 try {
     const openedChannel = await connection.openExisting({
@@ -961,15 +973,13 @@ sendBodySubscription();
 heartbeatTimer = setInterval(sendBodySubscription, BODY_SUBSCRIPTION_HEARTBEAT_MS);
 timerUnref(heartbeatTimer);
 authTimer = setInterval(() => {
-return (cleanupStarted) ? (() => { return; })() : (() => {
+if ((cleanupStarted)) return;
 void readCurrentLoginId().then((currentLoginId) => {
-return (cleanupStarted) ? (() => { return; })() : (() => {
+if ((cleanupStarted)) return;
 if ((currentLoginId !== initialLoginId)) {
         invalidateLogin();
       }
-})();
 });
-})();
 }, AUTH_MONITOR_INTERVAL_MS);
 timerUnref(authTimer);
 return await terminalResult;

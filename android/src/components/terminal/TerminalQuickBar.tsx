@@ -286,12 +286,11 @@ function TerminalQuickBarComponent({
 
   const persistRemoteWindowShortcuts = useCallback((nextActions: RemoteWindowShortcutAction[]) => {
 const sorted = sortRemoteWindowShortcutActions(nextActions);
-return (onRemoteWindowShortcutActionsChange) ? (() => {
-      onRemoteWindowShortcutActionsChange(sorted);
-      return;
-    })() : (() => {
+if ((onRemoteWindowShortcutActionsChange)) {
+  onRemoteWindowShortcutActionsChange(sorted);
+  return;
+}
 setLocalRemoteWindowShortcuts(writeStoredRemoteWindowShortcutActions(sorted));
-})();
 }, [onRemoteWindowShortcutActionsChange]);
 
   const resetRemoteWindowShortcuts = useCallback(() => {
@@ -347,27 +346,26 @@ const syncAction = decideQuickbarDraftSyncPolicy({
       quickInputDirty: quickInputDirtyRef.current,
       nextPersistedValue, currentRefValue: quickInputValueRef.current,
     });
-return (syncAction === "reset-for-session-switch") ? (() => {
-      quickInputDirtyRef.current = false;
-      quickInputValueRef.current = nextPersistedValue;
-      setQuickInputValue(nextPersistedValue);
-      return;
-    })() : (syncAction === "preserve-focused-dirty-draft") ? (() => { return; })() : (() => {
+if ((syncAction === "reset-for-session-switch")) {
+  quickInputDirtyRef.current = false;
+  quickInputValueRef.current = nextPersistedValue;
+  setQuickInputValue(nextPersistedValue);
+  return;
+}
+if ((syncAction === "preserve-focused-dirty-draft")) return;
 quickInputValueRef.current = nextPersistedValue;
 setQuickInputValue((current) => (current === nextPersistedValue ? current : nextPersistedValue));
 if ((syncAction === "sync-persisted-and-clear-dirty")) { quickInputDirtyRef.current = false; }
-})();
 }, [activeSessionId, sessionDraft]);
 
   const sendSessionDraft = () => {
 const payload = normalizeSequenceForImmediateSend(quickInputValueRef.current);
-return (!payload) ? (() => { return; })() : (() => {
+if ((!payload)) return;
 quickInputDirtyRef.current = false;
 quickInputValueRef.current = "";
 setQuickInputValue("");
 onSessionDraftChange?.("");
 onSessionDraftSend?.(payload);
-})();
 };
 
   const showToast = useCallback((message: string) => {
@@ -594,12 +592,11 @@ return () => {
 const host = rootRef.current;
 if ((!host)) { return; } else {
 const syncHeight = () => {
-return (shellCollapsed) ? (() => {
-        onMeasuredHeightChange?.(0);
-        return;
-      })() : (() => {
+if ((shellCollapsed)) {
+  onMeasuredHeightChange?.(0);
+  return;
+}
 onMeasuredHeightChange?.(Math.max(0, Math.round(host.getBoundingClientRect().height || host.offsetHeight || 0)));
-})();
 };
 syncHeight();
 const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncHeight) : null;
@@ -614,10 +611,10 @@ return () => {
 
   const blockShellEvent = (event: React.SyntheticEvent<HTMLElement>) => {
 const target = event.target as HTMLElement | null;
-return (event.type.startsWith("touch") && target?.closest('[data-quickbar-pan-surface="true"]')) ? (() => { return; })() : (shouldAllowQuickBarShellPointerEvent(target)) ? (() => { return; })() : (() => {
+if ((event.type.startsWith("touch") && target?.closest('[data-quickbar-pan-surface="true"]'))) return;
+if ((shouldAllowQuickBarShellPointerEvent(target))) return;
 event.stopPropagation();
 event.preventDefault();
-})();
 };
 
   const maybeBlockShellEvent = (event: React.SyntheticEvent<HTMLElement>) => {
@@ -643,11 +640,10 @@ event.preventDefault();
       data-quickbar-surface={shellSurface.surfaceAttr}
       onFocusCapture={(event) => {
 const target = event.target as HTMLElement | null;
-return (!target || (target instanceof HTMLInputElement && target.type === "file")) ? (() => { return; })() : (() => {
+if ((!target || (target instanceof HTMLInputElement && target.type === "file"))) return;
 if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
           onEditorDomFocusChange?.(true);
         }
-})();
 }}
       onBlurCapture={() => {
         if ((domEditorFocusTimerRef.current !== null)) { window.clearTimeout(domEditorFocusTimerRef.current); }
@@ -722,17 +718,19 @@ event.currentTarget.value = "";
 const attachMode = pendingFileAttachModeRef.current;
 pendingFileAttachModeRef.current = "attach";
 const route = decideQuickbarFileAttachRoute({ hasFile: Boolean(file), activeSessionId, pendingMode: attachMode });
-return (route === "ignore-empty-file" || !file) ? (() => { return; })() : (route === "toast-missing-session" || !activeSessionId) ? (() => {
-                showToast("当前没有可用的目标 session");
-                return;
-              })() : (async () => {
+if ((route === "ignore-empty-file" || !file)) return;
+if ((route === "toast-missing-session" || !activeSessionId)) {
+  showToast("当前没有可用的目标 session");
+  return;
+}
+return (async () => {
 try {
-                for (const __policyCond12 of [(route === "dispatch-downloads-reveal")]) { if (__policyCond12) {
+                                if ((route === "dispatch-downloads-reveal")) {
                   await onFileAttach?.(activeSessionId, file, { pasteTarget: { kind: "downloads-reveal" } });
                   showToast("已发送到远端下载目录并打开定位");
-                } for (let __policyElse12 = __policyCond12 ? 0 : 1; __policyElse12-- > 0;) {
+                } else {
                   await onFileAttach?.(activeSessionId, file);
-                } }
+                }
               } catch (error) {
                 showToast(error instanceof Error ? `传文件失败：${error.message}` : "传文件失败");
               }

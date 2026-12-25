@@ -488,17 +488,19 @@ const navigateRemotePath = useCallback(
     [requestRemoteList],
   );
 const startTransfer = useCallback(async () => {
-    for (const __policyCond1 of [(direction === "download")]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
+        if ((direction === "download")) {
       // Download selected remote files
       const batchGeneration =
         fileTransferRuntimeRef.current.getCurrentDownloadGeneration();
-      __policyT1: for (const name of selectedRemote) {
-        for (let __policyOnce5 = (fileTransferRuntimeRef.current.getCurrentDownloadGeneration() !==
-          batchGeneration) ? 1 : 0; __policyOnce5-- > 0;) {
-          break __policyT1;
+      flowLabel1: for (const name of selectedRemote) {
+                if ((fileTransferRuntimeRef.current.getCurrentDownloadGeneration() !==
+          batchGeneration)) {
+          break flowLabel1;
         }
         const entry = remoteEntries.find((e) => e.name === name);
-        for (let __policyOnce6 = (!entry || entry.type !== "file") ? 1 : 0; __policyOnce6-- > 0;) { continue __policyT1; }
+                if ((!entry || entry.type !== "file")) {
+          continue flowLabel1; 
+        }
         const liveEntry = entry!;
         const request = fileTransferRuntimeRef.current.startDownload(
           { name, size: liveEntry.size },
@@ -517,105 +519,107 @@ const startTransfer = useCallback(async () => {
           await request.waitForDone();
         } catch (error) {
           forceRuntimeTick((value) => value + 1);
-          break __policyT1;
+          break flowLabel1;
         }
-        for (let __policyOnce8 = (!request.isCurrentSession()) ? 1 : 0; __policyOnce8-- > 0;) {
-          break __policyT1;
+                if ((!request.isCurrentSession())) {
+          break flowLabel1;
         }
       }
       setSelectedRemote(new Set());
-    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
-      // Upload selected local files
-      if ((!(await checkLocalStoragePermission()))) {
-        return;
-      }
-      __policyT2: for (const name of selectedLocal) {
-        const entry = localEntries.find((e) => e.name === name);
-        for (let __policyOnce10 = (!entry || entry.type !== "file") ? 1 : 0; __policyOnce10-- > 0;) { continue __policyT2; }
-        const liveEntry = entry!;
-        let uploadRequest: ReturnType<FileTransferSessionRuntime["startUpload"]> | null = null;
-        try {
-          const targetDir = remotePath.trim();
-          if ((!targetDir)) {
-            throw new Error("remote path unavailable");
-          }
-          const sourcePath = joinLocalDisplayPath(localPath, name);
-          const chunkCount = Math.max(1, Math.ceil(liveEntry.size / FILE_CHUNK_SIZE));
-          uploadRequest = fileTransferRuntimeRef.current.startUpload(
-            { name, size: liveEntry.size },
-            targetDir,
-            chunkCount,
-          );
-          const currentUploadRequest = uploadRequest;
-          forceRuntimeTick((value) => value + 1);
-          sendJson?.(currentUploadRequest.startMessage);
-
-          const dispatchUploadChunk = (
-            chunkIndex: number,
-            dataBase64: string,
-          ) => {
-const chunkMessage = currentUploadRequest.buildChunkMessage(
-              chunkIndex,
-              dataBase64,
-            );
-            const encodedFrameChars = JSON.stringify(chunkMessage).length;
-            if (encodedFrameChars > FILE_TRANSFER_WIRE_FRAME_MAX_CHARS) {
-              throw new Error(
-                `upload chunk ${chunkIndex} wire frame too large: ${encodedFrameChars} chars`,
-              );
+    } else {
+            // Upload selected local files
+            if ((!(await checkLocalStoragePermission()))) {
+              return;
             }
-            sendJson?.(chunkMessage);
-          };
-          await sendBoundedFileUploadChunks({
-            totalChunks: chunkCount,
-            waitForProgress: currentUploadRequest.waitForProgress,
-            resume: currentUploadRequest.resumePolicy,
-            readChunk: async (chunkIndex) => {
-const offset = chunkIndex * FILE_CHUNK_SIZE;
-const length =
-                liveEntry.size === 0
-                  ? 0
-                  : Math.min(FILE_CHUNK_SIZE, Math.max(0, liveEntry.size - offset));
-const readResult = await StoragePermissionPlugin.readFileChunk({
-                path: sourcePath,
-                offset,
-                length,
-              });
-              if (length > 0 && readResult.bytesRead <= 0) {
-                throw new Error(`local upload chunk ${chunkIndex} returned no bytes`);
+            flowLabel2: for (const name of selectedLocal) {
+              const entry = localEntries.find((e) => e.name === name);
+                            if ((!entry || entry.type !== "file")) {
+                continue flowLabel2; 
               }
-              return typeof readResult.data === "string" ? readResult.data : "";
-            },
-            sendChunk: dispatchUploadChunk,
-          });
-          sendJson?.(currentUploadRequest.endMessage);
-          await currentUploadRequest.waitForDone();
-        } catch (err) {
-          if ((uploadRequest)) {
-            sendJson?.(uploadRequest.endMessage);
-            fileTransferRuntimeRef.current.markTransferError(
-              uploadRequest.requestId,
-              err instanceof Error ? err.message : String(err),
-            );
-          } else {
-            const requestId = `ful-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-            fileTransferRuntimeRef.current.appendTransferError({
-              id: requestId,
-              fileName: name,
-              direction: "upload",
-              totalBytes: liveEntry.size,
-              transferredBytes: 0,
-              status: "error",
-              error: String(err),
-            });
-          }
-          forceRuntimeTick((value) => value + 1);
-        }
-      }
-      setSelectedLocal(new Set());
-      // Refresh remote list
-      requestRemoteList(remotePath);
-    } }
+              const liveEntry = entry!;
+              let uploadRequest: ReturnType<FileTransferSessionRuntime["startUpload"]> | null = null;
+              try {
+                const targetDir = remotePath.trim();
+                if ((!targetDir)) {
+                  throw new Error("remote path unavailable");
+                }
+                const sourcePath = joinLocalDisplayPath(localPath, name);
+                const chunkCount = Math.max(1, Math.ceil(liveEntry.size / FILE_CHUNK_SIZE));
+                uploadRequest = fileTransferRuntimeRef.current.startUpload(
+                  { name, size: liveEntry.size },
+                  targetDir,
+                  chunkCount,
+                );
+                const currentUploadRequest = uploadRequest;
+                forceRuntimeTick((value) => value + 1);
+                sendJson?.(currentUploadRequest.startMessage);
+
+                const dispatchUploadChunk = (
+                  chunkIndex: number,
+                  dataBase64: string,
+                ) => {
+      const chunkMessage = currentUploadRequest.buildChunkMessage(
+                    chunkIndex,
+                    dataBase64,
+                  );
+                  const encodedFrameChars = JSON.stringify(chunkMessage).length;
+                  if (encodedFrameChars > FILE_TRANSFER_WIRE_FRAME_MAX_CHARS) {
+                    throw new Error(
+                      `upload chunk ${chunkIndex} wire frame too large: ${encodedFrameChars} chars`,
+                    );
+                  }
+                  sendJson?.(chunkMessage);
+                };
+                await sendBoundedFileUploadChunks({
+                  totalChunks: chunkCount,
+                  waitForProgress: currentUploadRequest.waitForProgress,
+                  resume: currentUploadRequest.resumePolicy,
+                  readChunk: async (chunkIndex) => {
+      const offset = chunkIndex * FILE_CHUNK_SIZE;
+      const length =
+                      liveEntry.size === 0
+                        ? 0
+                        : Math.min(FILE_CHUNK_SIZE, Math.max(0, liveEntry.size - offset));
+      const readResult = await StoragePermissionPlugin.readFileChunk({
+                      path: sourcePath,
+                      offset,
+                      length,
+                    });
+                    if (length > 0 && readResult.bytesRead <= 0) {
+                      throw new Error(`local upload chunk ${chunkIndex} returned no bytes`);
+                    }
+                    return typeof readResult.data === "string" ? readResult.data : "";
+                  },
+                  sendChunk: dispatchUploadChunk,
+                });
+                sendJson?.(currentUploadRequest.endMessage);
+                await currentUploadRequest.waitForDone();
+              } catch (err) {
+                if ((uploadRequest)) {
+                  sendJson?.(uploadRequest.endMessage);
+                  fileTransferRuntimeRef.current.markTransferError(
+                    uploadRequest.requestId,
+                    err instanceof Error ? err.message : String(err),
+                  );
+                } else {
+                  const requestId = `ful-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+                  fileTransferRuntimeRef.current.appendTransferError({
+                    id: requestId,
+                    fileName: name,
+                    direction: "upload",
+                    totalBytes: liveEntry.size,
+                    transferredBytes: 0,
+                    status: "error",
+                    error: String(err),
+                  });
+                }
+                forceRuntimeTick((value) => value + 1);
+              }
+            }
+            setSelectedLocal(new Set());
+            // Refresh remote list
+            requestRemoteList(remotePath);
+    }
   }, [
     checkLocalStoragePermission,
     direction,

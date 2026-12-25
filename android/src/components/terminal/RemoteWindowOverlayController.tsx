@@ -300,11 +300,9 @@ return initialRemoteWindowOverlayState;
   const [receiverFrameSize, setReceiverFrameSizeRaw] = useState<SurfaceSize | null>(null);
   const setReceiverFrameSize = useCallback((next: SurfaceSize | null) => {
     setReceiverFrameSizeRaw((current) => {
-return (current === next) ? (() => { return current; })() : (current && next && current.width === next.width && current.height === next.height) ? (() => {
-        return current;
-      })() : (() => {
+if ((current === next)) return current;
+if ((current && next && current.width === next.width && current.height === next.height)) return current;
 return next;
-})();
 });
   }, []);
   const [receiverStartupTelemetry, setReceiverStartupTelemetry] = useState<RemoteWindowReceiverStartupTelemetry | null>(null);
@@ -391,12 +389,9 @@ return next;
   // Stable identity: useRemoteWindowPlayback lists this in a useCallback dep
   // list, so an inline lambda would re-create the playback request each render.
   const handleFirstDecodedFrame = useCallback(({ streamId }: { streamId: string }) => {
-return (!streamId) ? (() => {
-      return;
-    })() : (() => {
+if ((!streamId)) return;
 clearHostUnlockPrompt();
 setState((current) => applyRemoteWindowFirstDecodedFrame(current, streamId));
-})();
 }, [clearHostUnlockPrompt]);
   const activeSessionIdRef = useRef(activeSessionId); const stopStreamRef = useRef(stopStream);
   activeSessionIdRef.current = activeSessionId; stopStreamRef.current = stopStream;
@@ -404,7 +399,7 @@ setState((current) => applyRemoteWindowFirstDecodedFrame(current, streamId));
 streamRequestEpochRef.current += 1;
 const sessionId = activeSessionIdRef.current?.trim() || '';
 const stop = stopStreamRef.current;
-return (!sessionId || !stop) ? (() => { return; })() : (() => {
+if ((!sessionId || !stop)) return;
 new Set<string>([activeStreamIdRef.current, activeCanvasStreamIdRef.current, activeFocusStreamIdRef.current, pendingFocusStreamIdRef.current].filter((value): value is string => Boolean(value))).forEach((streamId) => void Promise.resolve(stop(sessionId, streamId)).catch((error) => console.error('[RemoteWindowOverlay] unmount stream stop failed:', error)));
 activeStreamIdRef.current = null;
 activeCanvasStreamIdRef.current = null;
@@ -412,7 +407,6 @@ activeFocusStreamIdRef.current = null;
 pendingFocusStreamIdRef.current = null;
 setPlaybackBindingsByLane(new Map());
 setReceiverDecodedCommit(null);
-})();
 }, []);
   const lockedSlice = projectRemoteWindowLockedSlice(state, dualStreamSwitch.phase);
   const visibilityPolicy = useMemo(() => resolveStreamVisibilityPolicy({
@@ -655,10 +649,9 @@ const resetWithoutCommit = dualStreamSwitch.phase === 'focus-committed'
       && !dualStreamSwitch.pendingTargetId
       && dualStreamSwitch.focusStreamId === state.streamId
       && dualStreamSwitch.activeTargetId !== targetId;
-return (!resetWithoutCommit && previous?.streamId === state.streamId && previous.targetId === targetId) ? (() => { return; })() : (() => {
+if ((!resetWithoutCommit && previous?.streamId === state.streamId && previous.targetId === targetId)) return;
 lastAtlasFocus.current = { streamId: state.streamId, targetId };
 switchRemoteWindowFocus({ target: atlasTarget, targetId, windowId: atlasTarget.videoTarget.windowId });
-})();
 }
 }, [atlasTarget, authority.request, dualStreamSwitch, state, switchRemoteWindowFocus]);
   const { dispatchRemoteWindowInputEvents, desktopCandidateTapRef } = useRemoteWindowOverlayInput({
@@ -750,7 +743,8 @@ switchRemoteWindowFocus({ target: atlasTarget, targetId, windowId: atlasTarget.v
   const [videoRouteMode, setVideoRouteMode] = useState<'auto' | 'relay'>('auto');
   const probeActiveStreamLiveness = useCallback(async (): Promise<boolean> => {
 const collectStats = collectStreamStatsRef.current;
-return (!collectStats) ? (() => { return true; })() : (async () => {
+if ((!collectStats)) return true;
+return (async () => {
 try { return isRemoteWindowVideoStatsSampleAlive(await collectStats()); } catch { return true; }
 })();
 }, []);
@@ -779,12 +773,9 @@ try { return isRemoteWindowVideoStatsSampleAlive(await collectStats()); } catch 
     } }
   }, [workspaceFailure, onWorkspaceFailure]);
   const publishRemoteWindowInputContext = useCallback(() => {
-return (!inputContext) ? (() => {
-      return;
-    })() : (() => {
+if ((!inputContext)) return;
 lastReportedInputContextKeyRef.current = inputContextKey;
 onInputContextChange?.(inputContext);
-})();
 }, [inputContext, inputContextKey, onInputContextChange]);
   const handleFullscreen = useCallback(() => {
     settleGestureSequence();
@@ -845,16 +836,19 @@ onInputContextChange?.(inputContext);
     }
   }, [setDisplayOrientation, state]);
   useEffect(() => {
-return (!embeddedFullscreen) ? (() => { embeddedFullscreenRef.current = false; embeddedFullscreenPromotionPendingRef.current = false; suppressEmbeddedFullscreenPromotionRef.current = false; return; })() : (() => {
+if ((!embeddedFullscreen)) {
+  embeddedFullscreenRef.current = false;
+  embeddedFullscreenPromotionPendingRef.current = false;
+  suppressEmbeddedFullscreenPromotionRef.current = false;
+  return;
+}
 if ((!embeddedFullscreenRef.current)) { embeddedFullscreenRef.current = true; embeddedFullscreenPromotionPendingRef.current = true; suppressEmbeddedFullscreenPromotionRef.current = false; }
 if ((embeddedFullscreenPromotionPendingRef.current && !suppressEmbeddedFullscreenPromotionRef.current && isRemoteWindowLockedInFloating(state))) { embeddedFullscreenPromotionPendingRef.current = false; handleFullscreen(); }
-})();
 }, [embeddedFullscreen, handleFullscreen, state]);
   const handleRequestKeyboard = useCallback((owner?: 'composer') => {
-return (workspacePane && !authority.input) ? (() => { return; })() : (() => {
+if ((workspacePane && !authority.input)) return;
 publishRemoteWindowInputContext();
 onRequestKeyboard?.(owner);
-})();
 }, [onRequestKeyboard, publishRemoteWindowInputContext, authority.input, workspacePane]);
 
   const lastAutoResizedKeyRef = useRef<string | null>(null);
@@ -929,13 +923,12 @@ onRequestKeyboard?.(owner);
     handleDisplayModeChange(fullscreenDisplayModeRef.current === 'fill' ? 'fit' : 'fill');
   }, [fullscreenDisplayModeRef, handleDisplayModeChange]);
   const handleSelectInputMode = (next: RemoteWindowInputMode) => {
-return (!remoteWindowInteractionEnabled) ? (() => { return; })() : (() => {
+if ((!remoteWindowInteractionEnabled)) return;
 settleGestureSequence();
 touch.setPicture('operate');
 inputModeRef.current = next;
 setInputMode(next);
 writeRemoteWindowInputMode(next);
-})();
 };
   handleCanvasProjectionErrorRef.current = handleCanvasProjectionError;
   const targetSlotQuarterScaled = Boolean(compositeLayout && isAtlasSlotQuarterScaled(compositeLayout.windows, focusedWindowSlot));
@@ -1078,15 +1071,17 @@ const pickPlan = REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS.run(REMOTE_WINDOW_CO
       closeEmbedded: false, embedded, canStopStreams: false,
       lockedStreamId: null, canvasStreamId: null, focusStreamId: null, pendingFocusStreamId: null,
     });
-return (pickPlan.pickRoute === 'reject-non-browser') ? (() => { return; })() : (pickPlan.pickRoute === 'route-workspace-atlas') ? (() => { workspaceAtlasSelect?.(target.streamTargetId); return; })() : (() => {
+if ((pickPlan.pickRoute === 'reject-non-browser')) return;
+if ((pickPlan.pickRoute === 'route-workspace-atlas')) {
+  workspaceAtlasSelect?.(target.streamTargetId);
+  return;
+}
 handleSelectTarget(target);
-})();
 }, [browserOnly, embedded, handleSelectTarget, workspaceAtlasSelect, workspaceAtlasTargets]);
   useEffect(() => {
-return (!workspacePane || workspaceFocused) ? (() => { return; })() : (() => {
+if ((!workspacePane || workspaceFocused)) return;
 settleGestureSequence();
 closeCorner();
-})();
 }, [workspacePane, workspaceFocused, settleGestureSequence, closeCorner]);
   useRemoteWindowAutoRestore({
     activeSessionId, hostId, state, phase: state.phase,
@@ -1097,11 +1092,8 @@ closeCorner();
   const desktopCandidate = useRemoteWindowDesktopCandidate({ state, allowLegacyAutoPick: !hostId && !browserOnly, onSelectTarget: handleSelectTarget, onRequestRefresh: () => { if ((activeSessionId)) { void refreshActiveCatalog(activeSessionId); } } });
   desktopCandidateTapRef.current = desktopCandidate.handleDesktopNormalizedTap;
   const handleRemoteWindowScreenshot = useCallback(() => {
-return (state.phase !== 'targetLocked') ? (() => {
-      return;
-    })() : (() => {
+if ((state.phase !== 'targetLocked')) return;
 void screenshotController.capture(state.target);
-})();
 }, [screenshotController, state]);
   const {
     resolveSurfaceInputGeometry,
@@ -1245,14 +1237,14 @@ void screenshotController.capture(state.target);
   }, [onPipSurfaceChange, state.phase, playing, pipWidth, pipHeight, workspaceInteractionEnabled]);
   useLayoutEffect(() => () => onPipSurfaceChange?.('closed'), [onPipSurfaceChange, workspaceFocused]);
   const lockedSwitchTargets = useMemo(() => {
-return (workspaceAtlasTargets) ? (() => { return workspaceAtlasTargets; })() : (state.phase !== 'targetLocked') ? (() => {
-      return [] as RemoteWindowStreamTargetManifest[];
-    })() : (() => {
-const candidates = state.targets.some((target) => target.streamTargetId === state.target.streamTargetId)
-      ? state.targets
-      : [state.target, ...state.targets];
-return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates;
-})();
+if ((workspaceAtlasTargets)) return workspaceAtlasTargets;
+if ((state.phase !== 'targetLocked')) return [] as RemoteWindowStreamTargetManifest[];
+{
+  const candidates = state.targets.some((target) => target.streamTargetId === state.target.streamTargetId)
+        ? state.targets
+        : [state.target, ...state.targets];
+  return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates;
+}
 }, [state, browserOnly, workspaceAtlasTargets]);
   const floatingOverlayStyle = {
     ...styles.floatingOverlay,
@@ -1364,14 +1356,13 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
     onPictureAction: action => {
 closeCorner();
 settleGestureSequence();
-return (action === 'reset') ? (() => {
-        setFullscreenDisplayMode('fit');
-        resetFullscreenViewport();
-        return;
-      })() : (() => {
+if ((action === 'reset')) {
+  setFullscreenDisplayMode('fit');
+  resetFullscreenViewport();
+  return;
+}
 commitFullscreenViewport();
 touch.setPicture(action);
-})();
 },
     inputMode, inputSupported: isRemoteWindowInputSupported(state.target), mode: state.mode,
     moreContent: lockedMoreContent, moreOpen: streamStatusOpen,
@@ -1531,17 +1522,19 @@ touch.setPicture(action);
         pendingStreamId={pendingFocusStreamIdRef}
         failedStreamId={workspaceInteractionEnabled && state.phase === 'targetLocked' && state.streamStatus === 'error' ? state.streamId ?? null : null}
         onAcceptSupportedGroup={onAcceptSupportedGroup ? (failedId, group) => {
-return (state.phase !== 'targetLocked' || state.streamStatus !== 'error' || state.streamId !== failedId) ? (() => { return; })() : (() => {
-const membersChanged = haveGroupMembersChanged(workspaceAtlasTargetIds ?? [state.target.streamTargetId], group.members);
-onAcceptSupportedGroup(group, state.targets);
-if ((!membersChanged)) { setStartRefusedReason(startSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, false, false, undefined, group.suggested ? undefined : group.groupId)?.refusedReason ?? null); }
-})();
+if ((state.phase !== 'targetLocked' || state.streamStatus !== 'error' || state.streamId !== failedId)) return;
+{
+  const membersChanged = haveGroupMembersChanged(workspaceAtlasTargetIds ?? [state.target.streamTargetId], group.members);
+  onAcceptSupportedGroup(group, state.targets);
+  if ((!membersChanged)) { setStartRefusedReason(startSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, false, false, undefined, group.suggested ? undefined : group.groupId)?.refusedReason ?? null); }
+}
 } : undefined}
         onRetryAfterEvict={(failedId, evictId, joinGroupId) => {
-return (state.phase !== 'targetLocked' || state.streamStatus !== 'error' || state.streamId !== failedId) ? (() => { return; })() : (() => {
-const result = startSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, false, false, evictId || undefined, joinGroupId);
-setStartRefusedReason(result?.refusedReason ?? null);
-})();
+if ((state.phase !== 'targetLocked' || state.streamStatus !== 'error' || state.streamId !== failedId)) return;
+{
+  const result = startSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, false, false, evictId || undefined, joinGroupId);
+  setStartRefusedReason(result?.refusedReason ?? null);
+}
 }}
       />
       <style>{`[data-testid="remote-window-control-strip"]::-webkit-scrollbar{display:none}@keyframes zterm-remote-window-shot-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}@keyframes zterm-remote-window-shot-pop{from{transform:translate(-50%,-6px) scale(.96);opacity:0}to{transform:translate(-50%,0) scale(1);opacity:1}}@keyframes zterm-remote-window-shot-pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--zterm-panel-accent) 28%,transparent)}70%{box-shadow:0 0 0 10px transparent}100%{box-shadow:0 0 0 0 transparent}}`}</style>

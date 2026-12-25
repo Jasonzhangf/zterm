@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useSyncExternalStore } from 'react';
 import { DEFAULT_TERMINAL_CACHE_LINES } from './mobile-config';
 import type { SessionBufferState } from './types';
@@ -130,16 +130,13 @@ export function createSessionBufferStore(): SessionBufferStore {
 
   const commitBuffer = (sessionId: string, buffer: SessionBufferState, options?: SessionBufferStoreCommitOptions) => {
     const previous = snapshots.get(sessionId);
-    return !options?.skipEqualCheck && previous && sessionBuffersEqual(previous.buffer, buffer)
-      ? false
-      : (() => {
-        snapshots.set(sessionId, {
-          revision: (previous?.revision || 0) + 1,
-          buffer: cloneSessionBuffer(buffer, previous),
-        });
-        notify(sessionId);
-        return true;
-      })();
+        if (!options?.skipEqualCheck && previous && sessionBuffersEqual(previous.buffer, buffer)) return false;
+    snapshots.set(sessionId, {
+      revision: (previous?.revision || 0) + 1,
+      buffer: cloneSessionBuffer(buffer, previous),
+    });
+    notify(sessionId);
+    return true;
   };
   const setBuffer = commitBuffer;
 

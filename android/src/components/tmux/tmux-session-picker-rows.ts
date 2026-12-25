@@ -100,13 +100,9 @@ if ((!input.open)) {
 const bridgeHost = input.target.bridgeHost.trim();
 const authToken = input.target.authToken?.trim() || '';
 const relayHostId = input.target.relayHostId?.trim() || input.target.daemonHostId?.trim() || '';
-return (input.relayDirectoryTarget && !relayHostId) ? (() => {
-    return false;
-  })() : (input.relayDirectoryTarget && (input.target.relayTmuxSessions || []).length > 0) ? (() => {
-    return true;
-  })() : (() => {
+if ((input.relayDirectoryTarget && !relayHostId)) return false;
+if ((input.relayDirectoryTarget && (input.target.relayTmuxSessions || []).length > 0)) return true;
 return Boolean((bridgeHost && authToken) || input.relayDirectoryTarget);
-})();
 }
 }
 

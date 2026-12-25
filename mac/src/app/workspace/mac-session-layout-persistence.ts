@@ -90,68 +90,72 @@ export interface MacLegacyAppTabsPayloadV1 {
 }
 
 function resolveGroupHostKey(tab: Pick<MacWorkbenchTab, 'persistedHostId' | 'runtimeKey' | 'draftTarget'>): string {
-return (tab.persistedHostId?.trim()) ? (() => { return tab.persistedHostId.trim(); })() : (tab.runtimeKey?.trim()) ? (() => { return tab.runtimeKey.trim(); })() : (tab.draftTarget?.bridgeHost?.trim()) ? (() => {
-    return `${tab.draftTarget.bridgeHost.trim().toLowerCase()}:${tab.draftTarget.bridgePort || 0}`;
-  })() : (() => {
+if ((tab.persistedHostId?.trim())) return tab.persistedHostId.trim();
+if ((tab.runtimeKey?.trim())) return tab.runtimeKey.trim();
+if ((tab.draftTarget?.bridgeHost?.trim())) return `${tab.draftTarget.bridgeHost.trim().toLowerCase()}:${tab.draftTarget.bridgePort || 0}`;
 return 'unknown';
-})();
 }
 
 function stripTreeToLayoutOnly(node?: SplitTreeNode<MacWorkbenchTab>): MacPersistedLayoutTreeNode | undefined {
-return (!node) ? (() => { return undefined; })() : (node.type === 'leaf') ? (() => {
-    return {
-      id: node.id,
-      type: 'leaf',
-      paneId: node.pane.id,
-    };
-  })() : (() => {
-const first = stripTreeToLayoutOnly(node.first);
-const second = stripTreeToLayoutOnly(node.second);
-if ((!first || !second)) { return first ?? second; } else {
-return {
+if ((!node)) return undefined;
+if ((node.type === 'leaf')) {
+  return {
     id: node.id,
-    type: 'split',
-    direction: node.direction,
-    ratio: node.ratio,
-    first,
-    second,
+    type: 'leaf',
+    paneId: node.pane.id,
   };
 }
-})();
+{
+  const first = stripTreeToLayoutOnly(node.first);
+  const second = stripTreeToLayoutOnly(node.second);
+  if ((!first || !second)) { return first ?? second; } else {
+  return {
+      id: node.id,
+      type: 'split',
+      direction: node.direction,
+      ratio: node.ratio,
+      first,
+      second,
+    };
+  }
+}
 }
 
 function materializeTreeWithContent(
   node: MacPersistedLayoutTreeNode | undefined,
   panesById: ReadonlyMap<string, { id: string; size?: number; tabs: MacWorkbenchTab[]; activeTabId: string }>,
 ): SplitTreeNode<MacWorkbenchTab> | undefined {
-return (!node) ? (() => { return undefined; })() : (node.type === 'leaf') ? (() => {
-const pane = panesById.get(node.paneId);
-if ((!pane)) { return undefined; } else {
-return {
+if ((!node)) return undefined;
+if ((node.type === 'leaf')) {
+  const pane = panesById.get(node.paneId);
+  if ((!pane)) { return undefined; } else {
+  return {
+        id: node.id,
+        type: 'leaf',
+        pane: {
+          id: pane.id,
+          ...(typeof pane.size === 'number' ? { size: pane.size } : {}),
+          tabs: pane.tabs,
+          activeTabId: pane.activeTabId,
+        },
+      };
+  }
+}
+{
+  const first = materializeTreeWithContent(node.first, panesById);
+  const second = materializeTreeWithContent(node.second, panesById);
+    if ((!first && !second)) return undefined;
+  if ((!first)) return second;
+  if ((!second)) return first;
+  return {
       id: node.id,
-      type: 'leaf',
-      pane: {
-        id: pane.id,
-        ...(typeof pane.size === 'number' ? { size: pane.size } : {}),
-        tabs: pane.tabs,
-        activeTabId: pane.activeTabId,
-      },
+      type: 'split',
+      direction: node.direction,
+      ratio: node.ratio,
+      first,
+      second,
     };
 }
-})() : (() => {
-const first = materializeTreeWithContent(node.first, panesById);
-const second = materializeTreeWithContent(node.second, panesById);
-return (!first && !second) ? (() => { return undefined; })() : (!first) ? (() => { return second; })() : (!second) ? (() => { return first; })() : (() => {
-return {
-    id: node.id,
-    type: 'split',
-    direction: node.direction,
-    ratio: node.ratio,
-    first,
-    second,
-  };
-})();
-})();
 }
 
 function serializeTabToBinding(
@@ -223,12 +227,16 @@ export function serializeMacSessionTwoLayer(payload: {
       }
     }
     for (const pane of appTab.workspace.panes) {
-      __policyT1: for (const tab of pane.tabs) {
-        for (let __policyOnce1 = (tab.kind !== 'remote-stream') ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
-        for (let __policyOnce2 = (resolveMacRemoteStreamSourceKind(tab) !== 'group') ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
-        for (let __policyOnce3 = (tab.remoteStreamGroupId?.trim()) ? 1 : 0; __policyOnce3-- > 0;) {
+      flowLabel1: for (const tab of pane.tabs) {
+                if ((tab.kind !== 'remote-stream')) {
+          continue flowLabel1; 
+        }
+                if ((resolveMacRemoteStreamSourceKind(tab) !== 'group')) {
+          continue flowLabel1; 
+        }
+                if ((tab.remoteStreamGroupId?.trim())) {
           resolvedGroupIdByTabId.set(tab.id, tab.remoteStreamGroupId!.trim());
-          continue __policyT1;
+          continue flowLabel1;
         }
         const primaryTab = tab.remoteStreamSourceKey ? tabsById.get(tab.remoteStreamSourceKey) : undefined;
         if ((primaryTab && resolveMacRemoteStreamSourceKind(primaryTab) === 'group')) {
@@ -319,10 +327,12 @@ return {
 
 function relinkGroupedStreamTabs(tabs: MacWorkbenchTab[]): void {
   const groupBuckets = new Map<string, MacWorkbenchTab[]>();
-  __policyT2: for (const tab of tabs) {
-    for (let __policyOnce5 = (tab.kind !== 'remote-stream') ? 1 : 0; __policyOnce5-- > 0;) { continue __policyT2; }
+  flowLabel2: for (const tab of tabs) {
+        if ((tab.kind !== 'remote-stream')) {
+      continue flowLabel2; 
+    }
     const sourceKind = resolveMacRemoteStreamSourceKind(tab);
-    for (let __policyOnce1 = (sourceKind !== 'group') ? 1 : 0; __policyOnce1-- > 0;) {
+        if ((sourceKind !== 'group')) {
       tab.remoteStreamSourceKey = undefined;
       tab.remoteStreamGroupId = undefined;
       tab.remoteStreamIsolation = 'standalone';
@@ -341,7 +351,7 @@ function relinkGroupedStreamTabs(tabs: MacWorkbenchTab[]): void {
           tab.remoteStreamSelectedApps = undefined;
         }
       } }
-      continue __policyT2;
+      continue flowLabel2;
     }
     const groupId = tab.remoteStreamGroupId?.trim() || `group:${tab.id}`;
     const bucketKey = `${resolveGroupHostKey(tab)}::${groupId}`;
@@ -422,19 +432,19 @@ export function restoreMacSessionTwoLayer(
 ): { appTabs: MacAppTabContainer[]; activeAppTabId?: string } | null {
 if ((!raw || typeof raw !== 'object')) { return null; } else {
 let normalized!: MacPersistedSessionTwoLayerV2;
-for (const __policyCond3 of [(isMacSessionTwoLayerV2(raw))]) { if (__policyCond3) {
-    normalized = raw as MacPersistedSessionTwoLayerV2;
-  } for (let __policyElse3 = __policyCond3 ? 0 : 1; __policyElse3-- > 0;) {
-    const legacy = raw as Partial<MacLegacyAppTabsPayloadV1>;
-    if ((!Array.isArray(legacy.appTabs) || legacy.appTabs.length === 0)) { return null; }
-    normalized = serializeMacSessionTwoLayer({
-      appTabs: legacy.appTabs!,
-      activeAppTabId: legacy.activeAppTabId,
-    });
-  } }
+if ((isMacSessionTwoLayerV2(raw))) {
+  normalized = raw as MacPersistedSessionTwoLayerV2;
+} else {
+  const legacy = raw as Partial<MacLegacyAppTabsPayloadV1>;
+  if ((!Array.isArray(legacy.appTabs) || legacy.appTabs.length === 0)) { return null; }
+  normalized = serializeMacSessionTwoLayer({
+    appTabs: legacy.appTabs!,
+    activeAppTabId: legacy.activeAppTabId,
+  });
+}
 if ((normalized.layout.appTabs.length === 0)) { return null; } else {
 const restoredAppTabs: MacAppTabContainer[] = [];
-__policyT3: for (const layoutTab of normalized.layout.appTabs) {
+flowLabel3: for (const layoutTab of normalized.layout.appTabs) {
     // Phase A: build pane containers from pure layout metadata.
     const tabContentMap = normalized.content[layoutTab.id] ?? {};
     const panesById = new Map<string, { id: string; size?: number; tabs: MacWorkbenchTab[]; activeTabId: string }>();
@@ -460,7 +470,9 @@ __policyT3: for (const layoutTab of normalized.layout.appTabs) {
       return paneObj;
     });
 
-    for (let __policyOnce14 = (restoredPanes.length === 0) ? 1 : 0; __policyOnce14-- > 0;) { continue __policyT3; }
+        if ((restoredPanes.length === 0)) {
+      continue flowLabel3; 
+    }
     relinkGroupedStreamTabs(allTabsInAppTab);
 
     const activePaneId = restoredPanes.some((p) => p.id === layoutTab.activePaneId)

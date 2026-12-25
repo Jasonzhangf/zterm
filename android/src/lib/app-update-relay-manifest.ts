@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { isTailscaleEndpointHost } from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import {
@@ -19,29 +19,28 @@ function replaceRelayWsPathWithUpdatesPath(pathname: string) {
 
 export function deriveRelayUpdateManifestUrl(wsHostUrl: string): string {
 const raw = wsHostUrl.trim();
-return (!raw) ? (() => {
-    return '';
-  })() : (() => {
-const url = new URL(raw);
-((url.protocol === 'wss:') ? (() => {
-    url.protocol = 'https:';
-  })() : (() => { ((url.protocol === 'ws:') ? (() => {
-    url.protocol = 'http:';
-  })() : (() => {
-    throw new Error(`Relay wsHostUrl protocol must be ws: or wss:, got ${url.protocol}`);
-  })()); })());
-url.pathname = replaceRelayWsPathWithUpdatesPath(url.pathname);
-url.search = '';
-url.hash = '';
-return url.toString();
-})();
+if ((!raw)) return '';
+{
+  const url = new URL(raw);
+    if ((url.protocol === 'wss:')) {
+  url.protocol = 'https:';
+  } else {
+    if ((url.protocol === 'ws:')) {
+  url.protocol = 'http:';
+  } else {
+  throw new Error(`Relay wsHostUrl protocol must be ws: or wss:, got ${url.protocol}`);
+  }
+  }
+  url.pathname = replaceRelayWsPathWithUpdatesPath(url.pathname);
+  url.search = '';
+  url.hash = '';
+  return url.toString();
+}
 }
 
 function deriveDaemonUpdateManifestUrl(targetHost: string, targetPort: number) {
 const rawHost = targetHost.trim();
-return (!rawHost) ? (() => {
-    return '';
-  })() : (() => {
+if ((!rawHost)) return '';
 try {
     const parsed = rawHost.includes('://') ? new URL(rawHost) : new URL(`ws://${rawHost}`);
     const protocol = parsed.protocol === 'wss:' ? 'https:' : 'http:';
@@ -50,7 +49,6 @@ try {
   } catch {
     return '';
   }
-})();
 }
 
 export function isTailscaleManifestCandidate(candidate: AppUpdateManifestCandidate) {
@@ -77,12 +75,9 @@ function addManifestCandidate(
   candidate: AppUpdateManifestCandidate,
 ) {
 const manifestUrl = candidate.manifestUrl.trim();
-return (!manifestUrl || seenUrls.has(manifestUrl)) ? (() => {
-    return;
-  })() : (() => {
+if ((!manifestUrl || seenUrls.has(manifestUrl))) return;
 seenUrls.add(manifestUrl);
 candidates.push({ ...candidate, manifestUrl });
-})();
 }
 
 export function buildAppUpdateManifestCandidates(
@@ -93,18 +88,18 @@ export function buildAppUpdateManifestCandidates(
   const seenUrls = new Set<string>();
   const relayWsHostUrl = settings.traversalRelay?.wsHostUrl?.trim() || '';
 
-  ((relayWsHostUrl) ? (() => {
-    try {
-      addManifestCandidate(candidates, seenUrls, {
-        id: 'relay-public',
-        label: 'Relay 公网',
-        manifestUrl: deriveRelayUpdateManifestUrl(relayWsHostUrl),
-        manifestSource: 'relay-injected',
-      });
-    } catch {
-      // Invalid relay input produces no candidate; direct endpoint truth remains visible.
-    }
-  })() : undefined);
+    if ((relayWsHostUrl)) {
+  try {
+    addManifestCandidate(candidates, seenUrls, {
+      id: 'relay-public',
+      label: 'Relay 公网',
+      manifestUrl: deriveRelayUpdateManifestUrl(relayWsHostUrl),
+      manifestSource: 'relay-injected',
+    });
+  } catch {
+    // Invalid relay input produces no candidate; direct endpoint truth remains visible.
+  }
+  }
 
   const defaultServer = getDefaultBridgeServer(settings);
   const targetHost = settings.targetHost?.trim() || '';
@@ -121,9 +116,9 @@ export function buildAppUpdateManifestCandidates(
       : null,
   ];
 
-  __policyT1: for (const server of directInputs) {
-    for (let __policyOnce3 = (!server) ? 1 : 0; __policyOnce3-- > 0;) {
-      continue __policyT1;
+  flowLabel1: for (const server of directInputs) {
+        if ((!server)) {
+      continue flowLabel1;
     }
     const liveServer = server!;
     addManifestCandidate(candidates, seenUrls, {
@@ -134,18 +129,18 @@ export function buildAppUpdateManifestCandidates(
     });
   }
 
-  __policyT2: for (const device of relayDevices || []) {
-    for (let __policyOnce4 = (!device?.daemon?.connected) ? 1 : 0; __policyOnce4-- > 0;) {
-      continue __policyT2;
+  flowLabel2: for (const device of relayDevices || []) {
+        if ((!device?.daemon?.connected)) {
+      continue flowLabel2;
     }
     const deviceLabel = device.deviceName?.trim() || device.daemon.hostId?.trim() || device.deviceId;
-    __policyT3: for (const endpoint of device.daemon.endpoints || []) {
-      for (let __policyOnce5 = (!endpoint?.host) ? 1 : 0; __policyOnce5-- > 0;) {
-        continue __policyT3;
+    flowLabel3: for (const endpoint of device.daemon.endpoints || []) {
+            if ((!endpoint?.host)) {
+        continue flowLabel3;
       }
       const liveEndpoint = endpoint!;
-      for (let __policyOnce6 = (liveEndpoint.kind !== 'tailscale' && !isTailscaleEndpointHost(liveEndpoint.host!)) ? 1 : 0; __policyOnce6-- > 0;) {
-        continue __policyT3;
+            if ((liveEndpoint.kind !== 'tailscale' && !isTailscaleEndpointHost(liveEndpoint.host!))) {
+        continue flowLabel3;
       }
       addManifestCandidate(candidates, seenUrls, {
         id: `relay-tailscale-${device.daemon.hostId || device.deviceId}`,
@@ -170,24 +165,19 @@ export function buildRelayInjectedAppUpdatePreferences(
   current: AppUpdatePreferences,
   wsHostUrl: string,
 ): AppUpdatePreferences {
-return (isUserSavedManifest(current)) ? (() => {
-    return current;
-  })() : (() => {
-const manifestUrl = deriveRelayUpdateManifestUrl(wsHostUrl);
-return (!manifestUrl) ? (() => {
-    return current;
-  })() : (() => {
-const manifestSource: AppUpdateManifestSource = 'relay-injected';
-return (current.manifestUrl.trim() === manifestUrl && current.manifestSource === manifestSource) ? (() => {
-    return current;
-  })() : (() => {
-return normalizeAppUpdatePreferences({
-    ...current,
-    manifestUrl,
-    manifestSource,
-    autoCheckOnLaunch: current.autoCheckOnLaunch,
-  });
-})();
-})();
-})();
+if ((isUserSavedManifest(current))) return current;
+{
+  const manifestUrl = deriveRelayUpdateManifestUrl(wsHostUrl);
+    if ((!manifestUrl)) return current;
+  {
+    const manifestSource: AppUpdateManifestSource = 'relay-injected';
+        if ((current.manifestUrl.trim() === manifestUrl && current.manifestSource === manifestSource)) return current;
+    return normalizeAppUpdatePreferences({
+        ...current,
+        manifestUrl,
+        manifestSource,
+        autoCheckOnLaunch: current.autoCheckOnLaunch,
+      });
+  }
+}
 }

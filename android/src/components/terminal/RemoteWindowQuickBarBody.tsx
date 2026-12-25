@@ -147,7 +147,8 @@ return () => window.clearTimeout(timer);
 }
 }, [clipboardNotice]);
 const transferClipboard = async (direction: 'pull' | 'paste') => {
-return (!onRemoteClipboard || clipboardBusy) ? (() => { return; })() : (async () => {
+if ((!onRemoteClipboard || clipboardBusy)) return;
+return (async () => {
 setClipboardBusy(true);
 setClipboardNotice('');
 try {
@@ -249,7 +250,7 @@ const renderShortcutBtn = (action: RemoteWindowShortcutAction, extraStyle?: Reco
         aria-label={ariaLabel}
         title={symbolSpec?.title}
         onPointerDown={(event) => {
-return (event.button !== 0) ? (() => { return; })() : (() => {
+if ((event.button !== 0)) return;
 longPressTriggeredRef.current = false;
 clearLongPressTimer();
 longPressTimerRef.current = window.setTimeout(() => {
@@ -265,21 +266,20 @@ longPressTimerRef.current = window.setTimeout(() => {
               fireShortcutAction(action);
             }, intervalMs);
           }, REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS);
-})();
 }}
         onPointerUp={clearLongPressTimer}
         onPointerCancel={clearLongPressTimer}
         onPointerLeave={clearLongPressTimer}
         onClick={() => {
-return (longPressTriggeredRef.current) ? (() => {
-            longPressTriggeredRef.current = false;
-            return;
-          })() : (repeatingId === action.id) ? (() => {
-            stopRepeating();
-            return;
-          })() : (() => {
+if ((longPressTriggeredRef.current)) {
+  longPressTriggeredRef.current = false;
+  return;
+}
+if ((repeatingId === action.id)) {
+  stopRepeating();
+  return;
+}
 fireShortcutAction(action);
-})();
 }}
         style={{
           ...REMOTE_WINDOW_BUTTON_STYLE,
@@ -381,7 +381,7 @@ useEffect(() => () => {
   }, []);
 const submitDraft = useCallback(() => {
 const text = draftInputRef.current?.value ?? draft;
-return (!text) ? (() => { return; })() : (() => {
+if ((!text)) return;
 onSessionDraftSend?.(text);
 setDraft('');
 if ((draftInputRef.current)) {
@@ -396,7 +396,6 @@ if ((!text.endsWith('\r') && !text.endsWith('\n'))) {
         onSessionDraftSend?.('\r');
       }, 2000);
     }
-})();
 }, [draft, onSessionDraftSend]);
 const [uploadPreviews, setUploadPreviews] = useState<Array<{
     id: string;
@@ -412,7 +411,8 @@ useEffect(() => () => {
   }, []);
 const handlePickedImages = useCallback(async (files: File[], clipboardOnly: boolean) => {
 const targetSessionId = activeSessionId?.trim();
-return (files.length === 0 || !targetSessionId) ? (() => { return; })() : (async () => {
+if ((files.length === 0 || !targetSessionId)) return;
+return (async () => {
 const entries = files.map((file, idx) => ({
       id: `img-${Date.now()}-${idx}`,
       url: typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : '',
@@ -459,7 +459,8 @@ if ((okCount === files.length)) {
 }, [activeSessionId, onImagePaste]);
 const handlePickedFile = useCallback(async (file: File | undefined) => {
 const targetSessionId = activeSessionId?.trim();
-return (!file || !targetSessionId) ? (() => { return; })() : (async () => {
+if ((!file || !targetSessionId)) return;
+return (async () => {
 setTransferStatus('正在传文件并粘贴路径…');
 try {
       await onFileAttach?.(targetSessionId, file);
@@ -471,7 +472,8 @@ try {
 }, [activeSessionId, onFileAttach]);
 const handlePickedSendFileReveal = useCallback(async (file: File | undefined) => {
 const targetSessionId = activeSessionId?.trim();
-return (!file || !targetSessionId) ? (() => { return; })() : (async () => {
+if ((!file || !targetSessionId)) return;
+return (async () => {
 setTransferStatus('正在发文件到远端下载目录…');
 try {
       await onFileAttach?.(targetSessionId, file, { pasteTarget: { kind: 'downloads-reveal' } });

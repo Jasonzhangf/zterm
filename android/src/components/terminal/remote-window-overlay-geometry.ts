@@ -37,12 +37,13 @@ export function resolveSplitProjectionSurface(surface: SurfaceSize | null, sourc
   const valid = surface && source && source.width > 0 && source.height > 0
     ? { surface, source }
     : null;
-  return !valid ? surface : (() => {
+    if (!valid) return surface;
+  {
     const height = valid.surface.width * valid.source.height / valid.source.width;
     return height > valid.surface.height
       ? { width: valid.surface.width, height, clipHeight: valid.surface.height }
       : valid.surface;
-  })();
+  }
 }
 
 export interface SurfaceRect {
@@ -268,7 +269,8 @@ export function clampFullscreenViewport(
     REMOTE_WINDOW_FULLSCREEN_MAX_SCALE,
   );
   const input = surface && source ? { surface, source } : null;
-  return !input ? { scale, panX: 0, panY: 0 } : (() => {
+    if (!input) return { scale, panX: 0, panY: 0 };
+  {
     const surface = input.surface;
     const source = input.source;
     const base = resolveAspectRect(surface, source, displayMode, verticalAlign);
@@ -285,7 +287,7 @@ export function clampFullscreenViewport(
       panX: clampNumber(viewport.panX, -maxPanX, maxPanX),
       panY: clampNumber(viewport.panY, 0 - maxPanY - overflow - upwardLift, maxPanY),
     };
-  })();
+  }
 }
 
 export function findCandidateWindowAtPoint(
@@ -520,17 +522,16 @@ export function resolveRemoteWindowTargetResizeSize(options: {
       };
     })()
     : null;
-  return limit && (limit.maxWidth < 120 || limit.maxHeight < 120)
-    ? null
-    : (() => {
-      const scale = limit
-        ? Math.min(1, limit.maxWidth / Math.max(1, width), limit.maxHeight / Math.max(1, height))
-        : 1;
-      return {
-        width: Math.round(width * scale),
-        height: Math.round(height * scale),
-      };
-    })();
+    if (limit && (limit.maxWidth < 120 || limit.maxHeight < 120)) return null;
+  {
+    const scale = limit
+      ? Math.min(1, limit.maxWidth / Math.max(1, width), limit.maxHeight / Math.max(1, height))
+      : 1;
+    return {
+      width: Math.round(width * scale),
+      height: Math.round(height * scale),
+    };
+  }
 }
 
 export interface RemoteWindowGeometryLatchRow {
@@ -603,21 +604,20 @@ export function resolveRemoteWindowFocusedVideoStyle(params: {
   hasOverviewMediaStream: boolean;
 }) {
   const { compositeLayout, focusedWindowSlot, lockedSurfaceLayout, hasOverviewMediaStream } = params;
-  return !compositeLayout || !focusedWindowSlot || !lockedSurfaceLayout || hasOverviewMediaStream
-    ? null
-    : (() => {
-      const scale = Math.min(
-        Math.max(1, lockedSurfaceLayout.content.width) / Math.max(1, focusedWindowSlot.width),
-        Math.max(1, lockedSurfaceLayout.content.height) / Math.max(1, focusedWindowSlot.height),
-      );
-      return {
-        position: 'absolute' as const,
-        left: -focusedWindowSlot.offsetX * scale,
-        top: -focusedWindowSlot.offsetY * scale,
-        width: compositeLayout.canvasWidth * scale,
-        height: compositeLayout.canvasHeight * scale,
-        maxWidth: 'none',
-        maxHeight: 'none',
-      };
-    })();
+    if (!compositeLayout || !focusedWindowSlot || !lockedSurfaceLayout || hasOverviewMediaStream) return null;
+  {
+    const scale = Math.min(
+      Math.max(1, lockedSurfaceLayout.content.width) / Math.max(1, focusedWindowSlot.width),
+      Math.max(1, lockedSurfaceLayout.content.height) / Math.max(1, focusedWindowSlot.height),
+    );
+    return {
+      position: 'absolute' as const,
+      left: -focusedWindowSlot.offsetX * scale,
+      top: -focusedWindowSlot.offsetY * scale,
+      width: compositeLayout.canvasWidth * scale,
+      height: compositeLayout.canvasHeight * scale,
+      maxWidth: 'none',
+      maxHeight: 'none',
+    };
+  }
 }

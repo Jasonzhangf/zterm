@@ -199,11 +199,11 @@ export function summarizeMacLayoutProfile(
   for (const appTab of profile.appTabs) {
     for (const pane of appTab.workspace.panes) {
       paneCount += 1;
-      __policyT1: for (const tab of pane.tabs) {
+      flowLabel1: for (const tab of pane.tabs) {
         if ((tab.kind === 'remote-stream')) { streamCount += 1; } else { if ((tab.kind === 'connection' || tab.kind === 'local-tmux')) { tuiCount += 1; } }
-        for (let __policyOnce2 = (tab.kind === 'local-tmux') ? 1 : 0; __policyOnce2-- > 0;) {
+                if ((tab.kind === 'local-tmux')) {
           hostSet.add('本机');
-          continue __policyT1;
+          continue flowLabel1;
         }
         const resolved = resolveTabTarget(tab, [...hosts]);
         const matchedHost = tab.persistedHostId
@@ -504,8 +504,10 @@ export function extractRestorableItems(
   const items: MacRestorableItem[] = [];
   for (const appTab of appTabs) {
     for (const pane of appTab.workspace.panes) {
-      __policyT2: for (const tab of pane.tabs) {
-        for (let __policyOnce10 = (tab.kind !== 'connection' && tab.kind !== 'remote-stream') ? 1 : 0; __policyOnce10-- > 0;) { continue __policyT2; }
+      flowLabel2: for (const tab of pane.tabs) {
+                if ((tab.kind !== 'connection' && tab.kind !== 'remote-stream')) {
+          continue flowLabel2; 
+        }
         const target = resolveTabTarget(tab, hosts);
         const hostLabel = target
           ? `${target.name || target.bridgeHost} (${target.bridgeHost}:${target.bridgePort})`
@@ -542,14 +544,16 @@ export function shouldPromptStartupRestore(
   items: MacRestorableItem[],
   prefs: MacAppPreferences,
 ): boolean {
-return (items.length === 0) ? (() => { return false; })() : (prefs.startupRestoreMode !== 'prompt') ? (() => { return false; })() : (() => {
-const sig = computeRestorableLayoutSignature(items);
-if ((prefs.lastConfirmedLayoutSignature && prefs.lastConfirmedLayoutSignature === sig)) {
-    return false;
-  } else {
-return true;
+if ((items.length === 0)) return false;
+if ((prefs.startupRestoreMode !== 'prompt')) return false;
+{
+  const sig = computeRestorableLayoutSignature(items);
+  if ((prefs.lastConfirmedLayoutSignature && prefs.lastConfirmedLayoutSignature === sig)) {
+      return false;
+    } else {
+  return true;
+  }
 }
-})();
 }
 
 export function resolvePausedTabIds(

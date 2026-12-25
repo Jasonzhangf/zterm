@@ -87,13 +87,11 @@ return [
   }, []);
 
   const syncLocalClipboardOnce = useCallback(async (force = false) => {
-return (!hasClientRef.current() || !transport || !streaming || syncInFlightRef.current) ? (() => {
-      return;
-    })() : (async () => {
+if ((!hasClientRef.current() || !transport || !streaming || syncInFlightRef.current)) return;
+return (async () => {
 const now = Date.now();
-return (!force && now - lastSyncAttemptAtRef.current < 1200) ? (() => {
-      return;
-    })() : (async () => {
+if ((!force && now - lastSyncAttemptAtRef.current < 1200)) return;
+return (async () => {
 lastSyncAttemptAtRef.current = now;
 syncInFlightRef.current = true;
 try {
@@ -142,13 +140,13 @@ try {
 }, [recordClipboardHistory, showFeedback, streaming, transport]);
 
   const pullRemoteClipboardOnce = useCallback(() => {
-return (!transport || !streaming) ? (() => { return; })() : (Date.now() < suppressRemotePullUntilRef.current) ? (() => { return; })() : (() => {
+if ((!transport || !streaming)) return;
+if ((Date.now() < suppressRemotePullUntilRef.current)) return;
 dispatchClipboardGetOp(
       transport,
       `mac-clip-get-${Date.now()}`,
       lastSyncedClipboardSigRef.current || undefined,
     );
-})();
 }, [streaming, transport]);
 
   useEffect(() => {
@@ -158,43 +156,41 @@ const typed = msg as {
         type: string;
         payload?: { signature?: string; text?: string; imagePngBase64?: string; unchanged?: boolean };
       };
-return (typed.type !== 'remote-clipboard-data' || !typed.payload || typed.payload.unchanged) ? (() => {
-        return;
-      })() : (Date.now() < suppressRemotePullUntilRef.current) ? (() => {
-        return;
-      })() : (() => {
-const { signature, text, imagePngBase64 } = typed.payload;
-if ((!signature || signature === lastSyncedClipboardSigRef.current)) {
-        return;
-      } else {
-const macClip = getMacNativeClipboard();
-return (imagePngBase64) ? (() => {
-        lastSyncedClipboardSigRef.current = signature;
-        onClipboardSignatureUpdatedRef.current?.(signature, 'remote');
-        if ((macClip?.writeImagePngBase64)) {
-          void macClip.writeImagePngBase64(imagePngBase64);
+if ((typed.type !== 'remote-clipboard-data' || !typed.payload || typed.payload.unchanged)) return;
+if ((Date.now() < suppressRemotePullUntilRef.current)) return;
+{
+  const { signature, text, imagePngBase64 } = typed.payload;
+  if ((!signature || signature === lastSyncedClipboardSigRef.current)) {
+          return;
+        } else {
+  const macClip = getMacNativeClipboard();
+    if ((imagePngBase64)) {
+    lastSyncedClipboardSigRef.current = signature;
+    onClipboardSignatureUpdatedRef.current?.(signature, 'remote');
+    if ((macClip?.writeImagePngBase64)) {
+      void macClip.writeImagePngBase64(imagePngBase64);
+    }
+    recordClipboardHistory({ signature, kind: 'image', source: 'remote', imagePngBase64 });
+    showFeedback('已从远端同步图片剪贴板');
+    return;
+  }
+  if ((!text)) return;
+  lastSyncedClipboardSigRef.current = signature;
+  onClipboardSignatureUpdatedRef.current?.(signature, 'remote');
+  if ((macClip?.writeText)) {
+          void macClip.writeText(text);
+        } else {
+          void navigator.clipboard?.writeText?.(text).catch(() => {});
         }
-        recordClipboardHistory({ signature, kind: 'image', source: 'remote', imagePngBase64 });
-        showFeedback('已从远端同步图片剪贴板');
-        return;
-      })() : (!text) ? (() => { return; })() : (() => {
-lastSyncedClipboardSigRef.current = signature;
-onClipboardSignatureUpdatedRef.current?.(signature, 'remote');
-if ((macClip?.writeText)) {
-        void macClip.writeText(text);
-      } else {
-        void navigator.clipboard?.writeText?.(text).catch(() => {});
-      }
-recordClipboardHistory({
-        signature,
-        kind: isUrlLikeText(text) ? 'link' : 'text',
-        source: 'remote',
-        text,
-      });
-showFeedback(`已从远端同步剪贴板 (${text.length} 字)`);
-})();
+  recordClipboardHistory({
+          signature,
+          kind: isUrlLikeText(text) ? 'link' : 'text',
+          source: 'remote',
+          text,
+        });
+  showFeedback(`已从远端同步剪贴板 (${text.length} 字)`);
+  }
 }
-})();
 });
 return () => { unsub?.(); };
 }

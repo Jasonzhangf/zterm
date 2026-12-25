@@ -161,33 +161,37 @@ export function applyPaneDockDrop(
 ): MacWorkbenchState {
 const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
 const tab = sourcePane?.tabs.find((t) => t.id === sourceTabId);
-return (!sourcePane || !tab) ? (() => { return state; })() : (sourcePaneId === targetPaneId && zone === 'center') ? (() => { return state; })() : (sourcePaneId === targetPaneId && sourcePane.tabs.length <= 1) ? (() => { return state; })() : (zone === 'center') ? (() => {
-if ((tab.kind === 'empty')) {
-if ((state.workspace.panes.length > 1 && sourcePane.tabs.length === 1)) {
-        const closed = closeWorkspacePane(state, sourcePaneId);
-        return {
-          ...closed,
-          workspace: { ...closed.workspace, activePaneId: targetPaneId },
-        };
+if ((!sourcePane || !tab)) return state;
+if ((sourcePaneId === targetPaneId && zone === 'center')) return state;
+if ((sourcePaneId === targetPaneId && sourcePane.tabs.length <= 1)) return state;
+if ((zone === 'center')) {
+  if ((tab.kind === 'empty')) {
+  if ((state.workspace.panes.length > 1 && sourcePane.tabs.length === 1)) {
+          const closed = closeWorkspacePane(state, sourcePaneId);
+          return {
+            ...closed,
+            workspace: { ...closed.workspace, activePaneId: targetPaneId },
+          };
+        } else {
+  return state;
+  }
+  } else {
+  const moved = moveTabToPane(state, sourcePaneId, sourceTabId, targetPaneId);
+  const updatedSource = moved.workspace.panes.find((p) => p.id === sourcePaneId);
+  if ((updatedSource
+        && updatedSource.tabs.length === 1
+        && updatedSource.tabs[0]?.kind === 'empty'
+        && moved.workspace.panes.length > 1)) {
+        return closeWorkspacePane(moved, sourcePaneId);
       } else {
-return state;
+  return moved;
+  }
+  }
 }
-} else {
-const moved = moveTabToPane(state, sourcePaneId, sourceTabId, targetPaneId);
-const updatedSource = moved.workspace.panes.find((p) => p.id === sourcePaneId);
-if ((updatedSource
-      && updatedSource.tabs.length === 1
-      && updatedSource.tabs[0]?.kind === 'empty'
-      && moved.workspace.panes.length > 1)) {
-      return closeWorkspacePane(moved, sourcePaneId);
-    } else {
-return moved;
+{
+  const next = detachTabFromSourcePane(state, sourcePaneId, sourceTabId, sourcePaneId !== targetPaneId);
+  return splitPaneInDirection(next, targetPaneId, zone, tab, { allowExceedMaxPanes: true });
 }
-}
-})() : (() => {
-const next = detachTabFromSourcePane(state, sourcePaneId, sourceTabId, sourcePaneId !== targetPaneId);
-return splitPaneInDirection(next, targetPaneId, zone, tab, { allowExceedMaxPanes: true });
-})();
 }
 
 export function computePaneLayoutRects(
@@ -251,10 +255,13 @@ export function openRemoteStreamAsAppTab(
   persistedHostId?: string,
 ): MacWorkbenchState {
 const existingState = activateExistingMatchingAppTab(state, (t) => {
-return (t.kind !== 'remote-stream') ? (() => { return false; })() : (resolveMacRemoteStreamSourceKind(t) !== 'fullscreen') ? (() => { return false; })() : (persistedHostId && t.persistedHostId === persistedHostId) ? (() => { return true; })() : (() => {
-const tt = resolveTabTarget(t, hosts);
-return tt?.bridgeHost === target.bridgeHost && tt?.bridgePort === target.bridgePort;
-})();
+if ((t.kind !== 'remote-stream')) return false;
+if ((resolveMacRemoteStreamSourceKind(t) !== 'fullscreen')) return false;
+if ((persistedHostId && t.persistedHostId === persistedHostId)) return true;
+{
+  const tt = resolveTabTarget(t, hosts);
+  return tt?.bridgeHost === target.bridgeHost && tt?.bridgePort === target.bridgePort;
+}
 });
 if ((existingState)) { return existingState; } else {
 const streamTab = createRemoteStreamTab(target, persistedHostId, { sourceKind: 'fullscreen' });
@@ -286,10 +293,14 @@ export function openDedicatedRemoteStreamTab(
   },
 ): MacWorkbenchState {
 const existingState = activateExistingMatchingAppTab(state, (t) => {
-return (t.kind !== 'remote-stream') ? (() => { return false; })() : (t.remoteStreamMode !== options.mode) ? (() => { return false; })() : (options.mode === 'fullscreen-app' && t.remoteStreamTargetId !== options.targetId) ? (() => { return false; })() : (options.persistedHostId && t.persistedHostId === options.persistedHostId) ? (() => { return true; })() : (() => {
-const tt = resolveTabTarget(t, hosts);
-return tt?.bridgeHost === target.bridgeHost && tt?.bridgePort === target.bridgePort;
-})();
+if ((t.kind !== 'remote-stream')) return false;
+if ((t.remoteStreamMode !== options.mode)) return false;
+if ((options.mode === 'fullscreen-app' && t.remoteStreamTargetId !== options.targetId)) return false;
+if ((options.persistedHostId && t.persistedHostId === options.persistedHostId)) return true;
+{
+  const tt = resolveTabTarget(t, hosts);
+  return tt?.bridgeHost === target.bridgeHost && tt?.bridgePort === target.bridgePort;
+}
 });
 if ((existingState)) { return existingState; } else {
 const hostLabel = target.name || target.bridgeHost;

@@ -74,23 +74,22 @@ export class MacVirtualMicController {
 const typed = msg as { type: string; payload?: VirtualMicStatePayload };
 if ((typed.type !== 'virtual-mic-state' || !typed.payload)) { return; } else {
 const state = typed.payload;
-return (state.error) ? (() => {
-        this.teardownCaptureOnly();
-        this.setSnapshot({
-          active: false,
-          pending: false,
-          deviceName: state.deviceName || '',
-          error: state.error,
-        });
-        return;
-      })() : (() => {
+if ((state.error)) {
+  this.teardownCaptureOnly();
+  this.setSnapshot({
+    active: false,
+    pending: false,
+    deviceName: state.deviceName || '',
+    error: state.error,
+  });
+  return;
+}
 this.setSnapshot({
         active: Boolean(state.active && state.ownerSelf),
         pending: false,
         deviceName: state.deviceName || this.snapshot.deviceName,
         error: '',
       });
-})();
 }
 }) ?? null;
   }
@@ -111,16 +110,18 @@ this.setSnapshot({
   }
 
   async toggle(): Promise<void> {
-return (this.snapshot.active || this.snapshot.pending) ? (() => {
-      this.stop();
-      return;
-    })() : (async () => {
+if ((this.snapshot.active || this.snapshot.pending)) {
+  this.stop();
+  return;
+}
+return (async () => {
 await this.start();
 })();
 }
 
   async start(): Promise<void> {
-return (this.snapshot.active || this.snapshot.pending) ? (() => { return; })() : (async () => {
+if ((this.snapshot.active || this.snapshot.pending)) return;
+return (async () => {
 this.setSnapshot({ pending: true, error: '' });
 try {
       const askMic = (window as unknown as { ztermMac?: { media?: { askMicrophoneAccess?: () => Promise<boolean> } } })
@@ -176,10 +177,10 @@ const pcm = downsampleFloat32ToInt16(inputData, audioCtx.sampleRate, TARGET_SAMP
 const binarySent = this.sendVirtualMicPcm?.(pcm, TARGET_SAMPLE_RATE)
           ?? this.transport.sendVirtualMicPcm?.(pcm, TARGET_SAMPLE_RATE)
           ?? false;
-return (binarySent) ? (() => {
-          this.seq += 1;
-          return;
-        })() : (() => {
+if ((binarySent)) {
+  this.seq += 1;
+  return;
+}
 this.transport.sendRawJson({
           type: 'virtual-mic-audio',
           payload: {
@@ -187,7 +188,6 @@ this.transport.sendRawJson({
             dataBase64: int16ToBase64(pcm),
           },
         });
-})();
 }
 };
       sourceNode.connect(processor);

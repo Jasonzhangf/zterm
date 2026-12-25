@@ -68,15 +68,12 @@ export function useRemoteWindowCatalog({
   const [activeSnapshotRetryEpoch, setActiveSnapshotRetryEpoch] = useState(0);
 
   const clearWatchdog = useCallback((requestEpoch?: number) => {
-return (typeof requestEpoch === 'number' && watchdogEpochRef.current !== requestEpoch) ? (() => {
-      return;
-    })() : (() => {
+if ((typeof requestEpoch === 'number' && watchdogEpochRef.current !== requestEpoch)) return;
 if ((watchdogRef.current !== null)) {
       window.clearTimeout(watchdogRef.current);
       watchdogRef.current = null;
     }
 watchdogEpochRef.current = null;
-})();
 }, []);
 
   const rememberPayload = useCallback((sessionId: string, payload: RemoteWindowStreamTargetsResponsePayload) => {
@@ -99,9 +96,8 @@ watchdogEpochRef.current = null;
   // The daemon owns the catalog snapshot and refreshes it on its own cadence.
   // Clients only read that snapshot; they never drive a trusted enumeration.
   const requestFreshTargets = useCallback(async (sessionId: string) => {
-return (!requestTargets) ? (() => {
-      throw new Error('当前连接不支持远程窗口列表刷新');
-    })() : (async () => {
+if ((!requestTargets)) throw new Error('当前连接不支持远程窗口列表刷新');
+return (async () => {
 return rememberPayload(sessionId, await requestTargets(sessionId));
 })();
 }, [rememberPayload, requestTargets]);
@@ -136,75 +132,76 @@ if ((canProjectCachedCatalog && cachedSnapshot)) {
     } else {
       setState(started.state);
     }
-return (!targetSessionId || !requestTargets) ? (() => {
-      console.log(`[remote-window-picker] open skipped: targetSessionId=${targetSessionId ? 'ok' : 'EMPTY'} requestTargets=${requestTargets ? 'ok' : 'MISSING'}`);
-      setCatalogRefreshing(false);
-      setState((current) => failRemoteWindowTargetCatalog(
-        current,
-        started.requestEpoch,
-        new Error('当前没有可用的 daemon session'),
-      ));
-      return;
-    })() : (() => {
-setCatalogRefreshing(canProjectCachedCatalog);
-watchdogEpochRef.current = started.requestEpoch;
-watchdogRef.current = window.setTimeout(() => {
-      watchdogRef.current = null;
-      watchdogEpochRef.current = null;
-      setCatalogRefreshing(false);
-      setState((current) => (
-        canProjectCachedCatalog
-        && current.phase === 'pickerOpen'
-        && current.requestEpoch === started.requestEpoch
-          ? { ...current, errorMessage: '远程窗口列表读取超时，请检查 daemon 窗口枚举能力' }
-          : failRemoteWindowTargetCatalog(
-              current,
-              started.requestEpoch,
-              new Error('远程窗口列表读取超时，请检查 daemon 窗口枚举能力'),
-            )
-      ));
-    }, REMOTE_WINDOW_CATALOG_UI_TIMEOUT_MS);
-const runAttempt = (attempt: number) => {
-      const requestPromise = requestFreshTargets(targetSessionId);
-      void requestPromise.then((payload) => {
-        clearWatchdog(started.requestEpoch);
+if ((!targetSessionId || !requestTargets)) {
+  console.log(`[remote-window-picker] open skipped: targetSessionId=${targetSessionId ? 'ok' : 'EMPTY'} requestTargets=${requestTargets ? 'ok' : 'MISSING'}`);
+  setCatalogRefreshing(false);
+  setState((current) => failRemoteWindowTargetCatalog(
+    current,
+    started.requestEpoch,
+    new Error('当前没有可用的 daemon session'),
+  ));
+  return;
+}
+{
+  setCatalogRefreshing(canProjectCachedCatalog);
+  watchdogEpochRef.current = started.requestEpoch;
+  watchdogRef.current = window.setTimeout(() => {
+        watchdogRef.current = null;
+        watchdogEpochRef.current = null;
         setCatalogRefreshing(false);
-        if ((payload.targets.length > 0)) {
-          onCatalogReady?.(payload);
-        }
-        setState((current) => applyRemoteWindowTargetCatalog(
-          current,
-          started.requestEpoch,
-          payload,
-        ));
-      }).catch((error) => {
-const unlockPrompt = extractRemoteWindowUnlockPromptFromError(error);
-return (unlockPrompt) ? (() => {
-          clearWatchdog(started.requestEpoch);
-          setCatalogRefreshing(false);
-          onUnlockRequired?.(unlockPrompt);
-          setState((current) => failRemoteWindowTargetCatalog(current, started.requestEpoch, error));
-          return;
-        })() : (attempt === 0 && !canProjectCachedCatalog) ? (() => {
-          console.log(`[remote-window-picker] catalog request attempt 1 failed, retrying: ${error instanceof Error ? error.message : String(error)}`);
-          window.setTimeout(() => runAttempt(1), 600);
-          return;
-        })() : (() => {
-console.log(`[remote-window-picker] catalog request failed: ${error instanceof Error ? error.message : String(error)}`);
-clearWatchdog(started.requestEpoch);
-setCatalogRefreshing(false);
-setState((current) => (
+        setState((current) => (
           canProjectCachedCatalog
           && current.phase === 'pickerOpen'
           && current.requestEpoch === started.requestEpoch
-            ? { ...current, errorMessage: error instanceof Error ? error.message : String(error) }
-            : failRemoteWindowTargetCatalog(current, started.requestEpoch, error)
+            ? { ...current, errorMessage: '远程窗口列表读取超时，请检查 daemon 窗口枚举能力' }
+            : failRemoteWindowTargetCatalog(
+                current,
+                started.requestEpoch,
+                new Error('远程窗口列表读取超时，请检查 daemon 窗口枚举能力'),
+              )
         ));
-})();
-});
-    };
-runAttempt(0);
-})();
+      }, REMOTE_WINDOW_CATALOG_UI_TIMEOUT_MS);
+  const runAttempt = (attempt: number) => {
+        const requestPromise = requestFreshTargets(targetSessionId);
+        void requestPromise.then((payload) => {
+          clearWatchdog(started.requestEpoch);
+          setCatalogRefreshing(false);
+          if ((payload.targets.length > 0)) {
+            onCatalogReady?.(payload);
+          }
+          setState((current) => applyRemoteWindowTargetCatalog(
+            current,
+            started.requestEpoch,
+            payload,
+          ));
+        }).catch((error) => {
+  const unlockPrompt = extractRemoteWindowUnlockPromptFromError(error);
+    if ((unlockPrompt)) {
+    clearWatchdog(started.requestEpoch);
+    setCatalogRefreshing(false);
+    onUnlockRequired?.(unlockPrompt);
+    setState((current) => failRemoteWindowTargetCatalog(current, started.requestEpoch, error));
+    return;
+  }
+  if ((attempt === 0 && !canProjectCachedCatalog)) {
+    console.log(`[remote-window-picker] catalog request attempt 1 failed, retrying: ${error instanceof Error ? error.message : String(error)}`);
+    window.setTimeout(() => runAttempt(1), 600);
+    return;
+  }
+  console.log(`[remote-window-picker] catalog request failed: ${error instanceof Error ? error.message : String(error)}`);
+  clearWatchdog(started.requestEpoch);
+  setCatalogRefreshing(false);
+  setState((current) => (
+            canProjectCachedCatalog
+            && current.phase === 'pickerOpen'
+            && current.requestEpoch === started.requestEpoch
+              ? { ...current, errorMessage: error instanceof Error ? error.message : String(error) }
+              : failRemoteWindowTargetCatalog(current, started.requestEpoch, error)
+          ));
+  });
+      };
+  runAttempt(0);
+}
 }, [activeSessionId, clearWatchdog, onOpenPicker, rememberPayload, requestFreshTargets, requestTargets, setState, state]);
 
   const resetCatalog = useCallback(() => {
@@ -239,15 +236,12 @@ if ((disposed)) {
       } else {
 setActiveCatalogSyncError(error instanceof Error ? error.message : String(error));
 console.warn('[useRemoteWindowCatalog] active remote window catalog snapshot read failed:', error);
-return (activeSnapshotRetryCountRef.current >= MAX_ACTIVE_SNAPSHOT_RETRY_COUNT) ? (() => {
-        return;
-      })() : (() => {
+if ((activeSnapshotRetryCountRef.current >= MAX_ACTIVE_SNAPSHOT_RETRY_COUNT)) return;
 activeSnapshotRetryCountRef.current += 1;
 retryTimer = window.setTimeout(() => {
         lastActiveSnapshotSessionRef.current = null;
         setActiveSnapshotRetryEpoch((current) => current + 1);
       }, ACTIVE_SNAPSHOT_RETRY_DELAY_MS);
-})();
 }
 });
 return () => {

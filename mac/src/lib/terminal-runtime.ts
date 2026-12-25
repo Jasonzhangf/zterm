@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useSyncExternalStore } from 'react';
 import type {
   ScheduleJobDraft,
@@ -155,17 +155,11 @@ const hotStartIndex = Math.max(
   );
 const daemonRevision = Math.max(0, Math.floor(state.daemonHeadRevision || 0));
 const localRevision = Math.max(0, Math.floor(buffer.revision || 0));
-return (daemonRevision > 0 && localRevision > 0 && daemonRevision < localRevision) ? (() => {
-    return true;
-  })() : (daemonRevision > localRevision) ? (() => {
-    return true;
-  })() : (buffer.endIndex < desiredEndIndex) ? (() => {
-    return true;
-  })() : (buffer.startIndex > hotStartIndex) ? (() => {
-    return true;
-  })() : (() => {
+if ((daemonRevision > 0 && localRevision > 0 && daemonRevision < localRevision)) return true;
+if ((daemonRevision > localRevision)) return true;
+if ((buffer.endIndex < desiredEndIndex)) return true;
+if ((buffer.startIndex > hotStartIndex)) return true;
 return bufferHasGapInRange(buffer, hotStartIndex, desiredEndIndex);
-})();
 }
 
 function shouldPullReadingBuffer(
@@ -185,15 +179,10 @@ const viewportStartIndex = Math.max(
     viewportEndIndex - viewportRows,
   );
 const missingRanges = normalizeMissingRanges(renderDemand?.missingRanges) || [];
-return (missingRanges.length > 0) ? (() => {
-    return true;
-  })() : (buffer.startIndex > viewportStartIndex) ? (() => {
-    return true;
-  })() : (buffer.endIndex < viewportEndIndex) ? (() => {
-    return true;
-  })() : (() => {
+if ((missingRanges.length > 0)) return true;
+if ((buffer.startIndex > viewportStartIndex)) return true;
+if ((buffer.endIndex < viewportEndIndex)) return true;
 return bufferHasGapInRange(buffer, viewportStartIndex, viewportEndIndex);
-})();
 }
 
 function normalizeHead(payload: BufferHeadPayload): TerminalSessionHead {
@@ -308,64 +297,52 @@ export function createTerminalRuntime(): TerminalRuntimeController {
   };
 
   const clearQueuedReadingSync = () => {
-    ((readingSyncTimer) ? (() => {
-      clearTimeout(readingSyncTimer);
-      readingSyncTimer = null;
-    })() : undefined);
+        if ((readingSyncTimer)) {
+    clearTimeout(readingSyncTimer);
+    readingSyncTimer = null;
+    }
   };
 
   const stopHeadTick = () => {
-    ((headTickTimer) ? (() => {
-      clearInterval(headTickTimer);
-      headTickTimer = null;
-    })() : undefined);
+        if ((headTickTimer)) {
+    clearInterval(headTickTimer);
+    headTickTimer = null;
+    }
   };
 
   const requestCurrentHead = (options?: { force?: boolean }) => {
-return (connectionPlaneMode === 'control-only' || activityMode !== 'active') ? (() => {
-      return false;
-    })() : (() => {
-const connection = activeTransport.getState();
-return (connection.status !== 'connected') ? (() => {
-      return false;
-    })() : (() => {
-const now = Date.now();
-return (!options?.force && now - lastHeadRequestAt < HEAD_TICK_MS) ? (() => {
-      return false;
-    })() : (() => {
-lastHeadRequestAt = now;
-activeTransport.requestBufferHead();
-return true;
-})();
-})();
-})();
+if ((connectionPlaneMode === 'control-only' || activityMode !== 'active')) return false;
+{
+  const connection = activeTransport.getState();
+    if ((connection.status !== 'connected')) return false;
+  {
+    const now = Date.now();
+        if ((!options?.force && now - lastHeadRequestAt < HEAD_TICK_MS)) return false;
+    lastHeadRequestAt = now;
+    activeTransport.requestBufferHead();
+    return true;
+  }
+}
 };
 
   const startHeadTick = () => {
 stopHeadTick();
-return (connectionPlaneMode === 'control-only' || activityMode !== 'active') ? (() => {
-      return;
-    })() : (() => {
+if ((connectionPlaneMode === 'control-only' || activityMode !== 'active')) return;
 headTickTimer = setInterval(() => {
       void requestCurrentHead();
     }, HEAD_TICK_MS);
-})();
 };
 
   const requestCurrentViewportSync = (options?: { force?: boolean }) => {
-return (connectionPlaneMode === 'control-only' || activityMode !== 'active') ? (() => {
-      return false;
-    })() : (() => {
-const payload = buildBufferSyncRequestPayload(state, lastViewState, head);
-const key = JSON.stringify(payload);
-return (!options?.force && key === lastBufferSyncKey) ? (() => {
-      return false;
-    })() : (() => {
-lastBufferSyncKey = key;
-activeTransport.requestBufferSync(payload);
-return true;
-})();
-})();
+if ((connectionPlaneMode === 'control-only' || activityMode !== 'active')) return false;
+{
+  const payload = buildBufferSyncRequestPayload(state, lastViewState, head);
+  const key = JSON.stringify(payload);
+    if ((!options?.force && key === lastBufferSyncKey)) return false;
+  lastBufferSyncKey = key;
+  activeTransport.requestBufferSync(payload);
+  return true;
+}
 };
 
   const scheduleReadingViewportSync = () => {
@@ -373,85 +350,86 @@ return true;
     readingSyncTimer = setTimeout(() => {
       readingSyncTimer = null;
       const demandState = buildWorkerSyncState(state, head);
-      ((shouldPullReadingBuffer(demandState, lastViewState)) ? (() => {
-        requestCurrentViewportSync();
-      })() : undefined);
+            if ((shouldPullReadingBuffer(demandState, lastViewState))) {
+      requestCurrentViewportSync();
+      }
     }, READING_SYNC_DELAY_MS);
   };
 
   const applyViewportDemand = () => {
-return (connectionPlaneMode === 'control-only' || activityMode !== 'active') ? (() => {
-      return;
-    })() : (() => {
-const demandState = buildWorkerSyncState(state, head);
-return (lastViewState.mode === 'reading') ? (() => {
-      scheduleReadingViewportSync();
-      return;
-    })() : (() => {
-clearQueuedReadingSync();
-((shouldPullFollowBuffer(demandState, lastViewState)) ? (() => {
-      requestCurrentViewportSync();
-    })() : undefined);
-})();
-})();
+if ((connectionPlaneMode === 'control-only' || activityMode !== 'active')) return;
+{
+  const demandState = buildWorkerSyncState(state, head);
+    if ((lastViewState.mode === 'reading')) {
+    scheduleReadingViewportSync();
+    return;
+  }
+  clearQueuedReadingSync();
+    if ((shouldPullFollowBuffer(demandState, lastViewState))) {
+  requestCurrentViewportSync();
+  }
+}
 };
 
   const handleServerMessage = (message: BridgeServerMessage) => {
-return (message.type === 'connected') ? (() => {
-      head = null;
-      lastBufferSyncKey = '';
-      lastHeadRequestAt = 0;
-      ((connectionPlaneMode !== 'control-only' && activityMode === 'active') ? (() => {
-        startHeadTick();
-      })() : undefined);
-      requestCurrentHead({ force: true });
-      return;
-    })() : (message.type === 'buffer-head') ? (() => {
-const previousHead = head;
-head = normalizeHead(message.payload);
-const localRevision = Math.max(0, Math.floor(state.buffer.canonicalBuffer.revision || 0));
-const revisionResetDetected = head.revision > 0 && localRevision > 0 && head.revision < localRevision;
-return (revisionResetDetected) ? (() => {
-        pendingRevisionReset = true;
-        lastBufferSyncKey = '';
-        syncState();
-        requestCurrentViewportSync({ force: true });
-        return;
-      })() : (() => {
-((previousHead && previousHead.revision !== head.revision) ? (() => {
-        lastBufferSyncKey = '';
-      })() : undefined);
-syncState();
-((lastViewState.mode === 'follow') ? (() => {
-        applyViewportDemand();
-      })() : undefined);
-return;
-})();
-})() : (() => {
-((message.type === 'buffer-sync') ? (() => {
-      const localRevision = Math.max(0, Math.floor(state.buffer.canonicalBuffer.revision || 0));
-      const incomingRevision = Math.max(0, Math.floor(message.payload.revision || 0));
-      ((incomingRevision > 0 && localRevision > 0 && incomingRevision < localRevision) ? (() => {
-        const hasPayloadContent =
-          (Array.isArray(message.payload.lines) && message.payload.lines.length > 0)
-          || message.payload.endIndex > message.payload.startIndex
-          || incomingRevision === head?.revision;
-        ((hasPayloadContent) ? (() => {
-          bufferStore.reset();
-          pendingRevisionReset = false;
-        })() : undefined);
-      })() : (() => { ((pendingRevisionReset && incomingRevision >= localRevision) ? (() => {
-        pendingRevisionReset = false;
-      })() : undefined); })());
-    })() : undefined);
-const applied = bufferStore.applyServerMessage(message);
-((applied && lastViewState.mode === 'follow') ? (() => {
-      const demandState = buildWorkerSyncState(state, head);
-      ((shouldPullFollowBuffer(demandState, lastViewState)) ? (() => {
-        requestCurrentViewportSync();
-      })() : undefined);
-    })() : undefined);
-})();
+if ((message.type === 'connected')) {
+  head = null;
+  lastBufferSyncKey = '';
+  lastHeadRequestAt = 0;
+    if ((connectionPlaneMode !== 'control-only' && activityMode === 'active')) {
+  startHeadTick();
+  }
+  requestCurrentHead({ force: true });
+  return;
+}
+if ((message.type === 'buffer-head')) {
+  const previousHead = head;
+  head = normalizeHead(message.payload);
+  const localRevision = Math.max(0, Math.floor(state.buffer.canonicalBuffer.revision || 0));
+  const revisionResetDetected = head.revision > 0 && localRevision > 0 && head.revision < localRevision;
+    if ((revisionResetDetected)) {
+    pendingRevisionReset = true;
+    lastBufferSyncKey = '';
+    syncState();
+    requestCurrentViewportSync({ force: true });
+    return;
+  }
+    if ((previousHead && previousHead.revision !== head.revision)) {
+  lastBufferSyncKey = '';
+  }
+  syncState();
+    if ((lastViewState.mode === 'follow')) {
+  applyViewportDemand();
+  }
+  return;
+}
+{
+    if ((message.type === 'buffer-sync')) {
+  const localRevision = Math.max(0, Math.floor(state.buffer.canonicalBuffer.revision || 0));
+  const incomingRevision = Math.max(0, Math.floor(message.payload.revision || 0));
+    if ((incomingRevision > 0 && localRevision > 0 && incomingRevision < localRevision)) {
+  const hasPayloadContent =
+    (Array.isArray(message.payload.lines) && message.payload.lines.length > 0)
+    || message.payload.endIndex > message.payload.startIndex
+    || incomingRevision === head?.revision;
+    if ((hasPayloadContent)) {
+  bufferStore.reset();
+  pendingRevisionReset = false;
+  }
+  } else {
+    if ((pendingRevisionReset && incomingRevision >= localRevision)) {
+  pendingRevisionReset = false;
+  }
+  }
+  }
+  const applied = bufferStore.applyServerMessage(message);
+    if ((applied && lastViewState.mode === 'follow')) {
+  const demandState = buildWorkerSyncState(state, head);
+    if ((shouldPullFollowBuffer(demandState, lastViewState))) {
+  requestCurrentViewportSync();
+  }
+  }
+}
 };
 
   const unsubscribeBridgeTransport = bridgeTransport.subscribe(syncState);
@@ -468,15 +446,13 @@ const applied = bufferStore.applyServerMessage(message);
 const nextPlaneMode = options?.mode ?? 'terminal';
 const nextSignature = `${nextPlaneMode}:${buildRuntimeRequestSignature(host)}`;
 const currentConnection = bridgeTransport.getState();
-return (!options?.force
+if ((!options?.force
         && nextSignature
         && nextSignature === lastRequestedSignature
-        && (currentConnection.status === 'connecting' || currentConnection.status === 'connected')) ? (() => {
-        return;
-      })() : (() => {
-((options?.force) ? (() => {
-        activeTransport.disconnect();
-      })() : undefined);
+        && (currentConnection.status === 'connecting' || currentConnection.status === 'connected'))) return;
+if ((options?.force)) {
+  activeTransport.disconnect();
+}
 connectionPlaneMode = nextPlaneMode;
 lastRequestedSignature = nextSignature;
 lastBufferSyncKey = '';
@@ -492,20 +468,17 @@ bridgeTransport.connect(host, {
         onServerMessage: handleServerMessage,
       }, { mode: nextPlaneMode });
 startHeadTick();
-})();
 },
     connectLocalTmux: (target, options) => {
 const nextSignature = JSON.stringify({ localTmux: target.sessionName });
 const currentConnection = localTransport.getState();
-return (!options?.force
+if ((!options?.force
         && nextSignature
         && nextSignature === lastRequestedSignature
-        && (currentConnection.status === 'connecting' || currentConnection.status === 'connected')) ? (() => {
-        return;
-      })() : (() => {
-((options?.force) ? (() => {
-        activeTransport.disconnect();
-      })() : undefined);
+        && (currentConnection.status === 'connecting' || currentConnection.status === 'connected'))) return;
+if ((options?.force)) {
+  activeTransport.disconnect();
+}
 connectionPlaneMode = 'terminal';
 lastRequestedSignature = nextSignature;
 lastBufferSyncKey = '';
@@ -525,7 +498,6 @@ localTransport.connect(target, {
         onServerMessage: handleServerMessage,
       });
 startHeadTick();
-})();
 },
     disconnect: () => {
       clearQueuedReadingSync();
@@ -542,26 +514,22 @@ startHeadTick();
 activityMode = mode;
 bridgeTransport.setActivityMode(mode);
 localTransport.setActivityMode(mode);
-return (mode === 'active') ? (() => {
-        startHeadTick();
-        requestCurrentHead({ force: true });
-        applyViewportDemand();
-        return;
-      })() : (() => {
+if ((mode === 'active')) {
+  startHeadTick();
+  requestCurrentHead({ force: true });
+  applyViewportDemand();
+  return;
+}
 stopHeadTick();
 clearQueuedReadingSync();
-})();
 },
     updateViewport: (viewState) => {
 const normalizedViewState = normalizeViewState(viewState);
 const previousKey = JSON.stringify(lastViewState);
 const nextKey = JSON.stringify(normalizedViewState);
-return (previousKey === nextKey) ? (() => {
-        return;
-      })() : (() => {
+if ((previousKey === nextKey)) return;
 lastViewState = normalizedViewState;
 applyViewportDemand();
-})();
 },
     requestScheduleList: (sessionName) => {
       bridgeTransport.requestScheduleList(sessionName);
@@ -594,12 +562,11 @@ applyViewportDemand();
       applyViewportDemand();
     },
     requestRemoteScreenshot: (opts) => {
-return (activeTransport !== bridgeTransport) ? (() => {
-        opts.onError(new Error('Remote screenshot only available for bridge connections'));
-        return false;
-      })() : (() => {
+if ((activeTransport !== bridgeTransport)) {
+  opts.onError(new Error('Remote screenshot only available for bridge connections'));
+  return false;
+}
 return bridgeTransport.requestRemoteScreenshot(opts);
-})();
 },
     sendRawJson: (message) => {
       return bridgeTransport.sendRawJson(message);

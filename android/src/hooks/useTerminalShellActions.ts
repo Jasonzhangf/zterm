@@ -84,53 +84,42 @@ export function useTerminalShellActions(options: UseTerminalShellActionsOptions)
   }, [bridgeSettings.terminalWidthMode, sendTerminalResize]);
 
   const handleTerminalWidthModeChange = useCallback((sessionId: string, mode: TerminalWidthMode, cols?: number | null) => {
-return (mode === 'adaptive-phone') ? (() => {
-      sendTerminalResize(sessionId, cols, undefined, mode);
-      return;
-    })() : (() => {
+if ((mode === 'adaptive-phone')) {
+  sendTerminalResize(sessionId, cols, undefined, mode);
+  return;
+}
 sendTerminalResize(sessionId, undefined, undefined, mode);
-})();
 }, [sendTerminalResize]);
 
   const handleSendSessionDraft = useCallback((sessionId: string, value: string) => {
-return (!value) ? (() => {
-      return;
-    })() : (() => {
-const normalized = value.replace(/\r?\n/g, '\r');
-const payload = /[\r\n]$/.test(normalized) ? normalized : `${normalized}\r`;
-if ((openTabStateRef.current.activeSessionId !== sessionId)) {
-      handleSwitchSession(sessionId);
-    }
-handleTerminalInput(sessionId, payload);
-clearSessionDraft(sessionId);
-})();
+if ((!value)) return;
+{
+  const normalized = value.replace(/\r?\n/g, '\r');
+  const payload = /[\r\n]$/.test(normalized) ? normalized : `${normalized}\r`;
+  if ((openTabStateRef.current.activeSessionId !== sessionId)) {
+        handleSwitchSession(sessionId);
+      }
+  handleTerminalInput(sessionId, payload);
+  clearSessionDraft(sessionId);
+}
 }, [clearSessionDraft, handleSwitchSession, handleTerminalInput, openTabStateRef]);
 
   const handleQuickActionInput = useCallback((sequence: string, sessionId?: string) => {
 const targetSessionId = sessionId || terminalActiveSessionIdRef.current;
-return (!targetSessionId) ? (() => {
-      return;
-    })() : (() => {
+if ((!targetSessionId)) return;
 handleTerminalInput(targetSessionId, sequence);
-})();
 }, [handleTerminalInput, terminalActiveSessionIdRef]);
 
   const handleSessionDraftChange = useCallback((value: string, sessionId?: string) => {
 const targetSessionId = sessionId || terminalActiveSessionIdRef.current;
-return (!targetSessionId) ? (() => {
-      return;
-    })() : (() => {
+if ((!targetSessionId)) return;
 setSessionDraft(targetSessionId, value);
-})();
 }, [setSessionDraft, terminalActiveSessionIdRef]);
 
   const handleSessionDraftSend = useCallback((value: string, sessionId?: string) => {
 const targetSessionId = sessionId || terminalActiveSessionIdRef.current;
-return (!targetSessionId) ? (() => {
-      return;
-    })() : (() => {
+if ((!targetSessionId)) return;
 handleSendSessionDraft(targetSessionId, value);
-})();
 }, [handleSendSessionDraft, terminalActiveSessionIdRef]);
 
   const sessionRenderBufferStore = useMemo(() => getSessionRenderBufferStore(), [getSessionRenderBufferStore]);

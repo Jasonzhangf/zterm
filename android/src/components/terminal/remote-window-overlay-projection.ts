@@ -120,26 +120,24 @@ function bindCloseActionSlot(
   slot: RemoteWindowCloseActionSlot,
   actions: RemoteWindowCloseDialogActions,
 ): (() => void) | undefined {
-  __policySw1: {
-const __policyDisc1 = (slot);
-let __policyActive1 = false;
-__policyActive1 = __policyActive1 || __policyDisc1 === ('cancel-confirm');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return actions.onCancelConfirm;
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('confirm');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return actions.onConfirm;
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('exit-local');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return actions.onExitLocal;
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('none');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return undefined;
-}
-}
+    switchBlock1: switch ((slot)) {
+    case ('cancel-confirm'):
+      {
+        return actions.onCancelConfirm;
+      }
+    case ('confirm'):
+      {
+        return actions.onConfirm;
+      }
+    case ('exit-local'):
+      {
+        return actions.onExitLocal;
+      }
+    case ('none'):
+      {
+        return undefined;
+      }
+  }
 }
 
 export function resolveRemoteWindowCloseDialogProjection(
@@ -288,14 +286,13 @@ if ((state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId |
 const nextSize = computeRemoteWindowAspectResizeSize({ target: state.target, surfaceSize, force, displayOrientation, resizePolicy });
 if ((!nextSize)) { return; } else {
 const resizeKey = `${activeSessionId}:${state.streamId}:${state.target.streamTargetId}:${resizePolicy}:${surfaceSize!.width}x${surfaceSize!.height}`;
-return (lastKeyRef.current === resizeKey) ? (() => { return; })() : (() => {
+if ((lastKeyRef.current === resizeKey)) return;
 resizeTargetWindow(activeSessionId, {
     streamId: state.streamId,
     targetId: state.target.streamTargetId,
     event: { kind: 'window-resize', width: nextSize.width, height: nextSize.height },
   });
 lastKeyRef.current = resizeKey;
-})();
 }
 }
 }
@@ -626,59 +623,57 @@ export function resolveRemoteWindowRenderProjection(options: {
   );
 
   let overlayContainerStyle: CSSProperties;
-  __policyT1: __policySw2: {
-const __policyDisc2 = (plan.containerStyleKind);
-let __policyActive2 = false;
-__policyActive2 = __policyActive2 || __policyDisc2 === ('pip-fixed-black');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = {
-        ...options.baseFullscreenOverlayStyle,
-        position: 'fixed',
-        inset: 0,
-        width: '100vw',
-        height: '100vh',
-        maxWidth: 'none',
-        maxHeight: 'none',
-        paddingTop: 0,
-        paddingRight: 0,
-        paddingBottom: 0,
-        paddingLeft: 0,
-        margin: 0,
-        border: 0,
-        borderRadius: 0,
-        transform: 'none',
-        zIndex: 2147483640,
-        background: '#000',
-      };
-break __policyT1;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('fullscreen-zero-padding');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = {
-        ...options.fullscreenOverlayStyle,
-        paddingTop: 0,
-        paddingLeft: 0,
-        paddingRight: 0,
-        paddingBottom: 0,
-      };
-break __policyT1;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('fullscreen-standard');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = options.fullscreenOverlayStyle;
-break __policyT1;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('embedded-floating');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = options.embeddedOverlayStyle;
-break __policyT1;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('standalone-floating');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = options.floatingOverlayStyle;
-break __policyT1;
-}
-}
+    flowLabel1: switch ((plan.containerStyleKind)) {
+    case ('pip-fixed-black'):
+      {
+        overlayContainerStyle = {
+                ...options.baseFullscreenOverlayStyle,
+                position: 'fixed',
+                inset: 0,
+                width: '100vw',
+                height: '100vh',
+                maxWidth: 'none',
+                maxHeight: 'none',
+                paddingTop: 0,
+                paddingRight: 0,
+                paddingBottom: 0,
+                paddingLeft: 0,
+                margin: 0,
+                border: 0,
+                borderRadius: 0,
+                transform: 'none',
+                zIndex: 2147483640,
+                background: '#000',
+              };
+        break flowLabel1;
+      }
+    case ('fullscreen-zero-padding'):
+      {
+        overlayContainerStyle = {
+                ...options.fullscreenOverlayStyle,
+                paddingTop: 0,
+                paddingLeft: 0,
+                paddingRight: 0,
+                paddingBottom: 0,
+              };
+        break flowLabel1;
+      }
+    case ('fullscreen-standard'):
+      {
+        overlayContainerStyle = options.fullscreenOverlayStyle;
+        break flowLabel1;
+      }
+    case ('embedded-floating'):
+      {
+        overlayContainerStyle = options.embeddedOverlayStyle;
+        break flowLabel1;
+      }
+    case ('standalone-floating'):
+      {
+        overlayContainerStyle = options.floatingOverlayStyle;
+        break flowLabel1;
+      }
+  }
 
   return {
     surfaceMode: plan.surfaceMode,

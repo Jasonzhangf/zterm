@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useState } from 'react';
 import type { MonitorNodeCategory } from '../../lib/monitor-probe';
 import type {
@@ -12,9 +12,10 @@ import type {
 } from './manifest';
 
 function healthColor(level: 'healthy' | 'degraded' | 'critical' | 'unknown'): string {
-return (level === 'healthy') ? (() => { return '#38d47d'; })() : (level === 'degraded') ? (() => { return '#f5a623'; })() : (level === 'critical') ? (() => { return '#ff6b7a'; })() : (() => {
+if ((level === 'healthy')) return '#38d47d';
+if ((level === 'degraded')) return '#f5a623';
+if ((level === 'critical')) return '#ff6b7a';
 return '#98a2b3';
-})();
 }
 
 export function MockMonitorStage({
@@ -26,118 +27,117 @@ const { snapshot, categoryFilter, viewMode, lastDiagnostic } = projection;
 const showRcc = categoryFilter === 'all' || categoryFilter === 'rcc';
 const showRouter = categoryFilter === 'all' || categoryFilter === 'router';
 const showVps = categoryFilter === 'all' || categoryFilter === 'vps';
-return (viewMode === 'webui-embed') ? (() => {
-    const targets = snapshot.webUiTargets ?? [];
-    const activeTarget = targets.find((t) => t.id === selectedWebUiId) ?? targets[0] ?? null;
-
-    return (
+if ((viewMode === 'webui-embed')) {
+  const targets = snapshot.webUiTargets ?? [];
+  const activeTarget = targets.find((t) => t.id === selectedWebUiId) ?? targets[0] ?? null;
+  return (
+    <div
+      data-testid="mock-monitor-stage"
+      style={{
+        width: '100%',
+        height: '100%',
+        padding: '62px 16px 64px',
+        boxSizing: 'border-box',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+        background: '#0d121a',
+        color: '#e6eefc',
+      }}
+    >
       <div
-        data-testid="mock-monitor-stage"
         style={{
-          width: '100%',
-          height: '100%',
-          padding: '62px 16px 64px',
-          boxSizing: 'border-box',
           display: 'flex',
-          flexDirection: 'column',
-          gap: '10px',
-          background: '#0d121a',
-          color: '#e6eefc',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '8px',
         }}
       >
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <strong style={{ fontSize: '14px' }}>受控 WebUI 视图</strong>
+          {targets.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className="zshell-btn"
+              data-active={activeTarget?.id === t.id ? 'true' : 'false'}
+              style={{ minHeight: '28px', padding: '2px 10px', fontSize: '12px' }}
+              onClick={() => setSelectedWebUiId(t.id)}
+            >
+              {t.name}
+            </button>
+          ))}
+        </div>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          {activeTarget ? (
+            <a
+              href={activeTarget.webUiUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="zshell-btn"
+              style={{ minHeight: '28px', padding: '2px 10px', fontSize: '12px', textDecoration: 'none' }}
+            >
+              新标签页打开 ↗
+            </a>
+          ) : null}
+          <button
+            type="button"
+            className="zshell-btn"
+            style={{ minHeight: '28px', padding: '2px 10px', fontSize: '12px' }}
+            onClick={() => dispatchIntent({ type: 'set-view-mode', viewMode: 'cards-overview' })}
+          >
+            返回指标卡片
+          </button>
+        </div>
+      </div>
+  
+      {activeTarget ? (
+        <iframe
+          data-testid="monitor-webui-iframe"
+          title={`WebUI - ${activeTarget.name}`}
+          src={activeTarget.webUiUrl}
+          sandbox="allow-scripts allow-same-origin allow-forms"
+          style={{
+            flex: 1,
+            width: '100%',
+            borderRadius: '12px',
+            border: '1px solid rgba(255,255,255,0.14)',
+            background: '#ffffff',
+          }}
+        />
+      ) : (
         <div
           style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '8px',
+            maxWidth: '860px',
+            margin: '0 auto',
+            borderRadius: '14px',
+            border: '1px solid rgba(255,255,255,0.12)',
+            background: 'rgba(20, 26, 36, 0.92)',
+            padding: '16px',
           }}
         >
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-            <strong style={{ fontSize: '14px' }}>受控 WebUI 视图</strong>
-            {targets.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className="zshell-btn"
-                data-active={activeTarget?.id === t.id ? 'true' : 'false'}
-                style={{ minHeight: '28px', padding: '2px 10px', fontSize: '12px' }}
-                onClick={() => setSelectedWebUiId(t.id)}
-              >
-                {t.name}
-              </button>
-            ))}
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
+            <strong>未配置节点 WebUI 地址</strong>
+            <span style={{ fontSize: '12px', color: healthColor(snapshot.overallHealth) }}>
+              整体健康：{snapshot.overallHealth.toUpperCase()}
+            </span>
           </div>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            {activeTarget ? (
-              <a
-                href={activeTarget.webUiUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="zshell-btn"
-                style={{ minHeight: '28px', padding: '2px 10px', fontSize: '12px', textDecoration: 'none' }}
-              >
-                新标签页打开 ↗
-              </a>
-            ) : null}
-            <button
-              type="button"
-              className="zshell-btn"
-              style={{ minHeight: '28px', padding: '2px 10px', fontSize: '12px' }}
-              onClick={() => dispatchIntent({ type: 'set-view-mode', viewMode: 'cards-overview' })}
-            >
-              返回指标卡片
-            </button>
-          </div>
-        </div>
-
-        {activeTarget ? (
-          <iframe
-            data-testid="monitor-webui-iframe"
-            title={`WebUI - ${activeTarget.name}`}
-            src={activeTarget.webUiUrl}
-            sandbox="allow-scripts allow-same-origin allow-forms"
-            style={{
-              flex: 1,
-              width: '100%',
-              borderRadius: '12px',
-              border: '1px solid rgba(255,255,255,0.14)',
-              background: '#ffffff',
-            }}
-          />
-        ) : (
-          <div
-            style={{
-              maxWidth: '860px',
-              margin: '0 auto',
-              borderRadius: '14px',
-              border: '1px solid rgba(255,255,255,0.12)',
-              background: 'rgba(20, 26, 36, 0.92)',
-              padding: '16px',
-            }}
+          <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#98a2b3', lineHeight: 1.6 }}>
+            请在左上角「TL → 配置菜单 → 监控探针」中填写 OpenWrt / VPS 的 http(s):// WebUI 地址，即可在此安全沙箱内嵌查看。
+          </p>
+          <button
+            type="button"
+            className="zshell-btn"
+            onClick={() => dispatchIntent({ type: 'set-view-mode', viewMode: 'cards-overview' })}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
-              <strong>未配置节点 WebUI 地址</strong>
-              <span style={{ fontSize: '12px', color: healthColor(snapshot.overallHealth) }}>
-                整体健康：{snapshot.overallHealth.toUpperCase()}
-              </span>
-            </div>
-            <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#98a2b3', lineHeight: 1.6 }}>
-              请在左上角「TL → 配置菜单 → 监控探针」中填写 OpenWrt / VPS 的 http(s):// WebUI 地址，即可在此安全沙箱内嵌查看。
-            </p>
-            <button
-              type="button"
-              className="zshell-btn"
-              onClick={() => dispatchIntent({ type: 'set-view-mode', viewMode: 'cards-overview' })}
-            >
-              切回聚合健康总览卡片
-            </button>
-          </div>
-        )}
-      </div>
-    );
-  })() : (() => {
+            切回聚合健康总览卡片
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 return (
     <div
       data-testid="mock-monitor-stage"
@@ -345,7 +345,6 @@ return (
       </div>
     </div>
   );
-})();
 }
 
 export function MockMonitorCornerPanel({
@@ -354,145 +353,146 @@ export function MockMonitorCornerPanel({
   dispatchIntent,
   requestDismiss,
 }: CornerPanelComponentProps<MonitorShellProjection, MonitorModuleIntent>) {
-return (slot === 'tr') ? (() => {
-    const categories: readonly { id: MonitorNodeCategory; label: string }[] = [
-      { id: 'all', label: '全部节点' },
-      { id: 'rcc', label: 'RCC 网关' },
-      { id: 'router', label: '路由器' },
-      { id: 'vps', label: 'VPS 节点' },
-    ];
-    const modes: readonly { id: MonitorViewMode; label: string }[] = [
-      { id: 'cards-overview', label: '聚合健康卡片' },
-      { id: 'webui-embed', label: '节点 WebUI' },
-    ];
-
-    return (
-      <>
-        <div className="zshell-overlay-header">
-          <div>
-            <div className="zshell-overlay-title">监控节点与视图筛选</div>
-            <div className="zshell-overlay-sub">选择后立即生效并收起</div>
-          </div>
-        </div>
-
-        <div>
-          <div className="zshell-section-label">节点分类</div>
-          <div className="zshell-chip-grid">
-            {categories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                className="zshell-btn"
-                data-testid={`monitor-cat-${cat.id}`}
-                data-active={projection.categoryFilter === cat.id ? 'true' : 'false'}
-                onClick={() => {
-                  dispatchIntent({ type: 'set-category-filter', category: cat.id });
-                  requestDismiss('commit');
-                }}
-              >
-                {cat.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <div className="zshell-section-label">呈现方式</div>
-          <div className="zshell-chip-grid">
-            {modes.map((mode) => (
-              <button
-                key={mode.id}
-                type="button"
-                className="zshell-btn"
-                data-active={projection.viewMode === mode.id ? 'true' : 'false'}
-                onClick={() => {
-                  dispatchIntent({ type: 'set-view-mode', viewMode: mode.id });
-                  requestDismiss('commit');
-                }}
-              >
-                {mode.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </>
-    );
-  })() : (slot === 'bl') ? (() => {
-    return (
-      <>
-        <div className="zshell-overlay-header">
-          <div>
-            <div className="zshell-overlay-title">快速巡检诊断</div>
-            <div className="zshell-overlay-sub">触发探针 Ping 或刷新指标快照</div>
-          </div>
-        </div>
-        <div className="zshell-chip-grid">
-          <button
-            type="button"
-            className="zshell-btn"
-            data-testid="monitor-ping-rcc"
-            onClick={() => dispatchIntent({ type: 'run-ping', nodeId: 'rcc-main' })}
-          >
-            Ping RCC 网关
-          </button>
-          <button
-            type="button"
-            className="zshell-btn"
-            onClick={() => dispatchIntent({ type: 'run-ping', nodeId: 'router-home' })}
-          >
-            Ping 路由器
-          </button>
-          <button
-            type="button"
-            className="zshell-btn"
-            onClick={() => dispatchIntent({ type: 'run-ping', nodeId: 'vps-hk-01' })}
-          >
-            Ping VPS
-          </button>
-        </div>
-      </>
-    );
-  })() : (() => {
-const intervals: readonly (0 | 5 | 15 | 30)[] = [0, 5, 15, 30];
-return (
+if ((slot === 'tr')) {
+  const categories: readonly { id: MonitorNodeCategory; label: string }[] = [
+    { id: 'all', label: '全部节点' },
+    { id: 'rcc', label: 'RCC 网关' },
+    { id: 'router', label: '路由器' },
+    { id: 'vps', label: 'VPS 节点' },
+  ];
+  const modes: readonly { id: MonitorViewMode; label: string }[] = [
+    { id: 'cards-overview', label: '聚合健康卡片' },
+    { id: 'webui-embed', label: '节点 WebUI' },
+  ];
+  return (
     <>
       <div className="zshell-overlay-header">
         <div>
-          <div className="zshell-overlay-title">刷新频率控制</div>
-          <div className="zshell-overlay-sub">调整自动轮询或立即拉取健康状态</div>
+          <div className="zshell-overlay-title">监控节点与视图筛选</div>
+          <div className="zshell-overlay-sub">选择后立即生效并收起</div>
         </div>
       </div>
-
-      <div className="zshell-chip-grid">
-        {intervals.map((sec) => (
-          <button
-            key={sec}
-            type="button"
-            className="zshell-btn"
-            data-active={projection.autoRefreshSec === sec ? 'true' : 'false'}
-            onClick={() => {
-              dispatchIntent({ type: 'set-auto-refresh', intervalSec: sec });
-              requestDismiss('commit');
-            }}
-          >
-            {sec === 0 ? '手动' : `${sec}s`}
-          </button>
-        ))}
+  
+      <div>
+        <div className="zshell-section-label">节点分类</div>
+        <div className="zshell-chip-grid">
+          {categories.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              className="zshell-btn"
+              data-testid={`monitor-cat-${cat.id}`}
+              data-active={projection.categoryFilter === cat.id ? 'true' : 'false'}
+              onClick={() => {
+                dispatchIntent({ type: 'set-category-filter', category: cat.id });
+                requestDismiss('commit');
+              }}
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
       </div>
-
-      <button
-        type="button"
-        className="zshell-btn zshell-btn-block"
-        data-active="true"
-        onClick={() => {
-          dispatchIntent({ type: 'refresh-now' });
-          requestDismiss('commit');
-        }}
-      >
-        <span>立即刷新全部节点</span>
-        <span className="zshell-overlay-sub">Mock Probe</span>
-      </button>
+  
+      <div>
+        <div className="zshell-section-label">呈现方式</div>
+        <div className="zshell-chip-grid">
+          {modes.map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              className="zshell-btn"
+              data-active={projection.viewMode === mode.id ? 'true' : 'false'}
+              onClick={() => {
+                dispatchIntent({ type: 'set-view-mode', viewMode: mode.id });
+                requestDismiss('commit');
+              }}
+            >
+              {mode.label}
+            </button>
+          ))}
+        </div>
+      </div>
     </>
   );
-})();
+}
+if ((slot === 'bl')) {
+  return (
+    <>
+      <div className="zshell-overlay-header">
+        <div>
+          <div className="zshell-overlay-title">快速巡检诊断</div>
+          <div className="zshell-overlay-sub">触发探针 Ping 或刷新指标快照</div>
+        </div>
+      </div>
+      <div className="zshell-chip-grid">
+        <button
+          type="button"
+          className="zshell-btn"
+          data-testid="monitor-ping-rcc"
+          onClick={() => dispatchIntent({ type: 'run-ping', nodeId: 'rcc-main' })}
+        >
+          Ping RCC 网关
+        </button>
+        <button
+          type="button"
+          className="zshell-btn"
+          onClick={() => dispatchIntent({ type: 'run-ping', nodeId: 'router-home' })}
+        >
+          Ping 路由器
+        </button>
+        <button
+          type="button"
+          className="zshell-btn"
+          onClick={() => dispatchIntent({ type: 'run-ping', nodeId: 'vps-hk-01' })}
+        >
+          Ping VPS
+        </button>
+      </div>
+    </>
+  );
+}
+{
+  const intervals: readonly (0 | 5 | 15 | 30)[] = [0, 5, 15, 30];
+  return (
+      <>
+        <div className="zshell-overlay-header">
+          <div>
+            <div className="zshell-overlay-title">刷新频率控制</div>
+            <div className="zshell-overlay-sub">调整自动轮询或立即拉取健康状态</div>
+          </div>
+        </div>
+  
+        <div className="zshell-chip-grid">
+          {intervals.map((sec) => (
+            <button
+              key={sec}
+              type="button"
+              className="zshell-btn"
+              data-active={projection.autoRefreshSec === sec ? 'true' : 'false'}
+              onClick={() => {
+                dispatchIntent({ type: 'set-auto-refresh', intervalSec: sec });
+                requestDismiss('commit');
+              }}
+            >
+              {sec === 0 ? '手动' : `${sec}s`}
+            </button>
+          ))}
+        </div>
+  
+        <button
+          type="button"
+          className="zshell-btn zshell-btn-block"
+          data-active="true"
+          onClick={() => {
+            dispatchIntent({ type: 'refresh-now' });
+            requestDismiss('commit');
+          }}
+        >
+          <span>立即刷新全部节点</span>
+          <span className="zshell-overlay-sub">Mock Probe</span>
+        </button>
+      </>
+    );
+}
 }

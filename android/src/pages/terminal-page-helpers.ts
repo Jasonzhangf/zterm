@@ -158,13 +158,9 @@ const normalizedSlots = resolveTerminalSessionGroupSlotIds({
     sessions: options.sessions,
     centerSessionId: options.activeSessionId,
   });
-return (normalizedSlots.top === options.activeSessionId) ? (() => {
-    return { slots: normalizedSlots, focusSlot: 'top' };
-  })() : (normalizedSlots.center === options.activeSessionId) ? (() => {
-    return { slots: normalizedSlots, focusSlot: 'center' };
-  })() : (normalizedSlots.bottom === options.activeSessionId) ? (() => {
-    return { slots: normalizedSlots, focusSlot: 'bottom' };
-  })() : (() => {
+if ((normalizedSlots.top === options.activeSessionId)) return { slots: normalizedSlots, focusSlot: 'top' };
+if ((normalizedSlots.center === options.activeSessionId)) return { slots: normalizedSlots, focusSlot: 'center' };
+if ((normalizedSlots.bottom === options.activeSessionId)) return { slots: normalizedSlots, focusSlot: 'bottom' };
 return {
     slots: resolveTerminalSessionGroupSlotIds({
       slots: resolveTerminalSessionGroupSlotReplacement(normalizedSlots, options.activeSessionId, 'center'),
@@ -173,7 +169,6 @@ return {
     }),
     focusSlot: 'center',
   };
-})();
 }
 }
 }

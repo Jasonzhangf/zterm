@@ -96,23 +96,18 @@ if ((!isDagpipeNativeCapable())) {
     } else {
 let cancelled = false;
 void compileDagpipeAllPhases().then((result) => {
-return (cancelled) ? (() => {
-        return;
-      })() : (!result.ok) ? (() => {
-        // eslint-disable-next-line no-console
-        console.error('[dagpipe] all-phase native compile failed', result.error);
-        return;
-      })() : (() => {
+if ((cancelled)) return;
+if ((!result.ok)) {
+  // eslint-disable-next-line no-console
+  console.error('[dagpipe] all-phase native compile failed', result.error);
+  return;
+}
 console.log('[dagpipe] all-phase native compiled', {
         graphs: result.graphs,
       });
-})();
 }).catch((error: unknown) => {
-return (cancelled) ? (() => {
-        return;
-      })() : (() => {
+if ((cancelled)) return;
 console.error('[dagpipe] all-phase native compile failed', error);
-})();
 });
 return () => {
       cancelled = true;

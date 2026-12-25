@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { createStorageSchemaTable } from '@zterm/shared';
 
 export function terminalThemeLabel(theme: { id: string; name: string }) {
@@ -193,24 +193,24 @@ export const REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE = createStorageSchemaTabl
     key: REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY,
     fallback: {} as Record<string, RemoteWindowFavoriteAppEntry>,
     parse(raw) {
-return (!raw) ? (() => { return {}; })() : (() => {
-const parsed = JSON.parse(raw) as unknown;
-return (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) ? (() => {
-        throw new TypeError('corrupt remote-window favorite apps map');
-      })() : (() => {
-const result: Record<string, RemoteWindowFavoriteAppEntry> = {};
-for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
-        ((val && typeof val === 'object' && typeof (val as RemoteWindowFavoriteAppEntry).favorite === 'boolean') ? (() => {
-          const entry = val as RemoteWindowFavoriteAppEntry;
-          result[key] = {
-            favorite: entry.favorite,
-            ...(typeof entry.alias === 'string' && entry.alias.trim() ? { alias: entry.alias.trim() } : {}),
-          };
-        })() : undefined);
-      }
-return result;
-})();
-})();
+if ((!raw)) return {};
+{
+  const parsed = JSON.parse(raw) as unknown;
+    if ((!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) throw new TypeError('corrupt remote-window favorite apps map');
+  {
+    const result: Record<string, RemoteWindowFavoriteAppEntry> = {};
+    for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+                        if ((val && typeof val === 'object' && typeof (val as RemoteWindowFavoriteAppEntry).favorite === 'boolean')) {
+            const entry = val as RemoteWindowFavoriteAppEntry;
+            result[key] = {
+              favorite: entry.favorite,
+              ...(typeof entry.alias === 'string' && entry.alias.trim() ? { alias: entry.alias.trim() } : {}),
+            };
+            }
+          }
+    return result;
+  }
+}
 },
     serialize: (favorites) => JSON.stringify(favorites),
   },
@@ -253,20 +253,20 @@ return result;
     key: 'zterm:remote-window-workspace-drafts:v1',
     fallback: {} as Record<string, string>,
     parse(raw) {
-return (!raw) ? (() => { return {}; })() : (() => {
-const parsed = JSON.parse(raw) as unknown;
-return (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) ? (() => {
-        return {};
-      })() : (() => {
-const result: Record<string, string> = {};
-for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-        ((typeof v === 'string' && v.length > 0) ? (() => {
-          result[k] = v;
-        })() : undefined);
-      }
-return result;
-})();
-})();
+if ((!raw)) return {};
+{
+  const parsed = JSON.parse(raw) as unknown;
+    if ((!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) return {};
+  {
+    const result: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+                        if ((typeof v === 'string' && v.length > 0)) {
+            result[k] = v;
+            }
+          }
+    return result;
+  }
+}
 },
     serialize(drafts) {
       const entries = Object.entries(drafts).filter(([, v]) => typeof v === 'string' && v.length > 0).slice(-32);

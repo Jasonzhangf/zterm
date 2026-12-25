@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useRef, useState, type RefObject } from "react";
 import {
   clearTerminalViewportLayoutDriftRuntime,
@@ -36,46 +36,49 @@ export function useTerminalRendererWindow(options: {
   const applyTransition = useCallback((transition: TerminalFollowScrollTransition) => {
     followScrollStateRef.current = transition.state;
     transition.effects.forEach((effect: TerminalFollowScrollEffect) => {
-return (effect.type === "schedule-follow-flush") ? (() => {
-return (followScrollSyncTimerRef.current !== null) ? (() => { return; })() : (() => {
-followScrollSyncTimerRef.current = window.setTimeout(() => {
-          followScrollSyncTimerRef.current = null;
-          options.flushPendingFollowScrollSyncRef.current();
-        }, 0);
-return;
-})();
-})() : (effect.type === "cancel-follow-flush") ? (() => {
-        ((followScrollSyncTimerRef.current !== null) ? (() => {
-          window.clearTimeout(followScrollSyncTimerRef.current);
-          followScrollSyncTimerRef.current = null;
-        })() : undefined);
-        return;
-      })() : (effect.type === "set-scroll-top") ? (() => {
-        const host = options.containerRef.current;
-        ((host && Math.abs(host.scrollTop - effect.scrollTop) > 1) ? (() => { host.scrollTop = effect.scrollTop; })() : undefined);
-        return;
-      })() : (effect.type === "set-mode") ? (() => {
-        setReadingMode(effect.mode === "reading");
-        return;
-      })() : (effect.type === "set-render-bottom-index") ? (() => {
-        setRenderBottomIndex(effect.renderBottomIndex);
-        return;
-      })() : (effect.type === "emit-viewport-demand") ? (() => {
-        options.emitViewportDemandRef.current(effect.mode, effect.renderBottomIndex);
-        return;
-      })() : (() => {
-((effect.type === "mark-layout-settling") ? (() => {
-        ((recentViewportLayoutChangeTimerRef.current !== null) ? (() => {
-          window.clearTimeout(recentViewportLayoutChangeTimerRef.current);
-        })() : undefined);
-        recentViewportLayoutChangeTimerRef.current = window.setTimeout(() => {
-          recentViewportLayoutChangeTimerRef.current = null;
-          followScrollStateRef.current = clearTerminalViewportLayoutDriftRuntime(
-            followScrollStateRef.current,
-          ).state;
-        }, 0);
-      })() : undefined);
-})();
+if ((effect.type === "schedule-follow-flush")) {
+    if ((followScrollSyncTimerRef.current !== null)) return;
+  followScrollSyncTimerRef.current = window.setTimeout(() => {
+            followScrollSyncTimerRef.current = null;
+            options.flushPendingFollowScrollSyncRef.current();
+          }, 0);
+  return;
+}
+if ((effect.type === "cancel-follow-flush")) {
+    if ((followScrollSyncTimerRef.current !== null)) {
+  window.clearTimeout(followScrollSyncTimerRef.current);
+  followScrollSyncTimerRef.current = null;
+  }
+  return;
+}
+if ((effect.type === "set-scroll-top")) {
+  const host = options.containerRef.current;
+  if ((host && Math.abs(host.scrollTop - effect.scrollTop) > 1)) { host.scrollTop = effect.scrollTop; }
+  return;
+}
+if ((effect.type === "set-mode")) {
+  setReadingMode(effect.mode === "reading");
+  return;
+}
+if ((effect.type === "set-render-bottom-index")) {
+  setRenderBottomIndex(effect.renderBottomIndex);
+  return;
+}
+if ((effect.type === "emit-viewport-demand")) {
+  options.emitViewportDemandRef.current(effect.mode, effect.renderBottomIndex);
+  return;
+}
+if ((effect.type === "mark-layout-settling")) {
+    if ((recentViewportLayoutChangeTimerRef.current !== null)) {
+  window.clearTimeout(recentViewportLayoutChangeTimerRef.current);
+  }
+  recentViewportLayoutChangeTimerRef.current = window.setTimeout(() => {
+    recentViewportLayoutChangeTimerRef.current = null;
+    followScrollStateRef.current = clearTerminalViewportLayoutDriftRuntime(
+      followScrollStateRef.current,
+    ).state;
+  }, 0);
+}
 });
   }, [
     options.containerRef,
@@ -93,9 +96,9 @@ return;
       followScrollStateRef.current,
       scrollTop,
     );
-    ((consumed.consumed) ? (() => {
-      followScrollStateRef.current = consumed.state;
-    })() : undefined);
+        if ((consumed.consumed)) {
+    followScrollStateRef.current = consumed.state;
+    }
     return consumed.consumed;
   }, []);
 

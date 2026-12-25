@@ -60,7 +60,7 @@ export function useMacRemoteAudio({
     } else {
       const unsub = transport.onServerMessage?.((msg) => {
         const typed = msg as { type?: string; payload?: { active?: boolean; sampleRate?: number; dataBase64?: string } };
-        return (typed.type === 'remote-audio-state') ? (() => {
+                if ((typed.type === 'remote-audio-state')) {
           const isActive = Boolean(typed.payload?.active);
           const allowed = autoRemoteAudioRef.current && readAutoRemoteAudioEnabled();
           if ((isActive && !allowed)) {
@@ -72,11 +72,10 @@ export function useMacRemoteAudio({
             setRemoteAudioActive(isActive);
           }
           return;
-        })() : (() => {
-          if ((typed.type === 'remote-audio-data' && typed.payload?.dataBase64 && autoRemoteAudioRef.current && readAutoRemoteAudioEnabled())) {
-            remoteAudioPlayerRef.current?.pushPcm16Base64(typed.payload.dataBase64, typed.payload.sampleRate || 24000);
-          }
-        })();
+        }
+        if ((typed.type === 'remote-audio-data' && typed.payload?.dataBase64 && autoRemoteAudioRef.current && readAutoRemoteAudioEnabled())) {
+          remoteAudioPlayerRef.current?.pushPcm16Base64(typed.payload.dataBase64, typed.payload.sampleRate || 24000);
+        }
       });
       return () => {
         unsub?.();
@@ -110,9 +109,8 @@ export function useMacRemoteAudio({
   }, [autoRemoteAudio, clientRef, open, streaming, transport]);
 
   useEffect(() => {
-    return (!open || !transport || !streaming) ? (() => {
-      return;
-    })() : (() => {
+        if ((!open || !transport || !streaming)) return;
+    {
       if ((autoVirtualMic && !autoMicTriggeredRef.current)) {
         autoMicTriggeredRef.current = true;
         if ((!micSnapshot.active && !micSnapshot.pending)) {
@@ -132,7 +130,7 @@ export function useMacRemoteAudio({
       })() : (() => { if ((cmd === 'stop')) {
         transport.sendRawJson({ type: 'remote-audio-stop' });
       } })());
-    })();
+    }
   }, [autoRemoteAudio, autoVirtualMic, micRef, open, remoteAudioActive, streaming, transport]);
 
   return {

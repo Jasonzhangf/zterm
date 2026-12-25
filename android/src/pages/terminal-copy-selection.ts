@@ -86,12 +86,12 @@ return null;
 }
 
 export async function writeTextToClipboard(text: string) {
-return (isNativeClipboardSupported()) ? (async () => {
+if ((isNativeClipboardSupported())) return (async () => {
     await DeviceClipboardPlugin.writeText({ value: text });
     return;
-  })() : (typeof navigator === "undefined" || !navigator.clipboard?.writeText) ? (() => {
-    throw new Error("Clipboard API is unavailable");
-  })() : (async () => {
+  })();
+if ((typeof navigator === "undefined" || !navigator.clipboard?.writeText)) throw new Error("Clipboard API is unavailable");
+return (async () => {
 await navigator.clipboard.writeText(text);
 })();
 }

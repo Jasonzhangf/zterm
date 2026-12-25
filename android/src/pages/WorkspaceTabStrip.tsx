@@ -148,13 +148,12 @@ return () => {
           aria-label="工作区菜单"
           aria-expanded={onOpenMore ? Boolean(moreOpen) : open === 'menu'}
           onClick={() => {
-return (onOpenMore) ? (() => {
-              setOpen(null);
-              onOpenMore();
-              return;
-            })() : (() => {
+if ((onOpenMore)) {
+  setOpen(null);
+  onOpenMore();
+  return;
+}
 setOpen('menu');
-})();
 }}
         >
           •••

@@ -320,13 +320,12 @@ function PanePlusButton({
       onTouchEnd={end}
       onTouchCancel={end}
       onClick={(event) => {
-return (longPressTriggered) ? (() => {
-          longPressTriggered = false;
-          event.preventDefault();
-          return;
-        })() : (() => {
+if ((longPressTriggered)) {
+  longPressTriggered = false;
+  event.preventDefault();
+  return;
+}
 plusButton.onQuickNew();
-})();
 }}
       tabIndex={-1}
       onFocus={(event) => event.currentTarget.blur()}
@@ -408,7 +407,7 @@ function PaneTabButton({
         tabIndex={-1}
         onFocus={(event) => event.currentTarget.blur()}
         onMouseDown={(event) => {
-return (event.button === 2) ? (() => { return; })() : (() => {
+if ((event.button === 2)) return;
 if ((onLongPress)) {
             const target = event.currentTarget;
             const timer = window.setTimeout(() => {
@@ -422,7 +421,6 @@ if ((onLongPress)) {
             target.addEventListener('mouseup', clear, { once: true });
             target.addEventListener('mouseleave', clear, { once: true });
           }
-})();
 }}
         onTouchStart={
           platform === 'phone' && onLongPress
@@ -433,25 +431,26 @@ if ((!touch)) { return; } else {
 touchStartX = touch.clientX;
 touchStartY = touch.clientY;
 touchMoved = false;
-return (event.touches.length >= 2 && tab.isActive) ? (() => {
-                  event.preventDefault();
-                  onLongPress(tab.id, {
-                    left: Math.round(touch.clientX),
-                    top: Math.round(touch.clientY),
-                  });
-                  return;
-                })() : (() => {
-const timer = window.setTimeout(() => {
-                  const rect = target.getBoundingClientRect();
-                  onLongPress(tab.id, {
-                    left: Math.round(rect.left),
-                    top: Math.round(rect.bottom + 6),
-                  });
-                }, longPressMs);
-const clear = () => window.clearTimeout(timer);
-target.addEventListener('touchend', clear, { once: true });
-target.addEventListener('touchcancel', clear, { once: true });
-})();
+if ((event.touches.length >= 2 && tab.isActive)) {
+  event.preventDefault();
+  onLongPress(tab.id, {
+    left: Math.round(touch.clientX),
+    top: Math.round(touch.clientY),
+  });
+  return;
+}
+{
+  const timer = window.setTimeout(() => {
+                    const rect = target.getBoundingClientRect();
+                    onLongPress(tab.id, {
+                      left: Math.round(rect.left),
+                      top: Math.round(rect.bottom + 6),
+                    });
+                  }, longPressMs);
+  const clear = () => window.clearTimeout(timer);
+  target.addEventListener('touchend', clear, { once: true });
+  target.addEventListener('touchcancel', clear, { once: true });
+}
 }
 }
             : undefined
@@ -460,12 +459,10 @@ target.addEventListener('touchcancel', clear, { once: true });
           platform === 'phone'
             ? (event) => {
 const touch = event.touches[0];
-return (!touch || touchMoved) ? (() => { return; })() : (Math.hypot(touch.clientX - touchStartX, touch.clientY - touchStartY) < profile.gesture.swipeLockPx) ? (() => {
-                  return;
-                })() : (() => {
+if ((!touch || touchMoved)) return;
+if ((Math.hypot(touch.clientX - touchStartX, touch.clientY - touchStartY) < profile.gesture.swipeLockPx)) return;
 touchMoved = true;
 suppressClickUntil = Date.now() + 600;
-})();
 }
             : undefined
         }
@@ -481,12 +478,11 @@ suppressClickUntil = Date.now() + 600;
           platform !== 'phone' && onRename ? () => onRename(tab.id) : undefined
         }
         onClick={() => {
-return (platform === 'phone' && (touchMoved || Date.now() < suppressClickUntil)) ? (() => {
-            touchMoved = false;
-            return;
-          })() : (() => {
+if ((platform === 'phone' && (touchMoved || Date.now() < suppressClickUntil))) {
+  touchMoved = false;
+  return;
+}
 onSelect(tab.id);
-})();
 }}
         style={baseTabStyle(header, tab.isActive)}
         title={

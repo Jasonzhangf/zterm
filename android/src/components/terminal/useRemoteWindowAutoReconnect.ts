@@ -89,9 +89,7 @@ export function useRemoteWindowAutoReconnect({
     iceTransportPolicy?: 'all' | 'relay',
     scheduledAttempt?: number,
   ) => {
-return (state.phase !== 'targetLocked' || !activeSessionId?.trim()) ? (() => {
-      return;
-    })() : (() => {
+if ((state.phase !== 'targetLocked' || !activeSessionId?.trim())) return;
 if ((state.streamStatus === 'error')) {
       resumedFailureRef.current = { state, attempt: scheduledAttempt };
     }
@@ -101,7 +99,6 @@ onRetryTargetRef.current(state.target, state.targets, {
       ephemeralSmoothFallback: fallbackToSmooth,
       ...(iceTransportPolicy ? { iceTransportPolicy } : {}),
     });
-})();
 }, [activeSessionId, clearReconnectTimer, state]);
 
   const autoReconnectSuppressed = suppressAutoReconnect
@@ -143,7 +140,7 @@ const decision = reduceRemoteWindowRecoveryDecision({
       hasSession: Boolean(activeSessionId?.trim()),
       transportReady: sessionTransportReady,
     });
-return (!decision.retryNow) ? (() => { return; })() : (() => {
+if ((!decision.retryNow)) return;
 clearReconnectTimer();
 if ((decision.resetAttempt)) {
       setReconnectAttempt(0);
@@ -152,32 +149,27 @@ if ((decision.resetAttempt)) {
       }
     }
 handleRetryFailedStream(decision.fallbackToSmooth);
-})();
 }
 }, [activeSessionId, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, sessionTransportReady, state]);
 
   const scheduleActiveStreamLivenessCheck = useCallback((delayMs: number) => {
-return (state.phase !== 'targetLocked'
+if ((state.phase !== 'targetLocked'
       || state.streamStatus !== 'streaming'
       || autoReconnectSuppressed
       || state.streamHandoff !== null
       || !activeSessionId?.trim()
-      || !onProbeActiveStreamLivenessRef.current) ? (() => {
-      return;
-    })() : (() => {
+      || !onProbeActiveStreamLivenessRef.current)) return;
 clearLivenessProbeTimer();
 livenessProbeTimerRef.current = window.setTimeout(() => {
 livenessProbeTimerRef.current = null;
 const probe = onProbeActiveStreamLivenessRef.current;
-return (!probe) ? (() => { return; })() : (() => {
+if ((!probe)) return;
 void probe().then((alive) => {
         if ((!alive && state.phase === 'targetLocked' && state.streamStatus === 'streaming')) {
           handleRetryFailedStream(false, 'all');
         }
       }).catch(() => undefined);
-})();
 }, delayMs);
-})();
 }, [activeSessionId, autoReconnectSuppressed, clearLivenessProbeTimer, handleRetryFailedStream, state]);
 
   const schedulePendingResumeRecovery = useCallback(() => {
@@ -185,27 +177,24 @@ void probe().then((alive) => {
       && (state.streamStatus === 'starting'
         || state.streamStatus === 'awaiting-first-data'
         || state.streamStatus === 'awaiting-first-frame');
-    return (!isPending
+        if ((!isPending
       || autoReconnectSuppressed
       || !activeSessionId?.trim()
       || !sessionTransportReady
-      || (state.phase === 'targetLocked' && state.streamHandoff !== null)) ? (() => {
-      return;
-    })() : (() => {
-      clearPendingResumeTimer();
-      pendingResumeTimerRef.current = window.setTimeout(() => {
-        pendingResumeTimerRef.current = null;
-        const latest = latestStateRef.current;
-        const stillPending = latest.phase === 'targetLocked'
-          && (latest.streamStatus === 'starting'
-            || latest.streamStatus === 'awaiting-first-data'
-            || latest.streamStatus === 'awaiting-first-frame')
-          && latest.streamHandoff === null;
-        if ((stillPending)) {
-          handleRetryFailedStream(false, 'all');
-        }
-      }, resolveRemoteWindowLivenessProbeDelayMs('foreground-resume-pending'));
-    })();
+      || (state.phase === 'targetLocked' && state.streamHandoff !== null))) return;
+    clearPendingResumeTimer();
+    pendingResumeTimerRef.current = window.setTimeout(() => {
+      pendingResumeTimerRef.current = null;
+      const latest = latestStateRef.current;
+      const stillPending = latest.phase === 'targetLocked'
+        && (latest.streamStatus === 'starting'
+          || latest.streamStatus === 'awaiting-first-data'
+          || latest.streamStatus === 'awaiting-first-frame')
+        && latest.streamHandoff === null;
+      if ((stillPending)) {
+        handleRetryFailedStream(false, 'all');
+      }
+    }, resolveRemoteWindowLivenessProbeDelayMs('foreground-resume-pending'));
   }, [activeSessionId, autoReconnectSuppressed, clearPendingResumeTimer, handleRetryFailedStream, sessionTransportReady, state]);
 
   useEffect(() => {
@@ -332,21 +321,20 @@ if ((routeMemoryRef.current.state !== 'FALLBACK_RELAY')) {
       return undefined;
     } else {
 const probeTimer = window.setInterval(() => {
-return (routeMemoryRef.current.state !== 'FALLBACK_RELAY'
+if ((routeMemoryRef.current.state !== 'FALLBACK_RELAY'
         || state.streamHandoff !== null
-        || autoReconnectSuppressed) ? (() => {
-        return;
-      })() : (() => {
-const res = applyNetworkRouteEvent(
-        routeMemoryRef.current,
-        { type: 'TELEMETRY_SAMPLE', rttMs: null, lossPct: 0, bandwidthBps: 0, routeDegraded: false, mediaStalled: false },
-        { nowMs: Date.now() },
-      );
-routeMemoryRef.current = res.memory;
-if ((res.plan?.restartStream)) {
-        handleRetryFailedStream(false, deriveIceTransportPolicy(routeMemoryRef.current));
-      }
-})();
+        || autoReconnectSuppressed)) return;
+{
+  const res = applyNetworkRouteEvent(
+          routeMemoryRef.current,
+          { type: 'TELEMETRY_SAMPLE', rttMs: null, lossPct: 0, bandwidthBps: 0, routeDegraded: false, mediaStalled: false },
+          { nowMs: Date.now() },
+        );
+  routeMemoryRef.current = res.memory;
+  if ((res.plan?.restartStream)) {
+          handleRetryFailedStream(false, deriveIceTransportPolicy(routeMemoryRef.current));
+        }
+}
 }, NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS);
 return () => window.clearInterval(probeTimer);
 }
@@ -363,16 +351,15 @@ const folded = applyNetworkRouteEvent(
 if ((folded.plan)) {
         routeMemoryRef.current = folded.memory;
       }
-return (folded.plan?.restartStream
+if ((folded.plan?.restartStream
         && state.phase === 'targetLocked'
         && state.streamStatus === 'streaming'
-        && !autoReconnectSuppressed) ? (() => {
-        handleRetryFailedStream(false, deriveIceTransportPolicy(routeMemoryRef.current));
-        return;
-      })() : (() => {
+        && !autoReconnectSuppressed)) {
+  handleRetryFailedStream(false, deriveIceTransportPolicy(routeMemoryRef.current));
+  return;
+}
 resumeFailedTarget('online');
 scheduleActiveStreamLivenessCheck(resolveRemoteWindowLivenessProbeDelayMs('network-change'));
-})();
 };
     window.addEventListener('online', handleNetworkChange);
     const unsubscribeNativeNetwork = subscribeNativeNetworkChange(handleNetworkChange);

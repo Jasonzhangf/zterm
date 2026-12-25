@@ -201,11 +201,10 @@ return () => {
   }, [syncSnapshot]);
 
   const startSilentBackgroundDownload = useCallback(async (manifest: AppUpdateManifest) => {
-return (!manifest.apkUrl
+if ((!manifest.apkUrl
       || !isNativeAppUpdateSupported()
-      || typeof AppUpdatePlugin.startBackgroundDownload !== 'function') ? (() => {
-      return false;
-    })() : (async () => {
+      || typeof AppUpdatePlugin.startBackgroundDownload !== 'function')) return false;
+return (async () => {
 lastBgManifestRef.current = manifest;
 try {
       await AppUpdatePlugin.startBackgroundDownload({
@@ -226,15 +225,13 @@ try {
 
   const startBackgroundUpdate = useCallback(async (manifest?: AppUpdateManifest | null) => {
 const target = manifest || snapshot.availableManifest || snapshot.latestManifest || lastBgManifestRef.current;
-return (!target || !target.apkUrl) ? (() => {
-      return false;
-    })() : (async () => {
+if ((!target || !target.apkUrl)) return false;
+return (async () => {
 lastBgManifestRef.current = target;
 runtimeRef.current.dismissAvailableManifest();
 syncSnapshot();
-return (!isNativeAppUpdateSupported() || typeof AppUpdatePlugin.startBackgroundDownload !== 'function') ? (() => {
-      return startUpdate(target);
-    })() : (async () => {
+if ((!isNativeAppUpdateSupported() || typeof AppUpdatePlugin.startBackgroundDownload !== 'function')) return startUpdate(target);
+return (async () => {
 setReadyPromptDismissedVersion(null);
 setReadyPromptRequested(true);
 setBackgroundDownload((prev) => ({
@@ -265,9 +262,8 @@ try {
 }, [snapshot.availableManifest, snapshot.latestManifest, startUpdate, syncSnapshot]);
 
   const installReadyUpdate = useCallback(async () => {
-return (!isNativeAppUpdateSupported() || typeof AppUpdatePlugin.installDownloadedApk !== 'function') ? (() => {
-      return false;
-    })() : (async () => {
+if ((!isNativeAppUpdateSupported() || typeof AppUpdatePlugin.installDownloadedApk !== 'function')) return false;
+return (async () => {
 try {
       await AppUpdatePlugin.installDownloadedApk({
         filePath: backgroundDownload.filePath,

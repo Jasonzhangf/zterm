@@ -315,9 +315,9 @@ function buildAuthPayload(
 function broadcastDevices(userId: string) {
   const devices = store.listDevices(userId);
   const directory = store.getAccountDirectory(userId);
-  __policyT1: for (const connection of deviceStreams.values()) {
-    for (let __policyOnce1 = (connection.userId !== userId) ? 1 : 0; __policyOnce1-- > 0;) {
-      continue __policyT1;
+  flowLabel1: for (const connection of deviceStreams.values()) {
+        if ((connection.userId !== userId)) {
+      continue flowLabel1;
     }
     sendDeviceEnvelope(connection.socket, {
       type: 'devices-snapshot',
@@ -345,15 +345,12 @@ return user;
 }
 
 function decodeLayoutIdFromPathTail(pathTail: string): string {
-return (!pathTail || pathTail.includes('/')) ? (() => {
-    throw new SyncedLayoutNotFoundError(pathTail || '');
-  })() : (() => {
+if ((!pathTail || pathTail.includes('/'))) throw new SyncedLayoutNotFoundError(pathTail || '');
 try {
     return decodeURIComponent(pathTail);
   } catch {
     throw new ApiRouteError(400, 'invalid_layout_sync', 'layout id is invalid');
   }
-})();
 }
 
 function parsePositiveExpectedVersion(value: unknown, errorMessage: string): number {
@@ -433,10 +430,11 @@ function buildZprbFrame(probeIdHash: number, seq: number, sentUs: bigint, packet
 }
 
 async function handleDiagnosticsProbeBurstGet(url: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
-return (activeRelayProbeCount >= RELAY_PROBE_MAX_CONCURRENT) ? (() => {
-    serveJson(response, { ok: false, error: 'too_many_concurrent_probes' }, 429);
-    return;
-  })() : (async () => {
+if ((activeRelayProbeCount >= RELAY_PROBE_MAX_CONCURRENT)) {
+  serveJson(response, { ok: false, error: 'too_many_concurrent_probes' }, 429);
+  return;
+}
+return (async () => {
 const packetBytes = clampProbeInt(url.searchParams.get('packetBytes'), 1150, 64, 1400);
 const targetKbps = clampProbeInt(url.searchParams.get('targetKbps'), 4000, 250, 20000);
 const durationMs = clampProbeInt(url.searchParams.get('durationMs'), 1200, 300, 3000);
@@ -462,15 +460,19 @@ try {
       'X-Zterm-Target-Kbps': String(targetKbps),
     });
     const startNs = process.hrtime.bigint();
-    __policyT2: for (let seq = 0; seq < totalFrames; seq += 1) {
-      for (let __policyOnce3 = (aborted || response.destroyed) ? 1 : 0; __policyOnce3-- > 0;) { break __policyT2; }
+    flowLabel2: for (let seq = 0; seq < totalFrames; seq += 1) {
+            if ((aborted || response.destroyed)) {
+        break flowLabel2; 
+      }
       const nowNs = process.hrtime.bigint();
       const targetNs = startNs + BigInt(Math.round(seq * intervalMs * 1_000_000));
       const waitMs = Number(targetNs - nowNs) / 1_000_000;
       if ((waitMs >= 1)) {
         await new Promise((r) => setTimeout(r, Math.floor(waitMs)));
       }
-      for (let __policyOnce5 = (aborted || response.destroyed) ? 1 : 0; __policyOnce5-- > 0;) { break __policyT2; }
+            if ((aborted || response.destroyed)) {
+        break flowLabel2; 
+      }
       const sentUs = process.hrtime.bigint() / 1000n;
       const frame = buildZprbFrame(probeHash, seq, sentUs, packetBytes);
       response.write(frame);
@@ -483,10 +485,11 @@ try {
 }
 
 async function handleDiagnosticsProbeBurstPost(request: IncomingMessage, response: ServerResponse): Promise<void> {
-return (activeRelayProbeCount >= RELAY_PROBE_MAX_CONCURRENT) ? (() => {
-    serveJson(response, { ok: false, error: 'too_many_concurrent_probes' }, 429);
-    return;
-  })() : (async () => {
+if ((activeRelayProbeCount >= RELAY_PROBE_MAX_CONCURRENT)) {
+  serveJson(response, { ok: false, error: 'too_many_concurrent_probes' }, 429);
+  return;
+}
+return (async () => {
 activeRelayProbeCount += 1;
 try {
     const startNs = process.hrtime.bigint();
@@ -537,16 +540,15 @@ const RELAY_HTTP_ROUTE_TABLE: readonly RelayHttpRouteRow[] = [
     id: 'updates-manifest', methods: ['GET', 'HEAD'], exactPaths: ['/updates/latest.json'], auth: 'public',
     handle: ({ request, response }) => {
 const manifestPath = join(UPDATES_DIR, 'latest.json');
-return (!existsSync(manifestPath)) ? (() => {
-        serveJson(response, { ok: false, message: 'update manifest not found' }, 404, { omitBody: request.method === 'HEAD' });
-        return;
-      })() : (() => {
+if ((!existsSync(manifestPath))) {
+  serveJson(response, { ok: false, message: 'update manifest not found' }, 404, { omitBody: request.method === 'HEAD' });
+  return;
+}
 try {
         serveJson(response, JSON.parse(readFileSync(manifestPath, 'utf-8')), 200, { omitBody: request.method === 'HEAD' });
       } catch (error) {
         serveJson(response, { ok: false, message: `invalid update manifest: ${error instanceof Error ? error.message : String(error)}` }, 500, { omitBody: request.method === 'HEAD' });
       }
-})();
 },
   },
   {
@@ -669,13 +671,14 @@ try {
   {
     id: 'machines-revoke', methods: ['POST'], prefixPath: '/api/machines/', suffixPath: '/revoke', auth: 'bearer-strict',
     handle: ({ response, user, pathTail }) => {
-return (!pathTail || pathTail.includes('/')) ? (() => { throw new ApiRouteError(404, 'machine_not_found', 'machine was not found'); })() : (() => {
-let machineId = '';
-try { machineId = decodeURIComponent(pathTail); }
-      catch { throw new ApiRouteError(400, 'invalid_machine_request', 'machineId is invalid'); }
-const machine = store.revokeMachine(user.id, machineId);
-serveJson(response, { ok: true, machineId: machine.machineId, status: machine.status });
-})();
+if ((!pathTail || pathTail.includes('/'))) throw new ApiRouteError(404, 'machine_not_found', 'machine was not found');
+{
+  let machineId = '';
+  try { machineId = decodeURIComponent(pathTail); }
+        catch { throw new ApiRouteError(400, 'invalid_machine_request', 'machineId is invalid'); }
+  const machine = store.revokeMachine(user.id, machineId);
+  serveJson(response, { ok: true, machineId: machine.machineId, status: machine.status });
+}
 },
   },
   {
@@ -686,13 +689,12 @@ serveJson(response, { ok: true, machineId: machine.machineId, status: machine.st
     id: 'cli-slots-put-all', methods: ['PUT'], exactPaths: ['/api/cli/slots'], auth: 'bearer-strict',
     bodySchema: { allowedKeys: ['schemaVersion', 'slots'], errorCode: 'invalid_request' },
     handle: ({ response, user, body }) => {
-return (body.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION) ? (() => {
-        throw new SlotConfigValidationError('schemaVersion', `must be ${CLI_SLOT_CONFIG_SCHEMA_VERSION}`);
-      })() : (() => {
-const slots = parseSyncedSlots(body.slots);
-for (const slot of slots) assertSlotBindingIdentities(slot);
-sendSlotConfigSuccess(response, user, slotConfigStore.replaceAll(user.id, slots));
-})();
+if ((body.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION)) throw new SlotConfigValidationError('schemaVersion', `must be ${CLI_SLOT_CONFIG_SCHEMA_VERSION}`);
+{
+  const slots = parseSyncedSlots(body.slots);
+  for (const slot of slots) assertSlotBindingIdentities(slot);
+  sendSlotConfigSuccess(response, user, slotConfigStore.replaceAll(user.id, slots));
+}
 },
   },
   {
@@ -700,14 +702,13 @@ sendSlotConfigSuccess(response, user, slotConfigStore.replaceAll(user.id, slots)
     bodySchema: { allowedKeys: ['schemaVersion', 'binding'], errorCode: 'invalid_request' },
     handle: ({ response, user, pathTail, body }) => {
 const slot = parseSlotNumberFromPath(pathTail);
-return (body.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION) ? (() => {
-        throw new SlotConfigValidationError('schemaVersion', `must be ${CLI_SLOT_CONFIG_SCHEMA_VERSION}`);
-      })() : (() => {
-const binding = parseSyncedSlotBinding(body.binding);
-assertSlotBindingIdentities(binding);
-parseSyncedSlot({ ...binding, slot });
-sendSlotConfigSuccess(response, user, slotConfigStore.replaceSlot(user.id, slot, binding));
-})();
+if ((body.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION)) throw new SlotConfigValidationError('schemaVersion', `must be ${CLI_SLOT_CONFIG_SCHEMA_VERSION}`);
+{
+  const binding = parseSyncedSlotBinding(body.binding);
+  assertSlotBindingIdentities(binding);
+  parseSyncedSlot({ ...binding, slot });
+  sendSlotConfigSuccess(response, user, slotConfigStore.replaceSlot(user.id, slot, binding));
+}
 },
   },
   {
@@ -866,23 +867,29 @@ sendSlotConfigSuccess(response, user, slotConfigStore.replaceSlot(user.id, slot,
     id: 'debug-client-device-logs', methods: ['GET'], exactPaths: ['/api/debug/client-device-logs'], auth: 'token-or-query',
     handle: ({ response, url, user }) => {
 const deviceId = asString(url.searchParams.get('deviceId'));
-return (!deviceId) ? (() => { serveJson(response, { ok: false, message: 'deviceId is required' }, 400); return; })() : (() => {
-const limit = Number.parseInt(asString(url.searchParams.get('limit')) || '200', 10);
-const scopeIncludes = asString(url.searchParams.get('scope'));
-serveJson(response, {
-        ok: true, user, deviceId,
-        entries: clientDebugStore.listLogs(user.id, { deviceId, limit: Number.isFinite(limit) ? limit : 200, scopeIncludes: scopeIncludes || undefined }),
-      });
-})();
+if ((!deviceId)) {
+  serveJson(response, { ok: false, message: 'deviceId is required' }, 400);
+  return;
+}
+{
+  const limit = Number.parseInt(asString(url.searchParams.get('limit')) || '200', 10);
+  const scopeIncludes = asString(url.searchParams.get('scope'));
+  serveJson(response, {
+          ok: true, user, deviceId,
+          entries: clientDebugStore.listLogs(user.id, { deviceId, limit: Number.isFinite(limit) ? limit : 200, scopeIncludes: scopeIncludes || undefined }),
+        });
+}
 },
   },
   {
     id: 'debug-client-device-snapshot', methods: ['GET'], exactPaths: ['/api/debug/client-device-snapshot'], auth: 'token-or-query',
     handle: ({ response, url, user }) => {
 const deviceId = asString(url.searchParams.get('deviceId'));
-return (!deviceId) ? (() => { serveJson(response, { ok: false, message: 'deviceId is required' }, 400); return; })() : (() => {
+if ((!deviceId)) {
+  serveJson(response, { ok: false, message: 'deviceId is required' }, 400);
+  return;
+}
 serveJson(response, { ok: true, user, deviceId, snapshot: clientDebugStore.getSnapshot(user.id, deviceId) });
-})();
 },
   },
   {
@@ -890,11 +897,17 @@ serveJson(response, { ok: true, user, deviceId, snapshot: clientDebugStore.getSn
     handle: async ({ request, response, user }) => {
 const body = await readJsonBody<{ deviceId?: string; reason?: string; includeSnapshot?: boolean; includeLogs?: boolean; logLimit?: number }>(request);
 const deviceId = asString(body.deviceId);
-return (!deviceId) ? (() => { serveJson(response, { ok: false, message: 'deviceId is required' }, 400); return; })() : (async () => {
+if ((!deviceId)) {
+  serveJson(response, { ok: false, message: 'deviceId is required' }, 400);
+  return;
+}
+return (async () => {
 const requestId = randomUUID();
 let delivered = 0;
-__policyT3: for (const connection of deviceStreams.values()) {
-        for (let __policyOnce12 = (connection.userId !== user.id || connection.deviceId !== deviceId) ? 1 : 0; __policyOnce12-- > 0;) { continue __policyT3; }
+flowLabel3: for (const connection of deviceStreams.values()) {
+                if ((connection.userId !== user.id || connection.deviceId !== deviceId)) {
+          continue flowLabel3; 
+        }
         sendDeviceEnvelope(connection.socket, {
           type: 'client-debug-request',
           payload: {
@@ -914,20 +927,19 @@ serveJson(response, { ok: true, user, deviceId, requestId, delivered });
 ];
 
 function matchRelayRouteRow(row: RelayHttpRouteRow, method: string, pathname: string): string | null {
-return (!row.methods.includes(method)) ? (() => { return null; })() : (row.exactPaths) ? (() => {
-    return row.exactPaths.some((p) => pathname === routePath(p)) ? '' : null;
-  })() : (row.prefixPath) ? (() => {
-const prefix = routePath(row.prefixPath);
-return (!pathname.startsWith(prefix)) ? (() => { return null; })() : (row.suffixPath) ? (() => {
-if ((!pathname.endsWith(row.suffixPath))) { return null; } else {
-return pathname.slice(prefix.length, -row.suffixPath.length);
+if ((!row.methods.includes(method))) return null;
+if ((row.exactPaths)) return row.exactPaths.some((p) => pathname === routePath(p)) ? '' : null;
+if ((row.prefixPath)) {
+  const prefix = routePath(row.prefixPath);
+    if ((!pathname.startsWith(prefix))) return null;
+  if ((row.suffixPath)) {
+    if ((!pathname.endsWith(row.suffixPath))) { return null; } else {
+    return pathname.slice(prefix.length, -row.suffixPath.length);
+    }
+  }
+  return pathname.slice(prefix.length);
 }
-})() : (() => {
-return pathname.slice(prefix.length);
-})();
-})() : (() => {
 return null;
-})();
 }
 
 async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -939,13 +951,13 @@ async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: S
 
   let matchedRow: RelayHttpRouteRow | null = null;
   let matchedPathTail = '';
-  for (let __policyOnce1 = (method !== 'OPTIONS') ? 1 : 0; __policyOnce1-- > 0;) {
-    __policyT4: for (const row of RELAY_HTTP_ROUTE_TABLE) {
+    if ((method !== 'OPTIONS')) {
+    flowLabel4: for (const row of RELAY_HTTP_ROUTE_TABLE) {
       const pathTail = matchRelayRouteRow(row, method, pathname);
-      for (let __policyOnce13 = (pathTail !== null) ? 1 : 0; __policyOnce13-- > 0;) {
+            if ((pathTail !== null)) {
         matchedRow = row;
         matchedPathTail = pathTail!;
-        break __policyT4;
+        break flowLabel4;
       }
     }
   }
@@ -956,105 +968,91 @@ async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: S
     hasBodySchema: Boolean(matchedRow?.bodySchema),
   });
 
-  __policySw1: {
-const __policyDisc1 = (gateAction);
-let __policyActive1 = false;
-__policyActive1 = __policyActive1 || __policyDisc1 === ('respond-options-204');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
-      response.statusCode = 204;
-      response.end();
-      return;
-    }
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('respond-not-found-404');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
-      serveJson(response, { ok: false, message: 'not found' }, 404);
-      return;
-    }
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('dispatch-public');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
-      await matchedRow!.handle({
-        request,
-        response,
-        url,
-        pathname,
-        pathTail: matchedPathTail,
-        user: null as unknown as TraversalRelayPublicUser,
-        body: {},
-      });
-      return;
-    }
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('authenticate-token-or-query');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
-      const accessToken = extractAccessToken(request, url);
-      const user = accessToken ? store.authenticate(accessToken) : null;
-      if ((!user)) {
-        serveJson(response, { ok: false, message: 'unauthorized' }, 401);
-        return;
+    switchBlock1: switch ((gateAction)) {
+    case ('respond-options-204'):
+      {
+        response.statusCode = 204;
+              response.end();
+              return;
       }
-      const liveUser = user!;
-      await matchedRow!.handle({
-        request,
-        response,
-        url,
-        pathname,
-        pathTail: matchedPathTail,
-        user: liveUser,
-        body: {},
-      });
-      return;
-    }
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('authenticate-bearer-and-validate-body');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
-      try {
-        const user = authenticateBearerRequest(request);
-        const schema = matchedRow!.bodySchema!;
-        const body = await readBoundedJsonObject(request, schema.errorCode);
-        rejectUnknownBodyKeys(body, [...schema.allowedKeys], schema.errorCode);
+    case ('respond-not-found-404'):
+      {
+        serveJson(response, { ok: false, message: 'not found' }, 404);
+              return;
+      }
+    case ('dispatch-public'):
+      {
         await matchedRow!.handle({
-          request,
-          response,
-          url,
-          pathname,
-          pathTail: matchedPathTail,
-          user,
-          body,
-        });
-      } catch (error) {
-        handleApiRouteError(response, error);
+                request,
+                response,
+                url,
+                pathname,
+                pathTail: matchedPathTail,
+                user: null as unknown as TraversalRelayPublicUser,
+                body: {},
+              });
+              return;
       }
-      return;
-    }
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('authenticate-bearer-only');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
-      try {
-        const user = authenticateBearerRequest(request);
-        await matchedRow!.handle({
-          request,
-          response,
-          url,
-          pathname,
-          pathTail: matchedPathTail,
-          user,
-          body: {},
-        });
-      } catch (error) {
-        handleApiRouteError(response, error);
+    case ('authenticate-token-or-query'):
+      {
+        const accessToken = extractAccessToken(request, url);
+              const user = accessToken ? store.authenticate(accessToken) : null;
+              if ((!user)) {
+                serveJson(response, { ok: false, message: 'unauthorized' }, 401);
+                return;
+              }
+              const liveUser = user!;
+              await matchedRow!.handle({
+                request,
+                response,
+                url,
+                pathname,
+                pathTail: matchedPathTail,
+                user: liveUser,
+                body: {},
+              });
+              return;
       }
-      return;
-    }
-}
-}
+    case ('authenticate-bearer-and-validate-body'):
+      {
+        try {
+                const user = authenticateBearerRequest(request);
+                const schema = matchedRow!.bodySchema!;
+                const body = await readBoundedJsonObject(request, schema.errorCode);
+                rejectUnknownBodyKeys(body, [...schema.allowedKeys], schema.errorCode);
+                await matchedRow!.handle({
+                  request,
+                  response,
+                  url,
+                  pathname,
+                  pathTail: matchedPathTail,
+                  user,
+                  body,
+                });
+              } catch (error) {
+                handleApiRouteError(response, error);
+              }
+              return;
+      }
+    case ('authenticate-bearer-only'):
+      {
+        try {
+                const user = authenticateBearerRequest(request);
+                await matchedRow!.handle({
+                  request,
+                  response,
+                  url,
+                  pathname,
+                  pathTail: matchedPathTail,
+                  user,
+                  body: {},
+                });
+              } catch (error) {
+                handleApiRouteError(response, error);
+              }
+              return;
+      }
+  }
 }
 
 async function handleHttpRequest(request: IncomingMessage, response: ServerResponse) {
@@ -1073,9 +1071,7 @@ function closeClientPeer(peerId: string, reason: string, options?: { notifyHost?
 const client = clients.get(peerId);
 const idleEntry = [...idleClients.entries()].find(([, candidate]) => candidate.peerId === peerId) || null;
 const target = client || idleEntry?.[1] || null;
-return (!target) ? (() => {
-    return;
-  })() : (() => {
+if ((!target)) return;
 clients.delete(peerId);
 if ((idleEntry)) {
     idleClients.delete(idleEntry[0]);
@@ -1097,37 +1093,35 @@ if ((options?.notifyHost)) {
 if ((target.socket.readyState < WebSocket.CLOSING)) {
     target.socket.close(1013, reason.slice(0, 120));
   }
-})();
 }
 
 function closeIdleClientPeer(leaseKey: string, reason: string) {
 const client = idleClients.get(leaseKey);
-return (!client) ? (() => {
-    return;
-  })() : (() => {
-idleClients.delete(leaseKey);
-clients.delete(client.peerId);
-client.idleTimer = null;
-const host = hosts.get(hostKey(client.userId, client.hostId));
-if ((host)) {
-    sendHostEnvelope(host.socket, {
-      type: 'relay-peer-close',
-      peerId: client.peerId,
-      reason,
-    });
-  }
-if ((client.socket.readyState < WebSocket.CLOSING)) {
-    client.socket.close(1013, reason.slice(0, 120));
-  }
-})();
+if ((!client)) return;
+{
+  idleClients.delete(leaseKey);
+  clients.delete(client.peerId);
+  client.idleTimer = null;
+  const host = hosts.get(hostKey(client.userId, client.hostId));
+  if ((host)) {
+      sendHostEnvelope(host.socket, {
+        type: 'relay-peer-close',
+        peerId: client.peerId,
+        reason,
+      });
+    }
+  if ((client.socket.readyState < WebSocket.CLOSING)) {
+      client.socket.close(1013, reason.slice(0, 120));
+    }
+}
 }
 
 function markClientPeerIdle(client: RelayClientConnection, reason: string) {
 const leaseKey = clientPeerLeaseKey(client.userId, client.hostId, client.deviceId);
-return (!leaseKey) ? (() => {
-    closeClientPeer(client.peerId, reason, { notifyHost: true });
-    return;
-  })() : (() => {
+if ((!leaseKey)) {
+  closeClientPeer(client.peerId, reason, { notifyHost: true });
+  return;
+}
 clients.delete(client.peerId);
 if ((client.idleTimer)) {
     clearTimeout(client.idleTimer);
@@ -1137,7 +1131,6 @@ client.lastIdleReason = reason;
 idleClients.set(leaseKey, client);
 client.idleTimer = setTimeout(() => closeIdleClientPeer(leaseKey, reason), RELAY_CLIENT_PEER_IDLE_TIMEOUT_MS);
 client.idleTimer.unref?.();
-})();
 }
 
 function resumeIdleClientPeer(options: {
@@ -1200,9 +1193,9 @@ function bindClientPeerSocket(client: RelayClientConnection, socket: WebSocket, 
 }
 
 function clearIdleClientPeersForHost(userId: string, hostId: string, reason: string) {
-  __policyT5: for (const [leaseKey, client] of [...idleClients.entries()]) {
-    for (let __policyOnce26 = (client.userId !== userId || client.hostId !== hostId) ? 1 : 0; __policyOnce26-- > 0;) {
-      continue __policyT5;
+  flowLabel5: for (const [leaseKey, client] of [...idleClients.entries()]) {
+        if ((client.userId !== userId || client.hostId !== hostId)) {
+      continue flowLabel5;
     }
     idleClients.delete(leaseKey);
     if ((client.idleTimer)) {
@@ -1237,21 +1230,20 @@ function broadcastGlobalNetworkPolicy(userId: string, policy: GlobalNetworkPrior
 
 function closeHost(host: RelayHostConnection, reason: string) {
 const key = hostKey(host.userId, host.hostId);
-return (hosts.get(key) !== host) ? (() => {
-    return;
-  })() : (() => {
-hosts.delete(key);
-const hasOtherDaemon = removeLivePresence(liveDaemonDevices, key, host.userId, host.deviceId);
-store.setDaemonConnected({
-    userId: host.userId,
-    deviceId: host.deviceId,
-    hostId: host.hostId,
-    daemonVersion: host.daemonVersion,
-    connected: hasOtherDaemon,
-  });
-broadcastDevices(host.userId);
-closeHostPeers(host.userId, host.hostId, reason);
-})();
+if ((hosts.get(key) !== host)) return;
+{
+  hosts.delete(key);
+  const hasOtherDaemon = removeLivePresence(liveDaemonDevices, key, host.userId, host.deviceId);
+  store.setDaemonConnected({
+      userId: host.userId,
+      deviceId: host.deviceId,
+      hostId: host.hostId,
+      daemonVersion: host.daemonVersion,
+      connected: hasOtherDaemon,
+    });
+  broadcastDevices(host.userId);
+  closeHostPeers(host.userId, host.hostId, reason);
+}
 }
 
 function closeHostPeers(userId: string, hostId: string, reason: string) {
@@ -1280,114 +1272,115 @@ const admitAction = RELAY_HOST_REGISTRATION_ADMIT_CHIPS.run(RELAY_HOST_REGISTRAT
     deviceId,
     hasExistingHost: Boolean(user && hostId && replacedHost),
   });
-return (admitAction === 'reject-unauthorized-host' || !user) ? (() => {
-    ws.send(JSON.stringify({ type: 'relay-error', reason: 'unauthorized host registration' }));
-    ws.close(4001, 'unauthorized');
-    return;
-  })() : (() => {
-store.clearOtherDaemonHostBindings({
-    userId: user.id,
-    deviceId,
-    hostId,
-  });
-const host: RelayHostConnection = {
-    socket: ws,
-    userId: user.id,
-    username: user.username,
-    hostId,
-    deviceId,
-    daemonVersion,
-  };
-hosts.set(key, host);
-if ((admitAction === 'replace-existing-host-and-register' && replacedHost)) {
-    removeLivePresence(liveDaemonDevices, key, replacedHost.userId, replacedHost.deviceId);
-    closeHostPeers(replacedHost.userId, replacedHost.hostId, 'host relay replaced');
-    if ((replacedHost.socket.readyState < WebSocket.CLOSING)) {
-      replacedHost.socket.close(1012, 'host relay replaced');
-    }
-  }
-addLivePresence(liveDaemonDevices, key, user.id, deviceId);
-store.setDaemonConnected({
-    userId: user.id,
-    deviceId,
-    hostId,
-    deviceName,
-    platform,
-    appVersion,
-    daemonVersion,
-    connected: true,
-  });
-broadcastDevices(user.id);
-sendHostEnvelope(ws, { type: 'relay-ready', hostId });
-const currentNetworkPolicy = networkPolicyStore.read(user.id);
-if ((currentNetworkPolicy)) {
-    sendHostEnvelope(ws, {
-      type: 'global-network-policy-update',
-      payload: currentNetworkPolicy as unknown as Record<string, unknown>,
+if ((admitAction === 'reject-unauthorized-host' || !user)) {
+  ws.send(JSON.stringify({ type: 'relay-error', reason: 'unauthorized host registration' }));
+  ws.close(4001, 'unauthorized');
+  return;
+}
+{
+  store.clearOtherDaemonHostBindings({
+      userId: user.id,
+      deviceId,
+      hostId,
     });
-  }
-ws.on('message', (raw) => {
-    try {
-      if ((hosts.get(key) !== host)) {
-        RELAY_HOST_ENVELOPE_ROUTE_CHIPS.run(RELAY_HOST_ENVELOPE_ROUTE_TABLE, {
-          isCurrentHostSocket: false,
-          envelopeType: '',
-          hasPeerId: false,
-          hasTargetPeerClient: false,
-          isTargetPeerSocketOpen: false,
-          hasSignalMessage: false,
-        });
-        return;
+  const host: RelayHostConnection = {
+      socket: ws,
+      userId: user.id,
+      username: user.username,
+      hostId,
+      deviceId,
+      daemonVersion,
+    };
+  hosts.set(key, host);
+  if ((admitAction === 'replace-existing-host-and-register' && replacedHost)) {
+      removeLivePresence(liveDaemonDevices, key, replacedHost.userId, replacedHost.deviceId);
+      closeHostPeers(replacedHost.userId, replacedHost.hostId, 'host relay replaced');
+      if ((replacedHost.socket.readyState < WebSocket.CLOSING)) {
+        replacedHost.socket.close(1012, 'host relay replaced');
       }
-      const envelope = JSON.parse(String(raw)) as RelayHostEnvelope;
-      const targetClient = envelope.peerId ? clients.get(envelope.peerId) ?? null : null;
-      const routeAction = RELAY_HOST_ENVELOPE_ROUTE_CHIPS.run(RELAY_HOST_ENVELOPE_ROUTE_TABLE, {
-        isCurrentHostSocket: true,
-        envelopeType: envelope.type,
-        hasPeerId: Boolean(envelope.peerId),
-        hasTargetPeerClient: Boolean(targetClient),
-        isTargetPeerSocketOpen: targetClient?.socket.readyState === WebSocket.OPEN,
-        hasSignalMessage: Boolean(envelope.message),
-      });
-
-      if ((routeAction === 'apply-directory-update' && envelope.type === 'directory-update')) {
-        validateRelayDirectoryUpdatePayload(envelope.directory);
-        store.publishDaemonDirectory({
-          userId: user.id,
-          deviceId,
-          hostId,
-          deviceName,
-          platform,
-          appVersion,
-          daemonVersion,
-          endpoints: envelope.directory?.endpoints,
-          sessions: envelope.directory?.sessions,
-          apps: envelope.directory?.apps,
-          publishedAt: envelope.directory?.publishedAt,
-        });
-        broadcastDevices(user.id);
-        return;
-      }
-      if ((routeAction === 'close-target-peer')) {
-        closeClientPeer(envelope.peerId!, envelope.reason || 'host closed relay peer');
-        return;
-      }
-      if ((routeAction !== 'forward-signal-to-open-peer'
-        || envelope.type !== 'relay-signal'
-        || !envelope.message)) {
-        return;
-      }
-      targetClient!.socket.send(JSON.stringify(envelope.message));
-    } catch (error) {
+    }
+  addLivePresence(liveDaemonDevices, key, user.id, deviceId);
+  store.setDaemonConnected({
+      userId: user.id,
+      deviceId,
+      hostId,
+      deviceName,
+      platform,
+      appVersion,
+      daemonVersion,
+      connected: true,
+    });
+  broadcastDevices(user.id);
+  sendHostEnvelope(ws, { type: 'relay-ready', hostId });
+  const currentNetworkPolicy = networkPolicyStore.read(user.id);
+  if ((currentNetworkPolicy)) {
       sendHostEnvelope(ws, {
-        type: 'relay-error',
-        reason: error instanceof Error ? error.message : String(error),
+        type: 'global-network-policy-update',
+        payload: currentNetworkPolicy as unknown as Record<string, unknown>,
       });
     }
-  });
-ws.on('close', () => closeHost(host, 'host relay disconnected'));
-ws.on('error', () => closeHost(host, 'host relay websocket error'));
-})();
+  ws.on('message', (raw) => {
+      try {
+        if ((hosts.get(key) !== host)) {
+          RELAY_HOST_ENVELOPE_ROUTE_CHIPS.run(RELAY_HOST_ENVELOPE_ROUTE_TABLE, {
+            isCurrentHostSocket: false,
+            envelopeType: '',
+            hasPeerId: false,
+            hasTargetPeerClient: false,
+            isTargetPeerSocketOpen: false,
+            hasSignalMessage: false,
+          });
+          return;
+        }
+        const envelope = JSON.parse(String(raw)) as RelayHostEnvelope;
+        const targetClient = envelope.peerId ? clients.get(envelope.peerId) ?? null : null;
+        const routeAction = RELAY_HOST_ENVELOPE_ROUTE_CHIPS.run(RELAY_HOST_ENVELOPE_ROUTE_TABLE, {
+          isCurrentHostSocket: true,
+          envelopeType: envelope.type,
+          hasPeerId: Boolean(envelope.peerId),
+          hasTargetPeerClient: Boolean(targetClient),
+          isTargetPeerSocketOpen: targetClient?.socket.readyState === WebSocket.OPEN,
+          hasSignalMessage: Boolean(envelope.message),
+        });
+  
+        if ((routeAction === 'apply-directory-update' && envelope.type === 'directory-update')) {
+          validateRelayDirectoryUpdatePayload(envelope.directory);
+          store.publishDaemonDirectory({
+            userId: user.id,
+            deviceId,
+            hostId,
+            deviceName,
+            platform,
+            appVersion,
+            daemonVersion,
+            endpoints: envelope.directory?.endpoints,
+            sessions: envelope.directory?.sessions,
+            apps: envelope.directory?.apps,
+            publishedAt: envelope.directory?.publishedAt,
+          });
+          broadcastDevices(user.id);
+          return;
+        }
+        if ((routeAction === 'close-target-peer')) {
+          closeClientPeer(envelope.peerId!, envelope.reason || 'host closed relay peer');
+          return;
+        }
+        if ((routeAction !== 'forward-signal-to-open-peer'
+          || envelope.type !== 'relay-signal'
+          || !envelope.message)) {
+          return;
+        }
+        targetClient!.socket.send(JSON.stringify(envelope.message));
+      } catch (error) {
+        sendHostEnvelope(ws, {
+          type: 'relay-error',
+          reason: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+  ws.on('close', () => closeHost(host, 'host relay disconnected'));
+  ws.on('error', () => closeHost(host, 'host relay websocket error'));
+}
 }
 
 function registerClient(ws: WebSocket, request: IncomingMessage, url: URL) {
@@ -1408,273 +1401,265 @@ const admit = RELAY_CLIENT_PEER_ADMIT_CHIPS.run(RELAY_CLIENT_PEER_ADMIT_TABLE, {
     hasActiveLeasePeer: Boolean(activeClient),
     hasResumableIdlePeer,
   });
-return (admit.rejectCloseCode !== null || missingIdentity || !host) ? (() => {
-    const fallbackMessage = !user
-      ? 'unauthorized relay client'
-      : !hostId
-        ? 'hostId is required'
-        : 'deviceId is required';
-    const message = admit.rejectErrorMessage ?? fallbackMessage;
-    ws.send(JSON.stringify({ type: 'rtc-error', payload: { message } }));
-    ws.close(admit.rejectCloseCode ?? 4001, admit.rejectCloseReason ?? message);
-    return;
-  })() : (() => {
-const newClientPeer = (): RelayClientConnection => ({
-    socket: ws,
-    userId: user.id,
-    username: user.username,
-    hostId,
-    deviceId,
-    peerId: randomUUID(),
-    idleTimer: null,
-    idleSince: null,
-    lastIdleReason: null,
-  });
-const client: RelayClientConnection =
-    admit.action === 'rebind-active-lease' && activeClient
-      ? activeClient
-      : admit.action === 'resume-idle-lease'
-        ? (resumeIdleClientPeer({
-            userId: user.id,
-            username: user.username,
-            hostId,
-            deviceId,
-            socket: ws,
-          }) ?? newClientPeer())
-        : newClientPeer();
-bindClientPeerSocket(client, ws, user.username);
-ws.on('message', (raw) => {
-    try {
-      const message = JSON.parse(String(raw)) as SignalMessage;
-      const forwardPlan = RELAY_CLIENT_SIGNAL_FORWARD_CHIPS.run(RELAY_CLIENT_SIGNAL_FORWARD_TABLE, {
-        messageType: message.type,
-        isHostSocketOpen: host.socket.readyState === WebSocket.OPEN,
-      });
-      if ((forwardPlan.forwardToHost)) {
-        sendHostEnvelope(host.socket, {
-          type: 'relay-signal',
-          peerId: client.peerId,
-          message,
+if ((admit.rejectCloseCode !== null || missingIdentity || !host)) {
+  const fallbackMessage = !user
+    ? 'unauthorized relay client'
+    : !hostId
+      ? 'hostId is required'
+      : 'deviceId is required';
+  const message = admit.rejectErrorMessage ?? fallbackMessage;
+  ws.send(JSON.stringify({ type: 'rtc-error', payload: { message } }));
+  ws.close(admit.rejectCloseCode ?? 4001, admit.rejectCloseReason ?? message);
+  return;
+}
+{
+  const newClientPeer = (): RelayClientConnection => ({
+      socket: ws,
+      userId: user.id,
+      username: user.username,
+      hostId,
+      deviceId,
+      peerId: randomUUID(),
+      idleTimer: null,
+      idleSince: null,
+      lastIdleReason: null,
+    });
+  const client: RelayClientConnection =
+      admit.action === 'rebind-active-lease' && activeClient
+        ? activeClient
+        : admit.action === 'resume-idle-lease'
+          ? (resumeIdleClientPeer({
+              userId: user.id,
+              username: user.username,
+              hostId,
+              deviceId,
+              socket: ws,
+            }) ?? newClientPeer())
+          : newClientPeer();
+  bindClientPeerSocket(client, ws, user.username);
+  ws.on('message', (raw) => {
+      try {
+        const message = JSON.parse(String(raw)) as SignalMessage;
+        const forwardPlan = RELAY_CLIENT_SIGNAL_FORWARD_CHIPS.run(RELAY_CLIENT_SIGNAL_FORWARD_TABLE, {
+          messageType: message.type,
+          isHostSocketOpen: host.socket.readyState === WebSocket.OPEN,
         });
+        if ((forwardPlan.forwardToHost)) {
+          sendHostEnvelope(host.socket, {
+            type: 'relay-signal',
+            peerId: client.peerId,
+            message,
+          });
+        }
+        if ((forwardPlan.closePeerAfterForward)) {
+          closeClientPeer(client.peerId, 'client explicit rtc close');
+        }
+      } catch (error) {
+        if ((ws.readyState === WebSocket.OPEN)) {
+          ws.send(JSON.stringify({
+            type: 'rtc-error',
+            payload: { message: error instanceof Error ? error.message : String(error) },
+          }));
+        }
       }
-      if ((forwardPlan.closePeerAfterForward)) {
-        closeClientPeer(client.peerId, 'client explicit rtc close');
-      }
-    } catch (error) {
-      if ((ws.readyState === WebSocket.OPEN)) {
-        ws.send(JSON.stringify({
-          type: 'rtc-error',
-          payload: { message: error instanceof Error ? error.message : String(error) },
-        }));
-      }
-    }
+    });
+  ws.on('close', () => {
+    if ((client.socket !== ws || !clients.has(client.peerId))) return;
+  markClientPeerIdle(client, 'client relay websocket closed');
   });
-ws.on('close', () => {
-return (client.socket !== ws || !clients.has(client.peerId)) ? (() => {
-      return;
-    })() : (() => {
-markClientPeerIdle(client, 'client relay websocket closed');
-})();
-});
-ws.on('error', () => {
-return (client.socket !== ws || !clients.has(client.peerId)) ? (() => {
-      return;
-    })() : (() => {
-markClientPeerIdle(client, 'client relay websocket error');
-})();
-});
-})();
+  ws.on('error', () => {
+    if ((client.socket !== ws || !clients.has(client.peerId))) return;
+  markClientPeerIdle(client, 'client relay websocket error');
+  });
+}
 }
 
 function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL) {
 const accessToken = extractAccessToken(request, url);
 const user = accessToken ? store.authenticate(accessToken) : null;
-return (!user) ? (() => {
-    sendDeviceEnvelope(ws, { type: 'relay-error', reason: 'unauthorized devices stream' });
-    ws.close(4001, 'unauthorized');
-    return;
-  })() : (() => {
-const connectionId = randomUUID();
-const deviceId = asString(url.searchParams.get('deviceId'));
-const deviceName = asString(url.searchParams.get('deviceName'));
-const platform = asString(url.searchParams.get('platform'));
-const appVersion = asString(url.searchParams.get('appVersion'));
-const connection: DeviceStreamConnection = {
-    id: connectionId,
-    socket: ws,
-    userId: user.id,
-    username: user.username,
-    deviceId,
-    deviceName,
-    platform,
-    appVersion,
-  };
-deviceStreams.set(connectionId, connection);
-if ((deviceId)) {
-    addLivePresence(liveClientDevices, connectionId, user.id, deviceId);
-    store.setClientConnected({
+if ((!user)) {
+  sendDeviceEnvelope(ws, { type: 'relay-error', reason: 'unauthorized devices stream' });
+  ws.close(4001, 'unauthorized');
+  return;
+}
+{
+  const connectionId = randomUUID();
+  const deviceId = asString(url.searchParams.get('deviceId'));
+  const deviceName = asString(url.searchParams.get('deviceName'));
+  const platform = asString(url.searchParams.get('platform'));
+  const appVersion = asString(url.searchParams.get('appVersion'));
+  const connection: DeviceStreamConnection = {
+      id: connectionId,
+      socket: ws,
       userId: user.id,
+      username: user.username,
       deviceId,
       deviceName,
       platform,
       appVersion,
-      connected: true,
-    });
-  }
-broadcastDevices(user.id);
-sendDeviceEnvelope(ws, {
-    type: 'devices-snapshot',
-    payload: { devices: store.listDevices(user.id) },
-  });
-sendDeviceEnvelope(ws, {
-    type: 'directory-snapshot',
-    payload: { directory: store.getAccountDirectory(user.id) },
-  });
-const initialNetworkPolicy = networkPolicyStore.read(user.id);
-if ((initialNetworkPolicy)) {
-    sendDeviceEnvelope(ws, {
-      type: 'global-network-policy-update',
-      payload: initialNetworkPolicy as unknown as Record<string, unknown>,
-    });
-  }
-const sendDeviceSnapshots = () => {
-    sendDeviceEnvelope(ws, { type: 'devices-snapshot', payload: { devices: store.listDevices(user.id) } });
-    sendDeviceEnvelope(ws, { type: 'directory-snapshot', payload: { directory: store.getAccountDirectory(user.id) } });
-    const latestNetworkPolicy = networkPolicyStore.read(user.id);
-    if ((latestNetworkPolicy)) {
-      sendDeviceEnvelope(ws, {
-        type: 'global-network-policy-update',
-        payload: latestNetworkPolicy as unknown as Record<string, unknown>,
-      });
-    }
-  };
-const evaluateDeviceFrame = (
-    frameType: DevicePresenceInputEnvelope['type'],
-    payloadDeviceId = '',
-  ) => RELAY_DEVICE_STREAM_FRAME_POLICY_CHIPS.run(RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE, {
-    frameType,
-    connectionDeviceId: connection.deviceId,
-    payloadDeviceId,
-  });
-const RELAY_DEVICE_WS_FRAME_TABLE: readonly FrameDispatchRow<DevicePresenceInputEnvelope, undefined, void>[] = [
-    {
-      on: 'devices-request',
-      handle: (message) => {
-const decision = evaluateDeviceFrame('devices-request');
-return (decision.action === 'update-presence-and-broadcast') ? (() => {
-          store.setClientConnected({
-            userId: user.id,
-            deviceId: decision.effectiveDeviceId,
-            deviceName: asString(message.payload?.deviceName) || connection.deviceName,
-            platform: asString(message.payload?.platform) || connection.platform,
-            appVersion: asString(message.payload?.appVersion) || connection.appVersion,
-            connected: true,
-          });
-          broadcastDevices(user.id);
-          const reqNetworkPolicy = networkPolicyStore.read(user.id);
-          if ((reqNetworkPolicy)) {
-            sendDeviceEnvelope(ws, {
-              type: 'global-network-policy-update',
-              payload: reqNetworkPolicy as unknown as Record<string, unknown>,
-            });
-          }
-          return;
-        })() : (() => {
-sendDeviceSnapshots();
-})();
-},
-    },
-    {
-      on: 'device-meta',
-      handle: (message) => {
-const decision = evaluateDeviceFrame('device-meta', asString(message.payload?.deviceId));
-return (decision.action === 'reject-missing-device-id') ? (() => {
-          throw new Error('deviceId is required for device-meta');
-        })() : (() => {
-if ((decision.shouldBindConnectionDeviceId)) {
-          connection.deviceId = decision.effectiveDeviceId;
-          addLivePresence(liveClientDevices, connection.id, user.id, decision.effectiveDeviceId);
-        }
-connection.deviceName = asString(message.payload?.deviceName) || connection.deviceName;
-connection.platform = asString(message.payload?.platform) || connection.platform;
-connection.appVersion = asString(message.payload?.appVersion) || connection.appVersion;
-store.setClientConnected({
-          userId: user.id, deviceId: connection.deviceId, deviceName: connection.deviceName,
-          platform: connection.platform, appVersion: connection.appVersion, connected: true,
-        });
-broadcastDevices(user.id);
-})();
-},
-    },
-    {
-      on: 'control-ping',
-      handle: (message) => {
-        evaluateDeviceFrame('control-ping');
-        sendDeviceEnvelope(ws, {
-          type: 'control-pong',
-          payload: {
-            sentAt: typeof message.payload?.sentAt === 'number' ? message.payload.sentAt : undefined,
-            receivedAt: Date.now(),
-          },
-        });
-      },
-    },
-    {
-      on: 'client-debug-log',
-      handle: (message) => {
-const payloadDeviceId = asString(message.payload?.deviceId);
-const relayDeviceId = connection.deviceId;
-const decision = evaluateDeviceFrame('client-debug-log', payloadDeviceId);
-return (decision.errorKind === 'missing-device-id') ? (() => { throw new Error('deviceId is required for client-debug-log'); })() : (decision.errorKind === 'device-id-mismatch') ? (() => { throw new Error('deviceId mismatch for client-debug-log'); })() : (() => {
-clientDebugStore.appendLogs(user.id, relayDeviceId, Array.isArray(message.payload?.entries) ? message.payload.entries : []);
-})();
-},
-    },
-    {
-      on: 'client-debug-snapshot',
-      handle: (message) => {
-const payloadDeviceId = asString(message.payload?.deviceId);
-const relayDeviceId = connection.deviceId;
-const decision = evaluateDeviceFrame('client-debug-snapshot', payloadDeviceId);
-return (decision.errorKind === 'missing-device-id') ? (() => { throw new Error('deviceId is required for client-debug-snapshot'); })() : (decision.errorKind === 'device-id-mismatch') ? (() => { throw new Error('deviceId mismatch for client-debug-snapshot'); })() : (() => {
-clientDebugStore.setSnapshot(user.id, relayDeviceId, {
-          requestId: asString(message.payload?.requestId),
-          reason: asString(message.payload?.reason),
-          snapshot: message.payload?.snapshot,
-        });
-})();
-},
-    },
-  ];
-ws.on('message', (raw) => {
-    try {
-      const message = JSON.parse(String(raw)) as DevicePresenceInputEnvelope;
-      evaluateFrameDispatchTable(RELAY_DEVICE_WS_FRAME_TABLE, message);
-    } catch (error) {
-      sendDeviceEnvelope(ws, {
-        type: 'relay-error',
-        reason: error instanceof Error ? error.message : String(error),
-      });
-    }
-  });
-const finalize = () => {
-    deviceStreams.delete(connectionId);
-    if ((connection.deviceId)) {
-      const stillConnected = removeLivePresence(liveClientDevices, connectionId, user.id, connection.deviceId);
+    };
+  deviceStreams.set(connectionId, connection);
+  if ((deviceId)) {
+      addLivePresence(liveClientDevices, connectionId, user.id, deviceId);
       store.setClientConnected({
         userId: user.id,
-        deviceId: connection.deviceId,
-        deviceName: connection.deviceName,
-        platform: connection.platform,
-        appVersion: connection.appVersion,
-        connected: stillConnected,
+        deviceId,
+        deviceName,
+        platform,
+        appVersion,
+        connected: true,
       });
     }
+  broadcastDevices(user.id);
+  sendDeviceEnvelope(ws, {
+      type: 'devices-snapshot',
+      payload: { devices: store.listDevices(user.id) },
+    });
+  sendDeviceEnvelope(ws, {
+      type: 'directory-snapshot',
+      payload: { directory: store.getAccountDirectory(user.id) },
+    });
+  const initialNetworkPolicy = networkPolicyStore.read(user.id);
+  if ((initialNetworkPolicy)) {
+      sendDeviceEnvelope(ws, {
+        type: 'global-network-policy-update',
+        payload: initialNetworkPolicy as unknown as Record<string, unknown>,
+      });
+    }
+  const sendDeviceSnapshots = () => {
+      sendDeviceEnvelope(ws, { type: 'devices-snapshot', payload: { devices: store.listDevices(user.id) } });
+      sendDeviceEnvelope(ws, { type: 'directory-snapshot', payload: { directory: store.getAccountDirectory(user.id) } });
+      const latestNetworkPolicy = networkPolicyStore.read(user.id);
+      if ((latestNetworkPolicy)) {
+        sendDeviceEnvelope(ws, {
+          type: 'global-network-policy-update',
+          payload: latestNetworkPolicy as unknown as Record<string, unknown>,
+        });
+      }
+    };
+  const evaluateDeviceFrame = (
+      frameType: DevicePresenceInputEnvelope['type'],
+      payloadDeviceId = '',
+    ) => RELAY_DEVICE_STREAM_FRAME_POLICY_CHIPS.run(RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE, {
+      frameType,
+      connectionDeviceId: connection.deviceId,
+      payloadDeviceId,
+    });
+  const RELAY_DEVICE_WS_FRAME_TABLE: readonly FrameDispatchRow<DevicePresenceInputEnvelope, undefined, void>[] = [
+      {
+        on: 'devices-request',
+        handle: (message) => {
+  const decision = evaluateDeviceFrame('devices-request');
+    if ((decision.action === 'update-presence-and-broadcast')) {
+    store.setClientConnected({
+      userId: user.id,
+      deviceId: decision.effectiveDeviceId,
+      deviceName: asString(message.payload?.deviceName) || connection.deviceName,
+      platform: asString(message.payload?.platform) || connection.platform,
+      appVersion: asString(message.payload?.appVersion) || connection.appVersion,
+      connected: true,
+    });
     broadcastDevices(user.id);
-  };
-ws.on('close', finalize);
-ws.on('error', finalize);
-})();
+    const reqNetworkPolicy = networkPolicyStore.read(user.id);
+    if ((reqNetworkPolicy)) {
+      sendDeviceEnvelope(ws, {
+        type: 'global-network-policy-update',
+        payload: reqNetworkPolicy as unknown as Record<string, unknown>,
+      });
+    }
+    return;
+  }
+  sendDeviceSnapshots();
+  },
+      },
+      {
+        on: 'device-meta',
+        handle: (message) => {
+  const decision = evaluateDeviceFrame('device-meta', asString(message.payload?.deviceId));
+    if ((decision.action === 'reject-missing-device-id')) throw new Error('deviceId is required for device-meta');
+  if ((decision.shouldBindConnectionDeviceId)) {
+            connection.deviceId = decision.effectiveDeviceId;
+            addLivePresence(liveClientDevices, connection.id, user.id, decision.effectiveDeviceId);
+          }
+  connection.deviceName = asString(message.payload?.deviceName) || connection.deviceName;
+  connection.platform = asString(message.payload?.platform) || connection.platform;
+  connection.appVersion = asString(message.payload?.appVersion) || connection.appVersion;
+  store.setClientConnected({
+            userId: user.id, deviceId: connection.deviceId, deviceName: connection.deviceName,
+            platform: connection.platform, appVersion: connection.appVersion, connected: true,
+          });
+  broadcastDevices(user.id);
+  },
+      },
+      {
+        on: 'control-ping',
+        handle: (message) => {
+          evaluateDeviceFrame('control-ping');
+          sendDeviceEnvelope(ws, {
+            type: 'control-pong',
+            payload: {
+              sentAt: typeof message.payload?.sentAt === 'number' ? message.payload.sentAt : undefined,
+              receivedAt: Date.now(),
+            },
+          });
+        },
+      },
+      {
+        on: 'client-debug-log',
+        handle: (message) => {
+  const payloadDeviceId = asString(message.payload?.deviceId);
+  const relayDeviceId = connection.deviceId;
+  const decision = evaluateDeviceFrame('client-debug-log', payloadDeviceId);
+    if ((decision.errorKind === 'missing-device-id')) throw new Error('deviceId is required for client-debug-log');
+  if ((decision.errorKind === 'device-id-mismatch')) throw new Error('deviceId mismatch for client-debug-log');
+  clientDebugStore.appendLogs(user.id, relayDeviceId, Array.isArray(message.payload?.entries) ? message.payload.entries : []);
+  },
+      },
+      {
+        on: 'client-debug-snapshot',
+        handle: (message) => {
+  const payloadDeviceId = asString(message.payload?.deviceId);
+  const relayDeviceId = connection.deviceId;
+  const decision = evaluateDeviceFrame('client-debug-snapshot', payloadDeviceId);
+    if ((decision.errorKind === 'missing-device-id')) throw new Error('deviceId is required for client-debug-snapshot');
+  if ((decision.errorKind === 'device-id-mismatch')) throw new Error('deviceId mismatch for client-debug-snapshot');
+  clientDebugStore.setSnapshot(user.id, relayDeviceId, {
+            requestId: asString(message.payload?.requestId),
+            reason: asString(message.payload?.reason),
+            snapshot: message.payload?.snapshot,
+          });
+  },
+      },
+    ];
+  ws.on('message', (raw) => {
+      try {
+        const message = JSON.parse(String(raw)) as DevicePresenceInputEnvelope;
+        evaluateFrameDispatchTable(RELAY_DEVICE_WS_FRAME_TABLE, message);
+      } catch (error) {
+        sendDeviceEnvelope(ws, {
+          type: 'relay-error',
+          reason: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+  const finalize = () => {
+      deviceStreams.delete(connectionId);
+      if ((connection.deviceId)) {
+        const stillConnected = removeLivePresence(liveClientDevices, connectionId, user.id, connection.deviceId);
+        store.setClientConnected({
+          userId: user.id,
+          deviceId: connection.deviceId,
+          deviceName: connection.deviceName,
+          platform: connection.platform,
+          appVersion: connection.appVersion,
+          connected: stillConnected,
+        });
+      }
+      broadcastDevices(user.id);
+    };
+  ws.on('close', finalize);
+  ws.on('error', finalize);
+}
 }
 
 const RELAY_WS_UPGRADE_ROUTE_TABLE: ReadonlyArray<{
@@ -1689,13 +1674,12 @@ const RELAY_WS_UPGRADE_ROUTE_TABLE: ReadonlyArray<{
 server.on('upgrade', (request, socket, head) => {
 const url = new URL(request.url || '/', resolveRequestOrigin(request));
 const route = RELAY_WS_UPGRADE_ROUTE_TABLE.find((row) => url.pathname === routePath(row.path));
-return (!route) ? (() => {
-    socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
-    socket.destroy();
-    return;
-  })() : (() => {
+if ((!route)) {
+  socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+  socket.destroy();
+  return;
+}
 wss.handleUpgrade(request, socket, head, (ws) => route.register(ws, request, url));
-})();
 });
 
 server.listen(PORT, HOST, () => {

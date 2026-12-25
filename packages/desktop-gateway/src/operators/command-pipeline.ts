@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   asyncChip,
   bindAsyncTypedChips,
@@ -40,44 +40,47 @@ export const DESKTOP_COMMAND_PIPELINE: AsyncCompositeChip<
   'result_wire',
   [
     asyncChip('admit_and_advance_generation', 'raw_wire', 'admitted', 'Write', (ctx, rawWire: unknown): ValidatedGatewayStage => {
-return (!isDesktopCommandWire(rawWire)) ? (() => {
-        return {
-          shortCircuit: {
-            commandId: '',
-            generation: 0,
-            outcome: errorOutcome(
-              'INVALID_COMMAND',
-              'commandType, commandId, correlationId, and generation are required',
-            ),
-          },
-        };
-      })() : (() => {
-const { commandType, commandId, generation } = rawWire;
-return (!Number.isSafeInteger(generation) || generation < 1) ? (() => {
-        return {
-          shortCircuit: {
-            commandId,
-            generation,
-            outcome: errorOutcome('INVALID_GENERATION', 'generation must be a positive integer'),
-          },
-        };
-      })() : (() => {
-const currentGeneration = ctx.state.getGeneration();
-return (generation < currentGeneration) ? (() => {
-        return {
-          shortCircuit: {
-            commandId,
-            generation,
-            outcome: errorOutcome(
-              'STALE_GENERATION',
-              `stale generation ${generation} < current ${currentGeneration}`,
-            ),
-          },
-        };
-      })() : (() => {
-ctx.state.setGeneration(generation);
-const executor = ctx.executors.get(commandType);
-return (!executor) ? (() => {
+if ((!isDesktopCommandWire(rawWire))) {
+  return {
+    shortCircuit: {
+      commandId: '',
+      generation: 0,
+      outcome: errorOutcome(
+        'INVALID_COMMAND',
+        'commandType, commandId, correlationId, and generation are required',
+      ),
+    },
+  };
+}
+{
+  const { commandType, commandId, generation } = rawWire;
+    if ((!Number.isSafeInteger(generation) || generation < 1)) {
+    return {
+      shortCircuit: {
+        commandId,
+        generation,
+        outcome: errorOutcome('INVALID_GENERATION', 'generation must be a positive integer'),
+      },
+    };
+  }
+  {
+    const currentGeneration = ctx.state.getGeneration();
+        if ((generation < currentGeneration)) {
+      return {
+        shortCircuit: {
+          commandId,
+          generation,
+          outcome: errorOutcome(
+            'STALE_GENERATION',
+            `stale generation ${generation} < current ${currentGeneration}`,
+          ),
+        },
+      };
+    }
+    {
+      ctx.state.setGeneration(generation);
+      const executor = ctx.executors.get(commandType);
+            if ((!executor)) {
         return {
           shortCircuit: {
             commandId,
@@ -85,17 +88,15 @@ return (!executor) ? (() => {
             outcome: errorOutcome('UNKNOWN_COMMAND', `unknown command: ${commandType}`),
           },
         };
-      })() : (() => {
-return { wire: rawWire, executor };
-})();
-})();
-})();
-})();
+      }
+      return { wire: rawWire, executor };
+    }
+  }
+}
 }),
     asyncChip('invoke_registered_executor', 'admitted', 'result_wire', 'External', async (_ctx, stage: ValidatedGatewayStage): Promise<DesktopCommandResultWire> => {
-return ('shortCircuit' in stage) ? (() => {
-        return stage.shortCircuit;
-      })() : (async () => {
+if (('shortCircuit' in stage)) return stage.shortCircuit;
+return (async () => {
 const { commandId, params, generation } = stage.wire;
 try {
         const value = await stage.executor(params);

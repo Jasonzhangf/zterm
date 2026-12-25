@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * Wave 15: Declarative WebRTC DataChannel role & RTCStatsReport extraction tables.
  * Single source of truth shared across Mac desktop (`MacRemoteWindowClient`) and
@@ -29,9 +29,8 @@ export const WEBRTC_DATA_CHANNEL_ROLE_TABLE: Readonly<Record<string, WebRtcDataC
 };
 
 export function resolveWebRtcDataChannelRole(label: string | null | undefined): WebRtcDataChannelRoleSpec | null {
-return (!label) ? (() => { return null; })() : (() => {
+if ((!label)) return null;
 return WEBRTC_DATA_CHANNEL_ROLE_TABLE[label] ?? null;
-})();
 }
 
 export interface ExtractedCandidatePairStat {
@@ -96,11 +95,11 @@ export const WEBRTC_STATS_REPORT_EXTRACT_TABLE: readonly WebRtcStatsExtractRule[
       acc.framesDecoded += Number(r.framesDecoded ?? 0);
       acc.framesDropped += Number(r.framesDropped ?? 0);
       const fps = finiteNum(r.framesPerSecond);
-      ((fps !== undefined) ? (() => { acc.fps = Math.round(fps); })() : undefined);
+      if ((fps !== undefined)) { acc.fps = Math.round(fps); }
       const fw = finiteNum(r.frameWidth);
-      ((fw !== undefined) ? (() => { acc.width = fw; })() : undefined);
+      if ((fw !== undefined)) { acc.width = fw; }
       const fh = finiteNum(r.frameHeight);
-      ((fh !== undefined) ? (() => { acc.height = fh; })() : undefined);
+      if ((fh !== undefined)) { acc.height = fh; }
     },
   },
   {
@@ -188,14 +187,18 @@ export function resolveActiveWebRtcCandidatePair(
   explicitPairId?: string | null,
 ): ExtractedCandidatePairStat | undefined {
   const pairId = explicitPairId ?? snapshot.selectedCandidatePairId;
-  for (let __policyOnce1 = (pairId) ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((pairId)) {
     const direct = snapshot.candidatePairs.get(pairId!);
-    for (let __policyOnce4 = (direct) ? 1 : 0; __policyOnce4-- > 0;) { return direct; }
+        if ((direct)) {
+      return direct; 
+    }
   }
   const all = Array.from(snapshot.candidatePairs.values());
   for (const predicate of CANDIDATE_PAIR_FALLBACK_PRIORITY_TABLE) {
     const matched = all.find(predicate);
-    for (let __policyOnce5 = (matched) ? 1 : 0; __policyOnce5-- > 0;) { return matched; }
+        if ((matched)) {
+      return matched; 
+    }
   }
   return undefined;
 }

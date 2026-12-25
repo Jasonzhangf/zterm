@@ -36,28 +36,28 @@ return Math.max(MIN_RATIO, Math.min(MAX_RATIO, value));
 function parseLayoutNode(raw: unknown, depth = 0): MacSharedGroupLayoutNode | null {
 if ((depth > 16 || !raw || typeof raw !== 'object')) { return null; } else {
 const node = raw as Record<string, unknown>;
-return (node.type === 'leaf' && typeof node.appKey === 'string' && node.appKey.trim()) ? (() => {
-    const appName = typeof node.appName === 'string' && node.appName.trim() ? node.appName.trim().toLowerCase() : undefined;
-    return {
-      type: 'leaf',
-      appKey: node.appKey.trim(),
-      ...(appName ? { appName } : {}),
-    };
-  })() : (node.type === 'split' && (node.direction === 'row' || node.direction === 'column')) ? (() => {
-const first = parseLayoutNode(node.first, depth + 1);
-const second = parseLayoutNode(node.second, depth + 1);
-if ((!first || !second)) { return null; } else {
-return {
-      type: 'split',
-      direction: node.direction,
-      ratio: clampRatio(Number(node.ratio)),
-      first,
-      second,
-    };
+if ((node.type === 'leaf' && typeof node.appKey === 'string' && node.appKey.trim())) {
+  const appName = typeof node.appName === 'string' && node.appName.trim() ? node.appName.trim().toLowerCase() : undefined;
+  return {
+    type: 'leaf',
+    appKey: node.appKey.trim(),
+    ...(appName ? { appName } : {}),
+  };
 }
-})() : (() => {
+if ((node.type === 'split' && (node.direction === 'row' || node.direction === 'column'))) {
+  const first = parseLayoutNode(node.first, depth + 1);
+  const second = parseLayoutNode(node.second, depth + 1);
+  if ((!first || !second)) { return null; } else {
+  return {
+        type: 'split',
+        direction: node.direction,
+        ratio: clampRatio(Number(node.ratio)),
+        first,
+        second,
+      };
+  }
+}
 return null;
-})();
 }
 }
 
@@ -71,11 +71,15 @@ if ((!raw)) { return {}; } else {
 const parsed = JSON.parse(raw) as unknown;
 if ((!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) { return {}; } else {
 const out: Record<string, MacSharedGroupLayoutRecord> = {};
-__policyT1: for (const [hostKey, value] of Object.entries(parsed as Record<string, unknown>)) {
-        for (let __policyOnce1 = (!value || typeof value !== 'object') ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
+flowLabel1: for (const [hostKey, value] of Object.entries(parsed as Record<string, unknown>)) {
+                if ((!value || typeof value !== 'object')) {
+          continue flowLabel1; 
+        }
         const entry = value as Record<string, unknown>;
         const tree = parseLayoutNode(entry.tree);
-        for (let __policyOnce2 = (!tree) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
+                if ((!tree)) {
+          continue flowLabel1; 
+        }
         out[hostKey] = {
           hostKey,
           updatedAt: typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt) ? entry.updatedAt : 0,
@@ -109,11 +113,11 @@ export function clearLegacySharedGroupLayouts(): void {
 export function resolveSharedGroupHostKey(
   tab: Pick<MacWorkbenchTab, 'persistedHostId' | 'runtimeKey' | 'draftTarget'> | null | undefined,
 ): string | null {
-return (!tab) ? (() => { return null; })() : (tab.persistedHostId?.trim()) ? (() => { return `host:${tab.persistedHostId.trim()}`; })() : (tab.runtimeKey?.trim()) ? (() => { return `rt:${tab.runtimeKey.trim()}`; })() : (tab.draftTarget?.bridgeHost?.trim()) ? (() => {
-    return `addr:${tab.draftTarget.bridgeHost.trim().toLowerCase()}:${tab.draftTarget.bridgePort ?? 0}`;
-  })() : (() => {
+if ((!tab)) return null;
+if ((tab.persistedHostId?.trim())) return `host:${tab.persistedHostId.trim()}`;
+if ((tab.runtimeKey?.trim())) return `rt:${tab.runtimeKey.trim()}`;
+if ((tab.draftTarget?.bridgeHost?.trim())) return `addr:${tab.draftTarget.bridgeHost.trim().toLowerCase()}:${tab.draftTarget.bridgePort ?? 0}`;
 return null;
-})();
 }
 
 export function resolveSharedGroupAppKeys(input: {
@@ -183,11 +187,13 @@ export function extractSharedGroupLayoutRecord(
 ): MacSharedGroupLayoutRecord | null {
 if ((!state.paneTreeRoot || !hostKey.trim())) { return null; } else {
 const paneAppInfoMap = new Map<string, { appKey: string; appName?: string }>();
-__policyT2: for (const pane of state.workspace.panes) {
+flowLabel2: for (const pane of state.workspace.panes) {
     const groupTab = pane.tabs.find(
       (tab) => tab.id === sourceTabId || tab.remoteStreamSourceKey === sourceTabId,
     );
-    for (let __policyOnce6 = (!groupTab) ? 1 : 0; __policyOnce6-- > 0;) { continue __policyT2; }
+        if ((!groupTab)) {
+      continue flowLabel2; 
+    }
     const liveGroupTab = groupTab!;
     const descriptor = liveGroupTab.id === sourceTabId
       ? liveGroupTab.remoteStreamSelectedApps?.find((app) => app.targetId === (liveGroupTab.remoteStreamSlot?.targetId || liveGroupTab.remoteStreamTargetId))
@@ -234,11 +240,12 @@ export function saveMacSharedGroupLayout(
   storage?: Storage | null,
 ): void {
 const hostKey = record.hostKey.trim();
-return (!hostKey) ? (() => { return; })() : (() => {
-const all = { ...SHARED_GROUP_LAYOUT_STORAGE_TABLE.layouts.read(storage) };
-all[hostKey] = { ...record, hostKey };
-SHARED_GROUP_LAYOUT_STORAGE_TABLE.layouts.write(all, storage);
-})();
+if ((!hostKey)) return;
+{
+  const all = { ...SHARED_GROUP_LAYOUT_STORAGE_TABLE.layouts.read(storage) };
+  all[hostKey] = { ...record, hostKey };
+  SHARED_GROUP_LAYOUT_STORAGE_TABLE.layouts.write(all, storage);
+}
 }
 
 export interface SharedGroupLeafCandidate {
@@ -295,9 +302,12 @@ return first ?? second;
 }
 };
 let rebuilt = materialize(record.tree);
-return (!rebuilt) ? (() => { return null; })() : (usedIndices.size < 2 && candidates.length >= 2) ? (() => { return null; })() : (() => {
-__policyT3: for (let i = 0; i < candidates.length; i += 1) {
-    for (let __policyOnce9 = (usedIndices.has(i)) ? 1 : 0; __policyOnce9-- > 0;) { continue __policyT3; }
+if ((!rebuilt)) return null;
+if ((usedIndices.size < 2 && candidates.length >= 2)) return null;
+flowLabel3: for (let i = 0; i < candidates.length; i += 1) {
+        if ((usedIndices.has(i))) {
+      continue flowLabel3; 
+    }
     rebuilt = {
       id: createSplitId(),
       type: 'split',
@@ -309,6 +319,5 @@ __policyT3: for (let i = 0; i < candidates.length; i += 1) {
     usedIndices.add(i);
   }
 return rebuilt;
-})();
 }
 }

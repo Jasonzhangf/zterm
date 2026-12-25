@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { FileTransferDownloadDestination, FileTransferDownloadStore } from './file-transfer-native-store-port';
 
 export interface FileTransferBinaryDownloadOptions {
@@ -36,26 +36,21 @@ export function createFileTransferBinaryDownload(input: {
   }
 
   return async function runBinaryFileDownload(options: FileTransferBinaryDownloadOptions): Promise<FileTransferBinaryDownloadResult> {
-return (input.resolvedPath !== 'lan' && input.resolvedPath !== 'tailscale') ? (() => {
-      return { bytes: 0 };
-    })() : (!input.host || !input.port) ? (() => {
-      throw new Error('binary download requires daemon host and port');
-    })() : (!input.store) ? (() => {
-      throw new Error('binary download requires a download store');
-    })() : (async () => {
+if ((input.resolvedPath !== 'lan' && input.resolvedPath !== 'tailscale')) return { bytes: 0 };
+if ((!input.host || !input.port)) throw new Error('binary download requires daemon host and port');
+if ((!input.store)) throw new Error('binary download requires a download store');
+return (async () => {
 const store = input.store!;
 const expectedBytes = Number(options.totalBytes);
-return (!Number.isInteger(expectedBytes) || expectedBytes < 0) ? (() => {
-      throw new Error('binary download totalBytes must be a non-negative integer');
-    })() : (async () => {
+if ((!Number.isInteger(expectedBytes) || expectedBytes < 0)) throw new Error('binary download totalBytes must be a non-negative integer');
+return (async () => {
 const url = new URL('/api/v1/files/download', `http://${input.host}:${input.port}`);
 url.searchParams.set('path', options.remotePath);
-((input.token) ? (() => {
-      url.searchParams.set('token', input.token);
-    })() : undefined);
-return (options.signal?.aborted) ? (() => {
-      throw new DOMException('Binary download aborted', 'AbortError');
-    })() : (typeof store.downloadFromUrl === 'function') ? (async () => {
+if ((input.token)) {
+  url.searchParams.set('token', input.token);
+}
+if ((options.signal?.aborted)) throw new DOMException('Binary download aborted', 'AbortError');
+if ((typeof store.downloadFromUrl === 'function')) return (async () => {
 const nativeResult = await store.downloadFromUrl!({
         requestId: options.requestId,
         url: url.toString(),
@@ -66,35 +61,35 @@ const nativeResult = await store.downloadFromUrl!({
         signal: options.signal,
         onProgress: options.onProgress,
       });
-return (options.signal?.aborted) ? (() => {
-        throw new DOMException('Binary download aborted', 'AbortError');
-      })() : (nativeResult.bytes !== expectedBytes) ? (() => {
-        throw new Error(
-          `binary download size mismatch: received ${nativeResult.bytes}, expected ${expectedBytes}`,
-        );
-      })() : (async () => {
+if ((options.signal?.aborted)) throw new DOMException('Binary download aborted', 'AbortError');
+if ((nativeResult.bytes !== expectedBytes)) {
+  throw new Error(
+    `binary download size mismatch: received ${nativeResult.bytes}, expected ${expectedBytes}`,
+  );
+}
+return (async () => {
 return { bytes: nativeResult.bytes };
 })();
-})() : (async () => {
+})();
+return (async () => {
 const effectiveFetch: typeof fetch | undefined = input.fetch ?? (globalThis.fetch as typeof fetch | undefined);
-return (typeof effectiveFetch !== 'function') ? (() => {
-      throw new Error('fetch is unavailable');
-    })() : (async () => {
+if ((typeof effectiveFetch !== 'function')) throw new Error('fetch is unavailable');
+return (async () => {
 const MAX_RESUME_RETRIES = 6;
 let receivedBytes = 0;
 const chunksBase64: string[] = [];
 let attempt = 0;
-__policyT1: while (true) {
-      ((options.signal?.aborted) ? (() => {
-        throw new DOMException('Binary download aborted', 'AbortError');
-      })() : undefined);
+flowLabel1: while (true) {
+            if ((options.signal?.aborted)) {
+      throw new DOMException('Binary download aborted', 'AbortError');
+      }
       const reqHeaders: Record<string, string> = {};
-      ((input.token) ? (() => {
-        reqHeaders.authorization = `Bearer ${input.token}`;
-      })() : undefined);
-      ((receivedBytes > 0) ? (() => {
-        reqHeaders.range = `bytes=${receivedBytes}-`;
-      })() : undefined);
+            if ((input.token)) {
+      reqHeaders.authorization = `Bearer ${input.token}`;
+      }
+            if ((receivedBytes > 0)) {
+      reqHeaders.range = `bytes=${receivedBytes}-`;
+      }
 
       let response: Response;
       try {
@@ -103,72 +98,74 @@ __policyT1: while (true) {
           signal: options.signal,
         });
       } catch (err) {
-        ((options.signal?.aborted || attempt >= MAX_RESUME_RETRIES) ? (() => {
-          throw err;
-        })() : undefined);
+                if ((options.signal?.aborted || attempt >= MAX_RESUME_RETRIES)) {
+        throw err;
+        }
         attempt += 1;
         await new Promise((resolve) => setTimeout(resolve, Math.min(250 * attempt, 1500)));
-        continue __policyT1;
+        continue flowLabel1;
       }
 
-      ((options.signal?.aborted) ? (() => {
-        throw new DOMException('Binary download aborted', 'AbortError');
-      })() : undefined);
-      ((!response.ok) ? (() => {
-        throw new Error(`HTTP ${response.status}`);
-      })() : undefined);
+            if ((options.signal?.aborted)) {
+      throw new DOMException('Binary download aborted', 'AbortError');
+      }
+            if ((!response.ok)) {
+      throw new Error(`HTTP ${response.status}`);
+      }
 
       // If server returned 200 OK instead of 206 Partial Content on a resumed request, reset buffer.
-      ((receivedBytes > 0 && response.status === 200) ? (() => {
-        receivedBytes = 0;
-        chunksBase64.length = 0;
-      })() : undefined);
+            if ((receivedBytes > 0 && response.status === 200)) {
+      receivedBytes = 0;
+      chunksBase64.length = 0;
+      }
       const supportsRangeResume =
         response.status === 206
         || (response.headers?.get?.('accept-ranges') || '').toLowerCase().includes('bytes');
 
       const reader = response.body?.getReader?.();
-      for (let __policyOnce1 = (reader) ? 1 : 0; __policyOnce1-- > 0;) {
+            if ((reader)) {
         const liveReader = reader!;
         let streamFailed = false;
         try {
-          __policyT2: while (true) {
-            ((options.signal?.aborted) ? (() => {
-              throw new DOMException('Binary download aborted', 'AbortError');
-            })() : undefined);
+          flowLabel2: while (true) {
+                        if ((options.signal?.aborted)) {
+            throw new DOMException('Binary download aborted', 'AbortError');
+            }
             const { done, value } = await liveReader.read();
-            for (let __policyOnce10 = (done) ? 1 : 0; __policyOnce10-- > 0;) { break __policyT2; }
+                        if ((done)) {
+              break flowLabel2; 
+            }
             const chunkValue = value!;
-            ((chunkValue.byteLength > 0) ? (() => {
-              chunksBase64.push(bytesToBase64(chunkValue));
-              receivedBytes += chunkValue.byteLength;
-              options.onProgress?.({ receivedBytes, expectedBytes });
-              ((receivedBytes > expectedBytes) ? (() => {
-                throw new Error(`binary download exceeded expected size: received ${receivedBytes}, expected ${expectedBytes}`);
-              })() : undefined);
-            })() : undefined);
+                        if ((chunkValue.byteLength > 0)) {
+            chunksBase64.push(bytesToBase64(chunkValue));
+            receivedBytes += chunkValue.byteLength;
+            options.onProgress?.({ receivedBytes, expectedBytes });
+                        if ((receivedBytes > expectedBytes)) {
+            throw new Error(`binary download exceeded expected size: received ${receivedBytes}, expected ${expectedBytes}`);
+            }
+            }
           }
         } catch (err) {
-          ((options.signal?.aborted || !supportsRangeResume || attempt >= MAX_RESUME_RETRIES) ? (() => {
-            throw err;
-          })() : undefined);
+                    if ((options.signal?.aborted || !supportsRangeResume || attempt >= MAX_RESUME_RETRIES)) {
+          throw err;
+          }
           streamFailed = true;
           attempt += 1;
           await new Promise((resolve) => setTimeout(resolve, Math.min(250 * attempt, 1500)));
         } finally {
           liveReader.releaseLock();
         }
-        for (let __policyOnce13 = (streamFailed) ? 1 : 0; __policyOnce13-- > 0;) {
-          continue __policyT1;
+                if ((streamFailed)) {
+          continue flowLabel1;
         }
-        for (let __policyOnce14 = (receivedBytes < expectedBytes && supportsRangeResume && attempt < MAX_RESUME_RETRIES) ? 1 : 0; __policyOnce14-- > 0;) {
+                if ((receivedBytes < expectedBytes && supportsRangeResume && attempt < MAX_RESUME_RETRIES)) {
           attempt += 1;
           await new Promise((resolve) => setTimeout(resolve, Math.min(250 * attempt, 1500)));
-          continue __policyT1;
+          continue flowLabel1;
         }
-        ((receivedBytes !== expectedBytes) ? (() => {
-          throw new Error(`binary download size mismatch: received ${receivedBytes}, expected ${expectedBytes}`);
-        })() : undefined);
+                if ((receivedBytes !== expectedBytes)) {
+        throw new Error(`binary download size mismatch: received ${receivedBytes}, expected ${expectedBytes}`);
+        }
         await store.persist({
           requestId: options.requestId,
           fileName: options.fileName,
@@ -180,17 +177,17 @@ __policyT1: while (true) {
       }
 
       const buf = new Uint8Array(await response.arrayBuffer());
-      ((buf.byteLength > 0) ? (() => {
-        chunksBase64.push(bytesToBase64(buf));
-        receivedBytes += buf.byteLength;
-        options.onProgress?.({ receivedBytes, expectedBytes });
-      })() : undefined);
-      ((receivedBytes > expectedBytes) ? (() => {
-        throw new Error(`binary download exceeded expected size: received ${receivedBytes}, expected ${expectedBytes}`);
-      })() : undefined);
-      ((receivedBytes !== expectedBytes) ? (() => {
-        throw new Error(`binary download size mismatch: received ${receivedBytes}, expected ${expectedBytes}`);
-      })() : undefined);
+            if ((buf.byteLength > 0)) {
+      chunksBase64.push(bytesToBase64(buf));
+      receivedBytes += buf.byteLength;
+      options.onProgress?.({ receivedBytes, expectedBytes });
+      }
+            if ((receivedBytes > expectedBytes)) {
+      throw new Error(`binary download exceeded expected size: received ${receivedBytes}, expected ${expectedBytes}`);
+      }
+            if ((receivedBytes !== expectedBytes)) {
+      throw new Error(`binary download size mismatch: received ${receivedBytes}, expected ${expectedBytes}`);
+      }
       await store.persist({
         requestId: options.requestId,
         fileName: options.fileName,

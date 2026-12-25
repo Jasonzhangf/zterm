@@ -74,11 +74,8 @@ if ((!passivePane || passivePane.tabs.length <= 1)) {
 const currentIndex = passivePane.tabs.findIndex((tab) => tab.id === passivePane.activeTabId);
 const nextIndex = (currentIndex + 1) % passivePane.tabs.length;
 const nextTab = passivePane.tabs[nextIndex];
-return (!nextTab) ? (() => {
-      return;
-    })() : (() => {
+if ((!nextTab)) return;
 switchTabInPane(passivePane.id, nextTab.id);
-})();
 }
 }
 }, [splitVisible, switchTabInPane, workspace.activePaneId, workspace.panes]);
@@ -89,11 +86,8 @@ if ((!pane || workspace.panes.length < 2)) {
       return;
     } else {
 const targetPane = workspace.panes.find((candidate) => candidate.id !== pane.id);
-return (!targetPane) ? (() => {
-      return;
-    })() : (() => {
+if ((!targetPane)) return;
 assignSessionToPane(sessionId, targetPane.id);
-})();
 }
 }, [assignSessionToPane, findPaneForSession, workspace.panes]);
 
@@ -103,25 +97,26 @@ if ((!normalizedPaneId)) {
       return;
     } else {
 const targetPane = workspace.panes.find((pane) => pane.id === normalizedPaneId) || null;
-return (!targetPane) ? (() => {
-      console.error('[TerminalPage] Refused to activate missing pane.', {
+if ((!targetPane)) {
+  console.error('[TerminalPage] Refused to activate missing pane.', {
+    paneId: normalizedPaneId,
+    workspacePaneIds: workspace.panes.map((pane) => pane.id),
+  });
+  return;
+}
+{
+  const targetSessionId = targetPane.tabs.find((tab) => tab.id === targetPane.activeTabId)?.sessionId || null;
+  setActivePane(normalizedPaneId);
+  runtimeDebug('terminal.pane.activate', {
         paneId: normalizedPaneId,
+        sessionId: targetSessionId,
         workspacePaneIds: workspace.panes.map((pane) => pane.id),
       });
-      return;
-    })() : (() => {
-const targetSessionId = targetPane.tabs.find((tab) => tab.id === targetPane.activeTabId)?.sessionId || null;
-setActivePane(normalizedPaneId);
-runtimeDebug('terminal.pane.activate', {
-      paneId: normalizedPaneId,
-      sessionId: targetSessionId,
-      workspacePaneIds: workspace.panes.map((pane) => pane.id),
-    });
-const binding = targetPane.tabs.find(tab => tab.id === targetPane.activeTabId)?.content;
-if ((targetSessionId && (!binding || binding.kind === 'tui') && targetSessionId !== activeSessionRef.current?.id)) {
-      onSwitchSession(targetSessionId);
-    }
-})();
+  const binding = targetPane.tabs.find(tab => tab.id === targetPane.activeTabId)?.content;
+  if ((targetSessionId && (!binding || binding.kind === 'tui') && targetSessionId !== activeSessionRef.current?.id)) {
+        onSwitchSession(targetSessionId);
+      }
+}
 }
 }, [activeSessionRef, onSwitchSession, setActivePane, workspace.panes]);
 

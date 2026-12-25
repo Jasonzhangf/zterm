@@ -92,15 +92,10 @@ export function formatRemoteWindowHudFps(
 ): string {
 const hasRendered = typeof renderedFps === 'number' && Number.isFinite(renderedFps);
 const hasDecoded = typeof decodedFps === 'number' && Number.isFinite(decodedFps);
-return (hasRendered && hasDecoded && decodedFps - renderedFps >= 8) ? (() => {
-    return `渲染 ${Math.round(renderedFps)} FPS (解码 ${Math.round(decodedFps)})`;
-  })() : (hasRendered) ? (() => {
-    return `${Math.round(renderedFps)} FPS`;
-  })() : (hasDecoded) ? (() => {
-    return `${Math.round(decodedFps)} FPS`;
-  })() : (() => {
+if ((hasRendered && hasDecoded && decodedFps - renderedFps >= 8)) return `渲染 ${Math.round(renderedFps)} FPS (解码 ${Math.round(decodedFps)})`;
+if ((hasRendered)) return `${Math.round(renderedFps)} FPS`;
+if ((hasDecoded)) return `${Math.round(decodedFps)} FPS`;
 return '--';
-})();
 }
 
 export function RemoteWindowNetworkHud({

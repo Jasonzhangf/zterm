@@ -101,22 +101,26 @@ return true;
   const handleRemoteClipboard = useCallback(async (direction: 'pull' | 'paste') => {
 const request = ++clipboardRequest.current;
 const context = remoteWindowInputContextRef.current;
-return (!context) ? (() => { throw new Error('请先选中可输入的串流窗口'); })() : (async () => {
+if ((!context)) throw new Error('请先选中可输入的串流窗口');
+return (async () => {
 const assertCurrent = () => {
-return (request !== clipboardRequest.current || context !== remoteWindowInputContextRef.current) ? (() => { throw new Error('串流窗口已切换，请重试'); })() : (() => {
-})();
+if ((request !== clipboardRequest.current || context !== remoteWindowInputContextRef.current)) throw new Error('串流窗口已切换，请重试');
 };
-return (direction === 'pull') ? (async () => {
-return (!onRequestRemoteClipboardText) ? (() => { throw new Error('当前连接不支持读取主机剪贴板'); })() : (async () => {
+if ((direction === 'pull')) return (async () => {
+if ((!onRequestRemoteClipboardText)) throw new Error('当前连接不支持读取主机剪贴板');
+return (async () => {
 const text = await onRequestRemoteClipboardText(context.sessionId);
 assertCurrent();
 await writeSystemClipboardText(text);
 return;
 })();
-})() : (!onSendRemoteWindowInput) ? (() => { throw new Error('当前窗口不支持输入'); })() : (async () => {
+})();
+if ((!onSendRemoteWindowInput)) throw new Error('当前窗口不支持输入');
+return (async () => {
 const text = await readSystemClipboardText();
 assertCurrent();
-return (!text) ? (() => { throw new Error('手机剪贴板没有文字'); })() : (async () => {
+if ((!text)) throw new Error('手机剪贴板没有文字');
+return (async () => {
 emitRemoteWindowInputEvents(buildRemoteWindowTextInputEvents(text), 'quickbar-sequence');
 })();
 })();
@@ -136,17 +140,14 @@ if ((context && sequence === '\x16' && context.pasteShortcut === 'ctrl+v')) {
         return;
       }
     }
-return (emitRemoteWindowInputEvents(
+if ((emitRemoteWindowInputEvents(
       buildRemoteWindowKeyInputEventsFromSequence(sequence),
       'quickbar-sequence',
-    )) ? (() => {
-      return;
-    })() : (() => {
+    ))) return;
 onQuickActionInput?.(sequence, terminalActionSessionId || undefined);
 if ((terminalKeyboardRequested)) {
       keepTerminalInputFocused();
     }
-})();
 }, [
     emitRemoteWindowInputEvents,
     keepTerminalInputFocused,
@@ -172,17 +173,14 @@ if ((terminalKeyboardRequested)) {
   }, [onSessionDraftChange, terminalActionSessionId]);
 
   const handleQuickBarSessionDraftSend = useCallback((value: string) => {
-return (emitRemoteWindowInputEvents(
+if ((emitRemoteWindowInputEvents(
       buildRemoteWindowKeyInputEventsFromSequence(value),
       'quickbar-draft',
-    )) ? (() => {
-      return;
-    })() : (() => {
+    ))) return;
 onSessionDraftSend?.(value, terminalActionSessionId || undefined);
 if ((terminalKeyboardRequested)) {
       keepTerminalInputFocused();
     }
-})();
 }, [
     emitRemoteWindowInputEvents,
     keepTerminalInputFocused,

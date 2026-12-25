@@ -154,16 +154,15 @@ const buffer = resolveCopySelectionBufferOrWarn(
       endRowIndex,
     );
 const text = terminalBufferRowsToPlainText(buffer, current.startRowIndex, endRowIndex);
-return (!text) ? (() => {
-      logAsyncCleanupFailure(
-        `[CopyRuntime] selected text is empty, session=${sessionId}, rows=${Math.min(current.startRowIndex, endRowIndex)}-${Math.max(current.startRowIndex, endRowIndex)}`,
-        new Error("empty copy selection"),
-      );
-      return;
-    })() : (() => {
+if ((!text)) {
+  logAsyncCleanupFailure(
+    `[CopyRuntime] selected text is empty, session=${sessionId}, rows=${Math.min(current.startRowIndex, endRowIndex)}-${Math.max(current.startRowIndex, endRowIndex)}`,
+    new Error("empty copy selection"),
+  );
+  return;
+}
 copyTextAndResetOnSuccess(text);
 keepTerminalInputFocused();
-})();
 }
 }, [keepTerminalInputFocused, sessionBufferStore, copyTextAndResetOnSuccess]);
 

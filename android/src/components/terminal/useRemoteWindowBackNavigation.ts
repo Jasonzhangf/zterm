@@ -41,14 +41,15 @@ function focusLockedToolbarControl(
   testId: string,
 ) {
 const activeElement = document.activeElement as HTMLElement | null;
-return (activeElement?.dataset.testid === testId) ? (() => {
-    activeElement.focus();
-    return;
-  })() : (() => {
-const control = lockedToolbarRef.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
-    ?? document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
-control?.focus?.();
-})();
+if ((activeElement?.dataset.testid === testId)) {
+  activeElement.focus();
+  return;
+}
+{
+  const control = lockedToolbarRef.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+      ?? document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  control?.focus?.();
+}
 }
 
 export function useRemoteWindowBackNavigation({
@@ -153,12 +154,11 @@ let disposed = false;
 let listenerHandle: { remove: () => Promise<void> | void } | null = null;
 void Promise.resolve(CapacitorApp.addListener('backButton', handleBack))
       .then((handle) => {
-return (disposed) ? (() => {
-          void handle.remove();
-          return;
-        })() : (() => {
+if ((disposed)) {
+  void handle.remove();
+  return;
+}
 listenerHandle = handle;
-})();
 })
       .catch((error) => {
         if ((!disposed)) { console.error('[RemoteWindowOverlay] backButton listener failed:', error); }
@@ -174,11 +174,9 @@ return () => {
 if ((!active || (!streamStatusOpen && !appSwitchOpen && openCorner === null))) { return undefined; } else {
 const onPointerDownOutside = (event: PointerEvent) => {
 const target = event.target as HTMLElement | null;
-return (workspaceCorner && openCorner === 'input' && target?.closest?.('.workspace-preview, .workspace-tabs, [data-workspace-pane][data-preview]')) ? (() => { return; })() : (!target || lockedToolbarRef.current?.contains(target) || target.closest?.(POPOVER_OUTSIDE_IGNORE_SELECTOR)) ? (() => {
-        return;
-      })() : (() => {
+if ((workspaceCorner && openCorner === 'input' && target?.closest?.('.workspace-preview, .workspace-tabs, [data-workspace-pane][data-preview]'))) return;
+if ((!target || lockedToolbarRef.current?.contains(target) || target.closest?.(POPOVER_OUTSIDE_IGNORE_SELECTOR))) return;
 closeCorner();
-})();
 };
 window.addEventListener('pointerdown', onPointerDownOutside, true);
 return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
@@ -224,7 +222,7 @@ export const readAndroidAutoRestoreStreamEnabled = (): boolean =>
   REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE.autoRestoreEnabled.read();
 
 export function writeLastActiveRemoteStream(sessionId: string | null | undefined, active: boolean, hostId?: string | null): void {
-return (!sessionId) ? (() => { return; })() : (() => {
+if ((!sessionId)) return;
 if ((hostId && !active)) {
     const last = readRemoteWindowHostApp(hostId);
     if ((last)) { writeRemoteWindowHostApp({ ...last, active: false }); }
@@ -235,7 +233,6 @@ REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE.lastActiveStream.write({
     ...(hostId ? { hostId } : {}),
     updatedAt: Date.now(),
   });
-})();
 }
 
 export function useRemoteWindowAutoRestore(options: {
@@ -278,33 +275,35 @@ export function useRemoteWindowAutoRestore(options: {
 
   useEffect(() => {
 if ((state.phase !== 'pickerOpen')) { pickerHandled.current = false; }
-return (explicitSelection) ? (() => {
-      pickerHandled.current = true;
-      pendingHostRef.current = null;
-      restoredForSessionRef.current = activeSessionId ?? null;
-      return;
-    })() : (embedded || !activeSessionId || !hostId) ? (() => { return; })() : (state.phase === 'pickerOpen' && !pickerHandled.current && !state.errorMessage && state.targets.length) ? (() => {
-      pickerHandled.current = true;
-      const restoring = pendingHostRef.current === hostId;
-      pendingHostRef.current = null;
-      const saved = readRemoteWindowHostApp(hostId);
-      const target = saved || restoring
-        ? resolveRemoteWindowRestoreApp(state.targets, saved)
-        : state.targets.find(isDesktopDisplayTarget);
-      if ((target)) { onRestoreTarget(target); }
-      return;
-    })() : (phase !== 'closed') ? (() => { return; })() : (restoredForSessionRef.current === activeSessionId) ? (() => { return; })() : (() => {
+if ((explicitSelection)) {
+  pickerHandled.current = true;
+  pendingHostRef.current = null;
+  restoredForSessionRef.current = activeSessionId ?? null;
+  return;
+}
+if ((embedded || !activeSessionId || !hostId)) return;
+if ((state.phase === 'pickerOpen' && !pickerHandled.current && !state.errorMessage && state.targets.length)) {
+  pickerHandled.current = true;
+  const restoring = pendingHostRef.current === hostId;
+  pendingHostRef.current = null;
+  const saved = readRemoteWindowHostApp(hostId);
+  const target = saved || restoring
+    ? resolveRemoteWindowRestoreApp(state.targets, saved)
+    : state.targets.find(isDesktopDisplayTarget);
+  if ((target)) { onRestoreTarget(target); }
+  return;
+}
+if ((phase !== 'closed')) return;
+if ((restoredForSessionRef.current === activeSessionId)) return;
 restoredForSessionRef.current = activeSessionId;
 if ((!readAndroidAutoRestoreStreamEnabled())) { return; } else {
 const remembered = readRemoteWindowHostApp(hostId);
 const last = REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE.lastActiveStream.read();
 const legacyActive = last?.active && (!last.hostId || last.hostId === hostId) && last.sessionId === activeSessionId
       && Date.now() - last.updatedAt <= 24 * 60 * 60 * 1000;
-return (!(remembered ? remembered.active : legacyActive)) ? (() => { return; })() : (() => {
+if ((!(remembered ? remembered.active : legacyActive))) return;
 pendingHostRef.current = hostId;
 onAutoRestore();
-})();
 }
-})();
 }, [activeSessionId, hostId, embedded, explicitSelection, onAutoRestore, onRestoreTarget, phase, state]);
 }

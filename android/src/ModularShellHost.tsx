@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { AppContent, AppPluginRuntimeErrorView, useAppRuntimeHost } from './App';
 import { SessionProvider } from './contexts/SessionContext';
@@ -119,16 +119,17 @@ function SingleTrackMonitorOverlay({
   }, [runtime]);
 
   useEffect(() => {
-    return (typeof window === 'undefined') ? (() => { return; })() : (() => {
+        if ((typeof window === 'undefined')) return;
+    {
       const handleKeyDown = (event: KeyboardEvent) => {
-        for (let __policyOnce1 = (event.key === 'Escape' && runtime.overlayOperator.getSnapshot().activeCorner === null) ? 1 : 0; __policyOnce1-- > 0;) {
+                if ((event.key === 'Escape' && runtime.overlayOperator.getSnapshot().activeCorner === null)) {
           event.preventDefault();
           onReturnToWorkspace();
         }
       };
       window.addEventListener('keydown', handleKeyDown);
       return () => window.removeEventListener('keydown', handleKeyDown);
-    })();
+    }
   }, [onReturnToWorkspace, runtime]);
 
   return (
@@ -187,45 +188,42 @@ export function ModularShellHost({ viewportOverride }: ModularShellHostProps = {
   const handleReturnToWorkspace = useCallback(() => setActiveSurface('workspace'), []);
   const surfaceSpec = resolveSingleTrackSurface(activeSurface);
 
-  return (runtime.pluginRuntimeError) ? (() => {
-    return <AppPluginRuntimeErrorView error={runtime.pluginRuntimeError} />;
-  })() : (() => {
-    return (
-      <SessionProvider
-        terminalCacheLines={runtime.bridgeSettings.terminalCacheLines}
+    if ((runtime.pluginRuntimeError)) return <AppPluginRuntimeErrorView error={runtime.pluginRuntimeError} />;
+  return (
+    <SessionProvider
+      terminalCacheLines={runtime.bridgeSettings.terminalCacheLines}
+      bridgeSettings={runtime.bridgeSettings}
+      appForegroundActive={runtime.appForegroundActive}
+      foregroundResumeEpoch={runtime.foregroundResumeEpoch}
+      latestSessionHostsRef={runtime.latestSessionHostsRef}
+      networkIdentity={runtime.networkIdentityRuntime}
+    >
+      <AppContent
         bridgeSettings={runtime.bridgeSettings}
+        setBridgeSettings={runtime.setBridgeSettings}
         appForegroundActive={runtime.appForegroundActive}
-        foregroundResumeEpoch={runtime.foregroundResumeEpoch}
+        onForegroundActiveChange={runtime.setAppForegroundActive}
+        onForegroundResume={runtime.handleForegroundResume}
         latestSessionHostsRef={runtime.latestSessionHostsRef}
         networkIdentity={runtime.networkIdentityRuntime}
-      >
-        <AppContent
+        shellOverlayBlocked={surfaceSpec.workspaceBlocked}
+        onOpenMonitor={handleOpenMonitor}
+        onRelayDevicesSnapshot={handleRelayDevicesSnapshot}
+        renderDebugConsole={runtime.debugConsoleRender}
+        renderFileBrowser={runtime.fileBrowserRender}
+        renderSettingsUpdate={runtime.settingsUpdateRender}
+        renderRemoteWindow={runtime.remoteWindowRender}
+        renderQuickBar={runtime.quickBarRender}
+        renderTerminalShell={runtime.terminalShellRender}
+      />
+      {surfaceSpec.monitorVisible ? (
+        <SingleTrackMonitorOverlay
           bridgeSettings={runtime.bridgeSettings}
-          setBridgeSettings={runtime.setBridgeSettings}
-          appForegroundActive={runtime.appForegroundActive}
-          onForegroundActiveChange={runtime.setAppForegroundActive}
-          onForegroundResume={runtime.handleForegroundResume}
-          latestSessionHostsRef={runtime.latestSessionHostsRef}
-          networkIdentity={runtime.networkIdentityRuntime}
-          shellOverlayBlocked={surfaceSpec.workspaceBlocked}
-          onOpenMonitor={handleOpenMonitor}
-          onRelayDevicesSnapshot={handleRelayDevicesSnapshot}
-          renderDebugConsole={runtime.debugConsoleRender}
-          renderFileBrowser={runtime.fileBrowserRender}
-          renderSettingsUpdate={runtime.settingsUpdateRender}
-          renderRemoteWindow={runtime.remoteWindowRender}
-          renderQuickBar={runtime.quickBarRender}
-          renderTerminalShell={runtime.terminalShellRender}
+          relayDevicesRef={relayDevicesRef}
+          viewportOverride={viewportOverride}
+          onReturnToWorkspace={handleReturnToWorkspace}
         />
-        {surfaceSpec.monitorVisible ? (
-          <SingleTrackMonitorOverlay
-            bridgeSettings={runtime.bridgeSettings}
-            relayDevicesRef={relayDevicesRef}
-            viewportOverride={viewportOverride}
-            onReturnToWorkspace={handleReturnToWorkspace}
-          />
-        ) : null}
-      </SessionProvider>
-    );
-  })();
+      ) : null}
+    </SessionProvider>
+  );
 }

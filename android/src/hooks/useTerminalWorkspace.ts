@@ -42,11 +42,8 @@ function createEmptyWorkspacePane(size = 1): AndroidWorkspacePane {
 }
 
 function workspaceStatesEqual(left: AndroidWorkspaceState, right: AndroidWorkspaceState): boolean {
-return (left === right) ? (() => {
-    return true;
-  })() : (left.activePaneId !== right.activePaneId || left.panes.length !== right.panes.length) ? (() => {
-    return false;
-  })() : (() => {
+if ((left === right)) return true;
+if ((left.activePaneId !== right.activePaneId || left.panes.length !== right.panes.length)) return false;
 for (let index = 0; index < left.panes.length; index += 1) {
     const a = left.panes[index];
     const b = right.panes[index];
@@ -68,7 +65,6 @@ for (let index = 0; index < left.panes.length; index += 1) {
     }
   }
 return true;
-})();
 }
 
 function syncWorkspaceWithSessions(
@@ -208,21 +204,20 @@ function splitOutTabToNewPane(
   _activeSessionId: string | null,
 ): AndroidWorkspaceState {
 const next = cloneWorkspaceState(current);
-return (next.panes.length === 0) ? (() => {
-    throw new Error('[useTerminalWorkspace] workspace invariant violated: split requires at least one pane.');
-  })() : (next.panes.length === 1 && next.panes[0]?.tabs.length === 1) ? (() => {
-    next.panes.push(createEmptyWorkspacePane(1));
-    next.panes = distributeEvenPaneSizes(next.panes);
-    return next;
-  })() : (() => {
-__policyT1: for (let paneIndex = 0; paneIndex < next.panes.length; paneIndex += 1) {
+if ((next.panes.length === 0)) throw new Error('[useTerminalWorkspace] workspace invariant violated: split requires at least one pane.');
+if ((next.panes.length === 1 && next.panes[0]?.tabs.length === 1)) {
+  next.panes.push(createEmptyWorkspacePane(1));
+  next.panes = distributeEvenPaneSizes(next.panes);
+  return next;
+}
+flowLabel1: for (let paneIndex = 0; paneIndex < next.panes.length; paneIndex += 1) {
     const pane = next.panes[paneIndex];
-    for (let __policyOnce9 = (pane.tabs.length <= 1) ? 1 : 0; __policyOnce9-- > 0;) {
-      continue __policyT1;
+        if ((pane.tabs.length <= 1)) {
+      continue flowLabel1;
     }
     const movableTab = [...pane.tabs].reverse().find((tab) => tab.id !== pane.activeTabId) || null;
-    for (let __policyOnce10 = (!movableTab) ? 1 : 0; __policyOnce10-- > 0;) {
-      continue __policyT1;
+        if ((!movableTab)) {
+      continue flowLabel1;
     }
     const liveMovableTab = movableTab!;
     const remainingTabs = pane.tabs.filter((tab) => tab.id !== liveMovableTab.id);
@@ -241,7 +236,6 @@ __policyT1: for (let paneIndex = 0; paneIndex < next.panes.length; paneIndex += 
 next.panes.push(createEmptyWorkspacePane(1));
 next.panes = distributeEvenPaneSizes(next.panes);
 return next;
-})();
 }
 
 export interface UseTerminalWorkspaceOptions {
@@ -332,10 +326,9 @@ const apply = (current: AndroidWorkspaceState) => {
     };
 if ((!owner.current.controlledWorkspace)) { return writeWorkspace(apply); } else {
 const next = apply(owner.current.workspace);
-return (next === owner.current.workspace) ? (() => { return; })() : (() => {
+if ((next === owner.current.workspace)) return;
 owner.current.workspace = next;
 owner.current.onWorkspaceChange?.(next);
-})();
 }
 }, []);
   const [zoomedPaneId, setZoomedPaneId] = useState<string | null>(null);
@@ -382,12 +375,9 @@ const nextLayout = resolveStaticPaneLayout({
       paneCount: workspace.panes.length,
       previousLayout: layoutSnapshotRef.current,
     });
-return (nextLayout.layoutSourceKey === layoutSnapshotRef.current.layoutSourceKey) ? (() => {
-      return;
-    })() : (() => {
+if ((nextLayout.layoutSourceKey === layoutSnapshotRef.current.layoutSourceKey)) return;
 layoutSnapshotRef.current = nextLayout;
 setLayoutSnapshot(nextLayout);
-})();
 }, [maxSplitCount, viewportHeight, viewportWidth, workspace.panes.length]);
 
   useEffect(() => {
@@ -427,33 +417,31 @@ return {
   const setSplitCount = useCallback((count: number) => {
     setWorkspace((current) => {
 const safeCount = Math.max(1, Math.min(count, currentMaxSplitCount));
-return (safeCount === current.panes.length) ? (() => {
-        return current;
-      })() : (safeCount === 1) ? (() => {
-        return collapseWorkspaceToFirstPane(current);
-      })() : (() => {
-let next = cloneWorkspaceState(current);
-while (next.panes.length < safeCount) {
-        const expanded = splitOutTabToNewPane(next, activeSessionId);
-        next = { ...expanded, activePaneId: next.activePaneId };
-      }
-while (next.panes.length > safeCount) {
-        const removedPane = next.panes[next.panes.length - 1];
-        const keptPane = next.panes[next.panes.length - 2];
-        next = {
-          panes: [
-            ...next.panes.slice(0, -2),
-            { ...keptPane, tabs: [...keptPane.tabs, ...removedPane.tabs] },
-          ],
-          activePaneId: next.activePaneId === removedPane.id ? keptPane.id : next.activePaneId,
-        };
-      }
-next.panes = distributeEvenPaneSizes(next.panes).map((pane) => ({
-        ...pane,
-        size: 1 / next.panes.length,
-      }));
-return next;
-})();
+if ((safeCount === current.panes.length)) return current;
+if ((safeCount === 1)) return collapseWorkspaceToFirstPane(current);
+{
+  let next = cloneWorkspaceState(current);
+  while (next.panes.length < safeCount) {
+          const expanded = splitOutTabToNewPane(next, activeSessionId);
+          next = { ...expanded, activePaneId: next.activePaneId };
+        }
+  while (next.panes.length > safeCount) {
+          const removedPane = next.panes[next.panes.length - 1];
+          const keptPane = next.panes[next.panes.length - 2];
+          next = {
+            panes: [
+              ...next.panes.slice(0, -2),
+              { ...keptPane, tabs: [...keptPane.tabs, ...removedPane.tabs] },
+            ],
+            activePaneId: next.activePaneId === removedPane.id ? keptPane.id : next.activePaneId,
+          };
+        }
+  next.panes = distributeEvenPaneSizes(next.panes).map((pane) => ({
+          ...pane,
+          size: 1 / next.panes.length,
+        }));
+  return next;
+}
 });
   }, [activeSessionId, currentMaxSplitCount, layoutSnapshot.paneRatios]);
 
@@ -563,10 +551,10 @@ if ((!targetPane)) {
 normalizedSessionIds.forEach((sessionId) => {
 const tabId = `tab-${sessionId}`;
 const sourcePane = findPaneContainingTab(next, tabId) as AndroidWorkspacePane | null;
-return (sourcePane && sourcePane.id !== targetPaneId) ? (() => {
-          next = cleanupWorkspaceAfterMove(moveTabBetweenPanes(next, sourcePane.id, tabId, targetPaneId), layoutSnapshot.paneRatios);
-          return;
-        })() : (() => {
+if ((sourcePane && sourcePane.id !== targetPaneId)) {
+  next = cleanupWorkspaceAfterMove(moveTabBetweenPanes(next, sourcePane.id, tabId, targetPaneId), layoutSnapshot.paneRatios);
+  return;
+}
 if ((!sourcePane)) {
           next = updateWorkspacePane(next, targetPaneId, (pane) => ({
             ...pane,
@@ -575,7 +563,6 @@ if ((!sourcePane)) {
               : [...pane.tabs, sessionToWorkspaceTab(sessionId)],
           }));
         }
-})();
 });
 const activeSessionIdToAttach = normalizedSessionIds[0]!;
 const activeTabId = `tab-${activeSessionIdToAttach}`;
@@ -699,7 +686,7 @@ return {
   }, []);
 
   const splitPane = useCallback((paneId: string, placement: SplitTreePlacement) => {
-return (workspace.panes.length >= currentMaxSplitCount || !workspace.panes.some((pane) => pane.id === paneId)) ? (() => { return; })() : (() => {
+if ((workspace.panes.length >= currentMaxSplitCount || !workspace.panes.some((pane) => pane.id === paneId))) return;
 setZoomedPaneId(null);
 setWorkspace((current) => {
 const source = current.panes.find((pane) => pane.id === paneId);
@@ -714,7 +701,6 @@ return { ...current, activePaneId: controlledWorkspace ? newPane.id : current.ac
         panes: distributeEvenPaneSizes(panes), splitTree: split.tree };
 }
 });
-})();
 }, [controlledWorkspace, currentMaxSplitCount, setWorkspace, workspace.panes]);
   const resizeSplit = useCallback((splitNodeId: string, ratio: number) => {
     setWorkspace((current) => current.splitTree ? {
@@ -726,14 +712,13 @@ return { ...current, activePaneId: controlledWorkspace ? newPane.id : current.ac
     if ((workspace.panes.some((pane) => pane.id === paneId))) { setZoomedPaneId((current) => current === paneId ? null : paneId); }
   }, [workspace.panes]);
   const setPaneZoomed = useCallback((paneId: string, zoomed: boolean) => {
-return (!zoomed) ? (() => {
-      setZoomedPaneId((current) => (current === paneId ? null : current));
-      return;
-    })() : (() => {
+if ((!zoomed)) {
+  setZoomedPaneId((current) => (current === paneId ? null : current));
+  return;
+}
 if ((workspace.panes.length >= 2 && workspace.panes.some((pane) => pane.id === paneId))) {
       setZoomedPaneId((current) => (current === paneId ? current : paneId));
     }
-})();
 }, [workspace.panes]);
 
   return {

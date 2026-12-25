@@ -40,25 +40,27 @@ return ordered.concat([...remaining.values()]);
 }, [catalog, target]);
   useLayoutEffect(() => { previous.current = windows; }, [windows]);
   useLayoutEffect(() => {
-return (state.phase !== 'targetLocked' || !state.streamId || focus.focusStreamId !== state.streamId) ? (() => { return; })() : (focus.phase === 'error' || (focus.phase === 'focus-committed' && !focus.activeTargetId)) ? (() => {
-      setFocusedWindowId(state.target.videoTarget.windowId);
-      return;
-    })() : (focus.phase !== 'focus-committed') ? (() => { return; })() : (() => {
-const next = (workspaceAtlasTargets ?? state.targets).find(item => item.streamTargetId === focus.activeTargetId);
-if ((!next)) { return; } else {
-setFocusedWindowId(next.videoTarget.windowId);
-return (next.streamTargetId === state.target.streamTargetId) ? (() => { return; })() : (() => {
-setState(current => current.phase === 'targetLocked' && current.streamId === state.streamId
-      ? { ...current, target: next } : current);
-if ((windows.length > 1 && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)) {
-      const index = windows.findIndex(item => item.streamTargetId === state.target.streamTargetId);
-      const offset = (windows.indexOf(next) - index + windows.length) % windows.length;
-      const transform = offset === 1 ? 'translateX(16px)' : offset === windows.length - 1 ? 'translateX(-16px)' : 'translateY(16px)';
-      surface.current?.animate?.([{ transform, opacity: .6 }, { transform: 'none', opacity: 1 }], { duration: 170, easing: 'ease-out' });
-    }
-})();
+if ((state.phase !== 'targetLocked' || !state.streamId || focus.focusStreamId !== state.streamId)) return;
+if ((focus.phase === 'error' || (focus.phase === 'focus-committed' && !focus.activeTargetId))) {
+  setFocusedWindowId(state.target.videoTarget.windowId);
+  return;
 }
-})();
+if ((focus.phase !== 'focus-committed')) return;
+{
+  const next = (workspaceAtlasTargets ?? state.targets).find(item => item.streamTargetId === focus.activeTargetId);
+  if ((!next)) { return; } else {
+  setFocusedWindowId(next.videoTarget.windowId);
+    if ((next.streamTargetId === state.target.streamTargetId)) return;
+  setState(current => current.phase === 'targetLocked' && current.streamId === state.streamId
+        ? { ...current, target: next } : current);
+  if ((windows.length > 1 && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)) {
+        const index = windows.findIndex(item => item.streamTargetId === state.target.streamTargetId);
+        const offset = (windows.indexOf(next) - index + windows.length) % windows.length;
+        const transform = offset === 1 ? 'translateX(16px)' : offset === windows.length - 1 ? 'translateX(-16px)' : 'translateY(16px)';
+        surface.current?.animate?.([{ transform, opacity: .6 }, { transform: 'none', opacity: 1 }], { duration: 170, easing: 'ease-out' });
+      }
+  }
+}
 }, [state, focus, windows, setState, surface, setFocusedWindowId, workspaceAtlasTargets]);
   return windows.length > 1 ? windows : undefined;
 }

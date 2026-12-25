@@ -199,19 +199,21 @@ const handleTouchStart = useCallback((e: React.TouchEvent) => {
     touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
   }, []);
 const handleTouchMove = useCallback((e: React.TouchEvent) => {
-return (!touchStartRef.current) ? (() => { return; })() : (() => {
-const deltaX = e.touches[0].clientX - touchStartRef.current.x;
-if ((deltaX > SWIPE_CLOSE_THRESHOLD_PX && Math.abs(e.touches[0].clientY - touchStartRef.current.y) < 30)) {
-      onClose();
-      touchStartRef.current = null;
-    }
-})();
+if ((!touchStartRef.current)) return;
+{
+  const deltaX = e.touches[0].clientX - touchStartRef.current.x;
+  if ((deltaX > SWIPE_CLOSE_THRESHOLD_PX && Math.abs(e.touches[0].clientY - touchStartRef.current.y) < 30)) {
+        onClose();
+        touchStartRef.current = null;
+      }
+}
 }, [onClose]);
 const handleTouchEnd = useCallback(() => {
     touchStartRef.current = null;
   }, []);
 const saveEntryToDownloads = useCallback(async (entry: AttachmentEntry) => {
-return (!entry.originalUrl) ? (() => { return false; })() : (async () => {
+if ((!entry.originalUrl)) return false;
+return (async () => {
 const response = await fetch(entry.originalUrl!);
 const blob = await response.blob();
 const dataBase64 = await blobToBase64(blob);
@@ -224,7 +226,8 @@ return true;
 })();
 }, []);
 const handleDownloadOriginal = useCallback(async (entry: AttachmentEntry) => {
-return (!entry.originalUrl || downloading.has(entry.attachmentId)) ? (() => { return; })() : (async () => {
+if ((!entry.originalUrl || downloading.has(entry.attachmentId))) return;
+return (async () => {
 setDownloading((prev) => new Set(prev).add(entry.attachmentId));
 try {
       await saveEntryToDownloads(entry);
@@ -276,13 +279,15 @@ const markBatchDone = useCallback(() => {
     }
   }, []);
 const handleBatchDownload = useCallback(() => {
-return (selectedIds.size === 0) ? (() => { return; })() : (() => {
+if ((selectedIds.size === 0)) return;
 batchTotalRef.current = selectedIds.size;
 batchDoneCountRef.current = 0;
 setBatchMessage(`准备下载 ${selectedIds.size} 个文件...`);
-__policyT1: for (const id of selectedIds) {
+flowLabel1: for (const id of selectedIds) {
       const entry = getPendingAttachments().find((a) => a.attachmentId === id);
-      for (let __policyOnce7 = (!entry) ? 1 : 0; __policyOnce7-- > 0;) { continue __policyT1; }
+            if ((!entry)) {
+        continue flowLabel1; 
+      }
       const liveEntry = entry!;
       const batchAction = resolveAttachmentBatchDownloadAction({
         hasOriginalUrl: Boolean(liveEntry.originalUrl),
@@ -299,10 +304,9 @@ __policyT1: for (const id of selectedIds) {
         },
       });
     }
-})();
 }, [selectedIds, getPendingAttachments, saveEntryToDownloads, fetchAttachmentAsset, markBatchDone]);
 useEffect(() => {
-return (batchQueue.size === 0) ? (() => { return; })() : (() => {
+if ((batchQueue.size === 0)) return;
 for (const id of batchQueue) {
       const entry = getPendingAttachments().find((a) => a.attachmentId === id);
       if ((entry?.originalUrl)) {
@@ -316,7 +320,6 @@ for (const id of batchQueue) {
           .catch(() => markBatchDone());
       }
     }
-})();
 });
 useEffect(() => {
 const attachmentId = requestedPreview?.attachmentId;
@@ -377,24 +380,25 @@ return () => clearInterval(timer);
 }
 }, [open]);
 useEffect(() => {
-return (!pendingPreviewId) ? (() => { return; })() : (() => {
-const entry = getPendingAttachments().find((a) => a.attachmentId === pendingPreviewId);
-if ((entry?.previewUrl)) {
-      setPreviewEntry(entry);
-      setPendingPreviewId(null);
-    }
-})();
+if ((!pendingPreviewId)) return;
+{
+  const entry = getPendingAttachments().find((a) => a.attachmentId === pendingPreviewId);
+  if ((entry?.previewUrl)) {
+        setPreviewEntry(entry);
+        setPendingPreviewId(null);
+      }
+}
 });
 const attachments = open ? getPendingAttachments() : [];
 const pendingItems = attachments.filter((a) => a.origin !== 'history');
 const historyItems = attachments.filter((a) => a.origin === 'history');
 const isEmpty = pendingItems.length === 0;
 const handleHistoryEntryClick = (entry: AttachmentEntry) => {
-return (entry.previewUrl) ? (() => {
-      setPreviewEntry(entry);
-      setLastClickDiag(`预览已就绪: ${entry.attachmentId.slice(0, 8)} (直接打开)`);
-      return;
-    })() : (() => {
+if ((entry.previewUrl)) {
+  setPreviewEntry(entry);
+  setLastClickDiag(`预览已就绪: ${entry.attachmentId.slice(0, 8)} (直接打开)`);
+  return;
+}
 if ((fetchAttachmentAsset)) {
       setPendingPreviewId(entry.attachmentId);
       const sent = fetchAttachmentAsset(entry.attachmentId, 'preview');
@@ -402,7 +406,6 @@ if ((fetchAttachmentAsset)) {
     } else {
       setLastClickDiag(`无 fetchAttachmentAsset 能力 (${entry.attachmentId.slice(0, 8)})`);
     }
-})();
 };
 const bgColor = 'var(--zterm-settings-background)';
 const textColor = 'var(--zterm-settings-text)';
@@ -552,16 +555,16 @@ return (
                     cursor: 'pointer',
                   }}
                   onClick={() => {
-return (selectionMode) ? (() => {
-                      toggleSelected(entry.attachmentId);
-                      return;
-                    })() : (entry.previewUrl) ? (() => {
-                      setPreviewEntry(entry);
-                      return;
-                    })() : (() => {
+if ((selectionMode)) {
+  toggleSelected(entry.attachmentId);
+  return;
+}
+if ((entry.previewUrl)) {
+  setPreviewEntry(entry);
+  return;
+}
 autoFetchingRef.current.delete(entry.attachmentId);
 handleHistoryEntryClick(entry);
-})();
 }}
                 >
                   {/* Preview thumbnail */}

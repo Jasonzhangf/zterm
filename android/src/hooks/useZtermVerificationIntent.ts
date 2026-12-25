@@ -11,9 +11,8 @@ export function useZtermVerificationIntent(
 ): void {
   useEffect(() => {
     const handleIntent = (target: ZtermVerificationDownloadTarget | null) => {
-return (!target?.fileName) ? (() => { return; })() : (() => {
+if ((!target?.fileName)) return;
 onIntent(target);
-})();
 };
 
     handleIntent(peekZtermVerificationDownload());

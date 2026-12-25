@@ -87,9 +87,7 @@ function asString(value: unknown) {
 
 export function normalizeTraversalRelayBaseUrl(input: string) {
 const raw = input.trim();
-return (!raw) ? (() => {
-    return '';
-  })() : (() => {
+if ((!raw)) return '';
 try {
     const parsed = new URL(raw.includes('://') ? raw : `http://${raw}`);
     const normalizedPath = parsed.pathname.replace(/\/+$/, '');
@@ -112,7 +110,6 @@ try {
     console.error('[traversal-relay-client] Failed to normalize relay base url:', error);
     return '';
   }
-})();
 }
 
 export function getDefaultTraversalRelayBaseUrl() {
@@ -348,9 +345,7 @@ const relayAccountSnapshotTable = createGenerationSnapshotTable<TraversalRelayAc
 
 export function readTraversalRelayAccountState(): TraversalRelayAccountState | null {
 const storage = getBrowserStorage();
-return (!storage) ? (() => {
-    return null;
-  })() : (() => {
+if ((!storage)) return null;
 try {
     const stored = storage.getItem(STORAGE_KEY) || 'null';
     return normalizeStoredState(JSON.parse(stored));
@@ -358,12 +353,11 @@ try {
     console.error('[traversal-relay-client] Failed to read account state:', error);
     return null;
   }
-})();
 }
 
 export function migrateTraversalRelayAccountIdentityIfNeeded(): boolean {
 const storage = getBrowserStorage();
-return (!storage) ? (() => { return false; })() : (() => {
+if ((!storage)) return false;
 try {
     const stored = storage.getItem(STORAGE_KEY) || 'null';
     const parsed = JSON.parse(stored);
@@ -377,7 +371,6 @@ try {
   } catch {
     return false;
   }
-})();
 }
 
 export function publishTraversalRelayAccountSnapshot(state: TraversalRelayAccountState | null) {
@@ -392,16 +385,14 @@ export function subscribeTraversalRelayAccountState(
 
 export function writeTraversalRelayAccountState(state: TraversalRelayAccountState | null) {
 const storage = getBrowserStorage();
-return (!storage) ? (() => {
-    return;
-  })() : (!state) ? (() => {
-    storage.removeItem(STORAGE_KEY);
-    relayAccountSnapshotTable.publish(null);
-    return;
-  })() : (() => {
+if ((!storage)) return;
+if ((!state)) {
+  storage.removeItem(STORAGE_KEY);
+  relayAccountSnapshotTable.publish(null);
+  return;
+}
 storage.setItem(STORAGE_KEY, JSON.stringify(state));
 relayAccountSnapshotTable.publish(state);
-})();
 }
 
 function readCurrentTraversalRelayStreamAccount(base: TraversalRelayAccountState) {
@@ -470,9 +461,8 @@ const response = await fetch(buildHttpUrl(options.relayBaseUrl, '/api/auth/regis
     }),
   });
 const payload = await response.json() as TraversalRelayAuthPayload;
-return (!response.ok) ? (() => {
-    throw new Error(payload.message || `register failed: HTTP ${response.status}`);
-  })() : (async () => {
+if ((!response.ok)) throw new Error(payload.message || `register failed: HTTP ${response.status}`);
+return (async () => {
 return payload;
 })();
 }
@@ -491,9 +481,8 @@ const response = await fetch(buildHttpUrl(options.relayBaseUrl, '/api/auth/login
     }),
   });
 const payload = await response.json() as TraversalRelayAuthPayload;
-return (!response.ok) ? (() => {
-    throw new Error(payload.message || `login failed: HTTP ${response.status}`);
-  })() : (async () => {
+if ((!response.ok)) throw new Error(payload.message || `login failed: HTTP ${response.status}`);
+return (async () => {
 const current = readTraversalRelayAccountState();
 const deviceMeta = resolveTraversalRelayDeviceMeta(current);
 const nextState: TraversalRelayAccountState = {
@@ -542,14 +531,14 @@ try {
   } finally {
     globalThis.clearTimeout(timer);
   }
-return (!response.ok && (response.status === 401 || response.status === 403)) ? (async () => {
+if ((!response.ok && (response.status === 401 || response.status === 403))) return (async () => {
     const payload = await readTraversalRelayAuthPayload(response, true);
     throw new TraversalRelayAuthenticationError(payload.message || 'Relay 登录已失效', response.status);
-  })() : (async () => {
+  })();
+return (async () => {
 const payload = await readTraversalRelayAuthPayload(response, !response.ok);
-return (!response.ok) ? (() => {
-    throw new Error(payload.message || `me failed: HTTP ${response.status}`);
-  })() : (async () => {
+if ((!response.ok)) throw new Error(payload.message || `me failed: HTTP ${response.status}`);
+return (async () => {
 const refreshPayload: TraversalRelayAuthPayload = {
     ...payload,
     accessToken: asString(payload.accessToken).trim() || normalizedState.accessToken,
@@ -745,12 +734,9 @@ const globalNetworkPolicyListeners = new Set<(policy: GlobalNetworkPriorityPolic
 let latestGlobalNetworkPolicy: GlobalNetworkPriorityPolicy | null = null;
 
 function notifyGlobalNetworkPolicyListeners(policy: GlobalNetworkPriorityPolicy) {
-return (latestGlobalNetworkPolicy && policy.updatedAtMs < latestGlobalNetworkPolicy.updatedAtMs) ? (() => {
-    return;
-  })() : (() => {
+if ((latestGlobalNetworkPolicy && policy.updatedAtMs < latestGlobalNetworkPolicy.updatedAtMs)) return;
 latestGlobalNetworkPolicy = policy;
 for (const listener of globalNetworkPolicyListeners) {
     listener(policy);
   }
-})();
 }

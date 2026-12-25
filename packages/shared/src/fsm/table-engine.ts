@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { wasm } from './table-binding.generated.js';
 
 interface Facts {
@@ -26,25 +26,25 @@ function withFacts<T>(facts: Facts, run: (engine: Binding) => T): T {
   const previous = active;
   active = facts;
   try {
-    ((!binding) ? (() => {
-      wasmModule ??= new WebAssembly.Module(
-        Uint8Array.from(atob(wasm), c => c.charCodeAt(0)),
-      );
-      wasmInstantiationCount += 1;
-      binding = new WebAssembly.Instance(wasmModule, {
-        facts: {
-          state: (i: number) => active.state(i),
-          event: (i: number) => active.event(i),
-          guard: (i: number) => active.guard(i),
-          operation: (i: number, j: number) => active.operation(i, j),
-        },
-      }).exports as Binding;
-    })() : undefined);
+        if ((!binding)) {
+    wasmModule ??= new WebAssembly.Module(
+      Uint8Array.from(atob(wasm), c => c.charCodeAt(0)),
+    );
+    wasmInstantiationCount += 1;
+    binding = new WebAssembly.Instance(wasmModule, {
+      facts: {
+        state: (i: number) => active.state(i),
+        event: (i: number) => active.event(i),
+        guard: (i: number) => active.guard(i),
+        operation: (i: number, j: number) => active.operation(i, j),
+      },
+    }).exports as Binding;
+    }
     return run(binding);
   } catch (error) {
-    ((error instanceof WebAssembly.RuntimeError) ? (() => {
-      binding = undefined;
-    })() : undefined);
+        if ((error instanceof WebAssembly.RuntimeError)) {
+    binding = undefined;
+    }
     throw error;
   } finally {
     active = previous;
@@ -52,9 +52,8 @@ function withFacts<T>(facts: Facts, run: (engine: Binding) => T): T {
 }
 
 function checked(result: number): number {
-return (result === -2) ? (() => { throw new Error('TABLE_RULE_AMBIGUOUS'); })() : (() => {
+if ((result === -2)) throw new Error('TABLE_RULE_AMBIGUOUS');
 return result;
-})();
 }
 
 export function lookupRow<R>(
@@ -114,7 +113,6 @@ export function isFsmOpEnabled<TOp extends string>(
   ops: readonly FsmEnabledOp<TOp>[] | undefined | null,
   op: TOp,
 ): boolean {
-return (!ops) ? (() => { return false; })() : (() => {
+if ((!ops)) return false;
 return ops.some((entry) => entry.op === op && entry.enabled);
-})();
 }

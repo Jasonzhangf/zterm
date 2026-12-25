@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 import type { RelayDirectoryDevice } from '../connection/relay-directory.js';
 
@@ -214,11 +214,13 @@ function normalizeStorageDeviceOption(
   raw: unknown,
   fallbackSource: 'daemon-registered' | 'account-configured' = 'account-configured',
 ): FileHubStorageDeviceOption | null {
-  return !raw || typeof raw !== 'object' || Array.isArray(raw) ? null : (() => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  {
     const obj = raw as Record<string, unknown>;
     const deviceId = trimOptionalText(obj.deviceId);
     const defaultRootPath = trimOptionalText(obj.defaultRootPath);
-    return !deviceId || !defaultRootPath ? null : (() => {
+        if (!deviceId || !defaultRootPath) return null;
+    {
       const displayName = trimOptionalText(obj.displayName) ?? deviceId;
       const daemonHostId = trimOptionalText(obj.daemonHostId);
       const localMountPath = trimOptionalText(obj.localMountPath);
@@ -237,22 +239,18 @@ function normalizeStorageDeviceOption(
         ...(typeof obj.connected === 'boolean' ? { connected: obj.connected } : {}),
         source,
       };
-    })();
-  })();
+    }
+  }
 }
 
 export function parseAccountFileHubConfig(input: unknown): AccountFileHubConfig {
-  !input || typeof input !== 'object' || Array.isArray(input)
-    ? (() => {
-      throw new Error('AccountFileHubConfig must be an object');
-    })()
-    : undefined;
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+  throw new Error('AccountFileHubConfig must be an object');
+  }
   const obj = input as Record<string, unknown>;
-  obj.schemaVersion !== undefined && obj.schemaVersion !== FILE_HUB_CONFIG_SCHEMA_VERSION
-    ? (() => {
-      throw new Error(`Unsupported FileHubConfig schemaVersion: ${String(obj.schemaVersion)}`);
-    })()
-    : undefined;
+    if (obj.schemaVersion !== undefined && obj.schemaVersion !== FILE_HUB_CONFIG_SCHEMA_VERSION) {
+  throw new Error(`Unsupported FileHubConfig schemaVersion: ${String(obj.schemaVersion)}`);
+  }
   const defaultStorageDeviceId = trimOptionalText(obj.defaultStorageDeviceId);
   const defaultStorageRoot = trimOptionalText(obj.defaultStorageRoot);
   const localMountRoot = trimOptionalText(obj.localMountRoot);
@@ -286,7 +284,8 @@ export function extractStorageDeviceFromRelayDevice(
       app.appId === FILE_HUB_STORAGE_APP_ID ||
       (Array.isArray(app.capabilities) && app.capabilities.includes(FILE_HUB_STORAGE_CAPABILITY)),
   );
-  return !storageApp ? null : (() => {
+    if (!storageApp) return null;
+  {
     const meta = (storageApp.metadata && typeof storageApp.metadata === 'object'
       ? storageApp.metadata
       : {}) as Record<string, unknown>;
@@ -294,7 +293,8 @@ export function extractStorageDeviceFromRelayDevice(
       trimOptionalText(meta.defaultStorageRoot) ??
       trimOptionalText(meta.defaultRootPath) ??
       trimOptionalText(meta.rootPath);
-    return !defaultRootPath ? null : (() => {
+        if (!defaultRootPath) return null;
+    {
       const label = trimOptionalText(meta.label);
       const mountHint = trimOptionalText(meta.mountHint) ?? trimOptionalText(meta.localMountPath);
       return {
@@ -308,8 +308,8 @@ export function extractStorageDeviceFromRelayDevice(
         connected: Boolean(device.daemon?.presence.connected),
         source: 'daemon-registered',
       };
-    })();
-  })();
+    }
+  }
 }
 
 export function mergeFileHubStorageDeviceOptions(
@@ -359,13 +359,14 @@ export function buildFileHubShareRelPath(
   const safeBase = rawBase === '.' || rawBase === '..' || !rawBase ? `file-${itemId.slice(-6)}` : rawBase;
   const candidate = `${shareSegment}/${safeBase}`;
   const conflict = existingItems.some((item) => item.hubRelPath === candidate);
-  return !conflict ? candidate : (() => {
+    if (!conflict) return candidate;
+  {
     const dotIdx = safeBase.lastIndexOf('.');
     const suffix = itemId.replace(/[^a-zA-Z0-9]/g, '').slice(-6) || 'dup';
     return dotIdx > 0
       ? `${shareSegment}/${safeBase.slice(0, dotIdx)}-${suffix}${safeBase.slice(dotIdx)}`
       : `${shareSegment}/${safeBase}-${suffix}`;
-  })();
+  }
 }
 
 export interface FileHubDirectoryEntry {
@@ -399,26 +400,26 @@ export function mergeFileHubManifestWithShareEntries(
       && rawName !== '..'
       && rawName !== FILE_HUB_MANIFEST_NAME;
     const relPath = `${shareSegment}/${rawName}`;
-    validName && !byRelPath.has(relPath) ? (() => {
-      byRelPath.add(relPath);
-      const mtimeMs = typeof entry.mtimeMs === 'number' && Number.isFinite(entry.mtimeMs) && entry.mtimeMs > 0
-        ? entry.mtimeMs
-        : nowMs;
-      merged.push({
-        itemId: `share:${rawName}`,
-        fileName: rawName,
-        bytes: typeof entry.size === 'number' && Number.isFinite(entry.size) && entry.size >= 0 ? entry.size : 0,
-        sha256: '',
-        sourceDevice: options.storageDeviceId?.trim() || '共享目录',
-        targetDevices: ['*'],
-        route: 't2s-shared-hub',
-        storageKind: 't2s-hub',
-        ...(options.storageDeviceId ? { storageDeviceId: options.storageDeviceId } : {}),
-        ...(options.storageRoot ? { storageRoot: options.storageRoot } : {}),
-        hubRelPath: relPath,
-        createdAt: new Date(mtimeMs).toISOString(),
-      });
-    })() : undefined;
+        if (validName && !byRelPath.has(relPath)) {
+    byRelPath.add(relPath);
+    const mtimeMs = typeof entry.mtimeMs === 'number' && Number.isFinite(entry.mtimeMs) && entry.mtimeMs > 0
+      ? entry.mtimeMs
+      : nowMs;
+    merged.push({
+      itemId: `share:${rawName}`,
+      fileName: rawName,
+      bytes: typeof entry.size === 'number' && Number.isFinite(entry.size) && entry.size >= 0 ? entry.size : 0,
+      sha256: '',
+      sourceDevice: options.storageDeviceId?.trim() || '共享目录',
+      targetDevices: ['*'],
+      route: 't2s-shared-hub',
+      storageKind: 't2s-hub',
+      ...(options.storageDeviceId ? { storageDeviceId: options.storageDeviceId } : {}),
+      ...(options.storageRoot ? { storageRoot: options.storageRoot } : {}),
+      hubRelPath: relPath,
+      createdAt: new Date(mtimeMs).toISOString(),
+    });
+    }
   });
   return merged.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }

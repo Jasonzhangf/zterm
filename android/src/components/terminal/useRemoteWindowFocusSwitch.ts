@@ -64,10 +64,10 @@ const switchState = showRemoteWindowOverviewCrop(
       options.windowId,
     );
 setDualStreamState({ ...switchState, focusStreamId });
-return (focusStreamId && options.target && updateFocus && activeSessionId) ? (() => {
-      updateFocus(activeSessionId, focusStreamId, options.target, switchState.revision);
-      return;
-    })() : (() => {
+if ((focusStreamId && options.target && updateFocus && activeSessionId)) {
+  updateFocus(activeSessionId, focusStreamId, options.target, switchState.revision);
+  return;
+}
 setDualStreamState((current) => failRemoteWindowDualStreamSwitch(
       current,
       !focusStreamId
@@ -78,7 +78,6 @@ setDualStreamState((current) => failRemoteWindowDualStreamSwitch(
             ? 'Remote window focus switch transport is unavailable'
             : 'Remote window focus switch requires an active session',
     ));
-})();
 }, [
     activeFocusStreamIdRef,
     activeSessionId,

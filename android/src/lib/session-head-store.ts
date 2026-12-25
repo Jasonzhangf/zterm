@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useSyncExternalStore } from 'react';
 import type { SessionBufferHeadState } from '@zterm/shared/terminal/buffer-head-state';
 
@@ -82,26 +82,20 @@ export function createSessionHeadStore(): SessionHeadStore {
     listeners.set(sessionId, set);
     return () => {
 const current = listeners.get(sessionId);
-return (!current) ? (() => {
-        return;
-      })() : (() => {
+if ((!current)) return;
 current.delete(listener);
-((current.size === 0) ? (() => {
-        listeners.delete(sessionId);
-      })() : undefined);
-})();
+if ((current.size === 0)) {
+  listeners.delete(sessionId);
+}
 };
   };
 
   const notify = (sessionId: string) => {
 const set = listeners.get(sessionId);
-return (!set) ? (() => {
-      return;
-    })() : (() => {
+if ((!set)) return;
 for (const listener of Array.from(set)) {
       listener();
     }
-})();
 };
 
   const publishRendererHead = (
@@ -111,12 +105,12 @@ for (const listener of Array.from(set)) {
   ): boolean => {
 const daemonHeadRevision = normalizeIndex(head.daemonHeadRevision);
 const daemonHeadEndIndex = normalizeIndex(head.daemonHeadEndIndex);
-return (record.snapshot.revision > 0
+if ((record.snapshot.revision > 0
       && record.snapshot.daemonHeadRevision === daemonHeadRevision
-      && record.snapshot.daemonHeadEndIndex === daemonHeadEndIndex) ? (() => {
-      records.set(sessionId, record);
-      return false;
-    })() : (() => {
+      && record.snapshot.daemonHeadEndIndex === daemonHeadEndIndex)) {
+  records.set(sessionId, record);
+  return false;
+}
 records.set(sessionId, {
       ...record,
       snapshot: {
@@ -127,7 +121,6 @@ records.set(sessionId, {
     });
 notify(sessionId);
 return true;
-})();
 };
 
   const setHead = (sessionId: string, head: SessionHeadState) => {
@@ -150,27 +143,23 @@ const nextRecord: InternalHeadRecord = {
         seenAt: normalizeIndex(head.seenAt),
       },
     };
-return (options?.publishRenderer === false) ? (() => {
-      records.set(sessionId, nextRecord);
-      return false;
-    })() : (() => {
+if ((options?.publishRenderer === false)) {
+  records.set(sessionId, nextRecord);
+  return false;
+}
 return publishRendererHead(sessionId, nextRecord, {
       daemonHeadRevision: nextRecord.liveHead!.revision,
       daemonHeadEndIndex: nextRecord.liveHead!.latestEndIndex,
     });
-})();
 };
 
   const clearLiveHead = (sessionId: string) => {
 const record = records.get(sessionId);
-return (!record || !record.liveHead) ? (() => {
-      return;
-    })() : (() => {
+if ((!record || !record.liveHead)) return;
 records.set(sessionId, {
       ...record,
       liveHead: null,
     });
-})();
 };
 
   const deleteSession = (sessionId: string) => {

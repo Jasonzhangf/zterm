@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * Generic Declarative Config & Settings Form Schema Table Engine.
  *
@@ -89,11 +89,8 @@ export function evaluateVisibleFormSections<TCategory extends string, TCtx>(
   groupCategory: TCategory,
   ctx: TCtx,
 ): ConfigFormSectionRow<TCategory, TCtx>[] {
-return (activeCategory !== 'all' && activeCategory !== groupCategory) ? (() => {
-    return [];
-  })() : (() => {
+if ((activeCategory !== 'all' && activeCategory !== groupCategory)) return [];
 return table.filter(
     (row) => row.category === groupCategory && (!row.visibleGuard || row.visibleGuard(ctx)),
   );
-})();
 }

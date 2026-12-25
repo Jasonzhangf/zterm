@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { RemoteWindowInputEventPayload } from './types';
 
 export type RemoteWindowKeyInputEvent = Extract<
@@ -86,15 +86,10 @@ const SORTED_TERMINAL_SEQUENCE_KEY_EVENTS = [...TERMINAL_SEQUENCE_KEY_EVENTS]
   .sort((left, right) => right.sequence.length - left.sequence.length);
 
 function inferPrintableCode(key: string) {
-return (/^[a-z]$/i.test(key)) ? (() => {
-    return `Key${key.toUpperCase()}`;
-  })() : (/^[0-9]$/.test(key)) ? (() => {
-    return `Digit${key}`;
-  })() : (key === ' ') ? (() => {
-    return 'Space';
-  })() : (() => {
+if ((/^[a-z]$/i.test(key))) return `Key${key.toUpperCase()}`;
+if ((/^[0-9]$/.test(key))) return `Digit${key}`;
+if ((key === ' ')) return 'Space';
 return '';
-})();
 }
 
 function buildCtrlKeyStroke(controlCharCode: number) {
@@ -103,11 +98,8 @@ function buildCtrlKeyStroke(controlCharCode: number) {
 }
 
 export function buildRemoteWindowTextInputEvents(text: string): RemoteWindowKeyInputEvent[] {
-return (!text) ? (() => {
-    return [];
-  })() : (() => {
+if ((!text)) return [];
 return [keyDown(text, '', {}, text)];
-})();
 }
 
 export function buildRemoteWindowBackspaceInputEvents(count: number): RemoteWindowKeyInputEvent[] {
@@ -130,62 +122,59 @@ export function buildRemoteWindowKeyboardInputEvents(input: {
 }): RemoteWindowKeyInputEvent[] {
 const key = input.key || '';
 const code = input.code || inferPrintableCode(key);
-return (!key && !code) ? (() => {
-    return [];
-  })() : (() => {
-const modifiers = {
-    shiftKey: Boolean(input.shiftKey),
-    altKey: Boolean(input.altKey),
-    ctrlKey: Boolean(input.ctrlKey),
-    metaKey: Boolean(input.metaKey),
-  };
-return keyStroke(key, code, modifiers, remoteWindowKeyText(key, modifiers));
-})();
+if ((!key && !code)) return [];
+{
+  const modifiers = {
+      shiftKey: Boolean(input.shiftKey),
+      altKey: Boolean(input.altKey),
+      ctrlKey: Boolean(input.ctrlKey),
+      metaKey: Boolean(input.metaKey),
+    };
+  return keyStroke(key, code, modifiers, remoteWindowKeyText(key, modifiers));
+}
 }
 
 export function buildRemoteWindowKeyInputEventsFromSequence(sequence: string): RemoteWindowKeyInputEvent[] {
-return (!sequence) ? (() => {
-    return [];
-  })() : (() => {
-const events: RemoteWindowKeyInputEvent[] = [];
-let pendingText = '';
-let index = 0;
-const flushText = () => {
-return (!pendingText) ? (() => {
-      return;
-    })() : (() => {
-events.push(...buildRemoteWindowTextInputEvents(pendingText));
-pendingText = '';
-})();
-};
-__policyT1: while (index < sequence.length) {
-    const matched = SORTED_TERMINAL_SEQUENCE_KEY_EVENTS.find((entry) => (
-      sequence.startsWith(entry.sequence, index)
-    ));
-    for (let __policyOnce1 = (matched) ? 1 : 0; __policyOnce1-- > 0;) {
-      flushText();
-      const liveMatched = matched!;
-      events.push(...liveMatched.events);
-      index += liveMatched.sequence.length;
-      continue __policyT1;
-    }
-
-    const [char = ''] = Array.from(sequence.slice(index));
-    for (let __policyOnce2 = (!char) ? 1 : 0; __policyOnce2-- > 0;) {
-      break __policyT1;
-    }
-    const code = char.charCodeAt(0);
-    ((code >= 1 && code <= 26) ? (() => {
+if ((!sequence)) return [];
+{
+  const events: RemoteWindowKeyInputEvent[] = [];
+  let pendingText = '';
+  let index = 0;
+  const flushText = () => {
+    if ((!pendingText)) return;
+  events.push(...buildRemoteWindowTextInputEvents(pendingText));
+  pendingText = '';
+  };
+  flowLabel1: while (index < sequence.length) {
+      const matched = SORTED_TERMINAL_SEQUENCE_KEY_EVENTS.find((entry) => (
+        sequence.startsWith(entry.sequence, index)
+      ));
+            if ((matched)) {
+        flushText();
+        const liveMatched = matched!;
+        events.push(...liveMatched.events);
+        index += liveMatched.sequence.length;
+        continue flowLabel1;
+      }
+  
+      const [char = ''] = Array.from(sequence.slice(index));
+            if ((!char)) {
+        break flowLabel1;
+      }
+      const code = char.charCodeAt(0);
+            if ((code >= 1 && code <= 26)) {
       flushText();
       events.push(...buildCtrlKeyStroke(code));
-    })() : (() => { ((code < 32 || code === 127) ? (() => {
+      } else {
+            if ((code < 32 || code === 127)) {
       flushText();
-    })() : (() => {
+      } else {
       pendingText += char;
-    })()); })());
-    index += char.length;
-  }
-flushText();
-return events;
-})();
+      }
+      }
+      index += char.length;
+    }
+  flushText();
+  return events;
+}
 }

@@ -23,9 +23,9 @@ export interface FileHubSettingsSectionProps {
 }
 
 function formatKindLabel(kind: FileHubStorageKind): string {
-return (kind === 'nas') ? (() => { return 'NAS'; })() : (kind === 'server') ? (() => { return '服务器'; })() : (() => {
+if ((kind === 'nas')) return 'NAS';
+if ((kind === 'server')) return '服务器';
 return '自定义';
-})();
 }
 
 export function FileHubSettingsSection({
@@ -103,12 +103,11 @@ return relayDevices.map((d) => ({
   useEffect(() => {
     let cancelled = false;
     void loadAccountFileHubConfig().then((loaded) => {
-return (cancelled) ? (() => { return; })() : (() => {
+if ((cancelled)) return;
 setHubConfig(loaded);
 if ((loaded.defaultStorageDeviceId)) { setSelectedDeviceId(loaded.defaultStorageDeviceId); }
 if ((loaded.defaultStorageRoot)) { setRootDraft(loaded.defaultStorageRoot); }
 if ((loaded.shareDirName)) { setShareDirDraft(loaded.shareDirName); }
-})();
 });
     return () => {
       cancelled = true;
@@ -162,10 +161,11 @@ if ((loaded.shareDirName)) { setShareDirDraft(loaded.shareDirName); }
 
   const handleRegisterHostAsStorage = async () => {
 const host = registerableHosts.find((h) => h.id === registerHostId) ?? registerableHosts[0];
-return (!host) ? (() => {
-      setErrorMessage('没有可新增标注的主机');
-      return;
-    })() : (async () => {
+if ((!host)) {
+  setErrorMessage('没有可新增标注的主机');
+  return;
+}
+return (async () => {
 const deviceId = (host.relayDeviceId ?? host.id).trim();
 const rootPath = registerRoot.trim().replace(/\/+$/, '') || FILE_HUB_T2S_PHYSICAL_ROOT;
 const shareDirName = registerShareDir.trim().replace(/^\/+|\/+$/g, '') || FILE_HUB_SHARE_DIR_NAME;

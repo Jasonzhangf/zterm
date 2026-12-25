@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 export function alignTerminalRenderBottomToFollow(options: {
   followVisualBottomIndex: number;
   resetReportedViewport?: boolean;
@@ -18,9 +18,9 @@ export function alignTerminalRenderBottomToFollow(options: {
   emitFollowViewportDemand: (nextRenderBottomIndex: number) => void;
 }) {
   const nextRenderBottomIndex = options.followVisualBottomIndex;
-  ((options.resetReportedViewport) ? (() => {
-    options.resetFollowViewportReport();
-  })() : undefined);
+    if ((options.resetReportedViewport)) {
+  options.resetFollowViewportReport();
+  }
   options.resetToFollow(nextRenderBottomIndex);
   options.scheduleFollowScrollRealign(nextRenderBottomIndex, {
     guardPendingFollowDrift: options.guardPendingFollowDrift,
@@ -49,31 +49,31 @@ export function reconcileTerminalViewportAfterBufferShift(options: {
   setRenderBottom: (nextRenderBottomIndex: number) => void;
   emitReadingRenderDemand: (nextRenderBottomIndex?: number) => void;
 }) {
-return (!options.refreshActive) ? (() => {
-    return;
-  })() : (!options.readingMode) ? (() => {
-    options.alignRenderBottomToFollow({
-      guardPendingFollowDrift: options.hasSettledFollowFrame,
-    });
-    return;
-  })() : (options.effectiveRenderBottomIndex >= options.followVisualBottomIndex) ? (() => {
+if ((!options.refreshActive)) return;
+if ((!options.readingMode)) {
+  options.alignRenderBottomToFollow({
+    guardPendingFollowDrift: options.hasSettledFollowFrame,
+  });
+  return;
+}
+if ((options.effectiveRenderBottomIndex >= options.followVisualBottomIndex)) {
+  options.alignRenderBottomToFollow();
+  return;
+}
+{
+  const nextRenderBottomIndex = Math.max(
+      options.minimumRenderBottomIndex,
+      Math.min(options.maximumRenderBottomIndex, Math.floor(options.effectiveRenderBottomIndex)),
+    );
+    if ((options.maxScrollTop <= 1)) {
     options.alignRenderBottomToFollow();
     return;
-  })() : (() => {
-const nextRenderBottomIndex = Math.max(
-    options.minimumRenderBottomIndex,
-    Math.min(options.maximumRenderBottomIndex, Math.floor(options.effectiveRenderBottomIndex)),
-  );
-return (options.maxScrollTop <= 1) ? (() => {
-    options.alignRenderBottomToFollow();
-    return;
-  })() : (() => {
-((nextRenderBottomIndex !== options.effectiveRenderBottomIndex) ? (() => {
-    options.setRenderBottom(nextRenderBottomIndex);
-  })() : undefined);
-options.emitReadingRenderDemand(nextRenderBottomIndex);
-})();
-})();
+  }
+    if ((nextRenderBottomIndex !== options.effectiveRenderBottomIndex)) {
+  options.setRenderBottom(nextRenderBottomIndex);
+  }
+  options.emitReadingRenderDemand(nextRenderBottomIndex);
+}
 }
 
 export function computeFollowRealignAfterBufferShift(options: {

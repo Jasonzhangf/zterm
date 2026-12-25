@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { TerminalBufferPayload } from '../../connection/types';
 
 export interface BufferFrameAssemblyState {
@@ -52,15 +52,14 @@ export const BUFFER_FRAME_REPAIR_LEDGER_MAX_REVISIONS = 512;
 export function clearPendingBufferSyncFrameAssembly(
   resource: BufferFrameAssemblyResourceState | null,
 ): BufferFrameAssemblyResourceState | null {
-return (!resource) ? (() => {
-    return null;
-  })() : (() => {
-const { pendingBodyFirstFrame: _stagedBodyFirstFrame, ...retained } = resource;
-return {
-    ...retained,
-    pending: null,
-  };
-})();
+if ((!resource)) return null;
+{
+  const { pendingBodyFirstFrame: _stagedBodyFirstFrame, ...retained } = resource;
+  return {
+      ...retained,
+      pending: null,
+    };
+}
 }
 
 export function resetBufferSyncFrameAssemblyEpoch(
@@ -89,11 +88,7 @@ export function recordBufferFrameRepairDispatch(
   revisions: readonly number[],
   revision: number,
 ) {
-return (!Number.isSafeInteger(revision) || revision <= 0) ? (() => {
-    throw new TypeError('buffer frame repair revision must be a positive safe integer');
-  })() : (hasBufferFrameRepairDispatch(revisions, revision)) ? (() => {
-    return revisions;
-  })() : (() => {
+if ((!Number.isSafeInteger(revision) || revision <= 0)) throw new TypeError('buffer frame repair revision must be a positive safe integer');
+if ((hasBufferFrameRepairDispatch(revisions, revision))) return revisions;
 return [...revisions, revision].slice(-BUFFER_FRAME_REPAIR_LEDGER_MAX_REVISIONS);
-})();
 }

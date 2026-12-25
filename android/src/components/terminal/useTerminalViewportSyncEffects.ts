@@ -172,46 +172,43 @@ const followRealignAfterBufferShift = computeFollowRealignAfterBufferShift({
       maxScrollTop,
     });
 previousTermGridPaddingTopPxRef.current = termGridPaddingTopPx;
-return (readingRealignAfterBufferShift.needsReadingRealign
+if ((readingRealignAfterBufferShift.needsReadingRealign
       && host
-      && !(widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)) ? (() => {
-      host.scrollTop = resolveScrollTopForRenderBottomIndex(effectiveRenderBottomIndex);
-      applyScrollState(host.scrollTop, host);
-      return;
-    })() : (followRealignAfterBufferShift.needsImmediateRealign
-      && !(widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)) ? (() => {
-      applyTransition(
-        commitProgrammaticTerminalScrollRuntime(
-          readFollowScrollState(),
-          followRealignAfterBufferShift.targetScrollTop,
-        ),
-      );
-      return;
-    })() : (() => {
+      && !(widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1))) {
+  host.scrollTop = resolveScrollTopForRenderBottomIndex(effectiveRenderBottomIndex);
+  applyScrollState(host.scrollTop, host);
+  return;
+}
+if ((followRealignAfterBufferShift.needsImmediateRealign
+      && !(widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1))) {
+  applyTransition(
+    commitProgrammaticTerminalScrollRuntime(
+      readFollowScrollState(),
+      followRealignAfterBufferShift.targetScrollTop,
+    ),
+  );
+  return;
+}
 if ((!didFlush
       && refreshActive
       && !isReading()
       && !(widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)
       && !hasTerminalFollowSettledFrame(readFollowScrollState()))) {
       window.queueMicrotask(() => {
-return (!refreshActive
+if ((!refreshActive
           || isReading()
           || latestFollowVisualBottomIndexRef.current !== followVisualBottomIndex
           || getTerminalFollowPendingRenderBottomIndex(readFollowScrollState()) !== null
           || hasTerminalFollowPendingViewportRealign(readFollowScrollState())
-          || hasTerminalFollowPendingDriftGuard(readFollowScrollState())) ? (() => {
-          return;
-        })() : (() => {
+          || hasTerminalFollowPendingDriftGuard(readFollowScrollState()))) return;
 applyTransition(
           commitProgrammaticTerminalScrollRuntime(
             readFollowScrollState(),
             maxScrollTop,
           ),
         );
-})();
 });
     }
-})();
 }, [
     applyScrollState,
     applyTransition,
@@ -256,11 +253,8 @@ const overscrolledBlankFrame = observedScrollTop > domBottomScrollTop + 1;
 const pendingViewportRealign = hasTerminalFollowPendingViewportRealign(
       readFollowScrollState(),
     );
-return (!overscrolledBlankFrame && !pendingViewportRealign) ? (() => {
-      return;
-    })() : (() => {
+if ((!overscrolledBlankFrame && !pendingViewportRealign)) return;
 syncScrollHostToRenderBottom(followVisualBottomIndex);
-})();
 }
 }
 });
@@ -279,18 +273,14 @@ previousFollowViewportMetricsRef.current = {
       rowHeightPx: layoutRowHeightPx,
       clientHeightPx: viewportClientHeightPx,
     };
-return (!refreshActive
+if ((!refreshActive
       || isReading()
-      || (widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)) ? (() => {
-      return;
-    })() : (!previousMetrics
+      || (widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1))) return;
+if ((!previousMetrics
       || (previousMetrics.viewportRows === viewportRows
         && previousMetrics.rowHeightPx === layoutRowHeightPx
-        && previousMetrics.clientHeightPx === viewportClientHeightPx)) ? (() => {
-      return;
-    })() : (() => {
+        && previousMetrics.clientHeightPx === viewportClientHeightPx))) return;
 syncFollowScrollToAnchor();
-})();
 }
 }, [
     layoutRowHeightPx,
@@ -323,15 +313,14 @@ const scheduleFrame = () => {
           runViewportRefreshRef.current();
         });
       };
-return (splitVisible) ? (() => {
-        resizeThrottleTimerRef.current = window.setTimeout(() => {
-          resizeThrottleTimerRef.current = null;
-          scheduleFrame();
-        }, 32);
-        return;
-      })() : (() => {
+if ((splitVisible)) {
+  resizeThrottleTimerRef.current = window.setTimeout(() => {
+    resizeThrottleTimerRef.current = null;
+    scheduleFrame();
+  }, 32);
+  return;
+}
 scheduleFrame();
-})();
 }
 };
 const observer = new ResizeObserver(() => {
@@ -361,23 +350,17 @@ return () => {
   ]);
 
   useEffect(() => {
-return (!refreshActive) ? (() => {
-      return;
-    })() : (renderGeometryRevisionRafRef.current !== null) ? (() => {
-      return;
-    })() : (() => {
+if ((!refreshActive)) return;
+if ((renderGeometryRevisionRafRef.current !== null)) return;
 renderGeometryRevisionRafRef.current = window.requestAnimationFrame(() => {
 renderGeometryRevisionRafRef.current = null;
 if ((lastAppliedRenderGeometryRevisionKeyRef.current === renderGeometryRevisionKey)) {
         return;
       } else {
 lastAppliedRenderGeometryRevisionKeyRef.current = renderGeometryRevisionKey;
-return (!refreshActive || isReading()) ? (() => {
-        return;
-      })() : (() => {
+if ((!refreshActive || isReading())) return;
 syncScrollHostToRenderBottom(followVisualBottomIndex);
 emitRenderDemandSignalsForCurrentFrame();
-})();
 }
 });
 return () => {
@@ -386,7 +369,6 @@ return () => {
         renderGeometryRevisionRafRef.current = null;
       }
     };
-})();
 }, [
     emitRenderDemandSignalsForCurrentFrame,
     followVisualBottomIndex,

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * Declarative Deadline Lease & Generation Snapshot Table Engine.
  *
@@ -48,48 +48,43 @@ export function createDeadlineLeaseTable<TKey extends string>(
   return {
     arm(key: TKey, identity: string, onExpire: (expiredIdentity: string, generation: number) => void): boolean {
 const spec = specByKey.get(key);
-return (!spec) ? (() => {
-        throw new Error(`Undeclared deadline lease key: ${key}`);
-      })() : (() => {
-const existing = activeLeases.get(key);
-return (existing && existing.identity === identity && spec.mode === 'idempotent-per-identity') ? (() => {
-        // Idempotent: preserve original deadline across React re-renders.
-        return false;
-      })() : (() => {
-((existing) ? (() => {
-        clearTimeoutFn(existing.handle);
-        activeLeases.delete(key);
-      })() : undefined);
-const generation = nextGeneration++;
-const entry: ActiveLeaseEntry = {
-        identity,
-        generation,
-        handle: null,
-      };
-entry.handle = setTimeoutFn(() => {
-const current = activeLeases.get(key);
-return (!current || current.generation !== generation || current.identity !== identity) ? (() => {
-          return;
-        })() : (() => {
-activeLeases.delete(key);
-onExpire(identity, generation);
-})();
-}, spec.durationMs);
-activeLeases.set(key, entry);
-return true;
-})();
-})();
+if ((!spec)) throw new Error(`Undeclared deadline lease key: ${key}`);
+{
+  const existing = activeLeases.get(key);
+    if ((existing && existing.identity === identity && spec.mode === 'idempotent-per-identity')) {
+    // Idempotent: preserve original deadline across React re-renders.
+    return false;
+  }
+  {
+        if ((existing)) {
+    clearTimeoutFn(existing.handle);
+    activeLeases.delete(key);
+    }
+    const generation = nextGeneration++;
+    const entry: ActiveLeaseEntry = {
+            identity,
+            generation,
+            handle: null,
+          };
+    entry.handle = setTimeoutFn(() => {
+    const current = activeLeases.get(key);
+        if ((!current || current.generation !== generation || current.identity !== identity)) return;
+    activeLeases.delete(key);
+    onExpire(identity, generation);
+    }, spec.durationMs);
+    activeLeases.set(key, entry);
+    return true;
+  }
+}
 },
 
     cancel(key: TKey, expectedIdentity?: string): boolean {
 const existing = activeLeases.get(key);
-return (!existing) ? (() => { return false; })() : (expectedIdentity !== undefined && existing.identity !== expectedIdentity) ? (() => {
-        return false;
-      })() : (() => {
+if ((!existing)) return false;
+if ((expectedIdentity !== undefined && existing.identity !== expectedIdentity)) return false;
 clearTimeoutFn(existing.handle);
 activeLeases.delete(key);
 return true;
-})();
 },
 
     cancelAll(): void {
@@ -101,9 +96,8 @@ return true;
 
     isActive(key: TKey, expectedIdentity?: string): boolean {
 const existing = activeLeases.get(key);
-return (!existing) ? (() => { return false; })() : (() => {
+if ((!existing)) return false;
 return expectedIdentity === undefined || existing.identity === expectedIdentity;
-})();
 },
   };
 }

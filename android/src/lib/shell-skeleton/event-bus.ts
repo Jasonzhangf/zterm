@@ -122,40 +122,40 @@ export function assertControlPlanePayload(
   maxArrayLength: number = DEFAULT_MAX_ARRAY_LENGTH,
   depth: number = 0,
 ): void {
-return (payload === null || payload === undefined) ? (() => {
-    return;
-  })() : (typeof payload === 'string' || typeof payload === 'number' || typeof payload === 'boolean') ? (() => {
-    return;
-  })() : (isBinaryBufferPayload(payload)) ? (() => {
-    throw new TypeError(
-      `[TypedEventBus] Rejected binary data-plane payload on control topic "${topic}". Route binary streams through Layer 1 data channels.`,
-    );
-  })() : (isMediaOrDomNode(payload)) ? (() => {
-    throw new TypeError(
-      `[TypedEventBus] Rejected media/DOM handle on control topic "${topic}". Bind media surfaces directly in StageComponent.`,
-    );
-  })() : (depth > 6) ? (() => {
-    throw new RangeError(
-      `[TypedEventBus] Payload nesting depth exceeded limit (6) on control topic "${topic}".`,
-    );
-  })() : (Array.isArray(payload)) ? (() => {
-if ((payload.length > maxArrayLength)) {
-      throw new RangeError(
-        `[TypedEventBus] Rejected bulk array payload (length=${payload.length} > ${maxArrayLength}) on control topic "${topic}".`,
-      );
-    } else {
-for (const item of payload) {
-      assertControlPlanePayload(topic, item, maxArrayLength, depth + 1);
-    }
-return;
+if ((payload === null || payload === undefined)) return;
+if ((typeof payload === 'string' || typeof payload === 'number' || typeof payload === 'boolean')) return;
+if ((isBinaryBufferPayload(payload))) {
+  throw new TypeError(
+    `[TypedEventBus] Rejected binary data-plane payload on control topic "${topic}". Route binary streams through Layer 1 data channels.`,
+  );
 }
-})() : (() => {
+if ((isMediaOrDomNode(payload))) {
+  throw new TypeError(
+    `[TypedEventBus] Rejected media/DOM handle on control topic "${topic}". Bind media surfaces directly in StageComponent.`,
+  );
+}
+if ((depth > 6)) {
+  throw new RangeError(
+    `[TypedEventBus] Payload nesting depth exceeded limit (6) on control topic "${topic}".`,
+  );
+}
+if ((Array.isArray(payload))) {
+  if ((payload.length > maxArrayLength)) {
+        throw new RangeError(
+          `[TypedEventBus] Rejected bulk array payload (length=${payload.length} > ${maxArrayLength}) on control topic "${topic}".`,
+        );
+      } else {
+  for (const item of payload) {
+        assertControlPlanePayload(topic, item, maxArrayLength, depth + 1);
+      }
+  return;
+  }
+}
 if ((typeof payload === 'object')) {
     for (const value of Object.values(payload as Record<string, unknown>)) {
       assertControlPlanePayload(topic, value, maxArrayLength, depth + 1);
     }
   }
-})();
 }
 
 export class TypedEventBus<
@@ -190,43 +190,41 @@ export class TypedEventBus<
     payload: TEventMap[TTopic],
     options: PublishEventOptions,
   ): ShellEventEnvelope<TTopic, TEventMap[TTopic]> {
-return (!topic || !topic.trim()) ? (() => {
-      throw new Error('[TypedEventBus] Event topic must be a non-empty string.');
-    })() : (!options?.source || !options.source.trim()) ? (() => {
-      throw new Error(`[TypedEventBus] Event "${topic}" requires a non-empty source identifier.`);
-    })() : (() => {
-assertControlPlanePayload(topic, payload, this.maxPayloadArrayLength);
-this.sequence += 1;
-const eventId = `evt_${this.sequence}`;
-const correlationId = options.correlationId?.trim() || `corr_${this.sequence}`;
-const timestampMs = options.timestampMs ?? this.now();
-const frozenPayload =
-      payload && typeof payload === 'object' ? Object.freeze({ ...(payload as object) }) : payload;
-const envelope: ShellEventEnvelope<TTopic, TEventMap[TTopic]> = Object.freeze({
-      eventId,
-      correlationId,
-      topic,
-      source: options.source.trim(),
-      timestampMs,
-      payload: frozenPayload as Readonly<TEventMap[TTopic]>,
-    });
-this.history.push(envelope as ShellEventEnvelope<string, unknown>);
-if ((this.history.length > this.maxHistorySize)) {
-      this.history.splice(0, this.history.length - this.maxHistorySize);
-    }
-const topicSet = this.topicListeners.get(topic);
-if ((topicSet && topicSet.size > 0)) {
-      for (const listener of Array.from(topicSet)) {
-        this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
+if ((!topic || !topic.trim())) throw new Error('[TypedEventBus] Event topic must be a non-empty string.');
+if ((!options?.source || !options.source.trim())) throw new Error(`[TypedEventBus] Event "${topic}" requires a non-empty source identifier.`);
+{
+  assertControlPlanePayload(topic, payload, this.maxPayloadArrayLength);
+  this.sequence += 1;
+  const eventId = `evt_${this.sequence}`;
+  const correlationId = options.correlationId?.trim() || `corr_${this.sequence}`;
+  const timestampMs = options.timestampMs ?? this.now();
+  const frozenPayload =
+        payload && typeof payload === 'object' ? Object.freeze({ ...(payload as object) }) : payload;
+  const envelope: ShellEventEnvelope<TTopic, TEventMap[TTopic]> = Object.freeze({
+        eventId,
+        correlationId,
+        topic,
+        source: options.source.trim(),
+        timestampMs,
+        payload: frozenPayload as Readonly<TEventMap[TTopic]>,
+      });
+  this.history.push(envelope as ShellEventEnvelope<string, unknown>);
+  if ((this.history.length > this.maxHistorySize)) {
+        this.history.splice(0, this.history.length - this.maxHistorySize);
       }
-    }
-if ((this.wildcardListeners.size > 0)) {
-      for (const listener of Array.from(this.wildcardListeners)) {
-        this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
+  const topicSet = this.topicListeners.get(topic);
+  if ((topicSet && topicSet.size > 0)) {
+        for (const listener of Array.from(topicSet)) {
+          this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
+        }
       }
-    }
-return envelope;
-})();
+  if ((this.wildcardListeners.size > 0)) {
+        for (const listener of Array.from(this.wildcardListeners)) {
+          this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
+        }
+      }
+  return envelope;
+}
 }
 
   subscribeTopic<TTopic extends keyof TEventMap & string>(
@@ -242,14 +240,11 @@ return envelope;
     set.add(untypedListener);
     return () => {
 const current = this.topicListeners.get(topic);
-return (!current) ? (() => {
-        return;
-      })() : (() => {
+if ((!current)) return;
 current.delete(untypedListener);
 if ((current.size === 0)) {
         this.topicListeners.delete(topic);
       }
-})();
 };
   }
 

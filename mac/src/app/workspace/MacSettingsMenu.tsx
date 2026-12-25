@@ -102,9 +102,8 @@ function InlineRenameEditor({
         className="mac-primary-button"
         data-testid={saveTestId}
         onClick={() => {
-return (!value.trim()) ? (() => { return; })() : (() => {
+if ((!value.trim())) return;
 onCommit();
-})();
 }}
         style={{ minHeight: 24, padding: '0 6px', fontSize: 11 }}
       >
@@ -258,22 +257,23 @@ void Promise.all([
       hubApi.storageList ? hubApi.storageList().catch(() => null) : Promise.resolve(null),
       hubApi.configGet ? hubApi.configGet().catch(() => null) : Promise.resolve(null),
     ]).then(([storageRes, configRes]) => {
-return (cancelled) ? (() => { return; })() : (() => {
-const parsedConfig = configRes?.ok && configRes.config
-        ? parseAccountFileHubConfig(configRes.config)
-        : parseAccountFileHubConfig({
-            defaultStorageDeviceId: storageRes?.defaultStorageDeviceId ?? undefined,
-            defaultStorageRoot: storageRes?.defaultStorageRoot ?? undefined,
-            shareDirName: storageRes?.shareDirName ?? FILE_HUB_SHARE_DIR_NAME,
-            registeredStorageDevices: storageRes?.devices ?? [],
-          });
-const devices = (storageRes?.ok && Array.isArray(storageRes.devices) && storageRes.devices.length > 0)
-        ? storageRes.devices
-        : (configRes?.ok && Array.isArray(configRes.storageDevices) && configRes.storageDevices.length > 0)
-          ? configRes.storageDevices
-          : parsedConfig.registeredStorageDevices;
-applyHubSnapshot(parsedConfig, devices);
-})();
+if ((cancelled)) return;
+{
+  const parsedConfig = configRes?.ok && configRes.config
+          ? parseAccountFileHubConfig(configRes.config)
+          : parseAccountFileHubConfig({
+              defaultStorageDeviceId: storageRes?.defaultStorageDeviceId ?? undefined,
+              defaultStorageRoot: storageRes?.defaultStorageRoot ?? undefined,
+              shareDirName: storageRes?.shareDirName ?? FILE_HUB_SHARE_DIR_NAME,
+              registeredStorageDevices: storageRes?.devices ?? [],
+            });
+  const devices = (storageRes?.ok && Array.isArray(storageRes.devices) && storageRes.devices.length > 0)
+          ? storageRes.devices
+          : (configRes?.ok && Array.isArray(configRes.storageDevices) && configRes.storageDevices.length > 0)
+            ? configRes.storageDevices
+            : parsedConfig.registeredStorageDevices;
+  applyHubSnapshot(parsedConfig, devices);
+}
 });
 return () => {
       cancelled = true;
@@ -841,10 +841,11 @@ return (
             const hubApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefined;
 
             const handleSaveHubDefault = async () => {
-return (!hubApi?.configSet) ? (() => {
-                setHubErrorMsg('当前 Mac 桥接不支持保存默认存储配置');
-                return;
-              })() : (async () => {
+if ((!hubApi?.configSet)) {
+  setHubErrorMsg('当前 Mac 桥接不支持保存默认存储配置');
+  return;
+}
+return (async () => {
 setHubSaving(true);
 setHubErrorMsg(null);
 setHubStatusMsg(null);
@@ -878,17 +879,19 @@ try {
 };
 
             const handleRegisterStorage = async () => {
-return (!hubApi?.storageRegister) ? (() => {
-                setHubErrorMsg('当前 Mac 桥接不支持标注存储设备');
-                return;
-              })() : (async () => {
+if ((!hubApi?.storageRegister)) {
+  setHubErrorMsg('当前 Mac 桥接不支持标注存储设备');
+  return;
+}
+return (async () => {
 const chosenHost = registerableHosts.find((h) => h.id === hubRegisterHostId) ?? registerableHosts[0];
 const device = chosenHost ? (chosenHost.relayDeviceId ?? chosenHost.id) : hubSelectedDeviceId.trim();
 const rootPath = hubRootDraft.trim() || FILE_HUB_T2S_PHYSICAL_ROOT;
-return (!device) ? (() => {
-                setHubErrorMsg('请选择要标注的存储设备');
-                return;
-              })() : (async () => {
+if ((!device)) {
+  setHubErrorMsg('请选择要标注的存储设备');
+  return;
+}
+return (async () => {
 setHubSaving(true);
 setHubErrorMsg(null);
 setHubStatusMsg(null);

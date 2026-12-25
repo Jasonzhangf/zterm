@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * SessionContext - 管理 Session 状态、重连和持久化
  */
@@ -419,17 +419,17 @@ export function SessionProvider({
   const sendVirtualMicTargetFrame = useMemo(() => {
     return (frame: Parameters<Parameters<typeof virtualMicControllerRef.current.toggle>[0]>[0]) => {
 const activeId = stateRef.current.activeSessionId;
-return (!activeId) ? (() => { return false; })() : (() => {
-const socket = getSessionTargetTerminalTransport(transportRuntimeStoreRef.current, activeId);
-return (!socket || socket.readyState !== WebSocket.OPEN) ? (() => { return false; })() : (() => {
-try {
-        socket.send(JSON.stringify(frame));
-        return true;
-      } catch {
-        return false;
-      }
-})();
-})();
+if ((!activeId)) return false;
+{
+  const socket = getSessionTargetTerminalTransport(transportRuntimeStoreRef.current, activeId);
+    if ((!socket || socket.readyState !== WebSocket.OPEN)) return false;
+  try {
+          socket.send(JSON.stringify(frame));
+          return true;
+        } catch {
+          return false;
+        }
+}
 };
   }, [transportRuntimeStoreRef, virtualMicControllerRef]);
 
@@ -466,7 +466,7 @@ try {
           candidate.id,
           message,
         );
-        for (let __policyOnce1 = (result) ? 1 : 0; __policyOnce1-- > 0;) {
+                if ((result)) {
           return result;
         }
       }
@@ -492,10 +492,7 @@ try {
 
 export function useSession(): SessionContextValue {
 const context = useContext(SessionContext);
-return (!context) ? (() => {
-    throw new Error('useSession must be used within SessionProvider');
-  })() : (() => {
+if ((!context)) throw new Error('useSession must be used within SessionProvider');
 return context;
-})();
 }
 

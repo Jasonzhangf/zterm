@@ -28,14 +28,13 @@ function armHistory() {
 }
 
 function releaseHistory() {
-return (editorBack || releasingHistory || !history.state?.ztermWorkspaceEditor) ? (() => { return; })() : (() => {
+if ((editorBack || releasingHistory || !history.state?.ztermWorkspaceEditor)) return;
 releasingHistory = true;
 window.addEventListener('popstate', () => {
     releasingHistory = false;
     armHistory();
   }, { once: true });
 history.back();
-})();
 }
 
 export function useWorkspaceEditorBack(open: boolean, picking: boolean, onBack: () => void, allowEscape = true) {
@@ -53,17 +52,15 @@ editorBack = () => {
     };
 armHistory();
 const pop = () => {
-return (releasingHistory || history.state?.ztermWorkspaceEditor) ? (() => { return; })() : (() => {
+if ((releasingHistory || history.state?.ztermWorkspaceEditor)) return;
 dispatchWorkspaceEditorBack();
 queueMicrotask(armHistory);
-})();
 };
 const escape = (event: KeyboardEvent) => {
-return (!latest.current.allowEscape || event.key !== 'Escape' || event.isComposing) ? (() => { return; })() : (() => {
+if ((!latest.current.allowEscape || event.key !== 'Escape' || event.isComposing)) return;
 event.preventDefault();
 event.stopImmediatePropagation();
 if ((!event.repeat)) { dispatchWorkspaceEditorBack(); }
-})();
 };
 window.addEventListener('popstate', pop);
 window.addEventListener('keydown', escape, true);

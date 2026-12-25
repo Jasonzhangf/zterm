@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   DebugRegistry,
   SnapshotCoordinator,
@@ -37,9 +37,7 @@ export function resetClientDebugSnapshotForTests() {
 }
 
 function readVisualViewport() {
-return (typeof window === 'undefined' || !window.visualViewport) ? (() => {
-    return null;
-  })() : (() => {
+if ((typeof window === 'undefined' || !window.visualViewport)) return null;
 return {
     width: Number(window.visualViewport.width || 0),
     height: Number(window.visualViewport.height || 0),
@@ -47,13 +45,10 @@ return {
     offsetLeft: Number(window.visualViewport.offsetLeft || 0),
     scale: Number(window.visualViewport.scale || 1),
   };
-})();
 }
 
 function readWindowMetrics() {
-return (typeof window === 'undefined' || typeof document === 'undefined') ? (() => {
-    return null;
-  })() : (() => {
+if ((typeof window === 'undefined' || typeof document === 'undefined')) return null;
 return {
     innerWidth: Number(window.innerWidth || 0),
     innerHeight: Number(window.innerHeight || 0),
@@ -64,7 +59,6 @@ return {
     devicePixelRatio: Number(window.devicePixelRatio || 1),
     visualViewport: readVisualViewport(),
   };
-})();
 }
 
 export function registerClientDebugSnapshotSource(sourceId: string, producer: ClientDebugSnapshotProducer) {
@@ -82,9 +76,11 @@ export function registerClientDebugSnapshotSource(sourceId: string, producer: Cl
 
 function collectClientDebugSnapshotPayload() {
   const sources: Record<string, unknown> = {};
-  __policyT1: for (const producer of snapshotRegistry.listProducers()) {
+  flowLabel1: for (const producer of snapshotRegistry.listProducers()) {
     const sourceId = producer.identity.nodeId;
-    for (let __policyOnce1 = (sourceId === clientDebugIdentity.nodeId) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
+        if ((sourceId === clientDebugIdentity.nodeId)) {
+      continue flowLabel1; 
+    }
     try {
       sources[sourceId] = producer.debugSnapshot({});
     } catch (error) {

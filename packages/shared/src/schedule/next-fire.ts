@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type {
   ScheduleAlarmRule,
   ScheduleExecutionPolicy,
@@ -49,49 +49,46 @@ function pluralize(label: string, count: number) {
 
 export function formatIntervalMs(intervalMs: number) {
 const safeMs = Math.max(MIN_INTERVAL_MS, Math.floor(intervalMs || 0));
-return (safeMs % (60 * 60 * 1000) === 0) ? (() => {
-    const hours = safeMs / (60 * 60 * 1000);
-    return `每 ${hours} ${pluralize('hour', hours)}`;
-  })() : (safeMs % (60 * 1000) === 0) ? (() => {
-    const minutes = safeMs / (60 * 1000);
-    return `每 ${minutes} ${pluralize('minute', minutes)}`;
-  })() : (() => {
-const seconds = safeMs / 1000;
-return `每 ${seconds} ${pluralize('second', seconds)}`;
-})();
+if ((safeMs % (60 * 60 * 1000) === 0)) {
+  const hours = safeMs / (60 * 60 * 1000);
+  return `每 ${hours} ${pluralize('hour', hours)}`;
+}
+if ((safeMs % (60 * 1000) === 0)) {
+  const minutes = safeMs / (60 * 1000);
+  return `每 ${minutes} ${pluralize('minute', minutes)}`;
+}
+{
+  const seconds = safeMs / 1000;
+  return `每 ${seconds} ${pluralize('second', seconds)}`;
+}
 }
 
 export function describeScheduleRule(job: Pick<ScheduleJob, 'rule'>) {
-return (job.rule.kind === 'interval') ? (() => {
-    return formatIntervalMs(job.rule.intervalMs);
-  })() : (() => {
-const repeatLabel = ({
-    once: '仅一次',
-    daily: '每天',
-    weekdays: '工作日',
-    weekly: '每周',
-    custom: '自定义周几' } satisfies Record<ScheduleAlarmRule['repeat'], string>)[job.rule.repeat];
-return `${repeatLabel} ${job.rule.time}`;
-})();
+if ((job.rule.kind === 'interval')) return formatIntervalMs(job.rule.intervalMs);
+{
+  const repeatLabel = ({
+      once: '仅一次',
+      daily: '每天',
+      weekdays: '工作日',
+      weekly: '每周',
+      custom: '自定义周几' } satisfies Record<ScheduleAlarmRule['repeat'], string>)[job.rule.repeat];
+  return `${repeatLabel} ${job.rule.time}`;
+}
 }
 
 export function formatScheduleDateTime(input?: string, options?: { locale?: string; timeZone?: string }) {
-return (!input) ? (() => {
-    return '-';
-  })() : (() => {
-const date = new Date(input);
-return (Number.isNaN(date.getTime())) ? (() => {
-    return '-';
-  })() : (() => {
-return new Intl.DateTimeFormat(options?.locale || 'zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone: options?.timeZone }).format(date);
-})();
-})();
+if ((!input)) return '-';
+{
+  const date = new Date(input);
+    if ((Number.isNaN(date.getTime()))) return '-';
+  return new Intl.DateTimeFormat(options?.locale || 'zh-CN', {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: options?.timeZone }).format(date);
+}
 }
 
 export function buildEmptyScheduleState(sessionName: string) {

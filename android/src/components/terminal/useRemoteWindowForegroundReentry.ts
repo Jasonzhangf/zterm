@@ -27,12 +27,9 @@ export function useRemoteWindowForegroundReentry({
 const isForeground = appForegroundActive !== false;
 const becameForeground = isForeground && !previousAppForegroundActiveRef.current;
 previousAppForegroundActiveRef.current = isForeground;
-return (!becameForeground || state.phase === 'closed' || state.phase === 'targetLocked') ? (() => {
-      return;
-    })() : (() => {
+if ((!becameForeground || state.phase === 'closed' || state.phase === 'targetLocked')) return;
 if ((state.phase === 'targetEnumerating' || (state.phase === 'pickerOpen' && Boolean(state.errorMessage)))) {
       onReopenPicker();
     }
-})();
 }, [appForegroundActive, onReopenPicker, state]);
 }

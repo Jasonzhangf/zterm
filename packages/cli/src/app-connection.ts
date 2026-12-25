@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import WebSocket from 'ws';
@@ -76,14 +76,13 @@ export const APP_CLIENT_SETTLEMENT_TABLE: AppClientSettlementTable = Object.free
  * `app-pong`/`app-status-result` could be reported as a successful send.
  */
 function settlementFor(frame: AppClientFrame): SettlementContract {
-return (!Object.prototype.hasOwnProperty.call(APP_CLIENT_SETTLEMENT_TABLE, frame.type)) ? (() => {
-    return { allowedTypes: EMPTY_RESULT_FRAME_TYPES };
-  })() : (() => {
-const resolveContract = APP_CLIENT_SETTLEMENT_TABLE[frame.type] as (
-    candidate: AppClientFrame,
-  ) => SettlementContract;
-return resolveContract(frame);
-})();
+if ((!Object.prototype.hasOwnProperty.call(APP_CLIENT_SETTLEMENT_TABLE, frame.type))) return { allowedTypes: EMPTY_RESULT_FRAME_TYPES };
+{
+  const resolveContract = APP_CLIENT_SETTLEMENT_TABLE[frame.type] as (
+      candidate: AppClientFrame,
+    ) => SettlementContract;
+  return resolveContract(frame);
+}
 }
 
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -150,30 +149,33 @@ export class AppClientConnection {
   }
 
   private handleServerFrame(frame: AppServerFrame) {
-return (APP_INBOUND_EVENT_FRAME_TYPES.has(frame.type)) ? (() => {
-      this.onEvent?.(frame);
-      return;
-    })() : (frame.type === 'app-error' && frame.payload.requestId === undefined) ? (() => {
-      this.onEvent?.(frame);
-      return;
-    })() : (() => {
-const requestId = 'payload' in frame && frame.payload && typeof frame.payload === 'object'
-      ? (frame.payload as { requestId?: unknown }).requestId
-      : undefined;
-return (typeof requestId !== 'string') ? (() => { return; })() : (() => {
-const pending = this.pending.get(requestId);
-return (!pending) ? (() => { return; })() : (() => {
-for (let __policyOnce1 = (frame.type !== 'app-error') ? 1 : 0; __policyOnce1-- > 0;) {
-      for (let __policyOnce1 = (!pending.allowedTypes.has(frame.type)) ? 1 : 0; __policyOnce1-- > 0;) {
+if ((APP_INBOUND_EVENT_FRAME_TYPES.has(frame.type))) {
+  this.onEvent?.(frame);
+  return;
+}
+if ((frame.type === 'app-error' && frame.payload.requestId === undefined)) {
+  this.onEvent?.(frame);
+  return;
+}
+{
+  const requestId = 'payload' in frame && frame.payload && typeof frame.payload === 'object'
+        ? (frame.payload as { requestId?: unknown }).requestId
+        : undefined;
+    if ((typeof requestId !== 'string')) return;
+  {
+    const pending = this.pending.get(requestId);
+        if ((!pending)) return;
+        if ((frame.type !== 'app-error')) {
+            if ((!pending.allowedTypes.has(frame.type))) {
         this.settleReject(requestId, pending, new AppCliError(
           'unexpected_response_type',
           `local /app returned ${frame.type} while waiting for ${[...pending.allowedTypes].join('/')}`,
         ));
         return;
       }
-      for (let __policyOnce1 = (pending.expectedMessageId !== undefined) ? 1 : 0; __policyOnce1-- > 0;) {
+            if ((pending.expectedMessageId !== undefined)) {
         const responseMessageId = (frame.payload as { messageId?: unknown }).messageId;
-        for (let __policyOnce2 = (responseMessageId !== pending.expectedMessageId) ? 1 : 0; __policyOnce2-- > 0;) {
+                if ((responseMessageId !== pending.expectedMessageId)) {
           this.settleReject(requestId, pending, new AppCliError(
             'response_id_mismatch',
             `local /app returned a response for messageId ${String(responseMessageId)} while waiting for ${pending.expectedMessageId}`,
@@ -182,12 +184,11 @@ for (let __policyOnce1 = (frame.type !== 'app-error') ? 1 : 0; __policyOnce1-- >
         }
       }
     }
-clearTimeout(pending.timer);
-this.pending.delete(requestId);
-pending.resolve(frame);
-})();
-})();
-})();
+    clearTimeout(pending.timer);
+    this.pending.delete(requestId);
+    pending.resolve(frame);
+  }
+}
 }
 
   private settleReject(requestId: string, pending: PendingRequest, error: AppCliError) {
@@ -211,7 +212,7 @@ const createSocket = options.createWebSocket ?? ((url: string, authToken: string
 const ws = createSocket(buildLocalAppUrl(options.config), options.config.authToken);
 let connectTimeout: ReturnType<typeof setTimeout> | null = null;
 try {
-      ((options.signal?.aborted) ? (() => { throw new AppCliError('cancelled', 'operation cancelled'); })() : undefined);
+      if ((options.signal?.aborted)) { throw new AppCliError('cancelled', 'operation cancelled'); }
       await Promise.race([
         once(ws, 'open').then(() => undefined),
         new Promise<never>((_resolve, reject) => {
@@ -220,10 +221,10 @@ try {
           }, options.requestTimeoutMs ?? CONNECT_TIMEOUT_MS);
           connectTimeout.unref?.();
           ws.once('unexpected-response', (_request, response) => {
-            ((connectTimeout) ? (() => {
-              clearTimeout(connectTimeout);
-              connectTimeout = null;
-            })() : undefined);
+                        if ((connectTimeout)) {
+            clearTimeout(connectTimeout);
+            connectTimeout = null;
+            }
             response.resume();
             reject(new AppCliError(
               response.statusCode === 401 ? 'unauthorized' : 'unreachable',
@@ -235,10 +236,10 @@ try {
         }),
       ]);
     } catch (error) {
-      ((connectTimeout) ? (() => {
-        clearTimeout(connectTimeout);
-        connectTimeout = null;
-      })() : undefined);
+            if ((connectTimeout)) {
+      clearTimeout(connectTimeout);
+      connectTimeout = null;
+      }
       try {
         ws.terminate();
       } catch {
@@ -258,14 +259,14 @@ const ready = await new Promise<AppReadyPayload>((resolve, reject) => {
         try {
           const parsed: unknown = JSON.parse(typeof raw === 'string' ? raw : Buffer.from(raw as ArrayBuffer).toString('utf8'));
           const frame = validateAppServerFrame(parsed);
-          ((frame.type === 'app-ready' && frame.payload.requestId === requestId) ? (() => {
-            cleanup();
-            resolve(frame.payload);
-          })() : undefined);
-          ((frame.type === 'app-error' && frame.payload.requestId === requestId) ? (() => {
-            cleanup();
-            reject(new AppCliError(frame.payload.code, frame.payload.message));
-          })() : undefined);
+                    if ((frame.type === 'app-ready' && frame.payload.requestId === requestId)) {
+          cleanup();
+          resolve(frame.payload);
+          }
+                    if ((frame.type === 'app-error' && frame.payload.requestId === requestId)) {
+          cleanup();
+          reject(new AppCliError(frame.payload.code, frame.payload.message));
+          }
         } catch {
           cleanup();
           reject(new AppCliError('invalid_frame', 'local /app returned an invalid handshake frame'));
@@ -295,54 +296,50 @@ const ready = await new Promise<AppReadyPayload>((resolve, reject) => {
         },
       }));
     });
-return (ready.daemonHostId !== options.config.daemonHostId || ready.deviceId !== options.config.deviceId) ? (() => {
-      ws.close(4003, 'local identity mismatch');
-      throw new AppCliError('local_identity_mismatch', 'local daemon identity does not match the configured identity');
-    })() : (async () => {
+if ((ready.daemonHostId !== options.config.daemonHostId || ready.deviceId !== options.config.deviceId)) {
+  ws.close(4003, 'local identity mismatch');
+  throw new AppCliError('local_identity_mismatch', 'local daemon identity does not match the configured identity');
+}
+return (async () => {
 return new AppClientConnection(ws, ready, timeoutMs, options.onEvent);
 })();
 }
 
   request(frame: AppClientFrame): Promise<AppServerFrame> {
-return (this.closed || this.ws.readyState !== WebSocket.OPEN) ? (() => {
-      return Promise.reject(new AppCliError('result_unknown', 'local /app connection is closed'));
-    })() : (() => {
-const requestId = 'requestId' in frame.payload ? frame.payload.requestId : '';
-return (!requestId) ? (() => {
-      return Promise.reject(new AppCliError('invalid_frame', 'requestId is required', 2));
-    })() : (() => {
-return new Promise<AppServerFrame>((resolve, reject) => {
-      const contract = settlementFor(frame);
-      const timer = setTimeout(() => {
-        this.pending.delete(requestId);
-        reject(new AppCliError('result_unknown', 'local /app request timed out'));
-      }, this.requestTimeoutMs);
-      timer.unref?.();
-      this.pending.set(requestId, { resolve, reject, timer, allowedTypes: contract.allowedTypes, expectedMessageId: contract.expectedMessageId });
-      this.ws.send(JSON.stringify(frame), (error) => {
-return (!error) ? (() => { return; })() : (() => {
-const pending = this.pending.get(requestId);
-return (!pending) ? (() => { return; })() : (() => {
-clearTimeout(pending.timer);
-this.pending.delete(requestId);
-reject(new AppCliError('result_unknown', `local /app send failed: ${error.message}`));
-})();
-})();
-});
-    });
-})();
-})();
+if ((this.closed || this.ws.readyState !== WebSocket.OPEN)) return Promise.reject(new AppCliError('result_unknown', 'local /app connection is closed'));
+{
+  const requestId = 'requestId' in frame.payload ? frame.payload.requestId : '';
+    if ((!requestId)) return Promise.reject(new AppCliError('invalid_frame', 'requestId is required', 2));
+  return new Promise<AppServerFrame>((resolve, reject) => {
+        const contract = settlementFor(frame);
+        const timer = setTimeout(() => {
+          this.pending.delete(requestId);
+          reject(new AppCliError('result_unknown', 'local /app request timed out'));
+        }, this.requestTimeoutMs);
+        timer.unref?.();
+        this.pending.set(requestId, { resolve, reject, timer, allowedTypes: contract.allowedTypes, expectedMessageId: contract.expectedMessageId });
+        this.ws.send(JSON.stringify(frame), (error) => {
+    if ((!error)) return;
+  {
+    const pending = this.pending.get(requestId);
+        if ((!pending)) return;
+    clearTimeout(pending.timer);
+    this.pending.delete(requestId);
+    reject(new AppCliError('result_unknown', `local /app send failed: ${error.message}`));
+  }
+  });
+      });
+}
 }
 
   close() {
-return (this.closed) ? (() => { return; })() : (() => {
+if ((this.closed)) return;
 this.closed = true;
 try {
       this.ws.close(1000, 'cli close');
     } catch {
       // Ignore a socket that is already closed.
     }
-})();
 }
 
   get isClosed() {

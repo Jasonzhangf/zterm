@@ -105,27 +105,6 @@ function updateHash(hash: number, value: number) {
   return Math.imul(next, 16777619) >>> 0;
 }
 
-function rowsEqual(
-  left: Array<{ char: number; fg: number; bg: number; flags: number; width: number }>,
-  right: Array<{ char: number; fg: number; bg: number; flags: number; width: number }>,
-) {
-if ((left.length !== right.length)) {
-    return false;
-  } else {
-for (let index = 0; index < left.length; index += 1) {
-    const a = left[index];
-    const b = right[index];
-    if ((!a || !b)) {
-      return false;
-    }
-    if ((a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width)) {
-      return false;
-    }
-  }
-return true;
-}
-}
-
 function fingerprintCapture(snapshot: LocalTmuxCapturePayload) {
   let hash = 2166136261;
   hash = updateHash(hash, snapshot.cols);
@@ -246,29 +225,37 @@ function applyAnsiSgr(style: AnsiStyleState, rawParams: string) {
   const params = rawParams.length === 0
     ? [0]
     : rawParams.split(';').map((part) => Number.parseInt(part || '0', 10));
-  __policyT1: for (let index = 0; index < params.length; index += 1) {
+  flowLabel1: for (let index = 0; index < params.length; index += 1) {
     const code = Number.isFinite(params[index]) ? params[index]! : 0;
-    for (let __policyOnce3 = (code === 0) ? 1 : 0; __policyOnce3-- > 0;) {
+        if ((code === 0)) {
       style.fg = DEFAULT_TERMINAL_COLOR;
       style.bg = DEFAULT_TERMINAL_COLOR;
       style.flags = 0;
-      continue __policyT1;
+      continue flowLabel1;
     }
     const setMask = ANSI_SGR_SET_FLAG_TABLE[code];
-    for (let __policyOnce4 = (setMask !== undefined) ? 1 : 0; __policyOnce4-- > 0;) { style.flags |= setMask; continue __policyT1; }
+        if ((setMask !== undefined)) {
+      style.flags |= setMask; continue flowLabel1; 
+    }
     const clearMask = ANSI_SGR_CLEAR_FLAG_TABLE[code];
-    for (let __policyOnce5 = (clearMask !== undefined) ? 1 : 0; __policyOnce5-- > 0;) { style.flags &= ~clearMask; continue __policyT1; }
+        if ((clearMask !== undefined)) {
+      style.flags &= ~clearMask; continue flowLabel1; 
+    }
     const resetChan = ANSI_SGR_RESET_CHANNEL_TABLE[code];
-    for (let __policyOnce6 = (resetChan) ? 1 : 0; __policyOnce6-- > 0;) { style[resetChan] = DEFAULT_TERMINAL_COLOR; continue __policyT1; }
+        if ((resetChan)) {
+      style[resetChan] = DEFAULT_TERMINAL_COLOR; continue flowLabel1; 
+    }
     const colorRange = ANSI_SGR_COLOR_RANGE_TABLE.find((r) => code >= r.min && code <= r.max);
-    for (let __policyOnce7 = (colorRange) ? 1 : 0; __policyOnce7-- > 0;) { style[colorRange!.target] = code - colorRange!.min + colorRange!.offset; continue __policyT1; }
-    for (let __policyOnce1 = (code === 38 || code === 48) ? 1 : 0; __policyOnce1-- > 0;) {
+        if ((colorRange)) {
+      style[colorRange!.target] = code - colorRange!.min + colorRange!.offset; continue flowLabel1; 
+    }
+        if ((code === 38 || code === 48)) {
       const target = code === 38 ? 'fg' : 'bg';
       const mode = params[index + 1];
-      for (let __policyOnce8 = (mode === 5 && Number.isFinite(params[index + 2])) ? 1 : 0; __policyOnce8-- > 0;) {
+            if ((mode === 5 && Number.isFinite(params[index + 2]))) {
         style[target] = Math.max(0, Math.min(255, params[index + 2]!));
         index += 2;
-        continue __policyT1;
+        continue flowLabel1;
       }
       if ((mode === 2 && Number.isFinite(params[index + 2]) && Number.isFinite(params[index + 3]) && Number.isFinite(params[index + 4]))) {
         style[target] = encodePackedTruecolorColor(params[index + 2]!, params[index + 3]!, params[index + 4]!);
@@ -312,24 +299,24 @@ function wrapAnsiLineToCellSegments(line: string, cols: number, cursorCol?: numb
     currentWidth = 0;
   };
 
-  __policyT2: for (let index = 0; index < line.length;) {
-    for (let __policyOnce2 = (line.charCodeAt(index) === 0x1b && line[index + 1] === '[') ? 1 : 0; __policyOnce2-- > 0;) {
+  flowLabel2: for (let index = 0; index < line.length;) {
+        if ((line.charCodeAt(index) === 0x1b && line[index + 1] === '[')) {
       const match = line.slice(index).match(/^\x1b\[([0-9;]*)m/u);
-      for (let __policyOnce10 = (match) ? 1 : 0; __policyOnce10-- > 0;) {
+            if ((match)) {
         applyAnsiSgr(style, match![1] || '');
         index += match![0].length;
-        continue __policyT2;
+        continue flowLabel2;
       }
       const csiMatch = line.slice(index).match(/^\x1b\[[0-9;?]*[ -/]*[@-~]/u);
-      for (let __policyOnce11 = (csiMatch) ? 1 : 0; __policyOnce11-- > 0;) {
+            if ((csiMatch)) {
         index += csiMatch![0].length;
-        continue __policyT2;
+        continue flowLabel2;
       }
     }
 
     const codePoint = line.codePointAt(index);
-    for (let __policyOnce12 = (codePoint === undefined) ? 1 : 0; __policyOnce12-- > 0;) {
-      break __policyT2;
+        if ((codePoint === undefined)) {
+      break flowLabel2;
     }
     const char = String.fromCodePoint(codePoint!);
     const charWidth = isWideCodePoint(codePoint!) ? 2 : 1;
@@ -511,17 +498,25 @@ async function readSessionCapture(sessionName: string, requestedCols: number, re
 
 function parseTmuxSpecialKey(input: string, index: number) {
 const next = input.slice(index);
-return (next.startsWith('\x1b[A')) ? (() => { return { consumed: 3, key: 'Up' }; })() : (next.startsWith('\x1b[B')) ? (() => { return { consumed: 3, key: 'Down' }; })() : (next.startsWith('\x1b[C')) ? (() => { return { consumed: 3, key: 'Right' }; })() : (next.startsWith('\x1b[D')) ? (() => { return { consumed: 3, key: 'Left' }; })() : (() => {
-const char = input[index];
-return (char === '\r' || char === '\n') ? (() => { return { consumed: 1, key: 'Enter' }; })() : (char === '\t') ? (() => { return { consumed: 1, key: 'Tab' }; })() : (char === '\x7f') ? (() => { return { consumed: 1, key: 'BSpace' }; })() : (char === '\x1b') ? (() => { return { consumed: 1, key: 'Escape' }; })() : (() => {
-const code = char.charCodeAt(0);
-if ((code >= 1 && code <= 26)) {
-    return { consumed: 1, key: `C-${String.fromCharCode(code + 96)}` };
-  } else {
-return null;
+if ((next.startsWith('\x1b[A'))) return { consumed: 3, key: 'Up' };
+if ((next.startsWith('\x1b[B'))) return { consumed: 3, key: 'Down' };
+if ((next.startsWith('\x1b[C'))) return { consumed: 3, key: 'Right' };
+if ((next.startsWith('\x1b[D'))) return { consumed: 3, key: 'Left' };
+{
+  const char = input[index];
+    if ((char === '\r' || char === '\n')) return { consumed: 1, key: 'Enter' };
+  if ((char === '\t')) return { consumed: 1, key: 'Tab' };
+  if ((char === '\x7f')) return { consumed: 1, key: 'BSpace' };
+  if ((char === '\x1b')) return { consumed: 1, key: 'Escape' };
+  {
+    const code = char.charCodeAt(0);
+    if ((code >= 1 && code <= 26)) {
+        return { consumed: 1, key: `C-${String.fromCharCode(code + 96)}` };
+      } else {
+    return null;
+    }
+  }
 }
-})();
-})();
 }
 
 function buildBufferHeadPayload(sessionName: string, revision: number, payload: LocalTerminalBufferPayload): LocalBufferHeadPayload {
@@ -617,26 +612,25 @@ async function sendInputToSession(sessionName: string, input: string) {
   let buffer = '';
 
   const flushLiteral = async () => {
-return (!buffer) ? (() => {
-      return;
-    })() : (async () => {
+if ((!buffer)) return;
+return (async () => {
 await runTmux(['send-keys', '-t', target, '-l', buffer]);
 buffer = '';
 })();
 };
 
-  __policyT3: for (let index = 0; index < input.length; ) {
+  flowLabel3: for (let index = 0; index < input.length; ) {
     const special = parseTmuxSpecialKey(input, index);
-    for (let __policyOnce23 = (special) ? 1 : 0; __policyOnce23-- > 0;) {
+        if ((special)) {
       await flushLiteral();
       await runTmux(['send-keys', '-t', target, special!.key]);
       index += special!.consumed;
-      continue __policyT3;
+      continue flowLabel3;
     }
 
     const codePoint = input.codePointAt(index);
-    for (let __policyOnce24 = (codePoint === undefined) ? 1 : 0; __policyOnce24-- > 0;) {
-      break __policyT3;
+        if ((codePoint === undefined)) {
+      break flowLabel3;
     }
     const char = String.fromCodePoint(codePoint!);
     buffer += char;
@@ -668,23 +662,20 @@ export class LocalTmuxManager {
 
   private scheduleRefresh(client: LocalTmuxClient) {
 this.clearClientTimer(client);
-return (client.activityMode !== 'active' || client.disposed) ? (() => {
-      return;
-    })() : (() => {
+if ((client.activityMode !== 'active' || client.disposed)) return;
 client.timer = setTimeout(() => {
       client.timer = null;
       void this.refreshClient(client);
     }, ACTIVE_POLL_INTERVAL_MS);
-})();
 }
 
   private async refreshClient(client: LocalTmuxClient) {
-return (client.disposed) ? (() => {
-      return;
-    })() : (client.refreshInFlight) ? (() => {
-      client.refreshQueued = true;
-      return;
-    })() : (async () => {
+if ((client.disposed)) return;
+if ((client.refreshInFlight)) {
+  client.refreshQueued = true;
+  return;
+}
+return (async () => {
 client.refreshInFlight = true;
 try {
       const { title, snapshot } = await readSessionCapture(client.sessionName, client.cols, client.rows, { visibleOnly: false });
@@ -757,11 +748,11 @@ try {
 
     const available = await this.listSessions();
     if ((!available.includes(sessionName))) {
-      for (const __policyCond34 of [(sessionName.startsWith('zterm-local-'))]) { if (__policyCond34) {
+            if ((sessionName.startsWith('zterm-local-'))) {
         await runTmux(['new-session', '-d', '-s', sessionName]);
-      } for (let __policyElse34 = __policyCond34 ? 0 : 1; __policyElse34-- > 0;) {
+      } else {
         throw new Error(`Local tmux session not found: ${sessionName}`);
-      } }
+      }
     }
 
     const client: LocalTmuxClient = {
@@ -788,35 +779,28 @@ try {
 
   async disconnect(clientId: string) {
 const current = this.clients.get(clientId);
-return (!current) ? (() => {
-      return;
-    })() : (() => {
+if ((!current)) return;
 current.disposed = true;
 current.refreshQueued = false;
 this.clearClientTimer(current);
 this.clients.delete(clientId);
 this.emit(clientId, { type: 'closed', payload: { reason: 'local tmux disconnected' } });
-})();
 }
 
   async forceCloseForSmoke(clientId: string) {
 const current = this.clients.get(clientId);
-return (!current) ? (() => {
-      throw new Error(`Local tmux client not found for smoke close: ${clientId}`);
-    })() : (() => {
+if ((!current)) throw new Error(`Local tmux client not found for smoke close: ${clientId}`);
 current.disposed = true;
 current.refreshQueued = false;
 this.clearClientTimer(current);
 this.clients.delete(clientId);
 this.emit(clientId, { type: 'closed', payload: { reason: 'local tmux transport closed for smoke' } });
-})();
 }
 
   async sendInput(clientId: string, input: string) {
 const client = this.clients.get(clientId);
-return (!client || !input) ? (() => {
-      return;
-    })() : (async () => {
+if ((!client || !input)) return;
+return (async () => {
 await sendInputToSession(client.sessionName, input);
 await this.refreshClient(client);
 })();
@@ -824,9 +808,8 @@ await this.refreshClient(client);
 
   async setActivityMode(clientId: string, mode: LocalTmuxActivityMode) {
 const client = this.clients.get(clientId);
-return (!client || client.activityMode === mode) ? (() => {
-      return;
-    })() : (async () => {
+if ((!client || client.activityMode === mode)) return;
+return (async () => {
 client.activityMode = mode;
 client.refreshQueued = false;
 this.scheduleRefresh(client);
@@ -838,9 +821,8 @@ if ((mode === 'active')) {
 
   async resize(clientId: string, cols: number, rows: number) {
 const client = this.clients.get(clientId);
-return (!client) ? (() => {
-      return;
-    })() : (async () => {
+if ((!client)) return;
+return (async () => {
 client.cols = Math.max(1, Math.floor(cols || client.cols));
 client.rows = Math.max(1, Math.floor(rows || client.rows));
 await this.refreshClient(client);
@@ -849,9 +831,8 @@ await this.refreshClient(client);
 
   async requestBufferHead(clientId: string) {
 const client = this.clients.get(clientId);
-return (!client) ? (() => {
-      return null;
-    })() : (async () => {
+if ((!client)) return null;
+return (async () => {
 const { snapshot } = await readSessionCapture(client.sessionName, client.cols, client.rows, { visibleOnly: false });
 const captureFingerprint = fingerprintCapture(snapshot);
 if ((captureFingerprint !== client.lastCaptureFingerprint)) {
@@ -867,9 +848,8 @@ return headPayload;
 
   async requestBufferSync(clientId: string, request: LocalBufferSyncRequestPayload) {
 const client = this.clients.get(clientId);
-return (!client) ? (() => {
-      return null;
-    })() : (async () => {
+if ((!client)) return null;
+return (async () => {
 const { snapshot } = await readSessionCapture(client.sessionName, client.cols, client.rows, { visibleOnly: false });
 const payload = captureToBufferPayload(snapshot, Math.max(client.revision, client.lastHeadPayload?.revision || 0));
 return buildRequestedBufferPayload(payload, request);

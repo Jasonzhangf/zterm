@@ -43,11 +43,10 @@ export function useMacRemoteWindowTelemetry({
 const netApi = (window as unknown as {
       ztermMac?: { network?: { listInterfaces?: () => Promise<LocalNetworkInterface[]> } };
     }).ztermMac?.network;
-return (!netApi?.listInterfaces) ? (() => { return; })() : (() => {
+if ((!netApi?.listInterfaces)) return;
 void netApi.listInterfaces().then((list) => {
       if ((Array.isArray(list))) { setLocalInterfaces(list); }
     }).catch(() => {});
-})();
 }, [netStatsOpen]);
 
   useEffect(() => {
@@ -105,7 +104,7 @@ const ctx = canvas.getContext('2d');
 if ((!ctx)) { return undefined; } else {
 const captureThumb = () => {
 const video = videoRef.current;
-return (!video || video.videoWidth <= 0 || video.videoHeight <= 0) ? (() => { return; })() : (() => {
+if ((!video || video.videoWidth <= 0 || video.videoHeight <= 0)) return;
 try {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -115,7 +114,6 @@ try {
       } catch {
         // ignore tainted canvas errors
       }
-})();
 };
 const first = window.setTimeout(captureThumb, 1500);
 return () => {

@@ -69,11 +69,10 @@ return () => observer?.disconnect();
         drag.onTouchStart(event);
       },
       onClickCapture(event: MouseEvent<HTMLElement>) {
-return (!suppress.current) ? (() => { return; })() : (() => {
+if ((!suppress.current)) return;
 suppress.current = false;
 event.preventDefault();
 event.stopPropagation();
-})();
 },
     },
   };

@@ -11,10 +11,12 @@ if ((!ts)) {
     return '未刷新';
   } else {
 const seconds = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-return (seconds < 2) ? (() => { return '刚刚'; })() : (seconds < 60) ? (() => { return `${seconds}s ago`; })() : (() => {
-const minutes = Math.floor(seconds / 60);
-return `${minutes}m ago`;
-})();
+if ((seconds < 2)) return '刚刚';
+if ((seconds < 60)) return `${seconds}s ago`;
+{
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m ago`;
+}
 }
 }
 
@@ -61,9 +63,8 @@ const image = await loadImage(dataUrl);
 const canvas = document.createElement('canvas');
 const width = image.naturalWidth || image.width;
 const height = image.naturalHeight || image.height;
-return (!width || !height) ? (() => {
-    throw new Error('二维码图片尺寸无效');
-  })() : (async () => {
+if ((!width || !height)) throw new Error('二维码图片尺寸无效');
+return (async () => {
 canvas.width = width;
 canvas.height = height;
 const context = canvas.getContext('2d');

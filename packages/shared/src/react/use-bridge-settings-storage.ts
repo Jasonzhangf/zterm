@@ -88,13 +88,12 @@ export function useBridgeSettingsStorage() {
   const committedSettingsRef = useRef(settings);
 
   useEffect(() => {
-return (typeof window === 'undefined') ? (() => {
-      return;
-    })() : (() => {
-const next = readStoredBridgeSettings();
-committedSettingsRef.current = next;
-setSettingsState(next);
-})();
+if ((typeof window === 'undefined')) return;
+{
+  const next = readStoredBridgeSettings();
+  committedSettingsRef.current = next;
+  setSettingsState(next);
+}
 }, []);
 
   const setSettings = useCallback(

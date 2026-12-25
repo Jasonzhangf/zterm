@@ -75,9 +75,8 @@ export function usePermissionChecklist(
   }, []);
 
   const refresh = useCallback(async (): Promise<PermissionItemState[]> => {
-return (!adapter.enabled) ? (() => {
-      return itemsRef.current;
-    })() : (async () => {
+if ((!adapter.enabled)) return itemsRef.current;
+return (async () => {
 setIsChecking(true);
 try {
       const results = await adapter.checkAll();
@@ -106,7 +105,8 @@ try {
 
   const requestPermission = useCallback(
     async (id: string): Promise<void> => {
-return (!adapter.enabled) ? (() => { return; })() : (async () => {
+if ((!adapter.enabled)) return;
+return (async () => {
 setActiveRequestId(id);
 updateItemById(id, { requesting: true });
 try {
@@ -127,15 +127,16 @@ try {
   );
 
   const activateAllPending = useCallback(async (): Promise<void> => {
-return (!adapter.enabled || isActivatingAll) ? (() => { return; })() : (async () => {
+if ((!adapter.enabled || isActivatingAll)) return;
+return (async () => {
 setIsActivatingAll(true);
 try {
       const currentItems = await refresh();
       const pending = currentItems.filter((item) => !isPermissionSatisfied(item.status));
-      __policyT1: for (const item of pending) {
+      flowLabel1: for (const item of pending) {
         await requestPermission(item.id);
-        for (let __policyOnce2 = (item.opensSystemSettings) ? 1 : 0; __policyOnce2-- > 0;) {
-          break __policyT1;
+                if ((item.opensSystemSettings)) {
+          break flowLabel1;
         }
       }
       await refresh();
@@ -160,9 +161,8 @@ try {
   }, [currentVersion, dismissedCell]);
 
   useEffect(() => {
-return (!adapter.enabled) ? (() => { return; })() : (() => {
+if ((!adapter.enabled)) return;
 void refresh();
-})();
 }, [adapter.enabled, refresh]);
 
   useEffect(() => {

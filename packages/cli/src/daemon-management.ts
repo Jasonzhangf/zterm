@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, arch as processArch, platform as processPlatform } from 'node:os';
@@ -123,13 +123,16 @@ function parseNodeVersion(version: string): [number, number, number] | undefined
 function nodeVersionAtLeast(actual: string, minimum: string): boolean {
 const actualParts = parseNodeVersion(actual);
 const minimumParts = parseNodeVersion(minimum);
-return (!actualParts || !minimumParts) ? (() => { return false; })() : (() => {
+if ((!actualParts || !minimumParts)) return false;
 for (let index = 0; index < 3; index += 1) {
-    for (let __policyOnce1 = (actualParts[index] > minimumParts[index]) ? 1 : 0; __policyOnce1-- > 0;) { return true; }
-    for (let __policyOnce2 = (actualParts[index] < minimumParts[index]) ? 1 : 0; __policyOnce2-- > 0;) { return false; }
+        if ((actualParts[index] > minimumParts[index])) {
+      return true; 
+    }
+        if ((actualParts[index] < minimumParts[index])) {
+      return false; 
+    }
   }
 return true;
-})();
 }
 
 export function daemonGlobalEntryPath(
@@ -185,25 +188,24 @@ export function daemonPayloadComponents(
     `runtime/node_modules/@roamhq/wrtc-${tuple}/wrtc.node`,
     'support/terminal-config-command.cjs',
   ];
-  ((platform === 'win32') ? (() => {
-    components.push('support/windows/zterm-daemon.ps1');
-  })() : (() => {
-    components.push('support/zterm-daemon.sh');
-  })());
-  ((platform === 'darwin') ? (() => {
-    components.push('support/zterm-daemon');
-  })() : undefined);
+    if ((platform === 'win32')) {
+  components.push('support/windows/zterm-daemon.ps1');
+  } else {
+  components.push('support/zterm-daemon.sh');
+  }
+    if ((platform === 'darwin')) {
+  components.push('support/zterm-daemon');
+  }
   return components;
 }
 
 function readJson<T>(path: string): T | undefined {
-return (!existsSync(path)) ? (() => { return undefined; })() : (() => {
+if ((!existsSync(path))) return undefined;
 try {
     return JSON.parse(readFileSync(path, 'utf8')) as T;
   } catch {
     return undefined;
   }
-})();
 }
 
 function validatePublicManifest(
@@ -233,21 +235,20 @@ const decision = CLI_DAEMON_PUBLIC_MANIFEST_CHIPS.run(
       runtimeDependencyCount: Object.keys(manifest.dependencies ?? {}).length,
     },
   );
-return (!decision.errorCode) ? (() => {
-    return undefined;
-  })() : (() => {
-const messageByCode: Record<typeof decision.errorCode, string> = {
-    daemon_public_package_manifest_invalid:
-      'daemon public package manifest is missing name, version, or official bins',
-    daemon_package_version_mismatch:
-      `requested daemon ${requestedVersion}, installed public package ${manifest.version}`,
-    daemon_optional_dependencies_invalid:
-      `daemon public package must declare exactly ${expectedPayloads.join(', ')} at ${manifest.version}`,
-    daemon_public_package_dependencies_invalid:
-      'daemon public package must not declare regular runtime dependencies',
-  };
-return publicError(decision.errorCode, messageByCode[decision.errorCode]);
-})();
+if ((!decision.errorCode)) return undefined;
+{
+  const messageByCode: Record<typeof decision.errorCode, string> = {
+      daemon_public_package_manifest_invalid:
+        'daemon public package manifest is missing name, version, or official bins',
+      daemon_package_version_mismatch:
+        `requested daemon ${requestedVersion}, installed public package ${manifest.version}`,
+      daemon_optional_dependencies_invalid:
+        `daemon public package must declare exactly ${expectedPayloads.join(', ')} at ${manifest.version}`,
+      daemon_public_package_dependencies_invalid:
+        'daemon public package must not declare regular runtime dependencies',
+    };
+  return publicError(decision.errorCode, messageByCode[decision.errorCode]);
+}
 }
 
 interface ResolvedDaemonPayload {
@@ -265,83 +266,83 @@ function resolveDaemonPayload(
   nodeAbi: string,
 ): ResolvedDaemonPayload | PublicError {
 const payloadName = daemonPayloadPackageName(platform, arch);
-return (!payloadName) ? (() => {
-    return publicError(
-      'daemon_platform_mismatch',
-      `daemon package has no payload for ${platform}-${arch}`,
-    );
-  })() : (() => {
-const resolver = createRequire(join(publicPackageRoot, 'package.json'));
-let manifestPath: string;
-try {
-    manifestPath = resolver.resolve(`${payloadName}/package.json`);
-  } catch {
-    return publicError(
-      'daemon_payload_missing',
-      `daemon public package has no installed ${payloadName}@${publicManifest.version} payload`,
-    );
-  }
-const payloadRoot = resolve(manifestPath, '..');
-const payloadPackage = readJson<{ name?: string; version?: string }>(manifestPath);
-const manifestPathJson = join(payloadRoot, 'zterm-package.json');
-const manifest = readJson<DaemonPackageManifest>(manifestPathJson);
-const declaredComponents = new Set(manifest?.runtimeComponents ?? []);
-const missingComponent = manifest
-    ? daemonPayloadComponents(platform, arch).find(
-        (component) =>
-          !declaredComponents.has(component) ||
-          isAbsolute(component) ||
-          !existsSync(join(payloadRoot, component)),
-      )
-    : undefined;
-const decision = CLI_DAEMON_PAYLOAD_COMPAT_CHIPS.run(
-    CLI_DAEMON_PAYLOAD_COMPAT_TABLE,
-    {
-      payloadIdentityMatches:
-        Boolean(payloadPackage)
-        && payloadPackage?.name === payloadName
-        && payloadPackage?.version === publicManifest.version,
-      hasPayloadManifest: Boolean(manifest),
-      schemaVersion:
-        typeof manifest?.schemaVersion === 'number'
-          ? manifest.schemaVersion
-          : null,
-      manifestNameMatchesPayload: manifest?.package?.name === payloadName,
-      manifestVersionMatchesPublic:
-        manifest?.package?.version === publicManifest.version,
-      manifestOsMatchesHost: manifest?.platform?.os === platform,
-      manifestArchMatchesHost: manifest?.platform?.arch === arch,
-      nodeVersionSatisfied: nodeVersionAtLeast(
-        nodeVersion,
-        manifest?.platform?.node?.minimum ?? '',
-      ),
-      manifestNodeAbi: manifest?.platform?.node?.abi,
-      hostNodeAbi: nodeAbi,
-      hasMissingComponent: Boolean(missingComponent),
-    },
+if ((!payloadName)) {
+  return publicError(
+    'daemon_platform_mismatch',
+    `daemon package has no payload for ${platform}-${arch}`,
   );
-return (!decision.errorCode) ? (() => {
-    return { payloadName, payloadRoot, manifest: manifest! };
-  })() : (() => {
-const messageByCode: Record<typeof decision.errorCode, string> = {
-    daemon_payload_identity_mismatch:
-      `installed payload must be ${payloadName}@${publicManifest.version}`,
-    daemon_payload_manifest_missing:
-      `daemon payload has no readable manifest at ${manifestPathJson}`,
-    daemon_package_manifest_invalid:
-      `daemon payload manifest must identify ${payloadName}@${publicManifest.version}`,
-    daemon_platform_mismatch:
-      `daemon payload targets ${manifest?.platform?.os}-${manifest?.platform?.arch}; current host is ${platform}-${arch}`,
-    daemon_node_version_mismatch:
-      `daemon payload requires Node ${manifest?.platform?.node?.minimum}; current Node is ${nodeVersion}`,
-    daemon_node_abi_mismatch:
-      `daemon payload targets Node ABI ${manifest?.platform?.node?.abi}; current ABI is ${nodeAbi}`,
-    daemon_runtime_component_missing:
-      `daemon payload is missing required component: ${missingComponent}`,
-  };
-return publicError(decision.errorCode, messageByCode[decision.errorCode]);
-})();
-})();
+}
+{
+  const resolver = createRequire(join(publicPackageRoot, 'package.json'));
+  let manifestPath: string;
+  try {
+      manifestPath = resolver.resolve(`${payloadName}/package.json`);
+    } catch {
+      return publicError(
+        'daemon_payload_missing',
+        `daemon public package has no installed ${payloadName}@${publicManifest.version} payload`,
+      );
+    }
+  const payloadRoot = resolve(manifestPath, '..');
+  const payloadPackage = readJson<{ name?: string; version?: string }>(manifestPath);
+  const manifestPathJson = join(payloadRoot, 'zterm-package.json');
+  const manifest = readJson<DaemonPackageManifest>(manifestPathJson);
+  const declaredComponents = new Set(manifest?.runtimeComponents ?? []);
+  const missingComponent = manifest
+      ? daemonPayloadComponents(platform, arch).find(
+          (component) =>
+            !declaredComponents.has(component) ||
+            isAbsolute(component) ||
+            !existsSync(join(payloadRoot, component)),
+        )
+      : undefined;
+  const decision = CLI_DAEMON_PAYLOAD_COMPAT_CHIPS.run(
+      CLI_DAEMON_PAYLOAD_COMPAT_TABLE,
+      {
+        payloadIdentityMatches:
+          Boolean(payloadPackage)
+          && payloadPackage?.name === payloadName
+          && payloadPackage?.version === publicManifest.version,
+        hasPayloadManifest: Boolean(manifest),
+        schemaVersion:
+          typeof manifest?.schemaVersion === 'number'
+            ? manifest.schemaVersion
+            : null,
+        manifestNameMatchesPayload: manifest?.package?.name === payloadName,
+        manifestVersionMatchesPublic:
+          manifest?.package?.version === publicManifest.version,
+        manifestOsMatchesHost: manifest?.platform?.os === platform,
+        manifestArchMatchesHost: manifest?.platform?.arch === arch,
+        nodeVersionSatisfied: nodeVersionAtLeast(
+          nodeVersion,
+          manifest?.platform?.node?.minimum ?? '',
+        ),
+        manifestNodeAbi: manifest?.platform?.node?.abi,
+        hostNodeAbi: nodeAbi,
+        hasMissingComponent: Boolean(missingComponent),
+      },
+    );
+    if ((!decision.errorCode)) return { payloadName, payloadRoot, manifest: manifest! };
+  {
+    const messageByCode: Record<typeof decision.errorCode, string> = {
+        daemon_payload_identity_mismatch:
+          `installed payload must be ${payloadName}@${publicManifest.version}`,
+        daemon_payload_manifest_missing:
+          `daemon payload has no readable manifest at ${manifestPathJson}`,
+        daemon_package_manifest_invalid:
+          `daemon payload manifest must identify ${payloadName}@${publicManifest.version}`,
+        daemon_platform_mismatch:
+          `daemon payload targets ${manifest?.platform?.os}-${manifest?.platform?.arch}; current host is ${platform}-${arch}`,
+        daemon_node_version_mismatch:
+          `daemon payload requires Node ${manifest?.platform?.node?.minimum}; current Node is ${nodeVersion}`,
+        daemon_node_abi_mismatch:
+          `daemon payload targets Node ABI ${manifest?.platform?.node?.abi}; current ABI is ${nodeAbi}`,
+        daemon_runtime_component_missing:
+          `daemon payload is missing required component: ${missingComponent}`,
+      };
+    return publicError(decision.errorCode, messageByCode[decision.errorCode]);
+  }
+}
 }
 
 async function verifyPayloadNativeLoading(
@@ -390,17 +391,19 @@ const decision = CLI_DAEMON_NATIVE_PROBE_CHIPS.run(
         : false,
     },
   );
-return (decision.errorCode === 'daemon_native_load_failed') ? (() => {
-    return publicError(
-      decision.errorCode,
-      `daemon native components failed to load with Node ABI ${process.versions.modules}: ${processError(loaded)}`,
-    );
-  })() : (decision.errorCode === 'daemon_native_helper_incompatible') ? (() => {
-    return publicError(
-      decision.errorCode,
-      `Darwin native helper failed its compatibility probe: ${probe ? processError(probe) : 'unknown error'}`,
-    );
-  })() : (async () => {
+if ((decision.errorCode === 'daemon_native_load_failed')) {
+  return publicError(
+    decision.errorCode,
+    `daemon native components failed to load with Node ABI ${process.versions.modules}: ${processError(loaded)}`,
+  );
+}
+if ((decision.errorCode === 'daemon_native_helper_incompatible')) {
+  return publicError(
+    decision.errorCode,
+    `Darwin native helper failed its compatibility probe: ${probe ? processError(probe) : 'unknown error'}`,
+  );
+}
+return (async () => {
 return undefined;
 })();
 }
@@ -414,9 +417,9 @@ function commandAvailable(entryPath: string): boolean {
 }
 
 function addIfPresent(paths: string[], path: string): void {
-  ((existsSync(path) && !paths.includes(path)) ? (() => {
-    paths.push(path);
-  })() : undefined);
+    if ((existsSync(path) && !paths.includes(path))) {
+  paths.push(path);
+  }
 }
 
 function daemonInvocationForEntry(
@@ -425,29 +428,28 @@ function daemonInvocationForEntry(
   packageRoot: string,
   args: string[],
 ): { command: string; args: string[] } {
-return (platform !== 'win32') ? (() => {
-    return { command: entryPath, args };
-  })() : (() => {
-const manifest = publicPackageManifest(packageRoot);
-const bin = manifest?.bin?.['zterm-daemon'];
-return (!bin || win32.isAbsolute(bin)) ? (() => {
+if ((platform !== 'win32')) return { command: entryPath, args };
+{
+  const manifest = publicPackageManifest(packageRoot);
+  const bin = manifest?.bin?.['zterm-daemon'];
+    if ((!bin || win32.isAbsolute(bin))) {
     throw publicError(
       'daemon_entry_unavailable',
       'installed daemon package is missing a relative bin.zterm-daemon entry',
     );
-  })() : (() => {
-const scriptPath = win32.resolve(packageRoot, bin);
-return (scriptPath !== packageRoot &&
-    !scriptPath.toLowerCase().startsWith(`${packageRoot.toLowerCase()}\\`)) ? (() => {
-    throw publicError(
-      'daemon_entry_unavailable',
-      'installed daemon bin resolves outside its package root',
-    );
-  })() : (() => {
-return { command: process.execPath, args: [scriptPath, ...args] };
-})();
-})();
-})();
+  }
+  {
+    const scriptPath = win32.resolve(packageRoot, bin);
+        if ((scriptPath !== packageRoot &&
+        !scriptPath.toLowerCase().startsWith(`${packageRoot.toLowerCase()}\\`))) {
+      throw publicError(
+        'daemon_entry_unavailable',
+        'installed daemon bin resolves outside its package root',
+      );
+    }
+    return { command: process.execPath, args: [scriptPath, ...args] };
+  }
+}
 }
 
 export async function installDaemon(
@@ -464,18 +466,19 @@ const registry = options.registry ?? DEFAULT_NPM_REGISTRY;
 const homeDir = options.homeDir ?? homedir();
 const filesWritten: string[] = [];
 const payloadName = daemonPayloadPackageName(platform, arch);
-return (!payloadName) ? (() => {
-    return {
-      phase: 'resolve',
-      commandAvailable: 'unknown',
-      filesWritten,
-      previousEntryPreserved: 'unknown',
-      error: publicError(
-        'daemon_platform_mismatch',
-        `daemon package has no payload for ${platform}-${arch}`,
-      ),
-    };
-  })() : (async () => {
+if ((!payloadName)) {
+  return {
+    phase: 'resolve',
+    commandAvailable: 'unknown',
+    filesWritten,
+    previousEntryPreserved: 'unknown',
+    error: publicError(
+      'daemon_platform_mismatch',
+      `daemon package has no payload for ${platform}-${arch}`,
+    ),
+  };
+}
+return (async () => {
 let prefix: string;
 try {
     prefix =
@@ -518,48 +521,51 @@ const stagedInstall = await runner(
     ],
     { signal: options.signal },
   );
-return (!successful(stagedInstall)) ? (() => {
-    addIfPresent(filesWritten, stagedPackageRoot);
-    return {
-      phase: 'download',
-      payloadPackage: payloadName,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: true,
-      error: publicError(
-        stagedInstall.signal ? 'daemon_install_cancelled' : 'daemon_package_install_failed',
-        processError(stagedInstall),
-      ),
-    };
-  })() : (async () => {
+if ((!successful(stagedInstall))) {
+  addIfPresent(filesWritten, stagedPackageRoot);
+  return {
+    phase: 'download',
+    payloadPackage: payloadName,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: true,
+    error: publicError(
+      stagedInstall.signal ? 'daemon_install_cancelled' : 'daemon_package_install_failed',
+      processError(stagedInstall),
+    ),
+  };
+}
+return (async () => {
 const stagedPublicManifest = publicPackageManifest(stagedPackageRoot);
-return (!stagedPublicManifest) ? (() => {
-    addIfPresent(filesWritten, stagedPackageRoot);
-    return {
-      phase: 'stage',
-      payloadPackage: payloadName,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: entryExistedBefore,
-      error: publicError(
-        'daemon_public_package_manifest_missing',
-        `staged daemon package has no readable ${join(stagedPackageRoot, 'package.json')}`,
-      ),
-    };
-  })() : (async () => {
+if ((!stagedPublicManifest)) {
+  addIfPresent(filesWritten, stagedPackageRoot);
+  return {
+    phase: 'stage',
+    payloadPackage: payloadName,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: entryExistedBefore,
+    error: publicError(
+      'daemon_public_package_manifest_missing',
+      `staged daemon package has no readable ${join(stagedPackageRoot, 'package.json')}`,
+    ),
+  };
+}
+return (async () => {
 filesWritten.push(stagedPackageRoot);
 const stagedManifestError = validatePublicManifest(stagedPublicManifest, version);
-return (stagedManifestError) ? (() => {
-    return {
-      phase: 'stage',
-      installedVersion: stagedPublicManifest.version,
-      payloadPackage: payloadName,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: entryExistedBefore,
-      error: stagedManifestError,
-    };
-  })() : (async () => {
+if ((stagedManifestError)) {
+  return {
+    phase: 'stage',
+    installedVersion: stagedPublicManifest.version,
+    payloadPackage: payloadName,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: entryExistedBefore,
+    error: stagedManifestError,
+  };
+}
+return (async () => {
 const stagedPayload = resolveDaemonPayload(
     stagedPackageRoot,
     stagedPublicManifest,
@@ -568,18 +574,19 @@ const stagedPayload = resolveDaemonPayload(
     nodeVersion,
     nodeAbi,
   );
-return ('code' in stagedPayload) ? (() => {
-    addIfPresent(filesWritten, daemonPayloadPackageRoot(join(stagingDir, 'node_modules'), platform, arch) ?? '');
-    return {
-      phase: 'stage',
-      installedVersion: stagedPublicManifest.version,
-      payloadPackage: payloadName,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: entryExistedBefore,
-      error: stagedPayload,
-    };
-  })() : (async () => {
+if (('code' in stagedPayload)) {
+  addIfPresent(filesWritten, daemonPayloadPackageRoot(join(stagingDir, 'node_modules'), platform, arch) ?? '');
+  return {
+    phase: 'stage',
+    installedVersion: stagedPublicManifest.version,
+    payloadPackage: payloadName,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: entryExistedBefore,
+    error: stagedPayload,
+  };
+}
+return (async () => {
 filesWritten.push(stagedPayload.payloadRoot);
 const stagedNativeError = await verifyPayloadNativeLoading(
     stagedPayload,
@@ -588,39 +595,41 @@ const stagedNativeError = await verifyPayloadNativeLoading(
     runner,
     options.signal,
   );
-return (stagedNativeError) ? (() => {
-    return {
-      phase: 'stage',
-      installedVersion: stagedPublicManifest.version,
-      payloadPackage: payloadName,
-      payloadPath: stagedPayload.payloadRoot,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: entryExistedBefore,
-      error: stagedNativeError,
-    };
-  })() : (async () => {
+if ((stagedNativeError)) {
+  return {
+    phase: 'stage',
+    installedVersion: stagedPublicManifest.version,
+    payloadPackage: payloadName,
+    payloadPath: stagedPayload.payloadRoot,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: entryExistedBefore,
+    error: stagedNativeError,
+  };
+}
+return (async () => {
 const packed = await runner(
     packageManager,
     ['pack', stagedPackageRoot, '--ignore-scripts', '--pack-destination', stagingDir],
     { signal: options.signal },
   );
 const packedOutput = packed.stdout.trim().split('\n').filter(Boolean).at(-1);
-return (!successful(packed) || !packedOutput) ? (() => {
-    return {
-      phase: 'stage',
-      installedVersion: stagedPublicManifest.version,
-      payloadPackage: payloadName,
-      payloadPath: stagedPayload.payloadRoot,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: entryExistedBefore,
-      error: publicError(
-        packed.signal ? 'daemon_install_cancelled' : 'daemon_package_stage_failed',
-        processError(packed),
-      ),
-    };
-  })() : (async () => {
+if ((!successful(packed) || !packedOutput)) {
+  return {
+    phase: 'stage',
+    installedVersion: stagedPublicManifest.version,
+    payloadPackage: payloadName,
+    payloadPath: stagedPayload.payloadRoot,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: entryExistedBefore,
+    error: publicError(
+      packed.signal ? 'daemon_install_cancelled' : 'daemon_package_stage_failed',
+      processError(packed),
+    ),
+  };
+}
+return (async () => {
 const tarballPath = isAbsolute(packedOutput)
     ? packedOutput
     : resolve(stagingDir, basename(packedOutput));
@@ -639,50 +648,53 @@ const installedPayloadRoot =
       arch,
     ) ?? '';
 addIfPresent(filesWritten, installedPayloadRoot);
-return (!successful(globalInstall)) ? (() => {
-    return {
-      phase: 'stage',
-      installedVersion: stagedPublicManifest.version,
-      payloadPackage: payloadName,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: 'unknown',
-      error: publicError(
-        globalInstall.signal ? 'daemon_install_cancelled' : 'daemon_package_install_failed',
-        processError(globalInstall),
-      ),
-    };
-  })() : (async () => {
+if ((!successful(globalInstall))) {
+  return {
+    phase: 'stage',
+    installedVersion: stagedPublicManifest.version,
+    payloadPackage: payloadName,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: 'unknown',
+    error: publicError(
+      globalInstall.signal ? 'daemon_install_cancelled' : 'daemon_package_install_failed',
+      processError(globalInstall),
+    ),
+  };
+}
+return (async () => {
 const installedPublicManifest = publicPackageManifest(packageRoot);
-return (!installedPublicManifest) ? (() => {
-    return {
-      phase: 'verify',
-      installedVersion: stagedPublicManifest.version,
-      payloadPackage: payloadName,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: 'unknown',
-      error: publicError(
-        'daemon_public_package_manifest_missing',
-        `installed daemon package has no readable ${join(packageRoot, 'package.json')}`,
-      ),
-    };
-  })() : (async () => {
+if ((!installedPublicManifest)) {
+  return {
+    phase: 'verify',
+    installedVersion: stagedPublicManifest.version,
+    payloadPackage: payloadName,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: 'unknown',
+    error: publicError(
+      'daemon_public_package_manifest_missing',
+      `installed daemon package has no readable ${join(packageRoot, 'package.json')}`,
+    ),
+  };
+}
+return (async () => {
 const installedManifestError = validatePublicManifest(
     installedPublicManifest,
     installedPublicManifest.version,
   );
-return (installedManifestError) ? (() => {
-    return {
-      phase: 'verify',
-      installedVersion: installedPublicManifest.version,
-      payloadPackage: payloadName,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: 'unknown',
-      error: installedManifestError,
-    };
-  })() : (async () => {
+if ((installedManifestError)) {
+  return {
+    phase: 'verify',
+    installedVersion: installedPublicManifest.version,
+    payloadPackage: payloadName,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: 'unknown',
+    error: installedManifestError,
+  };
+}
+return (async () => {
 const installedPayload = resolveDaemonPayload(
     packageRoot,
     installedPublicManifest,
@@ -691,17 +703,18 @@ const installedPayload = resolveDaemonPayload(
     nodeVersion,
     nodeAbi,
   );
-return ('code' in installedPayload) ? (() => {
-    return {
-      phase: 'verify',
-      installedVersion: installedPublicManifest.version,
-      payloadPackage: payloadName,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: 'unknown',
-      error: installedPayload,
-    };
-  })() : (async () => {
+if (('code' in installedPayload)) {
+  return {
+    phase: 'verify',
+    installedVersion: installedPublicManifest.version,
+    payloadPackage: payloadName,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: 'unknown',
+    error: installedPayload,
+  };
+}
+return (async () => {
 filesWritten.push(installedPayload.payloadRoot);
 const installedNativeError = await verifyPayloadNativeLoading(
     installedPayload,
@@ -710,50 +723,53 @@ const installedNativeError = await verifyPayloadNativeLoading(
     runner,
     options.signal,
   );
-return (installedNativeError) ? (() => {
-    return {
-      phase: 'verify',
-      installedVersion: installedPublicManifest.version,
-      payloadPackage: payloadName,
-      payloadPath: installedPayload.payloadRoot,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: 'unknown',
-      error: installedNativeError,
-    };
-  })() : (async () => {
+if ((installedNativeError)) {
+  return {
+    phase: 'verify',
+    installedVersion: installedPublicManifest.version,
+    payloadPackage: payloadName,
+    payloadPath: installedPayload.payloadRoot,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: 'unknown',
+    error: installedNativeError,
+  };
+}
+return (async () => {
 const shimOwner = join(packageRoot, 'support', 'install-user-shims.cjs');
-return (!existsSync(shimOwner)) ? (() => {
-    return {
-      phase: 'publish-shim',
-      installedVersion: installedPublicManifest.version,
-      payloadPackage: payloadName,
-      payloadPath: installedPayload.payloadRoot,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: 'unknown',
-      error: publicError(
-        'daemon_shim_owner_missing',
-        `daemon package has no official shim owner: ${shimOwner}`,
-      ),
-    };
-  })() : (async () => {
+if ((!existsSync(shimOwner))) {
+  return {
+    phase: 'publish-shim',
+    installedVersion: installedPublicManifest.version,
+    payloadPackage: payloadName,
+    payloadPath: installedPayload.payloadRoot,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: 'unknown',
+    error: publicError(
+      'daemon_shim_owner_missing',
+      `daemon package has no official shim owner: ${shimOwner}`,
+    ),
+  };
+}
+return (async () => {
 const shim = await runner(process.execPath, [shimOwner], { signal: options.signal });
-return (!successful(shim)) ? (() => {
-    return {
-      phase: 'publish-shim',
-      installedVersion: installedPublicManifest.version,
-      payloadPackage: payloadName,
-      payloadPath: installedPayload.payloadRoot,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: 'unknown',
-      error: publicError(
-        shim.signal ? 'daemon_shim_publish_cancelled' : 'daemon_shim_publish_failed',
-        processError(shim),
-      ),
-    };
-  })() : (async () => {
+if ((!successful(shim))) {
+  return {
+    phase: 'publish-shim',
+    installedVersion: installedPublicManifest.version,
+    payloadPackage: payloadName,
+    payloadPath: installedPayload.payloadRoot,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: 'unknown',
+    error: publicError(
+      shim.signal ? 'daemon_shim_publish_cancelled' : 'daemon_shim_publish_failed',
+      processError(shim),
+    ),
+  };
+}
+return (async () => {
 const userShims = shim.stdout
     .split('\n')
     .map((line) => line.match(/installed user shim (.+)$/)?.[1]?.trim())
@@ -790,24 +806,25 @@ const verification = await runner(
     verificationInvocation.args,
     { signal: options.signal },
   );
-return (!successful(verification) || !verification.stdout.includes(installedPublicManifest.version)) ? (() => {
-    return {
-      phase: 'verify',
-      installedVersion: installedPublicManifest.version,
-      payloadPackage: payloadName,
-      payloadPath: installedPayload.payloadRoot,
-      commandAvailable: commandAvailable(entryPath),
-      filesWritten,
-      previousEntryPreserved: 'unknown',
-      userShims,
-      error: publicError(
-        verification.signal
-          ? 'daemon_entry_verification_cancelled'
-          : 'daemon_entry_verification_failed',
-        `official daemon command did not report ${installedPublicManifest.version}: ${processError(verification)}`,
-      ),
-    };
-  })() : (async () => {
+if ((!successful(verification) || !verification.stdout.includes(installedPublicManifest.version))) {
+  return {
+    phase: 'verify',
+    installedVersion: installedPublicManifest.version,
+    payloadPackage: payloadName,
+    payloadPath: installedPayload.payloadRoot,
+    commandAvailable: commandAvailable(entryPath),
+    filesWritten,
+    previousEntryPreserved: 'unknown',
+    userShims,
+    error: publicError(
+      verification.signal
+        ? 'daemon_entry_verification_cancelled'
+        : 'daemon_entry_verification_failed',
+      `official daemon command did not report ${installedPublicManifest.version}: ${processError(verification)}`,
+    ),
+  };
+}
+return (async () => {
 return {
     phase: 'verify',
     installedVersion: installedPublicManifest.version,
@@ -858,10 +875,12 @@ async function probeLocalDaemonRuntime(
 ): Promise<DaemonCommandResult | undefined> {
 const runtimePath = join(ztermHome, 'daemon-runtime.json');
 const runtime = readJson<Record<string, unknown>>(runtimePath);
-return (!runtime) ? (() => { return undefined; })() : (async () => {
+if ((!runtime)) return undefined;
+return (async () => {
 const baseUrl = typeof runtime.baseUrl === 'string' ? runtime.baseUrl.trim() : '';
 const localToken = typeof runtime.localToken === 'string' ? runtime.localToken.trim() : '';
-return (!baseUrl || !localToken) ? (() => { return undefined; })() : (async () => {
+if ((!baseUrl || !localToken)) return undefined;
+return (async () => {
 const timeoutSignal = AbortSignal.timeout(1500);
 const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 try {
@@ -870,7 +889,9 @@ try {
       headers: { Authorization: `Bearer ${localToken}` },
       signal: requestSignal,
     });
-    for (let __policyOnce6 = (!response.ok) ? 1 : 0; __policyOnce6-- > 0;) { return undefined; }
+        if ((!response.ok)) {
+      return undefined; 
+    }
     const payload = (await response.json().catch(() => undefined)) as
       | { capabilities?: unknown }
       | undefined;
@@ -924,34 +945,35 @@ const migrationPreflight = CLI_DAEMON_READONLY_PREFLIGHT_CHIPS.run(
       hasEntryBinary: false,
     },
   );
-return (migrationPreflight.errorCode === 'legacy_migration_required') ? (() => {
-    const migrationError = publicError(
-      migrationPreflight.errorCode,
-      `${legacyHome} exists without ${ztermHome}; move or initialize the current configuration before running daemon ${subcommand}`,
-    );
-    return {
-      command: daemonGlobalEntryPath(options.prefix ?? ztermHome, platform),
-      args: [subcommand],
-      exitCode: null,
-      signal: null,
-      stdout: '',
-      stderr: `${migrationError.message}\n`,
-      error: migrationError,
-      state: 'legacy_migration_required',
-    };
-  })() : (async () => {
+if ((migrationPreflight.errorCode === 'legacy_migration_required')) {
+  const migrationError = publicError(
+    migrationPreflight.errorCode,
+    `${legacyHome} exists without ${ztermHome}; move or initialize the current configuration before running daemon ${subcommand}`,
+  );
+  return {
+    command: daemonGlobalEntryPath(options.prefix ?? ztermHome, platform),
+    args: [subcommand],
+    exitCode: null,
+    signal: null,
+    stdout: '',
+    stderr: `${migrationError.message}\n`,
+    error: migrationError,
+    state: 'legacy_migration_required',
+  };
+}
+return (async () => {
 let prefix = options.prefix;
-for (let __policyOnce7 = (!prefix) ? 1 : 0; __policyOnce7-- > 0;) {
-    try {
-      prefix = await resolveNpmGlobalPrefix(runner, packageManager, options.signal);
-    } catch (error) {
-      const failure =
-        error && typeof error === 'object' && 'code' in error
-          ? (error as PublicError)
-          : publicError('daemon_entry_unavailable', String(error));
-      return unavailableCommandResult(packageManager, ['prefix', '--global'], failure);
-    }
+if ((!prefix)) {
+  try {
+    prefix = await resolveNpmGlobalPrefix(runner, packageManager, options.signal);
+  } catch (error) {
+    const failure =
+      error && typeof error === 'object' && 'code' in error
+        ? (error as PublicError)
+        : publicError('daemon_entry_unavailable', String(error));
+    return unavailableCommandResult(packageManager, ['prefix', '--global'], failure);
   }
+}
 const entryPath = daemonGlobalEntryPath(prefix!, platform);
 const packageRoot = daemonPackageRoot(prefix!, platform);
 const entryPreflight = CLI_DAEMON_READONLY_PREFLIGHT_CHIPS.run(
@@ -964,9 +986,9 @@ const entryPreflight = CLI_DAEMON_READONLY_PREFLIGHT_CHIPS.run(
     },
   );
 return (entryPreflight.errorCode === 'daemon_entry_missing') ? (async () => {
-    for (let __policyOnce1 = (subcommand === 'status') ? 1 : 0; __policyOnce1-- > 0;) {
+        if ((subcommand === 'status')) {
       const runtimeStatus = await probeLocalDaemonRuntime(ztermHome, options.signal);
-      for (let __policyOnce8 = (runtimeStatus) ? 1 : 0; __policyOnce8-- > 0;) {
+            if ((runtimeStatus)) {
         return runtimeStatus!;
       }
     }

@@ -88,35 +88,34 @@ return stableShowsResize;
 }
 
 export function resolveTerminalHeaderTopInsetPx(isAndroid: boolean) {
-return (typeof window === "undefined") ? (() => {
-    return isAndroid ? 16 : 0;
-  })() : (!isAndroid) ? (() => {
-    return Math.max(0, Math.round(window.visualViewport?.offsetTop || 0));
-  })() : (typeof document === "undefined") ? (() => {
-    const winSafeTop = Number((window as { __ztermNativeSafeTopPx?: number }).__ztermNativeSafeTopPx);
-    return Math.max(16, Number.isFinite(winSafeTop) ? Math.round(winSafeTop) : 0);
-  })() : (() => {
-const probe = document.createElement("div");
-probe.style.position = "fixed";
-probe.style.visibility = "hidden";
-probe.style.pointerEvents = "none";
-probe.style.paddingTop = "env(safe-area-inset-top, 0px)";
-document.body.appendChild(probe);
-const computed = window.getComputedStyle(probe).paddingTop;
-probe.remove();
-const safeAreaTop = Number.parseFloat(computed);
-const winSafeTop = Number((window as { __ztermNativeSafeTopPx?: number }).__ztermNativeSafeTopPx);
-const cssSafeTopRaw = document.documentElement
-    ? window.getComputedStyle(document.documentElement).getPropertyValue("--zterm-native-safe-top")
-    : "";
-const cssSafeTop = Number.parseFloat(cssSafeTopRaw || "");
-return Math.max(
-    16,
-    Number.isFinite(safeAreaTop) ? Math.round(safeAreaTop) : 0,
-    Number.isFinite(winSafeTop) ? Math.round(winSafeTop) : 0,
-    Number.isFinite(cssSafeTop) ? Math.round(cssSafeTop) : 0,
-  );
-})();
+if ((typeof window === "undefined")) return isAndroid ? 16 : 0;
+if ((!isAndroid)) return Math.max(0, Math.round(window.visualViewport?.offsetTop || 0));
+if ((typeof document === "undefined")) {
+  const winSafeTop = Number((window as { __ztermNativeSafeTopPx?: number }).__ztermNativeSafeTopPx);
+  return Math.max(16, Number.isFinite(winSafeTop) ? Math.round(winSafeTop) : 0);
+}
+{
+  const probe = document.createElement("div");
+  probe.style.position = "fixed";
+  probe.style.visibility = "hidden";
+  probe.style.pointerEvents = "none";
+  probe.style.paddingTop = "env(safe-area-inset-top, 0px)";
+  document.body.appendChild(probe);
+  const computed = window.getComputedStyle(probe).paddingTop;
+  probe.remove();
+  const safeAreaTop = Number.parseFloat(computed);
+  const winSafeTop = Number((window as { __ztermNativeSafeTopPx?: number }).__ztermNativeSafeTopPx);
+  const cssSafeTopRaw = document.documentElement
+      ? window.getComputedStyle(document.documentElement).getPropertyValue("--zterm-native-safe-top")
+      : "";
+  const cssSafeTop = Number.parseFloat(cssSafeTopRaw || "");
+  return Math.max(
+      16,
+      Number.isFinite(safeAreaTop) ? Math.round(safeAreaTop) : 0,
+      Number.isFinite(winSafeTop) ? Math.round(winSafeTop) : 0,
+      Number.isFinite(cssSafeTop) ? Math.round(cssSafeTop) : 0,
+    );
+}
 }
 
 export function resolveWindowWidth() {
@@ -136,15 +135,11 @@ const safeViewportWidth = Math.max(0, Math.round(viewportWidth || 0));
 const safeViewportHeight = Math.max(0, Math.round(viewportHeight || 0));
 const resolvedLandscape =
     landscape ?? (safeViewportHeight > 0 && safeViewportWidth > safeViewportHeight);
-return (resolvedLandscape && safeViewportHeight > 0 && safeViewportHeight <= COMPACT_LANDSCAPE_MAX_HEIGHT_PX) ? (() => {
-    return LANDSCAPE_BOTTOM_CHROME_LIFT_PX;
-  })() : (!resolvedLandscape
+if ((resolvedLandscape && safeViewportHeight > 0 && safeViewportHeight <= COMPACT_LANDSCAPE_MAX_HEIGHT_PX)) return LANDSCAPE_BOTTOM_CHROME_LIFT_PX;
+if ((!resolvedLandscape
     && safeViewportWidth >= FOLDABLE_PORTRAIT_MIN_WIDTH_PX
-    && safeViewportHeight >= safeViewportWidth) ? (() => {
-    return FOLDABLE_PORTRAIT_BOTTOM_CHROME_LIFT_PX;
-  })() : (() => {
+    && safeViewportHeight >= safeViewportWidth)) return FOLDABLE_PORTRAIT_BOTTOM_CHROME_LIFT_PX;
 return 0;
-})();
 }
 
 function normalizeReportedKeyboardInsetCssPx(

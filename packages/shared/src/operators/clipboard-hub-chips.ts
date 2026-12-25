@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm.js';
 
 export type ClipboardEntryKind = 'text' | 'image';
@@ -129,7 +129,7 @@ export function computeClipboardContentHash(
   imagePngBase64?: string,
 ): string {
   const raw = kind === 'text' ? (text ?? '') : (imagePngBase64 ?? '');
-  return raw ? (() => {
+    if (raw) {
     let hash = 0xcbf29ce484222325n;
     const prime = 0x100000001b3n;
     for (let i = 0; i < raw.length; i += 1) {
@@ -137,7 +137,8 @@ export function computeClipboardContentHash(
       hash = BigInt.asUintN(64, hash * prime);
     }
     return `${kind}:${raw.length}:${hash.toString(16)}`;
-  })() : '';
+  }
+  return '';
 }
 
 export type ClipboardSyncLoopAction = 'ignore-empty' | 'ignore-hub-echo' | 'ignore-duplicate' | 'publish-to-hub';

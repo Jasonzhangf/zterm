@@ -62,14 +62,10 @@ export abstract class BaseModuleOperator<TState extends object, TIntent, TProjec
   }
 
   start(): void | Promise<void> {
-return (this.disposed) ? (() => {
-      throw new Error(`[ModuleOperator:${this.operatorId}] Cannot start a disposed operator.`);
-    })() : (this.started) ? (() => {
-      return;
-    })() : (() => {
+if ((this.disposed)) throw new Error(`[ModuleOperator:${this.operatorId}] Cannot start a disposed operator.`);
+if ((this.started)) return;
 this.started = true;
 return this.onStart();
-})();
 }
 
   handleIntent(windowId: string, intent: TIntent): void | Promise<void> {
@@ -136,9 +132,7 @@ return () => {
 }
 
   dispose(reason: string): void {
-return (this.disposed) ? (() => {
-      return;
-    })() : (() => {
+if ((this.disposed)) return;
 this.disposed = true;
 this.started = false;
 try {
@@ -148,7 +142,6 @@ try {
       this.projectionCache.clear();
       this.windowStates.clear();
     }
-})();
 }
 
   protected updateWindowState(
@@ -217,12 +210,9 @@ export class OperatorRegistry {
     moduleId: DomainModuleId,
     operator: ModuleOperator<TState, TIntent, TProjection>,
   ): void {
-return (this.operators.has(moduleId)) ? (() => {
-      throw new Error(`[OperatorRegistry] Operator for module "${moduleId}" is already registered.`);
-    })() : (() => {
+if ((this.operators.has(moduleId))) throw new Error(`[OperatorRegistry] Operator for module "${moduleId}" is already registered.`);
 this.operators.set(moduleId, operator as ModuleOperator<unknown, unknown, unknown>);
 this.registrationOrder.push(moduleId);
-})();
 }
 
   getOperator<TState = unknown, TIntent = unknown, TProjection = unknown>(

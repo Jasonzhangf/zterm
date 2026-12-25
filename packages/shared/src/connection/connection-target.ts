@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { EditableHost, Host } from './types';
 import type { TerminalBackendKind } from './protocol';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
@@ -50,12 +50,11 @@ function buildId() {
 
 export function getResolvedSessionName(target: { sessionName?: string; name?: string }) {
 const explicit = target.sessionName?.trim();
-return (explicit) ? (() => {
-    return explicit;
-  })() : (() => {
-const derivedName = target.name?.trim();
-return derivedName || 'zterm';
-})();
+if ((explicit)) return explicit;
+{
+  const derivedName = target.name?.trim();
+  return derivedName || 'zterm';
+}
 }
 
 export function formatBridgeEndpoint(target: { bridgeHost: string; bridgePort: number }) {
@@ -93,21 +92,15 @@ export function resolveSessionSemanticDaemonId(input: SessionSemanticOwnerInput)
 export function sessionSemanticOwnersMatch(left: SessionSemanticOwnerInput, right: SessionSemanticOwnerInput) {
 const leftDaemonId = resolveSessionSemanticDaemonId(left);
 const rightDaemonId = resolveSessionSemanticDaemonId(right);
-return (leftDaemonId && rightDaemonId) ? (() => {
-    return leftDaemonId === rightDaemonId;
-  })() : (() => {
+if ((leftDaemonId && rightDaemonId)) return leftDaemonId === rightDaemonId;
 return asTrimmedString(left.bridgeHost) === asTrimmedString(right.bridgeHost)
     && normalizeOwnerPort(left.bridgePort) === normalizeOwnerPort(right.bridgePort);
-})();
 }
 
 export function buildSessionSemanticOwnerKey(input: SessionSemanticOwnerInput) {
 const daemonHostId = resolveSessionSemanticDaemonId(input);
-return (daemonHostId) ? (() => {
-    return `daemon:${daemonHostId}`;
-  })() : (() => {
+if ((daemonHostId)) return `daemon:${daemonHostId}`;
 return `bridge:${asTrimmedString(input.bridgeHost)}::${normalizeOwnerPort(input.bridgePort)}`;
-})();
 }
 
 export function buildHostSemanticReuseKey(target: {
@@ -130,96 +123,95 @@ export function buildHostSemanticReuseKey(target: {
 }
 
 export function normalizeHost(input: unknown): Host | null {
-return (!input || typeof input !== 'object') ? (() => {
-    return null;
-  })() : (() => {
-const candidate = input as LegacyStoredHost;
-return (candidate.terminalBackend !== undefined && candidate.terminalBackend !== 'tmux'
-    && candidate.terminalBackend !== 'herdr' && candidate.terminalBackend !== 'rex') ? (() => { return null; })() : (() => {
-const name = asString(candidate.name).trim();
-const rawBridgeHost = asString(candidate.bridgeHost ?? candidate.host).trim();
-const bridgePort = resolveEffectiveBridgePort({
-    bridgeHost: rawBridgeHost,
-    bridgePort: asNumber(candidate.bridgePort ?? candidate.port, DEFAULT_BRIDGE_PORT),
-  });
-const bridgeHost = resolveNormalizedBridgeHost({
-    bridgeHost: rawBridgeHost,
-    bridgePort,
-  });
-return (!name || !bridgeHost) ? (() => {
-    return null;
-  })() : (() => {
-const rawCandidates = (candidate as { relayEndpointCandidates?: unknown }).relayEndpointCandidates;
-const relayEndpointCandidates = Array.isArray(rawCandidates)
-    ? rawCandidates.filter(
-        (entry): entry is NonNullable<Host['relayEndpointCandidates']>[number] =>
-          Boolean(entry && typeof entry === 'object' && typeof (entry as { id?: unknown }).id === 'string'),
-      )
-    : undefined;
-const derivedTailscaleHost =
-    asString(candidate.tailscaleHost).trim()
-    || relayEndpointCandidates?.find((entry) => entry.kind === 'tailscale' && typeof entry.host === 'string' && entry.host.trim())?.host?.trim()
-    || '';
-const rawHostCapabilities = (candidate as { hostCapabilities?: unknown }).hostCapabilities;
-const hostCapabilities = Array.isArray(rawHostCapabilities)
-    ? rawHostCapabilities
-        .filter((cap): cap is string => typeof cap === 'string')
-        .map((cap) => cap.trim())
-        .filter(Boolean)
-    : undefined;
-const rawStreamControl = (candidate as { streamControl?: unknown }).streamControl;
-const streamControl = rawStreamControl && typeof rawStreamControl === 'object'
-    ? (rawStreamControl as Host['streamControl'])
-    : undefined;
-const rawStorageProfile = (candidate as { storageProfile?: unknown }).storageProfile;
-const storageProfile = rawStorageProfile && typeof rawStorageProfile === 'object'
-    ? (rawStorageProfile as Host['storageProfile'])
-    : undefined;
-const isStorageDevice = (candidate as { isStorageDevice?: unknown }).isStorageDevice === true ? true : undefined;
-return {
-    id: asString(candidate.id).trim() || buildId(),
-    createdAt: asNumber(candidate.createdAt, Date.now()),
-    name,
-    bridgeHost,
-    bridgePort,
-    daemonHostId: asString(candidate.daemonHostId).trim() || asString((candidate as { relayHostId?: unknown }).relayHostId).trim() || undefined,
-    sessionName: asString(candidate.sessionName ?? candidate.username).trim(),
-    terminalBackend: candidate.terminalBackend,
-    expectedSessionIdentity: asString(candidate.expectedSessionIdentity) || undefined,
-    authToken: asString(candidate.authToken).trim(),
-    relayHostId: asString((candidate as { relayHostId?: unknown }).relayHostId).trim() || undefined,
-    relayDeviceId: asString((candidate as { relayDeviceId?: unknown }).relayDeviceId).trim() || undefined,
-    relayEndpointCandidates: relayEndpointCandidates && relayEndpointCandidates.length > 0 ? relayEndpointCandidates : undefined,
-    tailscaleHost: derivedTailscaleHost || undefined,
-    ipv6Host: asString(candidate.ipv6Host).trim() || undefined,
-    ipv4Host: asString(candidate.ipv4Host).trim() || undefined,
-    signalUrl: asString(candidate.signalUrl).trim() || undefined,
-    transportMode:
-      candidate.transportMode === 'websocket' || candidate.transportMode === 'webrtc'
-        ? candidate.transportMode
-        : 'auto',
-    authType: candidate.authType === 'key' ? 'key' : 'password',
-    password: asString(candidate.password).trim() || undefined,
-    privateKey: asString(candidate.privateKey).trim() || undefined,
-    tags: Array.isArray(candidate.tags)
-      ? candidate.tags.filter((tag): tag is string => typeof tag === 'string')
-      : [],
-    pinned: candidate.pinned === true,
-    lastConnected:
-      typeof candidate.lastConnected === 'number' && Number.isFinite(candidate.lastConnected)
-        ? candidate.lastConnected
-        : undefined,
-    autoCommand: asString(candidate.autoCommand),
-    hostPlatform: asString((candidate as { hostPlatform?: unknown }).hostPlatform).trim() || undefined,
-    hostAppVersion: asString((candidate as { hostAppVersion?: unknown }).hostAppVersion).trim() || undefined,
-    ...(hostCapabilities && hostCapabilities.length > 0 ? { hostCapabilities } : {}),
-    ...(streamControl ? { streamControl } : {}),
-    ...(isStorageDevice ? { isStorageDevice } : {}),
-    ...(storageProfile ? { storageProfile } : {}),
-  };
-})();
-})();
-})();
+if ((!input || typeof input !== 'object')) return null;
+{
+  const candidate = input as LegacyStoredHost;
+    if ((candidate.terminalBackend !== undefined && candidate.terminalBackend !== 'tmux'
+      && candidate.terminalBackend !== 'herdr' && candidate.terminalBackend !== 'rex')) return null;
+  {
+    const name = asString(candidate.name).trim();
+    const rawBridgeHost = asString(candidate.bridgeHost ?? candidate.host).trim();
+    const bridgePort = resolveEffectiveBridgePort({
+        bridgeHost: rawBridgeHost,
+        bridgePort: asNumber(candidate.bridgePort ?? candidate.port, DEFAULT_BRIDGE_PORT),
+      });
+    const bridgeHost = resolveNormalizedBridgeHost({
+        bridgeHost: rawBridgeHost,
+        bridgePort,
+      });
+        if ((!name || !bridgeHost)) return null;
+    {
+      const rawCandidates = (candidate as { relayEndpointCandidates?: unknown }).relayEndpointCandidates;
+      const relayEndpointCandidates = Array.isArray(rawCandidates)
+          ? rawCandidates.filter(
+              (entry): entry is NonNullable<Host['relayEndpointCandidates']>[number] =>
+                Boolean(entry && typeof entry === 'object' && typeof (entry as { id?: unknown }).id === 'string'),
+            )
+          : undefined;
+      const derivedTailscaleHost =
+          asString(candidate.tailscaleHost).trim()
+          || relayEndpointCandidates?.find((entry) => entry.kind === 'tailscale' && typeof entry.host === 'string' && entry.host.trim())?.host?.trim()
+          || '';
+      const rawHostCapabilities = (candidate as { hostCapabilities?: unknown }).hostCapabilities;
+      const hostCapabilities = Array.isArray(rawHostCapabilities)
+          ? rawHostCapabilities
+              .filter((cap): cap is string => typeof cap === 'string')
+              .map((cap) => cap.trim())
+              .filter(Boolean)
+          : undefined;
+      const rawStreamControl = (candidate as { streamControl?: unknown }).streamControl;
+      const streamControl = rawStreamControl && typeof rawStreamControl === 'object'
+          ? (rawStreamControl as Host['streamControl'])
+          : undefined;
+      const rawStorageProfile = (candidate as { storageProfile?: unknown }).storageProfile;
+      const storageProfile = rawStorageProfile && typeof rawStorageProfile === 'object'
+          ? (rawStorageProfile as Host['storageProfile'])
+          : undefined;
+      const isStorageDevice = (candidate as { isStorageDevice?: unknown }).isStorageDevice === true ? true : undefined;
+      return {
+          id: asString(candidate.id).trim() || buildId(),
+          createdAt: asNumber(candidate.createdAt, Date.now()),
+          name,
+          bridgeHost,
+          bridgePort,
+          daemonHostId: asString(candidate.daemonHostId).trim() || asString((candidate as { relayHostId?: unknown }).relayHostId).trim() || undefined,
+          sessionName: asString(candidate.sessionName ?? candidate.username).trim(),
+          terminalBackend: candidate.terminalBackend,
+          expectedSessionIdentity: asString(candidate.expectedSessionIdentity) || undefined,
+          authToken: asString(candidate.authToken).trim(),
+          relayHostId: asString((candidate as { relayHostId?: unknown }).relayHostId).trim() || undefined,
+          relayDeviceId: asString((candidate as { relayDeviceId?: unknown }).relayDeviceId).trim() || undefined,
+          relayEndpointCandidates: relayEndpointCandidates && relayEndpointCandidates.length > 0 ? relayEndpointCandidates : undefined,
+          tailscaleHost: derivedTailscaleHost || undefined,
+          ipv6Host: asString(candidate.ipv6Host).trim() || undefined,
+          ipv4Host: asString(candidate.ipv4Host).trim() || undefined,
+          signalUrl: asString(candidate.signalUrl).trim() || undefined,
+          transportMode:
+            candidate.transportMode === 'websocket' || candidate.transportMode === 'webrtc'
+              ? candidate.transportMode
+              : 'auto',
+          authType: candidate.authType === 'key' ? 'key' : 'password',
+          password: asString(candidate.password).trim() || undefined,
+          privateKey: asString(candidate.privateKey).trim() || undefined,
+          tags: Array.isArray(candidate.tags)
+            ? candidate.tags.filter((tag): tag is string => typeof tag === 'string')
+            : [],
+          pinned: candidate.pinned === true,
+          lastConnected:
+            typeof candidate.lastConnected === 'number' && Number.isFinite(candidate.lastConnected)
+              ? candidate.lastConnected
+              : undefined,
+          autoCommand: asString(candidate.autoCommand),
+          hostPlatform: asString((candidate as { hostPlatform?: unknown }).hostPlatform).trim() || undefined,
+          hostAppVersion: asString((candidate as { hostAppVersion?: unknown }).hostAppVersion).trim() || undefined,
+          ...(hostCapabilities && hostCapabilities.length > 0 ? { hostCapabilities } : {}),
+          ...(streamControl ? { streamControl } : {}),
+          ...(isStorageDevice ? { isStorageDevice } : {}),
+          ...(storageProfile ? { storageProfile } : {}),
+        };
+    }
+  }
+}
 }
 
 export function buildStoredHost(host: EditableHost): Host {

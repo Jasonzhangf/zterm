@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useState } from 'react';
 import {
   DEFAULT_MAC_RELAY_BASE_URL,
@@ -31,19 +31,18 @@ const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
 const [busy, setBusy] = useState(false);
 const [error, setError] = useState('');
 useEffect(() => {
-return (!open) ? (() => { return undefined; })() : (() => {
-const onKeyDown = (event: KeyboardEvent) => {
-      ((event.key === 'Escape') ? (() => {
+if ((!open)) return undefined;
+{
+  const onKeyDown = (event: KeyboardEvent) => {
+                if ((event.key === 'Escape')) {
         onClose();
-      })() : undefined);
-    };
-window.addEventListener('keydown', onKeyDown);
-return () => window.removeEventListener('keydown', onKeyDown);
-})();
+        }
+      };
+  window.addEventListener('keydown', onKeyDown);
+  return () => window.removeEventListener('keydown', onKeyDown);
+}
 }, [open, onClose]);
-return (!open) ? (() => {
-    return null;
-  })() : (() => {
+if ((!open)) return null;
 return (
     <div
       data-testid="mac-relay-login-modal"
@@ -125,10 +124,11 @@ return (
             style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
             onSubmit={async (e) => {
 e.preventDefault();
-return (!username.trim() || !password) ? (() => {
-                setError('请输入账号和密码');
-                return;
-              })() : (async () => {
+if ((!username.trim() || !password)) {
+  setError('请输入账号和密码');
+  return;
+}
+return (async () => {
 setBusy(true);
 setError('');
 try {
@@ -199,5 +199,4 @@ try {
       </div>
     </div>
   );
-})();
 }

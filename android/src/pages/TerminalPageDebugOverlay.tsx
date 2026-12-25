@@ -110,17 +110,16 @@ return (
 const touch = e.touches[0];
 const dx = touch.clientX - debugOverlayDragRef.current.startX;
 const dy = touch.clientY - debugOverlayDragRef.current.startY;
-return (!debugOverlayDragRef.current.dragging && Math.abs(dx) + Math.abs(dy) < 8) ? (() => {
-          return;
-        })() : (() => {
-debugOverlayDragRef.current.dragging = true;
-e.preventDefault();
-const newX = debugOverlayDragRef.current.startPosX + dx;
-const newY = debugOverlayDragRef.current.startPosY + dy;
-const clampedX = Math.max(0, Math.min(newX, window.innerWidth - 192));
-const clampedY = Math.max(0, Math.min(newY, window.innerHeight - 132));
-onMove({ x: clampedX, y: clampedY });
-})();
+if ((!debugOverlayDragRef.current.dragging && Math.abs(dx) + Math.abs(dy) < 8)) return;
+{
+  debugOverlayDragRef.current.dragging = true;
+  e.preventDefault();
+  const newX = debugOverlayDragRef.current.startPosX + dx;
+  const newY = debugOverlayDragRef.current.startPosY + dy;
+  const clampedX = Math.max(0, Math.min(newX, window.innerWidth - 192));
+  const clampedY = Math.max(0, Math.min(newY, window.innerHeight - 132));
+  onMove({ x: clampedX, y: clampedY });
+}
 }}
       onTouchEnd={() => {
         debugOverlayDragRef.current.dragging = false;
@@ -308,13 +307,9 @@ onMove({ x: clampedX, y: clampedY });
 
 function formatDebugBytes(bytes: number) {
 const safeValue = Math.max(0, Number.isFinite(bytes) ? bytes : 0);
-return (safeValue >= 1024 * 1024) ? (() => {
-    return `${(safeValue / (1024 * 1024)).toFixed(2)} MB`;
-  })() : (safeValue >= 1024) ? (() => {
-    return `${(safeValue / 1024).toFixed(1)} KB`;
-  })() : (() => {
+if ((safeValue >= 1024 * 1024)) return `${(safeValue / (1024 * 1024)).toFixed(2)} MB`;
+if ((safeValue >= 1024)) return `${(safeValue / 1024).toFixed(1)} KB`;
 return `${Math.round(safeValue)} B`;
-})();
 }
 
 function formatRemoteWindowInputDebugAge(lastAt: number | null) {

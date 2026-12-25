@@ -51,9 +51,7 @@ export function useTerminalCopyLongPress({
 
   const startCopyLongPress = useCallback(
     (event: PointerEvent<HTMLDivElement>, rowIndex: number) => {
-return (!copyModeActive || !sessionId || !onLongPressRow) ? (() => {
-        return;
-      })() : (() => {
+if ((!copyModeActive || !sessionId || !onLongPressRow)) return;
 cancelCopyLongPress();
 longPressStartRef.current = {
         x: event.clientX,
@@ -64,13 +62,9 @@ longPressTimerRef.current = window.setTimeout(() => {
 longPressTimerRef.current = null;
 const start = longPressStartRef.current;
 longPressStartRef.current = null;
-return (!start) ? (() => {
-          return;
-        })() : (() => {
+if ((!start)) return;
 onLongPressRow(sessionId, start.rowIndex, start.x, start.y);
-})();
 }, COPY_LONG_PRESS_DELAY_MS);
-})();
 },
     [cancelCopyLongPress, copyModeActive, onLongPressRow, sessionId],
   );
@@ -78,13 +72,10 @@ onLongPressRow(sessionId, start.rowIndex, start.x, start.y);
   const handleCopyLongPressMove = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
 const start = longPressStartRef.current;
-return (!start) ? (() => {
-        return;
-      })() : (() => {
+if ((!start)) return;
 if ((hasCopyLongPressMovedTooFar(start, event.clientX, event.clientY))) {
         cancelCopyLongPress();
       }
-})();
 },
     [cancelCopyLongPress],
   );
@@ -96,9 +87,7 @@ if ((!copyModeActive || !sessionId || !onLongPressRow)) {
       } else {
 cancelCopyLongPress();
 const touch = event.touches[0] ?? event.changedTouches[0];
-return (!touch) ? (() => {
-        return;
-      })() : (() => {
+if ((!touch)) return;
 longPressStartRef.current = {
         x: touch.clientX,
         y: touch.clientY,
@@ -108,13 +97,9 @@ longPressTimerRef.current = window.setTimeout(() => {
 longPressTimerRef.current = null;
 const start = longPressStartRef.current;
 longPressStartRef.current = null;
-return (!start) ? (() => {
-          return;
-        })() : (() => {
+if ((!start)) return;
 onLongPressRow(sessionId, start.rowIndex, start.x, start.y);
-})();
 }, COPY_LONG_PRESS_DELAY_MS);
-})();
 }
 },
     [cancelCopyLongPress, copyModeActive, onLongPressRow, sessionId],
@@ -124,13 +109,10 @@ onLongPressRow(sessionId, start.rowIndex, start.x, start.y);
     (event: TouchEvent<HTMLDivElement>) => {
 const start = longPressStartRef.current;
 const touch = event.touches[0];
-return (!start || !touch) ? (() => {
-        return;
-      })() : (() => {
+if ((!start || !touch)) return;
 if ((hasCopyLongPressMovedTooFar(start, touch.clientX, touch.clientY))) {
         cancelCopyLongPress();
       }
-})();
 },
     [cancelCopyLongPress],
   );
@@ -157,12 +139,9 @@ if ((hasCopyLongPressMovedTooFar(start, touch.clientX, touch.clientY))) {
   ]);
 
   const suppressNativeCopyMenu = useCallback((event: SyntheticEvent<HTMLElement>) => {
-return (!copyModeActive) ? (() => {
-      return;
-    })() : (() => {
+if ((!copyModeActive)) return;
 event.preventDefault();
 event.stopPropagation();
-})();
 }, [copyModeActive]);
 
   return {

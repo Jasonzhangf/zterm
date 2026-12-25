@@ -132,14 +132,15 @@ export function isRemoteWindowInputSupported(target: RemoteWindowStreamTargetMan
 }
 
 export function getRemoteWindowNetworkConnection(): NavigatorConnectionLike | null {
-  return typeof navigator === 'undefined' ? null : (() => {
+    if (typeof navigator === 'undefined') return null;
+  {
     const nav = navigator as Navigator & {
       connection?: NavigatorConnectionLike;
       mozConnection?: NavigatorConnectionLike;
       webkitConnection?: NavigatorConnectionLike;
     };
     return nav.connection || nav.mozConnection || nav.webkitConnection || null;
-  })();
+  }
 }
 
 export function readRemoteWindowNetworkQuality(): RemoteWindowNetworkQualityInput | null {
@@ -189,29 +190,27 @@ export function toOverlayTouchGesture(
   currentViewport: FullscreenViewportState,
   localPanStart: { pointerId: number; startPanX: number; startPanY: number } | null,
 ): SurfacePointerGesture | null {
-  return gesture.mode === 'idle'
-    ? null
-    : gesture.mode === 'localPan'
-      ? (() => {
-        const start = localPanStart || {
-          pointerId: gesture.pointerId,
-          startPanX: currentViewport.panX,
-          startPanY: currentViewport.panY,
-        };
-        return {
-          mode: 'pan',
-          pointerId: gesture.pointerId,
-          startClientX: gesture.startClientX,
-          startClientY: gesture.startClientY,
-          startAtMs: gesture.startAtMs,
-          lastClientX: gesture.lastClientX,
-          lastClientY: gesture.lastClientY,
-          startPanX: start.startPanX,
-          startPanY: start.startPanY,
-          moved: gesture.moved,
-        };
-      })()
-      : gesture;
+    if (gesture.mode === 'idle') return null;
+  if (gesture.mode === 'localPan') {
+    const start = localPanStart || {
+      pointerId: gesture.pointerId,
+      startPanX: currentViewport.panX,
+      startPanY: currentViewport.panY,
+    };
+    return {
+      mode: 'pan',
+      pointerId: gesture.pointerId,
+      startClientX: gesture.startClientX,
+      startClientY: gesture.startClientY,
+      startAtMs: gesture.startAtMs,
+      lastClientX: gesture.lastClientX,
+      lastClientY: gesture.lastClientY,
+      startPanX: start.startPanX,
+      startPanY: start.startPanY,
+      moved: gesture.moved,
+    };
+  }
+  return gesture;
 }
 
 export function toRemoteWindowTouchGestureState(
@@ -283,7 +282,8 @@ export interface RemoteWindowRouteLatencyFacts {
  * value is omitted instead of being rendered as zero.
  */
 export function formatRemoteWindowRouteLatency(facts: RemoteWindowRouteLatencyFacts | null): string | null {
-  return !facts ? null : (() => {
+    if (!facts) return null;
+  {
     const routeLabel = (facts.routeLabel || '').trim();
     const networkRttMs = Number.isFinite(facts.networkRttMs) ? Math.round(Number(facts.networkRttMs)) : null;
     const frameLatencyMs = Number.isFinite(facts.frameLatencyMs) ? Math.round(Number(facts.frameLatencyMs)) : null;
@@ -295,7 +295,7 @@ export function formatRemoteWindowRouteLatency(facts: RemoteWindowRouteLatencyFa
     const framePart = frameLatencyMs !== null ? `帧延迟 ${frameLatencyMs} ms` : null;
     const parts = [routePart, framePart].filter((part): part is string => Boolean(part));
     return parts.length === 0 ? null : parts.join(' · ');
-  })();
+  }
 }
 
 /**

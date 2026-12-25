@@ -24,13 +24,9 @@ export function resolveConnectionActivityLabel(
   session: Session,
   status: EffectiveConnectionStatus,
 ) {
-return (session.state === 'connected') ? (() => {
-    return null;
-  })() : (session.lastError && CONTROL_DIRECTORY_SYNC_ERRORS.has(session.lastError)) ? (() => {
-    return '正在同步控制通道';
-  })() : (() => {
+if ((session.state === 'connected')) return null;
+if ((session.lastError && CONTROL_DIRECTORY_SYNC_ERRORS.has(session.lastError))) return '正在同步控制通道';
 return CONNECTION_ACTIVITY_STATUS_LABEL_TABLE[status] ?? null;
-})();
 }
 
 export function resolveEffectiveConnectionStatus(

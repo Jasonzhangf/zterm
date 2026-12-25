@@ -118,10 +118,9 @@ export function buildIceServersFromBridgeSettings(
 const normalized = url?.trim();
 if ((!normalized)) { return; } else {
 const key = normalized.toLowerCase();
-return (seen.has(key)) ? (() => { return; })() : (() => {
+if ((seen.has(key))) return;
 seen.add(key);
 servers.push({ urls: [normalized] });
-})();
 }
 };
     pushStun(deriveRelayStunUrl(turnUrl, relayBaseUrl));
@@ -200,13 +199,9 @@ export function classifyMacClipboardPayloadKind(
   requireImageWriter?: boolean,
   hasImageWriter?: boolean,
 ): MacClipboardPayloadKind {
-return (item.imagePngBase64 && (!requireImageWriter || hasImageWriter)) ? (() => {
-    return 'image' as const;
-  })() : (item.text) ? (() => {
-    return 'text' as const;
-  })() : (() => {
+if ((item.imagePngBase64 && (!requireImageWriter || hasImageWriter))) return 'image' as const;
+if ((item.text)) return 'text' as const;
 return 'empty' as const;
-})();
 }
 
 export const MAC_LOCAL_CLIPBOARD_WRITE_TABLE: Readonly<
@@ -225,14 +220,14 @@ export const MAC_LOCAL_CLIPBOARD_WRITE_TABLE: Readonly<
     }
   },
   text: (item, macClip, fallbackWriteText) => {
-return (!item.text) ? (() => { return; })() : (macClip?.writeText) ? (() => {
-      void macClip.writeText(item.text);
-      return;
-    })() : (() => {
+if ((!item.text)) return;
+if ((macClip?.writeText)) {
+  void macClip.writeText(item.text);
+  return;
+}
 if ((fallbackWriteText)) {
       void fallbackWriteText(item.text).catch(() => {});
     }
-})();
 },
   empty: () => {},
 });

@@ -73,14 +73,12 @@ return (
         onTouchEnd={entryDragHandlers.onTouchEnd}
         onTouchCancel={entryDragHandlers.onTouchCancel}
         onClick={() => {
-return (suppressEntryClickRef.current) ? (() => {
-            return;
-          })() : (phase === 'closed') ? (() => {
-            onOpenStreamEntry();
-            return;
-          })() : (() => {
+if ((suppressEntryClickRef.current)) return;
+if ((phase === 'closed')) {
+  onOpenStreamEntry();
+  return;
+}
 onExplicitClose();
-})();
 }}
         style={{
           ...styles.entryButton,
@@ -107,14 +105,12 @@ onExplicitClose();
           onTouchEnd={browserEntryDragHandlers.onTouchEnd}
           onTouchCancel={browserEntryDragHandlers.onTouchCancel}
           onClick={() => {
-return (suppressBrowserEntryClickRef.current) ? (() => {
-              return;
-            })() : (phase === 'closed') ? (() => {
-              onOpenBrowserEntry();
-              return;
-            })() : (() => {
+if ((suppressBrowserEntryClickRef.current)) return;
+if ((phase === 'closed')) {
+  onOpenBrowserEntry();
+  return;
+}
 onExplicitClose();
-})();
 }}
           style={{
             ...styles.entryButton,

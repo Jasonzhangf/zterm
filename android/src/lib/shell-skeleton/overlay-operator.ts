@@ -36,18 +36,15 @@ export class ShellOverlayOperator {
   getSnapshot = (): ShellOverlaySnapshot => this.snapshot;
 
   toggleCorner(slot: CornerSlotId, windowId: string): void {
-return (this.snapshot.activeCorner === slot && this.snapshot.windowId === windowId) ? (() => {
-      this.dismiss('trigger-toggle', windowId);
-      return;
-    })() : (() => {
+if ((this.snapshot.activeCorner === slot && this.snapshot.windowId === windowId)) {
+  this.dismiss('trigger-toggle', windowId);
+  return;
+}
 this.openCorner(slot, windowId);
-})();
 }
 
   openCorner(slot: CornerSlotId, windowId: string): void {
-return (this.snapshot.activeCorner === slot && this.snapshot.windowId === windowId) ? (() => {
-      return;
-    })() : (() => {
+if ((this.snapshot.activeCorner === slot && this.snapshot.windowId === windowId)) return;
 this.snapshot = Object.freeze({
       activeCorner: slot,
       windowId,
@@ -62,29 +59,27 @@ this.eventBus.publish(
       },
       { source: 'operator.overlay' },
     );
-})();
 }
 
   dismiss(reason: OverlayDismissReason, fallbackWindowId = 'win-1'): void {
-return (this.snapshot.activeCorner === null) ? (() => {
-      return;
-    })() : (() => {
-const windowId = this.snapshot.windowId ?? fallbackWindowId;
-this.snapshot = Object.freeze({
-      activeCorner: null,
-      windowId: null,
-    });
-this.notify();
-this.eventBus.publish(
-      'shell/corner-overlay-changed',
-      {
-        windowId,
+if ((this.snapshot.activeCorner === null)) return;
+{
+  const windowId = this.snapshot.windowId ?? fallbackWindowId;
+  this.snapshot = Object.freeze({
         activeCorner: null,
-        reason,
-      },
-      { source: 'operator.overlay' },
-    );
-})();
+        windowId: null,
+      });
+  this.notify();
+  this.eventBus.publish(
+        'shell/corner-overlay-changed',
+        {
+          windowId,
+          activeCorner: null,
+          reason,
+        },
+        { source: 'operator.overlay' },
+      );
+}
 }
 
   private notify(): void {

@@ -200,55 +200,54 @@ function installMainAppMenu(manager: MacWindowManager) {
 const focused = BrowserWindow.getFocusedWindow();
 if ((!focused || focused.isDestroyed())) { return; } else {
 const contents = focused.webContents;
-return (capturedShortcutWebContents.has(contents.id)) ? (() => {
-        const metaKey = Boolean(spec.metaKey);
-        const shiftKey = Boolean(spec.shiftKey);
-        const clipboardText = readClipboardTextForCmdV({
-          isKeyDown: true,
-          metaKey,
-          ctrlKey: false,
-          altKey: false,
-          shiftKey,
-          code: spec.code,
-          key: spec.key,
-        });
-        const base = {
-          key: spec.key,
-          code: spec.code,
-          metaKey,
-          ctrlKey: false,
-          altKey: false,
-          shiftKey,
-        };
-        if ((spec.code === 'KeyV')) {
-          writeMacInputDiag({
-            src: 'menu-shortcut',
-            phase: 'down',
-            code: spec.code,
-            metaKey,
-            textLen: clipboardText ? clipboardText.length : 0,
-            winId: focused.webContents.id,
-          });
-        }
-        contents.send('zterm:remote-window:intercepted-key', {
-          phase: 'down',
-          ...base,
-          ...(clipboardText ? { clipboardText } : {}),
-        });
-        setTimeout(() => {
-          if ((!contents.isDestroyed())) {
-            contents.send('zterm:remote-window:intercepted-key', {
-              phase: 'up',
-              ...base,
-            });
-          }
-        }, 15);
-        return;
-      })() : (() => {
+if ((capturedShortcutWebContents.has(contents.id))) {
+  const metaKey = Boolean(spec.metaKey);
+  const shiftKey = Boolean(spec.shiftKey);
+  const clipboardText = readClipboardTextForCmdV({
+    isKeyDown: true,
+    metaKey,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey,
+    code: spec.code,
+    key: spec.key,
+  });
+  const base = {
+    key: spec.key,
+    code: spec.code,
+    metaKey,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey,
+  };
+  if ((spec.code === 'KeyV')) {
+    writeMacInputDiag({
+      src: 'menu-shortcut',
+      phase: 'down',
+      code: spec.code,
+      metaKey,
+      textLen: clipboardText ? clipboardText.length : 0,
+      winId: focused.webContents.id,
+    });
+  }
+  contents.send('zterm:remote-window:intercepted-key', {
+    phase: 'down',
+    ...base,
+    ...(clipboardText ? { clipboardText } : {}),
+  });
+  setTimeout(() => {
+    if ((!contents.isDestroyed())) {
+      contents.send('zterm:remote-window:intercepted-key', {
+        phase: 'up',
+        ...base,
+      });
+    }
+  }, 15);
+  return;
+}
 if ((spec.localAction)) {
         contents[spec.localAction]();
       }
-})();
 }
 },
   }));
@@ -263,9 +262,11 @@ if ((spec.localAction)) {
         label: '在全部屏幕各开独立窗口',
         click: () => {
           const liveDisplays = new Map(screen.getAllDisplays().map((d) => [d.id, d]));
-          __policyT1: for (const info of listLocalMacDisplays()) {
+          flowLabel1: for (const info of listLocalMacDisplays()) {
             const disp = liveDisplays.get(info.displayId);
-            for (let __policyOnce6 = (!disp) ? 1 : 0; __policyOnce6-- > 0;) { continue __policyT1; }
+                        if ((!disp)) {
+              continue flowLabel1; 
+            }
             const liveDisp = disp!;
             manager.createWindowOnDisplay({
               displayId: liveDisp.id,
@@ -336,30 +337,28 @@ function resolveDisplayContextForWindow(
 
 function escapeHtmlText(text: string): string {
   return text.replace(/[&<>"']/g, (ch) => {
-    __policySw1: {
-const __policyDisc1 = (ch);
-let __policyActive1 = false;
-__policyActive1 = __policyActive1 || __policyDisc1 === ('&');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return '&amp;';
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('<');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return '&lt;';
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('>');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return '&gt;';
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('"');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return '&quot;';
-}
-__policyActive1 = __policyActive1 || true;
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return '&#39;';
-}
-}
+        switchBlock1: switch ((ch)) {
+      case ('&'):
+        {
+          return '&amp;';
+        }
+      case ('<'):
+        {
+          return '&lt;';
+        }
+      case ('>'):
+        {
+          return '&gt;';
+        }
+      case ('"'):
+        {
+          return '&quot;';
+        }
+      default:
+        {
+          return '&#39;';
+        }
+    }
     return ch;
   });
 }
@@ -435,15 +434,16 @@ return state ? { ok: true, state } : { ok: false, error: 'Window action failed' 
 }
 
 function broadcastLocalDisplaysChanged() {
-return (screenshotHelperOnlyMode) ? (() => { return; })() : (() => {
-const displays = listLocalMacDisplays();
-for (const win of BrowserWindow.getAllWindows()) {
-    if ((!win.isDestroyed())) {
-      win.webContents.send('zterm:displays:changed', displays);
+if ((screenshotHelperOnlyMode)) return;
+{
+  const displays = listLocalMacDisplays();
+  for (const win of BrowserWindow.getAllWindows()) {
+      if ((!win.isDestroyed())) {
+        win.webContents.send('zterm:displays:changed', displays);
+      }
     }
-  }
-macWindowManager?.broadcastDisplayState();
-})();
+  macWindowManager?.broadcastDisplayState();
+}
 }
 
 const capturedShortcutWebContents = new Set<number>();
@@ -496,109 +496,112 @@ return undefined;
 function ensureHotkeyTapStarted(): void {
 if ((process.platform !== 'darwin' || hotkeyTapChild || hotkeyTapUnavailable)) { return; } else {
 const bin = resolveHotkeyTapBinary();
-return (!bin) ? (() => {
-    hotkeyTapUnavailable = true;
-    return;
-  })() : (() => {
-const child = spawn(bin, [], { stdio: ['pipe', 'pipe', 'ignore'] });
-hotkeyTapChild = child;
-let stdoutBuf = '';
-child.stdout?.setEncoding('utf8');
-child.stdout?.on('data', (chunk: string) => {
-    stdoutBuf += chunk;
-    let idx = stdoutBuf.indexOf('\n');
-    __policyT2: while (idx >= 0) {
-      const line = stdoutBuf.slice(0, idx).trim();
-      stdoutBuf = stdoutBuf.slice(idx + 1);
-      idx = stdoutBuf.indexOf('\n');
-      for (let __policyOnce12 = (!line) ? 1 : 0; __policyOnce12-- > 0;) { continue __policyT2; }
-      try {
-        const msg = JSON.parse(line) as {
-          type?: string;
-          ok?: boolean;
-          phase?: 'down' | 'up';
-          key?: string;
-          code?: string;
-          metaKey?: boolean;
-          ctrlKey?: boolean;
-          altKey?: boolean;
-          shiftKey?: boolean;
-        };
-        if ((msg.type === 'status')) {
-          writeMacInputDiag({ src: 'hotkey-tap', phase: 'status', action: msg.ok ? 'ok' : 'unavailable' });
+if ((!bin)) {
+  hotkeyTapUnavailable = true;
+  return;
+}
+{
+  const child = spawn(bin, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+  hotkeyTapChild = child;
+  let stdoutBuf = '';
+  child.stdout?.setEncoding('utf8');
+  child.stdout?.on('data', (chunk: string) => {
+      stdoutBuf += chunk;
+      let idx = stdoutBuf.indexOf('\n');
+      flowLabel2: while (idx >= 0) {
+        const line = stdoutBuf.slice(0, idx).trim();
+        stdoutBuf = stdoutBuf.slice(idx + 1);
+        idx = stdoutBuf.indexOf('\n');
+                if ((!line)) {
+          continue flowLabel2; 
         }
-        if ((msg.type === 'status' && msg.ok === false)) {
-          hotkeyTapUnavailable = true;
-        } else { if ((msg.type === 'key' && msg.phase && msg.code)) {
-          const focused = BrowserWindow.getFocusedWindow();
-          const focusedCaptured = Boolean(focused && !focused.isDestroyed() && capturedShortcutWebContents.has(focused.webContents.id));
-          const recentBlur = lastCapturedBlur;
-          const hasRecentCapturedBlur = Boolean(
-            recentBlur
-            && Date.now() - recentBlur.atMs <= MAC_HOTKEY_BLUR_GRACE_MS
-            && capturedShortcutWebContents.has(recentBlur.webContentsId),
-          );
-          const blurredWin = hasRecentCapturedBlur && recentBlur
-            ? BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.webContents.id === recentBlur.webContentsId) ?? null
-            : null;
-          const targetAction = resolveSwallowedHotkeyTargetAction({
-            focusedWindowCaptured: focusedCaptured,
-            hasRecentCapturedBlur,
-            lastCapturedWindowAlive: Boolean(blurredWin && blurredWin.isVisible()),
-          });
-          const targetWin = targetAction === 'focused-window'
-            ? focused
-            : targetAction === 'recent-blurred-captured-window'
-              ? blurredWin
+        try {
+          const msg = JSON.parse(line) as {
+            type?: string;
+            ok?: boolean;
+            phase?: 'down' | 'up';
+            key?: string;
+            code?: string;
+            metaKey?: boolean;
+            ctrlKey?: boolean;
+            altKey?: boolean;
+            shiftKey?: boolean;
+          };
+          if ((msg.type === 'status')) {
+            writeMacInputDiag({ src: 'hotkey-tap', phase: 'status', action: msg.ok ? 'ok' : 'unavailable' });
+          }
+          if ((msg.type === 'status' && msg.ok === false)) {
+            hotkeyTapUnavailable = true;
+          } else { if ((msg.type === 'key' && msg.phase && msg.code)) {
+            const focused = BrowserWindow.getFocusedWindow();
+            const focusedCaptured = Boolean(focused && !focused.isDestroyed() && capturedShortcutWebContents.has(focused.webContents.id));
+            const recentBlur = lastCapturedBlur;
+            const hasRecentCapturedBlur = Boolean(
+              recentBlur
+              && Date.now() - recentBlur.atMs <= MAC_HOTKEY_BLUR_GRACE_MS
+              && capturedShortcutWebContents.has(recentBlur.webContentsId),
+            );
+            const blurredWin = hasRecentCapturedBlur && recentBlur
+              ? BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.webContents.id === recentBlur.webContentsId) ?? null
               : null;
-          if ((msg.code === 'KeyV')) {
-            writeMacInputDiag({
-              src: 'hotkey-tap',
-              phase: msg.phase,
-              code: msg.code,
-              metaKey: Boolean(msg.metaKey),
-              action: targetAction,
-              winId: targetWin?.webContents.id ?? null,
+            const targetAction = resolveSwallowedHotkeyTargetAction({
+              focusedWindowCaptured: focusedCaptured,
+              hasRecentCapturedBlur,
+              lastCapturedWindowAlive: Boolean(blurredWin && blurredWin.isVisible()),
             });
-          }
-          if ((targetWin && !targetWin.isDestroyed())) {
-            const metaKey = Boolean(msg.metaKey);
-            const ctrlKey = Boolean(msg.ctrlKey);
-            const altKey = Boolean(msg.altKey);
-            const shiftKey = Boolean(msg.shiftKey);
-            const clipboardText = readClipboardTextForCmdV({
-              isKeyDown: msg.phase === 'down',
-              metaKey,
-              ctrlKey,
-              altKey,
-              shiftKey,
-              code: msg.code,
-              key: msg.key,
-            });
-            targetWin.webContents.send('zterm:remote-window:intercepted-key', {
-              phase: msg.phase,
-              key: msg.key ?? '',
-              code: msg.code,
-              metaKey,
-              ctrlKey,
-              altKey,
-              shiftKey,
-              ...(clipboardText ? { clipboardText } : {}),
-            });
-          }
-        } }
-      } catch {
-        // ignore malformed tap line
+            const targetWin = targetAction === 'focused-window'
+              ? focused
+              : targetAction === 'recent-blurred-captured-window'
+                ? blurredWin
+                : null;
+            if ((msg.code === 'KeyV')) {
+              writeMacInputDiag({
+                src: 'hotkey-tap',
+                phase: msg.phase,
+                code: msg.code,
+                metaKey: Boolean(msg.metaKey),
+                action: targetAction,
+                winId: targetWin?.webContents.id ?? null,
+              });
+            }
+            if ((targetWin && !targetWin.isDestroyed())) {
+              const metaKey = Boolean(msg.metaKey);
+              const ctrlKey = Boolean(msg.ctrlKey);
+              const altKey = Boolean(msg.altKey);
+              const shiftKey = Boolean(msg.shiftKey);
+              const clipboardText = readClipboardTextForCmdV({
+                isKeyDown: msg.phase === 'down',
+                metaKey,
+                ctrlKey,
+                altKey,
+                shiftKey,
+                code: msg.code,
+                key: msg.key,
+              });
+              targetWin.webContents.send('zterm:remote-window:intercepted-key', {
+                phase: msg.phase,
+                key: msg.key ?? '',
+                code: msg.code,
+                metaKey,
+                ctrlKey,
+                altKey,
+                shiftKey,
+                ...(clipboardText ? { clipboardText } : {}),
+              });
+            }
+          } }
+        } catch {
+          // ignore malformed tap line
+        }
       }
-    }
-  });
-child.on('exit', () => {
-    if ((hotkeyTapChild === child)) {
-      hotkeyTapChild = null;
-      hotkeyTapEnabled = false;
-    }
-  });
-})();
+    });
+  child.on('exit', () => {
+      if ((hotkeyTapChild === child)) {
+        hotkeyTapChild = null;
+        hotkeyTapEnabled = false;
+      }
+    });
+}
 }
 }
 
@@ -608,10 +611,10 @@ const shouldEnable = Boolean(focused && capturedShortcutWebContents.has(focused.
 if ((shouldEnable)) {
     ensureHotkeyTapStarted();
   }
-return (!hotkeyTapChild?.stdin?.writable) ? (() => { return; })() : (shouldEnable === hotkeyTapEnabled) ? (() => { return; })() : (() => {
+if ((!hotkeyTapChild?.stdin?.writable)) return;
+if ((shouldEnable === hotkeyTapEnabled)) return;
 hotkeyTapEnabled = shouldEnable;
 hotkeyTapChild.stdin.write(shouldEnable ? 'enable\n' : 'disable\n');
-})();
 }
 
 const MODIFIER_CODES = new Set([
@@ -688,85 +691,89 @@ app.on('web-contents-created', (_event, contents) => {
     syncHotkeyTapState();
   });
   contents.on('before-input-event', (event, input) => {
-return (!capturedShortcutWebContents.has(contents.id)) ? (() => { return; })() : (input.isComposing) ? (() => { return; })() : (input.type !== 'keyDown' && input.type !== 'keyUp') ? (() => { return; })() : (MODIFIER_CODES.has(input.code)) ? (() => { return; })() : (() => {
-const keyToken = input.code || input.key;
-const timerKey = `${contents.id}:${keyToken}`;
-const hasModifier = Boolean(input.meta || input.control || input.alt);
-let downSet = interceptedDownCodes.get(contents.id);
-for (const __policyCond2 of [(input.type === 'keyDown')]) { if (__policyCond2) {
-      if ((!hasModifier)) { return; }
-      const isLocalQuit = Boolean(input.meta && !input.control && !input.alt && !input.shift && (input.code === 'KeyQ' || input.key.toLowerCase() === 'q'));
-      const isForceQuitDialog = Boolean(input.meta && input.alt && input.code === 'Escape');
-      const isInputSourceSwitch = Boolean(input.control && !input.meta && !input.alt && !input.shift && (input.code === 'Space' || input.key === ' '));
-      if ((isLocalQuit || isForceQuitDialog || isInputSourceSwitch)) { return; }
-      if ((!downSet)) {
-        downSet = new Set<string>();
-        interceptedDownCodes.set(contents.id, downSet);
-      }
-      downSet.add(keyToken);
-      const prevTimer = interceptedAutoReleaseTimers.get(timerKey);
-      if ((prevTimer)) { clearTimeout(prevTimer); }
-      if ((input.meta)) {
-        const payload = {
-          phase: 'up' as const,
-          key: input.key,
-          code: input.code,
-          metaKey: input.meta,
-          ctrlKey: input.control,
-          altKey: input.alt,
-          shiftKey: input.shift,
-        };
-        interceptedAutoReleaseTimers.set(
-          timerKey,
-          setTimeout(() => {
-            interceptedAutoReleaseTimers.delete(timerKey);
-            if ((downSet?.delete(keyToken) && !contents.isDestroyed())) {
-              contents.send('zterm:remote-window:intercepted-key', payload);
-            }
-          }, 90),
-        );
-      }
-    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
-      const prevTimer = interceptedAutoReleaseTimers.get(timerKey);
-      if ((prevTimer)) {
-        clearTimeout(prevTimer);
-        interceptedAutoReleaseTimers.delete(timerKey);
-      }
-      const wasIntercepted = Boolean(downSet?.delete(keyToken));
-      if ((!hasModifier && !wasIntercepted)) { return; }
-    } }
-event.preventDefault();
-const clipboardText = readClipboardTextForCmdV({
-      isKeyDown: input.type === 'keyDown',
-      metaKey: Boolean(input.meta),
-      ctrlKey: Boolean(input.control),
-      altKey: Boolean(input.alt),
-      shiftKey: Boolean(input.shift),
-      code: input.code,
-      key: input.key,
-    });
-if ((input.code === 'KeyV')) {
-  writeMacInputDiag({
-    src: 'before-input',
-    phase: input.type === 'keyDown' ? 'down' : 'up',
-    code: input.code,
-    metaKey: Boolean(input.meta),
-    isComposing: Boolean(input.isComposing),
-    textLen: clipboardText ? clipboardText.length : 0,
-    winId: contents.id,
-  });
-}
-contents.send('zterm:remote-window:intercepted-key', {
+if ((!capturedShortcutWebContents.has(contents.id))) return;
+if ((input.isComposing)) return;
+if ((input.type !== 'keyDown' && input.type !== 'keyUp')) return;
+if ((MODIFIER_CODES.has(input.code))) return;
+{
+  const keyToken = input.code || input.key;
+  const timerKey = `${contents.id}:${keyToken}`;
+  const hasModifier = Boolean(input.meta || input.control || input.alt);
+  let downSet = interceptedDownCodes.get(contents.id);
+    if ((input.type === 'keyDown')) {
+    if ((!hasModifier)) { return; }
+    const isLocalQuit = Boolean(input.meta && !input.control && !input.alt && !input.shift && (input.code === 'KeyQ' || input.key.toLowerCase() === 'q'));
+    const isForceQuitDialog = Boolean(input.meta && input.alt && input.code === 'Escape');
+    const isInputSourceSwitch = Boolean(input.control && !input.meta && !input.alt && !input.shift && (input.code === 'Space' || input.key === ' '));
+    if ((isLocalQuit || isForceQuitDialog || isInputSourceSwitch)) { return; }
+    if ((!downSet)) {
+      downSet = new Set<string>();
+      interceptedDownCodes.set(contents.id, downSet);
+    }
+    downSet.add(keyToken);
+    const prevTimer = interceptedAutoReleaseTimers.get(timerKey);
+    if ((prevTimer)) { clearTimeout(prevTimer); }
+    if ((input.meta)) {
+      const payload = {
+        phase: 'up' as const,
+        key: input.key,
+        code: input.code,
+        metaKey: input.meta,
+        ctrlKey: input.control,
+        altKey: input.alt,
+        shiftKey: input.shift,
+      };
+      interceptedAutoReleaseTimers.set(
+        timerKey,
+        setTimeout(() => {
+          interceptedAutoReleaseTimers.delete(timerKey);
+          if ((downSet?.delete(keyToken) && !contents.isDestroyed())) {
+            contents.send('zterm:remote-window:intercepted-key', payload);
+          }
+        }, 90),
+      );
+    }
+  } else {
+    const prevTimer = interceptedAutoReleaseTimers.get(timerKey);
+    if ((prevTimer)) {
+      clearTimeout(prevTimer);
+      interceptedAutoReleaseTimers.delete(timerKey);
+    }
+    const wasIntercepted = Boolean(downSet?.delete(keyToken));
+    if ((!hasModifier && !wasIntercepted)) { return; }
+  }
+  event.preventDefault();
+  const clipboardText = readClipboardTextForCmdV({
+        isKeyDown: input.type === 'keyDown',
+        metaKey: Boolean(input.meta),
+        ctrlKey: Boolean(input.control),
+        altKey: Boolean(input.alt),
+        shiftKey: Boolean(input.shift),
+        code: input.code,
+        key: input.key,
+      });
+  if ((input.code === 'KeyV')) {
+    writeMacInputDiag({
+      src: 'before-input',
       phase: input.type === 'keyDown' ? 'down' : 'up',
-      key: input.key,
       code: input.code,
-      metaKey: input.meta,
-      ctrlKey: input.control,
-      altKey: input.alt,
-      shiftKey: input.shift,
-      ...(clipboardText ? { clipboardText } : {}),
+      metaKey: Boolean(input.meta),
+      isComposing: Boolean(input.isComposing),
+      textLen: clipboardText ? clipboardText.length : 0,
+      winId: contents.id,
     });
-})();
+  }
+  contents.send('zterm:remote-window:intercepted-key', {
+        phase: input.type === 'keyDown' ? 'down' : 'up',
+        key: input.key,
+        code: input.code,
+        metaKey: input.meta,
+        ctrlKey: input.control,
+        altKey: input.alt,
+        shiftKey: input.shift,
+        ...(clipboardText ? { clipboardText } : {}),
+      });
+}
 });
 });
 
@@ -862,7 +869,8 @@ const MAC_DESKTOP_GATEWAY_COMMAND_TABLE: readonly DesktopGatewayCommandRow[] = [
     invalidParamsMessage: 'dirPath required',
     handler: async (params: { dirPath: string }) => {
 const result = await localFileSystem.readdir(params.dirPath);
-return (!result.ok) ? (() => { throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'directory read failed'); })() : (async () => {
+if ((!result.ok)) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'directory read failed');
+return (async () => {
 return { path: result.path, entries: result.entries };
 })();
 },
@@ -886,7 +894,8 @@ return { windowId: created.windowId };
     invalidParamsMessage: 'filePath required',
     handler: async (params: { filePath: string }) => {
 const result = await localFileSystem.readFile(params.filePath);
-return (!result.ok) ? (() => { throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'file read failed'); })() : (async () => {
+if ((!result.ok)) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'file read failed');
+return (async () => {
 return { dataBase64: result.dataBase64, size: result.size };
 })();
 },
@@ -1181,10 +1190,12 @@ return state ? { ok: true, state } : { ok: false, error: 'Window is not floating
     channel: 'zterm:window:set-floating-always-on-top',
     schema: {},
     handler: (event, payload?: { alwaysOnTop?: boolean }) => {
-      return (screenshotHelperOnlyMode || !macWindowManager) ? { ok: false, error: 'Window manager unavailable' } : (() => {
+            if ((screenshotHelperOnlyMode || !macWindowManager)) return { ok: false, error: 'Window manager unavailable' };
+      {
         const win = BrowserWindow.fromWebContents(event.sender);
         const windowId = macWindowManager.getWindowIdForWebContents(event.sender);
-        return (!win || win.isDestroyed() || !windowId) ? { ok: false, error: 'Window unavailable' } : (() => {
+                if ((!win || win.isDestroyed() || !windowId)) return { ok: false, error: 'Window unavailable' };
+        {
           const record = macWindowManager.getWindowRecord(windowId) ?? undefined;
           const ctx = resolveDisplayContextForWindow(win, record);
           const state = macWindowManager.setFloatingAlwaysOnTop(windowId, {
@@ -1192,18 +1203,20 @@ return state ? { ok: true, state } : { ok: false, error: 'Window is not floating
             displayContext: ctx,
           });
           return state ? { ok: true, state } : { ok: false, error: 'Window unavailable' };
-        })();
-      })();
+        }
+      }
     },
   },
   {
     channel: 'zterm:window:set-floating-orb',
     schema: {},
     handler: (event, payload?: { orb?: boolean }) => {
-      return (screenshotHelperOnlyMode || !macWindowManager) ? { ok: false, error: 'Window manager unavailable' } : (() => {
+            if ((screenshotHelperOnlyMode || !macWindowManager)) return { ok: false, error: 'Window manager unavailable' };
+      {
         const win = BrowserWindow.fromWebContents(event.sender);
         const windowId = macWindowManager.getWindowIdForWebContents(event.sender);
-        return (!win || win.isDestroyed() || !windowId) ? { ok: false, error: 'Window unavailable' } : (() => {
+                if ((!win || win.isDestroyed() || !windowId)) return { ok: false, error: 'Window unavailable' };
+        {
           const record = macWindowManager.getWindowRecord(windowId) ?? undefined;
           const ctx = resolveDisplayContextForWindow(win, record);
           const state = macWindowManager.setFloatingOrb(windowId, {
@@ -1211,8 +1224,8 @@ return state ? { ok: true, state } : { ok: false, error: 'Window is not floating
             displayContext: ctx,
           });
           return state ? { ok: true, state } : { ok: false, error: 'Window unavailable' };
-        })();
-      })();
+        }
+      }
     },
   },
   {
@@ -1358,13 +1371,11 @@ return true;
     invalidates: CLIPBOARD_READ_CHANNELS,
     handler: async (event, payload: { rect: { x: number; y: number; width: number; height: number } }) => {
 const win = BrowserWindow.fromWebContents(event.sender);
-return (!win || win.isDestroyed()) ? (() => {
-        return { ok: false, error: 'Window unavailable' };
-      })() : (async () => {
+if ((!win || win.isDestroyed())) return { ok: false, error: 'Window unavailable' };
+return (async () => {
 const raw = payload?.rect;
-return (!raw || !Number.isFinite(raw.width) || !Number.isFinite(raw.height) || raw.width < 1 || raw.height < 1) ? (() => {
-        return { ok: false, error: 'Invalid capture rectangle' };
-      })() : (async () => {
+if ((!raw || !Number.isFinite(raw.width) || !Number.isFinite(raw.height) || raw.width < 1 || raw.height < 1)) return { ok: false, error: 'Invalid capture rectangle' };
+return (async () => {
 const rect = {
         x: Math.max(0, Math.round(raw.x)),
         y: Math.max(0, Math.round(raw.y)),
@@ -1372,9 +1383,8 @@ const rect = {
         height: Math.max(1, Math.round(raw.height)),
       };
 const image = await win.webContents.capturePage(rect);
-return (image.isEmpty()) ? (() => {
-        return { ok: false, error: 'Captured image is empty' };
-      })() : (async () => {
+if ((image.isEmpty())) return { ok: false, error: 'Captured image is empty' };
+return (async () => {
 clipboard.writeImage(image);
 const size = image.getSize();
 return {
@@ -1431,10 +1441,14 @@ return { ok: true, filePath };
     handler: () => {
       const ifaces = networkInterfaces();
       const result: Array<{ name: string; address: string; kind: 'wifi' | 'ethernet' | 'tailscale' | 'other' }> = [];
-      __policyT3: for (const [name, entries] of Object.entries(ifaces)) {
-        for (let __policyOnce28 = (!entries) ? 1 : 0; __policyOnce28-- > 0;) { continue __policyT3; }
-        __policyT4: for (const entry of entries!) {
-          for (let __policyOnce29 = (entry.internal || entry.family !== 'IPv4') ? 1 : 0; __policyOnce29-- > 0;) { continue __policyT4; }
+      flowLabel3: for (const [name, entries] of Object.entries(ifaces)) {
+                if ((!entries)) {
+          continue flowLabel3; 
+        }
+        flowLabel4: for (const entry of entries!) {
+                    if ((entry.internal || entry.family !== 'IPv4')) {
+            continue flowLabel4; 
+          }
           const kind = name === 'en0'
             ? 'wifi'
             : name.startsWith('en')
@@ -1515,9 +1529,8 @@ return { ok: true, filePath };
     channel: 'zterm:file-hub:fetch-for-delivery',
     handler: async (_event, payload: { itemId: string; fileName?: string }) => {
 const itemId = payload?.itemId?.trim() ?? '';
-return (!itemId) ? (() => {
-        return { ok: false, fileName: '', mimeType: 'application/octet-stream', bytesBase64: '', error: 'missing itemId' };
-      })() : (async () => {
+if ((!itemId)) return { ok: false, fileName: '', mimeType: 'application/octet-stream', bytesBase64: '', error: 'missing itemId' };
+return (async () => {
 try {
         const safeId = itemId.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'item';
         const cacheDir = path.join(app.getPath('userData'), 'transfer-hub-cache', safeId);
@@ -1583,10 +1596,9 @@ try {
     channel: 'zterm:file-hub:reveal-path',
     handler: async (_event, payload: { localPath?: string }) => {
       const target = typeof payload?.localPath === 'string' ? payload.localPath.trim() : '';
-      return (!target || !existsSync(target)) ? { ok: false, error: '文件不存在' } : (() => {
-        shell.showItemInFolder(target);
-        return { ok: true, localPath: target };
-      })();
+            if ((!target || !existsSync(target))) return { ok: false, error: '文件不存在' };
+      shell.showItemInFolder(target);
+      return { ok: true, localPath: target };
     },
   },
   {
@@ -1854,9 +1866,9 @@ return cleaned;
 }
 
 function expandHomePath(candidate: string): string {
-return (candidate === '~') ? (() => { return homedir(); })() : (candidate.startsWith('~/')) ? (() => { return path.join(homedir(), candidate.slice(2)); })() : (() => {
+if ((candidate === '~')) return homedir();
+if ((candidate.startsWith('~/'))) return path.join(homedir(), candidate.slice(2));
 return candidate;
-})();
 }
 
 function resolveConfiguredStorageMount(): { mountRoot: string; shareDirName: string } | null {
@@ -1993,13 +2005,15 @@ function mergeGlobalClipboardRecords(
   maxItems = GLOBAL_CLIPBOARD_MAX_ITEMS,
 ): GlobalClipboardRecord[] {
   const bySig = new Map<string, GlobalClipboardRecord>();
-  __policyT5: for (const item of items) {
-    for (let __policyOnce54 = (!item || (item.kind !== 'text' && item.kind !== 'image')) ? 1 : 0; __policyOnce54-- > 0;) { continue __policyT5; }
+  flowLabel5: for (const item of items) {
+        if ((!item || (item.kind !== 'text' && item.kind !== 'image'))) {
+      continue flowLabel5; 
+    }
     const sig = clipboardRecordSignature(item);
     const existing = bySig.get(sig);
-    for (let __policyOnce55 = (!existing) ? 1 : 0; __policyOnce55-- > 0;) {
+        if ((!existing)) {
       bySig.set(sig, item);
-      continue __policyT5;
+      continue flowLabel5;
     }
     const liveExisting = existing!;
     const existingTs = Number.isFinite(liveExisting.updatedAtMs) ? liveExisting.updatedAtMs : 0;
@@ -2201,12 +2215,11 @@ app.whenReady().then(async () => {
   }
 
   app.on('activate', () => {
-return (screenshotHelperOnlyMode) ? (() => {
-      createScreenshotHelperWindow();
-      return;
-    })() : (() => {
+if ((screenshotHelperOnlyMode)) {
+  createScreenshotHelperWindow();
+  return;
+}
 macWindowManager?.restoreOrCreateWindow();
-})();
 });
 });
 

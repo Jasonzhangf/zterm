@@ -43,82 +43,80 @@ export function useAppUrlAndNotificationListeners(
     let disposed = false;
     let listenerHandle: { remove: () => Promise<void> | void } | null = null;
     const handleAppUrl = (url: unknown) => {
-return (typeof url !== 'string' || !url.trim()) ? (() => {
-        return;
-      })() : (url.startsWith('zterm://file-download-verification')) ? (() => {
-        const parsed = parseZtermVerificationDownloadLink(url);
-        const remoteCwd = parsed.remotePath;
-        const fileName = parsed.fileName;
-        const size = parsed.size;
-        console.log('[zterm:file-download-verification]', { remoteCwd, fileName, size, url });
-        setZtermVerificationDownload({
-          remotePath: remoteCwd,
-          fileName: fileName || '',
-          size,
-        });
-        setPendingVerificationSessionTarget((current) => {
-if ((current?.remotePath === remoteCwd
-            && current.fileName === fileName
-            && current.size === size)) {
-            return current;
-          } else {
-return {
-            remotePath: remoteCwd,
-            fileName: fileName || '',
-            size,
-          };
+if ((typeof url !== 'string' || !url.trim())) return;
+if ((url.startsWith('zterm://file-download-verification'))) {
+  const parsed = parseZtermVerificationDownloadLink(url);
+  const remoteCwd = parsed.remotePath;
+  const fileName = parsed.fileName;
+  const size = parsed.size;
+  console.log('[zterm:file-download-verification]', { remoteCwd, fileName, size, url });
+  setZtermVerificationDownload({
+    remotePath: remoteCwd,
+    fileName: fileName || '',
+    size,
+  });
+          setPendingVerificationSessionTarget((current) => {
+  if ((current?.remotePath === remoteCwd
+              && current.fileName === fileName
+              && current.size === size)) {
+              return current;
+            } else {
+  return {
+              remotePath: remoteCwd,
+              fileName: fileName || '',
+              size,
+            };
+  }
+  });
+  return;
 }
-});
-        return;
-      })() : (() => {
-const deepLink = parseAndroidNotificationDeepLink(url);
-return (deepLink.kind === 'session-open') ? (() => {
-        openSessionDeepLinkRef.current?.(
-          deepLink.value.targetKey,
-          deepLink.value.channelId,
-          deepLink.value.sessionName,
-        );
-        return;
-      })() : (deepLink.kind === 'invalid') ? (() => {
-        setAppDialog({
-          tone: 'error',
-          title: '会话入口无效',
-          message: deepLink.message,
-        });
-        return;
-      })() : (!url.startsWith('zterm://connection/import') && !url.startsWith('https://zterm.app/connection/import')) ? (() => {
-        return;
-      })() : (() => {
-const result = handleImportConnectionShareLink(url);
-return (!result.ok) ? (() => {
-        setAppDialog({
-          tone: 'error',
-          title: '导入失败',
-          message: result.error,
-        });
-        return;
-      })() : (() => {
-setAppDialog({
-        tone: 'success',
-        title: '导入成功',
-        message: `已导入连接：${result.name}`,
+{
+  const deepLink = parseAndroidNotificationDeepLink(url);
+    if ((deepLink.kind === 'session-open')) {
+    openSessionDeepLinkRef.current?.(
+      deepLink.value.targetKey,
+      deepLink.value.channelId,
+      deepLink.value.sessionName,
+    );
+    return;
+  }
+  if ((deepLink.kind === 'invalid')) {
+    setAppDialog({
+      tone: 'error',
+      title: '会话入口无效',
+      message: deepLink.message,
+    });
+    return;
+  }
+  if ((!url.startsWith('zterm://connection/import') && !url.startsWith('https://zterm.app/connection/import'))) return;
+  {
+    const result = handleImportConnectionShareLink(url);
+        if ((!result.ok)) {
+      setAppDialog({
+        tone: 'error',
+        title: '导入失败',
+        message: result.error,
       });
-})();
-})();
-})();
+      return;
+    }
+    setAppDialog({
+            tone: 'success',
+            title: '导入成功',
+            message: `已导入连接：${result.name}`,
+          });
+  }
+}
 };
     const listenerResult = CapacitorApp.addListener('appUrlOpen', (event) => {
       handleAppUrl(event.url);
     });
     void Promise.resolve(listenerResult).then((handle) => {
-return (!handle) ? (() => {
-        return;
-      })() : (disposed) ? (() => {
-        void handle.remove();
-        return;
-      })() : (() => {
+if ((!handle)) return;
+if ((disposed)) {
+  void handle.remove();
+  return;
+}
 listenerHandle = handle;
-})();
 }).catch((error) => {
       setAppDialog({
         tone: 'error',
@@ -161,28 +159,26 @@ const title = notification?.title;
 const extra = notification?.extra as { kind?: string; sessionName?: string; attachmentId?: string } | undefined;
 const isAttachmentNotification = extra?.kind === 'attachment'
         || (typeof title === 'string' && title.includes('附件'));
-return (isAttachmentNotification) ? (() => {
-        emitTerminalUiIntent({
-          kind: 'open-attachment-drawer',
-          ...(extra?.kind === 'attachment' && typeof extra.attachmentId === 'string'
-            ? { previewAttachmentId: extra.attachmentId }
-            : {}),
-        });
-        return;
-      })() : (() => {
+if ((isAttachmentNotification)) {
+  emitTerminalUiIntent({
+    kind: 'open-attachment-drawer',
+    ...(extra?.kind === 'attachment' && typeof extra.attachmentId === 'string'
+      ? { previewAttachmentId: extra.attachmentId }
+      : {}),
+  });
+  return;
+}
 if ((extra?.kind === 'session-stopped'
         && typeof extra.sessionName === 'string'
         && extra.sessionName.trim())) {
         handleStoppedSessionNotificationRef.current?.(extra.sessionName.trim());
       }
-})();
 }).then((listener) => {
-return (disposed) ? (() => {
-        void listener.remove();
-        return;
-      })() : (() => {
+if ((disposed)) {
+  void listener.remove();
+  return;
+}
 handle = listener;
-})();
 });
 return () => {
       disposed = true;

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * Synchronous, zero-host-import WASM runtime bridge to the single authoritative
  * Rust `zterm-network` gate-level & table-driven chip crate.
@@ -57,26 +57,22 @@ function decodeBase64(b64: string): Uint8Array<ArrayBuffer> {
 }
 
 function ensureExports(): NetworkWasmExports {
-return (wasmExports) ? (() => {
-    return wasmExports;
-  })() : (() => {
-((!wasmModule) ? (() => {
-    wasmModule = new WebAssembly.Module(decodeBase64(networkWasmBase64));
-    wasmImportCount = WebAssembly.Module.imports(wasmModule).length;
-    ((wasmImportCount !== 0) ? (() => {
-      throw new Error(`ZTERM_NETWORK_WASM_UNEXPECTED_HOST_IMPORTS:${wasmImportCount}`);
-    })() : undefined);
-  })() : undefined);
-const instance = new WebAssembly.Instance(wasmModule, {});
-wasmInstantiationCount += 1;
-const exports = instance.exports as NetworkWasmExports;
-return (exports.abi_version() !== 1) ? (() => {
-    throw new Error(`ZTERM_NETWORK_WASM_ABI_MISMATCH:${exports.abi_version()}`);
-  })() : (() => {
-wasmExports = exports;
-return exports;
-})();
-})();
+if ((wasmExports)) return wasmExports;
+{
+    if ((!wasmModule)) {
+  wasmModule = new WebAssembly.Module(decodeBase64(networkWasmBase64));
+  wasmImportCount = WebAssembly.Module.imports(wasmModule).length;
+    if ((wasmImportCount !== 0)) {
+  throw new Error(`ZTERM_NETWORK_WASM_UNEXPECTED_HOST_IMPORTS:${wasmImportCount}`);
+  }
+  }
+  const instance = new WebAssembly.Instance(wasmModule, {});
+  wasmInstantiationCount += 1;
+  const exports = instance.exports as NetworkWasmExports;
+    if ((exports.abi_version() !== 1)) throw new Error(`ZTERM_NETWORK_WASM_ABI_MISMATCH:${exports.abi_version()}`);
+  wasmExports = exports;
+  return exports;
+}
 }
 
 export function getNetworkChipsWasmDiagnostics(): NetworkChipsWasmDiagnostics {
@@ -107,22 +103,22 @@ export function evalNetworkWasm<TReq, TRes>(op: string, req: TReq): TRes {
     const outText = textDecoder.decode(new Uint8Array(exports.memory.buffer, resPtr, resLen));
     wasmCallCount += 1;
     wasmLastOp = op;
-    ((status !== 0) ? (() => {
-      throw new Error(`ZTERM_NETWORK_WASM_ERROR(${op}): ${outText}`);
-    })() : undefined);
+        if ((status !== 0)) {
+    throw new Error(`ZTERM_NETWORK_WASM_ERROR(${op}): ${outText}`);
+    }
     return JSON.parse(outText) as TRes;
   } catch (error) {
-    ((error instanceof WebAssembly.RuntimeError) ? (() => {
-      wasmExports = undefined;
-    })() : undefined);
+        if ((error instanceof WebAssembly.RuntimeError)) {
+    wasmExports = undefined;
+    }
     throw error;
   } finally {
-    ((reqPtr !== 0) ? (() => {
-      exports.dealloc(reqPtr, reqBytes.length);
-    })() : undefined);
-    ((opPtr !== 0) ? (() => {
-      exports.dealloc(opPtr, opBytes.length);
-    })() : undefined);
+        if ((reqPtr !== 0)) {
+    exports.dealloc(reqPtr, reqBytes.length);
+    }
+        if ((opPtr !== 0)) {
+    exports.dealloc(opPtr, opBytes.length);
+    }
   }
 }
 

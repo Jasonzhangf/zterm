@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { buildBridgeUrlFromTarget } from './bridge-url';
 import {
   buildTerminalMuxHello,
@@ -33,8 +33,8 @@ function sendTmuxRequest(target: BridgeTarget, message: TmuxRequest, overrideUrl
       ws.onmessage = null;
       ws.onerror = null;
       ws.onclose = null;
-      ((ws.readyState < WebSocket.CLOSING) ? (() => { ws.close(); })() : undefined);
-      ((result instanceof Error) ? (() => { reject(result); })() : (() => { resolve(result); })());
+      if ((ws.readyState < WebSocket.CLOSING)) { ws.close(); }
+      if ((result instanceof Error)) { reject(result); } else { resolve(result); }
     };
     const timeout = setTimeout(() => {
       finish(new Error(`Timed out waiting for ${message.type} on the daemon connection`));
@@ -51,36 +51,38 @@ function sendTmuxRequest(target: BridgeTarget, message: TmuxRequest, overrideUrl
     ws.onmessage = (event) => {
       try {
         const frame: unknown = JSON.parse(String(event.data));
-        for (let __policyOnce3 = (!isTerminalMuxServerFrame(frame)) ? 1 : 0; __policyOnce3-- > 0;) {
+                if ((!isTerminalMuxServerFrame(frame))) {
           finish(new Error('Invalid daemon session control response'));
           return;
         }
         const liveFrame = frame as TerminalMuxServerFrame;
-        for (let __policyOnce4 = (liveFrame.type === 'mux-error') ? 1 : 0; __policyOnce4-- > 0;) {
+                if ((liveFrame.type === 'mux-error')) {
           const errorFrame = liveFrame as Extract<TerminalMuxServerFrame, { type: 'mux-error' }>;
           finish(new Error(errorFrame.payload.message));
           return;
         }
-        for (let __policyOnce5 = (liveFrame.type === 'mux-ready' && !requestSent) ? 1 : 0; __policyOnce5-- > 0;) {
+                if ((liveFrame.type === 'mux-ready' && !requestSent)) {
           requestSent = true;
           ws.send(JSON.stringify(buildTerminalMuxTargetMessage(message, requestId)));
           return;
         }
-        for (let __policyOnce6 = (liveFrame.type !== 'mux-target-message' || !requestSent || (liveFrame as Extract<TerminalMuxServerFrame, { type: 'mux-target-message' }>).payload.requestId !== requestId) ? 1 : 0; __policyOnce6-- > 0;) {
+                if ((liveFrame.type !== 'mux-target-message' || !requestSent || (liveFrame as Extract<TerminalMuxServerFrame, { type: 'mux-target-message' }>).payload.requestId !== requestId)) {
           return;
         }
         const targetFrame = liveFrame as Extract<TerminalMuxServerFrame, { type: 'mux-target-message' }>;
         const response = targetFrame.payload.message;
-        for (const __policyCond1 of [(response.type === 'sessions')]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
+                if ((response.type === 'sessions')) {
           const sessions = (response as Extract<TerminalMuxTargetServerMessage, { type: 'sessions' }>).payload?.sessions;
-          for (let __policyOnce7 = (!Array.isArray(sessions) || sessions.some((session) => typeof session !== 'string')) ? 1 : 0; __policyOnce7-- > 0;) {
+                    if ((!Array.isArray(sessions) || sessions.some((session) => typeof session !== 'string'))) {
             finish(new Error('Invalid daemon session list'));
             return;
           }
           finish(sessions);
-        } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { ((response.type === 'error') ? (() => {
+        } else {
+                    if ((response.type === 'error')) {
           finish(new Error(response.payload?.message || 'Failed to manage tmux sessions'));
-        })() : undefined); } }
+          } 
+        }
       } catch (error) {
         finish(error instanceof Error ? error : new Error(String(error)));
       }

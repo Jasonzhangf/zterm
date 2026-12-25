@@ -64,7 +64,8 @@ export function useRemoteWindowHostUnlock({
 
   const handleSubmitHostUnlock = useCallback(async (request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>) => {
 const sessionId = activeSessionId?.trim();
-return (!sessionId || !unlockRemoteHost) ? (() => { return; })() : (async () => {
+if ((!sessionId || !unlockRemoteHost)) return;
+return (async () => {
 setHostUnlockPrompt((current) => (current ? { ...current, pending: true, feedback: null } : current));
 try {
       const resp = await unlockRemoteHost(sessionId, request);
@@ -138,13 +139,12 @@ return (
       onKeyUp={stopSurfaceInput}
       onSubmit={(event) => {
 event.preventDefault();
-return (!password.trim() && !prompt.hasSavedCredential) ? (() => { return; })() : (() => {
+if ((!password.trim() && !prompt.hasSavedCredential)) return;
 onSubmit({
           ...(password.trim() ? { password } : {}),
           remember,
           autoUnlock: remember,
         });
-})();
 }}
       style={{
         display: 'flex',

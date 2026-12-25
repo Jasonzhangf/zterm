@@ -84,16 +84,17 @@ const drag = dragStateRef.current;
 if ((!drag)) { return; } else {
 const dx = clientX - drag.startX;
 const dy = clientY - drag.startY;
-return (!drag.moved && Math.hypot(dx, dy) < 6) ? (() => { return; })() : (() => {
-drag.moved = true;
-const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
-const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-const next = {
-      left: Math.min(Math.max(8, vw - ORB_SIZE_PX - 8), Math.max(8, Math.round(drag.originLeft + dx))),
-      top: Math.min(Math.max(60, vh - ORB_SIZE_PX - 60), Math.max(60, Math.round(drag.originTop + dy))),
-    };
-setPos(next);
-})();
+if ((!drag.moved && Math.hypot(dx, dy) < 6)) return;
+{
+  drag.moved = true;
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const next = {
+        left: Math.min(Math.max(8, vw - ORB_SIZE_PX - 8), Math.max(8, Math.round(drag.originLeft + dx))),
+        top: Math.min(Math.max(60, vh - ORB_SIZE_PX - 60), Math.max(60, Math.round(drag.originTop + dy))),
+      };
+  setPos(next);
+}
 }
 };
 
@@ -147,9 +148,8 @@ setPos(next);
         }
       }}
       onClick={() => {
-return (suppressClickRef.current) ? (() => { return; })() : (() => {
+if ((suppressClickRef.current)) return;
 onOpenHub();
-})();
 }}
       style={{
         position: 'fixed',

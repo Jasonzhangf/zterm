@@ -43,43 +43,45 @@ function hostToSyncedRef(host: Host): SyncedHostRef {
 }
 
 function tabToSyncedTarget(tab: MacWorkbenchTab, host: Host | null): SyncedWindowTarget | null {
-return (tab.kind === 'empty') ? (() => { return null; })() : (tab.kind === 'remote-stream') ? (() => {
-const rawTitle = (tab.remoteStreamSlot?.title || tab.title || '').trim();
-const targetId = tab.remoteStreamTargetId?.trim() || '';
-const isDisplayTarget = resolveMacRemoteStreamSourceKind(tab) === 'fullscreen';
-if ((isDisplayTarget)) {
-      return {
-        kind: 'display',
-        displayName: rawTitle || '显示器',
+if ((tab.kind === 'empty')) return null;
+if ((tab.kind === 'remote-stream')) {
+  const rawTitle = (tab.remoteStreamSlot?.title || tab.title || '').trim();
+  const targetId = tab.remoteStreamTargetId?.trim() || '';
+  const isDisplayTarget = resolveMacRemoteStreamSourceKind(tab) === 'fullscreen';
+  if ((isDisplayTarget)) {
+        return {
+          kind: 'display',
+          displayName: rawTitle || '显示器',
+          ...(targetId ? { targetId } : {}),
+        };
+      } else {
+  const splitParts = rawTitle.split(' · ');
+  const appName = (
+        tab.remoteStreamAppName?.trim()
+        || extractCanonicalAppName(splitParts[0] || tab.draftTarget?.name || 'Remote Window', tab.remoteStreamAppBundleId)
+        || splitParts[0]
+        || 'Remote Window'
+      ).trim();
+  const windowTitle = splitParts.length > 1 ? splitParts.slice(1).join(' · ').trim() : undefined;
+  const mode = tab.remoteStreamMode === 'fullscreen-app' ? 'fullscreen-app' as const : undefined;
+  return {
+        kind: 'window',
+        ...(tab.remoteStreamAppBundleId?.trim() ? { appBundleId: tab.remoteStreamAppBundleId.trim() } : {}),
+        appName,
+        ...(windowTitle ? { windowTitle } : {}),
         ...(targetId ? { targetId } : {}),
+        ...(mode ? { mode } : {}),
       };
-    } else {
-const splitParts = rawTitle.split(' · ');
-const appName = (
-      tab.remoteStreamAppName?.trim()
-      || extractCanonicalAppName(splitParts[0] || tab.draftTarget?.name || 'Remote Window', tab.remoteStreamAppBundleId)
-      || splitParts[0]
-      || 'Remote Window'
-    ).trim();
-const windowTitle = splitParts.length > 1 ? splitParts.slice(1).join(' · ').trim() : undefined;
-const mode = tab.remoteStreamMode === 'fullscreen-app' ? 'fullscreen-app' as const : undefined;
-return {
-      kind: 'window',
-      ...(tab.remoteStreamAppBundleId?.trim() ? { appBundleId: tab.remoteStreamAppBundleId.trim() } : {}),
-      appName,
-      ...(windowTitle ? { windowTitle } : {}),
-      ...(targetId ? { targetId } : {}),
-      ...(mode ? { mode } : {}),
+  }
+}
+{
+  const sessionName = (tab.sessionName || tab.localSessionName || host?.sessionName || '').trim();
+  return {
+      kind: 'terminal',
+      ...(sessionName ? { sessionName } : {}),
+      backend: host?.terminalBackend === 'herdr' ? 'herdr' : 'tmux',
     };
 }
-})() : (() => {
-const sessionName = (tab.sessionName || tab.localSessionName || host?.sessionName || '').trim();
-return {
-    kind: 'terminal',
-    ...(sessionName ? { sessionName } : {}),
-    backend: host?.terminalBackend === 'herdr' ? 'herdr' : 'tmux',
-  };
-})();
 }
 
 function syncedHostGroupKey(host: SyncedHostRef): string {

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type {
   BufferHeadPayload,
   TerminalBufferPayload,
@@ -8,27 +8,23 @@ import type {
 import { normalizeWireLines } from '../terminal-buffer';
 
 function normalizeOptionalFrameInteger(value: unknown): number | undefined {
-return (value === undefined) ? (() => {
-    return undefined;
-  })() : (() => {
+if ((value === undefined)) return undefined;
 return typeof value === 'number' && Number.isSafeInteger(value)
     ? value
     : Number.NaN;
-})();
 }
 
 function normalizeTerminalCellRow(input: unknown): TerminalCell[] {
-return (typeof input === 'string') ? (() => {
-    return Array.from(input).map((char) => ({
-      char: char.codePointAt(0) || 32,
-      fg: 256,
-      bg: 256,
-      flags: 0,
-      width: 1,
-    }));
-  })() : (!Array.isArray(input)) ? (() => {
-    return [];
-  })() : (() => {
+if ((typeof input === 'string')) {
+  return Array.from(input).map((char) => ({
+    char: char.codePointAt(0) || 32,
+    fg: 256,
+    bg: 256,
+    flags: 0,
+    width: 1,
+  }));
+}
+if ((!Array.isArray(input))) return [];
 return input
     .filter((cell): cell is TerminalCell => Boolean(cell && typeof cell === 'object'))
     .map((cell) => ({
@@ -38,7 +34,6 @@ return input
       flags: typeof cell.flags === 'number' ? cell.flags : 0,
       width: typeof cell.width === 'number' ? cell.width : 1,
     }));
-})();
 }
 
 export function normalizeTerminalCursorState(

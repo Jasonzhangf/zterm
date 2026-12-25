@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   computeClipboardContentHash,
   decideClipboardIdempotentSync,
@@ -43,14 +43,14 @@ export function evaluateLocalClipboardSync(
 export function resolveClipboardHubBaseUrl(host: Host): string | null {
 const port = host.bridgePort || 3333;
 const candidate = host.tailscaleHost?.trim() || host.bridgeHost?.trim() || host.ipv4Host?.trim();
-return (!candidate) ? (() => { return null; })() : (/^https?:\/\//i.test(candidate)) ? (() => {
-    return candidate.replace(/\/+$/, '');
-  })() : (() => {
-const normalizedHost = candidate.includes(':') && !candidate.startsWith('[')
-    ? `[${candidate}]`
-    : candidate;
-return `http://${normalizedHost}:${port}`;
-})();
+if ((!candidate)) return null;
+if ((/^https?:\/\//i.test(candidate))) return candidate.replace(/\/+$/, '');
+{
+  const normalizedHost = candidate.includes(':') && !candidate.startsWith('[')
+      ? `[${candidate}]`
+      : candidate;
+  return `http://${normalizedHost}:${port}`;
+}
 }
 
 function buildAuthHeaders(host: Host): Record<string, string> {
@@ -58,22 +58,22 @@ function buildAuthHeaders(host: Host): Record<string, string> {
     accept: 'application/json',
   };
   const token = host.authToken?.trim();
-  ((token) ? (() => {
-    headers.authorization = `Bearer ${token}`;
-  })() : undefined);
+    if ((token)) {
+  headers.authorization = `Bearer ${token}`;
+  }
   return headers;
 }
 
 export async function fetchClipboardHubItems(host: Host): Promise<ClipboardHistoryItem[]> {
 const baseUrl = resolveClipboardHubBaseUrl(host);
-return (!baseUrl || typeof fetch !== 'function') ? (() => { return []; })() : (async () => {
+if ((!baseUrl || typeof fetch !== 'function')) return [];
+return (async () => {
 const response = await fetch(`${baseUrl}/v1/clipboard-hub/items`, {
     method: 'GET',
     headers: buildAuthHeaders(host),
   });
-return (!response.ok) ? (() => {
-    throw new Error(`clipboard hub fetch failed: HTTP ${response.status}`);
-  })() : (async () => {
+if ((!response.ok)) throw new Error(`clipboard hub fetch failed: HTTP ${response.status}`);
+return (async () => {
 const data = (await response.json()) as { ok?: unknown; items?: unknown };
 return Array.isArray(data?.items) ? (data.items as ClipboardHistoryItem[]) : [];
 })();
@@ -91,7 +91,8 @@ export async function publishClipboardHubItem(
   },
 ): Promise<ClipboardHistoryItem[]> {
 const baseUrl = resolveClipboardHubBaseUrl(host);
-return (!baseUrl || typeof fetch !== 'function') ? (() => { return []; })() : (async () => {
+if ((!baseUrl || typeof fetch !== 'function')) return [];
+return (async () => {
 const contentHash = payload.contentHash || computeClipboardContentHash(
     payload.kind,
     payload.text,
@@ -108,9 +109,8 @@ const response = await fetch(`${baseUrl}/v1/clipboard-hub/items`, {
       contentHash,
     }),
   });
-return (!response.ok) ? (() => {
-    throw new Error(`clipboard hub publish failed: HTTP ${response.status}`);
-  })() : (async () => {
+if ((!response.ok)) throw new Error(`clipboard hub publish failed: HTTP ${response.status}`);
+return (async () => {
 recordSyncedToHubHash(contentHash);
 const data = (await response.json()) as { ok?: unknown; items?: unknown };
 return Array.isArray(data?.items) ? (data.items as ClipboardHistoryItem[]) : [];
@@ -120,29 +120,35 @@ return Array.isArray(data?.items) ? (data.items as ClipboardHistoryItem[]) : [];
 
 export const LOCAL_CLIPBOARD_KEY = 'zterm:android:clipboard-history:v1';
 
-export function readLocalClipboardStack(): ClipboardHistoryItem[] {
+export function readStoredList<T>(key: string): T[] {
 const storage = getBrowserStorage();
-return (!storage) ? (() => { return []; })() : (() => {
+if ((!storage)) return [];
 try {
-    const raw = storage.getItem(LOCAL_CLIPBOARD_KEY);
-    for (let __policyOnce2 = (!raw) ? 1 : 0; __policyOnce2-- > 0;) { return []; }
-    const parsed = JSON.parse(raw!);
-    return Array.isArray(parsed) ? (parsed as ClipboardHistoryItem[]) : [];
+    const raw = storage.getItem(key);
+    if ((!raw)) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
   } catch {
     return [];
   }
-})();
 }
 
-export function writeLocalClipboardStack(items: readonly ClipboardHistoryItem[]): void {
+export function writeStoredList<T>(key: string, items: readonly T[]): void {
 const storage = getBrowserStorage();
-return (!storage) ? (() => { return; })() : (() => {
+if ((!storage)) return;
 try {
-    storage.setItem(LOCAL_CLIPBOARD_KEY, JSON.stringify(items));
+    storage.setItem(key, JSON.stringify(items));
   } catch {
     // ignore storage quota errors
   }
-})();
+}
+
+export function readLocalClipboardStack(): ClipboardHistoryItem[] {
+  return readStoredList<ClipboardHistoryItem>(LOCAL_CLIPBOARD_KEY);
+}
+
+export function writeLocalClipboardStack(items: readonly ClipboardHistoryItem[]): void {
+  writeStoredList(LOCAL_CLIPBOARD_KEY, items);
 }
 
 export function appendLocalClipboardStack(input: {
@@ -152,25 +158,27 @@ export function appendLocalClipboardStack(input: {
   sourceDevice?: string;
   contentHash?: string;
 }): ClipboardHistoryItem[] {
-return (input.kind === 'text' && !input.text) ? (() => { return readLocalClipboardStack(); })() : (input.kind === 'image' && !input.imagePngBase64) ? (() => { return readLocalClipboardStack(); })() : (() => {
-const nowMs = Date.now();
-const contentHash = input.contentHash || computeClipboardContentHash(input.kind, input.text, input.imagePngBase64);
-const current = readLocalClipboardStack();
-const next = [
-    ...upsertClipboardHistoryEntry(current, {
-      entryId: `clip-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      kind: input.kind,
-      text: input.text,
-      imagePngBase64: input.imagePngBase64,
-      contentHash,
-      sourceDevice: input.sourceDevice || '本机',
-      createdAt: new Date(nowMs).toISOString(),
-      updatedAtMs: nowMs,
-    }),
-  ];
-writeLocalClipboardStack(next);
-return next;
-})();
+if ((input.kind === 'text' && !input.text)) return readLocalClipboardStack();
+if ((input.kind === 'image' && !input.imagePngBase64)) return readLocalClipboardStack();
+{
+  const nowMs = Date.now();
+  const contentHash = input.contentHash || computeClipboardContentHash(input.kind, input.text, input.imagePngBase64);
+  const current = readLocalClipboardStack();
+  const next = [
+      ...upsertClipboardHistoryEntry(current, {
+        entryId: `clip-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        kind: input.kind,
+        text: input.text,
+        imagePngBase64: input.imagePngBase64,
+        contentHash,
+        sourceDevice: input.sourceDevice || '本机',
+        createdAt: new Date(nowMs).toISOString(),
+        updatedAtMs: nowMs,
+      }),
+    ];
+  writeLocalClipboardStack(next);
+  return next;
+}
 }
 
 export function clearLocalClipboardStack(): ClipboardHistoryItem[] {

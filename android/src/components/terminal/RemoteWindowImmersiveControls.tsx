@@ -16,11 +16,10 @@ export function useRemoteWindowImmersiveFullscreen(active: boolean, onExit: () =
 setNativeImmersiveBars(active);
 if ((!active)) { return undefined; } else {
 const handleKeyDown = (event: KeyboardEvent) => {
-return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+if ((event.key !== 'Escape')) return;
 event.preventDefault();
 event.stopImmediatePropagation();
 onExit();
-})();
 };
 window.addEventListener('keydown', handleKeyDown, true);
 return () => {

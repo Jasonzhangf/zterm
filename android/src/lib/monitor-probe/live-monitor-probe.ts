@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   computeOverallHealth,
   type InfraHealthSnapshot,
@@ -49,9 +49,8 @@ interface HttpProbeResult {
 
 async function probeHttpEndpoint(url: string | undefined, timeoutMs: number): Promise<HttpProbeResult> {
 const trimmed = url?.trim() ?? '';
-return (!trimmed || !/^https?:\/\//i.test(trimmed)) ? (() => {
-    return { ok: false, configured: false, rttMs: 0 };
-  })() : (async () => {
+if ((!trimmed || !/^https?:\/\//i.test(trimmed))) return { ok: false, configured: false, rttMs: 0 };
+return (async () => {
 const start = Date.now();
 const controller = new AbortController();
 const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -62,15 +61,15 @@ try {
       cache: 'no-store',
     });
     const rttMs = Math.max(1, Date.now() - start);
-    for (let __policyOnce1 = (!res.ok) ? 1 : 0; __policyOnce1-- > 0;) {
+        if ((!res.ok)) {
       return { ok: false, configured: true, rttMs };
     }
     let json: Record<string, unknown> | undefined;
     try {
       const parsed = (await res.json()) as unknown;
-      ((parsed && typeof parsed === 'object') ? (() => {
-        json = parsed as Record<string, unknown>;
-      })() : undefined);
+            if ((parsed && typeof parsed === 'object')) {
+      json = parsed as Record<string, unknown>;
+      }
     } catch {
       // Non-JSON 200 OK endpoint still counts as reachable
     }
@@ -84,13 +83,14 @@ try {
 }
 
 function readNum(obj: Record<string, unknown> | undefined, keys: readonly string[], fallback: number): number {
-return (!obj) ? (() => { return fallback; })() : (() => {
+if ((!obj)) return fallback;
 for (const key of keys) {
     const v = obj[key];
-    for (let __policyOnce3 = (typeof v === 'number' && Number.isFinite(v)) ? 1 : 0; __policyOnce3-- > 0;) { return v as number; }
+        if ((typeof v === 'number' && Number.isFinite(v))) {
+      return v as number; 
+    }
   }
 return fallback;
-})();
 }
 
 export function createLiveMonitorProbeAdapter(
@@ -175,49 +175,49 @@ export function createLiveMonitorProbeAdapter(
       },
     ];
 
-    ((rccProbe.configured && !rccProbe.ok) ? (() => {
-      const alertId = 'alert-rcc-unreachable';
-      alerts.push({
-        id: alertId,
-        severity: 'critical',
-        nodeId: 'rcc-relay-primary',
-        nodeCategory: 'rcc',
-        summary: `RCC 探针不可达 (${cfg.rccHealthUrl})`,
-        occurredAtMs: now,
-        muted: mutedAlertIds.has(alertId),
-      });
-    })() : undefined);
+        if ((rccProbe.configured && !rccProbe.ok)) {
+    const alertId = 'alert-rcc-unreachable';
+    alerts.push({
+      id: alertId,
+      severity: 'critical',
+      nodeId: 'rcc-relay-primary',
+      nodeCategory: 'rcc',
+      summary: `RCC 探针不可达 (${cfg.rccHealthUrl})`,
+      occurredAtMs: now,
+      muted: mutedAlertIds.has(alertId),
+    });
+    }
 
     // 2. Router probes
     const routerCfgs = cfg.routerNodes ?? [];
     const routers: RouterNodeHealth[] = await Promise.all(
       routerCfgs.map(async (r) => {
-        ((r.webUiUrl?.trim() && /^https?:\/\//i.test(r.webUiUrl.trim())) ? (() => {
-          webUiTargets.push({
-            id: r.id,
-            name: r.name,
-            category: 'router',
-            webUiUrl: r.webUiUrl.trim(),
-          });
-        })() : undefined);
+                if ((r.webUiUrl?.trim() && /^https?:\/\//i.test(r.webUiUrl.trim()))) {
+        webUiTargets.push({
+          id: r.id,
+          name: r.name,
+          category: 'router',
+          webUiUrl: r.webUiUrl.trim(),
+        });
+        }
         const probe = await probeHttpEndpoint(r.metricsUrl, timeoutMs);
         const health: MonitorHealthLevel = !probe.configured
           ? 'degraded'
           : probe.ok
             ? 'healthy'
             : 'critical';
-        ((probe.configured && !probe.ok) ? (() => {
-          const alertId = `alert-router-${r.id}`;
-          alerts.push({
-            id: alertId,
-            severity: 'critical',
-            nodeId: r.id,
-            nodeCategory: 'router',
-            summary: `路由器 ${r.name} 不可达`,
-            occurredAtMs: now,
-            muted: mutedAlertIds.has(alertId),
-          });
-        })() : undefined);
+                if ((probe.configured && !probe.ok)) {
+        const alertId = `alert-router-${r.id}`;
+        alerts.push({
+          id: alertId,
+          severity: 'critical',
+          nodeId: r.id,
+          nodeCategory: 'router',
+          summary: `路由器 ${r.name} 不可达`,
+          occurredAtMs: now,
+          muted: mutedAlertIds.has(alertId),
+        });
+        }
         return {
           id: r.id,
           name: probe.configured ? r.name : `${r.name}（未配置探针）`,
@@ -236,14 +236,14 @@ export function createLiveMonitorProbeAdapter(
     const vpsCfgs = cfg.vpsNodes ?? [];
     const vpsNodes: VpsNodeHealth[] = await Promise.all(
       vpsCfgs.map(async (v) => {
-        ((v.webUiUrl?.trim() && /^https?:\/\//i.test(v.webUiUrl.trim())) ? (() => {
-          webUiTargets.push({
-            id: v.id,
-            name: v.name,
-            category: 'vps',
-            webUiUrl: v.webUiUrl.trim(),
-          });
-        })() : undefined);
+                if ((v.webUiUrl?.trim() && /^https?:\/\//i.test(v.webUiUrl.trim()))) {
+        webUiTargets.push({
+          id: v.id,
+          name: v.name,
+          category: 'vps',
+          webUiUrl: v.webUiUrl.trim(),
+        });
+        }
         const probe = await probeHttpEndpoint(v.metricsUrl, timeoutMs);
         const cpuPct = readNum(probe.json, ['cpuPct', 'cpu'], 0);
         const memPct = readNum(probe.json, ['memPct', 'mem'], 0);
@@ -254,29 +254,31 @@ export function createLiveMonitorProbeAdapter(
             : cpuPct > 90 || memPct > 90
               ? 'degraded'
               : 'healthy';
-        ((probe.configured && !probe.ok) ? (() => {
-          const alertId = `alert-vps-${v.id}`;
-          alerts.push({
-            id: alertId,
-            severity: 'critical',
-            nodeId: v.id,
-            nodeCategory: 'vps',
-            summary: `VPS ${v.name} 不可达`,
-            occurredAtMs: now,
-            muted: mutedAlertIds.has(alertId),
-          });
-        })() : (() => { ((cpuPct > 90 || memPct > 90) ? (() => {
-          const alertId = `alert-vps-load-${v.id}`;
-          alerts.push({
-            id: alertId,
-            severity: 'warning',
-            nodeId: v.id,
-            nodeCategory: 'vps',
-            summary: `VPS ${v.name} 高负载 (CPU ${cpuPct}% / MEM ${memPct}%)`,
-            occurredAtMs: now,
-            muted: mutedAlertIds.has(alertId),
-          });
-        })() : undefined); })());
+                if ((probe.configured && !probe.ok)) {
+        const alertId = `alert-vps-${v.id}`;
+        alerts.push({
+          id: alertId,
+          severity: 'critical',
+          nodeId: v.id,
+          nodeCategory: 'vps',
+          summary: `VPS ${v.name} 不可达`,
+          occurredAtMs: now,
+          muted: mutedAlertIds.has(alertId),
+        });
+        } else {
+                if ((cpuPct > 90 || memPct > 90)) {
+        const alertId = `alert-vps-load-${v.id}`;
+        alerts.push({
+          id: alertId,
+          severity: 'warning',
+          nodeId: v.id,
+          nodeCategory: 'vps',
+          summary: `VPS ${v.name} 高负载 (CPU ${cpuPct}% / MEM ${memPct}%)`,
+          occurredAtMs: now,
+          muted: mutedAlertIds.has(alertId),
+        });
+        }
+        }
         return {
           id: v.id,
           name: probe.configured ? v.name : `${v.name}（未配置探针）`,
@@ -328,11 +330,11 @@ export function createLiveMonitorProbeAdapter(
   };
 
   const setAlertMuted = (alertId: string, muted: boolean) => {
-    ((muted) ? (() => {
-      mutedAlertIds.add(alertId);
-    })() : (() => {
-      mutedAlertIds.delete(alertId);
-    })());
+        if ((muted)) {
+    mutedAlertIds.add(alertId);
+    } else {
+    mutedAlertIds.delete(alertId);
+    }
     currentSnapshot = {
       ...currentSnapshot,
       alerts: currentSnapshot.alerts.map((a) => (a.id === alertId ? { ...a, muted } : a)),

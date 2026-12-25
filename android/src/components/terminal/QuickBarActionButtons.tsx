@@ -94,33 +94,27 @@ export function QuickBarBaseActionButton({
 event.preventDefault();
 event.stopPropagation();
 blurCurrentTarget(event.currentTarget);
-return (disabled) ? (() => {
-          return;
-        })() : (triggerCopyModeFromPressStart(action)) ? (() => {
-          return;
-        })() : (action.id !== 'keyboard') ? (() => {
-if ((!repeatable)) {
-            return;
-          } else {
-clearRepeatLongPressTimer();
-pressedRepeatableActionIdRef.current = action.id;
-repeatLongPressTimerRef.current = window.setTimeout(() => {
-repeatLongPressTimerRef.current = null;
-return (pressedRepeatableActionIdRef.current !== action.id) ? (() => {
+if ((disabled)) return;
+if ((triggerCopyModeFromPressStart(action))) return;
+if ((action.id !== 'keyboard')) {
+  if ((!repeatable)) {
               return;
-            })() : (() => {
-startRepeatingAction(action);
-})();
-}, REPEATABLE_ACTION_LONG_PRESS_MS);
-return;
+            } else {
+  clearRepeatLongPressTimer();
+  pressedRepeatableActionIdRef.current = action.id;
+  repeatLongPressTimerRef.current = window.setTimeout(() => {
+  repeatLongPressTimerRef.current = null;
+    if ((pressedRepeatableActionIdRef.current !== action.id)) return;
+  startRepeatingAction(action);
+  }, REPEATABLE_ACTION_LONG_PRESS_MS);
+  return;
+  }
 }
-})() : (() => {
 suppressKeyboardClickRef.current = true;
 onToggleKeyboard?.();
 window.setTimeout(() => {
           suppressKeyboardClickRef.current = false;
         }, 220);
-})();
 }}
       onPointerUp={() => {
         clearRepeatLongPressTimer();
@@ -144,24 +138,18 @@ window.setTimeout(() => {
         }
       }}
       onTouchStart={(event) => {
-return (action.id !== 'tmux-copy') ? (() => {
-          return;
-        })() : (() => {
+if ((action.id !== 'tmux-copy')) return;
 event.preventDefault();
 event.stopPropagation();
 blurCurrentTarget(event.currentTarget);
 triggerCopyModeFromPressStart(action);
-})();
 }}
       onTouchEnd={(event) => {
-return (action.id !== 'tmux-copy') ? (() => {
-          return;
-        })() : (() => {
+if ((action.id !== 'tmux-copy')) return;
 event.preventDefault();
 event.stopPropagation();
 blurCurrentTarget(event.currentTarget);
 finishCopyModePress(action);
-})();
 }}
       onTouchCancel={() => {
         if ((action.id === 'tmux-copy')) {
@@ -172,20 +160,21 @@ finishCopyModePress(action);
 event.preventDefault();
 event.stopPropagation();
 blurCurrentTarget(event.currentTarget);
-return (disabled) ? (() => {
-          return;
-        })() : (repeatActive) ? (() => {
-          stopRepeatingAction();
-          suppressActionClickRef.current = null;
-          return;
-        })() : (suppressActionClickRef.current === action.id) ? (() => {
-          suppressActionClickRef.current = null;
-          return;
-        })() : (action.id === 'tmux-copy' && tmuxCopySuppressClickRef.current) ? (() => {
-          tmuxCopyPressActiveRef.current = false;
-          tmuxCopySuppressClickRef.current = false;
-          return;
-        })() : (() => {
+if ((disabled)) return;
+if ((repeatActive)) {
+  stopRepeatingAction();
+  suppressActionClickRef.current = null;
+  return;
+}
+if ((suppressActionClickRef.current === action.id)) {
+  suppressActionClickRef.current = null;
+  return;
+}
+if ((action.id === 'tmux-copy' && tmuxCopySuppressClickRef.current)) {
+  tmuxCopyPressActiveRef.current = false;
+  tmuxCopySuppressClickRef.current = false;
+  return;
+}
 if ((action.id === 'keyboard')) {
           if ((suppressKeyboardClickRef.current)) {
             return;
@@ -195,7 +184,6 @@ if ((repeatingActionId)) {
           stopRepeatingAction();
         }
 triggerActionSequence(action);
-})();
 }}
       onFocus={(event) => event.currentTarget.blur()}
       aria-label={ariaLabel ?? action.label}
@@ -264,11 +252,8 @@ export function QuickBarTransferToolButton({
       onClick={(event) => {
 event.stopPropagation();
 blurCurrentTarget(event.currentTarget);
-return (disabled) ? (() => {
-          return;
-        })() : (() => {
+if ((disabled)) return;
 action.onClick();
-})();
 }}
       onFocus={(event) => event.currentTarget.blur()}
       aria-label={action.label}

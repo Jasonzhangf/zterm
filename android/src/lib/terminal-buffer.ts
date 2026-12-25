@@ -10,4 +10,5 @@ export {
   sessionBufferToHistory,
   sessionBuffersEqual,
   summarizeIndexedLinesForDebug,
+  terminalRowsEqual,
 } from '@zterm/shared/terminal-buffer';

@@ -132,14 +132,16 @@ export function UnifiedFourCornerShell({
   const [monitorAlertCount, setMonitorAlertCount] = useState(0);
 
   useEffect(() => {
-return (viewportOverride) ? (() => {
-      setViewportSize(viewportOverride);
-      return;
-    })() : (typeof window === 'undefined') ? (() => { return; })() : (() => {
-const handleResize = () => setViewportSize(readWindowViewport());
-window.addEventListener('resize', handleResize);
-return () => window.removeEventListener('resize', handleResize);
-})();
+if ((viewportOverride)) {
+  setViewportSize(viewportOverride);
+  return;
+}
+if ((typeof window === 'undefined')) return;
+{
+  const handleResize = () => setViewportSize(readWindowViewport());
+  window.addEventListener('resize', handleResize);
+  return () => window.removeEventListener('resize', handleResize);
+}
 }, [viewportOverride]);
 
   const workspace = useSyncExternalStore(

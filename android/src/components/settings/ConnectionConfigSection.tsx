@@ -92,10 +92,10 @@ export function buildConnectionConfigEntries(
   // Online relay devices deduplicated by canonical hostId
   const canonicalDeviceMap = new Map<string, TraversalRelayDeviceSnapshot[]>();
   const onlineDevices = listOnlineTraversalRelayDaemonDevices(relayDevices);
-  __policyT1: for (const device of onlineDevices) {
+  flowLabel1: for (const device of onlineDevices) {
     const hostId = resolveRelayDaemonCanonicalHostId({ relayHostId: device.daemon.hostId }, relayDevices) || device.daemon.hostId.trim();
-    for (let __policyOnce1 = (!hostId) ? 1 : 0; __policyOnce1-- > 0;) {
-      continue __policyT1;
+        if ((!hostId)) {
+      continue flowLabel1;
     }
     const existing = canonicalDeviceMap.get(hostId) || [];
     existing.push(device);
@@ -120,13 +120,13 @@ export function buildConnectionConfigEntries(
   // Bridge server presets
   const presets = sortBridgeServers(canonicalizedServers);
   const assignedHostIds = new Set(canonicalDeviceMap.keys());
-  __policyT2: for (const server of presets) {
+  flowLabel2: for (const server of presets) {
     const daemonHostId = resolvePresetCanonicalDaemonHostId(server, relayDevices);
     // Complete presets are shown through the unified relay-online row.
     // Incomplete presets stay visible so their saved target is still manageable.
     const completePreset = Boolean(server.targetHost?.trim() && server.authToken?.trim());
-    for (let __policyOnce2 = (completePreset && daemonHostId && assignedHostIds.has(daemonHostId)) ? 1 : 0; __policyOnce2-- > 0;) {
-      continue __policyT2;
+        if ((completePreset && daemonHostId && assignedHostIds.has(daemonHostId))) {
+      continue flowLabel2;
     }
     const identity = describeBridgePresetIdentity(server);
     const active = server.id === effectiveDefaultServerId;
@@ -206,19 +206,18 @@ export function ConnectionConfigSection({
   ].join(' · ');
   const handleAddServer = () => {
 const targetHost = draft.targetHost.trim();
-return (!targetHost) ? (() => {
-      return;
-    })() : (() => {
-const targetPort = Number.parseInt(draft.targetPort, 10) || DEFAULT_BRIDGE_PORT;
-onSettingsChange((current) => upsertBridgeServer(current, {
-      name: draft.name,
-      targetHost,
-      targetPort,
-      authToken: draft.authToken,
-      relayHostId: draft.relayHostId,
-    }));
-setDraft({ name: '', targetHost: '', targetPort: String(DEFAULT_BRIDGE_PORT), authToken: '', relayHostId: '' });
-})();
+if ((!targetHost)) return;
+{
+  const targetPort = Number.parseInt(draft.targetPort, 10) || DEFAULT_BRIDGE_PORT;
+  onSettingsChange((current) => upsertBridgeServer(current, {
+        name: draft.name,
+        targetHost,
+        targetPort,
+        authToken: draft.authToken,
+        relayHostId: draft.relayHostId,
+      }));
+  setDraft({ name: '', targetHost: '', targetPort: String(DEFAULT_BRIDGE_PORT), authToken: '', relayHostId: '' });
+}
 };
 
   const handleLogin = async () => {
@@ -227,9 +226,8 @@ const result = await syncRelay('login', {
       username: loginUsername,
       password: loginPassword,
     }, settings.traversalRelay);
-return (!result) ? (() => {
-      return;
-    })() : (async () => {
+if ((!result)) return;
+return (async () => {
 setLoginPassword('');
 onRelaySettingsChange(result.relaySettings);
 })();

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export interface PickedImageFileResult {
@@ -47,13 +47,11 @@ export async function readPickedImageFile(options: {
   mimeType: string;
   name: string;
 }): Promise<File | null> {
-return (!isPickedImageUriReadSupported()) ? (() => {
-    return null;
-  })() : (async () => {
+if ((!isPickedImageUriReadSupported())) return null;
+return (async () => {
 const result = await readPickedImageFileResult(options);
-return (!result.dataBase64 || result.size <= 0) ? (() => {
-    return null;
-  })() : (async () => {
+if ((!result.dataBase64 || result.size <= 0)) return null;
+return (async () => {
 return new File(
     [Uint8Array.from(atob(result.dataBase64), (character) => character.charCodeAt(0))],
     result.name,

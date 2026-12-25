@@ -89,16 +89,15 @@ const apps = listMovableHostApps(targets);
 const triggerMove = (target: RemoteWindowStreamTargetManifest, fullscreen: boolean) => {
 const label = formatRemoteWindowAppName(target);
 const sent = onMoveAppToDisplay(target, fullscreen);
-return (sent === false) ? (() => {
-      setPendingLabel(null);
-      setFeedback('移入失败：控制通道未就绪');
-      setOpen(false);
-      return;
-    })() : (() => {
+if ((sent === false)) {
+  setPendingLabel(null);
+  setFeedback('移入失败：控制通道未就绪');
+  setOpen(false);
+  return;
+}
 setPendingLabel({ label, fullscreen });
 setFeedback(`正在移入：${label}...`);
 setOpen(false);
-})();
 };
 return (
     <>

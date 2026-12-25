@@ -117,22 +117,22 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     let listener: { remove: () => Promise<void> } | null = null;
     void Promise.resolve(
       CapacitorApp.addListener('backButton', () => {
-return (dispatchWorkspaceEditorBack()) ? (() => { return; })() : (() => {
-const action = BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE[pageStateRef.current.kind] ?? 'exit-app';
-if ((action === 'back-to-home')) {
-          dispatchNavEvent({ type: 'BACK_TO_HOME' });
-        } else { if ((action === 'exit-app')) {
-          void CapacitorApp.exitApp();
-        } }
-})();
+if ((dispatchWorkspaceEditorBack())) return;
+{
+  const action = BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE[pageStateRef.current.kind] ?? 'exit-app';
+  if ((action === 'back-to-home')) {
+            dispatchNavEvent({ type: 'BACK_TO_HOME' });
+          } else { if ((action === 'exit-app')) {
+            void CapacitorApp.exitApp();
+          } }
+}
 }),
     ).then((registered) => {
-return (removed) ? (() => {
-        void registered.remove();
-        return;
-      })() : (() => {
+if ((removed)) {
+  void registered.remove();
+  return;
+}
 listener = registered;
-})();
 });
     return () => {
       removed = true;
@@ -143,16 +143,15 @@ listener = registered;
   }, [dispatchNavEvent]);
 
   useEffect(() => {
-return (restoredRouteHandledRef.current || !initialPersistedTerminalPageRef.current) ? (() => {
-      return;
-    })() : (pageState.kind !== 'terminal' && (pageState.kind !== 'connections' || pageState.entryMode)) ? (() => {
-      restoredRouteHandledRef.current = true;
-      return;
-    })() : (!activeSession) ? (() => { return; })() : (() => {
+if ((restoredRouteHandledRef.current || !initialPersistedTerminalPageRef.current)) return;
+if ((pageState.kind !== 'terminal' && (pageState.kind !== 'connections' || pageState.entryMode))) {
+  restoredRouteHandledRef.current = true;
+  return;
+}
+if ((!activeSession)) return;
 restoredRouteHandledRef.current = true;
 dispatchNavEvent({ type: 'OPEN_TUI_SESSION', sessionId: activeSession.id });
 ensureTerminalPageVisible();
-})();
 }, [activeSession, dispatchNavEvent, ensureTerminalPageVisible, pageState]);
 
   useEffect(() => {
@@ -230,12 +229,11 @@ return hosts.find((host) => host.id === pageState.hostId);
   );
 
   const handleOpenConnectionsPage = useCallback((entryMode?: 'stream') => {
-return (entryMode === 'stream') ? (() => {
-      setPageState(openConnectionsPage(entryMode));
-      return;
-    })() : (() => {
+if ((entryMode === 'stream')) {
+  setPageState(openConnectionsPage(entryMode));
+  return;
+}
 dispatchNavEvent({ type: 'BACK_TO_HOME' });
-})();
 }, [dispatchNavEvent]);
 
   const handleOpenSettingsPage = useCallback(() => {

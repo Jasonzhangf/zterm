@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * Pure semantic operators for remote-app launch shortcuts, frequency ranking,
  * and Top-N projection shared across Mac, Android, and HarmonyOS clients.
@@ -65,9 +65,9 @@ export function sortRemoteAppLaunchShortcutsByFrequency(
   items: readonly RemoteAppLaunchShortcut[],
 ): RemoteAppLaunchShortcut[] {
   return [...items].sort((a, b) => {
-return (b.launchCount !== a.launchCount) ? (() => { return b.launchCount - a.launchCount; })() : (b.lastUsedAt !== a.lastUsedAt) ? (() => { return b.lastUsedAt - a.lastUsedAt; })() : (() => {
+if ((b.launchCount !== a.launchCount)) return b.launchCount - a.launchCount;
+if ((b.lastUsedAt !== a.lastUsedAt)) return b.lastUsedAt - a.lastUsedAt;
 return a.label.localeCompare(b.label, 'zh-Hans-CN');
-})();
 });
 }
 
@@ -92,10 +92,11 @@ export function recordRemoteAppLaunchUse(
   nowMs = Date.now(),
 ): RemoteAppLaunchShortcut[] {
 const trimmed = appName.trim();
-return (!trimmed) ? (() => { return [...items]; })() : (() => {
-const targetKey = normalizeKey(trimmed);
-const index = items.findIndex((item) => normalizeKey(item.appName) === targetKey);
-return (index >= 0) ? (() => {
+if ((!trimmed)) return [...items];
+{
+  const targetKey = normalizeKey(trimmed);
+  const index = items.findIndex((item) => normalizeKey(item.appName) === targetKey);
+    if ((index >= 0)) {
     const existing = items[index]!;
     const next = [...items];
     next[index] = {
@@ -104,18 +105,19 @@ return (index >= 0) ? (() => {
       lastUsedAt: nowMs,
     };
     return sortRemoteAppLaunchShortcutsByFrequency(next);
-  })() : (() => {
-const created: RemoteAppLaunchShortcut = {
-    id: `custom-${targetKey.replace(/[^a-z0-9]+/g, '-')}-${nowMs}`,
-    appName: trimmed,
-    label: trimmed,
-    launchCount: 1,
-    lastUsedAt: nowMs,
-    builtIn: false,
-  };
-return sortRemoteAppLaunchShortcutsByFrequency([...items, created]);
-})();
-})();
+  }
+  {
+    const created: RemoteAppLaunchShortcut = {
+        id: `custom-${targetKey.replace(/[^a-z0-9]+/g, '-')}-${nowMs}`,
+        appName: trimmed,
+        label: trimmed,
+        launchCount: 1,
+        lastUsedAt: nowMs,
+        builtIn: false,
+      };
+    return sortRemoteAppLaunchShortcutsByFrequency([...items, created]);
+  }
+}
 }
 
 export function upsertRemoteAppLaunchShortcut(
@@ -128,12 +130,13 @@ export function upsertRemoteAppLaunchShortcut(
   nowMs = Date.now(),
 ): RemoteAppLaunchShortcut[] {
 const appName = input.appName.trim();
-return (!appName) ? (() => { return [...items]; })() : (() => {
-const label = (input.label ?? '').trim() || appName;
-const shortcutKey = input.shortcutKey?.trim() || undefined;
-const targetKey = normalizeKey(appName);
-const index = items.findIndex((item) => normalizeKey(item.appName) === targetKey);
-return (index >= 0) ? (() => {
+if ((!appName)) return [...items];
+{
+  const label = (input.label ?? '').trim() || appName;
+  const shortcutKey = input.shortcutKey?.trim() || undefined;
+  const targetKey = normalizeKey(appName);
+  const index = items.findIndex((item) => normalizeKey(item.appName) === targetKey);
+    if ((index >= 0)) {
     const existing = items[index]!;
     const next = [...items];
     next[index] = {
@@ -143,19 +146,20 @@ return (index >= 0) ? (() => {
       ...(shortcutKey ? { shortcutKey } : { shortcutKey: undefined }),
     };
     return sortRemoteAppLaunchShortcutsByFrequency(next);
-  })() : (() => {
-const created: RemoteAppLaunchShortcut = {
-    id: `custom-${targetKey.replace(/[^a-z0-9]+/g, '-')}-${nowMs}`,
-    appName,
-    label,
-    ...(shortcutKey ? { shortcutKey } : {}),
-    launchCount: 1,
-    lastUsedAt: nowMs,
-    builtIn: false,
-  };
-return sortRemoteAppLaunchShortcutsByFrequency([...items, created]);
-})();
-})();
+  }
+  {
+    const created: RemoteAppLaunchShortcut = {
+        id: `custom-${targetKey.replace(/[^a-z0-9]+/g, '-')}-${nowMs}`,
+        appName,
+        label,
+        ...(shortcutKey ? { shortcutKey } : {}),
+        launchCount: 1,
+        lastUsedAt: nowMs,
+        builtIn: false,
+      };
+    return sortRemoteAppLaunchShortcutsByFrequency([...items, created]);
+  }
+}
 }
 
 export function removeRemoteAppLaunchShortcut(
@@ -169,30 +173,30 @@ export function removeRemoteAppLaunchShortcut(
 }
 
 export function normalizeRemoteAppLaunchShortcuts(raw: unknown): RemoteAppLaunchShortcut[] {
-return (!Array.isArray(raw)) ? (() => {
-    return createDefaultRemoteAppLaunchShortcuts();
-  })() : (() => {
-const valid = raw.filter((item): item is RemoteAppLaunchShortcut => {
-return (!item || typeof item !== 'object') ? (() => { return false; })() : (() => {
-const candidate = item as Partial<RemoteAppLaunchShortcut>;
-return (
-      typeof candidate.id === 'string'
-      && candidate.id.trim().length > 0
-      && typeof candidate.appName === 'string'
-      && candidate.appName.trim().length > 0
-      && typeof candidate.label === 'string'
-      && candidate.label.trim().length > 0
-      && typeof candidate.launchCount === 'number'
-      && Number.isFinite(candidate.launchCount)
-      && typeof candidate.lastUsedAt === 'number'
-      && Number.isFinite(candidate.lastUsedAt)
-    );
-})();
-});
-return valid.length > 0
-    ? sortRemoteAppLaunchShortcutsByFrequency(valid)
-    : createDefaultRemoteAppLaunchShortcuts();
-})();
+if ((!Array.isArray(raw))) return createDefaultRemoteAppLaunchShortcuts();
+{
+  const valid = raw.filter((item): item is RemoteAppLaunchShortcut => {
+    if ((!item || typeof item !== 'object')) return false;
+  {
+    const candidate = item as Partial<RemoteAppLaunchShortcut>;
+    return (
+          typeof candidate.id === 'string'
+          && candidate.id.trim().length > 0
+          && typeof candidate.appName === 'string'
+          && candidate.appName.trim().length > 0
+          && typeof candidate.label === 'string'
+          && candidate.label.trim().length > 0
+          && typeof candidate.launchCount === 'number'
+          && Number.isFinite(candidate.launchCount)
+          && typeof candidate.lastUsedAt === 'number'
+          && Number.isFinite(candidate.lastUsedAt)
+        );
+  }
+  });
+  return valid.length > 0
+      ? sortRemoteAppLaunchShortcutsByFrequency(valid)
+      : createDefaultRemoteAppLaunchShortcuts();
+}
 }
 
 

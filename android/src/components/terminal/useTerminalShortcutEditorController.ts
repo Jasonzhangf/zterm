@@ -49,7 +49,7 @@ export function useTerminalShortcutEditorController({
   const [draftShortcutTextInput, setDraftShortcutTextInput] = useState("");
 
   useEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) return;
 setDraftShortcutActions(sortShortcutActions(shortcutActions));
 setEditingShortcutId(null);
 setDraftShortcutLabel("");
@@ -59,7 +59,6 @@ setDraftShortcutTokens([]);
 setShortcutEditorTab("keyboard");
 setDraftShortcutTextInput("");
 setShortcutEditorMode("list");
-})();
 }, [open, shortcutActions]);
 
   useEffect(() => {
@@ -132,9 +131,7 @@ return () => {
   };
 
   const openShortcutForm = (row: ShortcutRow, action?: DraftShortcutAction) => {
-return (action && isBuiltInShortcutAction(action.id)) ? (() => {
-      return;
-    })() : (() => {
+if ((action && isBuiltInShortcutAction(action.id))) return;
 setDraftShortcutActions(sortShortcutActions(shortcutActions));
 setShortcutEditorTab("keyboard");
 setDraftShortcutTextInput("");
@@ -150,7 +147,6 @@ if ((action)) {
       syncDraftShortcutTokens([]);
     }
 setShortcutEditorMode("form");
-})();
 };
 
   const backToShortcutList = () => {
@@ -195,40 +191,38 @@ if ((editingShortcutId && isBuiltInShortcutAction(editingShortcutId))) {
       return;
     } else {
 const nextSequence = draftShortcutBuild.sequence;
-return (!nextSequence || draftShortcutEffectiveError) ? (() => {
-      return;
-    })() : (() => {
-const nextLabel = resolveShortcutComposerLabelFromSequence(
-      draftShortcutLabel.trim() || draftShortcutBuild.preview,
-    );
-const nextActions = editingShortcutId
-      ? draftShortcutActions.map((action) =>
-          action.id === editingShortcutId
-            ? { ...action, label: nextLabel, sequence: nextSequence, row: draftShortcutRow }
-            : action,
-        )
-      : [
-          ...draftShortcutActions,
-          {
-            id: createShortcutActionId(),
-            label: nextLabel,
-            sequence: nextSequence,
-            row: draftShortcutRow,
-            order: draftShortcutActions.filter((action) => action.row === draftShortcutRow).length,
-          },
-        ];
-persistShortcutActions(nextActions);
-backToShortcutList();
-})();
+if ((!nextSequence || draftShortcutEffectiveError)) return;
+{
+  const nextLabel = resolveShortcutComposerLabelFromSequence(
+        draftShortcutLabel.trim() || draftShortcutBuild.preview,
+      );
+  const nextActions = editingShortcutId
+        ? draftShortcutActions.map((action) =>
+            action.id === editingShortcutId
+              ? { ...action, label: nextLabel, sequence: nextSequence, row: draftShortcutRow }
+              : action,
+          )
+        : [
+            ...draftShortcutActions,
+            {
+              id: createShortcutActionId(),
+              label: nextLabel,
+              sequence: nextSequence,
+              row: draftShortcutRow,
+              order: draftShortcutActions.filter((action) => action.row === draftShortcutRow).length,
+            },
+          ];
+  persistShortcutActions(nextActions);
+  backToShortcutList();
+}
 }
 };
 
   const appendShortcutTextInput = () => {
 const value = draftShortcutTextInput.trim();
-return (!value) ? (() => { return; })() : (() => {
+if ((!value)) return;
 appendShortcutToken({ label: value, sequence: value, kind: "text" });
 setDraftShortcutTextInput("");
-})();
 };
 
   return {

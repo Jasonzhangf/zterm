@@ -101,36 +101,36 @@ const applyCommonPreset = (preset: RemoteWindowCommonPreset) => {
   };
 const appendTextInput = () => {
 const value = draftTextInput.trim();
-return (!value) ? (() => { return; })() : (() => {
+if ((!value)) return;
 appendToken({ label: value, kind: 'text', sequence: value });
 setDraftTextInput('');
-})();
 };
 const canSave = Boolean((built.keyInput || built.sequence) && !built.error);
 const handleSave = () => {
-return (!canSave) ? (() => { return; })() : (() => {
-const nextLabel = draftLabel.trim() || built.preview;
-const payload = built.keyInput
-      ? { keyInput: built.keyInput, sequence: undefined }
-      : { sequence: built.sequence, keyInput: undefined };
-const nextActions = editingId
-      ? actions.map((item) => (
-          item.id === editingId
-            ? { ...item, label: nextLabel, ...payload }
-            : item
-        ))
-      : [
-          ...actions,
-          {
-            id: createShortcutActionId(),
-            label: nextLabel,
-            ...payload,
-            order: actions.length,
-          },
-        ];
-onChange(nextActions);
-setMode('list');
-})();
+if ((!canSave)) return;
+{
+  const nextLabel = draftLabel.trim() || built.preview;
+  const payload = built.keyInput
+        ? { keyInput: built.keyInput, sequence: undefined }
+        : { sequence: built.sequence, keyInput: undefined };
+  const nextActions = editingId
+        ? actions.map((item) => (
+            item.id === editingId
+              ? { ...item, label: nextLabel, ...payload }
+              : item
+          ))
+        : [
+            ...actions,
+            {
+              id: createShortcutActionId(),
+              label: nextLabel,
+              ...payload,
+              order: actions.length,
+            },
+          ];
+  onChange(nextActions);
+  setMode('list');
+}
 };
 return createPortal(
     <div

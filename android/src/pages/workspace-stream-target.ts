@@ -108,9 +108,10 @@ export function resolveWorkspaceStreamTarget(
   if (streamTargetId.startsWith('app-window:0:' + VIRTUAL_DISPLAY_TARGET_PREFIX)) {
       const size = /^app-window:0:display:virtual:([1-9]\d{2,3})x([1-9]\d{2,3})$/.exec(streamTargetId);
       const templates = targets.filter(isWorkspaceVirtualDisplayTarget);
-      return !size || templates.length !== 1 ? null : (() => {
+            if (!size || templates.length !== 1) return null;
+      {
         const template = templates[0]!;
-        return saved?.adaptedAppRef ? (() => {
+                if (saved?.adaptedAppRef) {
           const adaptedApp = resolveWorkspaceStreamTarget(
             targets,
             saved!.adaptedAppRef!,
@@ -129,14 +130,16 @@ export function resolveWorkspaceStreamTarget(
               adaptedApp,
             )
             : null;
-        })() : kind === 'stream' ? (() => {
+        }
+        if (kind === 'stream') {
           const resized = resolveWorkspaceVirtualDisplaySize(
             template,
             { width: Number(size![1]), height: Number(size![2]) },
           );
           return resized && template.streamTargetId === streamTargetId ? template : resized;
-        })() : null;
-      })();
+        }
+        return null;
+      }
     } else {
       const eligible = targets.filter(target => kind !== 'host-browser' || isRemoteWindowBrowserTarget(target));
       const isDesktopRef = /^(?:app-window:0:display:|display:)/.test(streamTargetId);
@@ -190,37 +193,34 @@ export function validateWorkspaceVirtualDisplaySize(size: { width: number; heigh
 }
 
 export function measureStreamContainerViewport(el?: HTMLElement | null): { width: number; height: number } {
-  return el && el.clientWidth > 100 && el.clientHeight > 100
-    ? { width: el.clientWidth, height: el.clientHeight }
-    : (() => {
-      const measuredBest = typeof document === 'undefined' ? null : (() => {
-        const candidates = document.querySelectorAll<HTMLElement>(
-          '[data-testid="workspace-stream-pane"], [data-pane-active] .workspace-pane:not([data-preview]), .workspace-pane:not([data-preview]), [data-testid="remote-window-stage"]',
+    if (el && el.clientWidth > 100 && el.clientHeight > 100) return { width: el.clientWidth, height: el.clientHeight };
+  {
+    const measuredBest = typeof document === 'undefined' ? null : (() => {
+      const candidates = document.querySelectorAll<HTMLElement>(
+        '[data-testid="workspace-stream-pane"], [data-pane-active] .workspace-pane:not([data-preview]), .workspace-pane:not([data-preview]), [data-testid="remote-window-stage"]',
+      );
+      return Array.from(candidates)
+        .map((candidate) => {
+          const width = candidate.clientWidth;
+          const height = candidate.clientHeight;
+          return { width, height, area: width * height };
+        })
+        .filter((candidate) => candidate.width > 100 && candidate.height > 100)
+        .reduce<{ width: number; height: number; area: number } | null>(
+          (best, candidate) => (!best || candidate.area > best.area ? candidate : best),
+          null,
         );
-        return Array.from(candidates)
-          .map((candidate) => {
-            const width = candidate.clientWidth;
-            const height = candidate.clientHeight;
-            return { width, height, area: width * height };
-          })
-          .filter((candidate) => candidate.width > 100 && candidate.height > 100)
-          .reduce<{ width: number; height: number; area: number } | null>(
-            (best, candidate) => (!best || candidate.area > best.area ? candidate : best),
-            null,
-          );
-      })();
-      return measuredBest
-        ? { width: measuredBest.width, height: measuredBest.height }
-        : typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0
-          ? (() => {
-            const isPortraitPhone = window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
-            return {
-              width: window.innerWidth,
-              height: isPortraitPhone ? Math.max(320, Math.round(window.innerHeight * 0.67)) : window.innerHeight,
-            };
-          })()
-          : { width: 412, height: 614 };
     })();
+        if (measuredBest) return { width: measuredBest.width, height: measuredBest.height };
+    if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) {
+      const isPortraitPhone = window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
+      return {
+        width: window.innerWidth,
+        height: isPortraitPhone ? Math.max(320, Math.round(window.innerHeight * 0.67)) : window.innerHeight,
+      };
+    }
+    return { width: 412, height: 614 };
+  }
 }
 
 export function computePhoneVirtualDisplaySize(
@@ -248,7 +248,8 @@ export function resolveWorkspaceVirtualDisplaySize(
   size: { width: number; height: number },
   adaptedAppTarget?: RemoteWindowStreamTargetManifest | null,
 ): RemoteWindowStreamTargetManifest | null {
-  return !isWorkspaceVirtualDisplayTarget(target) || validateWorkspaceVirtualDisplaySize(size) ? null : (() => {
+    if (!isWorkspaceVirtualDisplayTarget(target) || validateWorkspaceVirtualDisplaySize(size)) return null;
+  {
     const { width, height } = size;
     const windowId = `${VIRTUAL_DISPLAY_TARGET_PREFIX}${width}x${height}`;
     const bounds = { ...target.videoTarget.windowBoundsTopLeftPx, width, height };
@@ -272,5 +273,5 @@ export function resolveWorkspaceVirtualDisplaySize(
       },
       ...(resolvedApp ? { adaptedAppTarget: resolvedApp } : { adaptedAppTarget: undefined }),
     };
-  })();
+  }
 }

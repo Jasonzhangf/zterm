@@ -213,62 +213,59 @@ function PaneDivider<TTabId extends string>({
       data-divider-source={sourceSlot.id}
       data-divider-target={targetSlot.id}
       onPointerDown={(event) => {
-return (!visible || !onPaneRatioChange) ? (() => {
-          onActivatePane?.(sourceSlot.id);
-          return;
-        })() : (() => {
-event.preventDefault();
-const startX = event.clientX;
-const startRatio = sourceSlot.size;
-const targetRatio = targetSlot.size;
-const pairRatio = startRatio + targetRatio;
-const minPaneRatio = Math.min(0.1, pairRatio / 2);
-const stage = event.currentTarget.closest('[data-testid="pane-stage-split"]') as HTMLElement | null;
-const stageWidth = stage?.getBoundingClientRect().width ?? 0;
-const frames = stage
-          ? Array.from(stage.querySelectorAll<HTMLElement>('[data-testid="pane-stage-frame"]'))
-          : [];
-const sourceFrame = frames.find((frame) => frame.dataset.paneId === sourceSlot.id);
-const targetFrame = frames.find((frame) => frame.dataset.paneId === targetSlot.id);
-const applyLiveFlex = (nextSource: number, nextTarget: number) => {
-return (!sourceFrame || !targetFrame) ? (() => {
-            return;
-          })() : (() => {
-sourceFrame.style.flex = `${Math.max(0.01, nextSource)} 1 0%`;
-targetFrame.style.flex = `${Math.max(0.01, nextTarget)} 1 0%`;
-})();
-};
-const previousUserSelect = document.body.style.userSelect;
-const previousCursor = document.body.style.cursor;
-document.body.style.userSelect = 'none';
-document.body.style.cursor = 'col-resize';
-if ((typeof event.currentTarget.setPointerCapture === 'function')) {
-          event.currentTarget.setPointerCapture(event.pointerId);
-        }
-const move = (e: PointerEvent) => {
-return (!stageWidth) ? (() => {
-            return;
-          })() : (() => {
-const delta = (e.clientX - startX) / stageWidth;
-const nextSource = Math.max(minPaneRatio, Math.min(pairRatio - minPaneRatio, startRatio + delta));
-const nextTarget = pairRatio - nextSource;
-applyLiveFlex(nextSource, nextTarget);
-onPaneRatioChange({
-            sourcePaneId: sourceSlot.id,
-            targetPaneId: targetSlot.id,
-            ratio: nextSource / (nextSource + nextTarget),
-          });
-})();
-};
-const up = () => {
-          document.body.style.userSelect = previousUserSelect;
-          document.body.style.cursor = previousCursor;
-          window.removeEventListener('pointermove', move);
-          window.removeEventListener('pointerup', up);
-        };
-window.addEventListener('pointermove', move);
-window.addEventListener('pointerup', up);
-})();
+if ((!visible || !onPaneRatioChange)) {
+  onActivatePane?.(sourceSlot.id);
+  return;
+}
+{
+  event.preventDefault();
+  const startX = event.clientX;
+  const startRatio = sourceSlot.size;
+  const targetRatio = targetSlot.size;
+  const pairRatio = startRatio + targetRatio;
+  const minPaneRatio = Math.min(0.1, pairRatio / 2);
+  const stage = event.currentTarget.closest('[data-testid="pane-stage-split"]') as HTMLElement | null;
+  const stageWidth = stage?.getBoundingClientRect().width ?? 0;
+  const frames = stage
+            ? Array.from(stage.querySelectorAll<HTMLElement>('[data-testid="pane-stage-frame"]'))
+            : [];
+  const sourceFrame = frames.find((frame) => frame.dataset.paneId === sourceSlot.id);
+  const targetFrame = frames.find((frame) => frame.dataset.paneId === targetSlot.id);
+  const applyLiveFlex = (nextSource: number, nextTarget: number) => {
+    if ((!sourceFrame || !targetFrame)) return;
+  sourceFrame.style.flex = `${Math.max(0.01, nextSource)} 1 0%`;
+  targetFrame.style.flex = `${Math.max(0.01, nextTarget)} 1 0%`;
+  };
+  const previousUserSelect = document.body.style.userSelect;
+  const previousCursor = document.body.style.cursor;
+  document.body.style.userSelect = 'none';
+  document.body.style.cursor = 'col-resize';
+  if ((typeof event.currentTarget.setPointerCapture === 'function')) {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }
+  const move = (e: PointerEvent) => {
+    if ((!stageWidth)) return;
+  {
+    const delta = (e.clientX - startX) / stageWidth;
+    const nextSource = Math.max(minPaneRatio, Math.min(pairRatio - minPaneRatio, startRatio + delta));
+    const nextTarget = pairRatio - nextSource;
+    applyLiveFlex(nextSource, nextTarget);
+    onPaneRatioChange({
+                sourcePaneId: sourceSlot.id,
+                targetPaneId: targetSlot.id,
+                ratio: nextSource / (nextSource + nextTarget),
+              });
+  }
+  };
+  const up = () => {
+            document.body.style.userSelect = previousUserSelect;
+            document.body.style.cursor = previousCursor;
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', up);
+          };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+}
 }}
       style={containerStyle}
     >
@@ -295,46 +292,111 @@ export function PaneStage<TTabId extends string = string>({
   onVisiblePreviewPanesChange,
 }: PaneStageProps<TTabId>) {
 const profile = resolvePaneProfile({ platform, splitVisible, topInsetPx, landscape });
-return (splitTree || quadLayout) ? (() => {
-    return (
-      <PaneTreeStage
-        tree={splitTree}
-        quadLayout={quadLayout}
-        profile={profile}
-        slots={slots}
-        onSplitResize={onSplitResize}
-        zoomedPaneId={zoomedPaneId}
-        onPreviewRailAdd={onPreviewRailAdd}
-        onPreviewRailReorder={onPreviewRailReorder}
-        onVisiblePreviewPanesChange={onVisiblePreviewPanesChange}
-        renderFrame={(slot, style, hidden) => (
-          <PaneFrame slot={slot} profile={profile} style={style} hidden={hidden} onActivate={quadLayout && !slot.isActive ? undefined : onActivatePane} />
-        )}
-      />
-    );
-  })() : (!splitVisible) ? (() => {
-const first = slots[0];
-if ((!first)) {
-      return null;
-    } else {
-return (
+if ((splitTree || quadLayout)) {
+  return (
+    <PaneTreeStage
+      tree={splitTree}
+      quadLayout={quadLayout}
+      profile={profile}
+      slots={slots}
+      onSplitResize={onSplitResize}
+      zoomedPaneId={zoomedPaneId}
+      onPreviewRailAdd={onPreviewRailAdd}
+      onPreviewRailReorder={onPreviewRailReorder}
+      onVisiblePreviewPanesChange={onVisiblePreviewPanesChange}
+      renderFrame={(slot, style, hidden) => (
+        <PaneFrame slot={slot} profile={profile} style={style} hidden={hidden} onActivate={quadLayout && !slot.isActive ? undefined : onActivatePane} />
+      )}
+    />
+  );
+}
+if ((!splitVisible)) {
+  const first = slots[0];
+  if ((!first)) {
+        return null;
+      } else {
+  return (
+        <main
+          data-testid="pane-stage-single"
+          data-stage-mode={profile.mode}
+          style={{
+            ...STAGE_BASE_STYLE,
+            flexDirection: 'column',
+            margin: profile.stage.outerMargin,
+            borderRadius: profile.stage.containerRadius,
+          }}
+        >
+          <PaneFrame
+            slot={first}
+            profile={profile}
+            style={first.detachedToFloating ? DETACHED_OFFSCREEN_FRAME_STYLE : undefined}
+            onActivate={first.detachedToFloating ? undefined : onActivatePane}
+          />
+          {first.detachedToFloating ? (
+            <div
+              data-testid="pane-stage-all-detached-placeholder"
+              style={{
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--zterm-stage-muted, #94a3b8)',
+                fontSize: 13,
+                fontWeight: 600,
+                textAlign: 'center',
+                padding: 16,
+              }}
+            >
+              当前窗口已独立为浮窗 / 悬浮球
+            </div>
+          ) : null}
+        </main>
+      );
+  }
+}
+{
+  const visibleSplitIds = new Set(slots.filter((slot) => !slot.detachedToFloating).map((slot) => slot.id));
+  return (
       <main
-        data-testid="pane-stage-single"
+        data-testid="pane-stage-split"
         data-stage-mode={profile.mode}
         style={{
           ...STAGE_BASE_STYLE,
-          flexDirection: 'column',
+          gap: profile.platform === 'desktop' ? '0px' : profile.stage.paneGap,
           margin: profile.stage.outerMargin,
-          borderRadius: profile.stage.containerRadius,
+          padding: profile.stage.rowBottomPadding,
+          ...(profile.platform === 'desktop'
+            ? { boxSizing: 'border-box' as const, border: '1px solid var(--zterm-divider, rgba(148, 163, 184, 0.34))' }
+            : {}),
         }}
       >
-        <PaneFrame
-          slot={first}
-          profile={profile}
-          style={first.detachedToFloating ? DETACHED_OFFSCREEN_FRAME_STYLE : undefined}
-          onActivate={first.detachedToFloating ? undefined : onActivatePane}
-        />
-        {first.detachedToFloating ? (
+        {slots.map((slot, index) => {
+          const nextVisible = slots.slice(index + 1).find((candidate) => visibleSplitIds.has(candidate.id));
+          const isDetached = Boolean(slot.detachedToFloating);
+          return (
+            <div
+              key={slot.mountKey ?? slot.id}
+              style={{ display: 'contents' }}
+            >
+              <PaneFrame
+                slot={slot}
+                profile={profile}
+                style={isDetached ? DETACHED_OFFSCREEN_FRAME_STYLE : undefined}
+                onActivate={isDetached ? undefined : onActivatePane}
+              />
+              {!isDetached && nextVisible ? (
+                <PaneDivider
+                  sourceSlot={slot}
+                  targetSlot={nextVisible}
+                  profile={profile}
+                  onPaneRatioChange={onPaneRatioChange}
+                  onActivatePane={onActivatePane}
+                />
+              ) : null}
+            </div>
+          );
+        })}
+        {visibleSplitIds.size === 0 && slots.length > 0 ? (
           <div
             data-testid="pane-stage-all-detached-placeholder"
             style={{
@@ -355,67 +417,4 @@ return (
       </main>
     );
 }
-})() : (() => {
-const visibleSplitIds = new Set(slots.filter((slot) => !slot.detachedToFloating).map((slot) => slot.id));
-return (
-    <main
-      data-testid="pane-stage-split"
-      data-stage-mode={profile.mode}
-      style={{
-        ...STAGE_BASE_STYLE,
-        gap: profile.platform === 'desktop' ? '0px' : profile.stage.paneGap,
-        margin: profile.stage.outerMargin,
-        padding: profile.stage.rowBottomPadding,
-        ...(profile.platform === 'desktop'
-          ? { boxSizing: 'border-box' as const, border: '1px solid var(--zterm-divider, rgba(148, 163, 184, 0.34))' }
-          : {}),
-      }}
-    >
-      {slots.map((slot, index) => {
-        const nextVisible = slots.slice(index + 1).find((candidate) => visibleSplitIds.has(candidate.id));
-        const isDetached = Boolean(slot.detachedToFloating);
-        return (
-          <div
-            key={slot.mountKey ?? slot.id}
-            style={{ display: 'contents' }}
-          >
-            <PaneFrame
-              slot={slot}
-              profile={profile}
-              style={isDetached ? DETACHED_OFFSCREEN_FRAME_STYLE : undefined}
-              onActivate={isDetached ? undefined : onActivatePane}
-            />
-            {!isDetached && nextVisible ? (
-              <PaneDivider
-                sourceSlot={slot}
-                targetSlot={nextVisible}
-                profile={profile}
-                onPaneRatioChange={onPaneRatioChange}
-                onActivatePane={onActivatePane}
-              />
-            ) : null}
-          </div>
-        );
-      })}
-      {visibleSplitIds.size === 0 && slots.length > 0 ? (
-        <div
-          data-testid="pane-stage-all-detached-placeholder"
-          style={{
-            flex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'var(--zterm-stage-muted, #94a3b8)',
-            fontSize: 13,
-            fontWeight: 600,
-            textAlign: 'center',
-            padding: 16,
-          }}
-        >
-          当前窗口已独立为浮窗 / 悬浮球
-        </div>
-      ) : null}
-    </main>
-  );
-})();
 }

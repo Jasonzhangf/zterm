@@ -56,69 +56,64 @@ if ((state.phase === 'targetLocked' && state.streamStatus === 'starting'
 const streamRequestEpoch = streamRequestEpochRef.current;
 const catalogTargets = 'targets' in state ? state.targets : [];
 const targetSessionId = activeSessionId?.trim() || '';
-return (!streamEnabled || !targetSessionId) ? (() => {
-      onAdmittedRef.current(selectedTarget, catalogTargets, streamRequestEpoch + 1);
-      return;
-    })() : (() => {
+if ((!streamEnabled || !targetSessionId)) {
+  onAdmittedRef.current(selectedTarget, catalogTargets, streamRequestEpoch + 1);
+  return;
+}
 void requestFreshTargets(targetSessionId).then((payload) => {
 if ((selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch)) {
         return;
       } else {
 const freshTarget = resolveLaunchTarget(selectedTarget, payload.targets);
-return (freshTarget) ? (() => {
-        if ((intent === 'direct-launch')) { onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1, intent); } else { onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1); }
-        return;
-      })() : (() => {
-const appIdentity = [
-        selectedTarget.videoTarget.appBundleId?.trim(),
-        selectedTarget.videoTarget.pid ? `pid ${selectedTarget.videoTarget.pid}` : null,
-      ].filter(Boolean).join(', ');
-const mismatchMsg = `远程窗口已变化，刷新后未找到唯一匹配窗口${appIdentity ? `（${appIdentity}）` : ''}，请重新选择`;
-setState((current) => {
-return (current.phase === 'pickerOpen') ? (() => {
-          return {
-            ...current,
-            targets: payload.targets,
-            errors: payload.errors ?? [],
-            errorMessage: mismatchMsg,
-          };
-        })() : (current.phase === 'targetLocked') ? (() => {
-          return {
-            ...current,
-            targets: payload.targets,
-            errors: payload.errors ?? [],
-            streamErrorMessage: mismatchMsg,
-          };
-        })() : (() => {
-return current;
-})();
-});
-})();
+if ((freshTarget)) {
+  if ((intent === 'direct-launch')) { onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1, intent); } else { onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1); }
+  return;
+}
+{
+  const appIdentity = [
+          selectedTarget.videoTarget.appBundleId?.trim(),
+          selectedTarget.videoTarget.pid ? `pid ${selectedTarget.videoTarget.pid}` : null,
+        ].filter(Boolean).join(', ');
+  const mismatchMsg = `远程窗口已变化，刷新后未找到唯一匹配窗口${appIdentity ? `（${appIdentity}）` : ''}，请重新选择`;
+  setState((current) => {
+    if ((current.phase === 'pickerOpen')) {
+    return {
+      ...current,
+      targets: payload.targets,
+      errors: payload.errors ?? [],
+      errorMessage: mismatchMsg,
+    };
+  }
+  if ((current.phase === 'targetLocked')) {
+    return {
+      ...current,
+      targets: payload.targets,
+      errors: payload.errors ?? [],
+      streamErrorMessage: mismatchMsg,
+    };
+  }
+  return current;
+  });
+}
 }
 }).catch((error: unknown) => {
-return (selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch) ? (() => {
-        return;
-      })() : (() => {
-const errMsg = `远程窗口刷新失败：${error instanceof Error ? error.message : String(error)}`;
-setState((current) => {
-return (current.phase === 'pickerOpen') ? (() => {
-          return { ...current, errorMessage: errMsg };
-        })() : (current.phase === 'targetLocked') ? (() => {
-          return { ...current, streamErrorMessage: errMsg };
-        })() : (() => {
-return current;
-})();
+if ((selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch)) return;
+{
+  const errMsg = `远程窗口刷新失败：${error instanceof Error ? error.message : String(error)}`;
+  setState((current) => {
+    if ((current.phase === 'pickerOpen')) return { ...current, errorMessage: errMsg };
+  if ((current.phase === 'targetLocked')) return { ...current, streamErrorMessage: errMsg };
+  return current;
+  });
+}
 });
-})();
-});
-})();
 }, [activeSessionId, onAdmitted, requestFreshTargets, resolveLaunchTarget, setState, state, streamEnabled, streamRequestEpochRef]);
 
   const lastDirectLaunch = useRef<{ sessionId: string; nonce: number } | null>(null);
   useEffect(() => {
 if ((!pendingStreamLaunchIntent || pendingStreamLaunchIntent.sessionId !== activeSessionId)) { return; } else {
 const { sessionId, nonce, target } = pendingStreamLaunchIntent;
-return (lastDirectLaunch.current?.sessionId === sessionId && lastDirectLaunch.current.nonce === nonce) ? (() => { return; })() : (() => {
+if ((lastDirectLaunch.current?.sessionId === sessionId && lastDirectLaunch.current.nonce === nonce)) return;
 lastDirectLaunch.current = { sessionId, nonce };
 setState(current => {
 if ((current.phase !== 'closed')) { return current; } else {
@@ -128,7 +123,6 @@ return applyRemoteWindowTargetCatalog(picker.state, picker.requestEpoch, { reque
 });
 handleSelectTarget(target, 'direct-launch');
 onStreamLaunchIntentConsumed?.(nonce);
-})();
 }
 }, [activeSessionId, handleSelectTarget, onStreamLaunchIntentConsumed, pendingStreamLaunchIntent, setState]);
   const lastPlayback = useRef<{ session: string; stream: string; target: string } | null>(null);
@@ -136,11 +130,10 @@ onStreamLaunchIntentConsumed?.(nonce);
 if ((!activeSessionId || !onStreamPlaying || state.phase !== 'targetLocked'
       || state.streamStatus !== 'streaming' || !state.streamId || state.streamHandoff)) { return; } else {
 const last = lastPlayback.current;
-return (last?.session === activeSessionId && last.stream === state.streamId
-      && last.target === state.target.streamTargetId) ? (() => { return; })() : (() => {
+if ((last?.session === activeSessionId && last.stream === state.streamId
+      && last.target === state.target.streamTargetId)) return;
 lastPlayback.current = { session: activeSessionId, stream: state.streamId, target: state.target.streamTargetId };
 onStreamPlaying(activeSessionId, state.target);
-})();
 }
 }, [activeSessionId, onStreamPlaying, state]);
   return handleSelectTarget;

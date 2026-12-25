@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { RelayEndpointCandidate } from './relay-directory';
 import type { TerminalBackendKind } from './protocol';
 import type { HostStreamControlDescriptor } from '../remote-window/host-stream-control';
@@ -56,13 +56,9 @@ export function supportsRemoteWindowHost(
 ): boolean {
 const platform = (host.hostPlatform || '').trim().toLowerCase();
 const appVersion = (host.hostAppVersion || '').trim().toLowerCase();
-return (appVersion.startsWith('lite-') || host.tags?.includes('lite')) ? (() => {
-    return false;
-  })() : (platform.includes('openwrt')) ? (() => {
-    return false;
-  })() : (() => {
+if ((appVersion.startsWith('lite-') || host.tags?.includes('lite'))) return false;
+if ((platform.includes('openwrt'))) return false;
 return true;
-})();
 }
 
 export type EditableHost = Omit<Host, 'id' | 'createdAt'>;

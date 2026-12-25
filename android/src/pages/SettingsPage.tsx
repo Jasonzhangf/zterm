@@ -245,67 +245,71 @@ function SettingsNumberInput({ field, ctx }: {
 function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: SettingsFormCtx, muted: string) {
 const heading = 'fieldHeading' in field && field.fieldHeading
     ? <div style={{ marginTop: '12px', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.fieldHeading}</div> : null;
-return (field.kind === 'select') ? (() => {
-    return (
-      <div key={field.id} style={field.getDefaultValue ? { marginTop: '12px' } : undefined}>
-        {heading}
-        <AmbientSelect aria-label={field.ariaLabel} data-testid={field.testId}
-          {...(field.getValue ? { value: field.getValue(ctx) } : { defaultValue: field.getDefaultValue?.(ctx) })}
-          onChange={(e) => field.onChange(e.currentTarget.value, ctx)}>
-          {field.options.map((o) => <option key={o.id} value={o.id} style={{ background: '#182230', color: '#f3f6fb' }}>{o.label}</option>)}
-        </AmbientSelect>
-      </div>
-    );
-  })() : (field.kind === 'skin-cards') ? (() => {
-    const cur = field.getValue(ctx);
-    return (
-      <div key={field.id} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(8rem, 100%), 1fr))', gap: '8px' }}>
-        {field.options.map((o) => (
-          <AmbientButton key={o.id} variant="settings-skin-option" selected={cur === o.id} aria-pressed={cur === o.id} onClick={() => field.onChange(o.id, ctx)}>
-            <div style={{ fontSize: '15px', fontWeight: 850 }}>{o.label}</div>
-            <div style={{ marginTop: '5px', fontSize: '11px', lineHeight: 1.35, color: muted }}>{o.description}</div>
-          </AmbientButton>
-        ))}
-      </div>
-    );
-  })() : (field.kind === 'segment') ? (() => {
-    const cur = field.getValue(ctx);
-    return (
-      <div key={field.id} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-        {field.options.map((o) => (
-          <AmbientButton
-            key={o.id}
-            variant="settings-segment"
-            selected={cur === o.id}
-            aria-pressed={cur === o.id}
-            title={o.description}
-            onClick={() => field.onChange(o.id, ctx)}
-            style={{ flex: '1 1 max-content', minHeight: '44px', padding: '6px 10px', maxWidth: '100%' }}
-          >
-            {o.label}
-          </AmbientButton>
-        ))}
-      </div>
-    );
-  })() : (field.kind === 'number') ? (() => {
-    return (
-      <div key={field.id}>
-        <label htmlFor={field.inputId} style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.label}</label>
-        <SettingsNumberInput field={field} ctx={ctx} />
-      </div>
-    );
-  })() : (() => {
-const checked = field.getChecked(ctx);
-return (
-    <div key={field.id}>
+if ((field.kind === 'select')) {
+  return (
+    <div key={field.id} style={field.getDefaultValue ? { marginTop: '12px' } : undefined}>
       {heading}
-      <AmbientButton variant="settings-toggle" selected={checked} onClick={() => field.onToggle(!checked, ctx)}>
-        {field.showToggleGlyph ? <ToggleGlyph checked={checked} /> : null}
-        {field.formatLabel(checked, ctx)}
-      </AmbientButton>
+      <AmbientSelect aria-label={field.ariaLabel} data-testid={field.testId}
+        {...(field.getValue ? { value: field.getValue(ctx) } : { defaultValue: field.getDefaultValue?.(ctx) })}
+        onChange={(e) => field.onChange(e.currentTarget.value, ctx)}>
+        {field.options.map((o) => <option key={o.id} value={o.id} style={{ background: '#182230', color: '#f3f6fb' }}>{o.label}</option>)}
+      </AmbientSelect>
     </div>
   );
-})();
+}
+if ((field.kind === 'skin-cards')) {
+  const cur = field.getValue(ctx);
+  return (
+    <div key={field.id} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(8rem, 100%), 1fr))', gap: '8px' }}>
+      {field.options.map((o) => (
+        <AmbientButton key={o.id} variant="settings-skin-option" selected={cur === o.id} aria-pressed={cur === o.id} onClick={() => field.onChange(o.id, ctx)}>
+          <div style={{ fontSize: '15px', fontWeight: 850 }}>{o.label}</div>
+          <div style={{ marginTop: '5px', fontSize: '11px', lineHeight: 1.35, color: muted }}>{o.description}</div>
+        </AmbientButton>
+      ))}
+    </div>
+  );
+}
+if ((field.kind === 'segment')) {
+  const cur = field.getValue(ctx);
+  return (
+    <div key={field.id} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+      {field.options.map((o) => (
+        <AmbientButton
+          key={o.id}
+          variant="settings-segment"
+          selected={cur === o.id}
+          aria-pressed={cur === o.id}
+          title={o.description}
+          onClick={() => field.onChange(o.id, ctx)}
+          style={{ flex: '1 1 max-content', minHeight: '44px', padding: '6px 10px', maxWidth: '100%' }}
+        >
+          {o.label}
+        </AmbientButton>
+      ))}
+    </div>
+  );
+}
+if ((field.kind === 'number')) {
+  return (
+    <div key={field.id}>
+      <label htmlFor={field.inputId} style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.label}</label>
+      <SettingsNumberInput field={field} ctx={ctx} />
+    </div>
+  );
+}
+{
+  const checked = field.getChecked(ctx);
+  return (
+      <div key={field.id}>
+        {heading}
+        <AmbientButton variant="settings-toggle" selected={checked} onClick={() => field.onToggle(!checked, ctx)}>
+          {field.showToggleGlyph ? <ToggleGlyph checked={checked} /> : null}
+          {field.formatLabel(checked, ctx)}
+        </AmbientButton>
+      </div>
+    );
+}
 }
 
 function DeclarativeFormSections({ activeCategory, groupCategory, ctx, muted }: {
@@ -438,10 +442,9 @@ if ((!host)) { return; } else {
 const url = /^https?:\/\//i.test(host)
         ? host.replace(/\/+$/, '')
         : `http://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${rawPort || 3333}`;
-return (seen.has(url)) ? (() => { return; })() : (() => {
+if ((seen.has(url))) return;
 seen.add(url);
 candidates.push({ id, label, url });
-})();
 }
 };
     if ((diagTargetOverride?.host)) {
@@ -459,7 +462,8 @@ candidates.push({ id, label, url });
   }, [diagTargetOverride, draft]);
 
   const handleRunFourLayerDiagnostics = useCallback(async () => {
-return (diagRunning) ? (() => { return; })() : (async () => {
+if ((diagRunning)) return;
+return (async () => {
 setDiagRunning(true);
 setDiagUploadResult(null);
 try {
@@ -501,7 +505,8 @@ try {
   }, [handleRunFourLayerDiagnostics]);
 
   const handleUploadFourLayerDiagnostics = useCallback(async () => {
-return (!diagReport || diagUploading) ? (() => { return; })() : (async () => {
+if ((!diagReport || diagUploading)) return;
+return (async () => {
 setDiagUploading(true);
 try {
       const daemonCandidates = resolveDaemonCandidates();
@@ -577,18 +582,17 @@ return () => {
 const reconcilePlan = decideSettingsLivePreviewReconcile({
       hasLivePreviewPatch: livePreviewPatchRef.current !== null,
     });
-return (reconcilePlan.action === 'patch-appearance-fields-only') ? (() => {
-      livePreviewPatchRef.current = null;
-      setDraft((current) => ({
-        ...current,
-        terminalThemeId: settings.terminalThemeId,
-        terminalShellSkin: settings.terminalShellSkin,
-        raisedControls: settings.raisedControls,
-      }));
-      return;
-    })() : (() => {
+if ((reconcilePlan.action === 'patch-appearance-fields-only')) {
+  livePreviewPatchRef.current = null;
+  setDraft((current) => ({
+    ...current,
+    terminalThemeId: settings.terminalThemeId,
+    terminalShellSkin: settings.terminalShellSkin,
+    raisedControls: settings.raisedControls,
+  }));
+  return;
+}
 setDraft({ ...settings, servers: sortBridgeServers(settings.servers) });
-})();
 }, [settings]);
 
   const handleRelaySettingsChange = useCallback((nextRelay: BridgeSettings['traversalRelay']) => {

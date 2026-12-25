@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type {
   RemoteWindowStreamRect,
   RemoteWindowStreamTargetManifest,
@@ -212,29 +212,28 @@ export function applyVideoReceiverPlayoutBuffer(
 const delaySec = gameMode
     ? resolveGameModePolicy(true, pathKind).playoutDelaySec
     : evalPlayoutDelay(pathKind, preset);
-return (!receiver || typeof receiver !== 'object') ? (() => {
-    return delaySec;
-  })() : (() => {
-const rtpReceiver = receiver as {
-    playoutDelayHint?: number | null;
-    jitterBufferTarget?: number | null;
-  };
-try {
-    (('playoutDelayHint' in rtpReceiver) ? (() => {
+if ((!receiver || typeof receiver !== 'object')) return delaySec;
+{
+  const rtpReceiver = receiver as {
+      playoutDelayHint?: number | null;
+      jitterBufferTarget?: number | null;
+    };
+  try {
+            if (('playoutDelayHint' in rtpReceiver)) {
       rtpReceiver.playoutDelayHint = delaySec;
-    })() : undefined);
-  } catch {
-    // ignore unsupported WebRTC implementation
-  }
-try {
-    (('jitterBufferTarget' in rtpReceiver) ? (() => {
+      }
+    } catch {
+      // ignore unsupported WebRTC implementation
+    }
+  try {
+            if (('jitterBufferTarget' in rtpReceiver)) {
       rtpReceiver.jitterBufferTarget = Math.round(delaySec * 1000);
-    })() : undefined);
-  } catch {
-    // ignore unsupported WebRTC implementation
-  }
-return delaySec;
-})();
+      }
+    } catch {
+      // ignore unsupported WebRTC implementation
+    }
+  return delaySec;
+}
 }
 
 export function isDesktopDisplayTargetId(value: string | null | undefined): boolean {
@@ -248,14 +247,11 @@ return id.startsWith('display:')
 export function isDesktopDisplayTarget(
   target: RemoteWindowStreamTargetManifest | null | undefined,
 ): boolean {
-return (!target) ? (() => {
-    return false;
-  })() : (() => {
+if ((!target)) return false;
 return evalNetworkWasm<{ target: RemoteWindowStreamTargetManifest; groupByPid: boolean }, { isDesktop: boolean }>(
     'window_semantics_target',
     { target, groupByPid: false },
   ).isDesktop;
-})();
 }
 
 export function remoteWindowTargetArea(target: RemoteWindowStreamTargetManifest): number {
@@ -645,25 +641,19 @@ export function resolveRemoteWindowVideoProfile(
 }
 
 export function formatRemoteWindowAppName(target: RemoteWindowStreamTargetManifest): string {
-return isDesktopDisplayTarget(target) ? (() => {
-    return '全屏桌面';
-  })() : (() => {
-const owner = target.videoTarget.ownerName?.trim();
-return (owner) ? (() => {
-    return owner;
-  })() : (() => {
-const bundleId = target.videoTarget.appBundleId?.trim();
-return (bundleId) ? (() => {
-const parts = bundleId.split('.').filter(Boolean);
-const tail = parts[parts.length - 1];
-return (tail) ? (() => {
-      return tail.charAt(0).toUpperCase() + tail.slice(1);
-    })() : (() => {
-return bundleId;
-})();
-})() : (() => {
-return target.videoTarget.title?.trim() || target.streamTargetId;
-})();
-})();
-})();
+if (isDesktopDisplayTarget(target)) return '全屏桌面';
+{
+  const owner = target.videoTarget.ownerName?.trim();
+    if ((owner)) return owner;
+  {
+    const bundleId = target.videoTarget.appBundleId?.trim();
+        if ((bundleId)) {
+      const parts = bundleId.split('.').filter(Boolean);
+      const tail = parts[parts.length - 1];
+            if ((tail)) return tail.charAt(0).toUpperCase() + tail.slice(1);
+      return bundleId;
+    }
+    return target.videoTarget.title?.trim() || target.streamTargetId;
+  }
+}
 }

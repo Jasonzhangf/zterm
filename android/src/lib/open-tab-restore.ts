@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { BridgeSettings } from './bridge-settings';
 import { normalizeOpenTabIntentState } from './open-tab-intent';
 import { resolveRelayDaemonCanonicalHostId } from './relay-account-directory';
@@ -77,29 +77,23 @@ const matches = sessions.filter((session) => (
     && (normalizeTerminalBackend(target.terminalBackend) !== 'rex'
       || (target.expectedSessionIdentity?.trim() && session.expectedSessionIdentity === target.expectedSessionIdentity))
   ));
-return (matches.length === 0) ? (() => {
-    return null;
-  })() : (() => {
-__policyT1: for (const prioritySessionId of prioritySessionIds) {
+if ((matches.length === 0)) return null;
+flowLabel1: for (const prioritySessionId of prioritySessionIds) {
     const normalizedPrioritySessionId = prioritySessionId?.trim();
-    for (let __policyOnce1 = (!normalizedPrioritySessionId) ? 1 : 0; __policyOnce1-- > 0;) {
-      continue __policyT1;
+        if ((!normalizedPrioritySessionId)) {
+      continue flowLabel1;
     }
     const matched = matches.find((session) => session.id === normalizedPrioritySessionId);
-    for (let __policyOnce2 = (matched) ? 1 : 0; __policyOnce2-- > 0;) {
+        if ((matched)) {
       return matched;
     }
   }
 return [...matches].sort((left, right) => {
 const stateScore = (session: ManagedRemoteSessionTarget) => (session.state === 'connected' ? 2 : session.state === 'connecting' ? 1 : 0);
 const scoreDelta = stateScore(right) - stateScore(left);
-return (scoreDelta !== 0) ? (() => {
-      return scoreDelta;
-    })() : (() => {
+if ((scoreDelta !== 0)) return scoreDelta;
 return (right.createdAt || 0) - (left.createdAt || 0);
-})();
 })[0] || null;
-})();
 }
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
@@ -112,22 +106,20 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: str
       }),
     ]);
   } finally {
-    ((timer) ? (() => {
-      clearTimeout(timer);
-    })() : undefined);
+        if ((timer)) {
+    clearTimeout(timer);
+    }
   }
 }
 
 function pickPreferredOwnerHost(current: Host | null, candidate: Host) {
-return (!current) ? (() => {
-    return candidate;
-  })() : (candidate.pinned !== current.pinned) ? (() => {
-    return candidate.pinned ? candidate : current;
-  })() : (() => {
-const candidateRecency = Math.max(candidate.lastConnected || 0, candidate.createdAt || 0);
-const currentRecency = Math.max(current.lastConnected || 0, current.createdAt || 0);
-return candidateRecency >= currentRecency ? candidate : current;
-})();
+if ((!current)) return candidate;
+if ((candidate.pinned !== current.pinned)) return candidate.pinned ? candidate : current;
+{
+  const candidateRecency = Math.max(candidate.lastConnected || 0, candidate.createdAt || 0);
+  const currentRecency = Math.max(current.lastConnected || 0, current.createdAt || 0);
+  return candidateRecency >= currentRecency ? candidate : current;
+}
 }
 
 function resolveOwnerHostId(
@@ -147,39 +139,37 @@ const endpointMatches = hosts.filter((host) => (
     && (normalizeTerminalBackend(target.terminalBackend) !== 'rex' || (host as Pick<Host, 'expectedSessionIdentity'>).expectedSessionIdentity === target.expectedSessionIdentity)
   ));
 const targetOwnerId = target.daemonHostId?.trim() || '';
-for (let __policyOnce1 = (targetOwnerId) ? 1 : 0; __policyOnce1-- > 0;) {
-    const exactOwnerMatches = endpointMatches.filter((host) => resolveOwnerHostId(host) === targetOwnerId);
-    for (let __policyOnce4 = (exactOwnerMatches.length > 0) ? 1 : 0; __policyOnce4-- > 0;) {
-      return exactOwnerMatches.reduce<Host | null>((current, candidate) => (
+if ((targetOwnerId)) {
+  const exactOwnerMatches = endpointMatches.filter((host) => resolveOwnerHostId(host) === targetOwnerId);
+    if ((exactOwnerMatches.length > 0)) {
+    return exactOwnerMatches.reduce<Host | null>((current, candidate) => (
+      pickPreferredOwnerHost(current, candidate as Host)
+    ), null);
+  }
+}
+const endpointOwnerIds = new Set(
+    endpointMatches.map(resolveOwnerHostId).filter(Boolean),
+  );
+if ((endpointOwnerIds.size > 1)) return null;
+if ((endpointOwnerIds.size === 0 && endpointMatches.length !== 1)) {
+  const authToken = target.authToken?.trim() || '';
+    if ((authToken)) {
+    const authMatches = hosts.filter((host) => (
+      (host.authToken || '').trim() === authToken
+      && resolveOwnerHostId(host)
+    ));
+    const authOwnerIds = new Set(authMatches.map(resolveOwnerHostId).filter(Boolean));
+        if ((authOwnerIds.size === 1)) {
+      return authMatches.reduce<Host | null>((current, candidate) => (
         pickPreferredOwnerHost(current, candidate as Host)
       ), null);
     }
   }
-const endpointOwnerIds = new Set(
-    endpointMatches.map(resolveOwnerHostId).filter(Boolean),
-  );
-return (endpointOwnerIds.size > 1) ? (() => {
-    return null;
-  })() : (endpointOwnerIds.size === 0 && endpointMatches.length !== 1) ? (() => {
-    const authToken = target.authToken?.trim() || '';
-    for (let __policyOnce2 = (authToken) ? 1 : 0; __policyOnce2-- > 0;) {
-      const authMatches = hosts.filter((host) => (
-        (host.authToken || '').trim() === authToken
-        && resolveOwnerHostId(host)
-      ));
-      const authOwnerIds = new Set(authMatches.map(resolveOwnerHostId).filter(Boolean));
-      for (let __policyOnce5 = (authOwnerIds.size === 1) ? 1 : 0; __policyOnce5-- > 0;) {
-        return authMatches.reduce<Host | null>((current, candidate) => (
-          pickPreferredOwnerHost(current, candidate as Host)
-        ), null);
-      }
-    }
-    return null;
-  })() : (() => {
+  return null;
+}
 return endpointMatches.reduce<Host | null>((current, candidate) => (
     pickPreferredOwnerHost(current, candidate as Host)
   ), null);
-})();
 }
 
 function canonicalizeRemoteSessionOwnerTarget(
@@ -216,7 +206,7 @@ export function resolveRemoteSessionOwnerTargets(options: {
     preferredHostsByOwner.set(ownerKey, pickPreferredOwnerHost(current as Host | null, host as Host));
   }
 
-  __policyT2: for (const target of options.targets) {
+  flowLabel2: for (const target of options.targets) {
     const canonicalTarget = canonicalizeRemoteSessionOwnerTarget(target, options.relayDevices || []);
     const canonicalHost = resolveCanonicalRemoteSessionOwnerHost(canonicalTarget, options.hosts || []);
     const ownerTarget = canonicalHost ? {
@@ -234,11 +224,11 @@ export function resolveRemoteSessionOwnerTargets(options: {
       terminalBackend: ownerTarget.terminalBackend,
       expectedSessionIdentity: ownerTarget.expectedSessionIdentity,
     });
-    for (let __policyOnce6 = (resolvedTargetsByOwner.has(ownerKey)) ? 1 : 0; __policyOnce6-- > 0;) {
-      continue __policyT2;
+        if ((resolvedTargetsByOwner.has(ownerKey))) {
+      continue flowLabel2;
     }
     const preferredHost = preferredHostsByOwner.get(ownerKey);
-    for (let __policyOnce7 = (preferredHost) ? 1 : 0; __policyOnce7-- > 0;) {
+        if ((preferredHost)) {
       const livePreferredHost = preferredHost!;
       resolvedTargetsByOwner.set(ownerKey, {
         daemonHostId: livePreferredHost.daemonHostId || livePreferredHost.relayHostId || canonicalTarget.daemonHostId,
@@ -248,7 +238,7 @@ export function resolveRemoteSessionOwnerTargets(options: {
         terminalBackend: ownerTarget.terminalBackend,
         expectedSessionIdentity: target.expectedSessionIdentity,
       });
-      continue __policyT2;
+      continue flowLabel2;
     }
     resolvedTargetsByOwner.set(ownerKey, {
       daemonHostId: ownerTarget.daemonHostId,
@@ -308,36 +298,36 @@ export async function fetchRemoteTmuxSessionNamesByOwner(options: {
         options.prioritySessionIds,
       )
       : null;
-    for (let __policyOnce1 = (reusableSession && options.queryTerminalSessionCatalogOnOpenTransport) ? 1 : 0; __policyOnce1-- > 0;) {
+        if ((reusableSession && options.queryTerminalSessionCatalogOnOpenTransport)) {
       try {
         const liveReusableSession = reusableSession!;
         const managedCatalog = await options.queryTerminalSessionCatalogOnOpenTransport!(
           liveReusableSession.id,
           { type: 'list-sessions' },
         );
-        for (let __policyOnce3 = (managedCatalog !== null) ? 1 : 0; __policyOnce3-- > 0;) {
+                if ((managedCatalog !== null)) {
           const liveManagedCatalog = managedCatalog!;
-          ((liveManagedCatalog.sessionCatalog.length > 0) ? (() => {
-            options.onSessionCatalogFetched?.(targetKey, liveManagedCatalog.sessionCatalog);
-          })() : undefined);
+                    if ((liveManagedCatalog.sessionCatalog.length > 0)) {
+          options.onSessionCatalogFetched?.(targetKey, liveManagedCatalog.sessionCatalog);
+          }
           const sessionNames = normalizeRemoteTmuxSessionNames(liveManagedCatalog.sessionNames);
           return { targetKey, sessionNames, ok: true as const };
         }
-        for (let __policyOnce9 = (!options.manageTmuxSessionsOnOpenTransport) ? 1 : 0; __policyOnce9-- > 0;) {
+                if ((!options.manageTmuxSessionsOnOpenTransport)) {
           return { targetKey, sessionNames: [] as string[], ok: false as const };
         }
       } catch (_error) {
         return { targetKey, sessionNames: [] as string[], ok: false as const };
       }
     }
-    for (let __policyOnce4 = (reusableSession && options.manageTmuxSessionsOnOpenTransport) ? 1 : 0; __policyOnce4-- > 0;) {
+        if ((reusableSession && options.manageTmuxSessionsOnOpenTransport)) {
       try {
         const liveReusableSession = reusableSession!;
         const managedSessionNames = await options.manageTmuxSessionsOnOpenTransport!(
           liveReusableSession.id,
           { type: 'list-sessions' },
         );
-        for (let __policyOnce10 = (managedSessionNames === null) ? 1 : 0; __policyOnce10-- > 0;) {
+                if ((managedSessionNames === null)) {
           return { targetKey, sessionNames: [] as string[], ok: false as const };
         }
         const sessionNames = normalizeRemoteTmuxSessionNames(managedSessionNames);
@@ -347,7 +337,7 @@ export async function fetchRemoteTmuxSessionNamesByOwner(options: {
       }
     }
     try {
-      for (let __policyOnce5 = (options.onSessionCatalogFetched && typeof fetchTmuxSessionCatalog === 'function') ? 1 : 0; __policyOnce5-- > 0;) {
+            if ((options.onSessionCatalogFetched && typeof fetchTmuxSessionCatalog === 'function')) {
         let catalog: TerminalSessionCatalog;
         try {
           catalog = await withTimeout(fetchTmuxSessionCatalog(
@@ -369,9 +359,9 @@ export async function fetchRemoteTmuxSessionNamesByOwner(options: {
           const directEndpoint = (relayDevice?.daemon.endpoints || []).find((endpoint) => (
             endpoint.kind === 'tailscale' && endpoint.host?.trim() && endpoint.port
           )) || (relayDevice?.daemon.endpoints || []).find((endpoint) => endpoint.host?.trim() && endpoint.port);
-          ((!relayDevice || (!directEndpoint?.host?.trim() && !relayDevice.daemon.endpoints?.length)) ? (() => {
-            throw primaryError;
-          })() : undefined);
+                    if ((!relayDevice || (!directEndpoint?.host?.trim() && !relayDevice.daemon.endpoints?.length))) {
+          throw primaryError;
+          }
           catalog = await withTimeout(fetchTmuxSessionCatalog(
             {
               bridgeHost: directEndpoint?.host?.trim() || target.bridgeHost,
@@ -386,9 +376,9 @@ export async function fetchRemoteTmuxSessionNamesByOwner(options: {
             traversalSettings,
           ), OPEN_TAB_REMOTE_RESTORE_TIMEOUT_MS, `fetchTmuxSessions:${targetKey}:relay`);
         }
-        ((catalog.sessionCatalog.length > 0) ? (() => {
-          options.onSessionCatalogFetched!(targetKey, catalog.sessionCatalog);
-        })() : undefined);
+                if ((catalog.sessionCatalog.length > 0)) {
+        options.onSessionCatalogFetched!(targetKey, catalog.sessionCatalog);
+        }
         const sessionNames = normalizeRemoteTmuxSessionNames(catalog.sessionNames);
         return { targetKey, sessionNames, ok: true as const };
       }
@@ -411,14 +401,14 @@ export async function fetchRemoteTmuxSessionNamesByOwner(options: {
 
   // Track which targets were successfully fetched
   const fetchedOwnerKeys = new Set<string>();
-  __policyT3: for (const result of fetchResults) {
-    for (let __policyOnce13 = (!result.ok) ? 1 : 0; __policyOnce13-- > 0;) {
-      continue __policyT3;
+  flowLabel3: for (const result of fetchResults) {
+        if ((!result.ok)) {
+      continue flowLabel3;
     }
     fetchedOwnerKeys.add(result.targetKey);
-    ((!sessionNamesByTarget.has(result.targetKey)) ? (() => {
-      sessionNamesByTarget.set(result.targetKey, result.sessionNames);
-    })() : undefined);
+        if ((!sessionNamesByTarget.has(result.targetKey))) {
+    sessionNamesByTarget.set(result.targetKey, result.sessionNames);
+    }
   }
 
   // null marks failed/unknown targets so callers can distinguish them from a
@@ -431,9 +421,9 @@ export async function fetchRemoteTmuxSessionNamesByOwner(options: {
       terminalBackend: resolvedTarget.terminalBackend,
       expectedSessionIdentity: resolvedTarget.expectedSessionIdentity,
     });
-    ((!fetchedOwnerKeys.has(targetKey) && !sessionNamesByTarget.has(targetKey)) ? (() => {
-      sessionNamesByTarget.set(targetKey, null);
-    })() : undefined);
+        if ((!fetchedOwnerKeys.has(targetKey) && !sessionNamesByTarget.has(targetKey))) {
+    sessionNamesByTarget.set(targetKey, null);
+    }
   }
 
   return sessionNamesByTarget;
@@ -473,12 +463,13 @@ export async function filterRestorableOpenTabsByRemoteTmuxSessions(options: {
   hosts?: Array<Pick<Host, 'daemonHostId' | 'relayHostId' | 'bridgeHost' | 'bridgePort' | 'authToken' | 'terminalBackend' | 'pinned' | 'lastConnected' | 'createdAt'>>;
   relayDevices?: TraversalRelayDeviceSnapshot[];
 }): Promise<RestoreTabAvailabilityResult> {
-return (options.tabs.length === 0) ? (() => {
-    return {
-      restorableTabs: [],
-      droppedTabs: [],
-    };
-  })() : (async () => {
+if ((options.tabs.length === 0)) {
+  return {
+    restorableTabs: [],
+    droppedTabs: [],
+  };
+}
+return (async () => {
 const sessionNamesByTarget = await fetchRemoteTmuxSessionNamesByOwner({
     targets: options.tabs,
     bridgeSettings: options.bridgeSettings,

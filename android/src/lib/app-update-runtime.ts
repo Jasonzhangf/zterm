@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   applyAppUpdateOtaEvent,
   createInitialAppUpdateOtaMemory,
@@ -90,39 +90,27 @@ const ctx = { nowMs: 0 };
 const currentVersion = snapshot.runtimeVersionCode ? String(snapshot.runtimeVersionCode) : '';
 let mem = createInitialAppUpdateOtaMemory(currentVersion, 0);
 const targetState = resolveAndroidAppUpdateOtaState(snapshot);
-return (targetState === 'IDLE') ? (() => {
-    return mem;
-  })() : (() => {
+if ((targetState === 'IDLE')) return mem;
 mem = applyAppUpdateOtaEvent(mem, { type: 'CHECK_START' }, ctx).memory;
-return (targetState === 'CHECKING') ? (() => {
-    return mem;
-  })() : (targetState === 'UP_TO_DATE') ? (() => {
-    return applyAppUpdateOtaEvent(mem, { type: 'CHECK_UP_TO_DATE' }, ctx).memory;
-  })() : (targetState === 'ERROR') ? (() => {
-    return applyAppUpdateOtaEvent(mem, { type: 'FAIL', message: snapshot.lastError || '检查更新失败' }, ctx).memory;
-  })() : (() => {
-const manifest = snapshot.availableManifest;
-return (!manifest?.apkUrl) ? (() => {
-    return applyAppUpdateOtaEvent(mem, { type: 'CHECK_UP_TO_DATE' }, ctx).memory;
-  })() : (() => {
-mem = applyAppUpdateOtaEvent(
-    mem,
-    {
-      type: 'CHECK_AVAILABLE',
-      versionName: manifest.versionName || '',
-      versionCode: manifest.versionCode,
-      packageUrl: manifest.apkUrl,
-    },
-    ctx,
-  ).memory;
-return (targetState === 'UPDATE_AVAILABLE') ? (() => {
-    return mem;
-  })() : (() => {
-return applyAppUpdateOtaEvent(mem, { type: 'DOWNLOAD_START' }, ctx).memory;
-})();
-})();
-})();
-})();
+if ((targetState === 'CHECKING')) return mem;
+if ((targetState === 'UP_TO_DATE')) return applyAppUpdateOtaEvent(mem, { type: 'CHECK_UP_TO_DATE' }, ctx).memory;
+if ((targetState === 'ERROR')) return applyAppUpdateOtaEvent(mem, { type: 'FAIL', message: snapshot.lastError || '检查更新失败' }, ctx).memory;
+{
+  const manifest = snapshot.availableManifest;
+    if ((!manifest?.apkUrl)) return applyAppUpdateOtaEvent(mem, { type: 'CHECK_UP_TO_DATE' }, ctx).memory;
+  mem = applyAppUpdateOtaEvent(
+      mem,
+      {
+        type: 'CHECK_AVAILABLE',
+        versionName: manifest.versionName || '',
+        versionCode: manifest.versionCode,
+        packageUrl: manifest.apkUrl,
+      },
+      ctx,
+    ).memory;
+    if ((targetState === 'UPDATE_AVAILABLE')) return mem;
+  return applyAppUpdateOtaEvent(mem, { type: 'DOWNLOAD_START' }, ctx).memory;
+}
 }
 
 export function projectAndroidAppUpdateButtonView(
@@ -216,15 +204,15 @@ function persistPreferences(
   preferences: AppUpdatePreferences,
   onError?: (phase: 'restore-preferences' | 'persist-preferences', error: unknown) => void,
 ) : AppUpdatePreferencesWriteResult {
-return (!storage) ? (() => {
-    const error = new Error('应用更新偏好持久化不可用');
-    onError?.('persist-preferences', error);
-    return {
-      ok: false,
-      error,
-      persistedKeys: [],
-    };
-  })() : (() => {
+if ((!storage)) {
+  const error = new Error('应用更新偏好持久化不可用');
+  onError?.('persist-preferences', error);
+  return {
+    ok: false,
+    error,
+    persistedKeys: [],
+  };
+}
 try {
     storage.setItem(APP_UPDATE_STORAGE_KEY, JSON.stringify(preferences));
     return {
@@ -240,21 +228,17 @@ try {
       persistedKeys: [],
     };
   }
-})();
 }
 
 function routeEndpointKey(endpoint: string) {
 const raw = endpoint.trim();
-return (!raw || raw.startsWith('relay:') || raw.startsWith('rtc-')) ? (() => {
-    return '';
-  })() : (() => {
+if ((!raw || raw.startsWith('relay:') || raw.startsWith('rtc-'))) return '';
 try {
     const parsed = raw.includes('://') ? new URL(raw) : new URL(`ws://${raw}`);
     return `${parsed.hostname.toLowerCase()}:${parsed.port || String(DEFAULT_BRIDGE_PORT)}`;
   } catch {
     return raw.toLowerCase();
   }
-})();
 }
 
 function manifestEndpointKey(manifestUrl: string) {
@@ -337,28 +321,25 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
     onSuccess: (current: AppUpdateRuntimeSnapshot) => AppUpdateRuntimeSnapshot,
   ) => {
 const result = persistPreferences(deps.storage, nextPreferences, deps.onError);
-return (!result.ok) ? (() => {
-      return setSnapshot((current) => ({
-        ...current,
-        lastError: result.error instanceof Error ? result.error.message : '保存升级偏好失败',
-        updateStage: 'failed',
-      }));
-    })() : (() => {
+if ((!result.ok)) {
+  return setSnapshot((current) => ({
+    ...current,
+    lastError: result.error instanceof Error ? result.error.message : '保存升级偏好失败',
+    updateStage: 'failed',
+  }));
+}
 return setSnapshot(onSuccess);
-})();
 };
 
   const parseNormalizedManifestResponse = async (
     response: Response,
     baseManifestUrl: string,
   ): Promise<AppUpdateManifest> => {
-return (!response.ok) ? (() => {
-      throw new Error(`升级清单请求失败：HTTP ${response.status}`);
-    })() : (async () => {
+if ((!response.ok)) throw new Error(`升级清单请求失败：HTTP ${response.status}`);
+return (async () => {
 const payload = normalizeAppUpdateManifest(await response.json());
-return (!payload) ? (() => {
-      throw new Error('升级清单格式无效');
-    })() : (async () => {
+if ((!payload)) throw new Error('升级清单格式无效');
+return (async () => {
 return {
       ...payload,
       apkUrl: new URL(payload.apkUrl, baseManifestUrl).toString(),
@@ -374,16 +355,13 @@ const resolved = normalizeAppUpdatePreferences(
       typeof next === 'function' ? next(snapshot.preferences) : next,
     );
 const result = persistPreferences(deps.storage, resolved, deps.onError);
-return (!result.ok) ? (() => {
-      return result;
-    })() : (() => {
+if ((!result.ok)) return result;
 setSnapshot((current) => ({
       ...current,
       preferences: resolved,
       rollbackBackup: resolved.rollbackBackup || null,
     }));
 return result;
-})();
 };
 
   return {
@@ -392,12 +370,10 @@ return result;
     },
 
     restorePreferences() {
-return (!deps.storage) ? (() => {
-        return snapshot;
-      })() : (() => {
+if ((!deps.storage)) return snapshot;
 try {
         const raw = deps.storage.getItem(APP_UPDATE_STORAGE_KEY);
-        for (let __policyOnce1 = (!raw) ? 1 : 0; __policyOnce1-- > 0;) {
+                if ((!raw)) {
           return snapshot;
         }
         const parsedPreferences = normalizeAppUpdatePreferences(JSON.parse(raw!));
@@ -410,22 +386,18 @@ try {
         deps.onError?.('restore-preferences', error);
         return snapshot;
       }
-})();
 },
 
     setPreferences,
 
     applyRelayManifestSource(wsHostUrl: string) {
 const nextPreferences = buildRelayInjectedAppUpdatePreferences(snapshot.preferences, wsHostUrl);
-return (nextPreferences.manifestUrl === snapshot.preferences.manifestUrl
-        && nextPreferences.manifestSource === snapshot.preferences.manifestSource) ? (() => {
-        return snapshot;
-      })() : (() => {
+if ((nextPreferences.manifestUrl === snapshot.preferences.manifestUrl
+        && nextPreferences.manifestSource === snapshot.preferences.manifestSource)) return snapshot;
 return persistPreferencesOrFail(nextPreferences, (current) => ({
         ...current,
         preferences: nextPreferences,
       }));
-})();
 },
 
     async checkForUpdates(options?: AppUpdateCheckOptions): Promise<AppUpdateCheckResult> {
@@ -437,16 +409,17 @@ let manifestUrl = (
           options?.manifestCandidates,
         )
       ).trim();
-return (!manifestUrl) ? (() => {
-        setSnapshot((current) => ({
-          ...current,
-          lastError: '未配置升级 manifest URL',
-          updateStage: 'failed',
-          lastInstallContext: DEFAULT_APP_UPDATE_INSTALL_CONTEXT,
-          availableManifest: null,
-        }));
-        return { manifest: null, updateAvailable: false, suppressedReason: 'none' };
-      })() : (async () => {
+if ((!manifestUrl)) {
+  setSnapshot((current) => ({
+    ...current,
+    lastError: '未配置升级 manifest URL',
+    updateStage: 'failed',
+    lastInstallContext: DEFAULT_APP_UPDATE_INSTALL_CONTEXT,
+    availableManifest: null,
+  }));
+  return { manifest: null, updateAvailable: false, suppressedReason: 'none' };
+}
+return (async () => {
 setSnapshot((current) => ({
         ...current,
         checking: true,
@@ -455,34 +428,34 @@ setSnapshot((current) => ({
       }));
 try {
         let response: Response | null = null;
-        for (const __policyCond1 of [(!options?.manifestUrlOverride && !options?.activeSessionRoute && options?.manifestCandidates?.length)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
+                if ((!options?.manifestUrlOverride && !options?.activeSessionRoute && options?.manifestCandidates?.length)) {
           const candidates = [...options!.manifestCandidates!].sort((left, right) => (
             classifyManifestCandidate(left) - classifyManifestCandidate(right)
           ));
-          __policyT1: for (const candidate of candidates) {
+          flowLabel1: for (const candidate of candidates) {
             try {
               const candidateResponse = await deps.fetchFn(candidate.manifestUrl.trim(), {
                 cache: 'no-store',
                 headers: { Accept: 'application/json' },
               });
-              for (let __policyOnce2 = (candidateResponse.ok) ? 1 : 0; __policyOnce2-- > 0;) {
+                            if ((candidateResponse.ok)) {
                 manifestUrl = candidate.manifestUrl.trim();
                 response = candidateResponse;
-                break __policyT1;
+                break flowLabel1;
               }
             } catch {
               // An unavailable route is only a probe failure; the next route is authoritative.
             }
           }
-          ((!response) ? (() => {
-            throw new Error('LAN 与 Tailscale 升级路径均不可达');
-          })() : undefined);
-        } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
+                    if ((!response)) {
+          throw new Error('LAN 与 Tailscale 升级路径均不可达');
+          }
+        } else {
           response = await deps.fetchFn(manifestUrl, {
             cache: 'no-store',
             headers: { Accept: 'application/json' },
           });
-        } }
+        }
         const resolvedManifest = await parseNormalizedManifestResponse(response!, manifestUrl);
         const rawUpdateAvailable = resolvedManifest.versionCode > snapshot.runtimeVersionCode;
         const suppressedReason = rawUpdateAvailable
@@ -512,9 +485,9 @@ try {
         });
 
         const finalPersistenceResult = persistPreferences(deps.storage, nextPreferences, deps.onError);
-        ((!finalPersistenceResult.ok) ? (() => {
-          throw finalPersistenceResult.error;
-        })() : undefined);
+                if ((!finalPersistenceResult.ok)) {
+        throw finalPersistenceResult.error;
+        }
 
         setSnapshot((current) => ({
           ...current,
@@ -559,20 +532,19 @@ try {
     },
 
     skipCurrentVersion(manifest: AppUpdateManifest | null) {
-return (!manifest) ? (() => {
-        return snapshot;
-      })() : (() => {
-const nextPreferences = normalizeAppUpdatePreferences({
-        ...snapshot.preferences,
-        skippedVersionCode: manifest.versionCode,
-        ignoreUntilManualCheck: false,
-      });
-return persistPreferencesOrFail(nextPreferences, (current) => ({
-        ...current,
-        preferences: nextPreferences,
-        availableManifest: null,
-      }));
-})();
+if ((!manifest)) return snapshot;
+{
+  const nextPreferences = normalizeAppUpdatePreferences({
+          ...snapshot.preferences,
+          skippedVersionCode: manifest.versionCode,
+          ignoreUntilManualCheck: false,
+        });
+  return persistPreferencesOrFail(nextPreferences, (current) => ({
+          ...current,
+          preferences: nextPreferences,
+          availableManifest: null,
+        }));
+}
 },
 
     ignoreUntilManualCheck() {
@@ -601,15 +573,16 @@ return persistPreferencesOrFail(nextPreferences, (current) => ({
 
     async rollbackToPreviousVersion() {
 const entry = snapshot.rollbackToPreviousEntry;
-return (!entry) ? (() => {
-        setSnapshot((current) => ({
-          ...current,
-          lastError: '当前没有可用的回退版本',
-          updateStage: 'failed',
-          lastInstallContext: DEFAULT_APP_UPDATE_INSTALL_CONTEXT,
-        }));
-        return false;
-      })() : (async () => {
+if ((!entry)) {
+  setSnapshot((current) => ({
+    ...current,
+    lastError: '当前没有可用的回退版本',
+    updateStage: 'failed',
+    lastInstallContext: DEFAULT_APP_UPDATE_INSTALL_CONTEXT,
+  }));
+  return false;
+}
+return (async () => {
 setSnapshot((current) => ({
         ...current,
         isRollingBack: true,
@@ -653,15 +626,16 @@ try {
 
     async rollbackToLocalBackup() {
 const backup = snapshot.rollbackBackup;
-return (!backup) ? (() => {
-        setSnapshot((current) => ({
-          ...current,
-          lastError: '没有可回退的旧版本备份',
-          updateStage: 'failed',
-          lastInstallContext: DEFAULT_APP_UPDATE_INSTALL_CONTEXT,
-        }));
-        return false;
-      })() : (async () => {
+if ((!backup)) {
+  setSnapshot((current) => ({
+    ...current,
+    lastError: '没有可回退的旧版本备份',
+    updateStage: 'failed',
+    lastInstallContext: DEFAULT_APP_UPDATE_INSTALL_CONTEXT,
+  }));
+  return false;
+}
+return (async () => {
 setSnapshot((current) => ({
         ...current,
         isRollingBack: true,
@@ -678,9 +652,9 @@ try {
           rollbackBackup: null,
         });
         const finalPersistenceResult = persistPreferences(deps.storage, nextPreferences, deps.onError);
-        ((!finalPersistenceResult.ok) ? (() => {
-          throw finalPersistenceResult.error;
-        })() : undefined);
+                if ((!finalPersistenceResult.ok)) {
+        throw finalPersistenceResult.error;
+        }
 
         setSnapshot((current) => ({
           ...current,
@@ -714,93 +688,95 @@ setSnapshot((current) => ({
         updateStage: 'awaiting-install-target',
       }));
 const target = manifest || snapshot.availableManifest || snapshot.latestManifest;
-return (!target) ? (() => {
-        setSnapshot((current) => ({
-          ...current,
-          lastError: '没有可安装的升级包',
-          updateStage: 'failed',
-          lastInstallContext: DEFAULT_APP_UPDATE_INSTALL_CONTEXT,
-        }));
-        return false;
-      })() : (async () => {
+if ((!target)) {
+  setSnapshot((current) => ({
+    ...current,
+    lastError: '没有可安装的升级包',
+    updateStage: 'failed',
+    lastInstallContext: DEFAULT_APP_UPDATE_INSTALL_CONTEXT,
+  }));
+  return false;
+}
+return (async () => {
 let installTarget!: AppUpdateManifest;
 const activeManifestUrl = snapshot.activeManifestUrl || snapshot.preferences.manifestUrl;
-for (const __policyCond2 of [(manifest)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
-        installTarget = {
-          ...manifest!,
-          apkUrl: new URL(manifest!.apkUrl, snapshot.activeManifestUrl || snapshot.preferences.manifestUrl || manifest!.apkUrl).toString(),
-        } as AppUpdateManifest;
-        setSnapshot((current) => ({
-          ...current,
-          latestManifest: installTarget,
-          availableManifest: installTarget,
-          lastInstallContext: buildInstallContext(
-            installTarget,
-            snapshot.activeManifestUrl || snapshot.preferences.manifestUrl,
-          ),
-        }));
-      } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
-        for (let __policyOnce6 = (!activeManifestUrl.trim()) ? 1 : 0; __policyOnce6-- > 0;) {
-          setSnapshot((current) => ({
-            ...current,
-            lastError: '未配置升级 manifest URL',
-            updateStage: 'failed',
-            lastInstallContext: DEFAULT_APP_UPDATE_INSTALL_CONTEXT,
-          }));
-          return false;
-        }
+if ((manifest)) {
+  installTarget = {
+    ...manifest!,
+    apkUrl: new URL(manifest!.apkUrl, snapshot.activeManifestUrl || snapshot.preferences.manifestUrl || manifest!.apkUrl).toString(),
+  } as AppUpdateManifest;
+  setSnapshot((current) => ({
+    ...current,
+    latestManifest: installTarget,
+    availableManifest: installTarget,
+    lastInstallContext: buildInstallContext(
+      installTarget,
+      snapshot.activeManifestUrl || snapshot.preferences.manifestUrl,
+    ),
+  }));
+} else {
+    if ((!activeManifestUrl.trim())) {
+    setSnapshot((current) => ({
+      ...current,
+      lastError: '未配置升级 manifest URL',
+      updateStage: 'failed',
+      lastInstallContext: DEFAULT_APP_UPDATE_INSTALL_CONTEXT,
+    }));
+    return false;
+  }
 
-        setSnapshot((current) => ({
-          ...current,
-          updateStage: 'refreshing-manifest',
-        }));
+  setSnapshot((current) => ({
+    ...current,
+    updateStage: 'refreshing-manifest',
+  }));
 
-        try {
-          const response = await deps.fetchFn(activeManifestUrl, {
-            cache: 'no-store',
-            headers: { Accept: 'application/json' },
-          });
-          installTarget = await parseNormalizedManifestResponse(response, activeManifestUrl);
-          ((installTarget.versionCode !== target.versionCode
-            || installTarget.sha256 !== target.sha256.toLowerCase()) ? (() => {
-            throw new Error('升级清单已变更，请重新检查更新');
-          })() : undefined);
+  try {
+    const response = await deps.fetchFn(activeManifestUrl, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    });
+    installTarget = await parseNormalizedManifestResponse(response, activeManifestUrl);
+        if ((installTarget.versionCode !== target.versionCode
+      || installTarget.sha256 !== target.sha256.toLowerCase())) {
+    throw new Error('升级清单已变更，请重新检查更新');
+    }
 
-          setSnapshot((current) => ({
-            ...current,
-            latestManifest: installTarget,
-            availableManifest: installTarget,
-            lastInstallContext: buildInstallContext(installTarget, activeManifestUrl),
-          }));
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : '升级清单复核失败';
-          setSnapshot((current) => ({
-            ...current,
-            lastError: reason,
-            updateStage: 'failed',
-            lastInstallContext: buildInstallContext(
-              target,
-              snapshot.activeManifestUrl || snapshot.preferences.manifestUrl,
-              reason,
-            ),
-          }));
-          return false;
-        }
-      } }
+    setSnapshot((current) => ({
+      ...current,
+      latestManifest: installTarget,
+      availableManifest: installTarget,
+      lastInstallContext: buildInstallContext(installTarget, activeManifestUrl),
+    }));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '升级清单复核失败';
+    setSnapshot((current) => ({
+      ...current,
+      lastError: reason,
+      updateStage: 'failed',
+      lastInstallContext: buildInstallContext(
+        target,
+        snapshot.activeManifestUrl || snapshot.preferences.manifestUrl,
+        reason,
+      ),
+    }));
+    return false;
+  }
+}
 setSnapshot((current) => ({
         ...current,
         updateStage: 'validating-native-support',
       }));
-return (!deps.isNativeSupported()) ? (() => {
-        const reason = '当前环境不支持应用内安装';
-        setSnapshot((current) => ({
-          ...current,
-          lastError: reason,
-          updateStage: 'failed',
-          lastInstallContext: buildInstallContext(target, activeManifestUrl, reason),
-        }));
-        return false;
-      })() : (async () => {
+if ((!deps.isNativeSupported())) {
+  const reason = '当前环境不支持应用内安装';
+  setSnapshot((current) => ({
+    ...current,
+    lastError: reason,
+    updateStage: 'failed',
+    lastInstallContext: buildInstallContext(target, activeManifestUrl, reason),
+  }));
+  return false;
+}
+return (async () => {
 try {
         const updateGate = await runDagpipePhase7Update({
           execution_id: `app-update:${installTarget.versionCode}`,
@@ -814,7 +790,7 @@ try {
           },
         });
         const updateGateError = (updateGate as { error?: string }).error ?? 'DAGpipe 更新 gate 失败';
-        for (let __policyOnce8 = (!updateGate.ok) ? 1 : 0; __policyOnce8-- > 0;) {
+                if ((!updateGate.ok)) {
           setSnapshot((current) => ({
             ...current,
             lastError: updateGateError,
@@ -846,9 +822,9 @@ try {
           rollbackBackup,
         });
         const persistenceResult = persistPreferences(deps.storage, backupPreferences, deps.onError);
-        ((!persistenceResult.ok) ? (() => {
-          throw persistenceResult.error;
-        })() : undefined);
+                if ((!persistenceResult.ok)) {
+        throw persistenceResult.error;
+        }
         setSnapshot((current) => ({
           ...current,
           preferences: backupPreferences,
@@ -860,7 +836,7 @@ try {
           updateStage: 'checking-install-permission',
         }));
         const permission = await deps.canRequestPackageInstalls();
-        for (let __policyOnce10 = (!permission.allowed) ? 1 : 0; __policyOnce10-- > 0;) {
+                if ((!permission.allowed)) {
           setSnapshot((current) => ({
             ...current,
             updateStage: 'awaiting-install-permission',
@@ -887,9 +863,9 @@ try {
           ignoreUntilManualCheck: false,
         });
         const finalPersistenceResult = persistPreferences(deps.storage, nextPreferences, deps.onError);
-        ((!finalPersistenceResult.ok) ? (() => {
-          throw finalPersistenceResult.error;
-        })() : undefined);
+                if ((!finalPersistenceResult.ok)) {
+        throw finalPersistenceResult.error;
+        }
 
         setSnapshot((current) => ({
           ...current,

@@ -114,13 +114,15 @@ useEffect(() => {
     previousOpenRef.current = open;
   }, [initialTab, open]);
 useEffect(() => {
-return (placement) ? (() => { return; })() : (typeof window.matchMedia !== 'function') ? (() => { return; })() : (() => {
-const media = window.matchMedia('(min-width: 768px)');
-const update = () => setResponsivePlacement(media.matches ? 'end' : 'bottom');
-update();
-media.addEventListener?.('change', update);
-return () => media.removeEventListener?.('change', update);
-})();
+if ((placement)) return;
+if ((typeof window.matchMedia !== 'function')) return;
+{
+  const media = window.matchMedia('(min-width: 768px)');
+  const update = () => setResponsivePlacement(media.matches ? 'end' : 'bottom');
+  update();
+  media.addEventListener?.('change', update);
+  return () => media.removeEventListener?.('change', update);
+}
 }, [placement]);
 const resolvedPlacement = placement || responsivePlacement;
 const streamExpanded = expanded && tab === 'stream';
@@ -169,14 +171,13 @@ const handleTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
   };
 const handleTouchCancel = (event: TouchEvent<HTMLDivElement>) => {
 const touches = event.changedTouches.length > 0 ? event.changedTouches : event.touches;
-return (touches.length === 0) ? (() => {
-      gestureRuntime.current.cancel(touchGestureKey(undefined));
-      return;
-    })() : (() => {
+if ((touches.length === 0)) {
+  gestureRuntime.current.cancel(touchGestureKey(undefined));
+  return;
+}
 for (const touch of Array.from(touches)) {
       gestureRuntime.current.cancel(touchGestureKey(touch));
     }
-})();
 };
 const handlePointerStart = (event: PointerEvent<HTMLDivElement>) => {
     handleGestureStart(`pointer:${event.pointerId}`, event.target, event.clientY);

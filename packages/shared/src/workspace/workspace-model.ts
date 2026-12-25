@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * 平台无关的 terminal workspace 真源模型。
  *
@@ -38,11 +38,8 @@ export interface StaticPaneLayout {
 }
 
 export function generateWorkspaceId(prefix: string): string {
-return (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') ? (() => {
-    return `${prefix}-${crypto.randomUUID()}`;
-  })() : (() => {
+if ((typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')) return `${prefix}-${crypto.randomUUID()}`;
 return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-})();
 }
 
 export function createWorkspacePane<TTab extends WorkspaceTab>(
@@ -93,15 +90,14 @@ export function normalizePaneSizes<TTab extends WorkspaceTab>(
 export function distributeEvenPaneSizes<TTab extends WorkspaceTab>(
   panes: WorkspacePane<TTab>[],
 ): WorkspacePane<TTab>[] {
-return (panes.length === 0) ? (() => {
-    return [];
-  })() : (() => {
-const size = 1 / panes.length;
-return panes.map((pane) => ({
-    ...pane,
-    size,
-  }));
-})();
+if ((panes.length === 0)) return [];
+{
+  const size = 1 / panes.length;
+  return panes.map((pane) => ({
+      ...pane,
+      size,
+    }));
+}
 }
 
 export function resolveActivePane<TTab extends WorkspaceTab>(
@@ -118,11 +114,8 @@ export function resolveActiveTab<TTab extends WorkspaceTab>(
   workspace: WorkspaceState<TTab>,
 ): TTab | null {
 const pane = resolveActivePane(workspace);
-return (!pane) ? (() => {
-    return null;
-  })() : (() => {
+if ((!pane)) return null;
 return pane.tabs.find((tab) => tab.id === pane.activeTabId) ?? pane.tabs[0] ?? null;
-})();
 }
 
 export function findPaneContainingTab<TTab extends WorkspaceTab>(
@@ -138,22 +131,20 @@ export function updateWorkspacePane<TTab extends WorkspaceTab>(
   updater: (pane: WorkspacePane<TTab>) => WorkspacePane<TTab>,
 ): WorkspaceState<TTab> {
 const index = current.panes.findIndex((pane) => pane.id === paneId);
-return (index === -1) ? (() => {
-    return current;
-  })() : (() => {
-const existingPane = current.panes[index]!;
-const updatedPane = updater({ ...existingPane, tabs: [...existingPane.tabs] });
-return (updatedPane === existingPane) ? (() => {
-    return current;
-  })() : (() => {
-const panes = current.panes.slice();
-panes[index] = updatedPane;
-return {
-    ...current,
-    panes,
-  };
-})();
-})();
+if ((index === -1)) return current;
+{
+  const existingPane = current.panes[index]!;
+  const updatedPane = updater({ ...existingPane, tabs: [...existingPane.tabs] });
+    if ((updatedPane === existingPane)) return current;
+  {
+    const panes = current.panes.slice();
+    panes[index] = updatedPane;
+    return {
+        ...current,
+        panes,
+      };
+  }
+}
 }
 
 export function addPaneToWorkspace<TTab extends WorkspaceTab>(
@@ -162,58 +153,51 @@ export function addPaneToWorkspace<TTab extends WorkspaceTab>(
   options?: { maxPanes?: number },
 ): WorkspaceState<TTab> {
 const maxPanes = options?.maxPanes ?? MAX_WORKSPACE_PANES;
-return (current.panes.length >= maxPanes) ? (() => {
-    return current;
-  })() : (() => {
-const index = Math.max(0, current.panes.findIndex((pane) => pane.id === current.activePaneId));
-const panes = current.panes.slice();
-panes.splice(index + 1, 0, newPane);
-return {
-    panes: normalizePaneSizes(panes),
-    activePaneId: newPane.id,
-  };
-})();
+if ((current.panes.length >= maxPanes)) return current;
+{
+  const index = Math.max(0, current.panes.findIndex((pane) => pane.id === current.activePaneId));
+  const panes = current.panes.slice();
+  panes.splice(index + 1, 0, newPane);
+  return {
+      panes: normalizePaneSizes(panes),
+      activePaneId: newPane.id,
+    };
+}
 }
 
 export function removePaneFromWorkspace<TTab extends WorkspaceTab>(
   current: WorkspaceState<TTab>,
   paneId: string,
 ): WorkspaceState<TTab> {
-return (current.panes.length <= 1) ? (() => {
-    return current;
-  })() : (() => {
-const index = current.panes.findIndex((pane) => pane.id === paneId);
-return (index === -1) ? (() => {
-    return current;
-  })() : (() => {
-const panes = current.panes.slice();
-panes.splice(index, 1);
-const normalized = normalizePaneSizes(panes);
-return {
-    panes: normalized,
-    activePaneId:
-      current.activePaneId === paneId
-        ? (normalized[Math.max(0, index - 1)]?.id || normalized[0]!.id)
-        : current.activePaneId,
-  };
-})();
-})();
+if ((current.panes.length <= 1)) return current;
+{
+  const index = current.panes.findIndex((pane) => pane.id === paneId);
+    if ((index === -1)) return current;
+  {
+    const panes = current.panes.slice();
+    panes.splice(index, 1);
+    const normalized = normalizePaneSizes(panes);
+    return {
+        panes: normalized,
+        activePaneId:
+          current.activePaneId === paneId
+            ? (normalized[Math.max(0, index - 1)]?.id || normalized[0]!.id)
+            : current.activePaneId,
+      };
+  }
+}
 }
 
 export function setActivePane<TTab extends WorkspaceTab>(
   current: WorkspaceState<TTab>,
   paneId: string,
 ): WorkspaceState<TTab> {
-return (current.activePaneId === paneId) ? (() => {
-    return current;
-  })() : (!current.panes.some((pane) => pane.id === paneId)) ? (() => {
-    return current;
-  })() : (() => {
+if ((current.activePaneId === paneId)) return current;
+if ((!current.panes.some((pane) => pane.id === paneId))) return current;
 return {
     ...current,
     activePaneId: paneId,
   };
-})();
 }
 
 export function resizePaneRatio<TTab extends WorkspaceTab>(
@@ -222,27 +206,25 @@ export function resizePaneRatio<TTab extends WorkspaceTab>(
   targetPaneId: string,
   sourceRatio: number,
 ): WorkspaceState<TTab> {
-return (sourcePaneId === targetPaneId) ? (() => {
-    return current;
-  })() : (() => {
-const srcIndex = current.panes.findIndex((pane) => pane.id === sourcePaneId);
-const tgtIndex = current.panes.findIndex((pane) => pane.id === targetPaneId);
-return (srcIndex === -1 || tgtIndex === -1) ? (() => {
-    return current;
-  })() : (() => {
-const sourcePane = current.panes[srcIndex]!;
-const targetPane = current.panes[tgtIndex]!;
-const safeRatio = Math.max(0.1, Math.min(0.9, sourceRatio));
-const targetRatio = Math.max(0.1, sourcePane.size + targetPane.size - safeRatio);
-const panes = current.panes.slice();
-panes[srcIndex] = { ...sourcePane, size: safeRatio };
-panes[tgtIndex] = { ...targetPane, size: targetRatio };
-return {
-    ...current,
-    panes: normalizePaneSizes(panes),
-  };
-})();
-})();
+if ((sourcePaneId === targetPaneId)) return current;
+{
+  const srcIndex = current.panes.findIndex((pane) => pane.id === sourcePaneId);
+  const tgtIndex = current.panes.findIndex((pane) => pane.id === targetPaneId);
+    if ((srcIndex === -1 || tgtIndex === -1)) return current;
+  {
+    const sourcePane = current.panes[srcIndex]!;
+    const targetPane = current.panes[tgtIndex]!;
+    const safeRatio = Math.max(0.1, Math.min(0.9, sourceRatio));
+    const targetRatio = Math.max(0.1, sourcePane.size + targetPane.size - safeRatio);
+    const panes = current.panes.slice();
+    panes[srcIndex] = { ...sourcePane, size: safeRatio };
+    panes[tgtIndex] = { ...targetPane, size: targetRatio };
+    return {
+        ...current,
+        panes: normalizePaneSizes(panes),
+      };
+  }
+}
 }
 
 export function moveTabBetweenPanes<TTab extends WorkspaceTab>(
@@ -251,42 +233,39 @@ export function moveTabBetweenPanes<TTab extends WorkspaceTab>(
   tabId: string,
   targetPaneId: string,
 ): WorkspaceState<TTab> {
-return (sourcePaneId === targetPaneId) ? (() => {
-    return current;
-  })() : (() => {
-const srcIndex = current.panes.findIndex((pane) => pane.id === sourcePaneId);
-const tgtIndex = current.panes.findIndex((pane) => pane.id === targetPaneId);
-return (srcIndex === -1 || tgtIndex === -1) ? (() => {
-    return current;
-  })() : (() => {
-const sourcePane = current.panes[srcIndex]!;
-const targetPane = current.panes[tgtIndex]!;
-const tab = sourcePane.tabs.find((item) => item.id === tabId);
-return (!tab) ? (() => {
-    return current;
-  })() : (() => {
-const panes = current.panes.slice();
-const nextSourceTabs = sourcePane.tabs.filter((item) => item.id !== tabId);
-panes[srcIndex] = {
-    ...sourcePane,
-    tabs: nextSourceTabs,
-    activeTabId:
-      sourcePane.activeTabId === tabId
-        ? (nextSourceTabs[0]?.id ?? '')
-        : sourcePane.activeTabId,
-  };
-panes[tgtIndex] = {
-    ...targetPane,
-    tabs: [...targetPane.tabs, tab],
-    activeTabId: tab.id,
-  };
-return {
-    panes,
-    activePaneId: targetPaneId,
-  };
-})();
-})();
-})();
+if ((sourcePaneId === targetPaneId)) return current;
+{
+  const srcIndex = current.panes.findIndex((pane) => pane.id === sourcePaneId);
+  const tgtIndex = current.panes.findIndex((pane) => pane.id === targetPaneId);
+    if ((srcIndex === -1 || tgtIndex === -1)) return current;
+  {
+    const sourcePane = current.panes[srcIndex]!;
+    const targetPane = current.panes[tgtIndex]!;
+    const tab = sourcePane.tabs.find((item) => item.id === tabId);
+        if ((!tab)) return current;
+    {
+      const panes = current.panes.slice();
+      const nextSourceTabs = sourcePane.tabs.filter((item) => item.id !== tabId);
+      panes[srcIndex] = {
+          ...sourcePane,
+          tabs: nextSourceTabs,
+          activeTabId:
+            sourcePane.activeTabId === tabId
+              ? (nextSourceTabs[0]?.id ?? '')
+              : sourcePane.activeTabId,
+        };
+      panes[tgtIndex] = {
+          ...targetPane,
+          tabs: [...targetPane.tabs, tab],
+          activeTabId: tab.id,
+        };
+      return {
+          panes,
+          activePaneId: targetPaneId,
+        };
+    }
+  }
+}
 }
 
 export function resolveStaticPaneLayout(options: {

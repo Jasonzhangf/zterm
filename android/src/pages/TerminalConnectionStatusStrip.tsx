@@ -156,25 +156,21 @@ return (
         keyboardFocusIntentRef.current = false;
       }}
       onFocus={(event) => {
-return (keyboardFocusIntentRef.current) ? (() => {
-          event.currentTarget.setAttribute('data-keyboard-focus', 'true');
-          return;
-        })() : (() => {
+if ((keyboardFocusIntentRef.current)) {
+  event.currentTarget.setAttribute('data-keyboard-focus', 'true');
+  return;
+}
 event.currentTarget.removeAttribute('data-keyboard-focus');
-})();
 }}
       onBlur={(event) => {
         event.currentTarget.removeAttribute('data-keyboard-focus');
       }}
       onKeyDown={(event) => {
-return (event.key !== 'Enter' && event.key !== ' ') ? (() => {
-          return;
-        })() : (() => {
+if ((event.key !== 'Enter' && event.key !== ' ')) return;
 event.preventDefault();
 keyboardFocusIntentRef.current = true;
 event.currentTarget.setAttribute('data-keyboard-focus', 'true');
 setRouteMenuOpen((current) => !current);
-})();
 }}
       onClick={() => setRouteMenuOpen((current) => !current)}
       style={{
@@ -238,9 +234,7 @@ setRouteMenuOpen((current) => !current);
         data-testid='terminal-connection-status-session'
         aria-label={`重命名 session ${session.sessionName}`}
         onPointerDown={(event) => {
-return (!onRenameRemoteSession || event.button !== 0) ? (() => {
-            return;
-          })() : (() => {
+if ((!onRenameRemoteSession || event.button !== 0)) return;
 if ((renameLongPressTimerRef.current !== null)) {
             window.clearTimeout(renameLongPressTimerRef.current);
           }
@@ -250,7 +244,6 @@ renameLongPressTimerRef.current = window.setTimeout(() => {
             setRenameDialogOpen(true);
             renameLongPressTimerRef.current = null;
           }, SESSION_RENAME_LONG_PRESS_MS);
-})();
 }}
         onPointerUp={() => {
           if ((renameLongPressTimerRef.current !== null)) {
@@ -394,10 +387,10 @@ renameLongPressTimerRef.current = window.setTimeout(() => {
           setRenameErrorMessage(null);
         }}
         onSubmit={(nextSessionName) => {
-return (!onRenameRemoteSession) ? (() => {
-            setRenameErrorMessage('当前会话不支持远程重命名');
-            return;
-          })() : (() => {
+if ((!onRenameRemoteSession)) {
+  setRenameErrorMessage('当前会话不支持远程重命名');
+  return;
+}
 setRenameErrorMessage(null);
 void Promise.resolve(onRenameRemoteSession(session.id, nextSessionName))
             .then(() => {
@@ -407,7 +400,6 @@ void Promise.resolve(onRenameRemoteSession(session.id, nextSessionName))
             .catch((error) => {
               setRenameErrorMessage(error instanceof Error ? error.message : String(error));
             });
-})();
 }}
       />
     </>

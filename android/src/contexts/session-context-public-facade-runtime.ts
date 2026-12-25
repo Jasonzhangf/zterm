@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type {
   ClientMessage,
   ScheduleJobDraft,
@@ -188,13 +188,13 @@ export function createSessionPublicFacadeRuntime(options: {
   const setLiveSessionIds = (ids: string[]) => {
     const previousLiveSessionIds = new Set(options.stateRef.current.liveSessionIds || []);
     options.setLiveSessionIdsSync(ids);
-    __policyT1: for (const sessionId of options.stateRef.current.liveSessionIds || []) {
-      for (let __policyOnce1 = (previousLiveSessionIds.has(sessionId)) ? 1 : 0; __policyOnce1-- > 0;) {
-        continue __policyT1;
+    flowLabel1: for (const sessionId of options.stateRef.current.liveSessionIds || []) {
+            if ((previousLiveSessionIds.has(sessionId))) {
+        continue flowLabel1;
       }
       const terminalChannel = options.daemonConnection.readSessionResource(sessionId).channel;
-      for (let __policyOnce2 = (!terminalChannel || (terminalChannel.state !== 'closed' && terminalChannel.state !== 'closing')) ? 1 : 0; __policyOnce2-- > 0;) {
-        continue __policyT1;
+            if ((!terminalChannel || (terminalChannel.state !== 'closed' && terminalChannel.state !== 'closing'))) {
+        continue flowLabel1;
       }
       options.ensureActiveSessionFresh({
         sessionId,
@@ -291,16 +291,16 @@ export function createSessionPublicFacadeRuntime(options: {
 
   const sendTargetHeartbeat = () => {
     let sentCount = 0;
-    __policyT2: for (const targetRuntime of options.readTargetTransportRuntimes()) {
+    flowLabel2: for (const targetRuntime of options.readTargetTransportRuntimes()) {
       const ws = targetRuntime.terminalTransport;
       const anchorSessionId = targetRuntime.sessionIds[0] || null;
-      for (let __policyOnce3 = (!ws || ws.readyState !== WebSocket.OPEN || !targetRuntime.terminalMuxReady || !anchorSessionId) ? 1 : 0; __policyOnce3-- > 0;) {
-        continue __policyT2;
+            if ((!ws || ws.readyState !== WebSocket.OPEN || !targetRuntime.terminalMuxReady || !anchorSessionId)) {
+        continue flowLabel2;
       }
       const liveWs = ws!;
       const liveAnchorSessionId = anchorSessionId!;
-      for (let __policyOnce4 = (liveWs.transportOwnership === 'service') ? 1 : 0; __policyOnce4-- > 0;) {
-        continue __policyT2;
+            if ((liveWs.transportOwnership === 'service')) {
+        continue flowLabel2;
       }
       options.sendSocketPayload(
         liveAnchorSessionId,

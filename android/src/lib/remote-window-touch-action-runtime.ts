@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type {
   RemoteWindowInputEventPayload,
   RemoteWindowStreamTargetManifest,
@@ -48,9 +48,7 @@ const point = resolveRemoteWindowTouchSurfacePointRuntime(
     pointer.clientX,
     pointer.clientY,
   );
-return (!point) ? (() => {
-    return null;
-  })() : (() => {
+if ((!point)) return null;
 return {
     kind: 'pointer',
     phase,
@@ -59,7 +57,6 @@ return {
     buttons: options.buttons ?? pointer.buttons,
     ...point,
   };
-})();
 }
 
 export function buildRemoteWindowClickInputEventRuntime(options: {
@@ -75,9 +72,7 @@ const point = resolveRemoteWindowTouchSurfacePointRuntime(
     options.clientX,
     options.clientY,
   );
-return (!point) ? (() => {
-    return null;
-  })() : (() => {
+if ((!point)) return null;
 return {
     kind: 'click',
     pointerId: options.pointerId,
@@ -86,7 +81,6 @@ return {
     moveCursor: false,
     ...point,
   };
-})();
 }
 
 function buildClickAtPointEvents(options: {
@@ -108,13 +102,11 @@ export function resolveRemoteWindowTouchPointerDownRuntime(options: {
   touchMode?: boolean;
 }): RemoteWindowTouchPointerRuntimeResult {
 const { pointer } = options;
-return (pointer.pointerType === 'mouse' && pointer.button > 2) ? (() => {
-    return emptyResult(options.state, false);
-  })() : (() => {
-const button = pointer.pointerType === 'touch' ? 'left' : mapMouseButton(pointer.button);
-return (button === 'none') ? (() => {
-    return emptyResult(options.state, false);
-  })() : (options.zoomedProjection) ? (() => {
+if ((pointer.pointerType === 'mouse' && pointer.button > 2)) return emptyResult(options.state, false);
+{
+  const button = pointer.pointerType === 'touch' ? 'left' : mapMouseButton(pointer.button);
+    if ((button === 'none')) return emptyResult(options.state, false);
+  if ((options.zoomedProjection)) {
     return withLocalEffect(
       {
         mode: 'localPan',
@@ -133,19 +125,18 @@ return (button === 'none') ? (() => {
         clientY: pointer.clientY,
       },
     );
-  })() : (() => {
-return emptyResult({
-    mode: 'actionPending',
-    pointerId: pointer.pointerId,
-    button,
-    startClientX: pointer.clientX,
-    startClientY: pointer.clientY,
-    lastClientX: pointer.clientX,
-    lastClientY: pointer.clientY,
-    startAtMs: pointer.timeMs,
-  }, true);
-})();
-})();
+  }
+  return emptyResult({
+      mode: 'actionPending',
+      pointerId: pointer.pointerId,
+      button,
+      startClientX: pointer.clientX,
+      startClientY: pointer.clientY,
+      lastClientX: pointer.clientX,
+      lastClientY: pointer.clientY,
+      startAtMs: pointer.timeMs,
+    }, true);
+}
 }
 
 export function resolveRemoteWindowTouchPointerMoveRuntime(options: {
@@ -157,24 +148,26 @@ export function resolveRemoteWindowTouchPointerMoveRuntime(options: {
   invertGestureDirection?: boolean;
 }): RemoteWindowTouchPointerRuntimeResult {
 const { state, pointer } = options;
-return (state.mode === 'actionPending' && state.pointerId === pointer.pointerId) ? (() => {
-return (state.suppressTap) ? (() => {
+if ((state.mode === 'actionPending' && state.pointerId === pointer.pointerId)) {
+    if ((state.suppressTap)) {
+    return emptyResult({
+      ...state,
+      lastClientX: pointer.clientX,
+      lastClientY: pointer.clientY,
+    }, true);
+  }
+  {
+    const totalDeltaX = pointer.clientX - state.startClientX;
+    const totalDeltaY = pointer.clientY - state.startClientY;
+        if ((Math.hypot(totalDeltaX, totalDeltaY) < REMOTE_WINDOW_TOUCH_DRAG_THRESHOLD_PX)) {
       return emptyResult({
         ...state,
         lastClientX: pointer.clientX,
         lastClientY: pointer.clientY,
       }, true);
-    })() : (() => {
-const totalDeltaX = pointer.clientX - state.startClientX;
-const totalDeltaY = pointer.clientY - state.startClientY;
-return (Math.hypot(totalDeltaX, totalDeltaY) < REMOTE_WINDOW_TOUCH_DRAG_THRESHOLD_PX) ? (() => {
-      return emptyResult({
-        ...state,
-        lastClientX: pointer.clientX,
-        lastClientY: pointer.clientY,
-      }, true);
-    })() : (options.touchMode && pointer.pointerType === 'touch') ? (() => {
-return (pointer.timeMs - state.startAtMs >= REMOTE_WINDOW_TOUCH_DRAG_HOLD_MS) ? (() => {
+    }
+    if ((options.touchMode && pointer.pointerType === 'touch')) {
+            if ((pointer.timeMs - state.startAtMs >= REMOTE_WINDOW_TOUCH_DRAG_HOLD_MS)) {
         const downEvent = buildRemoteWindowPointerInputEventRuntime({
           pointer: {
             ...pointer,
@@ -204,173 +197,170 @@ return (pointer.timeMs - state.startAtMs >= REMOTE_WINDOW_TOUCH_DRAG_HOLD_MS) ? 
           lastClientY: pointer.clientY,
           startAtMs: state.startAtMs,
         }, [downEvent, moveEvent].filter((event): event is RemoteWindowInputEventPayload['event'] => Boolean(event)));
-      })() : (() => {
-const rawDeltaX = pointer.clientX - state.lastClientX;
-const rawDeltaY = pointer.clientY - state.lastClientY;
-const { deltaX, deltaY } = resolveRemoteWindowPairScrollDeltaRuntime({
-        rawDeltaX,
-        rawDeltaY,
-        surfaceRect: options.geometry.surfaceRect,
-        sourceRect: options.geometry.sourceRect,
-        scrollFraction: options.scrollFraction ?? REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION,
-        inverted: options.invertGestureDirection ?? false,
-      });
-const nextState: RemoteWindowTouchPointerState = {
-        mode: 'actionScroll',
-        pointerId: state.pointerId,
-        startClientX: state.startClientX,
-        startClientY: state.startClientY,
-        lastClientX: pointer.clientX,
-        lastClientY: pointer.clientY,
-        startAtMs: state.startAtMs,
-        scrollGestureId: `scroll-${state.pointerId}-${state.startAtMs}`,
-      };
-const point = resolveRemoteWindowTouchSurfacePointRuntime(options.geometry, pointer.clientX, pointer.clientY);
-return withRemoteEvents(nextState, point && (deltaX !== 0 || deltaY !== 0) ? [{
-        kind: 'scroll',
-        phase: 'start',
-        gestureId: nextState.scrollGestureId,
-        unit: 'pixel',
-        deltaX,
-        deltaY,
-        ...point,
-        moveCursor: false,
-      }] : []);
-})();
-})() : (() => {
-const downEvent = buildRemoteWindowPointerInputEventRuntime({
-      pointer: {
-        ...pointer,
-        clientX: state.startClientX,
-        clientY: state.startClientY,
-        buttons: 1,
-      },
-      geometry: options.geometry,
-      phase: 'down',
-      button: state.button,
-      buttons: 1,
-    });
-const moveEvent = buildRemoteWindowPointerInputEventRuntime({
-      pointer: { ...pointer, buttons: 1 },
-      geometry: options.geometry,
-      phase: 'move',
-      button: 'none',
-      buttons: 1,
-    });
-return withRemoteEvents(
+      }
       {
-        mode: 'actionDrag',
-        pointerId: state.pointerId,
-        button: state.button,
-        startClientX: state.startClientX,
-        startClientY: state.startClientY,
-        lastClientX: pointer.clientX,
-        lastClientY: pointer.clientY,
-        startAtMs: state.startAtMs,
-      },
-      [downEvent, moveEvent].filter((event): event is RemoteWindowInputEventPayload['event'] => Boolean(event)),
-    );
-})();
-})();
-})() : (state.mode === 'actionScroll' && state.pointerId === pointer.pointerId) ? (() => {
-return (pointer.clientX === state.lastClientX && pointer.clientY === state.lastClientY) ? (() => {
-      return emptyResult(state, true);
-    })() : (() => {
-const rawDeltaX = pointer.clientX - state.lastClientX;
-const rawDeltaY = pointer.clientY - state.lastClientY;
-const { deltaX, deltaY } = resolveRemoteWindowPairScrollDeltaRuntime({
-      rawDeltaX,
-      rawDeltaY,
-      surfaceRect: {
-        width: options.geometry.surfaceRect.width,
-        height: options.geometry.surfaceRect.height,
-      },
-      sourceRect: {
-        width: options.geometry.sourceRect.width,
-        height: options.geometry.sourceRect.height,
-      },
-      scrollFraction: options.scrollFraction ?? REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION,
-      inverted: options.invertGestureDirection ?? false,
-    });
-const nextState = {
+        const rawDeltaX = pointer.clientX - state.lastClientX;
+        const rawDeltaY = pointer.clientY - state.lastClientY;
+        const { deltaX, deltaY } = resolveRemoteWindowPairScrollDeltaRuntime({
+                rawDeltaX,
+                rawDeltaY,
+                surfaceRect: options.geometry.surfaceRect,
+                sourceRect: options.geometry.sourceRect,
+                scrollFraction: options.scrollFraction ?? REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION,
+                inverted: options.invertGestureDirection ?? false,
+              });
+        const nextState: RemoteWindowTouchPointerState = {
+                mode: 'actionScroll',
+                pointerId: state.pointerId,
+                startClientX: state.startClientX,
+                startClientY: state.startClientY,
+                lastClientX: pointer.clientX,
+                lastClientY: pointer.clientY,
+                startAtMs: state.startAtMs,
+                scrollGestureId: `scroll-${state.pointerId}-${state.startAtMs}`,
+              };
+        const point = resolveRemoteWindowTouchSurfacePointRuntime(options.geometry, pointer.clientX, pointer.clientY);
+        return withRemoteEvents(nextState, point && (deltaX !== 0 || deltaY !== 0) ? [{
+                kind: 'scroll',
+                phase: 'start',
+                gestureId: nextState.scrollGestureId,
+                unit: 'pixel',
+                deltaX,
+                deltaY,
+                ...point,
+                moveCursor: false,
+              }] : []);
+      }
+    }
+    {
+      const downEvent = buildRemoteWindowPointerInputEventRuntime({
+            pointer: {
+              ...pointer,
+              clientX: state.startClientX,
+              clientY: state.startClientY,
+              buttons: 1,
+            },
+            geometry: options.geometry,
+            phase: 'down',
+            button: state.button,
+            buttons: 1,
+          });
+      const moveEvent = buildRemoteWindowPointerInputEventRuntime({
+            pointer: { ...pointer, buttons: 1 },
+            geometry: options.geometry,
+            phase: 'move',
+            button: 'none',
+            buttons: 1,
+          });
+      return withRemoteEvents(
+            {
+              mode: 'actionDrag',
+              pointerId: state.pointerId,
+              button: state.button,
+              startClientX: state.startClientX,
+              startClientY: state.startClientY,
+              lastClientX: pointer.clientX,
+              lastClientY: pointer.clientY,
+              startAtMs: state.startAtMs,
+            },
+            [downEvent, moveEvent].filter((event): event is RemoteWindowInputEventPayload['event'] => Boolean(event)),
+          );
+    }
+  }
+}
+if ((state.mode === 'actionScroll' && state.pointerId === pointer.pointerId)) {
+    if ((pointer.clientX === state.lastClientX && pointer.clientY === state.lastClientY)) return emptyResult(state, true);
+  {
+    const rawDeltaX = pointer.clientX - state.lastClientX;
+    const rawDeltaY = pointer.clientY - state.lastClientY;
+    const { deltaX, deltaY } = resolveRemoteWindowPairScrollDeltaRuntime({
+          rawDeltaX,
+          rawDeltaY,
+          surfaceRect: {
+            width: options.geometry.surfaceRect.width,
+            height: options.geometry.surfaceRect.height,
+          },
+          sourceRect: {
+            width: options.geometry.sourceRect.width,
+            height: options.geometry.sourceRect.height,
+          },
+          scrollFraction: options.scrollFraction ?? REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION,
+          inverted: options.invertGestureDirection ?? false,
+        });
+    const nextState = {
+          ...state,
+          lastClientX: pointer.clientX,
+          lastClientY: pointer.clientY,
+        };
+        if ((deltaX === 0 && deltaY === 0)) return emptyResult(nextState, true);
+    {
+      const point = resolveRemoteWindowPairPointerGeometry({
+            geometry: options.geometry,
+            clientX: pointer.clientX,
+            clientY: pointer.clientY,
+          });
+            if ((!point)) return emptyResult(nextState, true);
+      return withRemoteEvents(
+            nextState,
+            [{
+              kind: 'scroll',
+              phase: 'update',
+              ...(state.scrollGestureId ? { gestureId: state.scrollGestureId } : {}),
+              unit: 'pixel',
+              deltaX,
+              deltaY,
+              x: point.x,
+              y: point.y,
+              normalizedX: point.normalizedX,
+              normalizedY: point.normalizedY,
+              moveCursor: false,
+            }],
+          );
+    }
+  }
+}
+if ((state.mode === 'actionLongPress' && state.pointerId === pointer.pointerId)) return emptyResult(state, true);
+if ((state.mode === 'actionDrag' && state.pointerId === pointer.pointerId)) {
+    if ((pointer.clientX === state.lastClientX && pointer.clientY === state.lastClientY)) return emptyResult(state, true);
+  {
+    const moveEvent = buildRemoteWindowPointerInputEventRuntime({
+          pointer: { ...pointer, buttons: 1 },
+          geometry: options.geometry,
+          phase: 'move',
+          button: 'none',
+          buttons: 1,
+        });
+    return withRemoteEvents(
+          {
+            ...state,
+            lastClientX: pointer.clientX,
+            lastClientY: pointer.clientY,
+          },
+          moveEvent ? [moveEvent] : [],
+        );
+  }
+}
+if ((state.mode === 'localPan' && state.pointerId === pointer.pointerId)) {
+  const deltaX = pointer.clientX - state.startClientX;
+  const deltaY = pointer.clientY - state.startClientY;
+  const moved = state.moved || Math.hypot(deltaX, deltaY) > REMOTE_WINDOW_LOCAL_PAN_TAP_THRESHOLD_PX;
+  return withLocalEffect(
+    {
       ...state,
       lastClientX: pointer.clientX,
       lastClientY: pointer.clientY,
-    };
-return (deltaX === 0 && deltaY === 0) ? (() => {
-      return emptyResult(nextState, true);
-    })() : (() => {
-const point = resolveRemoteWindowPairPointerGeometry({
-      geometry: options.geometry,
-      clientX: pointer.clientX,
-      clientY: pointer.clientY,
-    });
-return (!point) ? (() => {
-      return emptyResult(nextState, true);
-    })() : (() => {
-return withRemoteEvents(
-      nextState,
-      [{
-        kind: 'scroll',
-        phase: 'update',
-        ...(state.scrollGestureId ? { gestureId: state.scrollGestureId } : {}),
-        unit: 'pixel',
-        deltaX,
-        deltaY,
-        x: point.x,
-        y: point.y,
-        normalizedX: point.normalizedX,
-        normalizedY: point.normalizedY,
-        moveCursor: false,
-      }],
-    );
-})();
-})();
-})();
-})() : (state.mode === 'actionLongPress' && state.pointerId === pointer.pointerId) ? (() => {
-    return emptyResult(state, true);
-  })() : (state.mode === 'actionDrag' && state.pointerId === pointer.pointerId) ? (() => {
-return (pointer.clientX === state.lastClientX && pointer.clientY === state.lastClientY) ? (() => {
-      return emptyResult(state, true);
-    })() : (() => {
-const moveEvent = buildRemoteWindowPointerInputEventRuntime({
-      pointer: { ...pointer, buttons: 1 },
-      geometry: options.geometry,
-      phase: 'move',
-      button: 'none',
-      buttons: 1,
-    });
-return withRemoteEvents(
-      {
-        ...state,
-        lastClientX: pointer.clientX,
-        lastClientY: pointer.clientY,
-      },
-      moveEvent ? [moveEvent] : [],
-    );
-})();
-})() : (state.mode === 'localPan' && state.pointerId === pointer.pointerId) ? (() => {
-    const deltaX = pointer.clientX - state.startClientX;
-    const deltaY = pointer.clientY - state.startClientY;
-    const moved = state.moved || Math.hypot(deltaX, deltaY) > REMOTE_WINDOW_LOCAL_PAN_TAP_THRESHOLD_PX;
-    return withLocalEffect(
-      {
-        ...state,
-        lastClientX: pointer.clientX,
-        lastClientY: pointer.clientY,
-        moved,
-      },
-      {
-        kind: 'local-pan-move',
-        pointerId: state.pointerId,
-        deltaX,
-        deltaY,
-        moved,
-      },
-    );
-  })() : (() => {
+      moved,
+    },
+    {
+      kind: 'local-pan-move',
+      pointerId: state.pointerId,
+      deltaX,
+      deltaY,
+      moved,
+    },
+  );
+}
 return emptyResult(state, false);
-})();
 }
 
 export function resolveRemoteWindowTouchLongPressRuntime(options: {
@@ -380,35 +370,34 @@ export function resolveRemoteWindowTouchLongPressRuntime(options: {
 const { state } = options;
 const eligiblePending = state.mode === 'actionPending' && !state.suppressTap;
 const eligiblePan = state.mode === 'localPan' && !state.moved;
-return (!eligiblePending && !eligiblePan) ? (() => {
-    return emptyResult(state, true);
-  })() : (() => {
-const downEvent = buildRemoteWindowPointerInputEventRuntime({
-    pointer: {
-      pointerId: state.pointerId,
-      pointerType: 'touch',
-      clientX: state.startClientX,
-      clientY: state.startClientY,
-      button: 0,
+if ((!eligiblePending && !eligiblePan)) return emptyResult(state, true);
+{
+  const downEvent = buildRemoteWindowPointerInputEventRuntime({
+      pointer: {
+        pointerId: state.pointerId,
+        pointerType: 'touch',
+        clientX: state.startClientX,
+        clientY: state.startClientY,
+        button: 0,
+        buttons: 1,
+        timeMs: state.startAtMs,
+      },
+      geometry: options.geometry,
+      phase: 'down',
+      button: 'left',
       buttons: 1,
-      timeMs: state.startAtMs,
-    },
-    geometry: options.geometry,
-    phase: 'down',
-    button: 'left',
-    buttons: 1,
-  });
-return withRemoteEvents({
-    mode: 'actionDrag',
-    pointerId: state.pointerId,
-    button: 'left',
-    startClientX: state.startClientX,
-    startClientY: state.startClientY,
-    lastClientX: state.lastClientX,
-    lastClientY: state.lastClientY,
-    startAtMs: state.startAtMs,
-  }, downEvent ? [downEvent] : []);
-})();
+    });
+  return withRemoteEvents({
+      mode: 'actionDrag',
+      pointerId: state.pointerId,
+      button: 'left',
+      startClientX: state.startClientX,
+      startClientY: state.startClientY,
+      lastClientX: state.lastClientX,
+      lastClientY: state.lastClientY,
+      startAtMs: state.startAtMs,
+    }, downEvent ? [downEvent] : []);
+}
 }
 
 export function resolveRemoteWindowTouchPointerUpRuntime(options: {
@@ -421,69 +410,66 @@ export function resolveRemoteWindowTouchPointerUpRuntime(options: {
 }): RemoteWindowTouchPointerRuntimeResult {
 const { state, pointer, geometry } = options;
 const idle = createRemoteWindowTouchPointerState();
-return (state.mode === 'actionPending' && state.pointerId === pointer.pointerId) ? (() => {
-return (state.suppressTap) ? (() => {
-      return emptyResult(idle, true);
-    })() : (() => {
-return withRemoteEvents(
-      idle,
-      buildClickAtPointEvents({
-        pointerId: state.pointerId,
-        clientX: pointer.clientX,
-        clientY: pointer.clientY,
-        geometry,
-        button: state.button,
-      }),
-    );
-})();
-})() : (state.mode === 'actionLongPress' && state.pointerId === pointer.pointerId) ? (() => {
-    // 长按已发右键，抬起不重复注入
-    return emptyResult(idle, true);
-  })() : (state.mode === 'actionScroll' && state.pointerId === pointer.pointerId) ? (() => {
-    return emptyResult(idle, true);
-  })() : (state.mode === 'actionDrag' && state.pointerId === pointer.pointerId) ? (() => {
-    const event = buildRemoteWindowPointerInputEventRuntime({
-      pointer: { ...pointer, buttons: 0 },
-      geometry,
-      phase: 'up',
-      button: state.button,
-      buttons: 0,
-    });
-    return withRemoteEvents(
-      idle,
-      event ? [event] : [],
-    );
-  })() : (state.mode === 'localPan' && state.pointerId === pointer.pointerId) ? (() => {
-return (!state.moved) ? (() => {
-      return {
-        nextState: idle,
-        remoteEvents: buildClickAtPointEvents({
+if ((state.mode === 'actionPending' && state.pointerId === pointer.pointerId)) {
+    if ((state.suppressTap)) return emptyResult(idle, true);
+  return withRemoteEvents(
+        idle,
+        buildClickAtPointEvents({
           pointerId: state.pointerId,
           clientX: pointer.clientX,
           clientY: pointer.clientY,
           geometry,
-          button: 'left',
+          button: state.button,
         }),
-        localEffect: {
-          kind: 'local-pan-end',
-          pointerId: state.pointerId,
-          moved: false,
-        },
-        consumed: true,
-      };
-    })() : (() => {
-return withLocalEffect(
-      idle,
-      {
+      );
+}
+if ((state.mode === 'actionLongPress' && state.pointerId === pointer.pointerId)) {
+  // 长按已发右键，抬起不重复注入
+  return emptyResult(idle, true);
+}
+if ((state.mode === 'actionScroll' && state.pointerId === pointer.pointerId)) return emptyResult(idle, true);
+if ((state.mode === 'actionDrag' && state.pointerId === pointer.pointerId)) {
+  const event = buildRemoteWindowPointerInputEventRuntime({
+    pointer: { ...pointer, buttons: 0 },
+    geometry,
+    phase: 'up',
+    button: state.button,
+    buttons: 0,
+  });
+  return withRemoteEvents(
+    idle,
+    event ? [event] : [],
+  );
+}
+if ((state.mode === 'localPan' && state.pointerId === pointer.pointerId)) {
+    if ((!state.moved)) {
+    return {
+      nextState: idle,
+      remoteEvents: buildClickAtPointEvents({
+        pointerId: state.pointerId,
+        clientX: pointer.clientX,
+        clientY: pointer.clientY,
+        geometry,
+        button: 'left',
+      }),
+      localEffect: {
         kind: 'local-pan-end',
         pointerId: state.pointerId,
-        moved: state.moved,
+        moved: false,
       },
-    );
-})();
-})() : (() => {
+      consumed: true,
+    };
+  }
+  return withLocalEffect(
+        idle,
+        {
+          kind: 'local-pan-end',
+          pointerId: state.pointerId,
+          moved: state.moved,
+        },
+      );
+}
 return emptyResult(state, false);
-})();
 }
 
 export function resolveRemoteWindowTouchPointerCancelRuntime(options: {
@@ -494,21 +480,19 @@ export function resolveRemoteWindowTouchPointerCancelRuntime(options: {
 const { state, pointer } = options;
 const idle = createRemoteWindowTouchPointerState();
 const statePointerId = 'pointerId' in state ? (state as any).pointerId : undefined;
-return (state.mode === 'actionDrag' && statePointerId === pointer.pointerId) ? (() => {
-    const event = buildRemoteWindowPointerInputEventRuntime({
-      pointer: { ...pointer, buttons: 0 },
-      geometry: options.geometry,
-      phase: 'up',
-      button: state.button,
-      buttons: 0,
-    });
-    return withRemoteEvents(idle, event ? [event] : []);
-  })() : (state.mode !== 'idle'
-    && statePointerId === pointer.pointerId) ? (() => {
-    return emptyResult(idle, true);
-  })() : (() => {
+if ((state.mode === 'actionDrag' && statePointerId === pointer.pointerId)) {
+  const event = buildRemoteWindowPointerInputEventRuntime({
+    pointer: { ...pointer, buttons: 0 },
+    geometry: options.geometry,
+    phase: 'up',
+    button: state.button,
+    buttons: 0,
+  });
+  return withRemoteEvents(idle, event ? [event] : []);
+}
+if ((state.mode !== 'idle'
+    && statePointerId === pointer.pointerId)) return emptyResult(idle, true);
 return emptyResult(state, false);
-})();
 }
 
 export function buildRemoteWindowTouchInputDebugEvent(
@@ -539,13 +523,9 @@ const fail = (reason: RemoteWindowTouchInputDispatchResult['reason']) => {
     onDebug?.(buildRemoteWindowTouchInputDebugEvent(action, false));
     return { sent: false, reason };
   };
-return (!action.sessionId || !action.streamId || !action.target) ? (() => {
-    return fail('missing-context');
-  })() : (!isRemoteWindowInputSupportedTarget(action.target)) ? (() => {
-    return fail('unsupported-target');
-  })() : (!sendInput) ? (() => {
-    return fail('missing-dispatcher');
-  })() : (() => {
+if ((!action.sessionId || !action.streamId || !action.target)) return fail('missing-context');
+if ((!isRemoteWindowInputSupportedTarget(action.target))) return fail('unsupported-target');
+if ((!sendInput)) return fail('missing-dispatcher');
 sendInput(action.sessionId, {
     streamId: action.streamId,
     targetId: action.target.streamTargetId,
@@ -554,7 +534,6 @@ sendInput(action.sessionId, {
   });
 onDebug?.(buildRemoteWindowTouchInputDebugEvent(action, true));
 return { sent: true };
-})();
 }
 
 export function dispatchRemoteWindowTouchInputActionsRuntime(options: {
@@ -586,12 +565,12 @@ export function dispatchRemoteWindowTouchInputActionsRuntime(options: {
       sendInput: options.sendInput,
       onDebug: options.onDebug,
     });
-    ((result.sent) ? (() => {
-      sentCount += 1;
-    })() : (() => {
-      failedCount += 1;
-      firstFailureReason = firstFailureReason ?? result.reason;
-    })());
+        if ((result.sent)) {
+    sentCount += 1;
+    } else {
+    failedCount += 1;
+    firstFailureReason = firstFailureReason ?? result.reason;
+    }
   }
   return { sentCount, failedCount, firstFailureReason };
 }

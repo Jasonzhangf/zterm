@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type {
   BufferSyncRequestPayload,
   TerminalBufferPayload,
@@ -65,27 +65,24 @@ export function settleSessionPullStatesWithBufferSync(
   pullStates: SessionPullStates | null | undefined,
   payload: TerminalBufferPayload,
 ) {
-return (!pullStates || !hasActiveSessionPullState(pullStates)) ? (() => {
-    return null;
-  })() : (() => {
-const activePulls = Object.values(pullStates)
-    .filter((item): item is SessionPullState => Boolean(item))
-    .sort((left, right) => left.startedAt - right.startedAt);
-return (activePulls.length === 0) ? (() => {
-    return null;
-  })() : ((payload.lines?.length || 0) === 0) ? (() => {
-    return clearSessionPullStateEntry(pullStates, activePulls[0]!.purpose);
-  })() : (() => {
-let next: SessionPullStates | null = pullStates;
-__policyT1: for (const pullState of activePulls) {
-    for (let __policyOnce1 = (!doesBufferSyncSatisfyPullState(pullState, payload)) ? 1 : 0; __policyOnce1-- > 0;) {
-      continue __policyT1;
-    }
-    next = clearSessionPullStateEntry(next, pullState.purpose);
+if ((!pullStates || !hasActiveSessionPullState(pullStates))) return null;
+{
+  const activePulls = Object.values(pullStates)
+      .filter((item): item is SessionPullState => Boolean(item))
+      .sort((left, right) => left.startedAt - right.startedAt);
+    if ((activePulls.length === 0)) return null;
+  if (((payload.lines?.length || 0) === 0)) return clearSessionPullStateEntry(pullStates, activePulls[0]!.purpose);
+  {
+    let next: SessionPullStates | null = pullStates;
+    flowLabel1: for (const pullState of activePulls) {
+                if ((!doesBufferSyncSatisfyPullState(pullState, payload))) {
+          continue flowLabel1;
+        }
+        next = clearSessionPullStateEntry(next, pullState.purpose);
+      }
+    return next;
   }
-return next;
-})();
-})();
+}
 }
 
 export function doesSessionPullStateCoverRequest(
@@ -147,11 +144,10 @@ export function clearSessionPullStateEntry(
   pullStates: SessionPullStates | null | undefined,
   purpose: SessionPullPurpose,
 ) {
-return (!pullStates || !pullStates[purpose]) ? (() => {
-    return pullStates || null;
-  })() : (() => {
-const next = { ...pullStates };
-delete next[purpose];
-return hasActiveSessionPullState(next) ? next : null;
-})();
+if ((!pullStates || !pullStates[purpose])) return pullStates || null;
+{
+  const next = { ...pullStates };
+  delete next[purpose];
+  return hasActiveSessionPullState(next) ? next : null;
+}
 }

@@ -59,12 +59,11 @@ if ((!file || file.size <= 0)) {
 return new Promise<string>((resolve) => {
     const reader = new FileReader();
     reader.onload = () => {
-return (typeof reader.result !== 'string') ? (() => {
-        resolve('');
-        return;
-      })() : (() => {
+if ((typeof reader.result !== 'string')) {
+  resolve('');
+  return;
+}
 resolve(stripDataUrlPrefix(reader.result));
-})();
 };
     reader.onerror = () => {
       resolve('');
@@ -86,18 +85,16 @@ function isImageMime(mime: string | undefined): boolean {
 }
 
 function isLocalNonImeEditableTarget(target: EventTarget | null): boolean {
-return (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) ? (() => {
-    return false;
-  })() : (target.dataset?.remoteImeInput === 'true') ? (() => {
-    return false;
-  })() : (() => {
-const tagName = target.tagName.toLowerCase();
-if ((tagName === 'input' || tagName === 'textarea')) {
-    return true;
-  } else {
-return Boolean(target.isContentEditable);
+if ((typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement))) return false;
+if ((target.dataset?.remoteImeInput === 'true')) return false;
+{
+  const tagName = target.tagName.toLowerCase();
+  if ((tagName === 'input' || tagName === 'textarea')) {
+      return true;
+    } else {
+  return Boolean(target.isContentEditable);
+  }
 }
-})();
 }
 
 function findFilesByKind(
@@ -107,11 +104,15 @@ function findFilesByKind(
   let imageFile: File | null = null;
   let nonImageFile: File | null = null;
 
-  for (let __policyOnce1 = (items && items.length > 0) ? 1 : 0; __policyOnce1-- > 0;) {
-    __policyT1: for (const item of Array.from(items!)) {
-      for (let __policyOnce1 = (item.kind !== 'file') ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
+    if ((items && items.length > 0)) {
+    flowLabel1: for (const item of Array.from(items!)) {
+            if ((item.kind !== 'file')) {
+        continue flowLabel1; 
+      }
       const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
-      for (let __policyOnce2 = (!file) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
+            if ((!file)) {
+        continue flowLabel1; 
+      }
       if ((isImageMime(file!.type || item.type))) {
         imageFile ??= file!;
       } else {
@@ -120,9 +121,11 @@ function findFilesByKind(
     }
   }
 
-  for (let __policyOnce2 = ((!imageFile || !nonImageFile) && files && files.length > 0) ? 1 : 0; __policyOnce2-- > 0;) {
-    __policyT2: for (const file of Array.from(files!)) {
-      for (let __policyOnce4 = (!file) ? 1 : 0; __policyOnce4-- > 0;) { continue __policyT2; }
+    if (((!imageFile || !nonImageFile) && files && files.length > 0)) {
+    flowLabel2: for (const file of Array.from(files!)) {
+            if ((!file)) {
+        continue flowLabel2; 
+      }
       if ((isImageMime(file.type))) {
         imageFile ??= file;
       } else {
@@ -166,16 +169,12 @@ if ((disabled)) { return; } else {
 const dataTransfer = event.dataTransfer;
 if ((!dataTransfer)) { return; } else {
 const action = classifyPanelDragTypes(dataTransfer.types, dataTransfer.items);
-return (action === 'paste-image' && !imageAllowed) ? (() => {
-      return;
-    })() : (!shouldShowPanelDropOverlay(action)) ? (() => {
-      return;
-    })() : (() => {
+if ((action === 'paste-image' && !imageAllowed)) return;
+if ((!shouldShowPanelDropOverlay(action))) return;
 event.preventDefault();
 dragDepthRef.current += 1;
 setDragAction(action);
 setDragActive(true);
-})();
 }
 }
 }, [disabled, imageAllowed]);
@@ -185,88 +184,85 @@ if ((disabled)) { return; } else {
 const dataTransfer = event.dataTransfer;
 if ((!dataTransfer)) { return; } else {
 const action = classifyPanelDragTypes(dataTransfer.types, dataTransfer.items);
-return (action === 'paste-image' && !imageAllowed) ? (() => {
-      return;
-    })() : (!shouldShowPanelDropOverlay(action)) ? (() => {
-      return;
-    })() : (() => {
+if ((action === 'paste-image' && !imageAllowed)) return;
+if ((!shouldShowPanelDropOverlay(action))) return;
 event.preventDefault();
 dataTransfer.dropEffect = 'copy';
 setDragAction((prev) => (prev === action ? prev : action));
 setDragActive((prev) => (prev ? prev : true));
-})();
 }
 }
 }, [disabled, imageAllowed]);
 
   const onDragLeave = useCallback((_event: ReactDragEvent<HTMLElement>) => {
-return (dragDepthRef.current <= 0) ? (() => { return; })() : (() => {
+if ((dragDepthRef.current <= 0)) return;
 dragDepthRef.current -= 1;
 if ((dragDepthRef.current === 0)) {
       setDragActive(false);
       setDragAction('ignore');
     }
-})();
 }, []);
 
   const onDrop = useCallback((event: ReactDragEvent<HTMLElement>) => {
 resetDragState();
 if ((disabled)) { return; } else {
 const dataTransfer = event.dataTransfer;
-return (!dataTransfer) ? (() => { return; })() : (hasMimeType(dataTransfer.types, ZTERM_PANE_TAB_MIME)) ? (() => {
-      return;
-    })() : (() => {
-const rawTransfer = dataTransfer.getData(ZTERM_TRANSFER_ITEM_MIME);
-const transferPayload = parseTransferDropPayload(rawTransfer);
-if ((transferPayload)) {
-if ((transferPayload.kind === 'image' && !imageAllowed)) {
-        return;
-      } else {
-event.preventDefault();
-event.stopPropagation();
-onFocusTarget?.();
-if ((transferPayload.kind === 'text')) {
-        void onDeliverText?.(transferPayload.text);
-      } else { if ((transferPayload.kind === 'image')) {
-        void onDeliverImage?.(transferPayload.imagePngBase64);
-      } else { if ((transferPayload.kind === 'file')) {
-        void onDeliverHubFile?.(transferPayload.itemId, transferPayload.fileName);
-      } } }
-return;
-}
-} else {
-const { imageFile, nonImageFile } = findFilesByKind(dataTransfer.items, dataTransfer.files);
-return (imageFile) ? (() => {
-if ((!imageAllowed)) {
-        return;
-      } else {
-event.preventDefault();
-event.stopPropagation();
-onFocusTarget?.();
-void readImageFileAsPngBase64(imageFile).then((base64) => {
-        if ((base64.length > 0)) {
-          void onDeliverImage?.(base64);
-        }
-      });
-return;
-}
-})() : (nonImageFile) ? (() => {
-      event.preventDefault();
-      event.stopPropagation();
-      onFocusTarget?.();
-      void onDeliverExternalFile?.(nonImageFile);
-      return;
-    })() : (() => {
-const plainText = dataTransfer.getData('text/plain');
-if ((plainText.length > 0)) {
-      event.preventDefault();
-      event.stopPropagation();
-      onFocusTarget?.();
-      void onDeliverText?.(plainText);
+if ((!dataTransfer)) return;
+if ((hasMimeType(dataTransfer.types, ZTERM_PANE_TAB_MIME))) return;
+{
+  const rawTransfer = dataTransfer.getData(ZTERM_TRANSFER_ITEM_MIME);
+  const transferPayload = parseTransferDropPayload(rawTransfer);
+  if ((transferPayload)) {
+  if ((transferPayload.kind === 'image' && !imageAllowed)) {
+          return;
+        } else {
+  event.preventDefault();
+  event.stopPropagation();
+  onFocusTarget?.();
+  if ((transferPayload.kind === 'text')) {
+          void onDeliverText?.(transferPayload.text);
+        } else { if ((transferPayload.kind === 'image')) {
+          void onDeliverImage?.(transferPayload.imagePngBase64);
+        } else { if ((transferPayload.kind === 'file')) {
+          void onDeliverHubFile?.(transferPayload.itemId, transferPayload.fileName);
+        } } }
+  return;
+  }
+  } else {
+  const { imageFile, nonImageFile } = findFilesByKind(dataTransfer.items, dataTransfer.files);
+    if ((imageFile)) {
+    if ((!imageAllowed)) {
+            return;
+          } else {
+    event.preventDefault();
+    event.stopPropagation();
+    onFocusTarget?.();
+    void readImageFileAsPngBase64(imageFile).then((base64) => {
+            if ((base64.length > 0)) {
+              void onDeliverImage?.(base64);
+            }
+          });
+    return;
     }
-})();
+  }
+  if ((nonImageFile)) {
+    event.preventDefault();
+    event.stopPropagation();
+    onFocusTarget?.();
+    void onDeliverExternalFile?.(nonImageFile);
+    return;
+  }
+  {
+    const plainText = dataTransfer.getData('text/plain');
+    if ((plainText.length > 0)) {
+          event.preventDefault();
+          event.stopPropagation();
+          onFocusTarget?.();
+          void onDeliverText?.(plainText);
+        }
+  }
+  }
 }
-})();
 }
 }, [
     disabled,
@@ -280,40 +276,42 @@ if ((plainText.length > 0)) {
   ]);
 
   const onPaste = useCallback((event: ReactClipboardEvent<HTMLElement>) => {
-return (disabled || event.defaultPrevented) ? (() => { return; })() : (isLocalNonImeEditableTarget(event.target)) ? (() => {
-      return;
-    })() : (() => {
-const clipboardData = event.clipboardData;
-if ((!clipboardData)) { return; } else {
-const { imageFile, nonImageFile } = findFilesByKind(clipboardData.items, clipboardData.files);
-return (imageFile) ? (() => {
-if ((!imageAllowed)) {
-        return;
-      } else {
-event.preventDefault();
-onFocusTarget?.();
-void readImageFileAsPngBase64(imageFile).then((base64) => {
-        if ((base64.length > 0)) {
-          void onDeliverImage?.(base64);
-        }
-      });
-return;
-}
-})() : (nonImageFile) ? (() => {
-      event.preventDefault();
-      onFocusTarget?.();
-      void onDeliverExternalFile?.(nonImageFile);
-      return;
-    })() : (() => {
-const plainText = clipboardData.getData('text/plain');
-if ((plainText.length > 0)) {
-      event.preventDefault();
-      onFocusTarget?.();
-      void onDeliverText?.(plainText);
+if ((disabled || event.defaultPrevented)) return;
+if ((isLocalNonImeEditableTarget(event.target))) return;
+{
+  const clipboardData = event.clipboardData;
+  if ((!clipboardData)) { return; } else {
+  const { imageFile, nonImageFile } = findFilesByKind(clipboardData.items, clipboardData.files);
+    if ((imageFile)) {
+    if ((!imageAllowed)) {
+            return;
+          } else {
+    event.preventDefault();
+    onFocusTarget?.();
+    void readImageFileAsPngBase64(imageFile).then((base64) => {
+            if ((base64.length > 0)) {
+              void onDeliverImage?.(base64);
+            }
+          });
+    return;
     }
-})();
+  }
+  if ((nonImageFile)) {
+    event.preventDefault();
+    onFocusTarget?.();
+    void onDeliverExternalFile?.(nonImageFile);
+    return;
+  }
+  {
+    const plainText = clipboardData.getData('text/plain');
+    if ((plainText.length > 0)) {
+          event.preventDefault();
+          onFocusTarget?.();
+          void onDeliverText?.(plainText);
+        }
+  }
+  }
 }
-})();
 }, [disabled, imageAllowed, onDeliverExternalFile, onDeliverImage, onDeliverText, onFocusTarget]);
 
   const dropLabel = useMemo(

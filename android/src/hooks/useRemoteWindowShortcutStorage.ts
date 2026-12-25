@@ -56,7 +56,7 @@ export function useRemoteWindowShortcutStorage(
   useEffect(
     () =>
       subscribe((items) => {
-return (!Array.isArray(items) || items.length === 0) ? (() => { return; })() : (() => {
+if ((!Array.isArray(items) || items.length === 0)) return;
 setRemoteWindowShortcutActionsState((current) => {
           const builtIns = current.filter((a) => a.builtIn);
           const syncedCustom = normalizeRemoteWindowShortcutActions(items).filter((a) => !a.builtIn);
@@ -65,7 +65,6 @@ setRemoteWindowShortcutActionsState((current) => {
             ...syncedCustom.map((item, idx) => ({ ...item, order: builtIns.length + idx })),
           ]);
         });
-})();
 }),
     [subscribe],
   );

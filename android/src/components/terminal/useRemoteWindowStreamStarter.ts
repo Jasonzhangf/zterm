@@ -451,321 +451,314 @@ const stopStaleStream = (
       replacementStreamId: string,
       options?: { silent?: boolean },
     ) => {
-return (!stopStream || !streamIdToStop || streamIdToStop === replacementStreamId) ? (() => {
-        return;
-      })() : (() => {
+if ((!stopStream || !streamIdToStop || streamIdToStop === replacementStreamId)) return;
 void Promise.resolve(stopStream(targetSessionId, streamIdToStop)).catch((error) => {
-return (options?.silent) ? (() => {
-          return;
-        })() : (() => {
+if ((options?.silent)) return;
 setState((current) => failRemoteWindowStreamCleanup(
           current,
           streamIdToStop,
           replacementStreamId,
           error,
         ));
-})();
 });
-})();
 };
 const stopInactiveStartedStream = (streamIdToStop: string) => {
       stopStaleStream(streamIdToStop, activeStreamIdRef.current || '');
     };
-return (launchDispatch === 'fail-missing-session-handoff' || launchDispatch === 'fail-missing-session-direct') ? (() => {
-      if ((pendingFocusStreamIdRef.current === focusStreamId)) {
-        pendingFocusStreamIdRef.current = null;
-      }
-      const error = new Error('当前没有可用的 daemon session');
-      if ((launchDispatch === 'fail-missing-session-handoff' && previousStreamId)) {
-        const handoff: RemoteWindowStreamHandoffState = {
-          epoch: ++handoffEpochRef.current,
-          previousStreamId,
-          pendingStreamId: focusStreamId,
-          acceptedStreamIds: [focusStreamId],
-          targetId: target.streamTargetId,
-          status: 'starting',
-        };
-        setState((current) => failRemoteWindowStreamHandoff(
-          beginRemoteWindowStreamHandoff(current, handoff, admission.memory),
-          handoff,
-          error,
-        ));
-        restoreRetainedReceiverPlayback(previousVideoWasVisible);
-        handoffVideoVisibilityRef.current = null;
+if ((launchDispatch === 'fail-missing-session-handoff' || launchDispatch === 'fail-missing-session-direct')) {
+  if ((pendingFocusStreamIdRef.current === focusStreamId)) {
+    pendingFocusStreamIdRef.current = null;
+  }
+  const error = new Error('当前没有可用的 daemon session');
+  if ((launchDispatch === 'fail-missing-session-handoff' && previousStreamId)) {
+    const handoff: RemoteWindowStreamHandoffState = {
+      epoch: ++handoffEpochRef.current,
+      previousStreamId,
+      pendingStreamId: focusStreamId,
+      acceptedStreamIds: [focusStreamId],
+      targetId: target.streamTargetId,
+      status: 'starting',
+    };
+    setState((current) => failRemoteWindowStreamHandoff(
+      beginRemoteWindowStreamHandoff(current, handoff, admission.memory),
+      handoff,
+      error,
+    ));
+    restoreRetainedReceiverPlayback(previousVideoWasVisible);
+    handoffVideoVisibilityRef.current = null;
+  } else {
+    activeStreamIdRef.current = focusStreamId;
+    setState((current) => failRemoteWindowStream(startingState(current), focusStreamId, error));
+  }
+  return;
+}
+{
+  const handoff = launchDispatch === 'begin-handoff-and-start' && previousStreamId
+        ? {
+            epoch: ++handoffEpochRef.current,
+            previousStreamId,
+            pendingStreamId: focusStreamId,
+            acceptedStreamIds: [focusStreamId],
+            targetId: target.streamTargetId,
+            status: 'starting' as const,
+          }
+        : null;
+  if ((handoff)) {
+        handoffPreviousInvalidatedRef.current = null;
+        handoffVideoVisibilityRef.current = previousVideoWasVisible;
+        activeHandoffRef.current = handoff;
+        setState((current) => beginRemoteWindowStreamHandoff(current, handoff, admission.memory));
       } else {
         activeStreamIdRef.current = focusStreamId;
-        setState((current) => failRemoteWindowStream(startingState(current), focusStreamId, error));
+        activeCanvasStreamIdRef.current = null;
+        activeFocusStreamIdRef.current = null;
+        resetQualityApplyState();
+        setState(startingState);
       }
-      return;
-    })() : (() => {
-const handoff = launchDispatch === 'begin-handoff-and-start' && previousStreamId
-      ? {
-          epoch: ++handoffEpochRef.current,
-          previousStreamId,
-          pendingStreamId: focusStreamId,
-          acceptedStreamIds: [focusStreamId],
-          targetId: target.streamTargetId,
-          status: 'starting' as const,
-        }
-      : null;
-if ((handoff)) {
-      handoffPreviousInvalidatedRef.current = null;
-      handoffVideoVisibilityRef.current = previousVideoWasVisible;
-      activeHandoffRef.current = handoff;
-      setState((current) => beginRemoteWindowStreamHandoff(current, handoff, admission.memory));
-    } else {
+  markForegroundResumeWebRtcStart('stream-start');
+  void startStream(targetSessionId, effectiveTarget, focusStreamId, {
+        videoProfile,
+        purpose: 'focus',
+        ...(takeover ? { takeover: true } : {}),
+        ...(requestedIceTransportPolicy ? { iceTransportPolicy: requestedIceTransportPolicy } : {}),
+        ...(evictStreamId ? { evictStreamId } : {}),
+        ...(joinGroupId ? { joinGroupId } : {}),
+        networkPathHint: requestedIceTransportPolicy === 'relay' ? 'wan' : 'lan',
+        ...(() => {
+  const pending = pendingNetworkPriorityPreferenceRef?.current;
+  if ((pending && pending.targetId === effectiveTarget.streamTargetId)) {
+            pendingNetworkPriorityPreferenceRef.current = null;
+            return { networkPriorityPreference: pending.preference };
+          } else {
+  return {};
+  }
+  })(),
+      })
+        .then((focusResult) => {
+  const committedResult = focusResult;
+  const committedStreamId = focusResult?.streamId ?? '';
+  const settlementAction = STREAM_START_SETTLEMENT_POLICY_CHIPS.run(
+            STREAM_START_SETTLEMENT_POLICY_TABLE,
+            {
+              outcomeKind: 'resolved',
+              requestEpochMatches: streamRequestEpochRef.current === streamRequestEpoch,
+              pendingFocusStreamMatches: pendingFocusStreamIdRef.current === focusStreamId,
+              hasHandoff: Boolean(handoff),
+              activeHandoffMatches: Boolean(
+                handoff
+                && activeHandoffRef.current?.epoch === handoff.epoch
+                && activeHandoffRef.current.pendingStreamId === handoff.pendingStreamId,
+              ),
+              previousWasInvalidated: false,
+              sameTargetRetry,
+            },
+          );
+    if ((settlementAction === 'abort-stop-inactive')) {
+    if ((streamRequestEpochRef.current === streamRequestEpoch
+      && pendingFocusStreamIdRef.current === focusStreamId)) {
+      pendingFocusStreamIdRef.current = null;
+    }
+    if ((focusResult)) { stopInactiveStartedStream(focusResult.streamId); }
+    return;
+  }
+  if ((pendingFocusStreamIdRef.current === focusStreamId)) {
+            pendingFocusStreamIdRef.current = null;
+          }
+  if ((settlementAction === 'commit-handoff' && handoff)) {
+            activeHandoffRef.current = null;
+            handoffVideoVisibilityRef.current = null;
+            activeStreamIdRef.current = committedStreamId;
+            activeCanvasStreamIdRef.current = null;
+            activeFocusStreamIdRef.current = focusResult?.streamId || null;
+            resetQualityApplyState();
+            resetScreenshot();
+            resetFullscreenViewport();
+            const committedHandoff = { ...handoff, acceptedStreamIds: [...handoff.acceptedStreamIds, committedStreamId] };
+            setState((current) => commitRemoteWindowStreamHandoff(current, committedHandoff, committedStreamId, effectiveTarget, catalogTargets, admission.memory));
+          } else {
+            activeStreamIdRef.current = committedStreamId;
+            activeCanvasStreamIdRef.current = null;
+            activeFocusStreamIdRef.current = focusResult?.streamId || null;
+            resetQualityApplyState();
+            setState((current) => {
+  if ((current.phase !== 'targetLocked' || current.streamId !== focusStreamId)) { return current; } else {
+  return attachRemoteWindowStreamReceiver({
+                ...current,
+                streamId: committedStreamId,
+                streamFsm: { ...admission.memory, streamId: committedStreamId },
+              }, committedStreamId);
+  }
+  });
+          }
+  if ((activeStreamIdRef.current === committedStreamId)) {
+            if ((workspaceSlotId)) {
+              setDualStreamSwitch?.(current => acceptWorkspaceStreamFocus(current, {
+                slotId: workspaceSlotId, sessionId: targetSessionId, streamId: focusStreamId, targetId: effectiveTarget.streamTargetId,
+                returnedStreamId: committedStreamId, returnedTargetId: committedResult.started?.targetId,
+                returnedOfferStreamId: committedResult.started?.streamId,
+                atlas: Boolean(workspaceAtlasTargetIds), receiverAttached: Boolean(committedResult.mediaStream),
+              }));
+            }
+            // Only hide video when switching without a retained frame; during Make-Before-Break
+            // handoff keep the last frozen frame visible until the new stream decodes frame #1.
+            if ((!handoff)) {
+              updateReceiverVideoVisibility(false);
+            }
+            setReceiverMediaStream(committedResult.mediaStream || null);
+            setOverviewMediaStream(committedResult.overviewMediaStream || null);
+            const playbackBindings = Array.isArray(committedResult.bindings) ? committedResult.bindings : [];
+            setPlaybackBindingsByLane(new Map(playbackBindings
+              .filter((binding) => binding.mediaStream === committedResult.mediaStream || binding.mediaStream === committedResult.overviewMediaStream)
+              .map((binding) => [binding.lane, binding] as const)));
+            // React setState(fn) is an updater: passing commitDecodedFrame directly
+            // calls it with previous state (null) -> TypeError reading 'frameId'.
+            setReceiverDecodedCommit(() => (
+              typeof committedResult.commitDecodedFrame === 'function'
+                ? committedResult.commitDecodedFrame
+                : null
+            ));
+            const captureSize = resolveStartedCaptureFrameSize(committedResult.started);
+            setReceiverStartupTelemetry(committedResult.startupTelemetry ?? null);
+            const startedTiledLayout = (committedResult.started as { tiledLayout?: import('@zterm/shared').RemoteWindowTiledLayout } | undefined)?.tiledLayout;
+            atlasTrackerRef?.current?.dispatch({
+              type: 'STREAM_STARTED',
+              layout: startedTiledLayout ?? null,
+              layoutRev: 0,
+              activeTargetId: target.streamTargetId,
+            });
+            if ((daemonStaticStageActiveRef)) {
+              daemonStaticStageActiveRef.current = Boolean(
+                committedResult.started?.canvasLayout
+                || (startedTiledLayout && Array.isArray(startedTiledLayout.slots) && startedTiledLayout.slots.length > 0),
+              );
+            }
+            const initialCanvasLayout = committedResult.started?.canvasLayout
+              ?? projectTiledLayoutToCanvasLayout(
+                startedTiledLayout,
+                {
+                  focusTargetId: target.streamTargetId,
+                  allowedTargetIds: workspaceAtlasTargetIds,
+                  atlasBounds: workspaceAtlasTargetIds && captureSize ? { w: captureSize.width, h: captureSize.height } : undefined,
+                  activePid: target.videoTarget.pid > 0 ? target.videoTarget.pid : null,
+                },
+              );
+            setCanvasLayout(initialCanvasLayout);
+            if ((workspaceAtlasTargetIds && initialCanvasLayout)) {
+              const focusedSlot = initialCanvasLayout.windows.find(
+                (win) => win.windowId === target.streamTargetId || win.windowId === target.videoTarget.windowId,
+              );
+              setReceiverFrameSize(
+                focusedSlot && focusedSlot.sourceRectTopLeftPx.width > 0 && focusedSlot.sourceRectTopLeftPx.height > 0
+                  ? { width: focusedSlot.sourceRectTopLeftPx.width, height: focusedSlot.sourceRectTopLeftPx.height }
+                  : null,
+              );
+            } else {
+              setReceiverFrameSize(captureSize);
+            }
+            collectStreamStatsRef.current = typeof committedResult.collectStats === 'function' ? committedResult.collectStats : null;
+            if ((readMediaActivityRef)) {
+              readMediaActivityRef.current = typeof committedResult.readMediaActivity === 'function' ? committedResult.readMediaActivity : null;
+            }
+            setPlayoutPresetRef.current = typeof committedResult.setPlayoutPreset === 'function' ? committedResult.setPlayoutPreset : null;
+          }
+  if ((handoff)) {
+            const staleIds = new Set<string>();
+            if ((handoff.previousStreamId)) { staleIds.add(handoff.previousStreamId); }
+            if ((previousCanvasStreamId)) { staleIds.add(previousCanvasStreamId); }
+            if ((previousFocusStreamId)) { staleIds.add(previousFocusStreamId); }
+            for (const staleId of staleIds) {
+              stopStaleStream(staleId, committedStreamId, { silent: sameTargetRetry });
+            }
+          }
+  })
+        .catch((error) => {
+  const previousWasInvalidated = Boolean(
+            handoff && handoffPreviousInvalidatedRef.current === handoff.previousStreamId,
+          );
+  const settlementAction = STREAM_START_SETTLEMENT_POLICY_CHIPS.run(
+            STREAM_START_SETTLEMENT_POLICY_TABLE,
+            {
+              outcomeKind: 'rejected',
+              requestEpochMatches: streamRequestEpochRef.current === streamRequestEpoch,
+              pendingFocusStreamMatches: pendingFocusStreamIdRef.current === focusStreamId,
+              hasHandoff: Boolean(handoff),
+              activeHandoffMatches: Boolean(
+                handoff
+                && activeHandoffRef.current?.epoch === handoff.epoch
+                && activeHandoffRef.current.pendingStreamId === handoff.pendingStreamId,
+              ),
+              previousWasInvalidated,
+              sameTargetRetry,
+            },
+          );
+  if ((settlementAction === 'ignore-stale-rejection')) {
+            return;
+          } else {
+  const unlockPrompt = extractRemoteWindowUnlockPromptFromError(error);
+  if ((unlockPrompt)) {
+            onUnlockRequired?.(unlockPrompt);
+          }
+    if ((handoff && (
+            settlementAction === 'downgrade-handoff-to-direct-failure'
+            || settlementAction === 'rollback-handoff-to-previous'
+          ))) {
+    activeHandoffRef.current = null;
+    handoffVideoVisibilityRef.current = null;
+    if ((pendingFocusStreamIdRef.current === focusStreamId)) {
+      pendingFocusStreamIdRef.current = null;
+    }
+    handoffPreviousInvalidatedRef.current = null;
+    if ((settlementAction === 'downgrade-handoff-to-direct-failure')) {
+      // The server already closed previousStreamId for this slot_key, or this was
+      // a same-target recovery retry (not a cross-window switch): do not surface a
+      // misleading "窗口切换失败" handoff toast or leave a dead stream in 'streaming'.
       activeStreamIdRef.current = focusStreamId;
       activeCanvasStreamIdRef.current = null;
       activeFocusStreamIdRef.current = null;
+      setReceiverMediaStream(null);
+      setOverviewMediaStream(null);
+      setPlaybackBindingsByLane(new Map());
+      setReceiverDecodedCommit(null);
+      updateReceiverVideoVisibility(false);
+      collectStreamStatsRef.current = null;
+      if ((readMediaActivityRef)) { readMediaActivityRef.current = null; }
       resetQualityApplyState();
-      setState(startingState);
+      setState((current) => failRemoteWindowStream(
+        beginRemoteWindowStreamSetup(
+          selectEffectiveTarget(current),
+          focusStreamId,
+          false,
+          admission.memory,
+        ),
+        focusStreamId,
+        error,
+      ));
+    } else {
+      activeStreamIdRef.current = handoff.previousStreamId;
+      restoreRetainedReceiverPlayback(previousVideoWasVisible);
+      setState((current) => failRemoteWindowStreamHandoff(current, handoff, error));
     }
-markForegroundResumeWebRtcStart('stream-start');
-void startStream(targetSessionId, effectiveTarget, focusStreamId, {
-      videoProfile,
-      purpose: 'focus',
-      ...(takeover ? { takeover: true } : {}),
-      ...(requestedIceTransportPolicy ? { iceTransportPolicy: requestedIceTransportPolicy } : {}),
-      ...(evictStreamId ? { evictStreamId } : {}),
-      ...(joinGroupId ? { joinGroupId } : {}),
-      networkPathHint: requestedIceTransportPolicy === 'relay' ? 'wan' : 'lan',
-      ...(() => {
-const pending = pendingNetworkPriorityPreferenceRef?.current;
-if ((pending && pending.targetId === effectiveTarget.streamTargetId)) {
-          pendingNetworkPriorityPreferenceRef.current = null;
-          return { networkPriorityPreference: pending.preference };
-        } else {
-return {};
-}
-})(),
-    })
-      .then((focusResult) => {
-const committedResult = focusResult;
-const committedStreamId = focusResult?.streamId ?? '';
-const settlementAction = STREAM_START_SETTLEMENT_POLICY_CHIPS.run(
-          STREAM_START_SETTLEMENT_POLICY_TABLE,
-          {
-            outcomeKind: 'resolved',
-            requestEpochMatches: streamRequestEpochRef.current === streamRequestEpoch,
-            pendingFocusStreamMatches: pendingFocusStreamIdRef.current === focusStreamId,
-            hasHandoff: Boolean(handoff),
-            activeHandoffMatches: Boolean(
-              handoff
-              && activeHandoffRef.current?.epoch === handoff.epoch
-              && activeHandoffRef.current.pendingStreamId === handoff.pendingStreamId,
-            ),
-            previousWasInvalidated: false,
-            sameTargetRetry,
-          },
-        );
-return (settlementAction === 'abort-stop-inactive') ? (() => {
-          if ((streamRequestEpochRef.current === streamRequestEpoch
-            && pendingFocusStreamIdRef.current === focusStreamId)) {
+    return;
+  }
+  setReceiverMediaStream(null);
+  setOverviewMediaStream(null);
+  setReceiverFrameSize(null);
+  setReceiverStartupTelemetry(null);
+  setStreamCapability(null);
+  updateReceiverVideoVisibility(false);
+  collectStreamStatsRef.current = null;
+  if ((readMediaActivityRef)) { readMediaActivityRef.current = null; }
+  setPlayoutPresetRef.current = null;
+  resetQualityApplyState();
+  activeCanvasStreamIdRef.current = null;
+  activeFocusStreamIdRef.current = null;
+  if ((pendingFocusStreamIdRef.current === focusStreamId)) {
             pendingFocusStreamIdRef.current = null;
           }
-          if ((focusResult)) { stopInactiveStartedStream(focusResult.streamId); }
-          return;
-        })() : (() => {
-if ((pendingFocusStreamIdRef.current === focusStreamId)) {
-          pendingFocusStreamIdRef.current = null;
-        }
-if ((settlementAction === 'commit-handoff' && handoff)) {
-          activeHandoffRef.current = null;
-          handoffVideoVisibilityRef.current = null;
-          activeStreamIdRef.current = committedStreamId;
-          activeCanvasStreamIdRef.current = null;
-          activeFocusStreamIdRef.current = focusResult?.streamId || null;
-          resetQualityApplyState();
-          resetScreenshot();
-          resetFullscreenViewport();
-          const committedHandoff = { ...handoff, acceptedStreamIds: [...handoff.acceptedStreamIds, committedStreamId] };
-          setState((current) => commitRemoteWindowStreamHandoff(current, committedHandoff, committedStreamId, effectiveTarget, catalogTargets, admission.memory));
-        } else {
-          activeStreamIdRef.current = committedStreamId;
-          activeCanvasStreamIdRef.current = null;
-          activeFocusStreamIdRef.current = focusResult?.streamId || null;
-          resetQualityApplyState();
-          setState((current) => {
-if ((current.phase !== 'targetLocked' || current.streamId !== focusStreamId)) { return current; } else {
-return attachRemoteWindowStreamReceiver({
-              ...current,
-              streamId: committedStreamId,
-              streamFsm: { ...admission.memory, streamId: committedStreamId },
-            }, committedStreamId);
+  setState((current) => failRemoteWindowStream(current, focusStreamId, error));
+  }
+  });
 }
-});
-        }
-if ((activeStreamIdRef.current === committedStreamId)) {
-          if ((workspaceSlotId)) {
-            setDualStreamSwitch?.(current => acceptWorkspaceStreamFocus(current, {
-              slotId: workspaceSlotId, sessionId: targetSessionId, streamId: focusStreamId, targetId: effectiveTarget.streamTargetId,
-              returnedStreamId: committedStreamId, returnedTargetId: committedResult.started?.targetId,
-              returnedOfferStreamId: committedResult.started?.streamId,
-              atlas: Boolean(workspaceAtlasTargetIds), receiverAttached: Boolean(committedResult.mediaStream),
-            }));
-          }
-          // Only hide video when switching without a retained frame; during Make-Before-Break
-          // handoff keep the last frozen frame visible until the new stream decodes frame #1.
-          if ((!handoff)) {
-            updateReceiverVideoVisibility(false);
-          }
-          setReceiverMediaStream(committedResult.mediaStream || null);
-          setOverviewMediaStream(committedResult.overviewMediaStream || null);
-          const playbackBindings = Array.isArray(committedResult.bindings) ? committedResult.bindings : [];
-          setPlaybackBindingsByLane(new Map(playbackBindings
-            .filter((binding) => binding.mediaStream === committedResult.mediaStream || binding.mediaStream === committedResult.overviewMediaStream)
-            .map((binding) => [binding.lane, binding] as const)));
-          // React setState(fn) is an updater: passing commitDecodedFrame directly
-          // calls it with previous state (null) -> TypeError reading 'frameId'.
-          setReceiverDecodedCommit(() => (
-            typeof committedResult.commitDecodedFrame === 'function'
-              ? committedResult.commitDecodedFrame
-              : null
-          ));
-          const captureSize = resolveStartedCaptureFrameSize(committedResult.started);
-          setReceiverStartupTelemetry(committedResult.startupTelemetry ?? null);
-          const startedTiledLayout = (committedResult.started as { tiledLayout?: import('@zterm/shared').RemoteWindowTiledLayout } | undefined)?.tiledLayout;
-          atlasTrackerRef?.current?.dispatch({
-            type: 'STREAM_STARTED',
-            layout: startedTiledLayout ?? null,
-            layoutRev: 0,
-            activeTargetId: target.streamTargetId,
-          });
-          if ((daemonStaticStageActiveRef)) {
-            daemonStaticStageActiveRef.current = Boolean(
-              committedResult.started?.canvasLayout
-              || (startedTiledLayout && Array.isArray(startedTiledLayout.slots) && startedTiledLayout.slots.length > 0),
-            );
-          }
-          const initialCanvasLayout = committedResult.started?.canvasLayout
-            ?? projectTiledLayoutToCanvasLayout(
-              startedTiledLayout,
-              {
-                focusTargetId: target.streamTargetId,
-                allowedTargetIds: workspaceAtlasTargetIds,
-                atlasBounds: workspaceAtlasTargetIds && captureSize ? { w: captureSize.width, h: captureSize.height } : undefined,
-                activePid: target.videoTarget.pid > 0 ? target.videoTarget.pid : null,
-              },
-            );
-          setCanvasLayout(initialCanvasLayout);
-          if ((workspaceAtlasTargetIds && initialCanvasLayout)) {
-            const focusedSlot = initialCanvasLayout.windows.find(
-              (win) => win.windowId === target.streamTargetId || win.windowId === target.videoTarget.windowId,
-            );
-            setReceiverFrameSize(
-              focusedSlot && focusedSlot.sourceRectTopLeftPx.width > 0 && focusedSlot.sourceRectTopLeftPx.height > 0
-                ? { width: focusedSlot.sourceRectTopLeftPx.width, height: focusedSlot.sourceRectTopLeftPx.height }
-                : null,
-            );
-          } else {
-            setReceiverFrameSize(captureSize);
-          }
-          collectStreamStatsRef.current = typeof committedResult.collectStats === 'function' ? committedResult.collectStats : null;
-          if ((readMediaActivityRef)) {
-            readMediaActivityRef.current = typeof committedResult.readMediaActivity === 'function' ? committedResult.readMediaActivity : null;
-          }
-          setPlayoutPresetRef.current = typeof committedResult.setPlayoutPreset === 'function' ? committedResult.setPlayoutPreset : null;
-        }
-if ((handoff)) {
-          const staleIds = new Set<string>();
-          if ((handoff.previousStreamId)) { staleIds.add(handoff.previousStreamId); }
-          if ((previousCanvasStreamId)) { staleIds.add(previousCanvasStreamId); }
-          if ((previousFocusStreamId)) { staleIds.add(previousFocusStreamId); }
-          for (const staleId of staleIds) {
-            stopStaleStream(staleId, committedStreamId, { silent: sameTargetRetry });
-          }
-        }
-})();
-})
-      .catch((error) => {
-const previousWasInvalidated = Boolean(
-          handoff && handoffPreviousInvalidatedRef.current === handoff.previousStreamId,
-        );
-const settlementAction = STREAM_START_SETTLEMENT_POLICY_CHIPS.run(
-          STREAM_START_SETTLEMENT_POLICY_TABLE,
-          {
-            outcomeKind: 'rejected',
-            requestEpochMatches: streamRequestEpochRef.current === streamRequestEpoch,
-            pendingFocusStreamMatches: pendingFocusStreamIdRef.current === focusStreamId,
-            hasHandoff: Boolean(handoff),
-            activeHandoffMatches: Boolean(
-              handoff
-              && activeHandoffRef.current?.epoch === handoff.epoch
-              && activeHandoffRef.current.pendingStreamId === handoff.pendingStreamId,
-            ),
-            previousWasInvalidated,
-            sameTargetRetry,
-          },
-        );
-if ((settlementAction === 'ignore-stale-rejection')) {
-          return;
-        } else {
-const unlockPrompt = extractRemoteWindowUnlockPromptFromError(error);
-if ((unlockPrompt)) {
-          onUnlockRequired?.(unlockPrompt);
-        }
-return (handoff && (
-          settlementAction === 'downgrade-handoff-to-direct-failure'
-          || settlementAction === 'rollback-handoff-to-previous'
-        )) ? (() => {
-          activeHandoffRef.current = null;
-          handoffVideoVisibilityRef.current = null;
-          if ((pendingFocusStreamIdRef.current === focusStreamId)) {
-            pendingFocusStreamIdRef.current = null;
-          }
-          handoffPreviousInvalidatedRef.current = null;
-          if ((settlementAction === 'downgrade-handoff-to-direct-failure')) {
-            // The server already closed previousStreamId for this slot_key, or this was
-            // a same-target recovery retry (not a cross-window switch): do not surface a
-            // misleading "窗口切换失败" handoff toast or leave a dead stream in 'streaming'.
-            activeStreamIdRef.current = focusStreamId;
-            activeCanvasStreamIdRef.current = null;
-            activeFocusStreamIdRef.current = null;
-            setReceiverMediaStream(null);
-            setOverviewMediaStream(null);
-            setPlaybackBindingsByLane(new Map());
-            setReceiverDecodedCommit(null);
-            updateReceiverVideoVisibility(false);
-            collectStreamStatsRef.current = null;
-            if ((readMediaActivityRef)) { readMediaActivityRef.current = null; }
-            resetQualityApplyState();
-            setState((current) => failRemoteWindowStream(
-              beginRemoteWindowStreamSetup(
-                selectEffectiveTarget(current),
-                focusStreamId,
-                false,
-                admission.memory,
-              ),
-              focusStreamId,
-              error,
-            ));
-          } else {
-            activeStreamIdRef.current = handoff.previousStreamId;
-            restoreRetainedReceiverPlayback(previousVideoWasVisible);
-            setState((current) => failRemoteWindowStreamHandoff(current, handoff, error));
-          }
-          return;
-        })() : (() => {
-setReceiverMediaStream(null);
-setOverviewMediaStream(null);
-setReceiverFrameSize(null);
-setReceiverStartupTelemetry(null);
-setStreamCapability(null);
-updateReceiverVideoVisibility(false);
-collectStreamStatsRef.current = null;
-if ((readMediaActivityRef)) { readMediaActivityRef.current = null; }
-setPlayoutPresetRef.current = null;
-resetQualityApplyState();
-activeCanvasStreamIdRef.current = null;
-activeFocusStreamIdRef.current = null;
-if ((pendingFocusStreamIdRef.current === focusStreamId)) {
-          pendingFocusStreamIdRef.current = null;
-        }
-setState((current) => failRemoteWindowStream(current, focusStreamId, error));
-})();
-}
-});
-})();
 }
 }
 }, [

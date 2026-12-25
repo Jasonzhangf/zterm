@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -27,9 +27,9 @@ export interface AndroidPermissionChecklistDeps {
 }
 
 function mapNotificationStatus(display?: string): PermissionCheckResult {
-return (display === 'granted') ? (() => { return { status: 'granted' }; })() : (display === 'denied') ? (() => { return { status: 'denied', detail: '可在系统通知设置中重新开启' }; })() : (() => {
+if ((display === 'granted')) return { status: 'granted' };
+if ((display === 'denied')) return { status: 'denied', detail: '可在系统通知设置中重新开启' };
 return { status: 'missing' };
-})();
 }
 
 interface AndroidPermissionSpecRow {
@@ -127,21 +127,20 @@ function defaultDeps(): AndroidPermissionChecklistDeps {
       let active = true;
       let handle: { remove: () => Promise<void> } | null = null;
       void CapacitorApp.addListener('appStateChange', (state) => {
-        ((active && state.isActive) ? (() => { onResume(); })() : undefined);
+        if ((active && state.isActive)) { onResume(); }
       }).then((listener) => {
-return (!active) ? (() => {
-          void listener.remove();
-          return;
-        })() : (() => {
+if ((!active)) {
+  void listener.remove();
+  return;
+}
 handle = listener;
-})();
 }).catch(() => {});
       return () => {
         active = false;
-        ((handle) ? (() => {
-          void handle.remove();
-          handle = null;
-        })() : undefined);
+                if ((handle)) {
+        void handle.remove();
+        handle = null;
+        }
       };
     },
   };
@@ -154,7 +153,8 @@ export function createAndroidPermissionChecklistAdapter(
 
   const checkOne = async (id: string): Promise<PermissionCheckResult> => {
 const spec = ANDROID_PERMISSION_SPEC_BY_ID.get(id);
-return (!spec) ? (() => { return { status: 'unsupported' }; })() : (async () => {
+if ((!spec)) return { status: 'unsupported' };
+return (async () => {
 try {
       return await spec.check(deps);
     } catch (error) {

@@ -26,12 +26,11 @@ export function useVerificationSessionOpen(): {
   const openVerificationSession = useCallback((options: VerificationSessionOpenOptions) => {
 const sessionName = options.sessionName || 'default';
 const host = resolveVerificationHost(options.hosts, sessionName);
-return (!host) ? (() => {
-      options.onError?.('未找到可打开验证会话的连接。请先在设置中添加连接。');
-      return;
-    })() : (() => {
+if ((!host)) {
+  options.onError?.('未找到可打开验证会话的连接。请先在设置中添加连接。');
+  return;
+}
 options.onOpenSession(host, sessionName);
-})();
 }, []);
 
   return { openVerificationSession };

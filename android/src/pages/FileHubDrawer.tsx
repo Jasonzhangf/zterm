@@ -76,21 +76,17 @@ if ((existingId)) {
         return existingId;
       } else {
 const sid = deps.prepareHost(host);
-return (!sid) ? (() => {
-        throw new Error(`无法创建 ${host.name} 会话`);
-      })() : (deps.getSessionState(sid)?.state === 'connected') ? (() => {
-        return sid;
-      })() : (() => {
+if ((!sid)) throw new Error(`无法创建 ${host.name} 会话`);
+if ((deps.getSessionState(sid)?.state === 'connected')) return sid;
 return new Promise<string>((resolvePromise, rejectPromise) => {
         let settled = false;
         const done = (ok: boolean, msg?: string) => {
-return (settled) ? (() => { return; })() : (() => {
+if ((settled)) return;
 settled = true;
 clearTimeout(timer);
 clearInterval(poller);
 unsub();
 if ((ok)) { resolvePromise(sid); } else { rejectPromise(new Error(msg || `连接 ${host.name} 超时`)); }
-})();
 };
         const check = () => {
           const s = deps.getSessionState(sid);
@@ -105,7 +101,6 @@ if ((ok)) { resolvePromise(sid); } else { rejectPromise(new Error(msg || `连接
         const timer = setTimeout(() => done(false, `连接 ${host.name} 超时`), 12_000);
         check();
       });
-})();
 }
 },
     sendMessage: (sessionId, msg) => {
@@ -142,9 +137,10 @@ interface StagedHubFile {
 }
 
 function formatBytes(bytes: number): string {
-return (!Number.isFinite(bytes) || bytes < 1024) ? (() => { return `${bytes} B`; })() : (bytes < 1024 * 1024) ? (() => { return `${(bytes / 1024).toFixed(1)} KB`; })() : (bytes < 1024 * 1024 * 1024) ? (() => { return `${(bytes / (1024 * 1024)).toFixed(1)} MB`; })() : (() => {
+if ((!Number.isFinite(bytes) || bytes < 1024)) return `${bytes} B`;
+if ((bytes < 1024 * 1024)) return `${(bytes / 1024).toFixed(1)} KB`;
+if ((bytes < 1024 * 1024 * 1024)) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-})();
 }
 
 function isT2sHost(host: Host): boolean {
@@ -276,28 +272,29 @@ async function downloadRemoteBytesViaTransport(
     unsub = transport.subscribeFileTransferMessages((msg) => {
 const msgType = typeof msg.type === 'string' ? msg.type : '';
 const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
-return (payload.requestId !== requestId) ? (() => { return; })() : (msgType === 'file-download-chunk') ? (() => {
-        const chunkIndex = typeof payload.chunkIndex === 'number' ? payload.chunkIndex : chunks.size;
-        const dataBase64 = typeof payload.dataBase64 === 'string' ? payload.dataBase64 : '';
-        chunks.set(chunkIndex, dataBase64 ? base64ToUint8(dataBase64) : new Uint8Array(0));
-        return;
-      })() : (msgType === 'file-download-complete') ? (() => {
-        const orderedKeys = [...chunks.keys()].sort((a, b) => a - b);
-        const total = orderedKeys.reduce((sum, idx) => sum + (chunks.get(idx)?.length ?? 0), 0);
-        const merged = new Uint8Array(total);
-        let offset = 0;
-        for (const idx of orderedKeys) {
-          const part = chunks.get(idx)!;
-          merged.set(part, offset);
-          offset += part.length;
-        }
-        finishOk(merged);
-        return;
-      })() : (() => {
+if ((payload.requestId !== requestId)) return;
+if ((msgType === 'file-download-chunk')) {
+  const chunkIndex = typeof payload.chunkIndex === 'number' ? payload.chunkIndex : chunks.size;
+  const dataBase64 = typeof payload.dataBase64 === 'string' ? payload.dataBase64 : '';
+  chunks.set(chunkIndex, dataBase64 ? base64ToUint8(dataBase64) : new Uint8Array(0));
+  return;
+}
+if ((msgType === 'file-download-complete')) {
+  const orderedKeys = [...chunks.keys()].sort((a, b) => a - b);
+  const total = orderedKeys.reduce((sum, idx) => sum + (chunks.get(idx)?.length ?? 0), 0);
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const idx of orderedKeys) {
+    const part = chunks.get(idx)!;
+    merged.set(part, offset);
+    offset += part.length;
+  }
+  finishOk(merged);
+  return;
+}
 if ((msgType === 'file-download-error')) {
         finishErr(String(payload.error ?? payload.message ?? '拉取文件失败'));
       }
-})();
 });
 
     const sent = transport.sendMessage(sessionId, {
@@ -342,24 +339,24 @@ async function listRemoteDirViaTransport(
     unsub = transport.subscribeFileTransferMessages((msg) => {
 const msgType = typeof msg.type === 'string' ? msg.type : '';
 const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
-return (payload.requestId !== requestId) ? (() => { return; })() : (msgType === 'file-list-response') ? (() => {
-        const rawEntries = Array.isArray(payload.entries) ? payload.entries : [];
-        const entries: FileHubDirectoryEntry[] = rawEntries
-          .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
-          .map((entry) => ({
-            name: typeof entry.name === 'string' ? entry.name : '',
-            isDir: entry.type === 'directory',
-            size: Number(entry.size ?? 0),
-            mtimeMs: Number(entry.modified ?? 0),
-          }))
-          .filter((entry) => entry.name.length > 0);
-        finishOk(entries);
-        return;
-      })() : (() => {
+if ((payload.requestId !== requestId)) return;
+if ((msgType === 'file-list-response')) {
+  const rawEntries = Array.isArray(payload.entries) ? payload.entries : [];
+  const entries: FileHubDirectoryEntry[] = rawEntries
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .map((entry) => ({
+      name: typeof entry.name === 'string' ? entry.name : '',
+      isDir: entry.type === 'directory',
+      size: Number(entry.size ?? 0),
+      mtimeMs: Number(entry.modified ?? 0),
+    }))
+    .filter((entry) => entry.name.length > 0);
+  finishOk(entries);
+  return;
+}
 if ((msgType === 'file-download-error' || msgType === 'file-transfer-error')) {
         finishErr(String(payload.error ?? payload.message ?? '读取共享目录失败'));
       }
-})();
 });
 
     const sent = transport.sendMessage(sessionId, {
@@ -390,45 +387,42 @@ async function uploadRemoteChunksViaTransport(
     let settled = false;
     let unsub: (() => void) | null = null;
     const timer = setTimeout(() => {
-return (settled) ? (() => { return; })() : (() => {
+if ((settled)) return;
 settled = true;
 unsub?.();
 rejectPromise(new Error(`上传文件超时 (${fileName})`));
-})();
 }, 60_000);
 
     const finishOk = (remotePath: string) => {
-return (settled) ? (() => { return; })() : (() => {
+if ((settled)) return;
 settled = true;
 clearTimeout(timer);
 unsub?.();
 resolvePromise(remotePath);
-})();
 };
     const finishErr = (message: string) => {
-return (settled) ? (() => { return; })() : (() => {
+if ((settled)) return;
 settled = true;
 clearTimeout(timer);
 unsub?.();
 rejectPromise(new Error(message));
-})();
 };
 
     unsub = transport.subscribeFileTransferMessages((msg) => {
 const msgType = typeof msg.type === 'string' ? msg.type : '';
 const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
-return (payload.requestId !== requestId) ? (() => { return; })() : (msgType === 'file-upload-complete') ? (() => {
-        finishOk(
-          typeof payload.filePath === 'string' && payload.filePath.trim()
-            ? payload.filePath
-            : `${remoteDir}/${fileName}`,
-        );
-        return;
-      })() : (() => {
+if ((payload.requestId !== requestId)) return;
+if ((msgType === 'file-upload-complete')) {
+  finishOk(
+    typeof payload.filePath === 'string' && payload.filePath.trim()
+      ? payload.filePath
+      : `${remoteDir}/${fileName}`,
+  );
+  return;
+}
 if ((msgType === 'file-upload-error')) {
         finishErr(String(payload.error ?? payload.message ?? '上传文件失败'));
       }
-})();
 });
 
     void (async () => {
@@ -577,9 +571,8 @@ useEffect(() => {
 if ((!open)) { return; } else {
 let cancelled = false;
 void loadAccountFileHubConfig().then((loaded) => {
-return (cancelled) ? (() => { return; })() : (() => {
+if ((cancelled)) return;
 setHubConfig(loaded);
-})();
 });
 return () => {
       cancelled = true;
@@ -587,60 +580,63 @@ return () => {
 }
 }, [open]);
 useEffect(() => {
-return (!initialSharedPayload || lastConsumedShareRef.current === initialSharedPayload) ? (() => { return; })() : (() => {
-lastConsumedShareRef.current = initialSharedPayload;
-const incoming: StagedHubFile[] = (initialSharedPayload.items ?? []).map((item: SharedInboxItem, idx) => ({
-      id: `share-${Date.now()}-${idx}`,
-      fileName: item.fileName,
-      mimeType: item.mimeType,
-      bytes: item.bytes,
-      cachePath: item.cachePath,
-    }));
-if ((incoming.length === 0 && initialSharedPayload.text)) {
-      const textFile = new File([initialSharedPayload.text], `share-${Date.now()}.txt`, {
-        type: 'text/plain;charset=utf-8',
-      });
-      incoming.push({
-        id: `share-txt-${Date.now()}`,
-        fileName: textFile.name,
-        mimeType: textFile.type,
-        bytes: textFile.size,
-        browserFile: textFile,
-      });
-    }
-if ((incoming.length > 0)) {
-      setStagedFiles((prev) => {
-        const existingPaths = new Set(prev.map((p) => p.cachePath).filter(Boolean));
-        const uniqueIncoming = incoming.filter((item) => !item.cachePath || !existingPaths.has(item.cachePath));
-        return [...uniqueIncoming, ...prev];
-      });
-    }
-if ((initialSharedPayload.text)) {
-      setMessageText((prev) => prev || initialSharedPayload.text!.slice(0, 200));
-    }
-onConsumeInitialShared?.();
-})();
+if ((!initialSharedPayload || lastConsumedShareRef.current === initialSharedPayload)) return;
+{
+  lastConsumedShareRef.current = initialSharedPayload;
+  const incoming: StagedHubFile[] = (initialSharedPayload.items ?? []).map((item: SharedInboxItem, idx) => ({
+        id: `share-${Date.now()}-${idx}`,
+        fileName: item.fileName,
+        mimeType: item.mimeType,
+        bytes: item.bytes,
+        cachePath: item.cachePath,
+      }));
+  if ((incoming.length === 0 && initialSharedPayload.text)) {
+        const textFile = new File([initialSharedPayload.text], `share-${Date.now()}.txt`, {
+          type: 'text/plain;charset=utf-8',
+        });
+        incoming.push({
+          id: `share-txt-${Date.now()}`,
+          fileName: textFile.name,
+          mimeType: textFile.type,
+          bytes: textFile.size,
+          browserFile: textFile,
+        });
+      }
+  if ((incoming.length > 0)) {
+        setStagedFiles((prev) => {
+          const existingPaths = new Set(prev.map((p) => p.cachePath).filter(Boolean));
+          const uniqueIncoming = incoming.filter((item) => !item.cachePath || !existingPaths.has(item.cachePath));
+          return [...uniqueIncoming, ...prev];
+        });
+      }
+  if ((initialSharedPayload.text)) {
+        setMessageText((prev) => prev || initialSharedPayload.text!.slice(0, 200));
+      }
+  onConsumeInitialShared?.();
+}
 }, [initialSharedPayload, onConsumeInitialShared]);
 useEffect(() => {
-return (!initialDroppedItems || initialDroppedItems.length === 0) ? (() => { return; })() : (lastConsumedDroppedRef.current === initialDroppedItems) ? (() => { return; })() : (() => {
-lastConsumedDroppedRef.current = initialDroppedItems;
-const incoming: StagedHubFile[] = initialDroppedItems.map((entry, idx) => {
-      const file = dropItemToUploadFile(entry);
-      return {
-        id: `drop-${Date.now()}-${idx}`,
-        fileName: file.name,
-        mimeType: file.type || entry.mimeType,
-        bytes: file.size,
-        browserFile: file,
-      };
-    });
-setStagedFiles((prev) => [...incoming, ...prev]);
-const textHint = initialDroppedItems.find((item) => item.kind === 'text')?.text;
-if ((textHint)) {
-      setMessageText((prev) => prev || textHint.slice(0, 200));
-    }
-onConsumeInitialDropped?.();
-})();
+if ((!initialDroppedItems || initialDroppedItems.length === 0)) return;
+if ((lastConsumedDroppedRef.current === initialDroppedItems)) return;
+{
+  lastConsumedDroppedRef.current = initialDroppedItems;
+  const incoming: StagedHubFile[] = initialDroppedItems.map((entry, idx) => {
+        const file = dropItemToUploadFile(entry);
+        return {
+          id: `drop-${Date.now()}-${idx}`,
+          fileName: file.name,
+          mimeType: file.type || entry.mimeType,
+          bytes: file.size,
+          browserFile: file,
+        };
+      });
+  setStagedFiles((prev) => [...incoming, ...prev]);
+  const textHint = initialDroppedItems.find((item) => item.kind === 'text')?.text;
+  if ((textHint)) {
+        setMessageText((prev) => prev || textHint.slice(0, 200));
+      }
+  onConsumeInitialDropped?.();
+}
 }, [initialDroppedItems, onConsumeInitialDropped]);
 const latestRefreshDepsRef = useRef({
     activeHost,
@@ -659,7 +655,8 @@ latestRefreshDepsRef.current = {
     transport,
   };
 const refreshList = useCallback(async () => {
-return (inFlightRef.current) ? (() => { return; })() : (async () => {
+if ((inFlightRef.current)) return;
+return (async () => {
 const {
       activeHost: host,
       activeHubRoot: hubRootSnapshot,
@@ -668,13 +665,15 @@ const {
       hubConfig: configSnapshot,
       transport: currentTransport,
     } = latestRefreshDepsRef.current;
-return (!host) ? (() => {
-      setErrorText('尚未配置存储设备，请点右上角“设置”标注存储设备（如 T2S）。');
-      return;
-    })() : (!currentTransport) ? (() => {
-      setErrorText('文件传输通道尚未就绪。');
-      return;
-    })() : (async () => {
+if ((!host)) {
+  setErrorText('尚未配置存储设备，请点右上角“设置”标注存储设备（如 T2S）。');
+  return;
+}
+if ((!currentTransport)) {
+  setErrorText('文件传输通道尚未就绪。');
+  return;
+}
+return (async () => {
 inFlightRef.current = true;
 setLoading(true);
 setErrorText(null);
@@ -720,13 +719,13 @@ const autoRefreshKey = open && activeHost && transport
     ? `${activeHost.id}|${activeHubRoot}|${activeShareDirName}`
     : '';
 useEffect(() => {
-return (!open) ? (() => {
-      lastAutoRefreshKeyRef.current = '';
-      return;
-    })() : (!autoRefreshKey || autoRefreshKey === lastAutoRefreshKeyRef.current) ? (() => { return; })() : (() => {
+if ((!open)) {
+  lastAutoRefreshKeyRef.current = '';
+  return;
+}
+if ((!autoRefreshKey || autoRefreshKey === lastAutoRefreshKeyRef.current)) return;
 lastAutoRefreshKeyRef.current = autoRefreshKey;
 void refreshList();
-})();
 }, [open, autoRefreshKey, refreshList]);
 const handlePickFiles = async () => {
 return (isAndroidShareIntentSupported()) ? (async () => {
@@ -751,10 +750,12 @@ webFileInputRef.current?.click();
 })();
 };
 const handleSendStaged = async () => {
-return (!activeHost || stagedFiles.length === 0) ? (() => { return; })() : (!transport) ? (() => {
-      setErrorText('文件传输通道尚未就绪。');
-      return;
-    })() : (async () => {
+if ((!activeHost || stagedFiles.length === 0)) return;
+if ((!transport)) {
+  setErrorText('文件传输通道尚未就绪。');
+  return;
+}
+return (async () => {
 setUploading(true);
 setErrorText(null);
 setStatusText(null);
@@ -885,14 +886,16 @@ return '';
 };
 const resolveItemRemotePath = (host: Host, item: FileHubItem): string | null => {
 const hubRoot = item.storageRoot || activeHubRoot || resolveHubRootForHost(host, activeStorageOption, hubConfig);
-return (item.hubRelPath) ? (() => { return `${hubRoot}/${item.hubRelPath}`; })() : (item.remotePath) ? (() => { return item.remotePath; })() : (() => {
+if ((item.hubRelPath)) return `${hubRoot}/${item.hubRelPath}`;
+if ((item.remotePath)) return item.remotePath;
 return null;
-})();
 };
 const handlePullItem = async (item: FileHubItem) => {
-return (!activeHost || !transport) ? (() => { return; })() : (async () => {
+if ((!activeHost || !transport)) return;
+return (async () => {
 const remotePath = resolveItemRemotePath(activeHost, item);
-return (!remotePath) ? (() => { return; })() : (async () => {
+if ((!remotePath)) return;
+return (async () => {
 setBusyId(item.itemId);
 setErrorText(null);
 setStatusText(null);
@@ -924,13 +927,13 @@ try {
         remotePath,
         item.fileName,
       );
-      for (const __policyCond26 of [(isAndroidShareIntentSupported())]) { if (__policyCond26) {
+            if ((isAndroidShareIntentSupported())) {
         const saved = await StoragePermissionPlugin.saveToDownloads({
           dataBase64: uint8ToBase64(bytes),
           fileName: item.fileName,
         });
         setStatusText(`已接收并保存到：${saved.path}`);
-      } for (let __policyElse26 = __policyCond26 ? 0 : 1; __policyElse26-- > 0;) {
+      } else {
         const blob = new Blob([bytes.buffer as ArrayBuffer]);
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -939,7 +942,7 @@ try {
         a.click();
         URL.revokeObjectURL(url);
         setStatusText(`已下载：${item.fileName}`);
-      } }
+      }
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
@@ -949,9 +952,11 @@ try {
 })();
 };
 const handlePushItemToRemote = async (item: FileHubItem) => {
-return (!activeHost || !transport) ? (() => { return; })() : (async () => {
+if ((!activeHost || !transport)) return;
+return (async () => {
 const remotePath = resolveItemRemotePath(activeHost, item);
-return (!remotePath) ? (() => { return; })() : (async () => {
+if ((!remotePath)) return;
+return (async () => {
 setBusyId(item.itemId);
 setErrorText(null);
 setStatusText(null);
@@ -989,10 +994,12 @@ try {
 })();
 };
 const handleRemoveItem = async (item: FileHubItem) => {
-return (!activeHost || !transport) ? (() => { return; })() : (item.itemId.startsWith('share:')) ? (() => {
-      setStatusText('该文件来自共享目录历史文件，请在存储设备 share 目录直接清理。');
-      return;
-    })() : (async () => {
+if ((!activeHost || !transport)) return;
+if ((item.itemId.startsWith('share:'))) {
+  setStatusText('该文件来自共享目录历史文件，请在存储设备 share 目录直接清理。');
+  return;
+}
+return (async () => {
 setBusyId(item.itemId);
 setErrorText(null);
 try {

@@ -206,22 +206,20 @@ function WorkspaceBackController({ picking, onEditorBack, onExit }: {
     picking,
     () => {
       const corner = navigation?.corner[0];
-      __policySw1: {
-const __policyDisc1 = (decideWorkspaceBack(Boolean(navigation?.blocked), Boolean(corner)));
-let __policyActive1 = false;
-__policyActive1 = __policyActive1 || __policyDisc1 === ('editor');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return onEditorBack();
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('dismiss');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return navigation?.corner[1](null);
-}
-__policyActive1 = __policyActive1 || __policyDisc1 === ('exit');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return onExit();
-}
-}
+            switchBlock1: switch ((decideWorkspaceBack(Boolean(navigation?.blocked), Boolean(corner)))) {
+        case ('editor'):
+          {
+            return onEditorBack();
+          }
+        case ('dismiss'):
+          {
+            return navigation?.corner[1](null);
+          }
+        case ('exit'):
+          {
+            return onExit();
+          }
+      }
     },
     Boolean(navigation?.blocked || navigation?.corner[0]),
   );
@@ -267,10 +265,9 @@ void ShareIntent.getPendingShare()
       })
       .catch(() => undefined);
 const handlePromise = ShareIntent.addListener('shareReceived', (payload) => {
-return (disposed) ? (() => { return; })() : (() => {
+if ((disposed)) return;
 setPendingSharedPayload(payload);
 setFileHubOpen(true);
-})();
 }).catch(() => null);
 return () => {
       disposed = true;
@@ -281,15 +278,13 @@ return () => {
   useEffect(() => {
     let disposed = false;
     const unsubDrop = harmonyDropSignalChannel.subscribe((rawItems) => {
-return (rawItems.length === 0) ? (() => { return; })() : (() => {
+if ((rawItems.length === 0)) return;
 void resolveHarmonyDropItems(rawItems)
         .then((resolved) => {
-return (disposed || resolved.length === 0) ? (() => { return; })() : (() => {
+if ((disposed || resolved.length === 0)) return;
 setPendingSuperHubDrop(resolved);
-})();
 })
         .catch(() => undefined);
-})();
 });
     const unsubOpenHub = openFileHubSignalChannel.subscribe((payload) => {
       if ((payload?.stagedItems && payload.stagedItems.length > 0)) {
@@ -419,11 +414,8 @@ setPendingSuperHubDrop(resolved);
 
   useEffect(() => {
 const wsHostUrl = bridgeSettings.traversalRelay?.wsHostUrl?.trim() || '';
-return (!wsHostUrl) ? (() => {
-      return;
-    })() : (() => {
+if ((!wsHostUrl)) return;
 applyRelayManifestSource(wsHostUrl);
-})();
 }, [applyRelayManifestSource, bridgeSettings.traversalRelay?.wsHostUrl]);
 
   // relay-derived manifest URL parsing is handled by app-update runtime only.
@@ -483,9 +475,7 @@ applyRelayManifestSource(wsHostUrl);
     getPendingAttachments,
   } = useSession();
   useEffect(() => {
-return (!networkIdentity) ? (() => {
-      return;
-    })() : (() => {
+if ((!networkIdentity)) return;
 void networkIdentity.resample().catch((error: unknown) => {
       const snapshotError = projectNetworkIdentitySnapshotError(error);
       reportTargetNetworkProbeError({
@@ -493,7 +483,6 @@ void networkIdentity.resample().catch((error: unknown) => {
         message: snapshotError.message,
       });
     });
-})();
 }, [networkIdentity, reportTargetNetworkProbeError]);
   useAttachmentNotifications({ getPendingAttachments });
   const screenOrientationLock = useScreenOrientationLock();
@@ -520,12 +509,11 @@ void networkIdentity.resample().catch((error: unknown) => {
 const sid = state.activeSessionId;
 if ((!sid)) { return; } else {
 const sess = state.sessions.find((s) => s.id === sid);
-return (!canSessionSendConnectedControl(sess)) ? (() => { return; })() : (() => {
+if ((!canSessionSendConnectedControl(sess))) return;
 sendMessageRaw(sid, {
       type: 'remote-window-shortcuts-get-request',
       payload: { requestId: `android-shortcuts-get-${Date.now()}` },
     });
-})();
 }
 }, [sendMessageRaw, state.activeSessionId, state.sessions]);
   const shortcutFrequencyStorage = useShortcutFrequencyStorage();
@@ -791,9 +779,7 @@ return {
 
   const markRuntimeSessionEntered = useCallback((sessionId: string) => {
 const session = runtimeRefs.sessionsRef.current.find((candidate) => candidate.id === sessionId) || null;
-return (!session || !isSessionOpenRuntimeEntry(session) || !session.sessionName.trim()) ? (() => {
-      return;
-    })() : (() => {
+if ((!session || !isSessionOpenRuntimeEntry(session) || !session.sessionName.trim())) return;
 markSessionGroupEntered({
       name: session.connectionName || session.bridgeHost || session.daemonHostId || session.sessionName,
       bridgeHost: session.bridgeHost,
@@ -801,7 +787,6 @@ markSessionGroupEntered({
       daemonHostId: session.daemonHostId,
       authToken: session.authToken,
     }, session.sessionName);
-})();
 }, [markSessionGroupEntered, runtimeRefs.sessionsRef]);
 
   const handleCloseSession = useCallback((sessionId: string, source?: string) => {
@@ -920,19 +905,18 @@ markSessionGroupEntered({
     onSessionsOpenedInPane: (sessionIds, paneId) => {
 const normalizedSessionIds = [...new Set(sessionIds.map((sessionId) => sessionId.trim()).filter(Boolean))];
 const normalizedPaneId = paneId.trim();
-return (normalizedSessionIds.length === 0 || !normalizedPaneId) ? (() => {
-        console.error('[App] Refused to queue pane-attach intent without explicit sessionIds/paneId.', {
-          sessionIds,
-          paneId,
-        });
-        return;
-      })() : (() => {
+if ((normalizedSessionIds.length === 0 || !normalizedPaneId)) {
+  console.error('[App] Refused to queue pane-attach intent without explicit sessionIds/paneId.', {
+    sessionIds,
+    paneId,
+  });
+  return;
+}
 setPendingPaneAttachIntent({
         sessionIds: normalizedSessionIds,
         paneId: normalizedPaneId,
         nonce: Date.now(),
       });
-})();
 },
     onError: (message) => {
       setAppDialog({
@@ -964,9 +948,7 @@ if ((!hostsLoaded || !pendingVerificationSessionTarget?.fileName)) {
       return;
     } else {
 const openVerificationSession = openVerificationSessionRef.current;
-return (!openVerificationSession) ? (() => {
-      return;
-    })() : (() => {
+if ((!openVerificationSession)) return;
 setPendingVerificationSessionTarget(null);
 openVerificationSession({
       hosts,
@@ -983,7 +965,6 @@ openVerificationSession({
       },
     });
 ensureTerminalPageVisible();
-})();
 }
 }, [
     ensureTerminalPageVisible,
@@ -1051,9 +1032,11 @@ ensureTerminalPageVisible();
     const pane = layout.panes.find(item => item.id === layout.activePaneId);
     const target = pane?.tabs.find(tab => tab.id === pane.activeTabId)?.content;
     if ((target?.kind === 'tui' && target.sessionId !== terminalActiveSession?.id)) { handleResumeHomeSession(target.sessionId); }
-    __policyT1: for (const entryPane of layout.panes) {
+    flowLabel1: for (const entryPane of layout.panes) {
       const entryContent = entryPane.tabs.find(tab => tab.id === entryPane.activeTabId)?.content;
-      for (let __policyOnce15 = (entryContent?.kind !== 'tui') ? 1 : 0; __policyOnce15-- > 0;) { continue __policyT1; }
+            if ((entryContent?.kind !== 'tui')) {
+        continue flowLabel1; 
+      }
       const tuiEntry = entryContent as Extract<WorkspaceContent, { kind: 'tui' }>;
       const tuiSession = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === tuiEntry.sessionId);
       if ((tuiSession && (tuiSession.state === 'closed' || tuiSession.state === 'disconnected' || tuiSession.state === 'error'))) {
@@ -1063,32 +1046,39 @@ ensureTerminalPageVisible();
   }, homeSavedConnections);
   const workspaceTuiAutoConnectedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-return (!activePage?.layout) ? (() => {
-      workspaceTuiAutoConnectedRef.current.clear();
-      return;
-    })() : (() => {
-const activeKeys = new Set<string>();
-__policyT2: for (const entryPane of activePage.layout.panes) {
-      const entryContent = entryPane.tabs.find(tab => tab.id === entryPane.activeTabId)?.content;
-      for (let __policyOnce17 = (entryContent?.kind !== 'tui') ? 1 : 0; __policyOnce17-- > 0;) { continue __policyT2; }
-      const tuiEntry = entryContent as Extract<WorkspaceContent, { kind: 'tui' }>;
-      const key = `${activePage.id}:${tuiEntry.sessionId}`;
-      activeKeys.add(key);
-      for (let __policyOnce18 = (workspaceTuiAutoConnectedRef.current.has(key)) ? 1 : 0; __policyOnce18-- > 0;) { continue __policyT2; }
-      const tuiSession = state.sessions.find(candidate => candidate.id === tuiEntry.sessionId);
-      for (let __policyOnce19 = (!tuiSession) ? 1 : 0; __policyOnce19-- > 0;) { continue __policyT2; }
-      workspaceTuiAutoConnectedRef.current.add(key);
-      const liveTuiSession = tuiSession!;
-      if ((liveTuiSession.state === 'closed' || liveTuiSession.state === 'disconnected' || liveTuiSession.state === 'error')) {
-        reconnectSession(liveTuiSession.id);
+if ((!activePage?.layout)) {
+  workspaceTuiAutoConnectedRef.current.clear();
+  return;
+}
+{
+  const activeKeys = new Set<string>();
+  flowLabel2: for (const entryPane of activePage.layout.panes) {
+        const entryContent = entryPane.tabs.find(tab => tab.id === entryPane.activeTabId)?.content;
+                if ((entryContent?.kind !== 'tui')) {
+          continue flowLabel2; 
+        }
+        const tuiEntry = entryContent as Extract<WorkspaceContent, { kind: 'tui' }>;
+        const key = `${activePage.id}:${tuiEntry.sessionId}`;
+        activeKeys.add(key);
+                if ((workspaceTuiAutoConnectedRef.current.has(key))) {
+          continue flowLabel2; 
+        }
+        const tuiSession = state.sessions.find(candidate => candidate.id === tuiEntry.sessionId);
+                if ((!tuiSession)) {
+          continue flowLabel2; 
+        }
+        workspaceTuiAutoConnectedRef.current.add(key);
+        const liveTuiSession = tuiSession!;
+        if ((liveTuiSession.state === 'closed' || liveTuiSession.state === 'disconnected' || liveTuiSession.state === 'error')) {
+          reconnectSession(liveTuiSession.id);
+        }
       }
-    }
-for (const key of workspaceTuiAutoConnectedRef.current) {
-      if ((!activeKeys.has(key))) {
-        workspaceTuiAutoConnectedRef.current.delete(key);
+  for (const key of workspaceTuiAutoConnectedRef.current) {
+        if ((!activeKeys.has(key))) {
+          workspaceTuiAutoConnectedRef.current.delete(key);
+        }
       }
-    }
-})();
+}
 }, [activePage?.id, activePage?.layout, reconnectSession, state.sessions]);
   const workspacePickerOpen = Boolean(editor?.pane);
   const sendFocusedTerminalInput = useCallback((sessionId: string, text: string) => {
@@ -1107,19 +1097,17 @@ for (const key of workspaceTuiAutoConnectedRef.current) {
       const targetHostKey = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
       return otherPanes.flatMap((pane) => {
 const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
-return (!content || content.kind === 'tui') ? (() => { return []; })() : (resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey) ? (() => { return []; })() : (() => {
+if ((!content || content.kind === 'tui')) return [];
+if ((resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey)) return [];
 return [content];
-})();
 });
     };
     return {
       hostAppCount: (host: Host) =>
         hostContents(host).filter((content) => {
-return (/^(?:app-window:0:display:(?!virtual:)|display:(?!virtual:))/.test(content.targetRef)) ? (() => { return false; })() : (/^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef) && !content.adaptedAppRef) ? (() => {
-            return false;
-          })() : (() => {
+if ((/^(?:app-window:0:display:(?!virtual:)|display:(?!virtual:))/.test(content.targetRef))) return false;
+if ((/^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef) && !content.adaptedAppRef)) return false;
 return true;
-})();
 }).length,
       hostVirtualDisplayInUse: (host: Host) =>
         hostContents(host).some((content) => /^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef)),
@@ -1137,45 +1125,46 @@ const origin = workspacePickerOriginRef.current;
 if ((!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.paneId)) { return; } else {
 const session = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === sessionId);
 const host = session && workspaceStreamHost(homeSavedConnections, session);
-return (!host) ? (() => { throw new Error(`Workspace stream session ${sessionId} is no longer available`); })() : (() => {
-if ((options?.routingMode === 'merge-multi-app' && editor?.layout)) {
-      const targetHostKey = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
-      let unwrappedAny = false;
-      const nextPanes = editor.layout.panes.map((pane) => {
-if ((pane.id === editor.pane)) { return pane; } else {
-const nextTabs = pane.tabs.map((tab) => {
-const content = tab.content;
-return (!content || content.kind === 'tui' || !content.adaptedAppRef) ? (() => { return tab; })() : (resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey) ? (() => { return tab; })() : (() => {
-unwrappedAny = true;
-return {
-            ...tab,
-            content: {
-              kind: content.kind,
-              connectionRef: content.connectionRef,
-              targetRef: content.adaptedAppRef,
-              ...(content.adaptedAppBundleId ? { appBundleId: content.adaptedAppBundleId } : {}),
-              ...(content.adaptedAppOwnerName ? { ownerName: content.adaptedAppOwnerName } : {}),
-              ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}),
-            },
-          };
-})();
-});
-return { ...pane, tabs: nextTabs };
-}
-});
-      if ((unwrappedAny)) {
-        edit('change', { layout: { ...editor.layout, panes: nextPanes } });
+if ((!host)) throw new Error(`Workspace stream session ${sessionId} is no longer available`);
+{
+  if ((options?.routingMode === 'merge-multi-app' && editor?.layout)) {
+        const targetHostKey = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
+        let unwrappedAny = false;
+        const nextPanes = editor.layout.panes.map((pane) => {
+  if ((pane.id === editor.pane)) { return pane; } else {
+  const nextTabs = pane.tabs.map((tab) => {
+  const content = tab.content;
+    if ((!content || content.kind === 'tui' || !content.adaptedAppRef)) return tab;
+  if ((resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey)) return tab;
+  unwrappedAny = true;
+  return {
+              ...tab,
+              content: {
+                kind: content.kind,
+                connectionRef: content.connectionRef,
+                targetRef: content.adaptedAppRef,
+                ...(content.adaptedAppBundleId ? { appBundleId: content.adaptedAppBundleId } : {}),
+                ...(content.adaptedAppOwnerName ? { ownerName: content.adaptedAppOwnerName } : {}),
+                ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}),
+              },
+            };
+  });
+  return { ...pane, tabs: nextTabs };
+  }
+  });
+        if ((unwrappedAny)) {
+          edit('change', { layout: { ...editor.layout, panes: nextPanes } });
+        }
       }
-    }
-const selection = workspaceStreamSelection(host.id, target, kind, {
-      streamIsolation: options?.routingMode === 'direct-solo-app' ? 'solo' : undefined,
-    });
-edit('bind', {
-      content: selection,
-      catalog: catalog?.map(item => workspaceStreamSelection(host.id, item, kind)),
-    });
-workspacePickerOriginRef.current = null;
-})();
+  const selection = workspaceStreamSelection(host.id, target, kind, {
+        streamIsolation: options?.routingMode === 'direct-solo-app' ? 'solo' : undefined,
+      });
+  edit('bind', {
+        content: selection,
+        catalog: catalog?.map(item => workspaceStreamSelection(host.id, item, kind)),
+      });
+  workspacePickerOriginRef.current = null;
+}
 }
 };
 
@@ -1209,17 +1198,18 @@ workspacePickerOriginRef.current = null;
     options?: { autoApply?: boolean },
   ) => {
 const origin = workspacePickerOriginRef.current;
-return (!origin || items.length === 0) ? (() => { return; })() : (async () => {
+if ((!origin || items.length === 0)) return;
+return (async () => {
 const contents: WorkspaceContent[] = [];
 const catalogMap = new Map<string, Exclude<WorkspaceContent, { kind: 'tui' }>>();
 const hostsToUnwrap = new Set<string>();
-__policyT3: for (const item of items) {
-      for (let __policyOnce27 = (item.kind === 'tui-existing') ? 1 : 0; __policyOnce27-- > 0;) {
+flowLabel3: for (const item of items) {
+            if ((item.kind === 'tui-existing')) {
         const existingItem = item as Extract<typeof item, { kind: 'tui-existing' }>;
         contents.push({ kind: 'tui', sessionId: existingItem.sessionId, connectionRef: existingItem.host.id });
-        continue __policyT3;
+        continue flowLabel3;
       }
-      for (let __policyOnce4 = (item.kind === 'tui-remote' || item.kind === 'tui-create') ? 1 : 0; __policyOnce4-- > 0;) {
+            if ((item.kind === 'tui-remote' || item.kind === 'tui-create')) {
         const openedSessionId = await new Promise<string>((resolve, reject) => {
           handleOpenSavedConnection(item.host, {
             selection: item.kind === 'tui-remote' ? { name: item.sessionName } : { create: true },
@@ -1230,7 +1220,7 @@ __policyT3: for (const item of items) {
         });
         if ((workspacePickerOriginRef.current !== origin)) { return; }
         contents.push({ kind: 'tui', sessionId: openedSessionId, connectionRef: item.host.id });
-        continue __policyT3;
+        continue flowLabel3;
       }
       const streamItem = item as Extract<typeof item, { kind: 'stream' | 'host-browser' }>;
       const selection = workspaceStreamSelection(streamItem.host.id, streamItem.target, streamItem.kind);
@@ -1245,13 +1235,15 @@ __policyT3: for (const item of items) {
         hostsToUnwrap.add(resolveCanonicalMachineGroupKey(item.host.id, homeSavedConnections));
       }
     }
-return (workspacePickerOriginRef.current !== origin) ? (() => { return; })() : (async () => {
+if ((workspacePickerOriginRef.current !== origin)) return;
+return (async () => {
 if ((hostsToUnwrap.size > 0 && editor?.layout)) {
       let unwrappedAny = false;
       const nextPanes = editor.layout.panes.map((pane) => {
         const nextTabs = pane.tabs.map((tab) => {
 const content = tab.content;
-return (!content || content.kind === 'tui' || !content.adaptedAppRef) ? (() => { return tab; })() : (!hostsToUnwrap.has(resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections))) ? (() => { return tab; })() : (() => {
+if ((!content || content.kind === 'tui' || !content.adaptedAppRef)) return tab;
+if ((!hostsToUnwrap.has(resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections)))) return tab;
 unwrappedAny = true;
 return {
             ...tab,
@@ -1264,7 +1256,6 @@ return {
               ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}),
             },
           };
-})();
 });
         return { ...pane, tabs: nextTabs };
       });
@@ -1356,10 +1347,9 @@ workspacePickerOriginRef.current = null;
   const attachTui = (sessionId: string) => {
 const origin = workspacePickerOriginRef.current;
 const session = tuiHomeSessions.find(item => item.id === sessionId);
-return (!origin || !session) ? (() => { return; })() : (() => {
+if ((!origin || !session)) return;
 edit('bind', { content: { kind: 'tui', sessionId, connectionRef: session.hostId } });
 workspacePickerOriginRef.current = null;
-})();
 };
 
   const handleStreamPlaying = useCallback((sessionId: string, target: import('./lib/types').RemoteWindowStreamTargetManifest) => {
@@ -1388,13 +1378,12 @@ return startWorkspaceTabThumbnailAutoRefresh(activePage.id);
 
   const applyPendingHarmonyContinuation = useCallback(() => {
 const snapshot = consumeHarmonyContinuationSnapshot();
-return (!snapshot) ? (() => { return; })() : (() => {
+if ((!snapshot)) return;
 workspaceBook.restoreWorkspace(snapshot.workspaceId, snapshot.workspace);
 setExitedWorkspace(false);
 if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) {
       ensureTerminalPageVisible();
     }
-})();
 }, [ensureTerminalPageVisible, workspaceBook.restoreWorkspace]);
 
   useEffect(() => {
@@ -1520,7 +1509,8 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) {
   const detachPaneToFloating = useCallback((workspaceId: string, paneId: string) => {
     const targetKey = `${workspaceId}::${paneId}`;
     const candidate = allFloatingCandidates.find((item) => item.key === targetKey) ?? null;
-    return (!candidate) ? undefined : (() => {
+        if ((!candidate)) return undefined;
+    {
       const next = reduceBusinessFloatingWindowMode({ mode: 'closed', lastOpenMode: 'window' }, 'detach');
       setFloatingEntity({
         mode: next.mode,
@@ -1529,7 +1519,7 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) {
         targetIdentity: extractFloatingTargetIdentity(candidate),
       });
       switchBackgroundAwayFromDetachedPane(workspaceId, paneId);
-    })();
+    }
   }, [allFloatingCandidates, switchBackgroundAwayFromDetachedPane]);
 
   const handleToggleTopBarFloating = useCallback(() => {
@@ -1542,18 +1532,17 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) {
 
   const handleSwitchFloatingSource = useCallback((nextKey: string) => {
     const nextCandidate = allFloatingCandidates.find((item) => item.key === nextKey);
-    return (!nextCandidate) ? undefined : (() => {
-      setFloatingEntity((prev) => {
-        const next = reduceBusinessFloatingWindowMode(prev, 'switch-source');
-        return {
-          mode: next.mode,
-          lastOpenMode: next.lastOpenMode,
-          targetKey: nextKey,
-          targetIdentity: extractFloatingTargetIdentity(nextCandidate),
-        };
-      });
-      switchBackgroundAwayFromDetachedPane(nextCandidate.workspaceId, nextCandidate.paneId);
-    })();
+        if ((!nextCandidate)) return undefined;
+    setFloatingEntity((prev) => {
+      const next = reduceBusinessFloatingWindowMode(prev, 'switch-source');
+      return {
+        mode: next.mode,
+        lastOpenMode: next.lastOpenMode,
+        targetKey: nextKey,
+        targetIdentity: extractFloatingTargetIdentity(nextCandidate),
+      };
+    });
+    switchBackgroundAwayFromDetachedPane(nextCandidate.workspaceId, nextCandidate.paneId);
   }, [allFloatingCandidates, switchBackgroundAwayFromDetachedPane]);
 
   const handleSendRemoteWindowStageControl = useCallback((
@@ -1747,23 +1736,22 @@ if ((snapshot.route === 'terminal' || snapshot.route === 'stream')) {
             onUpdatePreferencesChange={setAppUpdatePreferences}
             onCheckForUpdate={(nextPreferences, manifestCandidates) => {
 const persistenceResult = setAppUpdatePreferences(nextPreferences);
-return (!persistenceResult.ok) ? (() => {
-                setAppDialog({
-                  tone: 'error',
-                  title: '设置保存失败',
-                  message: persistenceResult.error instanceof Error
-                    ? persistenceResult.error.message
-                    : String(persistenceResult.error),
-                });
-                return;
-              })() : (() => {
+if ((!persistenceResult.ok)) {
+  setAppDialog({
+    tone: 'error',
+    title: '设置保存失败',
+    message: persistenceResult.error instanceof Error
+      ? persistenceResult.error.message
+      : String(persistenceResult.error),
+  });
+  return;
+}
 void checkForUpdates({
                 manual: true,
                 manifestUrlOverride: nextPreferences.manifestUrl,
                 activeSessionRoute: appUpdateRouteRef.current,
                 manifestCandidates,
               });
-})();
 }}
             onInstallUpdate={() => {
               void startBackgroundUpdate();
@@ -1771,39 +1759,37 @@ void checkForUpdates({
             onResetUpdateIgnorePolicy={resetIgnorePolicy}
             onExportConfig={() => {
               void exportConfig().then((result) => {
-return (result.ok) ? (() => {
-                  setAppDialog({
-                    tone: 'success',
-                    title: '配置已导出',
-                    message: result.uri || result.path,
-                  });
-                  return;
-                })() : (() => {
+if ((result.ok)) {
+  setAppDialog({
+    tone: 'success',
+    title: '配置已导出',
+    message: result.uri || result.path,
+  });
+  return;
+}
 setAppDialog({
                   tone: 'error',
                   title: '配置导出失败',
                   message: result.error,
                 });
-})();
 });
             }}
             onImportConfig={() => {
               void importConfig().then((result) => {
-return (result.ok) ? (() => {
-                  setAppDialog({
-                    tone: 'success',
-                    title: '配置已导入',
-                    message: result.path,
-                  });
-                  globalThis.location?.reload();
-                  return;
-                })() : (() => {
+if ((result.ok)) {
+  setAppDialog({
+    tone: 'success',
+    title: '配置已导入',
+    message: result.path,
+  });
+  globalThis.location?.reload();
+  return;
+}
 setAppDialog({
                   tone: 'error',
                   title: '配置导入失败',
                   message: result.error,
                 });
-})();
 });
             }}
             configExporting={configExporting}
@@ -1887,20 +1873,20 @@ setAppDialog({
               }}
               onOpenSavedConnection={(host, selection) => {
 const origin = workspacePickerOriginRef.current;
-return (!origin) ? (() => { return; })() : (() => {
-const request = { ...origin, hostId: host.id };
-workspacePickerOriginRef.current = request;
-handleOpenSavedConnection(host, {
-                  selection,
-                  current: () => workspacePickerOriginRef.current === request,
-                  opened: sessionId => {
-return (workspacePickerOriginRef.current !== request) ? (() => { return; })() : (() => {
-edit('bind', { content: { kind: 'tui', sessionId, connectionRef: request.hostId } });
-workspacePickerOriginRef.current = null;
-})();
-},
-                });
-})();
+if ((!origin)) return;
+{
+  const request = { ...origin, hostId: host.id };
+  workspacePickerOriginRef.current = request;
+  handleOpenSavedConnection(host, {
+                    selection,
+                    current: () => workspacePickerOriginRef.current === request,
+                    opened: sessionId => {
+    if ((workspacePickerOriginRef.current !== request)) return;
+  edit('bind', { content: { kind: 'tui', sessionId, connectionRef: request.hostId } });
+  workspacePickerOriginRef.current = null;
+  },
+                  });
+}
 }}
               onPrepareStreamHost={handlePrepareStreamHost}
               onRequestStreamTargets={requestRemoteWindowTargets}
@@ -2340,9 +2326,8 @@ const result = await runDagpipePhase6Control({
                   'arc.control_policy': { allowControl: true },
                 },
               });
-return (!result.ok) ? (() => {
-                return { ok: false, error: result.error };
-              })() : (async () => {
+if ((!result.ok)) return { ok: false, error: result.error };
+return (async () => {
 return { ok: true };
 })();
 },
@@ -2369,18 +2354,14 @@ useEffect(() => {
     pluginRuntimeOwnersRef.current += 1;
     return () => {
 pluginRuntimeOwnersRef.current -= 1;
-return (pluginRuntimeOwnersRef.current > 0
+if ((pluginRuntimeOwnersRef.current > 0
         || pluginDisposeQueuedRef.current
         || !controlCenter
-        || !pluginHost) ? (() => {
-        return;
-      })() : (() => {
+        || !pluginHost)) return;
 pluginDisposeQueuedRef.current = true;
 queueMicrotask(() => {
 pluginDisposeQueuedRef.current = false;
-return (pluginRuntimeOwnersRef.current > 0) ? (() => {
-          return;
-        })() : (() => {
+if ((pluginRuntimeOwnersRef.current > 0)) return;
 void controlCenter.execute({
           command: createControlCommand(
             'plugin-host.dispose',
@@ -2398,9 +2379,7 @@ void controlCenter.execute({
         }).catch((error) => {
           console.error('[zterm:control-center] plugin-host dispose failed', error);
         });
-})();
 });
-})();
 };
   }, [controlCenter, pluginHost]);
 useEffect(() => {
@@ -2415,10 +2394,10 @@ const startPlugins = () => {
         setPluginRuntimeError(error instanceof Error ? error : new Error(String(error)));
       });
     };
-return (!isDagpipeNativeCapable()) ? (() => {
-      startPlugins();
-      return;
-    })() : (() => {
+if ((!isDagpipeNativeCapable())) {
+  startPlugins();
+  return;
+}
 void runDagpipePhase6Composition({
       execution_id: 'app-composition-gate',
       attempt_id: '1',
@@ -2434,16 +2413,14 @@ void runDagpipePhase6Composition({
         },
       },
     }).then((result) => {
-return (!result.ok) ? (() => {
-        setPluginRuntimeError(new Error(String(result.error)));
-        return;
-      })() : (() => {
+if ((!result.ok)) {
+  setPluginRuntimeError(new Error(String(result.error)));
+  return;
+}
 startPlugins();
-})();
 }).catch((error: unknown) => {
       setPluginRuntimeError(error instanceof Error ? error : new Error(String(error)));
     });
-})();
 }
 }, [pluginHost]);
 const networkIdentityRuntime = useMemo(() => (

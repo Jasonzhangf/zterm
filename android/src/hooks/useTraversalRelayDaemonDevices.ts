@@ -7,12 +7,11 @@ export function useTraversalRelayDaemonDevices(enabled: boolean) {
   const [devices, setDevices] = useState<TraversalRelayDeviceSnapshot[]>([]);
 
   const refresh = useCallback(() => {
-return (!enabled) ? (() => {
-      setDevices([]);
-      return;
-    })() : (() => {
+if ((!enabled)) {
+  setDevices([]);
+  return;
+}
 setDevices(readOnlineTraversalRelayDaemonDevices());
-})();
 }, [enabled]);
 
   useEffect(() => {

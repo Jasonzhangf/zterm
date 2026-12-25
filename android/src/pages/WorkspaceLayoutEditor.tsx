@@ -105,13 +105,12 @@ export function toggleSlotMergeIsolation(
         ...pane,
         tabs: pane.tabs.map((tab) => {
           const content = tab.content;
-          return tab.id === pane.activeTabId && content && content.kind !== 'tui'
-            ? (() => {
-                const nextContent = { ...content };
-                merged ? delete nextContent.streamIsolation : (nextContent.streamIsolation = 'solo');
-                return { ...tab, content: nextContent };
-              })()
-            : tab;
+                    if (tab.id === pane.activeTabId && content && content.kind !== 'tui') {
+            const nextContent = { ...content };
+            merged ? delete nextContent.streamIsolation : (nextContent.streamIsolation = 'solo');
+            return { ...tab, content: nextContent };
+          }
+          return tab;
         }),
       }
     )),
@@ -120,7 +119,7 @@ export function toggleSlotMergeIsolation(
 
 function describePane(pane: AndroidWorkspacePane, hostName: Props['hostName']) {
   const tab = pane.tabs.find(item => item.id === pane.activeTabId);
-  return tab ? (() => {
+    if (tab) {
     const item = tab.content;
     const ref = item?.connectionRef;
     const host = ref && (hostName?.(ref) || ref);
@@ -130,7 +129,8 @@ function describePane(pane: AndroidWorkspacePane, hostName: Props['hostName']) {
       ? tab.sessionId
       : formatCompactWorkspaceTabLabel(item, item.ownerName || item.title || item.targetRef);
     return { title, subtitle: [host, type].filter(Boolean).join(' · ') };
-  })() : null;
+  }
+  return null;
 }
 
 export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, onBack, onExit, onApply, onLoad, picker,

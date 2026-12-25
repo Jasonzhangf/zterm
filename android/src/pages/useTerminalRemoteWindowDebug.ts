@@ -83,24 +83,25 @@ export function useTerminalRemoteWindowDebug({
   }, [remoteWindowInputContextRef]);
 
   const recordRemoteWindowInputResultDebug = useCallback((msg: RemoteWindowControlMessage) => {
-return (msg.type === 'remote-window-input-ack') ? (() => {
-      const error = msg.control.error;
-      if ((error?.code === 'remote_window_input_stream_missing' && msg.payload.streamId)) {
-        setRemoteWindowStreamInvalidation({
-          streamId: msg.payload.streamId,
-          message: error.message,
-          nonce: Date.now(),
-        });
-      }
-      return;
-    })() : (msg.type === 'remote-window-error' && msg.payload.code === 'remote_window_stream_quality_missing' && msg.payload.streamId) ? (() => {
-      setRemoteWindowStreamInvalidation({
-        streamId: msg.payload.streamId,
-        message: msg.payload.message || 'remote window stream is not active',
-        nonce: Date.now(),
-      });
-      return;
-    })() : (() => {
+if ((msg.type === 'remote-window-input-ack')) {
+  const error = msg.control.error;
+  if ((error?.code === 'remote_window_input_stream_missing' && msg.payload.streamId)) {
+    setRemoteWindowStreamInvalidation({
+      streamId: msg.payload.streamId,
+      message: error.message,
+      nonce: Date.now(),
+    });
+  }
+  return;
+}
+if ((msg.type === 'remote-window-error' && msg.payload.code === 'remote_window_stream_quality_missing' && msg.payload.streamId)) {
+  setRemoteWindowStreamInvalidation({
+    streamId: msg.payload.streamId,
+    message: msg.payload.message || 'remote window stream is not active',
+    nonce: Date.now(),
+  });
+  return;
+}
 if ((msg.type === 'remote-window-stream-focus-result' && msg.payload.phase === 'error' && msg.payload.code === 'remote_window_stream_missing' && msg.payload.streamId)) {
       setRemoteWindowStreamInvalidation({
         streamId: msg.payload.streamId,
@@ -108,7 +109,6 @@ if ((msg.type === 'remote-window-stream-focus-result' && msg.payload.phase === '
         nonce: Date.now(),
       });
     }
-})();
 }, []);
 
   const recordRemoteWindowInputOutcome = useCallback((outcome: RemoteWindowInputDeliveryOutcomeV1) => {
@@ -129,35 +129,34 @@ remoteWindowInputDebugRef.current = {
         error: currentCounts.error + (delivered ? 0 : 1),
       },
     };
-return (outcome.status === 'delivered') ? (() => {
-      return;
-    })() : (context && (context.streamId !== outcome.streamId || context.targetId !== outcome.targetId)) ? (() => {
-      return;
-    })() : (outcome.status === 'cancelled') ? (() => {
-      setRemoteWindowInputNotice({
-        tone: 'warning',
-        title: '输入已取消',
+if ((outcome.status === 'delivered')) return;
+if ((context && (context.streamId !== outcome.streamId || context.targetId !== outcome.targetId))) return;
+if ((outcome.status === 'cancelled')) {
+  setRemoteWindowInputNotice({
+    tone: 'warning',
+    title: '输入已取消',
+    message: outcome.execution === 'not-dispatched'
+      ? '未发送的输入已取消。'
+      : '已发送的输入被取消，远端是否已执行尚未确认。',
+    nonce: Date.now(),
+  });
+  return;
+}
+{
+  const permissionDenied = outcome.error?.code === REMOTE_WINDOW_INPUT_PERMISSION_DENIED;
+  setRemoteWindowInputNotice({
+        tone: 'error',
+        title: permissionDenied ? '远端未授权输入' : '输入未送达',
         message: outcome.execution === 'not-dispatched'
-          ? '未发送的输入已取消。'
-          : '已发送的输入被取消，远端是否已执行尚未确认。',
+          ? permissionDenied && outcome.error?.message
+            ? truncateRemoteWindowInputResult(outcome.error.message)
+            : '远端未执行该输入。'
+          : outcome.error?.message
+            ? `远端是否已执行该输入尚未确认：${truncateRemoteWindowInputResult(outcome.error.message)}`
+            : '远端是否已执行该输入尚未确认。',
         nonce: Date.now(),
       });
-      return;
-    })() : (() => {
-const permissionDenied = outcome.error?.code === REMOTE_WINDOW_INPUT_PERMISSION_DENIED;
-setRemoteWindowInputNotice({
-      tone: 'error',
-      title: permissionDenied ? '远端未授权输入' : '输入未送达',
-      message: outcome.execution === 'not-dispatched'
-        ? permissionDenied && outcome.error?.message
-          ? truncateRemoteWindowInputResult(outcome.error.message)
-          : '远端未执行该输入。'
-        : outcome.error?.message
-          ? `远端是否已执行该输入尚未确认：${truncateRemoteWindowInputResult(outcome.error.message)}`
-          : '远端是否已执行该输入尚未确认。',
-      nonce: Date.now(),
-    });
-})();
+}
 }, [remoteWindowInputContextRef]);
 
   const recordRemoteWindowVideoDebug = useCallback((snapshot: RemoteWindowVideoDebugSnapshot) => {

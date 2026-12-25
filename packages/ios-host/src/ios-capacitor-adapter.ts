@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { RuntimeEvent } from '@zterm/runtime-contracts';
 import {
   IosHostGateway,
@@ -20,9 +20,8 @@ export interface IosWebViewBridge {
 export function createIosCapacitorAdapter(bridge: IosWebViewBridge) {
   return {
     projectLifecycle(signal: unknown): IosLifecycleSignal {
-return (!isIosLifecycleSignal(signal)) ? (() => { throw new TypeError(`unsupported lifecycle signal: ${String(signal)}`); })() : (() => {
+if ((!isIosLifecycleSignal(signal))) throw new TypeError(`unsupported lifecycle signal: ${String(signal)}`);
 return signal;
-})();
 },
     gateway(transport: IosHostTransport): IosHostGateway {
       const typedTransport: IosHostTransport = {
@@ -35,11 +34,12 @@ return signal;
       return new IosHostGateway(typedTransport);
     },
     subscribe(listener: (event: RuntimeEvent) => void): () => void {
-return (!bridge.onMessage || !bridge.offMessage) ? (() => { throw new Error('iOS event listener bridge is not configured'); })() : (() => {
-const handler = (body: string) => listener(decodeIosEvent(body));
-bridge.onMessage(IOS_EVENT_CHANNEL, handler);
-return () => bridge.offMessage?.(IOS_EVENT_CHANNEL, handler);
-})();
+if ((!bridge.onMessage || !bridge.offMessage)) throw new Error('iOS event listener bridge is not configured');
+{
+  const handler = (body: string) => listener(decodeIosEvent(body));
+  bridge.onMessage(IOS_EVENT_CHANNEL, handler);
+  return () => bridge.offMessage?.(IOS_EVENT_CHANNEL, handler);
+}
 },
   };
 }

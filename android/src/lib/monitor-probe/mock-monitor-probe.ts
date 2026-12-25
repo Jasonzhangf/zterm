@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   computeOverallHealth,
   type InfraHealthSnapshot,
@@ -176,11 +176,11 @@ export function createMockMonitorProbeAdapter(
 
   const emit = (nextSnapshot: InfraHealthSnapshot): InfraHealthSnapshot => {
     currentSnapshot = nextSnapshot;
-    ((!disposed) ? (() => {
-      for (const listener of Array.from(listeners)) {
-        listener(currentSnapshot);
-      }
-    })() : undefined);
+        if ((!disposed)) {
+    for (const listener of Array.from(listeners)) {
+      listener(currentSnapshot);
+    }
+    }
     return currentSnapshot;
   };
 
@@ -194,80 +194,72 @@ export function createMockMonitorProbeAdapter(
     },
 
     subscribe(listener: (snapshot: InfraHealthSnapshot) => void): () => void {
-return (disposed) ? (() => {
-        return () => {};
-      })() : (() => {
+if ((disposed)) return () => {};
 listeners.add(listener);
 return () => {
         listeners.delete(listener);
       };
-})();
 },
 
     async refreshNow(): Promise<InfraHealthSnapshot> {
-return (disposed) ? (() => {
-        return currentSnapshot;
-      })() : (() => {
+if ((disposed)) return currentSnapshot;
 tick += 1;
 return emit(buildScenarioNodes(scenario, tick, now(), mutedAlertIds));
-})();
 },
 
     async runPingDiagnostic(nodeId: string): Promise<MonitorPingDiagnosticResult> {
 const checkedAtMs = now();
 const rcc = currentSnapshot.rccNodes.find((item) => item.id === nodeId);
-return (rcc) ? (() => {
-        return Object.freeze({
-          targetNodeId: nodeId,
-          reachable: rcc.health !== 'critical',
-          rttMs: rcc.relayRttMs,
-          packetLossPct: rcc.health === 'critical' ? 12.5 : 0,
-          checkedAtMs,
-        });
-      })() : (() => {
-const router = currentSnapshot.routers.find((item) => item.id === nodeId);
-return (router) ? (() => {
-        return Object.freeze({
-          targetNodeId: nodeId,
-          reachable: router.wanStatus !== 'down',
-          rttMs: router.wanStatus === 'degraded' ? 68 : 4,
-          packetLossPct: router.packetLossPct,
-          checkedAtMs,
-        });
-      })() : (() => {
-const vps = currentSnapshot.vpsNodes.find((item) => item.id === nodeId);
-return (vps) ? (() => {
-        return Object.freeze({
-          targetNodeId: nodeId,
-          reachable: true,
-          rttMs: vps.tcpRttMs,
-          packetLossPct: vps.health === 'critical' ? 3.2 : 0,
-          checkedAtMs,
-        });
-      })() : (() => {
-return Object.freeze({
+if ((rcc)) {
+  return Object.freeze({
+    targetNodeId: nodeId,
+    reachable: rcc.health !== 'critical',
+    rttMs: rcc.relayRttMs,
+    packetLossPct: rcc.health === 'critical' ? 12.5 : 0,
+    checkedAtMs,
+  });
+}
+{
+  const router = currentSnapshot.routers.find((item) => item.id === nodeId);
+    if ((router)) {
+    return Object.freeze({
+      targetNodeId: nodeId,
+      reachable: router.wanStatus !== 'down',
+      rttMs: router.wanStatus === 'degraded' ? 68 : 4,
+      packetLossPct: router.packetLossPct,
+      checkedAtMs,
+    });
+  }
+  {
+    const vps = currentSnapshot.vpsNodes.find((item) => item.id === nodeId);
+        if ((vps)) {
+      return Object.freeze({
         targetNodeId: nodeId,
-        reachable: false,
-        rttMs: -1,
-        packetLossPct: 100,
+        reachable: true,
+        rttMs: vps.tcpRttMs,
+        packetLossPct: vps.health === 'critical' ? 3.2 : 0,
         checkedAtMs,
       });
-})();
-})();
-})();
+    }
+    return Object.freeze({
+            targetNodeId: nodeId,
+            reachable: false,
+            rttMs: -1,
+            packetLossPct: 100,
+            checkedAtMs,
+          });
+  }
+}
 },
 
     setAlertMuted(alertId: string, muted: boolean): void {
-return (disposed) ? (() => {
-        return;
-      })() : (() => {
-((muted) ? (() => {
-        mutedAlertIds.add(alertId);
-      })() : (() => {
-        mutedAlertIds.delete(alertId);
-      })());
+if ((disposed)) return;
+if ((muted)) {
+  mutedAlertIds.add(alertId);
+} else {
+  mutedAlertIds.delete(alertId);
+}
 emit(buildScenarioNodes(scenario, tick, now(), mutedAlertIds));
-})();
 },
 
     injectFaultScenario(nextScenario: MonitorFaultScenario): InfraHealthSnapshot {

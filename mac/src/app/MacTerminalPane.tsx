@@ -400,11 +400,10 @@ return null;
   useEffect(() => {
 if ((!switchingHost)) { return; } else {
 const onKeyDown = (event: KeyboardEvent) => {
-return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+if ((event.key !== 'Escape')) return;
 event.preventDefault();
 event.stopPropagation();
 setSwitchingHost(false);
-})();
 };
 window.addEventListener('keydown', onKeyDown, true);
 return () => window.removeEventListener('keydown', onKeyDown, true);
@@ -422,18 +421,14 @@ return () => window.removeEventListener('keydown', onKeyDown, true);
 if ((!targetMenuOpen)) { return; } else {
 const onPointerDown = (event: PointerEvent) => {
 const target = event.target as Node | null;
-return (target && (targetMenuRef.current?.contains(target) || targetSwitcherBtnRef.current?.contains(target))) ? (() => {
-        return;
-      })() : (() => {
+if ((target && (targetMenuRef.current?.contains(target) || targetSwitcherBtnRef.current?.contains(target)))) return;
 setTargetMenuOpen(false);
-})();
 };
 const onKeyDown = (event: KeyboardEvent) => {
-return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+if ((event.key !== 'Escape')) return;
 event.preventDefault();
 event.stopPropagation();
 setTargetMenuOpen(false);
-})();
 };
 window.addEventListener('pointerdown', onPointerDown, true);
 window.addEventListener('keydown', onKeyDown, true);
@@ -451,9 +446,11 @@ return () => {
   }, []);
 
   const deliverTerminalExternalFile = useCallback(async (file: File) => {
-return (!runtimeKey || !file) ? (() => { return; })() : (activeTab?.kind === 'connection') ? (async () => {
+if ((!runtimeKey || !file)) return;
+if ((activeTab?.kind === 'connection')) return (async () => {
 const runtime = runtimeRegistry.getRuntime(runtimeKey);
-return (!runtime) ? (() => { return; })() : (async () => {
+if ((!runtime)) return;
+return (async () => {
 const rawHost = activeTarget?.bridgeHost?.trim() || '';
 const rawPort = activeTarget?.bridgePort;
 const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
@@ -473,7 +470,8 @@ try {
       }
 return;
 })();
-})() : (async () => {
+})();
+return (async () => {
 const localPath = (file as File & { path?: string }).path || file.name;
 if ((localPath)) {
       runtimeRegistry.sendInput(runtimeKey, localPath);
@@ -481,14 +479,16 @@ if ((localPath)) {
 })();
 }, [activeTab?.kind, activeTarget?.authToken, activeTarget?.bridgeHost, activeTarget?.bridgePort, bridgeSettings.targetAuthToken, runtimeKey, runtimeRegistry]);
   const deliverTerminalHubFile = useCallback(async (item: { itemId: string; fileName?: string; mimeType?: string; bytesBase64?: string }) => {
-return (!runtimeKey) ? (() => { return; })() : (item.bytesBase64) ? (async () => {
+if ((!runtimeKey)) return;
+if ((item.bytesBase64)) return (async () => {
   const binary = atob(item.bytesBase64!);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
   }
   await deliverTerminalExternalFile(new File([bytes], item.fileName || 'transfer-file', { type: item.mimeType || 'application/octet-stream' }));
-})() : (async () => {
+})();
+return (async () => {
 const fileHubApi = typeof window !== 'undefined'
       ? (window as unknown as {
           ztermMac?: {
@@ -504,10 +504,13 @@ const fileHubApi = typeof window !== 'undefined'
           };
         }).ztermMac?.fileHub
       : undefined;
-return (!fileHubApi?.fetchForDelivery) ? (() => { return; })() : (async () => {
+if ((!fileHubApi?.fetchForDelivery)) return;
+return (async () => {
 const fetched = await fileHubApi.fetchForDelivery!({ itemId: item.itemId, fileName: item.fileName });
-return (!fetched.ok) ? (() => { return; })() : (activeTab?.kind === 'connection') ? (async () => {
-return (!fetched.bytesBase64) ? (() => { return; })() : (async () => {
+if ((!fetched.ok)) return;
+if ((activeTab?.kind === 'connection')) return (async () => {
+if ((!fetched.bytesBase64)) return;
+return (async () => {
 const binary = atob(fetched.bytesBase64!);
 const bytes = new Uint8Array(binary.length);
 for (let i = 0; i < binary.length; i += 1) {
@@ -518,7 +521,8 @@ const mimeType = fetched.mimeType || item.mimeType || 'application/octet-stream'
 await deliverTerminalExternalFile(new File([bytes], fileName, { type: mimeType }));
 return;
 })();
-})() : (async () => {
+})();
+return (async () => {
 const targetPath = fetched.localPath || fetched.fileName || item.fileName;
 if ((targetPath)) {
       runtimeRegistry.sendInput(runtimeKey, targetPath);
@@ -549,12 +553,11 @@ if ((targetPath)) {
   const onRegisterDeliveryHandlerRef = useRef(onRegisterDeliveryHandler);
   onRegisterDeliveryHandlerRef.current = onRegisterDeliveryHandler;
   useEffect(() => {
-return (activeTab?.kind === 'remote-stream') ? (() => {
-      return undefined;
-    })() : (!runtimeKey || activeTab?.kind === 'empty' || activeTab?.kind === 'web') ? (() => {
-      onRegisterDeliveryHandlerRef.current?.(pane.id, null);
-      return undefined;
-    })() : (() => {
+if ((activeTab?.kind === 'remote-stream')) return undefined;
+if ((!runtimeKey || activeTab?.kind === 'empty' || activeTab?.kind === 'web')) {
+  onRegisterDeliveryHandlerRef.current?.(pane.id, null);
+  return undefined;
+}
 onRegisterDeliveryHandlerRef.current?.(pane.id, {
       targetTitle: activeTab?.title || `P${paneIndex}`,
       canDeliverImage: false,
@@ -565,7 +568,6 @@ onRegisterDeliveryHandlerRef.current?.(pane.id, {
       deliverFile: deliverTerminalHubFile,
     });
 return undefined;
-})();
 }, [activeTab?.kind, activeTab?.title, deliverTerminalHubFile, pane.id, paneIndex, runtimeKey, runtimeRegistry]);
   const handleStreamDeliveryHandler = useCallback((handler: MacPanelDeliveryHandler | null) => {
     onRegisterDeliveryHandler?.(pane.id, handler);
@@ -615,7 +617,7 @@ return undefined;
     });
   }, [activeTab?.remoteStreamSlot, streamContentDims]);
   useEffect(() => {
-return (!onPaneContentAspectChange) ? (() => { return; })() : (() => {
+if ((!onPaneContentAspectChange)) return;
 if ((activeTab?.kind === 'remote-stream' && streamContentDims)) {
       const resolved = resolvePaneFloatingAspect();
       onPaneContentAspectChange(pane.id, {
@@ -626,7 +628,6 @@ if ((activeTab?.kind === 'remote-stream' && streamContentDims)) {
         label: resolved.label,
       });
     }
-})();
 }, [activeTab?.kind, onPaneContentAspectChange, pane.id, resolvePaneFloatingAspect, streamContentDims]);
   useEffect(() => {
     if ((activeTab?.kind === 'web' && activeTab.webUrl)) {
@@ -665,96 +666,103 @@ return () => {
 
   const [paneDragGhost, setPaneDragGhost] = useState<{ x: number; y: number; title: string } | null>(null);
   const startPointerPaneDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-return (e.button !== 0 || !activeTab) ? (() => { return; })() : (() => {
-e.preventDefault();
-e.stopPropagation();
-const startX = e.clientX;
-const startY = e.clientY;
-const anchorRect = e.currentTarget.getBoundingClientRect();
-const title = activeTab.remoteStreamSlot?.title || activeTab.title || 'Panel';
-let dragging = false;
-let currentHit: { targetPaneId: string; zone: PaneDropZone } | null = null;
-const prevBodyCursor = document.body.style.cursor;
-const prevBodySelect = document.body.style.userSelect;
-const findHit = (clientX: number, clientY: number): { targetPaneId: string; zone: PaneDropZone } | null => {
-const nodes = document.querySelectorAll<HTMLElement>('[data-pane-id][data-pane-active]');
-let best: { el: HTMLElement; rect: DOMRect; paneId: string } | null = null;
-__policyT1: for (const el of Array.from(nodes)) {
-        const pid = el.getAttribute('data-pane-id');
-        for (let __policyOnce14 = (!pid) ? 1 : 0; __policyOnce14-- > 0;) { continue __policyT1; }
-        // Skip leaf wrapper duplicates; prefer the MacTerminalPane root (which has no data-testid="pane-stage-frame")
-        for (let __policyOnce15 = (el.getAttribute('data-testid') === 'pane-stage-frame') ? 1 : 0; __policyOnce15-- > 0;) { continue __policyT1; }
-        for (let __policyOnce16 = (pid === pane.id && pane.tabs.length <= 1) ? 1 : 0; __policyOnce16-- > 0;) { continue __policyT1; }
-        const r = el.getBoundingClientRect();
-        if ((clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom)) {
-          if ((!best || (r.width * r.height) < (best.rect.width * best.rect.height))) {
-            best = { el, rect: r, paneId: pid! };
+if ((e.button !== 0 || !activeTab)) return;
+{
+  e.preventDefault();
+  e.stopPropagation();
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const anchorRect = e.currentTarget.getBoundingClientRect();
+  const title = activeTab.remoteStreamSlot?.title || activeTab.title || 'Panel';
+  let dragging = false;
+  let currentHit: { targetPaneId: string; zone: PaneDropZone } | null = null;
+  const prevBodyCursor = document.body.style.cursor;
+  const prevBodySelect = document.body.style.userSelect;
+  const findHit = (clientX: number, clientY: number): { targetPaneId: string; zone: PaneDropZone } | null => {
+  const nodes = document.querySelectorAll<HTMLElement>('[data-pane-id][data-pane-active]');
+  let best: { el: HTMLElement; rect: DOMRect; paneId: string } | null = null;
+  flowLabel1: for (const el of Array.from(nodes)) {
+          const pid = el.getAttribute('data-pane-id');
+                    if ((!pid)) {
+            continue flowLabel1; 
+          }
+          // Skip leaf wrapper duplicates; prefer the MacTerminalPane root (which has no data-testid="pane-stage-frame")
+                    if ((el.getAttribute('data-testid') === 'pane-stage-frame')) {
+            continue flowLabel1; 
+          }
+                    if ((pid === pane.id && pane.tabs.length <= 1)) {
+            continue flowLabel1; 
+          }
+          const r = el.getBoundingClientRect();
+          if ((clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom)) {
+            if ((!best || (r.width * r.height) < (best.rect.width * best.rect.height))) {
+              best = { el, rect: r, paneId: pid! };
+            }
           }
         }
-      }
-if ((!best)) { return null; } else {
-return {
-        targetPaneId: best.paneId,
-        zone: resolvePaneDropZone(best.rect, clientX, clientY),
+  if ((!best)) { return null; } else {
+  return {
+          targetPaneId: best.paneId,
+          zone: resolvePaneDropZone(best.rect, clientX, clientY),
+        };
+  }
+  };
+  const onMove = (ev: PointerEvent) => {
+  const dx = ev.clientX - startX;
+  const dy = ev.clientY - startY;
+    if ((!dragging && Math.hypot(dx, dy) < 5)) return;
+  {
+    if ((!dragging)) {
+            dragging = true;
+            document.body.style.cursor = 'grabbing';
+            document.body.style.userSelect = 'none';
+            onDragStartTab?.(pane.id, activeTab.id);
+          }
+    setPaneDragGhost({ x: ev.clientX, y: ev.clientY, title });
+    const hit = findHit(ev.clientX, ev.clientY);
+    const prevHit = currentHit;
+    currentHit = hit;
+    const dragRule = MAC_PANE_DRAG_HIT_TRANSITION_TABLE.find((r) => r.when(hit, prevHit));
+    dragRule?.run(hit, prevHit, { over: onPaneDragOver, leave: onPaneDragLeave });
+  }
+  };
+  const cleanup = () => {
+        window.removeEventListener('pointermove', onMove, true);
+        window.removeEventListener('pointerup', onUp, true);
+        window.removeEventListener('pointercancel', onCancel, true);
+        window.removeEventListener('keydown', onKeyDown, true);
+        document.body.style.cursor = prevBodyCursor;
+        document.body.style.userSelect = prevBodySelect;
+        setPaneDragGhost(null);
       };
-}
-};
-const onMove = (ev: PointerEvent) => {
-const dx = ev.clientX - startX;
-const dy = ev.clientY - startY;
-return (!dragging && Math.hypot(dx, dy) < 5) ? (() => { return; })() : (() => {
-if ((!dragging)) {
-        dragging = true;
-        document.body.style.cursor = 'grabbing';
-        document.body.style.userSelect = 'none';
-        onDragStartTab?.(pane.id, activeTab.id);
-      }
-setPaneDragGhost({ x: ev.clientX, y: ev.clientY, title });
-const hit = findHit(ev.clientX, ev.clientY);
-const prevHit = currentHit;
-currentHit = hit;
-const dragRule = MAC_PANE_DRAG_HIT_TRANSITION_TABLE.find((r) => r.when(hit, prevHit));
-dragRule?.run(hit, prevHit, { over: onPaneDragOver, leave: onPaneDragLeave });
-})();
-};
-const cleanup = () => {
-      window.removeEventListener('pointermove', onMove, true);
-      window.removeEventListener('pointerup', onUp, true);
-      window.removeEventListener('pointercancel', onCancel, true);
-      window.removeEventListener('keydown', onKeyDown, true);
-      document.body.style.cursor = prevBodyCursor;
-      document.body.style.userSelect = prevBodySelect;
-      setPaneDragGhost(null);
-    };
-const onKeyDown = (ev: KeyboardEvent) => {
-      if ((ev.key === 'Escape')) {
-        ev.preventDefault();
+  const onKeyDown = (ev: KeyboardEvent) => {
+        if ((ev.key === 'Escape')) {
+          ev.preventDefault();
+          cleanup();
+          onDragEndTab?.();
+        }
+      };
+  const onUp = () => {
+  cleanup();
+    if ((!dragging)) {
+    onActivatePane(pane.id);
+    return;
+  }
+  if ((currentHit)) {
+          onPaneDrop?.(pane.id, activeTab.id, currentHit.targetPaneId, currentHit.zone);
+        } else {
+          onDragEndTab?.();
+        }
+  };
+  const onCancel = () => {
         cleanup();
         onDragEndTab?.();
-      }
-    };
-const onUp = () => {
-cleanup();
-return (!dragging) ? (() => {
-        onActivatePane(pane.id);
-        return;
-      })() : (() => {
-if ((currentHit)) {
-        onPaneDrop?.(pane.id, activeTab.id, currentHit.targetPaneId, currentHit.zone);
-      } else {
-        onDragEndTab?.();
-      }
-})();
-};
-const onCancel = () => {
-      cleanup();
-      onDragEndTab?.();
-    };
-window.addEventListener('pointermove', onMove, true);
-window.addEventListener('pointerup', onUp, true);
-window.addEventListener('pointercancel', onCancel, true);
-window.addEventListener('keydown', onKeyDown, true);
-})();
+      };
+  window.addEventListener('pointermove', onMove, true);
+  window.addEventListener('pointerup', onUp, true);
+  window.addEventListener('pointercancel', onCancel, true);
+  window.addEventListener('keydown', onKeyDown, true);
+}
 };
 
   const isSoloRemoteStream = activeTab?.kind === 'remote-stream' && pane.tabs.length === 1;
@@ -830,55 +838,62 @@ const action = MAC_DUAL_COLUMN_SWITCHER_ROUTE_CHIPS.run(MAC_DUAL_SWITCHER_ROUTE_
       hasLiveTargetMenuController: Boolean(panelTargetMenuState),
       mergeAppIntoGroup: mergeFlag,
     });
-return (action === 'hot-switch-live-display' && payload?.display && panelTargetMenuState) ? (() => {
-      panelTargetMenuState.selectDisplay(payload.display);
-      setTargetMenuOpen(false);
-      return;
-    })() : (action === 'hot-switch-live-app-merged' && payload?.appWin && panelTargetMenuState) ? (() => {
-      panelTargetMenuState.selectAppTarget(payload.appWin, true);
-      setTargetMenuOpen(false);
-      return;
-    })() : (action === 'hot-switch-live-app-standalone' && payload?.appWin && panelTargetMenuState) ? (() => {
-      if ((payload.forceStandalone)) {
-        panelTargetMenuState.startStandaloneApp(payload.appWin);
-      } else {
-        panelTargetMenuState.selectAppTarget(payload.appWin, false);
-      }
-      setTargetMenuOpen(false);
-      return;
-    })() : (action === 'join-live-encoder-group' && payload?.group && panelTargetMenuState) ? (() => {
-      panelTargetMenuState.joinGroup(payload.group);
-      setTargetMenuOpen(false);
-      return;
-    })() : (!targetHost) ? (() => { return; })() : (action === 'rebind-pane-remote-stream') ? (() => {
-      rebindCurrentPaneToHost(targetHost, 'stream:fullscreen');
-      return;
-    })() : (action === 'rebind-pane-tui') ? (() => {
-      rebindCurrentPaneToHost(targetHost, 'tui');
-      return;
-    })() : (action === 'split-right-remote-stream') ? (() => {
-      if ((onSplitAndBindPaneHost)) {
-        onSplitAndBindPaneHost(pane.id, targetHost, 'stream:fullscreen');
-      } else {
-        onSplitPane(pane.id, 'right');
-      }
-      setTargetMenuOpen(false);
-      return;
-    })() : (action === 'split-right-tui') ? (() => {
-      if ((onSplitAndBindPaneHost)) {
-        onSplitAndBindPaneHost(pane.id, targetHost, 'tui');
-      } else {
-        onSplitPane(pane.id, 'right');
-      }
-      setTargetMenuOpen(false);
-      return;
-    })() : (() => {
+if ((action === 'hot-switch-live-display' && payload?.display && panelTargetMenuState)) {
+  panelTargetMenuState.selectDisplay(payload.display);
+  setTargetMenuOpen(false);
+  return;
+}
+if ((action === 'hot-switch-live-app-merged' && payload?.appWin && panelTargetMenuState)) {
+  panelTargetMenuState.selectAppTarget(payload.appWin, true);
+  setTargetMenuOpen(false);
+  return;
+}
+if ((action === 'hot-switch-live-app-standalone' && payload?.appWin && panelTargetMenuState)) {
+  if ((payload.forceStandalone)) {
+    panelTargetMenuState.startStandaloneApp(payload.appWin);
+  } else {
+    panelTargetMenuState.selectAppTarget(payload.appWin, false);
+  }
+  setTargetMenuOpen(false);
+  return;
+}
+if ((action === 'join-live-encoder-group' && payload?.group && panelTargetMenuState)) {
+  panelTargetMenuState.joinGroup(payload.group);
+  setTargetMenuOpen(false);
+  return;
+}
+if ((!targetHost)) return;
+if ((action === 'rebind-pane-remote-stream')) {
+  rebindCurrentPaneToHost(targetHost, 'stream:fullscreen');
+  return;
+}
+if ((action === 'rebind-pane-tui')) {
+  rebindCurrentPaneToHost(targetHost, 'tui');
+  return;
+}
+if ((action === 'split-right-remote-stream')) {
+  if ((onSplitAndBindPaneHost)) {
+    onSplitAndBindPaneHost(pane.id, targetHost, 'stream:fullscreen');
+  } else {
+    onSplitPane(pane.id, 'right');
+  }
+  setTargetMenuOpen(false);
+  return;
+}
+if ((action === 'split-right-tui')) {
+  if ((onSplitAndBindPaneHost)) {
+    onSplitAndBindPaneHost(pane.id, targetHost, 'tui');
+  } else {
+    onSplitPane(pane.id, 'right');
+  }
+  setTargetMenuOpen(false);
+  return;
+}
 if ((action === 'open-new-window-projection')) {
       void (window as unknown as { ztermMac?: { windowManager?: { createWindow?: () => Promise<unknown> } } })
         .ztermMac?.windowManager?.createWindow?.();
       setTargetMenuOpen(false);
     }
-})();
 };
 
   return (
@@ -899,32 +914,35 @@ if ((action === 'open-new-window-projection')) {
         transition: 'opacity 120ms ease',
       }}
       onDragOver={(e) => {
-return (!onPaneDragOver) ? (() => { return; })() : (!e.dataTransfer.types.includes('application/x-zterm-pane-tab')) ? (() => { return; })() : (() => {
-e.preventDefault();
-e.dataTransfer.dropEffect = 'move';
-const zone = resolvePaneDropZone(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
-onPaneDragOver(pane.id, zone);
-})();
+if ((!onPaneDragOver)) return;
+if ((!e.dataTransfer.types.includes('application/x-zterm-pane-tab'))) return;
+{
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const zone = resolvePaneDropZone(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
+  onPaneDragOver(pane.id, zone);
+}
 }}
       onDragLeave={(e) => {
-return (!onPaneDragLeave) ? (() => { return; })() : (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) ? (() => { return; })() : (() => {
+if ((!onPaneDragLeave)) return;
+if ((e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) return;
 onPaneDragLeave(pane.id);
-})();
 }}
       onDrop={(e) => {
 const raw = e.dataTransfer.getData('application/x-zterm-pane-tab');
-return (!raw || !onPaneDrop) ? (() => { return; })() : (() => {
-e.preventDefault();
-const zone = resolvePaneDropZone(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
-try {
-          const payload = JSON.parse(raw) as { sourcePaneId?: string; sourceTabId?: string };
-          if ((payload.sourcePaneId && payload.sourceTabId)) {
-            onPaneDrop(payload.sourcePaneId, payload.sourceTabId, pane.id, zone);
+if ((!raw || !onPaneDrop)) return;
+{
+  e.preventDefault();
+  const zone = resolvePaneDropZone(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
+  try {
+            const payload = JSON.parse(raw) as { sourcePaneId?: string; sourceTabId?: string };
+            if ((payload.sourcePaneId && payload.sourceTabId)) {
+              onPaneDrop(payload.sourcePaneId, payload.sourceTabId, pane.id, zone);
+            }
+          } catch {
+            // ignore malformed drag payload
           }
-        } catch {
-          // ignore malformed drag payload
-        }
-})();
+}
 }}
       onContextMenu={undefined}
     >
@@ -934,11 +952,10 @@ try {
           className={isFloatingWindow ? 'mac-pane-heading mac-pane-heading--floating' : 'mac-pane-heading'}
           style={{ position: 'relative' }}
           onContextMenu={(event) => {
-return (!activeTab) ? (() => { return; })() : (() => {
+if ((!activeTab)) return;
 event.preventDefault();
 event.stopPropagation();
 onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.clientY });
-})();
 }}
         >
           <div
@@ -1866,9 +1883,8 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
         <div
           data-testid={`mac-pane-drag-handle-${pane.id}`}
           onPointerDown={(e) => {
-return ((e.target as HTMLElement | null)?.closest('button,input')) ? (() => { return; })() : (() => {
+if (((e.target as HTMLElement | null)?.closest('button,input'))) return;
 startPointerPaneDrag(e);
-})();
 }}
           style={{ cursor: canDragActiveTab ? 'grab' : undefined }}
         >
@@ -2066,20 +2082,21 @@ startPointerPaneDrag(e);
               onContentAspectRatioChange={setStreamContentDims}
               onPanelTargetMenuStateChange={setPanelTargetMenuState}
               onActiveTargetChange={(target) => {
-return (!target || !onAutoTitleTab) ? (() => { return; })() : (() => {
-const hostLabel = activeTab.draftTarget?.name?.trim() || activeTab.draftTarget?.bridgeHost?.trim() || 'Remote';
-const targetLabel = isDesktopDisplayTarget(target)
-                  ? (target.videoTarget.title?.trim() || '显示器')
-                  : target.videoTarget.kind === 'iterm2-pane'
-                  ? (target.videoTarget.title?.trim() || 'Pane')
-                  : target.videoTarget.kind === 'app-window'
-                    ? (target.videoTarget.ownerName?.trim() || target.videoTarget.title?.trim() || 'Window')
-                    : (target.videoTarget.title?.trim() || '桌面');
-const nextTitle = `${hostLabel} · ${targetLabel}`;
-if ((nextTitle !== activeTab.title)) {
-                  onAutoTitleTab(pane.id, activeTab.id, nextTitle);
-                }
-})();
+if ((!target || !onAutoTitleTab)) return;
+{
+  const hostLabel = activeTab.draftTarget?.name?.trim() || activeTab.draftTarget?.bridgeHost?.trim() || 'Remote';
+  const targetLabel = isDesktopDisplayTarget(target)
+                    ? (target.videoTarget.title?.trim() || '显示器')
+                    : target.videoTarget.kind === 'iterm2-pane'
+                    ? (target.videoTarget.title?.trim() || 'Pane')
+                    : target.videoTarget.kind === 'app-window'
+                      ? (target.videoTarget.ownerName?.trim() || target.videoTarget.title?.trim() || 'Window')
+                      : (target.videoTarget.title?.trim() || '桌面');
+  const nextTitle = `${hostLabel} · ${targetLabel}`;
+  if ((nextTitle !== activeTab.title)) {
+                    onAutoTitleTab(pane.id, activeTab.id, nextTitle);
+                  }
+}
 }}
               onOpenFiles={onOpenFiles}
               onOpenTransferHub={onOpenTransferHub}
@@ -2561,11 +2578,11 @@ if ((nextTitle !== activeTab.title)) {
                       className="mac-secondary-button"
                       data-testid={`mac-pane-bind-${pendingBindKind === 'tui' ? 'tui' : pendingBindKind === 'web' ? 'web' : 'stream'}-${host.id}`}
                       onClick={() => {
-return (pendingBindKind === 'remote-stream') ? (() => {
-                          setBindError('');
-                          setPendingStreamHost(host);
-                          return;
-                        })() : (() => {
+if ((pendingBindKind === 'remote-stream')) {
+  setBindError('');
+  setPendingStreamHost(host);
+  return;
+}
 try {
                           if ((onBindPaneHost?.(pane.id, host, pendingBindKind) === false)) { return; }
                           if ((pendingBindKind === 'web')) { returnToTabTypes(); } else { setTabStep((current) => {
@@ -2575,7 +2592,6 @@ try {
                         } catch (error) {
                           setBindError(error instanceof Error ? error.message : String(error));
                         }
-})();
 }}
                       style={{
                         display: 'flex',

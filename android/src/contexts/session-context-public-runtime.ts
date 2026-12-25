@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { buildEmptyScheduleState } from '@zterm/shared';
 import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
 import type {
@@ -69,22 +69,20 @@ function dispatchScheduleRuntime(
   buildMessage: (sessionName: string) => ClientMessage,
 ) {
   const session = options.sessions.find((item) => item.id === options.sessionId) || null;
-  return session
-    ? (() => {
-      const sent = options.sendMessage(options.sessionId, buildMessage(session.sessionName));
-      options.setScheduleStateForSession(options.sessionId, (current) => ({
-        ...current,
-        loading: sent,
-        error: sent ? undefined : 'schedule transport not connected',
-      }));
-    })()
-    : (() => {
-      options.setScheduleStateForSession(options.sessionId, (current) => ({
-        ...current,
-        loading: false,
-        error: 'schedule session not found',
-      }));
-    })();
+    if (session) {
+    const sent = options.sendMessage(options.sessionId, buildMessage(session.sessionName));
+    options.setScheduleStateForSession(options.sessionId, (current) => ({
+      ...current,
+      loading: sent,
+      error: sent ? undefined : 'schedule transport not connected',
+    }));
+    return;
+  }
+  options.setScheduleStateForSession(options.sessionId, (current) => ({
+    ...current,
+    loading: false,
+    error: 'schedule session not found',
+  }));
 }
 
 export function requestScheduleListRuntime(options: ScheduleRuntimeBaseOptions) {
@@ -153,72 +151,63 @@ const declaredMissingRanges = (options.requestMissingRangesOverride || [])
       endIndex: Math.max(0, Math.floor(range.endIndex || 0)),
     }))
     .filter((range) => range.endIndex > range.startIndex);
-return (visibleRangeStatesEqual(previous, normalized) && declaredMissingRanges.length === 0) ? (() => {
-    return;
-  })() : (() => {
+if ((visibleRangeStatesEqual(previous, normalized) && declaredMissingRanges.length === 0)) return;
 options.sessionVisibleRangeRef.current.set(options.sessionId, normalized);
-return (!options.isSessionTransportActive(options.sessionId)) ? (() => {
-    return;
-  })() : (() => {
-const followViewportExpandedUpward = (
-    options.viewportMode === 'follow'
-    && Boolean(previous)
-    && normalized.endIndex >= previous!.endIndex
-    && normalized.startIndex < previous!.startIndex
-    && normalized.viewportRows > previous!.viewportRows
-  );
-return (options.triggerRepair === false && !followViewportExpandedUpward) ? (() => {
-    return;
-  })() : (() => {
-const session = options.sessions.find((item) => item.id === options.sessionId) || null;
-const liveHead = options.sessionHeadStoreRef.current.getLiveHead(options.sessionId);
-const localBuffer = options.readSessionBufferSnapshot(options.sessionId);
-return (!session) ? (() => {
-    return;
-  })() : (() => {
-const expandedFollowRepairRange = followViewportExpandedUpward
-    ? {
-        startIndex: normalized.startIndex,
-        endIndex: Math.min(normalized.endIndex, previous!.startIndex),
-      }
-    : null;
-const headView = liveHead
-    ? { daemonHeadRevision: liveHead.revision, daemonHeadEndIndex: liveHead.latestEndIndex }
-    : { daemonHeadRevision: 0, daemonHeadEndIndex: 0 };
-const shouldRepairVisibleRange = shouldPullVisibleRangeBuffer(headView, normalized, liveHead, localBuffer);
-return ((
-      !shouldRepairVisibleRange
-      && !expandedFollowRepairRange
-      && declaredMissingRanges.length === 0
-    )) ? (() => {
-    return;
-  })() : (() => {
-options.requestSessionBufferSync(options.sessionId, {
-    reason: 'viewport-visible-range-demand',
-    purpose: 'reading-repair',
-    headOverride: headView,
-    requestWindowOverride: expandedFollowRepairRange
-      ? {
-          requestStartIndex: normalized.startIndex,
-          requestEndIndex: normalized.endIndex,
-        }
-      : declaredMissingRanges.length > 0
-        ? {
-            requestStartIndex: normalized.startIndex,
-            requestEndIndex: normalized.endIndex,
-          }
-      : null,
-    requestMissingRangesOverride: expandedFollowRepairRange
-      ? [expandedFollowRepairRange]
-      : declaredMissingRanges.length > 0
-        ? declaredMissingRanges
-      : null,
-  });
-})();
-})();
-})();
-})();
-})();
+if ((!options.isSessionTransportActive(options.sessionId))) return;
+{
+  const followViewportExpandedUpward = (
+      options.viewportMode === 'follow'
+      && Boolean(previous)
+      && normalized.endIndex >= previous!.endIndex
+      && normalized.startIndex < previous!.startIndex
+      && normalized.viewportRows > previous!.viewportRows
+    );
+    if ((options.triggerRepair === false && !followViewportExpandedUpward)) return;
+  {
+    const session = options.sessions.find((item) => item.id === options.sessionId) || null;
+    const liveHead = options.sessionHeadStoreRef.current.getLiveHead(options.sessionId);
+    const localBuffer = options.readSessionBufferSnapshot(options.sessionId);
+        if ((!session)) return;
+    {
+      const expandedFollowRepairRange = followViewportExpandedUpward
+          ? {
+              startIndex: normalized.startIndex,
+              endIndex: Math.min(normalized.endIndex, previous!.startIndex),
+            }
+          : null;
+      const headView = liveHead
+          ? { daemonHeadRevision: liveHead.revision, daemonHeadEndIndex: liveHead.latestEndIndex }
+          : { daemonHeadRevision: 0, daemonHeadEndIndex: 0 };
+      const shouldRepairVisibleRange = shouldPullVisibleRangeBuffer(headView, normalized, liveHead, localBuffer);
+            if (((
+            !shouldRepairVisibleRange
+            && !expandedFollowRepairRange
+            && declaredMissingRanges.length === 0
+          ))) return;
+      options.requestSessionBufferSync(options.sessionId, {
+          reason: 'viewport-visible-range-demand',
+          purpose: 'reading-repair',
+          headOverride: headView,
+          requestWindowOverride: expandedFollowRepairRange
+            ? {
+                requestStartIndex: normalized.startIndex,
+                requestEndIndex: normalized.endIndex,
+              }
+            : declaredMissingRanges.length > 0
+              ? {
+                  requestStartIndex: normalized.startIndex,
+                  requestEndIndex: normalized.endIndex,
+                }
+            : null,
+          requestMissingRangesOverride: expandedFollowRepairRange
+            ? [expandedFollowRepairRange]
+            : declaredMissingRanges.length > 0
+              ? declaredMissingRanges
+            : null,
+        });
+    }
+  }
+}
 }
 
 export function getActiveSessionRuntime(options: {

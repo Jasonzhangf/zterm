@@ -37,22 +37,22 @@ export async function requestAndSaveRemoteWindowScreenshot(
   target: RemoteWindowStreamTargetManifest,
   options?: { persist?: boolean },
 ) {
-return (!onRequestRemoteScreenshot) ? (() => {
-        throw new Error('当前没有可用的截图通道');
-      })() : (async () => {
+if ((!onRequestRemoteScreenshot)) throw new Error('当前没有可用的截图通道');
+return (async () => {
 const capture = await onRequestRemoteScreenshot(sessionId, undefined, {
         target: {
           kind: 'remote-window',
           target,
         },
       });
-return (options?.persist === false) ? (() => {
-        return {
-          fileName: capture.fileName,
-          savedPath: '',
-          dataUrl: `data:${capture.mimeType || 'image/png'};base64,${capture.dataBase64}`,
-        };
-      })() : (async () => {
+if ((options?.persist === false)) {
+  return {
+    fileName: capture.fileName,
+    savedPath: '',
+    dataUrl: `data:${capture.mimeType || 'image/png'};base64,${capture.dataBase64}`,
+  };
+}
+return (async () => {
 const savedPath = await persistRemoteScreenshotCaptureRuntime({
         fileName: capture.fileName,
         dataBase64: capture.dataBase64,
@@ -95,14 +95,15 @@ export function useTerminalRemoteScreenshotDomain({
 
   const handleRequestRemoteScreenshot = useCallback(async () => {
 const targetSessionId = terminalActionSessionId;
-return (!targetSessionId || !onRequestRemoteScreenshot) ? (() => {
-      showDialog({
-        tone: 'warning',
-        title: '无法截图',
-        message: '当前没有可用的目标 session',
-      });
-      return;
-    })() : (async () => {
+if ((!targetSessionId || !onRequestRemoteScreenshot)) {
+  showDialog({
+    tone: 'warning',
+    title: '无法截图',
+    message: '当前没有可用的目标 session',
+  });
+  return;
+}
+return (async () => {
 const started = remoteScreenshotPreviewRuntimeRef.current.beginRequest();
 const requestEpoch = started.requestEpoch;
 setRemoteScreenshotPreview(started.state);
@@ -166,11 +167,10 @@ try {
   );
 
   const handleSaveRemoteScreenshot = useCallback(async () => {
-return (!remoteScreenshotPreview?.previewDataUrl ||
+if ((!remoteScreenshotPreview?.previewDataUrl ||
       !remoteScreenshotPreview.rawDataBase64 ||
-      remoteScreenshotPreview.phase !== 'preview-ready') ? (() => {
-      return;
-    })() : (async () => {
+      remoteScreenshotPreview.phase !== 'preview-ready')) return;
+return (async () => {
 setRemoteScreenshotPreview((current) =>
       remoteScreenshotPreviewRuntimeRef.current.beginSave(current),
     );

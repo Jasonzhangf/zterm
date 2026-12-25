@@ -47,60 +47,62 @@ const observer = typeof ResizeObserver === 'function'
         })
       : null;
 const ensureObserved = (node: HTMLCanvasElement) => {
-return (observedCanvas === node) ? (() => { return; })() : (() => {
+if ((observedCanvas === node)) return;
 if ((observedCanvas && observer)) { observer.unobserve(observedCanvas); }
 observedCanvas = node;
 cacheNodeSize(node);
 observer?.observe(node);
-})();
 };
 const initialCanvas = canvasMap.get(targetRef);
 if ((initialCanvas)) { ensureObserved(initialCanvas); }
 const unsubscribe = subscribeDecodedFrame(({ video, lane }) => {
-return (lane !== 'focus') ? (() => { return; })() : (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) ? (() => { return; })() : (() => {
-const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-if ((lastDrawAt > 0 && now - lastDrawAt < 200)) { return; } else {
-const canvas = canvasMap.get(targetRef);
-if ((!canvas)) { return; } else {
-ensureObserved(canvas);
-let cachedSize = sizeCache.get(canvas);
-if ((!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0)) {
-        const width = canvas.clientWidth;
-        const height = canvas.clientHeight;
-        if ((width > 0 && height > 0)) {
-          cachedSize = { width, height };
-          sizeCache.set(canvas, cachedSize);
+if ((lane !== 'focus')) return;
+if ((video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0)) return;
+{
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if ((lastDrawAt > 0 && now - lastDrawAt < 200)) { return; } else {
+  const canvas = canvasMap.get(targetRef);
+  if ((!canvas)) { return; } else {
+  ensureObserved(canvas);
+  let cachedSize = sizeCache.get(canvas);
+  if ((!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0)) {
+          const width = canvas.clientWidth;
+          const height = canvas.clientHeight;
+          if ((width > 0 && height > 0)) {
+            cachedSize = { width, height };
+            sizeCache.set(canvas, cachedSize);
+          }
         }
-      }
-if ((!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0)) { return; } else {
-const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
-const targetW = Math.max(1, Math.round(cachedSize.width * dpr));
-const targetH = Math.max(1, Math.round(cachedSize.height * dpr));
-if ((canvas.width !== targetW)) { canvas.width = targetW; }
-if ((canvas.height !== targetH)) { canvas.height = targetH; }
-const ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
-return (!ctx) ? (() => { return; })() : (() => {
-const fitScale = Math.min(targetW / Math.max(1, video.videoWidth), targetH / Math.max(1, video.videoHeight));
-const drawW = Math.max(1, Math.round(video.videoWidth * fitScale));
-const drawH = Math.max(1, Math.round(video.videoHeight * fitScale));
-const drawX = Math.floor((targetW - drawW) / 2);
-const drawY = Math.floor((targetH - drawH) / 2);
-if ((typeof ctx.fillRect === 'function')) {
-  ctx.fillStyle = '#0b0f17';
-  ctx.fillRect(0, 0, targetW, targetH);
+  if ((!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0)) { return; } else {
+  const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+  const targetW = Math.max(1, Math.round(cachedSize.width * dpr));
+  const targetH = Math.max(1, Math.round(cachedSize.height * dpr));
+  if ((canvas.width !== targetW)) { canvas.width = targetW; }
+  if ((canvas.height !== targetH)) { canvas.height = targetH; }
+  const ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
+    if ((!ctx)) return;
+  {
+    const fitScale = Math.min(targetW / Math.max(1, video.videoWidth), targetH / Math.max(1, video.videoHeight));
+    const drawW = Math.max(1, Math.round(video.videoWidth * fitScale));
+    const drawH = Math.max(1, Math.round(video.videoHeight * fitScale));
+    const drawX = Math.floor((targetW - drawW) / 2);
+    const drawY = Math.floor((targetH - drawH) / 2);
+    if ((typeof ctx.fillRect === 'function')) {
+      ctx.fillStyle = '#0b0f17';
+      ctx.fillRect(0, 0, targetW, targetH);
+    }
+    ctx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight, drawX, drawY, drawW, drawH);
+    const contentRect = `${drawX},${drawY},${drawW},${drawH}`;
+    if ((canvas.dataset.paneContentRect !== contentRect)) { canvas.dataset.paneContentRect = contentRect; }
+    const aspect = String(video.videoWidth / Math.max(1, video.videoHeight));
+    if ((canvas.dataset.paneSourceAspect !== aspect)) { canvas.dataset.paneSourceAspect = aspect; }
+    if ((!canvas.hasAttribute('data-preview-ready'))) { canvas.setAttribute('data-preview-ready', ''); }
+    lastDrawAt = now;
+  }
+  }
+  }
+  }
 }
-ctx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight, drawX, drawY, drawW, drawH);
-const contentRect = `${drawX},${drawY},${drawW},${drawH}`;
-if ((canvas.dataset.paneContentRect !== contentRect)) { canvas.dataset.paneContentRect = contentRect; }
-const aspect = String(video.videoWidth / Math.max(1, video.videoHeight));
-if ((canvas.dataset.paneSourceAspect !== aspect)) { canvas.dataset.paneSourceAspect = aspect; }
-if ((!canvas.hasAttribute('data-preview-ready'))) { canvas.setAttribute('data-preview-ready', ''); }
-lastDrawAt = now;
-})();
-}
-}
-}
-})();
 });
 return () => {
       observer?.disconnect();
@@ -393,17 +395,16 @@ return (
             style={{ ...RAIL_BUTTON_STYLE, ...(openCorner === 'input' ? ACTIVE_BUTTON_STYLE : {}) }}
             aria-label="输入"
             onClick={() => {
-return (remoteWindowQuickInputCommandChannel.listenerCount() > 0) ? (() => {
-                remoteWindowQuickInputCommandChannel.publish({
-                  kind: 'toggle-input',
-                  sessionId: normalizedSessionId,
-                  streamId,
-                });
-                return;
-              })() : (() => {
+if ((remoteWindowQuickInputCommandChannel.listenerCount() > 0)) {
+  remoteWindowQuickInputCommandChannel.publish({
+    kind: 'toggle-input',
+    sessionId: normalizedSessionId,
+    streamId,
+  });
+  return;
+}
 onToggleCorner('input');
 onRequestKeyboard('composer');
-})();
 }}
           >
             <RemoteWindowIcon name={inputTrigger.iconName} size={16} />

@@ -37,13 +37,14 @@ const node = outerRef.current;
 if ((!node)) { return; } else {
 const measure = () => {
 const rect = node.getBoundingClientRect();
-return (rect.width <= 0 || rect.height <= 0) ? (() => { return; })() : (() => {
-const width = Math.round(rect.width);
-const height = Math.round(rect.height);
-setThumbSize((prev) =>
-        prev && prev.width === width && prev.height === height ? prev : { width, height },
-      );
-})();
+if ((rect.width <= 0 || rect.height <= 0)) return;
+{
+  const width = Math.round(rect.width);
+  const height = Math.round(rect.height);
+  setThumbSize((prev) =>
+          prev && prev.width === width && prev.height === height ? prev : { width, height },
+        );
+}
 };
 measure();
 if ((typeof ResizeObserver === "undefined")) { return; } else {
@@ -244,11 +245,10 @@ const TerminalStageShell = ReactMemo(
     useEffect(() => {
 if ((!splitMenuPaneId)) { return; } else {
 const dismiss = (event: KeyboardEvent) => {
-return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+if ((event.key !== 'Escape')) return;
 event.preventDefault();
 event.stopPropagation();
 setSplitMenuPaneId(null);
-})();
 };
 document.addEventListener('keydown', dismiss, true);
 return () => document.removeEventListener('keydown', dismiss, true);
@@ -398,50 +398,50 @@ return () => document.removeEventListener('keydown', dismiss, true);
           activeTabId: session?.id ?? null,
           tabIds: session ? [session.id] : [],
           render: () => {
-return (content != null) ? (() => { return <>{content}{actions}</>; })() : (!session) ? (() => {
-              return (
-                <AmbientButton
-                  type="button"
-                  data-testid={`terminal-empty-pane-${pane.id}`}
-                  aria-label={`选择 Pane ${paneIndex + 1} 的 session`}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    onTerminalFocusOwnerActivate?.();
-                    onActivatePane?.(pane.id);
-                    onOpenPaneSessionPicker?.(pane.id);
-                  }}
-                  style={{
-                    flex: 1,
-                    minHeight: 0,
-                    width: "100%",
-                    border: "1px dashed var(--zterm-panel-border)",
-                    borderRadius: paneProfile.stage.paneRadius,
-                    backgroundColor: "var(--zterm-stage-bg)",
-                    color: "var(--zterm-stage-muted)",
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "6px",
-                    fontSize: "13px",
-                    fontWeight: 800,
-                  }}
-                >
-                  <span style={{ color: "var(--zterm-stage-text)" }}>Pane {paneIndex + 1}</span>
-                  <span>选择 session</span>
-                </AmbientButton>
-              );
-            })() : (() => {
+if ((content != null)) return <>{content}{actions}</>;
+if ((!session)) {
+  return (
+    <AmbientButton
+      type="button"
+      data-testid={`terminal-empty-pane-${pane.id}`}
+      aria-label={`选择 Pane ${paneIndex + 1} 的 session`}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onTerminalFocusOwnerActivate?.();
+        onActivatePane?.(pane.id);
+        onOpenPaneSessionPicker?.(pane.id);
+      }}
+      style={{
+        flex: 1,
+        minHeight: 0,
+        width: "100%",
+        border: "1px dashed var(--zterm-panel-border)",
+        borderRadius: paneProfile.stage.paneRadius,
+        backgroundColor: "var(--zterm-stage-bg)",
+        color: "var(--zterm-stage-muted)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: "6px",
+        fontSize: "13px",
+        fontWeight: 800,
+      }}
+    >
+      <span style={{ color: "var(--zterm-stage-text)" }}>Pane {paneIndex + 1}</span>
+      <span>选择 session</span>
+    </AmbientButton>
+  );
+}
 return (
               <div
                 data-testid="terminal-pane-shell"
                 data-pane-id={pane.id}
                 onPointerDown={() => {
-return (quadLayout && pane.id !== activePaneId) ? (() => { return; })() : (() => {
+if ((quadLayout && pane.id !== activePaneId)) return;
 onTerminalFocusOwnerActivate?.();
 onActivatePane?.(pane.id);
-})();
 }}
                 style={{
                   flex: "1 1 0%",
@@ -493,7 +493,6 @@ onActivatePane?.(pane.id);
                 </ScaledTuiPreviewShell>
               </div>
             );
-})();
 },
         };
       });

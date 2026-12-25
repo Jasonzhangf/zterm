@@ -103,29 +103,29 @@ function buildAnnotationFromDrag(
   id: string,
 ): ScreenshotAnnotation | null {
 const end = clampPointToRect(point, bounds);
-return (drag.kind === 'arrow') ? (() => {
-const start = clampPointToRect(drag.origin, bounds);
-if ((Math.hypot(end.x - start.x, end.y - start.y) < MIN_EDGE)) { return null; } else {
-return { id, kind: 'arrow', start, end, color: DEFAULT_ARROW_COLOR, strokeWidth: 3.5 };
+if ((drag.kind === 'arrow')) {
+  const start = clampPointToRect(drag.origin, bounds);
+  if ((Math.hypot(end.x - start.x, end.y - start.y) < MIN_EDGE)) { return null; } else {
+  return { id, kind: 'arrow', start, end, color: DEFAULT_ARROW_COLOR, strokeWidth: 3.5 };
+  }
 }
-})() : (drag.kind === 'redact-brush') ? (() => {
-if ((drag.points.length === 0)) { return null; } else {
-return {
-      id,
-      kind: 'redact-brush',
-      points: drag.points,
-      radius: DEFAULT_BRUSH_RADIUS,
-      color: DEFAULT_BRUSH_COLOR,
-    };
+if ((drag.kind === 'redact-brush')) {
+  if ((drag.points.length === 0)) { return null; } else {
+  return {
+        id,
+        kind: 'redact-brush',
+        points: drag.points,
+        radius: DEFAULT_BRUSH_RADIUS,
+        color: DEFAULT_BRUSH_COLOR,
+      };
+  }
 }
-})() : (() => {
-const rect = normalizeRectBetween(drag.origin, end, bounds);
-return (rect.width < MIN_EDGE || rect.height < MIN_EDGE) ? (() => { return null; })() : (drag.kind === 'redact-block') ? (() => {
-    return { id, kind: 'redact-block', rect };
-  })() : (() => {
-return { id, kind: 'box', rect, color: DEFAULT_BOX_COLOR, strokeWidth: 3 };
-})();
-})();
+{
+  const rect = normalizeRectBetween(drag.origin, end, bounds);
+    if ((rect.width < MIN_EDGE || rect.height < MIN_EDGE)) return null;
+  if ((drag.kind === 'redact-block')) return { id, kind: 'redact-block', rect };
+  return { id, kind: 'box', rect, color: DEFAULT_BOX_COLOR, strokeWidth: 3 };
+}
 }
 
 function contains(rect: ScreenshotRect, x: number, y: number): boolean {
@@ -137,79 +137,81 @@ function renderAnnotationSvg(
   markerId: string,
   mosaicPatternId: string,
 ) {
-return (annotation.kind === 'arrow') ? (() => {
-    return (
-      <line
-        key={annotation.id}
-        className="mac-shot-annot mac-shot-annot-arrow"
-        data-kind="arrow"
-        x1={annotation.start.x}
-        y1={annotation.start.y}
-        x2={annotation.end.x}
-        y2={annotation.end.y}
-        stroke={annotation.color ?? DEFAULT_ARROW_COLOR}
-        strokeWidth={annotation.strokeWidth ?? 3.5}
-        strokeLinecap="round"
-        markerEnd={`url(#${markerId})`}
-      />
-    );
-  })() : (annotation.kind === 'redact-brush') ? (() => {
-const r = annotation.radius ?? DEFAULT_BRUSH_RADIUS;
-if ((annotation.points.length === 1)) {
-      const pt = annotation.points[0]!;
-      return (
-        <circle
-          key={annotation.id}
-          className="mac-shot-annot mac-shot-annot-brush"
-          data-kind="redact-brush"
-          cx={pt.x}
-          cy={pt.y}
-          r={r}
-          fill={annotation.color ?? DEFAULT_BRUSH_COLOR}
-          opacity={0.94}
-        />
-      );
-    } else {
-const pts = annotation.points.map((p) => `${p.x},${p.y}`).join(' ');
-return (
-      <g key={annotation.id} className="mac-shot-annot mac-shot-annot-brush" data-kind="redact-brush">
-        <polyline
-          points={pts}
-          fill="none"
-          stroke={annotation.color ?? DEFAULT_BRUSH_COLOR}
-          strokeWidth={r * 2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={0.92}
-        />
-        <polyline
-          points={pts}
-          fill="none"
-          stroke={`url(#${mosaicPatternId})`}
-          strokeWidth={Math.max(4, r * 1.4)}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={0.55}
-        />
-      </g>
-    );
+if ((annotation.kind === 'arrow')) {
+  return (
+    <line
+      key={annotation.id}
+      className="mac-shot-annot mac-shot-annot-arrow"
+      data-kind="arrow"
+      x1={annotation.start.x}
+      y1={annotation.start.y}
+      x2={annotation.end.x}
+      y2={annotation.end.y}
+      stroke={annotation.color ?? DEFAULT_ARROW_COLOR}
+      strokeWidth={annotation.strokeWidth ?? 3.5}
+      strokeLinecap="round"
+      markerEnd={`url(#${markerId})`}
+    />
+  );
 }
-})() : (annotation.kind === 'redact-block') ? (() => {
-    return (
-      <rect
-        key={annotation.id}
-        className="mac-shot-annot mac-shot-annot-redact-block"
-        data-kind="redact-block"
-        x={annotation.rect.left}
-        y={annotation.rect.top}
-        width={annotation.rect.width}
-        height={annotation.rect.height}
-        fill={`url(#${mosaicPatternId})`}
-        stroke="#0f172a"
-        strokeWidth={1.5}
-      />
-    );
-  })() : (() => {
+if ((annotation.kind === 'redact-brush')) {
+  const r = annotation.radius ?? DEFAULT_BRUSH_RADIUS;
+  if ((annotation.points.length === 1)) {
+        const pt = annotation.points[0]!;
+        return (
+          <circle
+            key={annotation.id}
+            className="mac-shot-annot mac-shot-annot-brush"
+            data-kind="redact-brush"
+            cx={pt.x}
+            cy={pt.y}
+            r={r}
+            fill={annotation.color ?? DEFAULT_BRUSH_COLOR}
+            opacity={0.94}
+          />
+        );
+      } else {
+  const pts = annotation.points.map((p) => `${p.x},${p.y}`).join(' ');
+  return (
+        <g key={annotation.id} className="mac-shot-annot mac-shot-annot-brush" data-kind="redact-brush">
+          <polyline
+            points={pts}
+            fill="none"
+            stroke={annotation.color ?? DEFAULT_BRUSH_COLOR}
+            strokeWidth={r * 2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={0.92}
+          />
+          <polyline
+            points={pts}
+            fill="none"
+            stroke={`url(#${mosaicPatternId})`}
+            strokeWidth={Math.max(4, r * 1.4)}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={0.55}
+          />
+        </g>
+      );
+  }
+}
+if ((annotation.kind === 'redact-block')) {
+  return (
+    <rect
+      key={annotation.id}
+      className="mac-shot-annot mac-shot-annot-redact-block"
+      data-kind="redact-block"
+      x={annotation.rect.left}
+      y={annotation.rect.top}
+      width={annotation.rect.width}
+      height={annotation.rect.height}
+      fill={`url(#${mosaicPatternId})`}
+      stroke="#0f172a"
+      strokeWidth={1.5}
+    />
+  );
+}
 return (
     <rect
       key={annotation.id}
@@ -224,7 +226,6 @@ return (
       strokeWidth={annotation.strokeWidth ?? 3}
     />
   );
-})();
 }
 
 export function MacPanelScreenshot({
@@ -309,10 +310,10 @@ return { left: 0, top: 0, width: rect.width, height: rect.height };
 
   function startContainerCapture() {
 const bounds = surfaceBounds();
-return (!bounds) ? (() => {
-      setMessage('当前面板尺寸不可用，无法截屏。');
-      return;
-    })() : (() => {
+if ((!bounds)) {
+  setMessage('当前面板尺寸不可用，无法截屏。');
+  return;
+}
 if ((transition('edit'))) {
       setSavedImage(null);
       setMessage('');
@@ -324,7 +325,6 @@ if ((transition('edit'))) {
       setActiveTool('crop');
       setSelection(bounds);
     }
-})();
 }
 
   function appRegions(): ScreenshotAppRegion[] {
@@ -333,11 +333,10 @@ if ((transition('edit'))) {
   }
 
   function openAppPicker() {
-return (!stream || !transition('apps')) ? (() => { return; })() : (() => {
+if ((!stream || !transition('apps'))) return;
 setApps(appRegions());
 setHoverAppId(null);
 setMessage('');
-})();
 }
 
   function pickApp(id: string) {
@@ -348,10 +347,10 @@ if ((!match || !bounds)) {
       return;
     } else {
 const clamped = clampRectToBounds(match.rect, bounds);
-return (clamped.width < 1 || clamped.height < 1) ? (() => {
-      setMessage('该窗口已离开当前面板，请重新选择。');
-      return;
-    })() : (() => {
+if ((clamped.width < 1 || clamped.height < 1)) {
+  setMessage('该窗口已离开当前面板，请重新选择。');
+  return;
+}
 if ((transition('select'))) {
       setMessage('');
       setApp({ ...match, rect: clamped });
@@ -360,7 +359,6 @@ if ((transition('select'))) {
       setActiveTool('crop');
       setSelection(clamped);
     }
-})();
 }
 }
 
@@ -375,26 +373,27 @@ const rawOrigin = localPoint(event);
 event.stopPropagation();
 event.preventDefault();
 layer.current?.setPointerCapture?.(event.pointerId);
-return (activeTool === 'crop' || handle) ? (() => {
-      drag.current = {
-        kind: 'crop',
+if ((activeTool === 'crop' || handle)) {
+  drag.current = {
+    kind: 'crop',
+    id: event.pointerId,
+    origin: rawOrigin,
+    initial: selection,
+    handle,
+  };
+  return;
+}
+{
+  const origin = clampPointToRect(rawOrigin, selection);
+  const nextDrag: AnnotationDrag = {
+        kind: activeTool,
         id: event.pointerId,
-        origin: rawOrigin,
-        initial: selection,
-        handle,
+        origin,
+        points: [origin],
       };
-      return;
-    })() : (() => {
-const origin = clampPointToRect(rawOrigin, selection);
-const nextDrag: AnnotationDrag = {
-      kind: activeTool,
-      id: event.pointerId,
-      origin,
-      points: [origin],
-    };
-drag.current = nextDrag;
-setDraftAnnotation(buildAnnotationFromDrag(nextDrag, origin, selection, 'draft'));
-})();
+  drag.current = nextDrag;
+  setDraftAnnotation(buildAnnotationFromDrag(nextDrag, origin, selection, 'draft'));
+}
 }
 }
 
@@ -402,42 +401,48 @@ setDraftAnnotation(buildAnnotationFromDrag(nextDrag, origin, selection, 'draft')
 const current = drag.current;
 if ((!current || current.id !== event.pointerId)) { return; } else {
 const containerBounds = surfaceBounds();
-return (!containerBounds) ? (() => { return; })() : (current.kind === 'crop') ? (() => {
-      const bounds = app ? clampRectToBounds(app.rect, containerBounds) : containerBounds;
-      setSelection(transformCropSelection(current, localPoint(event), bounds));
-      if ((done)) { drag.current = null; }
-      return;
-    })() : (() => {
-const annotationBounds = selection ? clampRectToBounds(selection, containerBounds) : containerBounds;
-const clampedPt = clampPointToRect(localPoint(event), annotationBounds);
-if ((current.kind === 'redact-brush')) {
-      const last = current.points[current.points.length - 1];
-      if ((!last || Math.hypot(clampedPt.x - last.x, clampedPt.y - last.y) >= 1)) {
-        current.points.push(clampedPt);
+if ((!containerBounds)) return;
+if ((current.kind === 'crop')) {
+  const bounds = app ? clampRectToBounds(app.rect, containerBounds) : containerBounds;
+  setSelection(transformCropSelection(current, localPoint(event), bounds));
+  if ((done)) { drag.current = null; }
+  return;
+}
+{
+  const annotationBounds = selection ? clampRectToBounds(selection, containerBounds) : containerBounds;
+  const clampedPt = clampPointToRect(localPoint(event), annotationBounds);
+  if ((current.kind === 'redact-brush')) {
+        const last = current.points[current.points.length - 1];
+        if ((!last || Math.hypot(clampedPt.x - last.x, clampedPt.y - last.y) >= 1)) {
+          current.points.push(clampedPt);
+        }
       }
-    }
-return (!done) ? (() => {
-      setDraftAnnotation(buildAnnotationFromDrag(current, clampedPt, annotationBounds, 'draft'));
-      return;
-    })() : (() => {
-drag.current = null;
-setDraftAnnotation(null);
-seqRef.current += 1;
-const finalized = buildAnnotationFromDrag(current, clampedPt, annotationBounds, `ann-${seqRef.current}`);
-if ((finalized)) {
-      setAnnotations((previous) => [...previous, finalized]);
-    }
-})();
-})();
+    if ((!done)) {
+    setDraftAnnotation(buildAnnotationFromDrag(current, clampedPt, annotationBounds, 'draft'));
+    return;
+  }
+  {
+    drag.current = null;
+    setDraftAnnotation(null);
+    seqRef.current += 1;
+    const finalized = buildAnnotationFromDrag(current, clampedPt, annotationBounds, `ann-${seqRef.current}`);
+    if ((finalized)) {
+          setAnnotations((previous) => [...previous, finalized]);
+        }
+  }
+}
 }
 }
 
   async function confirm() {
 const api = window.ztermMac?.panelScreenshot;
-return (!selection || drag.current) ? (() => { return; })() : (!api) ? (() => {
-      setMessage('当前环境不支持截屏。');
-      return;
-    })() : (!transition('confirm')) ? (() => { return; })() : (async () => {
+if ((!selection || drag.current)) return;
+if ((!api)) {
+  setMessage('当前环境不支持截屏。');
+  return;
+}
+if ((!transition('confirm'))) return;
+return (async () => {
 setMessage('');
 let finalPngBase64: string;
 try {
@@ -488,18 +493,20 @@ const macClip = (window.ztermMac as {
       clipboard?: { writeImagePngBase64?: (base64: string) => Promise<void> };
     } | undefined)?.clipboard;
 try {
-      for (const __policyCond3 of [(macClip?.writeImagePngBase64)]) { if (__policyCond3) {
+            if ((macClip?.writeImagePngBase64)) {
         await macClip!.writeImagePngBase64!(finalPngBase64);
         localCopied = true;
-      } for (let __policyElse3 = __policyCond3 ? 0 : 1; __policyElse3-- > 0;) { for (const __policyCond16 of [(typeof navigator !== 'undefined' && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem !== 'undefined')]) { if (__policyCond16) {
-        const binary = atob(finalPngBase64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-        await navigator.clipboard!.write!([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
-        localCopied = true;
-      } for (let __policyElse16 = __policyCond16 ? 0 : 1; __policyElse16-- > 0;) {
-        localCopied = false;
-      } } } }
+      } else {
+                if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem !== 'undefined')) {
+          const binary = atob(finalPngBase64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+          await navigator.clipboard!.write!([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
+          localCopied = true;
+        } else {
+          localCopied = false;
+        } 
+      }
     } catch {
       localCopied = false;
     }
@@ -529,7 +536,8 @@ if ((stream)) {
         remoteStatus = 'failed';
       }
     }
-return (!alive.current) ? (() => { return; })() : (async () => {
+if ((!alive.current)) return;
+return (async () => {
 setSavedImage(finalPngBase64);
 resetEditorState();
 transition('copied');
@@ -539,9 +547,11 @@ setMessage(resolveScreenshotStatusMessage({ hubStatus, localCopied, remoteStatus
 }
 
   async function save() {
-return (!savedImage || saving) ? (() => { return; })() : (async () => {
+if ((!savedImage || saving)) return;
+return (async () => {
 const api = window.ztermMac?.panelScreenshot;
-return (!api) ? (() => { return; })() : (async () => {
+if ((!api)) return;
+return (async () => {
 setSaving(true);
 try {
       const result = await api.saveToDownloads(savedImage);
@@ -632,22 +642,22 @@ try {
           }}
           onClick={(event) => {
 event.stopPropagation();
-return (!picking) ? (() => { return; })() : (() => {
-const { x, y } = localPoint(event);
-const matches = appRegions().filter(({ rect }) => contains(rect, x, y));
-if ((matches.length === 1)) { pickApp(matches[0]!.id); } else { setMessage(matches.length > 1 ? '此处有多个窗口，请从列表选择。' : '此处没有可截取的 APP 窗口。'); }
-})();
+if ((!picking)) return;
+{
+  const { x, y } = localPoint(event);
+  const matches = appRegions().filter(({ rect }) => contains(rect, x, y));
+  if ((matches.length === 1)) { pickApp(matches[0]!.id); } else { setMessage(matches.length > 1 ? '此处有多个窗口，请从列表选择。' : '此处没有可截取的 APP 窗口。'); }
+}
 }}
           onKeyDown={(event) => {
 event.stopPropagation();
 if ((event.key === 'Escape')) { cancel(); }
-return ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && editing) ? (() => {
-              event.preventDefault();
-              undoLastAnnotation();
-              return;
-            })() : (() => {
+if (((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && editing)) {
+  event.preventDefault();
+  undoLastAnnotation();
+  return;
+}
 if ((event.key === 'Enter' && event.target === event.currentTarget && editing)) { void confirm(); }
-})();
 }}
         >
           {hoveredApp && <div className="mac-shot-outline" style={hoveredApp.rect} />}

@@ -80,13 +80,9 @@ return {
 export function resolveResourceDrawerGestureEndAction(
   deltaY: number,
 ): ResourceDrawerGestureEndAction {
-return (deltaY > RESOURCE_DRAWER_GESTURE_THRESHOLD_PX) ? (() => {
-    return 'close' as ResourceDrawerGestureEndAction;
-  })() : (deltaY < -RESOURCE_DRAWER_GESTURE_THRESHOLD_PX) ? (() => {
-    return 'expand' as ResourceDrawerGestureEndAction;
-  })() : (() => {
+if ((deltaY > RESOURCE_DRAWER_GESTURE_THRESHOLD_PX)) return 'close' as ResourceDrawerGestureEndAction;
+if ((deltaY < -RESOURCE_DRAWER_GESTURE_THRESHOLD_PX)) return 'expand' as ResourceDrawerGestureEndAction;
 return 'none' as ResourceDrawerGestureEndAction;
-})();
 }
 
 export function createResourceDrawerGestureRuntime() {

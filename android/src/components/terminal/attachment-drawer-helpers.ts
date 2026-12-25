@@ -32,16 +32,18 @@ return {
 export function formatRelativeTime(timestamp: number): string {
 const diff = Date.now() - timestamp;
 const minutes = Math.floor(diff / 60_000);
-return (minutes < 1) ? (() => { return '刚刚'; })() : (minutes < 60) ? (() => { return `${minutes}分钟前`; })() : (() => {
-const hours = Math.floor(minutes / 60);
-if ((hours < 24)) { return `${hours}小时前`; } else {
-return `${Math.floor(hours / 24)}天前`;
+if ((minutes < 1)) return '刚刚';
+if ((minutes < 60)) return `${minutes}分钟前`;
+{
+  const hours = Math.floor(minutes / 60);
+  if ((hours < 24)) { return `${hours}小时前`; } else {
+  return `${Math.floor(hours / 24)}天前`;
+  }
 }
-})();
 }
 
 export function formatFileSize(bytes: number): string {
-return (bytes < 1024) ? (() => { return `${bytes}B`; })() : (bytes < 1024 * 1024) ? (() => { return `${(bytes / 1024).toFixed(1)}KB`; })() : (() => {
+if ((bytes < 1024)) return `${bytes}B`;
+if ((bytes < 1024 * 1024)) return `${(bytes / 1024).toFixed(1)}KB`;
 return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
-})();
 }

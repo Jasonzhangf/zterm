@@ -34,9 +34,7 @@ export function useTerminalDomInputBridge({
 }: UseTerminalDomInputBridgeOptions): void {
   useEffect(() => {
 const input = inputRef.current;
-return (!input) ? (() => {
-      return;
-    })() : (() => {
+if ((!input)) return;
 input.disabled = !allowDomFocus;
 input.readOnly = !allowDomFocus;
 input.tabIndex = allowDomFocus ? 0 : -1;
@@ -52,7 +50,6 @@ input.style.transform = domInputOffscreen ? 'none' : 'translateX(-50%)';
 if ((!allowDomFocus)) {
       input.blur();
     }
-})();
 }, [allowDomFocus, domInputOffscreen, inputRef]);
 
   useEffect(() => {
@@ -102,10 +99,7 @@ return () => {
 }, [allowDomFocus, cursorKeysAppRef, focusTerminalRef, inputRef, onInputRef, sessionIdRef]);
 
   useEffect(() => {
-return (!active || !allowDomFocus) ? (() => {
-      return;
-    })() : (() => {
+if ((!active || !allowDomFocus)) return;
 focusTerminal();
-})();
 }, [active, allowDomFocus, focusNonce, focusTerminal]);
 }

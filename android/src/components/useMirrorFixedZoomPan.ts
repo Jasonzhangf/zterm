@@ -184,18 +184,17 @@ scaleRef.current = clamped;
 previousVisualScaleRef.current = clamped;
 setVisualScale(clamped);
 const host = options.hostRef?.current;
-return (!host) ? (() => {
-      return;
-    })() : (() => {
-const anchorRule = MIRROR_SCALE_ANCHOR_TRANSITION_TABLE.find((r) => r.when(clamped, previousScale));
-if ((anchorRule?.id === 'saveBeforeShrink')) {
-      const maxScrollTop = Math.max(0, host.scrollHeight - host.clientHeight);
-      savedScrollTopRef.current = Math.min(maxScrollTop, Math.max(0, host.scrollTop));
-    }
-if ((anchorRule?.id === 'restoreAfterUnshrink')) {
-      restoreScrollTopRef.current = true;
-    }
-})();
+if ((!host)) return;
+{
+  const anchorRule = MIRROR_SCALE_ANCHOR_TRANSITION_TABLE.find((r) => r.when(clamped, previousScale));
+  if ((anchorRule?.id === 'saveBeforeShrink')) {
+        const maxScrollTop = Math.max(0, host.scrollHeight - host.clientHeight);
+        savedScrollTopRef.current = Math.min(maxScrollTop, Math.max(0, host.scrollTop));
+      }
+  if ((anchorRule?.id === 'restoreAfterUnshrink')) {
+        restoreScrollTopRef.current = true;
+      }
+}
 }, [options.hostRef]);
 
   const computeNextPinchScale = useCallback((ratio: number) => {
@@ -225,29 +224,28 @@ host.style.touchAction =
       options.widthMode === 'mirror-fixed' && !options.copyModeActive
         ? 'none'
         : 'pan-y';
-return (visualScale >= 1 && restoreScrollTopRef.current) ? (() => {
-      // Only restore saved scroll on zoom-out (exiting scaled mode).
-      // Entering zoom (scale 1 → < 1) preserves the native scroll position;
-      // follow-sync in TerminalView blocks on zoom-entry to prevent snapping.
-      restoreScrollTopRef.current = false;
-      const maxScrollTop = Math.max(0, host.scrollHeight - host.clientHeight);
-      host.scrollTop = Math.min(maxScrollTop, Math.max(0, savedScrollTopRef.current));
-      const restoreScrollTop = () => {
-restoreScrollTopTimerRef.current = null;
-const currentHost = options.hostRef?.current;
-return (!currentHost || scaleRef.current < 1) ? (() => {
-          return;
-        })() : (() => {
-const currentMaxScrollTop = Math.max(0, currentHost.scrollHeight - currentHost.clientHeight);
-currentHost.scrollTop = Math.min(currentMaxScrollTop, Math.max(0, savedScrollTopRef.current));
-})();
-};
-      if ((restoreScrollTopTimerRef.current !== null)) {
-        window.clearTimeout(restoreScrollTopTimerRef.current);
-      }
-      restoreScrollTopTimerRef.current = window.setTimeout(restoreScrollTop, 0);
-      return;
-    })() : (() => {
+if ((visualScale >= 1 && restoreScrollTopRef.current)) {
+  // Only restore saved scroll on zoom-out (exiting scaled mode).
+  // Entering zoom (scale 1 → < 1) preserves the native scroll position;
+  // follow-sync in TerminalView blocks on zoom-entry to prevent snapping.
+  restoreScrollTopRef.current = false;
+  const maxScrollTop = Math.max(0, host.scrollHeight - host.clientHeight);
+  host.scrollTop = Math.min(maxScrollTop, Math.max(0, savedScrollTopRef.current));
+        const restoreScrollTop = () => {
+  restoreScrollTopTimerRef.current = null;
+  const currentHost = options.hostRef?.current;
+    if ((!currentHost || scaleRef.current < 1)) return;
+  {
+    const currentMaxScrollTop = Math.max(0, currentHost.scrollHeight - currentHost.clientHeight);
+    currentHost.scrollTop = Math.min(currentMaxScrollTop, Math.max(0, savedScrollTopRef.current));
+  }
+  };
+  if ((restoreScrollTopTimerRef.current !== null)) {
+    window.clearTimeout(restoreScrollTopTimerRef.current);
+  }
+  restoreScrollTopTimerRef.current = window.setTimeout(restoreScrollTop, 0);
+  return;
+}
 if ((visualScale < 1)) {
       const maxScrollTop = Math.max(0, host.scrollHeight - host.clientHeight);
       const clampedScrollTop = Math.min(maxScrollTop, Math.max(0, host.scrollTop));
@@ -255,7 +253,6 @@ if ((visualScale < 1)) {
         host.scrollTop = clampedScrollTop;
       }
     }
-})();
 }
 }, [options.hostRef, visualScale]);
 
@@ -276,27 +273,26 @@ if ((options.widthMode !== 'mirror-fixed')) {
       return;
     } else {
 const sessionId = options.sessionId;
-return (!sessionId || maxOffsetRef.current <= 0) ? (() => {
-      return;
-    })() : (() => {
-const current = clampHorizontalOffset(offsetRef.current, maxOffsetRef.current);
-if ((current !== offsetRef.current)) {
-      offsetRef.current = current;
-      setHorizontalOffsetPx(current);
-      if ((sessionId)) {
-        writeStoredHorizontalOffset(sessionId, current);
+if ((!sessionId || maxOffsetRef.current <= 0)) return;
+{
+  const current = clampHorizontalOffset(offsetRef.current, maxOffsetRef.current);
+  if ((current !== offsetRef.current)) {
+        offsetRef.current = current;
+        setHorizontalOffsetPx(current);
+        if ((sessionId)) {
+          writeStoredHorizontalOffset(sessionId, current);
+        }
       }
-    }
-if ((restoredSessionRef.current !== sessionId)) {
-      restoredSessionRef.current = sessionId;
-      const restored = clampHorizontalOffset(
-        readStoredHorizontalOffset(sessionId),
-        maxOffsetRef.current,
-      );
-      offsetRef.current = restored;
-      setHorizontalOffsetPx(restored);
-    }
-})();
+  if ((restoredSessionRef.current !== sessionId)) {
+        restoredSessionRef.current = sessionId;
+        const restored = clampHorizontalOffset(
+          readStoredHorizontalOffset(sessionId),
+          maxOffsetRef.current,
+        );
+        offsetRef.current = restored;
+        setHorizontalOffsetPx(restored);
+      }
+}
 }
 }, [maxHorizontalOffsetPx, options.sessionId, options.widthMode]);
 
@@ -312,51 +308,54 @@ if ((restoredSessionRef.current !== sessionId)) {
 const wheel = wheelRef.current;
 wheel.debug.startCalls += 1;
 wheel.debug.lastEventAt = Date.now();
-return (options.previewProjection) ? (() => {
-        wheel.debug.lastReason = 'skip-preview-projection';
-        return;
-      })() : (options.copyModeActive) ? (() => {
-        wheel.debug.lastReason = 'skip-copy-mode';
-        return;
-      })() : (() => {
-const [t0, t1] = [event.touches[0], event.touches[1]];
-const spanPx = Math.hypot(
-        t1.clientX - t0.clientX,
-        t1.clientY - t0.clientY,
-      );
-return (spanPx < DEFAULT_TWO_FINGER_WHEEL_CONFIG.minInitialSpanPx) ? (() => {
-        wheel.debug.lastReason = 'skip-min-span';
-        return;
-      })() : (() => {
-wheel.debug.lastReason = 'started';
-pinchRef.current = {
-        startSpan: spanPx,
-        startScale: scaleRef.current,
-      };
-const midY = (t0.clientY + t1.clientY) / 2;
-wheelRef.current = {
-        active: true,
-        mode: 'undecided',
-        pointerIds: [t0.identifier, t1.identifier],
-        initialMidY: midY,
-        lastClientY: midY,
-        lastSpanPx: spanPx,
-        initialSpanPx: spanPx,
-        accumulatedDeltaPx: 0,
-        accumulatedPinchDeltaPx: 0,
-        lastSentDirection: null,
-        lastSentTickAt: 0,
-        lockedDirection: null,
-        debug: {
-          ...wheel.debug,
-          startCalls: wheel.debug.startCalls,
-        },
-      };
-publishWheelDebug(wheelRef.current);
-event.preventDefault();
-event.stopPropagation();
-})();
-})();
+if ((options.previewProjection)) {
+  wheel.debug.lastReason = 'skip-preview-projection';
+  return;
+}
+if ((options.copyModeActive)) {
+  wheel.debug.lastReason = 'skip-copy-mode';
+  return;
+}
+{
+  const [t0, t1] = [event.touches[0], event.touches[1]];
+  const spanPx = Math.hypot(
+          t1.clientX - t0.clientX,
+          t1.clientY - t0.clientY,
+        );
+    if ((spanPx < DEFAULT_TWO_FINGER_WHEEL_CONFIG.minInitialSpanPx)) {
+    wheel.debug.lastReason = 'skip-min-span';
+    return;
+  }
+  {
+    wheel.debug.lastReason = 'started';
+    pinchRef.current = {
+            startSpan: spanPx,
+            startScale: scaleRef.current,
+          };
+    const midY = (t0.clientY + t1.clientY) / 2;
+    wheelRef.current = {
+            active: true,
+            mode: 'undecided',
+            pointerIds: [t0.identifier, t1.identifier],
+            initialMidY: midY,
+            lastClientY: midY,
+            lastSpanPx: spanPx,
+            initialSpanPx: spanPx,
+            accumulatedDeltaPx: 0,
+            accumulatedPinchDeltaPx: 0,
+            lastSentDirection: null,
+            lastSentTickAt: 0,
+            lockedDirection: null,
+            debug: {
+              ...wheel.debug,
+              startCalls: wheel.debug.startCalls,
+            },
+          };
+    publishWheelDebug(wheelRef.current);
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}
 },
     [options.copyModeActive, options.previewProjection, publishWheelDebug],
   );
@@ -366,97 +365,98 @@ event.stopPropagation();
 const wheel = wheelRef.current;
 wheel.debug.moveCalls += 1;
 wheel.debug.lastEventAt = Date.now();
-return (!wheel.active) ? (() => {
-        wheel.debug.lastReason = 'skip-inactive';
-        publishWheelDebug(wheel);
-        return;
-      })() : (event.touches.length !== 2) ? (() => {
-        wheel.debug.lastReason = 'skip-not-two-fingers';
-        publishWheelDebug(wheel);
-        return;
-      })() : (() => {
-const [t0, t1] = [event.touches[0], event.touches[1]];
-const midY = (t0.clientY + t1.clientY) / 2;
-const spanPx = Math.hypot(
-        t1.clientX - t0.clientX,
-        t1.clientY - t0.clientY,
-      );
-const midYDelta = midY - wheel.lastClientY;
-const midYFromStart = midY - wheel.initialMidY;
-const spanDeltaFromStart = Math.abs(spanPx - wheel.initialSpanPx);
-wheel.lastClientY = midY;
-if ((wheel.mode === 'undecided')) {
-        // The first meaningful midpoint displacement owns the gesture. A
-        // natural span drift during a vertical two-finger scroll must not
-        // steal it for pinch; pinch wins only while the midpoint is still.
-        const lockRow = TWO_FINGER_LOCK_DECISION_TABLE.find((r) =>
-          r.when(Math.abs(midYFromStart), spanDeltaFromStart, TWO_FINGER_SCROLL_LOCK_PX, TWO_FINGER_PINCH_LOCK_PX),
+if ((!wheel.active)) {
+  wheel.debug.lastReason = 'skip-inactive';
+  publishWheelDebug(wheel);
+  return;
+}
+if ((event.touches.length !== 2)) {
+  wheel.debug.lastReason = 'skip-not-two-fingers';
+  publishWheelDebug(wheel);
+  return;
+}
+{
+  const [t0, t1] = [event.touches[0], event.touches[1]];
+  const midY = (t0.clientY + t1.clientY) / 2;
+  const spanPx = Math.hypot(
+          t1.clientX - t0.clientX,
+          t1.clientY - t0.clientY,
         );
-        if ((!lockRow)) {
-          wheel.debug.lastReason = 'awaiting-gesture-lock';
+  const midYDelta = midY - wheel.lastClientY;
+  const midYFromStart = midY - wheel.initialMidY;
+  const spanDeltaFromStart = Math.abs(spanPx - wheel.initialSpanPx);
+  wheel.lastClientY = midY;
+  if ((wheel.mode === 'undecided')) {
+          // The first meaningful midpoint displacement owns the gesture. A
+          // natural span drift during a vertical two-finger scroll must not
+          // steal it for pinch; pinch wins only while the midpoint is still.
+          const lockRow = TWO_FINGER_LOCK_DECISION_TABLE.find((r) =>
+            r.when(Math.abs(midYFromStart), spanDeltaFromStart, TWO_FINGER_SCROLL_LOCK_PX, TWO_FINGER_PINCH_LOCK_PX),
+          );
+          if ((!lockRow)) {
+            wheel.debug.lastReason = 'awaiting-gesture-lock';
+            event.preventDefault();
+            event.stopPropagation();
+            publishWheelDebug(wheel);
+            return;
+          }
+          wheel.mode = lockRow!.mode;
+          wheel.debug.lastReason = `locked-${wheel.mode}`;
+        }
+  if ((wheel.mode === 'pinch')) {
+          if ((options.widthMode === 'mirror-fixed' && pinchRef.current)) {
+            const ratio =
+              pinchRef.current.startSpan > 0
+                ? spanPx / pinchRef.current.startSpan
+                : 1;
+            applyScale(computeNextPinchScale(ratio));
+          }
+          wheel.lastSpanPx = spanPx;
           event.preventDefault();
           event.stopPropagation();
           publishWheelDebug(wheel);
           return;
-        }
-        wheel.mode = lockRow!.mode;
-        wheel.debug.lastReason = `locked-${wheel.mode}`;
-      }
-if ((wheel.mode === 'pinch')) {
-        if ((options.widthMode === 'mirror-fixed' && pinchRef.current)) {
-          const ratio =
-            pinchRef.current.startSpan > 0
-              ? spanPx / pinchRef.current.startSpan
-              : 1;
-          applyScale(computeNextPinchScale(ratio));
-        }
-        wheel.lastSpanPx = spanPx;
-        event.preventDefault();
-        event.stopPropagation();
-        publishWheelDebug(wheel);
-        return;
-      } else {
-const decision = decideTwoFingerWheel(
-        {
-          active: wheel.active,
-          initialSpanPx: wheel.initialSpanPx,
-          accumulatedDeltaPx: wheel.accumulatedDeltaPx,
-          lockedDirection: wheel.lockedDirection,
-        },
-        { midYDeltaPx: midYDelta, liveSpanPx: wheel.initialSpanPx },
-        DEFAULT_TWO_FINGER_WHEEL_CONFIG,
-      );
-wheel.active = decision.next.active;
-wheel.initialSpanPx = decision.next.initialSpanPx;
-wheel.accumulatedDeltaPx = decision.next.accumulatedDeltaPx;
-wheel.lockedDirection = decision.next.lockedDirection;
-wheel.accumulatedPinchDeltaPx += Math.abs(
-        spanPx - wheel.lastSpanPx,
-      );
-wheel.lastSpanPx = spanPx;
-return (decision.direction === null || decision.steps < 1) ? (() => {
-        wheel.debug.lastReason = 'no-step';
-        event.preventDefault();
-        event.stopPropagation();
-        publishWheelDebug(wheel);
-        return;
-      })() : (() => {
-wheel.lastSentDirection = decision.direction;
-wheel.lastSentTickAt = Date.now();
-wheel.debug.sentCount += decision.steps;
-wheel.debug.lastReason = `sent-${decision.direction}-x${decision.steps}`;
-options.onWheelStep?.({
-        direction: decision.direction,
-        steps: decision.steps,
-        clientX: (t0.clientX + t1.clientX) / 2,
-        clientY: midY,
-      });
-event.preventDefault();
-event.stopPropagation();
-publishWheelDebug(wheel);
-})();
+        } else {
+  const decision = decideTwoFingerWheel(
+          {
+            active: wheel.active,
+            initialSpanPx: wheel.initialSpanPx,
+            accumulatedDeltaPx: wheel.accumulatedDeltaPx,
+            lockedDirection: wheel.lockedDirection,
+          },
+          { midYDeltaPx: midYDelta, liveSpanPx: wheel.initialSpanPx },
+          DEFAULT_TWO_FINGER_WHEEL_CONFIG,
+        );
+  wheel.active = decision.next.active;
+  wheel.initialSpanPx = decision.next.initialSpanPx;
+  wheel.accumulatedDeltaPx = decision.next.accumulatedDeltaPx;
+  wheel.lockedDirection = decision.next.lockedDirection;
+  wheel.accumulatedPinchDeltaPx += Math.abs(
+          spanPx - wheel.lastSpanPx,
+        );
+  wheel.lastSpanPx = spanPx;
+    if ((decision.direction === null || decision.steps < 1)) {
+    wheel.debug.lastReason = 'no-step';
+    event.preventDefault();
+    event.stopPropagation();
+    publishWheelDebug(wheel);
+    return;
+  }
+  wheel.lastSentDirection = decision.direction;
+  wheel.lastSentTickAt = Date.now();
+  wheel.debug.sentCount += decision.steps;
+  wheel.debug.lastReason = `sent-${decision.direction}-x${decision.steps}`;
+  options.onWheelStep?.({
+          direction: decision.direction,
+          steps: decision.steps,
+          clientX: (t0.clientX + t1.clientX) / 2,
+          clientY: midY,
+        });
+  event.preventDefault();
+  event.stopPropagation();
+  publishWheelDebug(wheel);
+  }
 }
-})();
 },
     [applyScale, computeNextPinchScale, options.onWheelStep, options.widthMode, publishWheelDebug],
   );
@@ -466,10 +466,10 @@ publishWheelDebug(wheel);
 const wheel = wheelRef.current;
 wheel.debug.endCalls += 1;
 wheel.debug.lastEventAt = Date.now();
-return (event.touches.length === 2) ? (() => {
-        publishWheelDebug(wheel);
-        return;
-      })() : (() => {
+if ((event.touches.length === 2)) {
+  publishWheelDebug(wheel);
+  return;
+}
 if ((!wheel.active)) {
         wheel.debug.lastReason = 'end-inactive';
         pinchRef.current = null;
@@ -491,7 +491,6 @@ wheelRef.current = createInitialWheelState({
         ...wheel.debug,
         endCalls: wheel.debug.endCalls,
       });
-})();
 },
     [publishWheelDebug],
   );
@@ -500,36 +499,36 @@ wheelRef.current = createInitialWheelState({
     (event: TouchEvent<HTMLDivElement>) => {
 const touches = event.touches;
 panRef.current.active = false;
-return (touches.length === 2) ? (() => {
-        startTwoFingerWheel(event);
-        return;
-      })() : (touches.length !== 1 ||
+if ((touches.length === 2)) {
+  startTwoFingerWheel(event);
+  return;
+}
+if ((touches.length !== 1 ||
         options.widthMode !== 'mirror-fixed' ||
-        options.copyModeActive) ? (() => {
-        return;
-      })() : (() => {
-const startX = touches[0].clientX;
-const viewportWidth = window.visualViewport?.width || window.innerWidth || 0;
-const startOffsetPx = offsetRef.current;
-const reservedRightEdge =
-        Boolean(options.reserveRightEdgeSwipe) &&
-        viewportWidth > 0 &&
-        startX >= viewportWidth - (options.rightEdgeReservePx ?? 24);
-const reservedLeftEdge =
-        startX <= drawerEdgeSwipeStartPx && startOffsetPx === 0;
-const active = !reservedRightEdge && !reservedLeftEdge;
-panRef.current = {
-        active,
-        axis: null,
-        startX,
-        startY: touches[0].clientY,
-        lastY: touches[0].clientY,
-        startOffsetPx,
-      };
-if ((active && (startOffsetPx > 0 || startX > drawerEdgeSwipeStartPx))) {
-        event.stopPropagation();
-      }
-})();
+        options.copyModeActive)) return;
+{
+  const startX = touches[0].clientX;
+  const viewportWidth = window.visualViewport?.width || window.innerWidth || 0;
+  const startOffsetPx = offsetRef.current;
+  const reservedRightEdge =
+          Boolean(options.reserveRightEdgeSwipe) &&
+          viewportWidth > 0 &&
+          startX >= viewportWidth - (options.rightEdgeReservePx ?? 24);
+  const reservedLeftEdge =
+          startX <= drawerEdgeSwipeStartPx && startOffsetPx === 0;
+  const active = !reservedRightEdge && !reservedLeftEdge;
+  panRef.current = {
+          active,
+          axis: null,
+          startX,
+          startY: touches[0].clientY,
+          lastY: touches[0].clientY,
+          startOffsetPx,
+        };
+  if ((active && (startOffsetPx > 0 || startX > drawerEdgeSwipeStartPx))) {
+          event.stopPropagation();
+        }
+}
 },
     [
       drawerEdgeSwipeStartPx,
@@ -544,53 +543,54 @@ if ((active && (startOffsetPx > 0 || startX > drawerEdgeSwipeStartPx))) {
   const onTouchMove = useCallback(
     (event: TouchEvent<HTMLDivElement>) => {
 const touches = event.touches;
-return (touches.length === 2) ? (() => {
-        moveTwoFingerWheel(event);
-        return;
-      })() : (touches.length !== 1 || options.widthMode !== 'mirror-fixed') ? (() => {
-        return;
-      })() : (() => {
-const pan = panRef.current;
-if ((!pan.active)) {
-        return;
-      } else {
-const deltaX = touches[0].clientX - pan.startX;
-const deltaY = touches[0].clientY - pan.startY;
-if ((!pan.axis)) {
-        if ((Math.abs(deltaX) < 8 &&
-          Math.abs(deltaY) < 8)) {
-          return;
-        }
-        pan.axis = Math.abs(deltaX) > Math.abs(deltaY) ? 'horizontal' : 'vertical';
-      }
-return (pan.axis !== 'horizontal') ? (() => {
-        options.onVerticalScrollIntent?.();
-        const deltaY = touches[0].clientY - pan.lastY;
-        pan.lastY = touches[0].clientY;
-        if ((deltaY !== 0)) {
-          const host = options.hostRef?.current;
-          if ((host)) {
-            host.scrollTop -= deltaY;
-          }
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      })() : (() => {
-const nextOffset = Math.max(0, pan.startOffsetPx - deltaX);
-if ((nextOffset !== offsetRef.current)) {
-        offsetRef.current = nextOffset;
-        setHorizontalOffsetPx(nextOffset);
-      }
-if ((pan.startOffsetPx > 0 ||
-        pan.startX > drawerEdgeSwipeStartPx ||
-        nextOffset !== pan.startOffsetPx)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-})();
+if ((touches.length === 2)) {
+  moveTwoFingerWheel(event);
+  return;
 }
-})();
+if ((touches.length !== 1 || options.widthMode !== 'mirror-fixed')) return;
+{
+  const pan = panRef.current;
+  if ((!pan.active)) {
+          return;
+        } else {
+  const deltaX = touches[0].clientX - pan.startX;
+  const deltaY = touches[0].clientY - pan.startY;
+  if ((!pan.axis)) {
+          if ((Math.abs(deltaX) < 8 &&
+            Math.abs(deltaY) < 8)) {
+            return;
+          }
+          pan.axis = Math.abs(deltaX) > Math.abs(deltaY) ? 'horizontal' : 'vertical';
+        }
+    if ((pan.axis !== 'horizontal')) {
+    options.onVerticalScrollIntent?.();
+    const deltaY = touches[0].clientY - pan.lastY;
+    pan.lastY = touches[0].clientY;
+    if ((deltaY !== 0)) {
+      const host = options.hostRef?.current;
+      if ((host)) {
+        host.scrollTop -= deltaY;
+      }
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
+  {
+    const nextOffset = Math.max(0, pan.startOffsetPx - deltaX);
+    if ((nextOffset !== offsetRef.current)) {
+            offsetRef.current = nextOffset;
+            setHorizontalOffsetPx(nextOffset);
+          }
+    if ((pan.startOffsetPx > 0 ||
+            pan.startX > drawerEdgeSwipeStartPx ||
+            nextOffset !== pan.startOffsetPx)) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+  }
+  }
+}
 },
     [
       drawerEdgeSwipeStartPx,

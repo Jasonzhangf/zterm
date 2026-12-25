@@ -67,42 +67,41 @@ function useQuickActionEditorController({
   );
 
   useEffect(() => {
-return (!open) ? (() => {
-      return;
-    })() : (() => {
-const baseDrafts = toDraftActions(sortedQuickActions);
-const mode = initialRequest?.mode ?? "list";
-const action = initialRequest?.action;
-if ((mode === "edit" && action)) {
-      setDraftActions(baseDrafts);
-      setEditingId(action.id);
-      setDraftLabel(action.label);
-      setDraftTextInput(action.textInput);
-    } else { if ((mode === "create")) {
-      const nextId = createDraftActionId();
-      const nextActions: DraftQuickAction[] = [
-        ...baseDrafts,
-        {
-          id: nextId,
-          label: "",
-          textInput: "",
-          sequence: "",
-          order: baseDrafts.length,
-        },
-      ];
-      const normalized = normalizeDraftActions(nextActions);
-      onQuickActionsChange?.(normalized);
-      setDraftActions(nextActions);
-      setEditingId(nextId);
-      setDraftLabel("");
-      setDraftTextInput("");
-    } else {
-      setDraftActions(baseDrafts);
-      setEditingId(null);
-      setDraftLabel("");
-      setDraftTextInput("");
-    } }
-})();
+if ((!open)) return;
+{
+  const baseDrafts = toDraftActions(sortedQuickActions);
+  const mode = initialRequest?.mode ?? "list";
+  const action = initialRequest?.action;
+  if ((mode === "edit" && action)) {
+        setDraftActions(baseDrafts);
+        setEditingId(action.id);
+        setDraftLabel(action.label);
+        setDraftTextInput(action.textInput);
+      } else { if ((mode === "create")) {
+        const nextId = createDraftActionId();
+        const nextActions: DraftQuickAction[] = [
+          ...baseDrafts,
+          {
+            id: nextId,
+            label: "",
+            textInput: "",
+            sequence: "",
+            order: baseDrafts.length,
+          },
+        ];
+        const normalized = normalizeDraftActions(nextActions);
+        onQuickActionsChange?.(normalized);
+        setDraftActions(nextActions);
+        setEditingId(nextId);
+        setDraftLabel("");
+        setDraftTextInput("");
+      } else {
+        setDraftActions(baseDrafts);
+        setEditingId(null);
+        setDraftLabel("");
+        setDraftTextInput("");
+      } }
+}
 }, [open, initialRequest]);
 
   const handleClose = useCallback(() => {
@@ -118,47 +117,47 @@ if ((mode === "edit" && action)) {
 
   const openDraftForm = useCallback(
     (action?: DraftQuickAction) => {
-return (action) ? (() => {
-        setEditingId(action.id);
-        setDraftLabel(action.label);
-        setDraftTextInput(action.textInput);
-        return;
-      })() : (() => {
-const nextId = createDraftActionId();
-const nextAction: DraftQuickAction = {
-        id: nextId,
-        label: "",
-        textInput: "",
-        sequence: "",
-        order: draftActions.length,
-      };
-const nextActions = [...draftActions, nextAction];
-persistDraftActions(nextActions);
-setEditingId(nextId);
-setDraftLabel("");
-setDraftTextInput("");
-})();
+if ((action)) {
+  setEditingId(action.id);
+  setDraftLabel(action.label);
+  setDraftTextInput(action.textInput);
+  return;
+}
+{
+  const nextId = createDraftActionId();
+  const nextAction: DraftQuickAction = {
+          id: nextId,
+          label: "",
+          textInput: "",
+          sequence: "",
+          order: draftActions.length,
+        };
+  const nextActions = [...draftActions, nextAction];
+  persistDraftActions(nextActions);
+  setEditingId(nextId);
+  setDraftLabel("");
+  setDraftTextInput("");
+}
 },
     [draftActions, persistDraftActions],
   );
 
   const updateEditingAction = useCallback(
     (nextLabel: string, nextTextInput: string) => {
-return (!editingId) ? (() => {
-        return;
-      })() : (() => {
-const nextActions = draftActions.map((action) =>
-        action.id === editingId
-          ? {
-              ...action,
-              label: nextLabel,
-              textInput: nextTextInput,
-              sequence: nextTextInput.replace(/\r?\n/g, "\r"),
-            }
-          : action,
-      );
-persistDraftActions(nextActions);
-})();
+if ((!editingId)) return;
+{
+  const nextActions = draftActions.map((action) =>
+          action.id === editingId
+            ? {
+                ...action,
+                label: nextLabel,
+                textInput: nextTextInput,
+                sequence: nextTextInput.replace(/\r?\n/g, "\r"),
+              }
+            : action,
+        );
+  persistDraftActions(nextActions);
+}
 },
     [draftActions, editingId, persistDraftActions],
   );

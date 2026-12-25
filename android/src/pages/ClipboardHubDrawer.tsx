@@ -12,7 +12,6 @@ import {
   type ClipboardHistoryItem,
   type QuickPhraseItem,
 } from '@zterm/shared';
-import { getBrowserStorage } from '../lib/browser-storage';
 import { AmbientButton } from '../components/ambient';
 import {
   appendLocalClipboardStack,
@@ -21,7 +20,9 @@ import {
   fetchClipboardHubItems,
   publishClipboardHubItem,
   readLocalClipboardStack,
+  readStoredList,
   recordAppliedFromHubHash,
+  writeStoredList,
 } from '../lib/clipboard-hub-sync-client';
 import type { Host } from '../lib/types';
 import {
@@ -64,31 +65,6 @@ const FILTER_MODES: readonly ClipboardFilterMode[] = [
   'images-only',
 ];
 
-function readStoredList<T>(key: string): T[] {
-const storage = getBrowserStorage();
-return (!storage) ? (() => { return []; })() : (() => {
-try {
-    const raw = storage.getItem(key);
-    if ((!raw)) { return []; }
-    const parsed = JSON.parse(raw!);
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
-  } catch {
-    return [];
-  }
-})();
-}
-
-function writeStoredList<T>(key: string, items: readonly T[]): void {
-const storage = getBrowserStorage();
-return (!storage) ? (() => { return; })() : (() => {
-try {
-    storage.setItem(key, JSON.stringify(items));
-  } catch {
-    // ignore storage quota errors
-  }
-})();
-}
-
 export function ClipboardHubDrawer({
   open,
   onClose,
@@ -118,12 +94,14 @@ const captureLocalClipboard = useCallback(async () => {
     try {
       setErrorText(null);
       let text = '';
-      for (const __policyCond1 of [(isNativeClipboardSupported())]) { if (__policyCond1) {
+            if ((isNativeClipboardSupported())) {
         const res = await DeviceClipboardPlugin.readText();
         text = res.value ?? '';
-      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function')) {
-        text = await navigator.clipboard!.readText!().catch(() => '');
-      } } }
+      } else {
+        if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function')) {
+               text = await navigator.clipboard!.readText!().catch(() => '');
+             } 
+      }
       if ((!text)) {
         setStatusText('本机剪贴板暂无文本内容');
         return;
@@ -164,17 +142,22 @@ const captureLocalClipboard = useCallback(async () => {
 const candidateHosts = useMemo(() => {
     const list: Host[] = [];
     const seen = new Set<string>();
-    __policyT1: for (const h of [hubHost, ...(hubHosts ?? [])]) {
-      for (let __policyOnce6 = (!h) ? 1 : 0; __policyOnce6-- > 0;) { continue __policyT1; }
+    flowLabel1: for (const h of [hubHost, ...(hubHosts ?? [])]) {
+            if ((!h)) {
+        continue flowLabel1; 
+      }
       const liveHost = h!;
-      for (let __policyOnce7 = (seen.has(liveHost.id)) ? 1 : 0; __policyOnce7-- > 0;) { continue __policyT1; }
+            if ((seen.has(liveHost.id))) {
+        continue flowLabel1; 
+      }
       seen.add(liveHost.id);
       list.push(liveHost);
     }
     return list;
   }, [hubHost, hubHosts]);
 const refreshSharedClipboard = useCallback(async () => {
-return (candidateHosts.length === 0) ? (() => { return; })() : (async () => {
+if ((candidateHosts.length === 0)) return;
+return (async () => {
 try {
       const results = await Promise.allSettled(
         candidateHosts.map((host) => fetchClipboardHubItems(host)),
@@ -216,13 +199,12 @@ const visibleEntries = useMemo(() => {
     return filterAndSortClipboardEntries(source, filterMode);
   }, [tab, localItems, sharedItems, filterMode]);
 const handleSendText = (text: string) => {
-return (!hasActiveRemoteTarget) ? (() => {
-      setErrorText('当前没有活跃终端会话，请先打开一个终端。');
-      return;
-    })() : (() => {
+if ((!hasActiveRemoteTarget)) {
+  setErrorText('当前没有活跃终端会话，请先打开一个终端。');
+  return;
+}
 onSendTextToRemote(text);
 setStatusText('已发送到当前远端终端');
-})();
 };
 const handleAddClipboardToPhrase = (item: ClipboardHistoryItem) => {
     const draft = createQuickPhraseDraftFromClipboard(item);
@@ -233,24 +215,25 @@ const handleAddClipboardToPhrase = (item: ClipboardHistoryItem) => {
     setTab('phrases');
   };
 const handleSavePhrase = () => {
-return (!phraseContent.trim()) ? (() => {
-      setErrorText('短语内容不能为空');
-      return;
-    })() : (() => {
-setErrorText(null);
-const next = [...upsertQuickPhrase(quickPhrases, {
-      phraseId: editingPhraseId,
-      title: phraseTitle.trim(),
-      content: phraseContent,
-    })];
-setQuickPhrases(next);
-writeStoredList(QUICK_PHRASES_KEY, next);
-setPhraseEditorOpen(false);
-setEditingPhraseId(undefined);
-setPhraseTitle('');
-setPhraseContent('');
-setStatusText('已保存快捷短语');
-})();
+if ((!phraseContent.trim())) {
+  setErrorText('短语内容不能为空');
+  return;
+}
+{
+  setErrorText(null);
+  const next = [...upsertQuickPhrase(quickPhrases, {
+        phraseId: editingPhraseId,
+        title: phraseTitle.trim(),
+        content: phraseContent,
+      })];
+  setQuickPhrases(next);
+  writeStoredList(QUICK_PHRASES_KEY, next);
+  setPhraseEditorOpen(false);
+  setEditingPhraseId(undefined);
+  setPhraseTitle('');
+  setPhraseContent('');
+  setStatusText('已保存快捷短语');
+}
 };
 const handleDeletePhrase = (phraseId: string) => {
     const next = [...removeQuickPhrase(quickPhrases, phraseId)];
@@ -294,11 +277,13 @@ const handleCopyItemToSystemClipboard = async (item: ClipboardHistoryItem) => {
       setErrorText(null);
       if ((item.kind === 'text' && item.text !== undefined)) {
         const liveText = item.text!;
-        for (const __policyCond4 of [(isNativeClipboardSupported())]) { if (__policyCond4) {
+                if ((isNativeClipboardSupported())) {
           await DeviceClipboardPlugin.writeText({ value: liveText });
-        } for (let __policyElse4 = __policyCond4 ? 0 : 1; __policyElse4-- > 0;) { if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function')) {
-          await navigator.clipboard!.writeText!(liveText);
-        } } }
+        } else {
+          if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function')) {
+                   await navigator.clipboard!.writeText!(liveText);
+                 } 
+        }
         setLocalItems(
           appendLocalClipboardStack({
             kind: 'text',

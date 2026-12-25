@@ -70,12 +70,9 @@ export function useRemoteWindowDisplayQualityControls(
 
   // Reload the committed settings when the selected remote target changes.
   useEffect(() => {
-return (!targetKey || targetKey === loadedTargetKeyRef.current) ? (() => {
-      return;
-    })() : (() => {
+if ((!targetKey || targetKey === loadedTargetKeyRef.current)) return;
 loadedTargetKeyRef.current = targetKey;
 setQualitySettings(readRemoteWindowVideoQualitySettings(target as RemoteWindowStreamTargetManifest));
-})();
 }, [target, targetKey]);
 
   useEffect(() => {

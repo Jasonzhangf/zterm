@@ -895,14 +895,13 @@ export async function executeCloseGroupSessionFlow(options: {
   handleRemoteSessionsRefreshed: (target: BridgeTarget, sessionNames: string[]) => void;
 }) {
 const target = normalizeBridgeTarget(options.group);
-return (target.terminalBackend === 'rex') ? (() => {
-    throw new Error('Rex remote close is unsupported');
-  })() : (async () => {
+if ((target.terminalBackend === 'rex')) throw new Error('Rex remote close is unsupported');
+return (async () => {
 const stoppedSessionIds: string[] = [];
 const stoppedSessionIdSet = new Set<string>();
-__policyT1: for (const session of options.readSessions()) {
-    for (let __policyOnce6 = (session.state === 'closed') ? 1 : 0; __policyOnce6-- > 0;) {
-      continue __policyT1;
+flowLabel1: for (const session of options.readSessions()) {
+        if ((session.state === 'closed')) {
+      continue flowLabel1;
     }
     if ((sessionSemanticReuseMatch(session, {
         daemonHostId: target.daemonHostId || target.relayHostId,
@@ -1001,11 +1000,11 @@ export async function fetchRemoteSessionCatalogOrList(options: {
     }
   }
   if ((!listedSessionNames)) {
-    for (const __policyCond2 of [(options.reusableCatalogSessionId && options.hasOpenTransportTmuxManager)]) { if (__policyCond2) {
+        if ((options.reusableCatalogSessionId && options.hasOpenTransportTmuxManager)) {
       listedSessionNames = await options.manageTmuxSessionsForTarget(options.target, {
         type: 'list-sessions',
       });
-    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
+    } else {
       if ((typeof fetchTmuxSessionCatalog === 'function')) {
         const catalogResult = await fetchTmuxSessionCatalog(options.target, options.settings);
         if ((catalogResult && Array.isArray(catalogResult.sessionNames))) {
@@ -1018,7 +1017,7 @@ export async function fetchRemoteSessionCatalogOrList(options: {
           type: 'list-sessions',
         });
       }
-    } }
+    }
   }
   return {
     remoteCatalog,

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 export const CLI_SLOT_CONFIG_SCHEMA_VERSION = 1;
 
 export interface SyncedSlotBinding {
@@ -59,11 +59,8 @@ function requireRecord(
   value: unknown,
   field: string,
 ): Record<string, unknown> {
-return (typeof value !== 'object' || value === null || Array.isArray(value)) ? (() => {
-    throw new SlotConfigValidationError(field, 'must be an object');
-  })() : (() => {
+if ((typeof value !== 'object' || value === null || Array.isArray(value))) throw new SlotConfigValidationError(field, 'must be an object');
 return value as Record<string, unknown>;
-})();
 }
 
 function assertKnownKeys(
@@ -73,18 +70,15 @@ function assertKnownKeys(
 ): void {
   const allowedKeys = new Set(allowed);
   for (const key of Object.keys(record)) {
-    ((!allowedKeys.has(key)) ? (() => {
-      throw new SlotConfigValidationError(`${field}.${key}`, 'unknown field');
-    })() : undefined);
+        if ((!allowedKeys.has(key))) {
+    throw new SlotConfigValidationError(`${field}.${key}`, 'unknown field');
+    }
   }
 }
 
 function requireString(value: unknown, field: string): string {
-return (typeof value !== 'string') ? (() => {
-    throw new SlotConfigValidationError(field, 'must be a string');
-  })() : (() => {
+if ((typeof value !== 'string')) throw new SlotConfigValidationError(field, 'must be a string');
 return value;
-})();
 }
 
 function codePointCount(value: string): number {
@@ -93,68 +87,64 @@ function codePointCount(value: string): number {
 
 function parseIdentityString(value: unknown, field: string): string {
 const text = requireString(value, field);
-return (text.length === 0) ? (() => {
-    throw new SlotConfigValidationError(field, 'must not be empty');
-  })() : (utf8Encoder.encode(text).byteLength > 1024) ? (() => {
-    throw new SlotConfigValidationError(
-      field,
-      'must be at most 1024 UTF-8 bytes',
-    );
-  })() : (() => {
+if ((text.length === 0)) throw new SlotConfigValidationError(field, 'must not be empty');
+if ((utf8Encoder.encode(text).byteLength > 1024)) {
+  throw new SlotConfigValidationError(
+    field,
+    'must be at most 1024 UTF-8 bytes',
+  );
+}
 return text;
-})();
 }
 
 function parseDisplayString(value: unknown, field: string): string {
 const text = requireString(value, field);
 const length = codePointCount(text);
-return (length === 0) ? (() => {
-    throw new SlotConfigValidationError(field, 'must not be empty');
-  })() : (length > 256) ? (() => {
-    throw new SlotConfigValidationError(
-      field,
-      'must be at most 256 Unicode code points',
-    );
-  })() : (UNSAFE_CHARACTER_PATTERN.test(text)) ? (() => {
-    throw new SlotConfigValidationError(
-      field,
-      'must not contain terminal control characters',
-    );
-  })() : (() => {
+if ((length === 0)) throw new SlotConfigValidationError(field, 'must not be empty');
+if ((length > 256)) {
+  throw new SlotConfigValidationError(
+    field,
+    'must be at most 256 Unicode code points',
+  );
+}
+if ((UNSAFE_CHARACTER_PATTERN.test(text))) {
+  throw new SlotConfigValidationError(
+    field,
+    'must not contain terminal control characters',
+  );
+}
 return text;
-})();
 }
 
 function parseSlotNumber(value: unknown, field: string): number {
-return (typeof value !== 'number' ||
+if ((typeof value !== 'number' ||
     !Number.isInteger(value) ||
-    value < 1) ? (() => {
-    throw new SlotConfigValidationError(
-      field,
-      'must be a positive integer',
-    );
-  })() : (() => {
+    value < 1)) {
+  throw new SlotConfigValidationError(
+    field,
+    'must be a positive integer',
+  );
+}
 return value;
-})();
 }
 
 function normalizeSlotAliasAt(input: unknown, field: string): string {
 const value = requireString(input, field);
 const normalized = value.trim();
 const length = codePointCount(normalized);
-return (length < 1 || length > 80) ? (() => {
-    throw new SlotConfigValidationError(
-      field,
-      'must contain 1 to 80 Unicode code points',
-    );
-  })() : (UNSAFE_CHARACTER_PATTERN.test(normalized)) ? (() => {
-    throw new SlotConfigValidationError(
-      field,
-      'must not contain control or bidi characters',
-    );
-  })() : (() => {
+if ((length < 1 || length > 80)) {
+  throw new SlotConfigValidationError(
+    field,
+    'must contain 1 to 80 Unicode code points',
+  );
+}
+if ((UNSAFE_CHARACTER_PATTERN.test(normalized))) {
+  throw new SlotConfigValidationError(
+    field,
+    'must not contain control or bidi characters',
+  );
+}
 return normalized;
-})();
 }
 
 export function normalizeSlotAlias(input: unknown): string {
@@ -165,28 +155,26 @@ function parseBackend(
   value: unknown,
   field: string,
 ): SyncedSlotBinding['session']['backend'] {
-return (value !== 'tmux' && value !== 'herdr') ? (() => {
-    throw new SlotConfigValidationError(
-      field,
-      "must be 'tmux' or 'herdr'",
-    );
-  })() : (() => {
+if ((value !== 'tmux' && value !== 'herdr')) {
+  throw new SlotConfigValidationError(
+    field,
+    "must be 'tmux' or 'herdr'",
+  );
+}
 return value;
-})();
 }
 
 function parseWidthMode(
   value: unknown,
   field: string,
 ): SyncedSlotBinding['widthMode'] {
-return (value !== 'adaptive-phone' && value !== 'mirror-fixed') ? (() => {
-    throw new SlotConfigValidationError(
-      field,
-      "must be 'adaptive-phone' or 'mirror-fixed'",
-    );
-  })() : (() => {
+if ((value !== 'adaptive-phone' && value !== 'mirror-fixed')) {
+  throw new SlotConfigValidationError(
+    field,
+    "must be 'adaptive-phone' or 'mirror-fixed'",
+  );
+}
 return value;
-})();
 }
 
 function parseServer(
@@ -227,16 +215,15 @@ assertKnownKeys(record, BINDING_KEYS, field);
 const server = parseServer(record.server, `${field}.server`);
 const session = parseSession(record.session, `${field}.session`);
 const widthMode = parseWidthMode(record.widthMode, `${field}.widthMode`);
-return (hasOwn(record, 'alias')) ? (() => {
-    return {
-      alias: normalizeSlotAliasAt(record.alias, `${field}.alias`),
-      server,
-      session,
-      widthMode,
-    };
-  })() : (() => {
+if ((hasOwn(record, 'alias'))) {
+  return {
+    alias: normalizeSlotAliasAt(record.alias, `${field}.alias`),
+    server,
+    session,
+    widthMode,
+  };
+}
 return { server, session, widthMode };
-})();
 }
 
 export function parseSyncedSlotBinding(input: unknown): SyncedSlotBinding {
@@ -252,9 +239,9 @@ function parseSyncedSlotAt(input: unknown, field: string): SyncedSlot {
     session: record.session,
     widthMode: record.widthMode,
   };
-  ((hasOwn(record, 'alias')) ? (() => {
-    bindingInput.alias = record.alias;
-  })() : undefined);
+    if ((hasOwn(record, 'alias'))) {
+  bindingInput.alias = record.alias;
+  }
   return { slot, ...parseSyncedSlotBindingAt(bindingInput, field) };
 }
 
@@ -263,26 +250,25 @@ export function parseSyncedSlot(input: unknown): SyncedSlot {
 }
 
 function parseSyncedSlotsAt(input: unknown, field: string): SyncedSlot[] {
-return (!Array.isArray(input)) ? (() => {
-    throw new SlotConfigValidationError(field, 'must be an array');
-  })() : (() => {
-const entries = input as unknown[];
-const slots = Array.from(entries, (entry, index) =>
-    parseSyncedSlotAt(entry, `${field}[${index}]`),
-  );
-const seen = new Set<number>();
-for (const [index, slot] of slots.entries()) {
-    ((seen.has(slot.slot)) ? (() => {
+if ((!Array.isArray(input))) throw new SlotConfigValidationError(field, 'must be an array');
+{
+  const entries = input as unknown[];
+  const slots = Array.from(entries, (entry, index) =>
+      parseSyncedSlotAt(entry, `${field}[${index}]`),
+    );
+  const seen = new Set<number>();
+  for (const [index, slot] of slots.entries()) {
+            if ((seen.has(slot.slot))) {
       throw new SlotConfigValidationError(
         `${field}[${index}]`,
         'duplicate slot number',
       );
-    })() : undefined);
-    seen.add(slot.slot);
-  }
-slots.sort((left, right) => left.slot - right.slot);
-return slots;
-})();
+      }
+      seen.add(slot.slot);
+    }
+  slots.sort((left, right) => left.slot - right.slot);
+  return slots;
+}
 }
 
 export function parseSyncedSlots(input: unknown): SyncedSlot[] {
@@ -292,28 +278,27 @@ export function parseSyncedSlots(input: unknown): SyncedSlot[] {
 export function parseCloudSlotState(input: unknown): CloudSlotState {
 const record = requireRecord(input, 'config');
 const configured = record.configured;
-return (typeof configured !== 'boolean') ? (() => {
-    throw new SlotConfigValidationError(
-      'config.configured',
-      'must be a boolean',
-    );
-  })() : (!configured) ? (() => {
-    assertKnownKeys(record, UNCONFIGURED_KEYS, 'config');
-    return { configured: false };
-  })() : (() => {
+if ((typeof configured !== 'boolean')) {
+  throw new SlotConfigValidationError(
+    'config.configured',
+    'must be a boolean',
+  );
+}
+if ((!configured)) {
+  assertKnownKeys(record, UNCONFIGURED_KEYS, 'config');
+  return { configured: false };
+}
 assertKnownKeys(record, CONFIGURED_KEYS, 'config');
-return (!hasOwn(record, 'slots')) ? (() => {
-    throw new SlotConfigValidationError(
-      'config.slots',
-      'is required when configured is true',
-    );
-  })() : (() => {
+if ((!hasOwn(record, 'slots'))) {
+  throw new SlotConfigValidationError(
+    'config.slots',
+    'is required when configured is true',
+  );
+}
 return {
     configured: true,
     slots: parseSyncedSlotsAt(record.slots, 'config.slots'),
   };
-})();
-})();
 }
 
 function pickKnownFields(
@@ -340,8 +325,8 @@ export function projectSyncedSlot(
     session: pickKnownFields(binding.session, SESSION_KEYS, 'binding.session'),
     widthMode: binding.widthMode,
   };
-  ((hasOwn(binding, 'alias')) ? (() => {
-    projected.alias = binding.alias;
-  })() : undefined);
+    if ((hasOwn(binding, 'alias'))) {
+  projected.alias = binding.alias;
+  }
   return parseSyncedSlot(projected);
 }

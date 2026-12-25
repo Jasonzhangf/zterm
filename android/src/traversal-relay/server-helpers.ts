@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * traversal-relay server 纯 helper 子模块（relay.account_directory）。
  * 从 server.ts 拆出：字符串/HTTP/JSON/socket envelope/key 等无状态纯函数。
@@ -71,27 +71,18 @@ export async function readJsonBody<T>(request: IncomingMessage): Promise<T> {
 
 export function extractAccessToken(request: IncomingMessage, url: URL) {
 const authHeader = asString(request.headers.authorization);
-return (authHeader.toLowerCase().startsWith('bearer ')) ? (() => {
-    return authHeader.slice(7).trim();
-  })() : (() => {
+if ((authHeader.toLowerCase().startsWith('bearer '))) return authHeader.slice(7).trim();
 return asString(url.searchParams.get('token') || url.searchParams.get('accessToken'));
-})();
 }
 
 export function sendHostEnvelope(socket: WebSocket, envelope: RelayHostEnvelope) {
-return (socket.readyState !== WebSocket.OPEN) ? (() => {
-    return;
-  })() : (() => {
+if ((socket.readyState !== WebSocket.OPEN)) return;
 socket.send(JSON.stringify(envelope));
-})();
 }
 
 export function sendDeviceEnvelope(socket: WebSocket, envelope: DevicePresenceOutputEnvelope) {
-return (socket.readyState !== WebSocket.OPEN) ? (() => {
-    return;
-  })() : (() => {
+if ((socket.readyState !== WebSocket.OPEN)) return;
 socket.send(JSON.stringify(envelope));
-})();
 }
 
 export function hostKey(userId: string, hostId: string) {
@@ -104,9 +95,6 @@ export function deviceKey(userId: string, deviceId: string) {
 
 export function clientPeerLeaseKey(userId: string, hostId: string, deviceId: string) {
 const normalizedDeviceId = asString(deviceId);
-return (!normalizedDeviceId) ? (() => {
-    return null;
-  })() : (() => {
+if ((!normalizedDeviceId)) return null;
 return `${userId}:${hostId}:${normalizedDeviceId}`;
-})();
 }

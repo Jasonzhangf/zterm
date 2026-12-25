@@ -383,11 +383,15 @@ export function useTerminalWorkspaceStageProjection({
 
   const siblingBaseCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    __policyT1: for (const entry of visiblePaneEntries) {
-      for (let __policyOnce2 = (entry.session) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
+    flowLabel1: for (const entry of visiblePaneEntries) {
+            if ((entry.session)) {
+        continue flowLabel1; 
+      }
       const tab = entry.pane.tabs.find((item) => item.id === entry.pane.activeTabId);
       const binding = tab?.content;
-      for (let __policyOnce3 = (!binding || binding.kind === 'tui') ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT1; }
+            if ((!binding || binding.kind === 'tui')) {
+        continue flowLabel1; 
+      }
       const base = resolveStreamBaseAppName(binding as Parameters<typeof resolveStreamBaseAppName>[0]);
       counts.set(base, (counts.get(base) ?? 0) + 1);
     }
@@ -693,9 +697,8 @@ return {
                       key={JSON.stringify([streamHostKey, stream.targetRef])}
                       data-preview-canvas="true"
                       ref={(canvas) => {
-return (!previews) ? (() => { return; })() : (() => {
+if ((!previews)) return;
 if ((canvas)) { previews.set(stream.targetRef, canvas); } else { previews.delete(stream.targetRef); }
-})();
 }}
                     />
                   )}
@@ -904,30 +907,27 @@ return { ...prev, [stream.targetRef]: nextAspect };
                     },
                     onStreamSessionContextChange: (context) => {
                       const paneKey = workspaceId ? `${workspaceId}::${pane.id}` : '';
-                      return (!paneKey)
-                        ? undefined
-                        : (!context)
-                          ? (() => {
-                              floatingPaneSessionCtxRef.current.delete(paneKey);
-                              if ((grouped && group)) {
-                                    for (const member of group.members) {
-                                      floatingPaneSessionCtxRef.current.delete(`${workspaceId}::${member.paneId}`);
-                                    }
-                                  }
-                            })()
-                          : (() => {
-                              floatingPaneSessionCtxRef.current.set(paneKey, context);
-                              if ((grouped && group)) {
-                                    for (const member of group.members) {
-                                      floatingPaneSessionCtxRef.current.set(`${workspaceId}::${member.paneId}`, {
-                                        sessionId: context.sessionId,
-                                        streamId: context.streamId,
-                                        targetId: member.targetRef,
-                                        pasteShortcut: context.pasteShortcut,
-                                      });
-                                    }
-                                  }
-                            })();
+                                            if ((!paneKey)) return undefined;
+                      if ((!context)) {
+                        floatingPaneSessionCtxRef.current.delete(paneKey);
+                        if ((grouped && group)) {
+                              for (const member of group.members) {
+                                floatingPaneSessionCtxRef.current.delete(`${workspaceId}::${member.paneId}`);
+                              }
+                            }
+                        return;
+                      }
+                      floatingPaneSessionCtxRef.current.set(paneKey, context);
+                      if ((grouped && group)) {
+                            for (const member of group.members) {
+                              floatingPaneSessionCtxRef.current.set(`${workspaceId}::${member.paneId}`, {
+                                sessionId: context.sessionId,
+                                streamId: context.streamId,
+                                targetId: member.targetRef,
+                                pasteShortcut: context.pasteShortcut,
+                              });
+                            }
+                          }
                     },
                     onPipSurfaceChange: focused ? reportStreamSurface : undefined,
                     onOpenStateChange: focused ? handleRemoteWindowOverlayOpenStateChange : undefined,
@@ -970,9 +970,8 @@ return { ...prev, [stream.targetRef]: nextAspect };
 
   const onPreviewRailAdd = onAddWorkspaceContent
     ? () => {
-return (workspace.panes.length >= 16) ? (() => { return; })() : (() => {
+if ((workspace.panes.length >= 16)) return;
 onAddWorkspaceContent(APPEND_WORKSPACE_PANE_ID, undefined, { multiSelect: true });
-})();
 }
     : undefined;
 

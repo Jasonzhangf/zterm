@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { Host, ServerMessage, TerminalWidthMode } from '../lib/types';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
 import { buildSessionConnectPayload, buildSessionResizePayload } from './session-context-transport-wire-runtime';
@@ -100,30 +100,26 @@ export function sendTerminalResizeRuntime(options: {
 }) {
 const normalizedWidthMode = options.widthMode === 'adaptive-phone' ? 'adaptive-phone' : 'mirror-fixed';
 const adaptiveCols = Number.isFinite(options.cols) ? Math.max(1, Math.floor(options.cols || 0)) : undefined;
-return (normalizedWidthMode === 'adaptive-phone' && !adaptiveCols) ? (() => {
-    return false;
-  })() : (() => {
-const geometry: { cols?: number | null; rows?: number | null; widthMode?: TerminalWidthMode } = normalizedWidthMode === 'adaptive-phone'
-    ? {
-        cols: adaptiveCols,
-        widthMode: normalizedWidthMode,
-      }
-    : {
-        widthMode: normalizedWidthMode,
-      };
-options.writeRequestedTerminalGeometry(options.sessionId, geometry);
-return (!options.ws || options.ws.readyState !== WebSocket.OPEN) ? (() => {
-    return false;
-  })() : (() => {
-options.sendSocketPayload(options.sessionId, options.ws, JSON.stringify({
-    type: 'resize',
-    payload: buildSessionResizePayload({
-      cols: options.cols,
-      rows: options.rows,
-      widthMode: options.widthMode,
-    }),
-  }));
-return true;
-})();
-})();
+if ((normalizedWidthMode === 'adaptive-phone' && !adaptiveCols)) return false;
+{
+  const geometry: { cols?: number | null; rows?: number | null; widthMode?: TerminalWidthMode } = normalizedWidthMode === 'adaptive-phone'
+      ? {
+          cols: adaptiveCols,
+          widthMode: normalizedWidthMode,
+        }
+      : {
+          widthMode: normalizedWidthMode,
+        };
+  options.writeRequestedTerminalGeometry(options.sessionId, geometry);
+    if ((!options.ws || options.ws.readyState !== WebSocket.OPEN)) return false;
+  options.sendSocketPayload(options.sessionId, options.ws, JSON.stringify({
+      type: 'resize',
+      payload: buildSessionResizePayload({
+        cols: options.cols,
+        rows: options.rows,
+        widthMode: options.widthMode,
+      }),
+    }));
+  return true;
+}
 }

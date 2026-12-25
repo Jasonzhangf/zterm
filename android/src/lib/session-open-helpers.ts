@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * session-open 纯 helper 子模块（client.session_runtime）。
  * 从 useSessionOpenActions.ts 拆出：target 匹配 / 可复用 session 解析 / session group 解析。
@@ -20,11 +20,8 @@ export function buildGeneratedSessionName() {
 
 export function normalizeEndpointKey(host?: string | null, port?: number | null) {
 const normalizedHost = host?.trim();
-return (!normalizedHost) ? (() => {
-    return '';
-  })() : (() => {
+if ((!normalizedHost)) return '';
 return `${normalizedHost}:${port || DEFAULT_BRIDGE_PORT}`;
-})();
 }
 
 export function normalizeDaemonKey(input: Pick<BridgeTarget, 'daemonHostId' | 'relayHostId'> | Pick<Session, 'daemonHostId'>) {
@@ -39,28 +36,23 @@ export function sessionMatchesOpenTarget(
   sessionName: string,
   matchBackend = true,
 ) {
-return (session.state === 'closed') ? (() => {
-    return false;
-  })() : (matchBackend && (session.terminalBackend || 'tmux') !== (target.terminalBackend || 'tmux')) ? (() => {
-    return false;
-  })() : (sessionName && session.sessionName.trim() !== sessionName) ? (() => {
-    return false;
-  })() : (matchBackend && !sessionSemanticReuseMatch(session, {
+if ((session.state === 'closed')) return false;
+if ((matchBackend && (session.terminalBackend || 'tmux') !== (target.terminalBackend || 'tmux'))) return false;
+if ((sessionName && session.sessionName.trim() !== sessionName)) return false;
+if ((matchBackend && !sessionSemanticReuseMatch(session, {
     ...target,
     sessionName: sessionName.trim() || session.sessionName.trim(),
-  })) ? (() => {
-    return false;
-  })() : (() => {
-const targetDaemonKey = normalizeDaemonKey(target);
-const sessionDaemonKey = normalizeDaemonKey(session);
-return (targetDaemonKey && sessionDaemonKey && targetDaemonKey === sessionDaemonKey) ? (() => {
-    return true;
-  })() : (() => {
-const targetEndpointKey = normalizeEndpointKey(target.bridgeHost, target.bridgePort);
-const sessionEndpointKey = normalizeEndpointKey(session.bridgeHost, session.bridgePort);
-return Boolean(targetEndpointKey && sessionEndpointKey && targetEndpointKey === sessionEndpointKey);
-})();
-})();
+  }))) return false;
+{
+  const targetDaemonKey = normalizeDaemonKey(target);
+  const sessionDaemonKey = normalizeDaemonKey(session);
+    if ((targetDaemonKey && sessionDaemonKey && targetDaemonKey === sessionDaemonKey)) return true;
+  {
+    const targetEndpointKey = normalizeEndpointKey(target.bridgeHost, target.bridgePort);
+    const sessionEndpointKey = normalizeEndpointKey(session.bridgeHost, session.bridgePort);
+    return Boolean(targetEndpointKey && sessionEndpointKey && targetEndpointKey === sessionEndpointKey);
+  }
+}
 }
 
 export function resolveReusableOpenSessionForTarget(
@@ -71,29 +63,23 @@ export function resolveReusableOpenSessionForTarget(
   matchBackend = true,
 ) {
 const matches = sessions.filter((session) => sessionMatchesOpenTarget(session, target, sessionName, matchBackend));
-return (matches.length === 0) ? (() => {
-    return null;
-  })() : (() => {
-__policyT1: for (const prioritySessionId of prioritySessionIds) {
+if ((matches.length === 0)) return null;
+flowLabel1: for (const prioritySessionId of prioritySessionIds) {
     const normalizedPrioritySessionId = prioritySessionId?.trim();
-    for (let __policyOnce1 = (!normalizedPrioritySessionId) ? 1 : 0; __policyOnce1-- > 0;) {
-      continue __policyT1;
+        if ((!normalizedPrioritySessionId)) {
+      continue flowLabel1;
     }
     const matched = matches.find((session) => session.id === normalizedPrioritySessionId);
-    for (let __policyOnce2 = (matched) ? 1 : 0; __policyOnce2-- > 0;) {
+        if ((matched)) {
       return matched;
     }
   }
 return [...matches].sort((left, right) => {
 const stateScore = (session: Session) => (session.state === 'connected' ? 2 : session.state === 'connecting' ? 1 : 0);
 const scoreDelta = stateScore(right) - stateScore(left);
-return (scoreDelta !== 0) ? (() => {
-      return scoreDelta;
-    })() : (() => {
+if ((scoreDelta !== 0)) return scoreDelta;
 return (right.createdAt || 0) - (left.createdAt || 0);
-})();
 })[0] || null;
-})();
 }
 
 export {

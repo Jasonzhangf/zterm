@@ -320,57 +320,56 @@ return runtimeSessionsById.get(explicitActiveSessionId || '')
     nextActiveSessionId: string | null,
     switchReason: OpenTabRuntimeSwitchReason,
   ) => {
-return (!nextActiveSessionId) ? (() => {
-      return;
-    })() : (() => {
-const targetRuntimeSession = sessionsRef.current.find(
-      (session) => session.id === nextActiveSessionId,
-    ) || null;
-if ((switchReason === 'explicit-resume'
-      && !targetRuntimeSession
-      && !pendingMaterializedOpenTabSessionIdsRef.current.has(nextActiveSessionId))) {
-      const tab = openTabStateRef.current.tabs.find((item) => item.sessionId === nextActiveSessionId) || null;
-      if ((tab)) {
-        runtimeDebug('app.open-tabs.materialize-explicit-resume', {
-          sessionId: nextActiveSessionId,
-          bridgeHost: tab.bridgeHost,
-          bridgePort: tab.bridgePort,
-          daemonHostId: tab.daemonHostId || null,
-          sessionName: tab.sessionName,
-        });
-        createSession(
-          resolveHostForPersistedOpenTab({
-            tab,
-            hosts: hostsRef.current,
-          }),
-          buildOpenTabSessionCreateOptions('explicit-open', {
-            customName: tab.customName,
-            createdAt: tab.createdAt,
-            sessionId: tab.sessionId,
-          }),
-        );
-        pendingMaterializedOpenTabSessionIdsRef.current.add(nextActiveSessionId);
+if ((!nextActiveSessionId)) return;
+{
+  const targetRuntimeSession = sessionsRef.current.find(
+        (session) => session.id === nextActiveSessionId,
+      ) || null;
+  if ((switchReason === 'explicit-resume'
+        && !targetRuntimeSession
+        && !pendingMaterializedOpenTabSessionIdsRef.current.has(nextActiveSessionId))) {
+        const tab = openTabStateRef.current.tabs.find((item) => item.sessionId === nextActiveSessionId) || null;
+        if ((tab)) {
+          runtimeDebug('app.open-tabs.materialize-explicit-resume', {
+            sessionId: nextActiveSessionId,
+            bridgeHost: tab.bridgeHost,
+            bridgePort: tab.bridgePort,
+            daemonHostId: tab.daemonHostId || null,
+            sessionName: tab.sessionName,
+          });
+          createSession(
+            resolveHostForPersistedOpenTab({
+              tab,
+              hosts: hostsRef.current,
+            }),
+            buildOpenTabSessionCreateOptions('explicit-open', {
+              customName: tab.customName,
+              createdAt: tab.createdAt,
+              sessionId: tab.sessionId,
+            }),
+          );
+          pendingMaterializedOpenTabSessionIdsRef.current.add(nextActiveSessionId);
+        }
       }
-    }
-if ((nextActiveSessionId !== runtimeActiveSessionIdRef.current || switchReason === 'explicit-resume')) {
-      switchSession(nextActiveSessionId, {
-        refreshSource: switchReason === 'explicit-resume' ? 'explicit-resume' : 'active-reentry',
-      });
-    }
-const shouldResumeUnavailableRuntime = (
-      switchReason === 'explicit-resume'
-      && (
-        !targetRuntimeSession
-        || targetRuntimeSession.state === 'idle'
-        || targetRuntimeSession.state === 'closed'
-        || targetRuntimeSession.state === 'disconnected'
-        || targetRuntimeSession.state === 'error'
-      )
-    );
-if ((shouldResumeUnavailableRuntime)) {
-      resumeActiveSessionTransport(nextActiveSessionId);
-    }
-})();
+  if ((nextActiveSessionId !== runtimeActiveSessionIdRef.current || switchReason === 'explicit-resume')) {
+        switchSession(nextActiveSessionId, {
+          refreshSource: switchReason === 'explicit-resume' ? 'explicit-resume' : 'active-reentry',
+        });
+      }
+  const shouldResumeUnavailableRuntime = (
+        switchReason === 'explicit-resume'
+        && (
+          !targetRuntimeSession
+          || targetRuntimeSession.state === 'idle'
+          || targetRuntimeSession.state === 'closed'
+          || targetRuntimeSession.state === 'disconnected'
+          || targetRuntimeSession.state === 'error'
+        )
+      );
+  if ((shouldResumeUnavailableRuntime)) {
+        resumeActiveSessionTransport(nextActiveSessionId);
+      }
+}
 }, [createSession, resumeActiveSessionTransport, switchSession]);
 
   const applyOpenTabState = useCallback((nextState: {
@@ -427,13 +426,9 @@ if ((closeOptions?.clearDraft)) {
       clearSessionDraft(normalizedSessionId);
     }
 setPageState((current) => {
-return (current.kind !== 'terminal') ? (() => {
-        return current;
-      })() : (previousActiveSessionId !== normalizedSessionId) ? (() => {
-        return current;
-      })() : (() => {
+if ((current.kind !== 'terminal')) return current;
+if ((previousActiveSessionId !== normalizedSessionId)) return current;
 return openTerminalPage();
-})();
 });
 return nextOpenTabState;
 }
@@ -482,13 +477,10 @@ const nextConnectedSessionIds = new Set(
     );
 const hasNewConnectedSession = [...nextConnectedSessionIds].some((sessionId) => !connectedSessionIdsRef.current.has(sessionId));
 connectedSessionIdsRef.current = nextConnectedSessionIds;
-return (!hasNewConnectedSession) ? (() => {
-      return;
-    })() : (() => {
+if ((!hasNewConnectedSession)) return;
 void auditOpenTabsAgainstRemoteSessions('connect').catch((error) => {
       console.error('[App] Failed to audit remote session truth on connect:', error);
     });
-})();
 }, [auditOpenTabsAgainstRemoteSessions, sessions]);
 
   useEffect(() => {
@@ -549,14 +541,12 @@ void auditOpenTabsAgainstRemoteSessions('connect').catch((error) => {
   });
 
   useEffect(() => {
-return (!openTabState.activeSessionId) ? (() => {
-      return;
-    })() : (suppressAutoTerminalNavigationRef.current) ? (() => {
-      suppressAutoTerminalNavigationRef.current = false;
-      return;
-    })() : (() => {
+if ((!openTabState.activeSessionId)) return;
+if ((suppressAutoTerminalNavigationRef.current)) {
+  suppressAutoTerminalNavigationRef.current = false;
+  return;
+}
 ensureTerminalPageVisible();
-})();
 }, [ensureTerminalPageVisible, openTabState.activeSessionId]);
 
   const bumpFollowResetEpoch = useCallback(() => {

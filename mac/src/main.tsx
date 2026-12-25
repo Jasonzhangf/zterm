@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
@@ -7,7 +7,7 @@ import { followMacShellTheme } from './lib/mac-theme';
 import './styles.css';
 
 const stopFollowing = followMacShellTheme(loadMacAppPreferences().themeMode);
-((import.meta.hot) ? (() => { import.meta.hot.dispose(stopFollowing); })() : undefined);
+if ((import.meta.hot)) { import.meta.hot.dispose(stopFollowing); }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

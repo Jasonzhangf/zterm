@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useRef } from 'react';
 
 /**
@@ -17,49 +17,49 @@ export function applyFrozenKeyOrder<T>(
   compare: (left: T, right: T) => number,
   frozenKeys: readonly string[],
 ): { ordered: T[]; nextKeys: string[] } {
-return (items.length === 0) ? (() => {
-    return { ordered: [], nextKeys: [...frozenKeys] };
-  })() : (() => {
-const byKey = new Map<string, T>();
-for (const item of items) {
-    const key = getKey(item);
-    ((!byKey.has(key)) ? (() => {
+if ((items.length === 0)) return { ordered: [], nextKeys: [...frozenKeys] };
+{
+  const byKey = new Map<string, T>();
+  for (const item of items) {
+      const key = getKey(item);
+            if ((!byKey.has(key))) {
       byKey.set(key, item);
-    })() : undefined);
-  }
-return (frozenKeys.length === 0) ? (() => {
+      }
+    }
+    if ((frozenKeys.length === 0)) {
     const initial = Array.from(byKey.values()).sort(compare);
     return {
       ordered: initial,
       nextKeys: initial.map(getKey),
     };
-  })() : (() => {
-const seenFrozen = new Set<string>();
-const ordered: T[] = [];
-const nextKeys: string[] = [...frozenKeys];
-for (const key of frozenKeys) {
-    seenFrozen.add(key);
-    const existing = byKey.get(key);
-    ((existing !== undefined) ? (() => {
-      ordered.push(existing);
-    })() : undefined);
   }
-const newcomers: T[] = [];
-for (const [key, item] of byKey) {
-    ((!seenFrozen.has(key)) ? (() => {
-      newcomers.push(item);
-    })() : undefined);
-  }
-((newcomers.length > 0) ? (() => {
+  {
+    const seenFrozen = new Set<string>();
+    const ordered: T[] = [];
+    const nextKeys: string[] = [...frozenKeys];
+    for (const key of frozenKeys) {
+        seenFrozen.add(key);
+        const existing = byKey.get(key);
+                if ((existing !== undefined)) {
+        ordered.push(existing);
+        }
+      }
+    const newcomers: T[] = [];
+    for (const [key, item] of byKey) {
+                if ((!seenFrozen.has(key))) {
+        newcomers.push(item);
+        }
+      }
+        if ((newcomers.length > 0)) {
     newcomers.sort(compare);
     for (const item of newcomers) {
       ordered.push(item);
       nextKeys.push(getKey(item));
     }
-  })() : undefined);
-return { ordered, nextKeys };
-})();
-})();
+    }
+    return { ordered, nextKeys };
+  }
+}
 }
 
 /**
@@ -76,17 +76,14 @@ export function useFrozenEntryOrder<T>(
 const frozenKeysRef = useRef<string[]>([]);
 const lastResetKeyRef = useRef<string | number | boolean | undefined>(resetKey);
 const lastResultRef = useRef<T[]>([]);
-((lastResetKeyRef.current !== resetKey) ? (() => {
-    lastResetKeyRef.current = resetKey;
-    frozenKeysRef.current = [];
-  })() : undefined);
+if ((lastResetKeyRef.current !== resetKey)) {
+  lastResetKeyRef.current = resetKey;
+  frozenKeysRef.current = [];
+}
 const { ordered, nextKeys } = applyFrozenKeyOrder(items, getKey, compare, frozenKeysRef.current);
 frozenKeysRef.current = nextKeys;
 const prev = lastResultRef.current;
-return (prev.length === ordered.length && ordered.every((item, idx) => item === prev[idx])) ? (() => {
-    return prev;
-  })() : (() => {
+if ((prev.length === ordered.length && ordered.every((item, idx) => item === prev[idx]))) return prev;
 lastResultRef.current = ordered;
 return ordered;
-})();
 }

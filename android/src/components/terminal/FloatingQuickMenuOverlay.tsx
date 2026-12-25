@@ -84,12 +84,11 @@ const submitOrSendEnter = useCallback(() => {
 const now = Date.now();
 if ((now - lastQuickInputEnterAtRef.current < 80)) { return; } else {
 lastQuickInputEnterAtRef.current = now;
-return (quickInputValueRef.current.trim()) ? (() => {
-      sendSessionDraft();
-      return;
-    })() : (() => {
+if ((quickInputValueRef.current.trim())) {
+  sendSessionDraft();
+  return;
+}
 onSendSequence?.("\r");
-})();
 }
 }, [onSendSequence, quickInputValueRef, sendSessionDraft]);
 const submitOrSendEnterRef = useRef(submitOrSendEnter);
@@ -367,12 +366,9 @@ return (
                         key={`split-count-${count}`}
                         type="button"
                         onClick={() => {
-return (disabled) ? (() => {
-                            return;
-                          })() : (() => {
+if ((disabled)) return;
 onSetSplitCount?.(count);
 setFloatingMenuOpen(false);
-})();
 }}
                         disabled={disabled}
                         aria-label={`${count} 分屏`}
@@ -402,12 +398,9 @@ setFloatingMenuOpen(false);
                     <AmbientButton
                       type="button"
                       onClick={() => {
-return (isRemoteWindowTerminalOnlyAction("split-toggle")) ? (() => {
-                          return;
-                        })() : (() => {
+if ((isRemoteWindowTerminalOnlyAction("split-toggle"))) return;
 onToggleSplitLayout?.();
 setFloatingMenuOpen(false);
-})();
 }}
                       disabled={isRemoteWindowTerminalOnlyAction("split-toggle")}
                       aria-disabled={isRemoteWindowTerminalOnlyAction("split-toggle")}

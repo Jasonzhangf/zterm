@@ -32,32 +32,31 @@ function actionButtonStyle(bg: string, color: string): CSSProperties {
 function renderMarkdownPreview(text: string) {
   return text.split("\n").map((line, index) => {
 const heading = /^(#{1,6})\s+(.*)$/.exec(line);
-return (heading) ? (() => {
-      const level = heading[1]?.length || 1;
-      return (
-        <div
-          key={index}
-          style={{
-            fontWeight: 800,
-            fontSize: `${Math.max(13, 22 - level * 2)}px`,
-            margin: "10px 0 4px",
-            color: SHEET_TEXT,
-          }}
-        >
-          {heading[2]}
-        </div>
-      );
-    })() : (/^\s*[-*+]\s+/.test(line)) ? (() => {
-      return (
-        <div key={index} style={{ paddingLeft: "14px" }}>
-          • {line.replace(/^\s*[-*+]\s+/, "")}
-        </div>
-      );
-    })() : (!line.trim()) ? (() => {
-      return <div key={index} style={{ height: "8px" }} />;
-    })() : (() => {
+if ((heading)) {
+  const level = heading[1]?.length || 1;
+  return (
+    <div
+      key={index}
+      style={{
+        fontWeight: 800,
+        fontSize: `${Math.max(13, 22 - level * 2)}px`,
+        margin: "10px 0 4px",
+        color: SHEET_TEXT,
+      }}
+    >
+      {heading[2]}
+    </div>
+  );
+}
+if ((/^\s*[-*+]\s+/.test(line))) {
+  return (
+    <div key={index} style={{ paddingLeft: "14px" }}>
+      • {line.replace(/^\s*[-*+]\s+/, "")}
+    </div>
+  );
+}
+if ((!line.trim())) return <div key={index} style={{ height: "8px" }} />;
 return <div key={index}>{line}</div>;
-})();
 });
 }
 

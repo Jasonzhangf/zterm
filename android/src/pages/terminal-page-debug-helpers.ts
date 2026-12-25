@@ -165,13 +165,9 @@ export const REMOTE_WINDOW_INPUT_DEBUG_SPEC_TABLE: {
 
 function formatDebugRate(bytesPerSecond: number): string {
 const safeValue = Math.max(0, Number.isFinite(bytesPerSecond) ? bytesPerSecond : 0);
-return (safeValue >= 1024 * 1024) ? (() => {
-    return `${(safeValue / (1024 * 1024)).toFixed(2)} MB/s`;
-  })() : (safeValue >= 1024) ? (() => {
-    return `${(safeValue / 1024).toFixed(1)} KB/s`;
-  })() : (() => {
+if ((safeValue >= 1024 * 1024)) return `${(safeValue / (1024 * 1024)).toFixed(2)} MB/s`;
+if ((safeValue >= 1024)) return `${(safeValue / 1024).toFixed(1)} KB/s`;
 return `${Math.round(safeValue)} B/s`;
-})();
 }
 
 function formatDebugHz(value: number): string {
@@ -183,13 +179,9 @@ function resolveDebugStatus(
   session: Pick<Session, 'state'> | null,
   metrics?: SessionDebugOverlayMetrics,
 ): SessionDebugOverlayMetrics['status'] | 'connected' {
-return (metrics?.status) ? (() => {
-    return metrics.status;
-  })() : (!session) ? (() => {
-    return 'waiting' as const;
-  })() : (() => {
+if ((metrics?.status)) return metrics.status;
+if ((!session)) return 'waiting' as const;
 return SESSION_STATE_TO_DEBUG_STATUS_TABLE[session.state] ?? 'waiting';
-})();
 }
 
 export type RemoteWindowInputDebugSource =

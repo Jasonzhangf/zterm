@@ -451,7 +451,7 @@ describe('traversal relay server directory contract', () => {
     const clientSource = source.slice(clientStart, deviceStart);
 
     expect(source).toContain('function clientPeerLeaseKey(userId: string, hostId: string, deviceId: string)');
-    expect(source).toContain('(!normalizedDeviceId) ?');
+    expect(source).toContain('if ((!normalizedDeviceId)) return null;');
     expect(source).toContain('return null');
     expect(source).not.toContain("deviceId || 'anonymous'");
     expect(clientSource).toContain('!user || !hostId || !deviceId');

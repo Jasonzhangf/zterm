@@ -365,8 +365,10 @@ export function setLauncherOpen(state: MacWorkbenchState, launcherOpen: boolean)
   };
 }
 export function activateTab(state: MacWorkbenchState, tabId: string, paneId?: string): MacWorkbenchState {
-  __policyT1: for (const pane of state.workspace.panes) {
-    for (let __policyOnce1 = (paneId !== undefined && pane.id !== paneId) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
+  flowLabel1: for (const pane of state.workspace.panes) {
+        if ((paneId !== undefined && pane.id !== paneId)) {
+      continue flowLabel1; 
+    }
     const selectedTab = selectWorkspaceFocus(pane.tabs, (tab) => tab.id, tabId, 'activate');
     if ((selectedTab)) {
       const next = updateWorkspacePane(state.workspace, pane.id, (currentPane) => ({
@@ -431,60 +433,62 @@ const action = MAC_WORKBENCH_TAB_CLOSE_CHIPS.run(MAC_WORKBENCH_TAB_CLOSE_TABLE, 
     hasPaneTreeRoot: Boolean(state.paneTreeRoot),
     closingActiveTab: pane?.activeTabId === tabId,
   });
-return (action === 'noop-missing-tab' || !pane) ? (() => {
-    return state;
-  })() : (action === 'reset-last-pane-with-empty-tab') ? (() => {
-    const replacement = createPaneWith(createEmptyTab());
-    const workspace = { panes: [replacement], activePaneId: replacement.id };
-    const paneTreeRoot = state.paneTreeRoot
-      ? {
-          ...state.paneTreeRoot,
-          type: 'leaf' as const,
-          pane: {
-            id: replacement.id,
-            tabs: replacement.tabs,
-            activeTabId: replacement.activeTabId,
-          },
-        }
-      : undefined;
-    return {
+if ((action === 'noop-missing-tab' || !pane)) return state;
+if ((action === 'reset-last-pane-with-empty-tab')) {
+  const replacement = createPaneWith(createEmptyTab());
+  const workspace = { panes: [replacement], activePaneId: replacement.id };
+  const paneTreeRoot = state.paneTreeRoot
+    ? {
+        ...state.paneTreeRoot,
+        type: 'leaf' as const,
+        pane: {
+          id: replacement.id,
+          tabs: replacement.tabs,
+          activeTabId: replacement.activeTabId,
+        },
+      }
+    : undefined;
+  return {
+    ...state,
+    workspace,
+    paneTreeRoot,
+  };
+}
+if ((action === 'remove-pane-from-flat-workspace')) {
+  return {
+    ...state,
+    workspace: removePaneFromWorkspace(state.workspace, pane.id),
+  };
+}
+if ((action === 'remove-pane-and-collapse-split-tree')) {
+  const workspace = removePaneFromWorkspace(state.workspace, pane.id);
+  const treeWorkspace = closeSplitTreePane(
+    { tree: state.paneTreeRoot!, activePaneId: state.workspace.activePaneId },
+    pane.id,
+    { fallbackPaneId: workspace.activePaneId },
+  );
+  return withWorkspaceProjection(
+    {
       ...state,
+      paneTreeRoot: treeWorkspace.tree,
       workspace,
-      paneTreeRoot,
-    };
-  })() : (action === 'remove-pane-from-flat-workspace') ? (() => {
-    return {
-      ...state,
-      workspace: removePaneFromWorkspace(state.workspace, pane.id),
-    };
-  })() : (action === 'remove-pane-and-collapse-split-tree') ? (() => {
-    const workspace = removePaneFromWorkspace(state.workspace, pane.id);
-    const treeWorkspace = closeSplitTreePane(
-      { tree: state.paneTreeRoot!, activePaneId: state.workspace.activePaneId },
-      pane.id,
-      { fallbackPaneId: workspace.activePaneId },
-    );
-    return withWorkspaceProjection(
-      {
-        ...state,
-        paneTreeRoot: treeWorkspace.tree,
-        workspace,
-      },
-      setActivePane(workspace, treeWorkspace.activePaneId),
-    );
-  })() : (() => {
-const remaining = pane.tabs.filter((tab) => tab.id !== tabId);
-const nextActive =
-    action === 'remove-tab-select-tail-neighbor'
-      ? (remaining[Math.max(0, remaining.length - 1)]?.id ?? remaining[0]!.id)
-      : pane.activeTabId;
-const updated = updateWorkspacePane(state.workspace, pane.id, (currentPane) => ({
-    ...currentPane,
-    tabs: remaining,
-    activeTabId: nextActive,
-  }));
-return withWorkspaceProjection(state, updated);
-})();
+    },
+    setActivePane(workspace, treeWorkspace.activePaneId),
+  );
+}
+{
+  const remaining = pane.tabs.filter((tab) => tab.id !== tabId);
+  const nextActive =
+      action === 'remove-tab-select-tail-neighbor'
+        ? (remaining[Math.max(0, remaining.length - 1)]?.id ?? remaining[0]!.id)
+        : pane.activeTabId;
+  const updated = updateWorkspacePane(state.workspace, pane.id, (currentPane) => ({
+      ...currentPane,
+      tabs: remaining,
+      activeTabId: nextActive,
+    }));
+  return withWorkspaceProjection(state, updated);
+}
 }
 export function detachFloatedTabFromWorkbench(
   state: MacWorkbenchState,
@@ -501,16 +505,13 @@ export function detachFloatedTabFromWorkbench(
     hasPaneTreeRoot: Boolean(state.paneTreeRoot),
     closingActiveTab: pane?.activeTabId === tabId,
   });
-  return (action === 'noop-missing-tab' || !pane) ? (() => {
-    return state;
-  })() : (action === 'reset-last-pane-with-empty-tab') ? (() => {
+    if ((action === 'noop-missing-tab' || !pane)) return state;
+  if ((action === 'reset-last-pane-with-empty-tab')) {
     const { appTabs, activeAppTabId } = ensureAppTabs(state);
     return closeAppTab({ ...state, appTabs, activeAppTabId }, activeAppTabId);
-  })() : (action === 'remove-pane-from-flat-workspace' || action === 'remove-pane-and-collapse-split-tree') ? (() => {
-    return closeWorkspacePane(state, pane.id);
-  })() : (() => {
-    return closeTab(state, tabId);
-  })();
+  }
+  if ((action === 'remove-pane-from-flat-workspace' || action === 'remove-pane-and-collapse-split-tree')) return closeWorkspacePane(state, pane.id);
+  return closeTab(state, tabId);
 }
 export function openConnectionInWorkbench(
   state: MacWorkbenchState,
@@ -519,13 +520,13 @@ export function openConnectionInWorkbench(
 ): MacWorkbenchState {
 const newTab = createConnectionTab(target, options?.persistedHostId, options?.kind);
 let existingConnectionTabId: string | null = null;
-__policyT2: for (const pane of state.workspace.panes) {
+flowLabel2: for (const pane of state.workspace.panes) {
     const existing = pane.tabs.find(
       (t) => t.kind === 'connection' && t.runtimeKey && t.runtimeKey === newTab.runtimeKey,
     );
-    for (let __policyOnce3 = (existing) ? 1 : 0; __policyOnce3-- > 0;) {
+        if ((existing)) {
       existingConnectionTabId = existing!.id;
-      break __policyT2;
+      break flowLabel2;
     }
   }
 const pending = state.pendingSessionReplacement;
@@ -550,38 +551,37 @@ const openRoute = MAC_WORKBENCH_CONNECTION_OPEN_CHIPS.run(
       activeTabKind: activeTab?.kind ?? null,
     },
   );
-return (openRoute === 'activate-existing-connection-tab' && existingConnectionTabId) ? (() => {
-    return activateTab(
-      { ...state, launcherOpen: false, pendingSessionReplacement: undefined },
-      existingConnectionTabId,
-    );
-  })() : (openRoute === 'replace-pending-session-tab') ? (() => {
-    return replacePendingSessionTab(state, newTab) ?? state;
-  })() : (openRoute === 'clear-stale-pending-replacement') ? (() => {
-    return { ...state, launcherOpen: false, pendingSessionReplacement: undefined };
-  })() : (openRoute === 'noop-missing-pane' || !activePane) ? (() => {
-    return state;
-  })() : (openRoute === 'replace-active-empty-tab' && activeTab) ? (() => {
-    const next = updateWorkspacePane(state.workspace, activePane.id, (pane) => ({
-      ...pane,
-      tabs: pane.tabs.map((tab) => (tab.id === activeTab.id ? newTab : tab)),
-      activeTabId: newTab.id,
-    }));
-    return withWorkspaceProjection(
-      { ...state, launcherOpen: false, pendingSessionReplacement: undefined },
-      next,
-    );
-  })() : (() => {
-const next = updateWorkspacePane(state.workspace, activePane.id, (pane) => ({
+if ((openRoute === 'activate-existing-connection-tab' && existingConnectionTabId)) {
+  return activateTab(
+    { ...state, launcherOpen: false, pendingSessionReplacement: undefined },
+    existingConnectionTabId,
+  );
+}
+if ((openRoute === 'replace-pending-session-tab')) return replacePendingSessionTab(state, newTab) ?? state;
+if ((openRoute === 'clear-stale-pending-replacement')) return { ...state, launcherOpen: false, pendingSessionReplacement: undefined };
+if ((openRoute === 'noop-missing-pane' || !activePane)) return state;
+if ((openRoute === 'replace-active-empty-tab' && activeTab)) {
+  const next = updateWorkspacePane(state.workspace, activePane.id, (pane) => ({
     ...pane,
-    tabs: [...pane.tabs, newTab],
+    tabs: pane.tabs.map((tab) => (tab.id === activeTab.id ? newTab : tab)),
     activeTabId: newTab.id,
   }));
-return withWorkspaceProjection(
+  return withWorkspaceProjection(
     { ...state, launcherOpen: false, pendingSessionReplacement: undefined },
     next,
   );
-})();
+}
+{
+  const next = updateWorkspacePane(state.workspace, activePane.id, (pane) => ({
+      ...pane,
+      tabs: [...pane.tabs, newTab],
+      activeTabId: newTab.id,
+    }));
+  return withWorkspaceProjection(
+      { ...state, launcherOpen: false, pendingSessionReplacement: undefined },
+      next,
+    );
+}
 }
 export function openLocalTmuxInWorkbench(
   state: MacWorkbenchState,
@@ -663,19 +663,19 @@ function swapSplitNodeContainingPane(
   node: SplitTreeNode<MacWorkbenchTab>,
   createdPaneId: string,
 ): SplitTreeNode<MacWorkbenchTab> {
-return (node.type === 'leaf') ? (() => { return node; })() : (node.second.type === 'leaf' && node.second.pane.id === createdPaneId) ? (() => {
-    return {
-      ...node,
-      first: node.second,
-      second: node.first,
-    };
-  })() : (() => {
+if ((node.type === 'leaf')) return node;
+if ((node.second.type === 'leaf' && node.second.pane.id === createdPaneId)) {
+  return {
+    ...node,
+    first: node.second,
+    second: node.first,
+  };
+}
 return {
     ...node,
     first: swapSplitNodeContainingPane(node.first, createdPaneId),
     second: swapSplitNodeContainingPane(node.second, createdPaneId),
   };
-})();
 }
 export function splitPaneInDirection(
   state: MacWorkbenchState,
@@ -780,8 +780,10 @@ for (const slot of followerSlots) {
     );
     if ((exact)) { matchedFollowersByTargetId.set(slot.targetId, exact); }
   }
-__policyT3: for (const slot of followerSlots) {
-    for (let __policyOnce8 = (matchedFollowersByTargetId.has(slot.targetId)) ? 1 : 0; __policyOnce8-- > 0;) { continue __policyT3; }
+flowLabel3: for (const slot of followerSlots) {
+        if ((matchedFollowersByTargetId.has(slot.targetId))) {
+      continue flowLabel3; 
+    }
     const descriptor = findSlotDescriptor(slot);
     const slotBundle = descriptor?.appBundleId?.trim().toLowerCase() || '';
     const slotAppName = (descriptor?.appName || extractCanonicalAppName(slot.title)).trim().toLowerCase();
@@ -857,9 +859,11 @@ const updatedPrimaryWs = updateWorkspacePane(next.workspace, sourcePaneId, (p) =
   }));
 next = withWorkspaceProjection(next, updatedPrimaryWs);
 if ((syncAction === 'update-followers-in-place')) {
-    __policyT4: for (const slot of followerSlots) {
+    flowLabel4: for (const slot of followerSlots) {
       const hit = matchedFollowersByTargetId.get(slot.targetId);
-      for (let __policyOnce10 = (!hit) ? 1 : 0; __policyOnce10-- > 0;) { continue __policyT4; }
+            if ((!hit)) {
+        continue flowLabel4; 
+      }
       const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
       const descriptor = findSlotDescriptor(slot);
       const followerAppName = descriptor?.appName || extractCanonicalAppName(slot.title) || undefined;
@@ -994,19 +998,21 @@ const action = MAC_WORKBENCH_PANE_MUTATION_CHIPS.run(MAC_WORKBENCH_PANE_MUTATION
     workspacePaneCount: panes.length,
     hasPaneTreeRoot: Boolean(state.paneTreeRoot),
   });
-return (action === 'noop-missing-pane') ? (() => { return state; })() : (action === 'reset-only-pane-to-empty') ? (() => {
-    const emptyTab = createEmptyTab();
-    const onlyPane = panes[0]!;
-    const nextWs = updateWorkspacePane(state.workspace, onlyPane.id, (p) => ({ ...p, tabs: [emptyTab], activeTabId: emptyTab.id }));
-    return withWorkspaceProjection(state, setActivePane(nextWs, onlyPane.id));
-  })() : (() => {
-const closed = action === 'close-split-tree-and-remove-pane' && state.paneTreeRoot
-    ? closeSplitTreePane({ tree: state.paneTreeRoot, activePaneId: state.workspace.activePaneId }, targetPaneId)
-    : { tree: state.paneTreeRoot, activePaneId: state.workspace.activePaneId };
-const nextWs = removePaneFromWorkspace(state.workspace, targetPaneId);
-const nextActivePaneId = nextWs.panes.some((p) => p.id === closed.activePaneId) ? closed.activePaneId : (nextWs.panes[0]?.id ?? '');
-return withWorkspaceProjection({ ...state, paneTreeRoot: closed.tree }, setActivePane(nextWs, nextActivePaneId));
-})();
+if ((action === 'noop-missing-pane')) return state;
+if ((action === 'reset-only-pane-to-empty')) {
+  const emptyTab = createEmptyTab();
+  const onlyPane = panes[0]!;
+  const nextWs = updateWorkspacePane(state.workspace, onlyPane.id, (p) => ({ ...p, tabs: [emptyTab], activeTabId: emptyTab.id }));
+  return withWorkspaceProjection(state, setActivePane(nextWs, onlyPane.id));
+}
+{
+  const closed = action === 'close-split-tree-and-remove-pane' && state.paneTreeRoot
+      ? closeSplitTreePane({ tree: state.paneTreeRoot, activePaneId: state.workspace.activePaneId }, targetPaneId)
+      : { tree: state.paneTreeRoot, activePaneId: state.workspace.activePaneId };
+  const nextWs = removePaneFromWorkspace(state.workspace, targetPaneId);
+  const nextActivePaneId = nextWs.panes.some((p) => p.id === closed.activePaneId) ? closed.activePaneId : (nextWs.panes[0]?.id ?? '');
+  return withWorkspaceProjection({ ...state, paneTreeRoot: closed.tree }, setActivePane(nextWs, nextActivePaneId));
+}
 }
 export function setPaneContentTab(
   state: MacWorkbenchState,
@@ -1045,9 +1051,9 @@ const plan = MAC_WORKBENCH_APP_TAB_LIFECYCLE_CHIPS.run(MAC_WORKBENCH_APP_TAB_LIF
     appTabCount: appTabs.length,
     isAlreadyActive: appTabId === activeAppTabId,
   });
-return (plan.action === 'sync-active-container') ? (() => { return { ...state, appTabs, activeAppTabId }; })() : (plan.action !== 'switch-to-target-app-tab') ? (() => { return state; })() : (() => {
+if ((plan.action === 'sync-active-container')) return { ...state, appTabs, activeAppTabId };
+if ((plan.action !== 'switch-to-target-app-tab')) return state;
 return selectAppTabContainer(state, appTabs, appTabs[targetIndex]!);
-})();
 }
 export function closeAppTab(state: MacWorkbenchState, appTabId: string): MacWorkbenchState {
 const { appTabs, activeAppTabId } = ensureAppTabs(state);
@@ -1058,16 +1064,18 @@ const plan = MAC_WORKBENCH_APP_TAB_LIFECYCLE_CHIPS.run(MAC_WORKBENCH_APP_TAB_LIF
     appTabCount: appTabs.length,
     isAlreadyActive: appTabId === activeAppTabId,
   });
-return (plan.action === 'noop-missing-app-tab') ? (() => { return state; })() : (plan.action === 'reset-single-fresh-app-tab') ? (() => {
-    const fresh = createFreshEmptyAppTab();
-    return selectAppTabContainer(state, [fresh], fresh);
-  })() : (() => {
-const remaining = appTabs.filter((t) => t.id !== appTabId);
-const nextActive = plan.action === 'remove-and-activate-neighbor'
-    ? (remaining[plan.neighborIndex] ?? remaining[0]!)
-    : (remaining.find((t) => t.id === activeAppTabId) ?? remaining[0]!);
-return selectAppTabContainer(state, remaining, nextActive);
-})();
+if ((plan.action === 'noop-missing-app-tab')) return state;
+if ((plan.action === 'reset-single-fresh-app-tab')) {
+  const fresh = createFreshEmptyAppTab();
+  return selectAppTabContainer(state, [fresh], fresh);
+}
+{
+  const remaining = appTabs.filter((t) => t.id !== appTabId);
+  const nextActive = plan.action === 'remove-and-activate-neighbor'
+      ? (remaining[plan.neighborIndex] ?? remaining[0]!)
+      : (remaining.find((t) => t.id === activeAppTabId) ?? remaining[0]!);
+  return selectAppTabContainer(state, remaining, nextActive);
+}
 }
 export function renameAppTab(state: MacWorkbenchState, appTabId: string, title: string): MacWorkbenchState {
 const clean = title.trim();
@@ -1148,37 +1156,35 @@ const source = MAC_WORKBENCH_TARGET_RESOLVE_CHIPS.run(
       hasDraftTarget: Boolean(tab?.draftTarget),
     },
   );
-return (source === 'resolve-from-persisted-host' && tab && persisted) ? (() => {
-    return {
-      name: persisted.name,
-      bridgeHost: persisted.bridgeHost,
-      bridgePort: persisted.bridgePort,
-      sessionName: tab.sessionName ?? tab.draftTarget?.sessionName ?? persisted.sessionName,
-      authToken: persisted.authToken,
-      authType: persisted.authType,
-      password: persisted.password,
-      privateKey: persisted.privateKey,
-      tags: persisted.tags,
-      pinned: persisted.pinned,
-      lastConnected: persisted.lastConnected,
-      autoCommand: persisted.autoCommand,
-      relayHostId: persisted.relayHostId,
-      daemonHostId: persisted.daemonHostId,
-      relayDeviceId: persisted.relayDeviceId,
-      relayEndpointCandidates: persisted.relayEndpointCandidates,
-      tailscaleHost: persisted.tailscaleHost,
-      ipv6Host: persisted.ipv6Host,
-      ipv4Host: persisted.ipv4Host,
-      signalUrl: persisted.signalUrl,
-      transportMode: persisted.transportMode,
-      hostCapabilities: persisted.hostCapabilities,
-      streamControl: persisted.streamControl,
-    } satisfies EditableHost;
-  })() : (source === 'resolve-from-draft-target' && tab?.draftTarget) ? (() => {
-    return { ...tab.draftTarget };
-  })() : (() => {
+if ((source === 'resolve-from-persisted-host' && tab && persisted)) {
+  return {
+    name: persisted.name,
+    bridgeHost: persisted.bridgeHost,
+    bridgePort: persisted.bridgePort,
+    sessionName: tab.sessionName ?? tab.draftTarget?.sessionName ?? persisted.sessionName,
+    authToken: persisted.authToken,
+    authType: persisted.authType,
+    password: persisted.password,
+    privateKey: persisted.privateKey,
+    tags: persisted.tags,
+    pinned: persisted.pinned,
+    lastConnected: persisted.lastConnected,
+    autoCommand: persisted.autoCommand,
+    relayHostId: persisted.relayHostId,
+    daemonHostId: persisted.daemonHostId,
+    relayDeviceId: persisted.relayDeviceId,
+    relayEndpointCandidates: persisted.relayEndpointCandidates,
+    tailscaleHost: persisted.tailscaleHost,
+    ipv6Host: persisted.ipv6Host,
+    ipv4Host: persisted.ipv4Host,
+    signalUrl: persisted.signalUrl,
+    transportMode: persisted.transportMode,
+    hostCapabilities: persisted.hostCapabilities,
+    streamControl: persisted.streamControl,
+  } satisfies EditableHost;
+}
+if ((source === 'resolve-from-draft-target' && tab?.draftTarget)) return { ...tab.draftTarget };
 return null;
-})();
 }
 export function resolveLocalTmuxSessionName(tab: MacWorkbenchTab | null | undefined) {
   return tab?.kind === 'local-tmux' ? tab.localSessionName?.trim() || '' : '';
@@ -1384,40 +1390,40 @@ return {
 }
 }),
   }));
-return (!changed) ? (() => { return state; })() : (!promoteSiblingsFromDetachedPrimary) ? (() => {
-    return withWorkspaceProjection(state, nextWs);
-  })() : (() => {
-const siblingFollowers = nextWs.panes.flatMap((p) =>
-    p.tabs.filter((t) => t.remoteStreamSourceKey === tabId),
-  );
-if ((siblingFollowers.length === 0)) {
-    return withWorkspaceProjection(state, nextWs);
-  } else {
-const promotedPrimaryId = siblingFollowers[0]!.id;
-const promotedWs = {
-    ...nextWs,
-    panes: nextWs.panes.map((p) => ({
-      ...p,
-      tabs: p.tabs.map((t) => {
-return (t.remoteStreamSourceKey !== tabId) ? (() => { return t; })() : (t.id === promotedPrimaryId) ? (() => {
-          return {
+if ((!changed)) return state;
+if ((!promoteSiblingsFromDetachedPrimary)) return withWorkspaceProjection(state, nextWs);
+{
+  const siblingFollowers = nextWs.panes.flatMap((p) =>
+      p.tabs.filter((t) => t.remoteStreamSourceKey === tabId),
+    );
+  if ((siblingFollowers.length === 0)) {
+      return withWorkspaceProjection(state, nextWs);
+    } else {
+  const promotedPrimaryId = siblingFollowers[0]!.id;
+  const promotedWs = {
+      ...nextWs,
+      panes: nextWs.panes.map((p) => ({
+        ...p,
+        tabs: p.tabs.map((t) => {
+    if ((t.remoteStreamSourceKey !== tabId)) return t;
+  if ((t.id === promotedPrimaryId)) {
+    return {
+      ...t,
+      remoteStreamSourceKey: undefined,
+      remoteStreamSourceKind: 'group' as const,
+      remoteStreamIsolation: 'merged' as const,
+    };
+  }
+  return {
             ...t,
-            remoteStreamSourceKey: undefined,
-            remoteStreamSourceKind: 'group' as const,
-            remoteStreamIsolation: 'merged' as const,
+            remoteStreamSourceKey: promotedPrimaryId,
           };
-        })() : (() => {
-return {
-          ...t,
-          remoteStreamSourceKey: promotedPrimaryId,
-        };
-})();
-}),
-    })),
-  };
-return withWorkspaceProjection(state, promotedWs);
+  }),
+      })),
+    };
+  return withWorkspaceProjection(state, promotedWs);
+  }
 }
-})();
 }
 
 export function detachSinglePanelFromHostGroup(
@@ -1495,40 +1501,40 @@ const nextWs = {
     panes: state.workspace.panes.map((p) => ({
       ...p,
       tabs: p.tabs.map((t) => {
-return (t.id === tabId) ? (() => {
-          return {
-            ...t,
-            title: nextTitle,
-            remoteStreamSourceKind: 'standalone' as const,
-            remoteStreamIsolation: 'standalone' as const,
-            remoteStreamMode: undefined,
-            remoteStreamSourceKey: undefined,
-            remoteStreamGroupId: undefined,
-            remoteStreamSlot: undefined,
-            remoteStreamTargetId: info.targetId,
-            ...(info.appName ? { remoteStreamAppName: info.appName } : {}),
-            ...(info.appBundleId ? { remoteStreamAppBundleId: info.appBundleId } : {}),
-            remoteStreamSelectedTargetIds: [info.targetId],
-            remoteStreamSelectedApps: [detachedDescriptor],
-          };
-        })() : (remainingGroupTabs.some((member) => member.id === t.id)) ? (() => {
-          const isPromotedPrimary = t.id === promotedPrimaryId;
-          return {
-            ...t,
-            remoteStreamGroupId: groupId,
-            remoteStreamSourceKind: 'group' as const,
-            remoteStreamIsolation: 'merged' as const,
-            remoteStreamSourceKey: isPromotedPrimary ? undefined : promotedPrimaryId,
-            ...(isPromotedPrimary
-              ? {
-                  remoteStreamSelectedTargetIds: nextGroupSelectedIds,
-                  remoteStreamSelectedApps: nextGroupSelectedApps,
-                }
-              : {}),
-          };
-        })() : (() => {
+if ((t.id === tabId)) {
+  return {
+    ...t,
+    title: nextTitle,
+    remoteStreamSourceKind: 'standalone' as const,
+    remoteStreamIsolation: 'standalone' as const,
+    remoteStreamMode: undefined,
+    remoteStreamSourceKey: undefined,
+    remoteStreamGroupId: undefined,
+    remoteStreamSlot: undefined,
+    remoteStreamTargetId: info.targetId,
+    ...(info.appName ? { remoteStreamAppName: info.appName } : {}),
+    ...(info.appBundleId ? { remoteStreamAppBundleId: info.appBundleId } : {}),
+    remoteStreamSelectedTargetIds: [info.targetId],
+    remoteStreamSelectedApps: [detachedDescriptor],
+  };
+}
+if ((remainingGroupTabs.some((member) => member.id === t.id))) {
+  const isPromotedPrimary = t.id === promotedPrimaryId;
+  return {
+    ...t,
+    remoteStreamGroupId: groupId,
+    remoteStreamSourceKind: 'group' as const,
+    remoteStreamIsolation: 'merged' as const,
+    remoteStreamSourceKey: isPromotedPrimary ? undefined : promotedPrimaryId,
+    ...(isPromotedPrimary
+      ? {
+          remoteStreamSelectedTargetIds: nextGroupSelectedIds,
+          remoteStreamSelectedApps: nextGroupSelectedApps,
+        }
+      : {}),
+  };
+}
 return t;
-})();
 }),
     })),
   };
@@ -1588,40 +1594,42 @@ const nextWs = {
     panes: state.workspace.panes.map((p) => ({
       ...p,
       tabs: p.tabs.map((t) => {
-return (t.id === existingGroupPrimary?.id) ? (() => {
-          return {
+if ((t.id === existingGroupPrimary?.id)) {
+  return {
+    ...t,
+    remoteStreamGroupId: resolvedGroupId,
+    ...(nextPrimarySelectedIds && nextPrimarySelectedIds.length > 0
+      ? { remoteStreamSelectedTargetIds: nextPrimarySelectedIds }
+      : {}),
+    ...(nextPrimarySelectedApps && nextPrimarySelectedApps.length > 0
+      ? { remoteStreamSelectedApps: nextPrimarySelectedApps }
+      : {}),
+  };
+}
+if ((t.id !== tabId)) return t;
+{
+  const nextSlot: MacRemoteStreamSlotMeta = info.slot ?? {
+            targetId: info.targetId,
+            pid: 0,
+            windowId: 0,
+            nx: 0,
+            ny: 0,
+            nw: 1,
+            nh: 1,
+            title: info.title || info.appName || info.targetId,
+          };
+  return {
             ...t,
             remoteStreamGroupId: resolvedGroupId,
-            ...(nextPrimarySelectedIds && nextPrimarySelectedIds.length > 0
-              ? { remoteStreamSelectedTargetIds: nextPrimarySelectedIds }
-              : {}),
-            ...(nextPrimarySelectedApps && nextPrimarySelectedApps.length > 0
-              ? { remoteStreamSelectedApps: nextPrimarySelectedApps }
-              : {}),
+            remoteStreamSourceKind: 'group' as const,
+            remoteStreamIsolation: 'merged' as const,
+            remoteStreamSourceKey: existingGroupPrimary?.id,
+            remoteStreamSlot: nextSlot,
+            remoteStreamTargetId: info.targetId,
+            ...(info.appName ? { remoteStreamAppName: info.appName } : {}),
+            ...(info.appBundleId ? { remoteStreamAppBundleId: info.appBundleId } : {}),
           };
-        })() : (t.id !== tabId) ? (() => { return t; })() : (() => {
-const nextSlot: MacRemoteStreamSlotMeta = info.slot ?? {
-          targetId: info.targetId,
-          pid: 0,
-          windowId: 0,
-          nx: 0,
-          ny: 0,
-          nw: 1,
-          nh: 1,
-          title: info.title || info.appName || info.targetId,
-        };
-return {
-          ...t,
-          remoteStreamGroupId: resolvedGroupId,
-          remoteStreamSourceKind: 'group' as const,
-          remoteStreamIsolation: 'merged' as const,
-          remoteStreamSourceKey: existingGroupPrimary?.id,
-          remoteStreamSlot: nextSlot,
-          remoteStreamTargetId: info.targetId,
-          ...(info.appName ? { remoteStreamAppName: info.appName } : {}),
-          ...(info.appBundleId ? { remoteStreamAppBundleId: info.appBundleId } : {}),
-        };
-})();
+}
 }),
     })),
   };
@@ -1765,12 +1773,12 @@ const RECORD_KIND_TO_WORKBENCH_KIND_TABLE: Readonly<Record<MacTabRecord['kind'],
   'remote-stream': 'remote-stream',
 };
 export function resolveTabRuntimeKey(tab: MacWorkbenchTab | null | undefined, hosts: Host[]): MacRuntimeKey | null {
-return (!tab || tab.kind === 'empty') ? (() => { return null; })() : (tab.kind === 'remote-stream' && (!tab.runtimeKey || !tab.runtimeKey.startsWith('remote-control:'))) ? (() => {
-    return WORKBENCH_TAB_KIND_CODEC_TABLE['remote-stream'].resolveRuntimeKey(tab, hosts)
-      ?? (tab.persistedHostId ? buildRemoteControlMacRuntimeKey(tab.persistedHostId) : tab.runtimeKey ?? null);
-  })() : (() => {
+if ((!tab || tab.kind === 'empty')) return null;
+if ((tab.kind === 'remote-stream' && (!tab.runtimeKey || !tab.runtimeKey.startsWith('remote-control:')))) {
+  return WORKBENCH_TAB_KIND_CODEC_TABLE['remote-stream'].resolveRuntimeKey(tab, hosts)
+    ?? (tab.persistedHostId ? buildRemoteControlMacRuntimeKey(tab.persistedHostId) : tab.runtimeKey ?? null);
+}
 return tab.runtimeKey ?? WORKBENCH_TAB_KIND_CODEC_TABLE[tab.kind].resolveRuntimeKey(tab, hosts);
-})();
 }
 export function listWorkbenchRuntimeKeys(state: MacWorkbenchState, hosts: Host[]): MacRuntimeKey[] {
   const runtimeKeys = new Set<MacRuntimeKey>();
@@ -1804,8 +1812,10 @@ export function listWorkbenchRemoteStreamScopes(state: MacWorkbenchState, hosts:
   ];
   for (const workspace of workspaces) {
     for (const pane of workspace.panes) {
-      __policyT5: for (const tab of pane.tabs) {
-        for (let __policyOnce20 = (tab.kind !== 'remote-stream' || tab.remoteStreamSourceKey) ? 1 : 0; __policyOnce20-- > 0;) { continue __policyT5; }
+      flowLabel5: for (const tab of pane.tabs) {
+                if ((tab.kind !== 'remote-stream' || tab.remoteStreamSourceKey)) {
+          continue flowLabel5; 
+        }
         const runtimeKey = resolveTabRuntimeKey(tab, hosts);
         if ((runtimeKey)) { scopes.add(resolveMacTabRemoteStreamScope(runtimeKey, tab)); }
       }

@@ -134,38 +134,40 @@ const isTop = slot === 'tl' || slot === 'tr';
 const isLeft = slot === 'tl' || slot === 'bl';
 const horizontalInset = isLeft ? safeArea.left : safeArea.right;
 const verticalAnchorPx = (isTop ? topAnchorPx : bottomTriggerLiftPx) + triggerPillHeightPx;
-return (mode === 'phone-portrait') ? (() => {
-      return Object.freeze({
-        slot,
-        effectiveOverlayKind: isTop ? 'popover' : 'sheet-bottom',
-        maxWidthPx: Math.max(280, widthPx - 24),
-        maxWidthVw: 94,
-        maxHeightDvh: isTop ? 62 : 55,
-        anchorOffsetVerticalPx: verticalAnchorPx + 8,
-        anchorOffsetHorizontalPx: horizontalInset + edgeMarginPx,
-      });
-    })() : (mode === 'phone-landscape') ? (() => {
-      return Object.freeze({
+if ((mode === 'phone-portrait')) {
+  return Object.freeze({
+    slot,
+    effectiveOverlayKind: isTop ? 'popover' : 'sheet-bottom',
+    maxWidthPx: Math.max(280, widthPx - 24),
+    maxWidthVw: 94,
+    maxHeightDvh: isTop ? 62 : 55,
+    anchorOffsetVerticalPx: verticalAnchorPx + 8,
+    anchorOffsetHorizontalPx: horizontalInset + edgeMarginPx,
+  });
+}
+if ((mode === 'phone-landscape')) {
+  return Object.freeze({
+    slot,
+    effectiveOverlayKind: 'popover',
+    maxWidthPx: 320,
+    maxWidthVw: 48,
+    maxHeightDvh: 78,
+    anchorOffsetVerticalPx: verticalAnchorPx + 6,
+    anchorOffsetHorizontalPx: horizontalInset + edgeMarginPx,
+  });
+}
+{
+  const tabletCardWidthPx = mode === 'tablet-landscape' ? 360 : 340;
+  return Object.freeze({
         slot,
         effectiveOverlayKind: 'popover',
-        maxWidthPx: 320,
-        maxWidthVw: 48,
-        maxHeightDvh: 78,
-        anchorOffsetVerticalPx: verticalAnchorPx + 6,
+        maxWidthPx: tabletCardWidthPx,
+        maxWidthVw: mode === 'tablet-landscape' ? 40 : 52,
+        maxHeightDvh: 68,
+        anchorOffsetVerticalPx: verticalAnchorPx + 10,
         anchorOffsetHorizontalPx: horizontalInset + edgeMarginPx,
       });
-    })() : (() => {
-const tabletCardWidthPx = mode === 'tablet-landscape' ? 360 : 340;
-return Object.freeze({
-      slot,
-      effectiveOverlayKind: 'popover',
-      maxWidthPx: tabletCardWidthPx,
-      maxWidthVw: mode === 'tablet-landscape' ? 40 : 52,
-      maxHeightDvh: 68,
-      anchorOffsetVerticalPx: verticalAnchorPx + 10,
-      anchorOffsetHorizontalPx: horizontalInset + edgeMarginPx,
-    });
-})();
+}
 };
 
   return Object.freeze({
@@ -199,11 +201,7 @@ export function coerceGridLayoutForViewport(
   requestedLayout: ShellGridLayoutId,
   profile: ShellViewportProfile,
 ): ShellGridLayoutId {
-return (profile.allowedGridLayouts.includes(requestedLayout)) ? (() => {
-    return requestedLayout;
-  })() : (profile.mode === 'tablet-portrait' && (requestedLayout === '2x1' || requestedLayout === '1+2')) ? (() => {
-    return '1x2' as const;
-  })() : (() => {
+if ((profile.allowedGridLayouts.includes(requestedLayout))) return requestedLayout;
+if ((profile.mode === 'tablet-portrait' && (requestedLayout === '2x1' || requestedLayout === '1+2'))) return '1x2' as const;
 return profile.defaultGridLayout;
-})();
 }

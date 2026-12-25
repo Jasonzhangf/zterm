@@ -221,35 +221,34 @@ if ((isPipWindowActive())) {
         return;
       } else {
 const current = entryOffsetRef.current;
-return (current.x === null || current.y === null) ? (() => {
-        return;
-      })() : (() => {
-const width = 44;
-const height = 44;
-const viewportWidth = Math.max(
-        width + FLOATING_ENTRY_VIEWPORT_MARGIN_PX * 2,
-        Math.round(window.visualViewport?.width || window.innerWidth || 0),
-      );
-const viewportHeight = Math.max(
-        height + FLOATING_ENTRY_VIEWPORT_MARGIN_PX * 2,
-        Math.round(window.visualViewport?.height || window.innerHeight || 0),
-      );
-const clamped = {
-        x: clampFloatingOffset(
-          current.x,
-          FLOATING_ENTRY_VIEWPORT_MARGIN_PX,
-          Math.max(FLOATING_ENTRY_VIEWPORT_MARGIN_PX, viewportWidth - width - FLOATING_ENTRY_VIEWPORT_MARGIN_PX),
-        ),
-        y: clampFloatingOffset(
-          current.y,
-          FLOATING_ENTRY_TOP_MARGIN_PX,
-          Math.max(FLOATING_ENTRY_TOP_MARGIN_PX, viewportHeight - height - FLOATING_ENTRY_TOP_MARGIN_PX),
-        ),
-      };
-if ((clamped.x !== current.x || clamped.y !== current.y)) {
-        setEntryOffset(clamped);
-      }
-})();
+if ((current.x === null || current.y === null)) return;
+{
+  const width = 44;
+  const height = 44;
+  const viewportWidth = Math.max(
+          width + FLOATING_ENTRY_VIEWPORT_MARGIN_PX * 2,
+          Math.round(window.visualViewport?.width || window.innerWidth || 0),
+        );
+  const viewportHeight = Math.max(
+          height + FLOATING_ENTRY_VIEWPORT_MARGIN_PX * 2,
+          Math.round(window.visualViewport?.height || window.innerHeight || 0),
+        );
+  const clamped = {
+          x: clampFloatingOffset(
+            current.x,
+            FLOATING_ENTRY_VIEWPORT_MARGIN_PX,
+            Math.max(FLOATING_ENTRY_VIEWPORT_MARGIN_PX, viewportWidth - width - FLOATING_ENTRY_VIEWPORT_MARGIN_PX),
+          ),
+          y: clampFloatingOffset(
+            current.y,
+            FLOATING_ENTRY_TOP_MARGIN_PX,
+            Math.max(FLOATING_ENTRY_TOP_MARGIN_PX, viewportHeight - height - FLOATING_ENTRY_TOP_MARGIN_PX),
+          ),
+        };
+  if ((clamped.x !== current.x || clamped.y !== current.y)) {
+          setEntryOffset(clamped);
+        }
+}
 }
 };
 window.addEventListener('resize', rescueEntryPosition);
@@ -323,25 +322,19 @@ const bounds = resolveFloatingOverlayClampBounds({
     });
 const clampedLeft = clampFloatingOffset(rect.left, bounds.minLeft, bounds.maxLeft);
 const clampedTop = clampFloatingOffset(rect.top, bounds.minTop, bounds.maxTop);
-return (Math.abs(clampedLeft - rect.left) < 0.5 && Math.abs(clampedTop - rect.top) < 0.5) ? (() => {
-      return;
-    })() : (() => {
+if ((Math.abs(clampedLeft - rect.left) < 0.5 && Math.abs(clampedTop - rect.top) < 0.5)) return;
 setFloatingOffset({
       x: floatingOffsetRef.current.x + clampedLeft - rect.left,
       y: floatingOffsetRef.current.y + clampedTop - rect.top,
     });
-})();
 }
 }
 }
 }, [setFloatingOffset]);
 
   useLayoutEffect(() => {
-return (pipActive || state.phase !== 'targetLocked' || state.mode !== 'floating') ? (() => {
-      return;
-    })() : (() => {
+if ((pipActive || state.phase !== 'targetLocked' || state.mode !== 'floating')) return;
 clampFloatingOverlayOffsetToViewport();
-})();
 }, [
     bottomInsetPx,
     clampFloatingOverlayOffsetToViewport,
@@ -428,40 +421,39 @@ if ((state.phase !== 'targetLocked'
         return;
       } else {
 const overlay = floatingOverlayRef.current;
-return (!overlay) ? (() => {
-        return;
-      })() : (() => {
-const rect = overlay.getBoundingClientRect();
-const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
-        state.target,
-        receiverFrameSize,
-        focusedWindowSlotRef.current,
-      );
-const currentWidth = Math.max(
-        FLOATING_OVERLAY_MIN_WIDTH_PX,
-        Math.round(floatingOverlayWidthPxRef.current || rect.width || FLOATING_OVERLAY_MIN_WIDTH_PX),
-      );
-const resizeBounds = resolveFloatingOverlayResizeBounds(rect, displaySourceSize, anchor);
-try {
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-      } catch (error) {
-        console.warn('[RemoteWindowOverlay] remote window overlay resize pointer capture failed:', error);
-      }
-floatingResizeRef.current = {
-        pointerId: event.pointerId,
-        startClientX: event.clientX,
-        startClientY: event.clientY,
-        startWidth: clampNumber(currentWidth, resizeBounds.minWidth, resizeBounds.maxWidth),
-        startOffset: floatingOffsetRef.current,
-        minWidth: resizeBounds.minWidth,
-        maxWidth: resizeBounds.maxWidth,
-        aspectRatio: resizeBounds.aspectRatio,
-        anchor,
-        captureElement: event.currentTarget,
-      };
-event.preventDefault();
-event.stopPropagation();
-})();
+if ((!overlay)) return;
+{
+  const rect = overlay.getBoundingClientRect();
+  const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
+          state.target,
+          receiverFrameSize,
+          focusedWindowSlotRef.current,
+        );
+  const currentWidth = Math.max(
+          FLOATING_OVERLAY_MIN_WIDTH_PX,
+          Math.round(floatingOverlayWidthPxRef.current || rect.width || FLOATING_OVERLAY_MIN_WIDTH_PX),
+        );
+  const resizeBounds = resolveFloatingOverlayResizeBounds(rect, displaySourceSize, anchor);
+  try {
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+        } catch (error) {
+          console.warn('[RemoteWindowOverlay] remote window overlay resize pointer capture failed:', error);
+        }
+  floatingResizeRef.current = {
+          pointerId: event.pointerId,
+          startClientX: event.clientX,
+          startClientY: event.clientY,
+          startWidth: clampNumber(currentWidth, resizeBounds.minWidth, resizeBounds.maxWidth),
+          startOffset: floatingOffsetRef.current,
+          minWidth: resizeBounds.minWidth,
+          maxWidth: resizeBounds.maxWidth,
+          aspectRatio: resizeBounds.aspectRatio,
+          anchor,
+          captureElement: event.currentTarget,
+        };
+  event.preventDefault();
+  event.stopPropagation();
+}
 }
 },
     [focusedWindowSlotRef, receiverFrameSize, resolveFloatingOverlayResizeBounds, state],
@@ -469,24 +461,18 @@ event.stopPropagation();
 
   const handleFloatingResizeMove = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-return (!updateFloatingResizeFromPointer(event.pointerId, event.clientX, event.clientY)) ? (() => {
-        return;
-      })() : (() => {
+if ((!updateFloatingResizeFromPointer(event.pointerId, event.clientX, event.clientY))) return;
 event.preventDefault();
 event.stopPropagation();
-})();
 },
     [updateFloatingResizeFromPointer],
   );
 
   const handleFloatingResizeEnd = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-return (!finishFloatingResize(event.pointerId)) ? (() => {
-        return;
-      })() : (() => {
+if ((!finishFloatingResize(event.pointerId))) return;
 event.preventDefault();
 event.stopPropagation();
-})();
 },
     [finishFloatingResize],
   );

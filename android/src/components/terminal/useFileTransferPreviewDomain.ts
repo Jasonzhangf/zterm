@@ -110,14 +110,11 @@ export function useFileTransferPreviewDomain({
     useState<FileTransferPreviewSource | null>(null);
 
   useEffect(() => {
-return (!preview.fileName || preview.loading || preview.error) ? (() => {
-      return;
-    })() : (() => {
+if ((!preview.fileName || preview.loading || preview.error)) return;
 setPreviewEditorText(preview.text || "");
 setPreviewEditorDirty(false);
 setPreviewSaveStatus(null);
 setPreviewSaving(false);
-})();
 }, [preview.error, preview.fileName, preview.loading, preview.text]);
 
   const resetPreviewState = useCallback(() => {
@@ -190,9 +187,7 @@ return true;
   );
 
   const closePreview = useCallback(() => {
-return (previewSaving) ? (() => {
-      return;
-    })() : (() => {
+if ((previewSaving)) return;
 fileTransferRuntimeRef.current.clearPreview();
 setPreviewEditorText("");
 setPreviewEditorDirty(false);
@@ -200,7 +195,6 @@ setPreviewSaveStatus(null);
 setExternalEditCopy(null);
 setPreviewSource(null);
 forceRuntimeTick();
-})();
 }, [fileTransferRuntimeRef, forceRuntimeTick, previewSaving]);
 
   const openInlinePreviewEditor = useCallback(() => {
@@ -215,9 +209,8 @@ forceRuntimeTick();
 
   const previewLocalTextFile = useCallback(
     async (entry: LocalPreviewEntry) => {
-return (entry.type !== "file" || !isTextPreviewFileName(entry.name)) ? (() => {
-        return false;
-      })() : (async () => {
+if ((entry.type !== "file" || !isTextPreviewFileName(entry.name))) return false;
+return (async () => {
 try {
         const permissionGranted = await checkLocalStoragePermission();
         if ((!permissionGranted)) {
@@ -241,7 +234,7 @@ try {
         let observedBytes = 0;
         let reachedEof = sourceSize === 0;
         let text = "";
-        __policyT1: while (offset < maxPreviewBytes) {
+        flowLabel1: while (offset < maxPreviewBytes) {
           const length = Math.min(FILE_CHUNK_SIZE, maxPreviewBytes - offset);
           const readResult = await StoragePermissionPlugin.readFileChunk({
             path: sourcePath,
@@ -253,18 +246,18 @@ try {
               ? readResult.bytesRead
               : 0;
           const data = typeof readResult.data === "string" ? readResult.data : "";
-          for (let __policyOnce6 = (bytesRead <= 0) ? 1 : 0; __policyOnce6-- > 0;) {
+                    if ((bytesRead <= 0)) {
             reachedEof = Boolean(readResult.eof);
-            break __policyT1;
+            break flowLabel1;
           }
           text += decoder.decode(decodeBase64Bytes(data), {
             stream: !readResult.eof,
           });
           observedBytes += bytesRead;
           offset += bytesRead;
-          for (let __policyOnce7 = (readResult.eof) ? 1 : 0; __policyOnce7-- > 0;) {
+                    if ((readResult.eof)) {
             reachedEof = true;
-            break __policyT1;
+            break flowLabel1;
           }
         }
         if ((reachedEof)) {
@@ -313,10 +306,11 @@ return true;
       successStatus: string;
     }) => {
 const sendUploadMessage = sendJsonRef.current;
-return (!sendUploadMessage) ? (() => {
-        setPreviewSaveStatus("保存失败：文件传输通道未就绪，请等待连接恢复后重试。");
-        return false;
-      })() : (async () => {
+if ((!sendUploadMessage)) {
+  setPreviewSaveStatus("保存失败：文件传输通道未就绪，请等待连接恢复后重试。");
+  return false;
+}
+return (async () => {
 let uploadRequest: ReturnType<FileTransferSessionRuntime["startUpload"]> | null =
         null;
 let endSent = false;
@@ -345,13 +339,12 @@ const chunkMessage = currentUploadRequest.buildChunkMessage(
               dataBase64,
             );
 const encodedFrameChars = JSON.stringify(chunkMessage).length;
-return (encodedFrameChars > FILE_TRANSFER_WIRE_FRAME_MAX_CHARS) ? (() => {
-              throw new Error(
-                `edited text chunk ${chunkIndex} wire frame too large: ${encodedFrameChars} chars`,
-              );
-            })() : (() => {
+if ((encodedFrameChars > FILE_TRANSFER_WIRE_FRAME_MAX_CHARS)) {
+  throw new Error(
+    `edited text chunk ${chunkIndex} wire frame too large: ${encodedFrameChars} chars`,
+  );
+}
 sendUploadMessage(chunkMessage);
-})();
 },
         });
         sendUploadMessage(currentUploadRequest.endMessage);
@@ -383,14 +376,14 @@ sendUploadMessage(chunkMessage);
 
   const savePreviewToRemote = useCallback(async () => {
 const fileName = preview.fileName;
-return (!fileName || previewSaving) ? (() => {
-      return;
-    })() : (previewSource?.kind === "local" && previewSource.truncated) ? (() => {
-      setPreviewSaveStatus(
-        "保存失败：本地预览已截断，请先本地打开完整副本后再同步。",
-      );
-      return;
-    })() : (async () => {
+if ((!fileName || previewSaving)) return;
+if ((previewSource?.kind === "local" && previewSource.truncated)) {
+  setPreviewSaveStatus(
+    "保存失败：本地预览已截断，请先本地打开完整副本后再同步。",
+  );
+  return;
+}
+return (async () => {
 const textToSave = previewEditorDirty
       ? previewEditorText
       : preview.text ?? previewEditorText;
@@ -426,9 +419,8 @@ try {
 
   const openPreviewInLocalEditor = useCallback(async () => {
 const fileName = preview.fileName;
-return (!fileName) ? (() => {
-      return;
-    })() : (async () => {
+if ((!fileName)) return;
+return (async () => {
 try {
       const permissionGranted = await ensureLocalStoragePermission(true);
       if ((!permissionGranted)) {
@@ -465,24 +457,26 @@ try {
           "本地编辑副本状态未知，已停止覆盖；请手动同步或删除该副本后重试。",
         );
       }
-      for (const __policyCond2 of [(shouldReuseExistingCopy)]) { if (__policyCond2) {
+            if ((shouldReuseExistingCopy)) {
         // Preserve unsynced external-editor changes; this path only reopens the existing copy.
-      } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { for (const __policyCond13 of [(previewSource?.kind === "local" && previewSource.truncated)]) { if (__policyCond13) {
-        const livePreviewSource = previewSource as Extract<NonNullable<typeof previewSource>, { kind: "local" }>;
-        await StoragePermissionPlugin.copyFile({
-          sourcePath: livePreviewSource.sourcePath,
-          targetPath,
-        });
-      } for (let __policyElse13 = __policyCond13 ? 0 : 1; __policyElse13-- > 0;) {
-        const textToOpen = previewEditorDirty
-          ? previewEditorText
-          : preview.text ?? previewEditorText;
-        const encoded = new TextEncoder().encode(textToOpen);
-        await StoragePermissionPlugin.writeFile({
-          path: targetPath,
-          data: encodeBytesToBase64(encoded),
-        });
-      } } } }
+      } else {
+                if ((previewSource?.kind === "local" && previewSource.truncated)) {
+          const livePreviewSource = previewSource as Extract<NonNullable<typeof previewSource>, { kind: "local" }>;
+          await StoragePermissionPlugin.copyFile({
+            sourcePath: livePreviewSource.sourcePath,
+            targetPath,
+          });
+        } else {
+          const textToOpen = previewEditorDirty
+            ? previewEditorText
+            : preview.text ?? previewEditorText;
+          const encoded = new TextEncoder().encode(textToOpen);
+          await StoragePermissionPlugin.writeFile({
+            path: targetPath,
+            data: encodeBytesToBase64(encoded),
+          });
+        } 
+      }
       writeLocalEditCopyState(sourceKind, sourceIdentity, {
         state: "unsynced",
         path: targetPath,
@@ -527,9 +521,8 @@ try {
   const syncExternalEditCopyToRemote = useCallback(async () => {
 const fileName = preview.fileName;
 const localCopy = externalEditCopy;
-return (!fileName || !localCopy || localCopy.fileName !== fileName || previewSaving) ? (() => {
-      return;
-    })() : (async () => {
+if ((!fileName || !localCopy || localCopy.fileName !== fileName || previewSaving)) return;
+return (async () => {
 setPreviewSaving(true);
 try {
       const permissionGranted = await ensureLocalStoragePermission(true);
@@ -556,19 +549,19 @@ const length =
             totalBytes === 0
               ? 0
               : Math.min(FILE_CHUNK_SIZE, Math.max(0, totalBytes - offset));
-return (length === 0) ? (() => {
-            return "";
-          })() : (async () => {
+if ((length === 0)) return "";
+return (async () => {
 const readResult = await StoragePermissionPlugin.readFileChunk({
             path: snapshot.path,
             offset,
             length,
           });
-return (readResult.bytesRead !== length) ? (() => {
-            throw new Error(
-              `local edit snapshot chunk ${chunkIndex} read ${readResult.bytesRead} bytes, expected ${length}`,
-            );
-          })() : (async () => {
+if ((readResult.bytesRead !== length)) {
+  throw new Error(
+    `local edit snapshot chunk ${chunkIndex} read ${readResult.bytesRead} bytes, expected ${length}`,
+  );
+}
+return (async () => {
 return typeof readResult.data === "string" ? readResult.data : "";
 })();
 })();

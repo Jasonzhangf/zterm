@@ -91,9 +91,10 @@ return ctx.onDeliverFile(ctx.fileItem) !== false;
 });
 
 function formatBytes(bytes: number): string {
-return (!Number.isFinite(bytes) || bytes < 1024) ? (() => { return `${bytes} B`; })() : (bytes < 1024 * 1024) ? (() => { return `${(bytes / 1024).toFixed(1)} KB`; })() : (bytes < 1024 * 1024 * 1024) ? (() => { return `${(bytes / (1024 * 1024)).toFixed(1)} MB`; })() : (() => {
+if ((!Number.isFinite(bytes) || bytes < 1024)) return `${bytes} B`;
+if ((bytes < 1024 * 1024)) return `${(bytes / 1024).toFixed(1)} KB`;
+if ((bytes < 1024 * 1024 * 1024)) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-})();
 }
 
 function mergeClipboardByKind(
@@ -102,15 +103,21 @@ function mergeClipboardByKind(
   kind: 'text' | 'image',
 ): ClipboardHistoryItem[] {
   const bySig = new Map<string, ClipboardHistoryItem>();
-  __policyT1: for (const item of [...sharedItems, ...localItems]) {
-    for (let __policyOnce1 = (item.kind !== kind) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
-    for (let __policyOnce2 = (kind === 'text' && !item.text) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
-    for (let __policyOnce3 = (kind === 'image' && !item.imagePngBase64) ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT1; }
+  flowLabel1: for (const item of [...sharedItems, ...localItems]) {
+        if ((item.kind !== kind)) {
+      continue flowLabel1; 
+    }
+        if ((kind === 'text' && !item.text)) {
+      continue flowLabel1; 
+    }
+        if ((kind === 'image' && !item.imagePngBase64)) {
+      continue flowLabel1; 
+    }
     const sig = item.contentHash || computeClipboardContentHash(item.kind, item.text, item.imagePngBase64) || item.entryId;
     const existing = bySig.get(sig);
-    for (let __policyOnce4 = (!existing) ? 1 : 0; __policyOnce4-- > 0;) {
+        if ((!existing)) {
       bySig.set(sig, item);
-      continue __policyT1;
+      continue flowLabel1;
     }
     const liveExisting = existing!;
     const existingTs = Number.isFinite(liveExisting.updatedAtMs) ? liveExisting.updatedAtMs : 0;
@@ -232,10 +239,12 @@ const tabCounts: Readonly<Record<TransferHubItemKind, number>> = {
     file: fileItems.length,
   };
 const refreshAll = useCallback(async () => {
-return (inFlightRef.current) ? (() => { return; })() : (!clipboardHubApi && !fileHubApi && !runtimeRegistry) ? (() => {
-      setErrorText('当前环境未启用 Mac 全局中转站桥接。');
-      return;
-    })() : (async () => {
+if ((inFlightRef.current)) return;
+if ((!clipboardHubApi && !fileHubApi && !runtimeRegistry)) {
+  setErrorText('当前环境未启用 Mac 全局中转站桥接。');
+  return;
+}
+return (async () => {
 inFlightRef.current = true;
 setLoading(true);
 setErrorText(null);
@@ -303,9 +312,8 @@ try {
 })();
 }, [clipboardHubApi, fileHubApi, runtimeRegistry, hosts]);
 useEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) return;
 void refreshAll();
-})();
 }, [open, refreshAll]);
 useEffect(() => {
 if ((!open)) { return; } else {
@@ -317,7 +325,8 @@ return transferHubUpdatedSignalChannel.subscribe(handleUpdated);
 }, [open, refreshAll]);
 const uploadEntries = useCallback(
     async (entries: ReadonlyArray<{ filePath?: string; browserFile?: File }>) => {
-return (entries.length === 0) ? (() => { return; })() : (async () => {
+if ((entries.length === 0)) return;
+return (async () => {
 setLoading(true);
 setErrorText(null);
 setStatusText(null);
@@ -352,11 +361,14 @@ try {
     [fileHubApi, fsApi, runtimeRegistry, hosts, selectedStorageId, hubConfig, activeStorage, refreshAll],
   );
 const handleSelectAndPut = async () => {
-return (!fileHubApi?.selectFiles) ? (() => {
+if ((!fileHubApi?.selectFiles)) {
   fileInputRef.current?.click();
-})() : (async () => {
+  return;
+}
+return (async () => {
 const picked = await fileHubApi.selectFiles!();
-return (!picked.ok || picked.paths.length === 0) ? (() => { return; })() : (async () => {
+if ((!picked.ok || picked.paths.length === 0)) return;
+return (async () => {
 await uploadEntries(picked.paths.map((filePath) => ({ filePath })));
 })();
 })();
@@ -422,7 +434,8 @@ try {
 }
 };
 const handleRevealDownloaded = async () => {
-return (!lastDownloadedPath || !fileHubApi?.revealPath) ? (() => { return; })() : (async () => {
+if ((!lastDownloadedPath || !fileHubApi?.revealPath)) return;
+return (async () => {
   await fileHubApi.revealPath!(lastDownloadedPath);
 })();
 };
@@ -439,13 +452,12 @@ const dispatched = DELIVERY_DISPATCH_TABLE[rule.deliveryAction]({
       onDeliverFile,
       fileItem,
     });
-return (!dispatched) ? (() => {
-      setErrorText('当前面板不支持投放该类型内容。');
-      return;
-    })() : (() => {
+if ((!dispatched)) {
+  setErrorText('当前面板不支持投放该类型内容。');
+  return;
+}
 setErrorText(null);
 setStatusText(`已触发：${rule.actionLabel}${activeTargetTitle ? ` → ${activeTargetTitle}` : ''}`);
-})();
 }
 };
 if ((!open)) { return null; } else {

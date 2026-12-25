@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   decideFileBrowserPreview,
@@ -27,13 +27,9 @@ type PreviewState =
   | { kind: 'error'; fileName?: string; message: string };
 
 function resolveMacFileSystemApi(fileSystem?: MacFileSystemApi): MacFileSystemApi | null {
-return (fileSystem) ? (() => {
-    return fileSystem;
-  })() : (typeof window === 'undefined') ? (() => {
-    return null;
-  })() : (() => {
+if ((fileSystem)) return fileSystem;
+if ((typeof window === 'undefined')) return null;
 return window.ztermMac?.fileSystem ?? null;
-})();
 }
 
 function mapProviderEntry(rawEntry: {
@@ -54,22 +50,21 @@ function mapProviderEntry(rawEntry: {
 }
 
 function decodeBase64Text(dataBase64: string): string {
-return (!globalThis.atob) ? (() => {
-    throw new Error('Base64 decoder is unavailable');
-  })() : (() => {
-const binary = globalThis.atob(dataBase64);
-const bytes = new Uint8Array(binary.length);
-for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-return new TextDecoder().decode(bytes);
-})();
+if ((!globalThis.atob)) throw new Error('Base64 decoder is unavailable');
+{
+  const binary = globalThis.atob(dataBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+  return new TextDecoder().decode(bytes);
+}
 }
 
 function formatBytes(bytes: number): string {
-return (bytes < 1024) ? (() => { return `${bytes} B`; })() : (bytes < 1024 * 1024) ? (() => { return `${(bytes / 1024).toFixed(1)} KB`; })() : (() => {
+if ((bytes < 1024)) return `${bytes} B`;
+if ((bytes < 1024 * 1024)) return `${(bytes / 1024).toFixed(1)} KB`;
 return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-})();
 }
 
 export function MacFileBrowserPanel({
@@ -91,13 +86,15 @@ const [preview, setPreview] = useState<PreviewState>({
   });
 const openDirectory = useCallback(async (targetPath: string) => {
 const normalizedPath = normalizeFileBrowserPath(targetPath);
-return (!fsApi) ? (() => {
-      setDirectoryError('Local file system bridge is unavailable');
-      return;
-    })() : (!normalizedPath) ? (() => {
-      setDirectoryError('Directory path is required');
-      return;
-    })() : (async () => {
+if ((!fsApi)) {
+  setDirectoryError('Local file system bridge is unavailable');
+  return;
+}
+if ((!normalizedPath)) {
+  setDirectoryError('Directory path is required');
+  return;
+}
+return (async () => {
 setLoading(true);
 setDirectoryError('');
 setPreview({ kind: 'empty', message: 'No file selected' });
@@ -115,7 +112,7 @@ try {
             path: result.path || normalizedPath,
             error: result.error || 'Unable to read directory',
           });
-      for (let __policyOnce1 = (projection.kind === 'error') ? 1 : 0; __policyOnce1-- > 0;) {
+            if ((projection.kind === 'error')) {
         setEntries([]);
         setDirectoryError(projection.kind === 'error' ? projection.error : '');
         return;
@@ -133,58 +130,60 @@ try {
 })();
 }, [fsApi]);
 useEffect(() => {
-return (!open) ? (() => {
-      return;
-    })() : (() => {
+if ((!open)) return;
 setPathInput(initialPath ?? '');
-return (initialPath) ? (() => {
-      void openDirectory(initialPath);
-      return;
-    })() : (fsApi?.getDownloadDir) ? (() => {
-      void Promise.resolve(fsApi.getDownloadDir()).then((dir) => {
-        ((dir) ? (() => { void openDirectory(dir); })() : undefined);
-      }).catch(() => {});
-      return;
-    })() : (() => {
+if ((initialPath)) {
+  void openDirectory(initialPath);
+  return;
+}
+if ((fsApi?.getDownloadDir)) {
+  void Promise.resolve(fsApi.getDownloadDir()).then((dir) => {
+    if ((dir)) { void openDirectory(dir); }
+  }).catch(() => {});
+  return;
+}
 setEntries([]);
 setCurrentPath('');
 setSelectedPath('');
 setDirectoryError('');
 setPreview({ kind: 'empty', message: 'No file selected' });
-})();
-})();
 }, [initialPath, open, openDirectory]);
 const readTextPreview = useCallback(async (entry: FileBrowserEntry, confirmedLargeText = false) => {
-return (!fsApi) ? (() => {
-      setPreview({ kind: 'error', fileName: entry.name, message: 'Local file system bridge is unavailable' });
-      return;
-    })() : (async () => {
+if ((!fsApi)) {
+  setPreview({ kind: 'error', fileName: entry.name, message: 'Local file system bridge is unavailable' });
+  return;
+}
+return (async () => {
 const decision = decideFileBrowserPreview(entry, { confirmedLargeText });
-return (decision.kind === 'confirm-large-text') ? (() => {
-      setPreview({
-        kind: 'confirm-large-text',
-        entry,
-        message: `${formatBytes(decision.sizeBytes)} requires confirmation`,
-      });
-      return;
-    })() : (decision.kind === 'binary-disabled') ? (() => {
-      setPreview({ kind: 'binary-disabled', fileName: entry.name, message: decision.reason });
-      return;
-    })() : (decision.kind !== 'text') ? (() => {
-      setPreview({ kind: 'empty', message: decision.reason });
-      return;
-    })() : (async () => {
+if ((decision.kind === 'confirm-large-text')) {
+  setPreview({
+    kind: 'confirm-large-text',
+    entry,
+    message: `${formatBytes(decision.sizeBytes)} requires confirmation`,
+  });
+  return;
+}
+if ((decision.kind === 'binary-disabled')) {
+  setPreview({ kind: 'binary-disabled', fileName: entry.name, message: decision.reason });
+  return;
+}
+if ((decision.kind !== 'text')) {
+  setPreview({ kind: 'empty', message: decision.reason });
+  return;
+}
+return (async () => {
 const filePath = entry.path ?? joinFileBrowserPath(currentPath, entry.name);
 setPreview({ kind: 'loading', fileName: entry.name });
 const result = await fsApi.readFile(filePath);
-return (!result.ok) ? (() => {
-      setPreview({
-        kind: 'error',
-        fileName: entry.name,
-        message: result.error || 'Unable to read file',
-      });
-      return;
-    })() : (async () => {
+if ((!result.ok)) {
+  setPreview({
+    kind: 'error',
+    fileName: entry.name,
+    message: result.error || 'Unable to read file',
+  });
+  return;
+}
+return (async () => {
 setPreview({
       kind: 'text',
       fileName: entry.name,
@@ -197,33 +196,32 @@ setPreview({
 const handleEntryClick = (entry: FileBrowserEntry) => {
 const entryPath = entry.path ?? joinFileBrowserPath(currentPath, entry.name);
 setSelectedPath(entryPath);
-return (entry.type === 'directory') ? (() => {
-      void openDirectory(entryPath);
-      return;
-    })() : (() => {
+if ((entry.type === 'directory')) {
+  void openDirectory(entryPath);
+  return;
+}
 void readTextPreview(entry);
-})();
 };
 const handleChooseDirectory = async () => {
-return (!fsApi) ? (() => {
-      setDirectoryError('Local file system bridge is unavailable');
-      return;
-    })() : (async () => {
+if ((!fsApi)) {
+  setDirectoryError('Local file system bridge is unavailable');
+  return;
+}
+return (async () => {
 const result = await fsApi.selectDirectory();
-return (!result.ok || !result.path) ? (() => {
-      ((!result.canceled) ? (() => {
-        setDirectoryError(result.error || 'Directory selection failed');
-      })() : undefined);
-      return;
-    })() : (async () => {
+if ((!result.ok || !result.path)) {
+    if ((!result.canceled)) {
+  setDirectoryError(result.error || 'Directory selection failed');
+  }
+  return;
+}
+return (async () => {
 void openDirectory(result.path!);
 })();
 })();
 };
 const parentPath = currentPath ? resolveFileBrowserParentPath(currentPath) : null;
-return (!open) ? (() => {
-    return null;
-  })() : (() => {
+if ((!open)) return null;
 return (
     <section className="mac-file-browser-panel" role="dialog" aria-label="Local file browser" data-testid="mac-file-browser-panel">
       <div className="mac-file-browser-toolbar">
@@ -303,5 +301,4 @@ return (
       </div>
     </section>
   );
-})();
 }

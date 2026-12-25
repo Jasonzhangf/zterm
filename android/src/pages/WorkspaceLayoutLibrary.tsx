@@ -108,7 +108,8 @@ return new RelayLayoutSyncClient({
 
   const refreshCloud = useCallback(async (quiet = false) => {
 const client = createClient();
-return (!client) ? (() => { return; })() : (async () => {
+if ((!client)) return;
+return (async () => {
 setSyncBusy(true);
 try {
       const list = await client.listLayouts();
@@ -146,25 +147,26 @@ try {
 
   function load(key: string) {
 const next = loadWorkspaceLayout(key);
-return (!next) ? (() => {
-      setNames(listWorkspaceLayouts());
-      throw new Error('此布局已不存在，请重新选择');
-    })() : (() => {
+if ((!next)) {
+  setNames(listWorkspaceLayouts());
+  throw new Error('此布局已不存在，请重新选择');
+}
 onLoad(next);
-})();
 }
 
   async function uploadLocal(key: string, forceOverwrite = false) {
 const client = createClient();
-return (!client) ? (() => {
-      setError('请先在设置中登录 ZTerm 账号');
-      return;
-    })() : (async () => {
+if ((!client)) {
+  setError('请先在设置中登录 ZTerm 账号');
+  return;
+}
+return (async () => {
 const localSnapshot = loadWorkspaceLayout(key);
-return (!localSnapshot) ? (() => {
-      setError(`本地布局「${key}」不存在`);
-      return;
-    })() : (async () => {
+if ((!localSnapshot)) {
+  setError(`本地布局「${key}」不存在`);
+  return;
+}
+return (async () => {
 setError('');
 setSyncStatusMessage('');
 setSyncConflict(null);
@@ -201,7 +203,8 @@ try {
 
   async function downloadCloud(cloudId: string, forceOverwrite = false) {
 const client = createClient();
-return (!client) ? (() => { return; })() : (async () => {
+if ((!client)) return;
+return (async () => {
 setError('');
 setSyncStatusMessage('');
 setSyncConflict(null);
@@ -264,7 +267,8 @@ return { existingName, localHash, binding: bindings[existingName] };
   async function renameCloud(cloud: SyncedWindowGroup, nextName: string) {
 const client = createClient();
 const trimmed = nextName.trim();
-return (!client || !trimmed) ? (() => { return; })() : (async () => {
+if ((!client || !trimmed)) return;
+return (async () => {
 setError('');
 setSyncBusy(true);
 try {
@@ -300,7 +304,8 @@ try {
 
   async function removeCloud(cloud: SyncedWindowGroup) {
 const client = createClient();
-return (!client) ? (() => { return; })() : (async () => {
+if ((!client)) return;
+return (async () => {
 setError('');
 setSyncBusy(true);
 try {
@@ -331,14 +336,13 @@ try {
     </div> : <>
       <form onSubmit={event => {
 event.preventDefault();
-return (disabled) ? (() => { return; })() : (() => {
+if ((disabled)) return;
 run(() => {
           const key = name.trim();
           const exists = listWorkspaceLayouts().includes(key);
           const plan = decideWorkspaceExact(SAVE_ROWS, { exists });
           if ((plan.action === 'confirm')) { setPending(key); } else { save(key); }
         });
-})();
 }}>
         <input aria-label="布局名称" placeholder="布局名称" autoComplete="off" disabled={disabled}
           value={name} onChange={event => { setName(event.currentTarget.value); setSaved(''); }} />
@@ -581,7 +585,8 @@ return new RelayLayoutSyncClient({
 
   const refreshCloud = useCallback(async () => {
 const client = createClient();
-return (!client) ? (() => { return; })() : (async () => {
+if ((!client)) return;
+return (async () => {
 setLoading(true);
 setError('');
 try {
@@ -612,7 +617,8 @@ try {
 
   const applyCloud = async (cloud: SyncedWindowGroup) => {
 const client = createClient();
-return (!client || applyingId) ? (() => { return; })() : (async () => {
+if ((!client || applyingId)) return;
+return (async () => {
 setApplyingId(cloud.id);
 setError('');
 try {

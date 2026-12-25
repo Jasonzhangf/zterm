@@ -40,9 +40,8 @@ function projectRelayDevicesFromAccountState(account: TraversalRelayAccountState
 }
 
 async function assertPhase7DebugAllowed() {
-return (!isDagpipeNativeCapable()) ? (() => {
-    return;
-  })() : (async () => {
+if ((!isDagpipeNativeCapable())) return;
+return (async () => {
 const gate = await runDagpipePhase7Debug({
     execution_id: 'relay-debug-request',
     attempt_id: '1',
@@ -51,10 +50,7 @@ const gate = await runDagpipePhase7Debug({
       'arc.debug_policy': { allowDebug: true },
     },
   });
-return (!gate.ok) ? (() => {
-    throw new Error(gate.error);
-  })() : (() => {
-})();
+if ((!gate.ok)) throw new Error(gate.error);
 })();
 }
 
@@ -104,13 +100,13 @@ const next = publishedSnapshot !== undefined
         : readTraversalRelayAccountState();
 setRelayDevices(projectRelayDevicesFromAccountState(next));
 const nextRelay = next?.relaySettings;
-return (!nextRelay) ? (() => { return; })() : (areTraversalRelaySettingsEqual(options.bridgeSettings.traversalRelay, nextRelay)) ? (() => { return; })() : (() => {
+if ((!nextRelay)) return;
+if ((areTraversalRelaySettingsEqual(options.bridgeSettings.traversalRelay, nextRelay))) return;
 persistBridgeSettings((current) => (
         areTraversalRelaySettingsEqual(current.traversalRelay, nextRelay)
           ? current
           : applyTraversalRelaySettings(current, nextRelay)
       ));
-})();
 };
     syncSnapshot();
     return subscribeTraversalRelayAccountState((rec) => syncSnapshot(rec.generation, rec.snapshot));
@@ -155,12 +151,11 @@ return traversalRelayRefreshMe(account as TraversalRelayAccountState);
       ),
       setDevices: setRelayDevices,
       publishDirectoryTruth: (devices, state, relaySettings) => {
-return (state === 'confirmed') ? (() => {
-          defaultClientControlDirectoryRuntime.replaceFromDevices(devices, relaySettings);
-          return;
-        })() : (() => {
+if ((state === 'confirmed')) {
+  defaultClientControlDirectoryRuntime.replaceFromDevices(devices, relaySettings);
+  return;
+}
 defaultClientControlDirectoryRuntime.markUnconfirmed();
-})();
 },
       applyRelaySettings: (settings: TraversalRelayClientSettings) => {
         persistBridgeSettings((current) => (

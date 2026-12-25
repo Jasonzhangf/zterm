@@ -247,13 +247,12 @@ const handleContextLost = (event: Event) => {
     options.onContextLost?.();
   };
 const handleContextRestored = () => {
-return (disposed) ? (() => { return; })() : (() => {
+if ((disposed)) return;
 contextLost = false;
 lastViewportWidth = -1;
 lastViewportHeight = -1;
 pipeline = initGlPipeline(gl);
 options.onContextRestored?.();
-})();
 };
 canvas.addEventListener('webglcontextlost', handleContextLost);
 canvas.addEventListener('webglcontextrestored', handleContextRestored);
@@ -289,7 +288,7 @@ return true;
 }
 },
     dispose() {
-return (disposed) ? (() => { return; })() : (() => {
+if ((disposed)) return;
 disposed = true;
 canvas.removeEventListener('webglcontextlost', handleContextLost);
 canvas.removeEventListener('webglcontextrestored', handleContextRestored);
@@ -299,7 +298,6 @@ if ((pipeline && !contextLost)) {
 pipeline = null;
 lastViewportWidth = -1;
 lastViewportHeight = -1;
-})();
 },
   };
 }

@@ -73,23 +73,23 @@ export function useTerminalConnectionBannerDomain({
   const isAuthFailure = isAccountAuthFailureMessage(uiSession?.lastError);
 
   useEffect(() => {
-return (!connectionIssueActionableKey) ? (() => {
-      if ((connectionIssueTimerRef.current !== null)) {
-        window.clearTimeout(connectionIssueTimerRef.current);
-        connectionIssueTimerRef.current = null;
-      }
-      setConnectionIssueVisible(false);
-      return;
-    })() : (isAuthFailure) ? (() => {
-      if ((connectionIssueTimerRef.current !== null)) {
-        window.clearTimeout(connectionIssueTimerRef.current);
-        connectionIssueTimerRef.current = null;
-      }
-      setConnectionIssueVisible(true);
-      return;
-    })() : (connectionIssueVisible || connectionIssueTimerRef.current !== null) ? (() => {
-      return;
-    })() : (() => {
+if ((!connectionIssueActionableKey)) {
+  if ((connectionIssueTimerRef.current !== null)) {
+    window.clearTimeout(connectionIssueTimerRef.current);
+    connectionIssueTimerRef.current = null;
+  }
+  setConnectionIssueVisible(false);
+  return;
+}
+if ((isAuthFailure)) {
+  if ((connectionIssueTimerRef.current !== null)) {
+    window.clearTimeout(connectionIssueTimerRef.current);
+    connectionIssueTimerRef.current = null;
+  }
+  setConnectionIssueVisible(true);
+  return;
+}
+if ((connectionIssueVisible || connectionIssueTimerRef.current !== null)) return;
 connectionIssueTimerRef.current = window.setTimeout(() => {
       connectionIssueTimerRef.current = null;
       setConnectionIssueVisible(true);
@@ -100,7 +100,6 @@ return () => {
         connectionIssueTimerRef.current = null;
       }
     };
-})();
 }, [connectionIssueActionableKey, connectionIssueVisible, isAuthFailure]);
 
   const reconnectDialogPending =
@@ -109,16 +108,15 @@ return () => {
     uiSessionEffectiveStatus === 'closed';
 
   useEffect(() => {
-return (!reconnectDialogPending) ? (() => {
-      if ((reconnectDialogTimerRef.current !== null)) {
-        window.clearTimeout(reconnectDialogTimerRef.current);
-        reconnectDialogTimerRef.current = null;
-      }
-      setReconnectDialogVisible(false);
-      return;
-    })() : (reconnectDialogVisible || reconnectDialogTimerRef.current !== null) ? (() => {
-      return;
-    })() : (() => {
+if ((!reconnectDialogPending)) {
+  if ((reconnectDialogTimerRef.current !== null)) {
+    window.clearTimeout(reconnectDialogTimerRef.current);
+    reconnectDialogTimerRef.current = null;
+  }
+  setReconnectDialogVisible(false);
+  return;
+}
+if ((reconnectDialogVisible || reconnectDialogTimerRef.current !== null)) return;
 reconnectDialogTimerRef.current = window.setTimeout(() => {
       reconnectDialogTimerRef.current = null;
       setReconnectDialogVisible(true);
@@ -129,7 +127,6 @@ return () => {
         reconnectDialogTimerRef.current = null;
       }
     };
-})();
 }, [reconnectDialogPending, reconnectDialogVisible]);
 
   return {

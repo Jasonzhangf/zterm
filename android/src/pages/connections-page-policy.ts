@@ -375,60 +375,57 @@ export function decideConnectionsStreamCatalogPostLoad(
       })(input);
   const stage1: CatalogCandidateStage = ((gated: CatalogGatedStage): CatalogCandidateStage => {
         const { input, launchMode } = gated;
-        return launchMode === 'open-active-target' && input.pendingActiveTarget
-          ? (() => {
-              const matchedTarget = resolveActiveStreamTarget(
-                input.targets,
-                input.pendingActiveTarget.targetId,
-              );
-              const ownerMatches = Boolean(
-                input.machineHost
-                && sessionSemanticOwnersMatch(input.pendingActiveTarget.host, input.machineHost),
-              );
-              return {
-                gated,
-                matchedTarget: matchedTarget ?? null,
-                ownerMatches,
-                hasTargetId: Boolean(input.pendingActiveTarget.targetId?.trim()),
-                isDesktopTarget: false,
-              };
-            })()
-          : launchMode === 'resume-saved' && input.pendingResumeRecord
-            ? (() => {
-                const matchedTarget = resolveHomeStreamTarget(
-                  input.targets,
-                  input.successfulApp,
-                  input.pendingResumeRecord,
-                  () => null,
-                );
-                return {
-                  gated,
-                  matchedTarget: matchedTarget ?? null,
-                  ownerMatches: true,
-                  hasTargetId: false,
-                  isDesktopTarget: false,
-                };
-              })()
-            : launchMode === 'auto-enter-default'
-              ? (() => {
-                  const defaultTarget = resolveHomeStreamTarget(
-                    input.targets,
-                    input.successfulApp,
-                    null,
-                    () => resolveStreamTargetSelectionDecision({
-                      targets: input.targets,
-                      remembered: readRememberedStreamTarget(input.hostKey),
-                    }),
-                  );
-                  return {
-                    gated,
-                    matchedTarget: defaultTarget ?? null,
-                    ownerMatches: true,
-                    hasTargetId: false,
-                    isDesktopTarget: defaultTarget ? isDesktopDisplayTarget(defaultTarget) : false,
-                  };
-                })()
-              : {
+                if (launchMode === 'open-active-target' && input.pendingActiveTarget) {
+          const matchedTarget = resolveActiveStreamTarget(
+            input.targets,
+            input.pendingActiveTarget.targetId,
+          );
+          const ownerMatches = Boolean(
+            input.machineHost
+            && sessionSemanticOwnersMatch(input.pendingActiveTarget.host, input.machineHost),
+          );
+          return {
+            gated,
+            matchedTarget: matchedTarget ?? null,
+            ownerMatches,
+            hasTargetId: Boolean(input.pendingActiveTarget.targetId?.trim()),
+            isDesktopTarget: false,
+          };
+        }
+        if (launchMode === 'resume-saved' && input.pendingResumeRecord) {
+          const matchedTarget = resolveHomeStreamTarget(
+            input.targets,
+            input.successfulApp,
+            input.pendingResumeRecord,
+            () => null,
+          );
+          return {
+            gated,
+            matchedTarget: matchedTarget ?? null,
+            ownerMatches: true,
+            hasTargetId: false,
+            isDesktopTarget: false,
+          };
+        }
+        if (launchMode === 'auto-enter-default') {
+          const defaultTarget = resolveHomeStreamTarget(
+            input.targets,
+            input.successfulApp,
+            null,
+            () => resolveStreamTargetSelectionDecision({
+              targets: input.targets,
+              remembered: readRememberedStreamTarget(input.hostKey),
+            }),
+          );
+          return {
+            gated,
+            matchedTarget: defaultTarget ?? null,
+            ownerMatches: true,
+            hasTargetId: false,
+            isDesktopTarget: defaultTarget ? isDesktopDisplayTarget(defaultTarget) : false,
+          };
+        }
+        return {
                   gated,
                   matchedTarget: null,
                   ownerMatches: true,

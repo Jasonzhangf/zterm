@@ -183,7 +183,8 @@ export function MacRemoteWindowControlCenter({
   const [diagUploading, setDiagUploading] = useState(false);
   const [diagUploadResult, setDiagUploadResult] = useState<DiagnosticsUploadResult | null>(null);
   const handleRunSelfTest = async () => {
-return (diagRunning) ? (() => { return; })() : (async () => {
+if ((diagRunning)) return;
+return (async () => {
 setDiagRunning(true);
 setDiagUploadResult(null);
 try {
@@ -195,7 +196,8 @@ try {
 })();
 };
   const handleUploadDiagnostics = async () => {
-return (!diagReport || diagUploading) ? (() => { return; })() : (async () => {
+if ((!diagReport || diagUploading)) return;
+return (async () => {
 setDiagUploading(true);
 try {
       const result = await sendMacDiagnosticsToServer(diagReport);

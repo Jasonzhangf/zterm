@@ -162,3 +162,10 @@
 1. **先做 U1**：它不需要等架构决策、AST 可自动改写、测试可快速验证、一次可拿 2 万+ 行并清理治理债务。
 2. **并行准备 U2**：测试 harness/case table 的改动与 U1 独立，适合和 U1 交替推进。
 3. U1 完成后立刻选 **U4 QoS/ABR** 作为 U7 单源表样板；U3 Remote-window 放在 U4 之后以复用同一 controller/model，减少二次改动。
+## 4. U1 实测结果（2026-12-24）
+
+U1 已落地：AST codemod 还原 494 个隐藏债务文件（三元 IIFE、`__policyOnce/Else/Cond`、`__policySw` 分支），292 个误标 `// @policy-table` 的运行时文件降级为 `// @policy-pep`，并合并 3 组重复函数（`terminalRowsEqual` 归一到 shared、clipboard storage helper 复用、删除未用 `rowsEqual`）。
+
+- 生产代码净减 **5,383 行**（492 文件，+37,352 / -42,735），其中 494 个隐藏债务文件约净减 5.0k 行。
+- `hiddenBranchFiles` 从 **515 文件 / 7,483 tokens** 降至 **55 文件 / 157 tokens**，`tsPolicyFiles` 归零。
+- 结论修正：IIFE 包装大多与已有行共行，原估 1.8 万–2.8 万行高估约 4–5 倍。U1 的真实收益是清退隐藏分支债务、恢复普通控制流与可读性；行数目标主力应直接转向 U2（测试 harness / case table）与 U7（单源表 codegen）。

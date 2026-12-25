@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type {
   PermissionCheckResult,
   PermissionChecklistAdapter,
@@ -34,10 +34,11 @@ export interface MacPermissionsBridge {
 }
 
 function resolveDefaultBridge(): MacPermissionsBridge | null {
-return (typeof window === 'undefined') ? (() => { return null; })() : (() => {
-const macApi = (window as unknown as { ztermMac?: { permissions?: MacPermissionsBridge } }).ztermMac;
-return macApi?.permissions ?? null;
-})();
+if ((typeof window === 'undefined')) return null;
+{
+  const macApi = (window as unknown as { ztermMac?: { permissions?: MacPermissionsBridge } }).ztermMac;
+  return macApi?.permissions ?? null;
+}
 }
 
 export function createMacPermissionChecklistAdapter(
@@ -49,20 +50,13 @@ export function createMacPermissionChecklistAdapter(
     storageVersionKey: 'mac-v1',
     items: MAC_PERMISSION_ITEMS,
     async checkAll() {
-return (!bridge) ? (() => {
-        return {};
-      })() : (() => {
+if ((!bridge)) return {};
 return bridge.checkAll();
-})();
 },
     async requestOne(id: string) {
-return (!bridge) ? (() => {
-        return { status: 'unsupported' };
-      })() : (id === 'screen-recording' || id === 'accessibility' || id === 'microphone') ? (() => {
-        return bridge.request(id);
-      })() : (() => {
+if ((!bridge)) return { status: 'unsupported' };
+if ((id === 'screen-recording' || id === 'accessibility' || id === 'microphone')) return bridge.request(id);
 return { status: 'unsupported' };
-})();
 },
   };
 }

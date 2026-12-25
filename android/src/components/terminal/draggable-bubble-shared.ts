@@ -125,9 +125,7 @@ if ((event.pointerType === 'touch')) {
       return;
     } else {
 const rect = options.getRect();
-return (!rect) ? (() => {
-      return;
-    })() : (() => {
+if ((!rect)) return;
 event.preventDefault();
 try {
       event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -144,7 +142,6 @@ pointerRef.current = {
       width: rect.width,
       height: rect.height,
     };
-})();
 }
 }, [options]);
 
@@ -162,9 +159,7 @@ if ((!drag.active && Math.hypot(deltaX, deltaY) >= threshold)) {
       drag.active = true;
       options.onDragActive();
     }
-return (!drag.active) ? (() => {
-      return;
-    })() : (() => {
+if ((!drag.active)) return;
 event.preventDefault();
 options.onPositionChange(options.clampPosition(
       drag.originX + deltaX,
@@ -172,7 +167,6 @@ options.onPositionChange(options.clampPosition(
       drag.width,
       drag.height,
     ));
-})();
 }
 }
 }, [options, threshold]);
@@ -182,23 +176,18 @@ if ((event.pointerType === 'touch')) {
       return;
     } else {
 const drag = pointerRef.current;
-return (!drag || drag.pointerId !== event.pointerId) ? (() => {
-      return;
-    })() : (() => {
+if ((!drag || drag.pointerId !== event.pointerId)) return;
 finishDrag();
 try {
       event.currentTarget.releasePointerCapture?.(event.pointerId);
     } catch (error) {
       console.warn('[SharedDrag] pointer release failed:', error);
     }
-})();
 }
 }, [finishDrag]);
 
   const handlePointerCancel = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-return (event.pointerType === 'touch') ? (() => {
-      return;
-    })() : (() => {
+if ((event.pointerType === 'touch')) return;
 if ((pointerRef.current?.pointerId === event.pointerId)) {
       finishDrag();
     }
@@ -207,15 +196,12 @@ try {
     } catch (error) {
       console.warn('[SharedDrag] pointer release failed:', error);
     }
-})();
 }, [finishDrag]);
 
   const handleTouchStart = useCallback((event: ReactTouchEvent<HTMLElement>) => {
 const touch = event.touches[0];
 const rect = options.getRect();
-return (!touch || !rect) ? (() => {
-      return;
-    })() : (() => {
+if ((!touch || !rect)) return;
 touchRef.current = {
       active: false,
       startX: touch.clientX,
@@ -225,7 +211,6 @@ touchRef.current = {
       width: rect.width,
       height: rect.height,
     };
-})();
 }, [options]);
 
   const handleTouchMove = useCallback((event: ReactTouchEvent<HTMLElement>) => {
@@ -240,9 +225,7 @@ if ((!drag.active && Math.hypot(deltaX, deltaY) >= threshold)) {
       drag.active = true;
       options.onDragActive();
     }
-return (!drag.active) ? (() => {
-      return;
-    })() : (() => {
+if ((!drag.active)) return;
 event.preventDefault();
 event.stopPropagation();
 options.onPositionChange(options.clampPosition(
@@ -251,7 +234,6 @@ options.onPositionChange(options.clampPosition(
       drag.width,
       drag.height,
     ));
-})();
 }
 }, [options, threshold]);
 
@@ -296,17 +278,18 @@ if ((Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipAct
         return;
       } else {
 const current = positionRef.current;
-return (current.x === null || current.y === null) ? (() => { return; })() : (() => {
-const width = 44;
-const height = 44;
-const viewportWidth = Math.max(width + 16, Math.round(window.visualViewport?.width || window.innerWidth || 0));
-const viewportHeight = Math.max(height + 16, Math.round(window.visualViewport?.height || window.innerHeight || 0));
-const next = {
-        x: Math.max(8, Math.min(current.x, viewportWidth - width - 8)),
-        y: Math.max(24, Math.min(current.y, viewportHeight - height - 8)),
-      };
-if ((next.x !== current.x || next.y !== current.y)) { setStoredPosition(next); }
-})();
+if ((current.x === null || current.y === null)) return;
+{
+  const width = 44;
+  const height = 44;
+  const viewportWidth = Math.max(width + 16, Math.round(window.visualViewport?.width || window.innerWidth || 0));
+  const viewportHeight = Math.max(height + 16, Math.round(window.visualViewport?.height || window.innerHeight || 0));
+  const next = {
+          x: Math.max(8, Math.min(current.x, viewportWidth - width - 8)),
+          y: Math.max(24, Math.min(current.y, viewportHeight - height - 8)),
+        };
+  if ((next.x !== current.x || next.y !== current.y)) { setStoredPosition(next); }
+}
 }
 };
     window.addEventListener('resize', rescue);

@@ -77,12 +77,9 @@ return (
 event.preventDefault();
 event.stopPropagation();
 blurCurrentTarget(event.currentTarget);
-return (!supported) ? (() => {
-            return;
-          })() : (() => {
+if ((!supported)) return;
 pttHoldActiveRef.current = true;
 onStartPtt?.(virtualMicPttKey);
-})();
 }}
         onPointerUp={releaseHold}
         onPointerCancel={releaseHold}

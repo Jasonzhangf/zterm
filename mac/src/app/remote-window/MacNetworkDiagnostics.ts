@@ -142,13 +142,13 @@ export async function runMacNetworkSelfTest(
 
 function buildHttpUrlForHostPort(host: string, port?: number | null): string {
 const trimmed = host.trim();
-return (!trimmed) ? (() => { return ''; })() : (/^https?:\/\//i.test(trimmed)) ? (() => {
-    return trimmed.replace(/\/+$/, '');
-  })() : (() => {
-const safePort = typeof port === 'number' && Number.isFinite(port) && port > 0 ? port : 3333;
-const formattedHost = trimmed.includes(':') && !trimmed.startsWith('[') ? `[${trimmed}]` : trimmed;
-return `http://${formattedHost}:${safePort}`;
-})();
+if ((!trimmed)) return '';
+if ((/^https?:\/\//i.test(trimmed))) return trimmed.replace(/\/+$/, '');
+{
+  const safePort = typeof port === 'number' && Number.isFinite(port) && port > 0 ? port : 3333;
+  const formattedHost = trimmed.includes(':') && !trimmed.startsWith('[') ? `[${trimmed}]` : trimmed;
+  return `http://${formattedHost}:${safePort}`;
+}
 }
 
 function resolveMacDaemonCandidates(
@@ -162,10 +162,9 @@ function resolveMacDaemonCandidates(
   const add = (id: string, label: string, rawHost: string | null | undefined, customPort?: number | null) => {
 if ((!rawHost)) { return; } else {
 const url = buildHttpUrlForHostPort(rawHost, customPort ?? port);
-return (!url || seen.has(url)) ? (() => { return; })() : (() => {
+if ((!url || seen.has(url))) return;
 seen.add(url);
 candidates.push({ id, label, url });
-})();
 }
 };
 
@@ -418,10 +417,9 @@ return {
 
   maybeRunInitialAutoProbe(settings?: BridgeSettings) {
 if ((settings)) { this.bridgeSettingsRef = settings; }
-return (this.autoProbeStarted || typeof window === 'undefined') ? (() => { return; })() : (() => {
+if ((this.autoProbeStarted || typeof window === 'undefined')) return;
 this.autoProbeStarted = true;
 void runMacNetworkSelfTest(this.bridgeSettingsRef);
-})();
 }
 
   recordEvent(entry: {
@@ -568,21 +566,20 @@ const flushAction = MAC_DIAG_STORE_FLUSH_AND_CACHE_CHIPS.run(
         candidateCheckOk: false,
       },
     );
-return (flushAction === 'flush-now-and-clear-timer') ? (() => {
-      if ((this.flushTimer)) {
-        clearTimeout(this.flushTimer);
-        this.flushTimer = null;
-      }
-      this.flushNow();
-      return;
-    })() : (() => {
+if ((flushAction === 'flush-now-and-clear-timer')) {
+  if ((this.flushTimer)) {
+    clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+  }
+  this.flushNow();
+  return;
+}
 if ((flushAction === 'arm-delayed-flush-timer')) {
       this.flushTimer = setTimeout(() => {
         this.flushTimer = null;
         this.flushNow();
       }, 8000 - elapsed);
     }
-})();
 }
 
   private flushNow() {

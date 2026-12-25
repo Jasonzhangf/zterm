@@ -293,24 +293,25 @@ export function MacFloatingQuickBar({
 
   // Apply synced custom shortcuts from daemon (shared with Android).
   useEffect(() => {
-return (!syncedShortcuts || syncedShortcuts.length === 0) ? (() => { return; })() : (() => {
-const syncedCustom: MacQuickBarShortcut[] = syncedShortcuts
-      .filter((item) => !item.builtIn)
-      .map((item) => ({
-        id: item.id,
-        label: item.label,
-        key: item.keyInput?.key ?? '',
-        code: item.keyInput?.code ?? '',
-        ...(item.sequence ? { sequence: item.sequence } : {}),
-        ...(item.keyInput?.ctrlKey ? { ctrlKey: true } : {}),
-        ...(item.keyInput?.metaKey ? { metaKey: true } : {}),
-        ...(item.keyInput?.altKey ? { altKey: true } : {}),
-        ...(item.keyInput?.shiftKey ? { shiftKey: true } : {}),
-        custom: true,
-      }));
-setCustomShortcuts(syncedCustom);
-writeCustomShortcuts(syncedCustom);
-})();
+if ((!syncedShortcuts || syncedShortcuts.length === 0)) return;
+{
+  const syncedCustom: MacQuickBarShortcut[] = syncedShortcuts
+        .filter((item) => !item.builtIn)
+        .map((item) => ({
+          id: item.id,
+          label: item.label,
+          key: item.keyInput?.key ?? '',
+          code: item.keyInput?.code ?? '',
+          ...(item.sequence ? { sequence: item.sequence } : {}),
+          ...(item.keyInput?.ctrlKey ? { ctrlKey: true } : {}),
+          ...(item.keyInput?.metaKey ? { metaKey: true } : {}),
+          ...(item.keyInput?.altKey ? { altKey: true } : {}),
+          ...(item.keyInput?.shiftKey ? { shiftKey: true } : {}),
+          custom: true,
+        }));
+  setCustomShortcuts(syncedCustom);
+  writeCustomShortcuts(syncedCustom);
+}
 }, [syncedShortcuts]);
 
   const toSyncedItems = (items: MacQuickBarShortcut[]): SyncedRemoteWindowShortcutItem[] =>
@@ -334,10 +335,10 @@ writeCustomShortcuts(syncedCustom);
 
   const fireShortcut = useCallback((sc: MacQuickBarShortcut) => {
 const route = MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS.run(MAC_QUICKBAR_SHORTCUT_ROUTE_TABLE, sc);
-return (route.dispatchKind === 'send-text' && sc.sequence) ? (() => {
-      onSendText?.(sc.sequence);
-      return;
-    })() : (() => {
+if ((route.dispatchKind === 'send-text' && sc.sequence)) {
+  onSendText?.(sc.sequence);
+  return;
+}
 onSendKey(sc.key, {
       code: sc.code,
       ctrlKey: sc.ctrlKey,
@@ -345,7 +346,6 @@ onSendKey(sc.key, {
       altKey: sc.altKey,
       shiftKey: sc.shiftKey,
     });
-})();
 }, [onSendKey, onSendText]);
 
   const navShortcuts = [
@@ -364,7 +364,7 @@ onSendKey(sc.key, {
   ].filter((category) => category.items.length > 0);
 
   const handleDragPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
-return (e.button !== 0) ? (() => { return; })() : (() => {
+if ((e.button !== 0)) return;
 e.stopPropagation();
 dragRef.current = {
       pointerId: e.pointerId,
@@ -379,7 +379,6 @@ try {
     } catch {
       // ignore
     }
-})();
 };
 
   const handleDragPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
@@ -394,71 +393,72 @@ const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
       originX: drag.originX,
       originY: drag.originY,
     });
-return (plan.outcome === 'ignore') ? (() => { return; })() : (() => {
+if ((plan.outcome === 'ignore')) return;
 drag.moved = plan.moved;
 if ((plan.outcome === 'update-offset' && plan.nextOffset)) {
       setOffset(plan.nextOffset);
     }
-})();
 }
 };
 
   const handleDragPointerUp = (e: ReactPointerEvent<HTMLElement>) => {
 const drag = dragRef.current;
-return (!drag || drag.pointerId !== e.pointerId) ? (() => { return; })() : (() => {
-try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
-const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
-      phase: 'up',
-      pointerMatches: true,
-      alreadyMoved: drag.moved,
-      dx: e.clientX - drag.startX,
-      dy: e.clientY - drag.startY,
-      originX: drag.originX,
-      originY: drag.originY,
-    });
-if ((plan.outcome === 'commit-offset-and-suppress-click' && plan.nextOffset)) {
-      setOffset(plan.nextOffset);
-      writeQuickBarOffset(plan.nextOffset);
-      suppressClickRef.current = true;
-      window.setTimeout(() => { suppressClickRef.current = false; }, 180);
-    }
-dragRef.current = null;
-})();
+if ((!drag || drag.pointerId !== e.pointerId)) return;
+{
+  try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+  const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
+        phase: 'up',
+        pointerMatches: true,
+        alreadyMoved: drag.moved,
+        dx: e.clientX - drag.startX,
+        dy: e.clientY - drag.startY,
+        originX: drag.originX,
+        originY: drag.originY,
+      });
+  if ((plan.outcome === 'commit-offset-and-suppress-click' && plan.nextOffset)) {
+        setOffset(plan.nextOffset);
+        writeQuickBarOffset(plan.nextOffset);
+        suppressClickRef.current = true;
+        window.setTimeout(() => { suppressClickRef.current = false; }, 180);
+      }
+  dragRef.current = null;
+}
 };
 
   const handleAddShortcut = () => {
 const key = draftKey.trim();
-return (!key) ? (() => { return; })() : (() => {
-const label = formatShortcutDraftLabel({
-      draftLabel,
-      key,
-      ctrlKey: draftCtrl,
-      altKey: draftAlt,
-      shiftKey: draftShift,
-      metaKey: draftMeta,
-    });
-const nextItem: MacQuickBarShortcut = {
-      id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      label,
-      key,
-      code: keyToDomCode(key),
-      ...(draftMeta ? { metaKey: true } : {}),
-      ...(draftCtrl ? { ctrlKey: true } : {}),
-      ...(draftAlt ? { altKey: true } : {}),
-      ...(draftShift ? { shiftKey: true } : {}),
-      custom: true,
-    };
-const next = [...customShortcuts, nextItem];
-setCustomShortcuts(next);
-writeCustomShortcuts(next);
-onSyncShortcuts?.(toSyncedItems(next));
-setDraftLabel('');
-setDraftKey('');
-})();
+if ((!key)) return;
+{
+  const label = formatShortcutDraftLabel({
+        draftLabel,
+        key,
+        ctrlKey: draftCtrl,
+        altKey: draftAlt,
+        shiftKey: draftShift,
+        metaKey: draftMeta,
+      });
+  const nextItem: MacQuickBarShortcut = {
+        id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        label,
+        key,
+        code: keyToDomCode(key),
+        ...(draftMeta ? { metaKey: true } : {}),
+        ...(draftCtrl ? { ctrlKey: true } : {}),
+        ...(draftAlt ? { altKey: true } : {}),
+        ...(draftShift ? { shiftKey: true } : {}),
+        custom: true,
+      };
+  const next = [...customShortcuts, nextItem];
+  setCustomShortcuts(next);
+  writeCustomShortcuts(next);
+  onSyncShortcuts?.(toSyncedItems(next));
+  setDraftLabel('');
+  setDraftKey('');
+}
 };
 
   const handleDeleteShortcut = (id: string) => {
@@ -480,7 +480,7 @@ setDraftKey('');
         disabled={!keysEnabled}
         style={btnStyle}
         onPointerDown={(e) => {
-return (!keysEnabled || e.button !== 0) ? (() => { return; })() : (() => {
+if ((!keysEnabled || e.button !== 0)) return;
 longPressTriggeredRef.current = false;
 clearLongPressTimer();
 longPressTimerRef.current = window.setTimeout(() => {
@@ -494,7 +494,6 @@ longPressTimerRef.current = window.setTimeout(() => {
               fireShortcut(sc);
             }, repeatIntervalMs);
           }, REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS);
-})();
 }}
         onPointerUp={clearLongPressTimer}
         onPointerCancel={clearLongPressTimer}
@@ -508,14 +507,13 @@ const decision = MAC_QUICKBAR_BUTTON_ACTION_CHIPS.run(MAC_QUICKBAR_BUTTON_ACTION
 if ((decision.clearsLongPressFlag)) {
             longPressTriggeredRef.current = false;
           }
-return (decision.action === 'stop-repeat') ? (() => {
-            stopRepeating();
-            return;
-          })() : (() => {
+if ((decision.action === 'stop-repeat')) {
+  stopRepeating();
+  return;
+}
 if ((decision.action === 'fire-shortcut')) {
             fireShortcut(sc);
           }
-})();
 }}
       >
         {isRepeating ? `⟳ ${sc.label}` : sc.label}

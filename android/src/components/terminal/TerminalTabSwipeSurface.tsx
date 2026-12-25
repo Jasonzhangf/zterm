@@ -59,18 +59,15 @@ if ((!swipeEnabled || event.touches.length !== 1)) {
           return;
         } else {
 const touch = event.touches[0];
-return (!isEdgeSwipeStart(touch.clientX)) ? (() => {
-          resetGesture();
-          return;
-        })() : (() => {
+if ((!isEdgeSwipeStart(touch.clientX))) {
+  resetGesture();
+  return;
+}
 gestureRef.current = beginTerminalTabSwipeGesture(touch.clientX, touch.clientY);
-})();
 }
 }}
       onTouchMove={(event) => {
-return (!swipeEnabled || event.touches.length !== 1) ? (() => {
-          return;
-        })() : (() => {
+if ((!swipeEnabled || event.touches.length !== 1)) return;
 gestureRef.current = updateTerminalTabSwipeGesture(
           gestureRef.current,
           event.touches[0].clientX,
@@ -79,18 +76,13 @@ gestureRef.current = updateTerminalTabSwipeGesture(
 if ((gestureRef.current.axis === 'horizontal')) {
           event.preventDefault();
         }
-})();
 }}
       onTouchEnd={() => {
 const direction = swipeEnabled ? resolveTerminalTabSwipeDirection(gestureRef.current) : null;
 resetGesture();
-return (!direction) ? (() => {
-          return;
-        })() : (allowedDirections !== 'both' && direction !== allowedDirections) ? (() => {
-          return;
-        })() : (() => {
+if ((!direction)) return;
+if ((allowedDirections !== 'both' && direction !== allowedDirections)) return;
 onSwipeTab?.(sessionId, direction);
-})();
 }}
       onTouchCancel={resetGesture}
       style={{

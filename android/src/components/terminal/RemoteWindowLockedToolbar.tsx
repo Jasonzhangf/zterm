@@ -219,9 +219,8 @@ return { kind, top: Math.round(rect.bottom + 4), left: Math.max(8, Math.min(Math
 if ((!openMenu)) { return; } else {
 const onPointerDown = (event: PointerEvent) => {
 const el = event.target as HTMLElement | null;
-return (el?.closest?.('[data-testid="remote-window-toolbar-dropdown"]')) ? (() => { return; })() : (() => {
+if ((el?.closest?.('[data-testid="remote-window-toolbar-dropdown"]'))) return;
 setOpenMenu(null);
-})();
 };
 window.addEventListener('pointerdown', onPointerDown, true);
 return () => window.removeEventListener('pointerdown', onPointerDown, true);
@@ -230,33 +229,31 @@ return () => window.removeEventListener('pointerdown', onPointerDown, true);
   const [moreAnchor, setMoreAnchor] = useState<RemoteWindowMoreAnchor | null>(null);
   const measureMoreAnchor = useCallback(() => {
 const node = rootRef.current;
-return (!node) ? (() => {
-      return;
-    })() : (() => {
-const rect = node.getBoundingClientRect();
-const next = {
-      top: Math.round(rect.bottom),
-      left: Math.round(rect.left),
-      width: Math.round(rect.width),
-    };
-setMoreAnchor((current) => (
-      current && current.top === next.top && current.left === next.left && current.width === next.width
-        ? current
-        : next
-    ));
-})();
+if ((!node)) return;
+{
+  const rect = node.getBoundingClientRect();
+  const next = {
+        top: Math.round(rect.bottom),
+        left: Math.round(rect.left),
+        width: Math.round(rect.width),
+      };
+  setMoreAnchor((current) => (
+        current && current.top === next.top && current.left === next.left && current.width === next.width
+          ? current
+          : next
+      ));
+}
 }, []);
   // The floating overlay is bottom-anchored and clips with overflow:hidden, so
   // the settings sheet is portalled to the body and anchored to the toolbar.
   // Re-measure on every render (drag updates the overlay transform) and on
   // viewport scroll/resize.
   useLayoutEffect(() => {
-return (!moreOpen && !appSwitchOpen) ? (() => {
-      setMoreAnchor((current) => (current === null ? current : null));
-      return;
-    })() : (() => {
+if ((!moreOpen && !appSwitchOpen)) {
+  setMoreAnchor((current) => (current === null ? current : null));
+  return;
+}
 measureMoreAnchor();
-})();
 });
   useEffect(() => {
 if ((!moreOpen && !appSwitchOpen)) {
@@ -339,23 +336,21 @@ return () => {
           onPointerDown={() => {
 previewLongPressTriggeredRef.current = false;
 clearPreviewLongPress();
-return (!onLongPressWindowPreview) ? (() => { return; })() : (() => {
+if ((!onLongPressWindowPreview)) return;
 previewLongPressTimerRef.current = window.setTimeout(() => {
               previewLongPressTriggeredRef.current = true;
               previewLongPressTimerRef.current = null;
               onLongPressWindowPreview();
             }, 450);
-})();
 }}
           onPointerUp={clearPreviewLongPress}
           onPointerCancel={clearPreviewLongPress}
           onClick={() => {
-return (previewLongPressTriggeredRef.current) ? (() => {
-              previewLongPressTriggeredRef.current = false;
-              return;
-            })() : (() => {
+if ((previewLongPressTriggeredRef.current)) {
+  previewLongPressTriggeredRef.current = false;
+  return;
+}
 onToggleWindowPreview();
-})();
 }}
           style={windowPreviewActive ? styles.headerModeButtonActive : styles.headerModeButton}
           title="单击框选焦点应用，长按直接切窗口"

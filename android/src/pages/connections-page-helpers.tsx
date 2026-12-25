@@ -129,12 +129,12 @@ export interface ServerUsageRecord {
 }
 
 function parseJsonRecordMap<T>(raw: string | null): Record<string, T> {
-  return !raw ? {} : (() => {
+    if (!raw) return {};
+  {
     const parsed = JSON.parse(raw) as unknown;
-    return !parsed || typeof parsed !== 'object' || Array.isArray(parsed)
-      ? (() => { throw new TypeError('corrupt JSON record map'); })()
-      : parsed as Record<string, T>;
-  })();
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new TypeError('corrupt JSON record map');
+    return parsed as Record<string, T>;
+  }
 }
 
 export const STREAM_CATALOG_RETRY_DELAYS_MS = [350, 600, 1000, 1200, 1500, 1500] as const;
@@ -442,10 +442,11 @@ export function resolveActiveStreamTarget(
   targets: readonly RemoteWindowStreamTargetManifest[],
   targetId: string | undefined,
 ): RemoteWindowStreamTargetManifest | null {
-  return !targetId?.trim() ? null : (() => {
+    if (!targetId?.trim()) return null;
+  {
     const matches = targets.filter((target) => target.streamTargetId === targetId);
     return matches.length === 1 ? matches[0]! : null;
-  })();
+  }
 }
 
 export function getHostEndpoint(

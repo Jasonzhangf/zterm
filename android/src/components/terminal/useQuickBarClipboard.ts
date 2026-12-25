@@ -12,18 +12,20 @@ import {
 } from "./terminal-quickbar-helpers";
 
 export async function writeSystemClipboardText(value: string) {
-return (isNativeClipboardSupported()) ? (() => { return DeviceClipboardPlugin.writeText({ value }); })() : (!navigator.clipboard?.writeText) ? (() => { throw new Error("当前环境不支持写入系统剪贴板"); })() : (async () => {
+if ((isNativeClipboardSupported())) return DeviceClipboardPlugin.writeText({ value });
+if ((!navigator.clipboard?.writeText)) throw new Error("当前环境不支持写入系统剪贴板");
+return (async () => {
 await navigator.clipboard.writeText(value);
 })();
 }
 
 export async function readSystemClipboardText(): Promise<string> {
-return (isNativeClipboardSupported()) ? (async () => {
+if ((isNativeClipboardSupported())) return (async () => {
     const result = await DeviceClipboardPlugin.readText();
     return typeof result.value === "string" ? result.value : "";
-  })() : (typeof navigator === "undefined" || !navigator.clipboard?.readText) ? (() => {
-    throw new Error("当前环境不支持读取系统剪贴板");
-  })() : (async () => {
+  })();
+if ((typeof navigator === "undefined" || !navigator.clipboard?.readText)) throw new Error("当前环境不支持读取系统剪贴板");
+return (async () => {
 return navigator.clipboard.readText();
 })();
 }
@@ -40,11 +42,8 @@ export function useQuickBarClipboard({
   const [clipboardError, setClipboardError] = useState<string | null>(null);
 
   useEffect(() => {
-return (typeof window === "undefined") ? (() => {
-      return;
-    })() : (() => {
+if ((typeof window === "undefined")) return;
 setClipboardHistory(readStoredClipboardHistory());
-})();
 }, []);
 
   const persistClipboardHistory = useCallback((nextItems: string[]) => {
