@@ -54,3 +54,9 @@
 5. **环境门控用例依赖外部环境**：`TmuxSessionPickerSheet.loopback.test.tsx`、`application-liveconsumer.test.ts` 等按环境变量条件跳过是合理设计，但需要 nightly/真实 loopback 任务实际运行，不能只以默认 Vitest 绿灯计算覆盖。
 6. **Windows 上扩展后的 CLI script 测试未在本机执行**：已加 POSIX mode 保护，最终结果依赖 `cli-platform.yml` 的 Windows runner 验证。
 7. **L5 真机/打包验收**：继续由 `zterm-mobile-dev`、`zterm-mac-dev`、`zterm-windows-dev` 与 `verify:l5` 负责，daemon smoke 与单测不能替代。
+
+## CI 回验补记（合并 main 后）
+
+- 合并最新 `main` 后 `android/.build-meta.json` 为 `3776`，再次执行 `sync-version.mjs`，Harmony 版本同步为 `0.1.6.3776 / 1100037760`。
+- Android 的 `test:android-scripts` 没有直接写进 workflow，而是纳入 `run-prebuild-gates` 的 grouped gate，保持 CI Android 测试入口单一；Rust CI job 补齐 `dagpipe-sdk` 链接；CLI Linux job 显式重建 `node-pty`，staging 时兜底复制 native 文件。
+- CI 全量 Android Vitest 暴露 `standby-mux` 在释放仍在 CONNECTING 的 WebSocket 时移除 `onerror` 导致 Node/ws 异步 error 未捕获；已保留 no-op error sink，并增加确定性回归测试。

@@ -83,3 +83,44 @@ it('validates daemon identity on loopback without opening a terminal or sending 
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+it('keeps an error sink while disposing a standby socket that is still connecting', () => {
+  const instances: ConnectingSocket[] = [];
+  class ConnectingSocket {
+    readyState = 0;
+    onopen: (() => void) | null = null;
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    onerror: ((event?: unknown) => void) | null = null;
+    onclose: (() => void) | null = null;
+
+    constructor(_url: string) {
+      instances.push(this);
+    }
+
+    send() {}
+
+    close() {
+      if (typeof this.onerror !== 'function') {
+        throw new Error('standby socket closed without an error handler');
+      }
+      this.onerror(new Error('closed before connection was established'));
+      this.readyState = 3;
+    }
+  }
+
+  let monitor: ReturnType<typeof monitorStandbyMux> | undefined;
+  try {
+    vi.stubGlobal('WebSocket', ConnectingSocket);
+    monitor = monitorStandbyMux(
+      [{ kind: 'ws', path: 'ipv4', endpoint: 'ws://127.0.0.1:1', url: 'ws://127.0.0.1:1/a' }],
+      createBrowserTraversalPlatform(),
+      'expected',
+    );
+    expect(instances.length).toBeGreaterThan(0);
+    expect(() => monitor!.stop()).not.toThrow();
+    expect(instances.every((socket) => socket.readyState === 3)).toBe(true);
+  } finally {
+    monitor?.stop();
+    vi.unstubAllGlobals();
+  }
+});
