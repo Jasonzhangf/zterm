@@ -15,6 +15,7 @@ import {
   type RemoteWindowVideoRouteMode,
 } from './remote-window-network-route-policy';
 import { resolveFourCornerLayerSpec } from './four-corner-menu-policy';
+import { useDraggableFloatingPanel } from './useDraggableFloatingPanel';
 
 export function useRemoteWindowNetworkHud(): [boolean, (open: boolean) => void] {
   const [open, setOpenState] = useState<boolean>(() => readSharedNetworkHudOpen());
@@ -142,12 +143,18 @@ export function RemoteWindowNetworkHud({
   const resumeElapsedMs = resumeSnapshot.durationsMs.totalMs
     ?? (resumeSnapshot.resumedAt > 0 ? Math.max(0, Math.round(Date.now() - resumeSnapshot.resumedAt)) : 0);
   const advancedLayerSpec = resolveFourCornerLayerSpec('networkHudAdvanced');
+  const hudDrag = useDraggableFloatingPanel({ enabled: true });
 
   return (
     <div
+      ref={hudDrag.panelRef}
       data-testid="remote-window-network-hud"
       data-no-drag="true"
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        hudDrag.bodyDragProps.onPointerDown(e);
+      }}
+      onClickCapture={hudDrag.bodyDragProps.onClickCapture}
       style={{
         position: 'absolute',
         top: 62,
@@ -167,9 +174,21 @@ export function RemoteWindowNetworkHud({
         lineHeight: 1.5,
         textShadow: 'none',
         boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+        ...hudDrag.panelStyle,
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+      <div
+        onPointerDown={hudDrag.headerDragProps.onPointerDown}
+        onDoubleClick={hudDrag.headerDragProps.onDoubleClick}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          marginBottom: 4,
+          ...hudDrag.headerDragProps.style,
+        }}
+      >
         <span style={{ fontWeight: 700, color: 'var(--zterm-settings-accent)' }}>{transportLabel || '连接监控'}</span>
         <AmbientButton
           type="button"

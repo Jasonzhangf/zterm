@@ -54,12 +54,23 @@ it('shows only a single slot card in single-screen mode and retains single-slot 
   expect(screen.getByRole('article', { name: '第 4 格' })).toBeTruthy();
   expect(screen.queryByRole('article', { name: '第 1 格' })).toBeNull();
   expect(screen.queryByRole('button', { name: /设为主位/ })).toBeNull();
-  expect(screen.getByRole('status').textContent).toMatch(/已选择 2 项.*左主右缩.*上缩下主/);
+  expect(screen.getByRole('status').textContent).toMatch(/已选择 2 项.*自动适应/);
   fireEvent.click(button('上缩下主'));
   expect(handlers.onChange).toHaveBeenCalledWith({ ...single, quadLayout: 'bottom' });
   expect(handlers.onApply).not.toHaveBeenCalled();
   fireEvent.click(button('仅应用第 4 格'));
   expect(handlers.onApply).toHaveBeenCalledOnce();
+});
+
+it('shows quad flip toggle only when mode is auto', () => {
+  const handlers = props();
+  const autoDraft = { ...draft, quadLayout: 'auto' as const, quadFlip: false };
+  const { rerender } = render(<WorkspaceLayoutEditor {...handlers} layout={autoDraft} />);
+  const flipBtn = screen.getByTestId('workspace-layout-quad-flip');
+  fireEvent.click(flipBtn);
+  expect(handlers.onChange).toHaveBeenCalledWith({ ...autoDraft, quadFlip: true });
+  rerender(<WorkspaceLayoutEditor {...handlers} layout={{ ...draft, quadLayout: 'left' }} />);
+  expect(screen.queryByTestId('workspace-layout-quad-flip')).toBeNull();
 });
 
 it('only shows the selected slot and picker while editing its source', () => {

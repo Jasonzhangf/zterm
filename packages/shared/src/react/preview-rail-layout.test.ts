@@ -50,6 +50,32 @@ describe('projectProportionalPreviewRail', () => {
     expect(wide.railRect.height).toBe(narrow.railRect.height);
   });
 
+  it('supports mirrored top and right rail dock positions', () => {
+    const topMode = projectProportionalPreviewRail({
+      mode: 'top',
+      stageWidth: 500,
+      stageHeight: 900,
+      slots: [
+        { id: 'a', isActive: true, sourceAspect: 0.75 },
+        { id: 'b', isActive: false, sourceAspect: 0.75 },
+      ],
+    });
+    expect(topMode.mainRect.top).toBe(0);
+    expect(topMode.railRect.top).toBeGreaterThan(topMode.mainRect.height);
+
+    const rightMode = projectProportionalPreviewRail({
+      mode: 'right',
+      stageWidth: 1000,
+      stageHeight: 600,
+      slots: [
+        { id: 'a', isActive: true, sourceAspect: 1.5 },
+        { id: 'b', isActive: false, sourceAspect: 1.5 },
+      ],
+    });
+    expect(rightMode.railRect.left).toBe(0);
+    expect(rightMode.mainRect.left).toBeGreaterThan(rightMode.railRect.width);
+  });
+
   it('rejects fewer than 2 slots or missing active slot', () => {
     expect(() =>
       projectProportionalPreviewRail({

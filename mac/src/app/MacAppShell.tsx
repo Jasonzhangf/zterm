@@ -122,6 +122,7 @@ import {
   deleteMacLayoutProfile,
   extractRestorableItems,
   loadMacAppPreferences,
+  computeMacAdaptivePaneArrangement,
   loadMacLayoutProfiles,
   renameMacLayoutProfile,
   resolveDefaultMacLayoutProfile,
@@ -524,6 +525,54 @@ const handleFitWindowToDisplay = useCallback(() => {
     void window.ztermMac?.windowManager?.fitToDisplay?.().then((res) => {
       if ((res?.ok && res.state)) { setWindowDisplayState(res.state); }
     });
+  }, []);
+const handleSnapWindowHalf = useCallback((side: 'left' | 'right') => {
+    void window.ztermMac?.windowManager?.snapHalf?.(side).then((res) => {
+      if (res?.ok && res.state) setWindowDisplayState(res.state);
+    });
+  }, []);
+const handleAutoFitWindowToTargets = useCallback(() => {
+    const view = ensureAppTabs(workbenchRef.current);
+    const activeTab = view.appTabs.find((t) => t.id === view.activeAppTabId) ?? view.appTabs[0];
+    const panes = activeTab?.workspace.panes ?? [];
+    const targetAspects = panes.map((pane) => {
+      const video = document.querySelector(`[data-pane-id="${pane.id}"] video`);
+      if (video instanceof HTMLVideoElement && video.videoWidth > 0 && video.videoHeight > 0) {
+        return video.videoWidth / video.videoHeight;
+      }
+      return 16 / 10;
+    });
+    const safeAspects = targetAspects.length > 0 ? targetAspects : [16 / 10];
+    void window.ztermMac?.windowManager?.autoFitTargets?.({
+      targetCount: Math.max(1, panes.length),
+      targetAspects: safeAspects,
+    }).then((res) => {
+      if (res?.ok && res.state) setWindowDisplayState(res.state);
+    });
+    if (activeTab && panes.length >= 2) {
+      const containerW = window.innerWidth || 1280;
+      const containerH = Math.max(320, (window.innerHeight || 800) - 68);
+      const nextRoot = computeMacAdaptivePaneArrangement({
+        panes,
+        targetAspects: safeAspects,
+        containerWidth: containerW,
+        containerHeight: containerH,
+      });
+      if (nextRoot) {
+        setWorkbench((current) => {
+          const ensured = ensureAppTabs(current);
+          const nextTabs = ensured.appTabs.map((tab) =>
+            tab.id === activeTab.id ? { ...tab, paneTreeRoot: nextRoot } : tab,
+          );
+          return {
+            ...current,
+            ...ensured,
+            appTabs: nextTabs,
+            paneTreeRoot: nextRoot,
+          };
+        });
+      }
+    }
   }, []);
 const handleSetWindowFullScreen = useCallback((fullScreen?: boolean) => {
     void window.ztermMac?.windowManager?.toggleFullScreen?.(fullScreen).then((res) => {
@@ -2502,6 +2551,33 @@ try {
             onClick={handleToggleWindowCollapse}
           >
             <span className="mac-action-label">收起</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-window-snap-half-left-button"
+            title="将窗口贴靠到当前屏幕左半屏"
+            onClick={() => handleSnapWindowHalf('left')}
+          >
+            <span className="mac-action-label">左半</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-window-snap-half-right-button"
+            title="将窗口贴靠到当前屏幕右半屏"
+            onClick={() => handleSnapWindowHalf('right')}
+          >
+            <span className="mac-action-label">右半</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-window-auto-fit-button"
+            title="按当前目标数量与宽高比自适应窗口与窗格排版"
+            onClick={handleAutoFitWindowToTargets}
+          >
+            <span className="mac-action-label">自适应</span>
           </button>
           <button
             className="mac-secondary-button"

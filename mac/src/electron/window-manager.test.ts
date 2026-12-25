@@ -396,6 +396,27 @@ describe('MacWindowManager', () => {
     manager.applyWindowDisplayAction(windowId, 'fit-display', displayCtx);
     expect(win.getBounds()).toEqual(displayCtx.workArea);
 
+    manager.applyWindowDisplayAction(windowId, 'snap-half-left', displayCtx);
+    expect(win.getBounds()).toEqual({
+      x: displayCtx.workArea.x,
+      y: displayCtx.workArea.y,
+      width: Math.floor(displayCtx.workArea.width / 2),
+      height: displayCtx.workArea.height,
+    });
+    manager.applyWindowDisplayAction(windowId, 'snap-half-right', displayCtx);
+    expect(win.getBounds()).toEqual({
+      x: displayCtx.workArea.x + Math.floor(displayCtx.workArea.width / 2),
+      y: displayCtx.workArea.y,
+      width: displayCtx.workArea.width - Math.floor(displayCtx.workArea.width / 2),
+      height: displayCtx.workArea.height,
+    });
+    manager.applyWindowDisplayAction(windowId, 'auto-fit-targets', displayCtx, {
+      targetCount: 1,
+      targetAspects: [0.56],
+    });
+    expect(win.getBounds().width).toBeLessThan(displayCtx.workArea.width * 0.6);
+    expect(win.getBounds().height).toBeLessThanOrEqual(displayCtx.workArea.height);
+
     const fsState = manager.applyWindowDisplayAction(windowId, 'toggle-fullscreen', displayCtx);
     expect(fsState?.fullScreen).toBe(true);
     expect(win.fullScreen).toBe(true);

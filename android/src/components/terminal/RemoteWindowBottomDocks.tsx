@@ -24,6 +24,7 @@ import { useStoredRemoteWindowQuickPhrases } from '../../hooks/useRemoteWindowSh
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { SharedDragHandlers } from './draggable-bubble-shared';
 import { useStreamCornerDrag } from './useStreamCornerDrag';
+import { useDraggableFloatingPanel } from './useDraggableFloatingPanel';
 import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import {
   REMOTE_WINDOW_FOUR_CORNER_CONFIG,
@@ -500,6 +501,8 @@ if ((inputDockDraft || queuedOfflineSendsRef.current.length === 0)) REMOTE_WINDO
   const showQuickBar = !pcKeyboardOpen && (openCorner !== undefined
     ? openCorner === 'tools' && (landscapeFloating || !inputDockExpanded)
     : quickBarExpanded && (landscapeFloating || !inputDockExpanded));
+  const toolsCardDrag = useDraggableFloatingPanel({ enabled: openCorner === 'tools', resetKey: openCorner === 'tools' ? 1 : 0 });
+  const inputCardDrag = useDraggableFloatingPanel({ enabled: inputDockExpanded && showInputCard, resetKey: inputDockExpanded ? 1 : 0 });
   const inputDockRef = useRef<HTMLDivElement | null>(null);
   const pcKeyboardPanelRef = useRef<HTMLDivElement | null>(null);
   const pcSwipeRef = useRef<{ startX: number; startY: number; handled: boolean } | null>(null);
@@ -1883,14 +1886,32 @@ if ((!sequence)) return undefined;
             zIndex: 110,
           }}
         >
-          <div className={openCorner === 'tools' ? 'rw-tool-card' : undefined} data-testid={openCorner === 'tools' ? 'remote-window-corner-panel-tools' : undefined}
+          <div
+            ref={toolsCardDrag.panelRef}
+            className={openCorner === 'tools' ? 'rw-tool-card' : undefined}
+            data-testid={openCorner === 'tools' ? 'remote-window-corner-panel-tools' : undefined}
+            onPointerDown={openCorner === 'tools' ? toolsCardDrag.bodyDragProps.onPointerDown : undefined}
+            onClickCapture={openCorner === 'tools' ? toolsCardDrag.bodyDragProps.onClickCapture : undefined}
             style={{ pointerEvents: 'auto', display: 'flex', flexDirection: 'column', gap: openCorner === 'tools' ? 10 : 6, minWidth: 0,
               minHeight: 0, overflow: openCorner === 'tools' ? 'hidden' : undefined,
               padding: openCorner === 'tools' ? 12 : 0, border: openCorner === 'tools' ? '1px solid var(--zterm-panel-border)' : 'none',
               borderRadius: 16, background: openCorner === 'tools' ? 'var(--zterm-panel-bg)' : 'transparent',
-              color: 'var(--zterm-panel-text)', boxShadow: openCorner === 'tools' ? 'var(--zterm-settings-shadow)' : 'none', boxSizing: 'border-box' }}>
+              color: 'var(--zterm-panel-text)', boxShadow: openCorner === 'tools' ? 'var(--zterm-settings-shadow)' : 'none', boxSizing: 'border-box',
+              ...(openCorner === 'tools' ? toolsCardDrag.panelStyle : undefined) }}>
             {openCorner === 'tools' ? (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingBottom: 6, borderBottom: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)' }}>
+              <div
+                onPointerDown={toolsCardDrag.headerDragProps.onPointerDown}
+                onDoubleClick={toolsCardDrag.headerDragProps.onDoubleClick}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  paddingBottom: 6,
+                  borderBottom: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)',
+                  ...toolsCardDrag.headerDragProps.style,
+                }}
+              >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: 'var(--zterm-panel-text)' }}>
                   <RemoteWindowIcon name="keyboard" size={15} />
                   <span>快捷工具</span>
@@ -2143,10 +2164,17 @@ if ((!sequence)) return undefined;
       ) : null}
       {inputDockExpanded ? (
         <div
-          ref={inputDockRef}
+          ref={(node) => {
+            inputDockRef.current = node;
+            inputCardDrag.panelRef(node);
+          }}
           data-no-drag="true"
           data-testid="remote-window-input-fav-dock"
-          onPointerDown={(e) => e.stopPropagation()}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            if (showInputCard) inputCardDrag.bodyDragProps.onPointerDown(e);
+          }}
+          onClickCapture={showInputCard ? inputCardDrag.bodyDragProps.onClickCapture : undefined}
           style={{
             position: 'absolute',
             left: showInputCard ? 'auto' : layout.dockHorizontalInsetPx + leftRailInsetPx,
@@ -2166,9 +2194,22 @@ if ((!sequence)) return undefined;
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
+            ...(showInputCard ? inputCardDrag.panelStyle : undefined),
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingBottom: 6, borderBottom: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)' }}>
+          <div
+            onPointerDown={showInputCard ? inputCardDrag.headerDragProps.onPointerDown : undefined}
+            onDoubleClick={showInputCard ? inputCardDrag.headerDragProps.onDoubleClick : undefined}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              paddingBottom: 6,
+              borderBottom: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)',
+              ...(showInputCard ? inputCardDrag.headerDragProps.style : undefined),
+            }}
+          >
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
               <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--zterm-panel-text)' }}>输入与发送</span>
               {directImeInput ? (

@@ -241,8 +241,9 @@ export function useTerminalWorkspaceStageProjection({
     viewportHeight,
     panes: visiblePaneEntries.map((entry) => entry.pane),
     savedQuadLayout: workspace.quadLayout,
+    quadFlip: workspace.quadFlip,
     savedSplitTree: workspace.splitTree,
-  }), [viewportWidth, viewportHeight, visiblePaneEntries, workspace.quadLayout, workspace.splitTree]);
+  }), [viewportWidth, viewportHeight, visiblePaneEntries, workspace.quadLayout, workspace.quadFlip, workspace.splitTree]);
   const quad = adaptive.quadLayout;
   const hasQuadOrTiled = Boolean(quad || adaptive.tiledFromQuad);
   const usePresets = Boolean(
@@ -948,6 +949,33 @@ return undefined;
       }
     : undefined;
 
+  const onQuadLayoutEdgeDrop = onWorkspaceLayoutChange
+    ? (edge: 'top' | 'bottom' | 'left' | 'right') => {
+        const edgeToQuad: Record<'top' | 'bottom' | 'left' | 'right', 'left' | 'right' | 'bottom' | 'top'> = {
+          top: 'bottom',
+          bottom: 'top',
+          left: 'right',
+          right: 'left',
+        };
+        const targetQuad = edgeToQuad[edge];
+        if (workspace.quadLayout === 'auto') {
+          const isLandscape = viewportWidth > viewportHeight;
+          const activeAxisOpposite = isLandscape
+            ? (quad === 'left' && edge === 'left') || (quad === 'right' && edge === 'right')
+            : (quad === 'bottom' && edge === 'bottom') || (quad === 'top' && edge === 'top');
+          if (activeAxisOpposite) {
+            onWorkspaceLayoutChange(reconcileWorkspaceSplitTree({ ...workspace, quadFlip: !workspace.quadFlip }));
+            return;
+          }
+        }
+        onWorkspaceLayoutChange(reconcileWorkspaceSplitTree({
+          ...workspace,
+          quadLayout: targetQuad,
+          quadFlip: undefined,
+        }));
+      }
+    : undefined;
+
   return {
     quad,
     splitTree: adaptive.splitTree,
@@ -956,6 +984,7 @@ return undefined;
     stageEntries,
     onPreviewRailAdd,
     onPreviewRailReorder,
+    onQuadLayoutEdgeDrop,
   };
 }
 

@@ -74,6 +74,11 @@ declare global {
         getDisplayState?: () => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
         toggleCollapse?: () => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
         fitToDisplay?: () => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
+        snapHalf?: (side: 'left' | 'right') => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
+        autoFitTargets?: (payload: {
+          targetCount: number;
+          targetAspects: number[];
+        }) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
         toggleFullScreen?: (
           fullScreen?: boolean,
         ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;

@@ -16,7 +16,7 @@ export interface ProportionalRailSlotInput {
 }
 
 export interface ProportionalRailPolicyRow {
-  readonly mode: 'bottom' | 'left';
+  readonly mode: 'bottom' | 'top' | 'left' | 'right';
   readonly railFraction: number;
   readonly minThicknessPx: number;
   readonly maxThicknessPx: number;
@@ -58,7 +58,7 @@ export function normalizePreviewSourceAspect(raw: number | undefined, fallback =
 }
 
 export function projectProportionalPreviewRail(params: {
-  readonly mode: 'left' | 'bottom';
+  readonly mode: 'left' | 'right' | 'bottom' | 'top';
   readonly slots: readonly ProportionalRailSlotInput[];
   readonly stageWidth: number;
   readonly stageHeight: number;
@@ -83,20 +83,29 @@ export function projectProportionalPreviewRail(params: {
   const width = Math.max(0, stageWidth);
   const height = Math.max(0, stageHeight);
   const gap = Math.min(4, width / 8, height / 8);
+  const isHorizontalRail = mode === 'bottom' || mode === 'top';
 
-  const railThickness = mode === 'bottom'
+  const railThickness = isHorizontalRail
     ? clamp(Math.round(height * rule.railFraction), Math.min(rule.minThicknessPx, height), Math.min(rule.maxThicknessPx, Math.max(0, height * 0.34)))
     : clamp(Math.round(width * rule.railFraction), Math.min(rule.minThicknessPx, width), Math.min(rule.maxThicknessPx, Math.max(0, width * 0.34)));
 
   const railRect: ProportionalRailRect = mode === 'left'
     ? { left: Math.max(0, width - railThickness), top: 0, width: railThickness, height }
-    : { left: 0, top: 0, width, height: railThickness };
+    : mode === 'right'
+      ? { left: 0, top: 0, width: railThickness, height }
+      : mode === 'top'
+        ? { left: 0, top: Math.max(0, height - railThickness), width, height: railThickness }
+        : { left: 0, top: 0, width, height: railThickness };
 
   const mainRect: ProportionalRailRect = mode === 'left'
     ? { left: 0, top: 0, width: Math.max(0, width - railThickness - gap), height }
-    : { left: 0, top: railThickness + gap, width, height: Math.max(0, height - railThickness - gap) };
+    : mode === 'right'
+      ? { left: Math.min(width, railThickness + gap), top: 0, width: Math.max(0, width - railThickness - gap), height }
+      : mode === 'top'
+        ? { left: 0, top: 0, width, height: Math.max(0, height - railThickness - gap) }
+        : { left: 0, top: railThickness + gap, width, height: Math.max(0, height - railThickness - gap) };
 
-  const primaryViewport = mode === 'bottom' ? width : height;
+  const primaryViewport = isHorizontalRail ? width : height;
   const maxTileLength = Math.max(
     rule.minTileLengthPx,
     Math.min(
@@ -108,9 +117,9 @@ export function projectProportionalPreviewRail(params: {
   let cursor = 0;
   const items: ProportionalPreviewRailItem[] = slots.map((slot, index) => {
     const aspect = normalizePreviewSourceAspect(slot.sourceAspect, rule.defaultAspect);
-    const rawLength = mode === 'bottom' ? railThickness * aspect : railThickness / aspect;
+    const rawLength = isHorizontalRail ? railThickness * aspect : railThickness / aspect;
     const tileLength = clamp(Math.round(rawLength), rule.minTileLengthPx, maxTileLength);
-    const rect: ProportionalRailRect = mode === 'bottom'
+    const rect: ProportionalRailRect = isHorizontalRail
       ? { left: cursor, top: 0, width: tileLength, height: railThickness }
       : { left: 0, top: cursor, width: railThickness, height: tileLength };
     cursor += tileLength + gap;
@@ -124,7 +133,7 @@ export function projectProportionalPreviewRail(params: {
 
   const hasAddButton = showAddButton && slots.length < maxSlots;
   const addButtonRect: ProportionalRailRect | null = hasAddButton
-    ? (mode === 'bottom'
+    ? (isHorizontalRail
         ? { left: cursor, top: 0, width: rule.addTileLengthPx, height: railThickness }
         : { left: 0, top: cursor, width: railThickness, height: rule.addTileLengthPx })
     : null;
@@ -132,8 +141,8 @@ export function projectProportionalPreviewRail(params: {
 
   const contentSpan = Math.max(0, cursor - gap);
   const scrollable = contentSpan > primaryViewport + 1;
-  const trackWidth = mode === 'bottom' ? Math.max(width, contentSpan) : railThickness;
-  const trackHeight = mode === 'left' ? Math.max(height, contentSpan) : railThickness;
+  const trackWidth = isHorizontalRail ? Math.max(width, contentSpan) : railThickness;
+  const trackHeight = !isHorizontalRail ? Math.max(height, contentSpan) : railThickness;
   const averageStepPx = items.length > 0 ? Math.max(1, contentSpan / Math.max(1, items.length + (addButtonRect ? 1 : 0))) : 1;
 
   return {

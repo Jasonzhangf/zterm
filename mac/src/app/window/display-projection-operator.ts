@@ -95,6 +95,9 @@ export type MacWindowDisplayAction =
   | 'expand'
   | 'toggle-collapse'
   | 'fit-display'
+  | 'snap-half-left'
+  | 'snap-half-right'
+  | 'auto-fit-targets'
   | 'toggle-fullscreen'
   | 'enter-fullscreen'
   | 'exit-fullscreen'
@@ -138,3 +141,9 @@ export function computeDisplayCollapsedPillBounds(workArea: MacDisplayRect): Mac
     'mac_mac_display_collapsed_pill_bounds', { input: { workArea } },
   );
 }
+
+export {
+  computeMacHalfScreenBounds,
+  computeMacTargetAdaptiveWindowBounds,
+  type MacWindowRect,
+} from '@zterm/shared';

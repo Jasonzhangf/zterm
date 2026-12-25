@@ -64,6 +64,9 @@ contextBridge.exposeInMainWorld('ztermMac', {
     getDisplayState: () => ipcRenderer.invoke('zterm:window:get-display-state'),
     toggleCollapse: () => ipcRenderer.invoke('zterm:window:toggle-collapse'),
     fitToDisplay: () => ipcRenderer.invoke('zterm:window:fit-display'),
+    snapHalf: (side: 'left' | 'right') => ipcRenderer.invoke('zterm:window:snap-half', { side }),
+    autoFitTargets: (payload: { targetCount: number; targetAspects: number[] }) =>
+      ipcRenderer.invoke('zterm:window:auto-fit-targets', payload),
     toggleFullScreen: (fullScreen?: boolean) =>
       ipcRenderer.invoke('zterm:window:toggle-fullscreen', typeof fullScreen === 'boolean' ? { fullScreen } : undefined),
     toggleFloating: (options?: { floating?: boolean; aspectRatio?: number; chromeHeight?: number }) =>

@@ -57,10 +57,16 @@ export function workspacePrimaryAllowed(layout: AndroidWorkspaceState) {
 }
 
 const DISPLAY = [
+  { mode: 'auto', enoughPanes: true, op: 'grid' },
+  { mode: 'auto', enoughPanes: false, op: 'single' },
   { mode: 'left', enoughPanes: true, op: 'grid' },
   { mode: 'left', enoughPanes: false, op: 'single' },
+  { mode: 'right', enoughPanes: true, op: 'grid' },
+  { mode: 'right', enoughPanes: false, op: 'single' },
   { mode: 'bottom', enoughPanes: true, op: 'grid' },
   { mode: 'bottom', enoughPanes: false, op: 'single' },
+  { mode: 'top', enoughPanes: true, op: 'grid' },
+  { mode: 'top', enoughPanes: false, op: 'single' },
   { mode: 'none', enoughPanes: null, op: 'single' },
 ] as const;
 
@@ -112,7 +118,7 @@ if ((occupied.length === 0)) {
       ...layout,
       panes: normalized,
       activePaneId,
-      ...(occupied.length >= 2 ? { quadLayout: layout.quadLayout ?? 'bottom' } : {}),
+      ...(occupied.length >= 2 ? { quadLayout: layout.quadLayout ?? 'auto' } : {}),
     };
 }
 }
@@ -278,7 +284,7 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
           const normalizedPanes = panes.map(p => ({ ...p, size: 1 / panes.length }));
           update({ page: prev!.page, newTab: prev!.newTab, conflict: undefined, layout: { ...layout, panes: normalizedPanes,
             activePaneId: binding.focus === 'selected' ? boundPaneId : layout.activePaneId,
-            quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout } });
+            quadLayout: binding.orientation === 'expand' ? 'auto' : layout.quadLayout } });
           break flowLabel1;
         }
   __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('bind-batch');
@@ -349,7 +355,7 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
               ...layout,
               panes: normalizedPanes,
               activePaneId: binding.focus === 'selected' && firstFilledPaneId ? firstFilledPaneId : nextActivePaneId,
-              quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout,
+              quadLayout: binding.orientation === 'expand' ? 'auto' : layout.quadLayout,
             },
           });
                     if ((data.autoApply)) send('apply');
@@ -506,8 +512,11 @@ if ((current.current)) return undefined;
 const BIND = [
   { minCount: 1, maxCount: 1, mode: '*', focus: 'selected', orientation: 'retain' },
   { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'none', focus: 'retain', orientation: 'expand' },
+  { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'auto', focus: 'retain', orientation: 'retain' },
   { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'left', focus: 'retain', orientation: 'retain' },
+  { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'right', focus: 'retain', orientation: 'retain' },
   { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'bottom', focus: 'retain', orientation: 'retain' },
+  { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'top', focus: 'retain', orientation: 'retain' },
 ] as const;
 
 export { CANDIDATE_GROUP_POLICY, FLOW, TERMINAL_TARGET, COMMIT, BIND_TARGET };

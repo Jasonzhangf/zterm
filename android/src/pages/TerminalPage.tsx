@@ -944,6 +944,7 @@ return undefined;
     stageEntries,
     onPreviewRailAdd,
     onPreviewRailReorder,
+    onQuadLayoutEdgeDrop,
   } = useTerminalWorkspaceStageProjection({
     floatingWindowActive: Boolean(floatingWindowActive),
     floatingPaneId,
@@ -1112,6 +1113,7 @@ return undefined;
           onCopySelectionDismiss: handleCloseCopyMenu,
           onPreviewRailAdd,
           onPreviewRailReorder,
+          onQuadLayoutEdgeDrop,
           onVisiblePreviewPanesChange: setVisiblePreviewPaneIds,
         },
         copyMenu: copySelection.menu

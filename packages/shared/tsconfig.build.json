@@ -17,7 +17,8 @@
     "src/fsm/chips.ts",
     "src/config/ontology.ts",
     "src/operators/clipboard-hub-chips.ts",
-    "src/workspace/workspace-policy-wasm.ts"
+    "src/workspace/workspace-policy-wasm.ts",
+    "src/workspace/mac-window-geometry.ts"
   ],
   "exclude": [
     "src/**/*.test.ts",

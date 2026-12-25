@@ -1759,6 +1759,7 @@
         "src/components/terminal/useRemoteWindowFrozenFrame.ts",
         "src/components/terminal/useRemoteWindowOverlayInput.ts",
         "src/components/terminal/useRemoteWindowGamepad.ts",
+        "src/components/terminal/useDraggableFloatingPanel.ts",
         "src/components/terminal/useStreamCornerDrag.ts",
         "src/components/terminal/useRemoteWindowPlayback.test.tsx",
         "src/components/terminal/useRemoteWindowCompositeCanvas.ts",

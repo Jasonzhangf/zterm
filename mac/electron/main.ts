@@ -386,7 +386,7 @@ function createRestorePillBrowserWindow(options: {
 function handleWindowDisplayActionFromIpc(
   sender: Electron.WebContents,
   action: MacWindowActionName | 'get-state',
-  floatingOptions?: { aspectRatio?: number; chromeHeight?: number },
+  floatingOptions?: { aspectRatio?: number; chromeHeight?: number; targetCount?: number; targetAspects?: number[] },
 ) {
 if ((screenshotHelperOnlyMode || !macWindowManager)) return ({ ok: false, error: 'Window manager unavailable' });
 {
@@ -1027,6 +1027,24 @@ return { ok: applied, instances: macWindowManager.listWindowInstances() };
   {
     channel: 'zterm:window:fit-display',
     handler: (event) => handleWindowDisplayActionFromIpc(event.sender, 'fit-display'),
+  },
+  {
+    channel: 'zterm:window:snap-half',
+    handler: (event, payload?: { side?: 'left' | 'right' }) =>
+      handleWindowDisplayActionFromIpc(
+        event.sender,
+        payload?.side === 'right' ? 'snap-half-right' : 'snap-half-left',
+      ),
+  },
+  {
+    channel: 'zterm:window:auto-fit-targets',
+    handler: (event, payload?: { targetCount?: number; targetAspects?: number[] }) =>
+      handleWindowDisplayActionFromIpc(event.sender, 'auto-fit-targets', {
+        targetCount: typeof payload?.targetCount === 'number' ? payload.targetCount : undefined,
+        targetAspects: Array.isArray(payload?.targetAspects)
+          ? payload.targetAspects.filter((n): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0)
+          : undefined,
+      }),
   },
   {
     channel: 'zterm:window:toggle-fullscreen',

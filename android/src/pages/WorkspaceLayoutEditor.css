@@ -53,6 +53,16 @@
 }
 .workspace-layout-editor button:disabled { cursor: default; opacity: .55; }
 .wle-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.wle-quad-flip-row { display: flex; justify-content: flex-end; margin-top: 6px; }
+.workspace-layout-editor .wle-content .wle-quad-flip-btn {
+  min-height: 36px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+.workspace-layout-editor .wle-content .wle-quad-flip-btn[aria-pressed="true"] {
+  border-color: var(--zterm-settings-accent);
+  color: var(--zterm-settings-accent);
+}
 .workspace-layout-editor .wle-content .wle-modes button {
   display: flex;
   align-items: center;
