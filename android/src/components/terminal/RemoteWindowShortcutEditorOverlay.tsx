@@ -81,8 +81,7 @@ const appendToken = (token: RemoteWindowShortcutToken) => {
   };
 const applyCommonPreset = (preset: RemoteWindowCommonPreset) => {
     setDraftLabel(preset.label);
-        if ((preset.keyInput)) {
-      setDraftTokens(
+        if ((preset.keyInput)) setDraftTokens(
         buildTokensFromRemoteWindowShortcutAction({
           id: 'preset',
           label: preset.label,
@@ -90,14 +89,9 @@ const applyCommonPreset = (preset: RemoteWindowCommonPreset) => {
           order: 0,
         }),
       );
-    }
-    else {
-            if ((preset.sequence)) {
-        setDraftTokens([
+    else if ((preset.sequence)) setDraftTokens([
           { label: preset.label, kind: 'text', sequence: preset.sequence },
         ]);
-      }
-    }
   };
 const appendTextInput = () => {
 const value = draftTextInput.trim();

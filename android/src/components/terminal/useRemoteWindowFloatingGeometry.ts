@@ -348,12 +348,10 @@ const nextWidth = Math.round(
         clampNumber(resize.startWidth + widthDelta, resize.minWidth, resize.maxWidth),
       );
 setFloatingOverlayWidthPx(nextWidth);
-if ((resize.anchor === 'right-bottom')) {
-  setFloatingOffset({
+if ((resize.anchor === 'right-bottom')) setFloatingOffset({
     ...resize.startOffset,
     x: resize.startOffset.x + nextWidth - resize.startWidth,
   });
-}
 return true;
 },
     [setFloatingOffset, setFloatingOverlayWidthPx],

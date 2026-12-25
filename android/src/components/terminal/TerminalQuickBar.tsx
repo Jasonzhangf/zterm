@@ -726,9 +726,7 @@ try {
                 for (const __policyCond12 of [(route === "dispatch-downloads-reveal")]) { if (__policyCond12) {
                   await onFileAttach?.(activeSessionId, file, { pasteTarget: { kind: "downloads-reveal" } });
                   showToast("已发送到远端下载目录并打开定位");
-                } for (let __policyElse12 = __policyCond12 ? 0 : 1; __policyElse12-- > 0;) {
-                  await onFileAttach?.(activeSessionId, file);
-                } }
+                } for (let __policyElse12 = __policyCond12 ? 0 : 1; __policyElse12-- > 0;) await onFileAttach?.(activeSessionId, file); }
               } catch (error) {
                 showToast(error instanceof Error ? `传文件失败：${error.message}` : "传文件失败");
               }

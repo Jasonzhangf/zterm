@@ -59,12 +59,8 @@ try {
       || local.defaultStorageRoot
       || local.registeredStorageDevices.length > 0,
     );
-    if ((!hasRemoteData && hasLocalData)) {
-      return local;
-    }
-    if ((!hasLocalData || Date.parse(remote.updatedAt) >= Date.parse(local.updatedAt))) {
-      return writeLocalFileHubConfig(remote);
-    }
+    if ((!hasRemoteData && hasLocalData)) return local;
+    if ((!hasLocalData || Date.parse(remote.updatedAt) >= Date.parse(local.updatedAt))) return writeLocalFileHubConfig(remote);
     return local;
   } catch {
     return local;
@@ -90,9 +86,7 @@ try {
       },
       body: JSON.stringify(saved),
     });
-    if ((!response.ok)) {
-      return { config: saved, syncedToRelay: false };
-    }
+    if ((!response.ok)) return { config: saved, syncedToRelay: false };
     const payload = (await response.json()) as { ok?: unknown; config?: unknown };
         if ((payload?.ok === true && payload.config)) saved = writeLocalFileHubConfig(parseAccountFileHubConfig(payload.config));
     return { config: saved, syncedToRelay: true };

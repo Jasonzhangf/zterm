@@ -140,9 +140,7 @@ function activateExistingMatchingAppTab(
   const { appTabs } = ensureAppTabs(state);
   for (const appTab of appTabs) {
     const existing = appTab.workspace.panes.flatMap((p) => p.tabs).find(predicate);
-    if ((existing)) {
-      return activateTab(activateAppTab(state, appTab.id), existing!.id);
-    }
+    if ((existing)) return activateTab(activateAppTab(state, appTab.id), existing!.id);
   }
   return null;
 }

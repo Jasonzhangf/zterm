@@ -72,8 +72,7 @@ export function createSessionAttachmentStore(): SessionAttachmentStore {
   return {
     upsertPending: (batch) => {
       let newCount = 0;
-      for (const item of batch) {
-                if ((!attachments.has(item.attachmentId))) {
+      for (const item of batch) if ((!attachments.has(item.attachmentId))) {
           attachments.set(item.attachmentId, {
             attachmentId: item.attachmentId,
             kind: item.kind,
@@ -90,7 +89,6 @@ export function createSessionAttachmentStore(): SessionAttachmentStore {
           });
           newCount++;
         }
-      }
       return newCount;
     },
 

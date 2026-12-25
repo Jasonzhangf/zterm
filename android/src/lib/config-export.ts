@@ -39,10 +39,8 @@ export function buildConfigExportPayload(options: {
 }
 
 export function applyConfigImportPayload(storage: BrowserStorageLike, payload: ConfigExportPayload) {
-  for (const key of CONFIG_EXPORT_STORAGE_KEYS) {
-        if ((typeof payload.storage[key] === 'string')) storage.setItem(key, payload.storage[key] as string);
+  for (const key of CONFIG_EXPORT_STORAGE_KEYS) if ((typeof payload.storage[key] === 'string')) storage.setItem(key, payload.storage[key] as string);
     else storage.removeItem(key);
-  }
 }
 
 export function validateConfigExportPayload(input: unknown): ConfigExportPayload | null {

@@ -99,8 +99,7 @@ const assertCurrent = () => {
 if ((request !== clipboardRequest.current || context !== remoteWindowInputContextRef.current)) throw new Error('串流窗口已切换，请重试');
 return undefined;
 };
-if ((direction === 'pull')) {
-return (async () => {
+if ((direction === 'pull')) return (async () => {
 if ((!onRequestRemoteClipboardText)) throw new Error('当前连接不支持读取主机剪贴板');
 return (async () => {
 const text = await onRequestRemoteClipboardText(context.sessionId);
@@ -109,7 +108,6 @@ await writeSystemClipboardText(text);
 return;
 })();
 })();
-}
 if ((!onSendRemoteWindowInput)) throw new Error('当前窗口不支持输入');
 return (async () => {
 const text = await readSystemClipboardText();
@@ -124,17 +122,13 @@ emitRemoteWindowInputEvents(buildRemoteWindowTextInputEvents(text), 'quickbar-se
 
   const handleQuickBarSendSequence = useCallback((sequence: string) => {
 const context = remoteWindowInputContextRef.current;
-if ((context && sequence === '\x16' && context.pasteShortcut === 'ctrl+v')) {
-      if ((emitRemoteWindowInputEvents(
+if ((context && sequence === '\x16' && context.pasteShortcut === 'ctrl+v')) if ((emitRemoteWindowInputEvents(
         [
           { kind: 'key', phase: 'down', key: 'v', code: 'KeyV', ctrlKey: true },
           { kind: 'key', phase: 'up', key: 'v', code: 'KeyV', ctrlKey: true },
         ],
         'quickbar-sequence',
-      ))) {
-        return;
-      }
-    }
+      ))) return;
 if ((emitRemoteWindowInputEvents(
       buildRemoteWindowKeyInputEventsFromSequence(sequence),
       'quickbar-sequence',

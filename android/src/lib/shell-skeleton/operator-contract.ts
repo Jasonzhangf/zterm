@@ -157,9 +157,7 @@ this.eventBus?.publish(
       },
       { source: this.operatorId },
     );
-for (const listener of Array.from(this.listeners)) {
-      listener();
-    }
+for (const listener of Array.from(this.listeners)) listener();
 return next;
 }
 
@@ -217,9 +215,7 @@ return operator as ModuleOperator<TState, TIntent, TProjection>;
   async startAll(): Promise<void> {
     for (const moduleId of this.registrationOrder) {
       const operator = this.operators.get(moduleId);
-      if ((operator)) {
-        await operator!.start();
-      }
+      if ((operator)) await operator!.start();
     }
   }
 

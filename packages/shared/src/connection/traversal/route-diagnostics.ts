@@ -109,9 +109,7 @@ function buildTraversalRouteCandidates(endpointCandidates: RelayEndpointCandidat
     const id = asString(endpoint.id) || `${endpoint.kind}:${endpoint.host || endpoint.wsUrl || endpoint.relayHostId || 'route'}`;
     if (!id || seen.has(id)) continue;
     seen.add(id);
-    if (Object.prototype.hasOwnProperty.call(ENDPOINT_CANDIDATE_PROJECTION_TABLE, endpoint.kind)) {
-      candidates.push(ENDPOINT_CANDIDATE_PROJECTION_TABLE[endpoint.kind](id, endpoint));
-    }
+    if (Object.prototype.hasOwnProperty.call(ENDPOINT_CANDIDATE_PROJECTION_TABLE, endpoint.kind)) candidates.push(ENDPOINT_CANDIDATE_PROJECTION_TABLE[endpoint.kind](id, endpoint));
   }
 
   return candidates;
@@ -125,9 +123,7 @@ function pickNewestRecord(records: TraversalRouteHealthRecord[], status: Travers
 
 export function buildRouteDiagnosticsSummary(options: BuildRouteDiagnosticsOptions): RouteDiagnosticsSummary | null {
   const candidates = buildTraversalRouteCandidates(options.endpointCandidates || []);
-  if (candidates.length === 0) {
-    return null;
-  }
+  if (candidates.length === 0) return null;
 
   const scope: TraversalRouteHealthScope = {
     accountId: options.accountId,

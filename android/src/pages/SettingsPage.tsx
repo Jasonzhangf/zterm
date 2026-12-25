@@ -244,8 +244,7 @@ function SettingsNumberInput({ field, ctx }: {
 function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: SettingsFormCtx, muted: string) {
 const heading = 'fieldHeading' in field && field.fieldHeading
     ? <div style={{ marginTop: '12px', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.fieldHeading}</div> : null;
-if ((field.kind === 'select')) {
-return <div key={field.id} style={field.getDefaultValue ? { marginTop: '12px' } : undefined}>
+if ((field.kind === 'select')) return <div key={field.id} style={field.getDefaultValue ? { marginTop: '12px' } : undefined}>
         {heading}
         <AmbientSelect aria-label={field.ariaLabel} data-testid={field.testId}
           {...(field.getValue ? { value: field.getValue(ctx) } : { defaultValue: field.getDefaultValue?.(ctx) })}
@@ -253,7 +252,6 @@ return <div key={field.id} style={field.getDefaultValue ? { marginTop: '12px' } 
           {field.options.map((o) => <option key={o.id} value={o.id} style={{ background: '#182230', color: '#f3f6fb' }}>{o.label}</option>)}
         </AmbientSelect>
       </div>;
-}
 if ((field.kind === 'skin-cards')) {
 const cur = field.getValue(ctx);
 return (
@@ -287,12 +285,10 @@ return (
   </div>
 );
 }
-if ((field.kind === 'number')) {
-return <div key={field.id}>
+if ((field.kind === 'number')) return <div key={field.id}>
         <label htmlFor={field.inputId} style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.label}</label>
         <SettingsNumberInput field={field} ctx={ctx} />
       </div>;
-}
 const checked = field.getChecked(ctx);
 return (
     <div key={field.id}>
@@ -444,14 +440,11 @@ return undefined;
     const defaultServer = getDefaultBridgeServer(draft);
         if ((defaultServer)) add('default', `Daemon (${defaultServer.name || defaultServer.targetHost})`, defaultServer.targetHost, defaultServer.targetPort);
     add('target', 'Daemon (配置直连)', draft.targetHost, draft.targetPort);
-    for (const srv of draft.servers ?? []) {
-      add(`srv-${srv.id}`, `Daemon (${srv.name || srv.targetHost})`, srv.targetHost, srv.targetPort);
-    }
+    for (const srv of draft.servers ?? []) add(`srv-${srv.id}`, `Daemon (${srv.name || srv.targetHost})`, srv.targetHost, srv.targetPort);
     return candidates;
   }, [diagTargetOverride, draft]);
 
-  const handleRunFourLayerDiagnostics = useCallback(async () => {
-return (diagRunning) ? undefined : (async () => {
+  const handleRunFourLayerDiagnostics = useCallback(async () => (diagRunning) ? undefined : (async () => {
 setDiagRunning(true);
 setDiagUploadResult(null);
 try {
@@ -482,8 +475,7 @@ try {
     } finally {
       setDiagRunning(false);
     }
-})();
-}, [diagRunning, diagTargetOverride, draft, resolveDaemonCandidates]);
+})(), [diagRunning, diagTargetOverride, draft, resolveDaemonCandidates]);
 
   useEffect(() => {
         if ((diagAutoRunRef.current)) {
@@ -492,8 +484,7 @@ try {
     }
   }, [handleRunFourLayerDiagnostics]);
 
-  const handleUploadFourLayerDiagnostics = useCallback(async () => {
-return (!diagReport || diagUploading) ? undefined : (async () => {
+  const handleUploadFourLayerDiagnostics = useCallback(async () => (!diagReport || diagUploading) ? undefined : (async () => {
 setDiagUploading(true);
 try {
       const daemonCandidates = resolveDaemonCandidates();
@@ -513,8 +504,7 @@ try {
     } finally {
       setDiagUploading(false);
     }
-})();
-}, [diagReport, diagUploading, draft, resolveDaemonCandidates]);
+})(), [diagReport, diagUploading, draft, resolveDaemonCandidates]);
   const [remoteWindowVideoPreference, setRemoteWindowVideoPreference] = useState<RemoteWindowVideoPreference>(() => (
     readRemoteWindowVideoPreferenceGlobalDefault() || 'smooth'
   ));

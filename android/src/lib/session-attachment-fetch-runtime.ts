@@ -60,8 +60,7 @@ export function createSessionAttachmentFetchRuntime(options: {
 
   const isMuxReady = () => readMuxReady?.() ?? false;
 
-  const sendQuery = () => {
-return (!sendMuxTargetMessage || !isMuxReady()) ? (() => { return; })() : (() => {
+  const sendQuery = () => (!sendMuxTargetMessage || !isMuxReady()) ? (() => { return; })() : (() => {
 sendMuxTargetMessage(
       buildTerminalMuxTargetMessage({
         type: 'pending-attachments-query',
@@ -69,7 +68,6 @@ sendMuxTargetMessage(
       }),
     );
 })();
-};
 
   const requestAsset = (attachmentId: string, asset: 'preview' | 'original'): boolean => {
 return (!sendMuxTargetMessage || !isMuxReady()) ? (() => {
@@ -191,8 +189,7 @@ sendMuxTargetMessage(
       return attachmentStore.getPendingCount();
     },
 
-    onAssetDataReceived: (attachmentId, asset, sha256) => {
-return (!sendMuxTargetMessage || !isMuxReady()) ? (() => { return false; })() : (() => {
+    onAssetDataReceived: (attachmentId, asset, sha256) => (!sendMuxTargetMessage || !isMuxReady()) ? (() => { return false; })() : (() => {
 const sent = sendMuxTargetMessage(
         buildTerminalMuxTargetMessage({
           type: 'attachment-receipt',
@@ -209,8 +206,7 @@ const sent = sendMuxTargetMessage(
         })() : undefined);
       })() : undefined);
 return sent;
-})();
-},
+})(),
   };
 }
 
@@ -224,9 +220,7 @@ export async function persistDeliveredAttachmentToDownloadDir(input: {
   dataBase64: string;
 }): Promise<string | null> {
 const { attachmentId, fileName, dataBase64 } = input;
-return (!attachmentId || !dataBase64) ? (() => { return null; })() : (savedDeliveredAttachmentIds.has(attachmentId) || inFlightDeliveredAttachmentIds.has(attachmentId)) ? (() => {
-    return null;
-  })() : (async () => {
+return (!attachmentId || !dataBase64) ? (() => { return null; })() : (savedDeliveredAttachmentIds.has(attachmentId) || inFlightDeliveredAttachmentIds.has(attachmentId)) ? (() => null)() : (async () => {
 const cap = typeof window !== 'undefined'
     ? (window as unknown as {
         Capacitor?: {
@@ -240,9 +234,7 @@ const cap = typeof window !== 'undefined'
       }).Capacitor
     : undefined;
 const writeFile = cap?.Plugins?.StoragePermission?.writeFile;
-return (!cap?.isNativePlatform?.() || typeof writeFile !== 'function') ? (() => {
-    return null;
-  })() : (async () => {
+return (!cap?.isNativePlatform?.() || typeof writeFile !== 'function') ? (() => null)() : (async () => {
 inFlightDeliveredAttachmentIds.add(attachmentId);
 try {
     const base = fileName.split(/[\\/]/).pop()?.trim() || '';

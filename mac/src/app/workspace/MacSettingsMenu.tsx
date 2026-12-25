@@ -209,8 +209,7 @@ useEffect(() => subscribeAutoRemoteAudioEnabled(setAutoAudio), []);
 const applyHubSnapshot = useCallback(
     (parsedConfig: AccountFileHubConfig, remoteDevices: readonly FileHubStorageDeviceOption[]) => {
       const byId = new Map<string, FileHubStorageDeviceOption>();
-      for (const host of hosts) {
-                if ((host.isStorageDevice && host.storageProfile)) {
+      for (const host of hosts) if ((host.isStorageDevice && host.storageProfile)) {
           const deviceId = host.relayDeviceId ?? host.id;
           byId.set(deviceId, {
             deviceId,
@@ -223,7 +222,6 @@ const applyHubSnapshot = useCallback(
             source: 'daemon-registered',
           });
         }
-      }
       for (const dev of parsedConfig.registeredStorageDevices) byId.set(dev.deviceId, dev);
       for (const dev of remoteDevices) byId.set(dev.deviceId, dev);
       const list = Array.from(byId.values());
@@ -237,9 +235,7 @@ const applyHubSnapshot = useCallback(
             if ((parsedConfig.defaultStorageRoot || chosen?.defaultRootPath)) setHubRootDraft(parsedConfig.defaultStorageRoot || chosen?.defaultRootPath || FILE_HUB_T2S_PHYSICAL_ROOT);
             if ((parsedConfig.shareDirName || chosen?.shareDirName)) setHubShareDirDraft(parsedConfig.shareDirName || chosen?.shareDirName || FILE_HUB_SHARE_DIR_NAME);
             if ((parsedConfig.localMountRoot !== undefined)) setHubMountDraft(parsedConfig.localMountRoot);
-      else {
-                if ((chosen?.localMountPath)) setHubMountDraft(chosen.localMountPath);
-      }
+      else if ((chosen?.localMountPath)) setHubMountDraft(chosen.localMountPath);
     },
     [hosts],
   );

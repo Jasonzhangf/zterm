@@ -72,15 +72,9 @@ interface DeliveryDispatchContext {
 const DELIVERY_DISPATCH_TABLE: Readonly<
   Record<TransferHubDeliveryAction, (ctx: DeliveryDispatchContext) => boolean>
 > = Object.freeze({
-  'paste-text-to-active-app': (ctx) => {
-return (ctx.payload.kind !== 'text' || !ctx.onDeliverText) ? (false) : (ctx.onDeliverText(ctx.payload.text) !== false);
-},
-  'paste-image-to-active-app': (ctx) => {
-return (ctx.payload.kind !== 'image' || !ctx.onDeliverImage) ? (false) : (ctx.onDeliverImage(ctx.payload.imagePngBase64) !== false);
-},
-  'download-and-paste-path': (ctx) => {
-return (ctx.payload.kind !== 'file' || !ctx.fileItem || !ctx.onDeliverFile) ? (false) : (ctx.onDeliverFile(ctx.fileItem) !== false);
-},
+  'paste-text-to-active-app': (ctx) => (ctx.payload.kind !== 'text' || !ctx.onDeliverText) ? (false) : (ctx.onDeliverText(ctx.payload.text) !== false),
+  'paste-image-to-active-app': (ctx) => (ctx.payload.kind !== 'image' || !ctx.onDeliverImage) ? (false) : (ctx.onDeliverImage(ctx.payload.imagePngBase64) !== false),
+  'download-and-paste-path': (ctx) => (ctx.payload.kind !== 'file' || !ctx.fileItem || !ctx.onDeliverFile) ? (false) : (ctx.onDeliverFile(ctx.fileItem) !== false),
 });
 
 function formatBytes(bytes: number): string {
@@ -107,15 +101,11 @@ function mergeClipboardByKind(
     const existingTs = Number.isFinite(liveExisting.updatedAtMs) ? liveExisting.updatedAtMs : 0;
     const incomingTs = Number.isFinite(item.updatedAtMs) ? item.updatedAtMs : 0;
     const preferIncoming = incomingTs > existingTs || (incomingTs === existingTs && Boolean(item.shared) && !liveExisting.shared);
-        if ((preferIncoming)) {
-      bySig.set(sig, {
+        if ((preferIncoming)) bySig.set(sig, {
         ...item,
         shared: Boolean(item.shared || liveExisting.shared),
       });
-    }
-    else {
-            if ((item.shared && !liveExisting.shared)) bySig.set(sig, { ...liveExisting, shared: true });
-    }
+    else if ((item.shared && !liveExisting.shared)) bySig.set(sig, { ...liveExisting, shared: true });
   }
   return Array.from(bySig.values()).sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
 }
@@ -171,8 +161,7 @@ const fsApi = typeof window !== 'undefined' ? (window.ztermMac?.fs as MacFsBridg
 const clipboardHubApi = typeof window !== 'undefined' ? window.ztermMac?.clipboardHub : undefined;
 const storageDevices = useMemo(() => {
     const byId = new Map<string, FileHubStorageDeviceOption>();
-    for (const host of hosts) {
-            if ((host.isStorageDevice && host.storageProfile)) {
+    for (const host of hosts) if ((host.isStorageDevice && host.storageProfile)) {
         const deviceId = host.relayDeviceId ?? host.id;
         byId.set(deviceId, {
           deviceId,
@@ -185,13 +174,8 @@ const storageDevices = useMemo(() => {
           source: 'daemon-registered',
         });
       }
-    }
-    for (const dev of hubConfig.registeredStorageDevices) {
-      byId.set(dev.deviceId, dev);
-    }
-    for (const dev of remoteStorageDevices) {
-      byId.set(dev.deviceId, dev);
-    }
+    for (const dev of hubConfig.registeredStorageDevices) byId.set(dev.deviceId, dev);
+    for (const dev of remoteStorageDevices) byId.set(dev.deviceId, dev);
     return Array.from(byId.values());
   }, [hosts, hubConfig.registeredStorageDevices, remoteStorageDevices]);
 const activeStorage = useMemo(
@@ -265,9 +249,7 @@ try {
       });
 
             if ((fileRefreshRes.ok)) setFileItems(fileRefreshRes.items);
-      else {
-                if ((fileRefreshRes.error)) setErrorText(fileRefreshRes.error ?? null);
-      }
+      else if ((fileRefreshRes.error)) setErrorText(fileRefreshRes.error ?? null);
 
       const effectiveConfig = fileRefreshRes.relayConfig ?? parsedConfig;
             if ((storageRes?.ok || configRes?.ok || fileRefreshRes.relayConfig)) {
@@ -302,8 +284,7 @@ const handleUpdated = () => {
 return transferHubUpdatedSignalChannel.subscribe(handleUpdated);
 }, [open, refreshAll]);
 const uploadEntries = useCallback(
-    async (entries: ReadonlyArray<{ filePath?: string; browserFile?: File }>) => {
-return (entries.length === 0) ? undefined : (async () => {
+    async (entries: ReadonlyArray<{ filePath?: string; browserFile?: File }>) => (entries.length === 0) ? undefined : (async () => {
 setLoading(true);
 setErrorText(null);
 setStatusText(null);
@@ -333,8 +314,7 @@ try {
       } finally {
         setLoading(false);
       }
-})();
-},
+})(),
     [fileHubApi, fsApi, runtimeRegistry, hosts, selectedStorageId, hubConfig, activeStorage, refreshAll],
   );
 const handleSelectAndPut = async () => {
@@ -409,11 +389,9 @@ try {
   setBusyAction(null);
 }
 };
-const handleRevealDownloaded = async () => {
-return (!lastDownloadedPath || !fileHubApi?.revealPath) ? undefined : (async () => {
+const handleRevealDownloaded = async () => (!lastDownloadedPath || !fileHubApi?.revealPath) ? undefined : (async () => {
   await fileHubApi.revealPath!(lastDownloadedPath);
 })();
-};
 const handleDeliver = (payload: TransferHubDeliveryPayload, fileItem?: FileHubItem) => {
 if ((!hasActiveTarget)) {
 setErrorText('请先聚焦一个目标面板或远端应用。');

@@ -207,12 +207,10 @@ if ((target.kind === 'local-tmux')) {
     if ((options?.force)) entry.runtime.connectLocalTmux(localTarget, { force: true });
   else entry.runtime.connectLocalTmux(localTarget);
 }
-else {
-  entry.runtime.connectRemote(target.target, {
+else entry.runtime.connectRemote(target.target, {
     mode: target.connectionPlane ?? 'terminal',
     ...(options?.force ? { force: true } : {}),
   });
-}
 recordAlphaP0RuntimeRegistryEvent('runtimeConnectCalls', { runtimeKey, target });
 entry.connectedSignature = nextSignature;
 return undefined;

@@ -88,9 +88,7 @@ export function rejectUnknownBodyKeys(
   code: string,
 ): void {
   const allowed = new Set(allowedKeys);
-  for (const key of Object.keys(body)) {
-        if ((!allowed.has(key))) throw new ApiRouteError(400, code, `${key}: unknown field`);
-  }
+  for (const key of Object.keys(body)) if ((!allowed.has(key))) throw new ApiRouteError(400, code, `${key}: unknown field`);
 }
 
 export function requireMachineString(
@@ -141,9 +139,7 @@ export async function readBoundedJsonObject(
 const parsed = await readLimitedJsonBody(request, errorCode);
 if ((parsed === undefined)) throw new ApiRouteError(400, errorCode, 'request body is required');
 if ((!isRecord(parsed))) throw new ApiRouteError(400, errorCode, 'request body must be a JSON object');
-return (async () => {
-return parsed;
-})();
+return (async () => parsed)();
 }
 
 export function sendSlotConfigSuccess(
@@ -244,32 +240,26 @@ export function assertSlotBindingIdentities(binding: SyncedSlotBinding): void {
     ['server.daemonHostId', binding.server.daemonHostId],
     ['session.stableId', binding.session.stableId],
   ];
-  for (const [field, value] of identities) {
-        if ((value.trim().length === 0)) throw new SlotConfigValidationError(field, 'must not be blank');
-  }
+  for (const [field, value] of identities) if ((value.trim().length === 0)) throw new SlotConfigValidationError(field, 'must not be blank');
 }
 
 export function validateCleanupDeviceIds(value: unknown): string[] {
-if ((!Array.isArray(value) || value.length < 1 || value.length > 100)) {
-throw new ApiRouteError(
+if ((!Array.isArray(value) || value.length < 1 || value.length > 100)) throw new ApiRouteError(
   400,
   'invalid_device_set',
   'deviceIds must contain between 1 and 100 unique exact IDs',
 );
-}
 const deviceIds: string[] = [];
 const seen = new Set<string>();
 for (const entry of value) {
         if ((typeof entry !== 'string'
       || entry.length === 0
       || entry.trim() !== entry
-      || seen.has(entry))) {
-      throw new ApiRouteError(
+      || seen.has(entry))) throw new ApiRouteError(
         400,
         'invalid_device_set',
         'deviceIds must contain between 1 and 100 unique exact IDs',
       );
-    }
     seen.add(entry);
     deviceIds.push(entry);
   }

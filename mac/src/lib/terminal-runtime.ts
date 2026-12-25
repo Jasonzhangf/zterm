@@ -392,9 +392,7 @@ if ((message.type === 'buffer-sync')) {
       pendingRevisionReset = false;
     }
   }
-  else {
-        if ((pendingRevisionReset && incomingRevision >= localRevision)) pendingRevisionReset = false;
-  }
+  else if ((pendingRevisionReset && incomingRevision >= localRevision)) pendingRevisionReset = false;
 }
 const applied = bufferStore.applyServerMessage(message);
 if ((applied && lastViewState.mode === 'follow')) {
@@ -540,15 +538,9 @@ return false;
 }
 return bridgeTransport.requestRemoteScreenshot(opts);
 },
-    sendRawJson: (message) => {
-      return bridgeTransport.sendRawJson(message);
-    },
-    onFileTransferMessage: (handler) => {
-      return bridgeTransport.onFileTransferMessage(handler);
-    },
-    onServerMessage: (handler) => {
-      return bridgeTransport.onServerMessage(handler);
-    },
+    sendRawJson: (message) => bridgeTransport.sendRawJson(message),
+    onFileTransferMessage: (handler) => bridgeTransport.onFileTransferMessage(handler),
+    onServerMessage: (handler) => bridgeTransport.onServerMessage(handler),
     dispose: () => {
       clearQueuedReadingSync();
       stopHeadTick();

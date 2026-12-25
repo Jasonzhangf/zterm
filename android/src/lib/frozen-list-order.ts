@@ -38,9 +38,7 @@ for (const key of frozenKeys) {
         if ((existing !== undefined)) ordered.push(existing);
   }
 const newcomers: T[] = [];
-for (const [key, item] of byKey) {
-        if ((!seenFrozen.has(key))) newcomers.push(item);
-  }
+for (const [key, item] of byKey) if ((!seenFrozen.has(key))) newcomers.push(item);
 if ((newcomers.length > 0)) {
   newcomers.sort(compare);
   for (const item of newcomers) {

@@ -122,9 +122,7 @@ export function ConnectionPropertiesPage({
     () => shareableHosts.find((candidate) => candidate.id === selectedShareHostId),
     [selectedShareHostId, shareableHosts],
   );
-  const shareSourceHosts = useMemo(() => {
-return (host) ? ([host]) : (shareScope === 'single' && selectedShareHost) ? ([selectedShareHost]) : (shareableHosts);
-}, [host, selectedShareHost, shareScope, shareableHosts]);
+  const shareSourceHosts = useMemo(() => (host) ? ([host]) : (shareScope === 'single' && selectedShareHost) ? ([selectedShareHost]) : (shareableHosts), [host, selectedShareHost, shareScope, shareableHosts]);
   const shareExportedAt = useMemo(
     () => Math.max(...shareSourceHosts.map((candidate) => candidate.lastConnected || candidate.createdAt || 0), 0),
     [shareSourceHosts],
@@ -167,11 +165,9 @@ let cancelled = false;
 setShareQrSvg('');
 setShareState('idle');
 setShareError('');
-if ((!shareLink)) {
-return () => {
+if ((!shareLink)) return () => {
         cancelled = true;
       };
-}
 QRCode.toString(shareLink, {
       type: 'svg',
       margin: 1,

@@ -43,13 +43,11 @@ export interface TerminalRefreshCadenceOptions {
 }
 
 function readEffectiveNetworkProfile(): { effectiveType: string; saveData: boolean; rttMs: number } {
-if ((typeof navigator === 'undefined')) {
-return {
+if ((typeof navigator === 'undefined')) return {
       effectiveType: '',
       saveData: false,
       rttMs: 0,
     };
-}
 const connection =
     (navigator as Navigator & {
       connection?: { effectiveType?: string; saveData?: boolean; rtt?: number };
@@ -75,15 +73,13 @@ const runtimeRttMs = Number.isFinite(runtimeTransport?.rttMs)
 const runtimeBufferedBytes = Number.isFinite(runtimeTransport?.bufferedBytes)
     ? Math.max(0, Math.floor(runtimeTransport?.bufferedBytes || 0))
     : 0;
-if ((runtimeTransport?.backpressure || runtimeBufferedBytes >= 128 * 1024)) {
-return {
+if ((runtimeTransport?.backpressure || runtimeBufferedBytes >= 128 * 1024)) return {
       headTickMs: 120,
       minTailRefreshGapMs: 120,
       headStalePingMs: 1000,
       pullRequestStaleMs: 2500,
       readingSyncDelayMs: 72,
     };
-}
 const hasGoodRuntimeProgress = runtimeTransport
     && (runtimeTransport.hasRecentProgress || (runtimeRttMs > 0 && runtimeRttMs < 80));
 return (hasGoodRuntimeProgress) ? ({

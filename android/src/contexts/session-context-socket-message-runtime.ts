@@ -377,11 +377,7 @@ return undefined;
     on: 'error',
     handle: (raw, { options }) => {
       const { payload } = raw as Extract<ServerMessage, { type: 'error' }>;
-      for (const rule of SESSION_ERROR_DISPATCH_TABLE) {
-        if ((rule.match(payload.code) && rule.handle(payload, options))) {
-          return;
-        }
-      }
+      for (const rule of SESSION_ERROR_DISPATCH_TABLE) if ((rule.match(payload.code) && rule.handle(payload, options))) return;
       options.params.onFailure(payload.message, payload.code !== 'unauthorized');
     },
   },
@@ -461,12 +457,10 @@ export function handleSocketConnectedBaselineRuntime(options: {
     hadLocalWindowBeforeConnected,
   });
     if ((connectedHeadRefreshPlan.shouldMarkPendingConnectTailRefresh)) options.refs.tailRefreshStore.markPendingConnectTailRefresh(options.sessionId);
-    if ((connectedHeadRefreshPlan.shouldRequestHead)) {
-    options.requestSessionBufferHead(options.sessionId, options.ws, {
+    if ((connectedHeadRefreshPlan.shouldRequestHead)) options.requestSessionBufferHead(options.sessionId, options.ws, {
       force: true,
       trackProbe: false,
     });
-  }
   options.sendSocketPayload(options.sessionId, options.ws, JSON.stringify({
     type: 'schedule-list',
     payload: { sessionName: options.sessionName },
@@ -497,12 +491,10 @@ export function finalizeSocketFailureBaselineRuntime(options: {
       | ((current: SessionScheduleState) => SessionScheduleState),
   ) => void;
 }) {
-if ((!options.markCompleted())) {
-return {
+if ((!options.markCompleted())) return {
       shouldContinue: false,
       manualClosed: false,
     };
-}
 options.cleanupSocket(options.sessionId);
 deletePendingSessionTransportOpenIntent(
     options.refs.pendingSessionTransportOpenIntentsRef.current as Parameters<typeof deletePendingSessionTransportOpenIntent>[0],

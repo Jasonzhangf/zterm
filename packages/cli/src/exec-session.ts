@@ -79,12 +79,10 @@ export function extractMarkedOutput(
 const startMarker = `__ZT_${markerId}_S__`;
 const endRegex = new RegExp(`__ZT_${markerId}_E:(\\d+)__`);
 let startIndex = -1;
-__policyT1: for (let i = lines.length - 1; i >= 0; i -= 1) {
-    if ((lines[i]!.includes(startMarker))) {
+__policyT1: for (let i = lines.length - 1; i >= 0; i -= 1) if ((lines[i]!.includes(startMarker))) {
       startIndex = i;
       break __policyT1;
     }
-  }
 if ((startIndex < 0)) return { matched: false };
 let endIndex = -1;
 let exitCode = 0;
@@ -354,12 +352,10 @@ activeChannel.send({ type: 'input', payload });
 return undefined;
 },
         onSettled: (settlement: ReliableInputSettlement) => {
-                    if ((settlement.outcome === 'rejected' && !settled)) {
-            void finish({
+                    if ((settlement.outcome === 'rejected' && !settled)) void finish({
               exitCode: 1,
               message: `远端拒绝了输入（${settlement.error?.code || 'input_rejected'}）。`,
             });
-          }
         },
       });
       activeChannel.send({

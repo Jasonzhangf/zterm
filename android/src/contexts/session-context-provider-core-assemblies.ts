@@ -106,18 +106,12 @@ export function useSessionProviderCoreAssemblies(
 const session = options.stateRef.current.sessions.find((candidate) => (
         candidate.sessionName === sessionName && candidate.state !== 'closed'
       ));
-return (!session) ? (() => {
-        return null;
-      })() : (() => {
+return (!session) ? (() => null)() : (() => {
 const resource = getSessionTransportResource(transportRuntimeStoreRef.current, session.id);
-return (!resource.targetKey || !resource.channel?.channelId) ? (() => {
-        return null;
-      })() : (() => {
-return {
+return (!resource.targetKey || !resource.channel?.channelId) ? (() => null)() : (() => ({
         targetKey: resource.targetKey,
         channelId: resource.channel.channelId,
-      };
-})();
+      }))();
 })();
 },
     pulseTarget: (target) => {
@@ -264,10 +258,8 @@ return {
   // exists or before the mux channel is ready, so retry on a short interval until
   // the fetch runtime is actually started (and only start it once).
   const attachmentFetchStartedRef = useRef(false);
-  useEffect(() => {
-return (attachmentFetchStartedRef.current) ? (() => { return; })() : (!attachmentFetchRuntimeRef.current) ? (() => { return; })() : (() => {
-const tryStartFetchRuntime = () => {
-return (attachmentFetchStartedRef.current) ? (() => { return true; })() : (() => {
+  useEffect(() => (attachmentFetchStartedRef.current) ? (() => { return; })() : (!attachmentFetchRuntimeRef.current) ? (() => { return; })() : (() => {
+const tryStartFetchRuntime = () => (attachmentFetchStartedRef.current) ? (() => { return true; })() : (() => {
 const activeSessionId = options.stateRef.current.activeSessionId;
 return (!activeSessionId) ? (() => { return false; })() : (!readSessionTargetTerminalMuxReady(activeSessionId)) ? (() => { return false; })() : (() => {
 const targetSocket = readSessionTargetTerminalSocket(activeSessionId);
@@ -289,9 +281,7 @@ try {
 },
         readMuxReady: () => {
 const currentActiveId = options.stateRef.current.activeSessionId;
-return (!currentActiveId) ? (() => { return false; })() : (() => {
-return readSessionTargetTerminalMuxReady(currentActiveId);
-})();
+return (!currentActiveId) ? (() => { return false; })() : (() => readSessionTargetTerminalMuxReady(currentActiveId))();
 },
       });
 attachmentFetchStartedRef.current = true;
@@ -299,7 +289,6 @@ return true;
 })();
 })();
 })();
-};
 return (tryStartFetchRuntime()) ? (() => { return undefined; })() : (() => {
 const retryTimer = setInterval(() => {
       ((tryStartFetchRuntime()) ? (() => {
@@ -308,8 +297,7 @@ const retryTimer = setInterval(() => {
     }, 2000);
 return () => clearInterval(retryTimer);
 })();
-})();
-}, [options.stateRef, readSessionTargetTerminalMuxReady, readSessionTargetTerminalSocket]);
+})(), [options.stateRef, readSessionTargetTerminalMuxReady, readSessionTargetTerminalSocket]);
 
 
   const {
@@ -434,9 +422,7 @@ return (payload.message.type === 'attachment-asset-data') ? (() => {
         return true;
       })() : (payload.message.type === 'session-activity') ? (() => {
         const activities = (payload.message.payload as { activities: SessionActivity[] }).activities || [];
-        for (const activity of activities) {
-          sessionActivityNotifierRef.current.handleActivity(activity);
-        }
+        for (const activity of activities) sessionActivityNotifierRef.current.handleActivity(activity);
         return true;
       })() : (payload.message.type === 'attachment-history') ? (() => {
         attachmentFetchRuntimeRef.current.processAttachmentHistoryPayload(payload.message.payload as AttachmentHistoryPayload);
@@ -474,25 +460,19 @@ return (isFileTransferMessage(rawMsg)) ? (() => {
           });
         })() : undefined);
         return true;
-      })() : (() => {
-return settleSessionTmuxTargetRequestRuntime({
+      })() : (() => settleSessionTmuxTargetRequestRuntime({
         pendingRequestsRef: tmuxTargetRequestsRef,
         requestId: payload.requestId,
         message: payload.message,
         runtimeDebug,
-      }) ?? false;
-})();
+      }) ?? false)();
 })();
 },
     readRequestedTerminalGeometry: (sessionId: string) => {
 const requestedGeometry = readSessionRequestedTerminalGeometry(sessionId);
 return (options.bridgeSettings.terminalWidthMode === 'adaptive-phone'
         && requestedGeometry?.widthMode === 'adaptive-phone'
-        && Number.isFinite(requestedGeometry.cols)) ? (() => {
-        return requestedGeometry;
-      })() : (() => {
-return { widthMode: 'mirror-fixed' };
-})();
+        && Number.isFinite(requestedGeometry.cols)) ? (() => requestedGeometry)() : (() => ({ widthMode: 'mirror-fixed' }))();
 },
   }), [
     applyTransportDiagnostics,
@@ -584,11 +564,9 @@ return { widthMode: 'mirror-fixed' };
     incrementConnectedSync,
     recordRelayHostConnection: (daemonHostId) => rememberRelayHostConnection(daemonHostId),
     handleAttachmentError: (message) => {
-      for (const entry of attachmentStoreRef.current.getAll()) {
-        ((entry.status === 'pending-preview' || entry.status === 'pending-original') ? (() => {
+      for (const entry of attachmentStoreRef.current.getAll()) ((entry.status === 'pending-preview' || entry.status === 'pending-original') ? (() => {
           attachmentStoreRef.current.markError(entry.attachmentId, message);
         })() : undefined);
-      }
     },
   }), [
     applyTransportDiagnostics,

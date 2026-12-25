@@ -29,13 +29,11 @@ export function projectImeContext(
 const projection = IOS_IME_CONTEXT_CHIP.run({ isShowing: isShowing === true, keyboardHeight, inputMode });
 return (projection.invalid) ? (() => {
     throw new TypeError(`keyboardHeight must be a non-negative safe integer: ${String(keyboardHeight)}`);
-  })() : (() => {
-return {
+  })() : (() => ({
     visibility: projection.visibility,
     keyboardHeight: projection.keyboardHeight,
     inputMode: projection.inputMode,
-  };
-})();
+  }))();
 }
 
 export function createIosImeManager(bridge: IosImeBridge) {

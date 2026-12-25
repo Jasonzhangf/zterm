@@ -92,23 +92,19 @@ function findFilesByKind(
   let imageFile: File | null = null;
   let nonImageFile: File | null = null;
 
-  if ((items && items.length > 0)) {
-    __policyT1: for (const item of Array.from(items!)) {
+  if ((items && items.length > 0)) __policyT1: for (const item of Array.from(items!)) {
       if ((item.kind !== 'file')) { continue __policyT1; }
       const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
       if ((!file)) { continue __policyT1; }
             if ((isImageMime(file!.type || item.type))) imageFile ??= file!;
       else nonImageFile ??= file!;
     }
-  }
 
-  if (((!imageFile || !nonImageFile) && files && files.length > 0)) {
-    __policyT2: for (const file of Array.from(files!)) {
+  if (((!imageFile || !nonImageFile) && files && files.length > 0)) __policyT2: for (const file of Array.from(files!)) {
       if ((!file)) { continue __policyT2; }
             if ((isImageMime(file.type))) imageFile ??= file;
       else nonImageFile ??= file;
     }
-  }
 
   return { imageFile, nonImageFile };
 }
@@ -190,12 +186,8 @@ event.preventDefault();
 event.stopPropagation();
 onFocusTarget?.();
 if ((transferPayload.kind === 'text')) void onDeliverText?.(transferPayload.text);
-else {
-    if ((transferPayload.kind === 'image')) void onDeliverImage?.(transferPayload.imagePngBase64);
-  else {
-        if ((transferPayload.kind === 'file')) void onDeliverHubFile?.(transferPayload.itemId, transferPayload.fileName);
-  }
-}
+else if ((transferPayload.kind === 'image')) void onDeliverImage?.(transferPayload.imagePngBase64);
+  else if ((transferPayload.kind === 'file')) void onDeliverHubFile?.(transferPayload.itemId, transferPayload.fileName);
 return;
 }
 const { imageFile, nonImageFile } = findFilesByKind(dataTransfer.items, dataTransfer.files);

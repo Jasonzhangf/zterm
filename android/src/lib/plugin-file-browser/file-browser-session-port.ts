@@ -107,16 +107,14 @@ return undefined;
         stateListeners.delete(handler);
       };
     },
-    dispose: async () => {
-return (disposed) ? undefined : (async () => {
+    dispose: async () => (disposed) ? undefined : (async () => {
 disposed = true;
 await runtime.dispose();
 await Promise.allSettled(Array.from(pendingMessageApplications));
 unsubscribe();
 messageListeners.clear();
 stateListeners.clear();
-})();
-},
+})(),
   };
 }
 
@@ -172,9 +170,7 @@ return port;
     reconcile(liveSessionIds) {
       const live = new Set(liveSessionIds);
       __policyT1: for (const [sessionId, port] of ports) {
-        if ((live.has(sessionId))) {
-          continue __policyT1;
-        }
+        if ((live.has(sessionId))) continue __policyT1;
         ports.delete(sessionId);
         portKeys.delete(sessionId);
         void port.dispose();

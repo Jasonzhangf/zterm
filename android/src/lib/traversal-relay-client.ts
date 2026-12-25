@@ -93,15 +93,11 @@ try {
     const segments = normalizedPath.split('/').filter(Boolean);
     const relayIndex = segments.indexOf('relay');
         if ((relayIndex >= 0)) parsed.pathname = `/${segments.slice(0, relayIndex + 1).join('/')}/`;
-    else {
-            if ((segments.length > 0)) parsed.pathname = `/${segments.join('/')}/relay/`;
+    else if ((segments.length > 0)) parsed.pathname = `/${segments.join('/')}/relay/`;
       else parsed.pathname = '/relay/';
-    }
     parsed.search = '';
     parsed.hash = '';
-    if ((LEGACY_DEFAULT_TRAVERSAL_RELAY_HOSTS.has(parsed.hostname))) {
-      return getDefaultTraversalRelayBaseUrl();
-    }
+    if ((LEGACY_DEFAULT_TRAVERSAL_RELAY_HOSTS.has(parsed.hostname))) return getDefaultTraversalRelayBaseUrl();
     return parsed.toString();
   } catch (error) {
     console.error('[traversal-relay-client] Failed to normalize relay base url:', error);
@@ -145,9 +141,7 @@ async function readTraversalRelayAuthPayload(response: Response, allowInvalidJso
   try {
     return await response.json() as TraversalRelayAuthPayload;
   } catch (error) {
-    if ((allowInvalidJson)) {
-      return {} as TraversalRelayAuthPayload;
-    }
+    if ((allowInvalidJson)) return {} as TraversalRelayAuthPayload;
     throw error;
   }
 }
@@ -438,9 +432,7 @@ const response = await fetch(buildHttpUrl(options.relayBaseUrl, '/api/auth/regis
   });
 const payload = await response.json() as TraversalRelayAuthPayload;
 if ((!response.ok)) throw new Error(payload.message || `register failed: HTTP ${response.status}`);
-return (async () => {
-return payload;
-})();
+return (async () => payload)();
 }
 
 export async function traversalRelayLogin(options: {
@@ -690,9 +682,7 @@ let latestGlobalNetworkPolicy: GlobalNetworkPriorityPolicy | null = null;
 function notifyGlobalNetworkPolicyListeners(policy: GlobalNetworkPriorityPolicy) {
 if ((latestGlobalNetworkPolicy && policy.updatedAtMs < latestGlobalNetworkPolicy.updatedAtMs)) return undefined;
 latestGlobalNetworkPolicy = policy;
-for (const listener of globalNetworkPolicyListeners) {
-    listener(policy);
-  }
+for (const listener of globalNetworkPolicyListeners) listener(policy);
 return undefined;
 }
 
@@ -716,14 +706,17 @@ export async function fetchTraversalRelayGlobalNetworkPolicy(
   account?: Pick<TraversalRelayAccountState, 'relayBaseUrl' | 'accessToken'> | null,
 ): Promise<GlobalNetworkPriorityPolicy | null> {
 const target = account ?? readTraversalRelayAccountState();
-return (!target?.relayBaseUrl || !target.accessToken) ? (() => { return null; })() : (async () => {
+if ((!target?.relayBaseUrl || !target.accessToken)) return null;
+return (async () => {
 const response = await fetch(buildHttpUrl(target.relayBaseUrl, 'api/network/policy'), {
     headers: { Authorization: `Bearer ${target.accessToken}` },
   });
-return (!response.ok) ? (() => { return null; })() : (async () => {
+if ((!response.ok)) return null;
+return (async () => {
 const body = (await response.json()) as { ok?: boolean; policy?: Partial<GlobalNetworkPriorityPolicy> | null };
 const p = body.policy;
-return (!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan')) ? (() => { return null; })() : (async () => {
+if ((!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan'))) return null;
+return (async () => {
 const policy: GlobalNetworkPriorityPolicy = {
     schemaVersion: 1,
     primaryNetwork: p.primaryNetwork as 'lan' | 'wan',
@@ -743,7 +736,8 @@ export async function updateTraversalRelayGlobalNetworkPolicy(
   account?: TraversalRelayAccountState | null,
 ): Promise<GlobalNetworkPriorityPolicy | null> {
 const target = account ?? readTraversalRelayAccountState();
-return (!target?.relayBaseUrl || !target.accessToken) ? (() => { return null; })() : (async () => {
+if ((!target?.relayBaseUrl || !target.accessToken)) return null;
+return (async () => {
 const optimistic: GlobalNetworkPriorityPolicy = {
     schemaVersion: 1,
     primaryNetwork,
@@ -763,11 +757,12 @@ const response = await fetch(buildHttpUrl(target.relayBaseUrl, 'api/network/poli
       ...(target.deviceId ? { updatedByDeviceId: target.deviceId } : {}),
     }),
   });
-return (!response.ok) ? (() => { return optimistic; })() : (async () => {
+if ((!response.ok)) return optimistic;
+return (async () => {
 const body = (await response.json()) as { ok?: boolean; policy?: Partial<GlobalNetworkPriorityPolicy> };
 const p = body.policy;
-return (p && (p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan')) ? (() => {
-    const saved: GlobalNetworkPriorityPolicy = {
+if ((p && (p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan'))) {
+const saved: GlobalNetworkPriorityPolicy = {
       schemaVersion: 1,
       primaryNetwork: p.primaryNetwork,
       updatedAtMs: typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : updatedAtMs,
@@ -775,9 +770,8 @@ return (p && (p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan')) ? (() =
     };
     notifyGlobalNetworkPolicyListeners(saved);
     return saved;
-  })() : (async () => {
-return optimistic;
-})();
+}
+return (async () => optimistic)();
 })();
 })();
 }

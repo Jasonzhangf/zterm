@@ -206,8 +206,7 @@ return undefined;
 const handleTouchEnd = useCallback(() => {
     touchStartRef.current = null;
   }, []);
-const saveEntryToDownloads = useCallback(async (entry: AttachmentEntry) => {
-return (!entry.originalUrl) ? (false) : (async () => {
+const saveEntryToDownloads = useCallback(async (entry: AttachmentEntry) => (!entry.originalUrl) ? (false) : (async () => {
 const response = await fetch(entry.originalUrl!);
 const blob = await response.blob();
 const dataBase64 = await blobToBase64(blob);
@@ -217,8 +216,7 @@ await StoragePermissionPlugin.saveToDownloads({
       mimeType: entry.mimeType || 'application/octet-stream',
     });
 return true;
-})();
-}, []);
+})(), []);
 const handleDownloadOriginal = useCallback(async (entry: AttachmentEntry) => {
 return (!entry.originalUrl || downloading.has(entry.attachmentId)) ? undefined : (async () => {
 setDownloading((prev) => new Set(prev).add(entry.attachmentId));
@@ -770,20 +768,16 @@ return undefined;
                     <AmbientButton
                       onClick={(e) => {
                         e.stopPropagation();
-                                                if ((!fetchAttachmentAsset?.(entry.attachmentId, 'original'))) {
-                          setReceiveFeedback({
+                                                if ((!fetchAttachmentAsset?.(entry.attachmentId, 'original'))) setReceiveFeedback({
                             attachmentId: entry.attachmentId,
                             message: '暂时无法接收原图，请检查连接后重试',
                             kind: 'error',
                           });
-                        }
-                        else {
-                          setReceiveFeedback({
+                        else setReceiveFeedback({
                             attachmentId: entry.attachmentId,
                             message: '接收中…',
                             kind: 'pending',
                           });
-                        }
                       }}
                       style={{
                         background: 'var(--zterm-skeu-material)',

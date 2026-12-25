@@ -64,25 +64,19 @@ try {
   } catch {
     throw new TypeError(`${field} must be valid JSON`);
   }
-return (!isRecord(parsed)) ? (() => { throw new TypeError(`${field} must be an object`); })() : (() => {
-return parsed;
-})();
+return (!isRecord(parsed)) ? (() => { throw new TypeError(`${field} must be an object`); })() : (() => parsed)();
 }
 
 function requireString(record: Record<string, unknown>, key: string, field: string): string {
 const value = record[key];
-return (typeof value !== 'string' || !value.trim()) ? (() => { throw new TypeError(`${field}.${key} must be non-empty`); })() : (() => {
-return value;
-})();
+return (typeof value !== 'string' || !value.trim()) ? (() => { throw new TypeError(`${field}.${key} must be non-empty`); })() : (() => value)();
 }
 
 function requireGeneration(record: Record<string, unknown>, field: string): number {
 const generation = record.generation;
 return (!Number.isSafeInteger(generation) || (generation as number) < 1) ? (() => {
     throw new TypeError(`${field}.generation must be a positive integer`);
-  })() : (() => {
-return generation as number;
-})();
+  })() : (() => generation as number)();
 }
 
 function decodeCommandObject(record: Record<string, unknown>): IosCommandWire {
@@ -113,9 +107,7 @@ assertBusinessPayload(record.payload, 'event.payload');
 const correlationId = record.correlationId;
 return (correlationId !== undefined && typeof correlationId !== 'string') ? (() => {
     throw new TypeError('event.correlationId must be a string');
-  })() : (() => {
-return { eventType, correlationId, payload: record.payload, generation: requireGeneration(record, 'event') };
-})();
+  })() : (() => ({ eventType, correlationId, payload: record.payload, generation: requireGeneration(record, 'event') }))();
 })();
 }
 
@@ -170,9 +162,7 @@ return snapshot;
 }
 
   async openDataStream(request: DataStreamRequest): Promise<DataStreamHandle> {
-return (!this.transport.openDataStream) ? (() => { throw new Error(`iOS data stream transport is not configured: ${request.channelId}`); })() : (() => {
-return this.transport.openDataStream(request);
-})();
+return (!this.transport.openDataStream) ? (() => { throw new Error(`iOS data stream transport is not configured: ${request.channelId}`); })() : (() => this.transport.openDataStream(request))();
 }
 
   async acceptEvent(value: string): Promise<unknown> {

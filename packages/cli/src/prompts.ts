@@ -122,15 +122,11 @@ return undefined;
 
   async select<T>(message: string, choices: readonly PromptChoice<T>[]): Promise<T> {
     this.output.write(`${message}\n`);
-    for (let index = 0; index < choices.length; index += 1) {
-      this.output.write(`  ${index + 1}. ${choices[index].label}\n`);
-    }
+    for (let index = 0; index < choices.length; index += 1) this.output.write(`  ${index + 1}. ${choices[index].label}\n`);
     while (true) {
       const answer = await this.askLine(`选择 [1-${choices.length}]: `);
       const index = Number(answer.trim());
-      if ((Number.isSafeInteger(index) && index >= 1 && index <= choices.length)) {
-        return choices[index - 1].value;
-      }
+      if ((Number.isSafeInteger(index) && index >= 1 && index <= choices.length)) return choices[index - 1].value;
       this.output.write('请输入列表中的编号。\n');
     }
   }

@@ -217,9 +217,7 @@ export function createSessionMessageAssemblies(
     sessionId: string,
     nextBuffer: SessionBufferState,
     commitOptions?: SessionBufferStoreCommitOptions,
-  ) => {
-    return options.sessionBufferStoreRef.current.commitBuffer(sessionId, nextBuffer, commitOptions);
-  };
+  ) => options.sessionBufferStoreRef.current.commitBuffer(sessionId, nextBuffer, commitOptions);
 
   const requestSessionBufferSync = (sessionId: string, requestOptions?: SessionBufferSyncRequestOptions) => requestSessionBufferSyncRuntime({
     sessionId,
@@ -380,8 +378,7 @@ export function createSessionMessageAssemblies(
     });
   };
 
-  const finalizeSocketFailureBaseline = (baselineOptions: SessionSocketFailureBaselineOptions) => {
-    return finalizeSocketFailureBaselineRuntime({
+  const finalizeSocketFailureBaseline = (baselineOptions: SessionSocketFailureBaselineOptions) => finalizeSocketFailureBaselineRuntime({
       sessionId: baselineOptions.sessionId,
       message: baselineOptions.message,
       markCompleted: baselineOptions.markCompleted,
@@ -394,7 +391,6 @@ export function createSessionMessageAssemblies(
       updateSessionSync: options.updateSessionSync,
       setScheduleStateForSession: options.setScheduleStateForSession,
     });
-  };
 
   return {
     requestSessionBufferSync,

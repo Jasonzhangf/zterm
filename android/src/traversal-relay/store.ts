@@ -380,9 +380,7 @@ function pruneTokensPerUser(
 ): TraversalRelayTokenRecord[] {
   const byUser = new Map<string, TraversalRelayTokenRecord[]>();
   __policyT1: for (const token of tokens) {
-    if ((!token || typeof token.userId !== 'string' || typeof token.token !== 'string')) {
-      continue __policyT1;
-    }
+    if ((!token || typeof token.userId !== 'string' || typeof token.token !== 'string')) continue __policyT1;
     let list = byUser.get(token.userId);
         if ((!list)) {
       list = [];
@@ -396,13 +394,9 @@ function pruneTokensPerUser(
       bucketLength: list.length,
       maxPerUser,
     });
-    if ((retention.action === 'drop-invalid-bucket')) {
-      continue __policyT2;
-    }
+    if ((retention.action === 'drop-invalid-bucket')) continue __policyT2;
     if ((retention.action === 'keep-all-tokens')) {
-      for (const item of list) {
-        kept.add(item);
-      }
+      for (const item of list) kept.add(item);
       continue __policyT2;
     }
     const sorted = [...list].sort((left, right) => {
@@ -410,9 +404,7 @@ function pruneTokensPerUser(
       const rightTime = right.lastUsedAt || right.createdAt || '';
       return leftTime.localeCompare(rightTime);
     });
-    for (const item of sorted.slice(-retention.retainCount)) {
-      kept.add(item);
-    }
+    for (const item of sorted.slice(-retention.retainCount)) kept.add(item);
   }
   return tokens.filter((token) => kept.has(token));
 }
@@ -510,9 +502,7 @@ return user;
     challenges: Map<string, TraversalRelayMachineChallenge>,
     nowMs = Date.now(),
   ) {
-    for (const [key, challenge] of challenges) {
-            if ((Date.parse(challenge.expiresAt) <= nowMs)) challenges.delete(key);
-    }
+    for (const [key, challenge] of challenges) if ((Date.parse(challenge.expiresAt) <= nowMs)) challenges.delete(key);
   }
 
   private consumeChallenge(
@@ -789,10 +779,8 @@ device.daemonEndpoints = normalizeRelayEndpointCandidates(options.endpoints, pub
         .map((endpoint) => ({ ...endpoint }));
 device.daemonSessions = normalizeRelayTmuxSessionSnapshots(options.sessions, publishedAt)
         .map((session) => ({ ...session }));
-if ((options.apps !== undefined)) {
-  device.daemonApps = normalizeRelayRegisteredApps(options.apps, publishedAt)
+if ((options.apps !== undefined)) device.daemonApps = normalizeRelayRegisteredApps(options.apps, publishedAt)
     .map((app) => ({ ...app, capabilities: [...app.capabilities] }));
-}
 return { result: toDirectoryDevice(device), commit: true };
 });
   }
@@ -840,9 +828,7 @@ __policyT3: for (const device of candidate.devices) {
         if ((device.userId !== options.userId
           || device.deviceId === deviceId
           || device.daemonHostId !== hostId
-          || !device.daemonConnected)) {
-          continue __policyT3;
-        }
+          || !device.daemonConnected)) continue __policyT3;
         device.daemonConnected = false;
         device.daemonLastSeenAt = '';
         device.daemonHostId = '';
@@ -877,9 +863,7 @@ for (const deviceId of requestedDeviceIds) {
 const ownedRowsByDeviceId = new Map<string, TraversalRelayDeviceRecord[]>();
 const foreignDeviceIds = new Set<string>();
 __policyT4: for (const device of this.data.devices) {
-      if ((!requested.has(device.deviceId))) {
-        continue __policyT4;
-      }
+      if ((!requested.has(device.deviceId))) continue __policyT4;
             if ((device.userId === userId)) {
         const rows = ownedRowsByDeviceId.get(device.deviceId) ?? [];
         rows.push(device);
@@ -902,20 +886,14 @@ for (const deviceId of requestedDeviceIds) {
         isPhysicallyConnected,
       });
             if ((outcome.rejectReason !== null)) rejected.push({ deviceId, reason: outcome.rejectReason });
-      else {
-                if ((outcome.disposition === 'mark-absent')) absentDeviceIds.push(deviceId);
-        else {
-                    if ((outcome.disposition === 'remove-offline-daemon')) removedDeviceIds.push(deviceId);
-        }
-      }
+      else if ((outcome.disposition === 'mark-absent')) absentDeviceIds.push(deviceId);
+        else if ((outcome.disposition === 'remove-offline-daemon')) removedDeviceIds.push(deviceId);
     }
 if ((rejected.length > 0)) throw new DeviceCleanupRejectedError(rejected);
-if ((removedDeviceIds.length === 0)) {
-return {
+if ((removedDeviceIds.length === 0)) return {
         removedDeviceIds: [],
         absentDeviceIds: absentDeviceIds.slice(),
       };
-}
 const removed = new Set(removedDeviceIds);
 return this.commitCandidate((candidate) => {
       candidate.devices = candidate.devices.filter(
@@ -976,13 +954,11 @@ const pending = this.consumeChallenge(
       options.challenge,
     );
 const deviceToken = options.deviceToken;
-if ((!deviceToken.trim())) {
-throw new MachineIdentityError(
+if ((!deviceToken.trim())) throw new MachineIdentityError(
   400,
   'invalid_machine_request',
   'deviceToken is required',
 );
-}
 const deviceTokenHash = hashDeviceToken(deviceToken);
 const now = stableNow();
 return this.commitCandidate((candidate) => {

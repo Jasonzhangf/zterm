@@ -48,9 +48,7 @@ return (TEXT_PREVIEW_BASENAME_SET.has(trimmed.toLowerCase())) ? (true) : (/\.(md
 
 export function encodeBytesToBase64(bytes: Uint8Array) {
   let binary = "";
-  for (let index = 0; index < bytes.length; index += 1) {
-    binary += String.fromCharCode(bytes[index]);
-  }
+  for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
   return btoa(binary);
 }
 
@@ -101,9 +99,7 @@ export function buildLocalEditSnapshotPath(localCopyPath: string) {
 export function decodeBase64Bytes(data: string) {
   const binary = atob(data);
   const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
   return bytes;
 }
 

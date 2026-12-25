@@ -144,21 +144,17 @@ try {
         if ((changedModes.has('cursor'))) restoreParts.push('\x1b[?25h');
         if ((changedModes.has('alternate-screen'))) restoreParts.push('\x1b[?1049l');
 
-        if ((restoreParts.length > 0)) {
-      try {
+        if ((restoreParts.length > 0)) try {
         options.output.write(restoreParts.join(''));
       } catch (error) {
         cleanupErrors.push(operationError('terminal-restore', error));
       }
-    }
 
-        if ((changedModes.has('raw') && saved)) {
-      try {
+        if ((changedModes.has('raw') && saved)) try {
         options.tty.setRawMode(saved.rawMode);
       } catch (error) {
         cleanupErrors.push(operationError('raw-mode-restore', error));
       }
-    }
 
     return {
       kind: cleanupErrors.length === 0 ? 'ok' : 'failed',
@@ -175,12 +171,10 @@ try {
   }
 
   function cleanup(cause: TerminalCleanupCause = { kind: 'normal' }) {
-if ((cleanupPromise)) {
-return cleanupPromise.then((result) => ({
+if ((cleanupPromise)) return cleanupPromise.then((result) => ({
         ...result,
         alreadyCleaned: true,
       }));
-}
 cleanupPromise = performCleanup(cause).then((result) => {
       cleanupResult = result;
       return result;

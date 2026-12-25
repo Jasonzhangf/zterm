@@ -131,9 +131,7 @@ const VALUE_FLAGS = new Set([
 
 export function parseCuArgs(rawArgs: readonly string[]): ParsedCuArgs | { error: string } {
   const subcommand = rawArgs[0] ?? '';
-  if (!subcommand) {
-    return { error: '请指定 cu 子命令（status / targets / screenshot / tree / claim / act / handoff / release / stop / config）。' };
-  }
+  if (!subcommand) return { error: '请指定 cu 子命令（status / targets / screenshot / tree / claim / act / handoff / release / stop / config）。' };
   const flags = new Map<string, string | boolean>();
   const positionals: string[] = [];
   let device: string | undefined;
@@ -230,24 +228,18 @@ export async function sendMediaRequest(
       finish(() => rejectPromise(new Error(`远端请求超时（${msgType}, ${timeoutMs}ms）`)));
     }, timeoutMs);
     const unsubscribe = connection.onEvent((event) => {
-      if (event.type !== 'target-message' || !event.message || typeof event.message !== 'object') {
-        return;
-      }
+      if (event.type !== 'target-message' || !event.message || typeof event.message !== 'object') return;
       const msg = event.message as MediaTargetMessage;
       const msgReqId =
         event.requestId
         || msg.requestId
         || (typeof msg.payload?.requestId === 'string' ? msg.payload.requestId : undefined);
-      if (msgReqId && msgReqId !== requestId) {
-        return;
-      }
+      if (msgReqId && msgReqId !== requestId) return;
       if (msg.type === 'remote-window-error' || msg.type === 'error') {
         finish(() => resolvePromise(msg));
         return;
       }
-      if (expectedReplyTypes.includes(msg.type)) {
-        finish(() => resolvePromise(msg));
-      }
+      if (expectedReplyTypes.includes(msg.type)) finish(() => resolvePromise(msg));
     });
     signal.addEventListener('abort', onAbort, { once: true });
     try {
@@ -260,9 +252,7 @@ export async function sendMediaRequest(
 
 function buildActionStep(parsed: ParsedCuArgs): Record<string, unknown> | { error: string } {
   const kind = (getStrFlag(parsed.flags, '--kind') || getStrFlag(parsed.flags, '--action') || parsed.positionals[0] || '').toLowerCase();
-  if (!kind) {
-    return { error: '请指定动作类型（press / set-value / show-menu / focus / raise / confirm / click / double-click / right-click / move / drag / scroll / type / key / hotkey / sleep / batch）。' };
-  }
+  if (!kind) return { error: '请指定动作类型（press / set-value / show-menu / focus / raise / confirm / click / double-click / right-click / move / drag / scroll / type / key / hotkey / sleep / batch）。' };
   const space = getStrFlag(parsed.flags, '--space') ?? 'screen';
   const coordBase: Record<string, unknown> = {
     space,
@@ -273,13 +263,11 @@ function buildActionStep(parsed: ParsedCuArgs): Record<string, unknown> | { erro
     ...(getNumFlag(parsed.flags, '--image-w') !== undefined ? { imageWidth: getNumFlag(parsed.flags, '--image-w') } : {}),
     ...(getNumFlag(parsed.flags, '--image-h') !== undefined ? { imageHeight: getNumFlag(parsed.flags, '--image-h') } : {}),
   };
-  if (kind === 'drag') {
-    return {
+  if (kind === 'drag') return {
       kind,
       from: { ...coordBase, x: getNumFlag(parsed.flags, '--x') ?? 0, y: getNumFlag(parsed.flags, '--y') ?? 0 },
       to: { ...coordBase, x: getNumFlag(parsed.flags, '--to-x') ?? 0, y: getNumFlag(parsed.flags, '--to-y') ?? 0 },
     };
-  }
   return {
     kind,
     ...coordBase,
@@ -314,9 +302,7 @@ export async function runCuCommand(args: string[], context: MainContext): Promis
     return 2;
   }
   const resolved = await resolveRemoteTarget({ slot: parsed.slot, device: parsed.device }, context);
-  if ('errorExitCode' in resolved) {
-    return resolved.errorExitCode;
-  }
+  if ('errorExitCode' in resolved) return resolved.errorExitCode;
   const deviceKey = `${resolved.server.deviceId}:${resolved.server.daemonHostId}`;
   const connection = (await context.connectionFactory(
     resolved.account,
@@ -449,9 +435,7 @@ export async function runCuCommand(args: string[], context: MainContext): Promis
         context.signal,
       );
       const data = (resp.payload ?? {}) as Record<string, unknown>;
-      if (data.error === 'human_reclaimed' || data.error === 'lease_expired' || data.error === 'invalid_lease') {
-        clearStoredLease(deviceKey);
-      }
+      if (data.error === 'human_reclaimed' || data.error === 'lease_expired' || data.error === 'invalid_lease') clearStoredLease(deviceKey);
       emitOutput(context, parsed.json, data);
       return data.ok === true ? 0 : 1;
     }

@@ -57,16 +57,13 @@ return undefined;
   push(host.ipv4Host, 'ipv4', false);
   push(host.ipv6Host, 'ipv6', false);
 
-  __policyT1: for (const candidate of host.relayEndpointCandidates || []) {
-    if (('host' in candidate && candidate.host)) {
+  __policyT1: for (const candidate of host.relayEndpointCandidates || []) if (('host' in candidate && candidate.host)) {
       const relayPort = Number.isFinite(candidate.port)
         ? Math.max(1, Math.floor(candidate.port || port))
         : port;
       const liveCandidateHost = candidate.host!;
       const key = `${liveCandidateHost.toLowerCase()}:${relayPort}`;
-      if ((seen.has(key))) {
-        continue __policyT1;
-      }
+      if ((seen.has(key))) continue __policyT1;
       seen.add(key);
       out.push({
         candidateKey: key,
@@ -76,7 +73,6 @@ return undefined;
         isRelay: true,
       });
     }
-  }
 
   return out;
 }

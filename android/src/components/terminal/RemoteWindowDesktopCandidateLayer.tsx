@@ -78,9 +78,7 @@ refreshTimerRef.current = window.setTimeout(() => {
 return undefined;
 }, [candidateTarget, onRequestRefresh, previewAll, state]);
 
-  const getPreferredCandidateTarget = useCallback(() => {
-return (state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target)) ? (null) : (state.targets.find((t) => !isDesktopDisplayTarget(t) && t.videoTarget.kind === 'app-window') || null);
-}, [state]);
+  const getPreferredCandidateTarget = useCallback(() => (state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target)) ? (null) : (state.targets.find((t) => !isDesktopDisplayTarget(t) && t.videoTarget.kind === 'app-window') || null), [state]);
 
   useEffect(() => {
 if ((state.phase === 'closed')) {

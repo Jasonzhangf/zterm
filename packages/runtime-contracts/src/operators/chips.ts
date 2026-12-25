@@ -224,9 +224,7 @@ function compileSyncTypedChips<C, I, O>(
   return Object.freeze({
     run(context: C, input: I): O {
       let state: unknown = input;
-      for (const node of ordered) {
-        state = node.step(context, state);
-      }
+      for (const node of ordered) state = node.step(context, state);
       return state as O;
     },
     inspect(): ChipInspection {
@@ -287,9 +285,7 @@ export function bindAsyncTypedChips<C, I, O>(
   return Object.freeze({
     async run(context: C, input: I): Promise<O> {
       let state: unknown = input;
-      for (const node of ordered) {
-        state = await node.step(context, state);
-      }
+      for (const node of ordered) state = await node.step(context, state);
       return state as O;
     },
     inspect(): ChipInspection {

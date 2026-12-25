@@ -20,9 +20,7 @@ export interface IosWebViewBridge {
 export function createIosCapacitorAdapter(bridge: IosWebViewBridge) {
   return {
     projectLifecycle(signal: unknown): IosLifecycleSignal {
-return (!isIosLifecycleSignal(signal)) ? (() => { throw new TypeError(`unsupported lifecycle signal: ${String(signal)}`); })() : (() => {
-return signal;
-})();
+return (!isIosLifecycleSignal(signal)) ? (() => { throw new TypeError(`unsupported lifecycle signal: ${String(signal)}`); })() : (() => signal)();
 },
     gateway(transport: IosHostTransport): IosHostGateway {
       const typedTransport: IosHostTransport = {

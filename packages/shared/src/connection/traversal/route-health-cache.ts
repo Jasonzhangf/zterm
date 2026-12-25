@@ -89,14 +89,10 @@ export class TraversalRouteHealthCache {
 if ((!this.storage)) return undefined;
 try {
       const raw = this.storage.getItem(ROUTE_HEALTH_STORAGE_KEY);
-      if ((!raw)) {
-        return;
-      }
+      if ((!raw)) return;
       const parsed = JSON.parse(raw!) as unknown;
             if ((!Array.isArray(parsed) || !parsed.every(isRouteHealthRecord))) throw new Error('invalid route-health persistence payload');
-      for (const record of parsed) {
-                if ((!this.isExpired(record))) this.entries.set(record.key, record);
-      }
+      for (const record of parsed) if ((!this.isExpired(record))) this.entries.set(record.key, record);
       this.persist();
     } catch {
       this.entries.clear();

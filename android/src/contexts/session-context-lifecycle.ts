@@ -266,26 +266,20 @@ const nextForegroundResumeEpoch = Number.isFinite(options.foregroundResumeEpoch)
       ? Number(options.foregroundResumeEpoch)
       : null;
 for (const __policyCond1 of [(nextForegroundResumeEpoch !== null)]) { if (__policyCond1) {
-      if ((lastForegroundResumeEpochRef.current === nextForegroundResumeEpoch)) {
-        return;
-      }
+      if ((lastForegroundResumeEpochRef.current === nextForegroundResumeEpoch)) return;
       lastForegroundResumeEpochRef.current = nextForegroundResumeEpoch;
-    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { if ((previousForegroundActive === nextForegroundActive)) {
-      return;
-    } } }
+    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { if ((previousForegroundActive === nextForegroundActive)) return; } }
 const resumeState = options.refs.stateRef.current;
 const targets = Array.from(new Set([
       resumeState.activeSessionId,
       ...(Array.isArray(resumeState.liveSessionIds) ? resumeState.liveSessionIds : []),
     ].filter((sessionId): sessionId is string => Boolean(sessionId))));
-for (const sessionId of targets) {
-      options.ensureActiveSessionFresh({
+for (const sessionId of targets) options.ensureActiveSessionFresh({
         sessionId,
         source: 'foreground-resume',
         forceHead: true,
         markResumeTail: true,
       });
-    }
 return undefined;
 }, [options.appForegroundActive, options.foregroundResumeEpoch]);
 
@@ -382,19 +376,15 @@ const timer = window.setInterval(() => {
         const liveSessionIds = new Set(Array.isArray(state.liveSessionIds) ? state.liveSessionIds : []);
         __policyT1: for (const session of state.sessions) {
           const isAttachTarget = session.id === state.activeSessionId || liveSessionIds.has(session.id);
-          if ((!isAttachTarget)) {
-            continue __policyT1;
-          }
+          if ((!isAttachTarget)) continue __policyT1;
           const resource = getSessionTransportResource(options.refs.transportRuntimeStoreRef.current, session.id);
           const channelState = resource.channel?.state;
           const physicalOpen = resource.terminalSocket?.readyState === WebSocket.OPEN;
-                    if ((physicalOpen && (channelState === 'closed' || channelState === 'closing'))) {
-            options.ensureActiveSessionFresh({
+                    if ((physicalOpen && (channelState === 'closed' || channelState === 'closing'))) options.ensureActiveSessionFresh({
               sessionId: session.id,
               source: 'foreground-resume',
               forceHead: true,
             });
-          }
         }
       }
       renewForegroundSessionAttachLeaseRef.current('foreground-attach-heartbeat');
@@ -435,12 +425,10 @@ if ((shouldScheduleActiveTickRefresh({
           lastConnectedBaselineAtRef: options.refs.lastConnectedBaselineAtRef,
           headStalePingMs,
           now,
-        }))) {
-  options.ensureActiveSessionFresh({
+        }))) options.ensureActiveSessionFresh({
     sessionId: activeSessionId,
     source: 'active-tick',
   });
-}
 scheduleNext();
 return undefined;
 }, nextDelay);
@@ -500,12 +488,10 @@ const candidate = selectNextPassiveVisibleRefreshCandidate(
         );
 passiveVisibleRefreshCursorRef.current = candidate.nextCursor;
 const sessionId = candidate.sessionId;
-if ((sessionId)) {
-  options.ensureActiveSessionFresh({
+if ((sessionId)) options.ensureActiveSessionFresh({
     sessionId,
     source: 'active-tick',
   });
-}
 scheduleNext();
 return undefined;
 }, nextDelay);
@@ -529,9 +515,7 @@ return () => {
       'Session provider disposed before remote window receiver completed',
     );
     options.refs.heartbeatStore.clearAllPingIntervals();
-    for (const sessionId of options.refs.handshakeTimeoutsRef.current.keys()) {
-      clearSessionHandshakeTimeoutRef.current(sessionId);
-    }
+    for (const sessionId of options.refs.handshakeTimeoutsRef.current.keys()) clearSessionHandshakeTimeoutRef.current(sessionId);
     options.refs.reconnectStore.clearAllReconnectRuntimes();
     for (const session of options.refs.stateRef.current.sessions) {
       options.refs.reconnectStore.markManualClosed(session.id);

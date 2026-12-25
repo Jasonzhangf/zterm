@@ -114,14 +114,12 @@ export function measureTerminalViewport(
   fontSize: number,
   rowHeight: string,
 ) {
-if ((typeof document === 'undefined')) {
-return {
+if ((typeof document === 'undefined')) return {
       cols: 80,
       rows: DEFAULT_ROWS,
       resolvedRowHeight: rowHeight,
       resolvedCellWidthPx: Math.max(1, fontSize * 0.62),
     };
-}
 const rawPreviewScale = typeof host.closest === 'function'
     ? Number(host.closest('[data-preview-scale]')?.getAttribute('data-preview-scale'))
     : NaN;
@@ -149,9 +147,7 @@ const latinRect = measureProbeRect('W');
 const cjkRect = measureProbeRect('你');
 const hostWidthPx = Math.max(1, Math.floor(host.clientWidth || 0));
 const fallbackCellWidthPx = Math.max(1, fontSize * 0.62);
-const resolveMeasuredGlyphWidth = (widthPx: number, fallbackPx: number) => {
-return (!Number.isFinite(widthPx) || widthPx <= 0) ? (fallbackPx) : (widthPx >= hostWidthPx * 0.25) ? (fallbackPx) : (widthPx);
-};
+const resolveMeasuredGlyphWidth = (widthPx: number, fallbackPx: number) => (!Number.isFinite(widthPx) || widthPx <= 0) ? (fallbackPx) : (widthPx >= hostWidthPx * 0.25) ? (fallbackPx) : (widthPx);
 const latinWidthPx = resolveMeasuredGlyphWidth(latinRect.width, fallbackCellWidthPx);
 const cjkHalfWidthPx = Math.max(
     1,
@@ -250,11 +246,10 @@ export function handleRecentViewportLayoutScrollGuard(options: {
   clearRecentViewportLayoutChange: () => void;
   queueFollowVisualRealign: (options?: { guardPendingFollowDrift?: boolean; renderBottomIndex?: number }) => void;
 }) {
-return (!options.recentViewportLayoutChangeRef.current) ? (() => { return false; })() : (() => {
+if ((!options.recentViewportLayoutChangeRef.current)) return false;
 options.clearRecentViewportLayoutChange();
 options.queueFollowVisualRealign({ guardPendingFollowDrift: true });
 return true;
-})();
 }
 
 export function handlePendingFollowScrollGuard(
@@ -268,22 +263,22 @@ export function handlePendingFollowScrollGuard(
     cancelPendingFollowScrollSync: () => void;
   },
 ) {
-return (options.pendingFollowScrollSyncRef.current && options.pendingFollowRenderBottomIndexRef.current !== null) ? (() => {
-    options.queueFollowVisualRealign({
+if ((options.pendingFollowScrollSyncRef.current && options.pendingFollowRenderBottomIndexRef.current !== null)) {
+options.queueFollowVisualRealign({
       renderBottomIndex: options.pendingFollowRenderBottomIndexRef.current,
       guardPendingFollowDrift: true,
     });
     return true;
-  })() : (options.pendingFollowViewportRealignRef.current) ? (() => {
-    options.queueFollowVisualRealign({ guardPendingFollowDrift: true });
+}
+if ((options.pendingFollowViewportRealignRef.current)) {
+options.queueFollowVisualRealign({ guardPendingFollowDrift: true });
     return true;
-  })() : (!options.pendingFollowScrollSyncRef.current) ? (() => { return false; })() : (() => {
+}
+if ((!options.pendingFollowScrollSyncRef.current)) return false;
 const scrollTopUnchanged = Math.abs(host.scrollTop - options.lastSettledScrollTopRef.current) <= 1;
-return (scrollTopUnchanged) ? (() => { return true; })() : (() => {
+if ((scrollTopUnchanged)) return true;
 options.cancelPendingFollowScrollSync();
 return false;
-})();
-})();
 }
 
 export function handleIgnoredProgrammaticScrollGuard(
@@ -294,15 +289,13 @@ export function handleIgnoredProgrammaticScrollGuard(
   },
 ) {
 const ignoredTarget = options.ignoredProgrammaticScrollTopRef.current;
-return (ignoredTarget === null) ? (() => { return false; })() : (() => {
+if ((ignoredTarget === null)) return false;
 options.ignoredProgrammaticScrollTopRef.current = null;
-return (Math.abs(host.scrollTop - ignoredTarget) <= 1) ? (() => {
-    options.lastSettledScrollTopRef.current = host.scrollTop;
+if ((Math.abs(host.scrollTop - ignoredTarget) <= 1)) {
+options.lastSettledScrollTopRef.current = host.scrollTop;
     return true;
-  })() : (() => {
+}
 return false;
-})();
-})();
 }
 
 // ─── Signal helpers ─────────────────────────────────────────

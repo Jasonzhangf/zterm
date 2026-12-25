@@ -189,9 +189,7 @@ const endpoints: Array<[string | undefined, number | undefined]> = [
       [host.ipv4Host, host.bridgePort],
       [host.ipv6Host, host.bridgePort],
     ];
-for (const candidate of host.relayEndpointCandidates ?? []) {
-            if ((candidate.host)) endpoints.push([candidate.host, candidate.port || host.bridgePort]);
-    }
+for (const candidate of host.relayEndpointCandidates ?? []) if ((candidate.host)) endpoints.push([candidate.host, candidate.port || host.bridgePort]);
 for (const [epHost, epPort] of endpoints) {
       const key = normalizeEndpointKey(epHost, epPort);
             if ((key && !daemonCanonicalByEndpoint.has(key))) daemonCanonicalByEndpoint.set(key, canonical);
@@ -239,9 +237,7 @@ function collectSavedSessions(serverId: string, hosts: Host[], openSessionKeys: 
         isOpen: openSessionKeys.has(buildMacServerDirectorySessionKey(serverId, sessionName)),
       };
     })
-    .sort((left, right) => {
-return (left.isOpen !== right.isOpen) ? (left.isOpen ? -1 : 1) : (left.title.localeCompare(right.title));
-});
+    .sort((left, right) => (left.isOpen !== right.isOpen) ? (left.isOpen ? -1 : 1) : (left.title.localeCompare(right.title)));
 }
 
 function collectLiveSessions(serverId: string, liveSessions: MacServerDirectoryLiveSessionSnapshot[], openSessionKeys: Set<string>) {
@@ -295,9 +291,7 @@ function mergeSessions(
     const existing = sessions.get(session.sessionName);
     sessions.set(session.sessionName, existing ? { ...existing, source: existing.source } : session);
   });
-  return Array.from(sessions.values()).sort((left, right) => {
-return (left.isOpen !== right.isOpen) ? (left.isOpen ? -1 : 1) : (left.source !== right.source) ? (left.source === 'saved-host' ? -1 : 1) : (left.title.localeCompare(right.title));
-});
+  return Array.from(sessions.values()).sort((left, right) => (left.isOpen !== right.isOpen) ? (left.isOpen ? -1 : 1) : (left.source !== right.source) ? (left.source === 'saved-host' ? -1 : 1) : (left.title.localeCompare(right.title)));
 }
 
 export function projectMacServerDirectory(input: MacServerDirectoryInput): MacServerDirectoryProjection {

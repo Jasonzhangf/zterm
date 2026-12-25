@@ -151,8 +151,7 @@ export function workspaceComposition(
   const identity: Array<[string, string, number, string, string, string, string | null | undefined]> = [];
   const groupSignatures: Record<string, string> = {};
   const groups: Group[] = activeGroups.map((group) => {
-    for (const member of group.members) {
-      identity.push([
+    for (const member of group.members) identity.push([
         group.id,
         member.paneId,
         member.slot,
@@ -161,7 +160,6 @@ export function workspaceComposition(
         member.targetRef,
         member.activeTabId,
       ]);
-    }
     groupSignatures[group.id] = JSON.stringify([
       group.id,
       group.connectionRef,
@@ -262,8 +260,7 @@ export function replaceHostGroupInWorkspaceLayout(
           usedPaneIds.add(appPane.id);
           return {
             ...appPane,
-            tabs: appPane.tabs.map((tab) => {
-              return tab.id !== appPane.activeTabId || !tab.content || tab.content.kind === 'tui'
+            tabs: appPane.tabs.map((tab) => tab.id !== appPane.activeTabId || !tab.content || tab.content.kind === 'tui'
                 ? tab
                 : {
                   ...tab,
@@ -275,8 +272,7 @@ export function replaceHostGroupInWorkspaceLayout(
                     ...(appBundleId ? { appBundleId } : {}),
                     ...(ownerName ? { ownerName } : {}),
                   },
-                };
-            }),
+                }),
           };
         })()
         : (() => {

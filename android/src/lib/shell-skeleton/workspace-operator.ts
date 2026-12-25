@@ -102,8 +102,7 @@ return undefined;
     this.effectiveGridLayout = nextLayout;
     this.ensureFocusedWindowVisible();
     this.commit();
-        if ((previousLayout !== nextLayout)) {
-      this.eventBus.publish(
+        if ((previousLayout !== nextLayout)) this.eventBus.publish(
         'shell/grid-layout-changed',
         {
           previousLayout,
@@ -112,7 +111,6 @@ return undefined;
         },
         { source: 'operator.workspace' },
       );
-    }
   }
 
   focusWindow(windowId: string): void {
@@ -190,8 +188,6 @@ return undefined;
 
   private commit(): void {
     this.cachedSnapshot = this.buildSnapshot();
-    for (const listener of Array.from(this.listeners)) {
-      listener();
-    }
+    for (const listener of Array.from(this.listeners)) listener();
   }
 }

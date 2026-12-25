@@ -212,9 +212,7 @@ export function MacPaneWorkbench({
   const retainedStreamScopes = useRef(new Set<string>());
   useLayoutEffect(() => {
     const nextScopes = listWorkbenchRemoteStreamScopes(workbench, hosts);
-    for (const scope of retainedStreamScopes.current) {
-            if ((!nextScopes.has(scope))) releaseMacRemoteStreamScope(scope);
-    }
+    for (const scope of retainedStreamScopes.current) if ((!nextScopes.has(scope))) releaseMacRemoteStreamScope(scope);
     retainedStreamScopes.current = nextScopes;
   }, [hosts, workbench]);
   useLayoutEffect(() => () => {
@@ -299,15 +297,13 @@ return () => window.removeEventListener('keydown', restoreOnEscape);
     setWorkbench((prev) => applyPaneDockDrop(prev, sourcePaneId, sourceTabId, targetPaneId, zone));
   }, [setWorkbench]);
 
-  const layoutPreviewRects = useMemo(() => {
-return (!dragSession || !dropPreview) ? (null) : (previewPaneDockLayout(
+  const layoutPreviewRects = useMemo(() => (!dragSession || !dropPreview) ? (null) : (previewPaneDockLayout(
       workbench,
       dragSession.sourcePaneId,
       dragSession.sourceTabId,
       dropPreview.targetPaneId,
       dropPreview.zone,
-    ));
-}, [workbench, dragSession, dropPreview]);
+    )), [workbench, dragSession, dropPreview]);
 
   useEffect(() => {
 if ((!contextMenu)) return undefined;
@@ -342,9 +338,7 @@ return undefined;
   }, [setWorkbench]);
 
   const handleCloseTab = useCallback((paneId: string, tabId: string) => {
-    setWorkbench((prev) => {
-return (!prev.workspace.panes.some((pane) => pane.id === paneId && pane.tabs.some((tab) => tab.id === tabId))) ? (prev) : (closeTab(prev, tabId));
-});
+    setWorkbench((prev) => (!prev.workspace.panes.some((pane) => pane.id === paneId && pane.tabs.some((tab) => tab.id === tabId))) ? (prev) : (closeTab(prev, tabId)));
   }, [setWorkbench]);
 
   const handleContextMenuTab = useCallback((paneId: string, tabId: string, anchor: { left: number; top: number }) => {
@@ -729,15 +723,11 @@ return undefined;
         tree: workbench.paneTreeRoot,
         activePaneId: workbench.workspace.activePaneId,
       });
-      for (const { paneId, index } of numbers) {
-        map.set(paneId, index);
-      }
+      for (const { paneId, index } of numbers) map.set(paneId, index);
     }
-    else {
-      workbench.workspace.panes.forEach((pane, index) => {
+    else workbench.workspace.panes.forEach((pane, index) => {
         map.set(pane.id, index + 1);
       });
-    }
     return map;
   }, [workbench.paneTreeRoot, workbench.workspace.activePaneId, workbench.workspace.panes]);
 
@@ -755,11 +745,9 @@ return updated;
 });
   }, [persistSharedGroupLayouts, setWorkbench]);
 
-  const moveTargetLookup = useMemo(() => {
-return (!workbench.paneTreeRoot) ? (new Map<string, number>()) : (new Map(
+  const moveTargetLookup = useMemo(() => (!workbench.paneTreeRoot) ? (new Map<string, number>()) : (new Map(
       listSplitTreePaneIds(workbench.paneTreeRoot).map((paneId, index) => [paneId, index + 1]),
-    ));
-}, [workbench.paneTreeRoot]);
+    )), [workbench.paneTreeRoot]);
 
   const slots: PaneSlotDefinition[] = workbench.workspace.panes.map((pane, index) => ({
     id: pane.id,

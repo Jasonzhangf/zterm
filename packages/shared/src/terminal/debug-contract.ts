@@ -41,9 +41,7 @@ export interface DebugProducer {
 
 export function deepFreeze<T>(value: T): Readonly<T> {
     if ((value && typeof value === 'object')) {
-    for (const child of Object.values(value)) {
-      deepFreeze(child);
-    }
+    for (const child of Object.values(value)) deepFreeze(child);
     Object.freeze(value);
   }
   return value as Readonly<T>;

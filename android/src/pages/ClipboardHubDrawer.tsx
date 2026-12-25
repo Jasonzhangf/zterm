@@ -119,9 +119,7 @@ const captureLocalClipboard = useCallback(async () => {
       for (const __policyCond1 of [(isNativeClipboardSupported())]) { if (__policyCond1) {
         const res = await DeviceClipboardPlugin.readText();
         text = res.value ?? '';
-      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function')) {
-        text = await navigator.clipboard!.readText!().catch(() => '');
-      } } }
+      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function')) text = await navigator.clipboard!.readText!().catch(() => ''); } }
       if ((!text)) {
         setStatusText('本机剪贴板暂无文本内容');
         return;
@@ -135,9 +133,7 @@ const captureLocalClipboard = useCallback(async () => {
       });
       setLocalItems(next);
       setStatusText('已读取本机剪贴板并加入历史栈');
-      if ((syncDecision.action === 'ignore-hub-echo')) {
-        return;
-      }
+      if ((syncDecision.action === 'ignore-hub-echo')) return;
             if ((hubHost && syncDecision.action === 'publish-to-hub')) {
         void publishClipboardHubItem(hubHost, {
           kind: 'text',
@@ -179,14 +175,10 @@ try {
       );
       let merged: ClipboardHistoryItem[] = [];
       let anySuccess = false;
-      for (const res of results) {
-                if ((res.status === 'fulfilled')) {
+      for (const res of results) if ((res.status === 'fulfilled')) {
           anySuccess = true;
-          for (const item of res.value) {
-            merged = [...upsertClipboardHistoryEntry(merged, item)];
-          }
+          for (const item of res.value) merged = [...upsertClipboardHistoryEntry(merged, item)];
         }
-      }
             if ((anySuccess)) {
         merged.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
         setSharedItems(merged);
@@ -290,11 +282,7 @@ const handleCopyItemToSystemClipboard = async (item: ClipboardHistoryItem) => {
       setErrorText(null);
       if ((item.kind === 'text' && item.text !== undefined)) {
         const liveText = item.text!;
-        for (const __policyCond4 of [(isNativeClipboardSupported())]) { if (__policyCond4) {
-          await DeviceClipboardPlugin.writeText({ value: liveText });
-        } for (let __policyElse4 = __policyCond4 ? 0 : 1; __policyElse4-- > 0;) { if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function')) {
-          await navigator.clipboard!.writeText!(liveText);
-        } } }
+        for (const __policyCond4 of [(isNativeClipboardSupported())]) { if (__policyCond4) await DeviceClipboardPlugin.writeText({ value: liveText }); for (let __policyElse4 = __policyCond4 ? 0 : 1; __policyElse4-- > 0;) { if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function')) await navigator.clipboard!.writeText!(liveText); } }
         setLocalItems(
           appendLocalClipboardStack({
             kind: 'text',
@@ -310,9 +298,7 @@ const handleCopyItemToSystemClipboard = async (item: ClipboardHistoryItem) => {
         const liveImage = item.imagePngBase64!;
         const binary = atob(liveImage);
         const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) {
-          bytes[i] = binary.charCodeAt(i);
-        }
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
         const blob = new Blob([bytes], { type: 'image/png' });
         await navigator.clipboard!.write!([new ClipboardItem({ 'image/png': blob })]);
         setLocalItems(

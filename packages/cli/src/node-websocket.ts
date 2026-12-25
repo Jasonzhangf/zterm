@@ -55,14 +55,12 @@ if ((!isNodeWebSocket(socket))) {
 if ((isTraversalWebSocketLike(socket))) return socket;
 throw new TypeError('Node WebSocket constructor returned an incompatible socket');
 }
-if ((!('onfailure' in socket))) {
-  Object.defineProperty(socket, 'onfailure', {
+if ((!('onfailure' in socket))) Object.defineProperty(socket, 'onfailure', {
     configurable: true,
     enumerable: false,
     value: null,
     writable: true,
   });
-}
 let failureSent = false;
 const reportFailure = (failure: AttemptFailure) => {
 if ((failureSent)) return undefined;

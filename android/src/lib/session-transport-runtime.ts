@@ -430,12 +430,10 @@ export function setTargetTerminalTransport(
 ) {
 const targetRuntime = store.targets.get(targetKey) || null;
 if ((!targetRuntime)) return null;
-if ((targetRuntime.terminalTransport !== socket)) {
-  for (const channel of getTerminalChannelsForTarget(store.terminalChannels, targetKey)) {
+if ((targetRuntime.terminalTransport !== socket)) for (const channel of getTerminalChannelsForTarget(store.terminalChannels, targetKey)) {
     resetTerminalChannelInputReadiness(channel);
         if ((channel.inputReadiness === 'terminal-connected' && channel.state === 'open')) updateSessionTerminalChannelState(store.terminalChannels, channel.sessionId, 'opening');
   }
-}
 targetRuntime.terminalTransport = socket;
 if ((!socket)) targetRuntime.terminalMuxReady = false;
 if ((!socket)) maybeDeleteEmptyTargetRuntime(store, targetKey);

@@ -120,7 +120,8 @@ export async function deleteClipboardHubItem(
   entryId: string,
 ): Promise<ClipboardHistoryItem[]> {
 const baseUrl = resolveClipboardHubBaseUrl(host);
-return (!baseUrl || typeof fetch !== 'function') ? (() => { return []; })() : (async () => {
+if ((!baseUrl || typeof fetch !== 'function')) return [];
+return (async () => {
 const response = await fetch(
     `${baseUrl}/v1/clipboard-hub/items/${encodeURIComponent(entryId)}`,
     {
@@ -128,9 +129,8 @@ const response = await fetch(
       headers: buildAuthHeaders(host),
     },
   );
-return (!response.ok) ? (() => {
-    throw new Error(`clipboard hub delete failed: HTTP ${response.status}`);
-  })() : (async () => {
+if ((!response.ok)) throw new Error(`clipboard hub delete failed: HTTP ${response.status}`);
+return (async () => {
 const data = (await response.json()) as { ok?: unknown; items?: unknown };
 return Array.isArray(data?.items) ? (data.items as ClipboardHistoryItem[]) : [];
 })();

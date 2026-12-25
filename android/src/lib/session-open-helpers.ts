@@ -60,13 +60,9 @@ const matches = sessions.filter((session) => sessionMatchesOpenTarget(session, t
 if ((matches.length === 0)) return null;
 __policyT1: for (const prioritySessionId of prioritySessionIds) {
     const normalizedPrioritySessionId = prioritySessionId?.trim();
-    if ((!normalizedPrioritySessionId)) {
-      continue __policyT1;
-    }
+    if ((!normalizedPrioritySessionId)) continue __policyT1;
     const matched = matches.find((session) => session.id === normalizedPrioritySessionId);
-    if ((matched)) {
-      return matched;
-    }
+    if ((matched)) return matched;
   }
 return [...matches].sort((left, right) => {
 const stateScore = (session: Session) => (session.state === 'connected' ? 2 : session.state === 'connecting' ? 1 : 0);

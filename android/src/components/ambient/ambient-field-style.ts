@@ -14,8 +14,6 @@ export const AMBIENT_FIELD_MATERIAL_STYLE_KEYS = [
 
 export function stripAmbientFieldMaterial(style: CSSProperties | undefined): CSSProperties {
   const geometryStyle: CSSProperties = { ...style };
-  for (const key of AMBIENT_FIELD_MATERIAL_STYLE_KEYS) {
-    delete geometryStyle[key];
-  }
+  for (const key of AMBIENT_FIELD_MATERIAL_STYLE_KEYS) delete geometryStyle[key];
   return geometryStyle;
 }

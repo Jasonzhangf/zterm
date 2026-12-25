@@ -151,18 +151,14 @@ __policyT1: while (index < sequence.length) {
     }
 
     const [char = ''] = Array.from(sequence.slice(index));
-    if ((!char)) {
-      break __policyT1;
-    }
+    if ((!char)) break __policyT1;
     const code = char.charCodeAt(0);
         if ((code >= 1 && code <= 26)) {
       flushText();
       events.push(...buildCtrlKeyStroke(code));
     }
-    else {
-            if ((code < 32 || code === 127)) flushText();
+    else if ((code < 32 || code === 127)) flushText();
       else pendingText += char;
-    }
     index += char.length;
   }
 flushText();

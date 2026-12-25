@@ -170,12 +170,10 @@ export const RECEIVER_STATS_RECOVERY_CHIPS: CompositeChip<
   ReceiverStatsTickOutput
 > = createWasmCompositeChip(
   'receiver_stats_recovery_plan',
-  (table, input): ReceiverStatsTickOutput => {
-    return evalNetworkWasm<{
+  (table, input): ReceiverStatsTickOutput => evalNetworkWasm<{
       table: readonly ReceiverDecodeStallPolicyRow[];
       input: ReceiverStatsTickInput;
-    }, ReceiverStatsTickOutput>('receiver_stats_recovery_plan', { table, input });
-  },
+    }, ReceiverStatsTickOutput>('receiver_stats_recovery_plan', { table, input }),
 );
 
 // ---------------------------------------------------------------------------
@@ -311,8 +309,7 @@ export const RECEIVER_PEER_LIFECYCLE_CHIPS: CompositeChip<
   ReceiverPeerLifecycleOutput
 > = createWasmCompositeChip(
   'receiver_peer_lifecycle_plan',
-  (policy, input): ReceiverPeerLifecycleOutput => {
-    return evalNetworkWasm<{
+  (policy, input): ReceiverPeerLifecycleOutput => evalNetworkWasm<{
       health: readonly ReceiverPeerHealthRow[];
       transitions: readonly {
         from: readonly ReceiverPeerLifecycleState[];
@@ -332,6 +329,5 @@ export const RECEIVER_PEER_LIFECYCLE_CHIPS: CompositeChip<
         actions: row.actions,
       })),
       input,
-    });
-  },
+    }),
 );

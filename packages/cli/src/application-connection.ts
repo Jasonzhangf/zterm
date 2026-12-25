@@ -69,9 +69,7 @@ const connection = new SessionConnection({
     rtcIceTransportPolicy: options.rtcIceTransportPolicy,
   });
 try {
-    for (const __policyCond2 of [(!signal)]) { if (__policyCond2) {
-      await connection.ready();
-    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
+    for (const __policyCond2 of [(!signal)]) { if (__policyCond2) await connection.ready(); for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
       const liveSignal = signal!;
       await new Promise<void>((resolve, reject) => {
 const onAbort = () => {

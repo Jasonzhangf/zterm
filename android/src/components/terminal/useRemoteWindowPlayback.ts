@@ -150,13 +150,11 @@ export function useRemoteWindowPlayback({
   const acceptFrame = useCallback((
     lane: RemoteWindowDecodedFrame['lane'], binding: RemoteWindowPlaybackBinding | null | undefined,
     stream: MediaStream, track: MediaStreamTrack | null, width: number, height: number,
-  ) => {
-return (!binding) ? (!commitDecodedFrame) : (binding.streamId !== streamId || binding.lane !== lane || binding.mediaStream !== stream
+  ) => (!binding) ? (!commitDecodedFrame) : (binding.streamId !== streamId || binding.lane !== lane || binding.mediaStream !== stream
       || binding.trackId !== track?.id) ? (false) : (!commitDecodedFrame) ? (true) : (commitDecodedFrame({
       streamId: binding.streamId, mediaPlanVersion: binding.mediaPlanVersion, lane,
       mediaEpoch: binding.mediaEpoch, trackId: binding.trackId, frameId: ++decodedFrameIds.current[lane], width, height,
-    }));
-}, [commitDecodedFrame, streamId]);
+    })), [commitDecodedFrame, streamId]);
   const playbackStatsRef = useRef({
     playAttempts: 0,
     playAccepted: 0,
@@ -233,13 +231,11 @@ return (!binding) ? (!commitDecodedFrame) : (binding.streamId !== streamId || bi
     track: MediaStreamTrack | null,
     epoch: number,
     lastEvent = 'playing',
-  ) => {
-return (!isCurrentPlayback(video, stream, track, epoch)) ? undefined : (() => {
+  ) => (!isCurrentPlayback(video, stream, track, epoch)) ? undefined : (() => {
 playbackStatsRef.current.playingAt ??= Date.now();
 updateVisibility(true);
 publishDebugSnapshot(lastEvent, { visible: true });
-})();
-}, [isCurrentPlayback, publishDebugSnapshot, updateVisibility]);
+})(), [isCurrentPlayback, publishDebugSnapshot, updateVisibility]);
 
   const cancelFrameCallback = useCallback((
     ref: { current: { video: HTMLVideoElement; callbackId: number } | null },
@@ -337,9 +333,7 @@ for (let __policyOnce1 = (decodedFrameValid) ? 1 : 0; __policyOnce1-- > 0;) {
             fpsState.lastPresentedFrames = presentedFrames ?? fpsState.lastPresentedFrames;
             fpsState.timestamps.push(nowMs);
             const cutoff = nowMs - 1000;
-            while (fpsState.timestamps.length > 0 && fpsState.timestamps[0] < cutoff) {
-              fpsState.timestamps.shift();
-            }
+            while (fpsState.timestamps.length > 0 && fpsState.timestamps[0] < cutoff) fpsState.timestamps.shift();
             ((nowMs - fpsState.lastPublishAt >= 500 && fpsState.timestamps.length >= 2) ? (() => {
               const spanMs = Math.max(1, nowMs - fpsState.timestamps[0]);
               const measuredFps = Math.round(((fpsState.timestamps.length - 1) * 1000) / spanMs);
@@ -381,21 +375,17 @@ playbackStatsRef.current.playAttempts += 1;
 publishDebugSnapshot('play-request');
 const playResult = typeof video.play === 'function' ? video.play() : null;
 return (playResult && typeof playResult.then === 'function') ? (() => {
-      playResult.then(() => {
-return (!isCurrentPlayback(video, stream, track, epoch)) ? undefined : (() => {
+      playResult.then(() => (!isCurrentPlayback(video, stream, track, epoch)) ? undefined : (() => {
 playbackStatsRef.current.playAccepted += 1;
 playbackStatsRef.current.playingAt ??= Date.now();
 ((!receiverPlaybackBinding && !commitDecodedFrame) ? (() => { reveal(video, stream, track, epoch, 'play-resolved'); })() : undefined);
 publishDebugSnapshot('play-resolved');
-})();
-}).catch((error) => {
-return (!isCurrentPlayback(video, stream, track, epoch)) ? undefined : (() => {
+})()).catch((error) => (!isCurrentPlayback(video, stream, track, epoch)) ? undefined : (() => {
 playbackStatsRef.current.playRejected += 1;
 publishDebugSnapshot('play-rejected', {
           error: error instanceof Error ? error.message : String(error || 'play rejected'),
         });
-})();
-});
+})());
       return;
     })() : (() => {
 publishDebugSnapshot('play-sync-pending');
@@ -462,8 +452,7 @@ return (typeof requestFrame !== 'function') ? (() => {
       onProjectionError?.('remote window decoded-frame callback is unavailable');
       return;
     })() : (() => {
-const onOverviewFrame = (_now: number, metadata: unknown) => {
-return (!isCurrentOverviewPlayback()) ? undefined : (() => {
+const onOverviewFrame = (_now: number, metadata: unknown) => (!isCurrentOverviewPlayback()) ? undefined : (() => {
 ((overviewFrameCallbackRef.current?.video === overviewVideo) ? (() => {
         overviewFrameCallbackRef.current = null;
       })() : undefined);
@@ -493,20 +482,17 @@ const nextRequestFrame = (overviewVideo as HTMLVideoElement & {
       })() : undefined);
 })();
 })();
-};
 overviewFrameCallbackRef.current = {
       video: overviewVideo,
       callbackId: requestFrame.call(overviewVideo, onOverviewFrame),
     };
 const playResult = typeof overviewVideo.play === 'function' ? overviewVideo.play() : null;
 ((playResult && typeof playResult.catch === 'function') ? (() => {
-      playResult.catch((error) => {
-return (!isCurrentOverviewPlayback()) ? undefined : (() => {
+      playResult.catch((error) => (!isCurrentOverviewPlayback()) ? undefined : (() => {
 onProjectionError?.(
           `remote window overview playback was rejected: ${error instanceof Error ? error.message : String(error || 'play rejected')}`,
         );
-})();
-});
+})());
     })() : undefined);
 })();
 })();
@@ -610,8 +596,7 @@ playbackBindingRef.current = {
 requestPlayback(receiverMediaStream, epoch, track);
 let wasVisible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
 resumeHealth.current = wasVisible ? observePlayback(0, false) : null;
-const scheduleRearm = (nativeResume = false, preserveBaseline = false) => {
-return (!nativeResume && typeof document !== 'undefined' && document.visibilityState === 'hidden') ? undefined : (resumeRearmTimerRef.current !== null) ? undefined : (() => {
+const scheduleRearm = (nativeResume = false, preserveBaseline = false) => (!nativeResume && typeof document !== 'undefined' && document.visibilityState === 'hidden') ? undefined : (resumeRearmTimerRef.current !== null) ? undefined : (() => {
 resumeRearmTimerRef.current = window.setTimeout(() => {
         resumeRearmTimerRef.current = null;
         wasVisible = true;
@@ -638,9 +623,7 @@ resumeRearmTimerRef.current = window.setTimeout(() => {
         })() : undefined);
       }, 0);
 })();
-};
-const onVisibilityChange = () => {
-return (document.visibilityState === 'hidden') ? (() => {
+const onVisibilityChange = () => (document.visibilityState === 'hidden') ? (() => {
         wasVisible = false;
         ((resumeRearmTimerRef.current !== null) ? (() => { window.clearTimeout(resumeRearmTimerRef.current); })() : undefined);
         resumeRearmTimerRef.current = null;
@@ -651,7 +634,6 @@ return (document.visibilityState === 'hidden') ? (() => {
       })() : (() => {
 ((!wasVisible) ? (() => { scheduleRearm(); })() : undefined);
 })();
-};
 const onPageShow = () => scheduleRearm();
 const onFocus = () => scheduleRearm();
 document.addEventListener('visibilitychange', onVisibilityChange);
@@ -751,14 +733,12 @@ const waitingOrStreaming = streamStatus === 'streaming'
       || streamStatus === 'awaiting-first-frame';
 return (!waitingOrStreaming || !receiverMediaStream) ? undefined : (() => {
 const track = receiverMediaStream.getVideoTracks?.()[0];
-const onEnded = () => {
-return (playbackBindingRef.current?.stream !== receiverMediaStream
+const onEnded = () => (playbackBindingRef.current?.stream !== receiverMediaStream
         || playbackBindingRef.current.track !== track
         || playbackBindingRef.current.epoch !== playbackEpochRef.current) ? undefined : (() => {
 resumeHealth.current = null;
 onProjectionError?.('remote window video track ended');
 })();
-};
 track?.addEventListener?.('ended', onEnded);
 const runHealthSample = () => {
 const video = videoElementRef.current;
@@ -798,8 +778,7 @@ return (!health || playbackBindingRef.current?.stream !== receiverMediaStream) ?
         const readActivity = readMediaActivityRef?.current;
         ((readActivity) ? (() => {
           health.readingActivity = Date.now();
-          void readActivity().then((sample) => {
-return (resumeHealth.current !== health || playbackBindingRef.current?.stream !== receiverMediaStream
+          void readActivity().then((sample) => (resumeHealth.current !== health || playbackBindingRef.current?.stream !== receiverMediaStream
               || playbackStatsRef.current.framesReceived !== health.baselineFrames) ? undefined : (() => {
 ((health.resumed) ? (() => {
               markForegroundResumeMediaState({
@@ -920,8 +899,7 @@ health.fault = action;
               );
             })() : undefined);
 })();
-})();
-}).catch((error) => {
+})()).catch((error) => {
             ((resumeHealth.current === health) ? (() => {
               health.readingActivity = 0;
               health.previousActivity = null;

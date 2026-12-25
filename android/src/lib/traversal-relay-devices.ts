@@ -49,13 +49,9 @@ if ((directoryDevices.length === 0)) return listOnlineTraversalRelayDaemonDevice
 const directoryByDeviceId = new Map(directoryDevices.map((device) => [device.deviceId, device]));
 const merged = [...directoryDevices];
 __policyT1: for (const accountDevice of accountDevices) {
-    if ((!isOnlineTraversalRelayDaemonDevice(accountDevice, now, recent))) {
-      continue __policyT1;
-    }
+    if ((!isOnlineTraversalRelayDaemonDevice(accountDevice, now, recent))) continue __policyT1;
     const directoryDevice = directoryByDeviceId.get(accountDevice.deviceId);
-    if ((directoryDevice?.daemon.hostId.trim())) {
-      continue __policyT1;
-    }
+    if ((directoryDevice?.daemon.hostId.trim())) continue __policyT1;
     if ((!directoryDevice)) {
       merged.push(accountDevice);
       continue __policyT1;

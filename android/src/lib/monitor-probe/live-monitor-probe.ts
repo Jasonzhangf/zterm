@@ -59,9 +59,7 @@ try {
       cache: 'no-store',
     });
     const rttMs = Math.max(1, Date.now() - start);
-    if ((!res.ok)) {
-      return { ok: false, configured: true, rttMs };
-    }
+    if ((!res.ok)) return { ok: false, configured: true, rttMs };
     let json: Record<string, unknown> | undefined;
     try {
       const parsed = (await res.json()) as unknown;
@@ -127,9 +125,7 @@ export function createLiveMonitorProbeAdapter(
   let currentSnapshot: InfraHealthSnapshot = buildInitialSnapshot();
 
   const notify = () => {
-    for (const listener of Array.from(listeners)) {
-      listener(currentSnapshot);
-    }
+    for (const listener of Array.from(listeners)) listener(currentSnapshot);
   };
 
   const refreshNow = async (): Promise<InfraHealthSnapshot> => {
@@ -186,14 +182,12 @@ export function createLiveMonitorProbeAdapter(
     const routerCfgs = cfg.routerNodes ?? [];
     const routers: RouterNodeHealth[] = await Promise.all(
       routerCfgs.map(async (r) => {
-                if ((r.webUiUrl?.trim() && /^https?:\/\//i.test(r.webUiUrl.trim()))) {
-          webUiTargets.push({
+                if ((r.webUiUrl?.trim() && /^https?:\/\//i.test(r.webUiUrl.trim()))) webUiTargets.push({
             id: r.id,
             name: r.name,
             category: 'router',
             webUiUrl: r.webUiUrl.trim(),
           });
-        }
         const probe = await probeHttpEndpoint(r.metricsUrl, timeoutMs);
         const health: MonitorHealthLevel = !probe.configured
           ? 'degraded'
@@ -230,14 +224,12 @@ export function createLiveMonitorProbeAdapter(
     const vpsCfgs = cfg.vpsNodes ?? [];
     const vpsNodes: VpsNodeHealth[] = await Promise.all(
       vpsCfgs.map(async (v) => {
-                if ((v.webUiUrl?.trim() && /^https?:\/\//i.test(v.webUiUrl.trim()))) {
-          webUiTargets.push({
+                if ((v.webUiUrl?.trim() && /^https?:\/\//i.test(v.webUiUrl.trim()))) webUiTargets.push({
             id: v.id,
             name: v.name,
             category: 'vps',
             webUiUrl: v.webUiUrl.trim(),
           });
-        }
         const probe = await probeHttpEndpoint(v.metricsUrl, timeoutMs);
         const cpuPct = readNum(probe.json, ['cpuPct', 'cpu'], 0);
         const memPct = readNum(probe.json, ['memPct', 'mem'], 0);
@@ -260,8 +252,7 @@ export function createLiveMonitorProbeAdapter(
             muted: mutedAlertIds.has(alertId),
           });
         }
-        else {
-                    if ((cpuPct > 90 || memPct > 90)) {
+        else if ((cpuPct > 90 || memPct > 90)) {
             const alertId = `alert-vps-load-${v.id}`;
             alerts.push({
               id: alertId,
@@ -273,7 +264,6 @@ export function createLiveMonitorProbeAdapter(
               muted: mutedAlertIds.has(alertId),
             });
           }
-        }
         return {
           id: v.id,
           name: probe.configured ? v.name : `${v.name}（未配置探针）`,

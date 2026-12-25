@@ -35,9 +35,7 @@ function mergeRelayEndpointCandidates(
 ) {
   const byId = new Map<string, RelayEndpointCandidate>();
   __policyT1: for (const candidate of [...(first || []), ...(second || [])]) {
-    if ((!candidate.id.trim())) {
-      continue __policyT1;
-    }
+    if ((!candidate.id.trim())) continue __policyT1;
     byId.set(candidate.id, candidate);
   }
   return [...byId.values()];

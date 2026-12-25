@@ -254,12 +254,10 @@ function resolveDaemonPayload(
   nodeAbi: string,
 ): ResolvedDaemonPayload | PublicError {
 const payloadName = daemonPayloadPackageName(platform, arch);
-if ((!payloadName)) {
-return publicError(
+if ((!payloadName)) return publicError(
       'daemon_platform_mismatch',
       `daemon package has no payload for ${platform}-${arch}`,
     );
-}
 const resolver = createRequire(join(publicPackageRoot, 'package.json'));
 let manifestPath: string;
 try {
@@ -381,9 +379,7 @@ return (decision.errorCode === 'daemon_native_load_failed') ? (publicError(
     )) : (decision.errorCode === 'daemon_native_helper_incompatible') ? (publicError(
       decision.errorCode,
       `Darwin native helper failed its compatibility probe: ${probe ? processError(probe) : 'unknown error'}`,
-    )) : (async () => {
-return undefined;
-})();
+    )) : (async () => undefined)();
 }
 
 function publicPackageManifest(packageRoot: string): DaemonPublicManifest | undefined {
@@ -407,20 +403,16 @@ function daemonInvocationForEntry(
 if ((platform !== 'win32')) return { command: entryPath, args };
 const manifest = publicPackageManifest(packageRoot);
 const bin = manifest?.bin?.['zterm-daemon'];
-if ((!bin || win32.isAbsolute(bin))) {
-throw publicError(
+if ((!bin || win32.isAbsolute(bin))) throw publicError(
   'daemon_entry_unavailable',
   'installed daemon package is missing a relative bin.zterm-daemon entry',
 );
-}
 const scriptPath = win32.resolve(packageRoot, bin);
 if ((scriptPath !== packageRoot &&
-    !scriptPath.toLowerCase().startsWith(`${packageRoot.toLowerCase()}\\`))) {
-throw publicError(
+    !scriptPath.toLowerCase().startsWith(`${packageRoot.toLowerCase()}\\`))) throw publicError(
   'daemon_entry_unavailable',
   'installed daemon bin resolves outside its package root',
 );
-}
 return { command: process.execPath, args: [scriptPath, ...args] };
 }
 
@@ -713,9 +705,7 @@ const userShims = shim.stdout
     .split('\n')
     .map((line) => line.match(/installed user shim (.+)$/)?.[1]?.trim())
     .filter((path): path is string => Boolean(path));
-for (const path of userShims) {
-    addIfPresent(filesWritten, path);
-  }
+for (const path of userShims) addIfPresent(filesWritten, path);
 let verificationInvocation: { command: string; args: string[] };
 try {
     verificationInvocation = daemonInvocationForEntry(
@@ -760,8 +750,7 @@ return (!successful(verification) || !verification.stdout.includes(installedPubl
           : 'daemon_entry_verification_failed',
         `official daemon command did not report ${installedPublicManifest.version}: ${processError(verification)}`,
       ),
-    }) : (async () => {
-return {
+    }) : (async () => ({
     phase: 'verify',
     installedVersion: installedPublicManifest.version,
     payloadPackage: payloadName,
@@ -770,8 +759,7 @@ return {
     filesWritten,
     previousEntryPreserved: 'unknown',
     userShims,
-  };
-})();
+  }))();
 })();
 })();
 })();
@@ -895,8 +883,7 @@ return {
 }
 return (async () => {
 let prefix = options.prefix;
-if ((!prefix)) {
-    try {
+if ((!prefix)) try {
       prefix = await resolveNpmGlobalPrefix(runner, packageManager, options.signal);
     } catch (error) {
       const failure =
@@ -905,7 +892,6 @@ if ((!prefix)) {
           : publicError('daemon_entry_unavailable', String(error));
       return unavailableCommandResult(packageManager, ['prefix', '--global'], failure);
     }
-  }
 const entryPath = daemonGlobalEntryPath(prefix!, platform);
 const packageRoot = daemonPackageRoot(prefix!, platform);
 const entryPreflight = CLI_DAEMON_READONLY_PREFLIGHT_CHIPS.run(
@@ -920,9 +906,7 @@ const entryPreflight = CLI_DAEMON_READONLY_PREFLIGHT_CHIPS.run(
 return (entryPreflight.errorCode === 'daemon_entry_missing') ? (async () => {
     if ((subcommand === 'status')) {
       const runtimeStatus = await probeLocalDaemonRuntime(ztermHome, options.signal);
-      if ((runtimeStatus)) {
-        return runtimeStatus!;
-      }
+      if ((runtimeStatus)) return runtimeStatus!;
     }
     return unavailableCommandResult(
       entryPath,

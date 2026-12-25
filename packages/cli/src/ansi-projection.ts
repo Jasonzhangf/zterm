@@ -123,9 +123,7 @@ for (let index = 0; index < left.length; index += 1) {
       || a.fg !== b.fg
       || a.bg !== b.bg
       || a.flags !== b.flags
-      || a.width !== b.width)) {
-      return false;
-    }
+      || a.width !== b.width)) return false;
   }
 return true;
 }

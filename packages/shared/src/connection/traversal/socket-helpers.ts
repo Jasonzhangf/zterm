@@ -217,23 +217,19 @@ export const INITIAL_FAILURE_SPEC_TABLE: {
     describe: (f) => `RTC ${f.state}`,
   },
   'ws-close': {
-    classify: (f, { advance, terminate }) => {
-      return f.code === 1006
+    classify: (f, { advance, terminate }) => f.code === 1006
         ? advance
         : f.code === 4001
           ? terminate('auth')
           : f.code !== undefined && PROTOCOL_CLOSE_CODES.has(f.code)
             ? terminate('protocol')
-            : terminate('unknown');
-    },
+            : terminate('unknown'),
     describe: (f) => f.reason || `websocket close ${f.code ?? 'unknown'}`,
   },
   http: {
-    classify: (f, { terminate }) => {
-      return f.status === 401 || f.status === 403
+    classify: (f, { terminate }) => f.status === 401 || f.status === 403
         ? terminate('auth')
-        : f.status === undefined ? terminate('unknown') : terminate('service');
-    },
+        : f.status === undefined ? terminate('unknown') : terminate('service'),
     describe: (f) => `HTTP ${f.status ?? 'unknown'}`,
   },
   protocol: {

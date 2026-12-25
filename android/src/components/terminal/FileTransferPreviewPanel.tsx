@@ -47,11 +47,9 @@ return (
   </div>
 );
 }
-if ((/^\s*[-*+]\s+/.test(line))) {
-return <div key={index} style={{ paddingLeft: "14px" }}>
+if ((/^\s*[-*+]\s+/.test(line))) return <div key={index} style={{ paddingLeft: "14px" }}>
           • {line.replace(/^\s*[-*+]\s+/, "")}
         </div>;
-}
 if ((!line.trim())) return <div key={index} style={{ height: "8px" }} />;
 return <div key={index}>{line}</div>;
 });

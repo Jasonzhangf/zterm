@@ -856,8 +856,7 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                         return (existing !== undefined && Math.abs(existing - nextAspect) <= 0.03) ? (prev) : ({ ...prev, [stream.targetRef]: nextAspect });
                         });
                       }
-                                            if ((workspaceId && (!grouped || stream.targetRef === target.streamTargetId))) {
-                        onWorkspaceStreamPlaying?.(
+                                            if ((workspaceId && (!grouped || stream.targetRef === target.streamTargetId))) onWorkspaceStreamPlaying?.(
                           workspaceId,
                           pane.id,
                           tab!.id,
@@ -866,20 +865,17 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                           target.videoTarget.appBundleId,
                           target.videoTarget.ownerName,
                         );
-                      }
                       onStreamPlaying?.(sessionId, target);
                     },
                     onExplicitClose: onWorkspaceExit,
                     onInputContextChange: (context) => {
                       const paneKey = workspaceId ? `${workspaceId}::${pane.id}` : '';
-                                            if ((paneKey && context)) {
-                        floatingPaneSessionCtxRef.current.set(paneKey, {
+                                            if ((paneKey && context)) floatingPaneSessionCtxRef.current.set(paneKey, {
                           sessionId: context.sessionId,
                           streamId: context.streamId,
                           targetId: context.targetId,
                           pasteShortcut: context.pasteShortcut,
                         });
-                      }
                                             if ((focused)) handleRemoteWindowInputContextChange(context);
                     },
                     onStreamSessionContextChange: (context) => {
@@ -887,24 +883,16 @@ return (!ctrl) ? ((!streamIsolation) ? (sharedRemoteWindowSlotProps.networkRoute
                                             if ((!paneKey)) return undefined;
                       if ((!context)) {
                       floatingPaneSessionCtxRef.current.delete(paneKey);
-                                            if ((grouped && group)) {
-                        for (const member of group.members) {
-                          floatingPaneSessionCtxRef.current.delete(`${workspaceId}::${member.paneId}`);
-                        }
-                      }
+                                            if ((grouped && group)) for (const member of group.members) floatingPaneSessionCtxRef.current.delete(`${workspaceId}::${member.paneId}`);
                       return undefined;
                       }
                                             floatingPaneSessionCtxRef.current.set(paneKey, context);
-                                            if ((grouped && group)) {
-                        for (const member of group.members) {
-                          floatingPaneSessionCtxRef.current.set(`${workspaceId}::${member.paneId}`, {
+                                            if ((grouped && group)) for (const member of group.members) floatingPaneSessionCtxRef.current.set(`${workspaceId}::${member.paneId}`, {
                             sessionId: context.sessionId,
                             streamId: context.streamId,
                             targetId: member.targetRef,
                             pasteShortcut: context.pasteShortcut,
                           });
-                        }
-                      }
                       return undefined;
                     },
                     onPipSurfaceChange: focused ? reportStreamSurface : undefined,

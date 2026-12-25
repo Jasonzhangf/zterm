@@ -412,8 +412,7 @@ return (
   </>
 );
 }
-if ((slot === 'bl')) {
-return <>
+if ((slot === 'bl')) return <>
         <div className="zshell-overlay-header">
           <div>
             <div className="zshell-overlay-title">快速巡检诊断</div>
@@ -445,7 +444,6 @@ return <>
           </button>
         </div>
       </>;
-}
 const intervals: readonly (0 | 5 | 15 | 30)[] = [0, 5, 15, 30];
 return (
     <>

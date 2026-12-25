@@ -58,19 +58,15 @@ return (!root) ? ([]) : (Array.from(
     ));
 }, [rootRef]);
 
-  const getQuickBarPrimaryScrollLeft = useCallback(() => {
-    return getQuickBarScrollTracks()[0]?.scrollLeft || 0;
-  }, [getQuickBarScrollTracks]);
+  const getQuickBarPrimaryScrollLeft = useCallback(() => getQuickBarScrollTracks()[0]?.scrollLeft || 0, [getQuickBarScrollTracks]);
 
   const setQuickBarScrollLeft = useCallback(
     (nextScrollLeft: number) => {
       const tracks = getQuickBarScrollTracks();
-      for (const track of tracks) {
-        track.scrollLeft = Math.max(
+      for (const track of tracks) track.scrollLeft = Math.max(
           0,
           Math.min(nextScrollLeft, Math.max(0, track.scrollWidth - track.clientWidth)),
         );
-      }
     },
     [getQuickBarScrollTracks],
   );
@@ -110,9 +106,7 @@ const deltaX = touch.clientX - pan.startX;
 const deltaY = touch.clientY - pan.startY;
 if ((!pan.axis)) {
       if ((Math.abs(deltaX) < QUICKBAR_HORIZONTAL_PAN_LOCK_PX &&
-        Math.abs(deltaY) < QUICKBAR_HORIZONTAL_PAN_LOCK_PX)) {
-        return;
-      }
+        Math.abs(deltaY) < QUICKBAR_HORIZONTAL_PAN_LOCK_PX)) return;
       pan.axis = Math.abs(deltaX) >= Math.abs(deltaY) ? "horizontal" : "vertical";
     }
 if ((pan.axis !== "horizontal")) return undefined;

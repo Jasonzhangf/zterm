@@ -151,11 +151,9 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
     };
   });
   const machineEligibleCounts = new Map<string, number>();
-  for (const slot of slots) {
-    slot.machineKey
+  for (const slot of slots) slot.machineKey
       ? machineEligibleCounts.set(slot.machineKey, (machineEligibleCounts.get(slot.machineKey) ?? 0) + 1)
       : undefined;
-  }
   const editing = slots.find(slot => slot.pane.id === editingPaneId);
   const primary = slots.find(slot => slot.main);
   const occupiedSlots = slots.filter(slot => slot.details);

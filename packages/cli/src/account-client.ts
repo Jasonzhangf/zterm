@@ -161,13 +161,11 @@ async function readSlotApiError(
 const contentType = response.headers.get('content-type') ?? '';
 const isJsonContentType = contentType.includes('json');
 let payload: unknown;
-if ((isJsonContentType)) {
-    try {
+if ((isJsonContentType)) try {
       payload = await response.json();
     } catch {
       payload = undefined;
     }
-  }
 const envelope =
     payload && typeof payload === 'object' && !Array.isArray(payload)
       ? (payload as Record<string, unknown>)
@@ -189,12 +187,10 @@ const decision = CLI_ACCOUNT_SLOT_SERVER_ERROR_CHIPS.run(
       httpStatus: response.status,
     },
   );
-return (!decision.definitiveRejection || !decision.resolvedCode) ? (undefined) : (async () => {
-return {
+return (!decision.definitiveRejection || !decision.resolvedCode) ? (undefined) : (async () => ({
     code: decision.resolvedCode!,
     definitiveRejection: true,
-  };
-})();
+  }))();
 }
 
 export class AccountClientError extends Error {
@@ -435,8 +431,7 @@ throw new AccountClientError(
 );
 }
 if ((responseAction === 'inspect-slot-http-error'
-      || responseAction === 'throw-generic-http-failure')) {
-return (async () => {
+      || responseAction === 'throw-generic-http-failure')) return (async () => {
 const serverError =
         responseAction === 'inspect-slot-http-error'
           ? await readSlotApiError(response)
@@ -469,7 +464,6 @@ throw new AccountClientError(
       );
 })();
 })();
-}
 return (async () => {
 let payload: unknown;
 try {
@@ -599,14 +593,12 @@ function normalizeAuthSession(
   requestDispatched?: boolean,
 ): AuthSession {
 const relayBaseUrl = normalizeRelayBaseUrl(auth.relayBaseUrl, stage, requestDispatched);
-if ((!isUsableAccessToken(auth.accessToken))) {
-throw new AccountClientError('缺少有效账号访问令牌。', {
+if ((!isUsableAccessToken(auth.accessToken))) throw new AccountClientError('缺少有效账号访问令牌。', {
   stage,
   code: 'invalid_request',
   action: '请运行 zterm login。',
   requestDispatched,
 });
-}
 return {
     relayBaseUrl,
     accessToken: auth.accessToken,
@@ -814,9 +806,7 @@ try {
     });
     if ((!response.ok)) { return { synced: false, config: normalized }; }
     const payload = (await response.json()) as { ok?: unknown; config?: unknown };
-    if ((payload?.ok === true && payload.config)) {
-      return { synced: true, config: parseAccountFileHubConfig(payload.config) };
-    }
+    if ((payload?.ok === true && payload.config)) return { synced: true, config: parseAccountFileHubConfig(payload.config) };
     return { synced: true, config: normalized };
   } catch {
     return { synced: false, config: normalized };

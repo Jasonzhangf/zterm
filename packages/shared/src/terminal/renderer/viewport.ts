@@ -55,9 +55,7 @@ if ((!options.refreshActive || !options.sessionId || !options.hasWidthModeHandle
 let cols: number | null = null;
 if ((options.widthMode === 'adaptive-phone')) {
     const measuredCols = options.nextViewport.cols;
-    if ((!Number.isFinite(measuredCols) || measuredCols < 20)) {
-      return null;
-    }
+    if ((!Number.isFinite(measuredCols) || measuredCols < 20)) return null;
     cols = Math.max(MIN_ADAPTIVE_PHONE_COLS, Math.floor(measuredCols));
   }
 return (options.previousWidthSignal

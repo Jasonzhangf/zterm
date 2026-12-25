@@ -48,9 +48,7 @@ export function RemoteTransferHubPanel({
         const res = await DeviceClipboardPlugin.readText();
         text = res.value;
       } catch {
-        if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function')) {
-          text = await navigator.clipboard!.readText!();
-        }
+        if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function')) text = await navigator.clipboard!.readText!();
       }
       if ((!text.trim())) {
         setStatusMessage('系统剪贴板暂无文字，可从系统超级中转站直接拖入图片/文件/文本');

@@ -139,8 +139,7 @@ export function createSessionLifecycleRuntime(options: SessionLifecycleRuntimeOp
     });
   };
 
-  const createSession = (host: Host, createOptions?: CreateSessionOptions): string => {
-    return createSessionRuntime({
+  const createSession = (host: Host, createOptions?: CreateSessionOptions): string => createSessionRuntime({
       host,
       createOptions,
       refs: {
@@ -158,7 +157,6 @@ export function createSessionLifecycleRuntime(options: SessionLifecycleRuntimeOp
       connectSession,
       defaultViewport: options.defaultViewport,
     });
-  };
 
   const closeSession = (sessionId: string, closeOptions?: SessionCloseOptions) => {
     closeSessionRuntime({
@@ -270,8 +268,7 @@ return undefined;
     source: 'explicit-resume' | 'foreground-resume' | 'active-reentry' | 'active-tick';
     forceHead?: boolean;
     markResumeTail?: boolean;
-  }) => {
-    return ensureActiveSessionFreshRuntime({
+  }) => ensureActiveSessionFreshRuntime({
       refreshOptions,
       refs: {
         stateRef: options.refs.stateRef,
@@ -300,7 +297,6 @@ return undefined;
       reconnectSession: (sessionId) => reconnectSession(sessionId, { preserveAttempt: true }),
       reopenSessionTerminalChannel,
     });
-  };
 
   return {
     connectSession,

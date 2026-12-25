@@ -219,11 +219,7 @@ function cloneGapRanges(gapRanges: readonly TerminalGapRange[]): readonly Termin
 }
 
 function isGapIndex(gapRanges: readonly TerminalGapRange[], absoluteIndex: number) {
-  for (const range of gapRanges) {
-    if ((absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex)) {
-      return true;
-    }
-  }
+  for (const range of gapRanges) if ((absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex)) return true;
   return false;
 }
 
@@ -490,11 +486,7 @@ function coveredWithoutGaps(
   range: BufferFrameAssemblyRepairRange,
 ) {
 if ((body.startIndex > range.startIndex || body.endIndex < range.endIndex)) return false;
-for (let index = range.startIndex; index < range.endIndex; index += 1) {
-    if ((isGapIndex(body.gapRanges, index))) {
-      return false;
-    }
-  }
+for (let index = range.startIndex; index < range.endIndex; index += 1) if ((isGapIndex(body.gapRanges, index))) return false;
 return true;
 }
 
@@ -1071,9 +1063,7 @@ sessions.delete(sessionId);
 return undefined;
 },
     dispose() {
-      for (const session of sessions.values()) {
-                if ((session.timer)) clearTimeout(session.timer);
-      }
+      for (const session of sessions.values()) if ((session.timer)) clearTimeout(session.timer);
       sessions.clear();
     },
   };

@@ -213,9 +213,7 @@ const readReadyState = () => {
     };
   };
 const initial = readReadyState();
-return (initial.ready && initial.ws) ? (() => {
-    return initial.ws;
-  })() : (!initial.session) ? (() => {
+return (initial.ready && initial.ws) ? (() => initial.ws)() : (!initial.session) ? (() => {
     throw new Error('Active session no longer exists');
   })() : (async () => {
 options.requestReconnect?.(options.sessionId, 'transfer transport unavailable');
@@ -223,9 +221,7 @@ const startedAt = Date.now();
 while (Date.now() - startedAt < options.timeoutMs) {
     await new Promise((resolve) => window.setTimeout(resolve, 120));
     const current = readReadyState();
-    for (let __policyOnce5 = (current.ready && current.ws) ? 1 : 0; __policyOnce5-- > 0;) {
-      return current.ws;
-    }
+    for (let __policyOnce5 = (current.ready && current.ws) ? 1 : 0; __policyOnce5-- > 0;) return current.ws;
   }
 const latest = readReadyState();
 const stateLabel = latest.session?.state || 'missing';

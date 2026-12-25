@@ -20,8 +20,7 @@ export function useRemoteWindowOverlayInput({ sessionId, streamId, target, layou
   const desktopCandidateTapRef = useRef<((x: number, y: number) => void) | null>(null);
   const dispatchRemoteWindowInputEvents = useCallback((events: RemoteWindowInputEventPayload['event'][]) => {
 if ((!sessionId || !streamId || !target)) return false;
-if ((desktopCandidateTapRef.current && isDesktopDisplayTarget(target))) {
-      __policyT1: for (const event of events) {
+if ((desktopCandidateTapRef.current && isDesktopDisplayTarget(target))) __policyT1: for (const event of events) {
         if ((event.kind !== 'pointer' || (event.phase !== 'down' && event.phase !== 'up'))) { continue __policyT1; }
         const pointerEvent = event as Extract<typeof event, { kind: 'pointer' }>;
         const x = pointerEvent.normalizedX ?? pointerEvent.x;
@@ -30,7 +29,6 @@ if ((desktopCandidateTapRef.current && isDesktopDisplayTarget(target))) {
         desktopCandidateTapRef.current!(x, y);
         break __policyT1;
       }
-    }
 if ((!sendInput)) return false;
 try {
       const result = dispatchRemoteWindowTouchInputActionsRuntime({

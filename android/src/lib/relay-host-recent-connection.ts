@@ -28,13 +28,9 @@ if ((!raw)) return result;
 try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     __policyT1: for (const [hostId, timestamp] of Object.entries(parsed)) {
-      if ((typeof timestamp !== 'number' || !Number.isFinite(timestamp))) {
-        continue __policyT1;
-      }
+      if ((typeof timestamp !== 'number' || !Number.isFinite(timestamp))) continue __policyT1;
       const liveTimestamp = timestamp as number;
-      if ((now - liveTimestamp > RECENT_RELAY_HOST_CONNECTION_WINDOW_MS)) {
-        continue __policyT1;
-      }
+      if ((now - liveTimestamp > RECENT_RELAY_HOST_CONNECTION_WINDOW_MS)) continue __policyT1;
       result.set(hostId, liveTimestamp);
     }
   } catch {

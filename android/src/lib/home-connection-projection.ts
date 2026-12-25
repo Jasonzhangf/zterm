@@ -347,29 +347,23 @@ return (leftIndex !== undefined && rightIndex !== undefined) ? (leftIndex - righ
   const targetPort = Number.isFinite(bridgeSettings.targetPort) ? bridgeSettings.targetPort : DEFAULT_BRIDGE_PORT;
 
     if ((targetHost
-    && !servers.some((server) => server.targetHost === targetHost && server.targetPort === targetPort))) {
-    servers.push({
+    && !servers.some((server) => server.targetHost === targetHost && server.targetPort === targetPort))) servers.push({
       id: `target:${targetHost}:${targetPort}`,
       name: targetHost,
       targetHost,
       targetPort,
       authToken: bridgeSettings.targetAuthToken || '',
     });
-  }
 
   __policyT3: for (const server of servers) {
     const homeConnection = buildHomeConnectionFromPreset(server, relayDevices);
-    if ((!homeConnection)) {
-      continue __policyT3;
-    }
+    if ((!homeConnection)) continue __policyT3;
     addConnection(homeConnection!);
   }
 
   __policyT4: for (const device of relayDevices) {
     const homeConnection = buildHomeConnectionFromRelayDevice(bridgeSettings, device, relayEndpointOwnersByHost);
-    if ((!homeConnection)) {
-      continue __policyT4;
-    }
+    if ((!homeConnection)) continue __policyT4;
     addConnection(homeConnection!);
   }
 

@@ -22,9 +22,7 @@ export function createSessionViewportModeStore(): SessionViewportModeStore {
   const snapshots = new Map<string, SessionViewportModeStoreSnapshot>();
   const listeners = new Map<string, Set<() => void>>();
 
-  const getSnapshot = (sessionId: string): SessionViewportModeStoreSnapshot => {
-    return snapshots.get(sessionId) || EMPTY_SNAPSHOT;
-  };
+  const getSnapshot = (sessionId: string): SessionViewportModeStoreSnapshot => snapshots.get(sessionId) || EMPTY_SNAPSHOT;
 
   const subscribe = (sessionId: string, listener: () => void) => {
     const set = listeners.get(sessionId) || new Set<() => void>();
@@ -42,9 +40,7 @@ return undefined;
   const notify = (sessionId: string) => {
 const set = listeners.get(sessionId);
 if ((!set)) return undefined;
-for (const listener of Array.from(set)) {
-      listener();
-    }
+for (const listener of Array.from(set)) listener();
 return undefined;
 };
 

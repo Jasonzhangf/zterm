@@ -140,12 +140,8 @@ return undefined;
   useEffect(() => {
 if ((labelTouched)) return undefined;
 if ((builderMode === 'key' && effectiveSingleSpec)) setCustomLabel(formatVirtualControlKeySpec(effectiveSingleSpec));
-else {
-    if ((builderMode === 'macro' && macroSteps.length > 0)) setCustomLabel(macroSteps.map((step) => formatVirtualControlKeySpec(step)).join('→').slice(0, 16));
-  else {
-        if ((builderMode === 'text' && textBody.trim())) setCustomLabel(textBody.trim().slice(0, 16));
-  }
-}
+else if ((builderMode === 'macro' && macroSteps.length > 0)) setCustomLabel(macroSteps.map((step) => formatVirtualControlKeySpec(step)).join('→').slice(0, 16));
+  else if ((builderMode === 'text' && textBody.trim())) setCustomLabel(textBody.trim().slice(0, 16));
 return undefined;
 }, [builderMode, effectiveSingleSpec, labelTouched, macroSteps, textBody]);
 
@@ -170,14 +166,12 @@ if ((displayExpr !== undefined)) setKeyExpr(displayExpr);
 return;
 }
 setBaseSpec({ key: spec.key, code: spec.code });
-if ((syncModifiers)) {
-  setMods({
+if ((syncModifiers)) setMods({
     ctrlKey: Boolean(spec.ctrlKey),
     altKey: Boolean(spec.altKey),
     shiftKey: Boolean(spec.shiftKey),
     metaKey: Boolean(spec.metaKey),
   });
-}
 if ((displayExpr !== undefined)) setKeyExpr(displayExpr);
 return undefined;
 };
@@ -223,7 +217,7 @@ for (const __policyCond2 of [(builderMode === 'key')]) { if (__policyCond2) {
       nextState = editingWidget
         ? updateCustomVirtualKeyWidget(state, editingWidget.id, patch)
         : addCustomVirtualKeyWidget(state, patch);
-    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { for (const __policyCond2 of [(builderMode === 'macro')]) { if (__policyCond2) {
+    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) for (const __policyCond2 of [(builderMode === 'macro')]) { if (__policyCond2) {
       const steps = macroSteps.length > 0 ? macroSteps : (effectiveSingleSpec ? [effectiveSingleSpec] : []);
       if ((steps.length === 0)) { return; }
       const patch = { label: customLabel, keySequence: steps };
@@ -238,7 +232,7 @@ for (const __policyCond2 of [(builderMode === 'key')]) { if (__policyCond2) {
       nextState = editingWidget
         ? updateCustomVirtualKeyWidget(state, editingWidget.id, patch)
         : addCustomVirtualKeyWidget(state, patch);
-    } } } }
+    } } }
 if ((!nextState)) return undefined;
 onUpdateState(nextState);
 if ((editingWidget)) onClose();
@@ -574,13 +568,11 @@ return undefined;
         </div>
 
         {PICKER_CATEGORIES.map((group) => {
-const rows = VIRTUAL_CONTROL_PRESET_TABLE.filter((preset) => {
-return (preset.category !== group.category) ? (false) : (!normalizedQuery) ? (true) : ((
+const rows = VIRTUAL_CONTROL_PRESET_TABLE.filter((preset) => (preset.category !== group.category) ? (false) : (!normalizedQuery) ? (true) : ((
               preset.label.toLowerCase().includes(normalizedQuery)
               || preset.description.toLowerCase().includes(normalizedQuery)
               || preset.presetId.toLowerCase().includes(normalizedQuery)
-            ));
-});
+            )));
 return (rows.length === 0) ? (null) : ((
             <div key={group.category} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 11, opacity: 0.68 }}>{group.title}</span>

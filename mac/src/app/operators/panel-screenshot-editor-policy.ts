@@ -243,8 +243,7 @@ function drawMosaicBlock(
       pixels = null;
     }
 
-    for (let row = 0; row < clampedH; row += cellSize) {
-      for (let col = 0; col < clampedW; col += cellSize) {
+    for (let row = 0; row < clampedH; row += cellSize) for (let col = 0; col < clampedW; col += cellSize) {
         const tileW = Math.min(cellSize, clampedW - col);
         const tileH = Math.min(cellSize, clampedH - row);
         pixels ? (() => {
@@ -253,15 +252,13 @@ function drawMosaicBlock(
           let b = 0;
           let count = 0;
           const data = pixels!;
-          for (let py = row; py < row + tileH; py += 1) {
-            for (let px = col; px < col + tileW; px += 1) {
+          for (let py = row; py < row + tileH; py += 1) for (let px = col; px < col + tileW; px += 1) {
               const idx = (py * clampedW + px) * 4;
               r += data[idx] ?? 0;
               g += data[idx + 1] ?? 0;
               b += data[idx + 2] ?? 0;
               count += 1;
             }
-          }
           const avgR = Math.round(r / Math.max(1, count));
           const avgG = Math.round(g / Math.max(1, count));
           const avgB = Math.round(b / Math.max(1, count));
@@ -272,7 +269,6 @@ function drawMosaicBlock(
         })();
         ctx.fillRect(ix + col, iy + row, tileW, tileH);
       }
-    }
   })();
 }
 
@@ -342,9 +338,7 @@ function drawBrushSmear(
     })() : (() => {
       ctx.beginPath();
       ctx.moveTo(points[0]!.x, points[0]!.y);
-      for (let i = 1; i < points.length; i += 1) {
-        ctx.lineTo(points[i]!.x, points[i]!.y);
-      }
+      for (let i = 1; i < points.length; i += 1) ctx.lineTo(points[i]!.x, points[i]!.y);
       ctx.stroke();
     })();
 
@@ -410,8 +404,7 @@ export async function compositeScreenshotAnnotations(
     y: (pt.y - clampedCrop.top) * scaleY,
   });
 
-  for (const annotation of annotations) {
-    annotation.kind === 'redact-block'
+  for (const annotation of annotations) annotation.kind === 'redact-block'
       ? drawMosaicBlock(
         ctx,
         (annotation.rect.left - clampedCrop.left) * scaleX,
@@ -449,7 +442,6 @@ export async function compositeScreenshotAnnotations(
             Math.max(2.5, (annotation.strokeWidth ?? 3.5) * scale),
             scale,
           );
-  }
 
   return stripPngDataUrlPrefix(canvas.toDataURL('image/png'));
 }

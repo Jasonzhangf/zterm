@@ -38,9 +38,7 @@ const cacheNodeSize = (node: HTMLCanvasElement, rect?: { width: number; height: 
     };
 const observer = typeof ResizeObserver === 'function'
       ? new ResizeObserver((entries) => {
-          for (const entry of entries) {
-            cacheNodeSize(entry.target as HTMLCanvasElement, entry.contentRect);
-          }
+          for (const entry of entries) cacheNodeSize(entry.target as HTMLCanvasElement, entry.contentRect);
         })
       : null;
 const ensureObserved = (node: HTMLCanvasElement) => {

@@ -143,12 +143,8 @@ export class MonitorContractOperator extends BaseModuleOperator<
 
   protected onStart(): void {
     this.unsubscribeProbe = this.probe.subscribe((snapshot) => {
-      for (const windowId of this.listWindowIds()) {
-        this.updateWindowState(windowId, (prev) => ({ ...prev, snapshot }));
-      }
-      for (const alert of snapshot.alerts) {
-                if ((!alert.muted)) {
-          this.eventBus?.publish(
+      for (const windowId of this.listWindowIds()) this.updateWindowState(windowId, (prev) => ({ ...prev, snapshot }));
+      for (const alert of snapshot.alerts) if ((!alert.muted)) this.eventBus?.publish(
             'monitor/alert-raised',
             {
               alertId: alert.id,
@@ -158,8 +154,6 @@ export class MonitorContractOperator extends BaseModuleOperator<
             },
             { source: this.operatorId },
           );
-        }
-      }
     });
   }
 

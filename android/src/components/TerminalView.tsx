@@ -477,16 +477,14 @@ return undefined;
   cursorKeysAppRef.current = renderBuffer.cursorKeysApp;
 
   const resolveScrollTopForRenderBottomIndex = useCallback(
-    (nextRenderBottomIndex: number) => {
-      return resolveScrollTopForRenderBottomIndexShared({
+    (nextRenderBottomIndex: number) => resolveScrollTopForRenderBottomIndexShared({
         nextRenderBottomIndex,
         totalRows,
         viewportRows,
         bufferStartIndex: renderBuffer.startIndex,
         rowHeightPx: scrollRowHeightPx,
         maxScrollTop,
-      });
-    },
+      }),
     [
       maxScrollTop,
       renderBuffer.startIndex,
@@ -886,8 +884,7 @@ return true;
     (host: HTMLDivElement) => {
 const state = readFollowScrollState();
 const reading = isReading();
-if ((reading)) {
-return decideTerminalFollowScrollGuard({
+if ((reading)) return decideTerminalFollowScrollGuard({
           isReadingMode: true,
           hasRecentLayoutChange: false,
           hasPendingDriftGuard: false,
@@ -898,7 +895,6 @@ return decideTerminalFollowScrollGuard({
           consumeIgnoredProgrammaticScroll: () => false,
           isStillAtBottom: true,
         }).handled;
-}
 const observedScrollTop = Math.max(0, host.scrollTop);
 const guardDecision = decideTerminalFollowScrollGuard({
         isReadingMode: false,
@@ -942,9 +938,7 @@ cancelPendingFollowScrollSync();
 break __policyT1;
 }
 __policyActive1 = __policyActive1 || true;
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-break __policyT1;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) break __policyT1;
 }
 return guardDecision.handled;
 },
@@ -972,11 +966,9 @@ return guardDecision.handled;
         immediateScrollSync?: boolean;
       },
     ) => {
-if ((options?.immediateScrollSync)) {
-  applyTransition(
+if ((options?.immediateScrollSync)) applyTransition(
     markTerminalFollowImmediateSyncRuntime(readFollowScrollState()),
   );
-}
 if ((options?.queueScrollSync === false)) return undefined;
 queueFollowVisualRealign({
         renderBottomIndex: nextRenderBottomIndex,
@@ -1000,8 +992,7 @@ return undefined;
       guardPendingFollowDrift?: boolean;
       queueScrollSync?: boolean;
       immediateScrollSync?: boolean;
-    }) => {
-      return alignTerminalRenderBottomToFollow({
+    }) => alignTerminalRenderBottomToFollow({
         followVisualBottomIndex,
         resetReportedViewport: options?.resetReportedViewport,
         guardPendingFollowDrift: options?.guardPendingFollowDrift,
@@ -1011,8 +1002,7 @@ return undefined;
         resetToFollow,
         scheduleFollowScrollRealign,
         emitFollowViewportDemand,
-      });
-    },
+      }),
     [
       emitFollowViewportDemand,
       followVisualBottomIndex,

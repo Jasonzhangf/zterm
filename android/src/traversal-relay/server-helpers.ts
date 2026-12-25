@@ -61,9 +61,7 @@ export function serveHtml(response: ServerResponse, html: string, statusCode = 2
 
 export async function readJsonBody<T>(request: IncomingMessage): Promise<T> {
   const chunks: Buffer[] = [];
-  for await (const chunk of request) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
+  for await (const chunk of request) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   const raw = Buffer.concat(chunks).toString('utf-8');
   return raw.trim() ? JSON.parse(raw) as T : {} as T;
 }

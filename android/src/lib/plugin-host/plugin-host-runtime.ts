@@ -67,12 +67,8 @@ const missingUiSlots = (manifest.requiresUiSlots ?? []).filter(
       (slotId) => !this.uiSlots.hasUiSlot(slotId),
     );
 if ((missingUiSlots.length > 0)) throw new Error(`plugin missing ui slots: ${missingUiSlots.join(', ')}`);
-for (const capabilityId of manifest.provides) {
-            if ((this.capabilities.has(capabilityId))) throw new Error(`duplicate capability provider: ${capabilityId}`);
-    }
-for (const slotId of manifest.providesUiSlots ?? []) {
-            if ((this.uiSlots.hasUiSlot(slotId))) throw new Error(`duplicate ui slot provider: ${slotId}`);
-    }
+for (const capabilityId of manifest.provides) if ((this.capabilities.has(capabilityId))) throw new Error(`duplicate capability provider: ${capabilityId}`);
+for (const slotId of manifest.providesUiSlots ?? []) if ((this.uiSlots.hasUiSlot(slotId))) throw new Error(`duplicate ui slot provider: ${slotId}`);
 this.installed.set(manifest.pluginId, {
       manifest,
       instance: factory.create(),
@@ -122,9 +118,7 @@ return undefined;
 try {
       const result = record.instance.start(context);
       record.state = 'running';
-      if ((result && typeof (result as Promise<void>).then === 'function')) {
-        await (result as Promise<void>);
-      }
+      if ((result && typeof (result as Promise<void>).then === 'function')) await (result as Promise<void>);
     } catch (error) {
       record.state = 'installed';
       this.removePluginCapabilities(record);
@@ -135,9 +129,7 @@ try {
 }
 
   async startAll(): Promise<void> {
-    for (const pluginId of this.installed.keys()) {
-      await this.start(pluginId);
-    }
+    for (const pluginId of this.installed.keys()) await this.start(pluginId);
   }
 
   async stop(pluginId: string, reason: string): Promise<void> {
@@ -148,9 +140,7 @@ return (async () => {
 try {
       const result = record.instance.stop(reason);
       record.state = 'stopped';
-      if ((result && typeof (result as Promise<void>).then === 'function')) {
-        await (result as Promise<void>);
-      }
+      if ((result && typeof (result as Promise<void>).then === 'function')) await (result as Promise<void>);
     } catch (error) {
       record.state = 'running';
       throw error;
@@ -163,14 +153,10 @@ this.removePluginUiSlots(record);
   async disposeAll(reason: string): Promise<void> {
     this.requireActive();
     for (const record of [...this.installed.values()]) {
-      if ((record.state === 'running')) {
-        await this.stop(record.manifest.pluginId, reason);
-      }
+      if ((record.state === 'running')) await this.stop(record.manifest.pluginId, reason);
       const result = record.instance.dispose();
       record.state = 'disposed';
-      if ((result && typeof (result as Promise<void>).then === 'function')) {
-        await (result as Promise<void>);
-      }
+      if ((result && typeof (result as Promise<void>).then === 'function')) await (result as Promise<void>);
     }
     this.disposed = true;
   }
@@ -215,16 +201,12 @@ return record;
 }
 
   private removePluginCapabilities(record: InstalledPlugin): void {
-    for (const capabilityId of record.providedCapabilities) {
-      this.capabilities.removeProvider(capabilityId);
-    }
+    for (const capabilityId of record.providedCapabilities) this.capabilities.removeProvider(capabilityId);
     record.providedCapabilities = [];
   }
 
   private removePluginUiSlots(record: InstalledPlugin): void {
-    for (const slotId of record.providedUiSlots) {
-      this.uiSlots.removeUiSlot(slotId);
-    }
+    for (const slotId of record.providedUiSlots) this.uiSlots.removeUiSlot(slotId);
     record.providedUiSlots = [];
   }
 

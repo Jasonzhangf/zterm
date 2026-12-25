@@ -44,9 +44,7 @@ if ((trimmed.startsWith('/goal') && (trimmed.length === 5 || /\s/u.test(trimmed[
   // indentation, blank lines, and code blocks must reach the terminal intact.
   remainder = trimmed.slice(5).replace(/^[ \t]/u, '');
 }
-else {
-    if ((trimmed.startsWith('目标'))) remainder = trimmed.slice(2);
-}
+else if ((trimmed.startsWith('目标'))) remainder = trimmed.slice(2);
 return (remainder === null) ? (null) : ({
     typedPrefix: '/goal ',
     pastedText: remainder,
@@ -330,9 +328,7 @@ export function inferShortcutRow(label: string, sequence: string): ShortcutRow {
 }
 
 export function sortShortcutActions(actions: TerminalShortcutAction[]) {
-  return [...actions].sort((left, right) => {
-return (left.row !== right.row) ? (SHORTCUT_ROW_ORDER.indexOf(left.row) - SHORTCUT_ROW_ORDER.indexOf(right.row)) : (left.order - right.order);
-});
+  return [...actions].sort((left, right) => (left.row !== right.row) ? (SHORTCUT_ROW_ORDER.indexOf(left.row) - SHORTCUT_ROW_ORDER.indexOf(right.row)) : (left.order - right.order));
 }
 
 export function normalizeShortcutActions(actions: DraftShortcutAction[]): TerminalShortcutAction[] {

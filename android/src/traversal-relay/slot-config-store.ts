@@ -102,9 +102,7 @@ function assertKnownKeys(
   field: string,
 ): void {
   const allowedKeys = new Set(allowed);
-  for (const key of Object.keys(record)) {
-        if ((!allowedKeys.has(key))) throw new SlotConfigValidationError(`${field}.${key}`, 'unknown field');
-  }
+  for (const key of Object.keys(record)) if ((!allowedKeys.has(key))) throw new SlotConfigValidationError(`${field}.${key}`, 'unknown field');
 }
 
 function validateUserId(userId: unknown): string {
@@ -115,12 +113,10 @@ return userId;
 function parseDocument(input: unknown): SlotConfigDocument {
 const document = requireRecord(input, 'document');
 assertKnownKeys(document, DOCUMENT_KEYS, 'document');
-if ((document.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION)) {
-throw new SlotConfigValidationError(
+if ((document.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION)) throw new SlotConfigValidationError(
   'document.schemaVersion',
   `must be ${CLI_SLOT_CONFIG_SCHEMA_VERSION}`,
 );
-}
 if ((!Array.isArray(document.accounts))) throw new SlotConfigValidationError('document.accounts', 'must be an array');
 const accounts: SlotConfigAccount[] = [];
 const seenUserIds = new Set<string>();
@@ -252,15 +248,13 @@ return (account === undefined) ? ({ configured: false }) : (configuredState(acco
     try {
       raw = this.fileSystem.readFileSync(this.path, 'utf8');
     } catch (error) {
-      if ((errorCode(error) === 'ENOENT')) {
-        return {
+      if ((errorCode(error) === 'ENOENT')) return {
           document: {
             schemaVersion: CLI_SLOT_CONFIG_SCHEMA_VERSION,
             accounts: [],
           },
           unavailable: null,
         };
-      }
       return {
         document: null,
         unavailable: new SlotConfigUnavailableError(

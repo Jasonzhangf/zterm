@@ -65,18 +65,14 @@ export interface RemoteHubRemoveResult {
 export function uint8ToBase64Chunked(bytes: Uint8Array): string {
   const step = 0x8000;
   let binary = '';
-  for (let i = 0; i < bytes.length; i += step) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + step));
-  }
+  for (let i = 0; i < bytes.length; i += step) binary += String.fromCharCode(...bytes.subarray(i, i + step));
   return btoa(binary);
 }
 
 export function base64ToUint8(base64: string): Uint8Array {
   const binary = atob(base64);
   const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    out[i] = binary.charCodeAt(i);
-  }
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
   return out;
 }
 
@@ -104,9 +100,7 @@ function isT2sStorageHost(host: Host): boolean {
   const names = [host.name, host.id, host.daemonHostId, host.relayDeviceId]
     .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
     .map((v) => v.trim().toLowerCase());
-  if (names.some((v) => v.includes('t2s'))) {
-    return true;
-  }
+  if (names.some((v) => v.includes('t2s'))) return true;
   const addrs = [host.bridgeHost, host.tailscaleHost, host.ipv4Host]
     .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
     .map((v) => v.trim());
@@ -115,9 +109,7 @@ function isT2sStorageHost(host: Host): boolean {
 
 function hostMatchesDeviceKey(host: Host, deviceKey: string): boolean {
   const target = deviceKey.trim().toLowerCase();
-  if (!target) {
-    return false;
-  }
+  if (!target) return false;
   const candidates = [host.relayDeviceId, host.daemonHostId, host.id, host.name]
     .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
     .map((v) => v.trim().toLowerCase());
@@ -129,21 +121,15 @@ export function resolveMacStorageHost(
   selectedStorageId?: string | null,
   hubConfig?: AccountFileHubConfig | null,
 ): Host | null {
-  if (hosts.length === 0) {
-    return null;
-  }
+  if (hosts.length === 0) return null;
   const preferredKeys = [selectedStorageId, hubConfig?.defaultStorageDeviceId]
     .filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
   for (const key of preferredKeys) {
     const matched = hosts.find((h) => hostMatchesDeviceKey(h, key));
-    if (matched) {
-      return matched;
-    }
+    if (matched) return matched;
   }
   const markedStorage = hosts.find((h) => Boolean(h.isStorageDevice && h.storageProfile));
-  if (markedStorage) {
-    return markedStorage;
-  }
+  if (markedStorage) return markedStorage;
   return hosts.find((h) => isT2sStorageHost(h)) ?? null;
 }
 
@@ -157,20 +143,14 @@ export function resolveMacHubRootPath(
     storageHost?.storageProfile?.defaultRootPath,
     hubConfig?.defaultStorageRoot,
   ];
-  for (const candidate of candidates) {
-    if (typeof candidate === 'string' && candidate.trim().length > 0) {
-      return candidate.trim().replace(/\/+$/, '');
-    }
-  }
+  for (const candidate of candidates) if (typeof candidate === 'string' && candidate.trim().length > 0) return candidate.trim().replace(/\/+$/, '');
   return FILE_HUB_T2S_PHYSICAL_ROOT;
 }
 
 export async function fetchMacRelayFileHubConfig(): Promise<AccountFileHubConfig | null> {
   try {
     const account = readMacRelayAccount();
-    if (!account?.accessToken || !account.relayBaseUrl) {
-      return null;
-    }
+    if (!account?.accessToken || !account.relayBaseUrl) return null;
     const url = new URL('api/file-hub/config', normalizeRelayBaseUrl(account.relayBaseUrl)).toString();
     const res = await fetch(url, {
       method: 'GET',
@@ -179,9 +159,7 @@ export async function fetchMacRelayFileHubConfig(): Promise<AccountFileHubConfig
         Accept: 'application/json',
       },
     });
-    if (!res.ok) {
-      return null;
-    }
+    if (!res.ok) return null;
     const json = (await res.json()) as { config?: unknown; ok?: boolean } & Record<string, unknown>;
     const raw = json && typeof json === 'object' && 'config' in json && json.config ? json.config : json;
     return parseAccountFileHubConfig(raw);
@@ -205,25 +183,19 @@ export async function ensureStorageControlRuntime(
     },
     { connect: true },
   );
-  if (runtime.getState().connection.status === 'connected') {
-    return runtime;
-  }
+  if (runtime.getState().connection.status === 'connected') return runtime;
   await new Promise<void>((resolvePromise, rejectPromise) => {
     let settled = false;
     let unsub: (() => void) | null = null;
     const timer = setTimeout(() => {
-      if (settled) {
-        return;
-      }
+      if (settled) return;
       settled = true;
       unsub?.();
       rejectPromise(new Error(`连接存储主机 ${storageHost.name} 超时`));
     }, timeoutMs);
 
     const check = () => {
-      if (settled) {
-        return;
-      }
+      if (settled) return;
       const conn = runtime.getState().connection;
       if (conn.status === 'connected') {
         settled = true;
@@ -254,17 +226,11 @@ function sendListDirRequest(
     let settled = false;
     let unsub: (() => void) | null = null;
     const finish = (ok: boolean, payload: FileHubDirectoryEntry[] | string) => {
-      if (settled) {
-        return;
-      }
+      if (settled) return;
       settled = true;
       clearTimeout(timer);
       unsub?.();
-      if (ok) {
-        resolvePromise(payload as FileHubDirectoryEntry[]);
-      } else {
-        rejectPromise(new Error(payload as string));
-      }
+      if (ok) resolvePromise(payload as FileHubDirectoryEntry[]); else rejectPromise(new Error(payload as string));
     };
 
     const timer = setTimeout(() => finish(false, `读取共享目录超时 (${remotePath})`), timeoutMs);
@@ -272,9 +238,7 @@ function sendListDirRequest(
       const msg = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
       const msgType = typeof msg.type === 'string' ? msg.type : '';
       const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
-      if (payload.requestId !== requestId) {
-        return;
-      }
+      if (payload.requestId !== requestId) return;
       if (msgType === 'file-list-response') {
         const rawEntries = Array.isArray(payload.entries) ? payload.entries : [];
         const entries: FileHubDirectoryEntry[] = rawEntries
@@ -287,18 +251,14 @@ function sendListDirRequest(
           }))
           .filter((e) => e.name.length > 0);
         finish(true, entries);
-      } else if (msgType === 'file-list-error' || msgType === 'file-download-error' || msgType === 'file-transfer-error') {
-        finish(false, String(payload.error ?? payload.message ?? '读取共享目录失败'));
-      }
+      } else if (msgType === 'file-list-error' || msgType === 'file-download-error' || msgType === 'file-transfer-error') finish(false, String(payload.error ?? payload.message ?? '读取共享目录失败'));
     });
 
     const sent = runtime.sendRawJson({
       type: 'file-list-request',
       payload: { requestId, path: remotePath },
     });
-    if (!sent) {
-      finish(false, '文件传输连接未就绪');
-    }
+    if (!sent) finish(false, '文件传输连接未就绪');
   });
 }
 
@@ -315,18 +275,14 @@ function downloadBytesFromRuntime(
     const chunks = new Map<number, Uint8Array>();
 
     const finishOk = (bytes: Uint8Array) => {
-      if (settled) {
-        return;
-      }
+      if (settled) return;
       settled = true;
       clearTimeout(timer);
       unsub?.();
       resolvePromise(bytes);
     };
     const finishErr = (msg: string) => {
-      if (settled) {
-        return;
-      }
+      if (settled) return;
       settled = true;
       clearTimeout(timer);
       unsub?.();
@@ -338,9 +294,7 @@ function downloadBytesFromRuntime(
       const msg = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
       const msgType = typeof msg.type === 'string' ? msg.type : '';
       const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
-      if (payload.requestId !== requestId) {
-        return;
-      }
+      if (payload.requestId !== requestId) return;
       if (msgType === 'file-download-chunk') {
         const chunkIndex = typeof payload.chunkIndex === 'number' ? payload.chunkIndex : chunks.size;
         const dataBase64 = typeof payload.dataBase64 === 'string' ? payload.dataBase64 : '';
@@ -356,9 +310,7 @@ function downloadBytesFromRuntime(
           offset += part.length;
         }
         finishOk(merged);
-      } else if (msgType === 'file-download-error') {
-        finishErr(String(payload.error ?? payload.message ?? '拉取文件失败'));
-      }
+      } else if (msgType === 'file-download-error') finishErr(String(payload.error ?? payload.message ?? '拉取文件失败'));
     });
 
     const sent = runtime.sendRawJson({
@@ -370,9 +322,7 @@ function downloadBytesFromRuntime(
         totalBytes: 0,
       },
     });
-    if (!sent) {
-      finishErr('文件传输连接未就绪');
-    }
+    if (!sent) finishErr('文件传输连接未就绪');
   });
 }
 
@@ -392,18 +342,14 @@ function uploadBytesToRuntime(
     let unsub: (() => void) | null = null;
 
     const finishOk = (remotePath: string) => {
-      if (settled) {
-        return;
-      }
+      if (settled) return;
       settled = true;
       clearTimeout(timer);
       unsub?.();
       resolvePromise(remotePath);
     };
     const finishErr = (msg: string) => {
-      if (settled) {
-        return;
-      }
+      if (settled) return;
       settled = true;
       clearTimeout(timer);
       unsub?.();
@@ -415,18 +361,12 @@ function uploadBytesToRuntime(
       const msg = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
       const msgType = typeof msg.type === 'string' ? msg.type : '';
       const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
-      if (payload.requestId !== requestId) {
-        return;
-      }
-      if (msgType === 'file-upload-complete') {
-        finishOk(
+      if (payload.requestId !== requestId) return;
+      if (msgType === 'file-upload-complete') finishOk(
           typeof payload.filePath === 'string' && payload.filePath.trim()
             ? payload.filePath
             : joinPosixPath(remoteDir, fileName),
-        );
-      } else if (msgType === 'file-upload-error') {
-        finishErr(String(payload.error ?? payload.message ?? '上传文件失败'));
-      }
+        ); else if (msgType === 'file-upload-error') finishErr(String(payload.error ?? payload.message ?? '上传文件失败'));
     });
 
     const started = runtime.sendRawJson({
@@ -464,9 +404,7 @@ function uploadBytesToRuntime(
         type: 'file-upload-end',
         payload: { requestId },
       });
-      if (!ended) {
-        finishErr('提交上传失败：连接已断开');
-      }
+      if (!ended) finishErr('提交上传失败：连接已断开');
     }
   });
 }
@@ -484,13 +422,11 @@ async function readRemoteManifestOrEmpty(
     );
     const text = new TextDecoder('utf-8').decode(raw);
     const parsed = JSON.parse(text) as Partial<FileHubManifest>;
-    if (parsed && Array.isArray(parsed.items)) {
-      return {
+    if (parsed && Array.isArray(parsed.items)) return {
         schemaVersion: 'zterm-file-hub/v1',
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
         items: parsed.items as FileHubItem[],
       };
-    }
   } catch {
     // Missing or unreadable manifest falls back to empty manifest + share dir scan
   }
@@ -574,21 +510,15 @@ export async function downloadRemoteHubFileToLocal(
   fsApi: MacFsBridgeLike,
 ): Promise<RemoteHubDownloadToLocalResult> {
   const downloaded = await downloadRemoteHubFileBytes(runtimeRegistry, storageHost, rootDir, item);
-  if (!downloaded.ok || !downloaded.bytesBase64) {
-    return { ok: false, error: downloaded.error ?? '下载中转文件失败' };
-  }
+  if (!downloaded.ok || !downloaded.bytesBase64) return { ok: false, error: downloaded.error ?? '下载中转文件失败' };
   try {
     const baseDownloadDir = await fsApi.getDownloadDir();
     const targetDir = joinPosixPath(baseDownloadDir, 'zterm');
     const mk = await fsApi.mkdir(targetDir);
-    if (!mk.ok) {
-      return { ok: false, error: mk.error ?? `无法创建下载目录：${targetDir}` };
-    }
+    if (!mk.ok) return { ok: false, error: mk.error ?? `无法创建下载目录：${targetDir}` };
     const safeName = sanitizeLeafFileName(item.fileName);
     const saved = await fsApi.saveFile(targetDir, safeName, downloaded.bytesBase64);
-    if (!saved.ok) {
-      return { ok: false, error: saved.error ?? `保存文件失败：${safeName}` };
-    }
+    if (!saved.ok) return { ok: false, error: saved.error ?? `保存文件失败：${safeName}` };
     return {
       ok: true,
       localPath: saved.path ?? joinPosixPath(targetDir, safeName),
@@ -727,27 +657,22 @@ export interface HubFileRefreshOutput {
 export async function refreshHubFilesWithFallback(input: HubFileRefreshInput): Promise<HubFileRefreshOutput> {
   let cliError: string | undefined;
   let relayConfig: AccountFileHubConfig | null = null;
-  if (input.fileHubApi?.list) {
-    try {
+  if (input.fileHubApi?.list) try {
       const cliRes = await input.fileHubApi.list();
-      if (cliRes?.ok) {
-        return {
+      if (cliRes?.ok) return {
           ok: true,
           items: (cliRes.manifest?.items ?? []) as FileHubItem[],
           source: 'cli',
         };
-      }
       cliError = cliRes?.error ?? '读取中转站列表失败';
     } catch (err) {
       cliError = err instanceof Error ? err.message : String(err);
     }
-  }
 
   relayConfig = await fetchMacRelayFileHubConfig();
   const effectiveConfig = relayConfig ?? input.hubConfig;
   const storageHost = resolveMacStorageHost(input.hosts, input.selectedStorageId, effectiveConfig);
-  if (!input.runtimeRegistry || !storageHost) {
-    return {
+  if (!input.runtimeRegistry || !storageHost) return {
       ok: false,
       items: [],
       source: 'none',
@@ -756,18 +681,15 @@ export async function refreshHubFilesWithFallback(input: HubFileRefreshInput): P
         ? `${cliError}（且未找到可用的存储主机，请先登录或添加 T2S 主机）`
         : '未找到可用的中转站存储主机，请先登录或配置存储设备',
     };
-  }
   const rootDir = resolveMacHubRootPath(storageHost, input.activeStorage, effectiveConfig);
   const shareDirName = effectiveConfig.shareDirName || input.activeStorage?.shareDirName || FILE_HUB_SHARE_DIR_NAME;
   const remoteRes = await listRemoteHubFiles(input.runtimeRegistry, storageHost, rootDir, shareDirName);
-  if (remoteRes.ok) {
-    return {
+  if (remoteRes.ok) return {
       ok: true,
       items: remoteRes.items,
       source: 'remote',
       relayConfig,
     };
-  }
   return {
     ok: false,
     items: [],
@@ -793,31 +715,25 @@ export async function uploadHubFileWithFallback(input: HubUploadInput): Promise<
   const displayName = input.browserFile?.name
     || sanitizeLeafFileName(input.filePath ?? 'transfer-file');
   let cliError: string | undefined;
-  if (input.filePath && input.fileHubApi?.put) {
-    try {
+  if (input.filePath && input.fileHubApi?.put) try {
       const cliRes = await input.fileHubApi.put({
         filePath: input.filePath,
         targets: ['all'],
         route: 'auto',
         ...(input.selectedStorageId ? { device: input.selectedStorageId } : {}),
       });
-      if (cliRes?.ok) {
-        return { ok: true, fileName: displayName };
-      }
+      if (cliRes?.ok) return { ok: true, fileName: displayName };
       cliError = cliRes?.error ?? `上传失败：${displayName}`;
     } catch (err) {
       cliError = err instanceof Error ? err.message : String(err);
     }
-  }
 
   const storageHost = resolveMacStorageHost(input.hosts, input.selectedStorageId, input.hubConfig);
-  if (!input.runtimeRegistry || !storageHost) {
-    return {
+  if (!input.runtimeRegistry || !storageHost) return {
       ok: false,
       fileName: displayName,
       error: cliError ?? '未找到可用的中转站存储主机',
     };
-  }
 
   let bytesBase64 = '';
   let size: number | undefined;
@@ -828,14 +744,10 @@ export async function uploadHubFileWithFallback(input: HubUploadInput): Promise<
       size = input.browserFile.size;
     } else if (input.filePath && input.fsApi?.readFile) {
       const readRes = await input.fsApi.readFile(input.filePath);
-      if (!readRes.ok) {
-        return { ok: false, fileName: displayName, error: readRes.error ?? cliError ?? '读取本地文件失败' };
-      }
+      if (!readRes.ok) return { ok: false, fileName: displayName, error: readRes.error ?? cliError ?? '读取本地文件失败' };
       bytesBase64 = readRes.dataBase64;
       size = readRes.size;
-    } else {
-      return { ok: false, fileName: displayName, error: cliError ?? '当前环境不支持读取该本地文件' };
-    }
+    } else return { ok: false, fileName: displayName, error: cliError ?? '当前环境不支持读取该本地文件' };
   } catch (err) {
     return { ok: false, fileName: displayName, error: err instanceof Error ? err.message : String(err) };
   }
@@ -849,9 +761,7 @@ export async function uploadHubFileWithFallback(input: HubUploadInput): Promise<
     shareDirName,
     { fileName: displayName, bytesBase64, size },
   );
-  if (remoteRes.ok) {
-    return { ok: true, fileName: displayName };
-  }
+  if (remoteRes.ok) return { ok: true, fileName: displayName };
   return { ok: false, fileName: displayName, error: remoteRes.error ?? cliError ?? '上传到中转站失败' };
 }
 
@@ -868,25 +778,19 @@ export interface HubDownloadInput {
 
 export async function downloadHubFileToLocalWithFallback(input: HubDownloadInput): Promise<RemoteHubDownloadToLocalResult> {
   let cliError: string | undefined;
-  if (input.fileHubApi?.get) {
-    try {
+  if (input.fileHubApi?.get) try {
       const cliRes = await input.fileHubApi.get({ itemId: input.item.itemId });
-      if (cliRes?.ok) {
-        return { ok: true, localPath: cliRes.localPath };
-      }
+      if (cliRes?.ok) return { ok: true, localPath: cliRes.localPath };
       cliError = cliRes?.error ?? '下载失败';
     } catch (err) {
       cliError = err instanceof Error ? err.message : String(err);
     }
-  }
 
   const storageHost = resolveMacStorageHost(input.hosts, input.selectedStorageId, input.hubConfig);
-  if (!input.runtimeRegistry || !storageHost || !input.fsApi) {
-    return {
+  if (!input.runtimeRegistry || !storageHost || !input.fsApi) return {
       ok: false,
       error: cliError ?? '未找到可用的存储主机或本地下载桥接',
     };
-  }
   const rootDir = resolveMacHubRootPath(storageHost, input.activeStorage, input.hubConfig);
   const remoteRes = await downloadRemoteHubFileToLocal(
     input.runtimeRegistry,
@@ -895,34 +799,24 @@ export async function downloadHubFileToLocalWithFallback(input: HubDownloadInput
     input.item,
     input.fsApi,
   );
-  if (remoteRes.ok) {
-    return remoteRes;
-  }
+  if (remoteRes.ok) return remoteRes;
   return { ok: false, error: remoteRes.error ?? cliError ?? '下载中转文件失败' };
 }
 
 export async function removeHubFileWithFallback(input: HubDownloadInput): Promise<RemoteHubRemoveResult> {
   let cliError: string | undefined;
-  if (input.fileHubApi?.rm) {
-    try {
+  if (input.fileHubApi?.rm) try {
       const cliRes = await input.fileHubApi.rm({ itemId: input.item.itemId });
-      if (cliRes?.ok) {
-        return { ok: true, removedId: cliRes.removedId ?? input.item.itemId };
-      }
+      if (cliRes?.ok) return { ok: true, removedId: cliRes.removedId ?? input.item.itemId };
       cliError = cliRes?.error ?? '移除失败';
     } catch (err) {
       cliError = err instanceof Error ? err.message : String(err);
     }
-  }
 
   const storageHost = resolveMacStorageHost(input.hosts, input.selectedStorageId, input.hubConfig);
-  if (!input.runtimeRegistry || !storageHost) {
-    return { ok: false, error: cliError ?? '未找到可用的存储主机' };
-  }
+  if (!input.runtimeRegistry || !storageHost) return { ok: false, error: cliError ?? '未找到可用的存储主机' };
   const rootDir = resolveMacHubRootPath(storageHost, input.activeStorage, input.hubConfig);
   const remoteRes = await removeRemoteHubItem(input.runtimeRegistry, storageHost, rootDir, input.item.itemId);
-  if (remoteRes.ok) {
-    return remoteRes;
-  }
+  if (remoteRes.ok) return remoteRes;
   return { ok: false, error: remoteRes.error ?? cliError ?? '移除中转文件失败' };
 }

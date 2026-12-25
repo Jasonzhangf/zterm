@@ -179,12 +179,10 @@ const entry =
     bin && typeof bin === 'object'
       ? (bin as Record<string, unknown>).zterm
       : undefined;
-if ((typeof entry !== 'string' || !entry.trim())) {
-throw publicError(
+if ((typeof entry !== 'string' || !entry.trim())) throw publicError(
   'upgrade_entry_unavailable',
   'installed CLI manifest is missing bin.zterm',
 );
-}
 return entry;
 }
 
@@ -194,21 +192,17 @@ export function resolveInstalledEntryInvocation(
 ): ProcessInvocation {
 if ((options.platform !== 'win32')) return { command: options.entryPath, args };
 const cliBin = cliBinFromManifest(options.manifest);
-if ((win32.isAbsolute(cliBin))) {
-throw publicError(
+if ((win32.isAbsolute(cliBin))) throw publicError(
   'upgrade_entry_unavailable',
   'installed CLI bin.zterm must be relative to its package root',
 );
-}
 const packageRoot = win32.resolve(options.packageRoot);
 const scriptPath = win32.resolve(packageRoot, cliBin);
 if ((scriptPath !== packageRoot &&
-    !scriptPath.toLowerCase().startsWith(`${packageRoot.toLowerCase()}\\`))) {
-throw publicError(
+    !scriptPath.toLowerCase().startsWith(`${packageRoot.toLowerCase()}\\`))) throw publicError(
   'upgrade_entry_unavailable',
   'installed CLI bin.zterm resolves outside its package root',
 );
-}
 return {
     command: options.execPath ?? process.execPath,
     args: [scriptPath, ...args],
@@ -263,19 +257,15 @@ const currentPackageRoot =
     options.packageRoot ??
     fileURLToPath(new URL('..', import.meta.url));
 if ((normalizedPath(expectedPackageRoot, platform) !==
-    normalizedPath(currentPackageRoot, platform))) {
-throw publicError(
+    normalizedPath(currentPackageRoot, platform))) throw publicError(
   'upgrade_install_context_unsupported',
   `current CLI is not in the npm global package tree for prefix ${prefix}; install with: npm install -g ${CLI_PACKAGE_NAME}`,
 );
-}
-return (async () => {
-return {
+return (async () => ({
     prefix,
     packageRoot: expectedPackageRoot,
     entryPath: globalBinPath(prefix, platform),
-  };
-})();
+  }))();
 }
 
 export function parseCliVersion(output: string): string | undefined {
@@ -332,9 +322,7 @@ return (!isSuccessful(result)) ? ({
         'upgrade_version_unreadable',
         `could not read a version from ${context.entryPath} --version`,
       ),
-    }) : (async () => {
-return { available: true, version };
-})();
+    }) : (async () => ({ available: true, version }))();
 }
 
 export async function upgradeCli(options: UpgradeCliOptions = {}): Promise<UpgradeResult> {
@@ -439,12 +427,10 @@ return (options.signal?.aborted || install.signal) ? ({
         verification.error?.message ??
           `expected ${requestedVersion}, observed ${verification.version ?? 'unavailable'}`,
       ),
-    }) : (async () => {
-return {
+    }) : (async () => ({
     ...baseResult,
     installationState: 'updated',
-  };
-})();
+  }))();
 })();
 })();
 }

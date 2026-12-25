@@ -70,11 +70,9 @@ return (accountDevices.length > 0) ? (accountDevices) : (relayDevices.map((d) =>
   const storageDevices = useMemo(() => {
     const merged = mergeFileHubStorageDeviceOptions(directoryDevices, hubConfig);
     const byId = new Map<string, FileHubStorageDeviceOption>(merged.map((d) => [d.deviceId, d]));
-    for (const host of savedConnections) {
-            if ((host.isStorageDevice && host.storageProfile)) {
+    for (const host of savedConnections) if ((host.isStorageDevice && host.storageProfile)) {
         const deviceId = host.relayDeviceId ?? host.id;
-                if ((!byId.has(deviceId))) {
-          byId.set(deviceId, {
+                if ((!byId.has(deviceId))) byId.set(deviceId, {
             deviceId,
             daemonHostId: host.id,
             displayName: host.storageProfile.label ?? host.name,
@@ -84,9 +82,7 @@ return (accountDevices.length > 0) ? (accountDevices) : (relayDevices.map((d) =>
             ...(host.storageProfile.localMountPath ? { localMountPath: host.storageProfile.localMountPath } : {}),
             source: 'daemon-registered',
           });
-        }
       }
-    }
     return [...byId.values()];
   }, [directoryDevices, hubConfig, savedConnections]);
 
@@ -117,9 +113,7 @@ return undefined;
       setRootDraft(only.defaultRootPath);
       setShareDirDraft(only.shareDirName || FILE_HUB_SHARE_DIR_NAME);
     }
-    else {
-            if ((!selectedDeviceId && hubConfig.defaultStorageDeviceId)) setSelectedDeviceId(hubConfig.defaultStorageDeviceId);
-    }
+    else if ((!selectedDeviceId && hubConfig.defaultStorageDeviceId)) setSelectedDeviceId(hubConfig.defaultStorageDeviceId);
   }, [storageDevices, selectedDeviceId, hubConfig.defaultStorageDeviceId]);
 
   const activeStorage = storageDevices.find((d) => d.deviceId === selectedDeviceId) ?? storageDevices[0] ?? null;

@@ -228,12 +228,10 @@ for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
 }
 __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('copy-select');
 for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-{
         update({ page: page.id, newTab: data.page && data.page.id !== page.id ? data.page.id : undefined, pane: data.pane,
           layout: draftLayout(origin.layout) });
         break __policyT1;
       }
-}
 __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('select');
 for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
 update({ ...prev!, pane: data.pane, error: undefined, conflict: undefined });
@@ -246,7 +244,6 @@ break __policyT1;
 }
 __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('load-apply');
 for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-{
         const nextLayout = { ...draftLayout(data.layout!), quadLayout: data.layout!.quadLayout };
         ((!prev) ? (() => {
           update({
@@ -260,7 +257,6 @@ for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
         send('apply');
         break __policyT1;
       }
-}
 __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('overview');
 for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
 update({ ...prev!, pane: undefined });
@@ -272,9 +268,7 @@ update();
 break __policyT1;
 }
 __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('wait');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-break __policyT1;
-}
+for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) break __policyT1;
 __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('inform');
 for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
 update({ ...prev!, notice: (plan as { message: string }).message });
@@ -282,40 +276,31 @@ break __policyT1;
 }
 __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('register');
 for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-{
         const attempt = prev!.attempt!;
         ((attempt.pending.has(data.group!)) ? (() => { attempt.controls.set(data.group!, data.control!); })() : undefined);
         break __policyT1;
       }
-}
 __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('cancelLate');
 for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-{
         void data.control!.cancel().catch(error => console.error('取消延迟的布局请求失败', error));
         break __policyT1;
       }
-}
 __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('withdraw');
 for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-{
         const attempt = prev!.attempt!;
         const cancelling = { ...attempt, phase: 'withdrawing' as const };
         update({ ...prev!, notice: undefined, attempt: cancelling });
-        void Promise.allSettled(Array.from(attempt.controls.values(), control => control.cancel())).then(results => {
-return (current.current?.attempt !== cancelling) ? undefined : (() => {
+        void Promise.allSettled(Array.from(attempt.controls.values(), control => control.cancel())).then(results => (current.current?.attempt !== cancelling) ? undefined : (() => {
 const failed = results.find(r => r.status === 'rejected');
 ((failed) ? (() => {
             console.warn('布局撤销通知未确认', failed.reason);
           })() : undefined);
 update({ ...prev!, notice: undefined, attempt: undefined, error: data.error, conflict: data.conflict });
-})();
-});
+})());
         break __policyT1;
       }
-}
 __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('bind');
 for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-{
         const { pane } = prev!;
         const content = data.content!;
         const { layout, existing } = boundPane(prev!.layout, content, data.catalog);
@@ -334,16 +319,14 @@ for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
           for (const __policyCond1 of [(emptyIdx >= 0)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
             boundPaneId = panes[emptyIdx]!.id;
             panes = panes.map((p, idx) => idx === emptyIdx ? { ...p, activeTabId: id, tabs: [tab] } : p);
-          } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { for (const __policyCond5 of [(panes.length < MAX_QUAD_PANES)]) { for (let __policyOnce5 = __policyCond5 ? 1 : 0; __policyOnce5-- > 0;) {
+          } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) for (const __policyCond5 of [(panes.length < MAX_QUAD_PANES)]) { for (let __policyOnce5 = __policyCond5 ? 1 : 0; __policyOnce5-- > 0;) {
             boundPaneId = generateWorkspaceId('pane');
             panes = [...panes, { id: boundPaneId, size: 1, activeTabId: id, tabs: [tab] }];
           } for (let __policyElse5 = __policyCond5 ? 0 : 1; __policyElse5-- > 0;) {
             update({ ...prev!, pane: undefined, error: `最多支持 ${MAX_QUAD_PANES} 个槽位` });
             break __policyT1;
-          } } } }
-        } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
-          panes = layout.panes.map(p => p.id === pane ? { ...p, activeTabId: id, tabs: [tab] } : p);
-        } }
+          } } }
+        } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) panes = layout.panes.map(p => p.id === pane ? { ...p, activeTabId: id, tabs: [tab] } : p); }
         const occupied = panes.filter(p => p.tabs.length);
         const binding = decideWorkspaceRange(BIND, { mode: layout.quadLayout ?? 'none' }, occupied.length, 'minCount', 'maxCount');
         const normalizedPanes = panes.map(p => ({ ...p, size: 1 / panes.length }));
@@ -352,7 +335,6 @@ for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
           quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout } });
         break __policyT1;
       }
-}
 __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('bind-batch');
 for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
 {
@@ -434,7 +416,6 @@ for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
 }
 __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('prepare');
 for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-{
         const draft = prev!.layout;
         for (let __policyOnce15 = (!workspacePrimaryAllowed(draft)) ? 1 : 0; __policyOnce15-- > 0;) {
           update({ ...prev!, error: '请选择新的主位' });
@@ -465,7 +446,6 @@ break __policyT3;
 }
 __policyActive2 = __policyActive2 || __policyDisc2 === ('prepare');
 for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-{
             const oldSignatures = new Set(Object.values(old.groupSignatures));
             const isNewTab = Boolean(prev!.newTab);
             const groupsToPrepare = next.groups.filter((group) => {
@@ -493,13 +473,10 @@ for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
             break __policyT3;
           }
 }
-}
         break __policyT1;
       }
-}
 __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('ack');
 for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-{
         const attempt = prev!.attempt!;
         const pending = new Set(attempt.pending);
         for (let __policyOnce17 = (!pending.delete(data.group!)) ? 1 : 0; __policyOnce17-- > 0;) { return; }
@@ -510,8 +487,7 @@ for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
         for (let __policyOnce19 = (pending.size) ? 1 : 0; __policyOnce19-- > 0;) { update({ ...prev!, attempt: { ...attempt, pending } }); return; }
         const committing = { ...attempt, phase: 'committing' as const, pending };
         update({ ...prev!, attempt: committing });
-        void Promise.allSettled(Array.from(attempt.controls.values(), control => control.commit())).then(results => {
-return (current.current?.attempt !== committing) ? undefined : (() => {
+        void Promise.allSettled(Array.from(attempt.controls.values(), control => control.commit())).then(results => (current.current?.attempt !== committing) ? undefined : (() => {
 const failed = results.find(r => r.status === 'rejected');
 return (failed) ? (() => {
             const partial = results.some(r => r.status === 'fulfilled');
@@ -525,19 +501,15 @@ update();
           })() : (() => {
             setGroupRevisions((prevRevisions) => {
               const nextRevisions = { ...prevRevisions };
-              for (const gid of attempt.candidateGroupIds) {
-                nextRevisions[gid] = attempt.id;
-              }
+              for (const gid of attempt.candidateGroupIds) nextRevisions[gid] = attempt.id;
               return nextRevisions;
             });
           })());
 commit(attempt.layout, prev!.newTab);
 })();
-})();
-});
+})());
         break __policyT1;
       }
-}
 }
 })();
 }

@@ -85,14 +85,12 @@ const dx = point.x - origin.x;
 const dy = point.y - origin.y;
 const maxX = bounds.left + bounds.width;
 const maxY = bounds.top + bounds.height;
-if ((!handle)) {
-return {
+if ((!handle)) return {
       left: clampScalar(initial.left + dx, bounds.left, maxX - initial.width),
       top: clampScalar(initial.top + dy, bounds.top, maxY - initial.height),
       width: initial.width,
       height: initial.height,
     };
-}
 const right = initial.left + initial.width;
 const bottom = initial.top + initial.height;
 const left = handle.x < 0 ? clampScalar(initial.left + dx, bounds.left, right - MIN_EDGE) : initial.left;
@@ -116,15 +114,13 @@ if ((drag.kind === 'arrow')) {
 const start = clampPointToRect(drag.origin, bounds);
 return (Math.hypot(end.x - start.x, end.y - start.y) < MIN_EDGE) ? (null) : ({ id, kind: 'arrow', start, end, color: DEFAULT_ARROW_COLOR, strokeWidth: 3.5 });
 }
-if ((drag.kind === 'redact-brush')) {
-return (drag.points.length === 0) ? (null) : ({
+if ((drag.kind === 'redact-brush')) return (drag.points.length === 0) ? (null) : ({
       id,
       kind: 'redact-brush',
       points: drag.points,
       radius: DEFAULT_BRUSH_RADIUS,
       color: DEFAULT_BRUSH_COLOR,
     });
-}
 const rect = normalizeRectBetween(drag.origin, end, bounds);
 return (rect.width < MIN_EDGE || rect.height < MIN_EDGE) ? (null) : (drag.kind === 'redact-block') ? ({ id, kind: 'redact-block', rect }) : ({ id, kind: 'box', rect, color: DEFAULT_BOX_COLOR, strokeWidth: 3 });
 }
@@ -138,8 +134,7 @@ function renderAnnotationSvg(
   markerId: string,
   mosaicPatternId: string,
 ) {
-if ((annotation.kind === 'arrow')) {
-return <line
+if ((annotation.kind === 'arrow')) return <line
         key={annotation.id}
         className="mac-shot-annot mac-shot-annot-arrow"
         data-kind="arrow"
@@ -152,7 +147,6 @@ return <line
         strokeLinecap="round"
         markerEnd={`url(#${markerId})`}
       />;
-}
 if ((annotation.kind === 'redact-brush')) {
 const r = annotation.radius ?? DEFAULT_BRUSH_RADIUS;
 if ((annotation.points.length === 1)) {
@@ -194,8 +188,7 @@ return (
       </g>
     );
 }
-if ((annotation.kind === 'redact-block')) {
-return <rect
+if ((annotation.kind === 'redact-block')) return <rect
         key={annotation.id}
         className="mac-shot-annot mac-shot-annot-redact-block"
         data-kind="redact-block"
@@ -207,7 +200,6 @@ return <rect
         stroke="#0f172a"
         strokeWidth={1.5}
       />;
-}
 return <rect
       key={annotation.id}
       className="mac-shot-annot mac-shot-annot-box"
@@ -475,22 +467,19 @@ try {
       for (const __policyCond3 of [(macClip?.writeImagePngBase64)]) { if (__policyCond3) {
         await macClip!.writeImagePngBase64!(finalPngBase64);
         localCopied = true;
-      } for (let __policyElse3 = __policyCond3 ? 0 : 1; __policyElse3-- > 0;) { for (const __policyCond16 of [(typeof navigator !== 'undefined' && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem !== 'undefined')]) { if (__policyCond16) {
+      } for (let __policyElse3 = __policyCond3 ? 0 : 1; __policyElse3-- > 0;) for (const __policyCond16 of [(typeof navigator !== 'undefined' && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem !== 'undefined')]) { if (__policyCond16) {
         const binary = atob(finalPngBase64);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
         await navigator.clipboard!.write!([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
         localCopied = true;
-      } for (let __policyElse16 = __policyCond16 ? 0 : 1; __policyElse16-- > 0;) {
-        localCopied = false;
-      } } } }
+      } for (let __policyElse16 = __policyCond16 ? 0 : 1; __policyElse16-- > 0;) localCopied = false; } }
     } catch {
       localCopied = false;
     }
 let hubStatus: ScreenshotHubPushStatus = 'unavailable';
 const shareFn = window.ztermMac?.clipboardHub?.share;
-if ((typeof shareFn === 'function')) {
-      try {
+if ((typeof shareFn === 'function')) try {
         const sharedItem = buildSharedScreenshotItem(finalPngBase64, {
           label: app ? app.label : '面板截图',
         });
@@ -503,15 +492,12 @@ if ((typeof shareFn === 'function')) {
       } catch {
         hubStatus = 'failed';
       }
-    }
 let remoteStatus: ScreenshotRemoteSyncStatus = 'none';
-if ((stream)) {
-  try {
+if ((stream)) try {
     remoteStatus = stream.syncImageToRemoteClipboard(finalPngBase64) ? 'synced' : 'none';
   } catch {
     remoteStatus = 'failed';
   }
-}
 return (!alive.current) ? undefined : (async () => {
 setSavedImage(finalPngBase64);
 resetEditorState();

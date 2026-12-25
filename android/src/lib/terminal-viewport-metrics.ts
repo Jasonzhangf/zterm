@@ -10,8 +10,7 @@ export interface TerminalViewportMetrics {
 }
 
 export function resolveTerminalViewportMetrics(): TerminalViewportMetrics {
-if ((typeof window === 'undefined')) {
-return {
+if ((typeof window === 'undefined')) return {
       layoutWidth: 0,
       layoutHeight: 0,
       visualWidth: 0,
@@ -21,7 +20,6 @@ return {
       visualBottom: 0,
       orientation: 'portrait',
     };
-}
 const visualViewport = window.visualViewport;
 const visualWidth = Math.max(0, Math.round(visualViewport?.width || 0));
 const visualHeight = Math.max(0, Math.round(visualViewport?.height || 0));

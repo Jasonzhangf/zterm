@@ -23,9 +23,7 @@ const SUBTITLE_SEPARATORS = [' · ', ' — ', ' - '] as const;
 
 function stripToAppName(raw: string | undefined): string {
   let text = (raw ?? '').trim();
-  for (const prefix of VIRTUAL_DISPLAY_PREFIXES) {
-    text = text.startsWith(prefix) ? text.slice(prefix.length).trim() : text;
-  }
+  for (const prefix of VIRTUAL_DISPLAY_PREFIXES) text = text.startsWith(prefix) ? text.slice(prefix.length).trim() : text;
   for (const sep of SUBTITLE_SEPARATORS) {
     const idx = text.indexOf(sep);
     text = idx > 0 ? text.slice(0, idx).trim() : text;

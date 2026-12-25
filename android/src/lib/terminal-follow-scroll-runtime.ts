@@ -440,8 +440,7 @@ if ((input.nextMode === 'reading')) {
 const canEnterReading = state.phase === 'reading'
       || hasTerminalUserScrollIntent(state, input.now)
       || input.upwardAwayFromSettledBottom;
-if ((!canEnterReading)) {
-return {
+if ((!canEnterReading)) return {
         state: toPendingFollowState(state, {
           pendingRenderBottomIndex: null,
           lastQueuedRenderBottomIndex: null,
@@ -450,7 +449,6 @@ return {
         }),
         effects: [{ type: 'schedule-follow-flush' }],
       };
-}
 const folded = applyTerminalFollowScrollEvent(
       {
         state: FOLLOW_SCROLL_PHASE_TO_FSM_STATE[state.phase],

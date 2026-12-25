@@ -145,9 +145,7 @@ export function isAppPageNavOpEnabled(pageState: AppPageState, op: AppPageNavOp)
   return isFsmOpEnabled(enabledAppPageNavOperations(deriveAppPageNavMemory(pageState)), op);
 }
 
-export const resolvePersistedPageStateTruth = (pageState: AppPageState): AppPageState => {
-return (pageState.kind === 'stream' || pageState.kind === 'settings') ? (openConnectionsPage(pageState.kind === 'stream' ? 'stream' : pageState.entryMode)) : (pageState.kind === 'terminal' ? openTerminalPage() : pageState);
-};
+export const resolvePersistedPageStateTruth = (pageState: AppPageState): AppPageState => (pageState.kind === 'stream' || pageState.kind === 'settings') ? (openConnectionsPage(pageState.kind === 'stream' ? 'stream' : pageState.entryMode)) : (pageState.kind === 'terminal' ? openTerminalPage() : pageState);
 
 export const APP_PAGE_STATE_STORAGE_TABLE = createStorageSchemaTable({
   activePage: {

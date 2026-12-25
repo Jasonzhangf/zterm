@@ -172,9 +172,7 @@ return undefined;
   // 2. Configured targetHost (e.g. LAN 192.168.0.3 or Tailscale preset)
     if ((bridgeSettings?.targetHost)) add('configured', 'Daemon (配置直连)', bridgeSettings.targetHost, port);
   // 3. Any additional saved server presets matching the same host/daemon
-  for (const server of bridgeSettings?.servers ?? []) {
-        if ((server.targetHost)) add(`preset-${server.id}`, `Daemon (${server.name || server.targetHost})`, server.targetHost, server.targetPort ?? port);
-  }
+  for (const server of bridgeSettings?.servers ?? []) if ((server.targetHost)) add(`preset-${server.id}`, `Daemon (${server.name || server.targetHost})`, server.targetHost, server.targetPort ?? port);
   return candidates;
 }
 
@@ -521,9 +519,7 @@ for (const check of report.checks) {
           candidateCheckOk: check.ok,
         },
       );
-      if ((cacheAction === 'skip-stale-report')) {
-        return map;
-      }
+      if ((cacheAction === 'skip-stale-report')) return map;
             if ((cacheAction === 'upsert-host-reachability' && host)) map.set(host, { ok: check.ok, rttMs: check.rttMs });
     }
 return map;
@@ -559,12 +555,10 @@ if ((this.flushTimer)) {
 this.flushNow();
 return;
 }
-if ((flushAction === 'arm-delayed-flush-timer')) {
-  this.flushTimer = setTimeout(() => {
+if ((flushAction === 'arm-delayed-flush-timer')) this.flushTimer = setTimeout(() => {
     this.flushTimer = null;
     this.flushNow();
   }, 8000 - elapsed);
-}
 return undefined;
 }
 

@@ -31,9 +31,7 @@ export function resolveApkSmokeSnapshotActiveSessionId(record: ApkSmokeDebugSnap
   ];
   for (const candidate of candidates) {
     const normalized = asString(candidate);
-    if ((normalized)) {
-      return normalized;
-    }
+    if ((normalized)) return normalized;
   }
   return null;
 }

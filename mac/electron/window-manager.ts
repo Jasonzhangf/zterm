@@ -325,8 +325,7 @@ export function buildMacRendererLoadTarget(options: {
   floating?: boolean;
   aspectRatio?: number;
 }): MacRendererLoadTarget {
-return (options.devServerUrl) ? (() => {
-    return {
+return (options.devServerUrl) ? (() => ({
       kind: 'url',
       url: appendWindowIdToRendererUrl(options.devServerUrl, options.windowId, {
         displayId: options.displayId,
@@ -334,9 +333,7 @@ return (options.devServerUrl) ? (() => {
         floating: options.floating,
         aspectRatio: options.aspectRatio,
       }),
-    };
-  })() : (typeof options.displayId === 'number' || options.layoutPreset || options.floating || typeof options.aspectRatio === 'number') ? (() => {
-    return {
+    }))() : (typeof options.displayId === 'number' || options.layoutPreset || options.floating || typeof options.aspectRatio === 'number') ? (() => ({
       kind: 'file',
       filePath: options.rendererIndexPath,
       query: {
@@ -348,14 +345,11 @@ return (options.devServerUrl) ? (() => {
           ? { aspect: String(Number(options.aspectRatio.toFixed(4))) }
           : {}),
       },
-    };
-  })() : (() => {
-return {
+    }))() : (() => ({
     kind: 'file',
     filePath: options.rendererIndexPath,
     query: { windowId: options.windowId },
-  };
-})();
+  }))();
 }
 
 export interface MacMenuShortcutSpec {
@@ -389,17 +383,11 @@ export function createMacWindowMenuTemplate(actions: {
   newTab?(): void;
   onShortcut?(spec: MacMenuShortcutSpec): void;
 }): MenuItemConstructorOptions[] {
-  const editSubmenu: MenuItemConstructorOptions[] = MAC_EDIT_MENU_SHORTCUT_TABLE.map((entry) => {
-return (!actions.onShortcut && entry.spec.localAction) ? (() => {
-      return { role: entry.spec.localAction };
-    })() : (() => {
-return {
+  const editSubmenu: MenuItemConstructorOptions[] = MAC_EDIT_MENU_SHORTCUT_TABLE.map((entry) => (!actions.onShortcut && entry.spec.localAction) ? (() => ({ role: entry.spec.localAction }))() : (() => ({
       label: entry.label,
       accelerator: entry.accelerator,
       click: () => actions.onShortcut?.(entry.spec),
-    };
-})();
-});
+    }))());
 
   return [
     {
@@ -449,18 +437,14 @@ export function createMemoryMacWindowRecordStore(initial: MacWindowRecord[] = []
 export function createFileMacWindowRecordStore(filePath: string): MacWindowRecordStore {
   return {
     load() {
-return (!fs.existsSync(filePath)) ? (() => {
-        return [];
-      })() : (() => {
+return (!fs.existsSync(filePath)) ? (() => [])() : (() => {
 const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as MacWindowRecord[];
 return (!Array.isArray(parsed)) ? (() => {
         throw new Error('Invalid Mac window records: expected array');
-      })() : (() => {
-return parsed.map((record) => ({
+      })() : (() => parsed.map((record) => ({
         ...record,
         bounds: record.bounds ? { ...record.bounds } : undefined,
-      }));
-})();
+      })))();
 })();
 },
     save(records: MacWindowRecord[]) {
@@ -628,11 +612,9 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
 
   function broadcastWindowInstances() {
     const instances = buildWindowInstances();
-    for (const win of windows.values()) {
-      ((!win.isDestroyed()) ? (() => {
+    for (const win of windows.values()) ((!win.isDestroyed()) ? (() => {
         win.webContents.send?.('zterm:window:instances-changed', instances);
       })() : undefined);
-    }
   }
 
   function destroyRestorePill(windowId: string) {
@@ -654,11 +636,7 @@ restorePills.delete(windowId);
   }
 
   function isWindowFullScreen(windowId: string, win?: MacManagedWindow): boolean {
-return (win && typeof win.isFullScreen === 'function') ? (() => {
-      return Boolean(win.isFullScreen()) || fullScreenWindowIds.has(windowId);
-    })() : (() => {
-return fullScreenWindowIds.has(windowId);
-})();
+return (win && typeof win.isFullScreen === 'function') ? (() => Boolean(win.isFullScreen()) || fullScreenWindowIds.has(windowId))() : (() => fullScreenWindowIds.has(windowId))();
 }
 
   function getWindowDisplayState(
@@ -721,11 +699,7 @@ return fullScreenWindowIds.has(windowId);
   }
 
   function getWindowIdForWebContents(webContents: unknown): string | null {
-    for (const [windowId, win] of windows.entries()) {
-      for (let __policyOnce9 = (!win.isDestroyed() && win.webContents === webContents) ? 1 : 0; __policyOnce9-- > 0;) {
-        return windowId;
-      }
-    }
+    for (const [windowId, win] of windows.entries()) for (let __policyOnce9 = (!win.isDestroyed() && win.webContents === webContents) ? 1 : 0; __policyOnce9-- > 0;) return windowId;
     return null;
   }
 
@@ -736,9 +710,7 @@ return fullScreenWindowIds.has(windowId);
     floatingOptions?: { aspectRatio?: number; chromeHeight?: number },
   ): MacWindowDisplayState | null {
 const win = windows.get(windowId);
-return (!win || win.isDestroyed()) ? (() => {
-      return null;
-    })() : (() => {
+return (!win || win.isDestroyed()) ? (() => null)() : (() => {
 const currentlyCollapsed = collapsedWindowIds.has(windowId);
 const currentlyFullScreen = isWindowFullScreen(windowId, win);
 const currentlyFloating = floatingWindowStates.has(windowId);
@@ -1143,8 +1115,7 @@ updateRecord(windowId, {
 broadcastWindowInstances();
 })();
 });
-    window.on('minimize', () => {
-return (collapsedWindowIds.has(windowId)) ? (() => {
+    window.on('minimize', () => (collapsedWindowIds.has(windowId)) ? (() => {
         return;
       })() : (floatingWindowStates.has(windowId)) ? (() => {
         const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
@@ -1173,8 +1144,7 @@ const pill = options.createRestorePillWindow({
       });
 restorePills.set(windowId, pill);
 })();
-})();
-});
+})());
     window.on('restore', () => {
       destroyRestorePill(windowId);
       emitWindowDisplayState(windowId, window);
@@ -1191,8 +1161,7 @@ restorePills.set(windowId, pill);
       updateRecord(windowId, { fullScreen: false });
       emitWindowDisplayState(windowId, window);
     });
-    const syncMovedDisplayContext = () => {
-return (window.isDestroyed() || collapsedWindowIds.has(windowId)) ? (() => {
+    const syncMovedDisplayContext = () => (window.isDestroyed() || collapsedWindowIds.has(windowId)) ? (() => {
         return;
       })() : (() => {
 clearGeometryPersistTimer(windowId);
@@ -1215,7 +1184,6 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
   })());
 }, 250));
 })();
-};
     window.on('moved', syncMovedDisplayContext);
     window.on('resize', syncMovedDisplayContext);
     window.on('closed', () => {
@@ -1356,16 +1324,12 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
   ): MacWindowDisplayState | null {
 const win = windows.get(windowId);
 const existing = floatingWindowStates.get(windowId);
-return (!win || win.isDestroyed() || !existing) ? (() => {
-      return null;
-    })() : (() => {
+return (!win || win.isDestroyed() || !existing) ? (() => null)() : (() => {
 const nextRatio = clampFloatingAspectRatio(opts.aspectRatio);
 const nextChrome = Math.max(0, Math.round(opts.chromeHeight ?? existing.chromeHeight));
 const ratioChanged = Math.abs(nextRatio - existing.aspectRatio) > FLOATING_ASPECT_UPDATE_DEADBAND;
 const chromeChanged = nextChrome !== existing.chromeHeight;
-return (!ratioChanged && !chromeChanged) ? (() => {
-      return getWindowDisplayState(windowId, opts.displayContext);
-    })() : (existing.floatingOrb) ? (() => {
+return (!ratioChanged && !chromeChanged) ? (() => getWindowDisplayState(windowId, opts.displayContext))() : (existing.floatingOrb) ? (() => {
       const nextSavedBounds = existing.orbSavedBounds
         ? snapBoundsToAspectRatio(existing.orbSavedBounds, nextRatio, nextChrome, opts.displayContext.workArea)
         : undefined;
@@ -1560,11 +1524,9 @@ return state;
   }
 
   function broadcastDisplayState() {
-    for (const [winId, win] of windows.entries()) {
-      ((!win.isDestroyed()) ? (() => {
+    for (const [winId, win] of windows.entries()) ((!win.isDestroyed()) ? (() => {
         emitWindowDisplayState(winId, win);
       })() : undefined);
-    }
   }
 
   function getProjectedDisplayWindowMap(): Record<number, string> {
@@ -1669,9 +1631,7 @@ return true;
     windowId: string,
     summary: { panes: MacWindowPaneSummary[]; layoutPreset?: string; activeAppTabTitle?: string },
   ): MacWindowInstanceSummary[] {
-return (!windows.has(windowId)) ? (() => {
-      return buildWindowInstances();
-    })() : (() => {
+return (!windows.has(windowId)) ? (() => buildWindowInstances())() : (() => {
 windowSummaries.set(windowId, summary);
 ((summary.layoutPreset && records.has(windowId)) ? (() => {
       updateRecord(windowId, { layoutPreset: summary.layoutPreset });
@@ -1687,9 +1647,7 @@ return buildWindowInstances();
 
   function highlightWindow(windowId: string): boolean {
 const win = windows.get(windowId);
-return (!win || win.isDestroyed()) ? (() => {
-      return false;
-    })() : (() => {
+return (!win || win.isDestroyed()) ? (() => false)() : (() => {
 ((orbWindowStates.has(windowId) || floatingWindowStates.get(windowId)?.floatingOrb) ? (() => {
       const ctx = options.resolveDisplayContextForWindow?.(win, records.get(windowId)) ?? {
         displayId: null,
@@ -1719,9 +1677,7 @@ return true;
 
   function applyWindowLayoutPreset(windowId: string, layoutPreset: string): boolean {
 const win = windows.get(windowId);
-return (!win || win.isDestroyed()) ? (() => {
-      return false;
-    })() : (() => {
+return (!win || win.isDestroyed()) ? (() => false)() : (() => {
 const existingSummary = windowSummaries.get(windowId);
 ((existingSummary) ? (() => {
       windowSummaries.set(windowId, { ...existingSummary, layoutPreset });
@@ -1755,13 +1711,9 @@ return true;
     applyWindowLayoutPreset,
     restoreWindows() {
 const storedRecords = options.recordStore?.load() ?? [];
-return (storedRecords.length === 0) ? (() => {
-        return [createWindow()];
-      })() : (() => {
-return [...storedRecords]
+return (storedRecords.length === 0) ? (() => [createWindow()])() : (() => [...storedRecords]
           .sort((left, right) => (left.lastFocusedAt ?? 0) - (right.lastFocusedAt ?? 0) || left.windowId.localeCompare(right.windowId))
-          .map((record) => createWindowWithRecord(record));
-})();
+          .map((record) => createWindowWithRecord(record)))();
 },
     restoreOrCreateWindow() {
       return focusLastFocusedWindow() ?? createWindow();
@@ -1774,20 +1726,12 @@ return [...storedRecords]
       return records.get(windowId) ?? null;
     },
     prepareForQuit() {
-      for (const timer of pendingFloatEnterTimers.values()) {
-        clearTimeout(timer);
-      }
+      for (const timer of pendingFloatEnterTimers.values()) clearTimeout(timer);
       pendingFloatEnterTimers.clear();
-      for (const timer of geometryPersistTimers.values()) {
-        clearTimeout(timer);
-      }
+      for (const timer of geometryPersistTimers.values()) clearTimeout(timer);
       geometryPersistTimers.clear();
-      for (const windowId of Array.from(restorePills.keys())) {
-        destroyRestorePill(windowId);
-      }
-      for (const windowId of Array.from(floatingOrbWindows.keys())) {
-        destroyFloatingOrbWindow(windowId);
-      }
+      for (const windowId of Array.from(restorePills.keys())) destroyRestorePill(windowId);
+      for (const windowId of Array.from(floatingOrbWindows.keys())) destroyFloatingOrbWindow(windowId);
       for (const [windowId, win] of windows.entries()) {
         const current = records.get(windowId);
         const floatingState = floatingWindowStates.get(windowId);

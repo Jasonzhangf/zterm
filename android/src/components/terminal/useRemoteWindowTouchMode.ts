@@ -11,11 +11,9 @@ const TOUCH_POLICY = {
 export type SurfaceTouchMode = 'classic' | 'direct' | 'mouse' | 'adjust';
 
 export function useRemoteWindowTouchMode(inputMode: RemoteWindowInputMode, fullscreen: boolean, streamId: string | null) {
-  const [device, setDevice] = useState<ShellDeviceFormFactor | 'pending' | 'error'>(() => {
-return (isScreenOrientationSupported()) ? ('pending' as const) : (resolveShellViewportProfile({
+  const [device, setDevice] = useState<ShellDeviceFormFactor | 'pending' | 'error'>(() => (isScreenOrientationSupported()) ? ('pending' as const) : (resolveShellViewportProfile({
       widthPx: window.screen.width, heightPx: window.screen.height,
-    }).formFactor);
-});
+    }).formFactor));
   useEffect(() => {
 if ((device !== 'pending')) return undefined;
 let active = true;

@@ -48,12 +48,8 @@ export function buildTerminalMuxServerChannelMessage(
   message: BridgeServerMessage,
 ): TerminalMuxServerFrame {
   const normalizedChannelId = nonEmptyString(channelId);
-  if (!normalizedChannelId) {
-    throw new Error('terminal mux channelId is required');
-  }
-  if (message.type === 'terminal-snapshot-result') {
-    throw new Error('terminal mux channel message cannot carry terminal-snapshot-result');
-  }
+  if (!normalizedChannelId) throw new Error('terminal mux channelId is required');
+  if (message.type === 'terminal-snapshot-result') throw new Error('terminal mux channel message cannot carry terminal-snapshot-result');
   return {
     type: 'mux-channel-message',
     payload: {

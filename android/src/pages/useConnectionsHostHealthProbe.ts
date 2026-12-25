@@ -67,9 +67,7 @@ const candidateSet = new Set<string>();
 if ((host.bridgeHost?.trim())) candidateSet.add(host.bridgeHost.trim());
 if ((host.tailscaleHost?.trim())) candidateSet.add(host.tailscaleHost.trim());
 if ((host.ipv4Host?.trim())) candidateSet.add(host.ipv4Host.trim());
-for (const c of host.relayEndpointCandidates || []) {
-                        if (((c.kind === 'lan' || c.kind === 'tailscale') && c.host?.trim())) candidateSet.add(c.host.trim());
-          }
+for (const c of host.relayEndpointCandidates || []) if (((c.kind === 'lan' || c.kind === 'tailscale') && c.host?.trim())) candidateSet.add(c.host.trim());
 const candidates = Array.from(candidateSet);
 return (candidates.length === 0) ? undefined : (async () => {
 const results = await Promise.all(

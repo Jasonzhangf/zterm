@@ -204,8 +204,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
     applyOpenTabState(nextOpenTabState, shouldActivate ? {
       switchRuntime: 'explicit-resume',
     } : undefined);
-        if ((shouldActivate && sessionHost.sessionName.trim())) {
-      markSessionGroupEntered({
+        if ((shouldActivate && sessionHost.sessionName.trim())) markSessionGroupEntered({
         name: draftOptions?.rememberName || draft.name || draft.bridgeHost,
         bridgeHost: sessionHost.bridgeHost,
         bridgePort: sessionHost.bridgePort,
@@ -214,7 +213,6 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
         authToken: sessionHost.authToken,
         relayEndpointCandidates: sessionHost.relayEndpointCandidates || [],
       }, sessionHost.sessionName);
-    }
         if ((draftOptions?.navigate !== false)) ensureTerminalPageVisible();
     return { sessionId, host: sessionHost };
   }, [
@@ -602,8 +600,7 @@ const routeAction = SESSION_SAVED_CONNECTION_ROUTE_CHIPS.run(SAVED_CONNECTION_OP
       terminalBackend: target.terminalBackend,
     });
 if ((routeAction === 'run-explicit-selection' && selection && destination)) {
-      void (async () => {
-return (!destination.current()) ? undefined : (async () => {
+      void (async () => (!destination.current()) ? undefined : (async () => {
 const name = 'name' in selection ? selection.name : buildGeneratedSessionName();
 if (('create' in selection)) {
                     if ((target.terminalBackend === 'rex')) throw new Error('Rex 不支持创建终端会话');
@@ -611,8 +608,7 @@ if (('create' in selection)) {
           if ((!destination.current())) { return; }
         }
 destination.opened(handleOpenGroupSession(target, name, { activate: true, navigate: false }));
-})();
-})().catch((error) => {
+})())().catch((error) => {
 if ((!destination.current())) return undefined;
 const message = error instanceof Error ? error.message : String(error);
 if ((destination.onFailed)) destination.onFailed(message);
@@ -691,8 +687,7 @@ if ((routeAction === 'activate-reusable-preferred' && preferredReusableSession))
 activateReusableSession(preferredReusableSession);
 return true;
 }
-if ((routeAction === 'activate-existing-tab' || routeAction === 'connect-saved-draft')) {
-      try {
+if ((routeAction === 'activate-existing-tab' || routeAction === 'connect-saved-draft')) try {
         if ((routeAction === 'activate-existing-tab' && matchingExistingTab)) {
           activateReusableSession({ ...matchingExistingTab!, id: matchingExistingTab!.sessionId });
           return true;
@@ -707,7 +702,6 @@ if ((routeAction === 'activate-existing-tab' || routeAction === 'connect-saved-d
         onError?.(error instanceof Error ? error.message : String(error));
         return false;
       }
-    }
 if ((routeAction === 'reject-rex-catalog-required')) {
 onError?.('Select a Rex session from the refreshed catalog');
 return;
@@ -867,14 +861,10 @@ return undefined;
       forceReconnect: Boolean(options?.forceReconnect),
     });
     const liveExisting = existing!;
-    for (const __policyCond1 of [(prepAction === 'close-errored-and-create' && existing)]) { if (__policyCond1) {
-      closeSession(liveExisting.id);
-    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { for (const __policyCond5 of [(prepAction === 'reconnect-existing' && existing)]) { if (__policyCond5) {
+    for (const __policyCond1 of [(prepAction === 'close-errored-and-create' && existing)]) { if (__policyCond1) closeSession(liveExisting.id); for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) for (const __policyCond5 of [(prepAction === 'reconnect-existing' && existing)]) { if (__policyCond5) {
       reconnectSession(liveExisting.id);
       return liveExisting.id;
-    } for (let __policyElse5 = __policyCond5 ? 0 : 1; __policyElse5-- > 0;) { if ((prepAction === 'reuse-healthy-existing' && existing)) {
-      return liveExisting.id;
-    } } } } }
+    } for (let __policyElse5 = __policyCond5 ? 0 : 1; __policyElse5-- > 0;) { if ((prepAction === 'reuse-healthy-existing' && existing)) return liveExisting.id; } } }
     const target = buildBridgeTargetFromHost(host);
     const draft = buildDraftFromTmuxSession(
       hosts,

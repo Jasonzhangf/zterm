@@ -73,10 +73,8 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
   } = options;
 
   const initialPersistedTerminalPageRef = useRef<boolean | null>(null);
-    if ((initialPersistedTerminalPageRef.current === null)) {
-    initialPersistedTerminalPageRef.current = restoreWorkspaceOnLaunch !== false &&
+    if ((initialPersistedTerminalPageRef.current === null)) initialPersistedTerminalPageRef.current = restoreWorkspaceOnLaunch !== false &&
       APP_PAGE_STATE_STORAGE_TABLE.activePage.read()?.kind === 'terminal';
-  }
   const activeSession = useMemo(
     () => sessions.find((session) => session.id === runtimeActiveSessionId
       && session.sessionName !== '__zterm_stream_control__') || null,
@@ -115,9 +113,7 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
 if ((dispatchWorkspaceEditorBack())) return undefined;
 const action = BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE[pageStateRef.current.kind] ?? 'exit-app';
 if ((action === 'back-to-home')) dispatchNavEvent({ type: 'BACK_TO_HOME' });
-else {
-    if ((action === 'exit-app')) void CapacitorApp.exitApp();
-}
+else if ((action === 'exit-app')) void CapacitorApp.exitApp();
 return undefined;
 }),
     ).then((registered) => {
@@ -167,9 +163,7 @@ return undefined;
     };
   }, []);
 
-  const editingHost = useMemo(() => {
-return (pageState.kind !== 'connection-properties' || !pageState.hostId) ? (undefined) : (hosts.find((host) => host.id === pageState.hostId));
-}, [hosts, pageState]);
+  const editingHost = useMemo(() => (pageState.kind !== 'connection-properties' || !pageState.hostId) ? (undefined) : (hosts.find((host) => host.id === pageState.hostId)), [hosts, pageState]);
 
   const editingDraft = useMemo(
     () => (pageState.kind === 'connection-properties' ? pageState.draft : undefined),

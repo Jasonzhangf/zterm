@@ -46,13 +46,9 @@ if ((!Array.isArray(names))) return [];
 const seen = new Set<string>();
 const normalized: string[] = [];
 __policyT1: for (const raw of names) {
-    if ((typeof raw !== 'string')) {
-      continue __policyT1;
-    }
+    if ((typeof raw !== 'string')) continue __policyT1;
     const name = raw.trim();
-    if ((!name || seen.has(name))) {
-      continue __policyT1;
-    }
+    if ((!name || seen.has(name))) continue __policyT1;
     seen.add(name);
     normalized.push(name);
   }
@@ -154,14 +150,11 @@ export function hideHostKey(
 const normalized = normalizeSessionDrawerFilterConfig(config);
 const key = hostKey.trim();
 const current = normalized.hiddenHostKeys ?? [];
-return (!key || current.includes(key)) ? (() => {
-    return normalized;
-  })() : (() => {
-return {
+if ((!key || current.includes(key))) return normalized;
+return ({
     ...normalized,
     hiddenHostKeys: [...current, key],
-  };
-})();
+  });
 }
 
 export function restoreHiddenHostKey(
@@ -171,20 +164,16 @@ export function restoreHiddenHostKey(
 const normalized = normalizeSessionDrawerFilterConfig(config);
 const key = hostKey.trim();
 const current = normalized.hiddenHostKeys ?? [];
-return (!key || !current.includes(key)) ? (() => {
-    return normalized;
-  })() : (() => {
+if ((!key || !current.includes(key))) return normalized;
 const next = current.filter((item) => item !== key);
-return (next.length === 0) ? (() => {
-    const { hiddenHostKeys: _omitted, ...rest } = normalized;
+if ((next.length === 0)) {
+const { hiddenHostKeys: _omitted, ...rest } = normalized;
     return rest;
-  })() : (() => {
-return {
+}
+return ({
     ...normalized,
     hiddenHostKeys: next,
-  };
-})();
-})();
+  });
 }
 
 export function restoreAllHiddenHosts(config: SessionDrawerFilterConfig): SessionDrawerFilterConfig {

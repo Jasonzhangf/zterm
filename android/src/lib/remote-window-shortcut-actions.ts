@@ -204,9 +204,7 @@ const existingIds = new Set(withoutRetired.map((a) => a.id));
 const merged = withoutRetired.map((a) =>
     a.id === 'rw-preset-continue' && a.label === '继续' ? { ...a, label: '继续执行' } : a,
   );
-for (const preset of BUILT_IN_REMOTE_WINDOW_SHORTCUTS) {
-        if ((preset.sequence && !existingIds.has(preset.id))) merged.push({ ...preset, order: merged.length });
-  }
+for (const preset of BUILT_IN_REMOTE_WINDOW_SHORTCUTS) if ((preset.sequence && !existingIds.has(preset.id))) merged.push({ ...preset, order: merged.length });
 return sortRemoteWindowShortcutActions(merged);
 }
 
@@ -234,36 +232,28 @@ export function buildRemoteWindowShortcutFromTokens(tokens: RemoteWindowShortcut
 if ((tokens.length === 0)) return { preview: '', error: '' };
 const modifiers = tokens.filter((t) => t.kind === 'modifier');
 const nonModifiers = tokens.filter((t) => t.kind !== 'modifier');
-if ((nonModifiers.length === 0)) {
-return {
+if ((nonModifiers.length === 0)) return {
       preview: modifiers.map((m) => m.label).join(' + '),
       error: '请再选择一个主按键或输入单个字符',
     };
-}
 if ((modifiers.length > 0)) {
-if ((nonModifiers.length > 1)) {
-return {
+if ((nonModifiers.length > 1)) return {
         preview: tokens.map((t) => t.label).join(' + '),
         error: '组合键只能搭配一个主按键',
       };
-}
 const target = nonModifiers[0];
 if ((target.kind === 'text')) {
 const text = target.sequence || target.label;
-if ((Array.from(text).length !== 1)) {
-return {
+if ((Array.from(text).length !== 1)) return {
           preview: tokens.map((t) => t.label).join(' + '),
           error: '修饰键只能搭配单个字符或功能键',
         };
-}
 const key = text.length === 1 && /^[a-z]$/i.test(text) ? text.toLowerCase() : text;
 const code = inferRemoteWindowKeyCode(key);
-if ((!code)) {
-return {
+if ((!code)) return {
           preview: tokens.map((t) => t.label).join(' + '),
           error: `暂不支持将 "${text}" 作为组合键主按键`,
         };
-}
 const keyInput: RemoteWindowShortcutKeySpec = {
         key,
         code,
@@ -325,13 +315,11 @@ const matchedKey = REMOTE_WINDOW_KEYBOARD_TOKENS.find(
   (t) => t.kind === 'key' && t.key === action.keyInput?.key && t.code === action.keyInput?.code,
 );
 if ((matchedKey)) tokens.push(matchedKey);
-else {
-  tokens.push({
+else tokens.push({
     label: action.keyInput.key.toUpperCase(),
     kind: 'text',
     sequence: action.keyInput.key,
   });
-}
 return tokens;
 }
 if ((action.sequence)) return [{ label: action.label || action.sequence, kind: 'text', sequence: action.sequence }];

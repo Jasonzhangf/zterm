@@ -183,15 +183,13 @@ if ((outcome.status === 'matched' && typeof outcome.targetIndex === 'number')) {
 const target = targets[outcome.targetIndex];
 return (target) ? ({ status: 'matched', target, ruleId: outcome.ruleId ?? '' }) : ({ status: 'none' });
 }
-if ((outcome.status === 'ambiguous' && outcome.ruleId)) {
-return {
+if ((outcome.status === 'ambiguous' && outcome.ruleId)) return {
       status: 'ambiguous',
       candidates: (outcome.candidateIndices ?? [])
         .map((index) => targets[index])
         .filter((target): target is RemoteWindowStreamTargetManifest => Boolean(target)),
       ruleId: outcome.ruleId,
     };
-}
 return { status: 'none' };
 }
 

@@ -394,9 +394,7 @@ export function computeImeReflowDelta(
   const nextChars = Array.from(next);
   let common = 0;
   const maxCommon = Math.min(prevChars.length, nextChars.length);
-  while (common < maxCommon && prevChars[common] === nextChars[common]) {
-    common += 1;
-  }
+  while (common < maxCommon && prevChars[common] === nextChars[common]) common += 1;
   return {
     deleteCount: prevChars.length - common,
     insertText: nextChars.slice(common).join(''),
@@ -415,8 +413,7 @@ const MAC_STREAM_PHASE_TO_FSM_SYNC_TABLE: Readonly<
 > = {
   'loading-targets': (mem, ctx) =>
     applyRemoteWindowStreamEvent(mem, { type: 'LOAD_TARGETS' }, { nowMs: ctx.nowMs, hasTarget: ctx.hasTarget }).memory,
-  connecting: (mem, ctx) => {
-return (!ctx.targetId) ? (mem) : (() => {
+  connecting: (mem, ctx) => (!ctx.targetId) ? (mem) : (() => {
 const res = applyRemoteWindowStreamEvent(
       mem,
       { type: 'START_STREAM', targetId: ctx.targetId, streamId: ctx.streamId },
@@ -434,8 +431,7 @@ return (!switched.refusedReason) ? (switched.memory) : (applyRemoteWindowStreamE
       { nowMs: ctx.nowMs, hasTarget: true },
     ).memory);
 })();
-})();
-},
+})(),
   streaming: (mem, ctx) =>
     applyRemoteWindowStreamEvent(mem, { type: 'FIRST_FRAME_RENDERED' }, { nowMs: ctx.nowMs, hasTarget: ctx.hasTarget }).memory,
   stopping: (mem, ctx) =>
@@ -685,8 +681,7 @@ this.setSnapshot({
   }
   private startHeartbeatLoop(streamId: string) {
     this.stopHeartbeatLoop();
-    this.heartbeatTimer = setInterval(() => {
-return (this.userStopped || this.snapshot.streamId !== streamId) ? (() => {
+    this.heartbeatTimer = setInterval(() => (this.userStopped || this.snapshot.streamId !== streamId) ? (() => {
         this.stopHeartbeatLoop();
         return;
       })() : (() => {
@@ -694,8 +689,7 @@ this.transport.sendRawJson({
         type: 'remote-window-stream-heartbeat',
         payload: { streamId, ts: Date.now() },
       });
-})();
-}, 30_000) as unknown as number;
+})(), 30_000) as unknown as number;
   }
   private stopHeartbeatLoop() {
     ((this.heartbeatTimer !== null) ? (() => {
@@ -737,8 +731,7 @@ return (typeof window === 'undefined' || typeof navigator?.getGamepads !== 'func
 const initialPads = navigator.getGamepads?.() ?? [];
 const hasConnectedPad = Array.from(initialPads).some((gp) => Boolean(gp && gp.connected));
 return (!hasConnectedPad || this.gamepadRafId !== null) ? undefined : (() => {
-const tick = () => {
-return (this.snapshot.phase !== 'streaming') ? (() => {
+const tick = () => (this.snapshot.phase !== 'streaming') ? (() => {
         this.stopGamepadPolling(true);
         return;
       })() : (() => {
@@ -754,12 +747,10 @@ __policyT1: for (const gp of pads) {
           this.sendInput(mapped, 'continuous');
         })() : undefined);
       }
-for (const padIndex of Array.from(this.lastGamepadStates.keys())) {
-        ((!activeIndices.has(padIndex)) ? (() => {
+for (const padIndex of Array.from(this.lastGamepadStates.keys())) ((!activeIndices.has(padIndex)) ? (() => {
           this.lastGamepadStates.delete(padIndex);
           this.sendInput(buildGamepadDisconnectEvent(padIndex), 'reliable');
         })() : undefined);
-      }
 return (activeIndices.size === 0) ? (() => {
         this.gamepadRafId = null;
         return;
@@ -767,7 +758,6 @@ return (activeIndices.size === 0) ? (() => {
 this.gamepadRafId = window.requestAnimationFrame(tick);
 })();
 })();
-};
 this.gamepadRafId = window.requestAnimationFrame(tick);
 })();
 })();
@@ -784,9 +774,7 @@ this.gamepadRafId = window.requestAnimationFrame(tick);
       this.gamepadRafId = null;
     })() : undefined);
     ((emitDisconnects && this.lastGamepadStates.size > 0) ? (() => {
-      for (const padIndex of Array.from(this.lastGamepadStates.keys())) {
-        this.sendInput(buildGamepadDisconnectEvent(padIndex), 'reliable');
-      }
+      for (const padIndex of Array.from(this.lastGamepadStates.keys())) this.sendInput(buildGamepadDisconnectEvent(padIndex), 'reliable');
     })() : undefined);
     this.lastGamepadStates.clear();
   }
@@ -922,9 +910,7 @@ return (this.snapshot.routePolicy !== 'auto') ? (this.snapshot.routePolicy) : (d
       streamState: this.streamMemory.state,
       enabledStreamOps,
     };
-    for (const listener of this.listeners) {
-      listener(this.snapshot);
-    }
+    for (const listener of this.listeners) listener(this.snapshot);
   }
   private buildProfile(
     surfaceSize: { width: number; height: number },
@@ -1615,16 +1601,14 @@ try {
     reset: () => {},
     observe: () => {},
     'request-keyframe': () => { sendReceiverMediaControl(this.inputChannel, 'keyframe'); },
-    escalate: () => {
-return (!this.snapshot.activeTarget) ? undefined : (() => {
+    escalate: () => (!this.snapshot.activeTarget) ? undefined : (() => {
 this.recordHistory('mode', '画面解码停滞，自动无感重建连接');
 this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
         takeover: true,
         retry: true,
         preserveAutoRouteOverride: true,
       });
-})();
-},
+})(),
   };
   private maybeAdaptBitrateForNetwork(
     packetLossPct: number,
@@ -1702,10 +1686,8 @@ this.pendingFocusId = requestId;
       this.setSnapshot({ error: '' });
     })() : undefined); })());
 try {
-      await this.focusRpc.begin('focus', requestId, { sessionId: streamId, targetId, pid, windowId }, () => {
-return (!this.sendFocus(requestId, streamId, targetId, pid, windowId)) ? (() => { throw new Error('窗口焦点请求发送失败'); })() : (() => {
-})();
-});
+      await this.focusRpc.begin('focus', requestId, { sessionId: streamId, targetId, pid, windowId }, () => (!this.sendFocus(requestId, streamId, targetId, pid, windowId)) ? (() => { throw new Error('窗口焦点请求发送失败'); })() : (() => {
+})());
     } catch (error) {
       for (let __policyOnce46 = (this.pendingFocusId !== requestId) ? 1 : 0; __policyOnce46-- > 0;) { return; }
       this.pendingFocusId = null;
@@ -1965,15 +1947,13 @@ for (let __policyOnce4 = (streamId && activeTarget) ? 1 : 0; __policyOnce4-- > 0
     },
     {
       on: 'remote-window-stream-switched',
-      handle: ({ payload }) => {
-return (!payload || typeof payload.requestId !== 'string') ? undefined : (() => {
+      handle: ({ payload }) => (!payload || typeof payload.requestId !== 'string') ? undefined : (() => {
 this.focusRpc.settleIf('focus', payload.requestId,
           meta => meta.sessionId === payload.streamId && meta.targetId === payload.targetId
             && meta.pid === payload.targetPid && meta.windowId === payload.targetWindowId,
           () => payload.switched === true ? { ok: true, value: undefined }
             : { ok: false, error: new Error('主机未切换到所选窗口：' + payload.reason) });
-})();
-},
+})(),
     },
     {
       on: 'remote-window-stream-switch-target-reply',
@@ -1999,13 +1979,11 @@ const explicitlyStopped = phase === 'stopped';
           this.setSnapshot({ hostUnlock: null });
         })() : undefined);
 const seenDisplayKeys = new Set<string>();
-for (const t of targets) {
-          ((isDesktopDisplayTarget(t)
+for (const t of targets) ((isDesktopDisplayTarget(t)
             && t.videoTarget.appBundleId !== 'com.zterm.virtual-display'
             && !t.videoTarget.windowId?.startsWith('display:virtual:')) ? (() => {
             seenDisplayKeys.add(t.videoTarget.windowId || t.streamTargetId);
           })() : undefined);
-        }
 const resolveCatalogGroupTargets = (
           group: RemoteWindowActiveEncoderGroup,
         ): RemoteWindowStreamTargetManifest[] => {
@@ -2263,13 +2241,11 @@ try {
           const peerLifecycle = createReceiverPeerLifecycleMonitor({
             peer: pc,
             graceMs: DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.disconnectGraceMs,
-            onLost: (event) => {
-return (this.pc !== pc) ? undefined : (() => {
+            onLost: (event) => (this.pc !== pc) ? undefined : (() => {
 const copy = MAC_PEER_LOST_COPY_TABLE[`${event.cause}:${event.source}` as MacPeerLostKey];
 this.recordHistory('disconnected', copy.history);
 this.scheduleSilentRecovery(copy.reason);
-})();
-},
+})(),
           });
           this.peerLifecycle = peerLifecycle;
           pc.ondatachannel = (ev) => {
@@ -2297,26 +2273,22 @@ ev.channel.onclose = () => this.inputPacketLane.notifyTransportEvent({ type: 'DC
 })();
 })();
 };
-          pc.onicecandidate = (ev) => {
-return (!ev.candidate || this.snapshot.streamId !== streamId) ? undefined : (() => {
+          pc.onicecandidate = (ev) => (!ev.candidate || this.snapshot.streamId !== streamId) ? undefined : (() => {
 const candidateStr = ev.candidate.candidate || '';
 const policy = this.effectiveRoutePolicy();
 return (!shouldAllowIceCandidateForRoutePolicy(candidateStr, policy)) ? undefined : (() => {
 const prefIp = this.snapshot.preferredLocalIp;
 return (prefIp && candidateStr.includes(' typ host ') && !candidateStr.includes(` ${prefIp} `)) ? undefined : (() => {
 const json = ev.candidate.toJSON();
-iceTrickle.submit(candidateStr, () => {
-return (this.pc !== pc || this.snapshot.streamId !== streamId) ? undefined : (() => {
+iceTrickle.submit(candidateStr, () => (this.pc !== pc || this.snapshot.streamId !== streamId) ? undefined : (() => {
 this.transport.sendRawJson({
                 type: 'remote-window-stream-ice-candidate',
                 payload: { streamId, purpose: 'focus', candidate: json },
               });
-})();
-}, { staggered: policy === 'auto', preferredHostIp: this.resolveConnectedHostIp() });
-})();
+})(), { staggered: policy === 'auto', preferredHostIp: this.resolveConnectedHostIp() });
 })();
 })();
-};
+})();
           pc.ontrack = (ev) => {
 const isActivePeer = this.pc === pc;
 const isStandbyPeer = this.standbyPc === pc;
@@ -2386,8 +2358,7 @@ for (const __policyCond79 of [(this.pc?.remoteDescription)]) { for (let __policy
     },
     {
       on: 'remote-window-atlas-layout',
-      handle: (typed) => {
-return (!typed.payload?.streamId || String(typed.payload.streamId) !== this.snapshot.streamId) ? undefined : (() => {
+      handle: (typed) => (!typed.payload?.streamId || String(typed.payload.streamId) !== this.snapshot.streamId) ? undefined : (() => {
 const nextRev = Number(typed.payload?.layoutRev ?? this.snapshot.atlasLayoutRev);
 for (let __policyOnce6 = (nextRev >= this.snapshot.atlasLayoutRev) ? 1 : 0; __policyOnce6-- > 0;) {
           const nextTiledLayout = (typed.payload as { tiledLayout?: RemoteWindowTiledLayout | null } | undefined)?.tiledLayout ?? this.snapshot.tiledLayout;
@@ -2431,8 +2402,7 @@ for (let __policyOnce6 = (nextRev >= this.snapshot.atlasLayoutRev) ? 1 : 0; __po
           }
           this.setSnapshot({ tiledLayout: nextTiledLayout, atlasBounds: nextAtlasBounds, atlasLayoutRev: nextRev, atlasExpanding: false });
         }
-})();
-},
+})(),
     },
     {
       on: 'remote-window-encoder-priority-result',

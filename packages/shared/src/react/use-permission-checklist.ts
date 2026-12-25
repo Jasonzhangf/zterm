@@ -73,8 +73,7 @@ export function usePermissionChecklist(
     });
   }, []);
 
-  const refresh = useCallback(async (): Promise<PermissionItemState[]> => {
-return (!adapter.enabled) ? (itemsRef.current) : (async () => {
+  const refresh = useCallback(async (): Promise<PermissionItemState[]> => (!adapter.enabled) ? (itemsRef.current) : (async () => {
 setIsChecking(true);
 try {
       const results = await adapter.checkAll();
@@ -98,12 +97,10 @@ try {
     } finally {
       setIsChecking(false);
     }
-})();
-}, [adapter, currentVersion, dismissedCell]);
+})(), [adapter, currentVersion, dismissedCell]);
 
   const requestPermission = useCallback(
-    async (id: string): Promise<void> => {
-return (!adapter.enabled) ? undefined : (async () => {
+    async (id: string): Promise<void> => (!adapter.enabled) ? undefined : (async () => {
 setActiveRequestId(id);
 updateItemById(id, { requesting: true });
 try {
@@ -118,29 +115,24 @@ try {
       } finally {
         setActiveRequestId((curr) => (curr === id ? null : curr));
       }
-})();
-},
+})(),
     [adapter, updateItemById],
   );
 
-  const activateAllPending = useCallback(async (): Promise<void> => {
-return (!adapter.enabled || isActivatingAll) ? undefined : (async () => {
+  const activateAllPending = useCallback(async (): Promise<void> => (!adapter.enabled || isActivatingAll) ? undefined : (async () => {
 setIsActivatingAll(true);
 try {
       const currentItems = await refresh();
       const pending = currentItems.filter((item) => !isPermissionSatisfied(item.status));
       __policyT1: for (const item of pending) {
         await requestPermission(item.id);
-        if ((item.opensSystemSettings)) {
-          break __policyT1;
-        }
+        if ((item.opensSystemSettings)) break __policyT1;
       }
       await refresh();
     } finally {
       setIsActivatingAll(false);
     }
-})();
-}, [adapter.enabled, isActivatingAll, refresh, requestPermission]);
+})(), [adapter.enabled, isActivatingAll, refresh, requestPermission]);
 
   const open = useCallback(() => {
     setIsOpen(true);

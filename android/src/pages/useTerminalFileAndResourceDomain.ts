@@ -46,22 +46,18 @@ export function useTerminalFileAndResourceDomain({
     setFileTransferOpen(true);
   }, []);
 
-  useEffect(() => {
-    return subscribeTerminalUiIntent((intent) => {
+  useEffect(() => subscribeTerminalUiIntent((intent) => {
 if ((intent.kind === 'open-attachment-drawer')) {
 setAttachmentDrawerOpen(true);
-if ((intent.previewAttachmentId)) {
-  setRequestedAttachmentPreview({
+if ((intent.previewAttachmentId)) setRequestedAttachmentPreview({
     attachmentId: intent.previewAttachmentId,
     nonce: Date.now(),
   });
-}
 return;
 }
 if ((intent.kind === 'open-file-transfer')) handleQuickBarOpenFileTransfer(intent.mode, intent.remoteCwd);
 return undefined;
-});
-  }, [handleQuickBarOpenFileTransfer]);
+}), [handleQuickBarOpenFileTransfer]);
 
   const fileBrowserSessionPort = useMemo(() => (
     terminalActionSessionId && resolveFileBrowserSessionPort

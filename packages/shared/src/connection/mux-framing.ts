@@ -74,11 +74,7 @@ export const OUTBOUND_MESSAGE_LAYER_RULE_TABLE: ReadonlyArray<{
 ]);
 
 export function classifyOutboundMessageLayer(msgType: string): ZTermMessageLayer {
-  for (const rule of OUTBOUND_MESSAGE_LAYER_RULE_TABLE) {
-    for (let __policyOnce1 = (rule.matches(msgType)) ? 1 : 0; __policyOnce1-- > 0;) {
-      return rule.layer;
-    }
-  }
+  for (const rule of OUTBOUND_MESSAGE_LAYER_RULE_TABLE) for (let __policyOnce1 = (rule.matches(msgType)) ? 1 : 0; __policyOnce1-- > 0;) return rule.layer;
   return 'tui';
 }
 
@@ -122,15 +118,9 @@ export function wrapMuxOutboundJson(data: string, channelId: string, nowMs = Dat
   try {
     const parsed = JSON.parse(data) as { type?: string };
     const msgType = parsed?.type ?? '';
-    if ((msgType.startsWith('mux-'))) {
-      return data;
-    }
-    if ((msgType === 'ping')) {
-      return JSON.stringify({ type: 'mux-ping', payload: { sentAt: nowMs } });
-    }
-    if ((MUX_TARGET_LANE_MESSAGE_TYPES.has(msgType))) {
-      return JSON.stringify({ type: 'mux-target-message', payload: { message: parsed } });
-    }
+    if ((msgType.startsWith('mux-'))) return data;
+    if ((msgType === 'ping')) return JSON.stringify({ type: 'mux-ping', payload: { sentAt: nowMs } });
+    if ((MUX_TARGET_LANE_MESSAGE_TYPES.has(msgType))) return JSON.stringify({ type: 'mux-target-message', payload: { message: parsed } });
     return JSON.stringify({ type: 'mux-channel-message', payload: { channelId, message: parsed } });
   } catch {
     return data;

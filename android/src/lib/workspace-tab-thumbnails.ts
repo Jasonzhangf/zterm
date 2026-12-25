@@ -24,9 +24,7 @@ return undefined;
 }
 
 function notifyListeners(map: Record<string, WorkspaceTabThumbnailEntry>): void {
-  for (const listener of listeners) {
-    listener(map);
-  }
+  for (const listener of listeners) listener(map);
 }
 
 function sanitizeThumbnailMap(raw: unknown): Record<string, WorkspaceTabThumbnailEntry> {
@@ -34,20 +32,16 @@ if ((!raw || typeof raw !== 'object')) return {};
 const result: Record<string, WorkspaceTabThumbnailEntry> = {};
 __policyT1: for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) {
     const trimmedId = id.trim();
-    if ((!trimmedId || !entry || typeof entry !== 'object')) {
-      continue __policyT1;
-    }
+    if ((!trimmedId || !entry || typeof entry !== 'object')) continue __policyT1;
     const candidate = entry as { dataUrl?: unknown; updatedAt?: unknown };
         if ((typeof candidate.dataUrl === 'string'
       && candidate.dataUrl.startsWith('data:image/')
-      && candidate.dataUrl.length <= MAX_DATA_URL_LENGTH)) {
-      result[trimmedId] = {
+      && candidate.dataUrl.length <= MAX_DATA_URL_LENGTH)) result[trimmedId] = {
         dataUrl: candidate.dataUrl,
         updatedAt: typeof candidate.updatedAt === 'number' && Number.isFinite(candidate.updatedAt)
           ? candidate.updatedAt
           : 0,
       };
-    }
   }
 return result;
 }
@@ -88,9 +82,7 @@ const storage = getBrowserStorage();
 if ((!storage)) return {};
 try {
     const raw = storage.getItem(STORAGE_KEY);
-    if ((!raw)) {
-      return {};
-    }
+    if ((!raw)) return {};
     return sanitizeThumbnailMap(JSON.parse(raw!));
   } catch {
     return {};
@@ -136,20 +128,12 @@ function findPrimaryMediaSource(root: ParentNode): HTMLVideoElement | HTMLCanvas
   const videoSelectors = ['[data-pane-active] video', 'video'];
   for (const selector of videoSelectors) {
     const videos = root.querySelectorAll<HTMLVideoElement>(selector);
-    for (const video of Array.from(videos)) {
-      if ((video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0)) {
-        return video;
-      }
-    }
+    for (const video of Array.from(videos)) if ((video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0)) return video;
   }
   const canvasSelectors = ['[data-pane-active] canvas', 'canvas'];
   for (const selector of canvasSelectors) {
     const canvases = root.querySelectorAll<HTMLCanvasElement>(selector);
-    for (const canvas of Array.from(canvases)) {
-      if ((canvas.width > 0 && canvas.height > 0)) {
-        return canvas;
-      }
-    }
+    for (const canvas of Array.from(canvases)) if ((canvas.width > 0 && canvas.height > 0)) return canvas;
   }
   return null;
 }
@@ -175,14 +159,10 @@ try {
     canvas.width = targetWidth;
     canvas.height = targetHeight;
     const context = canvas.getContext('2d');
-    if ((!context)) {
-      return null;
-    }
+    if ((!context)) return null;
     context!.drawImage(source, 0, 0, targetWidth, targetHeight);
     const dataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
-    if ((!dataUrl || !dataUrl.startsWith('data:image/') || dataUrl.length > MAX_DATA_URL_LENGTH)) {
-      return null;
-    }
+    if ((!dataUrl || !dataUrl.startsWith('data:image/') || dataUrl.length > MAX_DATA_URL_LENGTH)) return null;
     writeWorkspaceTabThumbnail(id, dataUrl, now);
     return dataUrl;
   } catch {
@@ -195,11 +175,7 @@ export function captureActiveWorkspaceTabThumbnail(workspaceId: string, now = Da
 const id = workspaceId.trim();
 if ((!id || typeof document === 'undefined')) return null;
 const candidates = document.querySelectorAll<HTMLElement>('[data-workspace-id]');
-for (const element of Array.from(candidates)) {
-    if ((element.getAttribute('data-workspace-id') === id)) {
-      return captureWorkspaceTabThumbnailFromRoot(element, id, now);
-    }
-  }
+for (const element of Array.from(candidates)) if ((element.getAttribute('data-workspace-id') === id)) return captureWorkspaceTabThumbnailFromRoot(element, id, now);
 return null;
 }
 

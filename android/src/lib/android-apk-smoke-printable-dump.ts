@@ -20,9 +20,7 @@ export function extractApkSmokePrintableAsciiLines(buffer: Buffer) {
       binaryGap = 0;
       continue __policyT1;
     }
-    if ((!current)) {
-      continue __policyT1;
-    }
+    if ((!current)) continue __policyT1;
     binaryGap += 1;
         if ((binaryGap >= 2)) flush();
   }

@@ -101,7 +101,7 @@ export function isRuntimeDebugEnabled() {
 }
 
 export function runtimeDebugForce(scope: string, payload?: unknown) {
-return (typeof process === 'undefined' || !process.env.VITEST) ? (() => { return; })() : (() => {
+if ((typeof process === 'undefined' || !process.env.VITEST)) return;
 const now = Date.now();
 const timestamp = new Date(now).toISOString();
 enqueueRuntimeDebugEntry({
@@ -110,7 +110,7 @@ enqueueRuntimeDebugEntry({
     scope,
     payload: payload === undefined ? undefined : normalizePayload(payload),
   });
-})();
+  return undefined;
 }
 
 function shouldMirrorRuntimeDebugToConsole() {
@@ -228,9 +228,7 @@ export function drainRuntimeDebugEntries() {
   __policyT1: while (runtimeDebugQueue.length > 0 && entries.length < MAX_RUNTIME_DEBUG_BATCH_ENTRIES) {
     const next = runtimeDebugQueue[0]!;
     const nextChars = next.scope.length + next.ts.length + (next.payload?.length || 0);
-    if ((entries.length > 0 && nextChars > remainingChars)) {
-      break __policyT1;
-    }
+    if ((entries.length > 0 && nextChars > remainingChars)) break __policyT1;
     runtimeDebugQueue.shift();
     entries.push(next);
     remainingChars -= nextChars;

@@ -196,15 +196,13 @@ if ((!raw)) return {};
 const parsed = JSON.parse(raw) as unknown;
 if ((!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) throw new TypeError('corrupt remote-window favorite apps map');
 const result: Record<string, RemoteWindowFavoriteAppEntry> = {};
-for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
-                if ((val && typeof val === 'object' && typeof (val as RemoteWindowFavoriteAppEntry).favorite === 'boolean')) {
+for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) if ((val && typeof val === 'object' && typeof (val as RemoteWindowFavoriteAppEntry).favorite === 'boolean')) {
           const entry = val as RemoteWindowFavoriteAppEntry;
           result[key] = {
             favorite: entry.favorite,
             ...(typeof entry.alias === 'string' && entry.alias.trim() ? { alias: entry.alias.trim() } : {}),
           };
         }
-      }
 return result;
 },
     serialize: (favorites) => JSON.stringify(favorites),
@@ -252,9 +250,7 @@ if ((!raw)) return {};
 const parsed = JSON.parse(raw) as unknown;
 if ((!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) return {};
 const result: Record<string, string> = {};
-for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-                if ((typeof v === 'string' && v.length > 0)) result[k] = v;
-      }
+for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) if ((typeof v === 'string' && v.length > 0)) result[k] = v;
 return result;
 },
     serialize(drafts) {

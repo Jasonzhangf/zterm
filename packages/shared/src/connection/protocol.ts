@@ -629,11 +629,7 @@ export const TERMINAL_MUX_CLIENT_MESSAGE_CLASSIFIER_TABLE: ReadonlyArray<{
 export function classifyTerminalMuxClientMessage(
   message: Pick<BridgeClientMessage, 'type'>,
 ): TerminalMuxClientMessageClass {
-  for (const rule of TERMINAL_MUX_CLIENT_MESSAGE_CLASSIFIER_TABLE) {
-    if ((rule.matches(message.type))) {
-      return rule.kind;
-    }
-  }
+  for (const rule of TERMINAL_MUX_CLIENT_MESSAGE_CLASSIFIER_TABLE) if ((rule.matches(message.type))) return rule.kind;
   return 'invalid';
 }
 

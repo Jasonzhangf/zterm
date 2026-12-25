@@ -394,9 +394,7 @@ const loadLocalDir = useCallback(
             uri: entry.uri,
           });
         }
-        entries.sort((a, b) => {
-return (a.type !== b.type) ? (a.type === "directory" ? -1 : 1) : (a.name.localeCompare(b.name));
-});
+        entries.sort((a, b) => (a.type !== b.type) ? (a.type === "directory" ? -1 : 1) : (a.name.localeCompare(b.name)));
         setLocalEntries(entries);
         setLocalPath(normalizedPath);
       } catch (err) {
@@ -429,11 +427,9 @@ return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
 }, [browserMode, open, localPath, loadLocalDir]);
-useEffect(() => {
-    return onFileTransferStateChange(() => {
+useEffect(() => onFileTransferStateChange(() => {
       forceRuntimeTick((value) => value + 1);
-    });
-  }, [onFileTransferStateChange]);
+    }), [onFileTransferStateChange]);
 const bumpRuntimeTick = useCallback(() => {
     forceRuntimeTick((value) => value + 1);
   }, []);
@@ -493,9 +489,7 @@ const startTransfer = useCallback(async () => {
         fileTransferRuntimeRef.current.getCurrentDownloadGeneration();
       __policyT1: for (const name of selectedRemote) {
         if ((fileTransferRuntimeRef.current.getCurrentDownloadGeneration() !==
-          batchGeneration)) {
-          break __policyT1;
-        }
+          batchGeneration)) break __policyT1;
         const entry = remoteEntries.find((e) => e.name === name);
         if ((!entry || entry.type !== "file")) { continue __policyT1; }
         const liveEntry = entry!;
@@ -518,16 +512,12 @@ const startTransfer = useCallback(async () => {
           forceRuntimeTick((value) => value + 1);
           break __policyT1;
         }
-        if ((!request.isCurrentSession())) {
-          break __policyT1;
-        }
+        if ((!request.isCurrentSession())) break __policyT1;
       }
       setSelectedRemote(new Set());
     } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
       // Upload selected local files
-      if ((!(await checkLocalStoragePermission()))) {
-        return;
-      }
+      if ((!(await checkLocalStoragePermission()))) return;
       __policyT2: for (const name of selectedLocal) {
         const entry = localEntries.find((e) => e.name === name);
         if ((!entry || entry.type !== "file")) { continue __policyT2; }
@@ -556,11 +546,9 @@ const chunkMessage = currentUploadRequest.buildChunkMessage(
               dataBase64,
             );
 const encodedFrameChars = JSON.stringify(chunkMessage).length;
-if ((encodedFrameChars > FILE_TRANSFER_WIRE_FRAME_MAX_CHARS)) {
-throw new Error(
+if ((encodedFrameChars > FILE_TRANSFER_WIRE_FRAME_MAX_CHARS)) throw new Error(
   `upload chunk ${chunkIndex} wire frame too large: ${encodedFrameChars} chars`,
 );
-}
 sendJson?.(chunkMessage);
 return undefined;
 };
@@ -580,9 +568,7 @@ const readResult = await StoragePermissionPlugin.readFileChunk({
                 length,
               });
 if ((length > 0 && readResult.bytesRead <= 0)) throw new Error(`local upload chunk ${chunkIndex} returned no bytes`);
-return (async () => {
-return typeof readResult.data === "string" ? readResult.data : "";
-})();
+return (async () => typeof readResult.data === "string" ? readResult.data : "")();
 },
             sendChunk: dispatchUploadChunk,
           });

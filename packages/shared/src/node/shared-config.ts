@@ -112,9 +112,7 @@ let raw: string;
 try {
       raw = await readFile(this.path, 'utf8');
     } catch (error) {
-      if ((isErrno(error, 'ENOENT'))) {
-        return { path: this.path, found: false, config: {} };
-      }
+      if ((isErrno(error, 'ENOENT'))) return { path: this.path, found: false, config: {} };
       throw new ConfigStoreError(
         'config_read_failed',
         `Unable to read config: ${this.path}`,
@@ -122,13 +120,11 @@ try {
         { cause: error },
       );
     }
-if ((!raw.trim())) {
-throw new ConfigStoreError(
+if ((!raw.trim())) throw new ConfigStoreError(
   'invalid_json',
   `Config is empty: ${this.path}`,
   this.path,
 );
-}
 return (async () => {
 let parsed: unknown;
 try {
@@ -141,13 +137,11 @@ try {
         { cause: error },
       );
     }
-if ((!isJsonObject(parsed))) {
-throw new ConfigStoreError(
+if ((!isJsonObject(parsed))) throw new ConfigStoreError(
   'invalid_config',
   `Config root must be a JSON object: ${this.path}`,
   this.path,
 );
-}
 return { path: this.path, found: true, config: parsed };
 })();
 }
@@ -164,16 +158,12 @@ return { path: this.path, found: true, config: parsed };
     try {
       const snapshot = await this.read();
       const mutation = mutate(snapshot.config);
-            if ((!mutation || typeof mutation.changed !== 'boolean')) {
-        throw new ConfigStoreError(
+            if ((!mutation || typeof mutation.changed !== 'boolean')) throw new ConfigStoreError(
           'invalid_config',
           'Config mutation did not return { value, changed }: ' + this.path,
           this.path,
         );
-      }
-      if ((!mutation.changed)) {
-        return mutation.value;
-      }
+      if ((!mutation.changed)) return mutation.value;
 
       signal?.throwIfAborted();
       const body = `${JSON.stringify(snapshot.config, null, 2)}\n`;
@@ -190,14 +180,12 @@ return { path: this.path, found: true, config: parsed };
       return mutation.value;
     } catch (error) {
             if ((error instanceof ConfigStoreError)) throw error;
-            if ((signal?.aborted)) {
-        throw new ConfigStoreError(
+            if ((signal?.aborted)) throw new ConfigStoreError(
           'config_aborted',
           `Config transaction aborted: ${this.path}`,
           this.path,
           { lockPath: this.lockPath, cause: error },
         );
-      }
       throw new ConfigStoreError(
         'config_write_failed',
         `Unable to commit config: ${this.path}`,
@@ -205,9 +193,7 @@ return { path: this.path, found: true, config: parsed };
         { lockPath: this.lockPath, cause: error },
       );
     } finally {
-      if ((temporaryPath)) {
-        await rm(temporaryPath!, { force: true }).catch(() => undefined);
-      }
+      if ((temporaryPath)) await rm(temporaryPath!, { force: true }).catch(() => undefined);
       await this.releaseLock(lock);
     }
   }
@@ -232,14 +218,12 @@ return { path: this.path, found: true, config: parsed };
         return handle;
       } catch (error) {
                 if ((!isErrno(error, 'EEXIST'))) {
-                    if ((signal?.aborted)) {
-            throw new ConfigStoreError(
+                    if ((signal?.aborted)) throw new ConfigStoreError(
               'config_aborted',
               `Config transaction aborted: ${this.path}`,
               this.path,
               { lockPath: this.lockPath, cause: error },
             );
-          }
           throw new ConfigStoreError(
             'config_write_failed',
             `Unable to acquire config lock: ${this.lockPath}`,
@@ -247,14 +231,12 @@ return { path: this.path, found: true, config: parsed };
             { lockPath: this.lockPath, cause: error },
           );
         }
-                if ((Date.now() >= deadline)) {
-          throw new ConfigStoreError(
+                if ((Date.now() >= deadline)) throw new ConfigStoreError(
             'config_busy',
             `Config lock is held: ${this.lockPath}; stop the owning process or remove a confirmed stale lock`,
             this.path,
             { lockPath: this.lockPath },
           );
-        }
         await waitForRetry(this.lockRetryMs, signal, this.path, this.lockPath);
       }
     }

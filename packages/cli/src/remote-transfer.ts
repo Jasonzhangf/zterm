@@ -321,9 +321,7 @@ for (const __policyCond1 of [(resume)]) { if (__policyCond1) {
         );
       }
     }
-  } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
-    await rm(partPath, { force: true });
-  } }
+  } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) await rm(partPath, { force: true }); }
 const requestId = `zterm-dl-${randomUUID().slice(0, 12)}`;
 const fileName = basename(options.localPath);
 let transferredBytes = 0;

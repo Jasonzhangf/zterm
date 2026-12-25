@@ -84,13 +84,11 @@ export function useTerminalRemoteWindowDebug({
   const recordRemoteWindowInputResultDebug = useCallback((msg: RemoteWindowControlMessage) => {
 if ((msg.type === 'remote-window-input-ack')) {
 const error = msg.control.error;
-if ((error?.code === 'remote_window_input_stream_missing' && msg.payload.streamId)) {
-  setRemoteWindowStreamInvalidation({
+if ((error?.code === 'remote_window_input_stream_missing' && msg.payload.streamId)) setRemoteWindowStreamInvalidation({
     streamId: msg.payload.streamId,
     message: error.message,
     nonce: Date.now(),
   });
-}
 return;
 }
 if ((msg.type === 'remote-window-error' && msg.payload.code === 'remote_window_stream_quality_missing' && msg.payload.streamId)) {
@@ -101,13 +99,11 @@ setRemoteWindowStreamInvalidation({
 });
 return;
 }
-if ((msg.type === 'remote-window-stream-focus-result' && msg.payload.phase === 'error' && msg.payload.code === 'remote_window_stream_missing' && msg.payload.streamId)) {
-  setRemoteWindowStreamInvalidation({
+if ((msg.type === 'remote-window-stream-focus-result' && msg.payload.phase === 'error' && msg.payload.code === 'remote_window_stream_missing' && msg.payload.streamId)) setRemoteWindowStreamInvalidation({
     streamId: msg.payload.streamId,
     message: msg.payload.message || 'remote window stream is not active',
     nonce: Date.now(),
   });
-}
 return undefined;
 }, []);
 
@@ -167,17 +163,13 @@ return undefined;
 
   const getRemoteWindowInputDebug = useCallback(() => remoteWindowInputDebugRef.current, []);
 
-  useEffect(() => {
-return (!onRemoteWindowMessage) ? (undefined) : (onRemoteWindowMessage((msg) => {
+  useEffect(() => (!onRemoteWindowMessage) ? (undefined) : (onRemoteWindowMessage((msg) => {
       recordRemoteWindowInputResultDebug(msg);
-    }));
-}, [onRemoteWindowMessage, recordRemoteWindowInputResultDebug]);
+    })), [onRemoteWindowMessage, recordRemoteWindowInputResultDebug]);
 
-  useEffect(() => {
-return (!onRemoteWindowInputOutcome) ? (undefined) : (onRemoteWindowInputOutcome((outcome) => {
+  useEffect(() => (!onRemoteWindowInputOutcome) ? (undefined) : (onRemoteWindowInputOutcome((outcome) => {
       recordRemoteWindowInputOutcome(outcome);
-    }));
-}, [onRemoteWindowInputOutcome, recordRemoteWindowInputOutcome]);
+    })), [onRemoteWindowInputOutcome, recordRemoteWindowInputOutcome]);
 
   useEffect(() => {
 if ((!remoteWindowInputNotice)) return undefined;

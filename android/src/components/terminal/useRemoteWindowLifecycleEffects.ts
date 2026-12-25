@@ -156,11 +156,9 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   const wasBackgroundedForSuppressRef = useRef(false);
   const settledBackgroundStreamIdsRef = useRef<Set<string>>(new Set());
   const backgroundLeaseTableRef = useRef<ReturnType<typeof createDeadlineLeaseTable<'suppress-grace'>> | null>(null);
-    if ((!backgroundLeaseTableRef.current)) {
-    backgroundLeaseTableRef.current = createDeadlineLeaseTable([
+    if ((!backgroundLeaseTableRef.current)) backgroundLeaseTableRef.current = createDeadlineLeaseTable([
       { key: 'suppress-grace', durationMs: 3_000, mode: 'sliding' },
     ]);
-  }
   useEffect(() => () => backgroundLeaseTableRef.current?.cancelAll(), []);
 
   const settleStreamLocalTeardown = useCallback((targetStreamId: string, failureError?: Error) => {

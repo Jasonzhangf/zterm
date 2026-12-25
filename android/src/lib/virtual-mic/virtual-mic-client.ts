@@ -36,9 +36,7 @@ if ((!dataBase64 || typeof atob !== 'function')) return null;
 try {
     const bin = atob(dataBase64);
     const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i += 1) {
-      bytes[i] = bin.charCodeAt(i);
-    }
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
     return bytes;
   } catch {
     return null;
@@ -60,9 +58,7 @@ export function createVirtualMicClientController(): VirtualMicClientController {
 
   function emit(next: Partial<VirtualMicClientSnapshot>) {
     snapshot = { ...snapshot, ...next };
-    for (const listener of listeners) {
-      listener(snapshot);
-    }
+    for (const listener of listeners) listener(snapshot);
   }
 
   async function stopCaptureOnly() {
@@ -137,12 +133,10 @@ return undefined;
 
     async toggle(sendTargetMessage) {
 if ((snapshot.pending)) return undefined;
-if ((snapshot.active)) {
-return (async () => {
+if ((snapshot.active)) return (async () => {
         await this.stop(sendTargetMessage);
         return;
       })();
-}
 if ((!snapshot.supported)) {
 emit({ error: 'Daemon virtual microphone is not available' });
 return;
@@ -186,9 +180,7 @@ const sendBinary = typeof window !== 'undefined'
 if ((sendBinary)) {
               const rawPcm = (event as { pcm16?: Int16Array | Uint8Array }).pcm16
                 ?? base64ToUint8Array(event.dataBase64);
-              if ((rawPcm && rawPcm.byteLength >= 2 && sendBinary!(rawPcm, sampleRate))) {
-                return;
-              }
+              if ((rawPcm && rawPcm.byteLength >= 2 && sendBinary!(rawPcm, sampleRate))) return;
             }
 activeMicSender(
               buildTerminalMuxTargetMessage({

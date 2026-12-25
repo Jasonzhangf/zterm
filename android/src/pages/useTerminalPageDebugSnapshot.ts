@@ -142,9 +142,7 @@ export function useTerminalPageDebugSnapshot(
 
   // A hidden candidate coexists with the live page until all hosts acknowledge.
   // React releases the previous owner before promoting the retained candidate.
-  useEffect(() => {
-return (params.workspaceCandidate) ? undefined : (registerClientDebugSnapshotSource('terminal-page', () => terminalPageSnapshotProducerRef.current()));
-}, [params.workspaceCandidate]);
+  useEffect(() => (params.workspaceCandidate) ? undefined : (registerClientDebugSnapshotSource('terminal-page', () => terminalPageSnapshotProducerRef.current())), [params.workspaceCandidate]);
 
   return {
     visible: debugOverlayVisible,

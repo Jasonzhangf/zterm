@@ -48,15 +48,13 @@ export function clearSupersededSocketsRuntime(options: {
 }) {
 const superseded = options.drainSessionSupersededSockets(options.sessionId);
 if ((superseded.length === 0)) return undefined;
-if ((options.shouldClose)) {
-  for (const ws of superseded) {
+if ((options.shouldClose)) for (const ws of superseded) {
     ws.onopen = null;
     ws.onmessage = null;
     ws.onerror = null;
     ws.onclose = null;
         if ((ws.readyState < WebSocket.CLOSING)) ws.close();
   }
-}
 return undefined;
 }
 
@@ -80,9 +78,7 @@ export function cleanupSocketRuntime(options: {
     ws.onerror = null;
     ws.onclose = null;
         if ((options.shouldClose && ws.readyState < WebSocket.CLOSING)) ws.close();
-    else {
-            if ((!options.shouldClose)) options.moveSessionTransportSocketAside(options.sessionId);
-    }
+    else if ((!options.shouldClose)) options.moveSessionTransportSocketAside(options.sessionId);
     options.writeSessionTransportSocket(options.sessionId, null);
   }
 
@@ -299,12 +295,10 @@ export function applyTransportOpenLiveFailureEffectsRuntime(options: {
     if ((liveFailureEffectPlan.clearPendingIntent)) deletePendingSessionTransportOpenIntent(options.pendingSessionTransportOpenIntentsRef.current, options.sessionId);
     if ((liveFailureEffectPlan.clearTransportToken)) options.writeSessionTransportToken(options.sessionId, null);
     if ((liveFailureEffectPlan.clearSupersededSockets)) options.clearSupersededSockets(options.sessionId, true);
-    if ((liveFailureEffectPlan.clearScheduleErrorState)) {
-    options.setScheduleStateForSession(
+    if ((liveFailureEffectPlan.clearScheduleErrorState)) options.setScheduleStateForSession(
       options.sessionId,
       (current) => buildSessionScheduleErrorState(current, options.message),
     );
-  }
     if ((liveFailureEffectPlan.scheduleReconnect)) options.scheduleReconnect(options.sessionId, options.message, options.retryable);
 }
 

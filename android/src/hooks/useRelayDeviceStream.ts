@@ -78,11 +78,9 @@ export function useRelayDeviceStream(options: {
 
   const persistBridgeSettings = useCallback((next: Parameters<SetBridgeSettings>[0]) => {
     const result = setBridgeSettingsRef.current(next);
-        if ((!result || !result.ok)) {
-      onPersistenceErrorRef.current?.(
+        if ((!result || !result.ok)) onPersistenceErrorRef.current?.(
         result?.error || new Error('桥接设置持久化未返回结果'),
       );
-    }
     return result;
   }, []);
 
@@ -178,8 +176,7 @@ return undefined;
         void (async () => {
           try {
             await assertPhase7DebugAllowed();
-                        if ((payload.includeSnapshot !== false)) {
-              sendTraversalRelayClientDebugSnapshot({
+                        if ((payload.includeSnapshot !== false)) sendTraversalRelayClientDebugSnapshot({
                 socket: liveSocket,
                 account: typedAccount,
                 requestId: payload.requestId,
@@ -189,14 +186,11 @@ return undefined;
                   reason: payload.reason || null,
                 }),
               });
-            }
-                        if ((payload.includeLogs !== false)) {
-              sendTraversalRelayClientDebugLogs({
+                        if ((payload.includeLogs !== false)) sendTraversalRelayClientDebugLogs({
                 socket: liveSocket,
                 account: typedAccount,
                 limit: payload.logLimit || 120,
               });
-            }
           } catch (error) {
             console.warn('[relay-device-stream] Phase7 debug gate blocked remote debug request:', error);
           }

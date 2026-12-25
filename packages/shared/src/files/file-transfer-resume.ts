@@ -38,17 +38,13 @@ export interface ResumableTransferItem {
 export function sliceBase64UploadChunks(base64: string): string[] {
 if ((!base64)) return [''];
 const chunks: string[] = [];
-for (let offset = 0; offset < base64.length; offset += RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS) {
-    chunks.push(base64.slice(offset, offset + RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS));
-  }
+for (let offset = 0; offset < base64.length; offset += RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS) chunks.push(base64.slice(offset, offset + RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS));
 return chunks;
 }
 
 export function countContiguousChunks(chunks: ReadonlyMap<number, string>): number {
   let index = 0;
-  while (chunks.has(index)) {
-    index += 1;
-  }
+  while (chunks.has(index)) index += 1;
   return index;
 }
 
@@ -62,9 +58,7 @@ function decodeDownloadBytes(chunks: ReadonlyMap<number, string>, count: number)
         if ((part === undefined)) throw new Error(`Missing download chunk ${index}`);
     const bin = globalThis.atob(part);
     const arr = new Uint8Array(bin.length);
-    for (let j = 0; j < bin.length; j += 1) {
-      arr[j] = bin.charCodeAt(j);
-    }
+    for (let j = 0; j < bin.length; j += 1) arr[j] = bin.charCodeAt(j);
     byteArrays.push(arr);
     totalLen += arr.length;
   }
@@ -81,9 +75,7 @@ export function reassembleDownloadBase64(chunks: ReadonlyMap<number, string>, ex
   const merged = decodeDownloadBytes(chunks, expectedCount);
   let binary = '';
   const step = 0x8000;
-  for (let i = 0; i < merged.length; i += step) {
-    binary += String.fromCharCode(...merged.subarray(i, Math.min(i + step, merged.length)));
-  }
+  for (let i = 0; i < merged.length; i += step) binary += String.fromCharCode(...merged.subarray(i, Math.min(i + step, merged.length)));
   return globalThis.btoa(binary);
 }
 
@@ -163,13 +155,11 @@ export function foldFileTransferRowMemory(input: {
   const ctx = { nowMs: 0 };
   let mem = createInitialFileTransferMemory(input.id, input.direction, 0);
   mem = applyFileTransferEvent(mem, { type: 'START', totalBytes: input.totalBytes }, ctx).memory;
-    if (((input.bytesTransferred ?? 0) > 0)) {
-    mem = applyFileTransferEvent(
+    if (((input.bytesTransferred ?? 0) > 0)) mem = applyFileTransferEvent(
       mem,
       { type: 'CHUNK_PROGRESS', bytesTransferred: input.bytesTransferred! },
       ctx,
     ).memory;
-  }
   return TRANSFER_ROW_STATUS_FOLD_TABLE[input.status](mem, input.error);
 }
 
@@ -234,14 +224,11 @@ const resumeEventName = evalNetworkWasm<
 return (!resumeEventName) ? (null) : (async () => {
 const resumeEvent = { type: resumeEventName } as const;
 attempt.resumingInFlight = true;
-for (const __policyCond1 of [(attempt.proofEchoed && attempt.completedChunks > 0)]) { if (__policyCond1) {
-        try {
+for (const __policyCond1 of [(attempt.proofEchoed && attempt.completedChunks > 0)]) { if (__policyCond1) try {
           const prefix = decodeDownloadBytes(attempt.chunks, attempt.completedChunks);
           const digest = await globalThis.crypto.subtle.digest('SHA-256', prefix);
           attempt.prefixSha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-          for (const index of attempt.chunks.keys()) {
-                        if ((index >= attempt.completedChunks)) attempt.chunks.delete(index);
-          }
+          for (const index of attempt.chunks.keys()) if ((index >= attempt.completedChunks)) attempt.chunks.delete(index);
           attempt.receivedBytes = prefix.length;
         } catch (error) {
           resetDownload(attempt);
@@ -252,10 +239,7 @@ for (const __policyCond1 of [(attempt.proofEchoed && attempt.completedChunks > 0
             { nowMs: Date.now() },
           ).memory;
           throw error;
-        }
-      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
-        resetDownload(attempt);
-      } }
+        } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) resetDownload(attempt); }
 if ((requests.get(oldId) !== attempt)) {
 attempt.resumingInFlight = false;
 return null;

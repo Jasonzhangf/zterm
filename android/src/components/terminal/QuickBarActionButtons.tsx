@@ -167,11 +167,7 @@ tmuxCopyPressActiveRef.current = false;
 tmuxCopySuppressClickRef.current = false;
 return;
 }
-if ((action.id === 'keyboard')) {
-          if ((suppressKeyboardClickRef.current)) {
-            return;
-          }
-        }
+if ((action.id === 'keyboard')) if ((suppressKeyboardClickRef.current)) return;
 if ((repeatingActionId)) stopRepeatingAction();
 triggerActionSequence(action);
 return undefined;

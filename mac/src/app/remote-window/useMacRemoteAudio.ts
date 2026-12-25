@@ -53,8 +53,7 @@ export function useMacRemoteAudio({
     })() : undefined);
   }, [autoVirtualMic]);
 
-  useEffect(() => {
-    return (!open || !transport) ? (() => {
+  useEffect(() => (!open || !transport) ? (() => {
       setRemoteAudioActive(false);
       return;
     })() : (() => {
@@ -81,8 +80,7 @@ export function useMacRemoteAudio({
       return () => {
         unsub?.();
       };
-    })();
-  }, [open, transport]);
+    })(), [open, transport]);
 
   useEffect(() => {
     const boundClient = clientRef?.current ?? null;
@@ -109,8 +107,7 @@ export function useMacRemoteAudio({
     })();
   }, [autoRemoteAudio, clientRef, open, streaming, transport]);
 
-  useEffect(() => {
-    return (!open || !transport || !streaming) ? (() => {
+  useEffect(() => (!open || !transport || !streaming) ? (() => {
       return;
     })() : (() => {
       ((autoVirtualMic && !autoMicTriggeredRef.current) ? (() => {
@@ -132,8 +129,7 @@ export function useMacRemoteAudio({
       })() : (() => { ((cmd === 'stop') ? (() => {
         transport.sendRawJson({ type: 'remote-audio-stop' });
       })() : undefined); })());
-    })();
-  }, [autoRemoteAudio, autoVirtualMic, micRef, open, remoteAudioActive, streaming, transport]);
+    })(), [autoRemoteAudio, autoVirtualMic, micRef, open, remoteAudioActive, streaming, transport]);
 
   return {
     autoRemoteAudio,

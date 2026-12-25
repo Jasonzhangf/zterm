@@ -535,12 +535,10 @@ onLiveSessionIdsChange(livePaneSessionIds);
 return undefined;
 }, [livePaneSessionIds, livePaneSessionIdsKey, onLiveSessionIdsChange]);
 
-  useEffect(() => {
-    return () => {
+  useEffect(() => () => {
       previousLivePaneSessionIdsKeyRef.current = '';
       onLiveSessionIdsChange?.([]);
-    };
-  }, [onLiveSessionIdsChange]);
+    }, [onLiveSessionIdsChange]);
 
   const handleQuickBarMeasuredHeightChange = useCallback((height: number) => {
     runtimeDebug('terminal.quickbar.measure', {

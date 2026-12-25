@@ -216,12 +216,10 @@ export function createSessionInfraFacadeRuntime(options: {
     });
   };
 
-  const readSessionBufferSnapshot = (sessionId: string): SessionBufferState => {
-    return readSessionBufferSnapshotRuntime({
+  const readSessionBufferSnapshot = (sessionId: string): SessionBufferState => readSessionBufferSnapshotRuntime({
       sessionId,
       sessionBufferStoreRef: options.sessionBufferStoreRef,
     });
-  };
 
   const updateSessionSync = (id: string, updates: Partial<Session>) => {
     updateSessionSyncRuntime({
@@ -302,9 +300,7 @@ return undefined;
     __policyT1: for (const session of options.stateRef.current.sessions) {
       const channel = transportAccessors.readSessionTerminalChannel(session.id);
       const subscribed = liveSessionIds.has(session.id);
-      if ((renewOptions?.renewOnly && !subscribed)) {
-        continue __policyT1;
-      }
+      if ((renewOptions?.renewOnly && !subscribed)) continue __policyT1;
       setSessionChannelBodySubscribed(options.transportRuntimeStoreRef.current.terminalChannels, session.id, subscribed);
       const ws = channel
         ? (
@@ -313,9 +309,7 @@ return undefined;
             : null
         )
         : daemonConnection.readSessionSocket(session.id);
-      if ((!ws || ws.readyState !== WebSocket.OPEN)) {
-        continue __policyT1;
-      }
+      if ((!ws || ws.readyState !== WebSocket.OPEN)) continue __policyT1;
       sendSocketPayload(session.id, ws!, JSON.stringify(buildBodySubscriptionMessage({
         subscribed,
         geometry: subscribed
@@ -330,69 +324,52 @@ return undefined;
     }
   }
 
-  const readSessionTransportToken = (sessionId: string) => {
-    return readSessionTransportTokenRuntime({
+  const readSessionTransportToken = (sessionId: string) => readSessionTransportTokenRuntime({
       sessionId,
       sessionAttachTokensRef: options.sessionAttachTokensRef,
     });
-  };
 
-  const writeSessionTransportToken = (sessionId: string, token: string | null) => {
-    return writeSessionTransportTokenRuntime({
+  const writeSessionTransportToken = (sessionId: string, token: string | null) => writeSessionTransportTokenRuntime({
       sessionId,
       token,
       sessionAttachTokensRef: options.sessionAttachTokensRef,
     });
-  };
 
-  const isSessionTransportActive = (sessionId: string) => {
-    return isSessionTransportActiveRuntime({
+  const isSessionTransportActive = (sessionId: string) => isSessionTransportActiveRuntime({
       sessionId,
       stateRef: options.stateRef,
     });
-  };
 
 
-  const shouldAcceptSessionLiveBuffer = (sessionId: string) => {
-    return shouldAcceptSessionLiveBufferRuntime({
+  const shouldAcceptSessionLiveBuffer = (sessionId: string) => shouldAcceptSessionLiveBufferRuntime({
       sessionId,
       stateRef: options.stateRef,
       readSessionBufferSnapshot,
     });
-  };
 
-  const hasPendingSessionTransportOpen = (sessionId: string) => {
-    return hasPendingSessionTransportOpenRuntime({
+  const hasPendingSessionTransportOpen = (sessionId: string) => hasPendingSessionTransportOpenRuntime({
       sessionId,
       pendingSessionTransportOpenIntentsRef: options.pendingSessionTransportOpenIntentsRef,
     });
-  };
 
-  const isPendingSessionTransportOpenStale = (sessionId: string, staleAfterMs?: number) => {
-    return isPendingSessionTransportOpenStaleRuntime({
+  const isPendingSessionTransportOpenStale = (sessionId: string, staleAfterMs?: number) => isPendingSessionTransportOpenStaleRuntime({
       sessionId,
       pendingSessionTransportOpenIntentsRef: options.pendingSessionTransportOpenIntentsRef,
       staleAfterMs,
     });
-  };
 
-  const isReconnectInFlight = (sessionId: string) => {
-    return isReconnectInFlightRuntime({
+  const isReconnectInFlight = (sessionId: string) => isReconnectInFlightRuntime({
       sessionId,
       reconnectStore: options.reconnectStore,
     });
-  };
 
-  const resolveSessionCacheLines = (rows?: number | null) => {
-    return resolveSessionCacheLinesRuntime({
+  const resolveSessionCacheLines = (rows?: number | null) => resolveSessionCacheLinesRuntime({
       rows,
       terminalCacheLines: options.terminalCacheLines,
       defaultRows: options.defaultRows,
     });
-  };
 
-  const getSessionRenderBufferSnapshot = (sessionId: string): SessionRenderBufferSnapshot => {
-    return getSessionRenderBufferSnapshotRuntime({
+  const getSessionRenderBufferSnapshot = (sessionId: string): SessionRenderBufferSnapshot => getSessionRenderBufferSnapshotRuntime({
       sessionId,
       sessionRenderStoreRef: {
         current: getSessionRenderBufferStoreRuntime({
@@ -400,7 +377,6 @@ return undefined;
         }),
       },
     });
-  };
 
   const getSessionBufferStore = () => options.sessionBufferStoreRef.current;
   const getSessionRenderBufferStore = () => getSessionRenderBufferStoreRuntime({
@@ -446,13 +422,11 @@ return undefined;
     });
   };
 
-  const markPendingInputTailRefresh = (sessionId: string, localRevision: number) => {
-    return markPendingInputTailRefreshInfraRuntime({
+  const markPendingInputTailRefresh = (sessionId: string, localRevision: number) => markPendingInputTailRefreshInfraRuntime({
       sessionId,
       localRevision,
       tailRefreshStore: options.tailRefreshStore,
     });
-  };
 
   const clearSessionPullState = (sessionId: string, purpose?: SessionPullPurpose) => {
     clearSessionPullStateInfraRuntime({
@@ -482,13 +456,11 @@ return undefined;
     });
   };
 
-  const isSessionTransportActivityStale = (sessionId: string) => {
-    return isSessionTransportActivityStaleInfraRuntime({
+  const isSessionTransportActivityStale = (sessionId: string) => isSessionTransportActivityStaleInfraRuntime({
       sessionId,
       heartbeatStore: options.heartbeatStore,
       staleActivityMs: options.staleActivityMs,
     });
-  };
 
   const sendSocketPayload = (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer, recordOptions?: RecordSessionTxOptions) => {
     const outboundData = wrapSessionPayloadForTargetMuxRuntime({
@@ -512,21 +484,18 @@ return undefined;
     sendSocketPayload,
   });
 
-  const buildTraversalSocketForHost = (host: Host, transportRole: 'control' | 'session' = 'session') => {
-    return buildTraversalSocketForHostRuntime({
+  const buildTraversalSocketForHost = (host: Host, transportRole: 'control' | 'session' = 'session') => buildTraversalSocketForHostRuntime({
       host,
       bridgeSettings: options.bridgeSettings,
       wsUrl: options.wsUrl,
       transportRole,
       networkIdentity: options.networkIdentity,
     });
-  };
 
   const openDaemonTargetTransportSocket = (
     host: Host,
     openOptions?: { mode?: 'bind' | 'reattach' },
-  ) => {
-return (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') ? (openAndroidConnectionServiceTransportSocket(host, {
+  ) => (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') ? (openAndroidConnectionServiceTransportSocket(host, {
         signalUrl: options.bridgeSettings.signalUrl,
         turnServerUrl: options.bridgeSettings.turnServerUrl,
         turnUsername: options.bridgeSettings.turnUsername,
@@ -539,7 +508,6 @@ return (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') ?
       transportRole: 'session',
       networkIdentity: options.networkIdentity,
     }));
-};
 
   const applyTransportDiagnostics = (sessionId: string, socket: BridgeTransportSocket) => {
     applyTransportDiagnosticsRuntime({
@@ -588,14 +556,12 @@ return (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') ?
     });
   };
 
-  const setSessionHandshakeTimeout = (sessionId: string, callback: () => void, delayMs: number) => {
-    return setSessionHandshakeTimeoutInfraRuntime({
+  const setSessionHandshakeTimeout = (sessionId: string, callback: () => void, delayMs: number) => setSessionHandshakeTimeoutInfraRuntime({
       sessionId,
       callback,
       delayMs,
       handshakeTimeoutsRef: options.handshakeTimeoutsRef,
     });
-  };
 
   const clearTailRefreshRuntime = (sessionId: string) => {
     clearTailRefreshRuntimeInfra({

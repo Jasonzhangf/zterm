@@ -294,9 +294,7 @@ return true;
   };
 
   const clearAllReliableInputAckTimers = () => {
-    for (const timer of reliableInputAckTimers.values()) {
-      clearTimeoutFn(timer);
-    }
+    for (const timer of reliableInputAckTimers.values()) clearTimeoutFn(timer);
     reliableInputAckTimers.clear();
   };
 
@@ -546,9 +544,7 @@ return true;
   ) => {
     [...reliableInputQueue].filter(matches).forEach((pending) => settleReliableInputAsCancelled(pending));
     [...reliableInputInFlightList].filter(matches).forEach((pending) => settleReliableInputAsCancelled(pending));
-    for (const [key, pending] of pendingContinuousInput) {
-            if ((matches(pending))) pendingContinuousInput.delete(key);
-    }
+    for (const [key, pending] of pendingContinuousInput) if ((matches(pending))) pendingContinuousInput.delete(key);
         if ((pendingContinuousInput.size === 0)) clearContinuousFlushTimer();
     pumpReliableInput();
   };
@@ -1300,11 +1296,9 @@ const streamId = options.payload.streamId.trim();
 if ((!targetSessionId
         || !streamId
         || !options.payload.targetId.trim()
-        || options.payload.event.kind !== 'window-resize')) {
-throw new Error(
+        || options.payload.event.kind !== 'window-resize')) throw new Error(
   'Remote window resize requires sessionId, streamId, targetId, and window-resize event',
 );
-}
 return enqueueRemoteWindowInput({
         sessionId: targetSessionId,
         ws: options.ws,

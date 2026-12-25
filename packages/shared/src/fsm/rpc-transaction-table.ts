@@ -54,12 +54,10 @@ export function createRpcTransactionTable<
   deps?: RpcTimerDeps,
 ) {
   const specMap = new Map<TKind, RpcTransactionSpec<TKind, { sessionId: string }, TErrorPayload>>();
-  for (const spec of specs) {
-    specMap.set(
+  for (const spec of specs) specMap.set(
       spec.kind,
       spec as unknown as RpcTransactionSpec<TKind, { sessionId: string }, TErrorPayload>,
     );
-  }
 
   const setTimeoutFn =
     deps?.setTimeoutFn ?? ((fn: () => void, ms: number) => globalThis.setTimeout(fn, ms));
@@ -225,13 +223,11 @@ export function buildFrameDispatchSet<TMsg extends { type: string }, TCtx, TResu
   table: readonly FrameDispatchRow<TMsg, TCtx, TResult>[],
 ): ReadonlySet<string> {
   const types = new Set<string>();
-  for (const row of table) {
-    ((Array.isArray(row.on)) ? (() => {
+  for (const row of table) ((Array.isArray(row.on)) ? (() => {
       for (const t of row.on) types.add(t);
     })() : (() => {
       types.add(row.on as string);
     })());
-  }
   return types;
 }
 

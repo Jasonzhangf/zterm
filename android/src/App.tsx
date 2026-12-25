@@ -210,17 +210,11 @@ function WorkspaceBackController({ picking, onEditorBack, onExit }: {
 const __policyDisc1 = (decideWorkspaceBack(Boolean(navigation?.blocked), Boolean(corner)));
 let __policyActive1 = false;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('editor');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return onEditorBack();
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return onEditorBack();
 __policyActive1 = __policyActive1 || __policyDisc1 === ('dismiss');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return navigation?.corner[1](null);
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return navigation?.corner[1](null);
 __policyActive1 = __policyActive1 || __policyDisc1 === ('exit');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return onExit();
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return onExit();
 }
     },
     Boolean(navigation?.blocked || navigation?.corner[0]),
@@ -255,8 +249,7 @@ export function AppContent({
   const [pendingSharedPayload, setPendingSharedPayload] = useState<SharedIntentPayload | null>(null);
   const [pendingDroppedHubItems, setPendingDroppedHubItems] = useState<ResolvedSuperHubDropItem[] | null>(null);
   const [pendingSuperHubDrop, setPendingSuperHubDrop] = useState<ResolvedSuperHubDropItem[] | null>(null);
-  useEffect(() => {
-return (!isAndroidShareIntentSupported()) ? (() => { return; })() : (() => {
+  useEffect(() => (!isAndroidShareIntentSupported()) ? (() => { return; })() : (() => {
 let disposed = false;
 void ShareIntent.getPendingShare()
       .then((res) => {
@@ -266,31 +259,24 @@ void ShareIntent.getPendingShare()
         })() : undefined);
       })
       .catch(() => undefined);
-const handlePromise = ShareIntent.addListener('shareReceived', (payload) => {
-return (disposed) ? (() => { return; })() : (() => {
+const handlePromise = ShareIntent.addListener('shareReceived', (payload) => (disposed) ? (() => { return; })() : (() => {
 setPendingSharedPayload(payload);
 setFileHubOpen(true);
-})();
-}).catch(() => null);
+})()).catch(() => null);
 return () => {
       disposed = true;
       void handlePromise.then((h) => h?.remove()).catch(() => undefined);
     };
-})();
-}, []);
+})(), []);
   useEffect(() => {
     let disposed = false;
-    const unsubDrop = harmonyDropSignalChannel.subscribe((rawItems) => {
-return (rawItems.length === 0) ? (() => { return; })() : (() => {
+    const unsubDrop = harmonyDropSignalChannel.subscribe((rawItems) => (rawItems.length === 0) ? (() => { return; })() : (() => {
 void resolveHarmonyDropItems(rawItems)
-        .then((resolved) => {
-return (disposed || resolved.length === 0) ? (() => { return; })() : (() => {
+        .then((resolved) => (disposed || resolved.length === 0) ? (() => { return; })() : (() => {
 setPendingSuperHubDrop(resolved);
-})();
-})
+})())
         .catch(() => undefined);
-})();
-});
+})());
     const unsubOpenHub = openFileHubSignalChannel.subscribe((payload) => {
       ((payload?.stagedItems && payload.stagedItems.length > 0) ? (() => {
         setPendingDroppedHubItems(payload.stagedItems);
@@ -482,8 +468,7 @@ applyRelayManifestSource(wsHostUrl);
     getSessionRenderBufferStore,
     getPendingAttachments,
   } = useSession();
-  useEffect(() => {
-return (!networkIdentity) ? (() => {
+  useEffect(() => (!networkIdentity) ? (() => {
       return;
     })() : (() => {
 void networkIdentity.resample().catch((error: unknown) => {
@@ -493,8 +478,7 @@ void networkIdentity.resample().catch((error: unknown) => {
         message: snapshotError.message,
       });
     });
-})();
-}, [networkIdentity, reportTargetNetworkProbeError]);
+})(), [networkIdentity, reportTargetNetworkProbeError]);
   useAttachmentNotifications({ getPendingAttachments });
   const screenOrientationLock = useScreenOrientationLock();
   const { hosts, isLoaded: hostsLoaded, addHost, upsertHost, updateHost, deleteHost } = useHostStorage();
@@ -770,11 +754,9 @@ return {
     ),
   });
 
-  const resolveFileBrowserSessionPort = useCallback((sessionId: string) => {
-    return fileBrowserSessionPortOwner.resolve({
+  const resolveFileBrowserSessionPort = useCallback((sessionId: string) => fileBrowserSessionPortOwner.resolve({
       session: terminalSessions.find((session) => session.id === sessionId),
-    });
-  }, [fileBrowserSessionPortOwner, terminalSessions]);
+    }), [fileBrowserSessionPortOwner, terminalSessions]);
 
   useEffect(() => {
     fileBrowserSessionPortOwner.reconcile(terminalSessions.map((session) => session.id));
@@ -959,8 +941,7 @@ setPendingPaneAttachIntent({
   openVerificationSessionRef.current = openVerificationSession;
   handleOpenSingleTmuxSessionRef.current = handleOpenSingleTmuxSession;
 
-  useEffect(() => {
-return (!hostsLoaded || !pendingVerificationSessionTarget?.fileName) ? (() => {
+  useEffect(() => (!hostsLoaded || !pendingVerificationSessionTarget?.fileName) ? (() => {
       return;
     })() : (() => {
 const openVerificationSession = openVerificationSessionRef.current;
@@ -984,8 +965,7 @@ openVerificationSession({
     });
 ensureTerminalPageVisible();
 })();
-})();
-}, [
+})(), [
     ensureTerminalPageVisible,
     hosts,
     hostsLoaded,
@@ -1062,8 +1042,7 @@ ensureTerminalPageVisible();
     }
   }, homeSavedConnections);
   const workspaceTuiAutoConnectedRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-return (!activePage?.layout) ? (() => {
+  useEffect(() => (!activePage?.layout) ? (() => {
       workspaceTuiAutoConnectedRef.current.clear();
       return;
     })() : (() => {
@@ -1083,13 +1062,10 @@ __policyT2: for (const entryPane of activePage.layout.panes) {
         reconnectSession(liveTuiSession.id);
       })() : undefined);
     }
-for (const key of workspaceTuiAutoConnectedRef.current) {
-      ((!activeKeys.has(key)) ? (() => {
+for (const key of workspaceTuiAutoConnectedRef.current) ((!activeKeys.has(key)) ? (() => {
         workspaceTuiAutoConnectedRef.current.delete(key);
       })() : undefined);
-    }
-})();
-}, [activePage?.id, activePage?.layout, reconnectSession, state.sessions]);
+})(), [activePage?.id, activePage?.layout, reconnectSession, state.sessions]);
   const workspacePickerOpen = Boolean(editor?.pane);
   const sendFocusedTerminalInput = useCallback((sessionId: string, text: string) => {
     const target = terminalTarget(sessionId);
@@ -1107,20 +1083,12 @@ for (const key of workspaceTuiAutoConnectedRef.current) {
       const targetHostKey = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
       return otherPanes.flatMap((pane) => {
 const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
-return (!content || content.kind === 'tui') ? (() => { return []; })() : (resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey) ? (() => { return []; })() : (() => {
-return [content];
-})();
+return (!content || content.kind === 'tui') ? (() => { return []; })() : (resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey) ? (() => { return []; })() : (() => [content])();
 });
     };
     return {
       hostAppCount: (host: Host) =>
-        hostContents(host).filter((content) => {
-return (/^(?:app-window:0:display:(?!virtual:)|display:(?!virtual:))/.test(content.targetRef)) ? (() => { return false; })() : (/^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef) && !content.adaptedAppRef) ? (() => {
-            return false;
-          })() : (() => {
-return true;
-})();
-}).length,
+        hostContents(host).filter((content) => (/^(?:app-window:0:display:(?!virtual:)|display:(?!virtual:))/.test(content.targetRef)) ? (() => { return false; })() : (/^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef) && !content.adaptedAppRef) ? (() => false)() : (() => true)()).length,
       hostVirtualDisplayInUse: (host: Host) =>
         hostContents(host).some((content) => /^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef)),
     };
@@ -1141,8 +1109,7 @@ return (!host) ? (() => { throw new Error(`Workspace stream session ${sessionId}
 ((options?.routingMode === 'merge-multi-app' && editor?.layout) ? (() => {
       const targetHostKey = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
       let unwrappedAny = false;
-      const nextPanes = editor.layout.panes.map((pane) => {
-return (pane.id === editor.pane) ? (() => { return pane; })() : (() => {
+      const nextPanes = editor.layout.panes.map((pane) => (pane.id === editor.pane) ? (() => { return pane; })() : (() => {
 const nextTabs = pane.tabs.map((tab) => {
 const content = tab.content;
 return (!content || content.kind === 'tui' || !content.adaptedAppRef) ? (() => { return tab; })() : (resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey) ? (() => { return tab; })() : (() => {
@@ -1161,8 +1128,7 @@ return {
 })();
 });
 return { ...pane, tabs: nextTabs };
-})();
-});
+})());
       ((unwrappedAny) ? (() => {
         edit('change', { layout: { ...editor.layout, panes: nextPanes } });
       })() : undefined);
@@ -1370,13 +1336,9 @@ workspacePickerOriginRef.current = null;
     thumbnailCaptureCleanupRef.current = triggerWorkspaceTabThumbnailCapture(activePage.id);
   }, [activePage.id, runtimeRefs.sessionsRef, homeSavedConnections]);
 
-  useEffect(() => {
-return (pageState.kind !== 'terminal' && pageState.kind !== 'stream') ? (() => {
+  useEffect(() => (pageState.kind !== 'terminal' && pageState.kind !== 'stream') ? (() => {
       return;
-    })() : (() => {
-return startWorkspaceTabThumbnailAutoRefresh(activePage.id);
-})();
-}, [activePage.id, pageState.kind]);
+    })() : (() => startWorkspaceTabThumbnailAutoRefresh(activePage.id))(), [activePage.id, pageState.kind]);
 
   useEffect(() => {
     publishHarmonyContinuationSnapshot(buildHarmonyContinuationSnapshot({
@@ -1542,13 +1504,11 @@ setExitedWorkspace(false);
     })();
   }, [allFloatingCandidates, switchBackgroundAwayFromDetachedPane]);
 
-  const handleToggleTopBarFloating = useCallback(() => {
-    return floatingEntity.mode === 'closed'
+  const handleToggleTopBarFloating = useCallback(() => floatingEntity.mode === 'closed'
       ? detachPaneToFloating(activePage.id, activePage.layout.activePaneId)
       : floatingEntity.mode === 'orb'
         ? dispatchFloatingEvent('tap-orb')
-        : dispatchFloatingEvent('minimize-orb');
-  }, [activePage.id, activePage.layout.activePaneId, detachPaneToFloating, dispatchFloatingEvent, floatingEntity.mode]);
+        : dispatchFloatingEvent('minimize-orb'), [activePage.id, activePage.layout.activePaneId, detachPaneToFloating, dispatchFloatingEvent, floatingEntity.mode]);
 
   const handleSwitchFloatingSource = useCallback((nextKey: string) => {
     const nextCandidate = allFloatingCandidates.find((item) => item.key === nextKey);
@@ -1601,8 +1561,7 @@ setExitedWorkspace(false);
     && Boolean(activeFloatingCandidate)
     && pageState.kind !== 'settings';
 
-  const floatingStreamContent = useMemo(() => {
-    return (!activeFloatingCandidate || floatingEntity.mode === 'closed')
+  const floatingStreamContent = useMemo(() => (!activeFloatingCandidate || floatingEntity.mode === 'closed')
       ? null
       : (activeFloatingCandidate.content && activeFloatingCandidate.content.kind !== 'tui')
         ? (
@@ -1623,8 +1582,7 @@ setExitedWorkspace(false);
               {activeFloatingCandidate.session?.connectionName || activeFloatingCandidate.session?.sessionName || '独立终端浮窗'}
             </span>
           </div>
-        );
-  }, [
+        ), [
     activeFloatingCandidate,
     activePage.id,
     floatingEntity.mode,
@@ -1780,8 +1738,7 @@ void checkForUpdates({
             }}
             onResetUpdateIgnorePolicy={resetIgnorePolicy}
             onExportConfig={() => {
-              void exportConfig().then((result) => {
-return (result.ok) ? (() => {
+              void exportConfig().then((result) => (result.ok) ? (() => {
                   setAppDialog({
                     tone: 'success',
                     title: '配置已导出',
@@ -1794,12 +1751,10 @@ setAppDialog({
                   title: '配置导出失败',
                   message: result.error,
                 });
-})();
-});
+})());
             }}
             onImportConfig={() => {
-              void importConfig().then((result) => {
-return (result.ok) ? (() => {
+              void importConfig().then((result) => (result.ok) ? (() => {
                   setAppDialog({
                     tone: 'success',
                     title: '配置已导入',
@@ -1813,8 +1768,7 @@ setAppDialog({
                   title: '配置导入失败',
                   message: result.error,
                 });
-})();
-});
+})());
             }}
             configExporting={configExporting}
             configImporting={configImporting}
@@ -1903,12 +1857,10 @@ workspacePickerOriginRef.current = request;
 handleOpenSavedConnection(host, {
                   selection,
                   current: () => workspacePickerOriginRef.current === request,
-                  opened: sessionId => {
-return (workspacePickerOriginRef.current !== request) ? (() => { return; })() : (() => {
+                  opened: sessionId => (workspacePickerOriginRef.current !== request) ? (() => { return; })() : (() => {
 edit('bind', { content: { kind: 'tui', sessionId, connectionRef: request.hostId } });
 workspacePickerOriginRef.current = null;
-})();
-},
+})(),
                 });
 })();
 }}
@@ -2350,11 +2302,7 @@ const result = await runDagpipePhase6Control({
                   'arc.control_policy': { allowControl: true },
                 },
               });
-return (!result.ok) ? (() => {
-                return { ok: false, error: result.error };
-              })() : (async () => {
-return { ok: true };
-})();
+return (!result.ok) ? (() => ({ ok: false, error: result.error }))() : (async () => ({ ok: true }))();
 },
           }
         : {},
@@ -2413,8 +2361,7 @@ void controlCenter.execute({
 })();
 };
   }, [controlCenter, pluginHost]);
-useEffect(() => {
-return (pluginStartRequestedRef.current) ? (() => {
+useEffect(() => (pluginStartRequestedRef.current) ? (() => {
       return;
     })() : (() => {
 pluginStartRequestedRef.current = true;
@@ -2443,19 +2390,16 @@ void runDagpipePhase6Composition({
           uiSlots: [],
         },
       },
-    }).then((result) => {
-return (!result.ok) ? (() => {
+    }).then((result) => (!result.ok) ? (() => {
         setPluginRuntimeError(new Error(String(result.error)));
         return;
       })() : (() => {
 startPlugins();
-})();
-}).catch((error: unknown) => {
+})()).catch((error: unknown) => {
       setPluginRuntimeError(error instanceof Error ? error : new Error(String(error)));
     });
 })();
-})();
-}, [pluginHost]);
+})(), [pluginHost]);
 const networkIdentityRuntime = useMemo(() => (
     pluginRuntimeReady && Capacitor.isNativePlatform()
       ? createNetworkIdentityRuntime({
@@ -2533,10 +2477,7 @@ export function AppPluginRuntimeErrorView({ error }: { error: Error }) {
 
 export default function App({ initialStream }: Pick<AppContentProps, 'initialStream'> = {}) {
 const runtime = useAppRuntimeHost();
-return (runtime.pluginRuntimeError) ? (() => {
-    return <AppPluginRuntimeErrorView error={runtime.pluginRuntimeError} />;
-  })() : (() => {
-return (
+return (runtime.pluginRuntimeError) ? (() => <AppPluginRuntimeErrorView error={runtime.pluginRuntimeError} />)() : (() => (
     <SessionProvider
       terminalCacheLines={runtime.bridgeSettings.terminalCacheLines}
       bridgeSettings={runtime.bridgeSettings}
@@ -2562,8 +2503,7 @@ return (
         renderTerminalShell={runtime.terminalShellRender}
       />
     </SessionProvider>
-  );
-})();
+  ))();
 }
 
 export function createAppPluginHost(): PluginHost {
@@ -2581,8 +2521,6 @@ export function createAppPluginHost(): PluginHost {
     ['quickbar', QUICKBAR_UI_SLOT_ID, () => new QuickBarUiPlugin()],
     ['terminal-shell', TERMINAL_SHELL_UI_SLOT_ID, () => new TerminalShellUiPlugin()],
   ] as const;
-  for (const [pluginId, slotId, create] of uiPlugins) {
-    host.install({ pluginId, version: '1.0.0', requires: [], provides: [], providesUiSlots: [slotId] }, { create });
-  }
+  for (const [pluginId, slotId, create] of uiPlugins) host.install({ pluginId, version: '1.0.0', requires: [], provides: [], providesUiSlots: [slotId] }, { create });
   return host;
 }

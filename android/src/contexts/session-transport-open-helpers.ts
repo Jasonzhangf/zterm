@@ -448,11 +448,7 @@ const unavailableState = options.sessionState === 'closed'
     || options.sessionState === 'error';
 const canRecoverTransport = options.source === 'explicit-resume'
     || options.source === 'foreground-resume';
-if ((unavailableState)) {
-    if ((!canRecoverTransport)) {
-      return { action: 'skip', reason: 'closed-session-requires-explicit-open' };
-    }
-  }
+if ((unavailableState)) if ((!canRecoverTransport)) return { action: 'skip', reason: 'closed-session-requires-explicit-open' };
 return (transportOpen) ? ((options.source === 'active-tick') ? ({
         action: 'request-head',
         resetPullBookkeeping: false,

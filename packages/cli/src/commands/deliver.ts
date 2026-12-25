@@ -74,14 +74,12 @@ function writeOut(stream: { write: (chunk: string) => unknown }, text: string) {
 
 function parseTargets(values: string[]): string[] {
   const out: string[] = [];
-  for (const val of values) {
-    for (const part of val.split(',')) {
+  for (const val of values) for (const part of val.split(',')) {
       const trimmed = part.trim();
       if (!trimmed) continue;
       if (trimmed.toLowerCase() === 'all' || trimmed === '*') return ['*'];
       if (!out.includes(trimmed)) out.push(trimmed);
     }
-  }
   return out.length > 0 ? out : ['*'];
 }
 
@@ -308,11 +306,7 @@ export const DELIVER_SUBCOMMAND_TABLE: Readonly<
       ...(state.message ? { message: state.message } : {}),
       ...(state.clientRequestId ? { clientRequestId: state.clientRequestId } : {}),
     };
-    if (daemon.isLocal) {
-      payload.filePath = absPath;
-    } else {
-      payload.dataBase64 = (await readFile(absPath)).toString('base64');
-    }
+    if (daemon.isLocal) payload.filePath = absPath; else payload.dataBase64 = (await readFile(absPath)).toString('base64');
     const resp = await fetch(`${daemon.baseUrl}/api/v1/deliveries`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },

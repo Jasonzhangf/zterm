@@ -292,21 +292,15 @@ function canonicalBridgeServerAliases(servers: BridgeServerPreset[]) {
 
   __policyT1: for (const group of serversByAuthToken.values()) {
     const relayHostIds = [...new Set(group.map((server) => resolveBridgePresetDaemonHostId(server)))];
-    if ((relayHostIds.length <= 1)) {
-      continue __policyT1;
-    }
+    if ((relayHostIds.length <= 1)) continue __policyT1;
     const deviceBackedHostIds = new Set(
       group
         .filter((server) => server.relayDeviceId?.trim())
         .map((server) => resolveBridgePresetDaemonHostId(server)),
     );
-    if ((deviceBackedHostIds.size !== 1)) {
-      continue __policyT1;
-    }
+    if ((deviceBackedHostIds.size !== 1)) continue __policyT1;
     const canonicalHostId = [...deviceBackedHostIds][0]!;
-    for (const relayHostId of relayHostIds) {
-            if ((relayHostId !== canonicalHostId)) hostIdAliases.set(relayHostId, canonicalHostId);
-    }
+    for (const relayHostId of relayHostIds) if ((relayHostId !== canonicalHostId)) hostIdAliases.set(relayHostId, canonicalHostId);
   }
 
   __policyT2: for (const group of serversByRelayDeviceId.values()) {
@@ -316,9 +310,7 @@ function canonicalBridgeServerAliases(servers: BridgeServerPreset[]) {
       const selfNamedHostIds = relayHostIds.filter((hostId) => hostId === relayDeviceId);
             if ((selfNamedHostIds.length === 1)) {
         const canonicalHostId = selfNamedHostIds[0]!;
-        for (const relayHostId of relayHostIds) {
-                    if ((relayHostId !== canonicalHostId)) hostIdAliases.set(relayHostId, canonicalHostId);
-        }
+        for (const relayHostId of relayHostIds) if ((relayHostId !== canonicalHostId)) hostIdAliases.set(relayHostId, canonicalHostId);
         deviceIdAliases.set(relayDeviceId, canonicalHostId);
       }
       continue __policyT2;
@@ -499,13 +491,9 @@ if ((!Array.isArray(names))) return [];
 const seen = new Set<string>();
 const normalized: string[] = [];
 __policyT4: for (const raw of names) {
-    if ((typeof raw !== 'string')) {
-      continue __policyT4;
-    }
+    if ((typeof raw !== 'string')) continue __policyT4;
     const name = raw.trim();
-    if ((!name || seen.has(name))) {
-      continue __policyT4;
-    }
+    if ((!name || seen.has(name))) continue __policyT4;
     seen.add(name);
     normalized.push(name);
   }
@@ -535,11 +523,8 @@ export function normalizeBridgeSettings(input: unknown): BridgeSettings {
 if ((!input || typeof input !== 'object')) return DEFAULT_BRIDGE_SETTINGS;
 const candidate = input as Partial<BridgeSettings>;
 const servers: BridgeServerPreset[] = [];
-if ((Array.isArray(candidate.servers))) {
-    __policyT5: for (const item of candidate.servers!) {
-      if ((!item || typeof item !== 'object')) {
-        continue __policyT5;
-      }
+if ((Array.isArray(candidate.servers))) __policyT5: for (const item of candidate.servers!) {
+      if ((!item || typeof item !== 'object')) continue __policyT5;
 
       const server = item as Partial<BridgeServerPreset>;
       const rawTargetHost = typeof server.targetHost === 'string' ? server.targetHost.trim() : '';
@@ -555,9 +540,7 @@ if ((Array.isArray(candidate.servers))) {
         bridgeHost: rawTargetHost,
         bridgePort: targetPort,
       });
-      if ((!targetHost)) {
-        continue __policyT5;
-      }
+      if ((!targetHost)) continue __policyT5;
 
       servers.push({
         id:
@@ -577,7 +560,6 @@ if ((Array.isArray(candidate.servers))) {
         relayDeviceName: typeof server.relayDeviceName === 'string' ? server.relayDeviceName.trim() || undefined : undefined,
       });
     }
-  }
 const rawTargetHost =
     typeof candidate.targetHost === 'string' ? candidate.targetHost.trim() : DEFAULT_BRIDGE_SETTINGS.targetHost;
 const targetPort =

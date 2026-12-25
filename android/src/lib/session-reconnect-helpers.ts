@@ -8,9 +8,7 @@ import { buildSessionSemanticReuseKey } from '../lib/session-semantic-identity';
 import type { Session, SessionState } from '../lib/types';
 
 export function orderSessionsForReconnect(sessions: Session[], activeSessionId: string | null) {
-return (!activeSessionId) ? (sessions) : ([...sessions].sort((left, right) => {
-return (left.id === activeSessionId) ? (-1) : (right.id === activeSessionId) ? (1) : (0);
-}));
+return (!activeSessionId) ? (sessions) : ([...sessions].sort((left, right) => (left.id === activeSessionId) ? (-1) : (right.id === activeSessionId) ? (1) : (0)));
 }
 
 export function buildManagedSessionReuseKey(input: {

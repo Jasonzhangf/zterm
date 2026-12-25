@@ -418,12 +418,10 @@ return {
   paneTreeRoot,
 };
 }
-if ((action === 'remove-pane-from-flat-workspace')) {
-return {
+if ((action === 'remove-pane-from-flat-workspace')) return {
       ...state,
       workspace: removePaneFromWorkspace(state.workspace, pane.id),
     };
-}
 if ((action === 'remove-pane-and-collapse-split-tree')) {
 const workspace = removePaneFromWorkspace(state.workspace, pane.id);
 const treeWorkspace = closeSplitTreePane(
@@ -513,12 +511,10 @@ const openRoute = MAC_WORKBENCH_CONNECTION_OPEN_CHIPS.run(
       activeTabKind: activeTab?.kind ?? null,
     },
   );
-if ((openRoute === 'activate-existing-connection-tab' && existingConnectionTabId)) {
-return activateTab(
+if ((openRoute === 'activate-existing-connection-tab' && existingConnectionTabId)) return activateTab(
       { ...state, launcherOpen: false, pendingSessionReplacement: undefined },
       existingConnectionTabId,
     );
-}
 if ((openRoute === 'replace-pending-session-tab')) return replacePendingSessionTab(state, newTab) ?? state;
 if ((openRoute === 'clear-stale-pending-replacement')) return { ...state, launcherOpen: false, pendingSessionReplacement: undefined };
 if ((openRoute === 'noop-missing-pane' || !activePane)) return state;
@@ -553,9 +549,7 @@ if ((!normalizedSessionName)) return state;
 const newTab = createLocalTmuxTab(normalizedSessionName);
 if ((!options?.append)) {
     const replaced = replacePendingSessionTab(state, newTab);
-    if ((replaced)) {
-      return replaced!;
-    }
+    if ((replaced)) return replaced!;
   }
 const activePane = state.workspace.panes.find((pane) => pane.id === (options?.paneId ?? state.workspace.activePaneId))
     ?? state.workspace.panes[0];
@@ -683,11 +677,8 @@ return {
 function buildTwoRowNColGridTree(
   leaves: SplitTreeNode<MacWorkbenchTab>[],
 ): SplitTreeNode<MacWorkbenchTab> {
-return (leaves.length <= 1) ? (() => {
-    return leaves[0]!;
-  })() : (leaves.length <= 2) ? (() => {
-    return buildBalancedRowSplitTree(leaves);
-  })() : (() => {
+if ((leaves.length <= 1)) return leaves[0]!;
+if ((leaves.length <= 2)) return buildBalancedRowSplitTree(leaves);
 const cols = Math.ceil(leaves.length / 2);
 const topRow = buildBalancedRowSplitTree(leaves.slice(0, cols));
 const bottomRow = buildBalancedRowSplitTree(leaves.slice(cols));
@@ -699,7 +690,6 @@ return {
     first: topRow,
     second: bottomRow,
   };
-})();
 }
 function replacePaneLeafInSplitTree(
   node: SplitTreeNode<MacWorkbenchTab>,
@@ -744,11 +734,7 @@ const orderedSlots = matchedPrimarySlot
     ? [matchedPrimarySlot, ...slots.filter((s) => s.targetId !== matchedPrimarySlot.targetId)]
     : slots;
 const followerTabs: Array<{ paneId: string; tabId: string; tab: MacWorkbenchTab }> = [];
-for (const p of state.workspace.panes) {
-    for (const t of p.tabs) {
-            if ((t.remoteStreamSourceKey === sourceTabId)) followerTabs.push({ paneId: p.id, tabId: t.id, tab: t });
-    }
-  }
+for (const p of state.workspace.panes) for (const t of p.tabs) if ((t.remoteStreamSourceKey === sourceTabId)) followerTabs.push({ paneId: p.id, tabId: t.id, tab: t });
 const followerSlots = orderedSlots.length >= 2 ? orderedSlots.slice(1) : [];
 const matchedFollowersByTargetId = new Map<string, { paneId: string; tabId: string; tab: MacWorkbenchTab }>();
 const usedFollowerTabIds = new Set<string>();
@@ -909,16 +895,12 @@ const inFirst = listSplitTreePaneIds(node.first).includes(paneId);
 const inSecond = listSplitTreePaneIds(node.second).includes(paneId);
 if ((inFirst && !inSecond)) {
     const nextFirst = flipSplitDirectionForPane(node.first, paneId);
-    if ((node.first.type === 'leaf' && node.first.pane.id === paneId)) {
-      return { ...node, direction: node.direction === 'row' ? 'column' : 'row', first: nextFirst };
-    }
+    if ((node.first.type === 'leaf' && node.first.pane.id === paneId)) return { ...node, direction: node.direction === 'row' ? 'column' : 'row', first: nextFirst };
     if ((nextFirst !== node.first)) { return { ...node, first: nextFirst }; }
   }
 if ((inSecond && !inFirst)) {
     const nextSecond = flipSplitDirectionForPane(node.second, paneId);
-    if ((node.second.type === 'leaf' && node.second.pane.id === paneId)) {
-      return { ...node, direction: node.direction === 'row' ? 'column' : 'row', second: nextSecond };
-    }
+    if ((node.second.type === 'leaf' && node.second.pane.id === paneId)) return { ...node, direction: node.direction === 'row' ? 'column' : 'row', second: nextSecond };
     if ((nextSecond !== node.second)) { return { ...node, second: nextSecond }; }
   }
 return node;
@@ -1345,8 +1327,7 @@ const promotedWs = {
     ...nextWs,
     panes: nextWs.panes.map((p) => ({
       ...p,
-      tabs: p.tabs.map((t) => {
-return (t.remoteStreamSourceKey !== tabId) ? (t) : (t.id === promotedPrimaryId) ? ({
+      tabs: p.tabs.map((t) => (t.remoteStreamSourceKey !== tabId) ? (t) : (t.id === promotedPrimaryId) ? ({
             ...t,
             remoteStreamSourceKey: undefined,
             remoteStreamSourceKind: 'group' as const,
@@ -1354,8 +1335,7 @@ return (t.remoteStreamSourceKey !== tabId) ? (t) : (t.id === promotedPrimaryId) 
           }) : ({
           ...t,
           remoteStreamSourceKey: promotedPrimaryId,
-        });
-}),
+        })),
     })),
   };
 return withWorkspaceProjection(state, promotedWs);
@@ -1431,8 +1411,7 @@ const nextWs = {
     panes: state.workspace.panes.map((p) => ({
       ...p,
       tabs: p.tabs.map((t) => {
-if ((t.id === tabId)) {
-return {
+if ((t.id === tabId)) return {
             ...t,
             title: nextTitle,
             remoteStreamSourceKind: 'standalone' as const,
@@ -1447,7 +1426,6 @@ return {
             remoteStreamSelectedTargetIds: [info.targetId],
             remoteStreamSelectedApps: [detachedDescriptor],
           };
-}
 if ((remainingGroupTabs.some((member) => member.id === t.id))) {
 const isPromotedPrimary = t.id === promotedPrimaryId;
 return {
@@ -1523,8 +1501,7 @@ const nextWs = {
     panes: state.workspace.panes.map((p) => ({
       ...p,
       tabs: p.tabs.map((t) => {
-if ((t.id === existingGroupPrimary?.id)) {
-return {
+if ((t.id === existingGroupPrimary?.id)) return {
             ...t,
             remoteStreamGroupId: resolvedGroupId,
             ...(nextPrimarySelectedIds && nextPrimarySelectedIds.length > 0
@@ -1534,7 +1511,6 @@ return {
               ? { remoteStreamSelectedApps: nextPrimarySelectedApps }
               : {}),
           };
-}
 if ((t.id !== tabId)) return t;
 const nextSlot: MacRemoteStreamSlotMeta = info.slot ?? {
           targetId: info.targetId,
@@ -1594,14 +1570,8 @@ let next = updateRemoteStreamTabTarget(state, sourcePaneId, sourceTabId, {
     detachSource: true,
   });
 const followerIds: string[] = [];
-for (const p of next.workspace.panes) {
-    for (const t of p.tabs) {
-            if ((t.remoteStreamSourceKey === sourceTabId)) followerIds.push(t.id);
-    }
-  }
-for (const id of followerIds) {
-    next = closeTab(next, id);
-  }
+for (const p of next.workspace.panes) for (const t of p.tabs) if ((t.remoteStreamSourceKey === sourceTabId)) followerIds.push(t.id);
+for (const id of followerIds) next = closeTab(next, id);
 let insertTargetPaneId = sourcePaneId;
 for (let i = 1; i < apps.length; i += 1) {
     const app = apps[i]!;
@@ -1699,12 +1669,10 @@ return (!tab || tab.kind === 'empty') ? (null) : (tab.kind === 'remote-stream' &
 export function listWorkbenchRuntimeKeys(state: MacWorkbenchState, hosts: Host[]): MacRuntimeKey[] {
   const runtimeKeys = new Set<MacRuntimeKey>();
   const collectPanes = (panes: WorkspacePane<MacWorkbenchTab>[]) => {
-    for (const pane of panes) {
-      for (const tab of pane.tabs) {
+    for (const pane of panes) for (const tab of pane.tabs) {
         const runtimeKey = resolveTabRuntimeKey(tab, hosts);
                 if ((runtimeKey)) runtimeKeys.add(runtimeKey);
       }
-    }
   };
   collectPanes(state.workspace.panes);
   state.appTabs?.forEach((appTab) => collectPanes(appTab.workspace.panes));
@@ -1726,15 +1694,11 @@ export function listWorkbenchRemoteStreamScopes(state: MacWorkbenchState, hosts:
     state.workspace,
     ...(state.appTabs ?? []).filter((tab) => tab.id !== state.activeAppTabId).map((tab) => tab.workspace),
   ];
-  for (const workspace of workspaces) {
-    for (const pane of workspace.panes) {
-      __policyT5: for (const tab of pane.tabs) {
+  for (const workspace of workspaces) for (const pane of workspace.panes) __policyT5: for (const tab of pane.tabs) {
         if ((tab.kind !== 'remote-stream' || tab.remoteStreamSourceKey)) { continue __policyT5; }
         const runtimeKey = resolveTabRuntimeKey(tab, hosts);
                 if ((runtimeKey)) scopes.add(resolveMacTabRemoteStreamScope(runtimeKey, tab));
       }
-    }
-  }
   return scopes;
 }
 export function cloneWorkbenchState(state: MacWorkbenchState): MacWorkbenchState {

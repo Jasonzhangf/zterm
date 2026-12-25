@@ -80,11 +80,7 @@ const DEFAULT_MAX_HISTORY = 128;
 const DEFAULT_MAX_ARRAY_LENGTH = 64;
 
 function isBinaryBufferPayload(value: unknown): boolean {
-if ((typeof ArrayBuffer !== 'undefined')) {
-    if ((value instanceof ArrayBuffer || ArrayBuffer.isView(value))) {
-      return true;
-    }
-  }
+if ((typeof ArrayBuffer !== 'undefined')) if ((value instanceof ArrayBuffer || ArrayBuffer.isView(value))) return true;
 return (typeof Blob !== 'undefined' && value instanceof Blob) ? (true) : (false);
 }
 
@@ -113,37 +109,23 @@ export function assertControlPlanePayload(
 ): void {
 if ((payload === null || payload === undefined)) return undefined;
 if ((typeof payload === 'string' || typeof payload === 'number' || typeof payload === 'boolean')) return undefined;
-if ((isBinaryBufferPayload(payload))) {
-throw new TypeError(
+if ((isBinaryBufferPayload(payload))) throw new TypeError(
   `[TypedEventBus] Rejected binary data-plane payload on control topic "${topic}". Route binary streams through Layer 1 data channels.`,
 );
-}
-if ((isMediaOrDomNode(payload))) {
-throw new TypeError(
+if ((isMediaOrDomNode(payload))) throw new TypeError(
   `[TypedEventBus] Rejected media/DOM handle on control topic "${topic}". Bind media surfaces directly in StageComponent.`,
 );
-}
-if ((depth > 6)) {
-throw new RangeError(
+if ((depth > 6)) throw new RangeError(
   `[TypedEventBus] Payload nesting depth exceeded limit (6) on control topic "${topic}".`,
 );
-}
 if ((Array.isArray(payload))) {
-if ((payload.length > maxArrayLength)) {
-throw new RangeError(
+if ((payload.length > maxArrayLength)) throw new RangeError(
   `[TypedEventBus] Rejected bulk array payload (length=${payload.length} > ${maxArrayLength}) on control topic "${topic}".`,
 );
-}
-for (const item of payload) {
-      assertControlPlanePayload(topic, item, maxArrayLength, depth + 1);
-    }
+for (const item of payload) assertControlPlanePayload(topic, item, maxArrayLength, depth + 1);
 return;
 }
-if ((typeof payload === 'object')) {
-  for (const value of Object.values(payload as Record<string, unknown>)) {
-    assertControlPlanePayload(topic, value, maxArrayLength, depth + 1);
-  }
-}
+if ((typeof payload === 'object')) for (const value of Object.values(payload as Record<string, unknown>)) assertControlPlanePayload(topic, value, maxArrayLength, depth + 1);
 return undefined;
 }
 
@@ -199,16 +181,8 @@ const envelope: ShellEventEnvelope<TTopic, TEventMap[TTopic]> = Object.freeze({
 this.history.push(envelope as ShellEventEnvelope<string, unknown>);
 if ((this.history.length > this.maxHistorySize)) this.history.splice(0, this.history.length - this.maxHistorySize);
 const topicSet = this.topicListeners.get(topic);
-if ((topicSet && topicSet.size > 0)) {
-  for (const listener of Array.from(topicSet)) {
-    this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
-  }
-}
-if ((this.wildcardListeners.size > 0)) {
-  for (const listener of Array.from(this.wildcardListeners)) {
-    this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
-  }
-}
+if ((topicSet && topicSet.size > 0)) for (const listener of Array.from(topicSet)) this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
+if ((this.wildcardListeners.size > 0)) for (const listener of Array.from(this.wildcardListeners)) this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
 return envelope;
 }
 

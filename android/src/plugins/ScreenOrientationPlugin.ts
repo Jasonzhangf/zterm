@@ -47,14 +47,12 @@ return true;
 const lockApi = window.screen?.orientation as
     | { lock?: (mode: string) => Promise<void>; unlock?: () => void }
     | undefined;
-if ((orientation === 'landscape' || orientation === 'portrait')) {
-    try {
+if ((orientation === 'landscape' || orientation === 'portrait')) try {
       await lockApi?.lock?.(orientation);
       return true;
     } catch {
       return false;
     }
-  }
 try {
     lockApi?.unlock?.();
     return true;

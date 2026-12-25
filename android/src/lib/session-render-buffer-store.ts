@@ -95,12 +95,8 @@ return (left === right) ? (true) : ((
 function gapRangesEqual(left: TerminalGapRange[], right: TerminalGapRange[]) {
 if ((left === right)) return true;
 if ((left.length !== right.length)) return false;
-for (let index = 0; index < left.length; index += 1) {
-    if ((left[index]?.startIndex !== right[index]?.startIndex
-      || left[index]?.endIndex !== right[index]?.endIndex)) {
-      return false;
-    }
-  }
+for (let index = 0; index < left.length; index += 1) if ((left[index]?.startIndex !== right[index]?.startIndex
+      || left[index]?.endIndex !== right[index]?.endIndex)) return false;
 return true;
 }
 
@@ -110,16 +106,12 @@ if ((left.length !== right.length)) return false;
 for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-    if ((!a || !b)) {
-      return false;
-    }
+    if ((!a || !b)) return false;
     if ((a.char !== b.char
       || a.fg !== b.fg
       || a.bg !== b.bg
       || a.flags !== b.flags
-      || a.width !== b.width)) {
-      return false;
-    }
+      || a.width !== b.width)) return false;
   }
 return true;
 }
@@ -139,11 +131,7 @@ if ((left.revision !== right.revision
     || left.lines.length !== right.lines.length
     || !cursorEqual(left.cursor, right.cursor)
     || !gapRangesEqual(left.gapRanges, right.gapRanges))) return false;
-for (let index = 0; index < left.lines.length; index += 1) {
-    if ((!rowsEqual(left.lines[index] || [], right.lines[index] || []))) {
-      return false;
-    }
-  }
+for (let index = 0; index < left.lines.length; index += 1) if ((!rowsEqual(left.lines[index] || [], right.lines[index] || []))) return false;
 return true;
 }
 
@@ -154,9 +142,7 @@ export function createSessionRenderBufferStore(
   const listeners = new Map<string, Set<() => void>>();
   const sourceRowClonesBySession = new Map<string, Map<TerminalCell[], TerminalCell[]>>();
 
-  const getSnapshot = (sessionId: string): SessionRenderStoreSnapshot => {
-    return snapshots.get(sessionId) || EMPTY_SNAPSHOT;
-  };
+  const getSnapshot = (sessionId: string): SessionRenderStoreSnapshot => snapshots.get(sessionId) || EMPTY_SNAPSHOT;
 
   const subscribe = (sessionId: string, listener: () => void) => {
     const set = listeners.get(sessionId) || new Set<() => void>();
@@ -174,9 +160,7 @@ return undefined;
   const notify = (sessionId: string) => {
 const set = listeners.get(sessionId);
 if ((!set)) return undefined;
-for (const listener of Array.from(set)) {
-      listener();
-    }
+for (const listener of Array.from(set)) listener();
 return undefined;
 };
 
@@ -205,12 +189,10 @@ return false;
 if ((previous && !setOptions?.immutableProjection && renderBuffersEqual(previous.buffer, buffer))) return false;
 const previousSourceRows = sourceRowClonesBySession.get(sessionId) || null;
 let nextSnapshot: SessionRenderStoreSnapshot;
-if ((setOptions?.immutableProjection)) {
-  nextSnapshot = {
+if ((setOptions?.immutableProjection)) nextSnapshot = {
     revision: (previous?.revision || 0) + 1,
     buffer: { ...buffer },
   };
-}
 else {
   const nextSourceRows = new Map<TerminalCell[], TerminalCell[]>();
   nextSnapshot = {

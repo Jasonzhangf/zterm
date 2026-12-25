@@ -83,8 +83,7 @@ export const WORKSPACE_FLOATING_STORAGE_TABLE = createStorageSchemaTable({
     kind: 'custom',
     key: 'zterm:workspace-floating-window:v1',
     fallback: CLOSED_BUSINESS_FLOATING_STATE,
-    parse: (raw): PersistedBusinessFloatingState => {
-      return (!raw)
+    parse: (raw): PersistedBusinessFloatingState => (!raw)
         ? CLOSED_BUSINESS_FLOATING_STATE
         : (() => {
             const parsed = JSON.parse(raw) as Record<string, unknown>;
@@ -104,16 +103,14 @@ export const WORKSPACE_FLOATING_STORAGE_TABLE = createStorageSchemaTable({
                   targetKey,
                   targetIdentity,
                 };
-          })();
-    },
+          })(),
     serialize: (state: PersistedBusinessFloatingState) => JSON.stringify(state),
   },
   geometry: {
     kind: 'custom',
     key: 'zterm:workspace-floating-geometry:v1',
     fallback: null as PersistedBusinessFloatingGeometry | null,
-    parse: (raw): PersistedBusinessFloatingGeometry | null => {
-      return (!raw)
+    parse: (raw): PersistedBusinessFloatingGeometry | null => (!raw)
         ? null
         : (() => {
             const parsed = JSON.parse(raw) as Record<string, unknown>;
@@ -125,8 +122,7 @@ export const WORKSPACE_FLOATING_STORAGE_TABLE = createStorageSchemaTable({
             return (!boxWidth || !boxPos || !orbPos)
               ? null
               : { boxWidth, boxPos, orbPos };
-          })();
-    },
+          })(),
     serialize: (geometry: PersistedBusinessFloatingGeometry | null) => (geometry ? JSON.stringify(geometry) : null),
   },
 });

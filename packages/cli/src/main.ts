@@ -207,23 +207,17 @@ const selected = await selectSlotCommand({ store: context.store, prompts: contex
 return (selected.kind !== 'ok') ? ((selected.kind === 'cancelled') ? (() => { writeLine(context.stderr, '槽位选择已取消。'); return 130; })() : (() => {
 printCommandFailure(selected, context.stderr);
 return commandExitCode(selected);
-})()) : (async () => {
-return launchBinding(selected.value.binding, context);
-})();
-})() : (/^\d+$/.test(command)) ? (async () => {
-return (args.length > 0) ? (usage(context.stderr, 'zterm <slot>')) : (async () => {
+})()) : (async () => launchBinding(selected.value.binding, context))();
+})() : (/^\d+$/.test(command)) ? (async () => (args.length > 0) ? (usage(context.stderr, 'zterm <slot>')) : (async () => {
 const slot = parseSlot(command);
 return (slot === undefined) ? (usage(context.stderr, '槽位编号必须是大于等于 1 的整数。')) : (async () => {
 const resolved = await resolveSlotCommand({ store: context.store, slot, signal: context.signal });
 return (resolved.kind !== 'ok') ? ((resolved.kind === 'cancelled') ? (() => { writeLine(context.stderr, '读取槽位已取消。'); return 130; })() : (() => {
 printCommandFailure(resolved, context.stderr);
 return commandExitCode(resolved);
-})()) : (async () => {
-return launchBinding(resolved.value.binding, context);
+})()) : (async () => launchBinding(resolved.value.binding, context))();
 })();
-})();
-})();
-})() : (async () => {
+})())() : (async () => {
 const handler = Object.hasOwn(CLI_COMMAND_SPEC_TABLE, command)
     ? CLI_COMMAND_SPEC_TABLE[command]
     : undefined;
@@ -294,8 +288,6 @@ if ((isCliEntry())) {
       process.exitCode = 1;
     })
     .finally(() => {
-      for (const { signal, handler } of handlers) {
-        process.removeListener(signal, handler);
-      }
+      for (const { signal, handler } of handlers) process.removeListener(signal, handler);
     });
 }

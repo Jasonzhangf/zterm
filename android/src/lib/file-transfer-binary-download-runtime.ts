@@ -28,9 +28,7 @@ export function createFileTransferBinaryDownload(input: {
   function bytesToBase64(value: Uint8Array): string {
     let binary = '';
     const step = 0x4000;
-    for (let i = 0; i < value.byteLength; i += step) {
-      binary += String.fromCharCode(...value.subarray(i, Math.min(i + step, value.byteLength)));
-    }
+    for (let i = 0; i < value.byteLength; i += step) binary += String.fromCharCode(...value.subarray(i, Math.min(i + step, value.byteLength)));
     return btoa(binary);
   }
 
@@ -47,8 +45,7 @@ const url = new URL('/api/v1/files/download', `http://${input.host}:${input.port
 url.searchParams.set('path', options.remotePath);
 if ((input.token)) url.searchParams.set('token', input.token);
 if ((options.signal?.aborted)) throw new DOMException('Binary download aborted', 'AbortError');
-if ((typeof store.downloadFromUrl === 'function')) {
-return (async () => {
+if ((typeof store.downloadFromUrl === 'function')) return (async () => {
 const nativeResult = await store.downloadFromUrl!({
         requestId: options.requestId,
         url: url.toString(),
@@ -60,16 +57,11 @@ const nativeResult = await store.downloadFromUrl!({
         onProgress: options.onProgress,
       });
 if ((options.signal?.aborted)) throw new DOMException('Binary download aborted', 'AbortError');
-if ((nativeResult.bytes !== expectedBytes)) {
-throw new Error(
+if ((nativeResult.bytes !== expectedBytes)) throw new Error(
   `binary download size mismatch: received ${nativeResult.bytes}, expected ${expectedBytes}`,
 );
-}
-return (async () => {
-return { bytes: nativeResult.bytes };
+return (async () => ({ bytes: nativeResult.bytes }))();
 })();
-})();
-}
 return (async () => {
 const effectiveFetch: typeof fetch | undefined = input.fetch ?? (globalThis.fetch as typeof fetch | undefined);
 if ((typeof effectiveFetch !== 'function')) throw new Error('fetch is unavailable');
@@ -134,9 +126,7 @@ __policyT1: while (true) {
         } finally {
           liveReader.releaseLock();
         }
-        if ((streamFailed)) {
-          continue __policyT1;
-        }
+        if ((streamFailed)) continue __policyT1;
         if ((receivedBytes < expectedBytes && supportsRangeResume && attempt < MAX_RESUME_RETRIES)) {
           attempt += 1;
           await new Promise((resolve) => setTimeout(resolve, Math.min(250 * attempt, 1500)));
