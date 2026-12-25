@@ -72,9 +72,7 @@ if ((activePulls.length === 0)) return null;
 if (((payload.lines?.length || 0) === 0)) return clearSessionPullStateEntry(pullStates, activePulls[0]!.purpose);
 let next: SessionPullStates | null = pullStates;
 __policyT1: for (const pullState of activePulls) {
-    if ((!doesBufferSyncSatisfyPullState(pullState, payload))) {
-      continue __policyT1;
-    }
+    if ((!doesBufferSyncSatisfyPullState(pullState, payload))) continue __policyT1;
     next = clearSessionPullStateEntry(next, pullState.purpose);
   }
 return next;

@@ -129,11 +129,9 @@ interface LaneStatsState {
 }
 
 function formatPeerLostReason(event: ReceiverPeerLostEvent): string {
-return (event.cause === 'grace-expired') ? (() => { return 'WebRTC connection disconnected'; })() : (() => {
-return event.source === 'ice'
+return (event.cause === 'grace-expired') ? (() => { return 'WebRTC connection disconnected'; })() : (() => event.source === 'ice'
     ? `WebRTC ICE connection ${event.iceConnectionState}`
-    : `WebRTC connection ${event.connectionState}`;
-})();
+    : `WebRTC connection ${event.connectionState}`)();
 }
 
 const isPeerUnhealthy = (peer: { readonly connectionState?: string | null; readonly iceConnectionState?: string | null }) => {
@@ -256,34 +254,24 @@ function normalizeRtcDescription(
 ): RemoteWindowStreamRtcDescription {
 return (!description || description.type !== expectedType || typeof description.sdp !== 'string') ? (() => {
     throw new Error(`Remote window receiver expected ${expectedType} description`);
-  })() : (() => {
-return {
+  })() : (() => ({
     type: expectedType,
     sdp: description.sdp,
-  };
-})();
+  }))();
 }
 
 function resolvePeerConnectionFactory(
   factory?: (configuration: RTCConfiguration) => RTCPeerConnection,
 ) {
-return (factory) ? (() => {
-    return factory;
-  })() : (typeof globalThis.RTCPeerConnection !== 'function') ? (() => {
+return (factory) ? (() => factory)() : (typeof globalThis.RTCPeerConnection !== 'function') ? (() => {
     throw new Error('Remote window receiver requires RTCPeerConnection');
-  })() : (() => {
-return (configuration: RTCConfiguration) => new globalThis.RTCPeerConnection(configuration);
-})();
+  })() : (() => (configuration: RTCConfiguration) => new globalThis.RTCPeerConnection(configuration))();
 }
 
 function resolveMediaStreamFactory(factory?: () => MediaStream) {
-return (factory) ? (() => {
-    return factory;
-  })() : (typeof globalThis.MediaStream !== 'function') ? (() => {
+return (factory) ? (() => factory)() : (typeof globalThis.MediaStream !== 'function') ? (() => {
     throw new Error('Remote window receiver requires MediaStream');
-  })() : (() => {
-return () => new globalThis.MediaStream();
-})();
+  })() : (() => () => new globalThis.MediaStream())();
 }
 
 export function createRemoteWindowReceiverRuntime(input?: {
@@ -309,11 +297,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
     entry: ActiveRemoteWindowReceiverStream,
     lane: RemoteWindowVideoLane,
   ): string | null => {
-    for (const [transceiver, registeredLane] of entry.laneTransceivers) {
-      for (let __policyOnce3 = (registeredLane === lane && typeof transceiver.mid === 'string') ? 1 : 0; __policyOnce3-- > 0;) {
-        return transceiver.mid;
-      }
-    }
+    for (const [transceiver, registeredLane] of entry.laneTransceivers) for (let __policyOnce3 = (registeredLane === lane && typeof transceiver.mid === 'string') ? 1 : 0; __policyOnce3-- > 0;) return transceiver.mid;
     return null;
   };
 
@@ -323,25 +307,15 @@ export function createRemoteWindowReceiverRuntime(input?: {
     item: RTCStats & Record<string, unknown>,
   ): boolean => {
 const binding = entry.playbackBindings.get(lane);
-return (!binding) ? (() => {
-      return false;
-    })() : (() => {
+return (!binding) ? (() => false)() : (() => {
 __policyT1: for (const otherLane of ['focus', 'overview'] as const) {
-      for (let __policyOnce4 = (otherLane === lane) ? 1 : 0; __policyOnce4-- > 0;) {
-        continue __policyT1;
-      }
+      for (let __policyOnce4 = (otherLane === lane) ? 1 : 0; __policyOnce4-- > 0;) continue __policyT1;
       const otherBinding = entry.playbackBindings.get(otherLane);
-      for (let __policyOnce5 = (otherBinding && typeof item.trackIdentifier === 'string' && item.trackIdentifier === otherBinding.trackId) ? 1 : 0; __policyOnce5-- > 0;) {
-        return false;
-      }
+      for (let __policyOnce5 = (otherBinding && typeof item.trackIdentifier === 'string' && item.trackIdentifier === otherBinding.trackId) ? 1 : 0; __policyOnce5-- > 0;) return false;
       const otherMid = resolveLaneTransceiverMid(entry, otherLane);
-      for (let __policyOnce6 = (otherMid !== null && typeof item.mid === 'string' && item.mid === otherMid) ? 1 : 0; __policyOnce6-- > 0;) {
-        return false;
-      }
+      for (let __policyOnce6 = (otherMid !== null && typeof item.mid === 'string' && item.mid === otherMid) ? 1 : 0; __policyOnce6-- > 0;) return false;
     }
-return (typeof item.trackIdentifier === 'string' && item.trackIdentifier === binding.trackId) ? (() => {
-      return true;
-    })() : (() => {
+return (typeof item.trackIdentifier === 'string' && item.trackIdentifier === binding.trackId) ? (() => true)() : (() => {
 const laneMid = resolveLaneTransceiverMid(entry, lane);
 return laneMid !== null && typeof item.mid === 'string' && item.mid === laneMid;
 })();
@@ -354,16 +328,12 @@ return laneMid !== null && typeof item.mid === 'string' && item.mid === laneMid;
     item: RTCStats & Record<string, unknown>,
   ) => {
 const binding = entry.playbackBindings.get(lane);
-return (!binding) ? (() => {
-      return null;
-    })() : (() => {
-return {
+return (!binding) ? (() => null)() : (() => ({
       mediaEpoch: binding.mediaEpoch,
       trackId: binding.trackId,
       ssrc: typeof item.ssrc === 'number' && Number.isFinite(item.ssrc) ? item.ssrc : null,
       mid: typeof item.mid === 'string' ? item.mid : resolveLaneTransceiverMid(entry, lane),
-    };
-})();
+    }))();
 };
 
   const sameStatsIdentity = (
@@ -381,9 +351,7 @@ return {
   );
 
   const cleanupEntry = (entry: ActiveRemoteWindowReceiverStream, reason: string) => {
-return (entry.cleanupDone) ? (() => {
-      return false;
-    })() : (() => {
+return (entry.cleanupDone) ? (() => false)() : (() => {
 entry.cleanupDone = true;
 entry.cancelNegotiation?.(new Error(reason));
 entry.cancelSetup?.(new Error(reason));
@@ -396,9 +364,7 @@ entry.cancelSetup = undefined;
     })() : undefined);
 activeStreams.delete(entry.streamId);
 setConnectionTaskRequired(entry, false);
-for (const timeoutId of entry.trackTimeoutIds.values()) {
-      clearTimeoutFn(timeoutId);
-    }
+for (const timeoutId of entry.trackTimeoutIds.values()) clearTimeoutFn(timeoutId);
 entry.trackTimeoutIds.clear();
 entry.iceTrickle.clear();
 entry.peerLifecycle.dispose();
@@ -450,9 +416,7 @@ entry.peerConnection.oniceconnectionstatechange = null;
     })() : undefined);
 entry.mediaTracks.clear();
 __policyT2: for (const track of entry.mediaStream.getTracks()) {
-      for (let __policyOnce14 = (entry.retiredMediaTracks.has(track)) ? 1 : 0; __policyOnce14-- > 0;) {
-        continue __policyT2;
-      }
+      for (let __policyOnce14 = (entry.retiredMediaTracks.has(track)) ? 1 : 0; __policyOnce14-- > 0;) continue __policyT2;
       try {
         track.stop();
       } catch {
@@ -461,9 +425,7 @@ __policyT2: for (const track of entry.mediaStream.getTracks()) {
     }
 for (let __policyOnce3 = (entry.overviewMediaStream) ? 1 : 0; __policyOnce3-- > 0;) {
       __policyT3: for (const track of entry.overviewMediaStream!.getTracks()) {
-        for (let __policyOnce15 = (entry.retiredMediaTracks.has(track)) ? 1 : 0; __policyOnce15-- > 0;) {
-          continue __policyT3;
-        }
+        for (let __policyOnce15 = (entry.retiredMediaTracks.has(track)) ? 1 : 0; __policyOnce15-- > 0;) continue __policyT3;
         try {
           track.stop();
         } catch {
@@ -501,11 +463,8 @@ entry.rejectTrack = reject;
     entry.trackWaitStartedAt ??= nowMs();
     __policyT4: for (const role of entry.requiredLaneRoles) {
       const attached = role === 'focus' ? entry.trackAttached : entry.overviewTrackAttached;
-      for (let __policyOnce17 = (!isCurrent(entry) || attached || entry.trackTimeoutIds.has(role)) ? 1 : 0; __policyOnce17-- > 0;) {
-        continue __policyT4;
-      }
-      const timeoutId = setTimeoutFn(() => {
-return (!isCurrent(entry) || (role === 'focus' ? entry.trackAttached : entry.overviewTrackAttached)) ? (() => {
+      for (let __policyOnce17 = (!isCurrent(entry) || attached || entry.trackTimeoutIds.has(role)) ? 1 : 0; __policyOnce17-- > 0;) continue __policyT4;
+      const timeoutId = setTimeoutFn(() => (!isCurrent(entry) || (role === 'focus' ? entry.trackAttached : entry.overviewTrackAttached)) ? (() => {
           return;
         })() : (() => {
 entry.trackTimeoutIds.delete(role);
@@ -519,8 +478,7 @@ error.failureStage = 'track-attach';
 error.lane = role;
 error.elapsedMs = Math.max(0, nowMs() - (entry.trackWaitStartedAt ?? nowMs()));
 entry.rejectTrack?.(error);
-})();
-}, trackTimeoutMs);
+})(), trackTimeoutMs);
       entry.trackTimeoutIds.set(role, timeoutId);
     }
     return entry.trackTimeoutIds.size > 0;
@@ -529,8 +487,7 @@ entry.rejectTrack?.(error);
   const attachTrack = (
     entry: ActiveRemoteWindowReceiverStream,
     event: RTCTrackEvent,
-  ) => {
-return (!isCurrent(entry) || event.track?.kind !== 'video') ? (() => {
+  ) => (!isCurrent(entry) || event.track?.kind !== 'video') ? (() => {
       return;
     })() : (() => {
 entry.playout.applyToReceiver(event.receiver);
@@ -538,14 +495,10 @@ const eventStream = Array.isArray(event.streams) ? event.streams[0] : undefined;
 let binding: RemoteWindowStreamMediaBinding | undefined;
 for (let __policyOnce1 = (entry.protocolVersion === 2) ? 1 : 0; __policyOnce1-- > 0;) {
       let lane = event.transceiver ? entry.laneTransceivers.get(event.transceiver) : undefined;
-      for (let __policyOnce4 = (!lane && event.transceiver?.mid !== null && event.transceiver?.mid !== undefined) ? 1 : 0; __policyOnce4-- > 0;) {
-        __policyT5: for (const [registeredTransceiver, registeredLane] of entry.laneTransceivers) {
-          for (let __policyOnce18 = (registeredTransceiver.mid === event.transceiver.mid) ? 1 : 0; __policyOnce18-- > 0;) {
+      for (let __policyOnce4 = (!lane && event.transceiver?.mid !== null && event.transceiver?.mid !== undefined) ? 1 : 0; __policyOnce4-- > 0;) __policyT5: for (const [registeredTransceiver, registeredLane] of entry.laneTransceivers) for (let __policyOnce18 = (registeredTransceiver.mid === event.transceiver.mid) ? 1 : 0; __policyOnce18-- > 0;) {
             lane = registeredLane;
             break __policyT5;
           }
-        }
-      }
       ((!lane && event.transceiver) ? (() => {
         const negotiatedTransceivers = entry.peerConnection.getTransceivers?.() ?? [];
         const transceiverIndex = negotiatedTransceivers.findIndex((transceiver) => (
@@ -631,14 +584,11 @@ const timeoutId = entry.trackTimeoutIds.get(attachedRole);
 })();
 })();
 })();
-};
 
-  const assertCurrent = (entry: ActiveRemoteWindowReceiverStream) => {
-return (!isCurrent(entry)) ? (() => {
+  const assertCurrent = (entry: ActiveRemoteWindowReceiverStream) => (!isCurrent(entry)) ? (() => {
       throw new Error('Remote window stream was closed before receiver setup completed');
     })() : (() => {
 })();
-};
 
   // Native RTC promises can remain pending after ArkWeb suspends the peer.
   // Bound only local setup operations. Signalling and track arrival own their
@@ -667,9 +617,7 @@ return (!isCurrent(entry)) ? (() => {
   // The peer advertises support on its own reliable data channel. Older
   // senders must never receive a media request as a keyboard event.
   function requestMediaActivity(entry: ActiveRemoteWindowReceiverStream, operation: 'sample' | 'keyframe') {
-return (entry.framesSent === undefined) ? (() => { return false; })() : (() => {
-return sendReceiverMediaControl(entry.inputChannel, operation);
-})();
+return (entry.framesSent === undefined) ? (() => { return false; })() : (() => sendReceiverMediaControl(entry.inputChannel, operation))();
 }
 
   const runtime = {
@@ -735,13 +683,11 @@ const entry: ActiveRemoteWindowReceiverStream = {
           graceMs: WEBRTC_DISCONNECTED_GRACE_MS,
           setTimeoutFn,
           clearTimeoutFn,
-          onLost: (event) => {
-return (!isCurrent(entry)) ? (() => { return; })() : (() => {
+          onLost: (event) => (!isCurrent(entry)) ? (() => { return; })() : (() => {
 const reason = formatPeerLostReason(event);
 cleanupEntry(entry, reason);
 input?.onConnectionLost?.({ streamId, reason });
-})();
-},
+})(),
         }),
         trackAttached: false,
         overviewTrackAttached: false,
@@ -812,12 +758,10 @@ entry.iceTrickle.submit(rawCandidate, emitLocalCandidate, { staggered: !entry.re
 })();
 };
         peerConnection.ontrack = (event) => attachTrack(entry, event);
-        peerConnection.ondatachannel = (event) => {
-return (!isCurrent(entry)) ? (() => { return; })() : (() => {
+        peerConnection.ondatachannel = (event) => (!isCurrent(entry)) ? (() => { return; })() : (() => {
 const detachAudio = attachRemoteAudioBinaryChannel(
             event.channel,
-            (frame) => {
-return (input?.onAudioBinaryFrame) ? (() => {
+            (frame) => (input?.onAudioBinaryFrame) ? (() => {
                 input.onAudioBinaryFrame(frame, entry.streamId);
                 return;
               })() : (() => {
@@ -825,8 +769,7 @@ const player = typeof window !== 'undefined' && readAutoRemoteAudioEnabled()
                 ? (window as unknown as { __ztermRemoteAudioPlayer?: RemoteAudioPlaybackController }).__ztermRemoteAudioPlayer
                 : undefined;
 player?.pushPcm16Binary(frame);
-})();
-},
+})(),
             () => isCurrent(entry) && event.channel === entry.audioChannel,
           );
 return (detachAudio) ? (() => {
@@ -849,8 +792,7 @@ const role = resolveWebRtcDataChannelRole(event.channel?.label);
             const channel = event.channel;
             entry.inputChannel = channel;
             entry.framesSent = undefined;
-            channel.onmessage = ({ data }) => {
-return (!isCurrent(entry) || channel !== entry.inputChannel || typeof data !== 'string') ? (() => { return; })() : (() => {
+            channel.onmessage = ({ data }) => (!isCurrent(entry) || channel !== entry.inputChannel || typeof data !== 'string') ? (() => { return; })() : (() => {
 const match = /^zterm-media-v1:(\d+)$/.exec(data);
 ((match && Number.isSafeInteger(Number(match[1]))) ? (() => {
                 entry.framesSent = Number(match[1]);
@@ -858,12 +800,10 @@ const match = /^zterm-media-v1:(\d+)$/.exec(data);
                 entry.mediaProbeReplies += 1;
               })() : undefined);
 })();
-};
           })() : undefined);
 ((role?.slot === 'fastInput') ? (() => { entry.fastInputChannel = event.channel; })() : undefined);
 })();
 })();
-};
         peerConnection.oniceconnectionstatechange = () => {
           ((isCurrent(entry)) ? (() => { entry.peerLifecycle.observe('ice'); })() : undefined);
         };
@@ -873,9 +813,7 @@ const match = /^zterm-media-v1:(\d+)$/.exec(data);
         const trackPromise = waitForRequiredTracks(entry);
         trackPromise.catch(() => undefined);
         let startedPromise!: Promise<RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload>;
-        for (const __policyCond31 of [(options.protocolVersion === 2)]) { for (let __policyOnce31 = __policyCond31 ? 1 : 0; __policyOnce31-- > 0;) {
-          startedPromise = options.startRemote(undefined as unknown as RemoteWindowStreamRtcDescription);
-        } for (let __policyElse31 = __policyCond31 ? 0 : 1; __policyElse31-- > 0;) {
+        for (const __policyCond31 of [(options.protocolVersion === 2)]) { for (let __policyOnce31 = __policyCond31 ? 1 : 0; __policyOnce31-- > 0;) startedPromise = options.startRemote(undefined as unknown as RemoteWindowStreamRtcDescription); for (let __policyElse31 = __policyCond31 ? 0 : 1; __policyElse31-- > 0;) {
           const offer = await awaitNegotiation(entry, peerConnection.createOffer());
           assertCurrent(entry);
           await awaitNegotiation(entry, peerConnection.setLocalDescription(offer));
@@ -895,9 +833,7 @@ const match = /^zterm-media-v1:(\d+)$/.exec(data);
         ((started.targetId !== options.target.streamTargetId) ? (() => {
           throw new Error(`Remote window target mismatch: expected ${options.target.streamTargetId}, got ${started.targetId}`);
         })() : undefined);
-        for (const candidate of entry.pendingLocalIceCandidates.splice(0)) {
-          options.sendIceCandidate(candidate, started.requestId);
-        }
+        for (const candidate of entry.pendingLocalIceCandidates.splice(0)) options.sendIceCandidate(candidate, started.requestId);
         const serverDowngradedToSingleFocus = options.protocolVersion === 2
           && mediaPlan === 'overview-plus-focus'
           && started.mediaPlan === 'single-focus';
@@ -981,8 +917,7 @@ const match = /^zterm-media-v1:(\d+)$/.exec(data);
         const bindings = Object.freeze(
           [...entry.playbackBindings.values()].map((binding) => Object.freeze({ ...binding })),
         );
-        const commitDecodedFrame = (commit: DecodedFrameCommit) => {
-return (!isCurrent(entry)
+        const commitDecodedFrame = (commit: DecodedFrameCommit) => (!isCurrent(entry)
             || !Number.isFinite(commit.frameId)
             || commit.frameId < 0
             || !Number.isFinite(commit.width)
@@ -990,26 +925,19 @@ return (!isCurrent(entry)
             || !Number.isFinite(commit.height)
             || commit.height <= 0
             || commit.streamId !== entry.streamId
-            || commit.mediaPlanVersion !== entry.protocolVersion) ? (() => {
-            return false;
-          })() : (() => {
+            || commit.mediaPlanVersion !== entry.protocolVersion) ? (() => false)() : (() => {
 const binding = entry.playbackBindings.get(commit.lane);
 return (!binding
             || binding.mediaEpoch !== commit.mediaEpoch
-            || binding.trackId !== commit.trackId) ? (() => {
-            return false;
-          })() : (() => {
+            || binding.trackId !== commit.trackId) ? (() => false)() : (() => {
 const previousFrameId = entry.committedFrameIds.get(commit.lane);
-return (previousFrameId !== undefined && commit.frameId <= previousFrameId) ? (() => {
-            return false;
-          })() : (() => {
+return (previousFrameId !== undefined && commit.frameId <= previousFrameId) ? (() => false)() : (() => {
 entry.committedFrameIds.set(commit.lane, commit.frameId);
 input?.onDecodedFrameCommit?.(Object.freeze({ ...commit }));
 return true;
 })();
 })();
 })();
-};
         const replaceLaneBinding = async (
           replacement: RemoteWindowStreamMediaBinding,
           replacementOffer: RemoteWindowStreamRtcDescription,
@@ -1020,18 +948,12 @@ return (options.protocolVersion !== 2
             || !Number.isInteger(replacement.epoch)
             || replacement.epoch < 0
             || !replacement.mediaStreamId.trim()
-            || !replacement.trackId.trim()) ? (() => {
-            return false;
-          })() : (async () => {
+            || !replacement.trackId.trim()) ? (() => false)() : (async () => {
 const current = entry.mediaBindings.find((binding) => binding.role === replacement.role);
-return (!current || replacement.epoch <= current.epoch) ? (() => {
-            return false;
-          })() : (async () => {
+return (!current || replacement.epoch <= current.epoch) ? (() => false)() : (async () => {
 const duplicateIdentity = entry.mediaBindings.some((binding) => binding.role !== replacement.role
             && (binding.mediaStreamId === replacement.mediaStreamId || binding.trackId === replacement.trackId));
-return (duplicateIdentity) ? (() => {
-            return false;
-          })() : (async () => {
+return (duplicateIdentity) ? (() => false)() : (async () => {
 const oldTrack = entry.mediaTracks.get(replacement.role);
 ((oldTrack) ? (() => {
             try {
@@ -1102,12 +1024,10 @@ return true;
           sendDataChannelInput: (payload: unknown, lane: 'reliable' | 'continuous' = 'reliable') => (
             runtime.sendStreamInput(streamId, payload, lane)
           ),
-          setPlayoutPreset: (preset: RemoteWindowQualityPreset) => {
-return (!isCurrent(entry)) ? (() => { return; })() : (() => {
+          setPlayoutPreset: (preset: RemoteWindowQualityPreset) => (!isCurrent(entry)) ? (() => { return; })() : (() => {
 entry.playoutPreset = preset;
 entry.playout.reapply();
-})();
-},
+})(),
           };
           } catch (error) {
             entry.cancelSetup = undefined;
@@ -1131,9 +1051,7 @@ entry.playout.reapply();
 
     async addIceCandidate(payload: RemoteWindowStreamIceCandidatePayload) {
 const entry = activeStreams.get(payload.streamId);
-return (!entry || entry.cleanupDone) ? (() => {
-        return false;
-      })() : (async () => {
+return (!entry || entry.cleanupDone) ? (() => false)() : (async () => {
 const candidate = {
         candidate: payload.candidate.candidate,
         sdpMid: payload.candidate.sdpMid ?? null,
@@ -1156,9 +1074,7 @@ try {
 
     stopStream(streamId: string) {
 const entry = activeStreams.get(streamId.trim());
-return (!entry) ? (() => {
-        return false;
-      })() : (() => {
+return (!entry) ? (() => false)() : (() => {
 entry.stopPendingRemote = undefined;
 return cleanupEntry(entry, 'Remote window stream stopped');
 })();
@@ -1169,12 +1085,8 @@ return cleanupEntry(entry, 'Remote window stream stopped');
       let aborted = 0;
       __policyT6: for (const entry of Array.from(activeStreams.values())) {
         const tracksReady = entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached);
-        for (let __policyOnce44 = (tracksReady) ? 1 : 0; __policyOnce44-- > 0;) {
-          continue __policyT6;
-        }
-        for (let __policyOnce45 = (normalizedSessionId && entry.sessionId && entry.sessionId !== normalizedSessionId) ? 1 : 0; __policyOnce45-- > 0;) {
-          continue __policyT6;
-        }
+        for (let __policyOnce44 = (tracksReady) ? 1 : 0; __policyOnce44-- > 0;) continue __policyT6;
+        for (let __policyOnce45 = (normalizedSessionId && entry.sessionId && entry.sessionId !== normalizedSessionId) ? 1 : 0; __policyOnce45-- > 0;) continue __policyT6;
         ((cleanupEntry(entry, reason)) ? (() => {
           aborted += 1;
         })() : undefined);
@@ -1186,18 +1098,14 @@ return cleanupEntry(entry, 'Remote window stream stopped');
       let evicted = 0;
       __policyT7: for (const entry of Array.from(activeStreams.values())) {
         const tracksReady = entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached);
-        for (let __policyOnce47 = (!tracksReady) ? 1 : 0; __policyOnce47-- > 0;) {
-          continue __policyT7;
-        }
+        for (let __policyOnce47 = (!tracksReady) ? 1 : 0; __policyOnce47-- > 0;) continue __policyT7;
         const deadPeer = isPeerUnhealthy(entry.peerConnection);
         const channelState = entry.inputChannel?.readyState;
         const channelExplicitlyClosed = entry.inputChannel !== null
           && (channelState === 'closing' || channelState === 'closed');
         const deadChannel = channelExplicitlyClosed
           || (entry.mediaProbeSupported && channelState !== 'open');
-        for (let __policyOnce48 = (!deadPeer && !deadChannel) ? 1 : 0; __policyOnce48-- > 0;) {
-          continue __policyT7;
-        }
+        for (let __policyOnce48 = (!deadPeer && !deadChannel) ? 1 : 0; __policyOnce48-- > 0;) continue __policyT7;
         const detail = deadPeer ? reason : 'Client network changed with closed data channel';
         ((cleanupEntry(entry, detail)) ? (() => {
           evicted += 1;
@@ -1215,13 +1123,9 @@ const entry = activeStreams.get(streamId.trim());
 return (!entry
         || entry.cleanupDone
         || (lane !== 'focus' && lane !== 'overview')
-        || typeof entry.peerConnection.getStats !== 'function') ? (() => {
-        return null;
-      })() : (async () => {
+        || typeof entry.peerConnection.getStats !== 'function') ? (() => null)() : (async () => {
 const binding = entry.playbackBindings.get(lane);
-return (!binding) ? (() => {
-        return null;
-      })() : (async () => {
+return (!binding) ? (() => null)() : (async () => {
 const report = await entry.peerConnection.getStats();
 return (!isCurrent(entry) || binding !== entry.playbackBindings.get(lane)) ? (() => { return null; })() : (async () => {
 const items: Array<RTCStats & Record<string, unknown>> = [];
@@ -1238,13 +1142,9 @@ const sample: RemoteWindowVideoStatsSample = {
 const inbound = extracted.inboundVideoReports.find((item) =>
         isInboundRtpForLane(entry, lane, item as RTCStats & Record<string, unknown>),
       ) as (RTCStats & Record<string, unknown>) | undefined;
-return (!inbound) ? (() => {
-        return sample;
-      })() : (() => {
+return (!inbound) ? (() => sample)() : (() => {
 const identity = resolveInboundIdentity(entry, lane, inbound);
-return (!identity) ? (() => {
-        return sample;
-      })() : (() => {
+return (!identity) ? (() => sample)() : (() => {
 sample.ssrc = identity.ssrc;
 sample.mid = identity.mid;
 sample.transportId = typeof inbound.transportId === 'string' ? inbound.transportId : null;
@@ -1388,9 +1288,7 @@ return {
       lane: 'reliable' | 'continuous' = 'reliable',
     ): boolean {
 const entry = activeStreams.get(streamId);
-return (!entry || !isCurrent(entry)) ? (() => {
-        return false;
-      })() : (() => {
+return (!entry || !isCurrent(entry)) ? (() => false)() : (() => {
 const preferredChannel = lane === 'continuous'
         ? (entry.fastInputChannel && entry.fastInputChannel.readyState === 'open'
             ? entry.fastInputChannel
@@ -1398,9 +1296,7 @@ const preferredChannel = lane === 'continuous'
         : entry.inputChannel;
 return (!preferredChannel
         || preferredChannel.readyState !== 'open'
-        || (typeof preferredChannel.bufferedAmount === 'number' && preferredChannel.bufferedAmount >= DATA_CHANNEL_BUFFERED_LIMIT_BYTES)) ? (() => {
-        return false;
-      })() : (() => {
+        || (typeof preferredChannel.bufferedAmount === 'number' && preferredChannel.bufferedAmount >= DATA_CHANNEL_BUFFERED_LIMIT_BYTES)) ? (() => false)() : (() => {
 try {
         preferredChannel.send(JSON.stringify(envelope));
         return true;
@@ -1412,17 +1308,11 @@ try {
 },
 
     handleStatus(payload: { streamId: string; phase: 'starting' | 'streaming' | 'stopped' }) {
-return (payload.phase !== 'stopped') ? (() => {
-        return activeStreams.has(payload.streamId);
-      })() : (() => {
-return runtime.stopStream(payload.streamId);
-})();
+return (payload.phase !== 'stopped') ? (() => activeStreams.has(payload.streamId))() : (() => runtime.stopStream(payload.streamId))();
 },
 
     dispose(reason = 'Remote window receiver disposed') {
-      for (const entry of Array.from(activeStreams.values())) {
-        cleanupEntry(entry, reason);
-      }
+      for (const entry of Array.from(activeStreams.values())) cleanupEntry(entry, reason);
     },
 
     getActiveStreamIds() {

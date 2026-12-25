@@ -43,9 +43,7 @@ try {
         // Expected before user grants permission.
       }
 const afterProbe = checkMacPermission('screen-recording');
-if ((afterProbe.status !== 'granted')) {
-        await shell.openExternal(SCREEN_CAPTURE_SETTINGS_URL).catch(() => {});
-      }
+if ((afterProbe.status !== 'granted')) await shell.openExternal(SCREEN_CAPTURE_SETTINGS_URL).catch(() => {});
 return afterProbe;
 })();
 },
@@ -59,8 +57,7 @@ return afterProbe;
         ? { status: 'granted' }
         : { status: 'missing', detail: '需在系统设置 → 隐私与安全性 → 辅助功能 中勾选 ZTerm' };
     },
-    request: async () => {
-return (checkMacPermission('accessibility').status === 'granted') ? ({ status: 'granted' }) : (async () => {
+    request: async () => (checkMacPermission('accessibility').status === 'granted') ? ({ status: 'granted' }) : (async () => {
 const trusted = typeof systemPreferences.isTrustedAccessibilityClient === 'function'
         ? systemPreferences.isTrustedAccessibilityClient(true)
         : false;
@@ -68,8 +65,7 @@ return (trusted) ? ({ status: 'granted' }) : (async () => {
 await shell.openExternal(ACCESSIBILITY_SETTINGS_URL).catch(() => {});
 return checkMacPermission('accessibility');
 })();
-})();
-},
+})(),
   },
   microphone: {
     check: () => {
@@ -83,11 +79,7 @@ const before = typeof systemPreferences.getMediaAccessStatus === 'function'
         ? systemPreferences.getMediaAccessStatus('microphone')
         : 'unknown';
 return (before === 'granted') ? ({ status: 'granted' }) : (async () => {
-for (const __policyCond1 of [(before === 'not-determined' && typeof systemPreferences.askForMediaAccess === 'function')]) { if (__policyCond1) {
-        if ((await systemPreferences.askForMediaAccess('microphone'))) { return { status: 'granted' }; }
-      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
-        await shell.openExternal(MICROPHONE_SETTINGS_URL).catch(() => {});
-      } }
+for (const __policyCond1 of [(before === 'not-determined' && typeof systemPreferences.askForMediaAccess === 'function')]) { if (__policyCond1) if ((await systemPreferences.askForMediaAccess('microphone'))) { return { status: 'granted' }; } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) await shell.openExternal(MICROPHONE_SETTINGS_URL).catch(() => {}); }
 return checkMacPermission('microphone');
 })();
 },

@@ -38,11 +38,9 @@ for (;;) {
 
     try {
       for (let chunkIndex = startChunkIndex; chunkIndex < options.totalChunks; chunkIndex += 1) {
-        if ((chunkIndex >= FILE_TRANSFER_UPLOAD_WINDOW_CHUNKS)) {
-          await options.waitForProgress(
+        if ((chunkIndex >= FILE_TRANSFER_UPLOAD_WINDOW_CHUNKS)) await options.waitForProgress(
             chunkIndex - FILE_TRANSFER_UPLOAD_WINDOW_CHUNKS + 1,
           );
-        }
         const chunk = await options.readChunk(chunkIndex);
         await options.sendChunk(chunkIndex, chunk);
       }
@@ -62,9 +60,7 @@ for (;;) {
         await options.waitForProgress(options.totalChunks);
         return;
       }
-      if ((resume.onResume)) {
-        await resume.onResume!(startChunkIndex);
-      }
+      if ((resume.onResume)) await resume.onResume!(startChunkIndex);
     }
   }
 })();

@@ -178,9 +178,7 @@ return undefined;
 
     const allBytes = [...buffered, nextByte];
     emitRemoteBytesThroughDecoder(Uint8Array.of(allBytes[0] ?? 0));
-    for (let index = 1; index < allBytes.length; index += 1) {
-      consumeByte(allBytes[index] ?? 0);
-    }
+    for (let index = 1; index < allBytes.length; index += 1) consumeByte(allBytes[index] ?? 0);
   }
 
   function consumePrefixSuccessor(byte: number) {
@@ -258,12 +256,10 @@ return undefined;
 
   function feed(chunk: Uint8Array): LocalInputParseResult {
 if ((failure)) return fail(failure);
-if ((finished || stopped)) {
-return fail({
+if ((finished || stopped)) return fail({
         code: 'input_closed',
         message: 'local input parser is already closed',
       });
-}
 intents = [];
 try {
       __policyT1: for (const byte of chunk) {
@@ -271,12 +267,10 @@ try {
         if ((stopped)) { break __policyT1; }
       }
     } catch (error) {
-      if ((error instanceof TypeError)) {
-        return fail({
+      if ((error instanceof TypeError)) return fail({
           code: 'input_encoding_invalid',
           message: 'remote input is not valid UTF-8',
         });
-      }
       throw error;
     }
 return ok();
@@ -284,12 +278,10 @@ return ok();
 
   function finish(): LocalInputParseResult {
 if ((failure)) return fail(failure);
-if ((finished)) {
-return fail({
+if ((finished)) return fail({
         code: 'input_closed',
         message: 'local input parser is already finished',
       });
-}
 intents = [];
 if ((candidate.length > 0)) {
   const pending = candidate;

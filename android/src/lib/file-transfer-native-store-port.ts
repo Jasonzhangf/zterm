@@ -134,15 +134,13 @@ await nativeStore.mkdir({
         recursive: true,
       });
 if ((input.totalBytes > 0 && input.chunksBase64.length === 0)) throw new Error('download completed without file chunks');
-if ((input.chunksBase64.length === 0)) {
-return (async () => {
+if ((input.chunksBase64.length === 0)) return (async () => {
         await nativeStore.writeFile({
           path: input.destination.stagingPath,
           data: '',
         });
         return;
       })();
-}
 return (async () => {
 await writeFileTransferChunkBatches({
         chunksBase64: input.chunksBase64,
@@ -162,29 +160,23 @@ await writeFileTransferChunkBatches({
         const staged = await nativeStore.stat({
           path: input.destination.stagingPath,
         });
-                if ((staged.size !== input.totalBytes)) {
-          throw new Error(
+                if ((staged.size !== input.totalBytes)) throw new Error(
             `download size mismatch: wrote ${staged.size} bytes, expected ${input.totalBytes}`,
           );
-        }
         const published = await nativeStore.publishFile({
           sourcePath: input.destination.stagingPath,
           targetPath: input.destination.targetPath,
           expectedBytes: input.totalBytes,
         });
-                if ((published.bytesPublished !== input.totalBytes)) {
-          throw new Error(
+                if ((published.bytesPublished !== input.totalBytes)) throw new Error(
             `download publish size mismatch: published ${published.bytesPublished} bytes, expected ${input.totalBytes}`,
           );
-        }
         const finalStat = await nativeStore.stat({
           path: input.destination.targetPath,
         });
-                if ((finalStat.size !== input.totalBytes)) {
-          throw new Error(
+                if ((finalStat.size !== input.totalBytes)) throw new Error(
             `download final size mismatch: wrote ${finalStat.size} bytes, expected ${input.totalBytes}`,
           );
-        }
       } catch (error) {
         try {
           await abort(input);
@@ -258,9 +250,7 @@ try {
                 uri: result.uri,
               };
             } finally {
-              if ((progressHandle)) {
-                await progressHandle!.remove().catch(() => undefined);
-              }
+              if ((progressHandle)) await progressHandle!.remove().catch(() => undefined);
             }
 })();
 },

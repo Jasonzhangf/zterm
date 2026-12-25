@@ -133,16 +133,12 @@ async function probeManifestUrl(url: string, timeoutMs: number, priority: number
   try {
     const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
-    if ((!res.ok)) {
-      return { error: `HTTP ${res.status} (${url})` };
-    }
+    if ((!res.ok)) return { error: `HTTP ${res.status} (${url})` };
     const manifest = (await res.json()) as Partial<MacUpdateManifest>;
     if ((typeof manifest.versionCode !== 'number'
       || typeof manifest.versionName !== 'string'
       || typeof manifest.packageUrl !== 'string'
-      || !manifest.packageUrl)) {
-      return { error: `Invalid mac-latest.json (${url})` };
-    }
+      || !manifest.packageUrl)) return { error: `Invalid mac-latest.json (${url})` };
     return {
       priority,
       url,
@@ -191,10 +187,8 @@ const results = await Promise.all(
   );
 const valid: ProbedManifest[] = [];
 let lastError = '无法连接到更新服务器';
-for (const r of results) {
-        if (('manifest' in r)) valid.push(r);
+for (const r of results) if (('manifest' in r)) valid.push(r);
     else lastError = r.error;
-  }
 if ((valid.length === 0)) {
 macOtaMemory = applyAppUpdateOtaEvent(checking, { type: 'FAIL', message: lastError }, { nowMs: Date.now() }).memory;
 return {
@@ -205,9 +199,7 @@ return {
 };
 }
 return (async () => {
-valid.sort((a, b) => {
-return (b.manifest.versionCode !== a.manifest.versionCode) ? (b.manifest.versionCode - a.manifest.versionCode) : (a.priority - b.priority);
-});
+valid.sort((a, b) => (b.manifest.versionCode !== a.manifest.versionCode) ? (b.manifest.versionCode - a.manifest.versionCode) : (a.priority - b.priority));
 const best = valid[0];
 if ((best.manifest.versionCode > info.versionCode)) {
 macOtaMemory = applyAppUpdateOtaEvent(
@@ -283,12 +275,10 @@ async function downloadFileWithProgress(
         if ((value && value.byteLength > 0)) {
           const liveValue = value!;
           receivedBytes += liveValue.byteLength;
-          if ((!ws.write(Buffer.from(liveValue.buffer, liveValue.byteOffset, liveValue.byteLength)))) {
-            await new Promise<void>((resolveDrain, rejectDrain) => {
+          if ((!ws.write(Buffer.from(liveValue.buffer, liveValue.byteOffset, liveValue.byteLength)))) await new Promise<void>((resolveDrain, rejectDrain) => {
               ws.once('drain', resolveDrain);
               ws.once('error', rejectDrain);
             });
-          }
           const now = Date.now();
                     if ((now - lastEmitAt >= 200)) {
             lastEmitAt = now;
@@ -345,9 +335,7 @@ function clearMacStagedUpdate(): void {
 export function getStagedMacUpdate(): StagedMacUpdateInfo | null {
   try {
     const { metaPath } = resolveMacStagingPaths();
-    if ((!existsSync(metaPath))) {
-      return null;
-    }
+    if ((!existsSync(metaPath))) return null;
     const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as Partial<StagedMacUpdateInfo>;
     const current = getMacAppVersionInfo();
     if ((typeof meta.versionName !== 'string'
@@ -423,9 +411,7 @@ const info = getMacAppVersionInfo();
 let mem = ensureMacOtaMemory(info.versionName);
 if ((mem.state !== 'UPDATE_AVAILABLE')) {
     const startCheck = applyAppUpdateOtaEvent(mem, { type: 'CHECK_START' }, { nowMs: Date.now() });
-    if ((startCheck.refusedReason)) {
-      return { ok: false, error: `更新任务正在进行中（${mem.state}），请勿重复触发` };
-    }
+    if ((startCheck.refusedReason)) return { ok: false, error: `更新任务正在进行中（${mem.state}），请勿重复触发` };
     mem = applyAppUpdateOtaEvent(
       startCheck.memory,
       { type: 'CHECK_AVAILABLE', versionName: 'pending', versionCode: info.versionCode + 1, packageUrl },
@@ -442,20 +428,14 @@ try {
       staged && staged.packageUrl === packageUrl && existsSync(staged.archivePath)
         ? staged.archivePath
         : join(tempRoot, 'update.tar.gz');
-    for (const __policyCond4 of [(staged && archivePath === staged.archivePath)]) { if (__policyCond4) {
-      onProgress?.({ phase: 'downloading', percent: 100 });
-    } for (let __policyElse4 = __policyCond4 ? 0 : 1; __policyElse4-- > 0;) {
-      await downloadFileWithProgress(packageUrl, archivePath, (p) => {
-                if ((typeof p.percent === 'number' && macOtaMemory)) {
-          macOtaMemory = applyAppUpdateOtaEvent(
+    for (const __policyCond4 of [(staged && archivePath === staged.archivePath)]) { if (__policyCond4) onProgress?.({ phase: 'downloading', percent: 100 }); for (let __policyElse4 = __policyCond4 ? 0 : 1; __policyElse4-- > 0;) await downloadFileWithProgress(packageUrl, archivePath, (p) => {
+                if ((typeof p.percent === 'number' && macOtaMemory)) macOtaMemory = applyAppUpdateOtaEvent(
             macOtaMemory,
             { type: 'DOWNLOAD_PROGRESS', percent: p.percent },
             { nowMs: Date.now() },
           ).memory;
-        }
         onProgress?.(p);
-      });
-    } }
+      }); }
 
     macOtaMemory = applyAppUpdateOtaEvent(macOtaMemory, { type: 'DOWNLOAD_COMPLETE' }, { nowMs: Date.now() }).memory;
     onProgress?.({ phase: 'extracting' });

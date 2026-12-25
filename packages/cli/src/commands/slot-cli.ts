@@ -146,13 +146,11 @@ function exactServer(
       ),
     },
   );
-  if (preflight.outcome !== 'admit-stage' || !device) {
-    throw new MainCommandError(
+  if (preflight.outcome !== 'admit-stage' || !device) throw new MainCommandError(
       preflight.errorCode ?? 'server_identity_changed',
       '槽位绑定的服务器已变化或不再可从当前账号访问。',
       '请重新运行 zterm slot set <slot>。',
     );
-  }
   return device;
 }
 
@@ -177,13 +175,11 @@ function validateBinding(binding: CliSlotBinding) {
       daemonHostMatches: false,
     },
   );
-  if (preflight.outcome !== 'admit-stage') {
-    throw new MainCommandError(
+  if (preflight.outcome !== 'admit-stage') throw new MainCommandError(
       preflight.errorCode ?? 'slot_invalid',
       '槽位绑定缺少完整的账号、服务器或 session 身份。',
       '请重新运行 zterm slot set <slot>。',
     );
-  }
 }
 
 async function prepareSlotAccount(
@@ -208,13 +204,11 @@ async function prepareSlotAccount(
       daemonHostMatches: false,
     },
   );
-  if (preflight.outcome !== 'admit-stage') {
-    throw new MainCommandError(
+  if (preflight.outcome !== 'admit-stage') throw new MainCommandError(
       preflight.errorCode ?? 'slot_auth_mismatch',
       '槽位绑定的账号与当前登录态不一致。',
       '请重新登录或重新配置该槽位。',
     );
-  }
   const account = await refreshAuthenticatedAccount(auth, accountClient, signal, {
     store,
   });
@@ -296,16 +290,12 @@ async function renderSnapshotPreview(
     writeLine(stdout, `无法预览 ${target.name}：${snapshot.reason}`);
     return;
   }
-  if (snapshot.status !== 'available') {
-    return;
-  }
+  if (snapshot.status !== 'available') return;
 
   const { body } = snapshot;
   const normalized = normalizeWireLines(body.lines, body.cols);
   const lines = new Map<number, readonly (typeof normalized)[number]['cells'][number][]>();
-  for (const line of normalized) {
-    lines.set(line.index, line.cells);
-  }
+  for (const line of normalized) lines.set(line.index, line.cells);
   const renderer = createRendererWindow({
     visibleRows: body.rows,
     visibleCols: body.cols,
@@ -387,9 +377,7 @@ export async function launchBinding(
       connection,
       signal: context.signal,
     });
-    if (result.message) {
-      writeLine(result.exitCode === 0 ? context.stdout : context.stderr, result.message);
-    }
+    if (result.message) writeLine(result.exitCode === 0 ? context.stdout : context.stderr, result.message);
     return result.exitCode;
   } catch (error) {
     if (context.signal.aborted) {
@@ -399,9 +387,7 @@ export async function launchBinding(
     printMappedError(error, context.stderr, '无法连接槽位绑定的 session。');
     return 1;
   } finally {
-    if (connection) {
-      connection.close('main-terminal-complete');
-    }
+    if (connection) connection.close('main-terminal-complete');
   }
 }
 
@@ -410,11 +396,7 @@ function formatDeviceEndpoints(endpoints: readonly RelayEndpointCandidate[]): st
   const seen = new Set<string>();
   for (const endpoint of endpoints) {
     let label: string = endpoint.kind;
-    if (endpoint.host) {
-      label = `${endpoint.kind}:${endpoint.host}${endpoint.port ? `:${endpoint.port}` : ''}`;
-    } else if (endpoint.wsUrl) {
-      label = `${endpoint.kind}:${endpoint.wsUrl}`;
-    }
+    if (endpoint.host) label = `${endpoint.kind}:${endpoint.host}${endpoint.port ? `:${endpoint.port}` : ''}`; else if (endpoint.wsUrl) label = `${endpoint.kind}:${endpoint.wsUrl}`;
     if (!seen.has(label)) {
       seen.add(label);
       formatted.push(label);
@@ -476,17 +458,12 @@ function printSlotList(
       writeLine(stdout, '请运行 zterm slot set <slot> 配置槽位。');
       return;
     }
-    for (const entry of slots) {
-      writeLine(stdout, slotDisplayLabel(entry));
-    }
+    for (const entry of slots) writeLine(stdout, slotDisplayLabel(entry));
     return;
   }
 
   writeLine(stdout, '已配置槽位：');
-  if (slots.length === 0) {
-    writeLine(stdout, '  （无，可运行 zterm slot set <slot> 配置槽位）');
-  } else {
-    for (const entry of slots) {
+  if (slots.length === 0) writeLine(stdout, '  （无，可运行 zterm slot set <slot> 配置槽位）'); else for (const entry of slots) {
       const device = findDeviceForSlotBinding(entry, directory);
       const rowPlan = CLI_SLOT_LIST_PROJECTION_CHIPS.run(
         CLI_SLOT_LIST_PROJECTION_TABLE,
@@ -508,7 +485,6 @@ function printSlotList(
         `  ${slotDisplayLabel(entry)} [${rowPlan.slotStatusLabel ?? 'no-daemon'} | ${ips}]`,
       );
     }
-  }
 
   writeLine(stdout, '');
   writeLine(stdout, `Relay 设备 (${directory.user.username})：`);
@@ -567,9 +543,7 @@ function syncScopeFromArgs(
   );
   if (plan.scopeOutcome === 'all') return { kind: 'all' };
   if (plan.scopeOutcome === 'invalid-arity') return usageFailure(usageMessage);
-  if (plan.scopeOutcome === 'invalid-slot-number' || slot === undefined) {
-    return usageFailure('槽位编号必须是大于等于 1 的整数。');
-  }
+  if (plan.scopeOutcome === 'invalid-slot-number' || slot === undefined) return usageFailure('槽位编号必须是大于等于 1 的整数。');
   return { kind: 'one', slot };
 }
 
@@ -580,13 +554,11 @@ function cloudSlotAccount(
     typeof accountClient.readSlotConfig !== 'function'
     || typeof accountClient.replaceSlotConfig !== 'function'
     || typeof accountClient.replaceSlot !== 'function'
-  ) {
-    throw new MainCommandError(
+  ) throw new MainCommandError(
       'cloud_sync_unsupported',
       '当前 CLI 账号客户端不支持云端槽位同步。',
       '请升级 zterm 或使用完整安装版本后重试。',
     );
-  }
   const client = accountClient as CloudSlotAccountClient;
   return {
     readSlotConfig: (auth, signal) => client.readSlotConfig(auth, signal),
@@ -668,12 +640,8 @@ async function runSlotRename(
   context: MainContext,
 ): Promise<number> {
   const slot = parseSlot(args[0]);
-  if (slot === undefined || slot < 1) {
-    return usage(context.stderr, 'zterm slot rename <slot> <name>');
-  }
-  if (args.length !== 2) {
-    return usage(context.stderr, 'zterm slot rename <slot> <name>');
-  }
+  if (slot === undefined || slot < 1) return usage(context.stderr, 'zterm slot rename <slot> <name>');
+  if (args.length !== 2) return usage(context.stderr, 'zterm slot rename <slot> <name>');
   const result = await slotRenameCommand({
     store: context.store,
     slot,
@@ -758,21 +726,13 @@ async function runSlotSet(rest: string[], context: MainContext): Promise<number>
       expectedOptionArgsLength: expectedLength,
     },
   );
-  if (validationAction === 'reject-invalid-slot' || slot === undefined) {
-    return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
-  }
-  if (validationAction === 'reject-option-syntax' && firstOptionSyntaxError) {
-    return usage(context.stderr, firstOptionSyntaxError.usageMessage);
-  }
-  if (validationAction === 'reject-unsupported-width-mode') {
-    return usage(context.stderr, '--width-mode 仅支持 adaptive-phone 或 mirror-fixed。');
-  }
-  if (validationAction === 'reject-unexpected-extra-args') {
-    return usage(
+  if (validationAction === 'reject-invalid-slot' || slot === undefined) return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
+  if (validationAction === 'reject-option-syntax' && firstOptionSyntaxError) return usage(context.stderr, firstOptionSyntaxError.usageMessage);
+  if (validationAction === 'reject-unsupported-width-mode') return usage(context.stderr, '--width-mode 仅支持 adaptive-phone 或 mirror-fixed。');
+  if (validationAction === 'reject-unexpected-extra-args') return usage(
       context.stderr,
       'zterm slot set <slot> [--device <nameOrId>] [--session <name>] [--alias <name>] [--width-mode adaptive-phone|mirror-fixed]',
     );
-  }
   const validatedWidthMode =
     widthStr !== undefined && isValidSlotWidthMode(widthStr)
       ? widthStr

@@ -161,19 +161,15 @@ const userBucket = doc.users[userId] ?? { layouts: [] };
 const existingByName = userBucket.layouts.find(
       entry => normalizeNameKey(entry.name) === normalizeNameKey(draft.name),
     );
-if ((existingByName)) {
-throw new SyncedLayoutConflictError(
+if ((existingByName)) throw new SyncedLayoutConflictError(
   'name_conflict',
   `Cloud layout named "${draft.name}" already exists`,
   existingByName,
 );
-}
-if ((userBucket.layouts.length >= SYNCED_LAYOUT_MAX_CLOUD_COUNT)) {
-throw new LayoutSyncValidationError(
+if ((userBucket.layouts.length >= SYNCED_LAYOUT_MAX_CLOUD_COUNT)) throw new LayoutSyncValidationError(
   'layouts',
   `cannot store more than ${SYNCED_LAYOUT_MAX_CLOUD_COUNT} cloud layouts per user`,
 );
-}
 const created: SyncedWindowGroup = {
       schemaVersion: SYNCED_LAYOUT_SCHEMA_VERSION,
       id: randomUUID(),
@@ -207,25 +203,21 @@ const userBucket = doc.users[userId] ?? { layouts: [] };
 const index = userBucket.layouts.findIndex(entry => entry.id === layoutId);
 if ((index < 0)) throw new SyncedLayoutNotFoundError(layoutId);
 const current = userBucket.layouts[index];
-if ((input.expectedVersion !== undefined && current.version !== input.expectedVersion)) {
-throw new SyncedLayoutConflictError(
+if ((input.expectedVersion !== undefined && current.version !== input.expectedVersion)) throw new SyncedLayoutConflictError(
   'version_conflict',
   `Cloud layout version changed (expected ${input.expectedVersion}, actual ${current.version})`,
   current,
 );
-}
 const nameCollision = userBucket.layouts.find(
       entry =>
         entry.id !== layoutId
         && normalizeNameKey(entry.name) === normalizeNameKey(draft.name),
     );
-if ((nameCollision)) {
-throw new SyncedLayoutConflictError(
+if ((nameCollision)) throw new SyncedLayoutConflictError(
   'name_conflict',
   `Another cloud layout named "${draft.name}" already exists`,
   nameCollision,
 );
-}
 const updated: SyncedWindowGroup = {
       schemaVersion: SYNCED_LAYOUT_SCHEMA_VERSION,
       id: current.id,
@@ -254,13 +246,11 @@ const userBucket = doc.users[userId] ?? { layouts: [] };
 const existing = userBucket.layouts.find(entry => entry.id === layoutId);
 if ((!existing)) throw new SyncedLayoutNotFoundError(layoutId);
 if ((options?.expectedVersion !== undefined
-      && existing.version !== options.expectedVersion)) {
-throw new SyncedLayoutConflictError(
+      && existing.version !== options.expectedVersion)) throw new SyncedLayoutConflictError(
   'version_conflict',
   `Cloud layout version changed (expected ${options.expectedVersion}, actual ${existing.version})`,
   existing,
 );
-}
 doc.users[userId] = {
       layouts: userBucket.layouts.filter(entry => entry.id !== layoutId),
     };

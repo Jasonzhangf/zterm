@@ -78,13 +78,11 @@ export function createFileTransferMessageRuntime(input: FileTransferMessageRunti
   const listeners = new Set<(msg: FileTransferMessage) => void>();
 
   const notify = (msg: FileTransferMessage, phase: string) => {
-    for (const listener of listeners) {
-      try {
+    for (const listener of listeners) try {
         listener(msg);
       } catch (error) {
         input.onListenerError?.(phase, error);
       }
-    }
   };
 
   return {

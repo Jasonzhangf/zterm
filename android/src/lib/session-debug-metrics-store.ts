@@ -64,12 +64,8 @@ if ((leftKeys.length !== rightKeys.length)) return false;
 __policyT1: for (const key of leftKeys) {
     const leftItem = left[key];
     const rightItem = right[key];
-    if ((!leftItem && !rightItem)) {
-      continue __policyT1;
-    }
-    if ((!leftItem || !rightItem)) {
-      return false;
-    }
+    if ((!leftItem && !rightItem)) continue __policyT1;
+    if ((!leftItem || !rightItem)) return false;
     const leftValue = leftItem!;
     const rightValue = rightItem!;
     if ((leftValue.uplinkBps !== rightValue.uplinkBps
@@ -81,9 +77,7 @@ __policyT1: for (const key of leftKeys) {
       || leftValue.lastRenderCommitAt !== rightValue.lastRenderCommitAt
       || leftValue.bufferPullActive !== rightValue.bufferPullActive
       || leftValue.status !== rightValue.status
-      || leftValue.active !== rightValue.active)) {
-      return false;
-    }
+      || leftValue.active !== rightValue.active)) return false;
   }
 return true;
 }

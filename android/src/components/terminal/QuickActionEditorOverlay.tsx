@@ -76,8 +76,7 @@ if ((mode === "edit" && action)) {
   setDraftLabel(action.label);
   setDraftTextInput(action.textInput);
 }
-else {
-    if ((mode === "create")) {
+else if ((mode === "create")) {
     const nextId = createDraftActionId();
     const nextActions: DraftQuickAction[] = [
       ...baseDrafts,
@@ -102,7 +101,6 @@ else {
     setDraftLabel("");
     setDraftTextInput("");
   }
-}
 return undefined;
 }, [open, initialRequest]);
 

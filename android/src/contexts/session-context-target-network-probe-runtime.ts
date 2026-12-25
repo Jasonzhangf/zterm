@@ -146,9 +146,7 @@ return (!pending || !pending.foreground) ? (false) : (!socket || pending.socket 
       clearPending(targetKey.trim(), socket)
     ),
     dispose: () => {
-      for (const pending of pendingByTarget.values()) {
-        clearTimeout(pending.timeout);
-      }
+      for (const pending of pendingByTarget.values()) clearTimeout(pending.timeout);
       pendingByTarget.clear();
     },
   };

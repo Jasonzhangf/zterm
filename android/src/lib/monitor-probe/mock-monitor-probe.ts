@@ -175,11 +175,7 @@ export function createMockMonitorProbeAdapter(
 
   const emit = (nextSnapshot: InfraHealthSnapshot): InfraHealthSnapshot => {
     currentSnapshot = nextSnapshot;
-        if ((!disposed)) {
-      for (const listener of Array.from(listeners)) {
-        listener(currentSnapshot);
-      }
-    }
+        if ((!disposed)) for (const listener of Array.from(listeners)) listener(currentSnapshot);
     return currentSnapshot;
   };
 
@@ -209,25 +205,21 @@ return emit(buildScenarioNodes(scenario, tick, now(), mutedAlertIds));
     async runPingDiagnostic(nodeId: string): Promise<MonitorPingDiagnosticResult> {
 const checkedAtMs = now();
 const rcc = currentSnapshot.rccNodes.find((item) => item.id === nodeId);
-if ((rcc)) {
-return Object.freeze({
+if ((rcc)) return Object.freeze({
           targetNodeId: nodeId,
           reachable: rcc.health !== 'critical',
           rttMs: rcc.relayRttMs,
           packetLossPct: rcc.health === 'critical' ? 12.5 : 0,
           checkedAtMs,
         });
-}
 const router = currentSnapshot.routers.find((item) => item.id === nodeId);
-if ((router)) {
-return Object.freeze({
+if ((router)) return Object.freeze({
           targetNodeId: nodeId,
           reachable: router.wanStatus !== 'down',
           rttMs: router.wanStatus === 'degraded' ? 68 : 4,
           packetLossPct: router.packetLossPct,
           checkedAtMs,
         });
-}
 const vps = currentSnapshot.vpsNodes.find((item) => item.id === nodeId);
 return (vps) ? (Object.freeze({
           targetNodeId: nodeId,

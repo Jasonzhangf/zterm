@@ -83,8 +83,7 @@ const home = options?.homeDir ?? homedir();
 const env = options?.env ?? process.env;
 const configPath = join(home, '.zterm', 'config.json');
 let config: JsonObject = {};
-if ((existsSync(configPath))) {
-  try {
+if ((existsSync(configPath))) try {
     config = object(JSON.parse(readFileSync(configPath, 'utf8')));
   } catch (error) {
     throw new AppCliError(
@@ -92,7 +91,6 @@ if ((existsSync(configPath))) {
       `cannot read daemon config ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-}
 const android = object(object(config.zterm).android);
 const mobile = object(config.mobile);
 const androidDaemon = object(android.daemon);
@@ -107,31 +105,25 @@ const port =
     ?? positiveInteger(mobileDaemon.port)
     ?? DEFAULT_BRIDGE_PORT;
 const authToken = firstText(env.ZTERM_AUTH_TOKEN, androidDaemon.authToken, mobileDaemon.authToken);
-if ((!authToken)) {
-throw new AppCliError(
+if ((!authToken)) throw new AppCliError(
   'missing_auth_token',
   '/app requires a configured daemon token; set zterm.android.daemon.authToken',
 );
-}
 const deviceId = firstText(env.ZTERM_TRAVERSAL_DEVICE_ID, androidRelay.deviceId, mobileRelay.deviceId);
-if ((!deviceId)) {
-throw new AppCliError(
+if ((!deviceId)) throw new AppCliError(
   'missing_identity',
   'local deviceId is missing; configure zterm.android.relay.deviceId',
 );
-}
 const daemonHostId = firstText(
     env.ZTERM_TRAVERSAL_HOST_ID,
     androidRelay.hostId,
     mobileRelay.hostId,
     readDaemonId(home),
   );
-if ((!daemonHostId)) {
-throw new AppCliError(
+if ((!daemonHostId)) throw new AppCliError(
   'missing_identity',
   'local daemonHostId is missing; configure zterm.android.relay.hostId or an existing daemon-id file',
 );
-}
 return { host, port, authToken, deviceId, daemonHostId, configPath };
 }
 
@@ -222,12 +214,10 @@ const device = exactDevice(input.directory, input.peerDeviceId);
 if ((!device.daemon)) throw new AppCliError('unreachable', `peer daemon is not published: ${input.peerDeviceId}`);
 if ((input.daemonHostId && device.daemon.hostId !== input.daemonHostId)) throw new AppCliError('peer_identity_mismatch', 'daemonHostId does not match the resolved peer daemon');
 const endpoints = directEndpoints(device.daemon);
-if ((endpoints.length === 0)) {
-throw new AppCliError(
+if ((endpoints.length === 0)) throw new AppCliError(
   'no_direct_endpoint',
   `peer daemon has no LAN, Tailscale, loopback, or wss:// /app endpoint: ${input.peerDeviceId}`,
 );
-}
 return {
     deviceId: device.deviceId,
     daemonHostId: device.daemon.hostId,
@@ -250,12 +240,10 @@ if ((account.user.id !== input.auth.userId)) throw new AppCliError('auth_account
 return (async () => {
 const directory = await input.accountClient.directory(relayCredentials, input.signal);
 if ((directory.user.id !== input.auth.userId)) throw new AppCliError('auth_account_changed', 'account directory does not belong to the stored CLI login');
-return (async () => {
-return resolveAppTargetFromDirectory({
+return (async () => resolveAppTargetFromDirectory({
     directory,
     peerDeviceId: input.peerDeviceId,
     daemonHostId: input.daemonHostId,
-  });
-})();
+  }))();
 })();
 }

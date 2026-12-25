@@ -159,9 +159,7 @@ export function getOpeningSessionTerminalChannelsForTarget(
 const openingChannels = getTerminalChannelsForTarget(store, targetKey)
     .filter((channel) => channel.state === 'opening');
 const normalizedPrioritySessionId = normalizeKeyText(prioritySessionId);
-return (!normalizedPrioritySessionId) ? (openingChannels) : (openingChannels.sort((left, right) => {
-return (left.sessionId === normalizedPrioritySessionId) ? (-1) : (right.sessionId === normalizedPrioritySessionId) ? (1) : (0);
-}));
+return (!normalizedPrioritySessionId) ? (openingChannels) : (openingChannels.sort((left, right) => (left.sessionId === normalizedPrioritySessionId) ? (-1) : (right.sessionId === normalizedPrioritySessionId) ? (1) : (0)));
 }
 
 function startChannelOpening(target: TerminalChannelTargetRuntime, channelId: string, nowMs: number) {
@@ -246,7 +244,7 @@ if ((target)) {
       if ((!startChannelOpening(liveTarget, channel.channelId, nowMs))) { return null; }
       channel.openedAt = nowMs;
       channel.closedAt = null;
-    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { for (const __policyCond1 of [(state === 'open')]) { if (__policyCond1) {
+    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) for (const __policyCond1 of [(state === 'open')]) { if (__policyCond1) {
       const applied = applyClientTransportMuxEvent(
         liveTarget.muxFsm,
         { type: 'CHANNEL_OPEN_ACK', generation: liveTarget.muxFsm.generation, channelId: channel.channelId },
@@ -254,13 +252,11 @@ if ((target)) {
       );
       if ((applied.refusedReason)) { return null; }
       liveTarget.muxFsm = applied.memory;
-    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {     if ((state === 'closed')) {
-      liveTarget.muxFsm = applyClientTransportMuxEvent(
+    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) if ((state === 'closed')) liveTarget.muxFsm = applyClientTransportMuxEvent(
         liveTarget.muxFsm,
         { type: 'CHANNEL_CLOSE', channelId: channel.channelId },
         { nowMs, channelId: channel.channelId },
-      ).memory;
-    } } } } }
+      ).memory; } }
   }
 channel.state = state;
 if ((state !== 'open')) resetTerminalChannelInputReadiness(channel);

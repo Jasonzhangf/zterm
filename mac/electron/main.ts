@@ -341,25 +341,15 @@ function escapeHtmlText(text: string): string {
 const __policyDisc1 = (ch);
 let __policyActive1 = false;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('&');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return '&amp;';
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return '&amp;';
 __policyActive1 = __policyActive1 || __policyDisc1 === ('<');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return '&lt;';
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return '&lt;';
 __policyActive1 = __policyActive1 || __policyDisc1 === ('>');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return '&gt;';
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return '&gt;';
 __policyActive1 = __policyActive1 || __policyDisc1 === ('"');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return '&quot;';
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return '&quot;';
 __policyActive1 = __policyActive1 || true;
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return '&#39;';
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return '&#39;';
 }
     return ch;
   });
@@ -415,19 +405,13 @@ function handleWindowDisplayActionFromIpc(
   action: MacWindowActionName | 'get-state',
   floatingOptions?: { aspectRatio?: number; chromeHeight?: number },
 ) {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
-    return { ok: false, error: 'Window manager unavailable' };
-  })() : (() => {
+return (screenshotHelperOnlyMode || !macWindowManager) ? (() => ({ ok: false, error: 'Window manager unavailable' }))() : (() => {
 const win = BrowserWindow.fromWebContents(sender);
 const windowId = macWindowManager.getWindowIdForWebContents(sender);
-return (!win || win.isDestroyed() || !windowId) ? (() => {
-    return { ok: false, error: 'Window unavailable' };
-  })() : (() => {
+return (!win || win.isDestroyed() || !windowId) ? (() => ({ ok: false, error: 'Window unavailable' }))() : (() => {
 const record = macWindowManager.getWindowRecord(windowId) ?? undefined;
 const ctx = resolveDisplayContextForWindow(win, record);
-return (action === 'get-state') ? (() => {
-    return { ok: true, state: macWindowManager.getWindowDisplayState(windowId, ctx) };
-  })() : (() => {
+return (action === 'get-state') ? (() => ({ ok: true, state: macWindowManager.getWindowDisplayState(windowId, ctx) }))() : (() => {
 const state = macWindowManager.applyWindowDisplayAction(windowId, action, ctx, floatingOptions);
 return state ? { ok: true, state } : { ok: false, error: 'Window action failed' };
 })();
@@ -438,11 +422,9 @@ return state ? { ok: true, state } : { ok: false, error: 'Window action failed' 
 function broadcastLocalDisplaysChanged() {
 return (screenshotHelperOnlyMode) ? (() => { return; })() : (() => {
 const displays = listLocalMacDisplays();
-for (const win of BrowserWindow.getAllWindows()) {
-    ((!win.isDestroyed()) ? (() => {
+for (const win of BrowserWindow.getAllWindows()) ((!win.isDestroyed()) ? (() => {
       win.webContents.send('zterm:displays:changed', displays);
     })() : undefined);
-  }
 macWindowManager?.broadcastDisplayState();
 })();
 }
@@ -458,9 +440,7 @@ function resolveHotkeyTapBinary(): string | null {
     path.join(process.resourcesPath, 'zterm-hotkey-tap'),
     path.resolve(__dirname, '../../rust/target/release/zterm-hotkey-tap'),
   ];
-  for (const candidate of candidates) {
-    for (let __policyOnce10 = (existsSync(candidate)) ? 1 : 0; __policyOnce10-- > 0;) { return candidate; }
-  }
+  for (const candidate of candidates) for (let __policyOnce10 = (existsSync(candidate)) ? 1 : 0; __policyOnce10-- > 0;) { return candidate; }
   return null;
 }
 
@@ -478,9 +458,7 @@ return (!input.isKeyDown
     || input.ctrlKey
     || input.altKey
     || input.shiftKey
-    || (input.code !== 'KeyV' && (input.key || '').toLowerCase() !== 'v')) ? (() => {
-    return undefined;
-  })() : (() => {
+    || (input.code !== 'KeyV' && (input.key || '').toLowerCase() !== 'v')) ? (() => undefined)() : (() => {
 try {
     const formats = clipboard.availableFormats();
     for (let __policyOnce3 = (!formats.some((f) => f.startsWith('image/'))) ? 1 : 0; __policyOnce3-- > 0;) {
@@ -625,12 +603,10 @@ const MODIFIER_CODES = new Set([
 const interceptedAutoReleaseTimers = new Map<string, NodeJS.Timeout>();
 
 function clearInterceptedAutoRelease(contentsId?: number) {
-  for (const [key, timer] of interceptedAutoReleaseTimers.entries()) {
-    ((contentsId === undefined || key.startsWith(`${contentsId}:`)) ? (() => {
+  for (const [key, timer] of interceptedAutoReleaseTimers.entries()) ((contentsId === undefined || key.startsWith(`${contentsId}:`)) ? (() => {
       clearTimeout(timer);
       interceptedAutoReleaseTimers.delete(key);
     })() : undefined);
-  }
 }
 
 let lastCapturedBlur: { webContentsId: number; atMs: number } | null = null;
@@ -688,8 +664,7 @@ app.on('web-contents-created', (_event, contents) => {
     clearInterceptedAutoRelease(contents.id);
     syncHotkeyTapState();
   });
-  contents.on('before-input-event', (event, input) => {
-return (!capturedShortcutWebContents.has(contents.id)) ? (() => { return; })() : (input.isComposing) ? (() => { return; })() : (input.type !== 'keyDown' && input.type !== 'keyUp') ? (() => { return; })() : (MODIFIER_CODES.has(input.code)) ? (() => { return; })() : (() => {
+  contents.on('before-input-event', (event, input) => (!capturedShortcutWebContents.has(contents.id)) ? (() => { return; })() : (input.isComposing) ? (() => { return; })() : (input.type !== 'keyDown' && input.type !== 'keyUp') ? (() => { return; })() : (MODIFIER_CODES.has(input.code)) ? (() => { return; })() : (() => {
 const keyToken = input.code || input.key;
 const timerKey = `${contents.id}:${keyToken}`;
 const hasModifier = Boolean(input.meta || input.control || input.alt);
@@ -767,8 +742,7 @@ contents.send('zterm:remote-window:intercepted-key', {
       shiftKey: input.shift,
       ...(clipboardText ? { clipboardText } : {}),
     });
-})();
-});
+})());
 });
 
 let cachedClipboardImage: { fingerprint: string; base64: string } | null = null;
@@ -863,23 +837,17 @@ const MAC_DESKTOP_GATEWAY_COMMAND_TABLE: readonly DesktopGatewayCommandRow[] = [
     invalidParamsMessage: 'dirPath required',
     handler: async (params: { dirPath: string }) => {
 const result = await localFileSystem.readdir(params.dirPath);
-return (!result.ok) ? (() => { throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'directory read failed'); })() : (async () => {
-return { path: result.path, entries: result.entries };
-})();
+return (!result.ok) ? (() => { throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'directory read failed'); })() : (async () => ({ path: result.path, entries: result.entries }))();
 },
   },
   {
     command: 'desktop.createWindow',
-    handler: () => {
-return (screenshotHelperOnlyMode) ? (() => {
+    handler: () => (screenshotHelperOnlyMode) ? (() => {
         throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'Window creation is unavailable in screenshot-helper mode');
       })() : (() => {
 const created = macWindowManager?.createWindow();
-return (!created) ? (() => { throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'MacWindowManager is not initialized'); })() : (() => {
-return { windowId: created.windowId };
-})();
-})();
-},
+return (!created) ? (() => { throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'MacWindowManager is not initialized'); })() : (() => ({ windowId: created.windowId }))();
+})(),
   },
   {
     command: 'desktop.readFile',
@@ -887,9 +855,7 @@ return { windowId: created.windowId };
     invalidParamsMessage: 'filePath required',
     handler: async (params: { filePath: string }) => {
 const result = await localFileSystem.readFile(params.filePath);
-return (!result.ok) ? (() => { throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'file read failed'); })() : (async () => {
-return { dataBase64: result.dataBase64, size: result.size };
-})();
+return (!result.ok) ? (() => { throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'file read failed'); })() : (async () => ({ dataBase64: result.dataBase64, size: result.size }))();
 },
   },
 ];
@@ -913,13 +879,9 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
   {
     channel: 'zterm:local-tmux:force-close-for-smoke',
     schema: { clientId: 'nonEmptyString' },
-    handler: (_event, payload: { clientId: string }) => {
-return (!alphaSmokeMode) ? (() => {
+    handler: (_event, payload: { clientId: string }) => (!alphaSmokeMode) ? (() => {
         throw new Error('Local tmux smoke force-close is unavailable outside alpha smoke mode');
-      })() : (() => {
-return localTmuxManager.forceCloseForSmoke(payload.clientId);
-})();
-},
+      })() : (() => localTmuxManager.forceCloseForSmoke(payload.clientId))(),
   },
   {
     channel: 'zterm:local-tmux:input',
@@ -951,29 +913,20 @@ return localTmuxManager.forceCloseForSmoke(payload.clientId);
   },
   {
     channel: 'zterm:window:create',
-    handler: () => {
-return (screenshotHelperOnlyMode) ? (() => {
-        return { ok: false, error: 'Window creation is unavailable in screenshot-helper mode' };
-      })() : (() => {
+    handler: () => (screenshotHelperOnlyMode) ? (() => ({ ok: false, error: 'Window creation is unavailable in screenshot-helper mode' }))() : (() => {
 const created = macWindowManager?.createWindow();
 return created
         ? { ok: true, windowId: created.windowId }
         : { ok: false, error: 'MacWindowManager is not initialized' };
-})();
-},
+})(),
   },
   {
     channel: 'zterm:window:create-on-display',
     schema: { displayId: 'positiveInt' },
-    handler: (_event, payload: { displayId: number; layoutPreset?: string }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
-        return { ok: false, error: 'Window creation is unavailable' };
-      })() : (() => {
+    handler: (_event, payload: { displayId: number; layoutPreset?: string }) => (screenshotHelperOnlyMode || !macWindowManager) ? (() => ({ ok: false, error: 'Window creation is unavailable' }))() : (() => {
 const disp = screen.getAllDisplays().find((d) => d.id === Number(payload.displayId));
 const info = listLocalMacDisplays().find((d) => d.displayId === Number(payload.displayId));
-return (!disp || !info) ? (() => {
-        return { ok: false, error: 'Target display not found' };
-      })() : (() => {
+return (!disp || !info) ? (() => ({ ok: false, error: 'Target display not found' }))() : (() => {
 const created = macWindowManager.createWindowOnDisplay({
         displayId: disp.id,
         bounds: { ...disp.workArea },
@@ -984,8 +937,7 @@ const created = macWindowManager.createWindowOnDisplay({
       });
 return { ok: true, windowId: created.windowId, displays: listLocalMacDisplays() };
 })();
-})();
-},
+})(),
   },
   {
     channel: 'zterm:displays:list',
@@ -994,10 +946,7 @@ return { ok: true, windowId: created.windowId, displays: listLocalMacDisplays() 
   {
     channel: 'zterm:displays:project',
     schema: { targets: 'object' },
-    handler: (_event, payload: { targets: Array<{ displayId: number; layoutPreset?: string }> }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
-        return { ok: false, error: 'Display projection is unavailable' };
-      })() : (() => {
+    handler: (_event, payload: { targets: Array<{ displayId: number; layoutPreset?: string }> }) => (screenshotHelperOnlyMode || !macWindowManager) ? (() => ({ ok: false, error: 'Display projection is unavailable' }))() : (() => {
 const rawTargets = Array.isArray(payload?.targets) ? payload.targets : [];
 const liveDisplays = new Map(screen.getAllDisplays().map((d) => [d.id, d]));
 const displayInfos = new Map(listLocalMacDisplays().map((d) => [d.displayId, d]));
@@ -1005,8 +954,7 @@ const requests = rawTargets
         .map((t) => {
 const disp = liveDisplays.get(Number(t?.displayId));
 const info = displayInfos.get(Number(t?.displayId));
-return (!disp || !info) ? (() => { return null; })() : (() => {
-return {
+return (!disp || !info) ? (() => { return null; })() : (() => ({
             displayId: disp.id,
             bounds: { ...disp.workArea },
             title: `ZTerm · ${info.label}`,
@@ -1014,40 +962,28 @@ return {
               ? t.layoutPreset.trim()
               : info.recommendedLayout,
             windowId: info.projectedWindowId,
-          };
-})();
+          }))();
 })
         .filter((item): item is NonNullable<typeof item> => item !== null);
 const projected = macWindowManager.projectDisplays(requests);
 return { ok: true, projected, displays: listLocalMacDisplays() };
-})();
-},
+})(),
   },
   {
     channel: 'zterm:displays:close',
     schema: { displayId: 'positiveInt' },
-    handler: (_event, payload: { displayId: number }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
-        return { ok: false, error: 'Display projection is unavailable' };
-      })() : (() => {
+    handler: (_event, payload: { displayId: number }) => (screenshotHelperOnlyMode || !macWindowManager) ? (() => ({ ok: false, error: 'Display projection is unavailable' }))() : (() => {
 const closed = macWindowManager.closeProjectedDisplay(payload.displayId);
 return { ok: true, closed, displays: listLocalMacDisplays() };
-})();
-},
+})(),
   },
   {
     channel: 'zterm:window:list-instances',
-    handler: () => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
-        return { ok: false, instances: [] };
-      })() : (() => {
-return {
+    handler: () => (screenshotHelperOnlyMode || !macWindowManager) ? (() => ({ ok: false, instances: [] }))() : (() => ({
         ok: true,
         instances: macWindowManager.listWindowInstances(),
         displays: listLocalMacDisplays(),
-      };
-})();
-},
+      }))(),
   },
   {
     channel: 'zterm:window:report-summary',
@@ -1069,10 +1005,7 @@ return {
         layoutPreset?: string;
         activeAppTabTitle?: string;
       },
-    ) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
-        return { ok: false, instances: [] };
-      })() : (() => {
+    ) => (screenshotHelperOnlyMode || !macWindowManager) ? (() => ({ ok: false, instances: [] }))() : (() => {
 const senderWindowId = macWindowManager.getWindowIdForWebContents(event.sender) ?? payload.windowId;
 const instances = macWindowManager.reportWindowSummary(senderWindowId, {
         panes: Array.isArray(payload.panes) ? payload.panes : [],
@@ -1084,32 +1017,23 @@ const instances = macWindowManager.reportWindowSummary(senderWindowId, {
           : {}),
       });
 return { ok: true, instances };
-})();
-},
+})(),
   },
   {
     channel: 'zterm:window:highlight',
     schema: { windowId: 'nonEmptyString' },
-    handler: (_event, payload: { windowId: string }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
-        return { ok: false, error: 'Window highlight is unavailable' };
-      })() : (() => {
+    handler: (_event, payload: { windowId: string }) => (screenshotHelperOnlyMode || !macWindowManager) ? (() => ({ ok: false, error: 'Window highlight is unavailable' }))() : (() => {
 const highlighted = macWindowManager.highlightWindow(payload.windowId);
 return { ok: highlighted, instances: macWindowManager.listWindowInstances() };
-})();
-},
+})(),
   },
   {
     channel: 'zterm:window:apply-layout-preset',
     schema: { windowId: 'nonEmptyString', layoutPreset: 'nonEmptyString' },
-    handler: (_event, payload: { windowId: string; layoutPreset: string }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
-        return { ok: false, error: 'Window layout switching is unavailable' };
-      })() : (() => {
+    handler: (_event, payload: { windowId: string; layoutPreset: string }) => (screenshotHelperOnlyMode || !macWindowManager) ? (() => ({ ok: false, error: 'Window layout switching is unavailable' }))() : (() => {
 const applied = macWindowManager.applyWindowLayoutPreset(payload.windowId, payload.layoutPreset.trim());
 return { ok: applied, instances: macWindowManager.listWindowInstances() };
-})();
-},
+})(),
   },
   {
     channel: 'zterm:window:get-display-state',
@@ -1152,21 +1076,14 @@ return { ok: applied, instances: macWindowManager.listWindowInstances() };
   },
   {
     channel: 'zterm:window:set-floating-aspect',
-    handler: (event, payload?: { aspectRatio?: number; chromeHeight?: number }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
-        return { ok: false, error: 'Window manager unavailable' };
-      })() : (() => {
+    handler: (event, payload?: { aspectRatio?: number; chromeHeight?: number }) => (screenshotHelperOnlyMode || !macWindowManager) ? (() => ({ ok: false, error: 'Window manager unavailable' }))() : (() => {
 const win = BrowserWindow.fromWebContents(event.sender);
 const windowId = macWindowManager.getWindowIdForWebContents(event.sender);
-return (!win || win.isDestroyed() || !windowId) ? (() => {
-        return { ok: false, error: 'Window unavailable' };
-      })() : (() => {
+return (!win || win.isDestroyed() || !windowId) ? (() => ({ ok: false, error: 'Window unavailable' }))() : (() => {
 const record = macWindowManager.getWindowRecord(windowId) ?? undefined;
 const ctx = resolveDisplayContextForWindow(win, record);
 const aspectRatio = Number(payload?.aspectRatio);
-return (!Number.isFinite(aspectRatio) || aspectRatio <= 0) ? (() => {
-        return { ok: false, error: 'Invalid aspect ratio' };
-      })() : (() => {
+return (!Number.isFinite(aspectRatio) || aspectRatio <= 0) ? (() => ({ ok: false, error: 'Invalid aspect ratio' }))() : (() => {
 const state = macWindowManager.setFloatingAspectRatio(windowId, {
         aspectRatio,
         chromeHeight: typeof payload?.chromeHeight === 'number' ? payload.chromeHeight : undefined,
@@ -1175,14 +1092,12 @@ const state = macWindowManager.setFloatingAspectRatio(windowId, {
 return state ? { ok: true, state } : { ok: false, error: 'Window is not floating' };
 })();
 })();
-})();
-},
+})(),
   },
   {
     channel: 'zterm:window:set-floating-always-on-top',
     schema: {},
-    handler: (event, payload?: { alwaysOnTop?: boolean }) => {
-      return (screenshotHelperOnlyMode || !macWindowManager) ? { ok: false, error: 'Window manager unavailable' } : (() => {
+    handler: (event, payload?: { alwaysOnTop?: boolean }) => (screenshotHelperOnlyMode || !macWindowManager) ? { ok: false, error: 'Window manager unavailable' } : (() => {
         const win = BrowserWindow.fromWebContents(event.sender);
         const windowId = macWindowManager.getWindowIdForWebContents(event.sender);
         return (!win || win.isDestroyed() || !windowId) ? { ok: false, error: 'Window unavailable' } : (() => {
@@ -1194,14 +1109,12 @@ return state ? { ok: true, state } : { ok: false, error: 'Window is not floating
           });
           return state ? { ok: true, state } : { ok: false, error: 'Window unavailable' };
         })();
-      })();
-    },
+      })(),
   },
   {
     channel: 'zterm:window:set-floating-orb',
     schema: {},
-    handler: (event, payload?: { orb?: boolean }) => {
-      return (screenshotHelperOnlyMode || !macWindowManager) ? { ok: false, error: 'Window manager unavailable' } : (() => {
+    handler: (event, payload?: { orb?: boolean }) => (screenshotHelperOnlyMode || !macWindowManager) ? { ok: false, error: 'Window manager unavailable' } : (() => {
         const win = BrowserWindow.fromWebContents(event.sender);
         const windowId = macWindowManager.getWindowIdForWebContents(event.sender);
         return (!win || win.isDestroyed() || !windowId) ? { ok: false, error: 'Window unavailable' } : (() => {
@@ -1213,8 +1126,7 @@ return state ? { ok: true, state } : { ok: false, error: 'Window is not floating
           });
           return state ? { ok: true, state } : { ok: false, error: 'Window unavailable' };
         })();
-      })();
-    },
+      })(),
   },
   {
     channel: 'zterm:window:detach-pane-floating',
@@ -1230,10 +1142,7 @@ return state ? { ok: true, state } : { ok: false, error: 'Window is not floating
         preferredContentHeight?: number;
         layout?: unknown;
       },
-    ) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
-        return { ok: false, error: 'Window manager unavailable' };
-      })() : (() => {
+    ) => (screenshotHelperOnlyMode || !macWindowManager) ? (() => ({ ok: false, error: 'Window manager unavailable' }))() : (() => {
 const sourceWin = BrowserWindow.fromWebContents(event.sender);
 const sourceWindowId = macWindowManager.getWindowIdForWebContents(event.sender) ?? undefined;
 const record = sourceWindowId ? (macWindowManager.getWindowRecord(sourceWindowId) ?? undefined) : undefined;
@@ -1257,8 +1166,7 @@ const created = macWindowManager.createFloatingWindow({
         displayContext: ctx,
       });
 return { ok: true, windowId: created.windowId };
-})();
-},
+})(),
   },
   {
     channel: 'zterm:window:detach-tab-window',
@@ -1311,18 +1219,10 @@ return { ok: true, windowId: created.windowId };
   },
   {
     channel: 'zterm:window:get-floating-payload',
-    handler: (event, payload?: { windowId?: string }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
-        return { ok: false, payload: null };
-      })() : (() => {
+    handler: (event, payload?: { windowId?: string }) => (screenshotHelperOnlyMode || !macWindowManager) ? (() => ({ ok: false, payload: null }))() : (() => {
 const windowId = macWindowManager.getWindowIdForWebContents(event.sender) ?? payload?.windowId;
-return (!windowId) ? (() => {
-        return { ok: false, payload: null };
-      })() : (() => {
-return { ok: true, payload: macWindowManager.getFloatingPayload(windowId) };
-})();
-})();
-},
+return (!windowId) ? (() => ({ ok: false, payload: null }))() : (() => ({ ok: true, payload: macWindowManager.getFloatingPayload(windowId) }))();
+})(),
   },
   {
     channel: DESKTOP_GATEWAY_COMMAND_CHANNEL,
@@ -1359,13 +1259,7 @@ return { ok: true, payload: macWindowManager.getFloatingPayload(windowId) };
   },
   {
     channel: 'zterm:media:ask-microphone',
-    handler: async () => {
-return (process.platform === 'darwin' && typeof systemPreferences.askForMediaAccess === 'function') ? (() => {
-        return systemPreferences.askForMediaAccess('microphone');
-      })() : (() => {
-return true;
-})();
-},
+    handler: async () => (process.platform === 'darwin' && typeof systemPreferences.askForMediaAccess === 'function') ? (() => systemPreferences.askForMediaAccess('microphone'))() : (() => true)(),
   },
   {
     channel: 'zterm:permissions:check-all',
@@ -1408,13 +1302,9 @@ return true;
     invalidates: CLIPBOARD_READ_CHANNELS,
     handler: async (event, payload: { rect: { x: number; y: number; width: number; height: number } }) => {
 const win = BrowserWindow.fromWebContents(event.sender);
-return (!win || win.isDestroyed()) ? (() => {
-        return { ok: false, error: 'Window unavailable' };
-      })() : (async () => {
+return (!win || win.isDestroyed()) ? (() => ({ ok: false, error: 'Window unavailable' }))() : (async () => {
 const raw = payload?.rect;
-return (!raw || !Number.isFinite(raw.width) || !Number.isFinite(raw.height) || raw.width < 1 || raw.height < 1) ? (() => {
-        return { ok: false, error: 'Invalid capture rectangle' };
-      })() : (async () => {
+return (!raw || !Number.isFinite(raw.width) || !Number.isFinite(raw.height) || raw.width < 1 || raw.height < 1) ? (() => ({ ok: false, error: 'Invalid capture rectangle' }))() : (async () => {
 const rect = {
         x: Math.max(0, Math.round(raw.x)),
         y: Math.max(0, Math.round(raw.y)),
@@ -1422,9 +1312,7 @@ const rect = {
         height: Math.max(1, Math.round(raw.height)),
       };
 const image = await win.webContents.capturePage(rect);
-return (image.isEmpty()) ? (() => {
-        return { ok: false, error: 'Captured image is empty' };
-      })() : (async () => {
+return (image.isEmpty()) ? (() => ({ ok: false, error: 'Captured image is empty' }))() : (async () => {
 clipboard.writeImage(image);
 const size = image.getSize();
 return {
@@ -1442,9 +1330,7 @@ return {
     channel: 'zterm:panel:save-screenshot',
     handler: async (_event, payload: { pngBase64: string; fileName?: string }) => {
 const raw = typeof payload?.pngBase64 === 'string' ? payload.pngBase64.trim() : '';
-return (!raw) ? (() => {
-        return { ok: false, error: 'Empty screenshot data' };
-      })() : (() => {
+return (!raw) ? (() => ({ ok: false, error: 'Empty screenshot data' }))() : (() => {
 const ztermDownloadDir = path.join(resolveDefaultMacDownloadDir(), 'ZTerm');
 mkdirSync(ztermDownloadDir, { recursive: true });
 const safeName = (payload.fileName && /^[a-zA-Z0-9._-]+$/.test(payload.fileName))
@@ -1465,9 +1351,7 @@ return { ok: true, filePath };
         const targetPath = path.join(ztermDir, 'mac-client-diagnostics.json');
         const tmpPath = `${targetPath}.tmp`;
         const raw = JSON.stringify(payload, null, 2);
-        for (let __policyOnce27 = (raw.length > 512 * 1024) ? 1 : 0; __policyOnce27-- > 0;) {
-          return { ok: false, error: 'diagnostics payload too large' };
-        }
+        for (let __policyOnce27 = (raw.length > 512 * 1024) ? 1 : 0; __policyOnce27-- > 0;) return { ok: false, error: 'diagnostics payload too large' };
         writeFileSync(tmpPath, `${raw}\n`, 'utf8');
         renameSync(tmpPath, targetPath);
         return { ok: true, path: targetPath };
@@ -1506,9 +1390,7 @@ return { ok: true, filePath };
           title: '选择要投放到中转站的文件',
           properties: ['openFile', 'multiSelections'],
         });
-        for (let __policyOnce30 = (result.canceled || result.filePaths.length === 0) ? 1 : 0; __policyOnce30-- > 0;) {
-          return { ok: false, canceled: true, paths: [] };
-        }
+        for (let __policyOnce30 = (result.canceled || result.filePaths.length === 0) ? 1 : 0; __policyOnce30-- > 0;) return { ok: false, canceled: true, paths: [] };
         return { ok: true, paths: result.filePaths };
       } catch (err) {
         return { ok: false, paths: [], error: err instanceof Error ? err.message : String(err) };
@@ -1565,37 +1447,30 @@ return { ok: true, filePath };
     channel: 'zterm:file-hub:fetch-for-delivery',
     handler: async (_event, payload: { itemId: string; fileName?: string }) => {
 const itemId = payload?.itemId?.trim() ?? '';
-return (!itemId) ? (() => {
-        return { ok: false, fileName: '', mimeType: 'application/octet-stream', bytesBase64: '', error: 'missing itemId' };
-      })() : (async () => {
+return (!itemId) ? (() => ({ ok: false, fileName: '', mimeType: 'application/octet-stream', bytesBase64: '', error: 'missing itemId' }))() : (async () => {
 try {
         const safeId = itemId.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'item';
         const cacheDir = path.join(app.getPath('userData'), 'transfer-hub-cache', safeId);
         mkdirSync(cacheDir, { recursive: true });
         const cliRes = await runZtermHubCli(['get', itemId, '--out', cacheDir]);
-        for (let __policyOnce37 = (!cliRes.ok) ? 1 : 0; __policyOnce37-- > 0;) {
-          return {
+        for (let __policyOnce37 = (!cliRes.ok) ? 1 : 0; __policyOnce37-- > 0;) return {
             ok: false,
             fileName: payload.fileName ?? '',
             mimeType: 'application/octet-stream',
             bytesBase64: '',
             error: typeof cliRes.error === 'string' ? cliRes.error : '下载中转文件失败',
           };
-        }
         const resolvedPath = resolveFetchedHubFilePath(cliRes.localPath, cacheDir, payload.fileName);
-        for (let __policyOnce38 = (!resolvedPath || !existsSync(resolvedPath)) ? 1 : 0; __policyOnce38-- > 0;) {
-          return {
+        for (let __policyOnce38 = (!resolvedPath || !existsSync(resolvedPath)) ? 1 : 0; __policyOnce38-- > 0;) return {
             ok: false,
             fileName: payload.fileName ?? '',
             mimeType: 'application/octet-stream',
             bytesBase64: '',
             error: '未找到已下载的中转文件',
           };
-        }
         const liveResolvedPath = resolvedPath!;
         const stats = statSync(liveResolvedPath);
-        for (let __policyOnce39 = (stats.size > FETCH_FOR_DELIVERY_MAX_BYTES) ? 1 : 0; __policyOnce39-- > 0;) {
-          return {
+        for (let __policyOnce39 = (stats.size > FETCH_FOR_DELIVERY_MAX_BYTES) ? 1 : 0; __policyOnce39-- > 0;) return {
             ok: false,
             fileName: payload.fileName ?? path.basename(liveResolvedPath),
             mimeType: inferMimeTypeFromFileName(liveResolvedPath),
@@ -1603,7 +1478,6 @@ try {
             localPath: liveResolvedPath,
             error: `文件超过直传上限 (${Math.round(FETCH_FOR_DELIVERY_MAX_BYTES / (1024 * 1024))} MB)`,
           };
-        }
         const fileName = payload.fileName?.trim() || path.basename(liveResolvedPath);
         const bytesBase64 = readFileSync(liveResolvedPath).toString('base64');
         return {
@@ -1858,14 +1732,10 @@ function inferMimeTypeFromFileName(fileName: string): string {
 }
 
 function resolveFetchedHubFilePath(cliLocalPath: unknown, cacheDir: string, preferredName?: string): string | null {
-return (typeof cliLocalPath === 'string' && cliLocalPath.trim() && existsSync(cliLocalPath.trim())) ? (() => {
-    return cliLocalPath.trim();
-  })() : (() => {
+return (typeof cliLocalPath === 'string' && cliLocalPath.trim() && existsSync(cliLocalPath.trim())) ? (() => cliLocalPath.trim())() : (() => {
 for (let __policyOnce7 = (preferredName?.trim()) ? 1 : 0; __policyOnce7-- > 0;) {
     const candidate = path.join(cacheDir, path.basename(preferredName!.trim()));
-    for (let __policyOnce50 = (existsSync(candidate)) ? 1 : 0; __policyOnce50-- > 0;) {
-      return candidate;
-    }
+    for (let __policyOnce50 = (existsSync(candidate)) ? 1 : 0; __policyOnce50-- > 0;) return candidate;
   }
 const entries = readdirSync(cacheDir)
     .map((name) => path.join(cacheDir, name))
@@ -1895,18 +1765,12 @@ function quickPhrasesPath(): string {
 function normalizeShareDirSegment(raw: unknown): string {
 return (typeof raw !== 'string') ? (() => { return 'share'; })() : (() => {
 const cleaned = raw.trim().replace(/^[/\\]+|[/\\]+$/g, '');
-return (!cleaned || cleaned === '.' || cleaned === '..' || cleaned.includes('/') || cleaned.includes('\\')) ? (() => {
-    return 'share';
-  })() : (() => {
-return cleaned;
-})();
+return (!cleaned || cleaned === '.' || cleaned === '..' || cleaned.includes('/') || cleaned.includes('\\')) ? (() => 'share')() : (() => cleaned)();
 })();
 }
 
 function expandHomePath(candidate: string): string {
-return (candidate === '~') ? (() => { return homedir(); })() : (candidate.startsWith('~/')) ? (() => { return path.join(homedir(), candidate.slice(2)); })() : (() => {
-return candidate;
-})();
+return (candidate === '~') ? (() => { return homedir(); })() : (candidate.startsWith('~/')) ? (() => { return path.join(homedir(), candidate.slice(2)); })() : (() => candidate)();
 }
 
 function resolveConfiguredStorageMount(): { mountRoot: string; shareDirName: string } | null {
@@ -1942,21 +1806,17 @@ function resolveConfiguredStorageMount(): { mountRoot: string; shareDirName: str
               : '';
       for (let __policyOnce8 = (candidate) ? 1 : 0; __policyOnce8-- > 0;) {
         const expanded = expandHomePath(candidate);
-        for (let __policyOnce51 = (existsSync(expanded)) ? 1 : 0; __policyOnce51-- > 0;) {
-          return {
+        for (let __policyOnce51 = (existsSync(expanded)) ? 1 : 0; __policyOnce51-- > 0;) return {
             mountRoot: expanded,
             shareDirName: normalizeShareDirSegment(raw.shareDirName ?? defaultDevice?.shareDirName ?? firstDeviceWithMount?.shareDirName),
           };
-        }
       }
     }
     const t2sMountBase = path.join(homedir(), 'Mounts', 't2s-nvme11');
-    for (let __policyOnce52 = (existsSync(t2sMountBase)) ? 1 : 0; __policyOnce52-- > 0;) {
-      return {
+    for (let __policyOnce52 = (existsSync(t2sMountBase)) ? 1 : 0; __policyOnce52-- > 0;) return {
         mountRoot: path.join(t2sMountBase, 'zterm-hub'),
         shareDirName: 'share',
       };
-    }
     return null;
   } catch {
     return null;
@@ -1984,13 +1844,9 @@ function persistGlobalClipboardAssetIfNeeded(
   item: GlobalClipboardRecord,
   storagePaths: GlobalClipboardStoragePaths,
 ): GlobalClipboardRecord {
-return (item.kind !== 'image' || !item.imagePngBase64) ? (() => {
-    return item;
-  })() : (() => {
+return (item.kind !== 'image' || !item.imagePngBase64) ? (() => item)() : (() => {
 const pngBuffer = Buffer.from(item.imagePngBase64, 'base64');
-return (pngBuffer.byteLength <= GLOBAL_CLIPBOARD_INLINE_IMAGE_MAX_BYTES) ? (() => {
-    return item;
-  })() : (() => {
+return (pngBuffer.byteLength <= GLOBAL_CLIPBOARD_INLINE_IMAGE_MAX_BYTES) ? (() => item)() : (() => {
 mkdirSync(storagePaths.assetsDir, { recursive: true });
 const safeId = item.entryId.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'img';
 const fileName = `${safeId}.png`;
@@ -2014,8 +1870,7 @@ function readStorageGlobalClipboardEntries(storagePaths: GlobalClipboardStorageP
       const normalizedRel = entry.assetRelPath!.replace(/^[/\\]+/, '');
       for (let __policyOnce9 = (!normalizedRel.includes('..')) ? 1 : 0; __policyOnce9-- > 0;) {
         const assetPath = path.join(storagePaths.shareDir, normalizedRel);
-        for (let __policyOnce53 = (existsSync(assetPath)) ? 1 : 0; __policyOnce53-- > 0;) {
-          try {
+        for (let __policyOnce53 = (existsSync(assetPath)) ? 1 : 0; __policyOnce53-- > 0;) try {
             return {
               ...entry,
               imagePngBase64: readFileSync(assetPath).toString('base64'),
@@ -2023,7 +1878,6 @@ function readStorageGlobalClipboardEntries(storagePaths: GlobalClipboardStorageP
           } catch {
             return entry;
           }
-        }
       }
     }
     return entry;
@@ -2031,11 +1885,7 @@ function readStorageGlobalClipboardEntries(storagePaths: GlobalClipboardStorageP
 }
 
 function clipboardRecordSignature(item: GlobalClipboardRecord): string {
-return (item.contentHash && item.contentHash.trim()) ? (() => {
-    return item.contentHash.trim();
-  })() : (() => {
-return computeClipboardContentHash(item.kind, item.text, item.imagePngBase64) || item.entryId;
-})();
+return (item.contentHash && item.contentHash.trim()) ? (() => item.contentHash.trim())() : (() => computeClipboardContentHash(item.kind, item.text, item.imagePngBase64) || item.entryId)();
 }
 
 function mergeGlobalClipboardRecords(
@@ -2136,11 +1986,7 @@ const execFileAsync = promisify(execFile);
 
 function resolveZtermCliBinary(): string {
   const candidates = ['/opt/homebrew/bin/zterm', '/usr/local/bin/zterm', 'zterm'];
-  for (const candidate of candidates) {
-    for (let __policyOnce61 = (candidate === 'zterm' || existsSync(candidate)) ? 1 : 0; __policyOnce61-- > 0;) {
-      return candidate;
-    }
-  }
+  for (const candidate of candidates) for (let __policyOnce61 = (candidate === 'zterm' || existsSync(candidate)) ? 1 : 0; __policyOnce61-- > 0;) return candidate;
   return 'zterm';
 }
 
@@ -2251,14 +2097,12 @@ app.whenReady().then(async () => {
     screen.on('display-metrics-changed', broadcastLocalDisplaysChanged);
   })() : undefined);
 
-  app.on('activate', () => {
-return (screenshotHelperOnlyMode) ? (() => {
+  app.on('activate', () => (screenshotHelperOnlyMode) ? (() => {
       createScreenshotHelperWindow();
       return;
     })() : (() => {
 macWindowManager?.restoreOrCreateWindow();
-})();
-});
+})());
 });
 
 app.on('window-all-closed', () => {

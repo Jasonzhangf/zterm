@@ -75,15 +75,12 @@ __policyT1: for (const target of targets) {
     const liveRegionRule = regionRule!;
     const liveSlot = slot!;
     let bounds: ScreenshotRect = media;
-    for (const __policyCond1 of [(liveRegionRule.id === 'tiledSlot' && liveSlot)]) { if (__policyCond1) {
-      bounds = {
+    for (const __policyCond1 of [(liveRegionRule.id === 'tiledSlot' && liveSlot)]) { if (__policyCond1) bounds = {
         left: media.left + liveSlot.nx * media.width,
         top: media.top + liveSlot.ny * media.height,
         width: liveSlot.nw * media.width,
         height: liveSlot.nh * media.height,
-      };
-    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
-      for (const __policyCond1 of [(activeTarget.capture.source === 'ScreenCaptureKit')]) { if (__policyCond1) {
+      }; for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) for (const __policyCond1 of [(activeTarget.capture.source === 'ScreenCaptureKit')]) { if (__policyCond1) {
         const window = resolveRemoteWindowSourceRect(activeTarget);
         if ((window.width <= 0 || window.height <= 0)) { continue __policyT1; }
         const scale = Math.min(frameSize.width / window.width, frameSize.height / window.height);
@@ -92,10 +89,7 @@ __policyT1: for (const target of targets) {
           width: media.width * (window.width * scale / frameSize.width),
           height: media.height * (window.height * scale / frameSize.height),
         };
-      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
-        bounds = media;
-      } }
-    } }
+      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) bounds = media; } }
     const rect = intersectScreenshotRects(bounds, visibleBox);
     if ((!rect)) { continue __policyT1; }
     const liveRect = rect!;

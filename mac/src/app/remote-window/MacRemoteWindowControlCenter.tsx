@@ -181,8 +181,7 @@ export function MacRemoteWindowControlCenter({
   );
   const [diagUploading, setDiagUploading] = useState(false);
   const [diagUploadResult, setDiagUploadResult] = useState<DiagnosticsUploadResult | null>(null);
-  const handleRunSelfTest = async () => {
-return (diagRunning) ? undefined : (async () => {
+  const handleRunSelfTest = async () => (diagRunning) ? undefined : (async () => {
 setDiagRunning(true);
 setDiagUploadResult(null);
 try {
@@ -192,9 +191,7 @@ try {
       setDiagRunning(false);
     }
 })();
-};
-  const handleUploadDiagnostics = async () => {
-return (!diagReport || diagUploading) ? undefined : (async () => {
+  const handleUploadDiagnostics = async () => (!diagReport || diagUploading) ? undefined : (async () => {
 setDiagUploading(true);
 try {
       const result = await sendMacDiagnosticsToServer(diagReport);
@@ -203,7 +200,6 @@ try {
       setDiagUploading(false);
     }
 })();
-};
   return (
     <div
       data-mac-stage-popover-root="true"

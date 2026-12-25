@@ -23,13 +23,11 @@ export function resolveNextTerminalShellBoundaryDelayMs(date: Date = new Date())
   nextBoundary.setSeconds(0, 0);
   const hour = date.getHours() + date.getMinutes() / 60;
     if ((hour < 6)) nextBoundary.setHours(6, 0, 0, 0);
-  else {
-        if ((hour < 18)) nextBoundary.setHours(18, 0, 0, 0);
+  else if ((hour < 18)) nextBoundary.setHours(18, 0, 0, 0);
     else {
       nextBoundary.setDate(nextBoundary.getDate() + 1);
       nextBoundary.setHours(6, 0, 0, 0);
     }
-  }
   return Math.max(1, nextBoundary.getTime() - date.getTime());
 }
 

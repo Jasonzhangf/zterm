@@ -32,9 +32,7 @@ session.dispose();
 return undefined;
 },
     retain(tabIds) {
-      for (const tabId of sessions.keys()) {
-                if ((!tabIds.has(tabId))) this.release(tabId);
-      }
+      for (const tabId of sessions.keys()) if ((!tabIds.has(tabId))) this.release(tabId);
     },
     dispose() {
       for (const session of sessions.values()) session.dispose();

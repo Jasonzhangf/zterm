@@ -172,9 +172,7 @@ export function cleanupSocket(options: {
     ws.onerror = null;
     ws.onclose = null;
         if ((shouldClose && ws.readyState < WebSocket.CLOSING)) ws.close();
-    else {
-            if ((!shouldClose)) options.moveSessionTransportSocketAside(options.sessionId);
-    }
+    else if ((!shouldClose)) options.moveSessionTransportSocketAside(options.sessionId);
     options.writeSessionTransportSocket(options.sessionId, null);
   }
 

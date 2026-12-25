@@ -135,9 +135,7 @@ const fireKeyActionOnTap = (
 if ((editing || dragging || isTapSuppressed(widget.id))) return undefined;
 const invoke = () => {
             if ((activateWidget && onActivateVirtualWidget)) onActivateVirtualWidget(widget);
-      else {
-                if ((spec)) onPressVirtualKey(spec);
-      }
+      else if ((spec)) onPressVirtualKey(spec);
     };
 if ((viaPointerUp)) {
 handledPointerClickUntilRef.current = Date.now() + 400;
@@ -149,8 +147,7 @@ invoke();
 void controlId;
 return undefined;
 };
-if ((widget.kind === 'virtual-mouse')) {
-return (widget.collapsed) ? ((
+if ((widget.kind === 'virtual-mouse')) return (widget.collapsed) ? ((
         <button
           type="button"
           data-testid="virtual-mouse-collapsed-ball"
@@ -585,9 +582,7 @@ return undefined;
         </div>
       </div>
     ));
-}
-if ((widget.kind === 'virtual-wheel')) {
-return <div
+if ((widget.kind === 'virtual-wheel')) return <div
         data-testid={`virtual-wheel-${widget.id}`}
         onPointerDown={(event) => {
 if ((editing || dragging)) return undefined;
@@ -652,9 +647,7 @@ return undefined;
           ▼
         </button>
       </div>;
-}
-if ((widget.kind === 'virtual-dpad')) {
-return <div
+if ((widget.kind === 'virtual-dpad')) return <div
         data-testid={`virtual-dpad-${widget.id}`}
         style={{
           width: 128,
@@ -764,7 +757,6 @@ return undefined;
           OK
         </button>
       </div>;
-}
 if ((widget.kind === 'mouse-left' || widget.kind === 'mouse-right' || widget.kind === 'mouse-middle')) {
 const entry = MOUSE_BUTTON_LABEL[widget.kind];
 return (

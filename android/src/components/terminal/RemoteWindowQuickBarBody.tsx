@@ -144,8 +144,7 @@ if ((!clipboardNotice)) return undefined;
 const timer = window.setTimeout(() => setClipboardNotice(''), 2500);
 return () => window.clearTimeout(timer);
 }, [clipboardNotice]);
-const transferClipboard = async (direction: 'pull' | 'paste') => {
-return (!onRemoteClipboard || clipboardBusy) ? undefined : (async () => {
+const transferClipboard = async (direction: 'pull' | 'paste') => (!onRemoteClipboard || clipboardBusy) ? undefined : (async () => {
 setClipboardBusy(true);
 setClipboardNotice('');
 try {
@@ -155,7 +154,6 @@ try {
       setClipboardNotice(error instanceof Error ? error.message : String(error));
     } finally { setClipboardBusy(false); }
 })();
-};
 const clipboardButtons = <>
     <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-phone-paste" aria-label="手机贴入"
       title="将手机剪贴板文本输入到远程窗口" disabled={!onRemoteClipboard || clipboardBusy}
@@ -172,16 +170,12 @@ const singleShortcutItems = useMemo(() => shortcutItems.filter((a) => !isComboSh
 const comboShortcutItems = useMemo(() => shortcutItems.filter((a) => isComboShortcut(a)), [isComboShortcut, shortcutItems]);
 const streamUtilityKeys = useMemo(() => {
     const map = new Map<string, RemoteWindowShortcutAction>();
-    for (const action of singleShortcutItems) {
-            if ((UTILITY_KEY_IDS.has(action.id))) map.set(action.id, action);
-    }
+    for (const action of singleShortcutItems) if ((UTILITY_KEY_IDS.has(action.id))) map.set(action.id, action);
     return map;
   }, [singleShortcutItems]);
 const streamSixKeys = useMemo(() => {
     const map = new Map<string, RemoteWindowShortcutAction>();
-    for (const action of singleShortcutItems) {
-            if ((SIX_KEY_CLUSTER_IDS.has(action.id))) map.set(action.id, action);
-    }
+    for (const action of singleShortcutItems) if ((SIX_KEY_CLUSTER_IDS.has(action.id))) map.set(action.id, action);
     return map;
   }, [singleShortcutItems]);
 const nonClusterSingleShortcutItems = useMemo(
@@ -227,9 +221,7 @@ useEffect(() => () => {
   }, [clearLongPressTimer]);
 const fireShortcutAction = useCallback((action: RemoteWindowShortcutAction) => {
         if ((action.keyInput)) onSendRemoteKeyboardInput?.(action.keyInput);
-    else {
-            if ((action.sequence)) onSendSequence?.(action.sequence);
-    }
+    else if ((action.sequence)) onSendSequence?.(action.sequence);
     onShortcutUse?.(action.id);
   }, [onSendRemoteKeyboardInput, onSendSequence, onShortcutUse]);
 const renderShortcutBtn = (action: RemoteWindowShortcutAction, extraStyle?: Record<string, string | number>) => {
@@ -420,9 +412,7 @@ for (let i = 0; i < files.length; i += 1) {
         await onImagePaste?.(targetSessionId, file, clipboardOnly ? { clipboardOnly: true } : undefined);
         okCount += 1;
         setUploadPreviews((prev) => prev.map((p) => (p.id === entry.id ? { ...p, status: 'done' } : p)));
-        if ((i + 1 < files.length)) {
-          await new Promise((resolve) => window.setTimeout(resolve, 260));
-        }
+        if ((i + 1 < files.length)) await new Promise((resolve) => window.setTimeout(resolve, 260));
       } catch (error) {
         const msg = error instanceof Error ? error.message : '传图失败';
         setUploadPreviews((prev) => prev.map((p) => (p.id === entry.id ? { ...p, status: 'error', error: msg } : p)));

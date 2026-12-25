@@ -288,8 +288,7 @@ export function PaneStage<TTabId extends string = string>({
   onVisiblePreviewPanesChange,
 }: PaneStageProps<TTabId>) {
 const profile = resolvePaneProfile({ platform, splitVisible, topInsetPx, landscape });
-if ((splitTree || quadLayout)) {
-return <PaneTreeStage
+if ((splitTree || quadLayout)) return <PaneTreeStage
         tree={splitTree}
         quadLayout={quadLayout}
         profile={profile}
@@ -303,7 +302,6 @@ return <PaneTreeStage
           <PaneFrame slot={slot} profile={profile} style={style} hidden={hidden} onActivate={quadLayout && !slot.isActive ? undefined : onActivatePane} />
         )}
       />;
-}
 if ((!splitVisible)) {
 const first = slots[0];
 return (!first) ? (null) : ((

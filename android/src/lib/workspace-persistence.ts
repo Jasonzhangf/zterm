@@ -92,9 +92,7 @@ const layouts = readNamedLayouts();
 const target = layouts.get(from);
 return (!target) ? (() => { throw new Error(`未找到布局：${from}`); })() : (from === to) ? undefined : (layouts.has(to)) ? (() => { throw new Error(`已存在同名布局：${to}`); })() : (() => {
 const next = new Map<string, AndroidWorkspaceState>();
-for (const [k, v] of layouts.entries()) {
-    next.set(k === from ? to : k, v);
-  }
+for (const [k, v] of layouts.entries()) next.set(k === from ? to : k, v);
 storage.setItem(NAMED_LAYOUTS_KEY, JSON.stringify([...next]));
 renameWorkspaceLayoutSyncBinding(from, to);
 })();
@@ -273,21 +271,13 @@ __policySw1: {
 const __policyDisc1 = (decision.tier);
 let __policyActive1 = false;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('id');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return byId;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return byId;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('canonical');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return canonicalMatches[0];
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return canonicalMatches[0];
 __policyActive1 = __policyActive1 || __policyDisc1 === ('endpoint');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return endpointMatches[0];
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return endpointMatches[0];
 __policyActive1 = __policyActive1 || __policyDisc1 === ('none');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return undefined;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return undefined;
 }
 })();
 }
@@ -355,18 +345,14 @@ return (candidate.version !== 1 || !Array.isArray(candidate.pages) || candidate.
     throw new Error('workspace book must declare version 1 and at least one page');
   })() : (() => {
 const ids = new Set<string>();
-const pages = candidate.pages.map((page, index) => {
-return (!page || typeof page !== 'object' || typeof page.id !== 'string' || !page.id.trim() || ids.has(page.id)) ? (() => {
+const pages = candidate.pages.map((page, index) => (!page || typeof page !== 'object' || typeof page.id !== 'string' || !page.id.trim() || ids.has(page.id)) ? (() => {
       throw new Error(`workspace book page ${index} requires a unique id`);
     })() : (() => {
 ids.add(page.id);
 const layout = normalizeAndroidWorkspaceState(page.layout);
-for (const pane of layout.panes) {
-      for (const tab of pane.tabs) tab.content ??= { kind: 'tui', sessionId: tab.sessionId };
-    }
+for (const pane of layout.panes) for (const tab of pane.tabs) tab.content ??= { kind: 'tui', sessionId: tab.sessionId };
 return { id: page.id, title: typeof page.title === 'string' ? page.title : page.id, layout };
-})();
-});
+})());
 const activeWorkspaceId = typeof candidate.activeWorkspaceId === 'string' && ids.has(candidate.activeWorkspaceId)
     ? candidate.activeWorkspaceId : pages[0]!.id;
 return { version: 1, activeWorkspaceId, autoRestore: candidate.autoRestore !== false, pages };
@@ -484,8 +470,7 @@ return { panes: compacted, activePaneId: nextActiveId, quadLayout: candidate.qua
 })()) : (candidate.splitTree === undefined) ? ({ panes: normalizedPanes, activePaneId }) : (() => {
 const seen = new Set<string>();
 const nodes = new Set<string>();
-const readTree = (value: unknown): SplitTreeNode<AndroidWorkspaceTab> => {
-return (!value || typeof value !== 'object') ? (() => { throw new Error('workspace split tree requires a node'); })() : (() => {
+const readTree = (value: unknown): SplitTreeNode<AndroidWorkspaceTab> => (!value || typeof value !== 'object') ? (() => { throw new Error('workspace split tree requires a node'); })() : (() => {
 const node = value as SplitTreeNode<AndroidWorkspaceTab>;
 return (typeof node.id !== 'string' || !node.id || nodes.has(node.id)) ? (() => { throw new Error('workspace split tree requires unique node ids'); })() : (() => {
 nodes.add(node.id);
@@ -500,7 +485,6 @@ return { id: node.id, type: 'leaf', pane };
       first: readTree(node.first), second: readTree(node.second) });
 })();
 })();
-};
 const splitTree = readTree(candidate.splitTree);
 return (seen.size !== normalizedPanes.length) ? (() => { throw new Error('workspace split tree must cover every pane'); })() : ({ panes: normalizedPanes, activePaneId, splitTree });
 })();
@@ -517,14 +501,10 @@ return (!('splitEnabled' in candidate)
     && !('splitPaneAssignments' in candidate)) ? (null) : (() => {
 const assignmentsInput = candidate.splitPaneAssignments;
 const splitPaneAssignments: TerminalLayoutState['splitPaneAssignments'] = {};
-for (let __policyOnce3 = (assignmentsInput && typeof assignmentsInput === 'object') ? 1 : 0; __policyOnce3-- > 0;) {
-    __policyT1: for (const [sessionId, paneId] of Object.entries(assignmentsInput as Record<string, unknown>)) {
-      for (let __policyOnce9 = (!sessionId.trim()) ? 1 : 0; __policyOnce9-- > 0;) {
-        continue __policyT1;
-      }
+for (let __policyOnce3 = (assignmentsInput && typeof assignmentsInput === 'object') ? 1 : 0; __policyOnce3-- > 0;) __policyT1: for (const [sessionId, paneId] of Object.entries(assignmentsInput as Record<string, unknown>)) {
+      for (let __policyOnce9 = (!sessionId.trim()) ? 1 : 0; __policyOnce9-- > 0;) continue __policyT1;
       splitPaneAssignments[sessionId] = paneId === 'secondary' ? 'secondary' : 'primary';
     }
-  }
 return {
     splitEnabled: Boolean(candidate.splitEnabled),
     splitSecondarySessionId:

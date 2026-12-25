@@ -448,8 +448,7 @@ return;
 }
 options.buildChannelCallbacks(sessionId).onChannelAllocated?.();
 const bodySubscribed = options.readSessionTerminalChannelBodySubscribed?.(sessionId);
-if ((typeof bodySubscribed === 'boolean')) {
-  options.sendSocketPayload?.(
+if ((typeof bodySubscribed === 'boolean')) options.sendSocketPayload?.(
     sessionId,
     options.ws,
     JSON.stringify(
@@ -462,7 +461,6 @@ if ((typeof bodySubscribed === 'boolean')) {
       ),
     ),
   );
-}
 return undefined;
 },
     'mux-channel-closed': (frame) => {
@@ -581,13 +579,11 @@ options.runtimeDebug(`session.mux.${options.debugScope}.service-ready`, {
 });
 return;
 }
-if ((!options.ws.raceMuxHello?.(options.sessionId, options.clientDeviceId))) {
-  options.sendSocketPayload(
+if ((!options.ws.raceMuxHello?.(options.sessionId, options.clientDeviceId))) options.sendSocketPayload(
     options.sessionId,
     options.ws,
     JSON.stringify(buildTerminalMuxHello(options.sessionId, options.clientDeviceId)),
   );
-}
 options.runtimeDebug(`session.mux.${options.debugScope}.hello-sent`, {
       sessionId: options.sessionId,
     });
@@ -809,18 +805,14 @@ return undefined;
 if ((!isCurrentActiveSocket())) return undefined;
 try {
       options.recordSessionRx(sessionId, event.data);
-      if ((typeof event.data !== 'string')) {
-        return;
-      }
+      if ((typeof event.data !== 'string')) return;
       const fastMessageType = resolveIncomingMessageTypeFast(event.data as string);
-      if ((fastMessageType === 'buffer-sync' && options.isSessionTransportActive && !options.isSessionTransportActive(sessionId))) {
-        if ((!options.shouldAcceptSessionLiveBuffer?.(sessionId))) {
+      if ((fastMessageType === 'buffer-sync' && options.isSessionTransportActive && !options.isSessionTransportActive(sessionId))) if ((!options.shouldAcceptSessionLiveBuffer?.(sessionId))) {
           options.runtimeDebug?.(`session.ws.${debugScope}.buffer-sync.preparse-inactive-drop`, {
             sessionId,
           });
           return;
         }
-      }
       const msg: ServerMessage = JSON.parse(event.data as string);
       options.handleSocketServerMessage({
         sessionId,

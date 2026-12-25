@@ -119,9 +119,7 @@ try {
 
       if ((!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
           requestEpoch,
-        ))) {
-        return;
-      }
+        ))) return;
       setRemoteScreenshotPreview((current) =>
         remoteScreenshotPreviewRuntimeRef.current.markTransferComplete(
           current,
@@ -139,9 +137,7 @@ try {
     } catch (error) {
       if ((!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
           requestEpoch,
-        ))) {
-        return;
-      }
+        ))) return;
       setRemoteScreenshotPreview((current) =>
         remoteScreenshotPreviewRuntimeRef.current.failCapture(
           current,
@@ -162,8 +158,7 @@ try {
     [onRequestRemoteScreenshot],
   );
 
-  const handleSaveRemoteScreenshot = useCallback(async () => {
-return (!remoteScreenshotPreview?.previewDataUrl ||
+  const handleSaveRemoteScreenshot = useCallback(async () => (!remoteScreenshotPreview?.previewDataUrl ||
       !remoteScreenshotPreview.rawDataBase64 ||
       remoteScreenshotPreview.phase !== 'preview-ready') ? undefined : (async () => {
 setRemoteScreenshotPreview((current) =>
@@ -193,12 +188,9 @@ try {
         message: error instanceof Error ? error.message : '保存远程截图失败',
       });
     }
-})();
-}, [closeRemoteScreenshotPreview, remoteScreenshotPreview, showDialog]);
+})(), [closeRemoteScreenshotPreview, remoteScreenshotPreview, showDialog]);
 
-  const handleQuickBarRequestRemoteScreenshot = useCallback(() => {
-    return handleRequestRemoteScreenshot();
-  }, [handleRequestRemoteScreenshot]);
+  const handleQuickBarRequestRemoteScreenshot = useCallback(() => handleRequestRemoteScreenshot(), [handleRequestRemoteScreenshot]);
 
   const remoteScreenshotStatus = resolveRemoteScreenshotQuickBarStatus(
     remoteScreenshotPreview,

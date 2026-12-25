@@ -71,9 +71,7 @@ export function createSessionHeartbeatStore(): SessionHeartbeatStore {
     readPingInterval: (heartbeatKey) => pingIntervals.get(heartbeatKey) ?? null,
     clearPingInterval,
     clearAllPingIntervals: () => {
-      for (const timer of pingIntervals.values()) {
-        clearInterval(timer);
-      }
+      for (const timer of pingIntervals.values()) clearInterval(timer);
       pingIntervals.clear();
     },
     pingIntervalKeys: () => Array.from(pingIntervals.keys()),

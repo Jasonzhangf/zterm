@@ -97,13 +97,11 @@ __policyT1: for (const pane of layout.panes) {
   }
 return (items.length === 0) ? (() => {
     throw new Error('当前布局没有任何可同步的窗口或终端');
-  })() : (() => {
-return {
+  })() : (() => ({
     name: name.trim(),
     primaryItemId: primaryItemId || items[0]!.id,
     items,
-  };
-})();
+  }))();
 }
 
 export function syncedGroupToAndroidLayout(
@@ -199,12 +197,10 @@ return {
 const primaryPane =
     panes.find((pane) => pane.activeTabId === group.primaryItemId)
     ?? panes[0]!;
-return (panes.length === 1) ? (() => {
-    return {
+return (panes.length === 1) ? (() => ({
       panes,
       activePaneId: primaryPane.id,
-    };
-  })() : (() => {
+    }))() : (() => {
 const normalizedPanes = panes.map((pane) => ({
     ...pane,
     size: 1 / panes.length,

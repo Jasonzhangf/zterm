@@ -61,18 +61,14 @@ export const writeClipboardSyncEnabled = (enabled: boolean): void => {
 function deriveRelayStunUrl(turnUrl: string, relayBaseUrl: string): string | null {
   if ((turnUrl)) {
     const match = turnUrl.match(/^turns?:([^?:]+)(?::(\d+))?/i);
-    if ((match?.[1])) {
-      return `stun:${match![1]}:${match![2] || '3479'}`;
-    }
+    if ((match?.[1])) return `stun:${match![1]}:${match![2] || '3479'}`;
   }
-  if ((relayBaseUrl)) {
-    try {
+  if ((relayBaseUrl)) try {
       const host = new URL(relayBaseUrl).hostname;
       if ((host)) { return `stun:${host}:3479`; }
     } catch {
       // ignore malformed URL
     }
-  }
   return null;
 }
 
@@ -258,9 +254,7 @@ if ((!payload || typeof payload !== 'object' || Array.isArray(payload))) return 
 const obj = payload as Record<string, unknown>;
 for (const key of ['path', 'filePath', 'savedPath', 'remotePath'] as const) {
     const value = obj[key];
-    if ((typeof value === 'string' && value.trim().length > 0)) {
-      return (value as string).trim();
-    }
+    if ((typeof value === 'string' && value.trim().length > 0)) return (value as string).trim();
   }
 return undefined;
 }
@@ -285,8 +279,7 @@ async function uploadFileInternal(
   const effectiveFetch = options?.fetch ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined);
 
   // Prefer raw binary HTTP streaming POST (/api/v1/remote-transfer) to avoid Base64 bloat.
-  if ((httpBaseUrl && /^https?:\/\//i.test(httpBaseUrl) && effectiveFetch)) {
-    try {
+  if ((httpBaseUrl && /^https?:\/\//i.test(httpBaseUrl) && effectiveFetch)) try {
       const uploadUrl = new URL('/api/v1/remote-transfer', httpBaseUrl);
       uploadUrl.searchParams.set('mode', 'upload-file');
       uploadUrl.searchParams.set('name', fileName);
@@ -321,7 +314,6 @@ async function uploadFileInternal(
     } catch {
       // Fall back cleanly to WS chunked upload when direct HTTP endpoint fails before completion.
     }
-  }
 
   const bytes = new Uint8Array(await file.arrayBuffer());
   const chunkSize = 16 * 1024;

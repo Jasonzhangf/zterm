@@ -48,13 +48,11 @@ export async function readPickedImageFile(options: {
 }): Promise<File | null> {
 return (!isPickedImageUriReadSupported()) ? (null) : (async () => {
 const result = await readPickedImageFileResult(options);
-return (!result.dataBase64 || result.size <= 0) ? (null) : (async () => {
-return new File(
+return (!result.dataBase64 || result.size <= 0) ? (null) : (async () => new File(
     [Uint8Array.from(atob(result.dataBase64), (character) => character.charCodeAt(0))],
     result.name,
     { type: result.mime },
-  );
-})();
+  ))();
 })();
 }
 

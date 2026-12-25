@@ -205,12 +205,10 @@ const shouldBypassKeepaliveGrace = (
   );
 if ((refreshPlan.action === 'skip' && !shouldBypassKeepaliveGrace)) {
 if ((refreshPlan.reason === 'transport-open-pending'
-  && (sessionState === 'reconnecting' || reconnectInFlight))) {
-  options.updateSessionSync?.(
+  && (sessionState === 'reconnecting' || reconnectInFlight))) options.updateSessionSync?.(
     options.refreshOptions.sessionId,
     buildSessionTransportWaitUpdates('Waiting for existing websocket open'),
   );
-}
 options.runtimeDebug(`session.transport.${options.refreshOptions.source}.skip`, {
   sessionId: options.refreshOptions.sessionId,
   activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -299,12 +297,10 @@ if ((requested)) options.refs.reconnectStore.markStaleTransportProbeIfAbsent(opt
 return requested;
 }
 if ((refreshPlan.action === 'request-head')) {
-if ((refreshPlan.resetPullBookkeeping)) {
-  options.resetSessionTransportPullBookkeeping(
+if ((refreshPlan.resetPullBookkeeping)) options.resetSessionTransportPullBookkeeping(
     options.refreshOptions.sessionId,
     options.refreshOptions.source,
   );
-}
 const lastActiveReentryAt = options.refs.lastActiveReentryAtRef.current.get(options.refreshOptions.sessionId) || 0;
 const shouldForceHeadRequest = Boolean(options.refreshOptions.forceHead);
 const shouldSkipImmediateForcedResumeHead = (

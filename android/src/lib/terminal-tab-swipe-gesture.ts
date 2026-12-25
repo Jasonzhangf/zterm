@@ -43,13 +43,11 @@ const deltaX = clientX - gesture.startX;
 const deltaY = clientY - gesture.startY;
 let axis = gesture.axis;
 if ((!axis)) {
-    if ((Math.abs(deltaX) < TAB_SWIPE_LOCK_THRESHOLD_PX && Math.abs(deltaY) < TAB_SWIPE_LOCK_THRESHOLD_PX)) {
-      return {
+    if ((Math.abs(deltaX) < TAB_SWIPE_LOCK_THRESHOLD_PX && Math.abs(deltaY) < TAB_SWIPE_LOCK_THRESHOLD_PX)) return {
         ...gesture,
         deltaX,
         deltaY,
       };
-    }
     axis = Math.abs(deltaX) > Math.abs(deltaY) ? 'horizontal' : 'vertical';
   }
 return {

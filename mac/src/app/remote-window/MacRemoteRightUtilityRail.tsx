@@ -432,8 +432,7 @@ function RailPopovers({
                   </div>
                   {MAC_RAIL_TOPOLOGY_SEGMENTS.map(({ seg, title }) => {
 const segLinks = linkTestReport.topology!.links.filter((l) => l.segment === seg);
-return (segLinks.length === 0) ? (() => { return null; })() : (() => {
-return (
+return (segLinks.length === 0) ? (() => { return null; })() : (() => (
                       <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: 2, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 4 }}>
                         <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>{title}</div>
                         {segLinks.map((lnk) => (
@@ -448,8 +447,7 @@ return (
                           </div>
                         ))}
                       </div>
-                    );
-})();
+                    ))();
 })}
                 </div>
               ) : null}
@@ -533,16 +531,12 @@ const routeMenuOpen = railPanelMemory.activePanel === 'ROUTE_MENU';
 const qualityMenuOpen = railPanelMemory.activePanel === 'QUALITY_MENU';
 const linkTestOpen = railPanelMemory.activePanel === 'DIAGNOSTICS';
 const railShellOps = enabledWorkspaceUiShellOperations(railPanelMemory);
-const closeRailPanel = () => {
-return (!isFsmOpEnabled(railShellOps, 'closePanel')) ? (() => { return; })() : (() => {
+const closeRailPanel = () => (!isFsmOpEnabled(railShellOps, 'closePanel')) ? (() => { return; })() : (() => {
 setRailPanelMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
 })();
-};
-const toggleRailPanel = (panel: 'ROUTE_MENU' | 'QUALITY_MENU' | 'DIAGNOSTICS') => {
-return (!isFsmOpEnabled(railShellOps, 'togglePanel')) ? (() => { return; })() : (() => {
+const toggleRailPanel = (panel: 'ROUTE_MENU' | 'QUALITY_MENU' | 'DIAGNOSTICS') => (!isFsmOpEnabled(railShellOps, 'togglePanel')) ? (() => { return; })() : (() => {
 setRailPanelMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'TOGGLE_PANEL', panel }).memory);
 })();
-};
 const [relayoutFeedback, setRelayoutFeedback] = useState(false);
 const [linkTestRunning, setLinkTestRunning] = useState(false);
 const [linkTestReport, setLinkTestReport] = useState<FourLayerDiagnosticsReport | null>(
@@ -618,13 +612,10 @@ __policyActive1 = __policyActive1 || __policyDisc1 === ('route');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('diagnostics');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-break __policyT1;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) break __policyT1;
 }
   };
-const handleRunLinkTest = async () => {
-return (linkTestRunning) ? (() => { return; })() : (async () => {
+const handleRunLinkTest = async () => (linkTestRunning) ? (() => { return; })() : (async () => {
 setLinkTestRunning(true);
 setLinkTestUploadResult(null);
 try {
@@ -634,9 +625,7 @@ try {
       setLinkTestRunning(false);
     }
 })();
-};
-const handleUploadLinkTest = async () => {
-return (!linkTestReport || linkTestUploading) ? (() => { return; })() : (async () => {
+const handleUploadLinkTest = async () => (!linkTestReport || linkTestUploading) ? (() => { return; })() : (async () => {
 setLinkTestUploading(true);
 try {
       const result = await sendMacDiagnosticsToServer(linkTestReport);
@@ -645,9 +634,7 @@ try {
       setLinkTestUploading(false);
     }
 })();
-};
-useEffect(() => {
-return (railPanelMemory.activePanel === 'NONE') ? (() => { return undefined; })() : (() => {
+useEffect(() => (railPanelMemory.activePanel === 'NONE') ? (() => { return undefined; })() : (() => {
 const onPointerDownOutside = (event: PointerEvent) => {
 const target = event.target as HTMLElement | null;
 return (target?.closest?.('[data-mac-stage-popover-root="true"]')) ? (() => {
@@ -665,8 +652,7 @@ return () => {
       window.removeEventListener('pointerdown', onPointerDownOutside, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-})();
-}, [railPanelMemory.activePanel]);
+})(), [railPanelMemory.activePanel]);
 const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
 const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
 const buildFrame = (open: boolean, preferredWidth: number, estimatedHeight: number) =>
@@ -855,8 +841,7 @@ return (cornerLayout) ? (() => {
         {popovers}
       </aside>
     );
-  })() : (() => {
-return (
+  })() : (() => (
     <aside
       className="mac-remote-right-rail"
       data-mac-stage-popover-root="true"
@@ -1012,6 +997,5 @@ return (
 
       {popovers}
     </aside>
-  );
-})();
+  ))();
 }

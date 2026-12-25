@@ -47,15 +47,13 @@ export class RemoteWindowFrozenFrameBuffer {
 if ((!targetKey || width <= 0 || height <= 0)) return false;
 const existing = this.entries.get(targetKey);
 if ((existing)) this.entries.delete(targetKey);
-else {
-    if ((this.entries.size >= this.maxEntries)) {
+else if ((this.entries.size >= this.maxEntries)) {
     const oldestKey = this.entries.keys().next().value;
         if ((oldestKey !== undefined)) {
       releaseFrozenFrameEntry(this.entries.get(oldestKey));
       this.entries.delete(oldestKey);
     }
   }
-}
 const backingCanvas = existing?.canvas
       ?? (typeof document !== 'undefined' ? document.createElement('canvas') : null);
 if ((backingCanvas)) {
@@ -64,14 +62,12 @@ if ((backingCanvas)) {
         backingCanvas!.height = height;
       }
       const ctx = backingCanvas!.getContext('2d');
-      if ((ctx)) {
-        try {
+      if ((ctx)) try {
                     if ((sourceRect && sourceRect.sw > 0 && sourceRect.sh > 0)) ctx!.drawImage(source, sourceRect.sx, sourceRect.sy, sourceRect.sw, sourceRect.sh, 0, 0, width, height);
           else ctx!.drawImage(source, 0, 0, width, height);
         } catch {
           return false;
         }
-      }
     }
 this.entries.set(targetKey, {
       targetKey,
@@ -116,9 +112,7 @@ try {
   }
 
   clearAll(): void {
-    for (const entry of this.entries.values()) {
-      releaseFrozenFrameEntry(entry);
-    }
+    for (const entry of this.entries.values()) releaseFrozenFrameEntry(entry);
     this.entries.clear();
   }
 }

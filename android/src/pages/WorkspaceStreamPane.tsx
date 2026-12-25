@@ -194,12 +194,10 @@ const shared = group?.mode === 'atlas' ? group.windows : undefined;
 const singleWindow = group?.mode === 'single';
 const reportMode = useRef(onSingleWindowMode);
 useLayoutEffect(() => { reportMode.current = onSingleWindowMode; }, [onSingleWindowMode]);
-useLayoutEffect(() => {
-return (!singleWindow) ? undefined : (() => {
+useLayoutEffect(() => (!singleWindow) ? undefined : (() => {
 reportMode.current?.(true);
 return () => reportMode.current?.(false);
-})();
-}, [singleWindow]);
+})(), [singleWindow]);
 const [pendingId, setPendingId] = useState<string | null>(null);
 const [registrationExpired, setRegistrationExpired] = useState(false);
 const [error, setError] = useState('');
@@ -216,15 +214,12 @@ const catalogTargetsRef = useRef<readonly RemoteWindowStreamTargetManifest[]>([]
 const activeStartStreamIdRef = useRef<string | null>(null);
 const latestConflictRef = useRef<EncoderBudgetConflictSignalPayload | null>(null);
 const requestTargets = overlay.requestTargets;
-useEffect(() => {
-return (!workspaceCandidate) ? undefined : (encoderBudgetConflictSignalChannel.subscribe((detail) => {
+useEffect(() => (!workspaceCandidate) ? undefined : (encoderBudgetConflictSignalChannel.subscribe((detail) => {
       ((detail && detail.failedStreamId === activeStartStreamIdRef.current) ? (() => {
         latestConflictRef.current = detail;
       })() : undefined);
-    }));
-}, [workspaceCandidate]);
-useEffect(() => {
-return (launch || connectedId || !host || error) ? undefined : (() => {
+    })), [workspaceCandidate]);
+useEffect(() => (launch || connectedId || !host || error) ? undefined : (() => {
 try {
       const id = requested.current ?? onPrepareStreamHost?.(host);
       ((!id) ? (() => { throw new Error('无法建立主机连接'); })() : undefined);
@@ -233,21 +228,16 @@ try {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '无法连接主机');
     }
-})();
-}, [host, connectedId, launch, error, onPrepareStreamHost]);
+})(), [host, connectedId, launch, error, onPrepareStreamHost]);
 const awaitingRegistration = Boolean(pendingId && !launch && !session);
-useEffect(() => {
-return (!awaitingRegistration) ? undefined : (() => {
+useEffect(() => (!awaitingRegistration) ? undefined : (() => {
 setRegistrationExpired(false);
 const timer = window.setTimeout(() => setRegistrationExpired(true), 12000);
 return () => window.clearTimeout(timer);
-})();
-}, [awaitingRegistration, pendingId]);
-useEffect(() => {
-return (launch || !connectedId || error || !requestTargets) ? undefined : (() => {
+})(), [awaitingRegistration, pendingId]);
+useEffect(() => (launch || !connectedId || error || !requestTargets) ? undefined : (() => {
 let current = true;
-void requestTargets(connectedId).then(({ targets }) => {
-return (!current || !mounted.current) ? undefined : (() => {
+void requestTargets(connectedId).then(({ targets }) => (!current || !mounted.current) ? undefined : (() => {
 catalogTargetsRef.current = targets;
 const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
 const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
@@ -257,21 +247,18 @@ return (!target) ? (() => { throw new Error('当前主机没有可用的应用�
 setGroup(selection);
 setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
 })();
-})();
-}).catch(cause => {
+})()).catch(cause => {
       ((current) ? (() => { setError(cause instanceof Error ? cause.message : '无法读取主机窗口'); })() : undefined);
     });
 return () => { current = false; };
-})();
-}, [connectedId, kinds, error, grouped, launch, members, primary, requestTargets, slots, bindings]);
+})(), [connectedId, kinds, error, grouped, launch, members, primary, requestTargets, slots, bindings]);
 const savedFocus = atlasFocus ?? content.targetRef;
 const currentMember = group?.windows[group.refs.indexOf(savedFocus)] ?? launch?.target;
 const focus = currentMember?.streamTargetId ?? savedFocus;
 const focused = singleWindow ? currentMember : undefined;
 const savedRef = (id: string) => group ? group.refs[group.windows.findIndex(item => item.streamTargetId === id)] : primary;
 const [notice, setNotice] = useState('');
-useEffect(() => {
-return (!launch || workspaceCandidate) ? undefined : (() => {
+useEffect(() => (!launch || workspaceCandidate) ? undefined : (() => {
 const changes = members.flatMap((id, i) => {
 const target = group ? group.windows[group.refs.indexOf(id)] : launch.target;
 const label = group ? `第 ${slots[i]} 格` : '';
@@ -282,8 +269,7 @@ setNotice(changes.join('，'));
 const timer = window.setTimeout(() => setNotice(''), 4000);
 return () => window.clearTimeout(timer);
 })();
-})();
-}, [launch, group, workspaceCandidate, members, slots]);
+})(), [launch, group, workspaceCandidate, members, slots]);
 useEffect(() => {
     ((overlay.workspaceFocused && !workspaceCandidate && group && members.includes(savedFocus) && !group.refs.includes(savedFocus)) ? (() => {
       overlay.workspaceAtlasSelect?.(savedRef(focus));
@@ -486,15 +472,13 @@ return <Fragment key={intent.target.streamTargetId}>{renderRemoteWindow({
         },
     onWorkspaceRetry: workspaceCandidate ? undefined : retry,
     onWorkspaceEscalateRecovery: workspaceCandidate ? undefined : escalateRecovery,
-    onStreamPlaying: (id, target) => {
-return (!matchesReceiver(id, target)) ? undefined : (() => {
+    onStreamPlaying: (id, target) => (!matchesReceiver(id, target)) ? undefined : (() => {
 failedSelection.current = null;
 return (!workspaceCandidate) ? (overlay.onStreamPlaying?.(id, target)) : (phase.current !== 'waiting' || target.streamTargetId !== focus) ? undefined : (() => {
 phase.current = 'ready';
 onWorkspaceReady?.();
 })();
-})();
-},
+})(),
     workspaceAtlasTargets: shared, workspaceAtlasFocus: shared ? focus : undefined,
     workspaceAtlasPreviews: shared ? livePreviews : undefined,
     workspaceAtlasSelect: shared && overlay.workspaceAtlasSelect
@@ -537,24 +521,20 @@ return adaptPhoneBrowserTargetIfNeeded(targets, base, kind, grouped);
         ((policy.op !== 'live') ? (() => {
           ((!onWorkspacePrepared) ? (() => { throw new Error('暂时无法应用布局，请重新打开布局设置'); })() : undefined);
           onWorkspacePrepared({
-            commit: async () => {
-return (!mounted.current || phase.current !== 'ready') ? (() => { throw new Error('窗口画面尚未就绪，请重试'); })() : (policy.op === 'local') ? undefined : (!transaction.current) ? (() => { throw new Error('主机尚未准备分区'); })() : (async () => {
+            commit: async () => (!mounted.current || phase.current !== 'ready') ? (() => { throw new Error('窗口画面尚未就绪，请重试'); })() : (policy.op === 'local') ? undefined : (!transaction.current) ? (() => { throw new Error('主机尚未准备分区'); })() : (async () => {
 await transaction.current!.commit();
 return (phase.current !== 'ready') ? (() => { throw new Error('应用布局时窗口连接已中断'); })() : (() => {
 })();
-})();
-},
+})(),
             cancel: async () => {
               phase.current = 'cancelled';
               await transaction.current?.cancel();
             },
           });
         })() : undefined);
-        const register: WorkspacePreparation = control => {
-return (!mounted.current || phase.current !== 'waiting' || transaction.current) ? (() => { throw new Error('本次布局已失效，请重新应用'); })() : (() => {
+        const register: WorkspacePreparation = control => (!mounted.current || phase.current !== 'waiting' || transaction.current) ? (() => { throw new Error('本次布局已失效，请重新应用'); })() : (() => {
 transaction.current = control;
 })();
-};
         const consumedJoinGroupId = !options.joinGroupId ? consumePendingJoinGroupId?.() : undefined;
         const effectiveJoinGroupId = options.joinGroupId || consumedJoinGroupId;
         const joiningExistingGroup = Boolean(effectiveJoinGroupId);

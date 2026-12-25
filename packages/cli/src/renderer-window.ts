@@ -125,9 +125,7 @@ function cropVisibleCells(
 ) {
   const safeOffset = Math.min(cells.length, nonNegativeInteger(requestedOffset));
   let sourceStartOffset = safeOffset;
-  while (sourceStartOffset > 0 && cells[sourceStartOffset]?.width === 0) {
-    sourceStartOffset -= 1;
-  }
+  while (sourceStartOffset > 0 && cells[sourceStartOffset]?.width === 0) sourceStartOffset -= 1;
 
   const output: TerminalCell[] = [];
   let usedColumns = 0;
@@ -214,15 +212,13 @@ export function createRendererWindow(options: RendererWindowOptions = {}): Rende
       }
     }
 
-        if ((!cursor && sourceCursor)) {
-      cursor = {
+        if ((!cursor && sourceCursor)) cursor = {
         rowIndex: sourceCursor.rowIndex,
         col: sourceCursor.col,
         visible: false,
         screenRow: null,
         screenCol: null,
       };
-    }
 
     return {
       revision: state.revision,

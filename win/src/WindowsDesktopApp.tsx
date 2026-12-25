@@ -566,14 +566,12 @@ for (const __policyCond2 of [(profileDraft)]) { if (__policyCond2) {
     } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {     if ((target)) selectedTarget = target; } }
 if ((!selectedTarget || validateWindowsProfile(selectedTarget))) return undefined;
 const liveSelectedTarget = selectedTarget!;
-setWorkspace((current) => {
-return (!split && hasWindowsWorkspaceTab(current, pendingSessionReplacement)) ? (changeWindowsWorkspaceTabSession(
+setWorkspace((current) => (!split && hasWindowsWorkspaceTab(current, pendingSessionReplacement)) ? (changeWindowsWorkspaceTabSession(
           current,
           pendingSessionReplacement!.paneId,
           pendingSessionReplacement!.tabId,
           liveSelectedTarget,
-        )) : (split ? splitWindowsWorkspace(current, liveSelectedTarget) : openWindowsWorkspaceTab(current, liveSelectedTarget));
-});
+        )) : (split ? splitWindowsWorkspace(current, liveSelectedTarget) : openWindowsWorkspaceTab(current, liveSelectedTarget)));
 dismissPanel();
 return undefined;
 };

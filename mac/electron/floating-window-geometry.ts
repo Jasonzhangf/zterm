@@ -101,12 +101,10 @@ export function computeFloatingWindowBounds(options: {
     if ((typeof options.preferredContentWidth === 'number'
     && Number.isFinite(options.preferredContentWidth)
     && options.preferredContentWidth > 0)) contentW = options.preferredContentWidth;
-  else {
-        if ((typeof options.preferredContentHeight === 'number'
+  else if ((typeof options.preferredContentHeight === 'number'
        && Number.isFinite(options.preferredContentHeight)
        && options.preferredContentHeight > 0)) contentW = options.preferredContentHeight * ratio;
     else contentW = ratio < 1 ? 420 : 760;
-  }
 
   let contentH = contentW / ratio;
     if ((contentW > maxContentW)) {

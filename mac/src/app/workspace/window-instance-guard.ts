@@ -92,16 +92,10 @@ export function collectActiveWindowTargetKeys(
 ): string[] {
   const keys = new Set<string>();
   const { appTabs } = ensureAppTabs(workbench);
-  for (const appTab of appTabs) {
-    for (const pane of appTab.workspace.panes) {
-      for (const tab of pane.tabs) {
-        tab.kind === 'remote-stream' && !pausedTabIds.has(tab.id) ? (() => {
+  for (const appTab of appTabs) for (const pane of appTab.workspace.panes) for (const tab of pane.tabs) tab.kind === 'remote-stream' && !pausedTabIds.has(tab.id) ? (() => {
           const key = buildRemoteStreamInstanceTargetKey(tab, hosts);
           key ? keys.add(key) : undefined;
         })() : undefined;
-      }
-    }
-  }
   return Array.from(keys);
 }
 
@@ -113,16 +107,10 @@ export function collectPausedDuplicateStreamTabIds(
   const paused = new Set<string>();
   return otherActiveTargets.size === 0 ? paused : (() => {
     const { appTabs } = ensureAppTabs(workbench);
-    for (const appTab of appTabs) {
-      for (const pane of appTab.workspace.panes) {
-        for (const tab of pane.tabs) {
-          tab.kind === 'remote-stream' ? (() => {
+    for (const appTab of appTabs) for (const pane of appTab.workspace.panes) for (const tab of pane.tabs) tab.kind === 'remote-stream' ? (() => {
             const key = buildRemoteStreamInstanceTargetKey(tab, hosts);
             key && otherActiveTargets.has(key) ? paused.add(tab.id) : undefined;
           })() : undefined;
-        }
-      }
-    }
     return paused;
   })();
 }
@@ -286,9 +274,7 @@ export function findExistingFullscreenTabInWorkbench(
   excludePaneId?: string,
 ): { appTabId: string; paneId: string; tabId: string } | null {
   const { appTabs } = ensureAppTabs(workbench);
-  const match = appTabs.reduce<{ appTabId: string; paneId: string; tabId: string } | null>((found, appTab) => {
-    return found ?? appTab.workspace.panes.reduce<{ appTabId: string; paneId: string; tabId: string } | null>((paneFound, pane) => {
-      return paneFound ?? ((excludePaneId && pane.id === excludePaneId)
+  const match = appTabs.reduce<{ appTabId: string; paneId: string; tabId: string } | null>((found, appTab) => found ?? appTab.workspace.panes.reduce<{ appTabId: string; paneId: string; tabId: string } | null>((paneFound, pane) => paneFound ?? ((excludePaneId && pane.id === excludePaneId)
         ? null
         : (() => {
             const tab = pane.tabs.find(
@@ -297,9 +283,7 @@ export function findExistingFullscreenTabInWorkbench(
                 && tabMatchesHostIdentity(candidate, host, hosts),
             );
             return tab ? { appTabId: appTab.id, paneId: pane.id, tabId: tab.id } : null;
-          })());
-    }, null);
-  }, null);
+          })()), null), null);
   return match;
 }
 

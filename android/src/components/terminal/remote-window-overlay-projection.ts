@@ -121,21 +121,13 @@ function bindCloseActionSlot(
 const __policyDisc1 = (slot);
 let __policyActive1 = false;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('cancel-confirm');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return actions.onCancelConfirm;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return actions.onCancelConfirm;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('confirm');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return actions.onConfirm;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return actions.onConfirm;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('exit-local');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return actions.onExitLocal;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return actions.onExitLocal;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('none');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return undefined;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return undefined;
 }
 }
 
@@ -532,8 +524,7 @@ const pipAspectSize: SurfaceSize = displaySourceSize && displaySourceSize.width 
     : receiverFrameSize && receiverFrameSize.width > 0 && receiverFrameSize.height > 0
       ? { width: Math.max(1, Math.round(receiverFrameSize.width)), height: Math.max(1, Math.round(receiverFrameSize.height)) }
       : { width: 16, height: 9 };
-if ((pipActive)) {
-return {
+if ((pipActive)) return {
       pipAspectSize,
       videoSurfaceStyle: {
         ...placeholderStyle,
@@ -550,7 +541,6 @@ return {
       zoomLayerStyle: { position: 'absolute', inset: 0, width: '100%', height: '100%', transform: 'none' },
       videoContentStyle: { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' },
     };
-}
 const embeddedFloatingProjection = embedded && locked && mode === 'floating';
 const embeddedProjectionStyle = embeddedFloatingProjection && surfaceLayout
     ? {

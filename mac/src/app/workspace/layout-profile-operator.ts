@@ -79,8 +79,7 @@ export const MAC_WORKSPACE_LAYOUT_STORAGE_TABLE = createStorageSchemaTable({
     kind: 'custom',
     key: MAC_APP_PREFERENCES_STORAGE_KEY,
     fallback: DEFAULT_MAC_APP_PREFERENCES,
-    parse: (raw): MacAppPreferences => {
-return (!raw) ? (DEFAULT_MAC_APP_PREFERENCES) : (() => {
+    parse: (raw): MacAppPreferences => (!raw) ? (DEFAULT_MAC_APP_PREFERENCES) : (() => {
 const parsed = JSON.parse(raw) as Partial<MacAppPreferences>;
 const mode = parsed.startupRestoreMode;
 const themeMode = parsed.themeMode;
@@ -93,23 +92,20 @@ return {
         defaultProfileId: typeof parsed.defaultProfileId === 'string' ? parsed.defaultProfileId : null,
         themeMode: themeMode === 'light' || themeMode === 'black' || themeMode === 'system' ? themeMode : 'system',
       };
-})();
-},
+})(),
     serialize: (value) => JSON.stringify(value),
   },
   layoutProfiles: {
     kind: 'custom',
     key: MAC_LAYOUT_PROFILES_STORAGE_KEY,
     fallback: [] as MacLayoutProfile[],
-    parse: (raw): MacLayoutProfile[] => {
-return (!raw) ? ([]) : (() => {
+    parse: (raw): MacLayoutProfile[] => (!raw) ? ([]) : (() => {
 const parsed = JSON.parse(raw) as unknown;
 return (!Array.isArray(parsed)) ? ([]) : (parsed.filter(
         (item): item is MacLayoutProfile =>
           Boolean(item && typeof item === 'object' && typeof (item as MacLayoutProfile).id === 'string' && Array.isArray((item as MacLayoutProfile).appTabs)),
       ));
-})();
-},
+})(),
     serialize: (value) => JSON.stringify(value),
   },
 });
@@ -194,8 +190,7 @@ export function summarizeMacLayoutProfile(
   let paneCount = 0;
   let streamCount = 0;
   let tuiCount = 0;
-  for (const appTab of profile.appTabs) {
-    for (const pane of appTab.workspace.panes) {
+  for (const appTab of profile.appTabs) for (const pane of appTab.workspace.panes) {
       paneCount += 1;
       __policyT1: for (const tab of pane.tabs) {
         ((tab.kind === 'remote-stream') ? (() => { streamCount += 1; })() : (() => { ((tab.kind === 'connection' || tab.kind === 'local-tmux') ? (() => { tuiCount += 1; })() : undefined); })());
@@ -211,7 +206,6 @@ export function summarizeMacLayoutProfile(
         ((label) ? (() => { hostSet.add(label); })() : undefined);
       }
     }
-  }
   const hostLabels = Array.from(hostSet);
   const parts: string[] = [];
   ((hostLabels.length > 0) ? (() => { parts.push(hostLabels.join(' + ')); })() : undefined);
@@ -318,13 +312,11 @@ export function updateMacLayoutProfileSyncBinding(
   profileId: string,
   syncBinding: LocalSyncedLayoutBinding | undefined,
 ): MacLayoutProfile[] {
-  return profiles.map((p) => {
-return (p.id !== profileId) ? (p) : (() => {
+  return profiles.map((p) => (p.id !== profileId) ? (p) : (() => {
 const next: MacLayoutProfile = { ...p };
 ((syncBinding) ? (() => { next.syncBinding = syncBinding; })() : (() => { delete next.syncBinding; })());
 return next;
-})();
-});
+})());
 }
 
 export function deleteMacLayoutProfile(profiles: MacLayoutProfile[], profileId: string): MacLayoutProfile[] {
@@ -492,9 +484,7 @@ export function extractRestorableItems(
 ): MacRestorableItem[] {
   const { appTabs } = ensureAppTabs(workbench);
   const items: MacRestorableItem[] = [];
-  for (const appTab of appTabs) {
-    for (const pane of appTab.workspace.panes) {
-      __policyT2: for (const tab of pane.tabs) {
+  for (const appTab of appTabs) for (const pane of appTab.workspace.panes) __policyT2: for (const tab of pane.tabs) {
         for (let __policyOnce10 = (tab.kind !== 'connection' && tab.kind !== 'remote-stream') ? 1 : 0; __policyOnce10-- > 0;) { continue __policyT2; }
         const target = resolveTabTarget(tab, hosts);
         const hostLabel = target
@@ -519,8 +509,6 @@ export function extractRestorableItems(
           defaultChecked,
         });
       }
-    }
-  }
   return items;
 }
 
@@ -543,10 +531,8 @@ export function resolvePausedTabIds(
   selectedTabIds: ReadonlySet<string>,
 ): Set<string> {
   const paused = new Set<string>();
-  for (const item of items) {
-    ((!selectedTabIds.has(item.tabId)) ? (() => {
+  for (const item of items) ((!selectedTabIds.has(item.tabId)) ? (() => {
       paused.add(item.tabId);
     })() : undefined);
-  }
   return paused;
 }

@@ -21,10 +21,8 @@ const raw = wsHostUrl.trim();
 if ((!raw)) return '';
 const url = new URL(raw);
 if ((url.protocol === 'wss:')) url.protocol = 'https:';
-else {
-    if ((url.protocol === 'ws:')) url.protocol = 'http:';
+else if ((url.protocol === 'ws:')) url.protocol = 'http:';
   else throw new Error(`Relay wsHostUrl protocol must be ws: or wss:, got ${url.protocol}`);
-}
 url.pathname = replaceRelayWsPathWithUpdatesPath(url.pathname);
 url.search = '';
 url.hash = '';
@@ -111,9 +109,7 @@ export function buildAppUpdateManifestCandidates(
   ];
 
   __policyT1: for (const server of directInputs) {
-    if ((!server)) {
-      continue __policyT1;
-    }
+    if ((!server)) continue __policyT1;
     const liveServer = server!;
     addManifestCandidate(candidates, seenUrls, {
       id: `daemon-${liveServer.id || `${liveServer.targetHost}:${liveServer.targetPort}`}`,
@@ -124,18 +120,12 @@ export function buildAppUpdateManifestCandidates(
   }
 
   __policyT2: for (const device of relayDevices || []) {
-    if ((!device?.daemon?.connected)) {
-      continue __policyT2;
-    }
+    if ((!device?.daemon?.connected)) continue __policyT2;
     const deviceLabel = device.deviceName?.trim() || device.daemon.hostId?.trim() || device.deviceId;
     __policyT3: for (const endpoint of device.daemon.endpoints || []) {
-      if ((!endpoint?.host)) {
-        continue __policyT3;
-      }
+      if ((!endpoint?.host)) continue __policyT3;
       const liveEndpoint = endpoint!;
-      if ((liveEndpoint.kind !== 'tailscale' && !isTailscaleEndpointHost(liveEndpoint.host!))) {
-        continue __policyT3;
-      }
+      if ((liveEndpoint.kind !== 'tailscale' && !isTailscaleEndpointHost(liveEndpoint.host!))) continue __policyT3;
       addManifestCandidate(candidates, seenUrls, {
         id: `relay-tailscale-${device.daemon.hostId || device.deviceId}`,
         label: `${deviceLabel} (Tailscale)`,

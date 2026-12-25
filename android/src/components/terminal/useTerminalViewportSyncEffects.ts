@@ -189,8 +189,7 @@ if ((!didFlush
       && refreshActive
       && !isReading()
       && !(widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)
-      && !hasTerminalFollowSettledFrame(readFollowScrollState()))) {
-        window.queueMicrotask(() => {
+      && !hasTerminalFollowSettledFrame(readFollowScrollState()))) window.queueMicrotask(() => {
     if ((!refreshActive
             || isReading()
             || latestFollowVisualBottomIndexRef.current !== followVisualBottomIndex
@@ -205,7 +204,6 @@ if ((!didFlush
           );
   return undefined;
   });
-}
 return undefined;
 }, [
     applyScrollState,

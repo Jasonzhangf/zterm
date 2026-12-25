@@ -44,9 +44,7 @@ try {
       || !parsed.account
       || parsed.account.user?.id !== auth.userId
       || parsed.account.directory?.user?.id !== auth.userId
-      || !Array.isArray(parsed.account.directory?.devices))) {
-      return null;
-    }
+      || !Array.isArray(parsed.account.directory?.devices))) return null;
 
     const liveAccount = parsed.account as Omit<AuthenticatedAccount, 'accessToken'>;
     const cachedAt = parsed.cachedAt!;

@@ -391,8 +391,7 @@ return () => document.removeEventListener('keydown', dismiss, true);
           railActions,
           activeTabId: session?.id ?? null,
           tabIds: session ? [session.id] : [],
-          render: () => {
-return (content != null) ? (<>{content}{actions}</>) : (!session) ? ((
+          render: () => (content != null) ? (<>{content}{actions}</>) : (!session) ? ((
                 <AmbientButton
                   type="button"
                   data-testid={`terminal-empty-pane-${pane.id}`}
@@ -483,8 +482,7 @@ return undefined;
                   {renderTerminal(session, sessionIsActive, splitVisible ? `${pane.id}:${session.id}` : session.id)}
                 </ScaledTuiPreviewShell>
               </div>
-            ));
-},
+            )),
         };
       });
     }, [activePaneId, interactiveSession?.id, onActivatePane, onOpenPaneSessionPicker, onTerminalFocusOwnerActivate, paneProfile.stage.paneRadius, quadLayout, renderedPaneSessions, renderTerminal, sessionBufferStore, splitVisible, terminalFontSize, visiblePaneEntries, onSplitPane, onTogglePaneZoom, zoomedPaneId, splitTree, splitMenuPaneId, canSplitPane]);

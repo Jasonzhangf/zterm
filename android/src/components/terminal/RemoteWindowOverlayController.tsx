@@ -298,9 +298,7 @@ return initialRemoteWindowOverlayState;
   const [receiverDecodedCommit, setReceiverDecodedCommit] = useState<((commit: DecodedFrameCommit) => boolean) | null>(null);
   const [receiverFrameSize, setReceiverFrameSizeRaw] = useState<SurfaceSize | null>(null);
   const setReceiverFrameSize = useCallback((next: SurfaceSize | null) => {
-    setReceiverFrameSizeRaw((current) => {
-return (current === next) ? (current) : (current && next && current.width === next.width && current.height === next.height) ? (current) : (next);
-});
+    setReceiverFrameSizeRaw((current) => (current === next) ? (current) : (current && next && current.width === next.width && current.height === next.height) ? (current) : (next));
   }, []);
   const [receiverStartupTelemetry, setReceiverStartupTelemetry] = useState<RemoteWindowReceiverStartupTelemetry | null>(null);
   const [streamCapability, setStreamCapability] = useState<RemoteWindowStreamCapabilityTelemetry | null>(null);
@@ -763,12 +761,10 @@ try { return isRemoteWindowVideoStatsSampleAlive(await collectStats()); } catch 
   const reportedFailure = useRef<string | null>(null);
   useEffect(() => {
         if ((!workspaceFailure)) reportedFailure.current = null;
-    else {
-            if ((onWorkspaceFailure && reportedFailure.current !== workspaceFailure)) {
+    else if ((onWorkspaceFailure && reportedFailure.current !== workspaceFailure)) {
         reportedFailure.current = workspaceFailure;
         onWorkspaceFailure(workspaceFailure);
       }
-    }
   }, [workspaceFailure, onWorkspaceFailure]);
   const publishRemoteWindowInputContext = useCallback(() => {
 if ((!inputContext)) return undefined;

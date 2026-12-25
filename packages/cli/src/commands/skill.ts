@@ -50,18 +50,10 @@ export function resolveSkillDestinations(
   const home = options.homeDir ?? homedir();
   const project = options.projectDir ?? process.cwd();
 
-  if (target === 'agents') {
-    return [join(home, '.agents', 'skills', skillName, 'SKILL.md')];
-  }
-  if (target === 'gemini') {
-    return [join(home, '.gemini', 'config', 'skills', skillName, 'SKILL.md')];
-  }
-  if (target === 'codex') {
-    return [join(home, '.codex', 'skills', skillName, 'SKILL.md')];
-  }
-  if (target === 'project') {
-    return [join(resolve(project), '.agents', 'skills', skillName, 'SKILL.md')];
-  }
+  if (target === 'agents') return [join(home, '.agents', 'skills', skillName, 'SKILL.md')];
+  if (target === 'gemini') return [join(home, '.gemini', 'config', 'skills', skillName, 'SKILL.md')];
+  if (target === 'codex') return [join(home, '.codex', 'skills', skillName, 'SKILL.md')];
+  if (target === 'project') return [join(resolve(project), '.agents', 'skills', skillName, 'SKILL.md')];
   return [
     join(home, '.agents', 'skills', skillName, 'SKILL.md'),
     join(home, '.gemini', 'config', 'skills', skillName, 'SKILL.md'),

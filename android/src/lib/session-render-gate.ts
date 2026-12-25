@@ -46,16 +46,12 @@ if ((left.length !== right.length)) return false;
 for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-    if ((!a || !b)) {
-      return false;
-    }
+    if ((!a || !b)) return false;
     if ((a.char !== b.char
       || a.fg !== b.fg
       || a.bg !== b.bg
       || a.flags !== b.flags
-      || a.width !== b.width)) {
-      return false;
-    }
+      || a.width !== b.width)) return false;
   }
 return true;
 }
@@ -63,12 +59,8 @@ return true;
 function gapRangesEqual(left: TerminalGapRange[], right: TerminalGapRange[]) {
 if ((left === right)) return true;
 if ((left.length !== right.length)) return false;
-for (let index = 0; index < left.length; index += 1) {
-    if ((left[index]?.startIndex !== right[index]?.startIndex
-      || left[index]?.endIndex !== right[index]?.endIndex)) {
-      return false;
-    }
-  }
+for (let index = 0; index < left.length; index += 1) if ((left[index]?.startIndex !== right[index]?.startIndex
+      || left[index]?.endIndex !== right[index]?.endIndex)) return false;
 return true;
 }
 
@@ -224,8 +216,7 @@ try {
           && projected.revision < previousProjected.revision
           && projected.daemonHeadRevision < previousProjected.daemonHeadRevision
         );
-                if ((options.runtimeDebug && shouldCollectRuntimeDebugScope('session.render-gate.flush.inspect'))) {
-          runtimeDebugPrechecked('session.render-gate.flush.inspect', {
+                if ((options.runtimeDebug && shouldCollectRuntimeDebugScope('session.render-gate.flush.inspect'))) runtimeDebugPrechecked('session.render-gate.flush.inspect', {
             sessionId,
             liveBuffer: summarizeSessionBufferForDebug(liveBuffer),
             liveHead: {
@@ -235,12 +226,10 @@ try {
             },
             projected: summarizeRenderBufferForDebug(projected),
           });
-        }
         runtime.sourceStartIndex = sourceStartIndex;
         runtime.sourceEndIndex = sourceEndIndex;
         runtime.sourceRows = sourceRows;
-                if ((allowRevisionRegression)) {
-          options.runtimeDebug?.('session.render-gate.revision-reset.publish', {
+                if ((allowRevisionRegression)) options.runtimeDebug?.('session.render-gate.revision-reset.publish', {
             sessionId,
             previousRevision: previousProjected.revision,
             nextRevision: projected.revision,
@@ -251,7 +240,6 @@ try {
             nextStartIndex: projected.startIndex,
             nextEndIndex: projected.endIndex,
           });
-        }
         const changed = projected === previousProjected
           ? false
           : renderStore.setBuffer(sessionId, projected, {
@@ -294,9 +282,7 @@ return undefined;
     pendingRafSessions.clear();
     __policyT1: for (const sessionId of toFlush) {
       const runtime = runtimes.get(sessionId);
-      if ((!runtime)) {
-        continue __policyT1;
-      }
+      if ((!runtime)) continue __policyT1;
       const liveBuffer = options.liveBufferStore.getSnapshot(sessionId).buffer;
       runtimeDebugPrechecked('terminal.performance.trace', {
         sessionId,

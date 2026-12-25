@@ -82,14 +82,10 @@ export function computeShortcutScore(id: string, freq: StoredFrequency): number 
  */
 export function buildStartupShortcutFrequencyMap(freq: StoredFrequency): ShortcutFrequencyMap {
 let totalHistorical = 0;
-for (const count of Object.values(freq.historical)) {
-    totalHistorical += count || 0;
-  }
+for (const count of Object.values(freq.historical)) totalHistorical += count || 0;
 if ((totalHistorical < SHORTCUT_SMART_SORT_MIN_TOTAL_USES)) return {};
 const result: ShortcutFrequencyMap = {};
-for (const [id, count] of Object.entries(freq.historical)) {
-        if (((count || 0) >= SHORTCUT_SMART_SORT_MIN_ITEM_USES)) result[id] = computeShortcutScore(id, freq);
-  }
+for (const [id, count] of Object.entries(freq.historical)) if (((count || 0) >= SHORTCUT_SMART_SORT_MIN_ITEM_USES)) result[id] = computeShortcutScore(id, freq);
 return result;
 }
 
@@ -124,9 +120,7 @@ export function useShortcutFrequencyStorage() {
     SHORTCUT_FREQUENCY_STORAGE_TABLE.frequency.write(next);
   }, []);
 
-  const getFrequencyMap = useCallback((): ShortcutFrequencyMap => {
-    return startupMapRef.current ?? {};
-  }, []);
+  const getFrequencyMap = useCallback((): ShortcutFrequencyMap => startupMapRef.current ?? {}, []);
 
   return { recordShortcutUse, getFrequencyMap };
 }

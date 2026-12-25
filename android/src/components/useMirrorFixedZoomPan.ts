@@ -527,9 +527,7 @@ const deltaX = touches[0].clientX - pan.startX;
 const deltaY = touches[0].clientY - pan.startY;
 if ((!pan.axis)) {
         if ((Math.abs(deltaX) < 8 &&
-          Math.abs(deltaY) < 8)) {
-          return;
-        }
+          Math.abs(deltaY) < 8)) return;
         pan.axis = Math.abs(deltaX) > Math.abs(deltaY) ? 'horizontal' : 'vertical';
       }
 if ((pan.axis !== 'horizontal')) {

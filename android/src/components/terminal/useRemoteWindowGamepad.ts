@@ -79,9 +79,7 @@ if ((typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'funct
 const pads = Array.from(navigator.getGamepads() ?? []).filter(
         (gp): gp is Gamepad => Boolean(gp && gp.connected),
       );
-setConnectedGamepads((prev) => {
-return (prev.length === pads.length && prev.every((item, i) => item.index === pads[i]!.index && item.id === pads[i]!.id)) ? (prev) : (pads.map((gp) => ({ index: gp.index, id: gp.id })));
-});
+setConnectedGamepads((prev) => (prev.length === pads.length && prev.every((item, i) => item.index === pads[i]!.index && item.id === pads[i]!.id)) ? (prev) : (pads.map((gp) => ({ index: gp.index, id: gp.id }))));
 return undefined;
 };
     // Android WebView lazily starts Chromium Gamepad/Sensors threads on the first
@@ -98,9 +96,7 @@ return undefined;
   useEffect(() => {
 if ((!streamGamepad)) {
 if ((lastStatesRef.current.size > 0)) {
-  for (const padIndex of lastStatesRef.current.keys()) {
-    dispatchRef.current([buildGamepadDisconnectEvent(padIndex)]);
-  }
+  for (const padIndex of lastStatesRef.current.keys()) dispatchRef.current([buildGamepadDisconnectEvent(padIndex)]);
   lastStatesRef.current.clear();
 }
 return undefined;
@@ -111,9 +107,7 @@ let disposed = false;
 const hasConnectedWebGamepad = () => {
 if ((typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function')) return false;
 const pads = navigator.getGamepads() ?? [];
-for (const gp of pads) {
-        if ((gp && gp.connected)) { return true; }
-      }
+for (const gp of pads) if ((gp && gp.connected)) { return true; }
 return false;
 };
 const pushState = (nextEvent: RemoteGamepadInputEvent, padLabel?: string) => {
@@ -122,13 +116,11 @@ if ((areGamepadEventsEqual(prev, nextEvent))) return undefined;
 if ((!nextEvent.connected)) lastStatesRef.current.delete(nextEvent.padIndex);
 else {
   lastStatesRef.current.set(nextEvent.padIndex, nextEvent);
-    if ((padLabel)) {
-    setConnectedGamepads((list) => (
+    if ((padLabel)) setConnectedGamepads((list) => (
       list.some((item) => item.index === nextEvent.padIndex)
         ? list
         : [...list, { index: nextEvent.padIndex, id: padLabel }]
     ));
-  }
 }
 dispatchRef.current([nextEvent]);
 return undefined;
@@ -191,9 +183,7 @@ return () => {
         rafId = 0;
       }
       unregisterNativeGamepadConsumer(consumerId);
-      for (const padIndex of Array.from(lastStatesRef.current.keys())) {
-        dispatchRef.current([buildGamepadDisconnectEvent(padIndex)]);
-      }
+      for (const padIndex of Array.from(lastStatesRef.current.keys())) dispatchRef.current([buildGamepadDisconnectEvent(padIndex)]);
       lastStatesRef.current.clear();
     };
 }, [streamGamepad]);

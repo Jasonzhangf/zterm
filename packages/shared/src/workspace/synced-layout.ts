@@ -164,9 +164,7 @@ const utf8Encoder = new TextEncoder();
 function requireRecord(value: unknown, field: string): Record<string, unknown> {
 return (typeof value !== 'object' || value === null || Array.isArray(value)) ? (() => {
     throw new LayoutSyncValidationError(field, 'must be an object');
-  })() : (() => {
-return value as Record<string, unknown>;
-})();
+  })() : (() => value as Record<string, unknown>)();
 }
 
 function assertAllowedKeys(
@@ -175,11 +173,9 @@ function assertAllowedKeys(
   field: string,
 ): void {
   const allowedSet = new Set(allowed);
-  for (const key of Object.keys(record)) {
-    ((!allowedSet.has(key)) ? (() => {
+  for (const key of Object.keys(record)) ((!allowedSet.has(key)) ? (() => {
       throw new LayoutSyncValidationError(`${field}.${key}`, 'unknown field');
     })() : undefined);
-  }
 }
 
 function requireSafeString(
@@ -198,9 +194,7 @@ return (!normalized) ? (() => {
     throw new LayoutSyncValidationError(field, 'contains unsafe control characters');
   })() : (utf8Encoder.encode(normalized).byteLength > maxBytes) ? (() => {
     throw new LayoutSyncValidationError(field, `must be at most ${maxBytes} UTF-8 bytes`);
-  })() : (() => {
-return normalized;
-})();
+  })() : (() => normalized)();
 })();
 }
 
@@ -210,9 +204,7 @@ function optionalSafeString(
   maxBytes = 512,
   trim = false,
 ): string | undefined {
-return (value === undefined) ? (() => { return undefined; })() : (() => {
-return requireSafeString(value, field, maxBytes, trim);
-})();
+return (value === undefined) ? (() => { return undefined; })() : (() => requireSafeString(value, field, maxBytes, trim))();
 }
 
 export function normalizeSyncedLayoutName(rawName: unknown, field = 'name'): string {
@@ -222,19 +214,13 @@ return (Array.from(normalized).length > SYNCED_LAYOUT_MAX_NAME_LENGTH) ? (() => 
       field,
       `must be at most ${SYNCED_LAYOUT_MAX_NAME_LENGTH} characters`,
     );
-  })() : (() => {
-return normalized;
-})();
+  })() : (() => normalized)();
 }
 
 export function normalizeDesktopPresentationArrangement(
   raw: unknown,
 ): DesktopPresentationArrangement {
-return (raw === 'grid' || raw === 'columns' || raw === 'tabs' || raw === 'auto') ? (() => {
-    return raw as DesktopPresentationArrangement;
-  })() : (() => {
-return 'auto' as DesktopPresentationArrangement;
-})();
+return (raw === 'grid' || raw === 'columns' || raw === 'tabs' || raw === 'auto') ? (() => raw as DesktopPresentationArrangement)() : (() => 'auto' as DesktopPresentationArrangement)();
 }
 
 export function parseSyncedHostRef(value: unknown, field = 'host'): SyncedHostRef {
@@ -249,14 +235,12 @@ return (!daemonHostId && !deviceId && !hostname) ? (() => {
       field,
       'must include at least one of daemonHostId, deviceId, or hostname',
     );
-  })() : (() => {
-return {
+  })() : (() => ({
     ...(daemonHostId ? { daemonHostId } : {}),
     ...(deviceId ? { deviceId } : {}),
     ...(hostname ? { hostname } : {}),
     ...(displayName ? { displayName } : {}),
-  };
-})();
+  }))();
 }
 
 export function parseSyncedWindowTarget(value: unknown, field = 'target'): SyncedWindowTarget {
@@ -445,9 +429,7 @@ assertAllowedKeys(record, ['type', 'itemId'], field);
 const itemId = requireSafeString(record.itemId, `${field}.itemId`, 128, true);
 return (!validItemIds.has(itemId)) ? (() => {
       throw new LayoutSyncValidationError(`${field}.itemId`, 'must reference an item in items');
-    })() : (() => {
-return { type: 'leaf', itemId };
-})();
+    })() : (() => ({ type: 'leaf', itemId }))();
 })() : (record.type === 'split') ? (() => {
 assertAllowedKeys(record, ['type', 'direction', 'ratio', 'first', 'second'], field);
 return (record.direction !== 'row' && record.direction !== 'column') ? (() => {
@@ -646,28 +628,22 @@ function canonicalHost(host: SyncedHostRef) {
 }
 
 function canonicalTarget(target: SyncedWindowTarget) {
-return (target.kind === 'window') ? (() => {
-    return {
+return (target.kind === 'window') ? (() => ({
       kind: 'window',
       appBundleId: target.appBundleId ?? null,
       appName: target.appName,
       windowTitle: target.windowTitle ?? null,
       ...(target.targetId ? { targetId: target.targetId } : {}),
       ...(target.mode ? { mode: target.mode } : {}),
-    };
-  })() : (target.kind === 'display') ? (() => {
-    return {
+    }))() : (target.kind === 'display') ? (() => ({
       kind: 'display',
       displayName: target.displayName,
       ...(target.targetId ? { targetId: target.targetId } : {}),
-    };
-  })() : (() => {
-return {
+    }))() : (() => ({
     kind: 'terminal',
     sessionName: target.sessionName ?? null,
     backend: target.backend ?? null,
-  };
-})();
+  }))();
 }
 
 export function computeSyncedLayoutContentHash(draft: SyncedWindowGroupDraft): string {
@@ -848,9 +824,7 @@ return (!response.ok) ? (() => {
         }
       })() : undefined);
       throw new RelayLayoutSyncError(response.status, code, message, currentCloud);
-    })() : (async () => {
-return (payload ?? {}) as T;
-})();
+    })() : (async () => (payload ?? {}) as T)();
 })();
 }
 
@@ -1026,32 +1000,25 @@ export const SYNCED_LAYOUT_UPLOAD_CHIP: AsyncCompositeChip<
         readonly targetCloud?: SyncedWindowGroup;
         readonly action: SyncedLayoutUploadAction;
       },
-    ): Promise<SyncedLayoutUploadOutcome> => {
-return (plan.action === 'confirm-replace-same-name') ? (() => {
-        return {
+    ): Promise<SyncedLayoutUploadOutcome> => (plan.action === 'confirm-replace-same-name') ? (() => ({
           kind: 'conflict',
           reason: 'replace-same-name',
           actionLabel: '覆盖云端',
           message: `云端已有同名布局「${plan.draft.name}」，是否用本地布局覆盖云端？`,
           cloudLayouts: plan.latestList,
-        };
-      })() : (plan.action === 'confirm-recreate-deleted-cloud') ? (() => {
-        return {
+        }))() : (plan.action === 'confirm-recreate-deleted-cloud') ? (() => ({
           kind: 'conflict',
           reason: 'recreate-deleted-cloud',
           actionLabel: '覆盖云端',
           message: `原云端布局「${plan.draft.name}」已删除，是否重新创建到云端？`,
           cloudLayouts: plan.latestList,
-        };
-      })() : (plan.action === 'confirm-overwrite-cloud') ? (() => {
-        return {
+        }))() : (plan.action === 'confirm-overwrite-cloud') ? (() => ({
           kind: 'conflict',
           reason: 'overwrite-cloud',
           actionLabel: '覆盖云端',
           message: `云端「${plan.draft.name}」有更新或分歧，是否覆盖云端版本？`,
           cloudLayouts: plan.latestList,
-        };
-      })() : (async () => {
+        }))() : (async () => {
 try {
         const savedCloud = plan.action === 'create-cloud'
           ? await ctx.client.createLayout({
@@ -1090,8 +1057,7 @@ try {
         }
         throw error;
       }
-})();
-},
+})(),
   ),
 ]);
 
@@ -1161,16 +1127,13 @@ const action = decideSyncedLayoutDownloadAction({
         localDirty,
         forceOverwrite: stage.input.forceOverwrite,
       });
-return (action === 'confirm-overwrite-local' && localMatch) ? (() => {
-        return {
+return (action === 'confirm-overwrite-local' && localMatch) ? (() => ({
           kind: 'conflict',
           existingName: localMatch.existingName,
           actionLabel: '覆盖本地',
           message: `本地布局「${localMatch.existingName}」有未上传修改，是否用云端版本覆盖本地？`,
           cloud: stage.cloud,
-        };
-      })() : (() => {
-return {
+        }))() : (() => ({
         kind: 'ready',
         cloud: stage.cloud,
         binding: {
@@ -1180,8 +1143,7 @@ return {
           syncedAt: Date.now(),
         },
         existingName: localMatch?.existingName ?? null,
-      };
-})();
+      }))();
 },
   ),
 ]);
@@ -1239,9 +1201,7 @@ function combineBalancedSplitNodes<TTab extends SplitTreeTab>(
   direction: SplitTreeDirection,
   idPrefix: string,
 ): SplitTreeNode<TTab> {
-return (nodes.length === 1) ? (() => {
-    return nodes[0]!;
-  })() : (() => {
+return (nodes.length === 1) ? (() => nodes[0]!)() : (() => {
 const first = nodes[0]!;
 const rest = nodes.slice(1);
 return {
@@ -1258,15 +1218,13 @@ return {
 export function buildAdaptiveSplitTreeFromPanes<TTab extends SplitTreeTab = SplitTreeTab>(
   panes: readonly SplitTreePane<TTab>[],
 ): SplitTreeNode<TTab> | undefined {
-return (panes.length < 2) ? (() => {
-    return panes[0]
+return (panes.length < 2) ? (() => panes[0]
       ? {
           id: `adaptive-leaf-${panes[0].id}`,
           type: 'leaf',
           pane: panes[0],
         }
-      : undefined;
-  })() : (() => {
+      : undefined)() : (() => {
 const arrangement = planDesktopGroupArrangement(panes.length, 'auto');
 const rowNodes: SplitTreeNode<TTab>[] = [];
 __policyT1: for (let r = 0; r < arrangement.rows; r += 1) {

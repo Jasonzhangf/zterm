@@ -107,12 +107,10 @@ export function useTerminalKeyboardViewportDomain({
   const captureStableLayoutViewportHeight = useCallback(() => {
 if ((!isAndroid)) return undefined;
 const layoutHeight = resolveLayoutViewportHeight();
-if ((layoutHeight > 0)) {
-  stableLayoutViewportHeightRef.current = Math.max(
+if ((layoutHeight > 0)) stableLayoutViewportHeightRef.current = Math.max(
     stableLayoutViewportHeightRef.current,
     layoutHeight,
   );
-}
 return undefined;
 }, [isAndroid]);
 
@@ -255,11 +253,9 @@ return undefined;
       terminalFocusRetryTimeoutsRef.current = delaysMs.map((delayMs) =>
         window.setTimeout(() => {
           focusTerminalInput();
-                    if ((includeKeyboardShow)) {
-            void Keyboard.show().catch((error) => {
+                    if ((includeKeyboardShow)) void Keyboard.show().catch((error) => {
               logAsyncCleanupFailure(`Keyboard.show retry(${delayMs}ms)`, error);
             });
-          }
         }, delayMs),
       );
     },
@@ -323,8 +319,7 @@ return undefined;
 
   const handleToggleKeyboard = useCallback(async () => {
 let androidKeyboardVisible = androidImeVisibleRef.current;
-if ((isAndroid)) {
-      try {
+if ((isAndroid)) try {
         const state = await ImeAnchor.getState();
         androidKeyboardVisible = Boolean(
           (state as { keyboardVisible?: unknown }).keyboardVisible,
@@ -337,7 +332,6 @@ if ((isAndroid)) {
       } catch (error) {
         console.warn('[TerminalPage] ImeAnchor.getState() failed:', error);
       }
-    }
 const togglePlan = decideTerminalKeyboardToggle(TERMINAL_KEYBOARD_TOGGLE_TABLE,
       {
         isAndroid,
@@ -360,20 +354,16 @@ return (togglePlan.action === 'hide-android-ime'
       clearPendingAndroidImeFocus();
       clearTerminalFocusRetries();
       androidImeFocusRouteKeyRef.current = null;
-      for (const __policyCond11 of [(togglePlan.action === 'hide-android-ime')]) { if (__policyCond11) {
-        try {
+      for (const __policyCond11 of [(togglePlan.action === 'hide-android-ime')]) { if (__policyCond11) try {
           await ImeAnchor.hide();
           updateAndroidImeVisible(false);
         } catch (error) {
           console.warn('[TerminalPage] ImeAnchor.hide() failed:', error);
-        }
-      } for (let __policyElse11 = __policyCond11 ? 0 : 1; __policyElse11-- > 0;) {
-        try {
+        } for (let __policyElse11 = __policyCond11 ? 0 : 1; __policyElse11-- > 0;) try {
           await Keyboard.hide();
         } catch (error) {
           console.warn('[TerminalPage] Keyboard.hide() failed:', error);
-        }
-      } }
+        } }
       const input = querySessionInput(bridgeRef.current.terminalActionSessionId);
       input?.blur();
       return;
@@ -737,11 +727,9 @@ return undefined;
             terminalKeyboardRequestedRef.current &&
             !quickBarEditorFocusedRef.current)) alignActiveTerminalToFollowForInputRef.current();
                     if ((!quickBarEditorFocusedRef.current)) updateTerminalKeyboardRequested(visible);
-                    if ((!visible && isAndroid)) {
-            window.setTimeout(() => {
+                    if ((!visible && isAndroid)) window.setTimeout(() => {
               captureStableLayoutViewportHeight();
             }, 0);
-          }
         });
         if ((disposed)) {
           void keyboardStateListener.remove().catch((error) => {
@@ -776,31 +764,21 @@ return undefined;
 void attachListeners();
 return () => {
       disposed = true;
-            if ((inputListener)) {
-        void inputListener.remove().catch((error) => {
+            if ((inputListener)) void inputListener.remove().catch((error) => {
           logAsyncCleanupFailure('ImeAnchor input listener remove', error);
         });
-      }
-            if ((backspaceListener)) {
-        void backspaceListener.remove().catch((error) => {
+            if ((backspaceListener)) void backspaceListener.remove().catch((error) => {
           logAsyncCleanupFailure('ImeAnchor backspace listener remove', error);
         });
-      }
-            if ((keyListener)) {
-        void keyListener.remove().catch((error) => {
+            if ((keyListener)) void keyListener.remove().catch((error) => {
           logAsyncCleanupFailure('ImeAnchor key listener remove', error);
         });
-      }
-            if ((keyboardStateListener)) {
-        void keyboardStateListener.remove().catch((error) => {
+            if ((keyboardStateListener)) void keyboardStateListener.remove().catch((error) => {
           logAsyncCleanupFailure('ImeAnchor keyboardState listener remove', error);
         });
-      }
-            if ((debugInputListener)) {
-        void debugInputListener.remove().catch((error) => {
+            if ((debugInputListener)) void debugInputListener.remove().catch((error) => {
           logAsyncCleanupFailure('DebugInput listener remove', error);
         });
-      }
     };
 }, [
     bridgeRef,
@@ -853,8 +831,7 @@ const showListenerPromise = Keyboard.addListener('keyboardDidShow', (info) => {
       }
     });
 const hideListenerPromise = Keyboard.addListener('keyboardDidHide', () => {
-            if ((!disposed)) {
-                if ((isAndroid)) {
+            if ((!disposed)) if ((isAndroid)) {
           cancelPendingHide();
           hideTimer = window.setTimeout(() => {
             hideTimer = null;
@@ -869,7 +846,6 @@ const hideListenerPromise = Keyboard.addListener('keyboardDidHide', () => {
           updateTerminalKeyboardRequested(false);
           updateKeyboardInset(0);
         }
-      }
     });
 return () => {
       disposed = true;

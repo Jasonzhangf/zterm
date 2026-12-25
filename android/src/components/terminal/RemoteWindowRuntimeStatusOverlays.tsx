@@ -61,23 +61,18 @@ export function useRemoteWindowRuntimeStatus(options: {
       lastStreamIdRef.current = null;
     })() : undefined); })());
   }, [currentLockedStreamId]);
-  const applyNetworkPriorityLww = useCallback((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => {
-return (updatedAtMs > 0 && activeNetworkPriorityUpdatedAtRef.current > 0 && updatedAtMs < activeNetworkPriorityUpdatedAtRef.current) ? (() => {
+  const applyNetworkPriorityLww = useCallback((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => (updatedAtMs > 0 && activeNetworkPriorityUpdatedAtRef.current > 0 && updatedAtMs < activeNetworkPriorityUpdatedAtRef.current) ? (() => {
       return;
     })() : (() => {
 ((updatedAtMs > 0) ? (() => {
       activeNetworkPriorityUpdatedAtRef.current = updatedAtMs;
     })() : undefined);
 setActiveNetworkPriority(primaryNetwork);
-})();
-}, []);
+})(), []);
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  useEffect(() => {
-return (!activeSessionId || !currentLockedStreamId || !sendStageControl) ? (() => {
-      return undefined;
-    })() : (() => {
+  useEffect(() => (!activeSessionId || !currentLockedStreamId || !sendStageControl) ? (() => undefined)() : (() => {
 const timer = window.setInterval(() => {
       sendStageControl(activeSessionId, 'remote-window-stream-heartbeat', {
         streamId: currentLockedStreamId,
@@ -87,8 +82,7 @@ const timer = window.setInterval(() => {
 return () => {
       window.clearInterval(timer);
     };
-})();
-}, [activeSessionId, currentLockedStreamId, sendStageControl]);
+})(), [activeSessionId, currentLockedStreamId, sendStageControl]);
 
   useEffect(() => {
     ((hasDecodedFrame && currentLockedStreamStatus === 'streaming') ? (() => {

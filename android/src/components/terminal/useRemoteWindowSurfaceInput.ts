@@ -302,9 +302,7 @@ return (!point) ? (null) : ({
 
   const emitRemoteWindowActionInput = useCallback((
     eventPayload: RemoteWindowInputEventPayload['event'],
-  ) => {
-    return dispatchRemoteWindowInputEvents([eventPayload]);
-  }, [dispatchRemoteWindowInputEvents]);
+  ) => dispatchRemoteWindowInputEvents([eventPayload]), [dispatchRemoteWindowInputEvents]);
 
   const applyRemoteWindowTouchLocalEffect = useCallback((effect: RemoteWindowTouchLocalEffect) => {
     const TOUCH_LOCAL_EFFECT_DISPATCH_TABLE: {
@@ -444,7 +442,6 @@ for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('apply-unanchored-viewport-scale');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
             const nextScale = clampNumber(
               pinchStart.startScale * eff.scaleRatio,
               REMOTE_WINDOW_FULLSCREEN_MIN_SCALE,
@@ -484,7 +481,6 @@ for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
             setFullscreenViewport((current) => ({ ...current, scale: nextScale }));
             return;
           }
-}
 }
 return undefined;
 },
@@ -883,23 +879,17 @@ return undefined;
 if ((!surfacePointersRef.current.has(event.pointerId))) return undefined;
 clearLongPressTimer();
 const gesture = surfaceGestureRef.current;
-if ((gesture)) {
-  surfacePointersRef.current.set(event.pointerId, {
+if ((gesture)) surfacePointersRef.current.set(event.pointerId, {
     clientX: event.clientX,
     clientY: event.clientY,
   });
-}
 if ((virtualMouseGestureRef.current?.pointerId === event.pointerId)) {
 const vm = virtualMouseGestureRef.current;
 virtualMouseGestureRef.current = null;
 surfacePointersRef.current.delete(event.pointerId);
 const geometry = resolveSurfaceInputGeometry();
-if ((geometry)) {
-    if ((vm.draggingSelection)) emitRemoteWindowActionInput(buildVirtualMousePointerEvent(virtualMousePosRef.current, geometry, 'up', 'left', 0));
-  else {
-        if ((!vm.moved)) emitRemoteWindowActionInput(buildVirtualMouseClickEvent(virtualMousePosRef.current, geometry, 'left'));
-  }
-}
+if ((geometry)) if ((vm.draggingSelection)) emitRemoteWindowActionInput(buildVirtualMousePointerEvent(virtualMousePosRef.current, geometry, 'up', 'left', 0));
+  else if ((!vm.moved)) emitRemoteWindowActionInput(buildVirtualMouseClickEvent(virtualMousePosRef.current, geometry, 'left'));
 releasePointerCaptureSafely(event.currentTarget, event.pointerId);
 event.preventDefault();
 event.stopPropagation();
@@ -978,13 +968,11 @@ if ((runtimeGesture.mode !== 'idle')) {
           event.stopPropagation();
           return;
         }
-                if ((doubleTapAction === 'record-first-tap-and-pass')) {
-          lastTapRef.current = {
+                if ((doubleTapAction === 'record-first-tap-and-pass')) lastTapRef.current = {
             atMs: event.timeStamp,
             clientX: event.clientX,
             clientY: event.clientY,
           };
-        }
         applyRemoteWindowTouchPointerResult(result);
         if ((result.consumed)) {
           surfacePointersRef.current.delete(event.pointerId);
@@ -1060,14 +1048,12 @@ for (const __policyCond6 of [(isMultiFingerPairGestureState(runtimeGesture))]) {
         rightClickEnabled: !adjusting,
       });
             if ((pairResult.localEffect.kind !== 'none')) applyRemoteWindowTouchLocalEffect(pairResult.localEffect);
-            if ((pairResult.nextState.mode === 'localPan')) {
-        surfaceLocalPanStartRef.current = {
+            if ((pairResult.nextState.mode === 'localPan')) surfaceLocalPanStartRef.current = {
           pointerId: pairResult.nextState.pointerId,
           startPanX: fullscreenViewportRef.current.panX,
           startPanY: fullscreenViewportRef.current.panY,
           moved: pairResult.nextState.moved,
         };
-      }
             if ((pairResult.nextState.mode === 'idle')) surfaceLocalPanStartRef.current = null;
       surfaceGestureRef.current = toOverlayTouchGesture(
         pairResult.nextState,
@@ -1079,9 +1065,7 @@ for (const __policyCond6 of [(isMultiFingerPairGestureState(runtimeGesture))]) {
       releasePointerCaptureSafely(event.currentTarget, event.pointerId);
       event.preventDefault();
       event.stopPropagation();
-    } for (let __policyElse6 = __policyCond6 ? 0 : 1; __policyElse6-- > 0;) {
-      releasePointerCaptureSafely(event.currentTarget, event.pointerId);
-    } }
+    } for (let __policyElse6 = __policyCond6 ? 0 : 1; __policyElse6-- > 0;) releasePointerCaptureSafely(event.currentTarget, event.pointerId); }
 return undefined;
 }, [
     applyRemoteWindowTouchLocalEffect,
@@ -1255,20 +1239,16 @@ if ((action === 'enter-immersive-fullscreen')) {
     if ((state.phase === 'targetLocked' && state.mode === 'floating')) onEnterFullscreen?.();
   onEnterImmersiveFullscreen?.();
 }
-else {
-    if ((action === 'exit-immersive-fullscreen')) {
+else if ((action === 'exit-immersive-fullscreen')) {
     setFullscreenViewport({ scale: 1, panX: 0, panY: 0 });
     commitFullscreenViewport();
     onExitImmersiveFullscreen?.();
   }
-  else {
-        if ((action === 'pass-through-local-zoom')) {
+  else if ((action === 'pass-through-local-zoom')) {
       const nextScale = clampNumber(fullscreenViewportRef.current.scale * scaleRatio, REMOTE_WINDOW_FULLSCREEN_MIN_SCALE, REMOTE_WINDOW_FULLSCREEN_MAX_SCALE);
       setFullscreenViewport((current) => ({ ...current, scale: nextScale }));
       commitFullscreenViewport();
     }
-  }
-}
 return;
 }
 if ((wheelPlan.action === 'pan-split-scroll-surface')) {

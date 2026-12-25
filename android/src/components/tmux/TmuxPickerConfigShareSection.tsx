@@ -47,8 +47,7 @@ export function TmuxPickerConfigShareSection({
     () => Math.max(...shareableHosts.map((host) => host.lastConnected || host.createdAt || 0), 0),
     [shareableHosts],
   );
-  const selectedShareLink = useMemo(() => {
-return (shareableHosts.length === 0) ? ('') : (shareScope === 'single') ? (selectedShareHost
+  const selectedShareLink = useMemo(() => (shareableHosts.length === 0) ? ('') : (shareScope === 'single') ? (selectedShareHost
         ? buildConnectionConfigShareLink({
             host: selectedShareHost,
             exportedAt: selectedShareHost.lastConnected || selectedShareHost.createdAt || shareExportedAt,
@@ -58,8 +57,7 @@ return (shareableHosts.length === 0) ? ('') : (shareScope === 'single') ? (selec
       quickActions,
       shortcutActions,
       exportedAt: shareExportedAt,
-    }));
-}, [quickActions, selectedShareHost, shareExportedAt, shareScope, shareableHosts, shortcutActions]);
+    })), [quickActions, selectedShareHost, shareExportedAt, shareScope, shareableHosts, shortcutActions]);
 
   const shareTitle = shareScope === 'single' && selectedShareHost
     ? `分享单个连接：${selectedShareHost.name}`
@@ -92,11 +90,9 @@ return undefined;
 let cancelled = false;
 setShareQrSvg('');
 setShareCopyStatus('');
-if ((!selectedShareLink)) {
-return () => {
+if ((!selectedShareLink)) return () => {
         cancelled = true;
       };
-}
 QRCode.toString(selectedShareLink, {
       type: 'svg',
       margin: 1,
@@ -149,8 +145,7 @@ try {
 })();
 };
 
-  const handleScanQrFile = async (file?: File | null) => {
-return (!file) ? undefined : (async () => {
+  const handleScanQrFile = async (file?: File | null) => (!file) ? undefined : (async () => {
 try {
       setConnectionImportStatus('正在识别二维码...');
       const decoded = await decodeQrImageFile(file);
@@ -162,7 +157,6 @@ try {
             if ((qrScanInputRef.current)) qrScanInputRef.current.value = '';
     }
 })();
-};
 
   return (
     <div

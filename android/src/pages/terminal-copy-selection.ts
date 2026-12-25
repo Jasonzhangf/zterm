@@ -72,12 +72,10 @@ return (renderBuffer &&
 }
 
 export async function writeTextToClipboard(text: string) {
-if ((isNativeClipboardSupported())) {
-return (async () => {
+if ((isNativeClipboardSupported())) return (async () => {
     await DeviceClipboardPlugin.writeText({ value: text });
     return;
   })();
-}
 if ((typeof navigator === "undefined" || !navigator.clipboard?.writeText)) throw new Error("Clipboard API is unavailable");
 return (async () => {
 await navigator.clipboard.writeText(text);
@@ -105,11 +103,9 @@ export function resolveCopySelectionBufferOrWarn(
     startRowIndex,
     endRowIndex,
   );
-    if ((!buffer)) {
-    logAsyncCleanupFailure(
+    if ((!buffer)) logAsyncCleanupFailure(
       `[CopySelection] buffer does not cover rows ${Math.min(startRowIndex, endRowIndex)}-${Math.max(startRowIndex, endRowIndex)}, session=${sessionId}`,
       new Error("buffer coverage miss"),
     );
-  }
   return buffer;
 }

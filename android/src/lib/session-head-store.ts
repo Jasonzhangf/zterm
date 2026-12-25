@@ -63,17 +63,11 @@ export function createSessionHeadStore(): SessionHeadStore {
   const records = new Map<string, InternalHeadRecord>();
   const listeners = new Map<string, Set<() => void>>();
 
-  const getRecord = (sessionId: string): InternalHeadRecord => {
-    return records.get(sessionId) || { snapshot: EMPTY_HEAD, liveHead: null };
-  };
+  const getRecord = (sessionId: string): InternalHeadRecord => records.get(sessionId) || { snapshot: EMPTY_HEAD, liveHead: null };
 
-  const getSnapshot = (sessionId: string): SessionHeadStoreSnapshot => {
-    return getRecord(sessionId).snapshot;
-  };
+  const getSnapshot = (sessionId: string): SessionHeadStoreSnapshot => getRecord(sessionId).snapshot;
 
-  const getLiveHead = (sessionId: string): SessionBufferHeadState | null => {
-    return getRecord(sessionId).liveHead;
-  };
+  const getLiveHead = (sessionId: string): SessionBufferHeadState | null => getRecord(sessionId).liveHead;
 
   const subscribe = (sessionId: string, listener: () => void) => {
     const set = listeners.get(sessionId) || new Set<() => void>();
@@ -91,9 +85,7 @@ return undefined;
   const notify = (sessionId: string) => {
 const set = listeners.get(sessionId);
 if ((!set)) return undefined;
-for (const listener of Array.from(set)) {
-      listener();
-    }
+for (const listener of Array.from(set)) listener();
 return undefined;
 };
 
@@ -122,9 +114,7 @@ notify(sessionId);
 return true;
 };
 
-  const setHead = (sessionId: string, head: SessionHeadState) => {
-    return publishRendererHead(sessionId, getRecord(sessionId), head);
-  };
+  const setHead = (sessionId: string, head: SessionHeadState) => publishRendererHead(sessionId, getRecord(sessionId), head);
 
   const setLiveHead = (
     sessionId: string,

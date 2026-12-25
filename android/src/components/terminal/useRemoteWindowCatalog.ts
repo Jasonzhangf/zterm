@@ -97,9 +97,7 @@ return undefined;
   // Clients only read that snapshot; they never drive a trusted enumeration.
   const requestFreshTargets = useCallback(async (sessionId: string) => {
 if ((!requestTargets)) throw new Error('当前连接不支持远程窗口列表刷新');
-return (async () => {
-return rememberPayload(sessionId, await requestTargets(sessionId));
-})();
+return (async () => rememberPayload(sessionId, await requestTargets(sessionId)))();
 }, [rememberPayload, requestTargets]);
   const requestFreshTargetsRef = useRef(requestFreshTargets);
   requestFreshTargetsRef.current = requestFreshTargets;
@@ -123,13 +121,11 @@ const started = beginRemoteWindowTargetEnumeration(state);
 const targetSessionId = activeSessionId?.trim() || '';
 const cachedSnapshot = lastCatalogPayloadRef.current;
 const canProjectCachedCatalog = Boolean(cachedSnapshot && cachedSnapshot.sessionId === targetSessionId);
-if ((canProjectCachedCatalog && cachedSnapshot)) {
-  setState(applyRemoteWindowTargetCatalog(
+if ((canProjectCachedCatalog && cachedSnapshot)) setState(applyRemoteWindowTargetCatalog(
     started.state,
     started.requestEpoch,
     cloneRemoteWindowCatalogPayload(cachedSnapshot.payload),
   ));
-}
 else setState(started.state);
 if ((!targetSessionId || !requestTargets)) {
 console.log(`[remote-window-picker] open skipped: targetSessionId=${targetSessionId ? 'ok' : 'EMPTY'} requestTargets=${requestTargets ? 'ok' : 'MISSING'}`);

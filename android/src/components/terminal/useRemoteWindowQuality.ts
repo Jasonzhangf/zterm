@@ -190,12 +190,10 @@ export function useRemoteWindowQuality({
   qualityApplyStateRef.current = qualityApplyState;
 
   const baseDesiredProfile = useMemo(() => {
-if ((workspaceAtlasTargets && target && bitrateTier)) {
-return resolveWorkspaceVideoProfile({
+if ((workspaceAtlasTargets && target && bitrateTier)) return resolveWorkspaceVideoProfile({
         targets: workspaceAtlasTargets, target, bitrateTier, preference: videoPreference,
         network: networkQuality, policy: readStoredNetworkPolicy(), maxFrameRateFps, maxBitrateCapBps,
       });
-}
 const effectiveTier: RemoteWindowBitrateTier | undefined = bitrateTier
       ? (videoPreference === 'smooth' ? 'smooth' : bitrateTier)
       : undefined;
@@ -474,9 +472,7 @@ const next = acceptRemoteWindowQualityResult(qualityApplyStateRef.current, resul
 qualityApplyStateRef.current = next;
 setQualityApplyState(next);
 if ((next.phase === 'applied')) commitAppliedAdaptiveQuality(options);
-else {
-    if ((next.phase === 'rejected')) clearAdaptiveObservation();
-}
+else if ((next.phase === 'rejected')) clearAdaptiveObservation();
 const queued = queuedLatestQualityRef.current;
 if ((queued && next.phase === 'applied' && next.qualityKey === queued.qualityKey)) {
 queuedLatestQualityRef.current = null;
@@ -560,9 +556,7 @@ return undefined;
       setQualityApplyState(next);
       setResumeRetryEpoch((prev) => prev + 1);
     }
-    else {
-            if ((visibilityPolicy?.videoPaused === false && current.acknowledged?.profile?.videoPaused === true)) setResumeRetryEpoch((prev) => prev + 1);
-    }
+    else if ((visibilityPolicy?.videoPaused === false && current.acknowledged?.profile?.videoPaused === true)) setResumeRetryEpoch((prev) => prev + 1);
   }, [visibilityPolicy?.videoPaused]);
   useEffect(() => {
     const becameReady = sessionTransportReady && !prevTransportReadyRef.current;
@@ -604,9 +598,7 @@ return (async () => {
 inFlight = true;
 try {
         const sample = await collectStats();
-        if ((stopped || requestGenerationRef.current !== generation)) {
-          return;
-        }
+        if ((stopped || requestGenerationRef.current !== generation)) return;
         if ((!sample)) {
           observeUnknownAdaptiveSample(generation);
           return;
@@ -633,9 +625,7 @@ try {
         adaptiveIdentityRef.current = identity;
         runAdaptiveQualityTick(generation, liveSample);
       } catch (error) {
-        if ((stopped || requestGenerationRef.current !== generation)) {
-          return;
-        }
+        if ((stopped || requestGenerationRef.current !== generation)) return;
         // A rejected read keeps its original diagnostic and is fed into the
         // same policy unknown branch; it is never synthesized into a healthy
         // sample and never dispatches a quality request.

@@ -70,11 +70,7 @@ try {
             completed: index,
             activeFileName: file.name,
           });
-          for (const __policyCond2 of [(sendOptions?.clipboardOnly)]) { if (__policyCond2) {
-            await onImagePaste?.(targetSessionId, file, { clipboardOnly: true });
-          } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
-            await onImagePaste?.(targetSessionId, file);
-          } }
+          for (const __policyCond2 of [(sendOptions?.clipboardOnly)]) { if (__policyCond2) await onImagePaste?.(targetSessionId, file, { clipboardOnly: true }); for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) await onImagePaste?.(targetSessionId, file); }
         }
         setImageUploadBatch(null);
         showToast(
@@ -139,9 +135,7 @@ if ((keyboardVisible)) void Keyboard.hide().catch(() => {});
 void (async () => {
   try {
     const selection = await pickPickedImage();
-    if ((!selection)) {
-      return;
-    }
+    if ((!selection)) return;
     const liveSelection = selection!;
     const file = await readPickedImageFile(liveSelection);
     if ((!file)) {

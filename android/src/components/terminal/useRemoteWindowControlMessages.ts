@@ -263,9 +263,7 @@ export function useRemoteWindowControlMessages({
   ((!atlasTrackerRef.current) ? (() => {
     atlasTrackerRef.current = createRemoteWindowAtlasViewTracker();
   })() : undefined);
-  useEffect(() => {
-return (!onRemoteWindowMessage) ? (undefined) : (onRemoteWindowMessage((msg) => {
-return (msg.type === 'remote-window-move-app-to-display-result') ? (() => {
+  useEffect(() => (!onRemoteWindowMessage) ? (undefined) : (onRemoteWindowMessage((msg) => (msg.type === 'remote-window-move-app-to-display-result') ? (() => {
         publishMoveAppToDisplayResult(msg.payload);
         return;
       })() : (msg.type === 'remote-window-encoder-priority-result') ? (() => {
@@ -312,12 +310,10 @@ return;
           });
         })() : undefined);
 return (msg.payload?.streamId && msg.payload.streamId !== activeStreamIdRef.current) ? undefined : (() => {
-setDualStreamSwitch((current) => {
-return (current.phase === 'idle' || current.phase === 'focus-committed') ? (current) : (failRemoteWindowDualStreamSwitch(
+setDualStreamSwitch((current) => (current.phase === 'idle' || current.phase === 'focus-committed') ? (current) : (failRemoteWindowDualStreamSwitch(
             current,
             msg.payload?.message || 'Remote window focus update rejected',
-          ));
-});
+          )));
 return;
 })();
 })()) : (msg.type === 'remote-window-stream-focus-result') ? ((msg.payload.streamId !== activeStreamIdRef.current) ? undefined : (() => {
@@ -531,9 +527,7 @@ remoteWindowInputAckSignalChannel.publish({
         ));
       })() : undefined);
 })();
-})();
-}));
-}, [
+})())), [
     activeCanvasStreamIdRef,
     activeFocusStreamIdRef,
     activeSessionId,

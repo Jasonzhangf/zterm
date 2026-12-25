@@ -45,15 +45,11 @@ export interface LocalPreviewEntry {
 async function resolveExistingLocalEditCopy(targetPath: string) {
   try {
     const stat = await StoragePermissionPlugin.stat({ path: targetPath });
-    if ((!fileUriMatchesPath(stat.uri, targetPath))) {
-      return { exists: false as const };
-    }
+    if ((!fileUriMatchesPath(stat.uri, targetPath))) return { exists: false as const };
         if ((stat.type !== "file")) throw new Error("local edit copy path exists but is not the expected file");
     return { exists: true as const, stat };
   } catch (error) {
-    if ((isNativePathNotFound(error))) {
-      return { exists: false as const };
-    }
+    if ((isNativePathNotFound(error))) return { exists: false as const };
     throw error;
   }
 }
@@ -204,13 +200,10 @@ return undefined;
   }, []);
 
   const previewLocalTextFile = useCallback(
-    async (entry: LocalPreviewEntry) => {
-return (entry.type !== "file" || !isTextPreviewFileName(entry.name)) ? (false) : (async () => {
+    async (entry: LocalPreviewEntry) => (entry.type !== "file" || !isTextPreviewFileName(entry.name)) ? (false) : (async () => {
 try {
         const permissionGranted = await checkLocalStoragePermission();
-        if ((!permissionGranted)) {
-          return true;
-        }
+        if ((!permissionGranted)) return true;
         const sourcePath = joinLocalDisplayPath(localPath, entry.name);
         const sourceStat = await StoragePermissionPlugin.stat({ path: sourcePath });
                 if ((sourceStat.type !== "file")) throw new Error("local preview source is not a file");
@@ -282,8 +275,7 @@ try {
         forceRuntimeTick();
       }
 return true;
-})();
-},
+})(),
     [checkLocalStoragePermission, fileTransferRuntimeRef, forceRuntimeTick, localPath],
   );
 
@@ -328,11 +320,9 @@ const chunkMessage = currentUploadRequest.buildChunkMessage(
               dataBase64,
             );
 const encodedFrameChars = JSON.stringify(chunkMessage).length;
-if ((encodedFrameChars > FILE_TRANSFER_WIRE_FRAME_MAX_CHARS)) {
-throw new Error(
+if ((encodedFrameChars > FILE_TRANSFER_WIRE_FRAME_MAX_CHARS)) throw new Error(
   `edited text chunk ${chunkIndex} wire frame too large: ${encodedFrameChars} chars`,
 );
-}
 sendUploadMessage(chunkMessage);
 return undefined;
 },
@@ -439,14 +429,12 @@ try {
             copyState.size !== existingCopy.stat.size ||
             copyState.modified !== existingCopy.stat.modified)),
       );
-            if ((existingCopy?.exists && !copyState)) {
-        throw new Error(
+            if ((existingCopy?.exists && !copyState)) throw new Error(
           "本地编辑副本状态未知，已停止覆盖；请手动同步或删除该副本后重试。",
         );
-      }
       for (const __policyCond2 of [(shouldReuseExistingCopy)]) { if (__policyCond2) {
         // Preserve unsynced external-editor changes; this path only reopens the existing copy.
-      } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { for (const __policyCond13 of [(previewSource?.kind === "local" && previewSource.truncated)]) { if (__policyCond13) {
+      } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) for (const __policyCond13 of [(previewSource?.kind === "local" && previewSource.truncated)]) { if (__policyCond13) {
         const livePreviewSource = previewSource as Extract<NonNullable<typeof previewSource>, { kind: "local" }>;
         await StoragePermissionPlugin.copyFile({
           sourcePath: livePreviewSource.sourcePath,
@@ -461,7 +449,7 @@ try {
           path: targetPath,
           data: encodeBytesToBase64(encoded),
         });
-      } } } }
+      } } }
       writeLocalEditCopyState(sourceKind, sourceIdentity, {
         state: "unsynced",
         path: targetPath,
@@ -479,9 +467,7 @@ try {
           ? "已重新打开本地副本，编辑后点“同步本地副本”"
           : "已写入本地副本，编辑后点“同步本地副本”",
       );
-      if ((!browserMode)) {
-        await loadLocalDir(localPath, { requestPermission: false });
-      }
+      if ((!browserMode)) await loadLocalDir(localPath, { requestPermission: false });
     } catch (error) {
       setPreviewSaveStatus(
         `本地打开失败：${error instanceof Error ? error.message : String(error)}`,
@@ -539,14 +525,10 @@ const readResult = await StoragePermissionPlugin.readFileChunk({
             offset,
             length,
           });
-if ((readResult.bytesRead !== length)) {
-throw new Error(
+if ((readResult.bytesRead !== length)) throw new Error(
   `local edit snapshot chunk ${chunkIndex} read ${readResult.bytesRead} bytes, expected ${length}`,
 );
-}
-return (async () => {
-return typeof readResult.data === "string" ? readResult.data : "";
-})();
+return (async () => typeof readResult.data === "string" ? readResult.data : "")();
 })();
 },
       });
@@ -568,18 +550,14 @@ return typeof readResult.data === "string" ? readResult.data : "";
       try {
         await StoragePermissionPlugin.deleteFile({ path: snapshot.path });
       } catch (cleanupError) {
-                if ((uploaded)) {
-          setPreviewSaveStatus(
+                if ((uploaded)) setPreviewSaveStatus(
             `本地副本已同步到远端；临时快照清理失败：${
               cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
             }`,
           );
-        }
         else throw cleanupError;
       }
-      if ((!browserMode)) {
-        await loadLocalDir(localPath, { requestPermission: false });
-      }
+      if ((!browserMode)) await loadLocalDir(localPath, { requestPermission: false });
     } catch (error) {
       setPreviewSaveStatus(
         `同步失败：${error instanceof Error ? error.message : String(error)}`,

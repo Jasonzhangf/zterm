@@ -61,18 +61,14 @@ export function useTerminalPageCopyRuntime({
         setActivePane(targetPane.id);
                 if ((sessionId !== activeSessionId)) onSwitchSession(sessionId);
       }
-      setCopySelection((current) => {
-return (!current.active ||
-          (current.sessionId !== null && current.sessionId !== sessionId)) ? (current) : ({ ...current, sessionId, menu: { x: clientX, y: clientY, rowIndex } });
-});
+      setCopySelection((current) => (!current.active ||
+          (current.sessionId !== null && current.sessionId !== sessionId)) ? (current) : ({ ...current, sessionId, menu: { x: clientX, y: clientY, rowIndex } }));
     },
     [activeSessionId, findPaneForSession, onSwitchSession, setActivePane, splitVisible],
   );
 
   const handleCopySelectionStart = React.useCallback(() => {
-    setCopySelection((current) => {
-return (!current.active || !current.menu) ? (current) : ({ ...current, startRowIndex: current.menu.rowIndex, endRowIndex: null, menu: null });
-});
+    setCopySelection((current) => (!current.active || !current.menu) ? (current) : ({ ...current, startRowIndex: current.menu.rowIndex, endRowIndex: null, menu: null }));
   }, []);
 
   /** Copy text and reset copy mode to inactive on success; preserve state on failure. */
@@ -96,9 +92,7 @@ return (!current.active || !current.menu) ? (current) : ({ ...current, startRowI
             endRowIndex: current.menu.rowIndex,
           }
         : null;
-    setCopySelection((current) => {
-return (!current.active || !current.menu || current.startRowIndex === null) ? (current) : ({ ...current, endRowIndex: current.menu.rowIndex, menu: null });
-});
+    setCopySelection((current) => (!current.active || !current.menu || current.startRowIndex === null) ? (current) : ({ ...current, endRowIndex: current.menu.rowIndex, menu: null }));
     if ((pendingCopy?.sessionId)) {
       const livePendingCopy = pendingCopy!;
       const buffer = resolveCopySelectionBufferOrWarn(
@@ -159,9 +153,7 @@ return undefined;
   }, []);
 
   const handleQuickBarToggleCopyMode = React.useCallback(() => {
-    setCopySelection((current) => {
-return (current.active) ? (EMPTY_COPY_SELECTION_STATE) : ({ active: true, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null });
-});
+    setCopySelection((current) => (current.active) ? (EMPTY_COPY_SELECTION_STATE) : ({ active: true, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }));
   }, []);
 
   // Keep ref in sync
@@ -171,9 +163,7 @@ return (current.active) ? (EMPTY_COPY_SELECTION_STATE) : ({ active: true, sessio
 
   // Reset when active session changes
   React.useEffect(() => {
-    setCopySelection((current) => {
-return (!current.active || !current.sessionId) ? (current) : (current.sessionId === uiSessionId ? current : EMPTY_COPY_SELECTION_STATE);
-});
+    setCopySelection((current) => (!current.active || !current.sessionId) ? (current) : (current.sessionId === uiSessionId ? current : EMPTY_COPY_SELECTION_STATE));
   }, [uiSessionId]);
 
   return {

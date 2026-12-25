@@ -292,8 +292,7 @@ export function MacFloatingQuickBar({
   }, [clearLongPressTimer]);
 
   // Apply synced custom shortcuts from daemon (shared with Android).
-  useEffect(() => {
-return (!syncedShortcuts || syncedShortcuts.length === 0) ? (() => { return; })() : (() => {
+  useEffect(() => (!syncedShortcuts || syncedShortcuts.length === 0) ? (() => { return; })() : (() => {
 const syncedCustom: MacQuickBarShortcut[] = syncedShortcuts
       .filter((item) => !item.builtIn)
       .map((item) => ({
@@ -310,8 +309,7 @@ const syncedCustom: MacQuickBarShortcut[] = syncedShortcuts
       }));
 setCustomShortcuts(syncedCustom);
 writeCustomShortcuts(syncedCustom);
-})();
-}, [syncedShortcuts]);
+})(), [syncedShortcuts]);
 
   const toSyncedItems = (items: MacQuickBarShortcut[]): SyncedRemoteWindowShortcutItem[] =>
     items.map((sc, idx) => ({
@@ -479,8 +477,7 @@ setDraftKey('');
         data-repeating={isRepeating ? 'true' : undefined}
         disabled={!keysEnabled}
         style={btnStyle}
-        onPointerDown={(e) => {
-return (!keysEnabled || e.button !== 0) ? (() => { return; })() : (() => {
+        onPointerDown={(e) => (!keysEnabled || e.button !== 0) ? (() => { return; })() : (() => {
 longPressTriggeredRef.current = false;
 clearLongPressTimer();
 longPressTimerRef.current = window.setTimeout(() => {
@@ -494,8 +491,7 @@ longPressTimerRef.current = window.setTimeout(() => {
               fireShortcut(sc);
             }, repeatIntervalMs);
           }, REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS);
-})();
-}}
+})()}
         onPointerUp={clearLongPressTimer}
         onPointerCancel={clearLongPressTimer}
         onPointerLeave={clearLongPressTimer}

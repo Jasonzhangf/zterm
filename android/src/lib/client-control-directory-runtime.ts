@@ -48,9 +48,7 @@ export class ClientControlDirectoryRuntime {
     __policyT1: for (const device of devices) {
       const daemonHostId = device.daemon.hostId.trim();
       const endpoints = device.daemon.endpoints || [];
-      if ((!device.daemon.connected || !daemonHostId || endpoints.length === 0)) {
-        continue __policyT1;
-      }
+      if ((!device.daemon.connected || !daemonHostId || endpoints.length === 0)) continue __policyT1;
       nextHostIds.add(daemonHostId);
       const existing = this.entries.get(daemonHostId) || null;
       const endpointsChanged = !existing
@@ -64,9 +62,7 @@ export class ClientControlDirectoryRuntime {
         updatedAt: device.daemon.lastSeenAt,
       });
     }
-    for (const daemonHostId of this.entries.keys()) {
-            if ((!nextHostIds.has(daemonHostId))) this.entries.delete(daemonHostId);
-    }
+    for (const daemonHostId of this.entries.keys()) if ((!nextHostIds.has(daemonHostId))) this.entries.delete(daemonHostId);
     this.confirmed = true;
     this.confirmationGeneration += 1;
         if ((relaySettings)) this.relaySettings = { ...relaySettings };
@@ -107,9 +103,7 @@ export class ClientControlDirectoryRuntime {
   }
 
   private notify() {
-    for (const listener of this.listeners) {
-      listener();
-    }
+    for (const listener of this.listeners) listener();
   }
 
   public read(daemonHostId: string) {

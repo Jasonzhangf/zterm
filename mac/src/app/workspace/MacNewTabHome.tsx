@@ -111,13 +111,11 @@ const el = rootRef.current;
 if ((!el)) return undefined;
 const measure = () => {
       const rect = el.getBoundingClientRect();
-            if ((rect.width > 0 && rect.height > 0)) {
-        setContainerSize((prev) =>
+            if ((rect.width > 0 && rect.height > 0)) setContainerSize((prev) =>
           Math.abs(prev.width - rect.width) < 4 && Math.abs(prev.height - rect.height) < 4
             ? prev
             : { width: Math.round(rect.width), height: Math.round(rect.height) },
         );
-      }
     };
 measure();
 if ((typeof ResizeObserver === 'undefined')) {
@@ -156,9 +154,7 @@ return () => observer.disconnect();
 
   const toggleBatchItem = (item: MacNewTabBatchItem) => {
     setActionError('');
-    setBatchItems((prev) => {
-return (prev.some((existing) => existing.key === item.key)) ? (prev.filter((existing) => existing.key !== item.key)) : ([...prev, item]);
-});
+    setBatchItems((prev) => (prev.some((existing) => existing.key === item.key)) ? (prev.filter((existing) => existing.key !== item.key)) : ([...prev, item]));
   };
 
   const removeBatchItem = (key: string) => {
@@ -183,44 +179,30 @@ if ((actionKind === 'tui')) {
     sessionName: effSession,
   });
 }
-else {
-      if ((actionKind === 'stream:fullscreen')) {
-     toggleBatchItem({
+else if ((actionKind === 'stream:fullscreen')) toggleBatchItem({
        key: `stream-full:${host.id}`,
        kind: 'stream:fullscreen',
        label: `${labelBase} · 独立全屏`,
        host,
      });
-   }
-   else {
-          if ((actionKind === 'stream:standalone')) {
-       toggleBatchItem({
+   else if ((actionKind === 'stream:standalone')) toggleBatchItem({
          key: `stream-app:${host.id}`,
          kind: 'stream:standalone',
          label: `${labelBase} · 独立应用`,
          host,
        });
-     }
-     else {
-              if ((actionKind === 'browser')) {
-         toggleBatchItem({
+     else if ((actionKind === 'browser')) toggleBatchItem({
            key: `browser:${host.id}`,
            kind: 'remote-browser',
            label: `${labelBase} · 浏览器`,
            host,
          });
-       }
-       else {
-         toggleBatchItem({
+       else toggleBatchItem({
            key: `stream:${host.id}`,
            kind: 'remote-stream',
            label: `${labelBase} · 组合`,
            host,
          });
-       }
-     }
-   }
-}
 return;
 }
 try {
@@ -315,13 +297,11 @@ return undefined;
             type="button"
             data-testid={`mac-empty-pane-local-${paneId}`}
             onClick={() => {
-                            if ((mode === 'multi')) {
-                toggleBatchItem({
+                            if ((mode === 'multi')) toggleBatchItem({
                   key: `local:${batchItems.filter((i) => i.kind === 'local-shell').length + 1}`,
                   kind: 'local-shell',
                   label: '本地终端',
                 });
-              }
               else onSelectLocalQuick();
             }}
           >

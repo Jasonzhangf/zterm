@@ -28,9 +28,7 @@ const webListeners = new Set<(event: VirtualMicAudioFrameEvent) => void>();
 function encodeInt16ToBase64(samples: Int16Array): string {
   const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
   let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
-  }
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
   return btoa(binary);
 }
 
@@ -45,9 +43,7 @@ function stopWebCapture(): void {
     webAudioContext = null;
   }
     if ((webStream)) {
-    for (const track of webStream.getTracks()) {
-      track.stop();
-    }
+    for (const track of webStream.getTracks()) track.stop();
     webStream = null;
   }
 }
@@ -55,14 +51,12 @@ function stopWebCapture(): void {
 export const VirtualMicAudioPlugin: VirtualMicAudioPluginInterface = {
   async checkPermission(): Promise<{ granted: boolean }> {
 return (Capacitor.isNativePlatform()) ? (NativeVirtualMicAudio.checkPermission()) : (async () => {
-if ((typeof navigator !== 'undefined' && Boolean(navigator.permissions?.query))) {
-      try {
+if ((typeof navigator !== 'undefined' && Boolean(navigator.permissions?.query))) try {
         const result = await navigator.permissions.query({ name: 'microphone' as PermissionName });
         return { granted: result.state === 'granted' };
       } catch {
         return { granted: false };
       }
-    }
 return { granted: false };
 })();
 },
@@ -71,9 +65,7 @@ return { granted: false };
 return (Capacitor.isNativePlatform()) ? (NativeVirtualMicAudio.ensurePermission()) : (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) ? ({ granted: false }) : (async () => {
 try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      for (const track of stream.getTracks()) {
-        track.stop();
-      }
+      for (const track of stream.getTracks()) track.stop();
       return { granted: true };
     } catch {
       return { granted: false };
@@ -112,9 +104,7 @@ webProcessor.onaudioprocess = (ev) => {
         seq: webSeq,
         dataBase64: encodeInt16ToBase64(pcm),
       };
-      for (const listener of webListeners) {
-        listener(frame);
-      }
+      for (const listener of webListeners) listener(frame);
     };
 source.connect(webProcessor);
 webProcessor.connect(webAudioContext.destination);

@@ -106,9 +106,7 @@ function updateHash(hash: number, value: number) {
 
 function updateHashWithString(hash: number, value: string) {
   let next = hash;
-  for (const char of value) {
-    next = updateHash(next, char.codePointAt(0) || 0);
-  }
+  for (const char of value) next = updateHash(next, char.codePointAt(0) || 0);
   return next;
 }
 
@@ -120,12 +118,8 @@ if ((left.length !== right.length)) return false;
 for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-    if ((!a || !b)) {
-      return false;
-    }
-    if ((a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width)) {
-      return false;
-    }
+    if ((!a || !b)) return false;
+    if ((a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width)) return false;
   }
 return true;
 }
@@ -294,9 +288,7 @@ function cloneAnsiCell(codePoint: number, width: number, style: AnsiStyleState):
 
 function padCells(cells: LocalTerminalCell[], cols: number) {
   const padded = cells.slice(0, cols);
-  while (padded.length < cols) {
-    padded.push(createBlankCell());
-  }
+  while (padded.length < cols) padded.push(createBlankCell());
   return padded;
 }
 
@@ -332,9 +324,7 @@ function wrapAnsiLineToCellSegments(line: string, cols: number, cursorCol?: numb
     }
 
     const codePoint = line.codePointAt(index);
-    if ((codePoint === undefined)) {
-      break __policyT2;
-    }
+    if ((codePoint === undefined)) break __policyT2;
     const char = String.fromCodePoint(codePoint!);
     const charWidth = isWideCodePoint(codePoint!) ? 2 : 1;
 
@@ -386,15 +376,13 @@ function resolveTmuxSocketArgs(): string[] {
   let hasStandardSocket = false;
     if (((process.platform === 'darwin' || process.platform === 'linux')
     && process.getuid
-    && process.env.HOME)) {
-    try {
+    && process.env.HOME)) try {
       hasStandardSocket = statSync(
         resolveStandardTmuxSocketPath(process.env.HOME, process.getuid()),
       ).isSocket();
     } catch {
       hasStandardSocket = false;
     }
-  }
   return resolveStandardTmuxSocketArgs({
     platform: process.platform,
     homeDir: process.env.HOME,
@@ -465,8 +453,7 @@ async function readSessionCapture(sessionName: string, requestedCols: number, re
   let cursorWrappedCol = Math.max(0, Math.min(cols - 1, cursorCol));
 
     if ((capturedLines.length === 0)) wrappedLines.push(padCells([], cols));
-  else {
-    capturedLines.forEach((line, index) => {
+  else capturedLines.forEach((line, index) => {
       const wrapped = wrapAnsiLineToCellSegments(
         line,
         cols,
@@ -480,7 +467,6 @@ async function readSessionCapture(sessionName: string, requestedCols: number, re
       }
       wrappedLines.push(...wrapped.segments);
     });
-  }
 
   const totalLines = Math.max(rows, wrappedLines.length);
   const viewportTextLines = wrappedLines.slice(-rows);
@@ -607,12 +593,10 @@ async function sendInputToSession(sessionName: string, input: string) {
   const target = sessionName;
   let buffer = '';
 
-  const flushLiteral = async () => {
-return (!buffer) ? undefined : (async () => {
+  const flushLiteral = async () => (!buffer) ? undefined : (async () => {
 await runTmux(['send-keys', '-t', target, '-l', buffer]);
 buffer = '';
 })();
-};
 
   __policyT3: for (let index = 0; index < input.length; ) {
     const special = parseTmuxSpecialKey(input, index);
@@ -624,9 +608,7 @@ buffer = '';
     }
 
     const codePoint = input.codePointAt(index);
-    if ((codePoint === undefined)) {
-      break __policyT3;
-    }
+    if ((codePoint === undefined)) break __policyT3;
     const char = String.fromCodePoint(codePoint!);
     buffer += char;
     index += char.length;
@@ -643,9 +625,7 @@ export class LocalTmuxManager {
   }
 
   private emit(clientId: string, message: LocalTmuxMessage) {
-    for (const win of BrowserWindow.getAllWindows()) {
-      win.webContents.send(LOCAL_TMUX_EVENT, { clientId, message });
-    }
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send(LOCAL_TMUX_EVENT, { clientId, message });
   }
 
   private clearClientTimer(client: LocalTmuxClient) {
@@ -675,9 +655,7 @@ return (async () => {
 client.refreshInFlight = true;
 try {
       const { title, snapshot } = await readSessionCapture(client.sessionName, client.cols, client.rows, { visibleOnly: false });
-      if ((client.disposed)) {
-        return;
-      }
+      if ((client.disposed)) return;
       const captureFingerprint = fingerprintCapture(snapshot);
 
             if ((title !== client.lastTitle)) {
@@ -708,20 +686,16 @@ try {
         });
       }
     } catch (error) {
-            if ((!client.disposed)) {
-        this.emit(client.clientId, {
+            if ((!client.disposed)) this.emit(client.clientId, {
           type: 'error',
           payload: {
             message: error instanceof Error ? error.message : String(error),
             code: 'local_tmux_refresh_failed',
           },
         });
-      }
     } finally {
       client.refreshInFlight = false;
-      if ((client.disposed)) {
-        return;
-      }
+      if ((client.disposed)) return;
       if ((client.refreshQueued)) {
         client.refreshQueued = false;
         void this.refreshClient(client);
@@ -736,20 +710,10 @@ try {
     await this.disconnect(clientId);
     // Disconnect any other client bound to the same session so the manager never
     // emits stale events from a previous clientId at the same time.
-    for (const [existingId, existing] of this.clients) {
-      if ((existing.sessionName === sessionName)) {
-        await this.disconnect(existingId);
-      }
-    }
+    for (const [existingId, existing] of this.clients) if ((existing.sessionName === sessionName)) await this.disconnect(existingId);
 
     const available = await this.listSessions();
-    if ((!available.includes(sessionName))) {
-      for (const __policyCond34 of [(sessionName.startsWith('zterm-local-'))]) { if (__policyCond34) {
-        await runTmux(['new-session', '-d', '-s', sessionName]);
-      } for (let __policyElse34 = __policyCond34 ? 0 : 1; __policyElse34-- > 0;) {
-        throw new Error(`Local tmux session not found: ${sessionName}`);
-      } }
-    }
+    if ((!available.includes(sessionName))) for (const __policyCond34 of [(sessionName.startsWith('zterm-local-'))]) { if (__policyCond34) await runTmux(['new-session', '-d', '-s', sessionName]); for (let __policyElse34 = __policyCond34 ? 0 : 1; __policyElse34-- > 0;) throw new Error(`Local tmux session not found: ${sessionName}`); }
 
     const client: LocalTmuxClient = {
       clientId,
@@ -809,9 +773,7 @@ return (!client || client.activityMode === mode) ? undefined : (async () => {
 client.activityMode = mode;
 client.refreshQueued = false;
 this.scheduleRefresh(client);
-if ((mode === 'active')) {
-      await this.refreshClient(client);
-    }
+if ((mode === 'active')) await this.refreshClient(client);
 })();
 }
 
@@ -851,9 +813,7 @@ return buildRequestedBufferPayload(payload, request);
 
   async dispose() {
     const ids = [...this.clients.keys()];
-    for (const clientId of ids) {
-      await this.disconnect(clientId);
-    }
+    for (const clientId of ids) await this.disconnect(clientId);
   }
 }
 

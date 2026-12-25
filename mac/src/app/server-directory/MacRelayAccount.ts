@@ -99,14 +99,12 @@ if ((!response.ok)) throw new Error(`fetchGlobalNetworkPolicy failed (${response
 return (async () => {
 const body = (await response.json()) as { ok?: boolean; policy?: GlobalNetworkPriorityPolicy | null };
 const p = body.policy;
-return (!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan')) ? (null) : (async () => {
-return {
+return (!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan')) ? (null) : (async () => ({
     schemaVersion: 1,
     primaryNetwork: p.primaryNetwork,
     updatedAtMs: Number(p.updatedAtMs) || 0,
     ...(p.updatedByDeviceId ? { updatedByDeviceId: p.updatedByDeviceId } : {}),
-  };
-})();
+  }))();
 })();
 }
 
@@ -132,14 +130,12 @@ if ((!response.ok)) throw new Error(`updateGlobalNetworkPolicy failed (${respons
 return (async () => {
 const body = (await response.json()) as { ok?: boolean; policy?: GlobalNetworkPriorityPolicy };
 const p = body.policy;
-return (!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan')) ? ({ schemaVersion: 1, primaryNetwork, updatedAtMs, updatedByDeviceId }) : (async () => {
-return {
+return (!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan')) ? ({ schemaVersion: 1, primaryNetwork, updatedAtMs, updatedByDeviceId }) : (async () => ({
     schemaVersion: 1,
     primaryNetwork: p.primaryNetwork,
     updatedAtMs: Number(p.updatedAtMs) || updatedAtMs,
     ...(p.updatedByDeviceId ? { updatedByDeviceId: p.updatedByDeviceId } : {}),
-  };
-})();
+  }))();
 })();
 }
 
@@ -282,14 +278,10 @@ if ((!directory || !Array.isArray(directory.devices))) return [];
 const results: ProjectedRelayDirectoryHost[] = [];
 __policyT1: for (const device of directory.devices as RelayDirectoryDevice[]) {
     const daemon = device.daemon;
-    if ((!daemon || !Array.isArray(daemon.endpoints) || daemon.endpoints.length === 0)) {
-      continue __policyT1;
-    }
+    if ((!daemon || !Array.isArray(daemon.endpoints) || daemon.endpoints.length === 0)) continue __policyT1;
     const liveDaemon = daemon!;
     const endpoint = pickPreferredEndpoint(liveDaemon.endpoints);
-    if ((!endpoint)) {
-      continue __policyT1;
-    }
+    if ((!endpoint)) continue __policyT1;
     const liveEndpoint = endpoint!;
     const defaultSession = liveDaemon.sessions.find((s) => s.name)?.name || 'main';
     const isOnline = liveDaemon.presence?.connected !== false;

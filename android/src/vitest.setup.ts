@@ -25,16 +25,13 @@ function createMemoryStorage(): Storage {
 
 const memoryStorage = createMemoryStorage();
 
-if ((typeof window !== 'undefined' && typeof ResizeObserver === 'undefined')) {
-  globalThis.ResizeObserver = class implements ResizeObserver {
+if ((typeof window !== 'undefined' && typeof ResizeObserver === 'undefined')) globalThis.ResizeObserver = class implements ResizeObserver {
     observe() {}
     unobserve() {}
     disconnect() {}
   };
-}
 
-if ((typeof globalThis.WebSocket === 'undefined')) {
-  Object.defineProperty(globalThis, 'WebSocket', {
+if ((typeof globalThis.WebSocket === 'undefined')) Object.defineProperty(globalThis, 'WebSocket', {
     configurable: true,
     value: class WebSocketTestStub {
       static readonly CONNECTING = 0;
@@ -43,16 +40,13 @@ if ((typeof globalThis.WebSocket === 'undefined')) {
       static readonly CLOSED = 3;
     },
   });
-}
 
 Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: memoryStorage,
 });
 
-if ((typeof window !== 'undefined')) {
-  Object.defineProperty(window, 'localStorage', {
+if ((typeof window !== 'undefined')) Object.defineProperty(window, 'localStorage', {
     configurable: true,
     value: memoryStorage,
   });
-}

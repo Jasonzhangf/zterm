@@ -129,12 +129,8 @@ function inferLegacyManifestSource(manifestUrl: string): AppUpdateManifestSource
 if ((!manifestUrl)) return 'none' as AppUpdateManifestSource;
 try {
     const parsed = new URL(manifestUrl);
-    if ((parsed.hostname === DEFAULT_RELAY_HOST)) {
-      return 'relay-injected' as AppUpdateManifestSource;
-    }
-    if ((parsed.pathname.endsWith('/updates/latest.json') && isPrivateOrLocalHost(parsed.hostname))) {
-      return 'server-connected' as AppUpdateManifestSource;
-    }
+    if ((parsed.hostname === DEFAULT_RELAY_HOST)) return 'relay-injected' as AppUpdateManifestSource;
+    if ((parsed.pathname.endsWith('/updates/latest.json') && isPrivateOrLocalHost(parsed.hostname))) return 'server-connected' as AppUpdateManifestSource;
   } catch {
     return 'user-saved' as AppUpdateManifestSource;
   }

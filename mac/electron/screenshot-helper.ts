@@ -92,12 +92,10 @@ try {
     }
   }
 const finalStatus = systemPreferences?.getMediaAccessStatus?.('screen') ?? initialStatus;
-if ((finalStatus !== 'granted')) {
-return (async () => {
+if ((finalStatus !== 'granted')) return (async () => {
     await openScreenCaptureSettings();
     throw new Error(`screen capture permission ${finalStatus}: desktopCapturer permission probe did not grant Screen Recording access`);
   })();
-}
 return undefined;
 })();
 }
@@ -118,8 +116,7 @@ try {
     }
     throw new Error(message);
   }
-if ((!existsSync(outputPath))) {
-return (async () => {
+if ((!existsSync(outputPath))) return (async () => {
 const refreshedStatus = electronModule.systemPreferences?.getMediaAccessStatus?.('screen') ?? initialStatus;
 return (refreshedStatus !== 'granted') ? (async () => {
       await openScreenCaptureSettings();
@@ -128,7 +125,6 @@ return (refreshedStatus !== 'granted') ? (async () => {
 throw new Error('screencapture completed without producing an output file');
 })();
 })();
-}
 return undefined;
 }
 
@@ -144,9 +140,7 @@ try {
   } catch {
     // keep original error if electron permission introspection is unavailable
   }
-return (!/screen capture permission/i.test(baseMessage) && !/desktopCapturer returned no usable screen source/i.test(baseMessage) && !/screencapture completed without producing an output file/i.test(baseMessage)) ? (baseMessage) : (async () => {
-return baseMessage;
-})();
+return (!/screen capture permission/i.test(baseMessage) && !/desktopCapturer returned no usable screen source/i.test(baseMessage) && !/screencapture completed without producing an output file/i.test(baseMessage)) ? (baseMessage) : (async () => baseMessage)();
 }
 
 function runCapture(request: CaptureScreenRequest, socket: net.Socket) {
@@ -185,8 +179,7 @@ export async function startScreenshotHelperServer(
       while (newlineIndex >= 0) {
         const line = buffer.slice(0, newlineIndex).trim();
         buffer = buffer.slice(newlineIndex + 1);
-        if ((line.length > 0)) {
-          try {
+        if ((line.length > 0)) try {
             const request = JSON.parse(line) as CaptureScreenRequest;
             if ((request.type !== 'capture-screen' || typeof request.requestId !== 'string' || typeof request.outputPath !== 'string')) {
               sendResponse(socket, {
@@ -207,7 +200,6 @@ export async function startScreenshotHelperServer(
             socket.end();
             return;
           }
-        }
         newlineIndex = buffer.indexOf('\n');
       }
     });

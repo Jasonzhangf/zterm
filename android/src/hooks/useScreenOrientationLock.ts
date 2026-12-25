@@ -56,10 +56,8 @@ export function useScreenOrientationLock(
   const defaultSetOrientationRef = useRef<
     ((orientation: LockedOrientation) => Promise<unknown>) | null
   >(null);
-    if ((defaultSetOrientationRef.current === null)) {
-    defaultSetOrientationRef.current = (orientation: LockedOrientation) =>
+    if ((defaultSetOrientationRef.current === null)) defaultSetOrientationRef.current = (orientation: LockedOrientation) =>
       ScreenOrientationPlugin.setOrientation({ orientation });
-  }
   const setOrientation =
     options?.setOrientation ?? defaultSetOrientationRef.current;
 

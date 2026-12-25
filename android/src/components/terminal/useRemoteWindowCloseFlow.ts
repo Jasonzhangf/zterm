@@ -28,9 +28,7 @@ void Promise.allSettled(Array.from(streamIds, async (streamId) => {
     const result = await stopStream(sessionId, streamId) as RemoteWindowStopOutcome | undefined;
     return result?.cleanup?.status === 'released';
   })).then((outcomes) => {
-    for (const outcome of outcomes) {
-            if ((outcome.status === 'rejected')) console.error('[RemoteWindowOverlay] remote stream stop failed:', outcome.reason);
-    }
+    for (const outcome of outcomes) if ((outcome.status === 'rejected')) console.error('[RemoteWindowOverlay] remote stream stop failed:', outcome.reason);
     setState((current) => settleRemoteWindowOverlayStop(
       current, stoppingMemory, outcomes.every((outcome) => outcome.status === 'fulfilled' && outcome.value),
     ));

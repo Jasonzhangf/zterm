@@ -92,8 +92,7 @@ function openSelectedStream(book: WorkspaceBook, selected: WorkspaceStreamSelect
   const pages = [...book.pages].sort((a, b) => Number(b.id === book.activeWorkspaceId) - Number(a.id === book.activeWorkspaceId));
   let exact: StreamSlot | undefined;
   const appWindows = new Map<string, StreamSlot>();
-  for (const page of pages) {
-    for (const pane of page.layout.panes) {
+  for (const page of pages) for (const pane of page.layout.panes) {
       const rawContent = pane.tabs.find(tab => tab.id === pane.activeTabId)?.content;
       const content: WorkspaceStreamSelection | null =
         rawContent && rawContent.kind !== 'tui' && rawContent.connectionRef === selected.connectionRef
@@ -109,7 +108,6 @@ function openSelectedStream(book: WorkspaceBook, selected: WorkspaceStreamSelect
           : undefined;
       })() : undefined;
     }
-  }
   const facts = { exactWindow: !!exact, uniqueAppWindow: appWindows.size === 1, otherwise: true };
   const { action } = decideWorkspaceFact(REOPEN, facts);
   return action !== 'append'

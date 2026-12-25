@@ -232,8 +232,7 @@ timer = setInterval(() => {
 return undefined;
 };
 
-  const probeOnce = async (force = false) => {
-return (stopped || running) ? (table) : (async () => {
+  const probeOnce = async (force = false) => (stopped || running) ? (table) : (async () => {
 running = true;
 try {
       const nowMs = Date.now();
@@ -273,7 +272,6 @@ try {
       running = false;
     }
 })();
-};
 
   return {
     start() {

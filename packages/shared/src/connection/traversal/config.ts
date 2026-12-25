@@ -64,9 +64,7 @@ const value = raw.trim();
 if ((!value)) return '';
 const parsed = new URL(value.includes('://') ? value : `ws://${value}`);
 if ((parsed.protocol === 'http:')) parsed.protocol = 'ws:';
-else {
-    if ((parsed.protocol === 'https:')) parsed.protocol = 'wss:';
-}
+else if ((parsed.protocol === 'https:')) parsed.protocol = 'wss:';
 if ((authToken?.trim())) parsed.searchParams.set('token', authToken.trim());
 return parsed.toString();
 }
@@ -242,8 +240,7 @@ export function buildTraversalPlan(
   candidates: TraversalPlanCandidate[];
 } {
 const mode = normalizeTraversalTransportMode(target, settings);
-if ((overrideUrl)) {
-return {
+if ((overrideUrl)) return {
       mode,
       candidates: [{
         id: `override:${overrideUrl}`,
@@ -257,7 +254,6 @@ return {
         }, overrideUrl),
       }],
     };
-}
 const wsCandidates: WebSocketTraversalCandidate[] = [];
 const seenWsUrls = new Set<string>();
 const directoryEndpointLocations = new Set<string>();
@@ -271,12 +267,8 @@ if ((mode !== 'webrtc')) {
         if ((mode === 'auto' && !directCandidates.tailscale && isLikelyTailscaleHost(target.bridgeHost))) directCandidates.tailscale = target.bridgeHost;
         if ((mode === 'auto' && !directCandidates.lan && isLikelyLanBridgeHost(target.bridgeHost))) directCandidates.lan = target.bridgeHost;
     __policyT1: for (const path of resolveTraversalPathOrder(mode, settings)) {
-      if ((path === 'rtc-direct' || path === 'rtc-relay')) {
-        continue __policyT1;
-      }
-      for (const endpoint of target.relayEndpointCandidates || []) {
-                if ((endpoint.kind === path)) {
-          addDirectoryDirectCandidate(
+      if ((path === 'rtc-direct' || path === 'rtc-relay')) continue __policyT1;
+      for (const endpoint of target.relayEndpointCandidates || []) if ((endpoint.kind === path)) addDirectoryDirectCandidate(
             wsCandidates,
             seenWsUrls,
             directoryEndpointLocations,
@@ -284,18 +276,14 @@ if ((mode !== 'webrtc')) {
             target,
             candidateScope,
           );
-        }
-      }
       addDirectCandidate(wsCandidates, seenWsUrls, directoryEndpointLocations, path, directCandidates[path as keyof typeof directCandidates] || '', target.bridgePort, target.authToken);
     }
     const legacyPath = inferDirectPath(target.bridgeHost);
         if ((legacyPath && (mode !== 'auto' || target.bridgeHost.trim().toLowerCase().startsWith('wss://')))) addDirectCandidate(wsCandidates, seenWsUrls, directoryEndpointLocations, legacyPath, target.bridgeHost, target.bridgePort, target.authToken);
-        if ((mode === 'auto')) {
-      for (let i = wsCandidates.length - 1; i >= 0; i -= 1) {
+        if ((mode === 'auto')) for (let i = wsCandidates.length - 1; i >= 0; i -= 1) {
         const candidate = wsCandidates[i]!;
                 if ((!isAllowedAutoWebSocketCandidate(candidate.path, candidate.url))) wsCandidates.splice(i, 1);
       }
-    }
   }
 let rtcCandidates: RtcTraversalCandidate[] = [];
 const shouldBuildRtcCandidates = mode !== 'websocket';
@@ -443,9 +431,7 @@ const plan = buildTraversalPlan(target, settings, overrideUrl, candidateScope);
 traversalPlanCache.set(key, { plan, at: Date.now() });
 __policyT2: while (traversalPlanCache.size > TRAVERSAL_PLAN_CACHE_MAX_ENTRIES) {
     const oldest = traversalPlanCache.keys().next().value;
-    if ((oldest === undefined)) {
-      break __policyT2;
-    }
+    if ((oldest === undefined)) break __policyT2;
     traversalPlanCache.delete(oldest!);
   }
 return plan;

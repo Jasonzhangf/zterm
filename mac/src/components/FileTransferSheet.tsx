@@ -235,9 +235,7 @@ try {
                                 if ((result.path)) setLocalPath(result.path);
                 let entries = result.entries;
                                 if ((!showHidden)) entries = entries.filter((e) => !e.name.startsWith('.'));
-                entries.sort((a, b) => {
-        return (a.type !== b.type) ? (a.type === 'directory' ? -1 : 1) : (a.name.localeCompare(b.name));
-        });
+                entries.sort((a, b) => (a.type !== b.type) ? (a.type === 'directory' ? -1 : 1) : (a.name.localeCompare(b.name)));
                 setLocalEntries(entries);
       }
     } catch (err) {
@@ -255,8 +253,7 @@ setSelectedRemote(new Set());
 setSelectedLocal(new Set());
 requestRemoteList(initialRemotePath, showHiddenRemote);
 const macFs = getMacFs();
-if ((macFs)) {
-  void macFs.getDownloadDir()
+if ((macFs)) void macFs.getDownloadDir()
     .then((dir) => {
       const targetDir = dir || '/';
       setLocalPath(targetDir);
@@ -266,7 +263,6 @@ if ((macFs)) {
       setLocalPath('/');
       void loadLocalDir('/', showHiddenLocal);
     });
-}
 return undefined;
 }, [open]);
 useEffect(() => {
@@ -353,9 +349,7 @@ for (let i = startChunkIndex; i < chunks.length; i += 1) {
         t.id === item.id ? { ...t, completedChunks: i + 1, status: 'transferring' } : t,
       ));
       // Yield every 4 chunks so pause button remains responsive
-      if ((i % 4 === 3)) {
-        await new Promise((r) => window.setTimeout(r, 8));
-      }
+      if ((i % 4 === 3)) await new Promise((r) => window.setTimeout(r, 8));
     }
 sendJsonRef.current({ type: 'file-upload-end', payload: { requestId: item.id } as FileUploadEndPayload });
 })();
@@ -439,11 +433,7 @@ __policyT2: for (const name of names) {
 })();
 }, [selectedLocal, localEntries, localPath, remotePath, pumpUploadChunks, showToast]);
 const handlePauseTransfer = useCallback((item: ResumableTransferItem) => {
-    for (const __policyCond2 of [(item.direction === 'download')]) { if (__policyCond2) {
-      if ((!download.pause(item.id))) { return; }
-    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
-      pausedIdsRef.current.add(item.id);
-    } }
+    for (const __policyCond2 of [(item.direction === 'download')]) { if (__policyCond2) if ((!download.pause(item.id))) { return; } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) pausedIdsRef.current.add(item.id); }
     setTransfers((prev) => prev.map((t) => (t.id === item.id ? { ...t, status: 'paused' } : t)));
   }, [download]);
 const handleResumeTransfer = useCallback((item: ResumableTransferItem) => {
@@ -543,14 +533,12 @@ return (
                   onDoubleClick={() => {                   if ((isDir)) requestRemoteList(fullPath, showHiddenRemote); }}
                   onClick={() => {
                                         if ((isDir)) requestRemoteList(fullPath, showHiddenRemote);
-                    else {
-                      setSelectedRemote((prev) => {
+                    else setSelectedRemote((prev) => {
                         const next = new Set(prev);
                                                 if ((next.has(entry.name))) next.delete(entry.name);
                         else next.add(entry.name);
                         return next;
                       });
-                    }
                   }}
                   style={{
                     display: 'flex',
@@ -713,14 +701,12 @@ return (
                       setLocalPath(fullPath);
                       void loadLocalDir(fullPath, showHiddenLocal);
                     }
-                    else {
-                      setSelectedLocal((prev) => {
+                    else setSelectedLocal((prev) => {
                         const next = new Set(prev);
                                                 if ((next.has(entry.name))) next.delete(entry.name);
                         else next.add(entry.name);
                         return next;
                       });
-                    }
                   }}
                   style={{
                     display: 'flex',

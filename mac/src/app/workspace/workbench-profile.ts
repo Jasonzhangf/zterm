@@ -74,8 +74,7 @@ return {
 }),
   }));
   const panesById = new Map(panes.map((pane) => [pane.id, pane]));
-  const restoreLayout = (node: WorkspaceProfileLayout, path: string): SplitTreeNode<MacWorkbenchTab> => {
-return (node.type === 'pane') ? ({ type: 'leaf', id: path, pane: panesById.get(node.paneId)! }) : ({
+  const restoreLayout = (node: WorkspaceProfileLayout, path: string): SplitTreeNode<MacWorkbenchTab> => (node.type === 'pane') ? ({ type: 'leaf', id: path, pane: panesById.get(node.paneId)! }) : ({
       type: 'split',
       id: path,
       direction: node.direction,
@@ -83,7 +82,6 @@ return (node.type === 'pane') ? ({ type: 'leaf', id: path, pane: panesById.get(n
       first: restoreLayout(node.first, `${path}-1`),
       second: restoreLayout(node.second, `${path}-2`),
     });
-};
   return {
     workspace: { panes, activePaneId: profile.activePaneId },
     paneTreeRoot: restoreLayout(profile.layout, 'profile-root'),

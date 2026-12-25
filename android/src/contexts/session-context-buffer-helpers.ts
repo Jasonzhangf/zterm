@@ -127,12 +127,10 @@ options.runtimeDebug('session.buffer.frame.repair-already-dispatched', {
 return false;
 }
 const { startIndex, endIndex } = errorTruth.repair.range;
-if ((errorTruth.revision === null)) {
-  options.frameAssemblyStore.set(options.sessionId, {
+if ((errorTruth.revision === null)) options.frameAssemblyStore.set(options.sessionId, {
     ...resource,
     error: { ...errorTruth, revision: repairRevision },
   });
-}
 options.tailRefreshStore.clearSyncRequest(options.sessionId, 'tail-refresh');
 const dispatched = options.requestSessionBufferSync(options.sessionId, {
     reason: `buffer-sync-frame-${errorTruth.error}`,
@@ -250,8 +248,7 @@ options.runtimeDebug('session.buffer.frame.rejected', {
     errorTruth,
     incoming: options.incomingSummary ?? null,
   });
-if ((repair.status === 'pending')) {
-  dispatchPendingBufferFrameRepair({
+if ((repair.status === 'pending')) dispatchPendingBufferFrameRepair({
     sessionId: options.sessionId,
     frameAssemblyStore: options.frameAssemblyStore,
     tailRefreshStore: options.tailRefreshStore,
@@ -259,7 +256,6 @@ if ((repair.status === 'pending')) {
     requestSessionBufferSync: options.requestSessionBufferSync,
     runtimeDebug: options.runtimeDebug,
   });
-}
 return undefined;
 }
 
@@ -326,9 +322,7 @@ if ((windowSize === 0)) return false;
 const uniqueLineIndexes = new Set<number>();
 __policyT1: for (const line of payload.lines || []) {
     const index = getWireLineIndex(line);
-    if ((index === null || index < startIndex || index >= endIndex)) {
-      continue __policyT1;
-    }
+    if ((index === null || index < startIndex || index >= endIndex)) continue __policyT1;
     uniqueLineIndexes.add(index!);
   }
 return uniqueLineIndexes.size < windowSize;
@@ -339,22 +333,14 @@ if ((left.length !== right.length)) return false;
 for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-    if ((!a || !b)) {
-      return false;
-    }
-    if ((a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width)) {
-      return false;
-    }
+    if ((!a || !b)) return false;
+    if ((a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width)) return false;
   }
 return true;
 }
 
 export function localIndexIsGap(buffer: SessionBufferState, absoluteIndex: number) {
-  for (const range of buffer.gapRanges || []) {
-    if ((absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex)) {
-      return true;
-    }
-  }
+  for (const range of buffer.gapRanges || []) if ((absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex)) return true;
   return false;
 }
 
@@ -368,12 +354,8 @@ let conflictCount = 0;
 let firstConflictIndex: number | null = null;
 let lastConflictIndex: number | null = null;
 __policyT2: for (const line of normalizeWireLines(options.payload.lines || [], options.payload.cols || options.localBuffer.cols || 80)) {
-    if ((line.index < options.localBuffer.startIndex || line.index >= options.localBuffer.endIndex)) {
-      continue __policyT2;
-    }
-    if ((localIndexIsGap(options.localBuffer, line.index))) {
-      continue __policyT2;
-    }
+    if ((line.index < options.localBuffer.startIndex || line.index >= options.localBuffer.endIndex)) continue __policyT2;
+    if ((localIndexIsGap(options.localBuffer, line.index))) continue __policyT2;
     const localRow = options.localBuffer.lines[line.index - options.localBuffer.startIndex];
         if ((localRow && !terminalRowsEqual(localRow, line.cells))) {
       conflictCount += 1;
@@ -413,18 +395,14 @@ const effectiveEndIndex = options.conflictRange
 const localRevision = Math.max(0, Math.floor(options.localBuffer.revision || 0));
 __policyT3: for (const purpose of ['tail-refresh', 'reading-repair'] as const) {
     const pending = tailRefreshStore.readSyncRequest(options.sessionId, purpose);
-    if ((!pending)) {
-      continue __policyT3;
-    }
+    if ((!pending)) continue __policyT3;
     const livePending = pending!;
     const pendingStart = Math.max(0, Math.floor(livePending.requestStartIndex || 0));
     const pendingEnd = Math.max(pendingStart, Math.floor(livePending.requestEndIndex || pendingStart));
     const isWithinPendingWindow = effectiveStartIndex >= pendingStart && effectiveEndIndex <= pendingEnd;
     if ((isWithinPendingWindow
       && Math.max(0, Math.floor(livePending.targetHeadRevision || 0)) === incomingRevision
-      && Math.max(0, Math.floor(livePending.knownRevision || 0)) === localRevision)) {
-      return purpose;
-    }
+      && Math.max(0, Math.floor(livePending.knownRevision || 0)) === localRevision)) return purpose;
   }
 return null;
 }
@@ -548,14 +526,10 @@ for (const line of options.payload.lines || []) {
     const index = getWireLineIndex(line);
         if ((index !== null && index >= requestStartIndex && index < requestEndIndex)) coveredLineIndexes.add(index);
   }
-for (let index = requestStartIndex; index < requestEndIndex; index += 1) {
-    if ((!coveredLineIndexes.has(index))) {
-      return {
+for (let index = requestStartIndex; index < requestEndIndex; index += 1) if ((!coveredLineIndexes.has(index))) return {
         requestStartIndex,
         requestEndIndex,
       };
-    }
-  }
 return null;
 }
 
@@ -598,22 +572,14 @@ for (const line of options.payload.lines || []) {
         if ((index !== null)) coveredLineIndexes.add(index);
   }
 __policyT4: for (const entry of options.tailRefreshStore.listVisibleNonGapRepairs(options.sessionId)) {
-    if ((!canFulfillVisibleNonGapRepair(entry))) {
-      continue __policyT4;
-    }
-    if ((payloadRevision < Math.max(0, Math.floor(entry.targetRevision || 0)))) {
-      continue __policyT4;
-    }
-    if ((Math.max(0, Math.floor(entry.tailEndIndex || 0)) !== Math.max(0, Math.floor(options.nextBuffer.bufferTailEndIndex || 0)))) {
-      continue __policyT4;
-    }
+    if ((!canFulfillVisibleNonGapRepair(entry))) continue __policyT4;
+    if ((payloadRevision < Math.max(0, Math.floor(entry.targetRevision || 0)))) continue __policyT4;
+    if ((Math.max(0, Math.floor(entry.tailEndIndex || 0)) !== Math.max(0, Math.floor(options.nextBuffer.bufferTailEndIndex || 0)))) continue __policyT4;
     let fullyCovered = true;
-    __policyT5: for (let index = entry.requestStartIndex; index < entry.requestEndIndex; index += 1) {
-      if ((!coveredLineIndexes.has(index))) {
+    __policyT5: for (let index = entry.requestStartIndex; index < entry.requestEndIndex; index += 1) if ((!coveredLineIndexes.has(index))) {
         fullyCovered = false;
         break __policyT5;
       }
-    }
     if ((!fullyCovered)) { continue __policyT4; }
     options.tailRefreshStore.markVisibleNonGapRepairFulfilled(options.sessionId, {
       requestStartIndex: entry.requestStartIndex,
@@ -627,14 +593,11 @@ const visibleStartIndex = Math.max(0, Math.floor(options.visibleRange.startIndex
 const visibleEndIndex = Math.max(visibleStartIndex, Math.floor(options.visibleRange.endIndex || visibleStartIndex));
 if ((visibleEndIndex > visibleStartIndex)) {
     let visibleWindowCovered = true;
-    __policyT6: for (let index = visibleStartIndex; index < visibleEndIndex; index += 1) {
-      if ((!coveredLineIndexes.has(index))) {
+    __policyT6: for (let index = visibleStartIndex; index < visibleEndIndex; index += 1) if ((!coveredLineIndexes.has(index))) {
         visibleWindowCovered = false;
         break __policyT6;
       }
-    }
-        if ((visibleWindowCovered)) {
-      options.tailRefreshStore.markVisibleNonGapRepairFulfilled(options.sessionId, {
+        if ((visibleWindowCovered)) options.tailRefreshStore.markVisibleNonGapRepairFulfilled(options.sessionId, {
         requestStartIndex: visibleStartIndex,
         requestEndIndex: visibleEndIndex,
         tailEndIndex: Math.max(
@@ -643,7 +606,6 @@ if ((visibleEndIndex > visibleStartIndex)) {
         ),
         targetRevision: payloadRevision,
       });
-    }
   }
 return undefined;
 }
@@ -719,14 +681,10 @@ const ledgerKey = {
     tailEndIndex: options.nextBuffer.bufferTailEndIndex,
     targetRevision: options.nextBuffer.revision,
   };
-if ((requested)) {
-  options.tailRefreshStore.recordVisibleNonGapRepairRequest(options.sessionId, {
+if ((requested)) options.tailRefreshStore.recordVisibleNonGapRepairRequest(options.sessionId, {
     requestedAt: Date.now(),
     ...ledgerKey,
   });
-}
-else {
-    if ((!options.tailRefreshStore.readVisibleNonGapRepair(options.sessionId, ledgerKey))) options.tailRefreshStore.markVisibleNonGapRepairPending(options.sessionId, ledgerKey);
-}
+else if ((!options.tailRefreshStore.readVisibleNonGapRepair(options.sessionId, ledgerKey))) options.tailRefreshStore.markVisibleNonGapRepairPending(options.sessionId, ledgerKey);
 return true;
 }

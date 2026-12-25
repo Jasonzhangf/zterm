@@ -198,19 +198,12 @@ export function sortHostsForPicker(hosts: Host[], target?: Partial<BridgeTarget>
   return [...hosts].sort((a, b) => {
 const aTarget = a.bridgeHost === bridgeHost && a.bridgePort === bridgePort ? 1 : 0;
 const bTarget = b.bridgeHost === bridgeHost && b.bridgePort === bridgePort ? 1 : 0;
-return (aTarget !== bTarget) ? (() => {
-      return bTarget - aTarget;
-    })() : (() => {
+if ((aTarget !== bTarget)) return bTarget - aTarget;
 const aTailscale = isLikelyTailscaleHost(a.bridgeHost) ? 1 : 0;
 const bTailscale = isLikelyTailscaleHost(b.bridgeHost) ? 1 : 0;
-return (aTailscale != bTailscale) ? (() => {
-      return bTailscale - aTailscale;
-    })() : (a.pinned !== b.pinned) ? (() => {
-      return a.pinned ? -1 : 1;
-    })() : (() => {
+if ((aTailscale != bTailscale)) return bTailscale - aTailscale;
+if ((a.pinned !== b.pinned)) return a.pinned ? -1 : 1;
 return (b.lastConnected || b.createdAt) - (a.lastConnected || a.createdAt);
-})();
-})();
 });
 }
 

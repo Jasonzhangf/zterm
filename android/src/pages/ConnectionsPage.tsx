@@ -283,8 +283,7 @@ const streamableMachines = useMemo(() => {
       const matchedHost = savedConnections.find((host) => sessionSemanticOwnersMatch(host, session)) || null;
       if ((!resolveHostCanStream(matchedHost))) { continue __policyT2; }
       const key = (session.daemonHostId || session.connectionName || `${session.bridgeHost}:${session.bridgePort}` || session.id).trim();
-            if ((!byKey.has(key))) {
-        byKey.set(key, {
+            if ((!byKey.has(key))) byKey.set(key, {
           key,
           label: matchedHost
             ? resolvePreferredServerName(matchedHost, relayDevices)
@@ -294,7 +293,6 @@ const streamableMachines = useMemo(() => {
           sessionId: session.id,
           host: matchedHost,
         });
-      }
     }
     __policyT3: for (const device of relayDevices) {
       if ((!device.daemon?.connected)) { continue __policyT3; }
@@ -367,14 +365,12 @@ useLayoutEffect(() => {
     streamLoadGenRef.current += 1;
     setStreamTargetSnapshot(null);
   }, [catalogSessionId, resolvedStreamMachine?.key]);
-const resolvedStreamPendingSession = useMemo(() => {
-return (!resolvedStreamMachine) ? (null) : (allStreamLookupSessions.find((session) => (
+const resolvedStreamPendingSession = useMemo(() => (!resolvedStreamMachine) ? (null) : (allStreamLookupSessions.find((session) => (
       (!selectedStreamTarget?.sessionId || session.id === selectedStreamTarget.sessionId)
       && (resolvedStreamMachine.host
         ? sessionSemanticOwnersMatch(resolvedStreamMachine.host, session)
         : session.daemonHostId === resolvedStreamMachine.key)
-    )) || null);
-}, [allStreamLookupSessions, resolvedStreamMachine, selectedStreamTarget]);
+    )) || null), [allStreamLookupSessions, resolvedStreamMachine, selectedStreamTarget]);
 useEffect(() => {
 if ((workspacePicker || typeof window === 'undefined')) return undefined;
 if ((window.scrollY > 0 || window.scrollX > 0)) window.scrollTo(0, 0);
@@ -527,9 +523,7 @@ setStreamSelectionError(null);
 let scheduledRetry = false;
 try {
       const response = await onRequestStreamTargets(sessionId);
-      if ((streamLoadGenRef.current !== reqGen || currentCatalogSessionRef.current !== sessionId)) {
-        return;
-      }
+      if ((streamLoadGenRef.current !== reqGen || currentCatalogSessionRef.current !== sessionId)) return;
       setStreamTargetSnapshot({ sessionId, targets: response.targets });
       if ((workspacePicker)) { return; }
 
@@ -549,13 +543,9 @@ try {
             if ((decision.consumePendingResume)) pendingResumeRecordRef.current = null;
             if ((decision.consumeAutoEnter)) autoEnterStreamRef.current = false;
             if ((decision.errorMessage)) setStreamSelectionError(decision.errorMessage);
-      else {
-                if ((decision.outcome === 'launch' && decision.target)) launchStreamTarget(sessionId, decision.target);
-      }
+      else if ((decision.outcome === 'launch' && decision.target)) launchStreamTarget(sessionId, decision.target);
     } catch (error) {
-      if ((streamLoadGenRef.current !== reqGen)) {
-        return;
-      }
+      if ((streamLoadGenRef.current !== reqGen)) return;
       const rawMessage = error instanceof Error ? error.message : '读取可串流窗口失败';
       const retryDelayMs = isTransientStreamCatalogError(rawMessage)
         ? resolveStreamCatalogRetryDelayMs(attempt)
@@ -724,12 +714,10 @@ const backWorkspacePicker = () => {
     };
     actions[destination]();
   };
-useLayoutEffect(() => {
-return (!workspacePicker) ? undefined : (registerWorkspacePickerBackHandler(() => {
+useLayoutEffect(() => (!workspacePicker) ? undefined : (registerWorkspacePickerBackHandler(() => {
       backWorkspacePicker();
       return true;
-    }));
-});
+    })));
 useLayoutEffect(() => {
         if ((workspacePicker && sourceId && !source)) clearWorkspaceContent();
   }, [workspacePicker, sourceId, source]);
@@ -774,8 +762,7 @@ const toggleBatchItem = (item: WorkspacePickerBatchItem) => {
 const removeBatchItem = (key: string) => {
     setSelectedBatchItems((prev) => prev.filter((candidate) => candidate.key !== key));
   };
-const commitBatchSelection = async ({ autoApply }: { autoApply: boolean }) => {
-return (!onCommitWorkspaceBatch || selectedBatchItems.length === 0 || batchCommitBusy) ? undefined : (async () => {
+const commitBatchSelection = async ({ autoApply }: { autoApply: boolean }) => (!onCommitWorkspaceBatch || selectedBatchItems.length === 0 || batchCommitBusy) ? undefined : (async () => {
 setBatchCommitBusy(true);
 setWorkspacePickerError(null);
 try {
@@ -787,7 +774,6 @@ try {
       setBatchCommitBusy(false);
     }
 })();
-};
 const chooseWorkspacePickerKind = (host: Host, selectedKind: 'tui' | WorkspaceStreamTargetKind) => {
 const action = decideConnectionsWorkspacePickerContent({
       selectedKind,
@@ -816,9 +802,7 @@ if ((shouldLoadTuiWindowTargets && (selectedStreamTarget?.host?.id !== host.id |
 return;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('choose');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('resume');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 if ((!multiSelectActive)) onResumeSession?.(sourceSessions[0]!.id);
@@ -830,9 +814,7 @@ if ((!multiSelectActive)) onOpenSavedConnection?.(host);
 return;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('catalog');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-break __policyT5;
-}
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) break __policyT5;
 }
 if ((selectedStreamTarget?.host?.id === host.id && !pickerError)) return undefined;
 if ((!onPrepareStreamHost && !allStreamLookupSessions.some((item) => item.state === 'connected' && sessionSemanticOwnersMatch(host, item)))) {
@@ -954,8 +936,7 @@ if ((admission.action === 'connect-target' && admission.resolvedTarget && catalo
     }
 return undefined;
 };
-const handleCloseWorkspacePickerTarget = async (target: RemoteWindowStreamTargetManifest) => {
-return (!onCloseStreamTarget || !catalogSessionId || closingTargetId) ? undefined : (async () => {
+const handleCloseWorkspacePickerTarget = async (target: RemoteWindowStreamTargetManifest) => (!onCloseStreamTarget || !catalogSessionId || closingTargetId) ? undefined : (async () => {
 setClosingTargetId(target.streamTargetId);
 setWorkspacePickerError(null);
 try {
@@ -979,9 +960,7 @@ try {
       setClosingTargetId((current) => (current === target.streamTargetId ? null : current));
     }
 })();
-};
-const handleCloseWorkspaceTuiSession = async (host: Host, sessionName: string) => {
-return (!onCloseWorkspaceTuiSession || closingTuiSessionKey) ? undefined : (async () => {
+const handleCloseWorkspaceTuiSession = async (host: Host, sessionName: string) => (!onCloseWorkspaceTuiSession || closingTuiSessionKey) ? undefined : (async () => {
 const key = `${host.id}:${sessionName}`;
 setClosingTuiSessionKey(key);
 setWorkspacePickerError(null);
@@ -995,11 +974,9 @@ try {
       setClosingTuiSessionKey((current) => (current === key ? null : current));
     }
 })();
-};
 const handleLaunchWorkspacePickerTarget = async (
     request: { kind: 'browser' | 'app'; appName?: string; appBundleId?: string; newWindow?: boolean },
-  ) => {
-return (!onLaunchStreamTarget || !catalogSessionId || launchingTargetBusy) ? undefined : (async () => {
+  ) => (!onLaunchStreamTarget || !catalogSessionId || launchingTargetBusy) ? undefined : (async () => {
 setLaunchingTargetBusy(true);
 setWorkspacePickerError(null);
 try {
@@ -1017,7 +994,6 @@ try {
       setLaunchingTargetBusy(false);
     }
 })();
-};
 const confirmWorkspaceVirtualDisplay = () => {
 const host = source;
 const selectedKind = workspacePickerKind;

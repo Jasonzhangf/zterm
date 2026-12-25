@@ -214,8 +214,7 @@ function readAndroidTransport(
 const session = queue.options.refs.sessionsRef.current.find(
     (candidate) => candidate.id === queue.sessionId,
   );
-if ((!session)) {
-return {
+if ((!session)) return {
       available: false,
       ready: false,
       backpressured: false,
@@ -223,7 +222,6 @@ return {
       generation: null,
       closed: true,
     };
-}
 const resource = readDaemonConnectionSessionResource(queue.options, queue.sessionId);
 const inputChannelRetired = Boolean(queue.inputChannel && resource.channel !== queue.inputChannel);
 const ws = readDaemonConnectionSessionSocket(queue.options, queue.sessionId);
@@ -353,13 +351,11 @@ if ((!queue.headRefreshMarked)) {
     sessionId,
     localRevision,
   );
-    if ((isFirstPendingInputTailRefresh)) {
-    scheduleInputHeadRefresh({
+    if ((isFirstPendingInputTailRefresh)) scheduleInputHeadRefresh({
       sessionId,
       daemonConnection: options.daemonConnection,
       requestSessionBufferHead: options.requestSessionBufferHead,
     });
-  }
 }
 options.runtimeDebug('session.input.reliable-send', {
         sessionId,
@@ -427,9 +423,7 @@ return undefined;
 }
 
 export function resetTerminalReliableInputRuntimeForTests() {
-  for (const queue of reliableInputQueues.values()) {
-    queue.core.close();
-  }
+  for (const queue of reliableInputQueues.values()) queue.core.close();
   reliableInputQueues.clear();
   socketGenerationSequence = 0;
   socketGenerations = new WeakMap<object, string>();

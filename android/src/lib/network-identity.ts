@@ -158,11 +158,9 @@ return (connectionType === 'unknown'
 };
 
   const requireNativeSampler = () => {
-if ((!sampleInterfaces)) {
-throw new NetworkIdentitySnapshotError(
+if ((!sampleInterfaces)) throw new NetworkIdentitySnapshotError(
   'NetworkIdentity native snapshot capability is not active',
 );
-}
 return sampleInterfaces;
 };
 

@@ -76,11 +76,9 @@ function readEffectiveSessionTransportReadyState(options: {
 const resource = options.daemonConnection.readSessionResource(options.sessionId) || null;
 const channelState = resource?.channel?.state || null;
 if ((channelState === 'closed' || channelState === 'closing')) return WebSocket.CLOSED;
-if ((!channelState)) {
-return resource?.socket?.readyState
+if ((!channelState)) return resource?.socket?.readyState
       ?? options.daemonConnection.readSessionSocket(options.sessionId)?.readyState
       ?? null;
-}
 const physicalReadyState =
     resource?.terminalSocket?.readyState
     ?? resource?.socket?.readyState
@@ -432,12 +430,10 @@ options.updateSessionSync(options.sessionId, {
     title: displayTitle,
   });
 const transportHost = options.readSessionTransportHost?.(options.sessionId);
-if ((transportHost && options.writeSessionTransportHost)) {
-  options.writeSessionTransportHost(options.sessionId, {
+if ((transportHost && options.writeSessionTransportHost)) options.writeSessionTransportHost(options.sessionId, {
     ...transportHost,
     sessionName: nextName,
   });
-}
 options.writeSessionTerminalChannelName?.(options.sessionId, nextName);
 return undefined;
 }
@@ -537,12 +533,10 @@ options.reconcilePhysicalBodySubscriptions('reconnect-reuse-open');
 return;
 }
 if ((decision.disposition === 'reconnect-wait-existing' || decision.disposition === 'reconnect-skip')) {
-if ((decision.waitMessage)) {
-  options.updateSessionSync(
+if ((decision.waitMessage)) options.updateSessionSync(
     options.sessionId,
     buildSessionTransportWaitUpdates(decision.waitMessage),
   );
-}
 return;
 }
 if ((decision.purgeStaleOrOrphanedPendingIntent && options.refs.pendingSessionTransportOpenIntentsRef)) {
@@ -585,9 +579,7 @@ export function reconnectAllSessionsRuntime(options: {
     })),
   });
   const orderedSessions = orderSessionsForReconnect(options.sessions, options.activeSessionId);
-  for (const session of orderedSessions) {
-    options.reconnectSession(session.id);
-  }
+  for (const session of orderedSessions) options.reconnectSession(session.id);
 }
 
 export function scheduleReconnectRuntime(options: {

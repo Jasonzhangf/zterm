@@ -216,8 +216,7 @@ wheel.owner.client.sendInput({
 }, []);
 
   // Settle the old binding before the stage's passive transport cleanup swaps clients.
-  useLayoutEffect(() => {
-    return () => {
+  useLayoutEffect(() => () => {
       forceReleaseStalePointer();
       finishWheelGesture();
       ((echoClearTimerRef.current !== null) ? (() => {
@@ -229,8 +228,7 @@ wheel.owner.client.sendInput({
       lastCompositionCommitRef.current = { text: '', at: 0 };
       sentKeyDownCodesRef.current.clear();
       lastPointerMoveSentRef.current = -Infinity;
-    };
-  }, [disabled, finishWheelGesture, forceReleaseStalePointer, phase, streamId, targetId, transport]);
+    }, [disabled, finishWheelGesture, forceReleaseStalePointer, phase, streamId, targetId, transport]);
 
   const isHardwareKeycode = keyboardMode === 'hardware' || readRemoteWindowGameMode();
   const focusImeInput = useCallback(() => {
@@ -275,8 +273,7 @@ wheel.owner.client.sendInput({
     })();
   }, [imeInputRef]);
 
-  const sendImeText = useCallback((text: string) => {
-return (!text) ? (() => { return; })() : (() => {
+  const sendImeText = useCallback((text: string) => (!text) ? (() => { return; })() : (() => {
 clientRef.current?.sendInput({
       kind: 'key',
       phase: 'down',
@@ -285,8 +282,7 @@ clientRef.current?.sendInput({
       text,
       ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
     }, 'reliable');
-})();
-}, [clientRef, isHardwareKeycode]);
+})(), [clientRef, isHardwareKeycode]);
 
   const releaseAllRemoteModifiers = useCallback(() => {
     forceReleaseStalePointer();
@@ -337,19 +333,13 @@ clientRef.current?.sendInput({
     };
   }, [releaseAllRemoteModifiers]);
 
-  const mapPointerPoint = useCallback((clientX: number, clientY: number) => {
-return (disabled) ? (() => {
-      return null;
-    })() : (() => {
+  const mapPointerPoint = useCallback((clientX: number, clientY: number) => (disabled) ? (() => null)() : (() => {
 const surface = surfaceRef.current;
-return (!surface || !activeTarget) ? (() => {
-      return null;
-    })() : (() => {
+return (!surface || !activeTarget) ? (() => null)() : (() => {
 const surfaceRect = surface.getBoundingClientRect();
 let video = videoRef.current;
 const panelVideos = surface.querySelectorAll?.('video[data-panel-video]') as NodeListOf<HTMLVideoElement> | undefined;
-for (let __policyOnce1 = (panelVideos && panelVideos.length > 0) ? 1 : 0; __policyOnce1-- > 0;) {
-      __policyT1: for (const pv of Array.from(panelVideos!)) {
+for (let __policyOnce1 = (panelVideos && panelVideos.length > 0) ? 1 : 0; __policyOnce1-- > 0;) __policyT1: for (const pv of Array.from(panelVideos!)) {
         const host = pv.parentElement;
         for (let __policyOnce3 = (!host) ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT1; }
         const r = host!.getBoundingClientRect();
@@ -358,12 +348,9 @@ for (let __policyOnce1 = (panelVideos && panelVideos.length > 0) ? 1 : 0; __poli
           break __policyT1;
         }
       }
-    }
 for (let __policyOnce2 = (video && video.dataset?.panelCropped === 'true') ? 1 : 0; __policyOnce2-- > 0;) {
       const boxRect = croppedBoxRef?.current?.getBoundingClientRect();
-      for (let __policyOnce5 = (boxRect && boxRect.width > 0 && boxRect.height > 0 && !isPointInsideRect(clientX, clientY, boxRect)) ? 1 : 0; __policyOnce5-- > 0;) {
-        return null;
-      }
+      for (let __policyOnce5 = (boxRect && boxRect.width > 0 && boxRect.height > 0 && !isPointInsideRect(clientX, clientY, boxRect)) ? 1 : 0; __policyOnce5-- > 0;) return null;
       const vRect = video!.getBoundingClientRect();
       for (let __policyOnce6 = (vRect.width > 0 && vRect.height > 0) ? 1 : 0; __policyOnce6-- > 0;) {
         const contentRect = {
@@ -405,8 +392,7 @@ return resolveRemoteWindowNormalizedPoint(
       clientY,
     );
 })();
-})();
-}, [activeTarget, centeredVideo, disabled, displayMode, surfaceRef, videoRef]);
+})(), [activeTarget, centeredVideo, disabled, displayMode, surfaceRef, videoRef]);
 
   const releaseRemotePointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
 const pointer = activeRemotePointerRef.current;
@@ -469,9 +455,7 @@ const button = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
 activeRemotePointerRef.current = { pointerId: e.pointerId, button, point: pt, owner };
 try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
 ((!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) ? (() => {
-      for (const modCode of ['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']) {
-        sentKeyDownCodesRef.current.delete(modCode);
-      }
+      for (const modCode of ['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']) sentKeyDownCodesRef.current.delete(modCode);
     })() : undefined);
 owner.client.sendInput({
       kind: 'pointer',
@@ -576,8 +560,7 @@ owner.client.sendInput({
 })();
 }, [finishWheelGesture, getInputOwner, mapPointerPoint]);
 
-  const handleKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
-return (!active || disabled) ? (() => { return; })() : (() => {
+  const handleKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => (!active || disabled) ? (() => { return; })() : (() => {
 const isComposing = Boolean(
       e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229,
     );
@@ -627,8 +610,7 @@ clientRef.current?.sendInput({
       ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
     }, 'reliable');
 })();
-})();
-}, [active, clearImeVerificationEcho, clientRef, disabled, focusImeInput, imeInputRef, isHardwareKeycode, sendImeText]);
+})(), [active, clearImeVerificationEcho, clientRef, disabled, focusImeInput, imeInputRef, isHardwareKeycode, sendImeText]);
 
   const handleKeyUp = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
 const keyToken = e.code || e.key;
@@ -662,8 +644,7 @@ clientRef.current?.sendInput({
 })();
 }, [clientRef, isHardwareKeycode]);
 
-  const handleImePaste = useCallback((e: ReactClipboardEvent<HTMLTextAreaElement>) => {
-return (!active || disabled) ? (() => { return; })() : (() => {
+  const handleImePaste = useCallback((e: ReactClipboardEvent<HTMLTextAreaElement>) => (!active || disabled) ? (() => { return; })() : (() => {
 const hasImageFile = Array.from(e.clipboardData?.items ?? []).some(
       (item) => item.kind === 'file' && item.type.toLowerCase().startsWith('image/'),
     );
@@ -693,8 +674,7 @@ emitMacInputDiag({ src: 'ime-paste', textLen: text ? text.length : 0, active, is
       recordImeVerificationEcho(text);
     })() : undefined);
 })();
-})();
-}, [active, clientRef, disabled, isHardwareKeycode, recordImeVerificationEcho]);
+})(), [active, clientRef, disabled, isHardwareKeycode, recordImeVerificationEcho]);
 
   const handleImeBeforeInput = useCallback((e: ReactFormEvent<HTMLTextAreaElement>) => {
     const nativeEvt = e.nativeEvent as InputEvent | undefined;

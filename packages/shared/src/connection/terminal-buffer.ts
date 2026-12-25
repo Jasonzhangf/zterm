@@ -28,13 +28,7 @@ export function expandCompactLine(
 ): TerminalCell[] {
   const spanLookup = new Map<number, { fg: number; bg: number; flags: number }>();
 
-    if ((line.s)) {
-    for (const [start, end, fg, bg, flags] of line.s) {
-      for (let c = start; c < end; c++) {
-        spanLookup.set(c, { fg, bg, flags: flags ?? 0 });
-      }
-    }
-  }
+    if ((line.s)) for (const [start, end, fg, bg, flags] of line.s) for (let c = start; c < end; c++) spanLookup.set(c, { fg, bg, flags: flags ?? 0 });
 
   const cells: TerminalCell[] = Array.from({ length: cols }, (_, c) => {
     const style = spanLookup.get(c);
@@ -61,15 +55,13 @@ export function expandCompactLine(
       flags: style?.flags ?? COMPACT_DEFAULT_FLAGS,
       width: w,
     };
-        if ((w === 2 && col + 1 < cols)) {
-      cells[col + 1] = {
+        if ((w === 2 && col + 1 < cols)) cells[col + 1] = {
         char: 32,
         fg: style?.fg ?? COMPACT_DEFAULT_FG,
         bg: style?.bg ?? COMPACT_DEFAULT_BG,
         flags: style?.flags ?? COMPACT_DEFAULT_FLAGS,
         width: 0,
       };
-    }
     col += w;
   }
 
@@ -78,22 +70,18 @@ export function expandCompactLine(
 
 export function normalizeWireLines(lines: WireIndexedLine[], cols: number): TerminalIndexedLine[] {
   const result: TerminalIndexedLine[] = [];
-  for (const line of lines) {
-        if ((isCompactLine(line))) {
+  for (const line of lines) if ((isCompactLine(line))) {
       const index = Math.max(0, Math.floor(line.i));
       const cells = expandCompactLine(line, cols);
       result.push({ index, cells });
     }
     else {
       const legacy = line as TerminalIndexedLine;
-            if ((legacy && Number.isFinite(legacy.index))) {
-        result.push({
+            if ((legacy && Number.isFinite(legacy.index))) result.push({
           index: Math.max(0, Math.floor(legacy.index)),
           cells: legacy.cells || EMPTY_ROW,
         });
-      }
     }
-  }
   return result.sort((left, right) => left.index - right.index);
 }
 
@@ -114,18 +102,14 @@ function textLineToCells(line: string): TerminalCell[] {
 export function cellsToLine(cells: TerminalCell[]) {
   let line = '';
   __policyT1: for (const cell of cells) {
-    if ((cell.width === 0)) {
-      continue __policyT1;
-    }
+    if ((cell.width === 0)) continue __policyT1;
     line += cell.char >= 32 ? String.fromCodePoint(cell.char) : ' ';
   }
   return line.replace(/\s+$/u, '');
 }
 
 export function normalizeBufferLines(lines: Array<TerminalCell[] | string>, cacheLines: number) {
-const normalized = lines.map((line) => {
-return (Array.isArray(line)) ? (line) : (textLineToCells(typeof line === 'string' ? line : String(line ?? '')));
-});
+const normalized = lines.map((line) => (Array.isArray(line)) ? (line) : (textLineToCells(typeof line === 'string' ? line : String(line ?? ''))));
 return (normalized.length <= cacheLines) ? (normalized) : (normalized.slice(normalized.length - cacheLines));
 }
 
@@ -134,12 +118,8 @@ if ((left.length !== right.length)) return false;
 for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-    if ((!a || !b)) {
-      return false;
-    }
-    if ((a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width)) {
-      return false;
-    }
+    if ((!a || !b)) return false;
+    if ((a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width)) return false;
   }
 return true;
 }
@@ -158,12 +138,9 @@ export function replayBufferSyncHistory(options: {
   });
 
   __policyT2: for (const item of options.history) {
-    if ((item.type !== 'buffer-sync')) {
-      continue __policyT2;
-    }
+    if ((item.type !== 'buffer-sync')) continue __policyT2;
     const nextRevision = Math.max(0, Math.floor(item.payload.revision || 0));
-        if ((nextRevision < Math.max(0, Math.floor(buffer.revision || 0)))) {
-      buffer = createSessionBufferState({
+        if ((nextRevision < Math.max(0, Math.floor(buffer.revision || 0)))) buffer = createSessionBufferState({
         cacheLines: options.cacheLines,
         lines: [],
         rows: item.payload.rows || buffer.rows || options.rows,
@@ -171,7 +148,6 @@ export function replayBufferSyncHistory(options: {
         cursorKeysApp: item.payload.cursorKeysApp,
         revision: 0,
       });
-    }
     buffer = applyBufferSyncToSessionBuffer(buffer, item.payload, options.cacheLines);
   }
 
@@ -179,11 +155,7 @@ export function replayBufferSyncHistory(options: {
 }
 
 function isGapIndex(gapRanges: TerminalGapRange[], absoluteIndex: number) {
-  for (const range of gapRanges) {
-    if ((absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex)) {
-      return true;
-    }
-  }
+  for (const range of gapRanges) if ((absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex)) return true;
   return false;
 }
 
@@ -206,12 +178,10 @@ function collectGapRanges(rows: Array<TerminalCell[] | undefined>, startIndex: n
     }
   }
 
-    if ((gapStartOffset !== null)) {
-    gapRanges.push({
+    if ((gapStartOffset !== null)) gapRanges.push({
       startIndex: startIndex + gapStartOffset,
       endIndex: startIndex + rows.length,
     });
-  }
 
   return gapRanges;
 }
@@ -228,13 +198,11 @@ function trimToCache(
 ) {
 const safeStartIndex = Math.max(0, Math.floor(startIndex));
 const safeCacheLines = Math.max(1, Math.floor(cacheLines || 1));
-if ((lines.length <= safeCacheLines)) {
-return {
+if ((lines.length <= safeCacheLines)) return {
       startIndex: safeStartIndex,
       lines,
       gapRanges: cloneGapRanges(gapRanges),
     };
-}
 const safeEndIndex = safeStartIndex + lines.length;
 const { startIndex: nextStartIndex, endIndex: nextEndIndex } = resolveTerminalCacheTrimBounds({
     safeStartIndex,
@@ -349,12 +317,10 @@ function payloadToSparseWindow(payload: TerminalBufferPayload) {
 
   const rowsByIndex = new Map<number, TerminalCell[]>();
   for (const line of normalizedLines) {
-    if ((line.index < expectedStartIndex || line.index >= expectedEndIndex)) {
-      return {
+    if ((line.index < expectedStartIndex || line.index >= expectedEndIndex)) return {
         ok: false as const,
         reason: `buffer-sync lines exceed payload window: window ${expectedStartIndex}-${expectedEndIndex}, got ${line.index}`,
       };
-    }
     rowsByIndex.set(line.index, line.cells);
   }
 
@@ -465,12 +431,8 @@ function buildPatchedWindowFromCurrent(
   if ((current && current.lines.length > 0)) {
     const liveCurrent = current!;
     __policyT4: for (let absoluteIndex = liveCurrent.startIndex; absoluteIndex < liveCurrent.endIndex; absoluteIndex += 1) {
-      if ((absoluteIndex < nextStartIndex || absoluteIndex >= nextEndIndex)) {
-        continue __policyT4;
-      }
-      if ((isGapIndex(liveCurrent.gapRanges, absoluteIndex))) {
-        continue __policyT4;
-      }
+      if ((absoluteIndex < nextStartIndex || absoluteIndex >= nextEndIndex)) continue __policyT4;
+      if ((isGapIndex(liveCurrent.gapRanges, absoluteIndex))) continue __policyT4;
       const currentOffset = absoluteIndex - liveCurrent.startIndex;
       const nextOffset = absoluteIndex - nextStartIndex;
       nextRows[nextOffset] = liveCurrent.lines[currentOffset] || EMPTY_ROW;
@@ -479,9 +441,7 @@ function buildPatchedWindowFromCurrent(
 
   __policyT5: for (const [absoluteIndex, row] of sparseWindow.rowsByIndex.entries()) {
     const nextOffset = absoluteIndex - nextStartIndex;
-    if ((nextOffset < 0 || nextOffset >= nextRows.length)) {
-      continue __policyT5;
-    }
+    if ((nextOffset < 0 || nextOffset >= nextRows.length)) continue __policyT5;
     nextRows[nextOffset] = row;
   }
 
@@ -599,17 +559,9 @@ if ((left.revision !== right.revision
     || left.cursor?.visible !== right.cursor?.visible
     || left.lines.length !== right.lines.length
     || left.gapRanges.length !== right.gapRanges.length)) return false;
-for (let index = 0; index < left.gapRanges.length; index += 1) {
-    if ((left.gapRanges[index]?.startIndex !== right.gapRanges[index]?.startIndex
-      || left.gapRanges[index]?.endIndex !== right.gapRanges[index]?.endIndex)) {
-      return false;
-    }
-  }
-for (let index = 0; index < left.lines.length; index += 1) {
-    if ((!rowsEqual(left.lines[index], right.lines[index]))) {
-      return false;
-    }
-  }
+for (let index = 0; index < left.gapRanges.length; index += 1) if ((left.gapRanges[index]?.startIndex !== right.gapRanges[index]?.startIndex
+      || left.gapRanges[index]?.endIndex !== right.gapRanges[index]?.endIndex)) return false;
+for (let index = 0; index < left.lines.length; index += 1) if ((!rowsEqual(left.lines[index], right.lines[index]))) return false;
 return true;
 }
 

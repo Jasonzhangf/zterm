@@ -345,9 +345,7 @@ function resolveOutboundSocketLane(data: string | ArrayBuffer): 'control' | 'bul
 if ((typeof data !== 'string')) return 'bulk' as 'control' | 'bulk';
 try {
     const frame = JSON.parse(data) as { type?: string; payload?: unknown };
-    if ((!frame || typeof frame.type !== 'string')) {
-      return 'control' as 'control' | 'bulk';
-    }
+    if ((!frame || typeof frame.type !== 'string')) return 'control' as 'control' | 'bulk';
     return classifyTerminalMuxClientFrameLane(
       frame as Pick<TerminalMuxClientFrame, 'type'> & { payload?: unknown },
     );

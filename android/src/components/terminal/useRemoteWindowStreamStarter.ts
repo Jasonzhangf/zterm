@@ -572,23 +572,19 @@ else {
             activeCanvasStreamIdRef.current = null;
             activeFocusStreamIdRef.current = focusResult?.streamId || null;
             resetQualityApplyState();
-            setState((current) => {
-  return (current.phase !== 'targetLocked' || current.streamId !== focusStreamId) ? (current) : (attachRemoteWindowStreamReceiver({
+            setState((current) => (current.phase !== 'targetLocked' || current.streamId !== focusStreamId) ? (current) : (attachRemoteWindowStreamReceiver({
                 ...current,
                 streamId: committedStreamId,
                 streamFsm: { ...admission.memory, streamId: committedStreamId },
-              }, committedStreamId));
-  });
+              }, committedStreamId)));
 }
 if ((activeStreamIdRef.current === committedStreamId)) {
-    if ((workspaceSlotId)) {
-    setDualStreamSwitch?.(current => acceptWorkspaceStreamFocus(current, {
+    if ((workspaceSlotId)) setDualStreamSwitch?.(current => acceptWorkspaceStreamFocus(current, {
       slotId: workspaceSlotId, sessionId: targetSessionId, streamId: focusStreamId, targetId: effectiveTarget.streamTargetId,
       returnedStreamId: committedStreamId, returnedTargetId: committedResult.started?.targetId,
       returnedOfferStreamId: committedResult.started?.streamId,
       atlas: Boolean(workspaceAtlasTargetIds), receiverAttached: Boolean(committedResult.mediaStream),
     }));
-  }
   // Only hide video when switching without a retained frame; during Make-Before-Break
   // handoff keep the last frozen frame visible until the new stream decodes frame #1.
     if ((!handoff)) updateReceiverVideoVisibility(false);
@@ -614,12 +610,10 @@ if ((activeStreamIdRef.current === committedStreamId)) {
     layoutRev: 0,
     activeTargetId: target.streamTargetId,
   });
-    if ((daemonStaticStageActiveRef)) {
-    daemonStaticStageActiveRef.current = Boolean(
+    if ((daemonStaticStageActiveRef)) daemonStaticStageActiveRef.current = Boolean(
       committedResult.started?.canvasLayout
       || (startedTiledLayout && Array.isArray(startedTiledLayout.slots) && startedTiledLayout.slots.length > 0),
     );
-  }
   const initialCanvasLayout = committedResult.started?.canvasLayout
     ?? projectTiledLayoutToCanvasLayout(
       startedTiledLayout,
@@ -651,9 +645,7 @@ if ((handoff)) {
     if ((handoff.previousStreamId)) staleIds.add(handoff.previousStreamId);
     if ((previousCanvasStreamId)) staleIds.add(previousCanvasStreamId);
     if ((previousFocusStreamId)) staleIds.add(previousFocusStreamId);
-  for (const staleId of staleIds) {
-    stopStaleStream(staleId, committedStreamId, { silent: sameTargetRetry });
-  }
+  for (const staleId of staleIds) stopStaleStream(staleId, committedStreamId, { silent: sameTargetRetry });
 }
 return undefined;
 })

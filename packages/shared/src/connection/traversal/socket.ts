@@ -132,9 +132,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     this.platform = options.platform;
     const candidateScope = options.candidateScope || 'mode-default';
     this.boundInitial = candidateScope === 'bound-initial';
-    if (this.boundInitial && !options.initialAttemptPort) {
-      throw new Error('bound-initial requires an initial attempt port');
-    }
+    if (this.boundInitial && !options.initialAttemptPort) throw new Error('bound-initial requires an initial attempt port');
     this.initialAttemptPort = this.boundInitial ? options.initialAttemptPort ?? null : null;
     const plan = buildTraversalPlanCached(
       target,
@@ -143,9 +141,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       candidateScope,
     );
     this.candidates = plan.candidates;
-    if (options.monitorStandby && options.requireOpenConfirmation && !this.boundInitial) {
-      this.standbyHostId = target.daemonHostId?.trim();
-    }
+    if (options.monitorStandby && options.requireOpenConfirmation && !this.boundInitial) this.standbyHostId = target.daemonHostId?.trim();
     this.traversalPathPriority = plan.candidates
       .map((candidate) => candidate.path)
       .filter((path, index, paths) => paths.indexOf(path) === index);
@@ -176,9 +172,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     return Math.max(0, Math.floor(this.backend?.bufferedAmount || 0));
   }
   public bufferedAmountForLane(lane: 'control' | 'bulk') {
-    if (this.backend?.bufferedAmountForLane) {
-      return Math.max(0, Math.floor(this.backend.bufferedAmountForLane(lane) || 0));
-    }
+    if (this.backend?.bufferedAmountForLane) return Math.max(0, Math.floor(this.backend.bufferedAmountForLane(lane) || 0));
     return this.bufferedAmount;
   }
   public getDiagnostics() {
@@ -231,38 +225,28 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     this.diagnostics.stage = 'error';
     this.diagnostics.reason = reason;
     this.onclose?.({ code: 1006, reason });
-    if (this.autoReconnect && !this.closedByClient) {
-      this.scheduleReconnect(reason);
-    }
+    if (this.autoReconnect && !this.closedByClient) this.scheduleReconnect(reason);
   }
   private clearReconnectTimer() {
-    if (this.reconnectTimer === null) {
-      return;
-    }
+    if (this.reconnectTimer === null) return;
     this.platform.timers.clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
   }
   private scheduleReconnect(reason: string) {
-    if (this.closedByClient || this.reconnectTimer !== null) {
-      return;
-    }
+    if (this.closedByClient || this.reconnectTimer !== null) return;
     this.diagnostics.stage = 'connecting';
     this.diagnostics.reason = reason;
     const delay = computeTraversalReconnectDelay(this.reconnectAttempt);
     this.reconnectAttempt += 1;
     this.reconnectTimer = this.platform.timers.setTimeout(() => {
       this.reconnectTimer = null;
-      if (this.closedByClient) {
-        return;
-      }
+      if (this.closedByClient) return;
       this.attemptedCandidateKeys.clear();
       this.connectNext();
     }, delay);
   }
   private emitInitialTerminal(failure: AttemptFailure, attemptId?: number) {
-    if (!this.boundInitial || this.initialTerminalSent || this.closedByClient || !this.initialAttemptPort) {
-      return;
-    }
+    if (!this.boundInitial || this.initialTerminalSent || this.closedByClient || !this.initialAttemptPort) return;
     this.initialTerminalSent = true;
     this.diagnostics.stage = 'error';
     this.diagnostics.reason = describeInitialFailure(failure);
@@ -273,9 +257,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     });
   }
   private connectNext() {
-    if (this.closedByClient || this.initialTerminalSent) {
-      return;
-    }
+    if (this.closedByClient || this.initialTerminalSent) return;
     const remainingCandidates = this.candidates.filter((item) => !this.attemptedCandidateKeys.has(this.candidateKey(item)));
     const selection = selectBestTraversalRoute({
       candidates: remainingCandidates,
@@ -304,9 +286,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       return;
     }
     const { batch } = batchPlan;
-    for (const item of batch) {
-      this.attemptedCandidateKeys.add(this.candidateKey(item));
-    }
+    for (const item of batch) this.attemptedCandidateKeys.add(this.candidateKey(item));
     if (batchPlan.action === 'connect-initial-batch') {
       this.connectInitialBatch(batch, selection);
       return;
@@ -354,12 +334,8 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     let winnerSettled = false;
     this.raceHello = undefined;
     const releaseActiveBatch = () => {
-      if (this.cancelActiveBatch === cancelBatch) {
-        this.cancelActiveBatch = null;
-      }
-      if (this.flushOpenedFallbacksForRace === flushOpenedFallbacks) {
-        this.flushOpenedFallbacksForRace = null;
-      }
+      if (this.cancelActiveBatch === cancelBatch) this.cancelActiveBatch = null;
+      if (this.flushOpenedFallbacksForRace === flushOpenedFallbacks) this.flushOpenedFallbacksForRace = null;
     };
     const cancelBatch = (code?: number, reason?: string) => {
       releaseActiveBatch();
@@ -389,9 +365,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         attemptSettled: false,
         attemptAdvanced: false,
       });
-      if (batchAction !== 'send-race-hello') {
-        return;
-      }
+      if (batchAction !== 'send-race-hello') return;
       const queued = openedFallbacks.splice(0);
       for (const fallback of queued) {
         const itemAction = TRAVERSAL_RACE_FALLBACK_GATE_CHIPS.run(TRAVERSAL_RACE_FALLBACK_GATE_TABLE, {
@@ -403,12 +377,8 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
           attemptSettled: fallback.settled,
           attemptAdvanced: fallback.advanced,
         });
-        if (itemAction !== 'send-race-hello') {
-          continue;
-        }
-        if (fallback.timer !== null) {
-          this.platform.timers.clearTimeout(fallback.timer);
-        }
+        if (itemAction !== 'send-race-hello') continue;
+        if (fallback.timer !== null) this.platform.timers.clearTimeout(fallback.timer);
         fallback.timer = this.platform.timers.setTimeout(() => {
           failAttempt(fallback, 'mux-ready confirmation timeout', 'error');
         }, OPEN_CONFIRMATION_TIMEOUT_MS);
@@ -443,9 +413,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
           attemptSettled: Boolean(failed?.settled),
           attemptAdvanced: Boolean(failed?.advanced),
         });
-        if (failAction !== 'fail-timed-out-provisional' || !failed) {
-          return;
-        }
+        if (failAction !== 'fail-timed-out-provisional' || !failed) return;
         failAttempt(failed, reason || 'mux-ready confirmation timeout', 'error');
         const next = openedFallbacks.shift();
         const promoteAction = TRAVERSAL_RACE_FALLBACK_GATE_CHIPS.run(TRAVERSAL_RACE_FALLBACK_GATE_TABLE, {
@@ -464,13 +432,9 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       }, OPEN_CONFIRMATION_TIMEOUT_MS);
     };
     const failAttempt = (attempt: (typeof attempts)[number], reason: string, stage: 'closed' | 'error') => {
-      if (attempt.settled || attempt.advanced || this.closedByClient) {
-        return;
-      }
+      if (attempt.settled || attempt.advanced || this.closedByClient) return;
       const fallbackIndex = openedFallbacks.indexOf(attempt);
-      if (fallbackIndex >= 0) {
-        openedFallbacks.splice(fallbackIndex, 1);
-      }
+      if (fallbackIndex >= 0) openedFallbacks.splice(fallbackIndex, 1);
       attempt.advanced = true;
       if (attempt.timer !== null) {
         this.platform.timers.clearTimeout(attempt.timer);
@@ -492,9 +456,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       }
     };
     const settleWinner = (attempt: (typeof attempts)[number]) => {
-      if (winnerSettled || attempt.settled || attempt.advanced || this.closedByClient) {
-        return;
-      }
+      if (winnerSettled || attempt.settled || attempt.advanced || this.closedByClient) return;
       winnerSettled = true;
       attempt.settled = true;
       attempt.advanced = true;
@@ -504,9 +466,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         attempt.timer = null;
       }
       for (const other of attempts) {
-        if (other === attempt) {
-          continue;
-        }
+        if (other === attempt) continue;
         const wasAlreadyAdvanced = other.advanced;
         other.advanced = true;
         if (other.timer !== null) {
@@ -518,9 +478,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         } catch (error) {
           console.warn('[TraversalSocket] Failed to close superseded backend:', error);
         }
-        if (!wasAlreadyAdvanced) {
-          this.markAttempt(other.candidate, 'skipped', false, 'superseded by faster candidate', undefined, other.record.score, other.record);
-        }
+        if (!wasAlreadyAdvanced) this.markAttempt(other.candidate, 'skipped', false, 'superseded by faster candidate', undefined, other.record.score, other.record);
       }
       this.activeCandidate = attempt.candidate;
       this.backend = attempt.backend;
@@ -534,9 +492,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       if (attempt.pathDiagnostic) Object.assign(this.diagnostics, attempt.pathDiagnostic);
       this.diagnostics.resolvedPath = this.diagnostics.resolvedPath || attempt.candidate.path;
       this.diagnostics.resolvedEndpoint = attempt.candidate.endpoint;
-      if (!this.requireOpenConfirmation) {
-        this.onopen?.();
-      }
+      if (!this.requireOpenConfirmation) this.onopen?.();
     };
     for (const attempt of attempts) {
       attempt.startedAt = Date.now();
@@ -624,16 +580,12 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
           }
         },
         onerror: (reason) => {
-          if (attempt.advanced && !attempt.settled) {
-            return;
-          }
+          if (attempt.advanced && !attempt.settled) return;
           this.diagnostics.reason = reason || `${attempt.candidate.kind} error`;
           this.markAttempt(attempt.candidate, 'error', false, this.diagnostics.reason, undefined, attempt.record.score, attempt.record);
-          if (!attempt.settled) {
-            this.routeHealthCache.recordFailure(this.routeHealthScope, attempt.candidate, this.diagnostics.reason, {
+          if (!attempt.settled) this.routeHealthCache.recordFailure(this.routeHealthScope, attempt.candidate, this.diagnostics.reason, {
               authFailure: this.isAuthFailure(this.diagnostics.reason),
             });
-          }
           if (attempt.settled) {
             this.diagnostics.stage = 'error';
             this.onerror?.();
@@ -657,9 +609,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
             }
             case 'record-disconnect-and-release':
             case 'record-disconnect-and-reconnect': {
-              if (closeAction === 'record-disconnect-and-release') {
-                this.onConnectionLifetime?.(this, false);
-              }
+              if (closeAction === 'record-disconnect-and-release') this.onConnectionLifetime?.(this, false);
               this.stopStandby();
               const reason = event?.reason || `${attempt.candidate.kind} closed`;
               this.markAttempt(attempt.candidate, 'closed', true, reason, undefined, attempt.record.score, attempt.record);
@@ -667,20 +617,14 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
                 authFailure: this.isAuthFailure(reason),
               });
               this.diagnostics.stage = 'error';
-              if (event?.reason) {
-                this.diagnostics.reason = event.reason;
-              }
+              if (event?.reason) this.diagnostics.reason = event.reason;
               this.onclose?.(event);
-              if (closeAction === 'record-disconnect-and-reconnect') {
-                this.scheduleReconnect(reason);
-              }
+              if (closeAction === 'record-disconnect-and-reconnect') this.scheduleReconnect(reason);
               return;
             }
             case 'emit-client-closed': {
               this.diagnostics.stage = 'closed';
-              if (event?.reason) {
-                this.diagnostics.reason = event.reason;
-              }
+              if (event?.reason) this.diagnostics.reason = event.reason;
               this.onclose?.(event);
               return;
             }
@@ -764,29 +708,21 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       };
     });
     const releaseActiveBatch = () => {
-      if (this.cancelActiveBatch === cancelBatch) {
-        this.cancelActiveBatch = null;
-      }
+      if (this.cancelActiveBatch === cancelBatch) this.cancelActiveBatch = null;
     };
     const clearAttemptTimer = (attempt: InitialAttempt) => {
-      if (attempt.timer === null) {
-        return;
-      }
+      if (attempt.timer === null) return;
       this.platform.timers.clearTimeout(attempt.timer);
       attempt.timer = null;
     };
     const clearConfirmationTimer = () => {
-      if (this.pendingConfirmationTimer === null) {
-        return;
-      }
+      if (this.pendingConfirmationTimer === null) return;
       this.platform.timers.clearTimeout(this.pendingConfirmationTimer);
       this.pendingConfirmationTimer = null;
     };
     const removeFallback = (attempt: InitialAttempt) => {
       const index = openedFallbacks.indexOf(attempt);
-      if (index >= 0) {
-        openedFallbacks.splice(index, 1);
-      }
+      if (index >= 0) openedFallbacks.splice(index, 1);
     };
     const closeAttempt = (attempt: InitialAttempt, reason: string) => {
       clearAttemptTimer(attempt);
@@ -802,9 +738,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       reason: 'failure' | 'cancel' | 'superseded',
       failure?: AttemptFailure,
     ) => {
-      if (attempt.invalidated) {
-        return;
-      }
+      if (attempt.invalidated) return;
       attempt.invalidated = true;
       this.initialAttemptPort?.onEvent({
         type: 'invalidated',
@@ -818,17 +752,11 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       failure?: AttemptFailure,
     ) => {
       const invalidated = current;
-      if (!invalidated) {
-        return;
-      }
+      if (!invalidated) return;
       current = null;
       clearConfirmationTimer();
-      if (this.backend === invalidated.backend) {
-        this.backend = null;
-      }
-      if (this.activeCandidate === invalidated.candidate) {
-        this.activeCandidate = null;
-      }
+      if (this.backend === invalidated.backend) this.backend = null;
+      if (this.activeCandidate === invalidated.candidate) this.activeCandidate = null;
       removeFallback(invalidated);
       clearAttemptTimer(invalidated);
       invalidated.advanced = true;
@@ -842,9 +770,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     const closeAllExcept = (winner: InitialAttempt | null) => {
       clearConfirmationTimer();
       for (const attempt of attempts) {
-        if (attempt === winner) {
-          continue;
-        }
+        if (attempt === winner) continue;
         removeFallback(attempt);
         closeAttempt(attempt, 'superseded by confirmed initial attempt');
       }
@@ -865,9 +791,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         || attempt.settled
         || attempt.advanced
         || !attempt.opened
-      ) {
-        return;
-      }
+      ) return;
       removeFallback(attempt);
       clearAttemptTimer(attempt);
       current = attempt;
@@ -881,9 +805,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
           || this.closedByClient
           || current !== attempt
           || attempt.settled
-        ) {
-          return;
-        }
+        ) return;
         settleFailure(attempt, {
           stage: 'mux',
           kind: 'timeout',
@@ -907,15 +829,11 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       }
     };
     const finishTerminal = (attempt: InitialAttempt, failure: AttemptFailure) => {
-      if (transactionState === 'closed' || this.initialTerminalSent || this.closedByClient) {
-        return;
-      }
+      if (transactionState === 'closed' || this.initialTerminalSent || this.closedByClient) return;
       transactionState = 'closed';
       this.lastInitialFailure = failure;
       this.lastInitialAttemptId = attempt.id;
-      if (current && current !== attempt) {
-        invalidateCurrent('failure');
-      }
+      if (current && current !== attempt) invalidateCurrent('failure');
       closeAllExcept(null);
       releaseActiveBatch();
       this.backend = null;
@@ -923,12 +841,8 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       this.emitInitialTerminal(failure, attempt.id);
     };
     const advanceAfterFailure = () => {
-      if (transactionState !== 'active' || this.closedByClient) {
-        return;
-      }
-      if (current === null) {
-        promoteNextOpenedFallback();
-      }
+      if (transactionState !== 'active' || this.closedByClient) return;
+      if (current === null) promoteNextOpenedFallback();
       if (
         current === null
         && openedFallbacks.length === 0
@@ -946,9 +860,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         || this.closedByClient
         || attempt.settled
         || attempt.advanced
-      ) {
-        return;
-      }
+      ) return;
       attempt.settled = true;
       clearAttemptTimer(attempt);
       removeFallback(attempt);
@@ -981,14 +893,8 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
           authFailure: settlement.recordAuthFailure,
         },
       );
-      if (current === attempt) {
-        invalidateCurrent('failure', failure);
-      } else {
-        closeAttempt(attempt, reason);
-      }
-      if (this.closedByClient || this.initialTerminalSent) {
-        return;
-      }
+      if (current === attempt) invalidateCurrent('failure', failure); else closeAttempt(attempt, reason);
+      if (this.closedByClient || this.initialTerminalSent) return;
       if (settlement.action === 'terminate-initial-transaction') {
         finishTerminal(attempt, failure);
         return;
@@ -1001,9 +907,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         || attempt !== current
         || this.closedByClient
         || this.initialTerminalSent
-      ) {
-        return;
-      }
+      ) return;
       const reason = describeInitialFailure(failure);
       this.diagnostics.reason = reason;
       this.markAttempt(
@@ -1027,14 +931,10 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       finishTerminal(attempt, failure);
     };
     const cancelBatch = (_code?: number, reason?: string) => {
-      if (transactionState === 'closed') {
-        return;
-      }
+      if (transactionState === 'closed') return;
       transactionState = 'closed';
       clearConfirmationTimer();
-      if (current) {
-        invalidateCurrent('cancel');
-      }
+      if (current) invalidateCurrent('cancel');
       for (const attempt of attempts) {
         removeFallback(attempt);
         closeAttempt(attempt, reason || 'initial attempt cancelled');
@@ -1113,9 +1013,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
             advanced: attempt.advanced,
             invalidated: attempt.invalidated,
           });
-          if (action === 'ignore') {
-            return;
-          }
+          if (action === 'ignore') return;
           attempt.opened = true;
           clearAttemptTimer(attempt);
           if (action === 'enqueue-fallback') {
@@ -1135,9 +1033,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
             advanced: attempt.advanced,
             invalidated: attempt.invalidated,
           });
-          if (action !== 'forward-message') {
-            return;
-          }
+          if (action !== 'forward-message') return;
           this.initialAttemptPort?.onEvent({
             type: 'message',
             attemptId: attempt.id,
@@ -1173,9 +1069,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
             advanced: attempt.advanced,
             invalidated: attempt.invalidated,
           });
-          if (action === 'ignore') {
-            return;
-          }
+          if (action === 'ignore') return;
           const reason = typeof event?.reason === 'string' ? event.reason : '';
           const isCommitted = action === 'settle-committed-failure';
           const failure: AttemptFailure = {
@@ -1202,49 +1096,35 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
             advanced: attempt.advanced,
             invalidated: attempt.invalidated,
           });
-          if (action === 'ignore') {
-            return;
-          }
+          if (action === 'ignore') return;
           attempt.pathDiagnostic = {
             path,
             relayTransport,
             selectedIcePair,
           };
-          if (action === 'record-and-apply-path') {
-            applyAttemptPath(attempt);
-          }
+          if (action === 'record-and-apply-path') applyAttemptPath(attempt);
         },
       });
     }
   }
   public sendForAttempt(id: number, data: string | ArrayBuffer) {
-    if (!this.boundInitial || this.closedByClient || this.initialTerminalSent) {
-      return false;
-    }
+    if (!this.boundInitial || this.closedByClient || this.initialTerminalSent) return false;
     return this.initialAttemptControl?.send(id, data) || false;
   }
   public confirmAttempt(id: number) {
-    if (!this.boundInitial || this.closedByClient || this.initialTerminalSent) {
-      return false;
-    }
+    if (!this.boundInitial || this.closedByClient || this.initialTerminalSent) return false;
     return this.initialAttemptControl?.confirm(id) || false;
   }
   public failAttempt(id: number, failure: AttemptFailure) {
-    if (!this.boundInitial || this.closedByClient || this.initialTerminalSent) {
-      return false;
-    }
+    if (!this.boundInitial || this.closedByClient || this.initialTerminalSent) return false;
     return this.initialAttemptControl?.fail(id, failure) || false;
   }
   public send(data: string | ArrayBuffer, lane?: 'control' | 'bulk') {
-    if (!this.backend || this.backend.readyState !== OPEN) {
-      throw new Error('Traversal socket is not open');
-    }
+    if (!this.backend || this.backend.readyState !== OPEN) throw new Error('Traversal socket is not open');
     this.backend.send(data, lane);
   }
   public enableBulkChannel(): boolean {
-    if (!this.backend?.enableBulkChannel) {
-      return false;
-    }
+    if (!this.backend?.enableBulkChannel) return false;
     return this.backend.enableBulkChannel();
   }
   public raceMuxHello(sessionId: string, deviceId?: string) {
@@ -1276,9 +1156,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     return true;
   }
   public confirmTransportReady() {
-    if (this.boundInitial) {
-      return;
-    }
+    if (this.boundInitial) return;
     if (this.pendingConfirmationTimer !== null) {
       this.platform.timers.clearTimeout(this.pendingConfirmationTimer);
       this.pendingConfirmationTimer = null;
@@ -1300,9 +1178,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       closedByClient: this.closedByClient,
       hasStandbyRoutes: routes.length > 0,
     });
-    if (startMonitor) {
-      this.standby = monitorStandbyMux(routes, this.platform, this.standbyHostId!);
-    }
+    if (startMonitor) this.standby = monitorStandbyMux(routes, this.platform, this.standbyHostId!);
   }
   private stopStandby() {
     this.standby?.stop();
@@ -1325,15 +1201,11 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
   }
   public reportFailure(reason: string, options?: { authFailure?: boolean }) {
     this.stopStandby();
-    if (this.boundInitial) {
-      return;
-    }
+    if (this.boundInitial) return;
     const message = reason.trim() || 'route failed';
     this.diagnostics.stage = 'error';
     this.diagnostics.reason = message;
-    if (!this.activeCandidate) {
-      return;
-    }
+    if (!this.activeCandidate) return;
     this.markAttempt(this.activeCandidate, 'error', false, message);
     this.routeHealthCache.recordFailure(this.routeHealthScope, this.activeCandidate, message, {
       authFailure: options?.authFailure === true || this.isAuthFailure(message),

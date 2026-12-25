@@ -69,9 +69,7 @@ for (let index = 0; index < left.tabs.length; index += 1) {
       || (leftTab.authToken || '') !== (rightTab.authToken || '')
       || (leftTab.autoCommand || '') !== (rightTab.autoCommand || '')
       || (leftTab.customName || '') !== (rightTab.customName || '')
-      || leftTab.createdAt !== rightTab.createdAt)) {
-      return false;
-    }
+      || leftTab.createdAt !== rightTab.createdAt)) return false;
   }
 return true;
 }
@@ -144,15 +142,13 @@ const shouldBootstrapFromRuntime =
     !options.restoredTabsHandled
     && options.currentState.tabs.length === 0
     && !options.hasPersistedOpenTabsTruth;
-if ((shouldBootstrapFromRuntime)) {
-return {
+if ((shouldBootstrapFromRuntime)) return {
       kind: 'bootstrap',
       state: buildBootstrapOpenTabIntentStateFromSessions(
         options.runtimeSessions,
         options.runtimeActiveSessionId,
       ),
     };
-}
 if ((options.currentState.tabs.length === 0 && options.hasPersistedOpenTabsTruth)) return { kind: 'noop' };
 const runtimeMergedState = mergeRuntimeSessionsIntoOpenTabIntentState(
     options.currentState,
@@ -160,12 +156,10 @@ const runtimeMergedState = mergeRuntimeSessionsIntoOpenTabIntentState(
     options.closedSessionIds,
     options.closedReuseKeys,
   );
-if ((runtimeMergedState !== options.currentState)) {
-return {
+if ((runtimeMergedState !== options.currentState)) return {
       kind: 'merge',
       state: runtimeMergedState,
     };
-}
 if ((options.restoredTabsHandled)) return { kind: 'noop' };
 const requestedActiveSessionId = options.currentState.activeSessionId;
 const runtimeSessionIds = new Set(options.runtimeSessions.map((session) => session.id));
@@ -190,24 +184,16 @@ const nextTabs = [...currentState.tabs];
 let nextActiveSessionId = currentState.activeSessionId;
 let changed = false;
 __policyT2: for (const session of sessions) {
-    if ((closedSessionIds.has(session.id))) {
-      continue __policyT2;
-    }
+    if ((closedSessionIds.has(session.id))) continue __policyT2;
 
     const runtimeTab = buildPersistedOpenTabFromSession(session);
     const runtimeReuseKeys = buildPersistedOpenTabReuseKeyVariantsFromSession(session);
-    if ((runtimeReuseKeys.some((key) => closedReuseKeys?.has(key)))) {
-      continue __policyT2;
-    }
+    if ((runtimeReuseKeys.some((key) => closedReuseKeys?.has(key)))) continue __policyT2;
     const existingIndex = nextTabs.findIndex((tab) => tab.sessionId === runtimeTab.sessionId);
 
-    if ((existingIndex >= 0)) {
-      continue __policyT2;
-    }
+    if ((existingIndex >= 0)) continue __policyT2;
 
-    if ((nextTabs.some((tab) => tab.sessionId === runtimeTab.sessionId))) {
-      continue __policyT2;
-    }
+    if ((nextTabs.some((tab) => tab.sessionId === runtimeTab.sessionId))) continue __policyT2;
 
     // OPEN_TABS is explicit client truth once it exists.
     // Runtime sessions only refresh exact sessionId matches; semantic peers

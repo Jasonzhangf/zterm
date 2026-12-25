@@ -530,13 +530,11 @@ setScheduleState((current) => ({
             loading: false,
             error: closeReason,
           }));
-setState((current) => {
-return (current.status === 'error') ? (current) : ({
+setState((current) => (current.status === 'error') ? (current) : ({
               ...current,
               status: 'error',
               error: closeReason,
-            });
-});
+            }));
 if ((isAuthCloseFailure(closeReason, code))) {
 lastErrorNonRetryable = true;
 clearReconnectTimer();
@@ -557,9 +555,7 @@ dispatchMacBridgeServerMessage(message, {
             clearRemoteScreenshotTimeout,
           });
 handlers?.onServerMessage?.(message);
-for (const ftHandler of fileTransferHandlers) {
-            ftHandler(message);
-          }
+for (const ftHandler of fileTransferHandlers) ftHandler(message);
 return undefined;
 },
       }, {

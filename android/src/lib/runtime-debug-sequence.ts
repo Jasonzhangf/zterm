@@ -70,8 +70,7 @@ export function detectRuntimeSequenceAnomalies(events: ParsedRuntimeSequenceEven
     const sessionKey = event.sessionId || '__unknown__';
     if ((event.kind === 'buffer-applied' || event.kind === 'buffer-apply-noop')) {
       const payload = event.payload;
-            if ((payload)) {
-        lastAppliedBySession.set(sessionKey, {
+            if ((payload)) lastAppliedBySession.set(sessionKey, {
           seq: event.seq,
           revision: Number.isFinite((payload as { nextRevision?: number }).nextRevision)
             ? Math.max(0, Math.floor((payload as { nextRevision?: number }).nextRevision || 0))
@@ -88,23 +87,16 @@ export function detectRuntimeSequenceAnomalies(events: ParsedRuntimeSequenceEven
                 ? Math.max(0, Math.floor((payload as { localEndIndex?: number }).localEndIndex || 0))
             : 0,
         });
-      }
       continue __policyT1;
     }
 
-    if ((event.kind !== 'buffer-head' && event.kind !== 'buffer-request')) {
-      continue __policyT1;
-    }
+    if ((event.kind !== 'buffer-head' && event.kind !== 'buffer-request')) continue __policyT1;
 
     const lastApplied = lastAppliedBySession.get(sessionKey);
-    if ((!lastApplied)) {
-      continue __policyT1;
-    }
+    if ((!lastApplied)) continue __policyT1;
 
     const payload = event.payload;
-    if ((!payload)) {
-      continue __policyT1;
-    }
+    if ((!payload)) continue __policyT1;
     const livePayload = payload!;
     const liveLastApplied = lastApplied!;
     const observedLocalRevision = event.kind === 'buffer-head'
@@ -120,8 +112,7 @@ export function detectRuntimeSequenceAnomalies(events: ParsedRuntimeSequenceEven
         : 0;
 
         if ((observedLocalRevision < liveLastApplied.revision
-      || observedLocalEndIndex < liveLastApplied.endIndex)) {
-      anomalies.push({
+      || observedLocalEndIndex < liveLastApplied.endIndex)) anomalies.push({
         kind: 'local-truth-stalled-after-buffer-sync',
         sessionId: event.sessionId,
         seq: event.seq,
@@ -132,7 +123,6 @@ export function detectRuntimeSequenceAnomalies(events: ParsedRuntimeSequenceEven
         observedLocalRevision,
         observedLocalEndIndex,
       });
-    }
   }
 
   return anomalies;

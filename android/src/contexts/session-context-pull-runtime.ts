@@ -196,12 +196,10 @@ options.runtimeDebug('session.buffer.pull.reset', {
     hadPendingBufferFrame,
     hadPendingBodyFirstFrame,
   });
-if ((hasLivePullBookkeeping)) {
-  clearSessionPullState({
+if ((hasLivePullBookkeeping)) clearSessionPullState({
     sessionId: options.sessionId,
     sessionPullStateRef: options.sessionPullStateRef,
   });
-}
 options.tailRefreshStore.clearPendingInputTailRefresh(options.sessionId);
 const retainedFrameResource = clearPendingBufferSyncFrameAssembly(frameResource);
 if ((retainedFrameResource)) options.bufferFrameAssemblyRef.current.set(options.sessionId, retainedFrameResource);

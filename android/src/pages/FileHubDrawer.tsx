@@ -90,9 +90,7 @@ return undefined;
         const check = () => {
           const s = deps.getSessionState(sid);
                     if ((s?.state === 'connected')) done(true);
-          else {
-                        if ((s?.state === 'error' || s?.state === 'closed')) done(false, s.lastError || `连接 ${host.name} 失败`);
-          }
+          else if ((s?.state === 'error' || s?.state === 'closed')) done(false, s.lastError || `连接 ${host.name} 失败`);
         };
         const unsub = deps.subscribeSessionStatus((payload) => {
                     if ((payload.sessionId === sid)) check();
@@ -195,18 +193,14 @@ function detectSourceDeviceLabel(): string {
 function uint8ToBase64(bytes: Uint8Array): string {
   let binary = '';
   const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
+  for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   return btoa(binary);
 }
 
 function base64ToUint8(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
 
@@ -447,9 +441,7 @@ return undefined;
             finishErr('传输分片失败：连接已断开');
             return;
           }
-          if (((chunkIndex + 1) % 8 === 0)) {
-            await new Promise<void>((r) => setTimeout(r, 0));
-          }
+          if (((chunkIndex + 1) % 8 === 0)) await new Promise<void>((r) => setTimeout(r, 0));
         }
 
                 if ((!settled)) {
@@ -548,9 +540,7 @@ const inFlightRef = useRef(false);
 const lastAutoRefreshKeyRef = useRef('');
 useEffect(() => {
         if ((!selectedHostId && preferredConfiguredHost)) setSelectedHostId(preferredConfiguredHost.id);
-    else {
-            if ((selectedHostId && !storageHosts.some((h) => h.id === selectedHostId))) setSelectedHostId(preferredConfiguredHost?.id ?? '');
-    }
+    else if ((selectedHostId && !storageHosts.some((h) => h.id === selectedHostId))) setSelectedHostId(preferredConfiguredHost?.id ?? '');
   }, [preferredConfiguredHost, selectedHostId, storageHosts]);
 useEffect(() => {
 if ((!open)) return undefined;
@@ -586,13 +576,11 @@ if ((incoming.length === 0 && initialSharedPayload.text)) {
     browserFile: textFile,
   });
 }
-if ((incoming.length > 0)) {
-  setStagedFiles((prev) => {
+if ((incoming.length > 0)) setStagedFiles((prev) => {
     const existingPaths = new Set(prev.map((p) => p.cachePath).filter(Boolean));
     const uniqueIncoming = incoming.filter((item) => !item.cachePath || !existingPaths.has(item.cachePath));
     return [...uniqueIncoming, ...prev];
   });
-}
 if ((initialSharedPayload.text)) setMessageText((prev) => prev || initialSharedPayload.text!.slice(0, 200));
 onConsumeInitialShared?.();
 return undefined;
@@ -633,8 +621,7 @@ latestRefreshDepsRef.current = {
     hubConfig,
     transport,
   };
-const refreshList = useCallback(async () => {
-return (inFlightRef.current) ? undefined : (async () => {
+const refreshList = useCallback(async () => (inFlightRef.current) ? undefined : (async () => {
 const {
       activeHost: host,
       activeHubRoot: hubRootSnapshot,
@@ -669,14 +656,12 @@ try {
         listRemoteDirViaTransport(currentTransport, sessionId, shareDir),
       ]);
       let manifest: FileHubManifest | null = null;
-            if ((manifestRes.status === 'fulfilled')) {
-        try {
+            if ((manifestRes.status === 'fulfilled')) try {
           const parsed = JSON.parse(new TextDecoder().decode(manifestRes.value)) as FileHubManifest;
           manifest = pruneExpiredFileHubManifest(parsed);
         } catch {
           manifest = null;
         }
-      }
       const shareEntries = dirRes.status === 'fulfilled' ? dirRes.value : [];
       const mergedItems = mergeFileHubManifestWithShareEntries(manifest?.items ?? [], shareEntries, {
         storageDeviceId: storageOption?.deviceId || host.relayDeviceId || host.id,
@@ -691,8 +676,7 @@ try {
       setLoading(false);
     }
 })();
-})();
-}, []);
+})(), []);
 const autoRefreshKey = open && activeHost && transport
     ? `${activeHost.id}|${activeHubRoot}|${activeShareDirName}`
     : '';
@@ -706,8 +690,7 @@ lastAutoRefreshKeyRef.current = autoRefreshKey;
 void refreshList();
 return undefined;
 }, [open, autoRefreshKey, refreshList]);
-const handlePickFiles = async () => {
-return (isAndroidShareIntentSupported()) ? (async () => {
+const handlePickFiles = async () => (isAndroidShareIntentSupported()) ? (async () => {
       try {
         const res = await ShareIntent.pickAnyFiles();
                 if ((!res.canceled && res.items.length > 0)) {
@@ -727,7 +710,6 @@ return (isAndroidShareIntentSupported()) ? (async () => {
     })() : (async () => {
 webFileInputRef.current?.click();
 })();
-};
 const handleSendStaged = async () => {
 if ((!activeHost || stagedFiles.length === 0)) return undefined;
 if ((!transport)) {
@@ -756,8 +738,7 @@ try {
       const shareDir = resolveFileHubShareDir(hubRoot, activeShareDirName);
       const sessionId = await transport.prepareHostSession(activeHost);
       let manifest: FileHubManifest | null = null;
-      if ((routePlan.usesT2sHub)) {
-        try {
+      if ((routePlan.usesT2sHub)) try {
           const bytes = await downloadRemoteBytesViaTransport(
             transport,
             sessionId,
@@ -768,7 +749,6 @@ try {
         } catch {
           manifest = null;
         }
-      }
 
       const sourceDevice = detectSourceDeviceLabel();
       for (const staged of stagedFiles) {
@@ -781,8 +761,7 @@ try {
         const remoteDir = routePlan.usesT2sHub ? shareDir : '~/Downloads/zterm';
         const uploadFileName = routePlan.usesT2sHub ? (hubRelPath.split('/').pop() || staged.fileName) : staged.fileName;
 
-        const readSlice = async (offset: number, length: number): Promise<string> => {
-return (staged.cachePath) ? (async () => {
+        const readSlice = async (offset: number, length: number): Promise<string> => (staged.cachePath) ? (async () => {
             const chunk = await ShareIntent.readSharedFileChunk({
               cachePath: staged.cachePath!,
               offset,
@@ -792,10 +771,7 @@ return (staged.cachePath) ? (async () => {
           })() : (staged.browserFile) ? (async () => {
             const buf = await staged.browserFile!.slice(offset, offset + length).arrayBuffer();
             return uint8ToBase64(new Uint8Array(buf));
-          })() : (async () => {
-return '';
-})();
-};
+          })() : (async () => '')();
 
         const uploadedPath = await uploadRemoteChunksViaTransport(
           transport,
@@ -827,9 +803,7 @@ return '';
         }
         else setStatusText(`已通过 ${routePlan.label} 直传至 ${activeHost.name}:${uploadedPath}`);
 
-        if ((staged.cachePath)) {
-          await ShareIntent.clearSharedFile({ cachePath: staged.cachePath! }).catch(() => undefined);
-        }
+        if ((staged.cachePath)) await ShareIntent.clearSharedFile({ cachePath: staged.cachePath! }).catch(() => undefined);
       }
 
       if ((routePlan.usesT2sHub && manifest)) {
@@ -866,8 +840,7 @@ const resolveItemRemotePath = (host: Host, item: FileHubItem): string | null => 
 const hubRoot = item.storageRoot || activeHubRoot || resolveHubRootForHost(host, activeStorageOption, hubConfig);
 return (item.hubRelPath) ? (`${hubRoot}/${item.hubRelPath}`) : (item.remotePath) ? (item.remotePath) : (null);
 };
-const handlePullItem = async (item: FileHubItem) => {
-return (!activeHost || !transport) ? undefined : (async () => {
+const handlePullItem = async (item: FileHubItem) => (!activeHost || !transport) ? undefined : (async () => {
 const remotePath = resolveItemRemotePath(activeHost, item);
 return (!remotePath) ? undefined : (async () => {
 setBusyId(item.itemId);
@@ -877,8 +850,7 @@ try {
       if ((isAndroidNativeDownloadSupported()
         && typeof StoragePermissionPlugin.downloadUrlToFile === 'function')) {
         const directTarget = resolveDirectHttpDownloadTarget(activeHost, remotePath);
-        if ((directTarget)) {
-          try {
+        if ((directTarget)) try {
             const saved = await StoragePermissionPlugin.downloadUrlToFile({
               requestId: `hub-dl-${item.itemId}-${Date.now().toString(36)}`,
               url: directTarget!.url,
@@ -892,7 +864,6 @@ try {
           } catch {
             // Fall back to WS transport download when direct HTTP endpoint is unreachable.
           }
-        }
       }
       const sessionId = await transport.prepareHostSession(activeHost);
       const bytes = await downloadRemoteBytesViaTransport(
@@ -924,9 +895,7 @@ try {
     }
 })();
 })();
-};
-const handlePushItemToRemote = async (item: FileHubItem) => {
-return (!activeHost || !transport) ? undefined : (async () => {
+const handlePushItemToRemote = async (item: FileHubItem) => (!activeHost || !transport) ? undefined : (async () => {
 const remotePath = resolveItemRemotePath(activeHost, item);
 return (!remotePath) ? undefined : (async () => {
 setBusyId(item.itemId);
@@ -964,7 +933,6 @@ try {
     }
 })();
 })();
-};
 const handleRemoveItem = async (item: FileHubItem) => {
 if ((!activeHost || !transport)) return undefined;
 if ((item.itemId.startsWith('share:'))) {
@@ -1202,8 +1170,7 @@ return (
           style={{ display: 'none' }}
           onChange={(e) => {
             const files = Array.from(e.target.files ?? []);
-                        if ((files.length > 0)) {
-              setStagedFiles((prev) => [
+                        if ((files.length > 0)) setStagedFiles((prev) => [
                 ...files.map((f, idx) => ({
                   id: `web-${Date.now()}-${idx}`,
                   fileName: f.name,
@@ -1213,7 +1180,6 @@ return (
                 })),
                 ...prev,
               ]);
-            }
             e.target.value = '';
           }}
         />

@@ -338,12 +338,10 @@ if ((!response.ok)) throw new Error(`升级清单请求失败：HTTP ${response.
 return (async () => {
 const payload = normalizeAppUpdateManifest(await response.json());
 if ((!payload)) throw new Error('升级清单格式无效');
-return (async () => {
-return {
+return (async () => ({
       ...payload,
       apkUrl: new URL(payload.apkUrl, baseManifestUrl).toString(),
-    };
-})();
+    }))();
 })();
 };
 
@@ -372,9 +370,7 @@ return result;
 if ((!deps.storage)) return snapshot;
 try {
         const raw = deps.storage.getItem(APP_UPDATE_STORAGE_KEY);
-        if ((!raw)) {
-          return snapshot;
-        }
+        if ((!raw)) return snapshot;
         const parsedPreferences = normalizeAppUpdatePreferences(JSON.parse(raw!));
         return setSnapshot((current) => ({
           ...current,
@@ -446,12 +442,10 @@ try {
             }
           }
                     if ((!response)) throw new Error('LAN 与 Tailscale 升级路径均不可达');
-        } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
-          response = await deps.fetchFn(manifestUrl, {
+        } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) response = await deps.fetchFn(manifestUrl, {
             cache: 'no-store',
             headers: { Accept: 'application/json' },
-          });
-        } }
+          }); }
         const resolvedManifest = await parseNormalizedManifestResponse(response!, manifestUrl);
         const rawUpdateAvailable = resolvedManifest.versionCode > snapshot.runtimeVersionCode;
         const suppressedReason = rawUpdateAvailable

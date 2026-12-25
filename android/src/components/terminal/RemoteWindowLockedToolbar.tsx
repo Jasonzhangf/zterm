@@ -164,9 +164,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   const setRootRef = useCallback((node: HTMLDivElement | null) => {
     rootRef.current = node;
         if ((typeof ref === 'function')) ref(node);
-    else {
-            if ((ref)) ref.current = node;
-    }
+    else if ((ref)) ref.current = node;
   }, [ref]);
   const previewLongPressTimerRef = useRef<number | null>(null);
   const previewLongPressTriggeredRef = useRef(false);

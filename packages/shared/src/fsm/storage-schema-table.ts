@@ -100,24 +100,18 @@ try {
     } catch (error) {
       return { ok: false, status: 'unavailable', fallback: spec.fallback as T, error };
     }
-for (let __policyOnce2 = (raw === null) ? 1 : 0; __policyOnce2-- > 0;) {
-      try {
+for (let __policyOnce2 = (raw === null) ? 1 : 0; __policyOnce2-- > 0;) try {
         const emptyVal = spec.kind === 'custom' ? customSpec.parse(null) : (spec.fallback as T);
         return { ok: true, status: 'empty', value: emptyVal };
       } catch (error) {
         return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error };
       }
-    }
 try {
-      for (let __policyOnce3 = (spec.kind === 'enum') ? 1 : 0; __policyOnce3-- > 0;) {
-        return allowedSet!.has(raw)
+      for (let __policyOnce3 = (spec.kind === 'enum') ? 1 : 0; __policyOnce3-- > 0;) return allowedSet!.has(raw)
           ? { ok: true, status: 'present', value: raw as unknown as T }
           : { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error(`invalid enum value: ${raw}`) };
-      }
       for (let __policyOnce1 = (spec.kind === 'boolean') ? 1 : 0; __policyOnce1-- > 0;) {
-        for (let __policyOnce4 = (raw === trueLit || raw === falseLit) ? 1 : 0; __policyOnce4-- > 0;) {
-          return { ok: true, status: 'present', value: (raw === trueLit) as unknown as T };
-        }
+        for (let __policyOnce4 = (raw === trueLit || raw === falseLit) ? 1 : 0; __policyOnce4-- > 0;) return { ok: true, status: 'present', value: (raw === trueLit) as unknown as T };
         return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error(`invalid boolean literal: ${raw}`) };
       }
       return { ok: true, status: 'present', value: customSpec.parse(raw) };
@@ -150,12 +144,12 @@ try {
       for (const __policyCond1 of [(spec.kind === 'enum')]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
         for (let __policyOnce5 = (enumSpec.strictWrite && !allowedSet!.has(value)) ? 1 : 0; __policyOnce5-- > 0;) { return false; }
         storage.setItem(spec.key, String(value));
-      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { ((spec.kind === 'boolean') ? (() => {
+      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) ((spec.kind === 'boolean') ? (() => {
         storage.setItem(spec.key, value ? trueLit : falseLit);
       })() : (() => {
         const serialized = customSpec.serialize(value);
         ((serialized === null) ? (() => { storage.removeItem(spec.key); })() : (() => { storage.setItem(spec.key, serialized); })());
-      })()); } }
+      })()); }
       committed = true;
     } catch (error) {
       ((spec.onWriteError === 'throw') ? (() => { throw error; })() : undefined);
@@ -219,9 +213,7 @@ export function createStorageSchemaTable<
 } {
   const defaultScope = options?.scope ?? 'local';
   const out: Record<string, StorageCellAccessor<unknown>> = {};
-  for (const [field, spec] of Object.entries(schema)) {
-    out[field] = createSingleStorageCell(spec, defaultScope);
-  }
+  for (const [field, spec] of Object.entries(schema)) out[field] = createSingleStorageCell(spec, defaultScope);
   return out as any;
 }
 
@@ -235,9 +227,7 @@ export function createTypedSignalChannel<TPayload = void>(): TypedSignalChannel<
   const listeners = new Set<(payload: TPayload) => void>();
   return {
     publish(payload: TPayload): void {
-      for (const listener of Array.from(listeners)) {
-        listener(payload);
-      }
+      for (const listener of Array.from(listeners)) listener(payload);
     },
     subscribe(listener: (payload: TPayload) => void): () => void {
       listeners.add(listener);

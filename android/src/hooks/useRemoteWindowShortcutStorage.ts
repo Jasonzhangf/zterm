@@ -36,11 +36,9 @@ export function writeStoredRemoteWindowShortcutActions(actions: RemoteWindowShor
 export function useStoredRemoteWindowQuickPhrases(): RemoteWindowShortcutAction[] {
   const [actions, setActions] = useState<RemoteWindowShortcutAction[]>(() => readStoredRemoteWindowShortcutActions());
 
-  useEffect(() => {
-    return remoteWindowShortcutActionsSignalChannel.subscribe((next) => {
+  useEffect(() => remoteWindowShortcutActionsSignalChannel.subscribe((next) => {
       setActions(next.map((item) => ({ ...item })));
-    });
-  }, []);
+    }), []);
 
   return actions.filter((action) => Boolean(action.sequence) && !action.keyInput);
 }

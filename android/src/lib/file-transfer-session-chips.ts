@@ -14,9 +14,7 @@ export const TEXT_PREVIEW_MAX_BYTES = 512 * 1024;
 export function decodeBase64Bytes(data: string): Uint8Array {
   const binary = atob(data);
   const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
   return bytes;
 }
 
@@ -363,8 +361,7 @@ export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS: CompositeChip<
   'file_transfer.download_chunk_admit.chips',
   'download_chunk_frame',
   'download_chunk_admission',
-  (_ctx, input) => {
-    return !input.hasActiveAssembly
+  (_ctx, input) => !input.hasActiveAssembly
       ? {
         hasActiveAssembly: false,
         boundsValid: false,
@@ -419,8 +416,7 @@ export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS: CompositeChip<
               };
             }
           })();
-      })();
-  },
+      })(),
   (row, _ctx, facts) => ({
     action: row.action,
     chunkByteLength: facts.chunkByteLength,
@@ -577,8 +573,7 @@ export function startBinaryFastPathDownloadExecution(options: {
       : undefined;
   };
 
-  const finishBinaryFailure = (error: unknown) => {
-    return binarySettled ? undefined : (() => {
+  const finishBinaryFailure = (error: unknown) => binarySettled ? undefined : (() => {
       binarySettled = true;
       releaseBinaryController();
       !binaryController.signal.aborted ? binaryController.abort() : undefined;
@@ -598,7 +593,6 @@ export function startBinaryFastPathDownloadExecution(options: {
         options.deleteDownloadSession();
       })();
     })();
-  };
 
   binaryController.signal.addEventListener('abort', () => {
     options.isDisposing()

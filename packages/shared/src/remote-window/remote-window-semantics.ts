@@ -215,9 +215,7 @@ export function applyVideoReceiverPlayoutBuffer(
 const delaySec = gameMode
     ? resolveGameModePolicy(true, pathKind).playoutDelaySec
     : evalPlayoutDelay(pathKind, preset);
-return (!receiver || typeof receiver !== 'object') ? (() => {
-    return delaySec;
-  })() : (() => {
+return (!receiver || typeof receiver !== 'object') ? (() => delaySec)() : (() => {
 const rtpReceiver = receiver as {
     playoutDelayHint?: number | null;
     jitterBufferTarget?: number | null;
@@ -251,14 +249,10 @@ return id.startsWith('display:')
 export function isDesktopDisplayTarget(
   target: RemoteWindowStreamTargetManifest | null | undefined,
 ): boolean {
-return (!target) ? (() => {
-    return false;
-  })() : (() => {
-return evalNetworkWasm<{ target: RemoteWindowStreamTargetManifest; groupByPid: boolean }, { isDesktop: boolean }>(
+return (!target) ? (() => false)() : (() => evalNetworkWasm<{ target: RemoteWindowStreamTargetManifest; groupByPid: boolean }, { isDesktop: boolean }>(
     'window_semantics_target',
     { target, groupByPid: false },
-  ).isDesktop;
-})();
+  ).isDesktop)();
 }
 
 export function remoteWindowTargetArea(target: RemoteWindowStreamTargetManifest): number {
@@ -648,25 +642,15 @@ export function resolveRemoteWindowVideoProfile(
 }
 
 export function formatRemoteWindowAppName(target: RemoteWindowStreamTargetManifest): string {
-return isDesktopDisplayTarget(target) ? (() => {
-    return '全屏桌面';
-  })() : (() => {
+return isDesktopDisplayTarget(target) ? (() => '全屏桌面')() : (() => {
 const owner = target.videoTarget.ownerName?.trim();
-return (owner) ? (() => {
-    return owner;
-  })() : (() => {
+return (owner) ? (() => owner)() : (() => {
 const bundleId = target.videoTarget.appBundleId?.trim();
 return (bundleId) ? (() => {
 const parts = bundleId.split('.').filter(Boolean);
 const tail = parts[parts.length - 1];
-return (tail) ? (() => {
-      return tail.charAt(0).toUpperCase() + tail.slice(1);
-    })() : (() => {
-return bundleId;
-})();
-})() : (() => {
-return target.videoTarget.title?.trim() || target.streamTargetId;
-})();
+return (tail) ? (() => tail.charAt(0).toUpperCase() + tail.slice(1))() : (() => bundleId)();
+})() : (() => target.videoTarget.title?.trim() || target.streamTargetId)();
 })();
 })();
 }

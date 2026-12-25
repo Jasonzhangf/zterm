@@ -86,12 +86,10 @@ export function WorkspaceLayoutLibrary({
   const [cloudRenameDraft, setCloudRenameDraft] = useState('');
 
   const relaySignedIn = Boolean(relayBaseUrl?.trim() && relayAccessToken?.trim());
-  const createClient = useCallback(() => {
-return (!relayBaseUrl?.trim() || !relayAccessToken?.trim()) ? (null) : (new RelayLayoutSyncClient({
+  const createClient = useCallback(() => (!relayBaseUrl?.trim() || !relayAccessToken?.trim()) ? (null) : (new RelayLayoutSyncClient({
       relayBaseUrl: relayBaseUrl.trim(),
       accessToken: relayAccessToken.trim(),
-    }));
-}, [relayBaseUrl, relayAccessToken]);
+    })), [relayBaseUrl, relayAccessToken]);
 
   function run(action: () => void) {
     setError('');
@@ -307,9 +305,7 @@ try {
         { cloudId: cloud.id, expectedVersion: cloud.version },
       );
       setCloudLayouts((prev) => prev.filter((item) => item.id !== cloud.id));
-      for (const [localName, b] of Object.entries(readWorkspaceLayoutSyncBindings())) {
-        ((b.cloudId === cloud.id) ? (() => { deleteWorkspaceLayoutSyncBinding(localName); })() : undefined);
-      }
+      for (const [localName, b] of Object.entries(readWorkspaceLayoutSyncBindings())) ((b.cloudId === cloud.id) ? (() => { deleteWorkspaceLayoutSyncBinding(localName); })() : undefined);
       setSyncStatusMessage(`已删除云端布局「${cloud.name}」`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -568,12 +564,10 @@ export function WorkspaceHomeCloudLayouts({
   const [error, setError] = useState('');
 
   const relaySignedIn = Boolean(relayBaseUrl?.trim() && relayAccessToken?.trim());
-  const createClient = useCallback(() => {
-return (!relayBaseUrl?.trim() || !relayAccessToken?.trim()) ? (null) : (new RelayLayoutSyncClient({
+  const createClient = useCallback(() => (!relayBaseUrl?.trim() || !relayAccessToken?.trim()) ? (null) : (new RelayLayoutSyncClient({
       relayBaseUrl: relayBaseUrl.trim(),
       accessToken: relayAccessToken.trim(),
-    }));
-}, [relayBaseUrl, relayAccessToken]);
+    })), [relayBaseUrl, relayAccessToken]);
 
   const refreshCloud = useCallback(async () => {
 const client = createClient();

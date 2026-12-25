@@ -100,12 +100,8 @@ const state = getOrCreateState(channel);
 return (state.inFlight) ? (state.inFlight as Promise<TResult>) : (async () => {
 const now = nowFn();
 if ((now - state.lastExecutedAt < policy.minIntervalMs)) {
-      if ((policy.cacheResult && state.hasCachedValue)) {
-        return state.cachedValue as TResult;
-      }
-      if ((!policy.cacheResult)) {
-        return { ok: true, throttled: true } as TResult;
-      }
+      if ((policy.cacheResult && state.hasCachedValue)) return state.cachedValue as TResult;
+      if ((!policy.cacheResult)) return { ok: true, throttled: true } as TResult;
     }
 const run = Promise.resolve().then(() => handler(event, ...args));
 state.inFlight = run;
@@ -146,9 +142,7 @@ export function registerIpcEndpointTable(
   nowFn: () => number = Date.now,
 ): void {
   const mergedPolicyTable: Record<string, IpcRatePolicy> = { ...MAC_IPC_RATE_POLICY_TABLE };
-  for (const row of table) {
-        if ((row.ratePolicy)) mergedPolicyTable[row.channel] = row.ratePolicy;
-  }
+  for (const row of table) if ((row.ratePolicy)) mergedPolicyTable[row.channel] = row.ratePolicy;
   for (const row of table) {
     const coreHandler = async (event: IpcMainInvokeEvent, payload?: unknown) => {
 if ((row.schema && !validateObjectParamSchema(payload, row.schema))) throw new Error(`Invalid IPC payload for ${row.channel}`);
@@ -174,10 +168,8 @@ export function registerDesktopGatewayCommandTable(
   table: readonly DesktopGatewayCommandRow[],
   onInvalidParams: (message: string) => Error,
 ): void {
-  for (const row of table) {
-    gateway.register(row.command, async (params: unknown) => {
+  for (const row of table) gateway.register(row.command, async (params: unknown) => {
 if ((row.schema && !validateObjectParamSchema(params, row.schema))) throw onInvalidParams(row.invalidParamsMessage ?? `${Object.keys(row.schema).join(', ')} required`);
 return row.handler(params);
 });
-  }
 }

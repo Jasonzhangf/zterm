@@ -7,13 +7,9 @@ import { LocalNotifications } from '@capacitor/local-notifications';
  */
 export async function ensureNotificationPermission(): Promise<boolean> {
   try {
-    if ((!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android')) {
-      return true;
-    }
+    if ((!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android')) return true;
     const status = await LocalNotifications.checkPermissions();
-    if ((status.display === 'granted')) {
-      return true;
-    }
+    if ((status.display === 'granted')) return true;
     const requested = await LocalNotifications.requestPermissions();
     return requested.display === 'granted';
   } catch (err) {
@@ -39,9 +35,7 @@ export async function scheduleNotification(options: {
 }): Promise<void> {
   try {
     const granted = await ensureNotificationPermission();
-    if ((!granted)) {
-      return;
-    }
+    if ((!granted)) return;
     await LocalNotifications.schedule({
       notifications: [{
         title: options.title,

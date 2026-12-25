@@ -178,8 +178,7 @@ export const DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS: CompositeChip<
   DiagnosticDnsTargetOutput
 > = createWasmCompositeChip(
   'diagnostics_dns_target_classify',
-  (table, input): DiagnosticDnsTargetOutput => {
-    return evalNetworkWasm<{
+  (table, input): DiagnosticDnsTargetOutput => evalNetworkWasm<{
       table: typeof DIAGNOSTIC_DNS_TARGET_TABLE;
       input: { host: string | null; hasCustomDnsLookup: boolean };
     }, DiagnosticDnsTargetOutput>('diagnostics_dns_target_classify', {
@@ -188,8 +187,7 @@ export const DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS: CompositeChip<
         host: parseDiagnosticHostname(input.url),
         hasCustomDnsLookup: input.hasCustomDnsLookup,
       },
-    });
-  },
+    }),
 );
 
 // ---------------------------------------------------------------------------
@@ -336,8 +334,7 @@ export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
   DiagnosticReportUploadStrategy
 > = createWasmCompositeChip(
   'diagnostics_report_upload_route',
-  (table, input): DiagnosticReportUploadStrategy => {
-    return evalNetworkWasm<{
+  (table, input): DiagnosticReportUploadStrategy => evalNetworkWasm<{
       table: typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE;
       input: {
         checks: readonly { layer: string; id: string; ok: boolean }[];
@@ -353,8 +350,7 @@ export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
         relayWsDevicesUrl: input.relayWsDevicesUrl ?? null,
         relayWsAccessToken: input.relayWsAccessToken ?? null,
       },
-    }).strategy;
-  },
+    }).strategy,
 );
 
 // ---------------------------------------------------------------------------

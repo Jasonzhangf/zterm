@@ -151,18 +151,14 @@ export function readPersistedOpenTabsState(): PersistedOpenTabsState {
 if ((typeof window === 'undefined')) return { status: 'unavailable', tabs: [], hasStoredValue: false };
 try {
     const raw = getBrowserStorage()?.getItem(STORAGE_KEYS.OPEN_TABS);
-    if ((!raw)) {
-      return { status: 'empty', tabs: [], hasStoredValue: false };
-    }
+    if ((!raw)) return { status: 'empty', tabs: [], hasStoredValue: false };
     const parsed = JSON.parse(raw!) as unknown;
-    if ((!Array.isArray(parsed))) {
-      return {
+    if ((!Array.isArray(parsed))) return {
         status: 'invalid',
         tabs: [],
         hasStoredValue: true,
         error: new Error('Persisted OPEN_TABS value is not an array'),
       };
-    }
     return {
       status: 'available',
       tabs: (parsed as unknown[]).map(normalizePersistedOpenTab).filter((item): item is PersistedOpenTab => item !== null),
@@ -283,9 +279,7 @@ export function clearLegacyTabListAndTombstoneStorage(): PersistOpenTabsStateRes
 if ((typeof window === 'undefined')) return { ok: true };
 try {
     const storage = getBrowserStorage();
-    for (const key of LEGACY_TAB_STORAGE_KEYS_TO_CLEAR) {
-      storage?.removeItem(key);
-    }
+    for (const key of LEGACY_TAB_STORAGE_KEYS_TO_CLEAR) storage?.removeItem(key);
     return { ok: true };
   } catch (error) {
     console.error('[open-tab-persistence] Failed to migrate legacy tab-list storage:', error);
@@ -311,9 +305,7 @@ return (ownerKeys.size !== 1) ? (null) : (hosts.reduce(
 
 export function clearClosedTabReuseKeysForOwner(keys: Set<string>, target: PersistedTabSemanticKeySource) {
   let deletedAny = false;
-  for (const key of buildPersistedOpenTabReuseKeyVariants(target)) {
-        if ((keys.delete(key))) deletedAny = true;
-  }
+  for (const key of buildPersistedOpenTabReuseKeyVariants(target)) if ((keys.delete(key))) deletedAny = true;
   return deletedAny;
 }
 

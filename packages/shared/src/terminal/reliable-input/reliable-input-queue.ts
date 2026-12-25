@@ -231,8 +231,7 @@ __policySw1: {
 const __policyDisc1 = (plan.failureStage);
 let __policyActive1 = false;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('nack');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return {
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return {
           action: 'stop',
           outcome: 'uncertain',
           error: failure(
@@ -242,10 +241,8 @@ return {
             event.kind === 'ack' ? event.ack : undefined,
           ),
         };
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('timeout');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return {
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return {
           action: 'stop',
           outcome: 'uncertain',
           error: failure(
@@ -254,10 +251,8 @@ return {
             'input ACK was not received before the deadline',
           ),
         };
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('generation');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return {
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return {
           action: 'stop',
           outcome: 'uncertain',
           error: failure(
@@ -266,10 +261,8 @@ return {
             'transport channel or generation changed after send',
           ),
         };
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('send');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return {
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return {
           action: 'stop',
           outcome: 'uncertain',
           error: failureFromUnknown(
@@ -277,13 +270,11 @@ return {
             event.kind === 'send-error' ? event.error : new Error('input_send_failed'),
           ),
         };
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('protocol');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 }
 __policyActive1 = __policyActive1 || true;
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-return {
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) return {
           action: 'stop',
           outcome: 'uncertain',
           error: failure(
@@ -293,7 +284,6 @@ return {
             event.kind === 'protocol-error' ? event.ack : undefined,
           ),
         };
-}
 }
 return { action: 'stop', outcome: 'uncertain', error: failure('protocol', event.kind === 'protocol-error' ? event.reason : 'input_ack_protocol_conflict', 'input ACK protocol fields conflicted with the sent item', event.kind === 'protocol-error' ? event.ack : undefined) };
 },
@@ -412,16 +402,12 @@ const closeRemaining = (except?: ReliableInputItem) => {
     clearTimer();
     const remaining = [...activeItems];
     __policyT1: for (const item of remaining) {
-      if ((item === except)) {
-        continue __policyT1;
-      }
-            if ((item.state === 'sent')) {
-        settle(
+      if ((item === except)) continue __policyT1;
+            if ((item.state === 'sent')) settle(
           item,
           'uncertain',
           failure('generation', 'input_queue_closed', 'input queue closed with an unconfirmed send'),
         );
-      }
       else settle(item, 'cancelled');
     }
   };
@@ -498,7 +484,6 @@ return {
 }
 __policyActive2 = __policyActive2 || __policyDisc2 === ('requeue-retry');
 for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-{
         const delayMs = applyRetry(
           event,
           item,
@@ -510,7 +495,6 @@ for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
           immediatePumpOnRetry: applicationPlan.immediatePumpOnRetry,
         };
       }
-}
 __policyActive2 = __policyActive2 || __policyDisc2 === ('settle-drop');
 for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
 if ((action.action === 'drop')) settle(item, action.outcome, action.error);
@@ -596,9 +580,7 @@ if ((gate.entryAction !== 'check-generation-then-gate')) return undefined;
 const sentItems = activeItems.filter((item) => item.state === 'sent');
 __policyT2: for (const item of sentItems) {
       if ((item.channel === transport.channel
-        && item.generation === transport.generation)) {
-        continue __policyT2;
-      }
+        && item.generation === transport.generation)) continue __policyT2;
       const event: ReliableInputPolicyEvent = {
         kind: 'generation-change',
         item: toSnapshot(item),
@@ -608,9 +590,7 @@ __policyT2: for (const item of sentItems) {
         },
       };
       const decision = applyPolicy(event, item);
-      if ((closed)) {
-        return;
-      }
+      if ((closed)) return;
       if ((decision.retryDelayMs !== null)) {
                 if ((decision.immediatePumpOnRetry)) pump();
         else scheduleNext(decision.retryDelayMs!);
@@ -636,18 +616,14 @@ scheduleNext(retryIntervalMs);
 return;
 }
 __policyT3: for (const sentItem of activeItems) {
-      if ((sentItem.state !== 'sent' || sentItem.sentAt === null)) {
-        continue __policyT3;
-      }
+      if ((sentItem.state !== 'sent' || sentItem.sentAt === null)) continue __policyT3;
       const ageMs = Math.max(0, now() - sentItem.sentAt!);
       if ((ageMs >= ackTimeoutMs)) {
         const decision = applyPolicy({
           kind: 'timeout',
           item: toSnapshot(sentItem),
         }, sentItem);
-        if ((closed)) {
-          return;
-        }
+        if ((closed)) return;
         if ((decision.retryDelayMs !== null)) {
                     if ((decision.immediatePumpOnRetry)) pump();
           else scheduleNext(decision.retryDelayMs!);
@@ -661,24 +637,16 @@ let inFlight = activeItems.reduce(
     );
 let sentInPump = 0;
 __policyT4: for (const item of activeItems) {
-      if ((inFlight >= options.policy.maxInFlight)) {
-        break __policyT4;
-      }
-      if ((item.state !== 'queued')) {
-        continue __policyT4;
-      }
-      if ((!sendItem(item, transport))) {
-        return;
-      }
+      if ((inFlight >= options.policy.maxInFlight)) break __policyT4;
+      if ((item.state !== 'queued')) continue __policyT4;
+      if ((!sendItem(item, transport))) return;
       inFlight += 1;
       sentInPump += 1;
       const afterSend = readTransportSafely();
       if ((afterSend.closed
         || !afterSend.available
         || !afterSend.ready
-        || afterSend.backpressured)) {
-        break __policyT4;
-      }
+        || afterSend.backpressured)) break __policyT4;
     }
 if ((closed)) return undefined;
 if ((activeItems.length === 0)) {
@@ -708,9 +676,7 @@ const enqueueChunks = (chunks: readonly string[]): ReliableInputEnqueueResult =>
 if ((closed)) return { enqueued: 0, depth: settledItems.length };
 let enqueued = 0;
 __policyT5: for (const data of chunks) {
-      if ((typeof data !== 'string' || data.length === 0)) {
-        continue __policyT5;
-      }
+      if ((typeof data !== 'string' || data.length === 0)) continue __policyT5;
       sequence += 1;
       activeItems.push({
         seq: `${connectionId}:input:${sequence}`,
@@ -803,12 +769,10 @@ const decision = applyPolicy({
       item: toSnapshot(item),
       ack: payload,
     }, item);
-if ((closed)) {
-return {
+if ((closed)) return {
         kind: 'closed',
         reason: payload.accepted ? 'accepted' : payload.error || 'rejected',
       };
-}
 if ((decision.retryDelayMs !== null)) {
 scheduleNext(decision.retryDelayMs!);
 return {

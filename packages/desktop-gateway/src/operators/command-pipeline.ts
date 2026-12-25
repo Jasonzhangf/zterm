@@ -39,9 +39,7 @@ export const DESKTOP_COMMAND_PIPELINE: AsyncCompositeChip<
   'raw_wire',
   'result_wire',
   [
-    asyncChip('admit_and_advance_generation', 'raw_wire', 'admitted', 'Write', (ctx, rawWire: unknown): ValidatedGatewayStage => {
-return (!isDesktopCommandWire(rawWire)) ? (() => {
-        return {
+    asyncChip('admit_and_advance_generation', 'raw_wire', 'admitted', 'Write', (ctx, rawWire: unknown): ValidatedGatewayStage => (!isDesktopCommandWire(rawWire)) ? (() => ({
           shortCircuit: {
             commandId: '',
             generation: 0,
@@ -50,21 +48,17 @@ return (!isDesktopCommandWire(rawWire)) ? (() => {
               'commandType, commandId, correlationId, and generation are required',
             ),
           },
-        };
-      })() : (() => {
+        }))() : (() => {
 const { commandType, commandId, generation } = rawWire;
-return (!Number.isSafeInteger(generation) || generation < 1) ? (() => {
-        return {
+return (!Number.isSafeInteger(generation) || generation < 1) ? (() => ({
           shortCircuit: {
             commandId,
             generation,
             outcome: errorOutcome('INVALID_GENERATION', 'generation must be a positive integer'),
           },
-        };
-      })() : (() => {
+        }))() : (() => {
 const currentGeneration = ctx.state.getGeneration();
-return (generation < currentGeneration) ? (() => {
-        return {
+return (generation < currentGeneration) ? (() => ({
           shortCircuit: {
             commandId,
             generation,
@@ -73,29 +67,20 @@ return (generation < currentGeneration) ? (() => {
               `stale generation ${generation} < current ${currentGeneration}`,
             ),
           },
-        };
-      })() : (() => {
+        }))() : (() => {
 ctx.state.setGeneration(generation);
 const executor = ctx.executors.get(commandType);
-return (!executor) ? (() => {
-        return {
+return (!executor) ? (() => ({
           shortCircuit: {
             commandId,
             generation,
             outcome: errorOutcome('UNKNOWN_COMMAND', `unknown command: ${commandType}`),
           },
-        };
-      })() : (() => {
-return { wire: rawWire, executor };
+        }))() : (() => ({ wire: rawWire, executor }))();
 })();
 })();
-})();
-})();
-}),
-    asyncChip('invoke_registered_executor', 'admitted', 'result_wire', 'External', async (_ctx, stage: ValidatedGatewayStage): Promise<DesktopCommandResultWire> => {
-return ('shortCircuit' in stage) ? (() => {
-        return stage.shortCircuit;
-      })() : (async () => {
+})()),
+    asyncChip('invoke_registered_executor', 'admitted', 'result_wire', 'External', async (_ctx, stage: ValidatedGatewayStage): Promise<DesktopCommandResultWire> => ('shortCircuit' in stage) ? (() => stage.shortCircuit)() : (async () => {
 const { commandId, params, generation } = stage.wire;
 try {
         const value = await stage.executor(params);
@@ -114,7 +99,6 @@ try {
           ),
         };
       }
-})();
-}),
+})()),
   ],
 );

@@ -89,19 +89,15 @@ const hasRealResume =
         lastLiveActivityAt > 0
         && current.notified
         && lastLiveActivityAt > current.notifiedAtActivity;
-if ((hasRealResume || (!current.notified && lastLiveActivityAt > current.lastSeenActivityAt))) {
-  state.set(activity.name, {
+if ((hasRealResume || (!current.notified && lastLiveActivityAt > current.lastSeenActivityAt))) state.set(activity.name, {
     notified: false,
     notifiedAtActivity: 0,
     lastSeenActivityAt: lastLiveActivityAt,
   });
-}
-else {
-  state.set(activity.name, {
+else state.set(activity.name, {
     ...current,
     lastSeenActivityAt: Math.max(current.lastSeenActivityAt, lastLiveActivityAt),
   });
-}
 return undefined;
 },
     dispose() {

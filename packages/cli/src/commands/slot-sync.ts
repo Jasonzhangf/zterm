@@ -58,13 +58,11 @@ export async function slotSyncCommand(
   if (options.signal?.aborted) return cancelled('preflight');
 
   const scope = normalizeScope(options.scope);
-  if (!scope) {
-    return failure('validate', {
+  if (!scope) return failure('validate', {
       code: 'invalid_scope',
       message: '槽位同步范围无效。',
       action: '请使用大于等于 1 的槽位号或 --all。',
     });
-  }
 
   if (options.direction === 'pull') return pull(options, scope);
   if (options.direction === 'push') return push(options, scope);
@@ -84,9 +82,7 @@ function normalizeScope(scope: unknown): SlotSyncScope | undefined {
     && typeof value.slot === 'number'
     && Number.isInteger(value.slot)
     && value.slot >= 1
-  ) {
-    return { kind: 'one', slot: value.slot };
-  }
+  ) return { kind: 'one', slot: value.slot };
   return undefined;
 }
 
@@ -124,31 +120,21 @@ async function pull(
             if (isCancellationError(retryError)) return cancelled('read');
             return mapFailure('read', retryError, 'slot_pull_failed', '无法读取云端槽位。');
           }
-        } else {
-          return mapFailure('read', error, 'slot_pull_failed', '无法读取云端槽位。');
-        }
-      } else {
-        return mapFailure('read', error, 'slot_pull_failed', '无法读取云端槽位。');
-      }
-    } else {
-      return mapFailure('read', error, 'slot_pull_failed', '无法读取云端槽位。');
-    }
+        } else return mapFailure('read', error, 'slot_pull_failed', '无法读取云端槽位。');
+      } else return mapFailure('read', error, 'slot_pull_failed', '无法读取云端槽位。');
+    } else return mapFailure('read', error, 'slot_pull_failed', '无法读取云端槽位。');
   }
 
-  if (response.userId !== auth.userId) {
-    return failure('read', {
+  if (response.userId !== auth.userId) return failure('read', {
       code: 'cloud_account_mismatch',
       message: '云端返回的账号与当前登录账号不一致，未修改本地槽位。',
       action: '请重新登录或确认 relay 地址后重试。',
     });
-  }
-  if (!response.config.configured) {
-    return failure('read', {
+  if (!response.config.configured) return failure('read', {
       code: 'cloud_config_missing',
       message: '云端尚未配置槽位，本地槽位未修改。',
       action: '请先运行 zterm slot push <slot> 或 zterm slot push --all 创建云端配置。',
     });
-  }
 
   const cloudSlots = response.config.slots;
   try {
@@ -157,35 +143,27 @@ async function pull(
       slots: cloudSlots,
       signal: options.signal,
     });
-    if (applied.kind === 'saved') {
-      return {
+    if (applied.kind === 'saved') return {
         kind: 'ok',
         direction: 'pull',
         scope: baseline.scope,
         count: baseline.scope.kind === 'one' ? 1 : cloudSlots.length,
       };
-    }
-    if (applied.kind === 'auth_changed') {
-      return failure('commit', {
+    if (applied.kind === 'auth_changed') return failure('commit', {
         code: 'auth_changed',
         message: '登录状态已变化，本次拉取未修改本地槽位。',
         action: '请确认当前账号后重新运行 zterm slot pull。',
       });
-    }
-    if (applied.kind === 'slot_changed') {
-      return failure('commit', {
+    if (applied.kind === 'slot_changed') return failure('commit', {
         code: 'slot_changed',
         message: '本地槽位在拉取期间已变化，本次未覆盖。',
         action: '请确认本地槽位后重新运行 zterm slot pull。',
       });
-    }
-    if (applied.kind === 'foreign_slot_conflict') {
-      return failure('commit', {
+    if (applied.kind === 'foreign_slot_conflict') return failure('commit', {
         code: 'foreign_slot_conflict',
         message: `云端槽位与本地其他账号的槽位冲突：${applied.slots.join('、')}。未写入任何槽位。`,
         action: '请先处理冲突槽位后重试。',
       });
-    }
     return failure('read', {
       code: 'cloud_slot_missing',
       message: baseline.scope.kind === 'one'
@@ -195,13 +173,11 @@ async function pull(
     });
   } catch (error) {
     if (isCancellationError(error)) return cancelled('commit');
-    if (error instanceof SlotConfigValidationError) {
-      return failure('validate', {
+    if (error instanceof SlotConfigValidationError) return failure('validate', {
         code: 'invalid_slot_config',
         message: '云端槽位数据未通过校验，本地槽位未修改。',
         action: '请检查 relay 服务版本或稍后重试。',
       });
-    }
     return mapFailure('commit', error, 'slot_pull_failed', '无法保存云端槽位。');
   }
 }
@@ -224,55 +200,43 @@ async function push(
   let selected: Array<{ slot: number; binding: CliSlotBinding }>;
   if (scope.kind === 'one') {
     const entry = baseline.entries.find((item) => item.slot === scope.slot);
-    if (!entry) {
-      return failure('select', {
+    if (!entry) return failure('select', {
         code: 'slot_missing',
         message: `本地槽位 ${scope.slot} 未配置，未推送。`,
         action: '请先运行 zterm slot set <slot> 配置槽位。',
       });
-    }
-    if (!sameAccount(entry.binding, auth)) {
-      return failure('select', {
+    if (!sameAccount(entry.binding, auth)) return failure('select', {
         code: 'slot_account_mismatch',
         message: `本地槽位 ${scope.slot} 属于其他账号，未推送。`,
         action: '请登录该槽位所属账号，或选择当前账号的槽位后重试。',
       });
-    }
     selected = [entry];
-  } else {
-    selected = baseline.entries.filter((entry) => sameAccount(entry.binding, auth));
-  }
+  } else selected = baseline.entries.filter((entry) => sameAccount(entry.binding, auth));
 
   let projected: SyncedSlot[];
   try {
     projected = selected.map((entry) => projectSyncedSlot(entry.slot, entry.binding));
   } catch (error) {
-    if (error instanceof SlotConfigValidationError) {
-      return failure('validate', {
+    if (error instanceof SlotConfigValidationError) return failure('validate', {
         code: 'invalid_slot_config',
         message: '本地槽位数据未通过校验，未推送。',
         action: '请修正本地槽位后重试。',
       });
-    }
     return mapFailure('validate', error, 'invalid_slot_config', '本地槽位数据无效，未推送。');
   }
 
   try {
     const check = await slots.checkSyncBaseline(baseline, options.signal);
-    if (check.kind === 'auth_changed') {
-      return failure('preflight', {
+    if (check.kind === 'auth_changed') return failure('preflight', {
         code: 'auth_changed',
         message: '登录状态已变化，本次推送未发出。',
         action: '请确认当前账号后重新运行 zterm slot push。',
       });
-    }
-    if (check.kind === 'slot_changed') {
-      return failure('preflight', {
+    if (check.kind === 'slot_changed') return failure('preflight', {
         code: 'slot_changed',
         message: '本地槽位在推送前已变化，本次推送未发出。',
         action: '请确认本地槽位后重新运行 zterm slot push。',
       });
-    }
   } catch (error) {
     if (isCancellationError(error)) return cancelled('preflight');
     return mapFailure('preflight', error, 'slot_sync_read_failed', '无法确认本地槽位状态。');
@@ -345,13 +309,9 @@ function authSession(auth: StoredCliAuth): AuthSession {
 }
 
 function sameAccount(binding: unknown, auth: StoredCliAuth): boolean {
-  if (binding === null || typeof binding !== 'object' || Array.isArray(binding)) {
-    return false;
-  }
+  if (binding === null || typeof binding !== 'object' || Array.isArray(binding)) return false;
   const account = (binding as { account?: unknown }).account;
-  if (account === null || typeof account !== 'object' || Array.isArray(account)) {
-    return false;
-  }
+  if (account === null || typeof account !== 'object' || Array.isArray(account)) return false;
   const record = account as Record<string, unknown>;
   return record.relayBaseUrl === auth.relayBaseUrl
     && record.userId === auth.userId;
@@ -369,15 +329,9 @@ function loginRequired(direction: 'pull' | 'push'): SlotSyncCommandResult {
 
 function pushWriteFailure(error: unknown): SlotSyncCommandResult {
   if (error instanceof AccountClientError) {
-    if (error.code === 'cancelled' && error.requestDispatched === false) {
-      return cancelled('write');
-    }
-    if (error.requestDispatched === false) {
-      return mapFailure('write', error, 'slot_push_failed', '无法推送本地槽位。');
-    }
-    if (error.definitiveRejection) {
-      return mapFailure('write', error, 'slot_push_failed', '云端拒绝了本次推送。');
-    }
+    if (error.code === 'cancelled' && error.requestDispatched === false) return cancelled('write');
+    if (error.requestDispatched === false) return mapFailure('write', error, 'slot_push_failed', '无法推送本地槽位。');
+    if (error.definitiveRejection) return mapFailure('write', error, 'slot_push_failed', '云端拒绝了本次推送。');
   }
   return remoteUnknown();
 }

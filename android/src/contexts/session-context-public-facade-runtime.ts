@@ -100,13 +100,11 @@ export function createSessionPublicFacadeRuntime(options: {
 }) {
   const daemonConnection = options.daemonConnection;
 
-  const sendMessage = (sessionId: string, msg: ClientMessage) => {
-    return sendMessageRuntime({
+  const sendMessage = (sessionId: string, msg: ClientMessage) => sendMessageRuntime({
       sessionId,
       msg,
       daemonConnection,
     });
-  };
 
   const requestScheduleList = (sessionId: string) => {
     requestScheduleListRuntime({
@@ -188,13 +186,9 @@ export function createSessionPublicFacadeRuntime(options: {
     const previousLiveSessionIds = new Set(options.stateRef.current.liveSessionIds || []);
     options.setLiveSessionIdsSync(ids);
     __policyT1: for (const sessionId of options.stateRef.current.liveSessionIds || []) {
-      if ((previousLiveSessionIds.has(sessionId))) {
-        continue __policyT1;
-      }
+      if ((previousLiveSessionIds.has(sessionId))) continue __policyT1;
       const terminalChannel = options.daemonConnection.readSessionResource(sessionId).channel;
-      if ((!terminalChannel || (terminalChannel.state !== 'closed' && terminalChannel.state !== 'closing'))) {
-        continue __policyT1;
-      }
+      if ((!terminalChannel || (terminalChannel.state !== 'closed' && terminalChannel.state !== 'closing'))) continue __policyT1;
       options.ensureActiveSessionFresh({
         sessionId,
         source: 'active-tick',
@@ -207,18 +201,14 @@ export function createSessionPublicFacadeRuntime(options: {
     options.setActiveBodySubscriptionSuppressedSync(suppressed, 'remote-window-overlay');
   };
 
-  const resumeActiveSessionTransport = (sessionId: string) => {
-    return options.ensureActiveSessionFresh({
+  const resumeActiveSessionTransport = (sessionId: string) => options.ensureActiveSessionFresh({
       sessionId,
       source: 'explicit-resume',
       forceHead: true,
       markResumeTail: true,
     });
-  };
 
-  const sendTerminalResize = (sessionId: string, cols?: number | null, rows?: number | null, widthMode?: 'adaptive-phone' | 'mirror-fixed') => {
-    return options.sendTerminalResize(sessionId, cols, rows, widthMode);
-  };
+  const sendTerminalResize = (sessionId: string, cols?: number | null, rows?: number | null, widthMode?: 'adaptive-phone' | 'mirror-fixed') => options.sendTerminalResize(sessionId, cols, rows, widthMode);
 
   const updateSessionViewport = (sessionId: string, visibleRange: TerminalVisibleRange | TerminalViewportState) => {
     const declaredMissingRanges = 'mode' in visibleRange && Array.isArray(visibleRange.missingRanges)
@@ -246,30 +236,23 @@ export function createSessionPublicFacadeRuntime(options: {
     });
   };
 
-  const getActiveSession = () => {
-    return getActiveSessionRuntime({
+  const getActiveSession = () => getActiveSessionRuntime({
       sessions: options.stateRef.current.sessions,
       activeSessionId: options.stateRef.current.activeSessionId,
     });
-  };
 
-  const getSession = (sessionId: string) => {
-    return getSessionRuntime({
+  const getSession = (sessionId: string) => getSessionRuntime({
       sessions: options.stateRef.current.sessions,
       sessionId,
     });
-  };
 
-  const getSessionScheduleState = (sessionId: string) => {
-    return getSessionScheduleStateRuntime({
+  const getSessionScheduleState = (sessionId: string) => getSessionScheduleStateRuntime({
       sessionId,
       scheduleStates: options.scheduleStatesRef.current,
       sessions: options.stateRef.current.sessions,
     });
-  };
 
-  const getSessionDebugMetrics = (sessionId: string) => {
-    return getSessionDebugMetricsRuntime({
+  const getSessionDebugMetrics = (sessionId: string) => getSessionDebugMetricsRuntime({
       sessionId,
       sessions: options.stateRef.current.sessions,
       activeSessionId: options.stateRef.current.activeSessionId,
@@ -278,29 +261,22 @@ export function createSessionPublicFacadeRuntime(options: {
       ),
       now: Date.now(),
     });
-  };
 
-  const sendMessageRaw = (sessionId: string, msg: unknown) => {
-    return sendMessageRawRuntime({
+  const sendMessageRaw = (sessionId: string, msg: unknown) => sendMessageRawRuntime({
       sessionId,
       msg,
       daemonConnection,
     });
-  };
 
   const sendTargetHeartbeat = () => {
     let sentCount = 0;
     __policyT2: for (const targetRuntime of options.readTargetTransportRuntimes()) {
       const ws = targetRuntime.terminalTransport;
       const anchorSessionId = targetRuntime.sessionIds[0] || null;
-      if ((!ws || ws.readyState !== WebSocket.OPEN || !targetRuntime.terminalMuxReady || !anchorSessionId)) {
-        continue __policyT2;
-      }
+      if ((!ws || ws.readyState !== WebSocket.OPEN || !targetRuntime.terminalMuxReady || !anchorSessionId)) continue __policyT2;
       const liveWs = ws!;
       const liveAnchorSessionId = anchorSessionId!;
-      if ((liveWs.transportOwnership === 'service')) {
-        continue __policyT2;
-      }
+      if ((liveWs.transportOwnership === 'service')) continue __policyT2;
       options.sendSocketPayload(
         liveAnchorSessionId,
         liveWs,

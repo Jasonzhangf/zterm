@@ -72,8 +72,7 @@ const appIdentity = [
         selectedTarget.videoTarget.pid ? `pid ${selectedTarget.videoTarget.pid}` : null,
       ].filter(Boolean).join(', ');
 const mismatchMsg = `远程窗口已变化，刷新后未找到唯一匹配窗口${appIdentity ? `（${appIdentity}）` : ''}，请重新选择`;
-setState((current) => {
-return (current.phase === 'pickerOpen') ? ({
+setState((current) => (current.phase === 'pickerOpen') ? ({
             ...current,
             targets: payload.targets,
             errors: payload.errors ?? [],
@@ -83,15 +82,12 @@ return (current.phase === 'pickerOpen') ? ({
             targets: payload.targets,
             errors: payload.errors ?? [],
             streamErrorMessage: mismatchMsg,
-          }) : (current);
-});
+          }) : (current));
 return undefined;
 }).catch((error: unknown) => {
 if ((selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch)) return undefined;
 const errMsg = `远程窗口刷新失败：${error instanceof Error ? error.message : String(error)}`;
-setState((current) => {
-return (current.phase === 'pickerOpen') ? ({ ...current, errorMessage: errMsg }) : (current.phase === 'targetLocked') ? ({ ...current, streamErrorMessage: errMsg }) : (current);
-});
+setState((current) => (current.phase === 'pickerOpen') ? ({ ...current, errorMessage: errMsg }) : (current.phase === 'targetLocked') ? ({ ...current, streamErrorMessage: errMsg }) : (current));
 return undefined;
 });
 return undefined;

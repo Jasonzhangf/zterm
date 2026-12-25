@@ -76,12 +76,9 @@ clearTimeout(waiter.timer);
 ((failure) ? (() => { waiter.reject(failure); })() : (() => { waiter.resolve(); })());
 })();
 }
-const unsubscribe = subscribe((message) => {
-return (!('requestId' in message.payload) || message.payload.requestId !== requestId) ? undefined : (message.type === 'file-upload-progress') ? (() => {
+const unsubscribe = subscribe((message) => (!('requestId' in message.payload) || message.payload.requestId !== requestId) ? undefined : (message.type === 'file-upload-progress') ? (() => {
       acknowledgedChunks = Math.max(acknowledgedChunks, message.payload.chunkIndex);
-      for (const waiter of Array.from(waiters)) {
-        ((acknowledgedChunks >= waiter.minimumChunks) ? (() => { settleWaiter(waiter); })() : undefined);
-      }
+      for (const waiter of Array.from(waiters)) ((acknowledgedChunks >= waiter.minimumChunks) ? (() => { settleWaiter(waiter); })() : undefined);
       return;
     })() : (message.type === 'file-upload-complete') ? (() => {
       complete = true;
@@ -93,8 +90,7 @@ return (!('requestId' in message.payload) || message.payload.requestId !== reque
       const failure = new Error(message.payload.error);
       for (const waiter of Array.from(waiters)) settleWaiter(waiter, failure);
     })() : undefined);
-})();
-});
+})());
 return {
     waitForProgress(minimumChunks: number, timeoutMs: number) {
 return (error) ? (Promise.reject(new Error(error || 'image upload failed'))) : (complete || acknowledgedChunks >= minimumChunks) ? (Promise.resolve()) : (new Promise<void>((resolve, reject) => {
@@ -127,9 +123,7 @@ return (error) ? (Promise.reject(new Error(error || 'image upload failed'))) : (
 function encodeBytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   const step = 0x4000;
-  for (let i = 0; i < bytes.length; i += step) {
-    binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + step, bytes.length)));
-  }
+  for (let i = 0; i < bytes.length; i += step) binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + step, bytes.length)));
   return btoa(binary);
 }
 
@@ -324,9 +318,7 @@ return true;
         pending.settle(new Error('image paste runtime disposed'));
       }
       targetPending.clear();
-      for (const sessionId of Array.from(pendingBySession.keys())) {
-        rejectPending(sessionId, 'image paste runtime disposed');
-      }
+      for (const sessionId of Array.from(pendingBySession.keys())) rejectPending(sessionId, 'image paste runtime disposed');
       pendingBySession.clear();
       epochBySession.clear();
     },
@@ -339,13 +331,11 @@ function sendBinaryTransferPayload(
   fileBuffer: ArrayBuffer,
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void,
 ) {
-  for (let offset = 0; offset < fileBuffer.byteLength; offset += TRANSFER_BINARY_CHUNK_BYTES) {
-    sendSocketPayload(
+  for (let offset = 0; offset < fileBuffer.byteLength; offset += TRANSFER_BINARY_CHUNK_BYTES) sendSocketPayload(
       sessionId,
       ws,
       fileBuffer.slice(offset, Math.min(offset + TRANSFER_BINARY_CHUNK_BYTES, fileBuffer.byteLength)),
     );
-  }
 }
 
 interface RemoteScreenshotRuntimeLike {
@@ -632,16 +622,10 @@ __policyT1: while (true) {
       // Probe daemon-persisted partial bytes before falling back: large chunks over 5G/VPN
       // often persist partial bytes before aborting, so resuming from persisted offset avoids slow WS fallback.
       const persisted = await queryHttpUploadReceivedBytes(baseOrigin, uploadId, session.authToken);
-      for (let __policyOnce19 = (offset === 0 && retries === 0 && (persisted === null || persisted === 0)) ? 1 : 0; __policyOnce19-- > 0;) {
-        return false;
-      }
+      for (let __policyOnce19 = (offset === 0 && retries === 0 && (persisted === null || persisted === 0)) ? 1 : 0; __policyOnce19-- > 0;) return false;
       retries += 1;
-      for (let __policyOnce20 = (retries > HTTP_RESUMABLE_MAX_RETRIES) ? 1 : 0; __policyOnce20-- > 0;) {
-        return false;
-      }
-      for (let __policyOnce21 = (persisted === null && offset === 0) ? 1 : 0; __policyOnce21-- > 0;) {
-        return false;
-      }
+      for (let __policyOnce20 = (retries > HTTP_RESUMABLE_MAX_RETRIES) ? 1 : 0; __policyOnce20-- > 0;) return false;
+      for (let __policyOnce21 = (persisted === null && offset === 0) ? 1 : 0; __policyOnce21-- > 0;) return false;
       useChunked = true;
       await new Promise((resolve) => window.setTimeout(resolve, Math.min(250 * retries, 1500)));
       ((persisted !== null && persisted <= totalBytes) ? (() => {
@@ -681,9 +665,7 @@ __policyT1: while (true) {
       retries = 0;
       continue __policyT1;
     }
-    for (let __policyOnce25 = (stepAction === 'fallback-ws-unsupported-daemon') ? 1 : 0; __policyOnce25-- > 0;) {
-      return false;
-    }
+    for (let __policyOnce25 = (stepAction === 'fallback-ws-unsupported-daemon') ? 1 : 0; __policyOnce25-- > 0;) return false;
     for (let __policyOnce6 = (stepAction === 'resync-offset-and-retry') ? 1 : 0; __policyOnce6-- > 0;) {
       retries += 1;
       useChunked = true;
@@ -726,9 +708,7 @@ for (let __policyOnce7 = (isPngDeclared && typeof file.slice === 'function') ? 1
         && header[0] === 0x89
         && header[1] === 0x50
         && header[2] === 0x4e
-        && header[3] === 0x47) ? 1 : 0; __policyOnce29-- > 0;) {
-        return file;
-      }
+        && header[3] === 0x47) ? 1 : 0; __policyOnce29-- > 0;) return file;
     } catch {
       // fall through to canvas transcode
     }
@@ -830,12 +810,10 @@ const targetSocket = targetLane ? options.readTargetSocket!(targetSessionId) : n
 const targetPaste = targetSocket ? options.imagePasteWaiterRuntime.beginTarget(
     targetSocket, requestId, options.imagePasteResultTimeoutMs ?? 30_000,
   ) : null;
-const readSocket = async () => {
-return (!targetSocket) ? (options.ensureSessionReadyForPaste(targetSessionId)) : (() => {
+const readSocket = async () => (!targetSocket) ? (options.ensureSessionReadyForPaste(targetSessionId)) : (() => {
 targetPaste!.assertActive();
 return (options.readTargetSocket!(targetSessionId) !== targetSocket) ? (() => { throw new Error('Image paste target connection changed'); })() : (targetSocket);
 })();
-};
 const send = (ws: BridgeTransportSocket, message: TerminalMuxTargetClientMessage) => {
     targetPaste?.assertActive();
     options.sendSocketPayload(targetSessionId, ws, JSON.stringify(
@@ -886,9 +864,7 @@ return (preloadedBytes) ? (Promise.resolve(encodeBytesToBase64(preloadedBytes.su
         delayMs: 2_000,
         shouldResume: () => uploadAcks.getError() === null
           && Boolean(targetSocket && targetSocket.readyState === WebSocket.OPEN && options.readTargetSocket?.(targetSessionId) === targetSocket),
-        getResumeChunkIndex: () => {
-return (uploadAcks.getError() !== null) ? (null) : (!targetSocket || targetSocket.readyState !== WebSocket.OPEN || options.readTargetSocket?.(targetSessionId) !== targetSocket) ? (null) : (uploadAcks.getAcknowledgedChunks());
-},
+        getResumeChunkIndex: () => (uploadAcks.getError() !== null) ? (null) : (!targetSocket || targetSocket.readyState !== WebSocket.OPEN || options.readTargetSocket?.(targetSessionId) !== targetSocket) ? (null) : (uploadAcks.getAcknowledgedChunks()),
         onResume: async () => {
           ws = await readSocket();
           send(ws, {

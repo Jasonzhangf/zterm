@@ -351,8 +351,7 @@ for (let __policyOnce1 = (state.mode === 'twoFingerCandidate' && state.upgradedF
           phase: 'start',
           gestureId: scrollGestureId,
         });
-        for (let __policyOnce1 = (events.length > 0) ? 1 : 0; __policyOnce1-- > 0;) {
-          return {
+        for (let __policyOnce1 = (events.length > 0) ? 1 : 0; __policyOnce1-- > 0;) return {
             nextState: {
               mode: 'twoFingerScroll',
               firstPointerId: state.firstPointerId,
@@ -375,7 +374,6 @@ for (let __policyOnce1 = (state.mode === 'twoFingerCandidate' && state.upgradedF
             },
             consumed: true,
           };
-        }
       }
     }
   }

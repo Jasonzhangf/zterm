@@ -69,9 +69,7 @@ export function buildServerIdentityAliasMap(inputs: readonly ServerIdentityInput
   __policyT1: for (const input of inputs) {
     const daemonHostId = trimOrEmpty(input.daemonHostId);
     const endpointKey = resolveServerEndpointKey(input);
-    if ((!daemonHostId || !endpointKey)) {
-      continue __policyT1;
-    }
+    if ((!daemonHostId || !endpointKey)) continue __policyT1;
     const nextAlias = {
       key: daemonHostId,
       label: resolveServerDisplayName(input),
@@ -81,9 +79,7 @@ export function buildServerIdentityAliasMap(inputs: readonly ServerIdentityInput
       aliases.set(endpointKey, null);
       continue __policyT1;
     }
-    if ((existingAlias === null)) {
-      continue __policyT1;
-    }
+    if ((existingAlias === null)) continue __policyT1;
     aliases.set(endpointKey, nextAlias);
   }
   return aliases;

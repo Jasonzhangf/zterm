@@ -205,9 +205,7 @@ export function SessionProvider({
     queryAttachmentHistory: () => {
       attachmentFetchRuntimeRef.current.queryAttachmentHistory(() => {});
     },
-    fetchAttachmentAsset: (attachmentId: string, asset: 'preview' | 'original') => {
-      return attachmentFetchRuntimeRef.current.fetchAsset(attachmentId, asset);
-    },
+    fetchAttachmentAsset: (attachmentId: string, asset: 'preview' | 'original') => attachmentFetchRuntimeRef.current.fetchAsset(attachmentId, asset),
   };
   const contextRuntimeRef = useRef(contextRuntime);
   contextRuntimeRef.current = contextRuntime;
@@ -216,9 +214,7 @@ export function SessionProvider({
     const runtime = contextRuntimeRef.current as unknown as Record<string, unknown>;
     const forwarded: Record<string, (...args: unknown[]) => unknown> = {};
     for (const key of Object.keys(runtime)) {
-      if (typeof runtime[key] !== 'function') {
-        continue;
-      }
+      if (typeof runtime[key] !== 'function') continue;
       forwarded[key] = (...args: unknown[]) => {
         const latest = (contextRuntimeRef.current as unknown as Record<string, unknown>)[key];
         return typeof latest === 'function' ? (latest as (...rest: unknown[]) => unknown)(...args) : undefined;
@@ -244,12 +240,9 @@ export function SessionProvider({
   }, [fileTransferMessageRuntimeRef, remoteWindowMessageRuntimeRef, transportRuntimeStoreRef, sessionHeartbeatStoreRef]);
 
   const [virtualMicSnapshot, setVirtualMicSnapshot] = useState(() => virtualMicControllerRef.current.getSnapshot());
-  useEffect(() => {
-    return virtualMicControllerRef.current.subscribe(setVirtualMicSnapshot);
-  }, [virtualMicControllerRef]);
+  useEffect(() => virtualMicControllerRef.current.subscribe(setVirtualMicSnapshot), [virtualMicControllerRef]);
 
-  const sendVirtualMicTargetFrame = useMemo(() => {
-    return (frame: Parameters<Parameters<typeof virtualMicControllerRef.current.toggle>[0]>[0]) => {
+  const sendVirtualMicTargetFrame = useMemo(() => (frame: Parameters<Parameters<typeof virtualMicControllerRef.current.toggle>[0]>[0]) => {
 const activeId = stateRef.current.activeSessionId;
 if ((!activeId)) return false;
 const socket = getSessionTargetTerminalTransport(transportRuntimeStoreRef.current, activeId);
@@ -260,26 +253,19 @@ try {
       } catch {
         return false;
       }
-};
-  }, [transportRuntimeStoreRef, virtualMicControllerRef]);
+}, [transportRuntimeStoreRef, virtualMicControllerRef]);
 
-  const toggleVirtualMic = useMemo(() => {
-    return async () => {
+  const toggleVirtualMic = useMemo(() => async () => {
       await virtualMicControllerRef.current.toggle(sendVirtualMicTargetFrame);
-    };
-  }, [sendVirtualMicTargetFrame, virtualMicControllerRef]);
+    }, [sendVirtualMicTargetFrame, virtualMicControllerRef]);
 
-  const startVirtualMicPtt = useMemo(() => {
-    return async (pttKey: VirtualMicPttKey) => {
+  const startVirtualMicPtt = useMemo(() => async (pttKey: VirtualMicPttKey) => {
       await virtualMicControllerRef.current.startPtt(sendVirtualMicTargetFrame, pttKey);
-    };
-  }, [sendVirtualMicTargetFrame, virtualMicControllerRef]);
+    }, [sendVirtualMicTargetFrame, virtualMicControllerRef]);
 
-  const stopVirtualMicPtt = useMemo(() => {
-    return async () => {
+  const stopVirtualMicPtt = useMemo(() => async () => {
       await virtualMicControllerRef.current.stopPtt(sendVirtualMicTargetFrame);
-    };
-  }, [sendVirtualMicTargetFrame, virtualMicControllerRef]);
+    }, [sendVirtualMicTargetFrame, virtualMicControllerRef]);
 
   const sessionsListRef = useRef(state.sessions);
   sessionsListRef.current = state.sessions;
@@ -296,9 +282,7 @@ try {
           candidate.id,
           message,
         );
-        if ((result)) {
-          return result;
-        }
+        if ((result)) return result;
       }
       return null;
     });

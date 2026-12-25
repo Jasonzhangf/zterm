@@ -34,9 +34,7 @@ export function applyShellPalette(
   const skin = resolveShellThemeSkin(mode, prefersLight);
   root.dataset.shellTheme = skin;
   root.style.colorScheme = skin === 'light' ? 'light' : 'dark';
-  for (const [role, value] of Object.entries(SHELL_PALETTE[skin])) {
-    root.style.setProperty(`--shell-${role}`, value);
-  }
+  for (const [role, value] of Object.entries(SHELL_PALETTE[skin])) root.style.setProperty(`--shell-${role}`, value);
 }
 
 export function followSystemShellPalette(

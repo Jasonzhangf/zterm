@@ -60,27 +60,21 @@ const hasShift = modifiers.includes('Shift');
 const hasCommand = modifiers.includes('Command');
 const hasOption = modifiers.includes('Option');
 const preview = formatTerminalShortcutPreview(modifiers, keyToken);
-if ((hasOption)) {
-return {
+if ((hasOption)) return {
       sequence: '',
       preview,
       error: 'Option 组合暂未接入终端编码',
     };
-}
-if ((hasCommand && (keyToken.label === 'Cmd+V' || keyToken.label === 'Paste'))) {
-return {
+if ((hasCommand && (keyToken.label === 'Cmd+V' || keyToken.label === 'Paste'))) return {
       sequence: '\x16',
       preview: 'Command + V',
       error: '',
     };
-}
-if ((hasCommand && (keyToken.sequence === 'v' || keyToken.sequence === 'V'))) {
-return {
+if ((hasCommand && (keyToken.sequence === 'v' || keyToken.sequence === 'V'))) return {
       sequence: '\x16',
       preview,
       error: '',
     };
-}
 if ((hasCtrl)) {
 if ((keyToken.sequence.length === 1)) {
 const encoded = encodeCtrlShortcutKey(keyToken.sequence);
@@ -120,13 +114,11 @@ return {
 }
 
 export function buildTerminalShortcutSequence(tokens: TerminalShortcutToken[]): BuiltTerminalShortcutSequence {
-if ((tokens.length === 0)) {
-return {
+if ((tokens.length === 0)) return {
       sequence: '',
       preview: '',
       error: '',
     };
-}
 const sequenceParts: string[] = [];
 const previewParts: string[] = [];
 let pendingModifiers: string[] = [];
@@ -138,9 +130,7 @@ __policyT1: for (const token of tokens) {
 
     if ((pendingModifiers.length > 0)) {
       const built = resolveModifiedShortcutSequence(pendingModifiers, token);
-      if ((built.error || !built.sequence)) {
-        return built;
-      }
+      if ((built.error || !built.sequence)) return built;
       sequenceParts.push(built.sequence);
       previewParts.push(built.preview);
       pendingModifiers = [];

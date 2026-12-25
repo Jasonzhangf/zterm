@@ -54,15 +54,13 @@ if ((url.startsWith('zterm://file-download-verification'))) {
           fileName: fileName || '',
           size,
         });
-        setPendingVerificationSessionTarget((current) => {
-return (current?.remotePath === remoteCwd
+        setPendingVerificationSessionTarget((current) => (current?.remotePath === remoteCwd
             && current.fileName === fileName
             && current.size === size) ? (current) : ({
             remotePath: remoteCwd,
             fileName: fileName || '',
             size,
-          });
-});
+          }));
         return;
 }
 const deepLink = parseAndroidNotificationDeepLink(url);
@@ -122,13 +120,11 @@ return undefined;
       : Promise.resolve({ url: undefined })).then((launch) => {
             if ((!disposed && launch?.url)) handleAppUrl(launch.url);
     }).catch((error) => {
-            if ((!disposed)) {
-        setAppDialog({
+            if ((!disposed)) setAppDialog({
           tone: 'error',
           title: '读取启动入口失败',
           message: error instanceof Error ? error.message : String(error),
         });
-      }
     });
     return () => {
       disposed = true;

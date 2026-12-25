@@ -34,9 +34,7 @@ export function createDeadlineLeaseTable<TKey extends string>(
   deps?: DeadlineLeaseTimerDeps,
 ) {
   const specByKey = new Map<TKey, DeadlineLeaseSpec<TKey>>();
-  for (const spec of specs) {
-    specByKey.set(spec.key, spec);
-  }
+  for (const spec of specs) specByKey.set(spec.key, spec);
   const setTimeoutFn =
     deps?.setTimeoutFn ?? ((fn: () => void, ms: number) => globalThis.setTimeout(fn, ms));
   const clearTimeoutFn =
@@ -86,9 +84,7 @@ return true;
 },
 
     cancelAll(): void {
-      for (const entry of activeLeases.values()) {
-        clearTimeoutFn(entry.handle);
-      }
+      for (const entry of activeLeases.values()) clearTimeoutFn(entry.handle);
       activeLeases.clear();
     },
 
@@ -125,9 +121,7 @@ export function createGenerationSnapshotTable<TSnapshot>(initialSnapshot: TSnaps
         generation: current.generation + 1,
         snapshot: nextSnapshot,
       };
-      for (const listener of Array.from(listeners)) {
-        listener(current);
-      }
+      for (const listener of Array.from(listeners)) listener(current);
       return current;
     },
 

@@ -106,9 +106,7 @@ export function openAndroidConnectionServiceTransportSocket(
         // Reattach a compatible native route. A known missing route or a
         // configuration change goes through the native owner's normal bind.
         if ((mode === 'reattach'
-          && (!snapshot || matchesAndroidConnectionServiceTargetRoute(snapshot.target, target)))) {
-          return;
-        }
+          && (!snapshot || matchesAndroidConnectionServiceTargetRoute(snapshot.target, target)))) return;
         const result = await sendAndroidConnectionCommand({ type: 'bind-target', target });
                 if ((!result?.ok)) socket.reportFailure('bind-target rejected by connection service');
       } catch (error) {

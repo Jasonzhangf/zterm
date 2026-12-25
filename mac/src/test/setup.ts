@@ -21,15 +21,12 @@ if ((!HTMLElement.prototype.setPointerCapture)) {
   };
 }
 
-if ((!HTMLElement.prototype.scrollIntoView)) {
-  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+if ((!HTMLElement.prototype.scrollIntoView)) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
     configurable: true,
     value: () => {},
   });
-}
 
-if ((typeof globalThis.matchMedia === 'undefined')) {
-  (globalThis as any).matchMedia = (query: string) => ({
+if ((typeof globalThis.matchMedia === 'undefined')) (globalThis as any).matchMedia = (query: string) => ({
     matches: false,
     media: query,
     onchange: null,
@@ -39,4 +36,3 @@ if ((typeof globalThis.matchMedia === 'undefined')) {
     removeEventListener: () => {},
     dispatchEvent: () => false,
   });
-}

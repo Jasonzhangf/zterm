@@ -175,8 +175,7 @@ export function registerMacFileSystemIpcHandlers(
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.mkdir, (_event, payload: { dirPath: string }) =>
     service.mkdir(payload.dirPath));
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.getDownloadDir, () => service.getDownloadDir());
-  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.selectDirectory, async () => {
-return (!options.showOpenDialog) ? ({
+  ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.selectDirectory, async () => (!options.showOpenDialog) ? ({
         ok: false,
         error: 'Directory selection is unavailable',
       } satisfies MacLocalDirectorySelectResult) : (async () => {
@@ -187,13 +186,10 @@ return (result.canceled || !result.filePaths[0]) ? ({
         ok: false,
         canceled: true,
         error: 'Directory selection canceled',
-      } satisfies MacLocalDirectorySelectResult) : (async () => {
-return {
+      } satisfies MacLocalDirectorySelectResult) : (async () => ({
       ok: true,
       path: path.resolve(result.filePaths[0]),
-    } satisfies MacLocalDirectorySelectResult;
-})();
-})();
-});
+    } satisfies MacLocalDirectorySelectResult))();
+})());
 }
 

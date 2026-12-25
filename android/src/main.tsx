@@ -59,13 +59,11 @@ class RootErrorBoundary extends React.Component<
     console.error('[zterm:react-error]', error?.message, error?.stack, info?.componentStack);
     this.setState({ error, info: info?.componentStack ?? null, capturedAt: new Date().toISOString() });
   }
-  handleCopy = async () => {
-return (!this.state.error) ? undefined : (async () => {
+  handleCopy = async () => (!this.state.error) ? undefined : (async () => {
 const detail = formatErrorDetail(this.state.error!, this.state.info, this.state.capturedAt);
 const copied = await copyTextToClipboard(detail);
 this.setState({ copied });
 })();
-};
   render() {
 const { error, info, capturedAt, copied } = this.state;
 if ((error)) {
@@ -166,9 +164,7 @@ if ((typeof window !== 'undefined')) {
         var msg = args.map(function(a) {
 if ((a === null)) return 'null';
 if ((a === undefined)) return 'undefined';
-if ((typeof a === 'object')) {
-            try { return JSON.stringify(a); } catch(e) { return String(a); }
-          }
+if ((typeof a === 'object')) try { return JSON.stringify(a); } catch(e) { return String(a); }
 return String(a);
 }).join(' ');
         var ztermLog = (window as Window & { ZTermLog?: { log: (tag: string, msg: string) => void } }).ZTermLog;

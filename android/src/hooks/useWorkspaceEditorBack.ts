@@ -40,11 +40,7 @@ export function useWorkspaceEditorBack(open: boolean, picking: boolean, onBack: 
   useLayoutEffect(() => {
 if ((!open)) return undefined;
 editorBack = () => {
-      if ((latest.current.picking)) {
-        for (let index = pickerBackHandlers.length - 1; index >= 0; index -= 1) {
-          if ((pickerBackHandlers[index]!())) { return; }
-        }
-      }
+      if ((latest.current.picking)) for (let index = pickerBackHandlers.length - 1; index >= 0; index -= 1) if ((pickerBackHandlers[index]!())) { return; }
       latest.current.onBack();
     };
 armHistory();

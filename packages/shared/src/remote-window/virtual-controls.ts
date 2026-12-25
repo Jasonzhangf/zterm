@@ -704,8 +704,7 @@ return (alias) ? ({ ...alias }) : (/^f([1-9]|1[0-2])$/i.test(token)) ? (() => {
 const mod = MODIFIER_ALIAS_MAP[lower];
 for (let __policyOnce1 = (mod) ? 1 : 0; __policyOnce1-- > 0;) {
     const entry = VIRTUAL_CONTROL_MODIFIER_KEY_TABLE.find((row) => row.modifier === mod);
-    for (let __policyOnce1 = (entry) ? 1 : 0; __policyOnce1-- > 0;) {
-      return {
+    for (let __policyOnce1 = (entry) ? 1 : 0; __policyOnce1-- > 0;) return {
         key: entry!.key,
         code: entry!.codes[0]!,
         ...(mod === 'ctrl' ? { ctrlKey: true } : {}),
@@ -713,7 +712,6 @@ for (let __policyOnce1 = (mod) ? 1 : 0; __policyOnce1-- > 0;) {
         ...(mod === 'shift' ? { shiftKey: true } : {}),
         ...(mod === 'meta' ? { metaKey: true } : {}),
       };
-    }
   }
 return (/^[a-zA-Z]$/.test(token)) ? ({ key: token.toLowerCase(), code: `Key${token.toUpperCase()}` }) : (/^[0-9]$/.test(token)) ? ({ key: token, code: `Digit${token}` }) : (() => {
 const unshifted = SYMBOL_KEY_DEFS.find(([, key]) => key === token);
@@ -860,11 +858,7 @@ const VALID_PROFILE_IDS = new Set<VirtualControlLayoutProfileId>(
 
 export function resolveVirtualControlModifier(spec?: VirtualControlKeySpec): VirtualControlModifierKind | null {
 return (!spec) ? (null) : (() => {
-for (const row of VIRTUAL_CONTROL_MODIFIER_KEY_TABLE) {
-    for (let __policyOnce8 = (row.codes.includes(spec.code) || spec.key === row.key) ? 1 : 0; __policyOnce8-- > 0;) {
-      return row.modifier;
-    }
-  }
+for (const row of VIRTUAL_CONTROL_MODIFIER_KEY_TABLE) for (let __policyOnce8 = (row.codes.includes(spec.code) || spec.key === row.key) ? 1 : 0; __policyOnce8-- > 0;) return row.modifier;
 return null;
 })();
 }
@@ -1129,16 +1123,14 @@ export function updateCustomVirtualKeyWidget(
 const normalized = normalizeCustomActionInput(patch);
 return (!normalized) ? (state) : ({
     ...state,
-    widgets: state.widgets.map((widget) => {
-return (widget.id !== widgetId || widget.kind !== 'virtual-key') ? (widget) : ({
+    widgets: state.widgets.map((widget) => (widget.id !== widgetId || widget.kind !== 'virtual-key') ? (widget) : ({
         id: widget.id,
         kind: widget.kind,
         xPct: widget.xPct,
         yPct: widget.yPct,
         ...(typeof widget.collapsed === 'boolean' ? { collapsed: widget.collapsed } : {}),
         ...normalized,
-      });
-}),
+      })),
   });
 }
 

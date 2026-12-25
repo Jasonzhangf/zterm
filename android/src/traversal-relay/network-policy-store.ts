@@ -99,9 +99,7 @@ if ((typeof parsed !== 'object'
       || (parsed as Record<string, unknown>).users === null)) throw new Error('corrupted network-policy store');
 const rawUsers = (parsed as { users: Record<string, unknown> }).users;
 const users: Record<string, GlobalNetworkPriorityPolicy> = {};
-for (const [userId, value] of Object.entries(rawUsers)) {
-      users[userId] = parsePolicyRecord(value);
-    }
+for (const [userId, value] of Object.entries(rawUsers)) users[userId] = parsePolicyRecord(value);
 return { schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION, users };
 }
 

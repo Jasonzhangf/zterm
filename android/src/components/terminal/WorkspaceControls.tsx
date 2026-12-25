@@ -91,9 +91,7 @@ snapshotRef.current = {
       dock: dockRef.current,
       version: snapshotRef.current.version + 1,
     };
-for (const listener of listenersRef.current) {
-      listener();
-    }
+for (const listener of listenersRef.current) listener();
 const nextMeta = {
       hasStreamToolbar: Boolean(nextToolbar),
       moreOpen: Boolean(nextToolbar?.moreOpen),
@@ -281,23 +279,19 @@ export function useWorkspaceFocus(facts: FocusFacts & {
   const latest = useRef({ target, update, onRecoverStream, workspaceSlotId: facts.workspaceSlotId });
   useLayoutEffect(() => { latest.current = { target, update, onRecoverStream, workspaceSlotId: facts.workspaceSlotId }; });
   const setFocus = facts.setFocus;
-  useLayoutEffect(() => {
-return (!owner || !identity.selected || !session) ? undefined : (() => {
+  useLayoutEffect(() => (!owner || !identity.selected || !session) ? undefined : (() => {
 const streamId = identity.selected;
 let revision = 0;
 const registration = { session, restore: () => {
       const request = ++revision;
       setReceipt(undefined);
       const { target, update } = latest.current;
-      void (async () => {
-return (!target || !/^[1-9]\d*$/.test(target.videoTarget.windowId)) ? (() => { throw new Error('无法确认窗口编号'); })() : (async () => {
+      void (async () => (!target || !/^[1-9]\d*$/.test(target.videoTarget.windowId)) ? (() => { throw new Error('无法确认窗口编号'); })() : (async () => {
 const result = update?.(session, streamId, target, request, true);
 return (!result) ? (() => { throw new Error('当前连接不支持窗口焦点确认'); })() : (async () => {
 await result;
 })();
-})();
-})().then(() => {
-return (owner.current !== registration || request !== revision) ? undefined : (() => {
+})())().then(() => (owner.current !== registration || request !== revision) ? undefined : (() => {
 const slotId = latest.current.workspaceSlotId;
 ((target) ? (() => { setFocus(current => {
 const receiptMatches = Boolean(
@@ -323,28 +317,22 @@ return commitRemoteWindowFocusProjection(acceptRemoteWindowFocusReady(pending, {
 })();
 }); })() : undefined);
 setReceipt({ identity });
-})();
-}, error => {
-return (owner.current !== registration || request !== revision) ? undefined : (() => {
+})(), error => (owner.current !== registration || request !== revision) ? undefined : (() => {
 const recoveryTarget = latest.current.target;
 return (decideWorkspaceFocusErrorAction(error) === 'recover-stream'
           && recoveryTarget
           && latest.current.onRecoverStream?.(streamId, recoveryTarget)) ? undefined : (() => {
 setReceipt({ identity, error: error instanceof Error ? error.message : String(error) });
 })();
-})();
-});
+})());
     } };
 owner.current = registration;
 registration.restore();
 return () => { ((owner.current === registration) ? (() => { owner.current = null; })() : undefined); };
-})();
-}, [owner, identity, session, setFocus]);
-  useLayoutEffect(() => {
-return (!owner || !session || !stream || !decoded || grant.input || grant.request) ? undefined : (() => {
+})(), [owner, identity, session, setFocus]);
+  useLayoutEffect(() => (!owner || !session || !stream || !decoded || grant.input || grant.request) ? undefined : (() => {
 ((owner.current?.session === session) ? (() => { owner.current.restore(); })() : undefined);
-})();
-}, [owner, session, stream, decoded]);
+})(), [owner, session, stream, decoded]);
   const prevResumeSignalRef = useRef({
     transportReady: facts.transportReady,
     appForegroundActive: facts.appForegroundActive,
@@ -374,11 +362,7 @@ return (Object.is(a, b)) ? (true) : (!a || !b) ? (false) : (() => {
 const keysA = Object.keys(a) as Array<keyof T>;
 const keysB = Object.keys(b) as Array<keyof T>;
 return (keysA.length !== keysB.length) ? (false) : (() => {
-for (const key of keysA) {
-    for (let __policyOnce6 = (!Object.prototype.hasOwnProperty.call(b, key) || !Object.is(a[key], b[key])) ? 1 : 0; __policyOnce6-- > 0;) {
-      return false;
-    }
-  }
+for (const key of keysA) for (let __policyOnce6 = (!Object.prototype.hasOwnProperty.call(b, key) || !Object.is(a[key], b[key])) ? 1 : 0; __policyOnce6-- > 0;) return false;
 return true;
 })();
 })();
@@ -387,21 +371,17 @@ return true;
 // Registrations have no DOM. An old pane's cleanup can only revoke its own snapshot.
 function useRegistration<T extends object>(register: Register<T> | null, props: T) {
   const registeredRef = useRef<T | null>(null);
-  useLayoutEffect(() => {
-return (!register) ? undefined : (shallowEqualProps(registeredRef.current, props)) ? undefined : (() => {
+  useLayoutEffect(() => (!register) ? undefined : (shallowEqualProps(registeredRef.current, props)) ? undefined : (() => {
 registeredRef.current = props;
 register(props);
-})();
-});
-  useLayoutEffect(() => {
-return (!register) ? undefined : (() => {
+})());
+  useLayoutEffect(() => (!register) ? undefined : (() => {
       const owned = registeredRef.current;
       registeredRef.current = null;
       ((owned) ? (() => {
         register((current) => (current === owned ? null : current));
       })() : undefined);
-    });
-}, [register]);
+    }), [register]);
 }
 export function WorkspaceToolbarBinding(props: Toolbar) {
   useRegistration(useContext(ToolbarRegistration), props);

@@ -57,13 +57,11 @@ if ((candidate.startsWith('#'))) {
     const hex = normalized.length === 3
       ? normalized.split('').map((part) => `${part}${part}`).join('')
       : normalized;
-    if ((hex.length === 6)) {
-      return [
+    if ((hex.length === 6)) return [
         Number.parseInt(hex.slice(0, 2), 16) || 0,
         Number.parseInt(hex.slice(2, 4), 16) || 0,
         Number.parseInt(hex.slice(4, 6), 16) || 0,
       ];
-    }
   }
 const rgbMatch = candidate.match(/^rgb\(\s*([0-9]+)\s*,\s*([0-9]+)\s*,\s*([0-9]+)\s*\)$/i);
 return (rgbMatch) ? ([
@@ -239,9 +237,7 @@ if ((spec[0] === 'shade')) return mixCssColors(fg, bg, spec[1], themeBackground)
 const mask = spec[1];
 if ((mask === 0b1111)) return fg;
 const layers: string[] = [];
-for (let index = 0; index < QUADRANT_POSITIONS.length; index += 1) {
-        if ((mask & (1 << index))) layers.push(`linear-gradient(${fg},${fg}) ${QUADRANT_POSITIONS[index]}/50% 50% no-repeat`);
-  }
+for (let index = 0; index < QUADRANT_POSITIONS.length; index += 1) if ((mask & (1 << index))) layers.push(`linear-gradient(${fg},${fg}) ${QUADRANT_POSITIONS[index]}/50% 50% no-repeat`);
 layers.push(bg);
 return layers.join(',');
 }

@@ -159,9 +159,7 @@ function shouldMatchPath(relPath: string, patterns: string[]): boolean {
   for (const pat of patterns) {
     const clean = pat.replace(/^\/+|\/+$/g, '');
     if (!clean) continue;
-    if (relPath === clean || relPath.startsWith(`${clean}/`) || parts.includes(clean)) {
-      return true;
-    }
+    if (relPath === clean || relPath.startsWith(`${clean}/`) || parts.includes(clean)) return true;
   }
   return false;
 }
@@ -260,9 +258,7 @@ export async function publishFolderSync(options: {
 }) {
   const srcRoot = resolvePath(options.sourceDir);
   const st = await stat(srcRoot).catch(() => null);
-  if (!st || !st.isDirectory()) {
-    throw new Error(`源目录不存在：${srcRoot}`);
-  }
+  if (!st || !st.isDirectory()) throw new Error(`源目录不存在：${srcRoot}`);
   const excludes = [...new Set([
     '.DS_Store',
     '.git',
@@ -281,23 +277,18 @@ export async function publishFolderSync(options: {
     ztermResolver: options.ztermResolver,
     signal: options.signal,
   }).catch(() => null);
-  if (existingRaw) {
-    try {
+  if (existingRaw) try {
       const parsed = JSON.parse(existingRaw) as Partial<SyncManifest>;
       if (parsed.schemaVersion === 'zterm-folder-sync/v2' && Array.isArray(parsed.files)) {
         existingManifest = parsed as SyncManifest;
-        for (const f of existingManifest.files) {
-          prevByPath.set(f.path, f);
-        }
+        for (const f of existingManifest.files) prevByPath.set(f.path, f);
       }
     } catch {
       existingManifest = null;
     }
-  }
 
   const scan = await scanDirectoryFiles(srcRoot, excludes, prevByPath);
-  if (!options.force && existingManifest && existingManifest.contentHash === scan.contentHash) {
-    return {
+  if (!options.force && existingManifest && existingManifest.contentHash === scan.contentHash) return {
       ok: true,
       changed: false,
       channel: options.channel,
@@ -309,7 +300,6 @@ export async function publishFolderSync(options: {
       deletedFiles: 0,
       target: options.target,
     };
-  }
 
   const toUpload: SyncManifestFileEntry[] = [];
   const nextPaths = new Set<string>();
@@ -327,19 +317,11 @@ export async function publishFolderSync(options: {
         currentSize: f.size,
       },
     );
-    if (entryAction === 'upload-changed-file') {
-      toUpload.push(f);
-    }
+    if (entryAction === 'upload-changed-file') toUpload.push(f);
   }
 
   const toDelete: string[] = [];
-  if (existingManifest) {
-    for (const prev of existingManifest.files) {
-      if (!nextPaths.has(prev.path)) {
-        toDelete.push(prev.path);
-      }
-    }
-  }
+  if (existingManifest) for (const prev of existingManifest.files) if (!nextPaths.has(prev.path)) toDelete.push(prev.path);
 
   let uploadedBytes = 0;
   await runWithConcurrency(toUpload, options.concurrency ?? 4, async (entry) => {
@@ -436,13 +418,9 @@ export async function pullFolderSync(options: {
     ztermResolver: options.ztermResolver,
     signal: options.signal,
   });
-  if (!rawManifest) {
-    throw new Error(`未找到同步清单：${manifestSource}`);
-  }
+  if (!rawManifest) throw new Error(`未找到同步清单：${manifestSource}`);
   const manifest = JSON.parse(rawManifest) as SyncManifest;
-  if (manifest.schemaVersion !== 'zterm-folder-sync/v2' || !Array.isArray(manifest.files)) {
-    throw new Error(`同步清单版本不受支持（需要 zterm-folder-sync/v2）：${manifestSource}`);
-  }
+  if (manifest.schemaVersion !== 'zterm-folder-sync/v2' || !Array.isArray(manifest.files)) throw new Error(`同步清单版本不受支持（需要 zterm-folder-sync/v2）：${manifestSource}`);
 
   await mkdir(destRoot, { recursive: true });
   const stateFile = join(destRoot, '.zterm-sync-state.json');
@@ -453,8 +431,7 @@ export async function pullFolderSync(options: {
     prevState = null;
   }
 
-  if (!options.force && prevState && prevState.contentHash === manifest.contentHash) {
-    return {
+  if (!options.force && prevState && prevState.contentHash === manifest.contentHash) return {
       ok: true,
       updated: false,
       channel: manifest.channel,
@@ -466,7 +443,6 @@ export async function pullFolderSync(options: {
       resumedBytes: 0,
       transferredBytes: 0,
     };
-  }
 
   const preserveList = [...new Set([
     '.zterm-sync-state.json',
@@ -550,15 +526,12 @@ export async function pullFolderSync(options: {
     const finalPath = join(destRoot, ...entry.path.split('/'));
     await mkdir(dirname(finalPath), { recursive: true });
     await rename(partPath, finalPath);
-    if (entry.mode) {
-      await chmod(finalPath, entry.mode).catch(() => {});
-    }
+    if (entry.mode) await chmod(finalPath, entry.mode).catch(() => {});
   });
 
   // Prune files removed upstream while strictly respecting --preserve
   let deletedFiles = 0;
-  if (prevState?.files) {
-    for (const prevPath of Object.keys(prevState.files)) {
+  if (prevState?.files) for (const prevPath of Object.keys(prevState.files)) {
       const pruneAction = CLI_SYNC_PULL_PRUNE_POLICY_CHIPS.run(
         CLI_SYNC_PULL_PRUNE_POLICY_TABLE,
         {
@@ -571,7 +544,6 @@ export async function pullFolderSync(options: {
         deletedFiles += 1;
       }
     }
-  }
 
   // Record updated local file cache
   const nextFilesCache: Record<string, { size: number; mtimeMs: number; sha256: string }> = {};
@@ -579,13 +551,11 @@ export async function pullFolderSync(options: {
     if (shouldMatchPath(entry.path, preserveList)) continue;
     const localFile = join(destRoot, ...entry.path.split('/'));
     const st = await stat(localFile).catch(() => null);
-    if (st && st.isFile()) {
-      nextFilesCache[entry.path] = {
+    if (st && st.isFile()) nextFilesCache[entry.path] = {
         size: st.size,
         mtimeMs: Math.trunc(st.mtimeMs),
         sha256: entry.sha256,
       };
-    }
   }
 
   const nextState: SyncLocalState = {
@@ -665,9 +635,7 @@ async function installOsSchedule(job: SyncScheduleJob, env?: NodeJS.ProcessEnv):
       intervalMinutes: job.intervalMinutes,
     },
   );
-  if (schedulerPlan.backend === 'skipped-by-env') {
-    return 'skipped-by-env';
-  }
+  if (schedulerPlan.backend === 'skipped-by-env') return 'skipped-by-env';
   const safeId = job.id.replace(/[^a-zA-Z0-9._-]/g, '_');
   const ztermBin = process.argv[1] && process.argv[1].endsWith('.mjs')
     ? process.execPath
@@ -774,9 +742,7 @@ function parseFlags(args: readonly string[]): Record<string, string | boolean> {
     if (next !== undefined && !next.startsWith('--')) {
       flags[key] = next;
       i += 1;
-    } else {
-      flags[key] = true;
-    }
+    } else flags[key] = true;
   }
   return flags;
 }
@@ -797,9 +763,7 @@ export const SYNC_SCHEDULE_ACTION_TABLE: readonly CliSubcommandRow<SyncScheduleA
         : jobs.length === 0
           ? ['当前没有配置定时同步任务。']
           : jobs.map((j) => `${j.id}\t${j.mode}\t每 ${j.intervalMinutes} 分钟\t${j.source} → ${j.target}`);
-      for (const line of lines) {
-        writeOut(context.stdout, line);
-      }
+      for (const line of lines) writeOut(context.stdout, line);
       return 0;
     },
   },
@@ -836,11 +800,7 @@ export const SYNC_SCHEDULE_ACTION_TABLE: readonly CliSubcommandRow<SyncScheduleA
       };
       await writeScheduleJobs([...jobs.filter((j) => j.id !== id), job], context.env);
       const backend = await installOsSchedule(job, context.env);
-      if (subJson) {
-        writeOut(context.stdout, JSON.stringify({ ok: true, job, scheduler: backend }, null, 2));
-      } else {
-        writeOut(context.stdout, `已登记定时同步任务 ${id}（${mode}，每 ${job.intervalMinutes} 分钟，调度器：${backend}）`);
-      }
+      if (subJson) writeOut(context.stdout, JSON.stringify({ ok: true, job, scheduler: backend }, null, 2)); else writeOut(context.stdout, `已登记定时同步任务 ${id}（${mode}，每 ${job.intervalMinutes} 分钟，调度器：${backend}）`);
       return 0;
     },
   },
@@ -857,11 +817,7 @@ export const SYNC_SCHEDULE_ACTION_TABLE: readonly CliSubcommandRow<SyncScheduleA
       }
       await uninstallOsSchedule(id, context.env);
       await writeScheduleJobs(jobs.filter((j) => j.id !== id), context.env);
-      if (subJson) {
-        writeOut(context.stdout, JSON.stringify({ ok: true, removedId: id }, null, 2));
-      } else {
-        writeOut(context.stdout, `已移除定时同步任务：${id}`);
-      }
+      if (subJson) writeOut(context.stdout, JSON.stringify({ ok: true, removedId: id }, null, 2)); else writeOut(context.stdout, `已移除定时同步任务：${id}`);
       return 0;
     },
   },
@@ -873,8 +829,7 @@ export const SYNC_SCHEDULE_ACTION_TABLE: readonly CliSubcommandRow<SyncScheduleA
       const filterId = typeof subFlags.id === 'string' ? subFlags.id.trim() : '';
       const selected = filterId ? jobs.filter((j) => j.id === filterId) : jobs;
       const results: unknown[] = [];
-      for (const job of selected) {
-        results.push(
+      for (const job of selected) results.push(
           job.mode === 'publish'
             ? await publishFolderSync({
                 sourceDir: job.source, target: job.target, channel: job.name, excludes: job.exclude,
@@ -888,12 +843,7 @@ export const SYNC_SCHEDULE_ACTION_TABLE: readonly CliSubcommandRow<SyncScheduleA
                 ztermResolver: context.ztermResolver, signal: context.signal,
               }),
         );
-      }
-      if (subJson) {
-        writeOut(context.stdout, JSON.stringify({ ok: true, results }, null, 2));
-      } else {
-        writeOut(context.stdout, `已执行 ${results.length} 个同步任务。`);
-      }
+      if (subJson) writeOut(context.stdout, JSON.stringify({ ok: true, results }, null, 2)); else writeOut(context.stdout, `已执行 ${results.length} 个同步任务。`);
       return 0;
     },
   },
@@ -990,20 +940,14 @@ export const SYNC_SUBCOMMAND_TABLE: readonly CliSubcommandRow<SyncCommandContext
       const flags = parseFlags(rest);
       const jobs = await readScheduleJobs(context.env);
       let destState: SyncLocalState | null = null;
-      if (typeof flags.dest === 'string' && flags.dest.trim()) {
-        try {
+      if (typeof flags.dest === 'string' && flags.dest.trim()) try {
           destState = JSON.parse(await readFile(join(resolvePath(flags.dest), '.zterm-sync-state.json'), 'utf8')) as SyncLocalState;
         } catch {
           destState = null;
         }
-      }
-      if (flags.json === true) {
-        writeOut(context.stdout, JSON.stringify({ ok: true, jobs, destState }, null, 2));
-      } else {
+      if (flags.json === true) writeOut(context.stdout, JSON.stringify({ ok: true, jobs, destState }, null, 2)); else {
         writeOut(context.stdout, `已配置同步任务：${jobs.length} 个`);
-        if (destState) {
-          writeOut(context.stdout, `目标目录状态：${destState.channel} v${destState.version}（同步于 ${destState.syncedAt}）`);
-        }
+        if (destState) writeOut(context.stdout, `目标目录状态：${destState.channel} v${destState.version}（同步于 ${destState.syncedAt}）`);
       }
       return 0;
     },
@@ -1028,9 +972,7 @@ export async function runSyncCommand(
                 slotNum !== undefined ? { slot: slotNum } : { device: parsed.target },
                 context as MainContext,
               );
-              if ('errorExitCode' in resolved) {
-                throw new Error(`无法解析目标设备：${parsed.target}`);
-              }
+              if ('errorExitCode' in resolved) throw new Error(`无法解析目标设备：${parsed.target}`);
               return context.connectionFactory!(
                 resolved.account,
                 {

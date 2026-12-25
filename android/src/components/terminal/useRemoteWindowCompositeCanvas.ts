@@ -132,8 +132,7 @@ return undefined;
 }, [layoutGeometrySig, layout?.atlasBoundsKnown]);
 
   // Reset layout-gate tracking only when the receiver stream itself changes.
-  useEffect(() => {
-    return () => {
+  useEffect(() => () => {
       clearPendingLayoutTimer();
       latestObservedPresentedFramesRef.current = null;
       hasPaintedFocusFrameRef.current = false;
@@ -141,8 +140,7 @@ return undefined;
       pendingLayoutArmedAtRef.current = 0;
       prevLayoutGeometrySigRef.current = null;
       emitHoldState(false);
-    };
-  }, [receiverMediaStream]);
+    }, [receiverMediaStream]);
 
   useEffect(() => {
 if ((!workspaceAtlasPreviews || !layout?.windows.length)) return undefined;
@@ -392,14 +390,11 @@ return true;
             }
             else readyEntries.push({ index: i, slot: windowSlot, thumbnail: liveThumbnail });
           }
-                    if ((readyEntries.length > 0 && canStepReadyThumbnail)) {
-                        if ((presentedFrames === null || focusChanged)) {
-              for (const entry of readyEntries) {
-                                if ((drawSingleThumbnail(entry.slot, entry.thumbnail))) {
+                    if ((readyEntries.length > 0 && canStepReadyThumbnail)) if ((presentedFrames === null || focusChanged)) {
+              for (const entry of readyEntries) if ((drawSingleThumbnail(entry.slot, entry.thumbnail))) {
                   drewAnyThumbnail = true;
                   drewReadyThumbnail = true;
                 }
-              }
             }
             else {
               const startIdx = nextThumbnailIndex % windowCount;
@@ -410,7 +405,6 @@ return true;
                 drewReadyThumbnail = true;
               }
             }
-          }
                     if ((drewAnyThumbnail || drewReadyThumbnail)) {
             lastThumbnailDrawAt = now;
             lastThumbnailFocusKey = focusKey;
@@ -523,9 +517,7 @@ try {
         }
         __policyT2: for (const windowSlot of layout.windows) {
           const thumbnail = thumbnailCanvasRefs.current.get(windowSlot.windowId);
-          if ((!thumbnail || thumbnail.width <= 0 || thumbnail.height <= 0)) {
-            continue __policyT2;
-          }
+          if ((!thumbnail || thumbnail.width <= 0 || thumbnail.height <= 0)) continue __policyT2;
           const liveThumbnail = thumbnail!;
           const context = thumbnailContexts.get(liveThumbnail) ?? liveThumbnail.getContext('2d');
           if ((!context)) {

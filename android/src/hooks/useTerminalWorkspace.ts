@@ -46,22 +46,14 @@ if ((left.activePaneId !== right.activePaneId || left.panes.length !== right.pan
 for (let index = 0; index < left.panes.length; index += 1) {
     const a = left.panes[index];
     const b = right.panes[index];
-    if ((!a || !b)) {
-      return false;
-    }
+    if ((!a || !b)) return false;
     if ((a.id !== b.id
       || a.activeTabId !== b.activeTabId
       || Math.abs((a.size || 0) - (b.size || 0)) > 0.000001
-      || a.tabs.length !== b.tabs.length)) {
-      return false;
-    }
-    for (let tabIndex = 0; tabIndex < a.tabs.length; tabIndex += 1) {
-      if ((a.tabs[tabIndex]?.id !== b.tabs[tabIndex]?.id
+      || a.tabs.length !== b.tabs.length)) return false;
+    for (let tabIndex = 0; tabIndex < a.tabs.length; tabIndex += 1) if ((a.tabs[tabIndex]?.id !== b.tabs[tabIndex]?.id
         || a.tabs[tabIndex]?.sessionId !== b.tabs[tabIndex]?.sessionId
-        || JSON.stringify(a.tabs[tabIndex]?.content) !== JSON.stringify(b.tabs[tabIndex]?.content))) {
-        return false;
-      }
-    }
+        || JSON.stringify(a.tabs[tabIndex]?.content) !== JSON.stringify(b.tabs[tabIndex]?.content))) return false;
   }
 return true;
 }
@@ -119,15 +111,13 @@ const existingSessionIds = new Set(
 const missingSessionIds = openTabSessionIds.filter((sessionId) => !existingSessionIds.has(sessionId));
 if ((missingSessionIds.length > 0 && next.panes.length === 1)) {
   const targetPane = next.panes[0];
-    if ((targetPane)) {
-    next.panes[0] = {
+    if ((targetPane)) next.panes[0] = {
       ...targetPane,
       tabs: [
         ...targetPane.tabs,
         ...missingSessionIds.map(sessionToWorkspaceTab),
       ],
     };
-  }
 }
 if ((activeSessionId && next.panes.length === 1)) {
   const activeTabId = `tab-${activeSessionId}`;
@@ -193,13 +183,9 @@ return next;
 }
 __policyT1: for (let paneIndex = 0; paneIndex < next.panes.length; paneIndex += 1) {
     const pane = next.panes[paneIndex];
-    if ((pane.tabs.length <= 1)) {
-      continue __policyT1;
-    }
+    if ((pane.tabs.length <= 1)) continue __policyT1;
     const movableTab = [...pane.tabs].reverse().find((tab) => tab.id !== pane.activeTabId) || null;
-    if ((!movableTab)) {
-      continue __policyT1;
-    }
+    if ((!movableTab)) continue __policyT1;
     const liveMovableTab = movableTab!;
     const remainingTabs = pane.tabs.filter((tab) => tab.id !== liveMovableTab.id);
     const newActiveTabId = pane.activeTabId === liveMovableTab.id
@@ -488,12 +474,10 @@ let next = restoreSnapshot && !owner.current.controlledWorkspace
 let targetPane = next.panes.find((pane) => pane.id === targetPaneId) || null;
 if ((!targetPane)) {
   targetPane = current.panes.find((pane) => pane.id === targetPaneId) || null;
-    if ((targetPane)) {
-    next.panes.push({
+    if ((targetPane)) next.panes.push({
       ...targetPane,
       tabs: targetPane.tabs.filter((tab) => sessions.some((session) => session.id === tab.sessionId)),
     });
-  }
 }
 if ((!targetPane)) {
 console.error('[useTerminalWorkspace] Refused to attach sessions to a missing pane.', {
@@ -510,14 +494,12 @@ if ((sourcePane && sourcePane.id !== targetPaneId)) {
 next = cleanupWorkspaceAfterMove(moveTabBetweenPanes(next, sourcePane.id, tabId, targetPaneId), layoutSnapshot.paneRatios);
 return;
 }
-if ((!sourcePane)) {
-  next = updateWorkspacePane(next, targetPaneId, (pane) => ({
+if ((!sourcePane)) next = updateWorkspacePane(next, targetPaneId, (pane) => ({
     ...pane,
     tabs: pane.tabs.some((tab) => tab.id === tabId)
       ? pane.tabs
       : [...pane.tabs, sessionToWorkspaceTab(sessionId)],
   }));
-}
 return undefined;
 });
 const activeSessionIdToAttach = normalizedSessionIds[0]!;
@@ -543,9 +525,7 @@ return next;
   }, [attachSessionsToPane]);
 
   const setActivePane = useCallback((paneId: string) => {
-    setWorkspace((current) => {
-return (current.activePaneId === paneId) ? (current) : ({ ...current, activePaneId: paneId });
-});
+    setWorkspace((current) => (current.activePaneId === paneId) ? (current) : ({ ...current, activePaneId: paneId }));
   }, [layoutSnapshot.paneRatios]);
 
   const activatePaneAndSession = useCallback((paneId: string) => {

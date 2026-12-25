@@ -50,9 +50,7 @@ if ((!userId.trim() || !normalizedDeviceId)) return undefined;
 const state = this.getDeviceState(userId, normalizedDeviceId);
 const ingestedAt = new Date().toISOString();
 __policyT1: for (const entry of entries) {
-      if ((!entry || typeof entry.scope !== 'string')) {
-        continue __policyT1;
-      }
+      if ((!entry || typeof entry.scope !== 'string')) continue __policyT1;
       state.logs.push({
         deviceId: normalizedDeviceId,
         ingestedAt,

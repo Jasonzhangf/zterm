@@ -210,9 +210,7 @@ try {
     }
     initialLoginId = auth!.loginId;
   } catch (error) {
-    for (let __policyOnce2 = (signal?.aborted) ? 1 : 0; __policyOnce2-- > 0;) {
-      return { exitCode: 1, message: '终端会话已取消。' };
-    }
+    for (let __policyOnce2 = (signal?.aborted) ? 1 : 0; __policyOnce2-- > 0;) return { exitCode: 1, message: '终端会话已取消。' };
     return {
       exitCode: 1,
       message: failureMessage('auth', error),
@@ -310,9 +308,7 @@ function clearRuntimeTimers() {
     resolveIdleWaiters(false);
   }
 function detachProcessListeners() {
-    for (const entry of processListeners.splice(0)) {
-      process.removeListener(entry.event, entry.listener);
-    }
+    for (const entry of processListeners.splice(0)) process.removeListener(entry.event, entry.listener);
     ((input.listenerCount('SIGWINCH') === 0) ? (() => {
       // Keep this branch side-effect free for injected streams.
     })() : undefined);
@@ -483,9 +479,7 @@ const currentLoginId = await readCurrentLoginId();
 return (cleanupStarted) ? (false) : (currentLoginId !== initialLoginId) ? (() => {
       invalidateLogin();
       return false;
-    })() : (async () => {
-return true;
-})();
+    })() : (async () => true)();
 })();
 }
 function publishRendererSnapshot(snapshot: RendererSnapshot) {
@@ -533,8 +527,7 @@ return (enqueued.enqueued === 0 && reliableQueue.snapshot().closed) ? (() => {
 }
 let inputChain: Promise<void> = Promise.resolve();
 function enqueueInputIntents(intents: readonly LocalInputIntent[]) {
-    for (const intent of intents) {
-      inputChain = inputChain
+    for (const intent of intents) inputChain = inputChain
         .then(() => processIntent(intent))
         .catch((error: unknown) => {
           const code = safeErrorCode(error);
@@ -546,7 +539,6 @@ function enqueueInputIntents(intents: readonly LocalInputIntent[]) {
           acceptingInput = false;
           return requestCleanup({ kind: 'input-failure', error });
         });
-    }
   }
 function onInputData(value: string | Uint8Array) {
 return (!acceptingInput || cleanupStarted) ? undefined : (() => {
@@ -627,14 +619,12 @@ let resolve!: () => void;
 const promise = new Promise<void>((settle) => {
       resolve = settle;
     });
-const listener = () => {
-return (!drainWaiter) ? undefined : (() => {
+const listener = () => (!drainWaiter) ? undefined : (() => {
 const waiter = drainWaiter;
 drainWaiter = null;
 output.removeListener('drain', listener);
 waiter.resolve();
 })();
-};
 drainWaiter = { promise, resolve, listener };
 output.once('drain', listener);
 return promise;
@@ -944,17 +934,13 @@ mirror.setVisibleDemand(channel.id, initialRenderer.visibleDemand);
 sendBodySubscription();
 heartbeatTimer = setInterval(sendBodySubscription, BODY_SUBSCRIPTION_HEARTBEAT_MS);
 timerUnref(heartbeatTimer);
-authTimer = setInterval(() => {
-return (cleanupStarted) ? undefined : (() => {
-void readCurrentLoginId().then((currentLoginId) => {
-return (cleanupStarted) ? undefined : (() => {
+authTimer = setInterval(() => (cleanupStarted) ? undefined : (() => {
+void readCurrentLoginId().then((currentLoginId) => (cleanupStarted) ? undefined : (() => {
 ((currentLoginId !== initialLoginId) ? (() => {
         invalidateLogin();
       })() : undefined);
-})();
-});
-})();
-}, AUTH_MONITOR_INTERVAL_MS);
+})());
+})(), AUTH_MONITOR_INTERVAL_MS);
 timerUnref(authTimer);
 return await terminalResult;
 })();

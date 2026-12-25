@@ -90,13 +90,11 @@ export class AccountState {
     return this.store.update<LoginBeginResult>((latest) => {
 const cli = cliObject(latest, this.store.path);
 const currentGeneration = safeAuthGeneration(cli.authGeneration);
-if ((currentGeneration === undefined || currentGeneration === Number.MAX_SAFE_INTEGER)) {
-throw new ConfigStoreError(
+if ((currentGeneration === undefined || currentGeneration === Number.MAX_SAFE_INTEGER)) throw new ConfigStoreError(
   'invalid_config',
   'zterm.cli.authGeneration is invalid or cannot be incremented',
   this.store.path,
 );
-}
 cli.authGeneration = currentGeneration + 1;
 const attempt: LoginAttempt = {
         generation: currentGeneration + 1,
@@ -132,25 +130,19 @@ return {
     return this.store.update<LoginCommitResult>((latest) => {
 const cli = cliObject(latest, this.store.path);
 const currentGeneration = safeAuthGeneration(cli.authGeneration);
-if ((currentGeneration === undefined)) {
-throw new ConfigStoreError(
+if ((currentGeneration === undefined)) throw new ConfigStoreError(
   'invalid_config',
   'zterm.cli.authGeneration is invalid',
   this.store.path,
 );
-}
-if ((currentGeneration !== attempt.generation)) {
-return {
+if ((currentGeneration !== attempt.generation)) return {
           value: { kind: 'login_superseded', generation: currentGeneration },
           changed: false,
         };
-}
-if ((!sameServer(readServer(latest), attempt.serverAtBegin))) {
-return {
+if ((!sameServer(readServer(latest), attempt.serverAtBegin))) return {
           value: { kind: 'login_server_changed', generation: currentGeneration },
           changed: false,
         };
-}
 cli.server = {
         ...(isJsonObject(cli.server) ? cli.server : {}),
         relayBaseUrl: authenticatedServer.relayBaseUrl,
@@ -168,13 +160,11 @@ return {
     return this.store.update((latest) => {
 const cli = cliObject(latest, this.store.path);
 const currentGeneration = safeAuthGeneration(cli.authGeneration);
-if ((currentGeneration === undefined || currentGeneration === Number.MAX_SAFE_INTEGER)) {
-throw new ConfigStoreError(
+if ((currentGeneration === undefined || currentGeneration === Number.MAX_SAFE_INTEGER)) throw new ConfigStoreError(
   'invalid_config',
   'zterm.cli.authGeneration is invalid or cannot be incremented',
   this.store.path,
 );
-}
 const nextGeneration = currentGeneration + 1;
 cli.authGeneration = nextGeneration;
 cli.loggedOutExplicitly = true;

@@ -161,11 +161,9 @@ return () => window.removeEventListener('resize', handleResize);
     workspaceOperator.syncViewport(viewportProfile);
   }, [workspaceOperator, viewportProfile]);
 
-  useEffect(() => {
-    return eventBus.subscribeTopic('monitor/alert-raised', () => {
+  useEffect(() => eventBus.subscribeTopic('monitor/alert-raised', () => {
       setMonitorAlertCount((prev) => prev + 1);
-    });
-  }, [eventBus]);
+    }), [eventBus]);
 
   useEffect(() => {
 if ((typeof window === 'undefined')) return undefined;

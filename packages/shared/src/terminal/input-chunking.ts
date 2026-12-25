@@ -22,9 +22,7 @@ let current = '';
 let currentBytes = 0;
 __policyT1: for (let index = 0; index < input.length;) {
     const codePoint = input.codePointAt(index);
-    if ((codePoint === undefined)) {
-      break __policyT1;
-    }
+    if ((codePoint === undefined)) break __policyT1;
     const liveCodePoint = codePoint!;
     const text = String.fromCodePoint(liveCodePoint);
     const bytes = getCodePointUtf8ByteLength(liveCodePoint);

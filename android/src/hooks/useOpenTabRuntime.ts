@@ -268,17 +268,8 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     [sessionIdsSignature, sessions],
   );
 
-  const terminalSessions = useMemo(() => {
-return (openTabState.tabs.length === 0) ? (() => {
-      return [] as Session[];
-    })() : (() => {
-return materializeOpenTabRuntimeSessions(openTabState.tabs, sessions);
-})();
-}, [openTabState.tabs, sessions]);
-  const terminalActiveSession = useMemo(() => {
-return (terminalSessions.length === 0) ? (() => {
-      return null;
-    })() : (() => {
+  const terminalSessions = useMemo(() => (openTabState.tabs.length === 0) ? (() => [] as Session[])() : (() => materializeOpenTabRuntimeSessions(openTabState.tabs, sessions))(), [openTabState.tabs, sessions]);
+  const terminalActiveSession = useMemo(() => (terminalSessions.length === 0) ? (() => null)() : (() => {
 const runtimeSessionsById = new Map(terminalSessions.map((session) => [session.id, session]));
 const explicitActiveSessionId = hasPersistedOpenTabsTruthRef.current
       ? openTabState.activeSessionId
@@ -288,8 +279,7 @@ return runtimeSessionsById.get(explicitActiveSessionId || '')
       || runtimeSessionsById.get(openTabState.activeSessionId || '')
       || terminalSessions[0]
       || null;
-})();
-}, [openTabState.activeSessionId, runtimeActiveSessionId, terminalSessions]);
+})(), [openTabState.activeSessionId, runtimeActiveSessionId, terminalSessions]);
 
   const terminalActiveSessionIdRef = useRef<string | null>(terminalActiveSession?.id || null);
 
@@ -319,8 +309,7 @@ return runtimeSessionsById.get(explicitActiveSessionId || '')
   const requestRuntimeActiveSessionSwitch = useCallback((
     nextActiveSessionId: string | null,
     switchReason: OpenTabRuntimeSwitchReason,
-  ) => {
-return (!nextActiveSessionId) ? (() => {
+  ) => (!nextActiveSessionId) ? (() => {
       return;
     })() : (() => {
 const targetRuntimeSession = sessionsRef.current.find(
@@ -370,8 +359,7 @@ const shouldResumeUnavailableRuntime = (
 ((shouldResumeUnavailableRuntime) ? (() => {
       resumeActiveSessionTransport(nextActiveSessionId);
     })() : undefined);
-})();
-}, [createSession, resumeActiveSessionTransport, switchSession]);
+})(), [createSession, resumeActiveSessionTransport, switchSession]);
 
   const applyOpenTabState = useCallback((nextState: {
     tabs: PersistedOpenTab[];
@@ -397,9 +385,7 @@ const shouldResumeUnavailableRuntime = (
     source?: string;
   }) => {
 const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
-return (!normalizedSessionId) ? (() => {
-      return openTabStateRef.current;
-    })() : (() => {
+return (!normalizedSessionId) ? (() => openTabStateRef.current)() : (() => {
 const runtimeSessions = closeOptions?.runtimeSessions || sessionsRef.current;
 const closeResult = deriveCloseOpenTabIntent(openTabStateRef.current, normalizedSessionId, {
       runtimeActiveSessionId: closeOptions?.runtimeActiveSessionId ?? runtimeActiveSessionIdRef.current,
@@ -426,15 +412,7 @@ applyOpenTabState(
 ((closeOptions?.clearDraft) ? (() => {
       clearSessionDraft(normalizedSessionId);
     })() : undefined);
-setPageState((current) => {
-return (current.kind !== 'terminal') ? (() => {
-        return current;
-      })() : (previousActiveSessionId !== normalizedSessionId) ? (() => {
-        return current;
-      })() : (() => {
-return openTerminalPage();
-})();
-});
+setPageState((current) => (current.kind !== 'terminal') ? (() => current)() : (previousActiveSessionId !== normalizedSessionId) ? (() => current)() : (() => openTerminalPage())());
 return nextOpenTabState;
 })();
 }, [applyOpenTabState, clearSessionDraft, closeSession, setPageState]);
@@ -548,16 +526,14 @@ void auditOpenTabsAgainstRemoteSessions('connect').catch((error) => {
     createSession,
   });
 
-  useEffect(() => {
-return (!openTabState.activeSessionId) ? (() => {
+  useEffect(() => (!openTabState.activeSessionId) ? (() => {
       return;
     })() : (suppressAutoTerminalNavigationRef.current) ? (() => {
       suppressAutoTerminalNavigationRef.current = false;
       return;
     })() : (() => {
 ensureTerminalPageVisible();
-})();
-}, [ensureTerminalPageVisible, openTabState.activeSessionId]);
+})(), [ensureTerminalPageVisible, openTabState.activeSessionId]);
 
   const bumpFollowResetEpoch = useCallback(() => {
     setFollowResetEpoch((current) => current + 1);

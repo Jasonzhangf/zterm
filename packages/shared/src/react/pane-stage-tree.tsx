@@ -207,8 +207,7 @@ setDragging(true);
       onPointerUp={event => { event.stopPropagation(); ((drag.current?.pointerId === event.pointerId) ? (() => { move(event); finish(false); })() : undefined); }}
       onPointerCancel={event => { event.stopPropagation(); ((drag.current?.pointerId === event.pointerId) ? (() => { finish(true); })() : undefined); }}
       onLostPointerCapture={event => { event.stopPropagation(); ((drag.current?.pointerId === event.pointerId) ? (() => { finish(true); })() : undefined); }}
-      onKeyDown={event => {
-return (event.key === 'Escape' && drag.current) ? (() => { event.preventDefault(); event.stopPropagation(); finish(true); return; })() : (!onChange || drag.current) ? (() => { return; })() : (() => {
+      onKeyDown={event => (event.key === 'Escape' && drag.current) ? (() => { event.preventDefault(); event.stopPropagation(); finish(true); return; })() : (!onChange || drag.current) ? (() => { return; })() : (() => {
 const delta = { [axis.decrease]: -PANE_TREE_LAYOUT.keyboardStep, [axis.increase]: PANE_TREE_LAYOUT.keyboardStep }[event.key];
 return (delta === undefined) ? (() => { return; })() : (() => {
 event.preventDefault();
@@ -216,8 +215,7 @@ event.stopPropagation();
 const ratio = clamp(split.shownRatio + delta, split.min, split.max);
 ((ratio !== split.shownRatio) ? (() => { onChange(split.id, ratio); })() : undefined);
 })();
-})();
-}}
+})()}
       onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); ((!drag.current) ? (() => { onChange?.(split.id, .5); })() : undefined); }}
     >
       <span aria-hidden="true" style={lineStyle} />
@@ -367,8 +365,7 @@ element.scrollTop = revealOffset(element.scrollTop, activeRect.top, activeRect.h
 }, [activeId, zoom, size.width, size.height, canvas.width, canvas.height,
     activeRect?.left, activeRect?.top, activeRect?.width, activeRect?.height]);
 
-  useEffect(() => {
-return (!onVisiblePreviewPanesChange) ? (() => { return; })() : (() => {
+  useEffect(() => (!onVisiblePreviewPanesChange) ? (() => { return; })() : (() => {
 const visible = new Set<string>();
 ((zoom) ? (() => {
       visible.add(zoom);
@@ -396,8 +393,7 @@ const sig = [...visible].sort().join('\0');
       lastVisibleSignatureRef.current = sig;
       onVisiblePreviewPanesChange(visible);
     })() : undefined);
-})();
-}, [activeId, onVisiblePreviewPanesChange, previewRail, quadLayout, railScrollOffset, slots, zoom]);
+})(), [activeId, onVisiblePreviewPanesChange, previewRail, quadLayout, railScrollOffset, slots, zoom]);
 
   const latestCallbacksRef = useRef({ previewRail, quadLayout, onPreviewRailReorder });
   latestCallbacksRef.current = { previewRail, quadLayout, onPreviewRailReorder };
@@ -510,8 +506,7 @@ const deltaCross = qMode === 'bottom' ? touch.clientY - g.startY : touch.clientX
     };
   }, []);
 
-  const handleStagePointerDownCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
-return (!quadLayout || !previewRail || zoom || gestureRef.current) ? (() => { return; })() : (!previewRail.scrollable && !onPreviewRailReorder) ? (() => { return; })() : (() => {
+  const handleStagePointerDownCapture = (event: ReactPointerEvent<HTMLDivElement>) => (!quadLayout || !previewRail || zoom || gestureRef.current) ? (() => { return; })() : (!previewRail.scrollable && !onPreviewRailReorder) ? (() => { return; })() : (() => {
 const targetEl = event.target instanceof Element ? event.target : null;
 return (!targetEl || targetEl.closest('.workspace-pane-actions, [data-no-drag="true"], [data-testid="pane-stage-preview-rail-add"]')) ? (() => { return; })() : (() => {
 const frameEl = targetEl.closest<HTMLElement>('[data-pane-rail-id], [data-pane-id]');
@@ -553,7 +548,6 @@ gestureRef.current = {
 })();
 })();
 })();
-};
 
   const previewTransformStyle = (slotId: string, inScrollableRail: boolean, inRail = false): CSSProperties => {
 const isRailTile = inRail || Boolean(previewRail?.previewSlots.some(slot => slot.id === slotId));
@@ -574,24 +568,18 @@ return (reorderState?.fromId === slotId) ? (() => {
         touchAction,
       };
     })() : (reorderState && previewRail && reorderState.targetIndex !== reorderState.fromIndex
-      && previewRail.railSlots[reorderState.targetIndex]?.id === slotId) ? (() => {
-      return {
+      && previewRail.railSlots[reorderState.targetIndex]?.id === slotId) ? (() => ({
         boxShadow: '0 0 0 2px var(--zterm-settings-accent, #3b82f6)',
         opacity: 0.85,
         touchAction,
-      };
-    })() : (() => {
-return touchAction ? { touchAction } : {};
-})();
+      }))() : (() => touchAction ? { touchAction } : {})();
 };
 
   const previewById = new Map<string, Rect>();
   ((previewRail) ? (() => {
-    for (const item of previewRail.items) {
-      ((!item.isActiveSlot) ? (() => {
+    for (const item of previewRail.items) ((!item.isActiveSlot) ? (() => {
         previewById.set(item.slot.id, item.rect);
       })() : undefined);
-    }
   })() : undefined);
   const maxRailScroll = previewRail && previewRail.scrollable
     ? Math.max(
@@ -607,9 +595,7 @@ const railRect = previewRail!.railRect;
 const left = railRect.left + rect.left - (quadLayout === 'bottom' ? clampedRailScroll : 0);
 const top = railRect.top + rect.top - (quadLayout === 'left' ? clampedRailScroll : 0);
 const pos: Rect = { left, top, width: rect.width, height: rect.height };
-return (!previewRail!.scrollable || railRect.width <= 0 || railRect.height <= 0) ? (() => {
-      return { pos, clipStyle: { zIndex: 3 } };
-    })() : (() => {
+return (!previewRail!.scrollable || railRect.width <= 0 || railRect.height <= 0) ? (() => ({ pos, clipStyle: { zIndex: 3 } }))() : (() => {
 const clipLeft = Math.max(0, railRect.left - left);
 const clipRight = Math.max(0, (left + rect.width) - (railRect.left + railRect.width));
 const clipTop = Math.max(0, railRect.top - top);
@@ -622,10 +608,7 @@ const { mode } = decideWorkspaceExact(SCROLLABLE_TILE_CLIP_RULES, {
       fullyOutside,
       partiallyClipped,
     });
-return (mode === 'reorder') ? (() => {
-      return { pos, clipStyle: {} };
-    })() : (mode === 'offscreen') ? (() => {
-      return {
+return (mode === 'reorder') ? (() => ({ pos, clipStyle: {} }))() : (mode === 'offscreen') ? (() => ({
         pos,
         clipStyle: {
           clipPath: 'inset(100%)',
@@ -633,18 +616,13 @@ return (mode === 'reorder') ? (() => {
           visibility: 'hidden',
           zIndex: 3,
         },
-      };
-    })() : (mode === 'partial') ? (() => {
-      return {
+      }))() : (mode === 'partial') ? (() => ({
         pos,
         clipStyle: {
           clipPath: `inset(${clipTop}px ${clipRight}px ${clipBottom}px ${clipLeft}px)`,
           zIndex: 3,
         },
-      };
-    })() : (() => {
-return { pos, clipStyle: { zIndex: 3 } };
-})();
+      }))() : (() => ({ pos, clipStyle: { zIndex: 3 } }))();
 })();
 };
 
@@ -665,8 +643,7 @@ return { pos, clipStyle: { zIndex: 3 } };
             suppressClickUntilRef.current = 0;
           })() : undefined);
         }}
-        onWheel={(event) => {
-return (zoom || !previewRail?.scrollable) ? (() => { return; })() : (() => {
+        onWheel={(event) => (zoom || !previewRail?.scrollable) ? (() => { return; })() : (() => {
 const targetEl = event.target instanceof Element ? event.target : null;
 const frameEl = targetEl?.closest<HTMLElement>('[data-pane-rail-id], [data-pane-id]');
 const railTargetId = frameEl?.dataset.paneRailId ?? frameEl?.dataset.paneId;
@@ -693,8 +670,7 @@ setRailScrollOffset(nextScroll);
 })();
 })();
 })();
-})();
-}}
+})()}
         style={{ position: 'relative', ...(zoom ? { width: zoomRect.width, height: zoomRect.height } : canvas) }}
       >
         {!zoom && previewRail && previewRail.scrollable && (

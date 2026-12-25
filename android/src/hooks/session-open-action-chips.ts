@@ -688,15 +688,12 @@ export async function dispatchTmuxTargetManagement(options: {
     TMUX_OPEN_TRANSPORT_NULL_FALLBACK_TABLE,
     { messageType: options.message.type },
   );
-  for (let __policyOnce2 = (reusableSession && options.manageTmuxSessionsOnOpenTransport) ? 1 : 0; __policyOnce2-- > 0;) {
-    try {
+  for (let __policyOnce2 = (reusableSession && options.manageTmuxSessionsOnOpenTransport) ? 1 : 0; __policyOnce2-- > 0;) try {
       const result = await options.manageTmuxSessionsOnOpenTransport!(
         reusableSession!.id,
         options.message,
       );
-      for (let __policyOnce3 = (result !== null) ? 1 : 0; __policyOnce3-- > 0;) {
-        return result!;
-      }
+      for (let __policyOnce3 = (result !== null) ? 1 : 0; __policyOnce3-- > 0;) return result!;
       ((fallbackDecision.action === 'throw-unavailable') ? (() => {
         throw new Error('Existing terminal transport is unavailable for tmux management');
       })() : undefined);
@@ -705,7 +702,6 @@ export async function dispatchTmuxTargetManagement(options: {
         throw error;
       })() : undefined);
     }
-  }
 
   const fallbackHandlers: {
     readonly [K in TerminalMuxTargetClientMessage['type']]?: (
@@ -768,9 +764,7 @@ return (target.terminalBackend === 'rex') ? (() => {
 const stoppedSessionIds: string[] = [];
 const stoppedSessionIdSet = new Set<string>();
 __policyT1: for (const session of options.readSessions()) {
-    for (let __policyOnce6 = (session.state === 'closed') ? 1 : 0; __policyOnce6-- > 0;) {
-      continue __policyT1;
-    }
+    for (let __policyOnce6 = (session.state === 'closed') ? 1 : 0; __policyOnce6-- > 0;) continue __policyT1;
     ((sessionSemanticReuseMatch(session, {
         daemonHostId: target.daemonHostId || target.relayHostId,
         bridgeHost: target.bridgeHost,
@@ -804,9 +798,7 @@ try {
       hasHealthyReusableSession ? stoppedSessionIds : [],
     );
   } catch (killError) {
-    for (const sessionId of stoppedSessionIds) {
-      options.reconnectSession(sessionId);
-    }
+    for (const sessionId of stoppedSessionIds) options.reconnectSession(sessionId);
     throw killError;
   }
 for (const sessionId of stoppedSessionIds) {
@@ -819,9 +811,7 @@ for (const sessionId of stoppedSessionIds) {
         .map((candidate) => candidate.id),
       runtimeSessions: currentSessions,
     });
-    for (const key of closeResult.closedReuseKeyVariants) {
-      options.closedOpenTabReuseKeys.add(key);
-    }
+    for (const key of closeResult.closedReuseKeyVariants) options.closedOpenTabReuseKeys.add(key);
     options.closedOpenTabSessionIds.add(sessionId);
     const activeSessionWasStopped =
       options.readRuntimeActiveSessionId() === sessionId
@@ -867,12 +857,9 @@ export async function fetchRemoteSessionCatalogOrList(options: {
       listedSessionNames = catalogResult.sessionNames;
     })() : undefined);
   }
-  for (let __policyOnce1 = (!listedSessionNames) ? 1 : 0; __policyOnce1-- > 0;) {
-    for (const __policyCond2 of [(options.reusableCatalogSessionId && options.hasOpenTransportTmuxManager)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
-      listedSessionNames = await options.manageTmuxSessionsForTarget(options.target, {
+  for (let __policyOnce1 = (!listedSessionNames) ? 1 : 0; __policyOnce1-- > 0;) for (const __policyCond2 of [(options.reusableCatalogSessionId && options.hasOpenTransportTmuxManager)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) listedSessionNames = await options.manageTmuxSessionsForTarget(options.target, {
         type: 'list-sessions',
-      });
-    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
+      }); for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
       for (let __policyOnce4 = (typeof fetchTmuxSessionCatalog === 'function') ? 1 : 0; __policyOnce4-- > 0;) {
         const catalogResult = await fetchTmuxSessionCatalog(options.target, options.settings);
         ((catalogResult && Array.isArray(catalogResult.sessionNames)) ? (() => {
@@ -880,13 +867,10 @@ export async function fetchRemoteSessionCatalogOrList(options: {
           listedSessionNames = catalogResult.sessionNames;
         })() : undefined);
       }
-      for (let __policyOnce10 = (!listedSessionNames) ? 1 : 0; __policyOnce10-- > 0;) {
-        listedSessionNames = await options.manageTmuxSessionsForTarget(options.target, {
+      for (let __policyOnce10 = (!listedSessionNames) ? 1 : 0; __policyOnce10-- > 0;) listedSessionNames = await options.manageTmuxSessionsForTarget(options.target, {
           type: 'list-sessions',
         });
-      }
     } }
-  }
   return {
     remoteCatalog,
     remoteSessionNames: normalizeRemoteTmuxSessionNames(listedSessionNames ?? []),

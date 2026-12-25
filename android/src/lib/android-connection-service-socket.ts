@@ -143,13 +143,11 @@ if ((error.kind === 'command-rejected')) {
 const command = isRecord(error.command) ? error.command : null;
 const channelId = typeof command?.channelId === 'string' ? command.channelId : '';
 if ((channelId
-  && (this.projectedChannelIds.has(channelId) || this.readyChannelIds.has(channelId)))) {
-  this.dispatchProjectedChannelClosed(
+  && (this.projectedChannelIds.has(channelId) || this.readyChannelIds.has(channelId)))) this.dispatchProjectedChannelClosed(
     channelId,
     error.errorCode || 'native-command-rejected',
     error.errorCode || 'native_command_rejected',
   );
-}
 return;
 }
 return undefined;
@@ -216,13 +214,11 @@ void Promise.resolve(sendAndroidConnectionCommand({ ...command, targetKey: this.
 if ((this.disposed)) return undefined;
 const channelId = readCommandChannelId(command);
 if ((channelId
-        && (this.projectedChannelIds.has(channelId) || this.readyChannelIds.has(channelId)))) {
-  this.dispatchProjectedChannelClosed(
+        && (this.projectedChannelIds.has(channelId) || this.readyChannelIds.has(channelId)))) this.dispatchProjectedChannelClosed(
     channelId,
     error instanceof Error ? error.message : String(error),
     'native_command_rejected',
   );
-}
 return undefined;
 });
 return undefined;
@@ -459,15 +455,11 @@ if ((!this.readyGeneration || snapshot.generation !== this.readyGeneration)) ret
 const openChannelIds = new Set(snapshot.channels
       .filter((channel) => channel.state === 'open')
       .map((channel) => channel.channelId));
-for (const channelId of Array.from(this.readyChannelIds)) {
-            if ((!openChannelIds.has(channelId) && !this.projectedChannelIds.has(channelId))) {
-        this.dispatchProjectedChannelClosed(
+for (const channelId of Array.from(this.readyChannelIds)) if ((!openChannelIds.has(channelId) && !this.projectedChannelIds.has(channelId))) this.dispatchProjectedChannelClosed(
           channelId,
           'native-snapshot-channel-closed',
           'native_channel_closed',
         );
-      }
-    }
 this.readyChannelIds = new Set([
       ...Array.from(openChannelIds).filter((channelId) => (
         this.readySnapshot?.channels.some((channel) => (
@@ -483,9 +475,7 @@ return undefined;
 }
 
   private removeNativeListeners() {
-    for (const remove of this.removeListeners.splice(0)) {
-      void remove();
-    }
+    for (const remove of this.removeListeners.splice(0)) void remove();
   }
 
   private acceptsReadyGeneration(targetKey: string, generation: string) {
@@ -538,8 +528,7 @@ if ((this.onmessage && this.muxReadyGeneration !== generation
   this.muxReadyGeneration = generation;
   this.onmessage({ data: JSON.stringify({ type: 'mux-ready', payload: this.muxReadyPayload }) });
 }
-if ((this.readySnapshot)) {
-        __policyT1: for (const channelId of this.readyChannelIds) {
+if ((this.readySnapshot)) __policyT1: for (const channelId of this.readyChannelIds) {
           const readySnapshot = this.readySnapshot!;
           const channel = readySnapshot.channels.find(
             (candidate) => candidate.channelId === channelId && candidate.state === 'open',
@@ -553,7 +542,6 @@ if ((this.readySnapshot)) {
             channel!.stableId,
           );
         }
-      }
 return undefined;
 });
 return undefined;

@@ -202,11 +202,9 @@ return found;
 
 export function assertMacWorkspaceRecordBoundary(record: MacWorkspaceRecord): MacWorkspaceRecord {
 const forbidden = collectForbiddenRecordKeys(record);
-if ((forbidden.length > 0)) {
-throw new MacWorkspaceStoreInvalidRecordError(
+if ((forbidden.length > 0)) throw new MacWorkspaceStoreInvalidRecordError(
   `Mac workspace record contains runtime-owned fields: ${forbidden.join(', ')}`,
 );
-}
 return record;
 }
 
@@ -666,8 +664,7 @@ export function activateMacWorkspaceTab(
   updatedAt?: number,
 ): MacWorkspaceRecord {
   let workspace = asWorkspaceState(record);
-  for (const pane of workspace.panes) {
-    if ((pane.tabs.some((tab) => tab.id === tabId))) {
+  for (const pane of workspace.panes) if ((pane.tabs.some((tab) => tab.id === tabId))) {
       workspace = updateWorkspacePane(workspace, pane.id, (currentPane) => ({
         ...currentPane,
         activeTabId: tabId,
@@ -675,7 +672,6 @@ export function activateMacWorkspaceTab(
       workspace = setActivePane(workspace, pane.id);
       return withWorkspaceState(record, workspace, { updatedAt });
     }
-  }
   return record;
 }
 
@@ -805,11 +801,9 @@ function resolveHydratedPaneTree(
   function walk(node: MacPaneTreeNode | SplitTreeNode<MacTabRecord>): MacPaneTreeNode {
 if ((node.type === 'leaf')) {
 const payload = paneById.get(node.pane.id);
-if ((!payload)) {
-throw new MacWorkspaceStoreInvalidRecordError(
+if ((!payload)) throw new MacWorkspaceStoreInvalidRecordError(
   `Mac workspace record: tree leaf pane ${node.pane.id} is missing from panes`,
 );
-}
 return {
         id: node.id,
         type: 'leaf',

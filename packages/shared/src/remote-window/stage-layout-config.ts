@@ -218,9 +218,7 @@ export function normalizeStageFontTierId(raw: unknown): RemoteWindowStageFontTie
 
 export function createDefaultStageFontTierConfig(): RemoteWindowStageFontTierConfig {
   const out = {} as RemoteWindowStageFontTierConfig;
-  for (const tier of REMOTE_WINDOW_STAGE_FONT_TIERS) {
-    out[tier.id] = { width: tier.defaultWidth, height: tier.defaultHeight };
-  }
+  for (const tier of REMOTE_WINDOW_STAGE_FONT_TIERS) out[tier.id] = { width: tier.defaultWidth, height: tier.defaultHeight };
   return out;
 }
 

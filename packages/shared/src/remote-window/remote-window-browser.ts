@@ -46,13 +46,9 @@ export function computeDesktopRemoteWindowResizeSize(options: {
   surfaceSize: { width: number; height: number } | null | undefined;
 }): { width: number; height: number } | null {
 const { target, surfaceSize } = options;
-return (!target || target.videoTarget.kind !== 'app-window' || target.videoTarget.pid <= 0) ? (() => {
-    return null;
-  })() : (!surfaceSize || !Number.isFinite(surfaceSize.width) || !Number.isFinite(surfaceSize.height)) ? (() => {
-    return null;
-  })() : (surfaceSize.width < 120 || surfaceSize.height < 120) ? (() => {
-    return null;
-  })() : (() => {
+if ((!target || target.videoTarget.kind !== 'app-window' || target.videoTarget.pid <= 0)) return null;
+if ((!surfaceSize || !Number.isFinite(surfaceSize.width) || !Number.isFinite(surfaceSize.height))) return null;
+if ((surfaceSize.width < 120 || surfaceSize.height < 120)) return null;
 let width = Math.max(320, Math.round(surfaceSize.width));
 let height = Math.max(240, Math.round(surfaceSize.height));
 const display = target.capture.displayBoundsTopLeftPx;
@@ -63,5 +59,4 @@ const display = target.capture.displayBoundsTopLeftPx;
     height = Math.min(height, safeMaxHeight);
   })() : undefined);
 return { width, height };
-})();
 }

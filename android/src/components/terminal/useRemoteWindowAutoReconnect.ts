@@ -245,13 +245,11 @@ reconnectTimerRef.current = window.setTimeout(() => {
       reconnectTimerRef.current = null;
       const nowMs = Date.now();
       const nextAttempt = reconnectAttempt + 1;
-            if ((routeMemoryRef.current.state === 'IDLE')) {
-        routeMemoryRef.current = applyNetworkRouteEvent(
+            if ((routeMemoryRef.current.state === 'IDLE')) routeMemoryRef.current = applyNetworkRouteEvent(
           routeMemoryRef.current,
           { type: 'USER_START', policy: 'auto' },
           { nowMs },
         ).memory;
-      }
       const event = !sessionTransportReady
         ? ({ type: 'CONTROL_DROP', reason: 'transport not ready' } as const)
         : ({ type: 'ICE_FAILED', reason: 'stream error' } as const);
@@ -288,19 +286,16 @@ return () => clearReconnectTimer();
   useEffect(() => {
 if ((state.phase !== 'targetLocked' || state.streamStatus !== 'streaming' || !activeSessionId?.trim())) return undefined;
 const nowMs = Date.now();
-if ((routeMemoryRef.current.state === 'IDLE')) {
-  routeMemoryRef.current = applyNetworkRouteEvent(
+if ((routeMemoryRef.current.state === 'IDLE')) routeMemoryRef.current = applyNetworkRouteEvent(
     routeMemoryRef.current,
     { type: 'USER_START', policy: 'auto' },
     { nowMs },
   ).memory;
-}
 const pathKind = classifyPathKindFromLabel(activeRoutePathLabel);
 const shouldFeedConnected =
       routeMemoryRef.current.activePath?.kind !== pathKind
       || (routeMemoryRef.current.state !== 'CONNECTED_DIRECT' && routeMemoryRef.current.state !== 'FALLBACK_RELAY');
-if ((shouldFeedConnected)) {
-  routeMemoryRef.current = applyNetworkRouteEvent(
+if ((shouldFeedConnected)) routeMemoryRef.current = applyNetworkRouteEvent(
     routeMemoryRef.current,
     {
       type: 'ICE_CONNECTED',
@@ -311,7 +306,6 @@ if ((shouldFeedConnected)) {
     },
     { nowMs },
   ).memory;
-}
 if ((routeMemoryRef.current.state !== 'FALLBACK_RELAY')) return undefined;
 const probeTimer = window.setInterval(() => {
 if ((routeMemoryRef.current.state !== 'FALLBACK_RELAY'

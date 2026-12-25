@@ -73,21 +73,16 @@ export function useMacRemoteClipboardSync({
   }, []);
 
   const recordClipboardHistory = useCallback((item: Omit<ClipboardHistoryItem, 'id' | 'createdAt'>) => {
-    setClipboardHistory((prev) => {
-return (prev[0]?.signature === item.signature) ? (() => {
-        return prev;
-      })() : (() => {
+    setClipboardHistory((prev) => (prev[0]?.signature === item.signature) ? (() => prev)() : (() => {
 const filtered = prev.filter((x) => x.signature !== item.signature);
 return [
         { ...item, id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, createdAt: Date.now() },
         ...filtered,
       ].slice(0, 20);
-})();
-});
+})());
   }, []);
 
-  const syncLocalClipboardOnce = useCallback(async (force = false) => {
-return (!hasClientRef.current() || !transport || !streaming || syncInFlightRef.current) ? (() => {
+  const syncLocalClipboardOnce = useCallback(async (force = false) => (!hasClientRef.current() || !transport || !streaming || syncInFlightRef.current) ? (() => {
       return;
     })() : (async () => {
 const now = Date.now();
@@ -138,21 +133,17 @@ try {
       syncInFlightRef.current = false;
     }
 })();
-})();
-}, [recordClipboardHistory, showFeedback, streaming, transport]);
+})(), [recordClipboardHistory, showFeedback, streaming, transport]);
 
-  const pullRemoteClipboardOnce = useCallback(() => {
-return (!transport || !streaming) ? (() => { return; })() : (Date.now() < suppressRemotePullUntilRef.current) ? (() => { return; })() : (() => {
+  const pullRemoteClipboardOnce = useCallback(() => (!transport || !streaming) ? (() => { return; })() : (Date.now() < suppressRemotePullUntilRef.current) ? (() => { return; })() : (() => {
 dispatchClipboardGetOp(
       transport,
       `mac-clip-get-${Date.now()}`,
       lastSyncedClipboardSigRef.current || undefined,
     );
-})();
-}, [streaming, transport]);
+})(), [streaming, transport]);
 
-  useEffect(() => {
-return (!open || !transport || !autoSyncClipboard) ? (() => { return; })() : (() => {
+  useEffect(() => (!open || !transport || !autoSyncClipboard) ? (() => { return; })() : (() => {
 const unsub = transport.onServerMessage?.((msg) => {
 const typed = msg as {
         type: string;
@@ -197,11 +188,9 @@ showFeedback(`已从远端同步剪贴板 (${text.length} 字)`);
 })();
 });
 return () => { unsub?.(); };
-})();
-}, [autoSyncClipboard, open, recordClipboardHistory, showFeedback, transport]);
+})(), [autoSyncClipboard, open, recordClipboardHistory, showFeedback, transport]);
 
-  useEffect(() => {
-return (!open || !autoSyncClipboard || !streaming) ? (() => {
+  useEffect(() => (!open || !autoSyncClipboard || !streaming) ? (() => {
       return;
     })() : (() => {
 const onFocus = () => {
@@ -219,8 +208,7 @@ return () => {
       window.removeEventListener('focus', onFocus);
       window.clearInterval(timer);
     };
-})();
-}, [autoSyncClipboard, open, pullRemoteClipboardOnce, streaming, syncLocalClipboardOnce]);
+})(), [autoSyncClipboard, open, pullRemoteClipboardOnce, streaming, syncLocalClipboardOnce]);
 
   const toggleClipboardSync = useCallback(() => {
     setAutoSyncClipboard((prev) => {

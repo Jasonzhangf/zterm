@@ -14,33 +14,21 @@ const DEFAULT_MAX_RUNS = 3;
 
 function parseIsoDateParts(input: string) {
 const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(input.trim());
-return (!match) ? (() => {
-    return null;
-  })() : (() => {
+if ((!match)) return null;
 const year = Number.parseInt(match[1], 10);
 const month = Number.parseInt(match[2], 10);
 const day = Number.parseInt(match[3], 10);
-return (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) ? (() => {
-    return null;
-  })() : (() => {
-return { year, month, day };
-})();
-})();
+if ((!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day))) return null;
+return ({ year, month, day });
 }
 
 function parseTimeParts(input: string) {
 const match = /^(\d{1,2}):(\d{2})$/u.exec(input.trim());
-return (!match) ? (() => {
-    return null;
-  })() : (() => {
+if ((!match)) return null;
 const hour = Number.parseInt(match[1], 10);
 const minute = Number.parseInt(match[2], 10);
-return (!Number.isFinite(hour) || !Number.isFinite(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) ? (() => {
-    return null;
-  })() : (() => {
-return { hour, minute };
-})();
-})();
+if ((!Number.isFinite(hour) || !Number.isFinite(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59)) return null;
+return ({ hour, minute });
 }
 
 function getFormatter(timeZone: string) {
@@ -112,47 +100,34 @@ __policyT1: for (let iteration = 0; iteration < 6; iteration += 1) {
     const desired = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second || 0);
     const delta = desired - actual;
     guess += delta;
-    for (let __policyOnce1 = (delta === 0) ? 1 : 0; __policyOnce1-- > 0;) {
-      break __policyT1;
-    }
+    for (let __policyOnce1 = (delta === 0) ? 1 : 0; __policyOnce1-- > 0;) break __policyT1;
   }
 const finalParts = getZonedParts(new Date(guess), timeZone);
-return (finalParts.year !== wall.year
+if ((finalParts.year !== wall.year
     || finalParts.month !== wall.month
     || finalParts.day !== wall.day
     || finalParts.hour !== wall.hour
-    || finalParts.minute !== wall.minute) ? (() => {
-    return null;
-  })() : (() => {
+    || finalParts.minute !== wall.minute)) return null;
 return new Date(guess);
-})();
 }
 
 function normalizeWeekdays(rule: ScheduleAlarmRule) {
-return (rule.repeat === 'weekdays') ? (() => {
-    return Array.from(WEEKDAY_SET);
-  })() : (rule.repeat === 'custom') ? (() => {
-    return Array.from(new Set((rule.weekdays || []).filter((day) => Number.isInteger(day) && day >= 0 && day <= 6))).sort((a, b) => a - b);
-  })() : (rule.repeat === 'weekly') ? (() => {
+if ((rule.repeat === 'weekdays')) return Array.from(WEEKDAY_SET);
+if ((rule.repeat === 'custom')) return Array.from(new Set((rule.weekdays || []).filter((day) => Number.isInteger(day) && day >= 0 && day <= 6))).sort((a, b) => a - b);
+if ((rule.repeat === 'weekly')) {
 const dateParts = parseIsoDateParts(rule.date);
-return (!dateParts) ? (() => {
-      return [];
-    })() : (() => {
+if ((!dateParts)) return [];
 const weekday = new Date(Date.UTC(dateParts.year, dateParts.month - 1, dateParts.day)).getUTCDay();
 return [weekday];
-})();
-})() : (() => {
+}
 return [];
-})();
 }
 
 function resolveNextAlarmFireAt(rule: ScheduleAlarmRule, now: Date) {
 const timezone = rule.timezone || DEFAULT_TIMEZONE;
 const dateParts = parseIsoDateParts(rule.date);
 const timeParts = parseTimeParts(rule.time);
-return (!dateParts || !timeParts) ? (() => {
-    return undefined;
-  })() : (rule.repeat === 'once') ? (() => {
+return (!dateParts || !timeParts) ? (() => undefined)() : (rule.repeat === 'once') ? (() => {
     const candidate = wallTimeToUtc({ ...dateParts, ...timeParts, second: 0 }, timezone);
     return candidate && candidate.getTime() > now.getTime() ? candidate.toISOString() : undefined;
   })() : (() => {
@@ -167,59 +142,37 @@ __policyT2: for (let dayOffset = 0; dayOffset <= 14; dayOffset += 1) {
 
     for (const __policyCond1 of [(rule.repeat === 'daily')]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
       // no weekday filter
-    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { for (let __policyOnce1 = (rule.repeat === 'weekdays' || rule.repeat === 'custom' || rule.repeat === 'weekly') ? 1 : 0; __policyOnce1-- > 0;) {
-      for (let __policyOnce2 = (!allowedWeekdays.includes(weekday)) ? 1 : 0; __policyOnce2-- > 0;) {
-        continue __policyT2;
-      }
-    } } }
+    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { for (let __policyOnce1 = (rule.repeat === 'weekdays' || rule.repeat === 'custom' || rule.repeat === 'weekly') ? 1 : 0; __policyOnce1-- > 0;) for (let __policyOnce2 = (!allowedWeekdays.includes(weekday)) ? 1 : 0; __policyOnce2-- > 0;) continue __policyT2; } }
 
     const candidateWall = { ...candidateDate, ...timeParts, second: 0 };
-    for (let __policyOnce3 = (dayOffset === 0 && compareWallDateTime(candidateWall, zonedNow) <= 0) ? 1 : 0; __policyOnce3-- > 0;) {
-      continue __policyT2;
-    }
+    for (let __policyOnce3 = (dayOffset === 0 && compareWallDateTime(candidateWall, zonedNow) <= 0) ? 1 : 0; __policyOnce3-- > 0;) continue __policyT2;
 
     const candidate = wallTimeToUtc(candidateWall, timezone);
-    for (let __policyOnce4 = (candidate && candidate.getTime() > now.getTime()) ? 1 : 0; __policyOnce4-- > 0;) {
-      return candidate!.toISOString();
-    }
+    for (let __policyOnce4 = (candidate && candidate.getTime() > now.getTime()) ? 1 : 0; __policyOnce4-- > 0;) return candidate!.toISOString();
   }
 return undefined;
 })();
 }
 
 function resolveNextIntervalFireAt(job: ScheduleJob, now: Date) {
-return (job.rule.kind !== 'interval') ? (() => {
-    return undefined;
-  })() : (() => {
+if ((job.rule.kind !== 'interval')) return undefined;
 const intervalMs = Math.max(MIN_INTERVAL_MS, Math.floor(job.rule.intervalMs || 0));
 const startAtMs = Date.parse(job.rule.startAt);
-return (!Number.isFinite(startAtMs)) ? (() => {
-    return undefined;
-  })() : (job.lastFiredAt) ? (() => {
+if ((!Number.isFinite(startAtMs))) return undefined;
+if ((job.lastFiredAt)) {
 const lastFiredAtMs = Date.parse(job.lastFiredAt);
-return (!Number.isFinite(lastFiredAtMs)) ? (() => {
-      return undefined;
-    })() : (() => {
+if ((!Number.isFinite(lastFiredAtMs))) return undefined;
 let nextMs = lastFiredAtMs + intervalMs;
-while (nextMs <= now.getTime()) {
-      nextMs += intervalMs;
-    }
+while (nextMs <= now.getTime()) nextMs += intervalMs;
 return new Date(nextMs).toISOString();
-})();
-})() : (job.rule.fireImmediately) ? (() => {
-return (startAtMs > now.getTime()) ? (() => {
-      return new Date(startAtMs).toISOString();
-    })() : (() => {
-return now.toISOString();
-})();
-})() : (() => {
+}
+if ((job.rule.fireImmediately)) {
+if ((startAtMs > now.getTime())) return new Date(startAtMs).toISOString();
+  return now.toISOString();
+}
 let nextMs = startAtMs + intervalMs;
-while (nextMs <= now.getTime()) {
-    nextMs += intervalMs;
-  }
+while (nextMs <= now.getTime()) nextMs += intervalMs;
 return new Date(nextMs).toISOString();
-})();
-})();
 }
 
 export function computeNextFireAtForRule(
@@ -276,33 +229,22 @@ function hasReachedExecutionLimit(job: ScheduleJob) {
 
 export function computeNextFireAtForJob(job: ScheduleJob, now = new Date()) {
 const execution = normalizeScheduleExecutionPolicy(job.execution, job);
-return (!job.enabled) ? (() => {
-    return undefined;
-  })() : (hasReachedExecutionLimit(job)) ? (() => {
-    return undefined;
-  })() : (() => {
+if ((!job.enabled)) return undefined;
+if ((hasReachedExecutionLimit(job))) return undefined;
 for (let __policyOnce2 = (execution.endAt) ? 1 : 0; __policyOnce2-- > 0;) {
     const endAtMs = Date.parse(execution.endAt!);
-    for (let __policyOnce5 = (!Number.isFinite(endAtMs) || endAtMs <= now.getTime()) ? 1 : 0; __policyOnce5-- > 0;) {
-      return undefined;
-    }
+    for (let __policyOnce5 = (!Number.isFinite(endAtMs) || endAtMs <= now.getTime()) ? 1 : 0; __policyOnce5-- > 0;) return undefined;
   }
 const nextCandidate = job.rule.kind === 'interval'
     ? resolveNextIntervalFireAt(job, now)
     : resolveNextAlarmFireAt(job.rule, now);
-return (!nextCandidate) ? (() => {
-    return undefined;
-  })() : (() => {
+if ((!nextCandidate)) return undefined;
 for (let __policyOnce3 = (execution.endAt) ? 1 : 0; __policyOnce3-- > 0;) {
     const endAtMs = Date.parse(execution.endAt!);
     const nextCandidateMs = Date.parse(nextCandidate);
-    for (let __policyOnce6 = (!Number.isFinite(endAtMs) || !Number.isFinite(nextCandidateMs) || nextCandidateMs > endAtMs) ? 1 : 0; __policyOnce6-- > 0;) {
-      return undefined;
-    }
+    for (let __policyOnce6 = (!Number.isFinite(endAtMs) || !Number.isFinite(nextCandidateMs) || nextCandidateMs > endAtMs) ? 1 : 0; __policyOnce6-- > 0;) return undefined;
   }
 return nextCandidate;
-})();
-})();
 }
 
 export function resolveScheduleTimeZone() {

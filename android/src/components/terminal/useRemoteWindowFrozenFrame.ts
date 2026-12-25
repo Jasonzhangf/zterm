@@ -121,8 +121,7 @@ export function useRemoteWindowFrozenFrame({
   const previewCanvasMapRef = useRef(previewCanvasMap);
   previewCanvasMapRef.current = previewCanvasMap;
 
-  const captureNow = useCallback((): boolean => {
-    return (!targetKey)
+  const captureNow = useCallback((): boolean => (!targetKey)
       ? false
       : (() => {
           const video = videoRef?.current ?? null;
@@ -212,20 +211,16 @@ export function useRemoteWindowFrozenFrame({
                       return ok;
                     })();
               })();
-        })();
-  }, [buffer, targetKey, videoRef]);
+        })(), [buffer, targetKey, videoRef]);
 
-  useLayoutEffect(() => {
-    return (!targetKey || decoded || !hasStoredFrame || !canvasRef.current)
+  useLayoutEffect(() => (!targetKey || decoded || !hasStoredFrame || !canvasRef.current)
       ? undefined
       : (() => {
           const painted = buffer.paintToCanvas(targetKey, canvasRef.current);
           setPaintFailedKey(painted ? null : targetKey);
-        })();
-  }, [buffer, canvasRef, decoded, hasStoredFrame, streaming, targetKey]);
+        })(), [buffer, canvasRef, decoded, hasStoredFrame, streaming, targetKey]);
 
-  useEffect(() => {
-    return (!targetKey || !decoded || frameWidth <= 0 || frameHeight <= 0)
+  useEffect(() => (!targetKey || !decoded || frameWidth <= 0 || frameHeight <= 0)
       ? undefined
       : (() => {
           captureNow();
@@ -235,8 +230,7 @@ export function useRemoteWindowFrozenFrame({
                 const timer = window.setInterval(captureNow, 2000);
                 return () => window.clearInterval(timer);
               })();
-        })();
-  }, [captureNow, decoded, frameHeight, frameWidth, streaming, targetKey]);
+        })(), [captureNow, decoded, frameHeight, frameWidth, streaming, targetKey]);
 
   useEffect(() => {
     const enteringBackground = prevForegroundRef.current && appForegroundActive === false;

@@ -79,13 +79,11 @@ export function useQuickBarActionDispatcher({
   }, [clearRepeatLongPressTimer]);
 
   const isRemoteWindowTerminalOnlyAction = useCallback(
-    (actionId: string) => {
-return (!remoteWindowInputActive) ? (false) : ((
+    (actionId: string) => (!remoteWindowInputActive) ? (false) : ((
         actionId === 'tmux-copy' ||
         actionId === 'split-toggle' ||
         actionId.startsWith('split-count-')
-      ));
-},
+      )),
     [remoteWindowInputActive],
   );
 
@@ -175,13 +173,11 @@ return undefined;
     ],
   );
 
-  const isRepeatableAction = useCallback((action: QuickBarActionItem) => {
-return (!action.sequence) ? (false) : (action.id === 'keyboard' ||
+  const isRepeatableAction = useCallback((action: QuickBarActionItem) => (!action.sequence) ? (false) : (action.id === 'keyboard' ||
       action.id === 'remote-screenshot' ||
       action.id === 'debug-overlay' ||
       action.id === 'tmux-copy' ||
-      action.id === 'paste') ? (false) : (action.id.startsWith('shortcut-editor')) ? (false) : (true);
-}, []);
+      action.id === 'paste') ? (false) : (action.id.startsWith('shortcut-editor')) ? (false) : (true), []);
 
   const triggerCopyModeFromPressStart = useCallback(
     (action: QuickBarActionItem) => {

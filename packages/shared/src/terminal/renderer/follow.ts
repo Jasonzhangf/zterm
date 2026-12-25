@@ -117,14 +117,10 @@ export function flushTerminalFollowScrollSync(options: {
   followVisualBottomIndex: number;
   syncScrollHostToRenderBottom: (nextRenderBottomIndex: number) => void;
 }) {
-return (!options.refreshActive || options.readingMode) ? (() => {
-    return false;
-  })() : (() => {
+return (!options.refreshActive || options.readingMode) ? (() => false)() : (() => {
 const pendingRenderBottomIndex = options.pendingFollowRenderBottomIndexRef.current;
 const shouldSyncImmediately = options.pendingImmediateFollowScrollSyncRef.current;
-return (pendingRenderBottomIndex === null && !shouldSyncImmediately) ? (() => {
-    return false;
-  })() : (() => {
+return (pendingRenderBottomIndex === null && !shouldSyncImmediately) ? (() => false)() : (() => {
 ((options.followScrollSyncTimerRef.current !== null) ? (() => {
     cancelTimeout(options.followScrollSyncTimerRef.current);
     options.followScrollSyncTimerRef.current = null;
@@ -161,32 +157,24 @@ export function handleTerminalFollowModeScrollGuards(host: HTMLDivElement, optio
   queueFollowVisualRealign: (options?: { guardPendingFollowDrift?: boolean; renderBottomIndex?: number }) => void;
   cancelPendingFollowScrollSync: () => void;
 }) {
-return (options.readingMode) ? (() => {
-    return false;
-  })() : (handleRecentViewportLayoutScrollGuard({
+return (options.readingMode) ? (() => false)() : (handleRecentViewportLayoutScrollGuard({
     recentViewportLayoutChangeRef: options.recentViewportLayoutChangeRef,
     clearRecentViewportLayoutChange: () => clearTerminalRecentViewportLayoutChange({
       recentViewportLayoutChangeRef: options.recentViewportLayoutChangeRef,
       recentViewportLayoutChangeTimerRef: options.recentViewportLayoutChangeTimerRef,
     }),
     queueFollowVisualRealign: options.queueFollowVisualRealign,
-  })) ? (() => {
-    return true;
-  })() : (handlePendingFollowScrollGuard(host, {
+  })) ? (() => true)() : (handlePendingFollowScrollGuard(host, {
     pendingFollowScrollSyncRef: options.pendingFollowScrollSyncRef,
     pendingFollowRenderBottomIndexRef: options.pendingFollowRenderBottomIndexRef,
     pendingFollowViewportRealignRef: options.pendingFollowViewportRealignRef,
     lastSettledScrollTopRef: options.lastSettledScrollTopRef,
     queueFollowVisualRealign: options.queueFollowVisualRealign,
     cancelPendingFollowScrollSync: options.cancelPendingFollowScrollSync,
-  })) ? (() => {
-    return true;
-  })() : (handleIgnoredProgrammaticScrollGuard(host, {
+  })) ? (() => true)() : (handleIgnoredProgrammaticScrollGuard(host, {
     ignoredProgrammaticScrollTopRef: options.ignoredProgrammaticScrollTopRef,
     lastSettledScrollTopRef: options.lastSettledScrollTopRef,
-  })) ? (() => {
-    return true;
-  })() : (shouldQueueFollowRealignFromObservedScroll(host, {
+  })) ? (() => true)() : (shouldQueueFollowRealignFromObservedScroll(host, {
     lastSettledScrollTopRef: options.lastSettledScrollTopRef,
     maxScrollTop: options.maxScrollTop,
   })) ? (() => {
@@ -194,9 +182,7 @@ return (options.readingMode) ? (() => {
       guardPendingFollowDrift: true,
     });
     return true;
-  })() : (() => {
-return false;
-})();
+  })() : (() => false)();
 }
 
 export function alignTerminalRenderBottomToFollow(options: {

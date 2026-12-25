@@ -294,9 +294,7 @@ if ((ready.daemonHostId !== options.config.daemonHostId || ready.deviceId !== op
 ws.close(4003, 'local identity mismatch');
 throw new AppCliError('local_identity_mismatch', 'local daemon identity does not match the configured identity');
 }
-return (async () => {
-return new AppClientConnection(ws, ready, timeoutMs, options.onEvent);
-})();
+return (async () => new AppClientConnection(ws, ready, timeoutMs, options.onEvent))();
 }
 
   request(frame: AppClientFrame): Promise<AppServerFrame> {

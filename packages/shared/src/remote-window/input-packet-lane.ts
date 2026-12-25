@@ -73,13 +73,11 @@ if ((lane === 'continuous' && this.coalesceWindowMs > 0)) {
       }
       if ((event.kind === 'scroll' && event.phase !== 'start' && event.phase !== 'end')) {
         const scrollEvent = event as Extract<RemoteWindowInputEvent, { kind: 'scroll' }>;
-                if ((this.pendingScroll)) {
-          this.pendingScroll = {
+                if ((this.pendingScroll)) this.pendingScroll = {
             ...scrollEvent,
             deltaX: (this.pendingScroll.deltaX ?? 0) + (scrollEvent.deltaX ?? 0),
             deltaY: (this.pendingScroll.deltaY ?? 0) + (scrollEvent.deltaY ?? 0),
           };
-        }
         else this.pendingScroll = { ...scrollEvent };
         this.scheduleFlush();
         return;
@@ -115,9 +113,7 @@ return undefined;
     this.pendingGamepads.clear();
         if ((move)) this.dispatchFn({ event: move, lane: 'continuous' });
         if ((scroll)) this.dispatchFn({ event: scroll, lane: 'continuous' });
-    for (const pad of gamepads) {
-      this.dispatchFn({ event: pad, lane: 'continuous' });
-    }
+    for (const pad of gamepads) this.dispatchFn({ event: pad, lane: 'continuous' });
   }
 
   clear(): void {

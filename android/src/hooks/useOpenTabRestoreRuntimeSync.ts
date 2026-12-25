@@ -95,9 +95,7 @@ if ((!restoredTabsHandledRef.current && currentOpenTabState.tabs.length > 0)) {
             bridgeSettings,
             hosts,
           });
-          if ((cancelled)) {
-            return;
-          }
+          if ((cancelled)) return;
           currentOpenTabState = applyOpenTabState({
             tabs: initialRestoreState.tabs,
             activeSessionId: initialRestoreState.activeSessionId,
@@ -141,14 +139,12 @@ applyOpenTabState(runtimeSyncDecision.state, {
 });
 return;
 }
-if ((runtimeSyncDecision.kind === 'switch' && runtimeSyncDecision.activeSessionId)) {
-  applyOpenTabState({
+if ((runtimeSyncDecision.kind === 'switch' && runtimeSyncDecision.activeSessionId)) applyOpenTabState({
     tabs: currentOpenTabState.tabs,
     activeSessionId: runtimeSyncDecision.activeSessionId,
   }, {
     switchRuntime: restoreSwitchReason,
   });
-}
 return;
 }
 return (async () => {
@@ -168,12 +164,10 @@ const restoreState = await resolveRemoteRestorableOpenTabState({
             bridgeSettings,
             hosts,
           });
-return (cancelled) ? (currentOpenTabState) : (async () => {
-return {
+return (cancelled) ? (currentOpenTabState) : (async () => ({
             tabs: restoreState.tabs,
             activeSessionId: restoreState.activeSessionId,
-          };
-})();
+          }))();
 })();
 if ((cancelled)) return undefined;
 if ((remoteRestoreState.tabs.length === 0)) {

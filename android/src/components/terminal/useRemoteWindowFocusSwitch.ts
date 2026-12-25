@@ -36,9 +36,7 @@ export function useRemoteWindowFocusSwitch({
   useEffect(() => {
 if ((dualStreamState.phase !== 'overview-crop-visible')) return undefined;
 const timer = window.setTimeout(() => {
-      setDualStreamState((current) => {
-return (current.revision !== dualStreamState.revision || current.phase !== dualStreamState.phase) ? (current) : (resetRemoteWindowDualStreamSwitch(current));
-});
+      setDualStreamState((current) => (current.revision !== dualStreamState.revision || current.phase !== dualStreamState.phase) ? (current) : (resetRemoteWindowDualStreamSwitch(current)));
     }, REMOTE_WINDOW_DUAL_STREAM_SWITCH_TIMEOUT_MS);
 return () => window.clearTimeout(timer);
 }, [dualStreamState.phase, dualStreamState.revision, setDualStreamState]);

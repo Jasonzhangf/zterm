@@ -154,9 +154,7 @@ writeLine(context.stderr, matched.message);
 writeLine(context.stderr, '请运行 zterm list 查看可用设备名称或 deviceId。');
 return { errorExitCode: 1 };
 }
-return (async () => {
-return { account, server: matched.server, boundBinding, boundSlot };
-})();
+return (async () => ({ account, server: matched.server, boundBinding, boundSlot }))();
 })();
 }
 if ((boundBinding)) {
@@ -306,70 +304,54 @@ return false;
 }
 return true;
 });
-    if ((rest.length !== 0)) {
-      return usage(context.stderr, 'zterm session list <slot|--device <nameOrId>> [--json]');
-    }
-  } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { for (const __policyCond1 of [(action === 'prune')]) { if (__policyCond1) {
+    if ((rest.length !== 0)) return usage(context.stderr, 'zterm session list <slot|--device <nameOrId>> [--json]');
+  } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) for (const __policyCond1 of [(action === 'prune')]) { if (__policyCond1) {
     const keepOpt = optionValue(parsedTarget.rest, '--keep');
     if ((isUsageError(keepOpt))) { return usage(context.stderr, (keepOpt as UsageError).usageMessage); }
         if ((keepOpt !== undefined)) keepSession = keepOpt as string;
-    if ((parsedTarget.rest.length !== (keepOpt === undefined ? 0 : 2))) {
-      return usage(context.stderr, 'zterm session prune <slot|--device <nameOrId>> [--keep <name>]');
-    }
-  } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { for (const __policyCond1 of [(action === 'create')]) { if (__policyCond1) {
+    if ((parsedTarget.rest.length !== (keepOpt === undefined ? 0 : 2))) return usage(context.stderr, 'zterm session prune <slot|--device <nameOrId>> [--keep <name>]');
+  } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) for (const __policyCond1 of [(action === 'create')]) { if (__policyCond1) {
     sessionName = parsedTarget.rest[0];
-    if ((!sessionName || sessionName.startsWith('--'))) {
-      return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>] [--ttl <duration>]');
-    }
+    if ((!sessionName || sessionName.startsWith('--'))) return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>] [--ttl <duration>]');
     const createOpts = parsedTarget.rest.slice(1);
     const cwdOption = optionValue(createOpts, '--cwd');
     if ((isUsageError(cwdOption))) { return usage(context.stderr, (cwdOption as UsageError).usageMessage); }
     cwd = cwdOption as string | undefined;
     const ttlOption = optionValue(createOpts, '--ttl');
     if ((isUsageError(ttlOption))) { return usage(context.stderr, (ttlOption as UsageError).usageMessage); }
-    if ((ttlOption !== undefined)) {
-      try {
+    if ((ttlOption !== undefined)) try {
         ttlMs = parseTtlDurationMs(ttlOption as string);
       } catch (err) {
         writeLine(context.stderr, err instanceof Error ? err.message : String(err));
         return 2;
       }
-    }
     const expectedOptLen = (cwd === undefined ? 0 : 2) + (ttlOption === undefined ? 0 : 2);
-    if ((createOpts.length !== expectedOptLen)) {
-      return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>] [--ttl <duration>]');
-    }
-  } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { for (const __policyCond2 of [(action === 'ttl')]) { if (__policyCond2) {
+    if ((createOpts.length !== expectedOptLen)) return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>] [--ttl <duration>]');
+  } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) for (const __policyCond2 of [(action === 'ttl')]) { if (__policyCond2) {
     sessionName = parsedTarget.rest[0];
     const ttlRaw = parsedTarget.rest[1] ?? 'touch';
-    if ((!sessionName || sessionName.startsWith('--') || parsedTarget.rest.length > 2)) {
-      return usage(context.stderr, 'zterm session ttl <slot|--device <nameOrId>> <sessionName> [<duration|touch>]');
-    }
+    if ((!sessionName || sessionName.startsWith('--') || parsedTarget.rest.length > 2)) return usage(context.stderr, 'zterm session ttl <slot|--device <nameOrId>> <sessionName> [<duration|touch>]');
     try {
       ttlMs = parseTtlDurationMs(ttlRaw);
     } catch (err) {
       writeLine(context.stderr, err instanceof Error ? err.message : String(err));
       return 2;
     }
-  } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { for (const __policyCond2 of [(action === 'rename')]) { if (__policyCond2) {
+  } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) for (const __policyCond2 of [(action === 'rename')]) { if (__policyCond2) {
     sessionName = parsedTarget.rest[0];
     nextSessionName = parsedTarget.rest[1];
     if ((!sessionName
       || sessionName.startsWith('--')
       || !nextSessionName
       || nextSessionName.startsWith('--')
-      || parsedTarget.rest.length !== 2)) {
-      return usage(
+      || parsedTarget.rest.length !== 2)) return usage(
         context.stderr,
         'zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>',
       );
-    }
   } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
     sessionName = parsedTarget.rest[0];
-    if ((!sessionName || sessionName.startsWith('--') || parsedTarget.rest.length !== 1)) {
-      return usage(context.stderr, 'zterm session delete <slot|--device <nameOrId>> <sessionName>');
-    }
-  } } } } } } } } } }
+    if ((!sessionName || sessionName.startsWith('--') || parsedTarget.rest.length !== 1)) return usage(context.stderr, 'zterm session delete <slot|--device <nameOrId>> <sessionName>');
+  } } } } } }
 const resolved = await resolveRemoteTarget(parsedTarget, context);
 return ('errorExitCode' in resolved) ? (resolved.errorExitCode) : (async () => {
 const connection = await context.connectionFactory(
@@ -379,9 +361,7 @@ const connection = await context.connectionFactory(
   );
 try {
     let result = undefined as unknown as Awaited<ReturnType<typeof connection.listSessions>>;
-    for (const __policyCond2 of [(action === 'list')]) { if (__policyCond2) {
-      result = await connection.listSessions({}, context.signal);
-    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { for (const __policyCond2 of [(action === 'create')]) { if (__policyCond2) {
+    for (const __policyCond2 of [(action === 'list')]) { if (__policyCond2) result = await connection.listSessions({}, context.signal); for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) for (const __policyCond2 of [(action === 'create')]) { if (__policyCond2) {
       result = await connection.createSession(
         {
           sessionName: sessionName!,
@@ -391,7 +371,7 @@ try {
         context.signal,
       );
       writeLine(context.stdout, `已创建 session：${sessionName}`);
-    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { for (const __policyCond3 of [(action === 'ttl')]) { if (__policyCond3) {
+    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) for (const __policyCond3 of [(action === 'ttl')]) { if (__policyCond3) {
       result = await connection.updateSessionTtl(
         {
           sessionName: sessionName!,
@@ -407,7 +387,7 @@ try {
             ? `已更新 session ${sessionName} 回收时间为 ${ttlMs}ms`
             : `已续期 session ${sessionName}`,
       );
-    } for (let __policyElse3 = __policyCond3 ? 0 : 1; __policyElse3-- > 0;) { for (const __policyCond3 of [(action === 'prune')]) { if (__policyCond3) {
+    } for (let __policyElse3 = __policyCond3 ? 0 : 1; __policyElse3-- > 0;) for (const __policyCond3 of [(action === 'prune')]) { if (__policyCond3) {
       const listed = await connection.listSessions({}, context.signal);
       const targets = sessionChoices(sessionCatalog(listed)).filter((s) => s.name !== keepSession);
       result = listed;
@@ -416,7 +396,7 @@ try {
         writeLine(context.stdout, `已回收 session：${s.name}`);
       }
             if ((targets.length === 0)) writeLine(context.stdout, `无需回收（仅存在保留 session: ${keepSession}）`);
-    } for (let __policyElse3 = __policyCond3 ? 0 : 1; __policyElse3-- > 0;) { for (const __policyCond16 of [(action === 'rename')]) { if (__policyCond16) {
+    } for (let __policyElse3 = __policyCond3 ? 0 : 1; __policyElse3-- > 0;) for (const __policyCond16 of [(action === 'rename')]) { if (__policyCond16) {
       result = await connection.renameSession(
         { sessionName: sessionName!, nextSessionName: nextSessionName! },
         context.signal,
@@ -425,7 +405,7 @@ try {
     } for (let __policyElse16 = __policyCond16 ? 0 : 1; __policyElse16-- > 0;) {
       result = await connection.killSession({ sessionName: sessionName! }, context.signal);
       writeLine(context.stdout, `已删除 session：${sessionName}`);
-    } } } } } } } } } }
+    } } } } } }
     const catalog = sessionChoices(sessionCatalog(result));
     if ((action === 'list' && jsonOutput)) {
       writeLine(
@@ -445,15 +425,9 @@ try {
       );
       return 0;
     }
-        if ((catalog.length === 0)) {
-            if ((result.sessions.length === 0)) writeLine(context.stdout, '（无活跃 session）');
+        if ((catalog.length === 0)) if ((result.sessions.length === 0)) writeLine(context.stdout, '（无活跃 session）');
       else for (const name of result.sessions) writeLine(context.stdout, `  - ${name}`);
-    }
-    else {
-      for (const session of catalog) {
-        writeLine(context.stdout, `  - ${session.name} (${session.backend}, ${session.stableId})`);
-      }
-    }
+    else for (const session of catalog) writeLine(context.stdout, `  - ${session.name} (${session.backend}, ${session.stableId})`);
     return 0;
   } finally {
     try {
@@ -539,21 +513,15 @@ __policyT1: while (i < args.length) {
     if ((arg === '--timeout')) {
       const next = args[i + 1];
       const parsed = next ? parseTimeoutDurationMs(next) : undefined;
-      if ((parsed === undefined)) {
-        return usage(context.stderr, '--timeout 必须是正数时长（默认毫秒，支持 60s / 2m）。');
-      }
+      if ((parsed === undefined)) return usage(context.stderr, '--timeout 必须是正数时长（默认毫秒，支持 60s / 2m）。');
       timeoutMs = parsed;
       i += 2;
       continue __policyT1;
     }
-    if ((arg.startsWith('--'))) {
-      return usage(context.stderr, `未知选项：${arg}`);
-    }
+    if ((arg.startsWith('--'))) return usage(context.stderr, `未知选项：${arg}`);
     if ((slot === undefined && device === undefined && /^\d+$/.test(arg))) {
       const parsedSlot = parseSlot(arg);
-      if ((parsedSlot === undefined)) {
-        return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
-      }
+      if ((parsedSlot === undefined)) return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
       slot = parsedSlot;
       i += 1;
       continue __policyT1;
@@ -648,14 +616,11 @@ const __policyDisc1 = (selection.action);
 let __policyActive1 = false;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('use-matched-explicit');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
       selectedSession = explicitMatches[0]!;
       break __policyT2;
     }
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('reject-explicit-ambiguous');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
       try {
         await connection.close('exec-session-ambiguous');
       } catch {}
@@ -663,67 +628,51 @@ for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
       writeLine(context.stderr, matched.kind === 'error' ? matched.message : '匹配到多个同名 session。');
       return 1;
     }
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('create-explicit-session');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
       const created = await createAndMatch(sessionQuery!, 'exec-create-session-failed');
       if ((!created)) { return 1; }
       selectedSession = created!;
       break __policyT2;
     }
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('use-bound-exact');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
       selectedSession = boundExactMatch!;
       break __policyT2;
     }
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('rebind-bound-by-name');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
       selectedSession = boundNameMatches[0]!;
       shouldRefreshSlotBinding = true;
       break __policyT2;
     }
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('create-bound-session');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
       const created = await createAndMatch(boundBinding!.session.name, 'exec-create-bound-failed');
       if ((!created)) { return 1; }
       selectedSession = created!;
       shouldRefreshSlotBinding = true;
       break __policyT2;
     }
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('create-main');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
       const created = await createAndMatch('main', 'exec-create-main-failed');
       if ((!created)) { return 1; }
       selectedSession = created!;
       break __policyT2;
     }
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('use-single');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
       selectedSession = sessions[0]!;
       break __policyT2;
     }
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('use-main');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
       selectedSession = mainSession!;
       break __policyT2;
     }
-}
 __policyActive1 = __policyActive1 || __policyDisc1 === ('reject-multiple-ambiguous');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-{
       try {
         await connection.close('exec-session-ambiguous');
       } catch {}
@@ -733,7 +682,6 @@ for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
       );
       return 2;
     }
-}
 }
 if ((shouldRefreshSlotBinding
     && resolved.boundSlot !== undefined
@@ -751,9 +699,7 @@ if ((shouldRefreshSlotBinding
       // Best-effort local slot refresh must never block remote command execution.
     }
   }
-if ((!createdFreshWithCwd && ttlMs !== undefined && typeof connection.updateSessionTtl === 'function')) {
-    await connection.updateSessionTtl({ sessionName: selectedSession.name, ttlMs }, context.signal).catch(() => undefined);
-  }
+if ((!createdFreshWithCwd && ttlMs !== undefined && typeof connection.updateSessionTtl === 'function')) await connection.updateSessionTtl({ sessionName: selectedSession.name, ttlMs }, context.signal).catch(() => undefined);
 const shellKind = detectExecShell(resolved.server.displayName, resolved.server.platform);
 const effectiveCommand = cwd && !createdFreshWithCwd
     ? wrapCommandWithCwd(command, cwd, shellKind)

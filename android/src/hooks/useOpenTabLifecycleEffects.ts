@@ -234,12 +234,9 @@ return undefined;
     maybeProjectForegroundResume('resume');
   }, [maybeProjectForegroundResume, projectForegroundActive]);
 
-  useEffect(() => {
-    return subscribeNativeForegroundResume(onNativeForegroundResume);
-  }, [onNativeForegroundResume]);
+  useEffect(() => subscribeNativeForegroundResume(onNativeForegroundResume), [onNativeForegroundResume]);
 
-  useEffect(() => {
-    return subscribeNativeNetworkChange(() => {
+  useEffect(() => subscribeNativeNetworkChange(() => {
 if ((dispatchingNativeNetworkChangeRef.current)) return undefined;
 if ((typeof document !== 'undefined' && document.visibilityState === 'hidden')) return undefined;
 const runtime = callbacksRef.current.networkIdentity;
@@ -253,20 +250,17 @@ if ((runtime)) {
     fingerprintChanged: true,
   });
 }
-else {
-  callbacksRef.current.notifyTargetNetworkSignal({
+else callbacksRef.current.notifyTargetNetworkSignal({
     source: 'window-online',
     connected: true,
     connectionType: 'unknown',
     networkGeneration: ++nativeNetworkGenerationRef.current,
     fingerprintChanged: true,
   });
-}
 runtimeDebug('app.native.network-change', {});
 void callbacksRef.current.auditOpenTabsAgainstRemoteSessions('network-status-change').catch(() => undefined);
 return undefined;
-});
-  }, []);
+}), []);
 
   useEffect(() => {
     const markHidden = () => {
@@ -337,14 +331,12 @@ callbacksRef.current.notifyTargetNetworkSignal({
         source: 'capacitor',
         ...(sample ? { networkGeneration: sample.generation, fingerprintChanged: sample.fingerprintChanged } : {}),
       });
-if ((status.connected && sample?.fingerprintChanged)) {
-  try {
+if ((status.connected && sample?.fingerprintChanged)) try {
     dispatchingNativeNetworkChangeRef.current = true;
     window.ZTermNativeLifecycle?.notifyNetworkChange?.();
   } finally {
     dispatchingNativeNetworkChangeRef.current = false;
   }
-}
 return undefined;
 });
 
@@ -390,8 +382,7 @@ return undefined;
     projectForegroundActive,
   ]);
 
-  useEffect(() => {
-    return subscribeSessionStatusSignal((detail) => {
+  useEffect(() => subscribeSessionStatusSignal((detail) => {
 const sessionId = typeof detail?.sessionId === 'string' ? detail.sessionId.trim() : '';
 if ((!sessionId)) return undefined;
 runtimeDebug('app.session.status', {
@@ -405,12 +396,9 @@ runtimeDebug('app.session.status', {
           title: session.title,
         })),
       });
-if ((detail?.type === 'closed')) {
-  void callbacksRef.current.auditOpenTabsAgainstRemoteSessions('session-status-closed').catch((error) => {
+if ((detail?.type === 'closed')) void callbacksRef.current.auditOpenTabsAgainstRemoteSessions('session-status-closed').catch((error) => {
     console.error('[App] Failed to audit remote session truth after session-status closed:', error);
   });
-}
 return undefined;
-});
-  }, [sessionsRef]);
+}), [sessionsRef]);
 }

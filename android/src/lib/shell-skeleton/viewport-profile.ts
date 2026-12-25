@@ -125,8 +125,7 @@ const isTop = slot === 'tl' || slot === 'tr';
 const isLeft = slot === 'tl' || slot === 'bl';
 const horizontalInset = isLeft ? safeArea.left : safeArea.right;
 const verticalAnchorPx = (isTop ? topAnchorPx : bottomTriggerLiftPx) + triggerPillHeightPx;
-if ((mode === 'phone-portrait')) {
-return Object.freeze({
+if ((mode === 'phone-portrait')) return Object.freeze({
         slot,
         effectiveOverlayKind: isTop ? 'popover' : 'sheet-bottom',
         maxWidthPx: Math.max(280, widthPx - 24),
@@ -135,9 +134,7 @@ return Object.freeze({
         anchorOffsetVerticalPx: verticalAnchorPx + 8,
         anchorOffsetHorizontalPx: horizontalInset + edgeMarginPx,
       });
-}
-if ((mode === 'phone-landscape')) {
-return Object.freeze({
+if ((mode === 'phone-landscape')) return Object.freeze({
         slot,
         effectiveOverlayKind: 'popover',
         maxWidthPx: 320,
@@ -146,7 +143,6 @@ return Object.freeze({
         anchorOffsetVerticalPx: verticalAnchorPx + 6,
         anchorOffsetHorizontalPx: horizontalInset + edgeMarginPx,
       });
-}
 const tabletCardWidthPx = mode === 'tablet-landscape' ? 360 : 340;
 return Object.freeze({
       slot,

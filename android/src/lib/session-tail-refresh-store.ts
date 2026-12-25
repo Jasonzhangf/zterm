@@ -262,9 +262,7 @@ export function createSessionTailRefreshStore(): SessionTailRefreshStore {
       .filter(([, entry]) => entry.status !== 'fulfilled' && entry.status !== 'superseded')
       .sort(byRequestedAt);
     removable.push(...activeEntries.slice(0, Math.max(0, excess - removedCount)));
-    for (const [key] of removable) {
-      visibleNonGapRepairRequests.delete(key);
-    }
+    for (const [key] of removable) visibleNonGapRepairRequests.delete(key);
   };
 
   const listVisibleNonGapRepairsForSession = (sessionId: string) => {

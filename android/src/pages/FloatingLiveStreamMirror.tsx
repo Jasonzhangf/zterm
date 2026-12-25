@@ -315,14 +315,12 @@ export function FloatingLiveStreamMirror({
         })();
   };
 
-  const submitFloatingDraft = () => {
-    return draft.length > 0
+  const submitFloatingDraft = () => draft.length > 0
       ? (() => {
           sendTextToFloating(draft);
           setDraft('');
         })()
       : sendKeyToFloating('Enter', 'Enter');
-  };
 
   const dispatchPointer = (
     event: ReactPointerEvent<HTMLCanvasElement>,

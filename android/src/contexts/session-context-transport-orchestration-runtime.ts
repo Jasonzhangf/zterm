@@ -206,9 +206,7 @@ if ((sweepPlan.mode === 'generation-changed-fail-sweep')) {
 const message = sweepPlan.generationFailureMessage;
 __policyT1: for (const targetRuntime of options.targetRuntimes) {
   const socket = targetRuntime.terminalTransport;
-  if ((!socket || socket.transportOwnership === 'service')) {
-    continue __policyT1;
-  }
+  if ((!socket || socket.transportOwnership === 'service')) continue __policyT1;
   options.submitTargetSocketFailure(targetRuntime.key, socket!, message, true, {
     immediate: true,
     resetAttempt: true,
@@ -229,13 +227,9 @@ __policyT2: for (const targetRuntime of options.targetRuntimes) {
       const nowMs = Date.now();
       const firstSeen = connectingSinceBySocket.get(socket);
             if ((firstSeen === undefined)) connectingSinceBySocket.set(socket, nowMs);
-      else {
-                if ((nowMs - firstSeen >= STALE_FOREGROUND_CONNECTING_MS)) isStaleConnecting = true;
-      }
+      else if ((nowMs - firstSeen >= STALE_FOREGROUND_CONNECTING_MS)) isStaleConnecting = true;
     }
-    else {
-            if ((socket)) connectingSinceBySocket.delete(socket);
-    }
+    else if ((socket)) connectingSinceBySocket.delete(socket);
     const admission = TARGET_NETWORK_PROBE_ADMISSION_CHIPS.run(TARGET_NETWORK_PROBE_ADMISSION_TABLE, {
       hasSocket: Boolean(socket),
       isServiceOwned: socket?.transportOwnership === 'service',
@@ -282,13 +276,11 @@ __policyT2: for (const targetRuntime of options.targetRuntimes) {
         options.sendTargetProbe(targetRuntime.key, probeSocket, sentAt);
       },
       onFailure: (failure) => {
-if ((foreground && failure.type !== 'TargetNetworkProbeError04NativeSnapshot')) {
-  markForegroundResumeWsSettled({
+if ((foreground && failure.type !== 'TargetNetworkProbeError04NativeSnapshot')) markForegroundResumeWsSettled({
     ok: false,
     wsReadyState: failure.socket.readyState,
     reason: failure.type,
   });
-}
 const failureRoute = TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS.run(TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE, {
           foreground,
           failureType: failure.type,
@@ -503,12 +495,10 @@ export function createSessionTransportOrchestrationRuntime(options: {
     options.writeSessionTargetTerminalMuxReady(sessionId, false);
     options.updateSessionSync(sessionId, { ws: null });
     const targetKey = options.readSessionTargetKey(sessionId);
-        if ((targetKey)) {
-      options.refs.heartbeatStore.recordPong(
+        if ((targetKey)) options.refs.heartbeatStore.recordPong(
         buildTargetTransportHeartbeatKey(targetKey),
         Date.now(),
       );
-    }
   };
 
   const clearReconnectForSession = (sessionId: string) => {
@@ -867,9 +857,7 @@ return undefined;
       wakeScheduledReconnects: () => {
         __policyT3: for (const sessionId of options.refs.reconnectStore.sessionIds()) {
           const reconnectRuntime = options.refs.reconnectStore.read(sessionId);
-          if ((reconnectRuntime?.phase !== 'scheduled')) {
-            continue __policyT3;
-          }
+          if ((reconnectRuntime?.phase !== 'scheduled')) continue __policyT3;
           scheduleReconnect(sessionId, 'network recovered', true, {
             immediate: true,
             force: true,
@@ -881,19 +869,11 @@ return undefined;
           });
         }
         __policyT4: for (const targetRuntime of options.readTargetTransportRuntimes()) {
-          if ((targetRuntime.terminalTransport && targetRuntime.terminalTransport.readyState === WebSocket.OPEN)) {
-            continue __policyT4;
-          }
+          if ((targetRuntime.terminalTransport && targetRuntime.terminalTransport.readyState === WebSocket.OPEN)) continue __policyT4;
           __policyT5: for (const sessionId of targetRuntime.sessionIds) {
-            if ((options.refs.reconnectStore.isManualClosed(sessionId))) {
-              continue __policyT5;
-            }
-            if ((options.refs.reconnectStore.read(sessionId))) {
-              continue __policyT5;
-            }
-            if ((!options.readSessionTransportHost(sessionId))) {
-              continue __policyT5;
-            }
+            if ((options.refs.reconnectStore.isManualClosed(sessionId))) continue __policyT5;
+            if ((options.refs.reconnectStore.read(sessionId))) continue __policyT5;
+            if ((!options.readSessionTransportHost(sessionId))) continue __policyT5;
             scheduleReconnect(sessionId, 'network recovered', true, {
               immediate: true,
               resetAttempt: true,

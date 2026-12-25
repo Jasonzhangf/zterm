@@ -320,9 +320,7 @@ export function createReceiverPlayoutController(options: {
     cleanStreakTicks = 0;
   };
   const reapply = () => {
-    for (const receiver of options.getReceivers() ?? []) {
-            if (((receiver as PlayoutReceiverLike | null)?.track?.kind === 'video')) applyToReceiver(receiver);
-    }
+    for (const receiver of options.getReceivers() ?? []) if (((receiver as PlayoutReceiverLike | null)?.track?.kind === 'video')) applyToReceiver(receiver);
   };
   return {
     get pathKind() {
@@ -355,9 +353,7 @@ return true;
       cleanStreakTicks = outcome.nextCleanStreakTicks;
             if ((outcome.nextDelayMs !== currentDelayMs)) {
         currentDelayMs = outcome.nextDelayMs;
-        for (const receiver of options.getReceivers() ?? []) {
-                    if (((receiver as PlayoutReceiverLike | null)?.track?.kind === 'video')) writeReceiverDelayMs(receiver, currentDelayMs);
-        }
+        for (const receiver of options.getReceivers() ?? []) if (((receiver as PlayoutReceiverLike | null)?.track?.kind === 'video')) writeReceiverDelayMs(receiver, currentDelayMs);
       }
       return outcome;
     },
@@ -450,11 +446,9 @@ if ((data instanceof ArrayBuffer || data instanceof Uint8Array)) {
 onBinaryFrame(data);
 return;
 }
-if ((typeof Blob !== 'undefined' && data instanceof Blob)) {
-  void data.arrayBuffer().then((buf) => {
+if ((typeof Blob !== 'undefined' && data instanceof Blob)) void data.arrayBuffer().then((buf) => {
         if ((!disposed && isCurrent())) onBinaryFrame(buf);
   }).catch(() => {});
-}
 return undefined;
 };
 channel.onmessage = handleMessage;

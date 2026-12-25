@@ -420,13 +420,11 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], field: s
 }
 
 export function assertAppProtocolVersion(value: unknown): 1 {
-if ((value !== APP_PROTOCOL_VERSION)) {
-throw new AppProtocolError({
+if ((value !== APP_PROTOCOL_VERSION)) throw new AppProtocolError({
   code: 'invalid_version',
   message: `unsupported protocol version: ${String(value)}`,
   stage: 'admission',
 });
-}
 return APP_PROTOCOL_VERSION as 1;
 }
 
@@ -766,11 +764,8 @@ export function validateMessageBody(value: unknown): string {
     throwInvalidFrame('body must be a string', 'validate');
   })() : undefined);
 const bytes = new TextEncoder().encode(value).length;
-return (bytes > APP_MAX_MESSAGE_BYTES) ? (() => {
-    throw new AppProtocolError({ code: 'message_too_large', message: 'message body exceeds 1 MiB', stage: 'validate' });
-  })() : (() => {
+if ((bytes > APP_MAX_MESSAGE_BYTES)) throw new AppProtocolError({ code: 'message_too_large', message: 'message body exceeds 1 MiB', stage: 'validate' });
 return value;
-})();
 }
 
 export function validateAppFileMetadata(value: unknown, stage: string): AppFileMetadata {
@@ -782,23 +777,16 @@ const fileName = validateSafeFileName(value.fileName, stage);
 const totalBytes = requiredInteger(value.totalBytes, 'totalBytes', stage, 0);
 const chunkCount = requiredInteger(value.chunkCount, 'chunkCount', stage, 0);
 const sha256 = requiredString(value.sha256, 'sha256', stage);
-return (totalBytes > APP_MAX_FILE_BYTES) ? (() => {
-    throw new AppProtocolError({ code: 'file_too_large', message: 'file exceeds 256 MiB', stage, transferId });
-  })() : (() => {
+if ((totalBytes > APP_MAX_FILE_BYTES)) throw new AppProtocolError({ code: 'file_too_large', message: 'file exceeds 256 MiB', stage, transferId });
 const expectedChunks = computeAppChunkCount(totalBytes);
-return (chunkCount !== expectedChunks) ? (() => {
-    throw new AppProtocolError({
+if ((chunkCount !== expectedChunks)) throw new AppProtocolError({
       code: 'invalid_frame',
       message: `chunkCount ${chunkCount} does not match ${expectedChunks} for ${totalBytes} bytes`,
       stage,
       transferId,
     });
-  })() : (!/^[0-9a-f]{64}$/.test(sha256)) ? (() => {
-    throw new AppProtocolError({ code: 'invalid_frame', message: 'sha256 must be a 64 hex digest', stage, transferId });
-  })() : (() => {
-return { transferId, fileName, totalBytes, chunkCount, sha256 };
-})();
-})();
+if ((!/^[0-9a-f]{64}$/.test(sha256))) throw new AppProtocolError({ code: 'invalid_frame', message: 'sha256 must be a 64 hex digest', stage, transferId });
+return ({ transferId, fileName, totalBytes, chunkCount, sha256 });
 }
 
 export function computeAppChunkCount(totalBytes: number): number {

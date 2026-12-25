@@ -117,13 +117,11 @@ try {
       const selected = latestSaved?.sessionName.trim() || unique[0] || '';
       setRemoteSessions(unique);
       setSelectedRemoteSession(selected);
-            if ((selected)) {
-        setDraft((current) => ({
+            if ((selected)) setDraft((current) => ({
           ...current,
           sessionName: selected,
           name: current.name?.trim() ? current.name : selected,
         }));
-      }
       setRemoteDiscoveryState('done');
     } catch (error) {
       setRemoteSessions([]);

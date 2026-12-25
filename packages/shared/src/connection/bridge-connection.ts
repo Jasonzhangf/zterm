@@ -209,14 +209,12 @@ handlers.onConnected?.({
 });
 return;
 }
-if ((existingSession && !existingSession.identity)) {
-  try {
+if ((existingSession && !existingSession.identity)) try {
     catalogTimer = setTimeout(() => rejectBinding('Timed out waiting for the daemon session catalog'), 10_000);
     rawSend(JSON.stringify(buildTerminalMuxTargetMessage({ type: 'list-sessions' }, catalogRequestId)));
   } catch (error) {
     rejectBinding(error instanceof Error ? error.message : String(error), 'websocket_connection_error');
   }
-}
 else openChannel(existingSession?.identity?.backend, existingSession?.identity?.stableId);
 return undefined;
 },
@@ -228,10 +226,8 @@ return undefined;
     },
     message: (frame) => {
             if ((catalogTimer !== undefined)) ((frame.requestId === catalogRequestId) ? (() => { openFromCatalog(frame.message); })() : undefined);
-      else {
-                if ((pendingIdentity !== undefined)) ((frame.message.type === 'connected') ? (() => { rejectUnconfirmedIdentity(); })() : undefined);
+      else if ((pendingIdentity !== undefined)) ((frame.message.type === 'connected') ? (() => { rejectUnconfirmedIdentity(); })() : undefined);
         else dispatchInner(frame.message);
-      }
     },
     error: (frame) => {
 if ((existingSession && frame.code === 'session_identity_mismatch')) {

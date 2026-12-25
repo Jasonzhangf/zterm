@@ -63,9 +63,7 @@ export function createDefaultRemoteAppLaunchShortcuts(): RemoteAppLaunchShortcut
 export function sortRemoteAppLaunchShortcutsByFrequency(
   items: readonly RemoteAppLaunchShortcut[],
 ): RemoteAppLaunchShortcut[] {
-  return [...items].sort((a, b) => {
-return (b.launchCount !== a.launchCount) ? (b.launchCount - a.launchCount) : (b.lastUsedAt !== a.lastUsedAt) ? (b.lastUsedAt - a.lastUsedAt) : (a.label.localeCompare(b.label, 'zh-Hans-CN'));
-});
+  return [...items].sort((a, b) => (b.launchCount !== a.launchCount) ? (b.launchCount - a.launchCount) : (b.lastUsedAt !== a.lastUsedAt) ? (b.lastUsedAt - a.lastUsedAt) : (a.label.localeCompare(b.label, 'zh-Hans-CN')));
 }
 
 export function projectTopRemoteAppLaunchShortcuts(
