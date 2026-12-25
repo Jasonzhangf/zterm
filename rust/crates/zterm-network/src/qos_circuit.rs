@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Zero-IO, zero-branch, gate-level + PLA truth-table + register-tick QoS circuits.
 //!
 //! Circuits:
@@ -11,6 +12,7 @@
 //! latch, streak counter, ladder step, and PLA lookup runs through
 //! `pipeline_runtime::operators` (`logic`, `mux`, `cmp`, `arith`, `lut`).
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::{active_network_policy, ProbePolicyConfig};
 use crate::qos_fsm::{
     self, VideoQosMemory, VideoQosOp, VideoQosState, VideoQosTransitionSpecRow,
@@ -101,12 +103,14 @@ fn chip_decide_initial_encode_cap(
     Ok(row.cap)
 }
 
-#[compile_chips(typed)]
-pub fn initial_encode_cap_chips(
-) -> impl CompositeChip<InitialEncodeCapColdPolicy, InitialEncodeCapHotInput, InitialEncodeCap> {
-    const { assert!(std::mem::size_of::<InitialEncodeCapHotInput>() <= 128) };
+zterm_chips_typed!(
+    pub initial_encode_cap_chips,
+    CompositeChip<InitialEncodeCapColdPolicy, InitialEncodeCapHotInput, InitialEncodeCap>,
+    pre {
+const { assert!(std::mem::size_of::<InitialEncodeCapHotInput>() <= 128) };
     const { assert!(std::mem::size_of::<PathClassified<InitialEncodeCapHotInput>>() <= 128) };
     const { assert!(std::mem::size_of::<InitialEncodeCap>() <= 128) };
+    },
     StaticChain::bind_chips(
         "net.qos.initial_encode_cap",
         "initial_cap_request",
@@ -128,7 +132,7 @@ pub fn initial_encode_cap_chips(
             ),
         ],
     )
-}
+);
 
 pub fn resolve_initial_encode_cap(
     effective_relay: bool,
@@ -199,11 +203,13 @@ fn chip_decide_pli_recovery_plan(
     ))
 }
 
-#[compile_chips(typed)]
-pub fn pli_recovery_chips(
-) -> impl CompositeChip<PliRecoveryColdPolicy, PliRecoveryHotInput, PliRecoveryPlan> {
-    const { assert!(std::mem::size_of::<PliRecoveryHotInput>() <= 128) };
+zterm_chips_typed!(
+    pub pli_recovery_chips,
+    CompositeChip<PliRecoveryColdPolicy, PliRecoveryHotInput, PliRecoveryPlan>,
+    pre {
+const { assert!(std::mem::size_of::<PliRecoveryHotInput>() <= 128) };
     const { assert!(std::mem::size_of::<PliRecoveryPlan>() <= 128) };
+    },
     StaticChain::bind_chips(
         "net.qos.pli_recovery",
         "pli_recovery_request",
@@ -225,7 +231,7 @@ pub fn pli_recovery_chips(
             ),
         ],
     )
-}
+);
 
 pub fn run_pli_recovery_circuit(
     consecutive_plis: u32,
@@ -501,14 +507,16 @@ fn chip_compute_probed_ceiling(
     })
 }
 
-#[compile_chips(typed)]
-pub fn qos_ceiling_probe_chips(
-) -> impl CompositeChip<QosProbeColdPolicy, QosProbeHotInput, QosProbeOutcome> {
-    const { assert!(std::mem::size_of::<QosProbeHotInput>() <= 128) };
+zterm_chips_typed!(
+    pub qos_ceiling_probe_chips,
+    CompositeChip<QosProbeColdPolicy, QosProbeHotInput, QosProbeOutcome>,
+    pre {
+const { assert!(std::mem::size_of::<QosProbeHotInput>() <= 128) };
     const { assert!(std::mem::size_of::<QosProbeFacts>() <= 128) };
     const { assert!(std::mem::size_of::<QosProbeStreakDecision>() <= 128) };
     const { assert!(std::mem::size_of::<QosProbeAxisPlan>() <= 128) };
     const { assert!(std::mem::size_of::<QosProbeOutcome>() <= 128) };
+    },
     StaticChain::bind_chips(
         "net.qos.ceiling_probe",
         "probe_sample",
@@ -544,7 +552,7 @@ pub fn qos_ceiling_probe_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------------------------
 // L2 net.qos.tick (complete synchronous RTCP QoS register-tick circuit)
@@ -1555,10 +1563,11 @@ fn chip_qos_commit_register(
     })
 }
 
-#[compile_chips(typed)]
-pub fn qos_tick_chips<'a>(
-) -> impl CompositeChip<QosTickColdPolicy<'a>, QosTickEntry, QosTickOutput> {
-    const { assert!(std::mem::size_of::<QosTickEntry>() <= 128) };
+zterm_chips_typed!(
+    pub qos_tick_chips<'a>,
+    CompositeChip<QosTickColdPolicy<'a>, QosTickEntry, QosTickOutput>,
+    pre {
+const { assert!(std::mem::size_of::<QosTickEntry>() <= 128) };
     const { assert!(std::mem::size_of::<VideoQosRegister>() <= 128) };
     const { assert!(std::mem::size_of::<QosTickSensed>() <= 128) };
     const { assert!(std::mem::size_of::<QosTickProbed>() <= 128) };
@@ -1566,6 +1575,7 @@ pub fn qos_tick_chips<'a>(
     const { assert!(std::mem::size_of::<QosTickFsmOut>() <= 128) };
     const { assert!(std::mem::size_of::<QosTickActionOut>() <= 128) };
     const { assert!(std::mem::size_of::<QosTickOutput>() <= 128) };
+    },
     StaticChain::bind_chips(
         "net.qos.tick",
         "qos_tick_entry",
@@ -1615,7 +1625,7 @@ pub fn qos_tick_chips<'a>(
             ),
         ],
     )
-}
+);
 
 pub fn tick_video_qos(
     fsm_rows: &[VideoQosTransitionSpecRow],

@@ -154,3 +154,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - **基线变化**：`appsdk catalog baseline` 重建后 root `56017 → 2393`（-96%），rust `48909 → 1545`（-96.8%）；baseline 中不再有 `REUSE_TABLE_OVERLAP`。
 - **验证**：`cargo check --workspace`、`cargo test -p zterm-network --lib`（165 passed）、`zterm-input`/`zterm-terminal`/`zterm-capture-vt`（104 passed）、`pnpm run verify:local`、`check-v1-appsdk-governance.mjs --require-appsdk-cli`、`check-repo-appsdk-governance.mjs --require-appsdk-cli`、`appsdk verify .` / `appsdk verify rust` 全部通过。
 - **说明**：宏展开后的函数名与电路在编译期完全展开；`check_reuse` 源码级函数抽取不会识别宏生成函数，因此基线大幅下降是去重 wrapper 样板后的源码级投影，不改变运行时电路数量/语义。
+
+## Wave T9 — const-assert wrapper + terminal decide adapter consolidation
+
+- 扩展共享 `zterm_chips_typed!` 支持 `pre { ... }` 断言块，转换剩余 40 个带 `const { assert!(...) }` 的 wrapper（共 488 个 wrapper 全部经共享宏展开）。
+- 新增 `pick_fields`/`pick_ctx_fields`/`pick_rules_fields` 事实投影 helper，以及 `terminal_decide_field!`/`terminal_decide_projection!`/`terminal_decide_with!` 适配器宏；29 个重复 decide 函数改为声明式调用，保留输出字段与零分支约束。
+- 基线：rust `1545 → 780`，root `2393 → 1628`；对上一提交 baseline 做 fingerprint 差集，新增 0、净减少 765。
+- 验证：`cargo check --workspace`、`cargo test -p zterm-network --lib` (165 passed)、`zterm-input`/`zterm-terminal`/`zterm-capture-vt` (104 passed)、`pnpm run verify:local`、V1/Repo AppSDK governance gate、`appsdk verify .` / `appsdk verify rust` 均通过。

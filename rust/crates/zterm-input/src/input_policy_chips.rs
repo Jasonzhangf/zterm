@@ -17,6 +17,7 @@
 //! - Rules are evaluated only through `appsdk_table_engine::{authorize, decide, find_rule}`.
 //! - IO/FFI stays outside in `windows.rs`, `macos/mod.rs`, and `macos/ax_window.rs`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::windows_keyboard_table::{
     WindowsKeyInjectionFacts, WindowsKeyInjectionMode, WindowsKeyInjectionRule,
     WINDOWS_KEY_INJECTION_RULES,
@@ -80,14 +81,17 @@ fn chip_decide_windows_key_mode(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn windows_key_injection_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub windows_key_injection_chips,
+    CompositeChip<
     WindowsKeyInjectionColdPolicy,
     WindowsKeyInjectionFacts,
     WindowsKeyInjectionMode,
-> {
-    const { assert!(std::mem::size_of::<WindowsKeyInjectionFacts>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<WindowsKeyInjectionFacts>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsKeyInjectionMode>() <= 128); }
+    },
     StaticChain::bind_chips(
         "input.windows.key_injection",
         "win_key_facts",
@@ -109,7 +113,7 @@ pub fn windows_key_injection_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 2: Windows UIA editable hit  (lookup requirement -> evaluate writeability)
@@ -261,14 +265,17 @@ fn chip_evaluate_windows_uia_editable(
     Ok(enabled && editable)
 }
 
-#[compile_chips(typed)]
-pub fn windows_uia_editable_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub windows_uia_editable_chips,
+    CompositeChip<
     WindowsUiaEditableColdPolicy,
     WindowsUiaEditorChipInput,
     bool,
-> {
-    const { assert!(std::mem::size_of::<WindowsUiaEditorChipInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<WindowsUiaEditorChipInput>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsUiaRequirementMatch>() <= 128); }
+    },
     StaticChain::bind_chips(
         "input.windows.uia_editable",
         "win_uia_input",
@@ -290,7 +297,7 @@ pub fn windows_uia_editable_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 3: Windows focused fallback  (classify -> decide allow)
@@ -347,14 +354,17 @@ fn chip_decide_windows_fallback_allow(
     Ok(!facts.has_hit || found)
 }
 
-#[compile_chips(typed)]
-pub fn windows_focused_fallback_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub windows_focused_fallback_chips,
+    CompositeChip<
     WindowsFocusedFallbackColdPolicy,
     WindowsFocusedFallbackInput,
     bool,
-> {
-    const { assert!(std::mem::size_of::<WindowsFocusedFallbackInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<WindowsFocusedFallbackInput>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsFocusedFallbackFacts>() <= 128); }
+    },
     StaticChain::bind_chips(
         "input.windows.focused_fallback",
         "win_fallback_input",
@@ -376,7 +386,7 @@ pub fn windows_focused_fallback_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 4: Windows Win32 editable class  (check pid/caret -> prefix table match)
@@ -442,14 +452,17 @@ fn chip_match_win32_editable_class(
     facts.short_circuit.map_or_else(compute, Ok)
 }
 
-#[compile_chips(typed)]
-pub fn win32_editable_class_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub win32_editable_class_chips,
+    CompositeChip<
     Win32EditableColdPolicy,
     Win32EditableHotInput,
     bool,
-> {
-    const { assert!(std::mem::size_of::<Win32EditableHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<Win32EditableHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<Win32EditableFacts>() <= 128); }
+    },
     StaticChain::bind_chips(
         "input.windows.win32_editable",
         "win32_editable_input",
@@ -471,7 +484,7 @@ pub fn win32_editable_class_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 5: Windows pointer/click dispatch  (classify -> decide MOUSEEVENTF flags)
@@ -625,15 +638,18 @@ fn chip_decide_windows_pointer_plan(
     Ok(plans[matched.phase as usize])
 }
 
-#[compile_chips(typed)]
-pub fn windows_pointer_dispatch_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub windows_pointer_dispatch_chips,
+    CompositeChip<
     WindowsPointerDispatchColdPolicy,
     WindowsPointerDispatchInput,
     WindowsPointerDispatchPlan,
-> {
-    const { assert!(std::mem::size_of::<WindowsPointerDispatchInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<WindowsPointerDispatchInput>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsPointerFlagMatch>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsPointerDispatchPlan>() <= 128); }
+    },
     StaticChain::bind_chips(
         "input.windows.pointer_dispatch",
         "win_pointer_input",
@@ -655,7 +671,7 @@ pub fn windows_pointer_dispatch_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 6: macOS AX editable hit  (check editor role -> authorize writeability)
@@ -736,14 +752,17 @@ fn chip_authorize_mac_editable_hit(
         && (f.editable == Some(true) || f.value_writable || f.selected_text_writable))
 }
 
-#[compile_chips(typed)]
-pub fn mac_editable_hit_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub mac_editable_hit_chips,
+    CompositeChip<
     MacEditableHitColdPolicy,
     MacEditableHitInput,
     bool,
-> {
-    const { assert!(std::mem::size_of::<MacEditableHitInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<MacEditableHitInput>() <= 128); }
     const { assert!(std::mem::size_of::<MacEditableRoleMatch>() <= 128); }
+    },
     StaticChain::bind_chips(
         "input.macos.editable_hit",
         "mac_editable_input",
@@ -765,7 +784,7 @@ pub fn mac_editable_hit_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 7: macOS AX focused fallback  (classify -> decide allow)
@@ -827,14 +846,17 @@ fn chip_decide_mac_fallback_allow(
     [Ok(true), compute()][facts.has_role as usize].clone()
 }
 
-#[compile_chips(typed)]
-pub fn mac_focused_fallback_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub mac_focused_fallback_chips,
+    CompositeChip<
     MacFocusedFallbackColdPolicy,
     MacFocusedFallbackInput,
     bool,
-> {
-    const { assert!(std::mem::size_of::<MacFocusedFallbackInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<MacFocusedFallbackInput>() <= 128); }
     const { assert!(std::mem::size_of::<MacFocusedFallbackFacts>() <= 128); }
+    },
     StaticChain::bind_chips(
         "input.macos.focused_fallback",
         "mac_fallback_input",
@@ -856,7 +878,7 @@ pub fn mac_focused_fallback_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 8: macOS AX window focus guard  (classify -> decide already focused)
@@ -907,14 +929,17 @@ fn chip_decide_mac_window_focus(
         .is_some())
 }
 
-#[compile_chips(typed)]
-pub fn mac_window_focus_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub mac_window_focus_chips,
+    CompositeChip<
     MacWindowFocusColdPolicy,
     MacWindowFocusInput,
     bool,
-> {
-    const { assert!(std::mem::size_of::<MacWindowFocusInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<MacWindowFocusInput>() <= 128); }
     const { assert!(std::mem::size_of::<MacWindowFocusFacts>() <= 128); }
+    },
     StaticChain::bind_chips(
         "input.macos.window_focus",
         "mac_focus_input",
@@ -936,7 +961,7 @@ pub fn mac_window_focus_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 9: macOS text injection dispatch  (classify -> decide HID / Pasteboard / Unicode)
@@ -1044,15 +1069,18 @@ fn chip_decide_mac_text_dispatch(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn mac_text_dispatch_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub mac_text_dispatch_chips,
+    CompositeChip<
     MacTextDispatchColdPolicy,
     MacTextDispatchInput,
     MacTextInjectionMode,
-> {
-    const { assert!(std::mem::size_of::<MacTextDispatchInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<MacTextDispatchInput>() <= 128); }
     const { assert!(std::mem::size_of::<MacTextDispatchFacts>() <= 128); }
     const { assert!(std::mem::size_of::<MacTextInjectionMode>() <= 128); }
+    },
     StaticChain::bind_chips(
         "input.macos.text_dispatch",
         "mac_text_input",
@@ -1074,7 +1102,7 @@ pub fn mac_text_dispatch_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 10: macOS pointer event dispatch  (classify button/phase -> CG button & event type)
@@ -1206,15 +1234,18 @@ fn chip_decide_mac_pointer_event(
     })
 }
 
-#[compile_chips(typed)]
-pub fn mac_pointer_event_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub mac_pointer_event_chips,
+    CompositeChip<
     MacPointerEventColdPolicy,
     MacPointerEventInput,
     MacPointerEventPlan,
-> {
-    const { assert!(std::mem::size_of::<MacPointerEventInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<MacPointerEventInput>() <= 128); }
     const { assert!(std::mem::size_of::<MacPointerEventFacts>() <= 128); }
     const { assert!(std::mem::size_of::<MacPointerEventPlan>() <= 128); }
+    },
     StaticChain::bind_chips(
         "input.macos.pointer_event",
         "mac_pointer_input",
@@ -1236,7 +1267,7 @@ pub fn mac_pointer_event_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 11: Window capture readiness  (classify -> decide readiness action)
@@ -1350,14 +1381,17 @@ fn chip_decide_window_readiness(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn window_readiness_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub window_readiness_chips,
+    CompositeChip<
     WindowReadinessColdPolicy,
     WindowReadinessFacts,
     WindowReadinessAction,
-> {
-    const { assert!(std::mem::size_of::<WindowReadinessFacts>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<WindowReadinessFacts>() <= 128); }
     const { assert!(std::mem::size_of::<WindowReadinessAction>() <= 128); }
+    },
     StaticChain::bind_chips(
         "input.window.readiness",
         "window_readiness_facts",
@@ -1379,7 +1413,7 @@ pub fn window_readiness_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn compute_clamped_window_origin_inner(
     wx: f64,
