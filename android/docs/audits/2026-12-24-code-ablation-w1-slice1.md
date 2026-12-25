@@ -216,3 +216,11 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - `TerminalPage*.test.tsx` 9 个文件：统一 `createTerminalPageProps` 默认 props 与共享 session/storage 测试支撑，移除重复的 18 行 props 字面量；`terminalPageProps` 中业务自定义属性保持覆盖优先级。
 - 收益：36 个已跟踪文件 `+1345 / -5931`（净 -4586），新建共享测试工具 141 行，实际净减约 4,445 行；行为断言与 wire 语义未变。
 - 验证：改动涉及的 35 个 vitest 文件 959 passed / 2 skipped；`pnpm --dir android exec tsc --noEmit -p tsconfig.json`；`pnpm run verify:local`；V1/Repo AppSDK governance gate；`appsdk verify .` / `appsdk verify rust` 均通过；reuse baseline 保持 root 544 / rust 230（新增 finding 0）。
+
+## Wave T17 — `stream_start.rs` capture/atlas/error fan-in consolidation
+
+- `stream_start.rs` 将重复的 WebRTC/remote-window 错误封装收敛为 `send_window_error` / `send_stream_error` / `send_stream_start_failed`，统一 `requestId`/`streamId`/`activeGroups` 语义，删除 11 处重复 JSON 组装。
+- 抽取 `open_capture_session` 统一 capture 启动、Arc 包装、macOS/Windows 启动等待与失败时阻塞 drop；重用于 distinct/fresh/HEVC fallback/atlas mode switch/bounds refresh 五条路径。
+- 抽取 `apply_atlas_strategy_from_state`、`audio_publish_callback`、`shared_atlas_capture_config`、`collect_encoder_demand_snapshot`、`replace_shared_capture`、`broadcast_atlas_layout`，统一 atlas capture 配置与 shared capture 替换/元数据更新/订阅者广播。
+- 抽取 `initial_subscriber_network_tier`、`subscriber_client_class`、`claim_subscriber_focus`、`register_stream_audio`、`build_offer_envelope`，收敛 join/main 两条订阅链路的 tier/focus/audio/offer 组装。
+- 收益：`stream_start.rs` 约 -137 行，行为与 wire payload 字段不变；`cargo test --locked -p zterm-media-rs --bin zterm-media-rs`：142 passed / 3 ignored；`appsdk verify rust`：`status=ok`，reuse baseline 保持 230，新增 finding 0。
