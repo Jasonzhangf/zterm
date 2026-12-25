@@ -3,7 +3,6 @@ use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
 use crate::windows_ime_table::point_in_rect;
 use super::ffi::*;
-use crate::windows_ime_table::point_in_rect;
 
 pub fn main_display_bounds() -> Option<(f64, f64, f64, f64)> {
     unsafe {
