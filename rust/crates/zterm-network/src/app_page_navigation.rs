@@ -8,8 +8,7 @@
 //! `network_wasm`.
 
 include!("generated/app_page_navigation_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -214,13 +213,10 @@ fn chip_decide_enabled_ops(
     Ok(AppPageNavEnabledOpsOutcome { operations })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub app_page_nav_enabled_ops_chips, CompositeChip< AppPageNavColdPolicy, AppPageNavEnabledOpsRequest, AppPageNavEnabledOpsOutcome, >,
-    chain "app_page_nav.fsm_enabled_ops", "app_page_nav_enabled_ops_request", "app_page_nav_enabled_ops_outcome",
-    stages [
-        ("prepare_app_page_nav_enabled_ops", "app_page_nav_enabled_ops_request", "app_page_nav_enabled_ops_facts", chip_prepare_enabled_ops),
-        ("decide_app_page_nav_enabled_ops", "app_page_nav_enabled_ops_facts", "app_page_nav_enabled_ops_outcome", chip_decide_enabled_ops),
-    ],
+    "app_page_nav.fsm_enabled_ops", "app_page_nav_enabled_ops_request", "app_page_nav_enabled_ops_facts", "app_page_nav_enabled_ops_outcome",
+    ("prepare_app_page_nav_enabled_ops", chip_prepare_enabled_ops), ("decide_app_page_nav_enabled_ops", chip_decide_enabled_ops),
 );
 
 fn chip_prepare_transition(
@@ -354,13 +350,10 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub app_page_nav_transition_chips, CompositeChip< AppPageNavColdPolicy, AppPageNavTransitionRequest, AppPageNavTransitionOutcome, >,
-    chain "app_page_nav.fsm_transition", "app_page_nav_transition_request", "app_page_nav_transition_outcome",
-    stages [
-        ("prepare_app_page_nav_transition", "app_page_nav_transition_request", "app_page_nav_transition_facts", chip_prepare_transition),
-        ("decide_app_page_nav_transition", "app_page_nav_transition_facts", "app_page_nav_transition_outcome", chip_decide_transition),
-    ],
+    "app_page_nav.fsm_transition", "app_page_nav_transition_request", "app_page_nav_transition_facts", "app_page_nav_transition_outcome",
+    ("prepare_app_page_nav_transition", chip_prepare_transition), ("decide_app_page_nav_transition", chip_decide_transition),
 );
 
 #[cfg(test)]

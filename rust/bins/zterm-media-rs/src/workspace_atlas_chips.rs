@@ -8,7 +8,7 @@
 //! envelope downscaling evaluate through `pipeline_runtime` chips with cold tables.
 
 include!("generated/workspace_atlas_chips_tables.rs");
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -256,30 +256,10 @@ fn chip_decide_primary_secondary(
     Ok(mux::mux2_lazy(facts.valid, (), |_| Some( compute_primary_secondary(facts)), |_| None).flatten())
 }
 
-zterm_chips_typed!(
-    pub workspace_atlas_primary_secondary_chips,
-    CompositeChip< AtlasGeometryColdPolicy, AtlasPrimarySecondaryRequest, Option<AtlasTileLayout>, >,
-    StaticChain::bind_chips(
-        "media.atlas.primary_secondary_tiles",
-        "atlas_primary_secondary_request",
-        "atlas_primary_secondary_layout",
-        [
-            Chip::new(
-                "prepare_primary_secondary_atlas",
-                "atlas_primary_secondary_request",
-                "atlas_primary_secondary_facts",
-                Effect::Pure,
-                chip_prepare_primary_secondary,
-            ),
-            Chip::new(
-                "decide_primary_secondary_atlas",
-                "atlas_primary_secondary_facts",
-                "atlas_primary_secondary_layout",
-                Effect::Pure,
-                chip_decide_primary_secondary,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub workspace_atlas_primary_secondary_chips, CompositeChip< AtlasGeometryColdPolicy, AtlasPrimarySecondaryRequest, Option<AtlasTileLayout>, >,
+    "media.atlas.primary_secondary_tiles", "atlas_primary_secondary_request", "atlas_primary_secondary_facts", "atlas_primary_secondary_layout",
+    ("prepare_primary_secondary_atlas", chip_prepare_primary_secondary), ("decide_primary_secondary_atlas", chip_decide_primary_secondary),
 );
 
 fn chip_prepare_uniform_native(
@@ -403,28 +383,8 @@ fn chip_decide_uniform_native(
     Ok(mux::mux2_lazy(facts.valid, (), |_| Some( compute_uniform_native(facts)), |_| None).flatten())
 }
 
-zterm_chips_typed!(
-    pub workspace_atlas_uniform_native_chips,
-    CompositeChip< AtlasGeometryColdPolicy, AtlasUniformNativeRequest, Option<AtlasTileLayout>, >,
-    StaticChain::bind_chips(
-        "media.atlas.uniform_native_tiles",
-        "atlas_uniform_native_request",
-        "atlas_uniform_native_layout",
-        [
-            Chip::new(
-                "prepare_uniform_native_atlas",
-                "atlas_uniform_native_request",
-                "atlas_uniform_native_facts",
-                Effect::Pure,
-                chip_prepare_uniform_native,
-            ),
-            Chip::new(
-                "decide_uniform_native_atlas",
-                "atlas_uniform_native_facts",
-                "atlas_uniform_native_layout",
-                Effect::Pure,
-                chip_decide_uniform_native,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub workspace_atlas_uniform_native_chips, CompositeChip< AtlasGeometryColdPolicy, AtlasUniformNativeRequest, Option<AtlasTileLayout>, >,
+    "media.atlas.uniform_native_tiles", "atlas_uniform_native_request", "atlas_uniform_native_facts", "atlas_uniform_native_layout",
+    ("prepare_uniform_native_atlas", chip_prepare_uniform_native), ("decide_uniform_native_atlas", chip_decide_uniform_native),
 );

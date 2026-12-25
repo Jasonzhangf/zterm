@@ -19,7 +19,6 @@ pub use paste_policy::{
 pub(crate) const REMOTE_PASTE_RECEIPT_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(12);
 
-use zterm_chip_wrapper::zterm_chips_typed;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use helpers::*;
@@ -32,6 +31,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
+use zterm_chip_wrapper::zterm_chips_stages;
 
 pub struct TransferManager {
     paste_rules: &'static [PasteDecisionSpecRow],
@@ -169,40 +169,17 @@ fn chip_prepare_paste<'a>(
     Ok(prepared)
 }
 
-zterm_chips_typed!(
-    paste_image_pipeline<'a>,
-    CompositeChip<PastePipelineColdCtx<'a>, PasteImageHotRequest<'a>, PreparedPasteImageAction>,
+zterm_chips_stages!(
+    paste_image_pipeline<'a>, CompositeChip<PastePipelineColdCtx<'a>, PasteImageHotRequest<'a>, PreparedPasteImageAction>,
     pre {
-use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    },
-    StaticChain::bind_chips(
-        "daemon.transfer.paste_image",
-        "request",
-        "prepared_action",
-        [
-            Chip::new(
-                "classify_request",
-                "request",
-                "classified",
-                Effect::Read,
-                chip_classify_paste,
-            ),
-            Chip::new(
-                "decide_policy",
-                "classified",
-                "decided",
-                Effect::Pure,
-                chip_decide_paste,
-            ),
-            Chip::new(
-                "prepare_action",
-                "decided",
-                "prepared_action",
-                Effect::Read,
-                chip_prepare_paste,
-            ),
-        ],
-    )
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+        },
+    chain "daemon.transfer.paste_image", "request", "prepared_action",
+    [
+        ("classify_request", "request", "classified", Effect::Read, chip_classify_paste),
+        ("decide_policy", "classified", "decided", Effect::Pure, chip_decide_paste),
+        ("prepare_action", "decided", "prepared_action", Effect::Read, chip_prepare_paste),
+    ],
 );
 
 pub(crate) fn paste_image_inspection() -> pipeline_runtime::ontology::Inspection {
@@ -284,33 +261,16 @@ fn chip_store_completed_upload(
     })
 }
 
-zterm_chips_typed!(
-    commit_upload_pipeline<'a>,
-    CompositeChip<UploadCommitColdCtx<'a>, (String, CompletedUpload), CommittedUploadReceipt>,
+zterm_chips_stages!(
+    commit_upload_pipeline<'a>, CompositeChip<UploadCommitColdCtx<'a>, (String, CompletedUpload), CommittedUploadReceipt>,
     pre {
-use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    },
-    StaticChain::bind_chips(
-        "daemon.transfer.commit_upload",
-        "candidate",
-        "committed",
-        [
-            Chip::new(
-                "enforce_population",
-                "candidate",
-                "admitted",
-                Effect::Read,
-                chip_enforce_upload_population,
-            ),
-            Chip::new(
-                "store_completed",
-                "admitted",
-                "committed",
-                Effect::Write,
-                chip_store_completed_upload,
-            ),
-        ],
-    )
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+        },
+    chain "daemon.transfer.commit_upload", "candidate", "committed",
+    [
+        ("enforce_population", "candidate", "admitted", Effect::Read, chip_enforce_upload_population),
+        ("store_completed", "admitted", "committed", Effect::Write, chip_store_completed_upload),
+    ],
 );
 
 pub(crate) fn commit_upload_inspection() -> pipeline_runtime::ontology::Inspection {

@@ -1,7 +1,7 @@
 // Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 include!("generated/ws_policy_tables.rs");
-use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::ontology::CompositeChip;
+use zterm_chip_wrapper::zterm_chips_stages;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WsTransferOp {
@@ -168,33 +168,16 @@ fn chip_plan_ws_transfer_mode(
     })
 }
 
-zterm_chips_typed!(
-    pub ws_transfer_dispatch_pipeline<'a>,
-    CompositeChip<WsTransferPolicyTable, WsTransferDispatchInput<'a>, WsTransferDispatchPlan>,
+zterm_chips_stages!(
+    pub ws_transfer_dispatch_pipeline<'a>, CompositeChip<WsTransferPolicyTable, WsTransferDispatchInput<'a>, WsTransferDispatchPlan>,
     pre {
-use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    },
-    StaticChain::bind_chips(
-        "daemon.transfer.ws_dispatch",
-        "transfer_request",
-        "transfer_plan",
-        [
-            Chip::new(
-                "classify_ws_transfer_op",
-                "transfer_request",
-                "classified_op",
-                Effect::Pure,
-                chip_classify_ws_transfer_op,
-            ),
-            Chip::new(
-                "plan_ws_transfer_mode",
-                "classified_op",
-                "transfer_plan",
-                Effect::Pure,
-                chip_plan_ws_transfer_mode,
-            ),
-        ],
-    )
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+        },
+    chain "daemon.transfer.ws_dispatch", "transfer_request", "transfer_plan",
+    [
+        ("classify_ws_transfer_op", "transfer_request", "classified_op", Effect::Pure, chip_classify_ws_transfer_op),
+        ("plan_ws_transfer_mode", "classified_op", "transfer_plan", Effect::Pure, chip_plan_ws_transfer_mode),
+    ],
 );
 
 pub(crate) fn ws_dispatch_inspection() -> pipeline_runtime::ontology::Inspection {
@@ -268,33 +251,16 @@ fn chip_decide_download_admission(
     })
 }
 
-zterm_chips_typed!(
-    pub download_admission_pipeline<'a>,
-    CompositeChip<WsTransferPolicyTable, DownloadAdmissionInput<'a>, DownloadAdmissionPlan>,
+zterm_chips_stages!(
+    pub download_admission_pipeline<'a>, CompositeChip<WsTransferPolicyTable, DownloadAdmissionInput<'a>, DownloadAdmissionPlan>,
     pre {
-use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    },
-    StaticChain::bind_chips(
-        "daemon.transfer.download_admission",
-        "download_facts",
-        "download_plan",
-        [
-            Chip::new(
-                "validate_download_proof_format",
-                "download_facts",
-                "proof_facts",
-                Effect::Pure,
-                chip_validate_download_proof_format,
-            ),
-            Chip::new(
-                "decide_download_admission",
-                "proof_facts",
-                "download_plan",
-                Effect::Pure,
-                chip_decide_download_admission,
-            ),
-        ],
-    )
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+        },
+    chain "daemon.transfer.download_admission", "download_facts", "download_plan",
+    [
+        ("validate_download_proof_format", "download_facts", "proof_facts", Effect::Pure, chip_validate_download_proof_format),
+        ("decide_download_admission", "proof_facts", "download_plan", Effect::Pure, chip_decide_download_admission),
+    ],
 );
 
 pub(crate) fn download_admission_inspection() -> pipeline_runtime::ontology::Inspection {

@@ -18,7 +18,6 @@
 //! - IO/FFI stays outside in `windows.rs`, `macos/mod.rs`, and `macos/ax_window.rs`.
 
 include!("generated/input_policy_chips_tables.rs");
-use zterm_chip_wrapper::zterm_chips_typed;
 use crate::windows_keyboard_table::{
     WindowsKeyInjectionFacts, WindowsKeyInjectionMode, WindowsKeyInjectionRule,
     WINDOWS_KEY_INJECTION_RULES,
@@ -27,6 +26,7 @@ use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::lut;
+use zterm_chip_wrapper::zterm_chips_stages;
 
 /// Copies up to `N` bytes of a UTF-8 role/class string into a fixed stack buffer.
 pub fn pack_fixed_str<const N: usize>(s: &str) -> ([u8; N], u8) {
@@ -82,38 +82,21 @@ fn chip_decide_windows_key_mode(
     .map_err(str::to_string)
 }
 
-zterm_chips_typed!(
-    pub windows_key_injection_chips,
-    CompositeChip<
+zterm_chips_stages!(
+    pub windows_key_injection_chips, CompositeChip<
     WindowsKeyInjectionColdPolicy,
     WindowsKeyInjectionFacts,
     WindowsKeyInjectionMode,
 >,
     pre {
-const { assert!(std::mem::size_of::<WindowsKeyInjectionFacts>() <= 128); }
-    const { assert!(std::mem::size_of::<WindowsKeyInjectionMode>() <= 128); }
-    },
-    StaticChain::bind_chips(
-        "input.windows.key_injection",
-        "win_key_facts",
-        "win_key_mode",
-        [
-            Chip::new(
-                "classify_windows_key_facts",
-                "win_key_facts",
-                "win_key_classified",
-                Effect::Pure,
-                chip_classify_windows_key_facts,
-            ),
-            Chip::new(
-                "decide_windows_key_mode",
-                "win_key_classified",
-                "win_key_mode",
-                Effect::Pure,
-                chip_decide_windows_key_mode,
-            ),
-        ],
-    )
+    const { assert!(std::mem::size_of::<WindowsKeyInjectionFacts>() <= 128); }
+        const { assert!(std::mem::size_of::<WindowsKeyInjectionMode>() <= 128); }
+        },
+    chain "input.windows.key_injection", "win_key_facts", "win_key_mode",
+    [
+        ("classify_windows_key_facts", "win_key_facts", "win_key_classified", Effect::Pure, chip_classify_windows_key_facts),
+        ("decide_windows_key_mode", "win_key_classified", "win_key_mode", Effect::Pure, chip_decide_windows_key_mode),
+    ],
 );
 
 // =============================================================================================
@@ -259,38 +242,21 @@ fn chip_evaluate_windows_uia_editable(
     Ok(enabled && editable)
 }
 
-zterm_chips_typed!(
-    pub windows_uia_editable_chips,
-    CompositeChip<
+zterm_chips_stages!(
+    pub windows_uia_editable_chips, CompositeChip<
     WindowsUiaEditableColdPolicy,
     WindowsUiaEditorChipInput,
     bool,
 >,
     pre {
-const { assert!(std::mem::size_of::<WindowsUiaEditorChipInput>() <= 128); }
-    const { assert!(std::mem::size_of::<WindowsUiaRequirementMatch>() <= 128); }
-    },
-    StaticChain::bind_chips(
-        "input.windows.uia_editable",
-        "win_uia_input",
-        "win_uia_editable",
-        [
-            Chip::new(
-                "lookup_windows_uia_requirement",
-                "win_uia_input",
-                "win_uia_requirement",
-                Effect::Pure,
-                chip_lookup_windows_uia_requirement,
-            ),
-            Chip::new(
-                "evaluate_windows_uia_editable",
-                "win_uia_requirement",
-                "win_uia_editable",
-                Effect::Pure,
-                chip_evaluate_windows_uia_editable,
-            ),
-        ],
-    )
+    const { assert!(std::mem::size_of::<WindowsUiaEditorChipInput>() <= 128); }
+        const { assert!(std::mem::size_of::<WindowsUiaRequirementMatch>() <= 128); }
+        },
+    chain "input.windows.uia_editable", "win_uia_input", "win_uia_editable",
+    [
+        ("lookup_windows_uia_requirement", "win_uia_input", "win_uia_requirement", Effect::Pure, chip_lookup_windows_uia_requirement),
+        ("evaluate_windows_uia_editable", "win_uia_requirement", "win_uia_editable", Effect::Pure, chip_evaluate_windows_uia_editable),
+    ],
 );
 
 // =============================================================================================
@@ -348,38 +314,21 @@ fn chip_decide_windows_fallback_allow(
     Ok(!facts.has_hit || found)
 }
 
-zterm_chips_typed!(
-    pub windows_focused_fallback_chips,
-    CompositeChip<
+zterm_chips_stages!(
+    pub windows_focused_fallback_chips, CompositeChip<
     WindowsFocusedFallbackColdPolicy,
     WindowsFocusedFallbackInput,
     bool,
 >,
     pre {
-const { assert!(std::mem::size_of::<WindowsFocusedFallbackInput>() <= 128); }
-    const { assert!(std::mem::size_of::<WindowsFocusedFallbackFacts>() <= 128); }
-    },
-    StaticChain::bind_chips(
-        "input.windows.focused_fallback",
-        "win_fallback_input",
-        "win_fallback_allowed",
-        [
-            Chip::new(
-                "classify_windows_fallback_target",
-                "win_fallback_input",
-                "win_fallback_facts",
-                Effect::Pure,
-                chip_classify_windows_fallback_target,
-            ),
-            Chip::new(
-                "decide_windows_fallback_allow",
-                "win_fallback_facts",
-                "win_fallback_allowed",
-                Effect::Pure,
-                chip_decide_windows_fallback_allow,
-            ),
-        ],
-    )
+    const { assert!(std::mem::size_of::<WindowsFocusedFallbackInput>() <= 128); }
+        const { assert!(std::mem::size_of::<WindowsFocusedFallbackFacts>() <= 128); }
+        },
+    chain "input.windows.focused_fallback", "win_fallback_input", "win_fallback_allowed",
+    [
+        ("classify_windows_fallback_target", "win_fallback_input", "win_fallback_facts", Effect::Pure, chip_classify_windows_fallback_target),
+        ("decide_windows_fallback_allow", "win_fallback_facts", "win_fallback_allowed", Effect::Pure, chip_decide_windows_fallback_allow),
+    ],
 );
 
 // =============================================================================================
@@ -446,38 +395,21 @@ fn chip_match_win32_editable_class(
     facts.short_circuit.map_or_else(compute, Ok)
 }
 
-zterm_chips_typed!(
-    pub win32_editable_class_chips,
-    CompositeChip<
+zterm_chips_stages!(
+    pub win32_editable_class_chips, CompositeChip<
     Win32EditableColdPolicy,
     Win32EditableHotInput,
     bool,
 >,
     pre {
-const { assert!(std::mem::size_of::<Win32EditableHotInput>() <= 128); }
-    const { assert!(std::mem::size_of::<Win32EditableFacts>() <= 128); }
-    },
-    StaticChain::bind_chips(
-        "input.windows.win32_editable",
-        "win32_editable_input",
-        "win32_editable_allowed",
-        [
-            Chip::new(
-                "guard_win32_editable_pid_caret",
-                "win32_editable_input",
-                "win32_editable_facts",
-                Effect::Pure,
-                chip_guard_win32_editable_pid_caret,
-            ),
-            Chip::new(
-                "match_win32_editable_class",
-                "win32_editable_facts",
-                "win32_editable_allowed",
-                Effect::Pure,
-                chip_match_win32_editable_class,
-            ),
-        ],
-    )
+    const { assert!(std::mem::size_of::<Win32EditableHotInput>() <= 128); }
+        const { assert!(std::mem::size_of::<Win32EditableFacts>() <= 128); }
+        },
+    chain "input.windows.win32_editable", "win32_editable_input", "win32_editable_allowed",
+    [
+        ("guard_win32_editable_pid_caret", "win32_editable_input", "win32_editable_facts", Effect::Pure, chip_guard_win32_editable_pid_caret),
+        ("match_win32_editable_class", "win32_editable_facts", "win32_editable_allowed", Effect::Pure, chip_match_win32_editable_class),
+    ],
 );
 
 // =============================================================================================
@@ -632,39 +564,22 @@ fn chip_decide_windows_pointer_plan(
     Ok(plans[matched.phase as usize])
 }
 
-zterm_chips_typed!(
-    pub windows_pointer_dispatch_chips,
-    CompositeChip<
+zterm_chips_stages!(
+    pub windows_pointer_dispatch_chips, CompositeChip<
     WindowsPointerDispatchColdPolicy,
     WindowsPointerDispatchInput,
     WindowsPointerDispatchPlan,
 >,
     pre {
-const { assert!(std::mem::size_of::<WindowsPointerDispatchInput>() <= 128); }
-    const { assert!(std::mem::size_of::<WindowsPointerFlagMatch>() <= 128); }
-    const { assert!(std::mem::size_of::<WindowsPointerDispatchPlan>() <= 128); }
-    },
-    StaticChain::bind_chips(
-        "input.windows.pointer_dispatch",
-        "win_pointer_input",
-        "win_pointer_plan",
-        [
-            Chip::new(
-                "lookup_windows_pointer_flags",
-                "win_pointer_input",
-                "win_pointer_flags",
-                Effect::Pure,
-                chip_lookup_windows_pointer_flags,
-            ),
-            Chip::new(
-                "decide_windows_pointer_plan",
-                "win_pointer_flags",
-                "win_pointer_plan",
-                Effect::Pure,
-                chip_decide_windows_pointer_plan,
-            ),
-        ],
-    )
+    const { assert!(std::mem::size_of::<WindowsPointerDispatchInput>() <= 128); }
+        const { assert!(std::mem::size_of::<WindowsPointerFlagMatch>() <= 128); }
+        const { assert!(std::mem::size_of::<WindowsPointerDispatchPlan>() <= 128); }
+        },
+    chain "input.windows.pointer_dispatch", "win_pointer_input", "win_pointer_plan",
+    [
+        ("lookup_windows_pointer_flags", "win_pointer_input", "win_pointer_flags", Effect::Pure, chip_lookup_windows_pointer_flags),
+        ("decide_windows_pointer_plan", "win_pointer_flags", "win_pointer_plan", Effect::Pure, chip_decide_windows_pointer_plan),
+    ],
 );
 
 // =============================================================================================
@@ -746,38 +661,21 @@ fn chip_authorize_mac_editable_hit(
         && (f.editable == Some(true) || f.value_writable || f.selected_text_writable))
 }
 
-zterm_chips_typed!(
-    pub mac_editable_hit_chips,
-    CompositeChip<
+zterm_chips_stages!(
+    pub mac_editable_hit_chips, CompositeChip<
     MacEditableHitColdPolicy,
     MacEditableHitInput,
     bool,
 >,
     pre {
-const { assert!(std::mem::size_of::<MacEditableHitInput>() <= 128); }
-    const { assert!(std::mem::size_of::<MacEditableRoleMatch>() <= 128); }
-    },
-    StaticChain::bind_chips(
-        "input.macos.editable_hit",
-        "mac_editable_input",
-        "mac_editable_allowed",
-        [
-            Chip::new(
-                "lookup_mac_editor_role",
-                "mac_editable_input",
-                "mac_editable_role",
-                Effect::Pure,
-                chip_lookup_mac_editor_role,
-            ),
-            Chip::new(
-                "authorize_mac_editable_hit",
-                "mac_editable_role",
-                "mac_editable_allowed",
-                Effect::Pure,
-                chip_authorize_mac_editable_hit,
-            ),
-        ],
-    )
+    const { assert!(std::mem::size_of::<MacEditableHitInput>() <= 128); }
+        const { assert!(std::mem::size_of::<MacEditableRoleMatch>() <= 128); }
+        },
+    chain "input.macos.editable_hit", "mac_editable_input", "mac_editable_allowed",
+    [
+        ("lookup_mac_editor_role", "mac_editable_input", "mac_editable_role", Effect::Pure, chip_lookup_mac_editor_role),
+        ("authorize_mac_editable_hit", "mac_editable_role", "mac_editable_allowed", Effect::Pure, chip_authorize_mac_editable_hit),
+    ],
 );
 
 // =============================================================================================
@@ -840,38 +738,21 @@ fn chip_decide_mac_fallback_allow(
     [Ok(true), compute()][facts.has_role as usize].clone()
 }
 
-zterm_chips_typed!(
-    pub mac_focused_fallback_chips,
-    CompositeChip<
+zterm_chips_stages!(
+    pub mac_focused_fallback_chips, CompositeChip<
     MacFocusedFallbackColdPolicy,
     MacFocusedFallbackInput,
     bool,
 >,
     pre {
-const { assert!(std::mem::size_of::<MacFocusedFallbackInput>() <= 128); }
-    const { assert!(std::mem::size_of::<MacFocusedFallbackFacts>() <= 128); }
-    },
-    StaticChain::bind_chips(
-        "input.macos.focused_fallback",
-        "mac_fallback_input",
-        "mac_fallback_allowed",
-        [
-            Chip::new(
-                "classify_mac_fallback_role",
-                "mac_fallback_input",
-                "mac_fallback_facts",
-                Effect::Pure,
-                chip_classify_mac_fallback_role,
-            ),
-            Chip::new(
-                "decide_mac_fallback_allow",
-                "mac_fallback_facts",
-                "mac_fallback_allowed",
-                Effect::Pure,
-                chip_decide_mac_fallback_allow,
-            ),
-        ],
-    )
+    const { assert!(std::mem::size_of::<MacFocusedFallbackInput>() <= 128); }
+        const { assert!(std::mem::size_of::<MacFocusedFallbackFacts>() <= 128); }
+        },
+    chain "input.macos.focused_fallback", "mac_fallback_input", "mac_fallback_allowed",
+    [
+        ("classify_mac_fallback_role", "mac_fallback_input", "mac_fallback_facts", Effect::Pure, chip_classify_mac_fallback_role),
+        ("decide_mac_fallback_allow", "mac_fallback_facts", "mac_fallback_allowed", Effect::Pure, chip_decide_mac_fallback_allow),
+    ],
 );
 
 // =============================================================================================
@@ -921,38 +802,21 @@ fn chip_decide_mac_window_focus(
         .is_some())
 }
 
-zterm_chips_typed!(
-    pub mac_window_focus_chips,
-    CompositeChip<
+zterm_chips_stages!(
+    pub mac_window_focus_chips, CompositeChip<
     MacWindowFocusColdPolicy,
     MacWindowFocusInput,
     bool,
 >,
     pre {
-const { assert!(std::mem::size_of::<MacWindowFocusInput>() <= 128); }
-    const { assert!(std::mem::size_of::<MacWindowFocusFacts>() <= 128); }
-    },
-    StaticChain::bind_chips(
-        "input.macos.window_focus",
-        "mac_focus_input",
-        "mac_focus_skip_raise",
-        [
-            Chip::new(
-                "classify_mac_window_focus",
-                "mac_focus_input",
-                "mac_focus_facts",
-                Effect::Pure,
-                chip_classify_mac_window_focus,
-            ),
-            Chip::new(
-                "decide_mac_window_focus",
-                "mac_focus_facts",
-                "mac_focus_skip_raise",
-                Effect::Pure,
-                chip_decide_mac_window_focus,
-            ),
-        ],
-    )
+    const { assert!(std::mem::size_of::<MacWindowFocusInput>() <= 128); }
+        const { assert!(std::mem::size_of::<MacWindowFocusFacts>() <= 128); }
+        },
+    chain "input.macos.window_focus", "mac_focus_input", "mac_focus_skip_raise",
+    [
+        ("classify_mac_window_focus", "mac_focus_input", "mac_focus_facts", Effect::Pure, chip_classify_mac_window_focus),
+        ("decide_mac_window_focus", "mac_focus_facts", "mac_focus_skip_raise", Effect::Pure, chip_decide_mac_window_focus),
+    ],
 );
 
 // =============================================================================================
@@ -1061,39 +925,22 @@ fn chip_decide_mac_text_dispatch(
     .map_err(str::to_string)
 }
 
-zterm_chips_typed!(
-    pub mac_text_dispatch_chips,
-    CompositeChip<
+zterm_chips_stages!(
+    pub mac_text_dispatch_chips, CompositeChip<
     MacTextDispatchColdPolicy,
     MacTextDispatchInput,
     MacTextInjectionMode,
 >,
     pre {
-const { assert!(std::mem::size_of::<MacTextDispatchInput>() <= 128); }
-    const { assert!(std::mem::size_of::<MacTextDispatchFacts>() <= 128); }
-    const { assert!(std::mem::size_of::<MacTextInjectionMode>() <= 128); }
-    },
-    StaticChain::bind_chips(
-        "input.macos.text_dispatch",
-        "mac_text_input",
-        "mac_text_mode",
-        [
-            Chip::new(
-                "classify_mac_text_dispatch",
-                "mac_text_input",
-                "mac_text_facts",
-                Effect::Pure,
-                chip_classify_mac_text_dispatch,
-            ),
-            Chip::new(
-                "decide_mac_text_dispatch",
-                "mac_text_facts",
-                "mac_text_mode",
-                Effect::Pure,
-                chip_decide_mac_text_dispatch,
-            ),
-        ],
-    )
+    const { assert!(std::mem::size_of::<MacTextDispatchInput>() <= 128); }
+        const { assert!(std::mem::size_of::<MacTextDispatchFacts>() <= 128); }
+        const { assert!(std::mem::size_of::<MacTextInjectionMode>() <= 128); }
+        },
+    chain "input.macos.text_dispatch", "mac_text_input", "mac_text_mode",
+    [
+        ("classify_mac_text_dispatch", "mac_text_input", "mac_text_facts", Effect::Pure, chip_classify_mac_text_dispatch),
+        ("decide_mac_text_dispatch", "mac_text_facts", "mac_text_mode", Effect::Pure, chip_decide_mac_text_dispatch),
+    ],
 );
 
 // =============================================================================================
@@ -1226,39 +1073,22 @@ fn chip_decide_mac_pointer_event(
     })
 }
 
-zterm_chips_typed!(
-    pub mac_pointer_event_chips,
-    CompositeChip<
+zterm_chips_stages!(
+    pub mac_pointer_event_chips, CompositeChip<
     MacPointerEventColdPolicy,
     MacPointerEventInput,
     MacPointerEventPlan,
 >,
     pre {
-const { assert!(std::mem::size_of::<MacPointerEventInput>() <= 128); }
-    const { assert!(std::mem::size_of::<MacPointerEventFacts>() <= 128); }
-    const { assert!(std::mem::size_of::<MacPointerEventPlan>() <= 128); }
-    },
-    StaticChain::bind_chips(
-        "input.macos.pointer_event",
-        "mac_pointer_input",
-        "mac_pointer_plan",
-        [
-            Chip::new(
-                "classify_mac_pointer_event",
-                "mac_pointer_input",
-                "mac_pointer_facts",
-                Effect::Pure,
-                chip_classify_mac_pointer_event,
-            ),
-            Chip::new(
-                "decide_mac_pointer_event",
-                "mac_pointer_facts",
-                "mac_pointer_plan",
-                Effect::Pure,
-                chip_decide_mac_pointer_event,
-            ),
-        ],
-    )
+    const { assert!(std::mem::size_of::<MacPointerEventInput>() <= 128); }
+        const { assert!(std::mem::size_of::<MacPointerEventFacts>() <= 128); }
+        const { assert!(std::mem::size_of::<MacPointerEventPlan>() <= 128); }
+        },
+    chain "input.macos.pointer_event", "mac_pointer_input", "mac_pointer_plan",
+    [
+        ("classify_mac_pointer_event", "mac_pointer_input", "mac_pointer_facts", Effect::Pure, chip_classify_mac_pointer_event),
+        ("decide_mac_pointer_event", "mac_pointer_facts", "mac_pointer_plan", Effect::Pure, chip_decide_mac_pointer_event),
+    ],
 );
 
 // =============================================================================================
@@ -1328,38 +1158,21 @@ fn chip_decide_window_readiness(
     .map_err(str::to_string)
 }
 
-zterm_chips_typed!(
-    pub window_readiness_chips,
-    CompositeChip<
+zterm_chips_stages!(
+    pub window_readiness_chips, CompositeChip<
     WindowReadinessColdPolicy,
     WindowReadinessFacts,
     WindowReadinessAction,
 >,
     pre {
-const { assert!(std::mem::size_of::<WindowReadinessFacts>() <= 128); }
-    const { assert!(std::mem::size_of::<WindowReadinessAction>() <= 128); }
-    },
-    StaticChain::bind_chips(
-        "input.window.readiness",
-        "window_readiness_facts",
-        "window_readiness_action",
-        [
-            Chip::new(
-                "classify_window_readiness",
-                "window_readiness_facts",
-                "window_readiness_classified",
-                Effect::Pure,
-                chip_classify_window_readiness,
-            ),
-            Chip::new(
-                "decide_window_readiness",
-                "window_readiness_classified",
-                "window_readiness_action",
-                Effect::Pure,
-                chip_decide_window_readiness,
-            ),
-        ],
-    )
+    const { assert!(std::mem::size_of::<WindowReadinessFacts>() <= 128); }
+        const { assert!(std::mem::size_of::<WindowReadinessAction>() <= 128); }
+        },
+    chain "input.window.readiness", "window_readiness_facts", "window_readiness_action",
+    [
+        ("classify_window_readiness", "window_readiness_facts", "window_readiness_classified", Effect::Pure, chip_classify_window_readiness),
+        ("decide_window_readiness", "window_readiness_classified", "window_readiness_action", Effect::Pure, chip_decide_window_readiness),
+    ],
 );
 
 fn compute_clamped_window_origin_inner(

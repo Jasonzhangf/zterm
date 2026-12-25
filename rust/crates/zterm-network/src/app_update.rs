@@ -8,8 +8,7 @@
 //! chips exported via `network_wasm`.
 
 include!("generated/app_update_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -281,13 +280,10 @@ fn chip_decide_delivery(
     Ok(AppUpdateActionOutcome { action })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub app_update_delivery_chips, CompositeChip< AppUpdateColdPolicy, AppUpdateDeliveryRequest, AppUpdateActionOutcome, >,
-    chain "update.delivery_policy", "app_update_delivery_request", "app_update_delivery_outcome",
-    stages [
-        ("prepare_app_update_delivery", "app_update_delivery_request", "app_update_delivery_facts", chip_prepare_delivery),
-        ("decide_app_update_delivery", "app_update_delivery_facts", "app_update_delivery_outcome", chip_decide_delivery),
-    ],
+    "update.delivery_policy", "app_update_delivery_request", "app_update_delivery_facts", "app_update_delivery_outcome",
+    ("prepare_app_update_delivery", chip_prepare_delivery), ("decide_app_update_delivery", chip_decide_delivery),
 );
 
 fn chip_prepare_download_completion(
@@ -323,13 +319,10 @@ fn chip_decide_download_completion(
     Ok(AppUpdateActionOutcome { action })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub app_update_download_completion_chips, CompositeChip< AppUpdateColdPolicy, AppUpdateDownloadCompletionRequest, AppUpdateActionOutcome, >,
-    chain "update.download_completion", "app_update_download_completion_request", "app_update_action_outcome",
-    stages [
-        ("prepare_app_update_download_completion", "app_update_download_completion_request", "app_update_download_completion_facts", chip_prepare_download_completion),
-        ("decide_app_update_download_completion", "app_update_download_completion_facts", "app_update_action_outcome", chip_decide_download_completion),
-    ],
+    "update.download_completion", "app_update_download_completion_request", "app_update_download_completion_facts", "app_update_action_outcome",
+    ("prepare_app_update_download_completion", chip_prepare_download_completion), ("decide_app_update_download_completion", chip_decide_download_completion),
 );
 
 fn update_reason_for_op(kind: u8, state: &str) -> String {
@@ -380,13 +373,10 @@ fn chip_decide_update_enabled_ops(
     Ok(AppUpdateOtaEnabledOpsOutcome { operations })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub app_update_ota_enabled_ops_chips, CompositeChip< AppUpdateColdPolicy, AppUpdateOtaEnabledOpsRequest, AppUpdateOtaEnabledOpsOutcome, >,
-    chain "update.fsm_enabled_ops", "app_update_ota_enabled_ops_request", "app_update_ota_enabled_ops_outcome",
-    stages [
-        ("prepare_app_update_ota_enabled_ops", "app_update_ota_enabled_ops_request", "app_update_ota_enabled_ops_facts", chip_prepare_update_enabled_ops),
-        ("decide_app_update_ota_enabled_ops", "app_update_ota_enabled_ops_facts", "app_update_ota_enabled_ops_outcome", chip_decide_update_enabled_ops),
-    ],
+    "update.fsm_enabled_ops", "app_update_ota_enabled_ops_request", "app_update_ota_enabled_ops_facts", "app_update_ota_enabled_ops_outcome",
+    ("prepare_app_update_ota_enabled_ops", chip_prepare_update_enabled_ops), ("decide_app_update_ota_enabled_ops", chip_decide_update_enabled_ops),
 );
 
 fn chip_prepare_update_transition(
@@ -534,13 +524,10 @@ fn chip_decide_update_transition(
     }))
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub app_update_ota_transition_chips, CompositeChip< AppUpdateColdPolicy, AppUpdateOtaTransitionRequest, AppUpdateOtaTransitionOutcome, >,
-    chain "update.fsm_transition", "app_update_ota_transition_request", "app_update_ota_transition_outcome",
-    stages [
-        ("prepare_app_update_ota_transition", "app_update_ota_transition_request", "app_update_ota_transition_facts", chip_prepare_update_transition),
-        ("decide_app_update_ota_transition", "app_update_ota_transition_facts", "app_update_ota_transition_outcome", chip_decide_update_transition),
-    ],
+    "update.fsm_transition", "app_update_ota_transition_request", "app_update_ota_transition_facts", "app_update_ota_transition_outcome",
+    ("prepare_app_update_ota_transition", chip_prepare_update_transition), ("decide_app_update_ota_transition", chip_decide_update_transition),
 );
 
 #[cfg(test)]

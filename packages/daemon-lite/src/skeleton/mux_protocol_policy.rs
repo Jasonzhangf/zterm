@@ -7,9 +7,9 @@
 //! `pipeline_runtime::operators` base operator library (`logic`, `lut`).
 
 include!("generated/mux_protocol_policy_tables.rs");
-use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::ontology::CompositeChip;
 use pipeline_runtime::operators::{logic, lut, mux};
+use zterm_chip_wrapper::zterm_chips_stages;
 
 const MIN_ADAPTIVE_COLS: u64 = 20;
 
@@ -205,33 +205,16 @@ fn chip_resolve_inner_route(
         .ok_or_else(|| "unknown mux outer frame kind".to_string())
 }
 
-zterm_chips_typed!(
-    pub route_mux_frame_pipeline<'a>,
-    CompositeChip<MuxProtocolPolicyTable, MuxRouteInput<'a>, MuxResolvedRoute>,
+zterm_chips_stages!(
+    pub route_mux_frame_pipeline<'a>, CompositeChip<MuxProtocolPolicyTable, MuxRouteInput<'a>, MuxResolvedRoute>,
     pre {
-use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    },
-    StaticChain::bind_chips(
-        "daemon.protocol.route_frame",
-        "raw_frame",
-        "frame_route",
-        [
-            Chip::new(
-                "classify_outer_frame",
-                "raw_frame",
-                "outer_classified",
-                Effect::Pure,
-                chip_classify_outer_frame,
-            ),
-            Chip::new(
-                "resolve_inner_route",
-                "outer_classified",
-                "frame_route",
-                Effect::Pure,
-                chip_resolve_inner_route,
-            ),
-        ],
-    )
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+        },
+    chain "daemon.protocol.route_frame", "raw_frame", "frame_route",
+    [
+        ("classify_outer_frame", "raw_frame", "outer_classified", Effect::Pure, chip_classify_outer_frame),
+        ("resolve_inner_route", "outer_classified", "frame_route", Effect::Pure, chip_resolve_inner_route),
+    ],
 );
 
 pub(crate) fn route_frame_inspection() -> pipeline_runtime::ontology::Inspection {
@@ -295,33 +278,16 @@ fn chip_decide_adaptive_width(
     })
 }
 
-zterm_chips_typed!(
-    pub adaptive_width_pipeline<'a>,
-    CompositeChip<MuxProtocolPolicyTable, AdaptiveWidthInput<'a>, AdaptiveWidthPlan>,
+zterm_chips_stages!(
+    pub adaptive_width_pipeline<'a>, CompositeChip<MuxProtocolPolicyTable, AdaptiveWidthInput<'a>, AdaptiveWidthPlan>,
     pre {
-use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    },
-    StaticChain::bind_chips(
-        "daemon.protocol.adaptive_width_plan",
-        "width_facts",
-        "width_action",
-        [
-            Chip::new(
-                "normalize_width_facts",
-                "width_facts",
-                "normalized_width",
-                Effect::Pure,
-                chip_normalize_width_facts,
-            ),
-            Chip::new(
-                "decide_adaptive_width",
-                "normalized_width",
-                "width_action",
-                Effect::Pure,
-                chip_decide_adaptive_width,
-            ),
-        ],
-    )
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+        },
+    chain "daemon.protocol.adaptive_width_plan", "width_facts", "width_action",
+    [
+        ("normalize_width_facts", "width_facts", "normalized_width", Effect::Pure, chip_normalize_width_facts),
+        ("decide_adaptive_width", "normalized_width", "width_action", Effect::Pure, chip_decide_adaptive_width),
+    ],
 );
 
 pub(crate) fn adaptive_width_inspection() -> pipeline_runtime::ontology::Inspection {

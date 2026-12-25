@@ -5,8 +5,7 @@
 //! Migrated from `packages/shared/src/connection/traversal/route-health-cache.ts`.
 //! Storage persistence, clock injection and Map iteration stay in the TS shell.
 
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -227,13 +226,10 @@ fn chip_decide_build_key(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub route_health_build_key_chips, CompositeChip<RouteHealthColdPolicy, RouteHealthBuildKeyRequest, RouteHealthKeyOutcome>,
-    chain "route_health.build_key", "route_health_build_key_request", "route_health_key_outcome",
-    stages [
-        ("classify_build_key", "route_health_build_key_request", "build_key_facts", chip_classify_build_key),
-        ("decide_build_key", "build_key_facts", "route_health_key_outcome", chip_decide_build_key),
-    ],
+    "route_health.build_key", "route_health_build_key_request", "build_key_facts", "route_health_key_outcome",
+    ("classify_build_key", chip_classify_build_key), ("decide_build_key", chip_decide_build_key),
 );
 
 // ---------------------------------------------------------------------------
@@ -259,13 +255,10 @@ fn chip_decide_expired(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub route_health_is_expired_chips, CompositeChip<RouteHealthColdPolicy, RouteHealthExpiredRequest, RouteHealthExpiredOutcome>,
-    chain "route_health.is_expired", "route_health_expired_request", "route_health_expired_outcome",
-    stages [
-        ("classify_expired", "route_health_expired_request", "expired_facts", chip_classify_expired),
-        ("decide_expired", "expired_facts", "route_health_expired_outcome", chip_decide_expired),
-    ],
+    "route_health.is_expired", "route_health_expired_request", "expired_facts", "route_health_expired_outcome",
+    ("classify_expired", chip_classify_expired), ("decide_expired", chip_decide_expired),
 );
 
 // ---------------------------------------------------------------------------
@@ -297,13 +290,10 @@ fn chip_decide_matches_scope(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub route_health_matches_scope_chips, CompositeChip<RouteHealthColdPolicy, RouteHealthMatchesScopeRequest, RouteHealthMatchesScopeOutcome>,
-    chain "route_health.matches_scope", "route_health_matches_scope_request", "route_health_matches_scope_outcome",
-    stages [
-        ("classify_matches_scope", "route_health_matches_scope_request", "matches_scope_facts", chip_classify_matches_scope),
-        ("decide_matches_scope", "matches_scope_facts", "route_health_matches_scope_outcome", chip_decide_matches_scope),
-    ],
+    "route_health.matches_scope", "route_health_matches_scope_request", "matches_scope_facts", "route_health_matches_scope_outcome",
+    ("classify_matches_scope", chip_classify_matches_scope), ("decide_matches_scope", chip_decide_matches_scope),
 );
 
 // ---------------------------------------------------------------------------
@@ -329,13 +319,10 @@ fn chip_decide_smooth_rtt(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub route_health_smooth_rtt_chips, CompositeChip<RouteHealthColdPolicy, RouteHealthSmoothRttRequest, RouteHealthSmoothRttOutcome>,
-    chain "route_health.smooth_rtt", "route_health_smooth_rtt_request", "route_health_smooth_rtt_outcome",
-    stages [
-        ("classify_smooth_rtt", "route_health_smooth_rtt_request", "smooth_rtt_facts", chip_classify_smooth_rtt),
-        ("decide_smooth_rtt", "smooth_rtt_facts", "route_health_smooth_rtt_outcome", chip_decide_smooth_rtt),
-    ],
+    "route_health.smooth_rtt", "route_health_smooth_rtt_request", "smooth_rtt_facts", "route_health_smooth_rtt_outcome",
+    ("classify_smooth_rtt", chip_classify_smooth_rtt), ("decide_smooth_rtt", chip_decide_smooth_rtt),
 );
 
 // ---------------------------------------------------------------------------
@@ -365,13 +352,10 @@ fn chip_decide_failure_status(
     Ok(RouteHealthFailureStatusOutcome { status })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub route_health_failure_status_chips, CompositeChip<RouteHealthColdPolicy, RouteHealthFailureStatusRequest, RouteHealthFailureStatusOutcome>,
-    chain "route_health.failure_status", "route_health_failure_status_request", "route_health_failure_status_outcome",
-    stages [
-        ("classify_failure_status", "route_health_failure_status_request", "failure_status_facts", chip_classify_failure_status),
-        ("decide_failure_status", "failure_status_facts", "route_health_failure_status_outcome", chip_decide_failure_status),
-    ],
+    "route_health.failure_status", "route_health_failure_status_request", "failure_status_facts", "route_health_failure_status_outcome",
+    ("classify_failure_status", chip_classify_failure_status), ("decide_failure_status", chip_decide_failure_status),
 );
 
 // ---------------------------------------------------------------------------

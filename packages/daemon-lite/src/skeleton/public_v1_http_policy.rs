@@ -1,12 +1,12 @@
 // Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 include!("generated/public_v1_http_policy_tables.rs");
-use zterm_chip_wrapper::zterm_chips_typed;
 use crate::operators::file_hub::FILE_HUB_ITEM_TOPIC;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use pipeline_runtime::ontology::CompositeChip;
 use serde_json::json;
+use zterm_chip_wrapper::zterm_chips_stages;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeerDeliverOutcome {
@@ -134,33 +134,16 @@ fn chip_decide_peer_delivery_plan(
     })
 }
 
-zterm_chips_typed!(
-    pub peer_deliver_pipeline<'a>,
-    CompositeChip<PublicV1HttpPolicyTable, PeerDeliverInput<'a>, PeerDeliverPlan>,
+zterm_chips_stages!(
+    pub peer_deliver_pipeline<'a>, CompositeChip<PublicV1HttpPolicyTable, PeerDeliverInput<'a>, PeerDeliverPlan>,
     pre {
-use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    },
-    StaticChain::bind_chips(
-        "daemon.public_v1.peer_deliver",
-        "peer_deliver_facts",
-        "peer_deliver_plan",
-        [
-            Chip::new(
-                "classify_peer_delivery_facts",
-                "peer_deliver_facts",
-                "classified_deliver",
-                Effect::Pure,
-                chip_classify_peer_delivery_facts,
-            ),
-            Chip::new(
-                "decide_peer_delivery_plan",
-                "classified_deliver",
-                "peer_deliver_plan",
-                Effect::Pure,
-                chip_decide_peer_delivery_plan,
-            ),
-        ],
-    )
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+        },
+    chain "daemon.public_v1.peer_deliver", "peer_deliver_facts", "peer_deliver_plan",
+    [
+        ("classify_peer_delivery_facts", "peer_deliver_facts", "classified_deliver", Effect::Pure, chip_classify_peer_delivery_facts),
+        ("decide_peer_delivery_plan", "classified_deliver", "peer_deliver_plan", Effect::Pure, chip_decide_peer_delivery_plan),
+    ],
 );
 
 pub fn peer_deliver_inspection() -> pipeline_runtime::ontology::Inspection {

@@ -1,11 +1,12 @@
 //! DAGpipe Phase 5 compile-time 4-slot `#[compile_chips(typed)]` circuits for
+//! Circuits expand to `#[compile_chips(typed)]` + `StaticChain::bind_chips` via `zterm_chip_wrapper` macros.
 //! Android session shell lifecycle and preview lattice projection.
 //! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_chain;
 
 pub const SHELL_LIFECYCLE_GRAPH_ID: &str = "android.session_shell_lifecycle";
 pub const PREVIEW_LATTICE_GRAPH_ID: &str = "android.session_preview_lattice";
@@ -134,37 +135,14 @@ fn chip_project_shell_surfaces(
     })
 }
 
-zterm_chips_typed!(
-    pub session_shell_lifecycle_chips,
-    CompositeChip<ShellLifecycleColdPolicy, ShellLifecycleHotInput, ShellLifecycleReceipt>,
-    StaticChain::bind_chips(
-        "android.session_shell_lifecycle.chips",
-        "shell_request",
-        "shell_receipt",
-        [
-            Chip::new(
-                "open_and_activate_tab",
-                "shell_request",
-                "opened_session",
-                Effect::Pure,
-                chip_open_and_activate_tab,
-            ),
-            Chip::new(
-                "reattach_and_subscribe_session",
-                "opened_session",
-                "reattached_session",
-                Effect::Pure,
-                chip_reattach_and_subscribe_session,
-            ),
-            Chip::new(
-                "project_shell_surfaces",
-                "reattached_session",
-                "shell_receipt",
-                Effect::Pure,
-                chip_project_shell_surfaces,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub session_shell_lifecycle_chips, CompositeChip<ShellLifecycleColdPolicy, ShellLifecycleHotInput, ShellLifecycleReceipt>,
+    chain "android.session_shell_lifecycle.chips", "shell_request", "shell_receipt",
+    stages [
+        ("open_and_activate_tab", "shell_request", "opened_session", chip_open_and_activate_tab),
+        ("reattach_and_subscribe_session", "opened_session", "reattached_session", chip_reattach_and_subscribe_session),
+        ("project_shell_surfaces", "reattached_session", "shell_receipt", chip_project_shell_surfaces),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -269,37 +247,14 @@ fn chip_apply_preview_focus(
     })
 }
 
-zterm_chips_typed!(
-    pub session_preview_lattice_chips,
-    CompositeChip<PreviewLatticeColdPolicy, PreviewLatticeHotInput, PreviewLatticeReceipt>,
-    StaticChain::bind_chips(
-        "android.session_preview_lattice.chips",
-        "preview_request",
-        "preview_receipt",
-        [
-            Chip::new(
-                "open_preview_lattice",
-                "preview_request",
-                "opened_lattice",
-                Effect::Pure,
-                chip_open_preview_lattice,
-            ),
-            Chip::new(
-                "evaluate_select_and_pan",
-                "opened_lattice",
-                "evaluated_focus",
-                Effect::Pure,
-                chip_evaluate_select_and_pan,
-            ),
-            Chip::new(
-                "apply_preview_focus",
-                "evaluated_focus",
-                "preview_receipt",
-                Effect::Pure,
-                chip_apply_preview_focus,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub session_preview_lattice_chips, CompositeChip<PreviewLatticeColdPolicy, PreviewLatticeHotInput, PreviewLatticeReceipt>,
+    chain "android.session_preview_lattice.chips", "preview_request", "preview_receipt",
+    stages [
+        ("open_preview_lattice", "preview_request", "opened_lattice", chip_open_preview_lattice),
+        ("evaluate_select_and_pan", "opened_lattice", "evaluated_focus", chip_evaluate_select_and_pan),
+        ("apply_preview_focus", "evaluated_focus", "preview_receipt", chip_apply_preview_focus),
+    ],
 );
 
 pub fn inspect_phase5_chips() -> [Inspection; 2] {

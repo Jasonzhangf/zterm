@@ -3,6 +3,7 @@
 //! Pure shared remote-window table-policy circuits.
 
 use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::flag_lut;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -461,181 +462,115 @@ fn classify_virtual_display_validation(_: &SharedRemoteWindowColdPolicy, r: Shar
     Ok(json!({"error": error}))
 }
 fn decide_virtual_display_validation(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"error": f["error"]})) }
-zterm_chips_typed!(
-    pub shared_remote_window_app_stream_routing_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("app_stream_routing.decide.chips", "app_stream_routing_facts", "app_stream_routing_action", [
-        Chip::new("classify_app_stream_routing", "app_stream_routing_facts", "classified_app_stream_routing", Effect::Pure, classify_app_stream_routing),
-        Chip::new("decide_app_stream_routing", "classified_app_stream_routing", "app_stream_routing_action", Effect::Pure, decide_app_stream_routing),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_app_stream_routing_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "app_stream_routing.decide.chips", "app_stream_routing_facts", "classified_app_stream_routing", "app_stream_routing_action",
+    ("classify_app_stream_routing", classify_app_stream_routing), ("decide_app_stream_routing", decide_app_stream_routing),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_display_app_mover_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("display_app_mover.resolve.chips", "display_app_mover_facts", "display_app_mover_mode", [
-        Chip::new("classify_display_app_mover", "display_app_mover_facts", "classified_display_app_mover", Effect::Pure, classify_display_app_mover),
-        Chip::new("decide_display_app_mover", "classified_display_app_mover", "display_app_mover_mode", Effect::Pure, decide_display_app_mover),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_display_app_mover_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "display_app_mover.resolve.chips", "display_app_mover_facts", "classified_display_app_mover", "display_app_mover_mode",
+    ("classify_display_app_mover", classify_display_app_mover), ("decide_display_app_mover", decide_display_app_mover),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_focus_canvas_backend_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("focus_canvas.backend.chips", "focus_canvas_backend_facts", "focus_canvas_backend", [
-        Chip::new("classify_focus_canvas_backend", "focus_canvas_backend_facts", "classified_focus_canvas_backend", Effect::Pure, classify_focus_backend),
-        Chip::new("decide_focus_canvas_backend", "classified_focus_canvas_backend", "focus_canvas_backend", Effect::Pure, decide_focus_backend),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_focus_canvas_backend_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "focus_canvas.backend.chips", "focus_canvas_backend_facts", "classified_focus_canvas_backend", "focus_canvas_backend",
+    ("classify_focus_canvas_backend", classify_focus_backend), ("decide_focus_canvas_backend", decide_focus_backend),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_atlas_focus_uv_crop_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("focus_canvas.atlas_uv_crop.chips", "atlas_focus_uv_crop_params", "atlas_focus_uv_crop", [
-        Chip::new("classify_atlas_focus_uv_crop", "atlas_focus_uv_crop_params", "classified_atlas_focus_uv_crop", Effect::Pure, classify_atlas_focus_uv_crop),
-        Chip::new("decide_atlas_focus_uv_crop", "classified_atlas_focus_uv_crop", "atlas_focus_uv_crop", Effect::Pure, decide_atlas_focus_uv_crop),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_atlas_focus_uv_crop_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "focus_canvas.atlas_uv_crop.chips", "atlas_focus_uv_crop_params", "classified_atlas_focus_uv_crop", "atlas_focus_uv_crop",
+    ("classify_atlas_focus_uv_crop", classify_atlas_focus_uv_crop), ("decide_atlas_focus_uv_crop", decide_atlas_focus_uv_crop),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_game_mode_profile_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("game_mode.profile.chips", "game_mode_profile_facts", "game_mode_profile_decision", [
-        Chip::new("classify_game_mode_profile", "game_mode_profile_facts", "classified_game_mode_profile", Effect::Pure, classify_game_mode_profile),
-        Chip::new("decide_game_mode_profile", "classified_game_mode_profile", "game_mode_profile_decision", Effect::Pure, decide_game_mode_profile),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_game_mode_profile_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "game_mode.profile.chips", "game_mode_profile_facts", "classified_game_mode_profile", "game_mode_profile_decision",
+    ("classify_game_mode_profile", classify_game_mode_profile), ("decide_game_mode_profile", decide_game_mode_profile),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_game_mode_capture_policy_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("game_mode.capture_policy.chips", "game_mode_capture_facts", "game_mode_capture_policy", [
-        Chip::new("classify_game_mode_capture_policy", "game_mode_capture_facts", "classified_game_mode_capture_policy", Effect::Pure, classify_game_mode_capture_policy),
-        Chip::new("decide_game_mode_capture_policy", "classified_game_mode_capture_policy", "game_mode_capture_policy", Effect::Pure, decide_game_mode_capture_policy),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_game_mode_capture_policy_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "game_mode.capture_policy.chips", "game_mode_capture_facts", "classified_game_mode_capture_policy", "game_mode_capture_policy",
+    ("classify_game_mode_capture_policy", classify_game_mode_capture_policy), ("decide_game_mode_capture_policy", decide_game_mode_capture_policy),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_game_mode_capture_bounds_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("game_mode.capture_bounds.chips", "game_mode_capture_bounds_facts", "game_mode_capture_bounds", [
-        Chip::new("classify_game_mode_capture_bounds", "game_mode_capture_bounds_facts", "classified_game_mode_capture_bounds", Effect::Pure, classify_game_mode_capture_bounds),
-        Chip::new("decide_game_mode_capture_bounds", "classified_game_mode_capture_bounds", "game_mode_capture_bounds", Effect::Pure, decide_game_mode_capture_bounds),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_game_mode_capture_bounds_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "game_mode.capture_bounds.chips", "game_mode_capture_bounds_facts", "classified_game_mode_capture_bounds", "game_mode_capture_bounds",
+    ("classify_game_mode_capture_bounds", classify_game_mode_capture_bounds), ("decide_game_mode_capture_bounds", decide_game_mode_capture_bounds),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_gamepad_projection_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("gamepad.input_projection.chips", "gamepad_raw_state", "gamepad_input_event", [
-        Chip::new("classify_gamepad_projection", "gamepad_raw_state", "classified_gamepad_projection", Effect::Pure, classify_gamepad_projection),
-        Chip::new("decide_gamepad_projection", "classified_gamepad_projection", "gamepad_input_event", Effect::Pure, decide_gamepad_projection),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_gamepad_projection_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "gamepad.input_projection.chips", "gamepad_raw_state", "classified_gamepad_projection", "gamepad_input_event",
+    ("classify_gamepad_projection", classify_gamepad_projection), ("decide_gamepad_projection", decide_gamepad_projection),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_remote_audio_command_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("remote_audio.command.chips", "remote_audio_command_facts", "remote_audio_command", [
-        Chip::new("classify_remote_audio_command", "remote_audio_command_facts", "classified_remote_audio_command", Effect::Pure, classify_remote_audio_command),
-        Chip::new("decide_remote_audio_command", "classified_remote_audio_command", "remote_audio_command", Effect::Pure, decide_remote_audio_command),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_remote_audio_command_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "remote_audio.command.chips", "remote_audio_command_facts", "classified_remote_audio_command", "remote_audio_command",
+    ("classify_remote_audio_command", classify_remote_audio_command), ("decide_remote_audio_command", decide_remote_audio_command),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_source_picker_visible_kinds_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("source_picker.visible_kinds.chips", "source_picker_visible_kinds_facts", "source_picker_visible_kinds", [
-        Chip::new("classify_source_picker_visible_kinds", "source_picker_visible_kinds_facts", "classified_source_picker_visible_kinds", Effect::Pure, classify_source_picker_visible_kinds),
-        Chip::new("decide_source_picker_visible_kinds", "classified_source_picker_visible_kinds", "source_picker_visible_kinds", Effect::Pure, decide_source_picker_visible_kinds),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_source_picker_visible_kinds_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "source_picker.visible_kinds.chips", "source_picker_visible_kinds_facts", "classified_source_picker_visible_kinds", "source_picker_visible_kinds",
+    ("classify_source_picker_visible_kinds", classify_source_picker_visible_kinds), ("decide_source_picker_visible_kinds", decide_source_picker_visible_kinds),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_source_picker_shared_group_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("source_picker.shared_group_visibility.chips", "source_picker_shared_group_facts", "source_picker_shared_group_visibility", [
-        Chip::new("classify_source_picker_shared_group", "source_picker_shared_group_facts", "classified_source_picker_shared_group", Effect::Pure, classify_source_picker_shared_group),
-        Chip::new("decide_source_picker_shared_group", "classified_source_picker_shared_group", "source_picker_shared_group_visibility", Effect::Pure, decide_source_picker_shared_group),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_source_picker_shared_group_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "source_picker.shared_group_visibility.chips", "source_picker_shared_group_facts", "classified_source_picker_shared_group", "source_picker_shared_group_visibility",
+    ("classify_source_picker_shared_group", classify_source_picker_shared_group), ("decide_source_picker_shared_group", decide_source_picker_shared_group),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_source_picker_launcher_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("source_picker.launcher_actions.chips", "source_picker_launcher_facts", "source_picker_launcher_actions", [
-        Chip::new("classify_source_picker_launcher", "source_picker_launcher_facts", "classified_source_picker_launcher", Effect::Pure, classify_source_picker_launcher),
-        Chip::new("decide_source_picker_launcher", "classified_source_picker_launcher", "source_picker_launcher_actions", Effect::Pure, decide_source_picker_launcher),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_source_picker_launcher_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "source_picker.launcher_actions.chips", "source_picker_launcher_facts", "classified_source_picker_launcher", "source_picker_launcher_actions",
+    ("classify_source_picker_launcher", classify_source_picker_launcher), ("decide_source_picker_launcher", decide_source_picker_launcher),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_stage_side_gutter_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("stage.side_gutter.chips", "stage_side_gutter_facts", "stage_side_gutter_layout", [
-        Chip::new("classify_stage_side_gutter", "stage_side_gutter_facts", "classified_stage_side_gutter", Effect::Pure, classify_stage_side_gutter),
-        Chip::new("decide_stage_side_gutter", "classified_stage_side_gutter", "stage_side_gutter_layout", Effect::Pure, decide_stage_side_gutter),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_stage_side_gutter_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "stage.side_gutter.chips", "stage_side_gutter_facts", "classified_stage_side_gutter", "stage_side_gutter_layout",
+    ("classify_stage_side_gutter", classify_stage_side_gutter), ("decide_stage_side_gutter", decide_stage_side_gutter),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_atlas_normalize_strategy_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("atlas_strategy.normalize.chips", "atlas_strategy_raw", "atlas_strategy_normalized", [
-        Chip::new("classify_atlas_normalize_strategy", "atlas_strategy_raw", "classified_atlas_normalize_strategy", Effect::Pure, classify_atlas_normalize),
-        Chip::new("decide_atlas_normalize_strategy", "classified_atlas_normalize_strategy", "atlas_strategy_normalized", Effect::Pure, decide_atlas_normalize),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_atlas_normalize_strategy_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "atlas_strategy.normalize.chips", "atlas_strategy_raw", "classified_atlas_normalize_strategy", "atlas_strategy_normalized",
+    ("classify_atlas_normalize_strategy", classify_atlas_normalize), ("decide_atlas_normalize_strategy", decide_atlas_normalize),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_atlas_strategy_spec_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("atlas_strategy.spec.chips", "atlas_strategy_request", "atlas_strategy_spec", [
-        Chip::new("classify_atlas_strategy_spec", "atlas_strategy_request", "classified_atlas_strategy_spec", Effect::Pure, classify_atlas_spec),
-        Chip::new("decide_atlas_strategy_spec", "classified_atlas_strategy_spec", "atlas_strategy_spec", Effect::Pure, decide_atlas_spec),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_atlas_strategy_spec_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "atlas_strategy.spec.chips", "atlas_strategy_request", "classified_atlas_strategy_spec", "atlas_strategy_spec",
+    ("classify_atlas_strategy_spec", classify_atlas_spec), ("decide_atlas_strategy_spec", decide_atlas_spec),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_atlas_decompose_strategy_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("atlas_strategy.decompose.chips", "atlas_strategy_axes_request", "atlas_strategy_axes", [
-        Chip::new("classify_atlas_decompose_strategy", "atlas_strategy_axes_request", "classified_atlas_decompose_strategy", Effect::Pure, classify_atlas_decompose),
-        Chip::new("decide_atlas_decompose_strategy", "classified_atlas_decompose_strategy", "atlas_strategy_axes", Effect::Pure, decide_atlas_decompose),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_atlas_decompose_strategy_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "atlas_strategy.decompose.chips", "atlas_strategy_axes_request", "classified_atlas_decompose_strategy", "atlas_strategy_axes",
+    ("classify_atlas_decompose_strategy", classify_atlas_decompose), ("decide_atlas_decompose_strategy", decide_atlas_decompose),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_atlas_from_axes_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("atlas_strategy.from_axes.chips", "atlas_strategy_axes_facts", "atlas_strategy_from_axes", [
-        Chip::new("classify_atlas_from_axes", "atlas_strategy_axes_facts", "classified_atlas_from_axes", Effect::Pure, classify_atlas_from_axes),
-        Chip::new("decide_atlas_from_axes", "classified_atlas_from_axes", "atlas_strategy_from_axes", Effect::Pure, decide_atlas_from_axes),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_atlas_from_axes_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "atlas_strategy.from_axes.chips", "atlas_strategy_axes_facts", "classified_atlas_from_axes", "atlas_strategy_from_axes",
+    ("classify_atlas_from_axes", classify_atlas_from_axes), ("decide_atlas_from_axes", decide_atlas_from_axes),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_stream_visibility_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("stream.visibility.chips", "stream_visibility_facts", "stream_visibility_decision", [
-        Chip::new("classify_stream_visibility", "stream_visibility_facts", "classified_stream_visibility", Effect::Pure, classify_stream_visibility),
-        Chip::new("decide_stream_visibility", "classified_stream_visibility", "stream_visibility_decision", Effect::Pure, decide_stream_visibility),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_stream_visibility_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "stream.visibility.chips", "stream_visibility_facts", "classified_stream_visibility", "stream_visibility_decision",
+    ("classify_stream_visibility", classify_stream_visibility), ("decide_stream_visibility", decide_stream_visibility),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_thumbnail_projection_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("thumbnail.canvas_projection.chips", "thumbnail_projection_facts", "thumbnail_draw_plan", [
-        Chip::new("classify_thumbnail_projection", "thumbnail_projection_facts", "classified_thumbnail_projection", Effect::Pure, classify_thumbnail_projection),
-        Chip::new("decide_thumbnail_projection", "classified_thumbnail_projection", "thumbnail_draw_plan", Effect::Pure, decide_thumbnail_projection),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_thumbnail_projection_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "thumbnail.canvas_projection.chips", "thumbnail_projection_facts", "classified_thumbnail_projection", "thumbnail_draw_plan",
+    ("classify_thumbnail_projection", classify_thumbnail_projection), ("decide_thumbnail_projection", decide_thumbnail_projection),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_virtual_control_tap_action_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("virtual_controls.tap_action.chips", "virtual_control_tap_widget", "virtual_control_tap_action", [
-        Chip::new("classify_virtual_control_tap_action", "virtual_control_tap_widget", "classified_virtual_control_tap_action", Effect::Pure, classify_virtual_control_tap),
-        Chip::new("decide_virtual_control_tap_action", "classified_virtual_control_tap_action", "virtual_control_tap_action", Effect::Pure, decide_virtual_control_tap),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_virtual_control_tap_action_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "virtual_controls.tap_action.chips", "virtual_control_tap_widget", "classified_virtual_control_tap_action", "virtual_control_tap_action",
+    ("classify_virtual_control_tap_action", classify_virtual_control_tap), ("decide_virtual_control_tap_action", decide_virtual_control_tap),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_virtual_control_drag_mode_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("virtual_controls.drag_mode.chips", "virtual_control_drag_facts", "virtual_control_drag_mode", [
-        Chip::new("classify_virtual_control_drag_mode", "virtual_control_drag_facts", "classified_virtual_control_drag_mode", Effect::Pure, classify_virtual_control_drag),
-        Chip::new("decide_virtual_control_drag_mode", "classified_virtual_control_drag_mode", "virtual_control_drag_mode", Effect::Pure, decide_virtual_control_drag),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_virtual_control_drag_mode_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "virtual_controls.drag_mode.chips", "virtual_control_drag_facts", "classified_virtual_control_drag_mode", "virtual_control_drag_mode",
+    ("classify_virtual_control_drag_mode", classify_virtual_control_drag), ("decide_virtual_control_drag_mode", decide_virtual_control_drag),
 );
-zterm_chips_typed!(
-    pub shared_remote_window_virtual_display_validation_chips,
-    CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
-    StaticChain::bind_chips("virtual_display.size_validation.chips", "virtual_display_dimensions", "virtual_display_validation_error", [
-        Chip::new("classify_virtual_display_validation", "virtual_display_dimensions", "classified_virtual_display_validation", Effect::Pure, classify_virtual_display_validation),
-        Chip::new("decide_virtual_display_validation", "classified_virtual_display_validation", "virtual_display_validation_error", Effect::Pure, decide_virtual_display_validation),
-    ])
+zterm_chips_linear!(
+    pub shared_remote_window_virtual_display_validation_chips, CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value>,
+    "virtual_display.size_validation.chips", "virtual_display_dimensions", "classified_virtual_display_validation", "virtual_display_validation_error",
+    ("classify_virtual_display_validation", classify_virtual_display_validation), ("decide_virtual_display_validation", decide_virtual_display_validation),
 );
 
 fn decide_atlas_view_switch(_: &SharedRemoteWindowColdPolicy, request: SharedRemoteWindowValueRequest) -> Result<Value, String> {

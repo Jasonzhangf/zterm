@@ -9,8 +9,7 @@
 //! chips exported via `network_wasm`.
 
 include!("generated/path_prober_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
 use pipeline_runtime::operators::{arith, cmp, fold, logic, mux, timer};
@@ -388,13 +387,10 @@ fn chip_apply_probe_record(
     Ok(mux::mux2_owned(facts.outcome.ok, ok_health, fail_health))
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub probe_record_chips, CompositeChip<PathProberColdPolicy, ProbeRecordRequest, MachinePathHealth>,
-    chain "net.prober.record_result", "probe_record_request", "probe_record_next_health",
-    stages [
-        ("classify_probe_record", "probe_record_request", "probe_record_facts", chip_classify_probe_record),
-        ("apply_probe_record", "probe_record_facts", "probe_record_next_health", chip_apply_probe_record),
-    ],
+    "net.prober.record_result", "probe_record_request", "probe_record_facts", "probe_record_next_health",
+    ("classify_probe_record", chip_classify_probe_record), ("apply_probe_record", chip_apply_probe_record),
 );
 
 pub fn record_multi_path_probe_result(
@@ -466,13 +462,10 @@ fn chip_apply_rollback_penalty(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub rollback_penalty_chips, CompositeChip<PathProberColdPolicy, RollbackPenaltyRequest, MachinePathHealth>,
-    chain "net.prober.rollback_penalty", "prober_rollback_request", "prober_rollback_health",
-    stages [
-        ("classify_rollback_penalty", "prober_rollback_request", "prober_rollback_facts", chip_classify_rollback_penalty),
-        ("apply_rollback_penalty", "prober_rollback_facts", "prober_rollback_health", chip_apply_rollback_penalty),
-    ],
+    "net.prober.rollback_penalty", "prober_rollback_request", "prober_rollback_facts", "prober_rollback_health",
+    ("classify_rollback_penalty", chip_classify_rollback_penalty), ("apply_rollback_penalty", chip_apply_rollback_penalty),
 );
 
 pub fn apply_post_switch_rollback_penalty(
@@ -690,13 +683,10 @@ fn chip_decide_prober_selection(
     Ok(decide_prober_selection(&facts))
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub prober_select_chips, CompositeChip<PathProberColdPolicy, ProberSelectRequest, MultiPathSelectionResult>,
-    chain "net.prober.select_path", "prober_select_request", "prober_selection_result",
-    stages [
-        ("classify_prober_select_facts", "prober_select_request", "prober_select_facts", chip_classify_prober_select_facts),
-        ("decide_prober_selection", "prober_select_facts", "prober_selection_result", chip_decide_prober_selection),
-    ],
+    "net.prober.select_path", "prober_select_request", "prober_select_facts", "prober_selection_result",
+    ("classify_prober_select_facts", chip_classify_prober_select_facts), ("decide_prober_selection", chip_decide_prober_selection),
 );
 
 pub fn select_best_healthy_path(
@@ -814,13 +804,10 @@ fn chip_decide_post_switch_verdict(
     ))
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub post_switch_verdict_chips, CompositeChip<PathProberColdPolicy, PostSwitchEvalRequest, PostSwitchVerdict>,
-    chain "net.prober.evaluate_post_switch", "post_switch_eval_request", "post_switch_verdict",
-    stages [
-        ("classify_post_switch_health", "post_switch_eval_request", "post_switch_facts", chip_classify_post_switch_health),
-        ("decide_post_switch_verdict", "post_switch_facts", "post_switch_verdict", chip_decide_post_switch_verdict),
-    ],
+    "net.prober.evaluate_post_switch", "post_switch_eval_request", "post_switch_facts", "post_switch_verdict",
+    ("classify_post_switch_health", chip_classify_post_switch_health), ("decide_post_switch_verdict", chip_decide_post_switch_verdict),
 );
 
 pub fn evaluate_post_switch_health(

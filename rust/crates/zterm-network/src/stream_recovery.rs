@@ -7,8 +7,7 @@
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
 include!("generated/stream_recovery_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -193,13 +192,10 @@ fn chip_decide_stream_recovery(
     .map_err(str::to_string)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub stream_recovery_chips, CompositeChip< StreamRecoveryColdPolicy, StreamIntentRecoveryFacts, StreamIntentRecoveryDecision, >,
-    chain "window.stream_recovery", "stream_recovery_request", "stream_recovery_decision",
-    stages [
-        ("prepare_stream_recovery_facts", "stream_recovery_request", "stream_recovery_fact_bits", chip_prepare_stream_recovery),
-        ("decide_stream_recovery", "stream_recovery_fact_bits", "stream_recovery_decision", chip_decide_stream_recovery),
-    ],
+    "window.stream_recovery", "stream_recovery_request", "stream_recovery_fact_bits", "stream_recovery_decision",
+    ("prepare_stream_recovery_facts", chip_prepare_stream_recovery), ("decide_stream_recovery", chip_decide_stream_recovery),
 );
 
 #[cfg(test)]

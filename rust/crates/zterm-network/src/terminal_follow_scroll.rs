@@ -10,8 +10,7 @@
 //! remains unchanged.
 
 include!("generated/terminal_follow_scroll_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut, mux};
@@ -197,13 +196,10 @@ fn chip_decide_enabled_ops(
     Ok(TerminalFollowScrollEnabledOpsOutcome { operations })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub terminal_follow_scroll_enabled_ops_chips, CompositeChip< TerminalFollowScrollColdPolicy, TerminalFollowScrollEnabledOpsRequest, TerminalFollowScrollEnabledOpsOutcome, >,
-    chain "terminal_follow_scroll.fsm_enabled_ops", "terminal_follow_scroll_enabled_ops_request", "terminal_follow_scroll_enabled_ops_outcome",
-    stages [
-        ("prepare_terminal_follow_scroll_enabled_ops", "terminal_follow_scroll_enabled_ops_request", "terminal_follow_scroll_enabled_ops_facts", chip_prepare_enabled_ops),
-        ("decide_terminal_follow_scroll_enabled_ops", "terminal_follow_scroll_enabled_ops_facts", "terminal_follow_scroll_enabled_ops_outcome", chip_decide_enabled_ops),
-    ],
+    "terminal_follow_scroll.fsm_enabled_ops", "terminal_follow_scroll_enabled_ops_request", "terminal_follow_scroll_enabled_ops_facts", "terminal_follow_scroll_enabled_ops_outcome",
+    ("prepare_terminal_follow_scroll_enabled_ops", chip_prepare_enabled_ops), ("decide_terminal_follow_scroll_enabled_ops", chip_decide_enabled_ops),
 );
 
 fn chip_prepare_transition(
@@ -306,13 +302,10 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub terminal_follow_scroll_transition_chips, CompositeChip< TerminalFollowScrollColdPolicy, TerminalFollowScrollTransitionRequest, TerminalFollowScrollTransitionOutcome, >,
-    chain "terminal_follow_scroll.fsm_transition", "terminal_follow_scroll_transition_request", "terminal_follow_scroll_transition_outcome",
-    stages [
-        ("prepare_terminal_follow_scroll_transition", "terminal_follow_scroll_transition_request", "terminal_follow_scroll_transition_facts", chip_prepare_transition),
-        ("decide_terminal_follow_scroll_transition", "terminal_follow_scroll_transition_facts", "terminal_follow_scroll_transition_outcome", chip_decide_transition),
-    ],
+    "terminal_follow_scroll.fsm_transition", "terminal_follow_scroll_transition_request", "terminal_follow_scroll_transition_facts", "terminal_follow_scroll_transition_outcome",
+    ("prepare_terminal_follow_scroll_transition", chip_prepare_transition), ("decide_terminal_follow_scroll_transition", chip_decide_transition),
 );
 
 #[cfg(test)]

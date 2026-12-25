@@ -86,3 +86,69 @@ macro_rules! zterm_chips_chain {
         );
     };
 }
+
+/// Compact `StaticChain::bind_chips` wiring for the common two-stage linear
+/// pure chip path (`classify -> decide`). Equivalent to `zterm_chips_chain!`
+/// with two ordered stages, but keeps the chain ids and both stage pairs on
+/// single lines so repeated pure adapters stay declarative.
+#[macro_export]
+macro_rules! zterm_chips_linear {
+    (
+        $vis:vis $name:ident $(<$lt:lifetime>)?,
+        $ret:path,
+        $(pre { $($pre:tt)* },)?
+        $chain_id:tt, $chain_in:tt, $chain_mid:tt, $chain_out:tt,
+        ($stage1:tt, $fn1:path), ($stage2:tt, $fn2:path) $(,)?
+    ) => {
+        $crate::zterm_chips_typed!(
+            $vis $name $(<$lt>)?,
+            $ret,
+            $(pre { $($pre)* },)?
+            StaticChain::bind_chips(
+                $chain_id,
+                $chain_in,
+                $chain_out,
+                [
+                    Chip::new($stage1, $chain_in, $chain_mid, Effect::Pure, $fn1),
+                    Chip::new($stage2, $chain_mid, $chain_out, Effect::Pure, $fn2),
+                ],
+            )
+        );
+    };
+}
+
+/// General compact `StaticChain::bind_chips` wiring for typed pure/read/write/
+/// external multi-stage circuits, including optional `pre` assertions and
+/// closure stage expressions.
+#[macro_export]
+macro_rules! zterm_chips_stages {
+    (
+        $vis:vis $name:ident $(<$lt:lifetime>)?,
+        $ret:path,
+        $(pre { $($pre:tt)* },)?
+        chain $chain_id:tt, $chain_in:tt, $chain_out:tt,
+        [
+            $( ( $stage_name:tt, $stage_in:tt, $stage_out:tt, $effect:path, $stage_fn:path ) ),* $(,)?
+        ] $(,)?
+    ) => {
+        $crate::zterm_chips_typed!(
+            $vis $name $(<$lt>)?,
+            $ret,
+            $(pre { $($pre)* },)?
+            StaticChain::bind_chips(
+                $chain_id,
+                $chain_in,
+                $chain_out,
+                [
+                    $( Chip::new(
+                        $stage_name,
+                        $stage_in,
+                        $stage_out,
+                        $effect,
+                        $stage_fn,
+                    ) ),*
+                ],
+            )
+        );
+    };
+}

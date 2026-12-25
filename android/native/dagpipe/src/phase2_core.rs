@@ -1,11 +1,13 @@
 //! DAGpipe Phase 2 compile-time 4-slot `#[compile_chips(typed)]` circuits for
+//! Circuits expand to `#[compile_chips(typed)]` + `StaticChain::bind_chips` via `zterm_chip_wrapper` macros.
 //! Relay account peer routing, daemon connection catalog, and Android connection policies.
 
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_linear;
 
 pub const RELAY_GRAPH_ID: &str = "relay.account_peer_route";
 pub const DAEMON_CONNECTION_CATALOG_GRAPH_ID: &str = "daemon.connection_channel_catalog";
@@ -142,37 +144,14 @@ fn chip_validate_and_bind_resume_target(
     })
 }
 
-zterm_chips_typed!(
-    pub relay_peer_route_chips,
-    CompositeChip<RelayPeerRouteColdPolicy, RelayPeerRouteHotInput, RelayPeerRouteReceipt>,
-    StaticChain::bind_chips(
-        "relay.account_peer_route.chips",
-        "relay_request",
-        "relay_resume_receipt",
-        [
-            Chip::new(
-                "login_and_publish_relay_device",
-                "relay_request",
-                "published_directory",
-                Effect::Pure,
-                chip_login_and_publish_relay_device,
-            ),
-            Chip::new(
-                "resolve_route_and_issue_lease",
-                "published_directory",
-                "issued_lease",
-                Effect::Pure,
-                chip_resolve_route_and_issue_lease,
-            ),
-            Chip::new(
-                "validate_and_bind_resume_target",
-                "issued_lease",
-                "relay_resume_receipt",
-                Effect::Pure,
-                chip_validate_and_bind_resume_target,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub relay_peer_route_chips, CompositeChip<RelayPeerRouteColdPolicy, RelayPeerRouteHotInput, RelayPeerRouteReceipt>,
+    chain "relay.account_peer_route.chips", "relay_request", "relay_resume_receipt",
+    stages [
+        ("login_and_publish_relay_device", "relay_request", "published_directory", chip_login_and_publish_relay_device),
+        ("resolve_route_and_issue_lease", "published_directory", "issued_lease", chip_resolve_route_and_issue_lease),
+        ("validate_and_bind_resume_target", "issued_lease", "relay_resume_receipt", chip_validate_and_bind_resume_target),
+    ],
 );
 
 #[derive(Debug, Clone, Copy)]
@@ -345,41 +324,18 @@ fn chip_settle_physical_subscriber_and_catalog(
     })
 }
 
-zterm_chips_typed!(
-    pub daemon_connection_catalog_chips,
-    CompositeChip<
+zterm_chips_chain!(
+    pub daemon_connection_catalog_chips, CompositeChip<
     DaemonConnectionColdPolicy,
     DaemonConnectionHotInput,
     DaemonConnectionCatalogReceipt,
 >,
-    StaticChain::bind_chips(
-        "daemon.connection_channel_catalog.chips",
-        "daemon_connection_request",
-        "daemon_connection_settlement",
-        [
-            Chip::new(
-                "accept_and_negotiate_mux",
-                "daemon_connection_request",
-                "negotiated_mux",
-                Effect::Pure,
-                chip_accept_and_negotiate_mux,
-            ),
-            Chip::new(
-                "reconcile_and_unregister_channels",
-                "negotiated_mux",
-                "reconciled_channels",
-                Effect::Pure,
-                chip_reconcile_and_unregister_channels,
-            ),
-            Chip::new(
-                "settle_physical_subscriber_and_catalog",
-                "reconciled_channels",
-                "daemon_connection_settlement",
-                Effect::Pure,
-                chip_settle_physical_subscriber_and_catalog,
-            ),
-        ],
-    )
+    chain "daemon.connection_channel_catalog.chips", "daemon_connection_request", "daemon_connection_settlement",
+    stages [
+        ("accept_and_negotiate_mux", "daemon_connection_request", "negotiated_mux", chip_accept_and_negotiate_mux),
+        ("reconcile_and_unregister_channels", "negotiated_mux", "reconciled_channels", chip_reconcile_and_unregister_channels),
+        ("settle_physical_subscriber_and_catalog", "reconciled_channels", "daemon_connection_settlement", chip_settle_physical_subscriber_and_catalog),
+    ],
 );
 
 pub fn inspect_phase2_chips() -> [Inspection; 13] {
@@ -700,34 +656,14 @@ fn chip_decide_android_network_retire(
     )
 }
 
-zterm_chips_typed!(
-    pub android_network_retire_chips,
-    CompositeChip<
+zterm_chips_linear!(
+    pub android_network_retire_chips, CompositeChip<
     AndroidNetworkRetireColdPolicy,
     AndroidNetworkRetireHotInput,
     AndroidNetworkRetireAction,
 >,
-    StaticChain::bind_chips(
-        "android.connection_service.network_retire.chips",
-        "network_retire_facts",
-        "network_retire_action",
-        [
-            Chip::new(
-                "classify_android_network_retire",
-                "network_retire_facts",
-                "classified_network_retire",
-                Effect::Pure,
-                chip_classify_android_network_retire,
-            ),
-            Chip::new(
-                "decide_android_network_retire",
-                "classified_network_retire",
-                "network_retire_action",
-                Effect::Pure,
-                chip_decide_android_network_retire,
-            ),
-        ],
-    )
+    "android.connection_service.network_retire.chips", "network_retire_facts", "classified_network_retire", "network_retire_action",
+    ("classify_android_network_retire", chip_classify_android_network_retire), ("decide_android_network_retire", chip_decide_android_network_retire),
 );
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -863,34 +799,14 @@ fn chip_decide_android_send_admission(
     )
 }
 
-zterm_chips_typed!(
-    pub android_send_admission_chips,
-    CompositeChip<
+zterm_chips_linear!(
+    pub android_send_admission_chips, CompositeChip<
     AndroidSendAdmissionColdPolicy,
     AndroidSendAdmissionHotInput,
     AndroidSendAdmissionAction,
 >,
-    StaticChain::bind_chips(
-        "android.connection_service.send_admission.chips",
-        "send_admission_facts",
-        "send_admission_action",
-        [
-            Chip::new(
-                "classify_android_send_admission",
-                "send_admission_facts",
-                "classified_send_admission",
-                Effect::Pure,
-                chip_classify_android_send_admission,
-            ),
-            Chip::new(
-                "decide_android_send_admission",
-                "classified_send_admission",
-                "send_admission_action",
-                Effect::Pure,
-                chip_decide_android_send_admission,
-            ),
-        ],
-    )
+    "android.connection_service.send_admission.chips", "send_admission_facts", "classified_send_admission", "send_admission_action",
+    ("classify_android_send_admission", chip_classify_android_send_admission), ("decide_android_send_admission", chip_decide_android_send_admission),
 );
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1016,34 +932,14 @@ fn chip_decide_android_send_retry(
     )
 }
 
-zterm_chips_typed!(
-    pub android_send_retry_chips,
-    CompositeChip<
+zterm_chips_linear!(
+    pub android_send_retry_chips, CompositeChip<
     AndroidSendRetryColdPolicy,
     AndroidSendRetryHotInput,
     AndroidSendRetryPrecheckAction,
 >,
-    StaticChain::bind_chips(
-        "android.connection_service.send_retry.chips",
-        "send_retry_facts",
-        "send_retry_action",
-        [
-            Chip::new(
-                "classify_android_send_retry",
-                "send_retry_facts",
-                "classified_send_retry",
-                Effect::Pure,
-                chip_classify_android_send_retry,
-            ),
-            Chip::new(
-                "decide_android_send_retry",
-                "classified_send_retry",
-                "send_retry_action",
-                Effect::Pure,
-                chip_decide_android_send_retry,
-            ),
-        ],
-    )
+    "android.connection_service.send_retry.chips", "send_retry_facts", "classified_send_retry", "send_retry_action",
+    ("classify_android_send_retry", chip_classify_android_send_retry), ("decide_android_send_retry", chip_decide_android_send_retry),
 );
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1141,34 +1037,14 @@ fn chip_decide_android_rtc_flow_drain(
     )
 }
 
-zterm_chips_typed!(
-    pub android_rtc_flow_drain_chips,
-    CompositeChip<
+zterm_chips_linear!(
+    pub android_rtc_flow_drain_chips, CompositeChip<
     AndroidRtcFlowDrainColdPolicy,
     AndroidRtcFlowDrainHotInput,
     AndroidRtcFlowDrainAction,
 >,
-    StaticChain::bind_chips(
-        "android.connection_service.rtc_flow_drain.chips",
-        "rtc_flow_drain_facts",
-        "rtc_flow_drain_action",
-        [
-            Chip::new(
-                "classify_android_rtc_flow_drain",
-                "rtc_flow_drain_facts",
-                "classified_rtc_flow_drain",
-                Effect::Pure,
-                chip_classify_android_rtc_flow_drain,
-            ),
-            Chip::new(
-                "decide_android_rtc_flow_drain",
-                "classified_rtc_flow_drain",
-                "rtc_flow_drain_action",
-                Effect::Pure,
-                chip_decide_android_rtc_flow_drain,
-            ),
-        ],
-    )
+    "android.connection_service.rtc_flow_drain.chips", "rtc_flow_drain_facts", "classified_rtc_flow_drain", "rtc_flow_drain_action",
+    ("classify_android_rtc_flow_drain", chip_classify_android_rtc_flow_drain), ("decide_android_rtc_flow_drain", chip_decide_android_rtc_flow_drain),
 );
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1301,34 +1177,14 @@ fn chip_decide_android_foreground_resume(
     )
 }
 
-zterm_chips_typed!(
-    pub android_foreground_resume_chips,
-    CompositeChip<
+zterm_chips_linear!(
+    pub android_foreground_resume_chips, CompositeChip<
     AndroidForegroundResumeColdPolicy,
     AndroidForegroundResumeHotInput,
     AndroidForegroundResumeAction,
 >,
-    StaticChain::bind_chips(
-        "android.connection_service.foreground_resume.chips",
-        "foreground_resume_facts",
-        "foreground_resume_action",
-        [
-            Chip::new(
-                "classify_android_foreground_resume",
-                "foreground_resume_facts",
-                "classified_foreground_resume",
-                Effect::Pure,
-                chip_classify_android_foreground_resume,
-            ),
-            Chip::new(
-                "decide_android_foreground_resume",
-                "classified_foreground_resume",
-                "foreground_resume_action",
-                Effect::Pure,
-                chip_decide_android_foreground_resume,
-            ),
-        ],
-    )
+    "android.connection_service.foreground_resume.chips", "foreground_resume_facts", "classified_foreground_resume", "foreground_resume_action",
+    ("classify_android_foreground_resume", chip_classify_android_foreground_resume), ("decide_android_foreground_resume", chip_decide_android_foreground_resume),
 );
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1413,30 +1269,10 @@ fn chip_decide_android_mux_error(
     Ok(matched.unwrap_or(cold.default_disposition))
 }
 
-zterm_chips_typed!(
-    pub android_mux_error_disposition_chips,
-    CompositeChip<AndroidMuxErrorColdPolicy, AndroidMuxErrorHotInput, AndroidMuxErrorDisposition>,
-    StaticChain::bind_chips(
-        "android.connection_service.mux_error_disposition.chips",
-        "mux_error_facts",
-        "mux_error_disposition",
-        [
-            Chip::new(
-                "classify_android_mux_error",
-                "mux_error_facts",
-                "classified_mux_error",
-                Effect::Pure,
-                chip_classify_android_mux_error,
-            ),
-            Chip::new(
-                "decide_android_mux_error",
-                "classified_mux_error",
-                "mux_error_disposition",
-                Effect::Pure,
-                chip_decide_android_mux_error,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub android_mux_error_disposition_chips, CompositeChip<AndroidMuxErrorColdPolicy, AndroidMuxErrorHotInput, AndroidMuxErrorDisposition>,
+    "android.connection_service.mux_error_disposition.chips", "mux_error_facts", "classified_mux_error", "mux_error_disposition",
+    ("classify_android_mux_error", chip_classify_android_mux_error), ("decide_android_mux_error", chip_decide_android_mux_error),
 );
 
 #[derive(Debug, Clone, Copy)]
@@ -1572,30 +1408,10 @@ fn chip_decide_android_route_rank(
     Ok(route_rank(cold.ranks, path.as_deref()))
 }
 
-zterm_chips_typed!(
-    pub android_route_bandwidth_rank_chips,
-    CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteRankHotInput, i32>,
-    StaticChain::bind_chips(
-        "android.route.bandwidth_rank.chips",
-        "route_rank_facts",
-        "route_rank_value",
-        [
-            Chip::new(
-                "classify_android_route_path",
-                "route_rank_facts",
-                "classified_route_path",
-                Effect::Pure,
-                chip_classify_android_route_rank,
-            ),
-            Chip::new(
-                "decide_android_route_rank",
-                "classified_route_path",
-                "route_rank_value",
-                Effect::Pure,
-                chip_decide_android_route_rank,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub android_route_bandwidth_rank_chips, CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteRankHotInput, i32>,
+    "android.route.bandwidth_rank.chips", "route_rank_facts", "classified_route_path", "route_rank_value",
+    ("classify_android_route_path", chip_classify_android_route_rank), ("decide_android_route_rank", chip_decide_android_route_rank),
 );
 
 #[derive(Debug, Clone)]
@@ -1642,30 +1458,10 @@ fn chip_decide_android_route_probe(
         && f.candidate_rank >= f.current_rank)
 }
 
-zterm_chips_typed!(
-    pub android_route_probe_upgrade_chips,
-    CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteProbeHotInput, bool>,
-    StaticChain::bind_chips(
-        "android.route.probe_upgrade.chips",
-        "route_probe_facts",
-        "route_probe_allowed",
-        [
-            Chip::new(
-                "classify_android_route_probe",
-                "route_probe_facts",
-                "classified_route_probe",
-                Effect::Pure,
-                chip_classify_android_route_probe,
-            ),
-            Chip::new(
-                "decide_android_route_probe",
-                "classified_route_probe",
-                "route_probe_allowed",
-                Effect::Pure,
-                chip_decide_android_route_probe,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub android_route_probe_upgrade_chips, CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteProbeHotInput, bool>,
+    "android.route.probe_upgrade.chips", "route_probe_facts", "classified_route_probe", "route_probe_allowed",
+    ("classify_android_route_probe", chip_classify_android_route_probe), ("decide_android_route_probe", chip_decide_android_route_probe),
 );
 
 #[derive(Debug, Clone)]
@@ -1698,30 +1494,10 @@ fn chip_decide_android_route_fast_relay(
     Ok(f.0 && f.1)
 }
 
-zterm_chips_typed!(
-    pub android_route_fast_path_relay_chips,
-    CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteFastPathRelayHotInput, bool>,
-    StaticChain::bind_chips(
-        "android.route.fast_path_relay.chips",
-        "route_fast_relay_facts",
-        "route_fast_relay_allowed",
-        [
-            Chip::new(
-                "classify_android_route_fast_relay",
-                "route_fast_relay_facts",
-                "classified_fast_relay",
-                Effect::Pure,
-                chip_classify_android_route_fast_relay,
-            ),
-            Chip::new(
-                "decide_android_route_fast_relay",
-                "classified_fast_relay",
-                "route_fast_relay_allowed",
-                Effect::Pure,
-                chip_decide_android_route_fast_relay,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub android_route_fast_path_relay_chips, CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteFastPathRelayHotInput, bool>,
+    "android.route.fast_path_relay.chips", "route_fast_relay_facts", "classified_fast_relay", "route_fast_relay_allowed",
+    ("classify_android_route_fast_relay", chip_classify_android_route_fast_relay), ("decide_android_route_fast_relay", chip_decide_android_route_fast_relay),
 );
 
 fn non_empty(value: &str) -> bool {
@@ -1947,30 +1723,10 @@ fn chip_decide_android_host_resolve_final(
     Ok(f.resolver_kind.and(f.host))
 }
 
-zterm_chips_typed!(
-    pub android_route_host_resolve_chips,
-    CompositeChip<AndroidRouteRankColdPolicy, AndroidHostResolveHotInput, Option<String>>,
-    StaticChain::bind_chips(
-        "android.route.host_resolve.chips",
-        "route_host_request",
-        "resolved_host",
-        [
-            Chip::new(
-                "inspect_android_host_resolve",
-                "route_host_request",
-                "classified_host_resolve",
-                Effect::Pure,
-                chip_inspect_android_host_resolve,
-            ),
-            Chip::new(
-                "decide_android_host_resolve",
-                "classified_host_resolve",
-                "resolved_host",
-                Effect::Pure,
-                chip_decide_android_host_resolve_final,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub android_route_host_resolve_chips, CompositeChip<AndroidRouteRankColdPolicy, AndroidHostResolveHotInput, Option<String>>,
+    "android.route.host_resolve.chips", "route_host_request", "classified_host_resolve", "resolved_host",
+    ("inspect_android_host_resolve", chip_inspect_android_host_resolve), ("decide_android_host_resolve", chip_decide_android_host_resolve_final),
 );
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2288,34 +2044,14 @@ pub struct AndroidStateTransitionDecision {
     pub active_generation: bool,
 }
 
-zterm_chips_typed!(
-    pub android_connection_state_transition_chips,
-    CompositeChip<
+zterm_chips_linear!(
+    pub android_connection_state_transition_chips, CompositeChip<
     AndroidStateTransitionColdPolicy,
     AndroidStateTransitionHotInput,
     AndroidStateTransitionDecision,
 >,
-    StaticChain::bind_chips(
-        "android.connection_service.state_transition.chips",
-        "state_transition_facts",
-        "state_transition_decision",
-        [
-            Chip::new(
-                "classify_android_state_transition",
-                "state_transition_facts",
-                "classified_state_transition",
-                Effect::Pure,
-                chip_classify_android_state_transition,
-            ),
-            Chip::new(
-                "decide_android_state_transition",
-                "classified_state_transition",
-                "state_transition_decision",
-                Effect::Pure,
-                chip_decide_android_state_transition,
-            ),
-        ],
-    )
+    "android.connection_service.state_transition.chips", "state_transition_facts", "classified_state_transition", "state_transition_decision",
+    ("classify_android_state_transition", chip_classify_android_state_transition), ("decide_android_state_transition", chip_decide_android_state_transition),
 );
 
 #[cfg(test)]

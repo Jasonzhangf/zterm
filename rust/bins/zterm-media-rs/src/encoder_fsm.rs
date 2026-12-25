@@ -4,7 +4,7 @@
 //! budget admission, ROI focus priority, and zero-subscriber teardown.
 
 include!("generated/encoder_fsm_tables.rs");
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -338,30 +338,10 @@ fn chip_finalize_encoder_transition(
     Ok(EncoderLifecycleOutcome { result })
 }
 
-zterm_chips_typed!(
-    pub encoder_lifecycle_chips<'a>,
-    CompositeChip< EncoderLifecycleColdPolicy<'a>, EncoderTransitionPolicyRequest, EncoderLifecycleOutcome, >,
-    StaticChain::bind_chips(
-        "media.encoder.lifecycle",
-        "encoder_transition_request",
-        "encoder_transition_plan",
-        [
-            Chip::new(
-                "resolve_encoder_transition",
-                "encoder_transition_request",
-                "encoder_transition_resolved",
-                Effect::Pure,
-                chip_resolve_encoder_transition,
-            ),
-            Chip::new(
-                "finalize_encoder_transition",
-                "encoder_transition_resolved",
-                "encoder_transition_plan",
-                Effect::Pure,
-                chip_finalize_encoder_transition,
-            ),
-        ],
-    )
+zterm_chips_linear!(
+    pub encoder_lifecycle_chips<'a>, CompositeChip< EncoderLifecycleColdPolicy<'a>, EncoderTransitionPolicyRequest, EncoderLifecycleOutcome, >,
+    "media.encoder.lifecycle", "encoder_transition_request", "encoder_transition_resolved", "encoder_transition_plan",
+    ("resolve_encoder_transition", chip_resolve_encoder_transition), ("finalize_encoder_transition", chip_finalize_encoder_transition),
 );
 
 pub fn apply_encoder_event(

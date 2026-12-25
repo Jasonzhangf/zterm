@@ -9,8 +9,7 @@
 //! `network_wasm`.
 
 include!("generated/workspace_ui_shell_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -182,13 +181,10 @@ fn chip_decide_enabled_ops(
     Ok(WorkspaceUiShellEnabledOpsOutcome { operations })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub workspace_ui_shell_enabled_ops_chips, CompositeChip< WorkspaceUiShellColdPolicy, WorkspaceUiShellEnabledOpsRequest, WorkspaceUiShellEnabledOpsOutcome, >,
-    chain "workspace_ui_shell.fsm_enabled_ops", "workspace_ui_shell_enabled_ops_request", "workspace_ui_shell_enabled_ops_outcome",
-    stages [
-        ("prepare_workspace_ui_shell_enabled_ops", "workspace_ui_shell_enabled_ops_request", "workspace_ui_shell_enabled_ops_facts", chip_prepare_enabled_ops),
-        ("decide_workspace_ui_shell_enabled_ops", "workspace_ui_shell_enabled_ops_facts", "workspace_ui_shell_enabled_ops_outcome", chip_decide_enabled_ops),
-    ],
+    "workspace_ui_shell.fsm_enabled_ops", "workspace_ui_shell_enabled_ops_request", "workspace_ui_shell_enabled_ops_facts", "workspace_ui_shell_enabled_ops_outcome",
+    ("prepare_workspace_ui_shell_enabled_ops", chip_prepare_enabled_ops), ("decide_workspace_ui_shell_enabled_ops", chip_decide_enabled_ops),
 );
 
 fn chip_prepare_transition(
@@ -290,13 +286,10 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub workspace_ui_shell_transition_chips, CompositeChip< WorkspaceUiShellColdPolicy, WorkspaceUiShellTransitionRequest, WorkspaceUiShellTransitionOutcome, >,
-    chain "workspace_ui_shell.fsm_transition", "workspace_ui_shell_transition_request", "workspace_ui_shell_transition_outcome",
-    stages [
-        ("prepare_workspace_ui_shell_transition", "workspace_ui_shell_transition_request", "workspace_ui_shell_transition_facts", chip_prepare_transition),
-        ("decide_workspace_ui_shell_transition", "workspace_ui_shell_transition_facts", "workspace_ui_shell_transition_outcome", chip_decide_transition),
-    ],
+    "workspace_ui_shell.fsm_transition", "workspace_ui_shell_transition_request", "workspace_ui_shell_transition_facts", "workspace_ui_shell_transition_outcome",
+    ("prepare_workspace_ui_shell_transition", chip_prepare_transition), ("decide_workspace_ui_shell_transition", chip_decide_transition),
 );
 
 #[cfg(test)]

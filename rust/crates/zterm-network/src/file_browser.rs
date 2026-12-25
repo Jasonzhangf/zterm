@@ -9,8 +9,7 @@
 //! through `pipeline_runtime::operators` chips exported via `network_wasm`.
 
 include!("generated/file_browser_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut};
@@ -281,13 +280,10 @@ fn chip_decide_normalize_path(
     Ok(FileBrowserPathOutcome { path })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub file_browser_normalize_path_chips, CompositeChip<FileBrowserColdPolicy, FileBrowserNormalizePathRequest, FileBrowserPathOutcome>,
-    chain "file_browser.normalize_path", "file_browser_normalize_path_request", "file_browser_normalize_path_outcome",
-    stages [
-        ("classify_normalize_path", "file_browser_normalize_path_request", "normalize_path_facts", chip_classify_normalize_path),
-        ("decide_normalize_path", "normalize_path_facts", "file_browser_normalize_path_outcome", chip_decide_normalize_path),
-    ],
+    "file_browser.normalize_path", "file_browser_normalize_path_request", "normalize_path_facts", "file_browser_normalize_path_outcome",
+    ("classify_normalize_path", chip_classify_normalize_path), ("decide_normalize_path", chip_decide_normalize_path),
 );
 
 // ---------------------------------------------------------------------------
@@ -331,13 +327,10 @@ fn chip_decide_join_path(
     outcome.map(|path| FileBrowserPathOutcome { path })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub file_browser_join_path_chips, CompositeChip<FileBrowserColdPolicy, FileBrowserJoinPathRequest, FileBrowserPathOutcome>,
-    chain "file_browser.join_path", "file_browser_join_path_request", "file_browser_join_path_outcome",
-    stages [
-        ("classify_join_path", "file_browser_join_path_request", "join_path_facts", chip_classify_join_path),
-        ("decide_join_path", "join_path_facts", "file_browser_join_path_outcome", chip_decide_join_path),
-    ],
+    "file_browser.join_path", "file_browser_join_path_request", "join_path_facts", "file_browser_join_path_outcome",
+    ("classify_join_path", chip_classify_join_path), ("decide_join_path", chip_decide_join_path),
 );
 
 // ---------------------------------------------------------------------------
@@ -384,13 +377,10 @@ fn chip_decide_parent_path(
     Ok(FileBrowserParentPathOutcome { path })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub file_browser_parent_path_chips, CompositeChip<FileBrowserColdPolicy, FileBrowserParentPathRequest, FileBrowserParentPathOutcome>,
-    chain "file_browser.parent_path", "file_browser_parent_path_request", "file_browser_parent_path_outcome",
-    stages [
-        ("classify_parent_path", "file_browser_parent_path_request", "parent_path_facts", chip_classify_parent_path),
-        ("decide_parent_path", "parent_path_facts", "file_browser_parent_path_outcome", chip_decide_parent_path),
-    ],
+    "file_browser.parent_path", "file_browser_parent_path_request", "parent_path_facts", "file_browser_parent_path_outcome",
+    ("classify_parent_path", chip_classify_parent_path), ("decide_parent_path", chip_decide_parent_path),
 );
 
 // ---------------------------------------------------------------------------
@@ -426,13 +416,10 @@ fn chip_decide_extension(
     Ok(FileBrowserExtensionOutcome { extension })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub file_browser_extension_chips, CompositeChip<FileBrowserColdPolicy, FileBrowserExtensionRequest, FileBrowserExtensionOutcome>,
-    chain "file_browser.extension", "file_browser_extension_request", "file_browser_extension_outcome",
-    stages [
-        ("classify_extension", "file_browser_extension_request", "extension_facts", chip_classify_extension),
-        ("decide_extension", "extension_facts", "file_browser_extension_outcome", chip_decide_extension),
-    ],
+    "file_browser.extension", "file_browser_extension_request", "extension_facts", "file_browser_extension_outcome",
+    ("classify_extension", chip_classify_extension), ("decide_extension", chip_decide_extension),
 );
 
 // ---------------------------------------------------------------------------
@@ -508,13 +495,10 @@ fn chip_decide_preview(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub file_browser_preview_chips, CompositeChip<FileBrowserColdPolicy, FileBrowserPreviewRequest, FileBrowserPreviewOutcome>,
-    chain "file_browser.preview_decision", "file_browser_preview_request", "file_browser_preview_outcome",
-    stages [
-        ("classify_preview_facts", "file_browser_preview_request", "preview_facts", chip_classify_preview),
-        ("decide_preview", "preview_facts", "file_browser_preview_outcome", chip_decide_preview),
-    ],
+    "file_browser.preview_decision", "file_browser_preview_request", "preview_facts", "file_browser_preview_outcome",
+    ("classify_preview_facts", chip_classify_preview), ("decide_preview", chip_decide_preview),
 );
 
 // ---------------------------------------------------------------------------

@@ -7,8 +7,7 @@
 //! binding consumed by `@zterm/shared` across Mac, Android, HarmonyOS, Windows, and Web.
 
 include!("generated/client_route_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use crate::route_fsm::{NetworkRoutePathKind, NetworkRouteState, NetworkRouteUserPolicy};
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -283,13 +282,10 @@ fn chip_decide_ice_policy(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub client_ice_policy_chips<'a>, CompositeChip<ClientIcePolicyCold<'a>, ClientIcePolicyInput, ClientIcePolicyOutput>,
-    chain "net.client_route.ice_policy", "client_ice_policy_input", "client_ice_policy_output",
-    stages [
-        ("client_extract_ice_facts", "client_ice_policy_input", "client_ice_policy_facts", chip_extract_ice_facts),
-        ("client_decide_ice_policy", "client_ice_policy_facts", "client_ice_policy_output", chip_decide_ice_policy),
-    ],
+    "net.client_route.ice_policy", "client_ice_policy_input", "client_ice_policy_facts", "client_ice_policy_output",
+    ("client_extract_ice_facts", chip_extract_ice_facts), ("client_decide_ice_policy", chip_decide_ice_policy),
 );
 
 pub fn eval_client_ice_policy(
@@ -445,13 +441,10 @@ fn chip_decide_path_kind(
     .map_err(str::to_string)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub client_path_classify_chips<'a>, CompositeChip<ClientPathClassifyCold<'a>, Option<&'a str>, NetworkRoutePathKind>,
-    chain "net.client_route.path_classify", "raw_network_path_label", "classified_network_path_kind",
-    stages [
-        ("client_scan_path_label", "raw_network_path_label", "client_path_token_facts", chip_scan_path_label),
-        ("client_decide_path_kind", "client_path_token_facts", "classified_network_path_kind", chip_decide_path_kind),
-    ],
+    "net.client_route.path_classify", "raw_network_path_label", "client_path_token_facts", "classified_network_path_kind",
+    ("client_scan_path_label", chip_scan_path_label), ("client_decide_path_kind", chip_decide_path_kind),
 );
 
 pub fn classify_client_path_label(
@@ -824,13 +817,10 @@ fn chip_decide_transition_plan(
         }))
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub client_transition_plan_chips<'a>, CompositeChip<ClientTransitionPlanCold<'a>, ClientTransitionPlanInput, NetworkRouteTransitionResult>,
-    chain "net.client_route.transition", "evaluated_fsm_table_outcome", "network_route_transition_result",
-    stages [
-        ("client_derive_post_transition_ice", "evaluated_fsm_table_outcome", "client_transition_plan_facts", chip_derive_post_transition_ice),
-        ("client_decide_transition_plan", "client_transition_plan_facts", "network_route_transition_result", chip_decide_transition_plan),
-    ],
+    "net.client_route.transition", "evaluated_fsm_table_outcome", "client_transition_plan_facts", "network_route_transition_result",
+    ("client_derive_post_transition_ice", chip_derive_post_transition_ice), ("client_decide_transition_plan", chip_decide_transition_plan),
 );
 
 pub fn project_client_transition_plan(
@@ -2293,13 +2283,10 @@ fn chip_select_best_scored_client_candidate(
     select_best_client_route_candidate(&facts.request)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub client_candidate_selection_chips, CompositeChip< ClientCandidateSelectionCold, CandidateSelectionRequest, Option<RouteCandidateInput>, >,
-    chain "net.client_route.candidate_selection", "route_candidate_pool_context", "selected_best_route_candidate",
-    stages [
-        ("client_filter_available_candidates", "route_candidate_pool_context", "available_route_candidates", chip_filter_available_client_candidates),
-        ("client_select_best_scored_candidate", "available_route_candidates", "selected_best_route_candidate", chip_select_best_scored_client_candidate),
-    ],
+    "net.client_route.candidate_selection", "route_candidate_pool_context", "available_route_candidates", "selected_best_route_candidate",
+    ("client_filter_available_candidates", chip_filter_available_client_candidates), ("client_select_best_scored_candidate", chip_select_best_scored_client_candidate),
 );
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -7,6 +7,7 @@
 //! Android workspace policies do not branch on tables in TypeScript.
 
 use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
@@ -332,61 +333,40 @@ fn decide_focus(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Value, Strin
         .map_err(|err| err.to_string())
 }
 
-zterm_chips_typed!(
-    pub android_workspace_decide_exact_chips,
-    CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
-    StaticChain::bind_chips("android_workspace.decide_exact.chips", "workspace_decision_request", "workspace_decision_row", [
-        Chip::new("android_workspace.exact.classify", "workspace_decision_request", "workspace_classified_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.exact.decide", "workspace_classified_request", "workspace_decision_row", Effect::Pure, decide_exact),
-    ])
+zterm_chips_linear!(
+    pub android_workspace_decide_exact_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.decide_exact.chips", "workspace_decision_request", "workspace_classified_request", "workspace_decision_row",
+    ("android_workspace.exact.classify", classify_table), ("android_workspace.exact.decide", decide_exact),
 );
-zterm_chips_typed!(
-    pub android_workspace_decide_ordered_chips,
-    CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
-    StaticChain::bind_chips("android_workspace.decide_ordered.chips", "workspace_ordered_request", "workspace_ordered_row", [
-        Chip::new("android_workspace.ordered.classify", "workspace_ordered_request", "workspace_classified_ordered_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.ordered.decide", "workspace_classified_ordered_request", "workspace_ordered_row", Effect::Pure, decide_ordered),
-    ])
+zterm_chips_linear!(
+    pub android_workspace_decide_ordered_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.decide_ordered.chips", "workspace_ordered_request", "workspace_classified_ordered_request", "workspace_ordered_row",
+    ("android_workspace.ordered.classify", classify_table), ("android_workspace.ordered.decide", decide_ordered),
 );
-zterm_chips_typed!(
-    pub android_workspace_decide_fact_chips,
-    CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
-    StaticChain::bind_chips("android_workspace.decide_fact.chips", "workspace_fact_request", "workspace_fact_row", [
-        Chip::new("android_workspace.fact.classify", "workspace_fact_request", "workspace_classified_fact_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.fact.decide", "workspace_classified_fact_request", "workspace_fact_row", Effect::Pure, decide_fact),
-    ])
+zterm_chips_linear!(
+    pub android_workspace_decide_fact_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.decide_fact.chips", "workspace_fact_request", "workspace_classified_fact_request", "workspace_fact_row",
+    ("android_workspace.fact.classify", classify_table), ("android_workspace.fact.decide", decide_fact),
 );
-zterm_chips_typed!(
-    pub android_workspace_decide_range_chips,
-    CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
-    StaticChain::bind_chips("android_workspace.decide_range.chips", "workspace_range_request", "workspace_range_row", [
-        Chip::new("android_workspace.range.classify", "workspace_range_request", "workspace_classified_range_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.range.decide", "workspace_classified_range_request", "workspace_range_row", Effect::Pure, decide_range),
-    ])
+zterm_chips_linear!(
+    pub android_workspace_decide_range_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.decide_range.chips", "workspace_range_request", "workspace_classified_range_request", "workspace_range_row",
+    ("android_workspace.range.classify", classify_table), ("android_workspace.range.decide", decide_range),
 );
-zterm_chips_typed!(
-    pub android_workspace_stream_member_chips,
-    CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
-    StaticChain::bind_chips("android_workspace.stream_member.chips", "workspace_stream_member_request", "workspace_stream_member_plan", [
-        Chip::new("android_workspace.stream_member.classify", "workspace_stream_member_request", "workspace_classified_stream_member_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.stream_member.decide", "workspace_classified_stream_member_request", "workspace_stream_member_plan", Effect::Pure, decide_stream_member),
-    ])
+zterm_chips_linear!(
+    pub android_workspace_stream_member_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.stream_member.chips", "workspace_stream_member_request", "workspace_classified_stream_member_request", "workspace_stream_member_plan",
+    ("android_workspace.stream_member.classify", classify_table), ("android_workspace.stream_member.decide", decide_stream_member),
 );
-zterm_chips_typed!(
-    pub android_workspace_state_fact_chips,
-    CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
-    StaticChain::bind_chips("android_workspace.state_fact.chips", "workspace_state_fact_request", "workspace_state_fact_row", [
-        Chip::new("android_workspace.state_fact.classify", "workspace_state_fact_request", "workspace_classified_state_fact_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.state_fact.decide", "workspace_classified_state_fact_request", "workspace_state_fact_row", Effect::Pure, decide_state_fact),
-    ])
+zterm_chips_linear!(
+    pub android_workspace_state_fact_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.state_fact.chips", "workspace_state_fact_request", "workspace_classified_state_fact_request", "workspace_state_fact_row",
+    ("android_workspace.state_fact.classify", classify_table), ("android_workspace.state_fact.decide", decide_state_fact),
 );
-zterm_chips_typed!(
-    pub android_workspace_state_fact_unique_chips,
-    CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
-    StaticChain::bind_chips("android_workspace.state_fact_unique.chips", "workspace_state_fact_unique_request", "workspace_state_fact_unique_row", [
-        Chip::new("android_workspace.state_fact_unique.classify", "workspace_state_fact_unique_request", "workspace_classified_state_fact_unique_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.state_fact_unique.decide", "workspace_classified_state_fact_unique_request", "workspace_state_fact_unique_row", Effect::Pure, decide_state_fact_unique),
-    ])
+zterm_chips_linear!(
+    pub android_workspace_state_fact_unique_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.state_fact_unique.chips", "workspace_state_fact_unique_request", "workspace_classified_state_fact_unique_request", "workspace_state_fact_unique_row",
+    ("android_workspace.state_fact_unique.classify", classify_table), ("android_workspace.state_fact_unique.decide", decide_state_fact_unique),
 );
 zterm_chips_typed!(
     pub android_remote_window_recovery_decide_chips,
@@ -396,13 +376,10 @@ zterm_chips_typed!(
         Chip::new("android_remote_window_recovery.decide", "remote_window_recovery_classified", "remote_window_recovery_decision", Effect::Pure, decide_remote_window_recovery),
     ])
 );
-zterm_chips_typed!(
-    pub android_workspace_focus_chips,
-    CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
-    StaticChain::bind_chips("android_workspace.focus.chips", "workspace_focus_request", "workspace_focus_plan", [
-        Chip::new("android_workspace.focus.classify", "workspace_focus_request", "workspace_classified_focus_request", Effect::Pure, classify_table),
-        Chip::new("android_workspace.focus.decide", "workspace_classified_focus_request", "workspace_focus_plan", Effect::Pure, decide_focus),
-    ])
+zterm_chips_linear!(
+    pub android_workspace_focus_chips, CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value>,
+    "android_workspace.focus.chips", "workspace_focus_request", "workspace_classified_focus_request", "workspace_focus_plan",
+    ("android_workspace.focus.classify", classify_table), ("android_workspace.focus.decide", decide_focus),
 );
 
 

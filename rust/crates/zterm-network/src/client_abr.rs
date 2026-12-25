@@ -8,8 +8,7 @@
 //! binding consumed by `@zterm/shared` across Mac, Android, HarmonyOS, Windows, and Web.
 
 include!("generated/client_abr_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -288,13 +287,10 @@ fn chip_decide_smooth_scale(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub smooth_bitrate_scale_chips<'a>, CompositeChip<SmoothBitrateScaleCold<'a>, SmoothBitrateScaleInput, SmoothBitrateScaleOutput>,
-    chain "net.client_abr.smooth_scale", "abr_smooth_bitrate_facts", "abr_smooth_bitrate_scale",
-    stages [
-        ("classify_abr_smooth_bitrate_facts", "abr_smooth_bitrate_facts", "classified_abr_smooth_bitrate_facts", chip_classify_smooth_scale),
-        ("decide_abr_smooth_bitrate_scale", "classified_abr_smooth_bitrate_facts", "abr_smooth_bitrate_scale", chip_decide_smooth_scale),
-    ],
+    "net.client_abr.smooth_scale", "abr_smooth_bitrate_facts", "classified_abr_smooth_bitrate_facts", "abr_smooth_bitrate_scale",
+    ("classify_abr_smooth_bitrate_facts", chip_classify_smooth_scale), ("decide_abr_smooth_bitrate_scale", chip_decide_smooth_scale),
 );
 
 pub fn eval_smooth_bitrate_scale(
@@ -564,13 +560,10 @@ fn chip_decide_codec_negotiation(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub client_codec_negotiation_chips<'a>, CompositeChip< ClientCodecNegotiationCold<'a>, ClientCodecNegotiationInput, ClientCodecNegotiationOutput, >,
-    chain "net.client_abr.codec_negotiation", "client_codec_request", "client_codec_negotiation",
-    stages [
-        ("classify_client_codec_request", "client_codec_request", "classified_client_codec_request", chip_classify_codec_request),
-        ("decide_client_codec_negotiation", "classified_client_codec_request", "client_codec_negotiation", chip_decide_codec_negotiation),
-    ],
+    "net.client_abr.codec_negotiation", "client_codec_request", "classified_client_codec_request", "client_codec_negotiation",
+    ("classify_client_codec_request", chip_classify_codec_request), ("decide_client_codec_negotiation", chip_decide_codec_negotiation),
 );
 
 pub fn eval_client_codec_negotiation(
@@ -750,13 +743,10 @@ fn chip_decide_loss_attribution(
     .map_err(str::to_string)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub loss_attribution_chips<'a>, CompositeChip<AbrLossAttributionCold<'a>, AbrLossAttributionInput, AbrLossAttributionOutput>,
-    chain "net.client_abr.loss_attribution", "abr_loss_attribution_facts", "abr_loss_attribution_plan",
-    stages [
-        ("classify_abr_loss_attribution_facts", "abr_loss_attribution_facts", "classified_abr_loss_attribution_facts", chip_classify_loss_attribution),
-        ("decide_abr_loss_attribution", "classified_abr_loss_attribution_facts", "abr_loss_attribution_plan", chip_decide_loss_attribution),
-    ],
+    "net.client_abr.loss_attribution", "abr_loss_attribution_facts", "classified_abr_loss_attribution_facts", "abr_loss_attribution_plan",
+    ("classify_abr_loss_attribution_facts", chip_classify_loss_attribution), ("decide_abr_loss_attribution", chip_decide_loss_attribution),
 );
 
 pub fn eval_loss_attribution(
@@ -997,13 +987,10 @@ fn chip_decide_auto_route(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub auto_route_switch_chips<'a>, CompositeChip<AbrAutoRouteSwitchCold<'a>, AbrAutoRouteSwitchInput, AbrAutoRouteSwitchOutput>,
-    chain "net.client_abr.auto_route_switch", "abr_auto_route_facts", "abr_auto_route_recommendation",
-    stages [
-        ("classify_abr_auto_route_facts", "abr_auto_route_facts", "classified_abr_auto_route_facts", chip_classify_auto_route),
-        ("decide_abr_auto_route_switch", "classified_abr_auto_route_facts", "abr_auto_route_recommendation", chip_decide_auto_route),
-    ],
+    "net.client_abr.auto_route_switch", "abr_auto_route_facts", "classified_abr_auto_route_facts", "abr_auto_route_recommendation",
+    ("classify_abr_auto_route_facts", chip_classify_auto_route), ("decide_abr_auto_route_switch", chip_decide_auto_route),
 );
 
 pub fn eval_auto_route_switch(
@@ -1150,13 +1137,10 @@ fn chip_decide_step_phase(
     .map_err(str::to_string)
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub step_phase_action_chips<'a>, CompositeChip<AbrStepPhaseCold<'a>, AbrStepPhaseActionInput, AbrStepPhaseAction>,
-    chain "net.client_abr.step", "abr_step_phase_facts", "abr_step_phase_action",
-    stages [
-        ("classify_abr_step_phase_facts", "abr_step_phase_facts", "classified_abr_step_phase_facts", chip_classify_step_phase),
-        ("decide_abr_step_phase_action", "classified_abr_step_phase_facts", "abr_step_phase_action", chip_decide_step_phase),
-    ],
+    "net.client_abr.step", "abr_step_phase_facts", "classified_abr_step_phase_facts", "abr_step_phase_action",
+    ("classify_abr_step_phase_facts", chip_classify_step_phase), ("decide_abr_step_phase_action", chip_decide_step_phase),
 );
 
 pub fn eval_step_phase_action(

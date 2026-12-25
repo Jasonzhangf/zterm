@@ -1,11 +1,11 @@
 // Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 include!("generated/ws_policy_tables.rs");
-use zterm_chip_wrapper::zterm_chips_typed;
 use crate::operators::delivery::DeliveryManager;
 use crate::operators::media_bridge::is_media_message;
 use crate::operators::transfer::TransferManager;
 use crate::operators::windows_unlock::is_unlock_message;
 use pipeline_runtime::ontology::CompositeChip;
+use zterm_chip_wrapper::zterm_chips_stages;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WsAuthDecision {
@@ -130,33 +130,16 @@ fn chip_authorize_ws_request(
     Ok(decision)
 }
 
-zterm_chips_typed!(
-    pub ws_auth_pipeline<'a>,
-    CompositeChip<WsTransportPolicyTable, WsAuthInput<'a>, WsAuthDecision>,
+zterm_chips_stages!(
+    pub ws_auth_pipeline<'a>, CompositeChip<WsTransportPolicyTable, WsAuthInput<'a>, WsAuthDecision>,
     pre {
-use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    },
-    StaticChain::bind_chips(
-        "daemon.ws.auth_and_route",
-        "auth_request",
-        "auth_decision",
-        [
-            Chip::new(
-                "extract_token_match_facts",
-                "auth_request",
-                "token_facts",
-                Effect::Pure,
-                chip_extract_token_match_facts,
-            ),
-            Chip::new(
-                "authorize_ws_request",
-                "token_facts",
-                "auth_decision",
-                Effect::Pure,
-                chip_authorize_ws_request,
-            ),
-        ],
-    )
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+        },
+    chain "daemon.ws.auth_and_route", "auth_request", "auth_decision",
+    [
+        ("extract_token_match_facts", "auth_request", "token_facts", Effect::Pure, chip_extract_token_match_facts),
+        ("authorize_ws_request", "token_facts", "auth_decision", Effect::Pure, chip_authorize_ws_request),
+    ],
 );
 
 pub fn ws_auth_inspection() -> pipeline_runtime::ontology::Inspection {
@@ -203,33 +186,16 @@ fn chip_decide_inbound_route(
     Ok(rule.map_or(WsInnerDispatchRoute::MuxCore, |r| r.1))
 }
 
-zterm_chips_typed!(
-    pub ws_dispatch_inbound_pipeline<'a>,
-    CompositeChip<WsTransportPolicyTable, WsInboundInput<'a>, WsInnerDispatchRoute>,
+zterm_chips_stages!(
+    pub ws_dispatch_inbound_pipeline<'a>, CompositeChip<WsTransportPolicyTable, WsInboundInput<'a>, WsInnerDispatchRoute>,
     pre {
-use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    },
-    StaticChain::bind_chips(
-        "daemon.ws.dispatch_inbound",
-        "inbound_frame",
-        "dispatch_plan",
-        [
-            Chip::new(
-                "classify_mux_inbound",
-                "inbound_frame",
-                "classified_key",
-                Effect::Pure,
-                chip_classify_mux_inbound,
-            ),
-            Chip::new(
-                "decide_inbound_route",
-                "classified_key",
-                "dispatch_plan",
-                Effect::Pure,
-                chip_decide_inbound_route,
-            ),
-        ],
-    )
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+        },
+    chain "daemon.ws.dispatch_inbound", "inbound_frame", "dispatch_plan",
+    [
+        ("classify_mux_inbound", "inbound_frame", "classified_key", Effect::Pure, chip_classify_mux_inbound),
+        ("decide_inbound_route", "classified_key", "dispatch_plan", Effect::Pure, chip_decide_inbound_route),
+    ],
 );
 
 pub fn ws_dispatch_inbound_inspection() -> pipeline_runtime::ontology::Inspection {

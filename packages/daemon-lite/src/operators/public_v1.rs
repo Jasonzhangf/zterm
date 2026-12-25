@@ -1,5 +1,4 @@
 // Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
-use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::DaemonConfig;
 pub use crate::skeleton::public_v1_http::v1_router;
 use axum::http::{HeaderMap, StatusCode};
@@ -18,6 +17,7 @@ pub(crate) const MIN_LEASE_TTL_MS: u64 = 1_000;
 pub(crate) const MAX_LEASE_TTL_MS: u64 = 600_000;
 
 use pipeline_runtime::ontology::CompositeChip;
+use zterm_chip_wrapper::zterm_chips_stages;
 
 /// Typed cold policy table for the app lease circuit. Lease TTL bounds and
 /// registration defaults come from this table, not from chip-body literals.
@@ -1113,40 +1113,17 @@ fn chip_commit_app_lease(
     Ok((result_app, effective_ttl))
 }
 
-zterm_chips_typed!(
-    app_lease_pipeline<'a>,
-    CompositeChip<AppLeaseColdCtx<'a>, AppLeaseRequest, (RegisteredApp, u64)>,
+zterm_chips_stages!(
+    app_lease_pipeline<'a>, CompositeChip<AppLeaseColdCtx<'a>, AppLeaseRequest, (RegisteredApp, u64)>,
     pre {
-use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
-    },
-    StaticChain::bind_chips(
-        "daemon.public_v1.app_lease",
-        "request",
-        "lease_granted",
-        [
-            Chip::new(
-                "parse_lease",
-                "request",
-                "parsed",
-                Effect::Pure,
-                chip_parse_app_lease,
-            ),
-            Chip::new(
-                "admit_transition_and_population",
-                "parsed",
-                "admitted",
-                Effect::Read,
-                chip_admit_app_lease,
-            ),
-            Chip::new(
-                "commit_lease",
-                "admitted",
-                "lease_granted",
-                Effect::Write,
-                chip_commit_app_lease,
-            ),
-        ],
-    )
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+        },
+    chain "daemon.public_v1.app_lease", "request", "lease_granted",
+    [
+        ("parse_lease", "request", "parsed", Effect::Pure, chip_parse_app_lease),
+        ("admit_transition_and_population", "parsed", "admitted", Effect::Read, chip_admit_app_lease),
+        ("commit_lease", "admitted", "lease_granted", Effect::Write, chip_commit_app_lease),
+    ],
 );
 
 pub(crate) fn app_lease_inspection() -> pipeline_runtime::ontology::Inspection {

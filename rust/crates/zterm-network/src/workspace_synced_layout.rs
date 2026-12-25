@@ -10,8 +10,7 @@
 //! through `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
 include!("generated/workspace_synced_layout_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{identity, logic, lut};
 use pipeline_runtime::operators::mux;
@@ -622,13 +621,10 @@ fn chip_decide_atlas_grid(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub workspace_atlas_grid_chips, CompositeChip< SyncedLayoutColdPolicy, AtlasGridRequest, AtlasGridOutcome, >,
-    chain "workspace.atlas_grid", "atlas_grid_request", "atlas_grid_outcome",
-    stages [
-        ("prepare_atlas_grid", "atlas_grid_request", "atlas_grid_facts", chip_prepare_atlas_grid),
-        ("decide_atlas_grid", "atlas_grid_facts", "atlas_grid_outcome", chip_decide_atlas_grid),
-    ],
+    "workspace.atlas_grid", "atlas_grid_request", "atlas_grid_facts", "atlas_grid_outcome",
+    ("prepare_atlas_grid", chip_prepare_atlas_grid), ("decide_atlas_grid", chip_decide_atlas_grid),
 );
 
 fn chip_prepare_host_resolve(
@@ -647,13 +643,10 @@ fn chip_decide_host_resolve(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub workspace_host_resolve_chips, CompositeChip< SyncedLayoutColdPolicy, HostResolveRequest, HostResolveOutcome, >,
-    chain "workspace.host_resolve", "host_resolve_request", "host_resolve_outcome",
-    stages [
-        ("prepare_host_resolve", "host_resolve_request", "host_resolve_facts", chip_prepare_host_resolve),
-        ("decide_host_resolve", "host_resolve_facts", "host_resolve_outcome", chip_decide_host_resolve),
-    ],
+    "workspace.host_resolve", "host_resolve_request", "host_resolve_facts", "host_resolve_outcome",
+    ("prepare_host_resolve", chip_prepare_host_resolve), ("decide_host_resolve", chip_decide_host_resolve),
 );
 
 fn chip_prepare_desktop_arrangement(
@@ -670,13 +663,10 @@ fn chip_decide_desktop_arrangement(
     Ok(desktop_arrangement(cold, &request))
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub workspace_desktop_arrangement_chips, CompositeChip< SyncedLayoutColdPolicy, DesktopArrangementRequest, DesktopArrangementOutcome, >,
-    chain "workspace.desktop_arrangement", "desktop_arrangement_request", "desktop_arrangement_outcome",
-    stages [
-        ("prepare_desktop_arrangement", "desktop_arrangement_request", "desktop_arrangement_facts", chip_prepare_desktop_arrangement),
-        ("decide_desktop_arrangement", "desktop_arrangement_facts", "desktop_arrangement_outcome", chip_decide_desktop_arrangement),
-    ],
+    "workspace.desktop_arrangement", "desktop_arrangement_request", "desktop_arrangement_facts", "desktop_arrangement_outcome",
+    ("prepare_desktop_arrangement", chip_prepare_desktop_arrangement), ("decide_desktop_arrangement", chip_decide_desktop_arrangement),
 );
 
 fn chip_prepare_phone_pool(
@@ -695,13 +685,10 @@ fn chip_decide_phone_pool(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub workspace_phone_pool_chips, CompositeChip< SyncedLayoutColdPolicy, PhonePoolRequest, PhonePoolOutcome, >,
-    chain "workspace.phone_window_pool", "phone_pool_request", "phone_pool_outcome",
-    stages [
-        ("prepare_phone_pool", "phone_pool_request", "phone_pool_facts", chip_prepare_phone_pool),
-        ("decide_phone_pool", "phone_pool_facts", "phone_pool_outcome", chip_decide_phone_pool),
-    ],
+    "workspace.phone_window_pool", "phone_pool_request", "phone_pool_facts", "phone_pool_outcome",
+    ("prepare_phone_pool", chip_prepare_phone_pool), ("decide_phone_pool", chip_decide_phone_pool),
 );
 
 fn chip_prepare_sync_status(
@@ -720,13 +707,10 @@ fn chip_decide_sync_status(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub workspace_sync_status_chips, CompositeChip< SyncedLayoutColdPolicy, SyncStatusRequest, SyncStatusOutcome, >,
-    chain "workspace.sync_status", "sync_status_request", "sync_status_outcome",
-    stages [
-        ("prepare_sync_status", "sync_status_request", "sync_status_facts", chip_prepare_sync_status),
-        ("decide_sync_status", "sync_status_facts", "sync_status_outcome", chip_decide_sync_status),
-    ],
+    "workspace.sync_status", "sync_status_request", "sync_status_facts", "sync_status_outcome",
+    ("prepare_sync_status", chip_prepare_sync_status), ("decide_sync_status", chip_decide_sync_status),
 );
 
 fn chip_prepare_upload_action(
@@ -745,13 +729,10 @@ fn chip_decide_upload_action(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub workspace_upload_action_chips, CompositeChip< SyncedLayoutColdPolicy, UploadActionRequest, UploadActionOutcome, >,
-    chain "workspace.upload_action", "upload_action_request", "upload_action_outcome",
-    stages [
-        ("prepare_upload_action", "upload_action_request", "upload_action_facts", chip_prepare_upload_action),
-        ("decide_upload_action", "upload_action_facts", "upload_action_outcome", chip_decide_upload_action),
-    ],
+    "workspace.upload_action", "upload_action_request", "upload_action_facts", "upload_action_outcome",
+    ("prepare_upload_action", chip_prepare_upload_action), ("decide_upload_action", chip_decide_upload_action),
 );
 
 fn chip_prepare_download_action(
@@ -770,13 +751,10 @@ fn chip_decide_download_action(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub workspace_download_action_chips, CompositeChip< SyncedLayoutColdPolicy, DownloadActionRequest, DownloadActionOutcome, >,
-    chain "workspace.download_action", "download_action_request", "download_action_outcome",
-    stages [
-        ("prepare_download_action", "download_action_request", "download_action_facts", chip_prepare_download_action),
-        ("decide_download_action", "download_action_facts", "download_action_outcome", chip_decide_download_action),
-    ],
+    "workspace.download_action", "download_action_request", "download_action_facts", "download_action_outcome",
+    ("prepare_download_action", chip_prepare_download_action), ("decide_download_action", chip_decide_download_action),
 );
 
 fn chip_prepare_adaptive_stage(
@@ -793,11 +771,8 @@ fn chip_decide_adaptive_stage(
     Ok(adaptive_stage(cold, &request))
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub workspace_adaptive_stage_chips, CompositeChip< SyncedLayoutColdPolicy, AdaptiveStageRequest, AdaptiveStageOutcome, >,
-    chain "workspace.adaptive_stage", "adaptive_stage_request", "adaptive_stage_outcome",
-    stages [
-        ("prepare_adaptive_stage", "adaptive_stage_request", "adaptive_stage_facts", chip_prepare_adaptive_stage),
-        ("decide_adaptive_stage", "adaptive_stage_facts", "adaptive_stage_outcome", chip_decide_adaptive_stage),
-    ],
+    "workspace.adaptive_stage", "adaptive_stage_request", "adaptive_stage_facts", "adaptive_stage_outcome",
+    ("prepare_adaptive_stage", chip_prepare_adaptive_stage), ("decide_adaptive_stage", chip_decide_adaptive_stage),
 );

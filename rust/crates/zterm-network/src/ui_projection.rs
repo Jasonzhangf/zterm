@@ -9,8 +9,7 @@
 //! `network_wasm`.
 
 include!("generated/ui_projection_tables.rs");
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -350,13 +349,10 @@ fn chip_decide_ota_button(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub ui_projection_ota_button_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionOtaButtonRequest, UiProjectionOtaButtonOutcome, >,
-    chain "ui_projection.ota_button", "ui_projection_ota_button_request", "ui_projection_ota_button_outcome",
-    stages [
-        ("prepare_ui_projection_ota_button", "ui_projection_ota_button_request", "ui_projection_ota_button_facts", chip_prepare_ota_button),
-        ("decide_ui_projection_ota_button", "ui_projection_ota_button_facts", "ui_projection_ota_button_outcome", chip_decide_ota_button),
-    ],
+    "ui_projection.ota_button", "ui_projection_ota_button_request", "ui_projection_ota_button_facts", "ui_projection_ota_button_outcome",
+    ("prepare_ui_projection_ota_button", chip_prepare_ota_button), ("decide_ui_projection_ota_button", chip_decide_ota_button),
 );
 
 fn chip_prepare_network_route(
@@ -382,13 +378,10 @@ fn chip_decide_network_route(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub ui_projection_network_route_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionNetworkRouteRequest, UiProjectionNetworkRouteOutcome, >,
-    chain "ui_projection.network_route", "ui_projection_network_route_request", "ui_projection_network_route_outcome",
-    stages [
-        ("prepare_ui_projection_network_route", "ui_projection_network_route_request", "ui_projection_network_route_facts", chip_prepare_network_route),
-        ("decide_ui_projection_network_route", "ui_projection_network_route_facts", "ui_projection_network_route_outcome", chip_decide_network_route),
-    ],
+    "ui_projection.network_route", "ui_projection_network_route_request", "ui_projection_network_route_facts", "ui_projection_network_route_outcome",
+    ("prepare_ui_projection_network_route", chip_prepare_network_route), ("decide_ui_projection_network_route", chip_decide_network_route),
 );
 
 fn chip_prepare_stream_lifecycle(
@@ -429,13 +422,10 @@ fn chip_decide_stream_lifecycle(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub ui_projection_stream_lifecycle_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionStreamLifecycleRequest, UiProjectionStreamLifecycleOutcome, >,
-    chain "ui_projection.stream_lifecycle", "ui_projection_stream_lifecycle_request", "ui_projection_stream_lifecycle_outcome",
-    stages [
-        ("prepare_ui_projection_stream_lifecycle", "ui_projection_stream_lifecycle_request", "ui_projection_stream_lifecycle_facts", chip_prepare_stream_lifecycle),
-        ("decide_ui_projection_stream_lifecycle", "ui_projection_stream_lifecycle_facts", "ui_projection_stream_lifecycle_outcome", chip_decide_stream_lifecycle),
-    ],
+    "ui_projection.stream_lifecycle", "ui_projection_stream_lifecycle_request", "ui_projection_stream_lifecycle_facts", "ui_projection_stream_lifecycle_outcome",
+    ("prepare_ui_projection_stream_lifecycle", chip_prepare_stream_lifecycle), ("decide_ui_projection_stream_lifecycle", chip_decide_stream_lifecycle),
 );
 
 fn chip_prepare_viewport_zoom(
@@ -462,13 +452,10 @@ fn chip_decide_viewport_zoom(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub ui_projection_viewport_zoom_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionViewportZoomRequest, UiProjectionViewportZoomOutcome, >,
-    chain "ui_projection.viewport_zoom", "ui_projection_viewport_zoom_request", "ui_projection_viewport_zoom_outcome",
-    stages [
-        ("prepare_ui_projection_viewport_zoom", "ui_projection_viewport_zoom_request", "ui_projection_viewport_zoom_facts", chip_prepare_viewport_zoom),
-        ("decide_ui_projection_viewport_zoom", "ui_projection_viewport_zoom_facts", "ui_projection_viewport_zoom_outcome", chip_decide_viewport_zoom),
-    ],
+    "ui_projection.viewport_zoom", "ui_projection_viewport_zoom_request", "ui_projection_viewport_zoom_facts", "ui_projection_viewport_zoom_outcome",
+    ("prepare_ui_projection_viewport_zoom", chip_prepare_viewport_zoom), ("decide_ui_projection_viewport_zoom", chip_decide_viewport_zoom),
 );
 
 fn chip_prepare_file_transfer(
@@ -497,13 +484,10 @@ fn chip_decide_file_transfer(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub ui_projection_file_transfer_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionFileTransferRequest, UiProjectionFileTransferOutcome, >,
-    chain "ui_projection.file_transfer", "ui_projection_file_transfer_request", "ui_projection_file_transfer_outcome",
-    stages [
-        ("prepare_ui_projection_file_transfer", "ui_projection_file_transfer_request", "ui_projection_file_transfer_facts", chip_prepare_file_transfer),
-        ("decide_ui_projection_file_transfer", "ui_projection_file_transfer_facts", "ui_projection_file_transfer_outcome", chip_decide_file_transfer),
-    ],
+    "ui_projection.file_transfer", "ui_projection_file_transfer_request", "ui_projection_file_transfer_facts", "ui_projection_file_transfer_outcome",
+    ("prepare_ui_projection_file_transfer", chip_prepare_file_transfer), ("decide_ui_projection_file_transfer", chip_decide_file_transfer),
 );
 
 fn chip_prepare_transport_session_status(
@@ -528,13 +512,10 @@ fn chip_decide_transport_session_status(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub ui_projection_transport_session_status_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionTransportSessionStatusRequest, UiProjectionTransportSessionStatusOutcome, >,
-    chain "ui_projection.transport_session_status", "ui_projection_transport_session_status_request", "ui_projection_transport_session_status_outcome",
-    stages [
-        ("prepare_ui_projection_transport_session_status", "ui_projection_transport_session_status_request", "ui_projection_transport_session_status_facts", chip_prepare_transport_session_status),
-        ("decide_ui_projection_transport_session_status", "ui_projection_transport_session_status_facts", "ui_projection_transport_session_status_outcome", chip_decide_transport_session_status),
-    ],
+    "ui_projection.transport_session_status", "ui_projection_transport_session_status_request", "ui_projection_transport_session_status_facts", "ui_projection_transport_session_status_outcome",
+    ("prepare_ui_projection_transport_session_status", chip_prepare_transport_session_status), ("decide_ui_projection_transport_session_status", chip_decide_transport_session_status),
 );
 
 fn chip_prepare_session_runtime_capability(
@@ -562,13 +543,10 @@ fn chip_decide_session_runtime_capability(
     })
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub ui_projection_session_runtime_capability_chips, CompositeChip< UiProjectionColdPolicy, UiProjectionSessionRuntimeCapabilityRequest, UiProjectionSessionRuntimeCapabilityOutcome, >,
-    chain "ui_projection.session_runtime_capability", "ui_projection_session_runtime_capability_request", "ui_projection_session_runtime_capability_outcome",
-    stages [
-        ("prepare_ui_projection_session_runtime_capability", "ui_projection_session_runtime_capability_request", "ui_projection_session_runtime_capability_facts", chip_prepare_session_runtime_capability),
-        ("decide_ui_projection_session_runtime_capability", "ui_projection_session_runtime_capability_facts", "ui_projection_session_runtime_capability_outcome", chip_decide_session_runtime_capability),
-    ],
+    "ui_projection.session_runtime_capability", "ui_projection_session_runtime_capability_request", "ui_projection_session_runtime_capability_facts", "ui_projection_session_runtime_capability_outcome",
+    ("prepare_ui_projection_session_runtime_capability", chip_prepare_session_runtime_capability), ("decide_ui_projection_session_runtime_capability", chip_decide_session_runtime_capability),
 );
 
 #[cfg(test)]

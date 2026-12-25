@@ -6,8 +6,7 @@
 //! `android/src/traversal-relay/relay-store-chips.ts`. Cold tables travel with
 //! the request; production code has zero handwritten `if` / `match`.
 
-use zterm_chip_wrapper::zterm_chips_chain;
-use zterm_chip_wrapper::zterm_chips_typed;
+use zterm_chip_wrapper::zterm_chips_linear;
 use crate::chip_decide::classify_value;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
@@ -136,13 +135,10 @@ fn decide_http_auth_gate(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> R
     )
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_http_auth_gate_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay.http_auth_gate", "relay_http_route_match_context", "relay_http_auth_gate_action",
-    stages [
-        ("normalize_http_route_auth_context", "relay_http_route_match_context", "relay_normalized_http_auth_context", classify_http_auth_gate),
-        ("decide_http_auth_gate_action", "relay_normalized_http_auth_context", "relay_http_auth_gate_action", decide_http_auth_gate),
-    ],
+    "relay.http_auth_gate", "relay_http_route_match_context", "relay_normalized_http_auth_context", "relay_http_auth_gate_action",
+    ("normalize_http_route_auth_context", classify_http_auth_gate), ("decide_http_auth_gate_action", decide_http_auth_gate),
 );
 
 classify_value!(
@@ -173,13 +169,10 @@ relay_decide!(decide_host_registration, |facts| {
     )
 });
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_host_registration_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay.host_registration_admit", "relay_host_ws_registration_request", "relay_host_ws_registration_action",
-    stages [
-        ("validate_host_registration_identity", "relay_host_ws_registration_request", "relay_validated_host_registration", classify_host_registration),
-        ("decide_host_registration_action", "relay_validated_host_registration", "relay_host_ws_registration_action", decide_host_registration),
-    ],
+    "relay.host_registration_admit", "relay_host_ws_registration_request", "relay_validated_host_registration", "relay_host_ws_registration_action",
+    ("validate_host_registration_identity", classify_host_registration), ("decide_host_registration_action", decide_host_registration),
 );
 
 classify_value!(
@@ -237,13 +230,10 @@ fn decide_client_peer(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Resu
     )
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_client_peer_admit_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay.client_peer_admit", "relay_client_peer_ws_request", "relay_client_peer_lease_decision",
-    stages [
-        ("inspect_client_peer_credentials_and_lease", "relay_client_peer_ws_request", "relay_normalized_client_peer_facts", classify_client_peer),
-        ("decide_client_peer_lease_admission", "relay_normalized_client_peer_facts", "relay_client_peer_lease_decision", decide_client_peer),
-    ],
+    "relay.client_peer_admit", "relay_client_peer_ws_request", "relay_normalized_client_peer_facts", "relay_client_peer_lease_decision",
+    ("inspect_client_peer_credentials_and_lease", classify_client_peer), ("decide_client_peer_lease_admission", decide_client_peer),
 );
 
 classify_value!(
@@ -283,13 +273,10 @@ fn decide_host_envelope(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Re
     )
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_host_envelope_route_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay.host_envelope_route", "relay_host_ws_envelope", "relay_host_envelope_route_action",
-    stages [
-        ("classify_host_ws_envelope", "relay_host_ws_envelope", "relay_classified_host_envelope", classify_host_envelope),
-        ("decide_host_envelope_route", "relay_classified_host_envelope", "relay_host_envelope_route_action", decide_host_envelope),
-    ],
+    "relay.host_envelope_route", "relay_host_ws_envelope", "relay_classified_host_envelope", "relay_host_envelope_route_action",
+    ("classify_host_ws_envelope", classify_host_envelope), ("decide_host_envelope_route", decide_host_envelope),
 );
 
 fn parse_range_bounds(header: &str, total_size: i64) -> Option<(i64, i64)> {
@@ -358,13 +345,10 @@ relay_decide!(decide_update_static, |facts| {
     )
 });
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_update_static_serve_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay.update_static_serve", "relay_update_static_request", "relay_update_static_serve_plan",
-    stages [
-        ("parse_update_static_range_request", "relay_update_static_request", "relay_normalized_update_static_facts", classify_update_static),
-        ("decide_update_static_serve_plan", "relay_normalized_update_static_facts", "relay_update_static_serve_plan", decide_update_static),
-    ],
+    "relay.update_static_serve", "relay_update_static_request", "relay_normalized_update_static_facts", "relay_update_static_serve_plan",
+    ("parse_update_static_range_request", classify_update_static), ("decide_update_static_serve_plan", decide_update_static),
 );
 
 classify_value!(
@@ -410,13 +394,10 @@ relay_decide!(decide_device_stream_frame, |facts| {
     )
 });
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_device_stream_frame_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay.device_stream_frame_policy", "relay_device_stream_frame_request", "relay_device_stream_frame_decision",
-    stages [
-        ("inspect_device_stream_frame_identity", "relay_device_stream_frame_request", "relay_normalized_device_stream_frame_facts", classify_device_stream_frame),
-        ("decide_device_stream_frame_action", "relay_normalized_device_stream_frame_facts", "relay_device_stream_frame_decision", decide_device_stream_frame),
-    ],
+    "relay.device_stream_frame_policy", "relay_device_stream_frame_request", "relay_normalized_device_stream_frame_facts", "relay_device_stream_frame_decision",
+    ("inspect_device_stream_frame_identity", classify_device_stream_frame), ("decide_device_stream_frame_action", decide_device_stream_frame),
 );
 
 classify_value!(
@@ -445,13 +426,10 @@ relay_decide!(decide_client_signal_forward, |facts| {
     )
 });
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_client_signal_forward_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay.client_signal_forward", "relay_client_signal_forward_request", "relay_client_signal_forward_plan",
-    stages [
-        ("classify_client_signal_forward", "relay_client_signal_forward_request", "relay_classified_client_signal_forward", classify_client_signal_forward),
-        ("decide_client_signal_forward_plan", "relay_classified_client_signal_forward", "relay_client_signal_forward_plan", decide_client_signal_forward),
-    ],
+    "relay.client_signal_forward", "relay_client_signal_forward_request", "relay_classified_client_signal_forward", "relay_client_signal_forward_plan",
+    ("classify_client_signal_forward", classify_client_signal_forward), ("decide_client_signal_forward_plan", decide_client_signal_forward),
 );
 
 // ---------------------------------------------------------------------------
@@ -518,13 +496,10 @@ relay_decide!(decide_challenge_consume, |facts| {
     )
 });
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_store_challenge_consume_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay_store.challenge_consume", "relay_machine_challenge_attempt", "relay_machine_challenge_disposition",
-    stages [
-        ("inspect_relay_machine_challenge_attempt", "relay_machine_challenge_attempt", "relay_normalized_relay_challenge_facts", classify_challenge_consume),
-        ("decide_relay_machine_challenge_disposition", "relay_normalized_relay_challenge_facts", "relay_machine_challenge_disposition", decide_challenge_consume),
-    ],
+    "relay_store.challenge_consume", "relay_machine_challenge_attempt", "relay_normalized_relay_challenge_facts", "relay_machine_challenge_disposition",
+    ("inspect_relay_machine_challenge_attempt", classify_challenge_consume), ("decide_relay_machine_challenge_disposition", decide_challenge_consume),
 );
 
 classify_value!(
@@ -574,13 +549,10 @@ fn decide_offline_cleanup(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> 
     )
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_store_offline_device_cleanup_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay_store.offline_device_cleanup", "relay_device_cleanup_candidate", "relay_device_cleanup_disposition",
-    stages [
-        ("inspect_relay_device_cleanup_eligibility", "relay_device_cleanup_candidate", "relay_normalized_relay_device_cleanup_facts", classify_offline_cleanup),
-        ("decide_relay_device_cleanup_disposition", "relay_normalized_relay_device_cleanup_facts", "relay_device_cleanup_disposition", decide_offline_cleanup),
-    ],
+    "relay_store.offline_device_cleanup", "relay_device_cleanup_candidate", "relay_normalized_relay_device_cleanup_facts", "relay_device_cleanup_disposition",
+    ("inspect_relay_device_cleanup_eligibility", classify_offline_cleanup), ("decide_relay_device_cleanup_disposition", decide_offline_cleanup),
 );
 
 classify_value!(
@@ -618,13 +590,10 @@ fn decide_machine_enroll(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> R
     )
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_store_machine_enroll_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay_store.machine_enroll", "relay_machine_enroll_context", "relay_machine_enroll_disposition",
-    stages [
-        ("inspect_relay_machine_enroll_conflicts", "relay_machine_enroll_context", "relay_normalized_relay_machine_enroll_facts", classify_machine_enroll),
-        ("decide_relay_machine_enroll_disposition", "relay_normalized_relay_machine_enroll_facts", "relay_machine_enroll_disposition", decide_machine_enroll),
-    ],
+    "relay_store.machine_enroll", "relay_machine_enroll_context", "relay_normalized_relay_machine_enroll_facts", "relay_machine_enroll_disposition",
+    ("inspect_relay_machine_enroll_conflicts", classify_machine_enroll), ("decide_relay_machine_enroll_disposition", decide_machine_enroll),
 );
 
 classify_value!(
@@ -658,13 +627,10 @@ fn decide_machine_access(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> R
     )
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_store_machine_access_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay_store.machine_access_gate", "relay_machine_access_request", "relay_machine_access_disposition",
-    stages [
-        ("inspect_relay_machine_ownership_and_proof", "relay_machine_access_request", "relay_normalized_relay_machine_access_facts", classify_machine_access),
-        ("decide_relay_machine_access_disposition", "relay_normalized_relay_machine_access_facts", "relay_machine_access_disposition", decide_machine_access),
-    ],
+    "relay_store.machine_access_gate", "relay_machine_access_request", "relay_normalized_relay_machine_access_facts", "relay_machine_access_disposition",
+    ("inspect_relay_machine_ownership_and_proof", classify_machine_access), ("decide_relay_machine_access_disposition", decide_machine_access),
 );
 
 classify_value!(
@@ -696,13 +662,10 @@ fn decide_account_auth(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Res
     )
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_store_account_auth_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay_store.account_auth", "relay_account_auth_request", "relay_account_auth_disposition",
-    stages [
-        ("inspect_relay_account_auth_credentials", "relay_account_auth_request", "relay_normalized_relay_account_auth_facts", classify_account_auth),
-        ("decide_relay_account_auth_disposition", "relay_normalized_relay_account_auth_facts", "relay_account_auth_disposition", decide_account_auth),
-    ],
+    "relay_store.account_auth", "relay_account_auth_request", "relay_normalized_relay_account_auth_facts", "relay_account_auth_disposition",
+    ("inspect_relay_account_auth_credentials", classify_account_auth), ("decide_relay_account_auth_disposition", decide_account_auth),
 );
 
 classify_value!(
@@ -734,13 +697,10 @@ fn decide_token_lifecycle(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> 
     )
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_store_token_lifecycle_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay_store.token_lifecycle", "relay_token_lifecycle_request", "relay_token_lifecycle_disposition",
-    stages [
-        ("inspect_relay_token_lifecycle_facts", "relay_token_lifecycle_request", "relay_normalized_relay_token_lifecycle_facts", classify_token_lifecycle),
-        ("decide_relay_token_lifecycle_disposition", "relay_normalized_relay_token_lifecycle_facts", "relay_token_lifecycle_disposition", decide_token_lifecycle),
-    ],
+    "relay_store.token_lifecycle", "relay_token_lifecycle_request", "relay_normalized_relay_token_lifecycle_facts", "relay_token_lifecycle_disposition",
+    ("inspect_relay_token_lifecycle_facts", classify_token_lifecycle), ("decide_relay_token_lifecycle_disposition", decide_token_lifecycle),
 );
 
 classify_value!(
@@ -780,13 +740,10 @@ fn decide_token_retention(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> 
     )
 }
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_store_token_retention_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay_store.token_retention", "relay_token_retention_bucket", "relay_token_retention_plan",
-    stages [
-        ("inspect_relay_token_retention_bucket", "relay_token_retention_bucket", "relay_normalized_relay_token_retention_facts", classify_token_retention),
-        ("decide_relay_token_retention_plan", "relay_normalized_relay_token_retention_facts", "relay_token_retention_plan", decide_token_retention),
-    ],
+    "relay_store.token_retention", "relay_token_retention_bucket", "relay_normalized_relay_token_retention_facts", "relay_token_retention_plan",
+    ("inspect_relay_token_retention_bucket", classify_token_retention), ("decide_relay_token_retention_plan", decide_token_retention),
 );
 
 classify_value!(
@@ -816,13 +773,10 @@ relay_decide!(decide_daemon_directory, |facts| {
     )
 });
 
-zterm_chips_chain!(
+zterm_chips_linear!(
     pub android_relay_store_daemon_directory_chips, CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
-    chain "relay_store.daemon_directory_projection", "relay_daemon_directory_state", "relay_daemon_directory_projection",
-    stages [
-        ("inspect_relay_daemon_directory_state", "relay_daemon_directory_state", "relay_normalized_relay_daemon_directory_facts", classify_daemon_directory),
-        ("decide_relay_daemon_directory_projection", "relay_normalized_relay_daemon_directory_facts", "relay_daemon_directory_projection", decide_daemon_directory),
-    ],
+    "relay_store.daemon_directory_projection", "relay_daemon_directory_state", "relay_normalized_relay_daemon_directory_facts", "relay_daemon_directory_projection",
+    ("inspect_relay_daemon_directory_state", classify_daemon_directory), ("decide_relay_daemon_directory_projection", decide_daemon_directory),
 );
 
 #[cfg(test)]
