@@ -10,6 +10,8 @@
 //!
 //! IO stays outside: ffmpeg probing, display enumeration and process spawn live in `windows.rs`
 //! and feed their results into these pure circuits as hot facts.
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::windows_capture_policy::{
     WindowsCaptureFailureDecision, WindowsCaptureFailureFacts, WindowsCaptureFailureRule,
     WindowsCaptureFallbackAction, WindowsCaptureInputKind, WindowsCaptureInputRule,
@@ -117,27 +119,25 @@ fn chip_resolve_encoder_profile(
     Ok(WindowsEncoderPlan { backend: choice.backend, profile: lookup_encoder_profile(cold.profiles, choice.backend)? })
 }
 
-#[compile_chips(typed)]
-pub fn windows_encoder_select_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub windows_encoder_select_chips, CompositeChip<
     WindowsEncoderSelectColdPolicy,
     WindowsEncoderSelectHotInput,
     WindowsEncoderPlan,
-> {
-    const { assert!(std::mem::size_of::<WindowsEncoderSelectHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<WindowsEncoderSelectHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsEncoderSelectFacts>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsEncoderChoice>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsEncoderPlan>() <= 128); }
-    StaticChain::bind_chips(
-        "capture.windows.encoder_select",
-        "encoder_select_input",
-        "encoder_plan",
-        [
-            Chip::new("classify_encoder_select", "encoder_select_input", "encoder_select_facts", Effect::Pure, chip_classify_encoder_select),
-            Chip::new("decide_encoder_source", "encoder_select_facts", "encoder_choice", Effect::Pure, chip_decide_encoder_source),
-            Chip::new("resolve_encoder_profile", "encoder_choice", "encoder_plan", Effect::Pure, chip_resolve_encoder_profile),
-        ],
-    )
-}
+    },
+    chain "capture.windows.encoder_select", "encoder_select_input", "encoder_plan",
+    stages [
+        ("classify_encoder_select", "encoder_select_input", "encoder_select_facts", chip_classify_encoder_select),
+        ("decide_encoder_source", "encoder_select_facts", "encoder_choice", chip_decide_encoder_source),
+        ("resolve_encoder_profile", "encoder_choice", "encoder_plan", chip_resolve_encoder_profile),
+    ],
+);
 
 // =============================================================================================
 // Circuit 2: capture input routing  (classify -> decide route)
@@ -198,25 +198,23 @@ fn chip_decide_capture_input(
     Ok(row.kind)
 }
 
-#[compile_chips(typed)]
-pub fn windows_capture_input_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub windows_capture_input_chips, CompositeChip<
     WindowsCaptureInputColdPolicy,
     WindowsCaptureInputHotInput,
     WindowsCaptureInputKind,
-> {
-    const { assert!(std::mem::size_of::<WindowsCaptureInputHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<WindowsCaptureInputHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsCaptureInputFacts>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsCaptureInputKind>() <= 128); }
-    StaticChain::bind_chips(
-        "capture.windows.capture_input",
-        "capture_input_request",
-        "capture_input_kind",
-        [
-            Chip::new("classify_capture_input", "capture_input_request", "capture_input_facts", Effect::Pure, chip_classify_capture_input),
-            Chip::new("decide_capture_input", "capture_input_facts", "capture_input_kind", Effect::Pure, chip_decide_capture_input),
-        ],
-    )
-}
+    },
+    chain "capture.windows.capture_input", "capture_input_request", "capture_input_kind",
+    stages [
+        ("classify_capture_input", "capture_input_request", "capture_input_facts", chip_classify_capture_input),
+        ("decide_capture_input", "capture_input_facts", "capture_input_kind", chip_decide_capture_input),
+    ],
+);
 
 // =============================================================================================
 // Circuit 3: display input pipeline  (classify geometry -> decide mode -> build input spec)
@@ -451,27 +449,25 @@ fn chip_build_display_input_spec(
     [dda, Ok(gdi)][is_gdi as usize].clone()
 }
 
-#[compile_chips(typed)]
-pub fn windows_display_input_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub windows_display_input_chips, CompositeChip<
     WindowsDisplayInputColdPolicy,
     WindowsDisplayInputHotInput,
     FfmpegInputSpec,
-> {
-    const { assert!(std::mem::size_of::<WindowsDisplayInputHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<WindowsDisplayInputHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsDisplayInputFacts>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsDisplayInputDecision>() <= 128); }
     const { assert!(std::mem::size_of::<FfmpegInputSpec>() <= 128); }
-    StaticChain::bind_chips(
-        "capture.windows.display_input",
-        "display_input_request",
-        "ffmpeg_input_spec",
-        [
-            Chip::new("classify_display_geometry", "display_input_request", "display_input_facts", Effect::Pure, chip_classify_display_geometry),
-            Chip::new("decide_display_input_mode", "display_input_facts", "display_input_decision", Effect::Pure, chip_decide_display_input_mode),
-            Chip::new("build_display_input_spec", "display_input_decision", "ffmpeg_input_spec", Effect::Pure, chip_build_display_input_spec),
-        ],
-    )
-}
+    },
+    chain "capture.windows.display_input", "display_input_request", "ffmpeg_input_spec",
+    stages [
+        ("classify_display_geometry", "display_input_request", "display_input_facts", chip_classify_display_geometry),
+        ("decide_display_input_mode", "display_input_facts", "display_input_decision", chip_decide_display_input_mode),
+        ("build_display_input_spec", "display_input_decision", "ffmpeg_input_spec", chip_build_display_input_spec),
+    ],
+);
 
 // =============================================================================================
 // Circuit 4: ffmpeg args  (resolve rate plan -> emit input args -> emit encoder args)
@@ -742,27 +738,25 @@ fn chip_emit_encoder_args(
     Ok(args)
 }
 
-#[compile_chips(typed)]
-pub fn windows_ffmpeg_args_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub windows_ffmpeg_args_chips, CompositeChip<
     WindowsFfmpegArgsColdPolicy,
     WindowsFfmpegArgsHotInput,
     Vec<String>,
-> {
-    const { assert!(std::mem::size_of::<WindowsFfmpegArgsHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<WindowsFfmpegArgsHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsFfmpegArgsPlan>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsFfmpegArgsDraft>() <= 128); }
     const { assert!(std::mem::size_of::<Vec<String>>() <= 128); }
-    StaticChain::bind_chips(
-        "capture.windows.ffmpeg_args",
-        "ffmpeg_args_request",
-        "ffmpeg_args",
-        [
-            Chip::new("resolve_encoder_rate_plan", "ffmpeg_args_request", "ffmpeg_args_plan", Effect::Pure, chip_resolve_encoder_rate_plan),
-            Chip::new("emit_input_args", "ffmpeg_args_plan", "ffmpeg_args_draft", Effect::Pure, chip_emit_input_args),
-            Chip::new("emit_encoder_args", "ffmpeg_args_draft", "ffmpeg_args", Effect::Pure, chip_emit_encoder_args),
-        ],
-    )
-}
+    },
+    chain "capture.windows.ffmpeg_args", "ffmpeg_args_request", "ffmpeg_args",
+    stages [
+        ("resolve_encoder_rate_plan", "ffmpeg_args_request", "ffmpeg_args_plan", chip_resolve_encoder_rate_plan),
+        ("emit_input_args", "ffmpeg_args_plan", "ffmpeg_args_draft", chip_emit_input_args),
+        ("emit_encoder_args", "ffmpeg_args_draft", "ffmpeg_args", chip_emit_encoder_args),
+    ],
+);
 
 // ---- Per-profile encoder arg emitters (referenced by `WINDOWS_ENCODER_PROFILE_TABLE.emit_args`).
 
@@ -999,27 +993,25 @@ fn chip_apply_capture_fallback(
     })
 }
 
-#[compile_chips(typed)]
-pub fn windows_capture_recovery_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub windows_capture_recovery_chips, CompositeChip<
     WindowsCaptureRecoveryColdPolicy,
     WindowsCaptureRecoveryHotInput,
     WindowsCaptureRecovery,
-> {
-    const { assert!(std::mem::size_of::<WindowsCaptureRecoveryHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<WindowsCaptureRecoveryHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsCaptureFailureClassified>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsCaptureFailureVerdict>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsCaptureRecovery>() <= 128); }
-    StaticChain::bind_chips(
-        "capture.windows.failure_recovery",
-        "capture_exit_observation",
-        "capture_recovery",
-        [
-            Chip::new("classify_capture_failure", "capture_exit_observation", "capture_failure_classified", Effect::Pure, chip_classify_capture_failure),
-            Chip::new("decide_capture_failure", "capture_failure_classified", "capture_failure_verdict", Effect::Pure, chip_decide_capture_failure),
-            Chip::new("apply_capture_fallback", "capture_failure_verdict", "capture_recovery", Effect::Pure, chip_apply_capture_fallback),
-        ],
-    )
-}
+    },
+    chain "capture.windows.failure_recovery", "capture_exit_observation", "capture_recovery",
+    stages [
+        ("classify_capture_failure", "capture_exit_observation", "capture_failure_classified", chip_classify_capture_failure),
+        ("decide_capture_failure", "capture_failure_classified", "capture_failure_verdict", chip_decide_capture_failure),
+        ("apply_capture_fallback", "capture_failure_verdict", "capture_recovery", chip_apply_capture_fallback),
+    ],
+);
 
 #[cfg(test)]
 #[path = "windows_capture_chips_tests.rs"]

@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure Workspace Atlas tile geometry (`media.atlas.*`).
 //!
 //! Migrated from `workspace_atlas.rs` `compute_primary_secondary_tiles` and
@@ -6,6 +7,7 @@
 //! quarter-scale secondary strip layout, uniform candidate-grid scoring and 4K
 //! envelope downscaling evaluate through `pipeline_runtime` chips with cold tables.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -60,11 +62,7 @@ pub struct AtlasEnvelopeRule {
 
 // @table:decisions id=workspace_atlas_chips.atlas_envelope_rules object=AtlasGeometryPolicy module=workspace_atlas_chips
 pub const ATLAS_ENVELOPE_RULES: &[AtlasEnvelopeRule] = &[
-    AtlasEnvelopeRule {
-        max_axis: MAX_ATLAS_AXIS,
-        max_pixels: MAX_ATLAS_PIXELS,
-        max_native_source_axis: MAX_NATIVE_SOURCE_AXIS,
-    },
+    AtlasEnvelopeRule {max_axis:MAX_ATLAS_AXIS, max_pixels:MAX_ATLAS_PIXELS, max_native_source_axis:MAX_NATIVE_SOURCE_AXIS,},
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -283,12 +281,9 @@ fn chip_decide_primary_secondary(
     Ok(mux::mux2_lazy(facts.valid, (), |_| Some( compute_primary_secondary(facts)), |_| None).flatten())
 }
 
-#[compile_chips(typed)]
-pub fn workspace_atlas_primary_secondary_chips() -> impl CompositeChip<
-    AtlasGeometryColdPolicy,
-    AtlasPrimarySecondaryRequest,
-    Option<AtlasTileLayout>,
-> {
+zterm_chips_typed!(
+    pub workspace_atlas_primary_secondary_chips,
+    CompositeChip< AtlasGeometryColdPolicy, AtlasPrimarySecondaryRequest, Option<AtlasTileLayout>, >,
     StaticChain::bind_chips(
         "media.atlas.primary_secondary_tiles",
         "atlas_primary_secondary_request",
@@ -310,7 +305,7 @@ pub fn workspace_atlas_primary_secondary_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_uniform_native(
     cold: &AtlasGeometryColdPolicy,
@@ -433,12 +428,9 @@ fn chip_decide_uniform_native(
     Ok(mux::mux2_lazy(facts.valid, (), |_| Some( compute_uniform_native(facts)), |_| None).flatten())
 }
 
-#[compile_chips(typed)]
-pub fn workspace_atlas_uniform_native_chips() -> impl CompositeChip<
-    AtlasGeometryColdPolicy,
-    AtlasUniformNativeRequest,
-    Option<AtlasTileLayout>,
-> {
+zterm_chips_typed!(
+    pub workspace_atlas_uniform_native_chips,
+    CompositeChip< AtlasGeometryColdPolicy, AtlasUniformNativeRequest, Option<AtlasTileLayout>, >,
     StaticChain::bind_chips(
         "media.atlas.uniform_native_tiles",
         "atlas_uniform_native_request",
@@ -460,4 +452,4 @@ pub fn workspace_atlas_uniform_native_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);

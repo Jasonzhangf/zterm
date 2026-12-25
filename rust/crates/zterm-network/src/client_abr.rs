@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Client-side zero-IO, zero-branch ABR, smooth resolution scaling, codec negotiation,
 //! adaptive ceiling policy, loss attribution, auto-route switch recommendation, and
 //! honest link telemetry circuits.
@@ -6,6 +7,8 @@
 //! Single authoritative source shared by native Rust and the synchronous `wasm32`
 //! binding consumed by `@zterm/shared` across Mac, Android, HarmonyOS, Windows, and Web.
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -115,26 +118,10 @@ pub struct StreamResolutionPriorityRule {
 
 // @table:decisions id=zterm_network.client_stream_resolution_priority_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_STREAM_RESOLUTION_PRIORITY_RULES: &[StreamResolutionPriorityRule] = &[
-    StreamResolutionPriorityRule {
-        resolution_locked: true,
-        quality_preset: None,
-        smooth_cap_1080p: false,
-    },
-    StreamResolutionPriorityRule {
-        resolution_locked: false,
-        quality_preset: Some(ResolutionPreset::Smooth),
-        smooth_cap_1080p: true,
-    },
-    StreamResolutionPriorityRule {
-        resolution_locked: false,
-        quality_preset: Some(ResolutionPreset::Sharp),
-        smooth_cap_1080p: false,
-    },
-    StreamResolutionPriorityRule {
-        resolution_locked: false,
-        quality_preset: Some(ResolutionPreset::Balanced),
-        smooth_cap_1080p: false,
-    },
+    StreamResolutionPriorityRule {resolution_locked:true, quality_preset:None, smooth_cap_1080p:false,},
+    StreamResolutionPriorityRule {resolution_locked:false, quality_preset:Some(ResolutionPreset::Smooth), smooth_cap_1080p:true,},
+    StreamResolutionPriorityRule {resolution_locked:false, quality_preset:Some(ResolutionPreset::Sharp), smooth_cap_1080p:false,},
+    StreamResolutionPriorityRule {resolution_locked:false, quality_preset:Some(ResolutionPreset::Balanced), smooth_cap_1080p:false,},
 ];
 
 pub fn resolve_stream_resolution(
@@ -243,42 +230,10 @@ pub struct SmoothBitrateScaleRow {
 
 // @table:decisions id=zterm_network.client_smooth_bitrate_scale_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_SMOOTH_BITRATE_SCALE_RULES: &[SmoothBitrateScaleRow] = &[
-    SmoothBitrateScaleRow {
-        is_smooth_preference: false,
-        at_final_stage: None,
-        min_bitrate_bps: 0.0,
-        max_bitrate_bps_exclusive: None,
-        scale: 1.0,
-        downscale_clamp: false,
-        step_down_one_rung: Some(false),
-    },
-    SmoothBitrateScaleRow {
-        is_smooth_preference: true,
-        at_final_stage: Some(false),
-        min_bitrate_bps: 0.0,
-        max_bitrate_bps_exclusive: None,
-        scale: 1.0,
-        downscale_clamp: false,
-        step_down_one_rung: Some(false),
-    },
-    SmoothBitrateScaleRow {
-        is_smooth_preference: true,
-        at_final_stage: Some(true),
-        min_bitrate_bps: 1_500_000.0,
-        max_bitrate_bps_exclusive: None,
-        scale: 1.0,
-        downscale_clamp: false,
-        step_down_one_rung: Some(false),
-    },
-    SmoothBitrateScaleRow {
-        is_smooth_preference: true,
-        at_final_stage: Some(true),
-        min_bitrate_bps: 0.0,
-        max_bitrate_bps_exclusive: Some(1_500_000.0),
-        scale: 0.9,
-        downscale_clamp: true,
-        step_down_one_rung: Some(true),
-    },
+    SmoothBitrateScaleRow {is_smooth_preference:false, at_final_stage:None, min_bitrate_bps:0.0, max_bitrate_bps_exclusive:None, scale:1.0, downscale_clamp:false, step_down_one_rung:Some(false),},
+    SmoothBitrateScaleRow {is_smooth_preference:true, at_final_stage:Some(false), min_bitrate_bps:0.0, max_bitrate_bps_exclusive:None, scale:1.0, downscale_clamp:false, step_down_one_rung:Some(false),},
+    SmoothBitrateScaleRow {is_smooth_preference:true, at_final_stage:Some(true), min_bitrate_bps:1_500_000.0, max_bitrate_bps_exclusive:None, scale:1.0, downscale_clamp:false, step_down_one_rung:Some(false),},
+    SmoothBitrateScaleRow {is_smooth_preference:true, at_final_stage:Some(true), min_bitrate_bps:0.0, max_bitrate_bps_exclusive:Some(1_500_000.0), scale:0.9, downscale_clamp:true, step_down_one_rung:Some(true),},
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -359,32 +314,14 @@ fn chip_decide_smooth_scale(
     })
 }
 
-#[compile_chips(typed)]
-pub fn smooth_bitrate_scale_chips<'a>()
--> impl CompositeChip<SmoothBitrateScaleCold<'a>, SmoothBitrateScaleInput, SmoothBitrateScaleOutput>
-{
-    StaticChain::bind_chips(
-        "net.client_abr.smooth_scale",
-        "abr_smooth_bitrate_facts",
-        "abr_smooth_bitrate_scale",
-        [
-            Chip::new(
-                "classify_abr_smooth_bitrate_facts",
-                "abr_smooth_bitrate_facts",
-                "classified_abr_smooth_bitrate_facts",
-                Effect::Pure,
-                chip_classify_smooth_scale,
-            ),
-            Chip::new(
-                "decide_abr_smooth_bitrate_scale",
-                "classified_abr_smooth_bitrate_facts",
-                "abr_smooth_bitrate_scale",
-                Effect::Pure,
-                chip_decide_smooth_scale,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub smooth_bitrate_scale_chips<'a>, CompositeChip<SmoothBitrateScaleCold<'a>, SmoothBitrateScaleInput, SmoothBitrateScaleOutput>,
+    chain "net.client_abr.smooth_scale", "abr_smooth_bitrate_facts", "abr_smooth_bitrate_scale",
+    stages [
+        ("classify_abr_smooth_bitrate_facts", "abr_smooth_bitrate_facts", "classified_abr_smooth_bitrate_facts", chip_classify_smooth_scale),
+        ("decide_abr_smooth_bitrate_scale", "classified_abr_smooth_bitrate_facts", "abr_smooth_bitrate_scale", chip_decide_smooth_scale),
+    ],
+);
 
 pub fn eval_smooth_bitrate_scale(
     input: SmoothBitrateScaleInput,
@@ -513,54 +450,12 @@ pub struct ClientCodecNegotiationRow {
 
 // @table:decisions id=zterm_network.client_codec_negotiation_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_CODEC_NEGOTIATION_RULES: &[ClientCodecNegotiationRow] = &[
-    ClientCodecNegotiationRow {
-        request_kind: ClientCodecRequestKind::ExplicitHevc,
-        runtime_supports_hevc: Some(true),
-        host_supports_hevc: Some(true),
-        preferred_codec: ClientNegotiatedCodec::Hevc,
-        initiate_hevc: true,
-        include_h264_fallback: true,
-    },
-    ClientCodecNegotiationRow {
-        request_kind: ClientCodecRequestKind::ExplicitHevc,
-        runtime_supports_hevc: Some(true),
-        host_supports_hevc: Some(false),
-        preferred_codec: ClientNegotiatedCodec::H264,
-        initiate_hevc: false,
-        include_h264_fallback: false,
-    },
-    ClientCodecNegotiationRow {
-        request_kind: ClientCodecRequestKind::ExplicitHevc,
-        runtime_supports_hevc: Some(false),
-        host_supports_hevc: None,
-        preferred_codec: ClientNegotiatedCodec::H264,
-        initiate_hevc: false,
-        include_h264_fallback: false,
-    },
-    ClientCodecNegotiationRow {
-        request_kind: ClientCodecRequestKind::ExplicitH264,
-        runtime_supports_hevc: None,
-        host_supports_hevc: None,
-        preferred_codec: ClientNegotiatedCodec::H264,
-        initiate_hevc: false,
-        include_h264_fallback: false,
-    },
-    ClientCodecNegotiationRow {
-        request_kind: ClientCodecRequestKind::Auto,
-        runtime_supports_hevc: None,
-        host_supports_hevc: None,
-        preferred_codec: ClientNegotiatedCodec::H264,
-        initiate_hevc: false,
-        include_h264_fallback: false,
-    },
-    ClientCodecNegotiationRow {
-        request_kind: ClientCodecRequestKind::ExplicitOther,
-        runtime_supports_hevc: None,
-        host_supports_hevc: None,
-        preferred_codec: ClientNegotiatedCodec::Other,
-        initiate_hevc: false,
-        include_h264_fallback: true,
-    },
+    ClientCodecNegotiationRow {request_kind:ClientCodecRequestKind::ExplicitHevc, runtime_supports_hevc:Some(true), host_supports_hevc:Some(true), preferred_codec:ClientNegotiatedCodec::Hevc, initiate_hevc:true, include_h264_fallback:true,},
+    ClientCodecNegotiationRow {request_kind:ClientCodecRequestKind::ExplicitHevc, runtime_supports_hevc:Some(true), host_supports_hevc:Some(false), preferred_codec:ClientNegotiatedCodec::H264, initiate_hevc:false, include_h264_fallback:false,},
+    ClientCodecNegotiationRow {request_kind:ClientCodecRequestKind::ExplicitHevc, runtime_supports_hevc:Some(false), host_supports_hevc:None, preferred_codec:ClientNegotiatedCodec::H264, initiate_hevc:false, include_h264_fallback:false,},
+    ClientCodecNegotiationRow {request_kind:ClientCodecRequestKind::ExplicitH264, runtime_supports_hevc:None, host_supports_hevc:None, preferred_codec:ClientNegotiatedCodec::H264, initiate_hevc:false, include_h264_fallback:false,},
+    ClientCodecNegotiationRow {request_kind:ClientCodecRequestKind::Auto, runtime_supports_hevc:None, host_supports_hevc:None, preferred_codec:ClientNegotiatedCodec::H264, initiate_hevc:false, include_h264_fallback:false,},
+    ClientCodecNegotiationRow {request_kind:ClientCodecRequestKind::ExplicitOther, runtime_supports_hevc:None, host_supports_hevc:None, preferred_codec:ClientNegotiatedCodec::Other, initiate_hevc:false, include_h264_fallback:true,},
 ];
 
 pub struct CodecOrderRow {
@@ -713,34 +608,14 @@ fn chip_decide_codec_negotiation(
     })
 }
 
-#[compile_chips(typed)]
-pub fn client_codec_negotiation_chips<'a>() -> impl CompositeChip<
-    ClientCodecNegotiationCold<'a>,
-    ClientCodecNegotiationInput,
-    ClientCodecNegotiationOutput,
-> {
-    StaticChain::bind_chips(
-        "net.client_abr.codec_negotiation",
-        "client_codec_request",
-        "client_codec_negotiation",
-        [
-            Chip::new(
-                "classify_client_codec_request",
-                "client_codec_request",
-                "classified_client_codec_request",
-                Effect::Pure,
-                chip_classify_codec_request,
-            ),
-            Chip::new(
-                "decide_client_codec_negotiation",
-                "classified_client_codec_request",
-                "client_codec_negotiation",
-                Effect::Pure,
-                chip_decide_codec_negotiation,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub client_codec_negotiation_chips<'a>, CompositeChip< ClientCodecNegotiationCold<'a>, ClientCodecNegotiationInput, ClientCodecNegotiationOutput, >,
+    chain "net.client_abr.codec_negotiation", "client_codec_request", "client_codec_negotiation",
+    stages [
+        ("classify_client_codec_request", "client_codec_request", "classified_client_codec_request", chip_classify_codec_request),
+        ("decide_client_codec_negotiation", "classified_client_codec_request", "client_codec_negotiation", chip_decide_codec_negotiation),
+    ],
+);
 
 pub fn eval_client_codec_negotiation(
     input: ClientCodecNegotiationInput,
@@ -798,66 +673,12 @@ pub struct AbrLossAttributionRow {
 
 // @table:decisions id=zterm_network.client_loss_attribution_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_LOSS_ATTRIBUTION_RULES: &[AbrLossAttributionRow] = &[
-    AbrLossAttributionRow {
-        congested: false,
-        has_ceiling_estimate: Some(true),
-        is_bitrate_overshoot: None,
-        is_route_degraded: None,
-        is_transient_playback_stall: None,
-        is_above_floor_rate: None,
-        attribution: AbrLossAttribution::Healthy,
-        diagnosis_template: AbrLossDiagnosisTemplate::HealthyWithCeiling,
-    },
-    AbrLossAttributionRow {
-        congested: false,
-        has_ceiling_estimate: Some(false),
-        is_bitrate_overshoot: None,
-        is_route_degraded: None,
-        is_transient_playback_stall: None,
-        is_above_floor_rate: None,
-        attribution: AbrLossAttribution::Healthy,
-        diagnosis_template: AbrLossDiagnosisTemplate::HealthyNoCeiling,
-    },
-    AbrLossAttributionRow {
-        congested: true,
-        has_ceiling_estimate: Some(true),
-        is_bitrate_overshoot: Some(true),
-        is_route_degraded: None,
-        is_transient_playback_stall: None,
-        is_above_floor_rate: None,
-        attribution: AbrLossAttribution::BitrateOvershoot,
-        diagnosis_template: AbrLossDiagnosisTemplate::OvershootOverCeiling,
-    },
-    AbrLossAttributionRow {
-        congested: true,
-        has_ceiling_estimate: Some(false),
-        is_bitrate_overshoot: Some(true),
-        is_route_degraded: None,
-        is_transient_playback_stall: None,
-        is_above_floor_rate: None,
-        attribution: AbrLossAttribution::BitrateOvershoot,
-        diagnosis_template: AbrLossDiagnosisTemplate::OvershootBufferbloat,
-    },
-    AbrLossAttributionRow {
-        congested: true,
-        has_ceiling_estimate: None,
-        is_bitrate_overshoot: Some(false),
-        is_route_degraded: Some(true),
-        is_transient_playback_stall: None,
-        is_above_floor_rate: None,
-        attribution: AbrLossAttribution::RouteDegraded,
-        diagnosis_template: AbrLossDiagnosisTemplate::RouteJitterCongestion,
-    },
-    AbrLossAttributionRow {
-        congested: true,
-        has_ceiling_estimate: None,
-        is_bitrate_overshoot: Some(false),
-        is_route_degraded: Some(false),
-        is_transient_playback_stall: Some(true),
-        is_above_floor_rate: None,
-        attribution: AbrLossAttribution::RouteDegraded,
-        diagnosis_template: AbrLossDiagnosisTemplate::TransientStallKeyframe,
-    },
+    AbrLossAttributionRow {congested:false, has_ceiling_estimate:Some(true), is_bitrate_overshoot:None, is_route_degraded:None, is_transient_playback_stall:None, is_above_floor_rate:None, attribution:AbrLossAttribution::Healthy, diagnosis_template:AbrLossDiagnosisTemplate::HealthyWithCeiling,},
+    AbrLossAttributionRow {congested:false, has_ceiling_estimate:Some(false), is_bitrate_overshoot:None, is_route_degraded:None, is_transient_playback_stall:None, is_above_floor_rate:None, attribution:AbrLossAttribution::Healthy, diagnosis_template:AbrLossDiagnosisTemplate::HealthyNoCeiling,},
+    AbrLossAttributionRow {congested:true, has_ceiling_estimate:Some(true), is_bitrate_overshoot:Some(true), is_route_degraded:None, is_transient_playback_stall:None, is_above_floor_rate:None, attribution:AbrLossAttribution::BitrateOvershoot, diagnosis_template:AbrLossDiagnosisTemplate::OvershootOverCeiling,},
+    AbrLossAttributionRow {congested:true, has_ceiling_estimate:Some(false), is_bitrate_overshoot:Some(true), is_route_degraded:None, is_transient_playback_stall:None, is_above_floor_rate:None, attribution:AbrLossAttribution::BitrateOvershoot, diagnosis_template:AbrLossDiagnosisTemplate::OvershootBufferbloat,},
+    AbrLossAttributionRow {congested:true, has_ceiling_estimate:None, is_bitrate_overshoot:Some(false), is_route_degraded:Some(true), is_transient_playback_stall:None, is_above_floor_rate:None, attribution:AbrLossAttribution::RouteDegraded, diagnosis_template:AbrLossDiagnosisTemplate::RouteJitterCongestion,},
+    AbrLossAttributionRow {congested:true, has_ceiling_estimate:None, is_bitrate_overshoot:Some(false), is_route_degraded:Some(false), is_transient_playback_stall:Some(true), is_above_floor_rate:None, attribution:AbrLossAttribution::RouteDegraded, diagnosis_template:AbrLossDiagnosisTemplate::TransientStallKeyframe,},
     AbrLossAttributionRow {
         congested: true,
         has_ceiling_estimate: None,
@@ -868,16 +689,7 @@ pub const CLIENT_LOSS_ATTRIBUTION_RULES: &[AbrLossAttributionRow] = &[
         attribution: AbrLossAttribution::BitrateOvershoot,
         diagnosis_template: AbrLossDiagnosisTemplate::SuspectedRateOrBurstOvershoot,
     },
-    AbrLossAttributionRow {
-        congested: true,
-        has_ceiling_estimate: None,
-        is_bitrate_overshoot: Some(false),
-        is_route_degraded: Some(false),
-        is_transient_playback_stall: Some(false),
-        is_above_floor_rate: Some(false),
-        attribution: AbrLossAttribution::NetworkLoss,
-        diagnosis_template: AbrLossDiagnosisTemplate::RandomNetworkLoss,
-    },
+    AbrLossAttributionRow {congested:true, has_ceiling_estimate:None, is_bitrate_overshoot:Some(false), is_route_degraded:Some(false), is_transient_playback_stall:Some(false), is_above_floor_rate:Some(false), attribution:AbrLossAttribution::NetworkLoss, diagnosis_template:AbrLossDiagnosisTemplate::RandomNetworkLoss,},
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -1002,32 +814,14 @@ fn chip_decide_loss_attribution(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn loss_attribution_chips<'a>()
--> impl CompositeChip<AbrLossAttributionCold<'a>, AbrLossAttributionInput, AbrLossAttributionOutput>
-{
-    StaticChain::bind_chips(
-        "net.client_abr.loss_attribution",
-        "abr_loss_attribution_facts",
-        "abr_loss_attribution_plan",
-        [
-            Chip::new(
-                "classify_abr_loss_attribution_facts",
-                "abr_loss_attribution_facts",
-                "classified_abr_loss_attribution_facts",
-                Effect::Pure,
-                chip_classify_loss_attribution,
-            ),
-            Chip::new(
-                "decide_abr_loss_attribution",
-                "classified_abr_loss_attribution_facts",
-                "abr_loss_attribution_plan",
-                Effect::Pure,
-                chip_decide_loss_attribution,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub loss_attribution_chips<'a>, CompositeChip<AbrLossAttributionCold<'a>, AbrLossAttributionInput, AbrLossAttributionOutput>,
+    chain "net.client_abr.loss_attribution", "abr_loss_attribution_facts", "abr_loss_attribution_plan",
+    stages [
+        ("classify_abr_loss_attribution_facts", "abr_loss_attribution_facts", "classified_abr_loss_attribution_facts", chip_classify_loss_attribution),
+        ("decide_abr_loss_attribution", "classified_abr_loss_attribution_facts", "abr_loss_attribution_plan", chip_decide_loss_attribution),
+    ],
+);
 
 pub fn eval_loss_attribution(
     input: AbrLossAttributionInput,
@@ -1144,30 +938,10 @@ pub struct AutoRouteSwitchTableRow {
 
 // @table:decisions id=zterm_network.client_auto_route_switch_table object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_AUTO_ROUTE_SWITCH_TABLE: &[AutoRouteSwitchTableRow] = &[
-    AutoRouteSwitchTableRow {
-        eligible_for_auto_switch: false,
-        route_degraded_and_confirmed: None,
-        relay_beats_current_rtt_threshold: None,
-        switch_to: None,
-    },
-    AutoRouteSwitchTableRow {
-        eligible_for_auto_switch: true,
-        route_degraded_and_confirmed: Some(false),
-        relay_beats_current_rtt_threshold: None,
-        switch_to: None,
-    },
-    AutoRouteSwitchTableRow {
-        eligible_for_auto_switch: true,
-        route_degraded_and_confirmed: Some(true),
-        relay_beats_current_rtt_threshold: Some(false),
-        switch_to: None,
-    },
-    AutoRouteSwitchTableRow {
-        eligible_for_auto_switch: true,
-        route_degraded_and_confirmed: Some(true),
-        relay_beats_current_rtt_threshold: Some(true),
-        switch_to: Some(AutoRouteSwitchTarget::RelayOnly),
-    },
+    AutoRouteSwitchTableRow {eligible_for_auto_switch:false, route_degraded_and_confirmed:None, relay_beats_current_rtt_threshold:None, switch_to:None,},
+    AutoRouteSwitchTableRow {eligible_for_auto_switch:true, route_degraded_and_confirmed:Some(false), relay_beats_current_rtt_threshold:None, switch_to:None,},
+    AutoRouteSwitchTableRow {eligible_for_auto_switch:true, route_degraded_and_confirmed:Some(true), relay_beats_current_rtt_threshold:Some(false), switch_to:None,},
+    AutoRouteSwitchTableRow {eligible_for_auto_switch:true, route_degraded_and_confirmed:Some(true), relay_beats_current_rtt_threshold:Some(true), switch_to:Some(AutoRouteSwitchTarget::RelayOnly),},
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -1294,32 +1068,14 @@ fn chip_decide_auto_route(
     })
 }
 
-#[compile_chips(typed)]
-pub fn auto_route_switch_chips<'a>()
--> impl CompositeChip<AbrAutoRouteSwitchCold<'a>, AbrAutoRouteSwitchInput, AbrAutoRouteSwitchOutput>
-{
-    StaticChain::bind_chips(
-        "net.client_abr.auto_route_switch",
-        "abr_auto_route_facts",
-        "abr_auto_route_recommendation",
-        [
-            Chip::new(
-                "classify_abr_auto_route_facts",
-                "abr_auto_route_facts",
-                "classified_abr_auto_route_facts",
-                Effect::Pure,
-                chip_classify_auto_route,
-            ),
-            Chip::new(
-                "decide_abr_auto_route_switch",
-                "classified_abr_auto_route_facts",
-                "abr_auto_route_recommendation",
-                Effect::Pure,
-                chip_decide_auto_route,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub auto_route_switch_chips<'a>, CompositeChip<AbrAutoRouteSwitchCold<'a>, AbrAutoRouteSwitchInput, AbrAutoRouteSwitchOutput>,
+    chain "net.client_abr.auto_route_switch", "abr_auto_route_facts", "abr_auto_route_recommendation",
+    stages [
+        ("classify_abr_auto_route_facts", "abr_auto_route_facts", "classified_abr_auto_route_facts", chip_classify_auto_route),
+        ("decide_abr_auto_route_switch", "classified_abr_auto_route_facts", "abr_auto_route_recommendation", chip_decide_auto_route),
+    ],
+);
 
 pub fn eval_auto_route_switch(
     input: AbrAutoRouteSwitchInput,
@@ -1365,54 +1121,12 @@ pub struct AbrStepPhaseActionRow {
 
 // @table:decisions id=zterm_network.client_abr_step_phase_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_ABR_STEP_PHASE_RULES: &[AbrStepPhaseActionRow] = &[
-    AbrStepPhaseActionRow {
-        congested: true,
-        congestion_streak_confirmed: Some(false),
-        has_congestion_parameter_drop: None,
-        recovery_or_gop_candidate: None,
-        recovery_confirmed_or_gop_changed: None,
-        phase_action: AbrStepPhaseAction::HoldCongestionStreak,
-    },
-    AbrStepPhaseActionRow {
-        congested: true,
-        congestion_streak_confirmed: Some(true),
-        has_congestion_parameter_drop: Some(true),
-        recovery_or_gop_candidate: None,
-        recovery_confirmed_or_gop_changed: None,
-        phase_action: AbrStepPhaseAction::ApplyCongestionDrop,
-    },
-    AbrStepPhaseActionRow {
-        congested: true,
-        congestion_streak_confirmed: Some(true),
-        has_congestion_parameter_drop: Some(false),
-        recovery_or_gop_candidate: None,
-        recovery_confirmed_or_gop_changed: None,
-        phase_action: AbrStepPhaseAction::ResetStreaksNoop,
-    },
-    AbrStepPhaseActionRow {
-        congested: false,
-        congestion_streak_confirmed: None,
-        has_congestion_parameter_drop: None,
-        recovery_or_gop_candidate: Some(true),
-        recovery_confirmed_or_gop_changed: Some(true),
-        phase_action: AbrStepPhaseAction::ApplyRecoverOrGop,
-    },
-    AbrStepPhaseActionRow {
-        congested: false,
-        congestion_streak_confirmed: None,
-        has_congestion_parameter_drop: None,
-        recovery_or_gop_candidate: Some(true),
-        recovery_confirmed_or_gop_changed: Some(false),
-        phase_action: AbrStepPhaseAction::AccumulateCleanStreak,
-    },
-    AbrStepPhaseActionRow {
-        congested: false,
-        congestion_streak_confirmed: None,
-        has_congestion_parameter_drop: None,
-        recovery_or_gop_candidate: Some(false),
-        recovery_confirmed_or_gop_changed: None,
-        phase_action: AbrStepPhaseAction::SteadyNoop,
-    },
+    AbrStepPhaseActionRow {congested:true, congestion_streak_confirmed:Some(false), has_congestion_parameter_drop:None, recovery_or_gop_candidate:None, recovery_confirmed_or_gop_changed:None, phase_action:AbrStepPhaseAction::HoldCongestionStreak,},
+    AbrStepPhaseActionRow {congested:true, congestion_streak_confirmed:Some(true), has_congestion_parameter_drop:Some(true), recovery_or_gop_candidate:None, recovery_confirmed_or_gop_changed:None, phase_action:AbrStepPhaseAction::ApplyCongestionDrop,},
+    AbrStepPhaseActionRow {congested:true, congestion_streak_confirmed:Some(true), has_congestion_parameter_drop:Some(false), recovery_or_gop_candidate:None, recovery_confirmed_or_gop_changed:None, phase_action:AbrStepPhaseAction::ResetStreaksNoop,},
+    AbrStepPhaseActionRow {congested:false, congestion_streak_confirmed:None, has_congestion_parameter_drop:None, recovery_or_gop_candidate:Some(true), recovery_confirmed_or_gop_changed:Some(true), phase_action:AbrStepPhaseAction::ApplyRecoverOrGop,},
+    AbrStepPhaseActionRow {congested:false, congestion_streak_confirmed:None, has_congestion_parameter_drop:None, recovery_or_gop_candidate:Some(true), recovery_confirmed_or_gop_changed:Some(false), phase_action:AbrStepPhaseAction::AccumulateCleanStreak,},
+    AbrStepPhaseActionRow {congested:false, congestion_streak_confirmed:None, has_congestion_parameter_drop:None, recovery_or_gop_candidate:Some(false), recovery_confirmed_or_gop_changed:None, phase_action:AbrStepPhaseAction::SteadyNoop,},
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1516,31 +1230,14 @@ fn chip_decide_step_phase(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn step_phase_action_chips<'a>()
--> impl CompositeChip<AbrStepPhaseCold<'a>, AbrStepPhaseActionInput, AbrStepPhaseAction> {
-    StaticChain::bind_chips(
-        "net.client_abr.step",
-        "abr_step_phase_facts",
-        "abr_step_phase_action",
-        [
-            Chip::new(
-                "classify_abr_step_phase_facts",
-                "abr_step_phase_facts",
-                "classified_abr_step_phase_facts",
-                Effect::Pure,
-                chip_classify_step_phase,
-            ),
-            Chip::new(
-                "decide_abr_step_phase_action",
-                "classified_abr_step_phase_facts",
-                "abr_step_phase_action",
-                Effect::Pure,
-                chip_decide_step_phase,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub step_phase_action_chips<'a>, CompositeChip<AbrStepPhaseCold<'a>, AbrStepPhaseActionInput, AbrStepPhaseAction>,
+    chain "net.client_abr.step", "abr_step_phase_facts", "abr_step_phase_action",
+    stages [
+        ("classify_abr_step_phase_facts", "abr_step_phase_facts", "classified_abr_step_phase_facts", chip_classify_step_phase),
+        ("decide_abr_step_phase_action", "classified_abr_step_phase_facts", "abr_step_phase_action", chip_decide_step_phase),
+    ],
+);
 
 pub fn eval_step_phase_action(
     input: AbrStepPhaseActionInput,

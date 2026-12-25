@@ -1,3 +1,4 @@
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 mod helpers;
 mod http;
 mod paste_policy;
@@ -18,6 +19,7 @@ pub use paste_policy::{
 pub(crate) const REMOTE_PASTE_RECEIPT_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(12);
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use helpers::*;
@@ -167,10 +169,12 @@ fn chip_prepare_paste<'a>(
     Ok(prepared)
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-fn paste_image_pipeline<'a>(
-) -> impl CompositeChip<PastePipelineColdCtx<'a>, PasteImageHotRequest<'a>, PreparedPasteImageAction> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    paste_image_pipeline<'a>,
+    CompositeChip<PastePipelineColdCtx<'a>, PasteImageHotRequest<'a>, PreparedPasteImageAction>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.transfer.paste_image",
         "request",
@@ -199,7 +203,7 @@ fn paste_image_pipeline<'a>(
             ),
         ],
     )
-}
+);
 
 pub(crate) fn paste_image_inspection() -> pipeline_runtime::ontology::Inspection {
     paste_image_pipeline::<'static>().inspect()
@@ -280,10 +284,12 @@ fn chip_store_completed_upload(
     })
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-fn commit_upload_pipeline<'a>(
-) -> impl CompositeChip<UploadCommitColdCtx<'a>, (String, CompletedUpload), CommittedUploadReceipt> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    commit_upload_pipeline<'a>,
+    CompositeChip<UploadCommitColdCtx<'a>, (String, CompletedUpload), CommittedUploadReceipt>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.transfer.commit_upload",
         "candidate",
@@ -305,7 +311,7 @@ fn commit_upload_pipeline<'a>(
             ),
         ],
     )
-}
+);
 
 pub(crate) fn commit_upload_inspection() -> pipeline_runtime::ontology::Inspection {
     commit_upload_pipeline().inspect()

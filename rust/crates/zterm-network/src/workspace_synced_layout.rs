@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure workspace synced-layout policy (`workspace.*`).
 //!
 //! Migrated from `packages/shared/src/workspace/synced-layout.ts`.
@@ -8,6 +9,8 @@
 //! sync status, upload/download decisions and adaptive stage selection evaluate
 //! through `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{identity, logic, lut};
 use pipeline_runtime::operators::mux;
@@ -678,34 +681,14 @@ fn chip_decide_atlas_grid(
     })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_atlas_grid_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    AtlasGridRequest,
-    AtlasGridOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.atlas_grid",
-        "atlas_grid_request",
-        "atlas_grid_outcome",
-        [
-            Chip::new(
-                "prepare_atlas_grid",
-                "atlas_grid_request",
-                "atlas_grid_facts",
-                Effect::Pure,
-                chip_prepare_atlas_grid,
-            ),
-            Chip::new(
-                "decide_atlas_grid",
-                "atlas_grid_facts",
-                "atlas_grid_outcome",
-                Effect::Pure,
-                chip_decide_atlas_grid,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub workspace_atlas_grid_chips, CompositeChip< SyncedLayoutColdPolicy, AtlasGridRequest, AtlasGridOutcome, >,
+    chain "workspace.atlas_grid", "atlas_grid_request", "atlas_grid_outcome",
+    stages [
+        ("prepare_atlas_grid", "atlas_grid_request", "atlas_grid_facts", chip_prepare_atlas_grid),
+        ("decide_atlas_grid", "atlas_grid_facts", "atlas_grid_outcome", chip_decide_atlas_grid),
+    ],
+);
 
 fn chip_prepare_host_resolve(
     _cold: &SyncedLayoutColdPolicy,
@@ -723,34 +706,14 @@ fn chip_decide_host_resolve(
     })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_host_resolve_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    HostResolveRequest,
-    HostResolveOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.host_resolve",
-        "host_resolve_request",
-        "host_resolve_outcome",
-        [
-            Chip::new(
-                "prepare_host_resolve",
-                "host_resolve_request",
-                "host_resolve_facts",
-                Effect::Pure,
-                chip_prepare_host_resolve,
-            ),
-            Chip::new(
-                "decide_host_resolve",
-                "host_resolve_facts",
-                "host_resolve_outcome",
-                Effect::Pure,
-                chip_decide_host_resolve,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub workspace_host_resolve_chips, CompositeChip< SyncedLayoutColdPolicy, HostResolveRequest, HostResolveOutcome, >,
+    chain "workspace.host_resolve", "host_resolve_request", "host_resolve_outcome",
+    stages [
+        ("prepare_host_resolve", "host_resolve_request", "host_resolve_facts", chip_prepare_host_resolve),
+        ("decide_host_resolve", "host_resolve_facts", "host_resolve_outcome", chip_decide_host_resolve),
+    ],
+);
 
 fn chip_prepare_desktop_arrangement(
     _cold: &SyncedLayoutColdPolicy,
@@ -766,34 +729,14 @@ fn chip_decide_desktop_arrangement(
     Ok(desktop_arrangement(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn workspace_desktop_arrangement_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    DesktopArrangementRequest,
-    DesktopArrangementOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.desktop_arrangement",
-        "desktop_arrangement_request",
-        "desktop_arrangement_outcome",
-        [
-            Chip::new(
-                "prepare_desktop_arrangement",
-                "desktop_arrangement_request",
-                "desktop_arrangement_facts",
-                Effect::Pure,
-                chip_prepare_desktop_arrangement,
-            ),
-            Chip::new(
-                "decide_desktop_arrangement",
-                "desktop_arrangement_facts",
-                "desktop_arrangement_outcome",
-                Effect::Pure,
-                chip_decide_desktop_arrangement,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub workspace_desktop_arrangement_chips, CompositeChip< SyncedLayoutColdPolicy, DesktopArrangementRequest, DesktopArrangementOutcome, >,
+    chain "workspace.desktop_arrangement", "desktop_arrangement_request", "desktop_arrangement_outcome",
+    stages [
+        ("prepare_desktop_arrangement", "desktop_arrangement_request", "desktop_arrangement_facts", chip_prepare_desktop_arrangement),
+        ("decide_desktop_arrangement", "desktop_arrangement_facts", "desktop_arrangement_outcome", chip_decide_desktop_arrangement),
+    ],
+);
 
 fn chip_prepare_phone_pool(
     _cold: &SyncedLayoutColdPolicy,
@@ -811,34 +754,14 @@ fn chip_decide_phone_pool(
     })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_phone_pool_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    PhonePoolRequest,
-    PhonePoolOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.phone_window_pool",
-        "phone_pool_request",
-        "phone_pool_outcome",
-        [
-            Chip::new(
-                "prepare_phone_pool",
-                "phone_pool_request",
-                "phone_pool_facts",
-                Effect::Pure,
-                chip_prepare_phone_pool,
-            ),
-            Chip::new(
-                "decide_phone_pool",
-                "phone_pool_facts",
-                "phone_pool_outcome",
-                Effect::Pure,
-                chip_decide_phone_pool,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub workspace_phone_pool_chips, CompositeChip< SyncedLayoutColdPolicy, PhonePoolRequest, PhonePoolOutcome, >,
+    chain "workspace.phone_window_pool", "phone_pool_request", "phone_pool_outcome",
+    stages [
+        ("prepare_phone_pool", "phone_pool_request", "phone_pool_facts", chip_prepare_phone_pool),
+        ("decide_phone_pool", "phone_pool_facts", "phone_pool_outcome", chip_decide_phone_pool),
+    ],
+);
 
 fn chip_prepare_sync_status(
     _cold: &SyncedLayoutColdPolicy,
@@ -856,34 +779,14 @@ fn chip_decide_sync_status(
     })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_sync_status_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    SyncStatusRequest,
-    SyncStatusOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.sync_status",
-        "sync_status_request",
-        "sync_status_outcome",
-        [
-            Chip::new(
-                "prepare_sync_status",
-                "sync_status_request",
-                "sync_status_facts",
-                Effect::Pure,
-                chip_prepare_sync_status,
-            ),
-            Chip::new(
-                "decide_sync_status",
-                "sync_status_facts",
-                "sync_status_outcome",
-                Effect::Pure,
-                chip_decide_sync_status,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub workspace_sync_status_chips, CompositeChip< SyncedLayoutColdPolicy, SyncStatusRequest, SyncStatusOutcome, >,
+    chain "workspace.sync_status", "sync_status_request", "sync_status_outcome",
+    stages [
+        ("prepare_sync_status", "sync_status_request", "sync_status_facts", chip_prepare_sync_status),
+        ("decide_sync_status", "sync_status_facts", "sync_status_outcome", chip_decide_sync_status),
+    ],
+);
 
 fn chip_prepare_upload_action(
     _cold: &SyncedLayoutColdPolicy,
@@ -901,34 +804,14 @@ fn chip_decide_upload_action(
     })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_upload_action_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    UploadActionRequest,
-    UploadActionOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.upload_action",
-        "upload_action_request",
-        "upload_action_outcome",
-        [
-            Chip::new(
-                "prepare_upload_action",
-                "upload_action_request",
-                "upload_action_facts",
-                Effect::Pure,
-                chip_prepare_upload_action,
-            ),
-            Chip::new(
-                "decide_upload_action",
-                "upload_action_facts",
-                "upload_action_outcome",
-                Effect::Pure,
-                chip_decide_upload_action,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub workspace_upload_action_chips, CompositeChip< SyncedLayoutColdPolicy, UploadActionRequest, UploadActionOutcome, >,
+    chain "workspace.upload_action", "upload_action_request", "upload_action_outcome",
+    stages [
+        ("prepare_upload_action", "upload_action_request", "upload_action_facts", chip_prepare_upload_action),
+        ("decide_upload_action", "upload_action_facts", "upload_action_outcome", chip_decide_upload_action),
+    ],
+);
 
 fn chip_prepare_download_action(
     _cold: &SyncedLayoutColdPolicy,
@@ -946,34 +829,14 @@ fn chip_decide_download_action(
     })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_download_action_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    DownloadActionRequest,
-    DownloadActionOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.download_action",
-        "download_action_request",
-        "download_action_outcome",
-        [
-            Chip::new(
-                "prepare_download_action",
-                "download_action_request",
-                "download_action_facts",
-                Effect::Pure,
-                chip_prepare_download_action,
-            ),
-            Chip::new(
-                "decide_download_action",
-                "download_action_facts",
-                "download_action_outcome",
-                Effect::Pure,
-                chip_decide_download_action,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub workspace_download_action_chips, CompositeChip< SyncedLayoutColdPolicy, DownloadActionRequest, DownloadActionOutcome, >,
+    chain "workspace.download_action", "download_action_request", "download_action_outcome",
+    stages [
+        ("prepare_download_action", "download_action_request", "download_action_facts", chip_prepare_download_action),
+        ("decide_download_action", "download_action_facts", "download_action_outcome", chip_decide_download_action),
+    ],
+);
 
 fn chip_prepare_adaptive_stage(
     _cold: &SyncedLayoutColdPolicy,
@@ -989,31 +852,11 @@ fn chip_decide_adaptive_stage(
     Ok(adaptive_stage(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn workspace_adaptive_stage_chips() -> impl CompositeChip<
-    SyncedLayoutColdPolicy,
-    AdaptiveStageRequest,
-    AdaptiveStageOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace.adaptive_stage",
-        "adaptive_stage_request",
-        "adaptive_stage_outcome",
-        [
-            Chip::new(
-                "prepare_adaptive_stage",
-                "adaptive_stage_request",
-                "adaptive_stage_facts",
-                Effect::Pure,
-                chip_prepare_adaptive_stage,
-            ),
-            Chip::new(
-                "decide_adaptive_stage",
-                "adaptive_stage_facts",
-                "adaptive_stage_outcome",
-                Effect::Pure,
-                chip_decide_adaptive_stage,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub workspace_adaptive_stage_chips, CompositeChip< SyncedLayoutColdPolicy, AdaptiveStageRequest, AdaptiveStageOutcome, >,
+    chain "workspace.adaptive_stage", "adaptive_stage_request", "adaptive_stage_outcome",
+    stages [
+        ("prepare_adaptive_stage", "adaptive_stage_request", "adaptive_stage_facts", chip_prepare_adaptive_stage),
+        ("decide_adaptive_stage", "adaptive_stage_facts", "adaptive_stage_outcome", chip_decide_adaptive_stage),
+    ],
+);

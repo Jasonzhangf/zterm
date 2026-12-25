@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Zero-IO, zero-branch, gate-level + PLA truth-table + register-tick QoS circuits.
 //!
 //! Circuits:
@@ -11,6 +12,8 @@
 //! latch, streak counter, ladder step, and PLA lookup runs through
 //! `pipeline_runtime::operators` (`logic`, `mux`, `cmp`, `arith`, `lut`).
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::{active_network_policy, ProbePolicyConfig};
 use crate::qos_fsm::{
     self, VideoQosMemory, VideoQosOp, VideoQosState, VideoQosTransitionSpecRow,
@@ -101,34 +104,19 @@ fn chip_decide_initial_encode_cap(
     Ok(row.cap)
 }
 
-#[compile_chips(typed)]
-pub fn initial_encode_cap_chips(
-) -> impl CompositeChip<InitialEncodeCapColdPolicy, InitialEncodeCapHotInput, InitialEncodeCap> {
-    const { assert!(std::mem::size_of::<InitialEncodeCapHotInput>() <= 128) };
+zterm_chips_chain!(
+    pub initial_encode_cap_chips, CompositeChip<InitialEncodeCapColdPolicy, InitialEncodeCapHotInput, InitialEncodeCap>,
+    pre {
+const { assert!(std::mem::size_of::<InitialEncodeCapHotInput>() <= 128) };
     const { assert!(std::mem::size_of::<PathClassified<InitialEncodeCapHotInput>>() <= 128) };
     const { assert!(std::mem::size_of::<InitialEncodeCap>() <= 128) };
-    StaticChain::bind_chips(
-        "net.qos.initial_encode_cap",
-        "initial_cap_request",
-        "initial_encode_cap",
-        [
-            Chip::new(
-                "classify_network_path",
-                "initial_cap_request",
-                "initial_cap_path",
-                Effect::Pure,
-                chip_classify_network_path,
-            ),
-            Chip::new(
-                "decide_initial_encode_cap",
-                "initial_cap_path",
-                "initial_encode_cap",
-                Effect::Pure,
-                chip_decide_initial_encode_cap,
-            ),
-        ],
-    )
-}
+    },
+    chain "net.qos.initial_encode_cap", "initial_cap_request", "initial_encode_cap",
+    stages [
+        ("classify_network_path", "initial_cap_request", "initial_cap_path", chip_classify_network_path),
+        ("decide_initial_encode_cap", "initial_cap_path", "initial_encode_cap", chip_decide_initial_encode_cap),
+    ],
+);
 
 pub fn resolve_initial_encode_cap(
     effective_relay: bool,
@@ -199,33 +187,18 @@ fn chip_decide_pli_recovery_plan(
     ))
 }
 
-#[compile_chips(typed)]
-pub fn pli_recovery_chips(
-) -> impl CompositeChip<PliRecoveryColdPolicy, PliRecoveryHotInput, PliRecoveryPlan> {
-    const { assert!(std::mem::size_of::<PliRecoveryHotInput>() <= 128) };
+zterm_chips_chain!(
+    pub pli_recovery_chips, CompositeChip<PliRecoveryColdPolicy, PliRecoveryHotInput, PliRecoveryPlan>,
+    pre {
+const { assert!(std::mem::size_of::<PliRecoveryHotInput>() <= 128) };
     const { assert!(std::mem::size_of::<PliRecoveryPlan>() <= 128) };
-    StaticChain::bind_chips(
-        "net.qos.pli_recovery",
-        "pli_recovery_request",
-        "pli_recovery_plan",
-        [
-            Chip::new(
-                "sense_pli_signals",
-                "pli_recovery_request",
-                "pli_recovery_sensed",
-                Effect::Pure,
-                chip_sense_pli_signals,
-            ),
-            Chip::new(
-                "decide_pli_recovery_plan",
-                "pli_recovery_sensed",
-                "pli_recovery_plan",
-                Effect::Pure,
-                chip_decide_pli_recovery_plan,
-            ),
-        ],
-    )
-}
+    },
+    chain "net.qos.pli_recovery", "pli_recovery_request", "pli_recovery_plan",
+    stages [
+        ("sense_pli_signals", "pli_recovery_request", "pli_recovery_sensed", chip_sense_pli_signals),
+        ("decide_pli_recovery_plan", "pli_recovery_sensed", "pli_recovery_plan", chip_decide_pli_recovery_plan),
+    ],
+);
 
 pub fn run_pli_recovery_circuit(
     consecutive_plis: u32,
@@ -501,50 +474,23 @@ fn chip_compute_probed_ceiling(
     })
 }
 
-#[compile_chips(typed)]
-pub fn qos_ceiling_probe_chips(
-) -> impl CompositeChip<QosProbeColdPolicy, QosProbeHotInput, QosProbeOutcome> {
-    const { assert!(std::mem::size_of::<QosProbeHotInput>() <= 128) };
+zterm_chips_chain!(
+    pub qos_ceiling_probe_chips, CompositeChip<QosProbeColdPolicy, QosProbeHotInput, QosProbeOutcome>,
+    pre {
+const { assert!(std::mem::size_of::<QosProbeHotInput>() <= 128) };
     const { assert!(std::mem::size_of::<QosProbeFacts>() <= 128) };
     const { assert!(std::mem::size_of::<QosProbeStreakDecision>() <= 128) };
     const { assert!(std::mem::size_of::<QosProbeAxisPlan>() <= 128) };
     const { assert!(std::mem::size_of::<QosProbeOutcome>() <= 128) };
-    StaticChain::bind_chips(
-        "net.qos.ceiling_probe",
-        "probe_sample",
-        "probe_outcome",
-        [
-            Chip::new(
-                "classify_probe_facts",
-                "probe_sample",
-                "probe_facts",
-                Effect::Pure,
-                chip_classify_probe_facts,
-            ),
-            Chip::new(
-                "decide_probe_streak",
-                "probe_facts",
-                "probe_streak",
-                Effect::Pure,
-                chip_decide_probe_streak,
-            ),
-            Chip::new(
-                "decide_probe_axes",
-                "probe_streak",
-                "probe_axes",
-                Effect::Pure,
-                chip_decide_probe_axes,
-            ),
-            Chip::new(
-                "compute_probed_ceiling",
-                "probe_axes",
-                "probe_outcome",
-                Effect::Pure,
-                chip_compute_probed_ceiling,
-            ),
-        ],
-    )
-}
+    },
+    chain "net.qos.ceiling_probe", "probe_sample", "probe_outcome",
+    stages [
+        ("classify_probe_facts", "probe_sample", "probe_facts", chip_classify_probe_facts),
+        ("decide_probe_streak", "probe_facts", "probe_streak", chip_decide_probe_streak),
+        ("decide_probe_axes", "probe_streak", "probe_axes", chip_decide_probe_axes),
+        ("compute_probed_ceiling", "probe_axes", "probe_outcome", chip_compute_probed_ceiling),
+    ],
+);
 
 // ---------------------------------------------------------------------------------------------
 // L2 net.qos.tick (complete synchronous RTCP QoS register-tick circuit)
@@ -1555,10 +1501,10 @@ fn chip_qos_commit_register(
     })
 }
 
-#[compile_chips(typed)]
-pub fn qos_tick_chips<'a>(
-) -> impl CompositeChip<QosTickColdPolicy<'a>, QosTickEntry, QosTickOutput> {
-    const { assert!(std::mem::size_of::<QosTickEntry>() <= 128) };
+zterm_chips_chain!(
+    pub qos_tick_chips<'a>, CompositeChip<QosTickColdPolicy<'a>, QosTickEntry, QosTickOutput>,
+    pre {
+const { assert!(std::mem::size_of::<QosTickEntry>() <= 128) };
     const { assert!(std::mem::size_of::<VideoQosRegister>() <= 128) };
     const { assert!(std::mem::size_of::<QosTickSensed>() <= 128) };
     const { assert!(std::mem::size_of::<QosTickProbed>() <= 128) };
@@ -1566,56 +1512,17 @@ pub fn qos_tick_chips<'a>(
     const { assert!(std::mem::size_of::<QosTickFsmOut>() <= 128) };
     const { assert!(std::mem::size_of::<QosTickActionOut>() <= 128) };
     const { assert!(std::mem::size_of::<QosTickOutput>() <= 128) };
-    StaticChain::bind_chips(
-        "net.qos.tick",
-        "qos_tick_entry",
-        "qos_tick_output",
-        [
-            Chip::new(
-                "qos_sense_signals",
-                "qos_tick_entry",
-                "qos_sensed",
-                Effect::Pure,
-                chip_qos_sense_signals,
-            ),
-            Chip::new(
-                "qos_probe_ceiling",
-                "qos_sensed",
-                "qos_probed",
-                Effect::Pure,
-                chip_qos_probe_ceiling,
-            ),
-            Chip::new(
-                "qos_bounds_and_relax",
-                "qos_probed",
-                "qos_bounded",
-                Effect::Pure,
-                chip_qos_bounds_and_relax,
-            ),
-            Chip::new(
-                "qos_fsm_step",
-                "qos_bounded",
-                "qos_fsm_out",
-                Effect::Pure,
-                chip_qos_fsm_step,
-            ),
-            Chip::new(
-                "qos_compute_action",
-                "qos_fsm_out",
-                "qos_action_out",
-                Effect::Pure,
-                chip_qos_compute_action,
-            ),
-            Chip::new(
-                "qos_commit_register",
-                "qos_action_out",
-                "qos_tick_output",
-                Effect::Pure,
-                chip_qos_commit_register,
-            ),
-        ],
-    )
-}
+    },
+    chain "net.qos.tick", "qos_tick_entry", "qos_tick_output",
+    stages [
+        ("qos_sense_signals", "qos_tick_entry", "qos_sensed", chip_qos_sense_signals),
+        ("qos_probe_ceiling", "qos_sensed", "qos_probed", chip_qos_probe_ceiling),
+        ("qos_bounds_and_relax", "qos_probed", "qos_bounded", chip_qos_bounds_and_relax),
+        ("qos_fsm_step", "qos_bounded", "qos_fsm_out", chip_qos_fsm_step),
+        ("qos_compute_action", "qos_fsm_out", "qos_action_out", chip_qos_compute_action),
+        ("qos_commit_register", "qos_action_out", "qos_tick_output", chip_qos_commit_register),
+    ],
+);
 
 pub fn tick_video_qos(
     fsm_rows: &[VideoQosTransitionSpecRow],

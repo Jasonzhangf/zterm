@@ -1,3 +1,5 @@
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::ontology::{file_hub_chip, FileHubOp, FileHubState, FileHubTransitionFacts};
 use crate::operators::public_v1::{
     atomic_write_file, now_iso, now_ms, EnvelopeRecord, MessageRecord, PublicV1Runtime,
@@ -385,10 +387,12 @@ fn chip_plan_manifest_upsert(
     })
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-fn file_hub_publish_pipeline(
-) -> impl CompositeChip<FileHubPublishPolicy, FileHubPublishRequest, FileHubPublishPlan> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    file_hub_publish_pipeline,
+    CompositeChip<FileHubPublishPolicy, FileHubPublishRequest, FileHubPublishPlan>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.public_v1.file_hub_publish",
         "publish_request",
@@ -417,7 +421,7 @@ fn file_hub_publish_pipeline(
             ),
         ],
     )
-}
+);
 
 pub(crate) fn file_hub_publish_inspection() -> pipeline_runtime::ontology::Inspection {
     file_hub_publish_pipeline().inspect()

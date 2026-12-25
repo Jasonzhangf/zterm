@@ -2763,8 +2763,13 @@ dependencies = [
  "tokio",
  "tracing",
  "windows",
+ "zterm-chip-wrapper",
  "zterm-network",
 ]
+
+[[package]]
+name = "zterm-chip-wrapper"
+version = "0.1.0"
 
 [[package]]
 name = "zterm-clipboard"
@@ -2799,6 +2804,7 @@ dependencies = [
  "pipeline_runtime",
  "thiserror",
  "tracing",
+ "zterm-chip-wrapper",
  "zterm-clipboard",
  "zterm-protocol",
 ]
@@ -2820,6 +2826,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "zterm-capture-vt",
+ "zterm-chip-wrapper",
  "zterm-clipboard",
  "zterm-core",
  "zterm-input",
@@ -2841,6 +2848,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror",
+ "zterm-chip-wrapper",
 ]
 
 [[package]]
@@ -2859,6 +2867,7 @@ dependencies = [
  "pipeline_runtime",
  "serde",
  "serde_json",
+ "zterm-chip-wrapper",
 ]
 
 [[package]]

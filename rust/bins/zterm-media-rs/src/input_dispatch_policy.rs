@@ -155,41 +155,11 @@ pub(crate) struct KeyInputBoxFocusRule {
 
 // @table:decisions id=remote_window_input.key_input_box_focus_rules object=RemoteInput module=remote_window_input
 pub(crate) const KEY_INPUT_BOX_FOCUS_RULES: &[KeyInputBoxFocusRule] = &[
-    KeyInputBoxFocusRule {
-        is_hardware_vm: true,
-        is_paste_shortcut: None,
-        is_multi_char_text: None,
-        is_single_char_text: None,
-        action: KeyInputBoxFocusAction::WindowFocusOnly,
-    },
-    KeyInputBoxFocusRule {
-        is_hardware_vm: false,
-        is_paste_shortcut: Some(true),
-        is_multi_char_text: None,
-        is_single_char_text: None,
-        action: KeyInputBoxFocusAction::EnsureInputBoxWithAxDiscovery,
-    },
-    KeyInputBoxFocusRule {
-        is_hardware_vm: false,
-        is_paste_shortcut: Some(false),
-        is_multi_char_text: Some(true),
-        is_single_char_text: None,
-        action: KeyInputBoxFocusAction::EnsureInputBoxWithAxDiscovery,
-    },
-    KeyInputBoxFocusRule {
-        is_hardware_vm: false,
-        is_paste_shortcut: Some(false),
-        is_multi_char_text: Some(false),
-        is_single_char_text: Some(true),
-        action: KeyInputBoxFocusAction::EnsureInputBoxFast,
-    },
-    KeyInputBoxFocusRule {
-        is_hardware_vm: false,
-        is_paste_shortcut: Some(false),
-        is_multi_char_text: Some(false),
-        is_single_char_text: Some(false),
-        action: KeyInputBoxFocusAction::WindowFocusOnly,
-    },
+    KeyInputBoxFocusRule {is_hardware_vm:true, is_paste_shortcut:None, is_multi_char_text:None, is_single_char_text:None, action:KeyInputBoxFocusAction::WindowFocusOnly,},
+    KeyInputBoxFocusRule {is_hardware_vm:false, is_paste_shortcut:Some(true), is_multi_char_text:None, is_single_char_text:None, action:KeyInputBoxFocusAction::EnsureInputBoxWithAxDiscovery,},
+    KeyInputBoxFocusRule {is_hardware_vm:false, is_paste_shortcut:Some(false), is_multi_char_text:Some(true), is_single_char_text:None, action:KeyInputBoxFocusAction::EnsureInputBoxWithAxDiscovery,},
+    KeyInputBoxFocusRule {is_hardware_vm:false, is_paste_shortcut:Some(false), is_multi_char_text:Some(false), is_single_char_text:Some(true), action:KeyInputBoxFocusAction::EnsureInputBoxFast,},
+    KeyInputBoxFocusRule {is_hardware_vm:false, is_paste_shortcut:Some(false), is_multi_char_text:Some(false), is_single_char_text:Some(false), action:KeyInputBoxFocusAction::WindowFocusOnly,},
 ];
 
 pub(crate) fn decide_key_input_box_focus_with_rules(

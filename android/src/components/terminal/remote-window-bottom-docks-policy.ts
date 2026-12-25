@@ -537,22 +537,8 @@ export interface RemoteWindowQuickTransferActionRow {
 
 // @table:protocols object=RemoteWindowStream kind=quick_transfer_actions_ui module=RemoteWindowBottomDocks
 export const REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE: readonly RemoteWindowQuickTransferActionRow[] = Object.freeze([
-  {
-    id: 'image',
-    label: '传图',
-    ariaLabel: '选择图片并粘贴',
-    title: '多选图片并粘贴到远端窗口',
-    iconName: 'image',
-    commandKind: 'pick-image',
-  },
-  {
-    id: 'file',
-    label: '传文件',
-    ariaLabel: '发送文件并打开目录',
-    title: '选择本地文件发送到目标主机并打开所在目录聚焦',
-    iconName: 'file',
-    commandKind: 'pick-file',
-  },
+  { id: 'image', label: '传图', ariaLabel: '选择图片并粘贴', title: '多选图片并粘贴到远端窗口', iconName: 'image', commandKind: 'pick-image' },
+  { id: 'file', label: '传文件', ariaLabel: '发送文件并打开目录', title: '选择本地文件发送到目标主机并打开所在目录聚焦', iconName: 'file', commandKind: 'pick-file' },
 ]);
 
 export interface ParsedRemoteWindowQuickPhrase {
@@ -609,46 +595,10 @@ export interface RemoteWindowHostClipboardShortcutRow {
 
 // @table:decisions id=RemoteWindowBottomDocks.remote_window_host_clipboard_shortcut_table module=RemoteWindowBottomDocks object=RemoteWindowStream
 export const REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE: readonly RemoteWindowHostClipboardShortcutRow[] = Object.freeze([
-  {
-    actionId: 'copy',
-    effectivePasteShortcut: 'cmd+v',
-    label: '拷贝 ⌘C',
-    title: '发送宿主机拷贝快捷键（⌘C）',
-    key: 'c',
-    code: 'KeyC',
-    metaKey: true,
-    ctrlKey: false,
-  },
-  {
-    actionId: 'copy',
-    effectivePasteShortcut: 'ctrl+v',
-    label: '拷贝 Ctrl+C',
-    title: '发送宿主机拷贝快捷键（Ctrl+C）',
-    key: 'c',
-    code: 'KeyC',
-    metaKey: false,
-    ctrlKey: true,
-  },
-  {
-    actionId: 'paste',
-    effectivePasteShortcut: 'cmd+v',
-    label: '粘贴 ⌘V',
-    title: '发送宿主机粘贴快捷键（⌘V）',
-    key: 'v',
-    code: 'KeyV',
-    metaKey: true,
-    ctrlKey: false,
-  },
-  {
-    actionId: 'paste',
-    effectivePasteShortcut: 'ctrl+v',
-    label: '粘贴 Ctrl+V',
-    title: '发送宿主机粘贴快捷键（Ctrl+V）',
-    key: 'v',
-    code: 'KeyV',
-    metaKey: false,
-    ctrlKey: true,
-  },
+  { actionId: 'copy', effectivePasteShortcut: 'cmd+v', label: '拷贝 ⌘C', title: '发送宿主机拷贝快捷键（⌘C）', key: 'c', code: 'KeyC', metaKey: true, ctrlKey: false },
+  { actionId: 'copy', effectivePasteShortcut: 'ctrl+v', label: '拷贝 Ctrl+C', title: '发送宿主机拷贝快捷键（Ctrl+C）', key: 'c', code: 'KeyC', metaKey: false, ctrlKey: true },
+  { actionId: 'paste', effectivePasteShortcut: 'cmd+v', label: '粘贴 ⌘V', title: '发送宿主机粘贴快捷键（⌘V）', key: 'v', code: 'KeyV', metaKey: true, ctrlKey: false },
+  { actionId: 'paste', effectivePasteShortcut: 'ctrl+v', label: '粘贴 Ctrl+V', title: '发送宿主机粘贴快捷键（Ctrl+V）', key: 'v', code: 'KeyV', metaKey: false, ctrlKey: true },
 ]);
 
 export function resolveRemoteWindowHostClipboardShortcuts(input: {
@@ -709,72 +659,12 @@ export interface RemoteWindowBrowserNavActionRow {
 
 // @table:decisions id=RemoteWindowBottomDocks.remote_window_browser_nav_actions_table module=RemoteWindowBottomDocks object=RemoteWindowStream
 export const REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE: readonly RemoteWindowBrowserNavActionRow[] = Object.freeze([
-  {
-    actionId: 'back',
-    effectivePasteShortcut: 'cmd+v',
-    label: '← 后退',
-    title: '浏览器后退（⌘[）',
-    key: '[',
-    code: 'BracketLeft',
-    metaKey: true,
-    altKey: false,
-    ctrlKey: false,
-  },
-  {
-    actionId: 'forward',
-    effectivePasteShortcut: 'cmd+v',
-    label: '前进 →',
-    title: '浏览器前进（⌘]）',
-    key: ']',
-    code: 'BracketRight',
-    metaKey: true,
-    altKey: false,
-    ctrlKey: false,
-  },
-  {
-    actionId: 'refresh',
-    effectivePasteShortcut: 'cmd+v',
-    label: '↻ 刷新',
-    title: '刷新页面（⌘R）',
-    key: 'r',
-    code: 'KeyR',
-    metaKey: true,
-    altKey: false,
-    ctrlKey: false,
-  },
-  {
-    actionId: 'back',
-    effectivePasteShortcut: 'ctrl+v',
-    label: '← 后退',
-    title: '浏览器后退（Alt+←）',
-    key: 'ArrowLeft',
-    code: 'ArrowLeft',
-    metaKey: false,
-    altKey: true,
-    ctrlKey: false,
-  },
-  {
-    actionId: 'forward',
-    effectivePasteShortcut: 'ctrl+v',
-    label: '前进 →',
-    title: '浏览器前进（Alt+→）',
-    key: 'ArrowRight',
-    code: 'ArrowRight',
-    metaKey: false,
-    altKey: true,
-    ctrlKey: false,
-  },
-  {
-    actionId: 'refresh',
-    effectivePasteShortcut: 'ctrl+v',
-    label: '↻ 刷新',
-    title: '刷新页面（Ctrl+R）',
-    key: 'r',
-    code: 'KeyR',
-    metaKey: false,
-    altKey: false,
-    ctrlKey: true,
-  },
+  { actionId: 'back', effectivePasteShortcut: 'cmd+v', label: '← 后退', title: '浏览器后退（⌘[）', key: '[', code: 'BracketLeft', metaKey: true, altKey: false, ctrlKey: false },
+  { actionId: 'forward', effectivePasteShortcut: 'cmd+v', label: '前进 →', title: '浏览器前进（⌘]）', key: ']', code: 'BracketRight', metaKey: true, altKey: false, ctrlKey: false },
+  { actionId: 'refresh', effectivePasteShortcut: 'cmd+v', label: '↻ 刷新', title: '刷新页面（⌘R）', key: 'r', code: 'KeyR', metaKey: true, altKey: false, ctrlKey: false },
+  { actionId: 'back', effectivePasteShortcut: 'ctrl+v', label: '← 后退', title: '浏览器后退（Alt+←）', key: 'ArrowLeft', code: 'ArrowLeft', metaKey: false, altKey: true, ctrlKey: false },
+  { actionId: 'forward', effectivePasteShortcut: 'ctrl+v', label: '前进 →', title: '浏览器前进（Alt+→）', key: 'ArrowRight', code: 'ArrowRight', metaKey: false, altKey: true, ctrlKey: false },
+  { actionId: 'refresh', effectivePasteShortcut: 'ctrl+v', label: '↻ 刷新', title: '刷新页面（Ctrl+R）', key: 'r', code: 'KeyR', metaKey: false, altKey: false, ctrlKey: true },
 ]);
 
 export function resolveRemoteWindowBrowserNavShortcuts(input: {

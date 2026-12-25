@@ -3,10 +3,10 @@
 //! `control_command`, `config_export`, and `config_import`.
 //! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
+use zterm_chip_wrapper::zterm_chips_typed;
 
 pub const COMPOSITION_GRAPH_ID: &str = "android.composition_plugin";
 pub const CONTROL_GRAPH_ID: &str = "android.control_command";
@@ -94,10 +94,9 @@ fn chip_activate_plugin_slots(
     })
 }
 
-#[compile_chips(typed)]
-pub fn composition_plugin_chips(
-) -> impl CompositeChip<CompositionPluginColdPolicy, CompositionPluginHotInput, ActivatedPluginsReceipt>
-{
+zterm_chips_typed!(
+    pub composition_plugin_chips,
+    CompositeChip<CompositionPluginColdPolicy, CompositionPluginHotInput, ActivatedPluginsReceipt>,
     StaticChain::bind_chips(
         "android.composition_plugin.chips",
         "composition_request",
@@ -126,7 +125,7 @@ pub fn composition_plugin_chips(
             ),
         ],
     )
-}
+);
 
 pub fn inspect_phase6_chips() -> [Inspection; 1] {
     [composition_plugin_chips().inspect()]

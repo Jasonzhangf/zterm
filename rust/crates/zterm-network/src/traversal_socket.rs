@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure traversal socket orchestration policies (`traversal.*`).
 //!
 //! Migrated from `packages/shared/src/connection/traversal/traversal-socket-chips.ts`
@@ -6,6 +7,9 @@
 //! fallback, initial control gate). Socket objects, timers, URL token parsing
 //! and object identity stay in the TS shell.
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
+use crate::chip_decide::typed_find_decide;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -197,54 +201,33 @@ fn chip_assemble_candidate_batch(
     })
 }
 
-fn chip_decide_candidate_batch(
-    _: &TraversalSocketColdPolicy,
-    facts: CandidateBatchFacts,
-) -> Result<CandidateBatchPlanOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
+typed_find_decide!(
+    TraversalSocketColdPolicy,
+    chip_decide_candidate_batch,
+    CandidateBatchFacts,
+    CandidateBatchPlanOutcome,
+    "candidate batch plan table has no matching row",
+    |facts, row| {
             logic::and(
                 cmp::eq(row.has_non_empty_batch, facts.has_non_empty_batch),
                 cmp::eq(row.bound_initial, facts.bound_initial),
             )
-        })
-        .ok_or_else(|| "candidate batch plan table has no matching row".to_string())?;
-    Ok(CandidateBatchPlanOutcome {
+        },
+    |facts, row| Ok(CandidateBatchPlanOutcome {
         batch_indices: facts.batch_indices,
         action: row.action.clone(),
-    })
-}
+    }),
+);
 
-#[compile_chips(typed)]
-pub fn traversal_candidate_batch_plan_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    CandidateBatchPlanRequest,
-    CandidateBatchPlanOutcome,
-> {
-    StaticChain::bind_chips(
-        "traversal.candidate_batch_plan",
-        "traversal_candidate_batch_plan_request",
-        "traversal_candidate_batch_plan_outcome",
-        [
-            Chip::new(
-                "assemble_tier_or_standby_candidate_batch",
-                "traversal_candidate_batch_plan_request",
-                "assembled_candidate_batch",
-                Effect::Pure,
-                chip_assemble_candidate_batch,
-            ),
-            Chip::new(
-                "decide_candidate_batch_dispatch",
-                "assembled_candidate_batch",
-                "traversal_candidate_batch_plan_outcome",
-                Effect::Pure,
-                chip_decide_candidate_batch,
-            ),
-        ],
-    )
-}
+
+zterm_chips_chain!(
+    pub traversal_candidate_batch_plan_chips, CompositeChip< TraversalSocketColdPolicy, CandidateBatchPlanRequest, CandidateBatchPlanOutcome, >,
+    chain "traversal.candidate_batch_plan", "traversal_candidate_batch_plan_request", "traversal_candidate_batch_plan_outcome",
+    stages [
+        ("assemble_tier_or_standby_candidate_batch", "traversal_candidate_batch_plan_request", "assembled_candidate_batch", chip_assemble_candidate_batch),
+        ("decide_candidate_batch_dispatch", "assembled_candidate_batch", "traversal_candidate_batch_plan_outcome", chip_decide_candidate_batch),
+    ],
+);
 
 // ---------------------------------------------------------------------------
 // 2. Standard backend open route
@@ -314,14 +297,13 @@ fn chip_classify_standard_open(
     })
 }
 
-fn chip_decide_standard_open(
-    _: &TraversalSocketColdPolicy,
-    facts: StandardOpenFacts,
-) -> Result<StandardOpenOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
+typed_find_decide!(
+    TraversalSocketColdPolicy,
+    chip_decide_standard_open,
+    StandardOpenFacts,
+    StandardOpenOutcome,
+    "standard open route table has no matching row",
+    |facts, row| {
             logic::and(
                 cmp::eq(row.is_attempt_inactive, facts.is_attempt_inactive),
                 logic::and(
@@ -332,41 +314,21 @@ fn chip_decide_standard_open(
                     ),
                 ),
             )
-        })
-        .ok_or_else(|| "standard open route table has no matching row".to_string())?;
-    Ok(StandardOpenOutcome {
+        },
+    |facts, row| Ok(StandardOpenOutcome {
         action: row.action.clone(),
-    })
-}
+    }),
+);
 
-#[compile_chips(typed)]
-pub fn traversal_standard_open_route_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    StandardOpenRequest,
-    StandardOpenOutcome,
-> {
-    StaticChain::bind_chips(
-        "traversal.standard_open_route",
-        "traversal_standard_open_request",
-        "traversal_standard_open_outcome",
-        [
-            Chip::new(
-                "normalize_standard_open_state",
-                "traversal_standard_open_request",
-                "normalized_standard_open_state",
-                Effect::Pure,
-                chip_classify_standard_open,
-            ),
-            Chip::new(
-                "decide_standard_open_action",
-                "normalized_standard_open_state",
-                "traversal_standard_open_outcome",
-                Effect::Pure,
-                chip_decide_standard_open,
-            ),
-        ],
-    )
-}
+
+zterm_chips_chain!(
+    pub traversal_standard_open_route_chips, CompositeChip< TraversalSocketColdPolicy, StandardOpenRequest, StandardOpenOutcome, >,
+    chain "traversal.standard_open_route", "traversal_standard_open_request", "traversal_standard_open_outcome",
+    stages [
+        ("normalize_standard_open_state", "traversal_standard_open_request", "normalized_standard_open_state", chip_classify_standard_open),
+        ("decide_standard_open_action", "normalized_standard_open_state", "traversal_standard_open_outcome", chip_decide_standard_open),
+    ],
+);
 
 // ---------------------------------------------------------------------------
 // 3. Standard backend close route
@@ -434,14 +396,13 @@ fn chip_classify_standard_close(
     })
 }
 
-fn chip_decide_standard_close(
-    _: &TraversalSocketColdPolicy,
-    facts: StandardCloseFacts,
-) -> Result<StandardCloseOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
+typed_find_decide!(
+    TraversalSocketColdPolicy,
+    chip_decide_standard_close,
+    StandardCloseFacts,
+    StandardCloseOutcome,
+    "standard close route table has no matching row",
+    |facts, row| {
             logic::and(
                 cmp::eq(row.is_superseded_unsettled, facts.is_superseded_unsettled),
                 logic::and(
@@ -452,41 +413,21 @@ fn chip_decide_standard_close(
                     ),
                 ),
             )
-        })
-        .ok_or_else(|| "standard close route table has no matching row".to_string())?;
-    Ok(StandardCloseOutcome {
+        },
+    |facts, row| Ok(StandardCloseOutcome {
         action: row.action.clone(),
-    })
-}
+    }),
+);
 
-#[compile_chips(typed)]
-pub fn traversal_standard_close_route_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    StandardCloseRequest,
-    StandardCloseOutcome,
-> {
-    StaticChain::bind_chips(
-        "traversal.standard_close_route",
-        "traversal_standard_close_request",
-        "traversal_standard_close_outcome",
-        [
-            Chip::new(
-                "normalize_standard_close_state",
-                "traversal_standard_close_request",
-                "normalized_standard_close_state",
-                Effect::Pure,
-                chip_classify_standard_close,
-            ),
-            Chip::new(
-                "decide_standard_close_action",
-                "normalized_standard_close_state",
-                "traversal_standard_close_outcome",
-                Effect::Pure,
-                chip_decide_standard_close,
-            ),
-        ],
-    )
-}
+
+zterm_chips_chain!(
+    pub traversal_standard_close_route_chips, CompositeChip< TraversalSocketColdPolicy, StandardCloseRequest, StandardCloseOutcome, >,
+    chain "traversal.standard_close_route", "traversal_standard_close_request", "traversal_standard_close_outcome",
+    stages [
+        ("normalize_standard_close_state", "traversal_standard_close_request", "normalized_standard_close_state", chip_classify_standard_close),
+        ("decide_standard_close_action", "normalized_standard_close_state", "traversal_standard_close_outcome", chip_decide_standard_close),
+    ],
+);
 
 // ---------------------------------------------------------------------------
 // 4. Bound-initial failure fallback
@@ -570,14 +511,13 @@ fn chip_inspect_initial_failure(
     })
 }
 
-fn chip_decide_initial_failure(
-    _: &TraversalSocketColdPolicy,
-    facts: InitialFailureFacts,
-) -> Result<InitialFailureFallbackOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
+typed_find_decide!(
+    TraversalSocketColdPolicy,
+    chip_decide_initial_failure,
+    InitialFailureFacts,
+    InitialFailureFallbackOutcome,
+    "initial failure fallback table has no matching row",
+    |facts, row| {
             logic::and(
                 string_wildcard(Some(row.failure_action.as_str()), facts.failure_action.as_str()),
                 logic::and(
@@ -588,42 +528,22 @@ fn chip_decide_initial_failure(
                     ),
                 ),
             )
-        })
-        .ok_or_else(|| "initial failure fallback table has no matching row".to_string())?;
-    Ok(InitialFailureFallbackOutcome {
+        },
+    |facts, row| Ok(InitialFailureFallbackOutcome {
         action: row.action.clone(),
         record_auth_failure: row.record_auth_failure,
-    })
-}
+    }),
+);
 
-#[compile_chips(typed)]
-pub fn traversal_initial_failure_fallback_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    InitialFailureFallbackRequest,
-    InitialFailureFallbackOutcome,
-> {
-    StaticChain::bind_chips(
-        "traversal.initial_failure_fallback",
-        "traversal_initial_failure_fallback_request",
-        "traversal_initial_failure_fallback_outcome",
-        [
-            Chip::new(
-                "inspect_direct_ws_unauthenticated_rtc_escape",
-                "traversal_initial_failure_fallback_request",
-                "inspected_initial_failure_facts",
-                Effect::Pure,
-                chip_inspect_initial_failure,
-            ),
-            Chip::new(
-                "decide_initial_failure_settlement",
-                "inspected_initial_failure_facts",
-                "traversal_initial_failure_fallback_outcome",
-                Effect::Pure,
-                chip_decide_initial_failure,
-            ),
-        ],
-    )
-}
+
+zterm_chips_chain!(
+    pub traversal_initial_failure_fallback_chips, CompositeChip< TraversalSocketColdPolicy, InitialFailureFallbackRequest, InitialFailureFallbackOutcome, >,
+    chain "traversal.initial_failure_fallback", "traversal_initial_failure_fallback_request", "traversal_initial_failure_fallback_outcome",
+    stages [
+        ("inspect_direct_ws_unauthenticated_rtc_escape", "traversal_initial_failure_fallback_request", "inspected_initial_failure_facts", chip_inspect_initial_failure),
+        ("decide_initial_failure_settlement", "inspected_initial_failure_facts", "traversal_initial_failure_fallback_outcome", chip_decide_initial_failure),
+    ],
+);
 
 // ---------------------------------------------------------------------------
 // 5. Initial attempt control gate
@@ -705,53 +625,32 @@ fn chip_classify_initial_control(
     })
 }
 
-fn chip_decide_initial_control(
-    _: &TraversalSocketColdPolicy,
-    facts: InitialControlFacts,
-) -> Result<InitialControlGateOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
+typed_find_decide!(
+    TraversalSocketColdPolicy,
+    chip_decide_initial_control,
+    InitialControlFacts,
+    InitialControlGateOutcome,
+    "initial control gate table has no matching row",
+    |facts, row| {
             logic::and(
                 cmp::eq(row.eligible_active_attempt, facts.eligible_active_attempt),
                 bool_wildcard(row.satisfies_open_requirement, facts.satisfies_open_requirement),
             )
-        })
-        .ok_or_else(|| "initial control gate table has no matching row".to_string())?;
-    Ok(InitialControlGateOutcome {
+        },
+    |facts, row| Ok(InitialControlGateOutcome {
         allowed: row.allowed,
-    })
-}
+    }),
+);
 
-#[compile_chips(typed)]
-pub fn traversal_initial_control_gate_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    InitialControlGateRequest,
-    InitialControlGateOutcome,
-> {
-    StaticChain::bind_chips(
-        "traversal.initial_control_gate",
-        "traversal_initial_control_gate_request",
-        "traversal_initial_control_gate_outcome",
-        [
-            Chip::new(
-                "classify_initial_control_gate",
-                "traversal_initial_control_gate_request",
-                "classified_initial_control",
-                Effect::Pure,
-                chip_classify_initial_control,
-            ),
-            Chip::new(
-                "decide_initial_control_gate",
-                "classified_initial_control",
-                "traversal_initial_control_gate_outcome",
-                Effect::Pure,
-                chip_decide_initial_control,
-            ),
-        ],
-    )
-}
+
+zterm_chips_chain!(
+    pub traversal_initial_control_gate_chips, CompositeChip< TraversalSocketColdPolicy, InitialControlGateRequest, InitialControlGateOutcome, >,
+    chain "traversal.initial_control_gate", "traversal_initial_control_gate_request", "traversal_initial_control_gate_outcome",
+    stages [
+        ("classify_initial_control_gate", "traversal_initial_control_gate_request", "classified_initial_control", chip_classify_initial_control),
+        ("decide_initial_control_gate", "classified_initial_control", "traversal_initial_control_gate_outcome", chip_decide_initial_control),
+    ],
+);
 
 // ---------------------------------------------------------------------------
 // 6. Standard backend message route
@@ -832,14 +731,13 @@ fn chip_classify_standard_message(
     })
 }
 
-fn chip_decide_standard_message(
-    _: &TraversalSocketColdPolicy,
-    facts: StandardMessageFacts,
-) -> Result<StandardMessageRouteOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
+typed_find_decide!(
+    TraversalSocketColdPolicy,
+    chip_decide_standard_message,
+    StandardMessageFacts,
+    StandardMessageRouteOutcome,
+    "standard message route table has no matching row",
+    |facts, row| {
             logic::and(
                 cmp::eq(row.is_inactive, facts.is_inactive),
                 logic::and(
@@ -856,41 +754,21 @@ fn chip_decide_standard_message(
                     ),
                 ),
             )
-        })
-        .ok_or_else(|| "standard message route table has no matching row".to_string())?;
-    Ok(StandardMessageRouteOutcome {
+        },
+    |facts, row| Ok(StandardMessageRouteOutcome {
         action: row.action.clone(),
-    })
-}
+    }),
+);
 
-#[compile_chips(typed)]
-pub fn traversal_standard_message_route_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    StandardMessageRouteRequest,
-    StandardMessageRouteOutcome,
-> {
-    StaticChain::bind_chips(
-        "traversal.standard_message_route",
-        "traversal_standard_message_route_request",
-        "traversal_standard_message_route_outcome",
-        [
-            Chip::new(
-                "classify_standard_message_facts",
-                "traversal_standard_message_route_request",
-                "classified_standard_message_facts",
-                Effect::Pure,
-                chip_classify_standard_message,
-            ),
-            Chip::new(
-                "decide_standard_message_action",
-                "classified_standard_message_facts",
-                "traversal_standard_message_route_outcome",
-                Effect::Pure,
-                chip_decide_standard_message,
-            ),
-        ],
-    )
-}
+
+zterm_chips_chain!(
+    pub traversal_standard_message_route_chips, CompositeChip< TraversalSocketColdPolicy, StandardMessageRouteRequest, StandardMessageRouteOutcome, >,
+    chain "traversal.standard_message_route", "traversal_standard_message_route_request", "traversal_standard_message_route_outcome",
+    stages [
+        ("classify_standard_message_facts", "traversal_standard_message_route_request", "classified_standard_message_facts", chip_classify_standard_message),
+        ("decide_standard_message_action", "classified_standard_message_facts", "traversal_standard_message_route_outcome", chip_decide_standard_message),
+    ],
+);
 
 // ---------------------------------------------------------------------------
 // 7. Standby & race control gate
@@ -970,14 +848,13 @@ fn chip_classify_standby_control(
     })
 }
 
-fn chip_decide_standby_control(
-    _: &TraversalSocketColdPolicy,
-    facts: StandbyControlFacts,
-) -> Result<StandbyControlGateOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
+typed_find_decide!(
+    TraversalSocketColdPolicy,
+    chip_decide_standby_control,
+    StandbyControlFacts,
+    StandbyControlGateOutcome,
+    "standby control gate table has no matching row",
+    |facts, row| {
             logic::and(
                 cmp::eq(row.op.as_str(), facts.op.as_str()),
                 logic::and(
@@ -994,41 +871,21 @@ fn chip_decide_standby_control(
                     ),
                 ),
             )
-        })
-        .ok_or_else(|| "standby control gate table has no matching row".to_string())?;
-    Ok(StandbyControlGateOutcome {
+        },
+    |facts, row| Ok(StandbyControlGateOutcome {
         allowed: row.allowed,
-    })
-}
+    }),
+);
 
-#[compile_chips(typed)]
-pub fn traversal_standby_control_gate_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    StandbyControlGateRequest,
-    StandbyControlGateOutcome,
-> {
-    StaticChain::bind_chips(
-        "traversal.standby_control_gate",
-        "traversal_standby_control_gate_request",
-        "traversal_standby_control_gate_outcome",
-        [
-            Chip::new(
-                "normalize_standby_control_facts",
-                "traversal_standby_control_gate_request",
-                "normalized_standby_control_facts",
-                Effect::Pure,
-                chip_classify_standby_control,
-            ),
-            Chip::new(
-                "decide_standby_control_gate",
-                "normalized_standby_control_facts",
-                "traversal_standby_control_gate_outcome",
-                Effect::Pure,
-                chip_decide_standby_control,
-            ),
-        ],
-    )
-}
+
+zterm_chips_chain!(
+    pub traversal_standby_control_gate_chips, CompositeChip< TraversalSocketColdPolicy, StandbyControlGateRequest, StandbyControlGateOutcome, >,
+    chain "traversal.standby_control_gate", "traversal_standby_control_gate_request", "traversal_standby_control_gate_outcome",
+    stages [
+        ("normalize_standby_control_facts", "traversal_standby_control_gate_request", "normalized_standby_control_facts", chip_classify_standby_control),
+        ("decide_standby_control_gate", "normalized_standby_control_facts", "traversal_standby_control_gate_outcome", chip_decide_standby_control),
+    ],
+);
 
 // ---------------------------------------------------------------------------
 // 8. Race fallback flush & confirmation promotion gate
@@ -1106,53 +963,32 @@ fn chip_classify_race_fallback(
     })
 }
 
-fn chip_decide_race_fallback(
-    _: &TraversalSocketColdPolicy,
-    facts: RaceFallbackFacts,
-) -> Result<RaceFallbackGateOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
+typed_find_decide!(
+    TraversalSocketColdPolicy,
+    chip_decide_race_fallback,
+    RaceFallbackFacts,
+    RaceFallbackGateOutcome,
+    "race fallback gate table has no matching row",
+    |facts, row| {
             logic::and(
                 cmp::eq(row.phase.as_str(), facts.phase.as_str()),
                 cmp::eq(row.eligible, facts.eligible),
             )
-        })
-        .ok_or_else(|| "race fallback gate table has no matching row".to_string())?;
-    Ok(RaceFallbackGateOutcome {
+        },
+    |facts, row| Ok(RaceFallbackGateOutcome {
         action: row.action.clone(),
-    })
-}
+    }),
+);
 
-#[compile_chips(typed)]
-pub fn traversal_race_fallback_gate_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    RaceFallbackGateRequest,
-    RaceFallbackGateOutcome,
-> {
-    StaticChain::bind_chips(
-        "traversal.race_fallback_gate",
-        "traversal_race_fallback_gate_request",
-        "traversal_race_fallback_gate_outcome",
-        [
-            Chip::new(
-                "classify_race_fallback_eligibility",
-                "traversal_race_fallback_gate_request",
-                "classified_race_fallback_eligibility",
-                Effect::Pure,
-                chip_classify_race_fallback,
-            ),
-            Chip::new(
-                "decide_race_fallback_action",
-                "classified_race_fallback_eligibility",
-                "traversal_race_fallback_gate_outcome",
-                Effect::Pure,
-                chip_decide_race_fallback,
-            ),
-        ],
-    )
-}
+
+zterm_chips_chain!(
+    pub traversal_race_fallback_gate_chips, CompositeChip< TraversalSocketColdPolicy, RaceFallbackGateRequest, RaceFallbackGateOutcome, >,
+    chain "traversal.race_fallback_gate", "traversal_race_fallback_gate_request", "traversal_race_fallback_gate_outcome",
+    stages [
+        ("classify_race_fallback_eligibility", "traversal_race_fallback_gate_request", "classified_race_fallback_eligibility", chip_classify_race_fallback),
+        ("decide_race_fallback_action", "classified_race_fallback_eligibility", "traversal_race_fallback_gate_outcome", chip_decide_race_fallback),
+    ],
+);
 
 // ---------------------------------------------------------------------------
 // 9. Initial attempt lifecycle event route
@@ -1263,14 +1099,13 @@ fn chip_classify_initial_event(
     })
 }
 
-fn chip_decide_initial_event(
-    _: &TraversalSocketColdPolicy,
-    facts: InitialEventFacts,
-) -> Result<InitialEventRouteOutcome, String> {
-    let row = facts
-        .table
-        .iter()
-        .find(|row| {
+typed_find_decide!(
+    TraversalSocketColdPolicy,
+    chip_decide_initial_event,
+    InitialEventFacts,
+    InitialEventRouteOutcome,
+    "initial event route table has no matching row",
+    |facts, row| {
             logic::and(
                 cmp::eq(row.event_kind.as_str(), facts.event_kind.as_str()),
                 logic::and(
@@ -1284,41 +1119,21 @@ fn chip_decide_initial_event(
                     ),
                 ),
             )
-        })
-        .ok_or_else(|| "initial event route table has no matching row".to_string())?;
-    Ok(InitialEventRouteOutcome {
+        },
+    |facts, row| Ok(InitialEventRouteOutcome {
         action: row.action.clone(),
-    })
-}
+    }),
+);
 
-#[compile_chips(typed)]
-pub fn traversal_initial_event_route_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    InitialEventRouteRequest,
-    InitialEventRouteOutcome,
-> {
-    StaticChain::bind_chips(
-        "traversal.initial_event_route",
-        "traversal_initial_event_route_request",
-        "traversal_initial_event_route_outcome",
-        [
-            Chip::new(
-                "classify_initial_event_generation_guard",
-                "traversal_initial_event_route_request",
-                "classified_initial_event_facts",
-                Effect::Pure,
-                chip_classify_initial_event,
-            ),
-            Chip::new(
-                "decide_initial_event_action",
-                "classified_initial_event_facts",
-                "traversal_initial_event_route_outcome",
-                Effect::Pure,
-                chip_decide_initial_event,
-            ),
-        ],
-    )
-}
+
+zterm_chips_chain!(
+    pub traversal_initial_event_route_chips, CompositeChip< TraversalSocketColdPolicy, InitialEventRouteRequest, InitialEventRouteOutcome, >,
+    chain "traversal.initial_event_route", "traversal_initial_event_route_request", "traversal_initial_event_route_outcome",
+    stages [
+        ("classify_initial_event_generation_guard", "traversal_initial_event_route_request", "classified_initial_event_facts", chip_classify_initial_event),
+        ("decide_initial_event_action", "classified_initial_event_facts", "traversal_initial_event_route_outcome", chip_decide_initial_event),
+    ],
+);
 
 #[cfg(test)]
 mod tests_wave41 {

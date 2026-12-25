@@ -69,30 +69,10 @@ pub(crate) struct QualityLaneRule {
 
 // @table:decisions id=encoder_pool.encoder_quality_lane_rules object=HardwareEncoder module=encoder_pool
 pub(crate) const ENCODER_QUALITY_LANE_RULES: &[QualityLaneRule] = &[
-    QualityLaneRule {
-        relay_only: Some(true),
-        is_smooth: None,
-        bitrate_range: None,
-        lane: EncoderQualityLane::Smooth,
-    },
-    QualityLaneRule {
-        relay_only: Some(false),
-        is_smooth: Some(true),
-        bitrate_range: None,
-        lane: EncoderQualityLane::Smooth,
-    },
-    QualityLaneRule {
-        relay_only: Some(false),
-        is_smooth: Some(false),
-        bitrate_range: Some(18_000_000..=u32::MAX),
-        lane: EncoderQualityLane::Sharp,
-    },
-    QualityLaneRule {
-        relay_only: Some(false),
-        is_smooth: Some(false),
-        bitrate_range: Some(0..=17_999_999),
-        lane: EncoderQualityLane::Balanced,
-    },
+    QualityLaneRule {relay_only:Some(true), is_smooth:None, bitrate_range:None, lane:EncoderQualityLane::Smooth,},
+    QualityLaneRule {relay_only:Some(false), is_smooth:Some(true), bitrate_range:None, lane:EncoderQualityLane::Smooth,},
+    QualityLaneRule {relay_only:Some(false), is_smooth:Some(false), bitrate_range:Some(18_000_000..=u32::MAX), lane:EncoderQualityLane::Sharp,},
+    QualityLaneRule {relay_only:Some(false), is_smooth:Some(false), bitrate_range:Some(0..=17_999_999), lane:EncoderQualityLane::Balanced,},
 ];
 
 pub(crate) fn classify_encoder_quality_lane(

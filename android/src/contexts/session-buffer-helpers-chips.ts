@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmSessionChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // 1. Buffer Frame Repair Preflight Policy
@@ -26,30 +23,10 @@ export interface BufferFrameRepairPreflightRow {
 // @table:decisions module=session_buffer_helpers_chips object=BufferFrameRepairPreflightPolicy
 export const BUFFER_FRAME_REPAIR_PREFLIGHT_TABLE: readonly BufferFrameRepairPreflightRow[] =
   Object.freeze([
-    {
-      hasPendingRepairRange: false,
-      hasResolvedRepairRevision: undefined,
-      alreadyDispatchedForRevision: undefined,
-      action: 'noop-no-pending-repair',
-    },
-    {
-      hasPendingRepairRange: true,
-      hasResolvedRepairRevision: false,
-      alreadyDispatchedForRevision: undefined,
-      action: 'await-head-revision',
-    },
-    {
-      hasPendingRepairRange: true,
-      hasResolvedRepairRevision: true,
-      alreadyDispatchedForRevision: true,
-      action: 'mark-already-dispatched',
-    },
-    {
-      hasPendingRepairRange: true,
-      hasResolvedRepairRevision: true,
-      alreadyDispatchedForRevision: false,
-      action: 'dispatch-repair-sync',
-    },
+    { hasPendingRepairRange: false, hasResolvedRepairRevision: undefined, alreadyDispatchedForRevision: undefined, action: 'noop-no-pending-repair' },
+    { hasPendingRepairRange: true, hasResolvedRepairRevision: false, alreadyDispatchedForRevision: undefined, action: 'await-head-revision' },
+    { hasPendingRepairRange: true, hasResolvedRepairRevision: true, alreadyDispatchedForRevision: true, action: 'mark-already-dispatched' },
+    { hasPendingRepairRange: true, hasResolvedRepairRevision: true, alreadyDispatchedForRevision: false, action: 'dispatch-repair-sync' },
   ]);
 
 export interface BufferFrameRepairPreflightHotInput {
@@ -67,11 +44,7 @@ export interface BufferFrameRepairPreflightOutput {
   readonly repairRevision: number | null;
 }
 
-export const BUFFER_FRAME_REPAIR_PREFLIGHT_CHIPS: WasmSessionChip<readonly BufferFrameRepairPreflightRow[], BufferFrameRepairPreflightHotInput, BufferFrameRepairPreflightOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly BufferFrameRepairPreflightRow[]; input: BufferFrameRepairPreflightHotInput }, BufferFrameRepairPreflightOutput>('android_session_buffer_frame_repair_preflight', { table, input });
-  },
-};
+export const BUFFER_FRAME_REPAIR_PREFLIGHT_CHIPS = networkWasmChip<readonly BufferFrameRepairPreflightRow[], BufferFrameRepairPreflightHotInput, BufferFrameRepairPreflightOutput>('android_session_buffer_frame_repair_preflight');;
 
 // ---------------------------------------------------------------------------
 // 2. Buffer Frame Rejection Disposition
@@ -97,46 +70,11 @@ export interface BufferFrameRejectionDispositionRow {
 // @table:decisions module=session_buffer_helpers_chips object=BufferFrameRejectionDisposition
 export const BUFFER_FRAME_REJECTION_DISPOSITION_TABLE: readonly BufferFrameRejectionDispositionRow[] =
   Object.freeze([
-    {
-      isStaleIncomingRejection: true,
-      repairAlreadyDispatched: undefined,
-      isStaleFrameError: undefined,
-      canSchedulePendingRepair: undefined,
-      status: 'ignore-stale-rejection',
-      triggerRepairDispatch: false,
-    },
-    {
-      isStaleIncomingRejection: false,
-      repairAlreadyDispatched: true,
-      isStaleFrameError: undefined,
-      canSchedulePendingRepair: undefined,
-      status: 'dispatched',
-      triggerRepairDispatch: false,
-    },
-    {
-      isStaleIncomingRejection: false,
-      repairAlreadyDispatched: false,
-      isStaleFrameError: true,
-      canSchedulePendingRepair: undefined,
-      status: 'not-required',
-      triggerRepairDispatch: false,
-    },
-    {
-      isStaleIncomingRejection: false,
-      repairAlreadyDispatched: false,
-      isStaleFrameError: false,
-      canSchedulePendingRepair: true,
-      status: 'pending',
-      triggerRepairDispatch: true,
-    },
-    {
-      isStaleIncomingRejection: false,
-      repairAlreadyDispatched: false,
-      isStaleFrameError: false,
-      canSchedulePendingRepair: false,
-      status: 'unavailable',
-      triggerRepairDispatch: false,
-    },
+    { isStaleIncomingRejection: true, repairAlreadyDispatched: undefined, isStaleFrameError: undefined, canSchedulePendingRepair: undefined, status: 'ignore-stale-rejection', triggerRepairDispatch: false },
+    { isStaleIncomingRejection: false, repairAlreadyDispatched: true, isStaleFrameError: undefined, canSchedulePendingRepair: undefined, status: 'dispatched', triggerRepairDispatch: false },
+    { isStaleIncomingRejection: false, repairAlreadyDispatched: false, isStaleFrameError: true, canSchedulePendingRepair: undefined, status: 'not-required', triggerRepairDispatch: false },
+    { isStaleIncomingRejection: false, repairAlreadyDispatched: false, isStaleFrameError: false, canSchedulePendingRepair: true, status: 'pending', triggerRepairDispatch: true },
+    { isStaleIncomingRejection: false, repairAlreadyDispatched: false, isStaleFrameError: false, canSchedulePendingRepair: false, status: 'unavailable', triggerRepairDispatch: false },
   ]);
 
 export interface BufferFrameRejectionDispositionHotInput {
@@ -156,11 +94,7 @@ export interface BufferFrameRejectionDispositionOutput {
   readonly triggerRepairDispatch: boolean;
 }
 
-export const BUFFER_FRAME_REJECTION_DISPOSITION_CHIPS: WasmSessionChip<readonly BufferFrameRejectionDispositionRow[], BufferFrameRejectionDispositionHotInput, BufferFrameRejectionDispositionOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly BufferFrameRejectionDispositionRow[]; input: BufferFrameRejectionDispositionHotInput }, BufferFrameRejectionDispositionOutput>('android_session_frame_rejection_disposition', { table, input });
-  },
-};
+export const BUFFER_FRAME_REJECTION_DISPOSITION_CHIPS = networkWasmChip<readonly BufferFrameRejectionDispositionRow[], BufferFrameRejectionDispositionHotInput, BufferFrameRejectionDispositionOutput>('android_session_frame_rejection_disposition');;
 
 // ---------------------------------------------------------------------------
 // 3. Buffer Post-Apply Visible Range Policy
@@ -181,21 +115,9 @@ export interface BufferPostApplyVisibleRangeRow {
 // @table:decisions module=session_buffer_helpers_chips object=BufferPostApplyVisibleRangePolicy
 export const BUFFER_POST_APPLY_VISIBLE_RANGE_TABLE: readonly BufferPostApplyVisibleRangeRow[] =
   Object.freeze([
-    {
-      hasCurrentVisibleRange: false,
-      wasFollowingAndTailChanged: undefined,
-      action: 'build-default-without-current',
-    },
-    {
-      hasCurrentVisibleRange: true,
-      wasFollowingAndTailChanged: false,
-      action: 'preserve-current-visible-range',
-    },
-    {
-      hasCurrentVisibleRange: true,
-      wasFollowingAndTailChanged: true,
-      action: 'recompute-following-tail-range',
-    },
+    { hasCurrentVisibleRange: false, wasFollowingAndTailChanged: undefined, action: 'build-default-without-current' },
+    { hasCurrentVisibleRange: true, wasFollowingAndTailChanged: false, action: 'preserve-current-visible-range' },
+    { hasCurrentVisibleRange: true, wasFollowingAndTailChanged: true, action: 'recompute-following-tail-range' },
   ]);
 
 export interface BufferPostApplyVisibleRangeHotInput {
@@ -207,11 +129,7 @@ export interface BufferPostApplyVisibleRangeHotInput {
   readonly visibleEndIndex: number;
 }
 
-export const BUFFER_POST_APPLY_VISIBLE_RANGE_CHIPS: WasmSessionChip<readonly BufferPostApplyVisibleRangeRow[], BufferPostApplyVisibleRangeHotInput, BufferPostApplyVisibleRangeAction> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly BufferPostApplyVisibleRangeRow[]; input: BufferPostApplyVisibleRangeHotInput }, BufferPostApplyVisibleRangeAction>('android_session_post_apply_visible_range', { table, input });
-  },
-};
+export const BUFFER_POST_APPLY_VISIBLE_RANGE_CHIPS = networkWasmChip<readonly BufferPostApplyVisibleRangeRow[], BufferPostApplyVisibleRangeHotInput, BufferPostApplyVisibleRangeAction>('android_session_post_apply_visible_range');;
 
 // ---------------------------------------------------------------------------
 // 4. Buffer Full-Tail Authority Policy
@@ -229,41 +147,11 @@ export interface BufferFullTailAuthorityRow {
 // @table:decisions module=session_buffer_helpers_chips object=BufferFullTailAuthorityPolicy
 export const BUFFER_FULL_TAIL_AUTHORITY_TABLE: readonly BufferFullTailAuthorityRow[] =
   Object.freeze([
-    {
-      hasValidOlderRevisionAndLines: false,
-      hasValidPayloadWindow: undefined,
-      frameShapeAndAvailableBoundsValid: undefined,
-      linesAreContiguousOverPayloadWindow: undefined,
-      authoritative: false,
-    },
-    {
-      hasValidOlderRevisionAndLines: true,
-      hasValidPayloadWindow: false,
-      frameShapeAndAvailableBoundsValid: undefined,
-      linesAreContiguousOverPayloadWindow: undefined,
-      authoritative: false,
-    },
-    {
-      hasValidOlderRevisionAndLines: true,
-      hasValidPayloadWindow: true,
-      frameShapeAndAvailableBoundsValid: false,
-      linesAreContiguousOverPayloadWindow: undefined,
-      authoritative: false,
-    },
-    {
-      hasValidOlderRevisionAndLines: true,
-      hasValidPayloadWindow: true,
-      frameShapeAndAvailableBoundsValid: true,
-      linesAreContiguousOverPayloadWindow: false,
-      authoritative: false,
-    },
-    {
-      hasValidOlderRevisionAndLines: true,
-      hasValidPayloadWindow: true,
-      frameShapeAndAvailableBoundsValid: true,
-      linesAreContiguousOverPayloadWindow: true,
-      authoritative: true,
-    },
+    { hasValidOlderRevisionAndLines: false, hasValidPayloadWindow: undefined, frameShapeAndAvailableBoundsValid: undefined, linesAreContiguousOverPayloadWindow: undefined, authoritative: false },
+    { hasValidOlderRevisionAndLines: true, hasValidPayloadWindow: false, frameShapeAndAvailableBoundsValid: undefined, linesAreContiguousOverPayloadWindow: undefined, authoritative: false },
+    { hasValidOlderRevisionAndLines: true, hasValidPayloadWindow: true, frameShapeAndAvailableBoundsValid: false, linesAreContiguousOverPayloadWindow: undefined, authoritative: false },
+    { hasValidOlderRevisionAndLines: true, hasValidPayloadWindow: true, frameShapeAndAvailableBoundsValid: true, linesAreContiguousOverPayloadWindow: false, authoritative: false },
+    { hasValidOlderRevisionAndLines: true, hasValidPayloadWindow: true, frameShapeAndAvailableBoundsValid: true, linesAreContiguousOverPayloadWindow: true, authoritative: true },
   ]);
 
 export interface BufferFullTailAuthorityHotInput {
@@ -286,8 +174,4 @@ export interface BufferFullTailAuthorityHotInput {
 }
 
 
-export const BUFFER_FULL_TAIL_AUTHORITY_CHIPS: WasmSessionChip<readonly BufferFullTailAuthorityRow[], BufferFullTailAuthorityHotInput, boolean> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly BufferFullTailAuthorityRow[]; input: BufferFullTailAuthorityHotInput }, boolean>('android_session_full_tail_authority', { table, input });
-  },
-};
+export const BUFFER_FULL_TAIL_AUTHORITY_CHIPS = networkWasmChip<readonly BufferFullTailAuthorityRow[], BufferFullTailAuthorityHotInput, boolean>('android_session_full_tail_authority');;

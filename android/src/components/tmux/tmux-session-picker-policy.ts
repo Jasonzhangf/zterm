@@ -21,34 +21,10 @@ type TmuxPickerRefreshAdmissionRow = {
 
 // @table:decisions module=tmux_session_picker_policy object=TmuxPickerRefreshAdmission
 export const TMUX_PICKER_REFRESH_ADMISSION_TABLE: readonly TmuxPickerRefreshAdmissionRow[] = [
-  {
-    hasBridgeHostOrRelay: false,
-    relayEnabled: true,
-    hasAuthOrRelay: undefined,
-    action: 'reject-missing-host-relay-hint',
-    errorMessage: '先输入 Tailscale IP / bridge host，或选择带 relay-rtc 的在线 daemon。',
-  },
-  {
-    hasBridgeHostOrRelay: false,
-    relayEnabled: false,
-    hasAuthOrRelay: undefined,
-    action: 'reject-missing-host-direct-hint',
-    errorMessage: '先输入 Tailscale IP / bridge host，再点击 Connect。',
-  },
-  {
-    hasBridgeHostOrRelay: true,
-    relayEnabled: undefined,
-    hasAuthOrRelay: false,
-    action: 'reject-missing-auth-token',
-    errorMessage: '先填写 bridge auth token，再点击 Connect。',
-  },
-  {
-    hasBridgeHostOrRelay: true,
-    relayEnabled: undefined,
-    hasAuthOrRelay: true,
-    action: 'execute-remote-discovery',
-    errorMessage: null,
-  },
+  { hasBridgeHostOrRelay: false, relayEnabled: true, hasAuthOrRelay: undefined, action: 'reject-missing-host-relay-hint', errorMessage: '先输入 Tailscale IP / bridge host，或选择带 relay-rtc 的在线 daemon。' },
+  { hasBridgeHostOrRelay: false, relayEnabled: false, hasAuthOrRelay: undefined, action: 'reject-missing-host-direct-hint', errorMessage: '先输入 Tailscale IP / bridge host，再点击 Connect。' },
+  { hasBridgeHostOrRelay: true, relayEnabled: undefined, hasAuthOrRelay: false, action: 'reject-missing-auth-token', errorMessage: '先填写 bridge auth token，再点击 Connect。' },
+  { hasBridgeHostOrRelay: true, relayEnabled: undefined, hasAuthOrRelay: true, action: 'execute-remote-discovery', errorMessage: null },
 ];
 
 export interface TmuxPickerRefreshAdmissionInput {
@@ -120,34 +96,10 @@ type TmuxPickerCreateSessionRow = {
 
 // @table:decisions module=tmux_session_picker_policy object=TmuxPickerCreateSessionPolicy
 export const TMUX_PICKER_CREATE_SESSION_TABLE: readonly TmuxPickerCreateSessionRow[] = [
-  {
-    hasTargetRoute: false,
-    hasSessionName: undefined,
-    isHerdrBackend: undefined,
-    action: 'reject-missing-target',
-    errorMessage: '先输入 Tailscale IP 或选择服务器',
-  },
-  {
-    hasTargetRoute: true,
-    hasSessionName: false,
-    isHerdrBackend: undefined,
-    action: 'reject-empty-session-name',
-    errorMessage: '请输入新的 session 名称',
-  },
-  {
-    hasTargetRoute: true,
-    hasSessionName: true,
-    isHerdrBackend: true,
-    action: 'create-and-open-herdr',
-    errorMessage: null,
-  },
-  {
-    hasTargetRoute: true,
-    hasSessionName: true,
-    isHerdrBackend: false,
-    action: 'create-and-refresh-tmux',
-    errorMessage: null,
-  },
+  { hasTargetRoute: false, hasSessionName: undefined, isHerdrBackend: undefined, action: 'reject-missing-target', errorMessage: '先输入 Tailscale IP 或选择服务器' },
+  { hasTargetRoute: true, hasSessionName: false, isHerdrBackend: undefined, action: 'reject-empty-session-name', errorMessage: '请输入新的 session 名称' },
+  { hasTargetRoute: true, hasSessionName: true, isHerdrBackend: true, action: 'create-and-open-herdr', errorMessage: null },
+  { hasTargetRoute: true, hasSessionName: true, isHerdrBackend: false, action: 'create-and-refresh-tmux', errorMessage: null },
 ];
 
 export interface TmuxPickerCreateSessionInput {
@@ -225,36 +177,11 @@ type TmuxPickerRenameSubmitRow = {
 
 // @table:decisions module=tmux_session_picker_policy object=TmuxPickerRenameSubmitRoute
 export const TMUX_PICKER_RENAME_SUBMIT_TABLE: readonly TmuxPickerRenameSubmitRow[] = [
-  {
-    hasValidRenameInput: false,
-    isOpenTabKind: undefined,
-    nameChanged: undefined,
-    action: 'ignore-empty-or-no-target',
-  },
-  {
-    hasValidRenameInput: true,
-    isOpenTabKind: true,
-    nameChanged: false,
-    action: 'dismiss-unchanged-open-tab',
-  },
-  {
-    hasValidRenameInput: true,
-    isOpenTabKind: true,
-    nameChanged: true,
-    action: 'commit-open-tab-rename',
-  },
-  {
-    hasValidRenameInput: true,
-    isOpenTabKind: false,
-    nameChanged: false,
-    action: 'ignore-unchanged-remote-session',
-  },
-  {
-    hasValidRenameInput: true,
-    isOpenTabKind: false,
-    nameChanged: true,
-    action: 'execute-remote-session-rename',
-  },
+  { hasValidRenameInput: false, isOpenTabKind: undefined, nameChanged: undefined, action: 'ignore-empty-or-no-target' },
+  { hasValidRenameInput: true, isOpenTabKind: true, nameChanged: false, action: 'dismiss-unchanged-open-tab' },
+  { hasValidRenameInput: true, isOpenTabKind: true, nameChanged: true, action: 'commit-open-tab-rename' },
+  { hasValidRenameInput: true, isOpenTabKind: false, nameChanged: false, action: 'ignore-unchanged-remote-session' },
+  { hasValidRenameInput: true, isOpenTabKind: false, nameChanged: true, action: 'execute-remote-session-rename' },
 ];
 
 export type TmuxPickerRenameTarget =
@@ -341,34 +268,10 @@ type TmuxPickerRowViewRow = {
 
 // @table:decisions module=tmux_session_picker_policy object=TmuxPickerRowViewProjection
 export const TMUX_PICKER_ROW_VIEW_TABLE: readonly TmuxPickerRowViewRow[] = [
-  {
-    remotePresent: false,
-    hasOpenTab: true,
-    clickMode: 'ignore-missing-remote',
-    primaryAction: 'none-missing-remote',
-    showCheckbox: false,
-  },
-  {
-    remotePresent: false,
-    hasOpenTab: false,
-    clickMode: 'ignore-missing-remote',
-    primaryAction: 'none-missing-remote',
-    showCheckbox: false,
-  },
-  {
-    remotePresent: true,
-    hasOpenTab: true,
-    clickMode: 'switch-and-close-open-tab',
-    primaryAction: 'enter-open-tab',
-    showCheckbox: false,
-  },
-  {
-    remotePresent: true,
-    hasOpenTab: false,
-    clickMode: 'toggle-remote-selection',
-    primaryAction: 'open-remote-session',
-    showCheckbox: true,
-  },
+  { remotePresent: false, hasOpenTab: true, clickMode: 'ignore-missing-remote', primaryAction: 'none-missing-remote', showCheckbox: false },
+  { remotePresent: false, hasOpenTab: false, clickMode: 'ignore-missing-remote', primaryAction: 'none-missing-remote', showCheckbox: false },
+  { remotePresent: true, hasOpenTab: true, clickMode: 'switch-and-close-open-tab', primaryAction: 'enter-open-tab', showCheckbox: false },
+  { remotePresent: true, hasOpenTab: false, clickMode: 'toggle-remote-selection', primaryAction: 'open-remote-session', showCheckbox: true },
 ];
 
 export interface TmuxPickerRowProjectionInput {

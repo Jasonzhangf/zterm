@@ -36,46 +36,14 @@ export interface CliSessionLocalCommandRouteRow {
 // @table:decisions module=cli_terminal_session_chips object=CliSessionLocalCommandRoutePolicy
 export const CLI_SESSION_LOCAL_COMMAND_ROUTE_TABLE: readonly CliSessionLocalCommandRouteRow[] =
   Object.freeze([
-    {
-      commandKey: 'close',
-      action: 'request-normal-cleanup',
-      delta: 0,
-    },
-    {
-      commandKey: 'scroll-up',
-      action: 'scroll-lines',
-      delta: -1,
-    },
-    {
-      commandKey: 'scroll-down',
-      action: 'scroll-lines',
-      delta: 1,
-    },
-    {
-      commandKey: 'page-up',
-      action: 'scroll-pages',
-      delta: -1,
-    },
-    {
-      commandKey: 'page-down',
-      action: 'scroll-pages',
-      delta: 1,
-    },
-    {
-      commandKey: 'pan-left',
-      action: 'pan-columns',
-      delta: -1,
-    },
-    {
-      commandKey: 'pan-right',
-      action: 'pan-columns',
-      delta: 1,
-    },
-    {
-      commandKey: 'follow',
-      action: 'follow-tail',
-      delta: 0,
-    },
+    { commandKey: 'close', action: 'request-normal-cleanup', delta: 0 },
+    { commandKey: 'scroll-up', action: 'scroll-lines', delta: -1 },
+    { commandKey: 'scroll-down', action: 'scroll-lines', delta: 1 },
+    { commandKey: 'page-up', action: 'scroll-pages', delta: -1 },
+    { commandKey: 'page-down', action: 'scroll-pages', delta: 1 },
+    { commandKey: 'pan-left', action: 'pan-columns', delta: -1 },
+    { commandKey: 'pan-right', action: 'pan-columns', delta: 1 },
+    { commandKey: 'follow', action: 'follow-tail', delta: 0 },
   ]);
 
 export interface CliSessionLocalCommandRouteHotInput {
@@ -147,78 +115,18 @@ export interface CliSessionConnectionEventRow {
 // @table:decisions module=cli_terminal_session_chips object=CliSessionConnectionEventRoute
 export const CLI_SESSION_CONNECTION_EVENT_TABLE: readonly CliSessionConnectionEventRow[] =
   Object.freeze([
-    {
-      cleanupStarted: true,
-      eventKind: undefined,
-      eligibleForCurrentSession: undefined,
-      action: 'ignore-event',
-    },
-    {
-      cleanupStarted: false,
-      eventKind: 'other',
-      eligibleForCurrentSession: undefined,
-      action: 'ignore-event',
-    },
-    {
-      cleanupStarted: false,
-      eventKind: 'channel-opened',
-      eligibleForCurrentSession: true,
-      action: 'register-opened-channel',
-    },
-    {
-      cleanupStarted: false,
-      eventKind: 'channel-opened',
-      eligibleForCurrentSession: false,
-      action: 'ignore-event',
-    },
-    {
-      cleanupStarted: false,
-      eventKind: 'channel-message',
-      eligibleForCurrentSession: true,
-      action: 'forward-mirror-message',
-    },
-    {
-      cleanupStarted: false,
-      eventKind: 'channel-message',
-      eligibleForCurrentSession: false,
-      action: 'ignore-event',
-    },
-    {
-      cleanupStarted: false,
-      eventKind: 'input-ack',
-      eligibleForCurrentSession: true,
-      action: 'forward-input-ack',
-    },
-    {
-      cleanupStarted: false,
-      eventKind: 'input-ack',
-      eligibleForCurrentSession: false,
-      action: 'ignore-event',
-    },
-    {
-      cleanupStarted: false,
-      eventKind: 'channel-closed',
-      eligibleForCurrentSession: true,
-      action: 'fail-channel-closed',
-    },
-    {
-      cleanupStarted: false,
-      eventKind: 'channel-closed',
-      eligibleForCurrentSession: false,
-      action: 'ignore-event',
-    },
-    {
-      cleanupStarted: false,
-      eventKind: 'closed',
-      eligibleForCurrentSession: undefined,
-      action: 'fail-connection-closed',
-    },
-    {
-      cleanupStarted: false,
-      eventKind: 'error',
-      eligibleForCurrentSession: undefined,
-      action: 'fail-connection-error',
-    },
+    { cleanupStarted: true, eventKind: undefined, eligibleForCurrentSession: undefined, action: 'ignore-event' },
+    { cleanupStarted: false, eventKind: 'other', eligibleForCurrentSession: undefined, action: 'ignore-event' },
+    { cleanupStarted: false, eventKind: 'channel-opened', eligibleForCurrentSession: true, action: 'register-opened-channel' },
+    { cleanupStarted: false, eventKind: 'channel-opened', eligibleForCurrentSession: false, action: 'ignore-event' },
+    { cleanupStarted: false, eventKind: 'channel-message', eligibleForCurrentSession: true, action: 'forward-mirror-message' },
+    { cleanupStarted: false, eventKind: 'channel-message', eligibleForCurrentSession: false, action: 'ignore-event' },
+    { cleanupStarted: false, eventKind: 'input-ack', eligibleForCurrentSession: true, action: 'forward-input-ack' },
+    { cleanupStarted: false, eventKind: 'input-ack', eligibleForCurrentSession: false, action: 'ignore-event' },
+    { cleanupStarted: false, eventKind: 'channel-closed', eligibleForCurrentSession: true, action: 'fail-channel-closed' },
+    { cleanupStarted: false, eventKind: 'channel-closed', eligibleForCurrentSession: false, action: 'ignore-event' },
+    { cleanupStarted: false, eventKind: 'closed', eligibleForCurrentSession: undefined, action: 'fail-connection-closed' },
+    { cleanupStarted: false, eventKind: 'error', eligibleForCurrentSession: undefined, action: 'fail-connection-error' },
   ]);
 
 const KNOWN_CONN_EVENTS = new Set<CliSessionConnectionEventKind>([
@@ -306,30 +214,10 @@ export interface CliSessionTerminalExitRow {
 // @table:decisions module=cli_terminal_session_chips object=CliSessionTerminalExitSynthesis
 export const CLI_SESSION_TERMINAL_EXIT_TABLE: readonly CliSessionTerminalExitRow[] =
   Object.freeze([
-    {
-      inputFailureKind: 'uncertain',
-      cleanupFailed: undefined,
-      forceNonZeroExit: true,
-      messageSource: 'uncertain-input-failure',
-    },
-    {
-      inputFailureKind: 'rejected',
-      cleanupFailed: undefined,
-      forceNonZeroExit: true,
-      messageSource: 'rejected-input-failure',
-    },
-    {
-      inputFailureKind: 'none',
-      cleanupFailed: true,
-      forceNonZeroExit: true,
-      messageSource: 'terminal-or-cleanup-failure',
-    },
-    {
-      inputFailureKind: 'none',
-      cleanupFailed: false,
-      forceNonZeroExit: false,
-      messageSource: 'terminal-failure-only',
-    },
+    { inputFailureKind: 'uncertain', cleanupFailed: undefined, forceNonZeroExit: true, messageSource: 'uncertain-input-failure' },
+    { inputFailureKind: 'rejected', cleanupFailed: undefined, forceNonZeroExit: true, messageSource: 'rejected-input-failure' },
+    { inputFailureKind: 'none', cleanupFailed: true, forceNonZeroExit: true, messageSource: 'terminal-or-cleanup-failure' },
+    { inputFailureKind: 'none', cleanupFailed: false, forceNonZeroExit: false, messageSource: 'terminal-failure-only' },
   ]);
 
 export interface CliSessionTerminalExitHotInput {
@@ -456,69 +344,15 @@ export interface CliSessionStageFailureRow {
 // @table:decisions module=cli_terminal_session_chips object=CliSessionStageFailurePolicy
 export const CLI_SESSION_STAGE_FAILURE_TABLE: readonly CliSessionStageFailureRow[] =
   Object.freeze([
-    {
-      stageKey: 'signal-sigint',
-      exitCode: 130,
-      cleanupKind: 'signal',
-      messagePrefix: null,
-      includeSafeCode: false,
-    },
-    {
-      stageKey: 'signal-sigterm',
-      exitCode: 143,
-      cleanupKind: 'signal',
-      messagePrefix: null,
-      includeSafeCode: false,
-    },
-    {
-      stageKey: 'signal-sighup',
-      exitCode: 129,
-      cleanupKind: 'signal',
-      messagePrefix: null,
-      includeSafeCode: false,
-    },
-    {
-      stageKey: 'output-epipe',
-      exitCode: 1,
-      cleanupKind: 'epipe',
-      messagePrefix: '终端输出管道已关闭（EPIPE）。',
-      includeSafeCode: false,
-    },
-    {
-      stageKey: 'open',
-      exitCode: 1,
-      cleanupKind: 'network-error',
-      messagePrefix: '会话打开失败',
-      includeSafeCode: true,
-    },
-    {
-      stageKey: 'input',
-      exitCode: 1,
-      cleanupKind: 'input-failure',
-      messagePrefix: '输入处理失败',
-      includeSafeCode: true,
-    },
-    {
-      stageKey: 'output',
-      exitCode: 1,
-      cleanupKind: 'network-error',
-      messagePrefix: '终端输出失败',
-      includeSafeCode: true,
-    },
-    {
-      stageKey: 'auth',
-      exitCode: 1,
-      cleanupKind: 'network-error',
-      messagePrefix: 'CLI 登录态已失效，请重新运行 zterm login。',
-      includeSafeCode: false,
-    },
-    {
-      stageKey: 'connection',
-      exitCode: 1,
-      cleanupKind: 'network-error',
-      messagePrefix: '会话连接失败',
-      includeSafeCode: true,
-    },
+    { stageKey: 'signal-sigint', exitCode: 130, cleanupKind: 'signal', messagePrefix: null, includeSafeCode: false },
+    { stageKey: 'signal-sigterm', exitCode: 143, cleanupKind: 'signal', messagePrefix: null, includeSafeCode: false },
+    { stageKey: 'signal-sighup', exitCode: 129, cleanupKind: 'signal', messagePrefix: null, includeSafeCode: false },
+    { stageKey: 'output-epipe', exitCode: 1, cleanupKind: 'epipe', messagePrefix: '终端输出管道已关闭（EPIPE）。', includeSafeCode: false },
+    { stageKey: 'open', exitCode: 1, cleanupKind: 'network-error', messagePrefix: '会话打开失败', includeSafeCode: true },
+    { stageKey: 'input', exitCode: 1, cleanupKind: 'input-failure', messagePrefix: '输入处理失败', includeSafeCode: true },
+    { stageKey: 'output', exitCode: 1, cleanupKind: 'network-error', messagePrefix: '终端输出失败', includeSafeCode: true },
+    { stageKey: 'auth', exitCode: 1, cleanupKind: 'network-error', messagePrefix: 'CLI 登录态已失效，请重新运行 zterm login。', includeSafeCode: false },
+    { stageKey: 'connection', exitCode: 1, cleanupKind: 'network-error', messagePrefix: '会话连接失败', includeSafeCode: true },
   ]);
 
 export interface CliSessionStageFailureHotInput {

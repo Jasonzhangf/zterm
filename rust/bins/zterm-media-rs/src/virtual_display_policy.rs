@@ -18,44 +18,20 @@ pub(crate) struct VirtualDisplayRestoreAction {
 // @table:decisions object=VirtualDisplayRestore module=virtual_display
 pub(crate) const VIRTUAL_DISPLAY_RESTORE_RULES: &[(VirtualDisplayRestoreFacts, VirtualDisplayRestoreAction)] = &[
     (
-        VirtualDisplayRestoreFacts {
-            has_orig_bounds: true,
-            was_minimized: false,
-        },
-        VirtualDisplayRestoreAction {
-            restore_orig_bounds: false,
-            minimize_after_restore: true,
-        },
+        VirtualDisplayRestoreFacts {has_orig_bounds:true, was_minimized:false,},
+        VirtualDisplayRestoreAction {restore_orig_bounds:false, minimize_after_restore:true,},
     ),
     (
-        VirtualDisplayRestoreFacts {
-            has_orig_bounds: true,
-            was_minimized: true,
-        },
-        VirtualDisplayRestoreAction {
-            restore_orig_bounds: false,
-            minimize_after_restore: true,
-        },
+        VirtualDisplayRestoreFacts {has_orig_bounds:true, was_minimized:true,},
+        VirtualDisplayRestoreAction {restore_orig_bounds:false, minimize_after_restore:true,},
     ),
     (
-        VirtualDisplayRestoreFacts {
-            has_orig_bounds: false,
-            was_minimized: false,
-        },
-        VirtualDisplayRestoreAction {
-            restore_orig_bounds: false,
-            minimize_after_restore: true,
-        },
+        VirtualDisplayRestoreFacts {has_orig_bounds:false, was_minimized:false,},
+        VirtualDisplayRestoreAction {restore_orig_bounds:false, minimize_after_restore:true,},
     ),
     (
-        VirtualDisplayRestoreFacts {
-            has_orig_bounds: false,
-            was_minimized: true,
-        },
-        VirtualDisplayRestoreAction {
-            restore_orig_bounds: false,
-            minimize_after_restore: true,
-        },
+        VirtualDisplayRestoreFacts {has_orig_bounds:false, was_minimized:true,},
+        VirtualDisplayRestoreAction {restore_orig_bounds:false, minimize_after_restore:true,},
     ),
 ];
 
@@ -91,44 +67,20 @@ pub(crate) struct MoveAppToDisplayAction {
 // @table:decisions id=virtual_display.move_app_to_display_rules object=VirtualDisplay module=virtual_display
 pub(crate) const MOVE_APP_TO_DISPLAY_RULES: &[(MoveAppToDisplayFacts, MoveAppToDisplayAction)] = &[
     (
-        MoveAppToDisplayFacts {
-            is_virtual_display: true,
-            requested_fullscreen: true,
-        },
-        MoveAppToDisplayAction {
-            fill_display: true,
-            track_virtual_restore: true,
-        },
+        MoveAppToDisplayFacts {is_virtual_display:true, requested_fullscreen:true,},
+        MoveAppToDisplayAction {fill_display:true, track_virtual_restore:true,},
     ),
     (
-        MoveAppToDisplayFacts {
-            is_virtual_display: true,
-            requested_fullscreen: false,
-        },
-        MoveAppToDisplayAction {
-            fill_display: false,
-            track_virtual_restore: true,
-        },
+        MoveAppToDisplayFacts {is_virtual_display:true, requested_fullscreen:false,},
+        MoveAppToDisplayAction {fill_display:false, track_virtual_restore:true,},
     ),
     (
-        MoveAppToDisplayFacts {
-            is_virtual_display: false,
-            requested_fullscreen: true,
-        },
-        MoveAppToDisplayAction {
-            fill_display: true,
-            track_virtual_restore: false,
-        },
+        MoveAppToDisplayFacts {is_virtual_display:false, requested_fullscreen:true,},
+        MoveAppToDisplayAction {fill_display:true, track_virtual_restore:false,},
     ),
     (
-        MoveAppToDisplayFacts {
-            is_virtual_display: false,
-            requested_fullscreen: false,
-        },
-        MoveAppToDisplayAction {
-            fill_display: false,
-            track_virtual_restore: false,
-        },
+        MoveAppToDisplayFacts {is_virtual_display:false, requested_fullscreen:false,},
+        MoveAppToDisplayAction {fill_display:false, track_virtual_restore:false,},
     ),
 ];
 
@@ -165,14 +117,8 @@ struct VirtualDisplaySubscriberRankRule {
 // Last-writer-wins virtual display resolution policy: whoever requested a size change most recently takes effect.
 // @table:decisions id=virtual_display.virtual_display_resize_policy_rules object=VirtualDisplay module=virtual_display
 pub(crate) const VIRTUAL_DISPLAY_RESIZE_POLICY_RULES: &[VirtualDisplaySubscriberRankRule] = &[
-    VirtualDisplaySubscriberRankRule {
-        when: |f| !f.video_paused,
-        priority_tier: 0,
-    },
-    VirtualDisplaySubscriberRankRule {
-        when: |_| true,
-        priority_tier: 0,
-    },
+    VirtualDisplaySubscriberRankRule {when:|f| !f.video_paused, priority_tier:0,},
+    VirtualDisplaySubscriberRankRule {when:|_| true, priority_tier:0,},
 ];
 
 pub(crate) fn rank_virtual_display_subscriber(facts: VirtualDisplaySubscriberRankFacts) -> u8 {

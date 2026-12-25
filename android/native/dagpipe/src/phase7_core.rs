@@ -2,10 +2,10 @@
 //! release promotion, client update lifecycle, and observability/debug sampling.
 //! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
+use zterm_chip_wrapper::zterm_chips_typed;
 
 pub const RELEASE_GRAPH_ID: &str = "release.runtime_promotion";
 pub const RELEASE_GRAPH_VERSION: &str = "0.2";
@@ -93,10 +93,9 @@ fn chip_start_promoted_runtime(
     })
 }
 
-#[compile_chips(typed)]
-pub fn release_promotion_chips(
-) -> impl CompositeChip<ReleasePromotionColdPolicy, ReleasePromotionHotInput, StartedReleaseRuntimeReceipt>
-{
+zterm_chips_typed!(
+    pub release_promotion_chips,
+    CompositeChip<ReleasePromotionColdPolicy, ReleasePromotionHotInput, StartedReleaseRuntimeReceipt>,
     StaticChain::bind_chips(
         "release.runtime_promotion.chips",
         "release_request",
@@ -125,7 +124,7 @@ pub fn release_promotion_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. Client Update Lifecycle (`release.update_lifecycle.chips`)
@@ -211,10 +210,9 @@ fn chip_install_client_update(
     })
 }
 
-#[compile_chips(typed)]
-pub fn update_lifecycle_chips(
-) -> impl CompositeChip<UpdateLifecycleColdPolicy, UpdateLifecycleHotInput, InstalledClientUpdateReceipt>
-{
+zterm_chips_typed!(
+    pub update_lifecycle_chips,
+    CompositeChip<UpdateLifecycleColdPolicy, UpdateLifecycleHotInput, InstalledClientUpdateReceipt>,
     StaticChain::bind_chips(
         "release.update_lifecycle.chips",
         "update_request",
@@ -243,7 +241,7 @@ pub fn update_lifecycle_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. Observability Debug Sampling (`observability.debug.chips`)
@@ -318,12 +316,13 @@ fn chip_export_and_cleanup_debug(
     })
 }
 
-#[compile_chips(typed)]
-pub fn observability_debug_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub observability_debug_chips,
+    CompositeChip<
     ObservabilityDebugColdPolicy,
     ObservabilityDebugHotInput,
     ObservabilityDebugReceipt,
-> {
+>,
     StaticChain::bind_chips(
         "observability.debug.chips",
         "debug_request",
@@ -352,7 +351,7 @@ pub fn observability_debug_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 pub fn inspect_phase7_chips() -> [Inspection; 3] {
     [

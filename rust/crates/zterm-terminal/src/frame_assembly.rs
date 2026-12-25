@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Terminal buffer-sync frame assembly circuits (`terminal.frame.*`), migrated from
 //! `packages/shared/src/terminal/buffer-frame-assembly/session-buffer-frame-assembly.ts`.
 //!
@@ -8,6 +9,7 @@
 //! contiguity all evaluate through this crate's table/flag circuits exported via
 //! `terminal_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{logic, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -1036,9 +1038,9 @@ pub struct FrameAssembleFacts {
     request: FrameAssembleRequest,
 }
 
-#[compile_chips(typed)]
-pub fn frame_assemble_chips(
-) -> impl CompositeChip<TerminalColdPolicy, FrameAssembleRequest, FrameAssemblyAction> {
+zterm_chips_typed!(
+    pub frame_assemble_chips,
+    CompositeChip<TerminalColdPolicy, FrameAssembleRequest, FrameAssemblyAction>,
     StaticChain::bind_chips(
         "terminal.frame.assemble",
         "terminal_frame_assemble_request",
@@ -1060,7 +1062,7 @@ pub fn frame_assemble_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_frame_assemble_request(
     _cold: &TerminalColdPolicy,
@@ -1093,9 +1095,9 @@ pub struct FrameExpireFacts {
     request: FrameExpireRequest,
 }
 
-#[compile_chips(typed)]
-pub fn frame_expire_chips(
-) -> impl CompositeChip<TerminalColdPolicy, FrameExpireRequest, FrameExpireOutcome> {
+zterm_chips_typed!(
+    pub frame_expire_chips,
+    CompositeChip<TerminalColdPolicy, FrameExpireRequest, FrameExpireOutcome>,
     StaticChain::bind_chips(
         "terminal.frame.expire",
         "terminal_frame_expire_request",
@@ -1117,7 +1119,7 @@ pub fn frame_expire_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_frame_expire_request(
     _cold: &TerminalColdPolicy,

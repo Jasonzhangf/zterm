@@ -1,10 +1,13 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Client-side zero-IO, zero-branch connection route FSM, ICE policy projection,
 //! path label classification, candidate ranking, and media stall recovery circuits.
 //!
 //! Single authoritative source shared by native Rust and the synchronous `wasm32`
 //! binding consumed by `@zterm/shared` across Mac, Android, HarmonyOS, Windows, and Web.
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::route_fsm::{NetworkRoutePathKind, NetworkRouteState, NetworkRouteUserPolicy};
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -211,38 +214,10 @@ pub struct ClientIcePolicyRow {
 
 // @table:decisions id=zterm_network.client_ice_policy_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_ICE_POLICY_RULES: &[ClientIcePolicyRow] = &[
-    ClientIcePolicyRow {
-        is_auto_policy: false,
-        is_user_relay_only: Some(true),
-        is_fallback_relay_state: None,
-        mode: NetworkRouteIcePolicyMode::RelayByUserPolicy,
-        ice_transport_policy: IceTransportPolicy::Relay,
-        force_relay_effective_policy: true,
-    },
-    ClientIcePolicyRow {
-        is_auto_policy: false,
-        is_user_relay_only: Some(false),
-        is_fallback_relay_state: None,
-        mode: NetworkRouteIcePolicyMode::AllCandidatesManualDirect,
-        ice_transport_policy: IceTransportPolicy::All,
-        force_relay_effective_policy: false,
-    },
-    ClientIcePolicyRow {
-        is_auto_policy: true,
-        is_user_relay_only: None,
-        is_fallback_relay_state: Some(true),
-        mode: NetworkRouteIcePolicyMode::RelayByAutoFallback,
-        ice_transport_policy: IceTransportPolicy::Relay,
-        force_relay_effective_policy: true,
-    },
-    ClientIcePolicyRow {
-        is_auto_policy: true,
-        is_user_relay_only: None,
-        is_fallback_relay_state: Some(false),
-        mode: NetworkRouteIcePolicyMode::AllCandidatesAuto,
-        ice_transport_policy: IceTransportPolicy::All,
-        force_relay_effective_policy: false,
-    },
+    ClientIcePolicyRow {is_auto_policy:false, is_user_relay_only:Some(true), is_fallback_relay_state:None, mode:NetworkRouteIcePolicyMode::RelayByUserPolicy, ice_transport_policy:IceTransportPolicy::Relay, force_relay_effective_policy:true,},
+    ClientIcePolicyRow {is_auto_policy:false, is_user_relay_only:Some(false), is_fallback_relay_state:None, mode:NetworkRouteIcePolicyMode::AllCandidatesManualDirect, ice_transport_policy:IceTransportPolicy::All, force_relay_effective_policy:false,},
+    ClientIcePolicyRow {is_auto_policy:true, is_user_relay_only:None, is_fallback_relay_state:Some(true), mode:NetworkRouteIcePolicyMode::RelayByAutoFallback, ice_transport_policy:IceTransportPolicy::Relay, force_relay_effective_policy:true,},
+    ClientIcePolicyRow {is_auto_policy:true, is_user_relay_only:None, is_fallback_relay_state:Some(false), mode:NetworkRouteIcePolicyMode::AllCandidatesAuto, ice_transport_policy:IceTransportPolicy::All, force_relay_effective_policy:false,},
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -314,31 +289,14 @@ fn chip_decide_ice_policy(
     })
 }
 
-#[compile_chips(typed)]
-pub fn client_ice_policy_chips<'a>()
--> impl CompositeChip<ClientIcePolicyCold<'a>, ClientIcePolicyInput, ClientIcePolicyOutput> {
-    StaticChain::bind_chips(
-        "net.client_route.ice_policy",
-        "client_ice_policy_input",
-        "client_ice_policy_output",
-        [
-            Chip::new(
-                "client_extract_ice_facts",
-                "client_ice_policy_input",
-                "client_ice_policy_facts",
-                Effect::Pure,
-                chip_extract_ice_facts,
-            ),
-            Chip::new(
-                "client_decide_ice_policy",
-                "client_ice_policy_facts",
-                "client_ice_policy_output",
-                Effect::Pure,
-                chip_decide_ice_policy,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub client_ice_policy_chips<'a>, CompositeChip<ClientIcePolicyCold<'a>, ClientIcePolicyInput, ClientIcePolicyOutput>,
+    chain "net.client_route.ice_policy", "client_ice_policy_input", "client_ice_policy_output",
+    stages [
+        ("client_extract_ice_facts", "client_ice_policy_input", "client_ice_policy_facts", chip_extract_ice_facts),
+        ("client_decide_ice_policy", "client_ice_policy_facts", "client_ice_policy_output", chip_decide_ice_policy),
+    ],
+);
 
 pub fn eval_client_ice_policy(
     input: ClientIcePolicyInput,
@@ -391,30 +349,10 @@ pub struct ClientPathClassifyRow {
 
 // @table:decisions id=zterm_network.client_path_classify_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_PATH_CLASSIFY_RULES: &[ClientPathClassifyRow] = &[
-    ClientPathClassifyRow {
-        has_relay_token: true,
-        has_tailscale_token: None,
-        has_lan_token: None,
-        kind: NetworkRoutePathKind::Relay,
-    },
-    ClientPathClassifyRow {
-        has_relay_token: false,
-        has_tailscale_token: Some(true),
-        has_lan_token: None,
-        kind: NetworkRoutePathKind::Tailscale,
-    },
-    ClientPathClassifyRow {
-        has_relay_token: false,
-        has_tailscale_token: Some(false),
-        has_lan_token: Some(true),
-        kind: NetworkRoutePathKind::Lan,
-    },
-    ClientPathClassifyRow {
-        has_relay_token: false,
-        has_tailscale_token: Some(false),
-        has_lan_token: Some(false),
-        kind: NetworkRoutePathKind::P2p,
-    },
+    ClientPathClassifyRow {has_relay_token:true, has_tailscale_token:None, has_lan_token:None, kind:NetworkRoutePathKind::Relay,},
+    ClientPathClassifyRow {has_relay_token:false, has_tailscale_token:Some(true), has_lan_token:None, kind:NetworkRoutePathKind::Tailscale,},
+    ClientPathClassifyRow {has_relay_token:false, has_tailscale_token:Some(false), has_lan_token:Some(true), kind:NetworkRoutePathKind::Lan,},
+    ClientPathClassifyRow {has_relay_token:false, has_tailscale_token:Some(false), has_lan_token:Some(false), kind:NetworkRoutePathKind::P2p,},
 ];
 
 fn contains_ipv4_prefix_range(lower: &str, p0: u8, p1_lo: u8, p1_hi: u8) -> bool {
@@ -520,31 +458,14 @@ fn chip_decide_path_kind(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn client_path_classify_chips<'a>()
--> impl CompositeChip<ClientPathClassifyCold<'a>, Option<&'a str>, NetworkRoutePathKind> {
-    StaticChain::bind_chips(
-        "net.client_route.path_classify",
-        "raw_network_path_label",
-        "classified_network_path_kind",
-        [
-            Chip::new(
-                "client_scan_path_label",
-                "raw_network_path_label",
-                "client_path_token_facts",
-                Effect::Pure,
-                chip_scan_path_label,
-            ),
-            Chip::new(
-                "client_decide_path_kind",
-                "client_path_token_facts",
-                "classified_network_path_kind",
-                Effect::Pure,
-                chip_decide_path_kind,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub client_path_classify_chips<'a>, CompositeChip<ClientPathClassifyCold<'a>, Option<&'a str>, NetworkRoutePathKind>,
+    chain "net.client_route.path_classify", "raw_network_path_label", "classified_network_path_kind",
+    stages [
+        ("client_scan_path_label", "raw_network_path_label", "client_path_token_facts", chip_scan_path_label),
+        ("client_decide_path_kind", "client_path_token_facts", "classified_network_path_kind", chip_decide_path_kind),
+    ],
+);
 
 pub fn classify_client_path_label(
     label: Option<&str>,
@@ -795,27 +716,9 @@ pub struct ClientTransitionPlanRow {
 
 // @table:decisions id=zterm_network.client_transition_plan_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_TRANSITION_PLAN_RULES: &[ClientTransitionPlanRow] = &[
-    ClientTransitionPlanRow {
-        accepted: false,
-        is_relay_transport: None,
-        mode: ClientTransitionOutcomeMode::RefusedTransition,
-        default_offer_timeout_ms: 0,
-        default_watchdog_timeout_ms: 0,
-    },
-    ClientTransitionPlanRow {
-        accepted: true,
-        is_relay_transport: Some(true),
-        mode: ClientTransitionOutcomeMode::RelayTransportPlan,
-        default_offer_timeout_ms: 4_000,
-        default_watchdog_timeout_ms: 6_500,
-    },
-    ClientTransitionPlanRow {
-        accepted: true,
-        is_relay_transport: Some(false),
-        mode: ClientTransitionOutcomeMode::DirectFirstTransportPlan,
-        default_offer_timeout_ms: 3_000,
-        default_watchdog_timeout_ms: 4_500,
-    },
+    ClientTransitionPlanRow {accepted:false, is_relay_transport:None, mode:ClientTransitionOutcomeMode::RefusedTransition, default_offer_timeout_ms:0, default_watchdog_timeout_ms:0,},
+    ClientTransitionPlanRow {accepted:true, is_relay_transport:Some(true), mode:ClientTransitionOutcomeMode::RelayTransportPlan, default_offer_timeout_ms:4_000, default_watchdog_timeout_ms:6_500,},
+    ClientTransitionPlanRow {accepted:true, is_relay_transport:Some(false), mode:ClientTransitionOutcomeMode::DirectFirstTransportPlan, default_offer_timeout_ms:3_000, default_watchdog_timeout_ms:4_500,},
 ];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -940,32 +843,14 @@ fn chip_decide_transition_plan(
         }))
 }
 
-#[compile_chips(typed)]
-pub fn client_transition_plan_chips<'a>()
--> impl CompositeChip<ClientTransitionPlanCold<'a>, ClientTransitionPlanInput, NetworkRouteTransitionResult>
-{
-    StaticChain::bind_chips(
-        "net.client_route.transition",
-        "evaluated_fsm_table_outcome",
-        "network_route_transition_result",
-        [
-            Chip::new(
-                "client_derive_post_transition_ice",
-                "evaluated_fsm_table_outcome",
-                "client_transition_plan_facts",
-                Effect::Pure,
-                chip_derive_post_transition_ice,
-            ),
-            Chip::new(
-                "client_decide_transition_plan",
-                "client_transition_plan_facts",
-                "network_route_transition_result",
-                Effect::Pure,
-                chip_decide_transition_plan,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub client_transition_plan_chips<'a>, CompositeChip<ClientTransitionPlanCold<'a>, ClientTransitionPlanInput, NetworkRouteTransitionResult>,
+    chain "net.client_route.transition", "evaluated_fsm_table_outcome", "network_route_transition_result",
+    stages [
+        ("client_derive_post_transition_ice", "evaluated_fsm_table_outcome", "client_transition_plan_facts", chip_derive_post_transition_ice),
+        ("client_decide_transition_plan", "client_transition_plan_facts", "network_route_transition_result", chip_decide_transition_plan),
+    ],
+);
 
 pub fn project_client_transition_plan(
     input: ClientTransitionPlanInput,
@@ -2281,21 +2166,9 @@ pub struct ClientCandidateSelectionRow {
 
 // @table:decisions id=zterm_network.client_candidate_selection_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_CANDIDATE_SELECTION_RULES: &[ClientCandidateSelectionRow] = &[
-    ClientCandidateSelectionRow {
-        has_available: false,
-        has_multiple_available: None,
-        mode: CandidateSelectionMode::NoAvailableCandidates,
-    },
-    ClientCandidateSelectionRow {
-        has_available: true,
-        has_multiple_available: Some(false),
-        mode: CandidateSelectionMode::SingleAvailableCandidate,
-    },
-    ClientCandidateSelectionRow {
-        has_available: true,
-        has_multiple_available: Some(true),
-        mode: CandidateSelectionMode::EwmaRankedMultiCandidate,
-    },
+    ClientCandidateSelectionRow {has_available:false, has_multiple_available:None, mode:CandidateSelectionMode::NoAvailableCandidates,},
+    ClientCandidateSelectionRow {has_available:true, has_multiple_available:Some(false), mode:CandidateSelectionMode::SingleAvailableCandidate,},
+    ClientCandidateSelectionRow {has_available:true, has_multiple_available:Some(true), mode:CandidateSelectionMode::EwmaRankedMultiCandidate,},
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2445,34 +2318,14 @@ fn chip_select_best_scored_client_candidate(
     select_best_client_route_candidate(&facts.request)
 }
 
-#[compile_chips(typed)]
-pub fn client_candidate_selection_chips() -> impl CompositeChip<
-    ClientCandidateSelectionCold,
-    CandidateSelectionRequest,
-    Option<RouteCandidateInput>,
-> {
-    StaticChain::bind_chips(
-        "net.client_route.candidate_selection",
-        "route_candidate_pool_context",
-        "selected_best_route_candidate",
-        [
-            Chip::new(
-                "client_filter_available_candidates",
-                "route_candidate_pool_context",
-                "available_route_candidates",
-                Effect::Pure,
-                chip_filter_available_client_candidates,
-            ),
-            Chip::new(
-                "client_select_best_scored_candidate",
-                "available_route_candidates",
-                "selected_best_route_candidate",
-                Effect::Pure,
-                chip_select_best_scored_client_candidate,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub client_candidate_selection_chips, CompositeChip< ClientCandidateSelectionCold, CandidateSelectionRequest, Option<RouteCandidateInput>, >,
+    chain "net.client_route.candidate_selection", "route_candidate_pool_context", "selected_best_route_candidate",
+    stages [
+        ("client_filter_available_candidates", "route_candidate_pool_context", "available_route_candidates", chip_filter_available_client_candidates),
+        ("client_select_best_scored_candidate", "available_route_candidates", "selected_best_route_candidate", chip_select_best_scored_client_candidate),
+    ],
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -2600,36 +2453,11 @@ pub struct MediaStallRecoveryRule {
 
 // @table:decisions id=zterm_network.client_media_stall_recovery_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_MEDIA_STALL_RECOVERY_RULES: &[MediaStallRecoveryRule] = &[
-    MediaStallRecoveryRule {
-        has_decoded_frame: Some(true),
-        has_pli_or_freeze: None,
-        min_next_ticks: 0,
-        action: MediaStallRecoveryAction::ResetStall,
-    },
-    MediaStallRecoveryRule {
-        has_decoded_frame: Some(false),
-        has_pli_or_freeze: Some(false),
-        min_next_ticks: 0,
-        action: MediaStallRecoveryAction::StaticVfrHealthy,
-    },
-    MediaStallRecoveryRule {
-        has_decoded_frame: Some(false),
-        has_pli_or_freeze: Some(true),
-        min_next_ticks: 4,
-        action: MediaStallRecoveryAction::ReconnectTakeover,
-    },
-    MediaStallRecoveryRule {
-        has_decoded_frame: Some(false),
-        has_pli_or_freeze: Some(true),
-        min_next_ticks: 2,
-        action: MediaStallRecoveryAction::RequestLowBitrateKeyframe,
-    },
-    MediaStallRecoveryRule {
-        has_decoded_frame: None,
-        has_pli_or_freeze: None,
-        min_next_ticks: 0,
-        action: MediaStallRecoveryAction::Observe,
-    },
+    MediaStallRecoveryRule {has_decoded_frame:Some(true), has_pli_or_freeze:None, min_next_ticks:0, action:MediaStallRecoveryAction::ResetStall,},
+    MediaStallRecoveryRule {has_decoded_frame:Some(false), has_pli_or_freeze:Some(false), min_next_ticks:0, action:MediaStallRecoveryAction::StaticVfrHealthy,},
+    MediaStallRecoveryRule {has_decoded_frame:Some(false), has_pli_or_freeze:Some(true), min_next_ticks:4, action:MediaStallRecoveryAction::ReconnectTakeover,},
+    MediaStallRecoveryRule {has_decoded_frame:Some(false), has_pli_or_freeze:Some(true), min_next_ticks:2, action:MediaStallRecoveryAction::RequestLowBitrateKeyframe,},
+    MediaStallRecoveryRule {has_decoded_frame:None, has_pli_or_freeze:None, min_next_ticks:0, action:MediaStallRecoveryAction::Observe,},
 ];
 
 pub fn evaluate_client_media_stall_recovery(

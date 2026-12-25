@@ -1,5 +1,7 @@
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure Windows unlock policy tables and chips (no filesystem or process IO).
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::ontology::CompositeChip;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -436,10 +438,12 @@ fn chip_decide_unlock_action(
     })
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-pub fn evaluate_unlock_request_pipeline(
-) -> impl CompositeChip<UnlockPolicyTable, UnlockRequestFacts, UnlockRequestPlan> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    pub evaluate_unlock_request_pipeline,
+    CompositeChip<UnlockPolicyTable, UnlockRequestFacts, UnlockRequestPlan>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.unlock.evaluate_request",
         "request_facts",
@@ -461,7 +465,7 @@ pub fn evaluate_unlock_request_pipeline(
             ),
         ],
     )
-}
+);
 
 pub(crate) fn evaluate_unlock_request_inspection() -> pipeline_runtime::ontology::Inspection {
     evaluate_unlock_request_pipeline().inspect()

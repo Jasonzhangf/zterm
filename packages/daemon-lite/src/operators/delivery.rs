@@ -1,3 +1,5 @@
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::skeleton::protocol::OutboundFrame;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -890,10 +892,12 @@ fn chip_commit_delivery_queue(
     Ok((record, online_subscribers))
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-fn enqueue_pipeline<'a>(
-) -> impl CompositeChip<DeliveryColdCtx<'a>, EnqueueDeliveryRequest, (DeliveryRecord, usize)> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    enqueue_pipeline<'a>,
+    CompositeChip<DeliveryColdCtx<'a>, EnqueueDeliveryRequest, (DeliveryRecord, usize)>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.delivery.enqueue",
         "request",
@@ -929,7 +933,7 @@ fn enqueue_pipeline<'a>(
             ),
         ],
     )
-}
+);
 
 pub(crate) fn enqueue_inspection() -> pipeline_runtime::ontology::Inspection {
     enqueue_pipeline().inspect()
@@ -1037,10 +1041,12 @@ fn chip_commit_receipt(
     }
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-fn receipt_pipeline<'a>(
-) -> impl CompositeChip<DeliveryColdCtx<'a>, DeliveryReceiptRequest, DeliveryReceiptOutcome> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    receipt_pipeline<'a>,
+    CompositeChip<DeliveryColdCtx<'a>, DeliveryReceiptRequest, DeliveryReceiptOutcome>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.delivery.receipt",
         "request",
@@ -1069,7 +1075,7 @@ fn receipt_pipeline<'a>(
             ),
         ],
     )
-}
+);
 
 pub(crate) fn receipt_inspection() -> pipeline_runtime::ontology::Inspection {
     receipt_pipeline().inspect()

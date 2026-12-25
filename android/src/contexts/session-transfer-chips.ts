@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmSessionChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // 1. Image Paste Mux Session Lane Policy (absorbs ImagePasteMuxSession)
@@ -30,51 +27,11 @@ export interface ImagePasteMuxSessionRow {
 // @table:decisions module=session_transfer_chips object=ImagePasteMuxSession
 export const IMAGE_PASTE_MUX_SESSION_TABLE: readonly ImagePasteMuxSessionRow[] =
   Object.freeze([
-    {
-      hasTargetSession: false,
-      hasNonEmptyFile: undefined,
-      isNonTerminalLane: undefined,
-      hasReadTargetSocket: undefined,
-      action: 'reject-no-session',
-      targetLane: false,
-      errorMessage: 'No target session for image paste',
-    },
-    {
-      hasTargetSession: true,
-      hasNonEmptyFile: false,
-      isNonTerminalLane: undefined,
-      hasReadTargetSocket: undefined,
-      action: 'reject-empty-image',
-      targetLane: false,
-      errorMessage: 'Image must contain at least 1 byte',
-    },
-    {
-      hasTargetSession: true,
-      hasNonEmptyFile: true,
-      isNonTerminalLane: true,
-      hasReadTargetSocket: false,
-      action: 'reject-missing-target-accessor',
-      targetLane: true,
-      errorMessage: 'Image paste target connection accessor is unavailable',
-    },
-    {
-      hasTargetSession: true,
-      hasNonEmptyFile: true,
-      isNonTerminalLane: true,
-      hasReadTargetSocket: true,
-      action: 'send-target-upload',
-      targetLane: true,
-      errorMessage: null,
-    },
-    {
-      hasTargetSession: true,
-      hasNonEmptyFile: true,
-      isNonTerminalLane: false,
-      hasReadTargetSocket: undefined,
-      action: 'send-channel-upload',
-      targetLane: false,
-      errorMessage: null,
-    },
+    { hasTargetSession: false, hasNonEmptyFile: undefined, isNonTerminalLane: undefined, hasReadTargetSocket: undefined, action: 'reject-no-session', targetLane: false, errorMessage: 'No target session for image paste' },
+    { hasTargetSession: true, hasNonEmptyFile: false, isNonTerminalLane: undefined, hasReadTargetSocket: undefined, action: 'reject-empty-image', targetLane: false, errorMessage: 'Image must contain at least 1 byte' },
+    { hasTargetSession: true, hasNonEmptyFile: true, isNonTerminalLane: true, hasReadTargetSocket: false, action: 'reject-missing-target-accessor', targetLane: true, errorMessage: 'Image paste target connection accessor is unavailable' },
+    { hasTargetSession: true, hasNonEmptyFile: true, isNonTerminalLane: true, hasReadTargetSocket: true, action: 'send-target-upload', targetLane: true, errorMessage: null },
+    { hasTargetSession: true, hasNonEmptyFile: true, isNonTerminalLane: false, hasReadTargetSocket: undefined, action: 'send-channel-upload', targetLane: false, errorMessage: null },
   ]);
 
 export interface ImagePasteLaneHotInput {
@@ -93,11 +50,7 @@ export interface ImagePasteLaneOutput {
   readonly errorMessage: string | null;
 }
 
-export const SESSION_IMAGE_PASTE_LANE_CHIPS: WasmSessionChip<readonly ImagePasteMuxSessionRow[], ImagePasteLaneHotInput, ImagePasteLaneOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly ImagePasteMuxSessionRow[]; input: ImagePasteLaneHotInput }, ImagePasteLaneOutput>('android_session_session_image_paste_lane', { table, input });
-  },
-};
+export const SESSION_IMAGE_PASTE_LANE_CHIPS = networkWasmChip<readonly ImagePasteMuxSessionRow[], ImagePasteLaneHotInput, ImagePasteLaneOutput>('android_session_session_image_paste_lane');;
 
 // ---------------------------------------------------------------------------
 // 2. Target Image Paste Receipt Disposition
@@ -121,34 +74,10 @@ export interface TargetImagePasteReceiptRow {
 // @table:decisions module=session_transfer_chips object=TargetImagePasteReceiptDisposition
 export const TARGET_IMAGE_PASTE_RECEIPT_TABLE: readonly TargetImagePasteReceiptRow[] =
   Object.freeze([
-    {
-      pasteSent: false,
-      isMatchingImagePasted: undefined,
-      isMatchingPasteError: undefined,
-      action: 'ignore-unarmed-target',
-      handled: false,
-    },
-    {
-      pasteSent: true,
-      isMatchingImagePasted: true,
-      isMatchingPasteError: undefined,
-      action: 'settle-paste-succeeded',
-      handled: true,
-    },
-    {
-      pasteSent: true,
-      isMatchingImagePasted: false,
-      isMatchingPasteError: true,
-      action: 'settle-paste-failed',
-      handled: true,
-    },
-    {
-      pasteSent: true,
-      isMatchingImagePasted: false,
-      isMatchingPasteError: false,
-      action: 'ignore-unrelated-frame',
-      handled: false,
-    },
+    { pasteSent: false, isMatchingImagePasted: undefined, isMatchingPasteError: undefined, action: 'ignore-unarmed-target', handled: false },
+    { pasteSent: true, isMatchingImagePasted: true, isMatchingPasteError: undefined, action: 'settle-paste-succeeded', handled: true },
+    { pasteSent: true, isMatchingImagePasted: false, isMatchingPasteError: true, action: 'settle-paste-failed', handled: true },
+    { pasteSent: true, isMatchingImagePasted: false, isMatchingPasteError: false, action: 'ignore-unrelated-frame', handled: false },
   ]);
 
 export interface TargetImagePasteReceiptHotInput {
@@ -166,11 +95,7 @@ export interface TargetImagePasteReceiptOutput {
   readonly resolvedErrorMessage: string;
 }
 
-export const SESSION_TARGET_PASTE_RECEIPT_CHIPS: WasmSessionChip<readonly TargetImagePasteReceiptRow[], TargetImagePasteReceiptHotInput, TargetImagePasteReceiptOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly TargetImagePasteReceiptRow[]; input: TargetImagePasteReceiptHotInput }, TargetImagePasteReceiptOutput>('android_session_session_target_paste_receipt', { table, input });
-  },
-};
+export const SESSION_TARGET_PASTE_RECEIPT_CHIPS = networkWasmChip<readonly TargetImagePasteReceiptRow[], TargetImagePasteReceiptHotInput, TargetImagePasteReceiptOutput>('android_session_session_target_paste_receipt');;
 
 // ---------------------------------------------------------------------------
 // 3. Paste Transport Recovery Policy
@@ -194,34 +119,10 @@ export interface PasteTransportRecoveryRow {
 // @table:decisions module=session_transfer_chips object=PasteTransportRecoveryPolicy
 export const PASTE_TRANSPORT_RECOVERY_TABLE: readonly PasteTransportRecoveryRow[] =
   Object.freeze([
-    {
-      sessionExists: false,
-      canReopenOverOpenPhysicalSocket: undefined,
-      hasRequestReconnect: undefined,
-      action: 'reject-missing-active-session',
-      reasonMessage: 'Active session no longer exists',
-    },
-    {
-      sessionExists: true,
-      canReopenOverOpenPhysicalSocket: true,
-      hasRequestReconnect: undefined,
-      action: 'request-channel-reopen-and-poll',
-      reasonMessage: 'transfer terminal channel unavailable',
-    },
-    {
-      sessionExists: true,
-      canReopenOverOpenPhysicalSocket: false,
-      hasRequestReconnect: true,
-      action: 'request-transport-reconnect-and-poll',
-      reasonMessage: 'transfer transport unavailable',
-    },
-    {
-      sessionExists: true,
-      canReopenOverOpenPhysicalSocket: false,
-      hasRequestReconnect: false,
-      action: 'poll-without-trigger',
-      reasonMessage: null,
-    },
+    { sessionExists: false, canReopenOverOpenPhysicalSocket: undefined, hasRequestReconnect: undefined, action: 'reject-missing-active-session', reasonMessage: 'Active session no longer exists' },
+    { sessionExists: true, canReopenOverOpenPhysicalSocket: true, hasRequestReconnect: undefined, action: 'request-channel-reopen-and-poll', reasonMessage: 'transfer terminal channel unavailable' },
+    { sessionExists: true, canReopenOverOpenPhysicalSocket: false, hasRequestReconnect: true, action: 'request-transport-reconnect-and-poll', reasonMessage: 'transfer transport unavailable' },
+    { sessionExists: true, canReopenOverOpenPhysicalSocket: false, hasRequestReconnect: false, action: 'poll-without-trigger', reasonMessage: null },
   ]);
 
 export interface PasteTransportRecoveryHotInput {
@@ -236,11 +137,7 @@ export interface PasteTransportRecoveryOutput {
   readonly reasonMessage: string | null;
 }
 
-export const SESSION_PASTE_TRANSPORT_RECOVERY_CHIPS: WasmSessionChip<readonly PasteTransportRecoveryRow[], PasteTransportRecoveryHotInput, PasteTransportRecoveryOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly PasteTransportRecoveryRow[]; input: PasteTransportRecoveryHotInput }, PasteTransportRecoveryOutput>('android_session_session_paste_transport_recovery', { table, input });
-  },
-};
+export const SESSION_PASTE_TRANSPORT_RECOVERY_CHIPS = networkWasmChip<readonly PasteTransportRecoveryRow[], PasteTransportRecoveryHotInput, PasteTransportRecoveryOutput>('android_session_session_paste_transport_recovery');;
 
 // ---------------------------------------------------------------------------
 // 4. Direct HTTP Transfer Eligibility Policy
@@ -263,27 +160,9 @@ export interface DirectHttpTransferEligibilityRow {
 // @table:decisions module=session_transfer_chips object=DirectHttpTransferEligibility
 export const DIRECT_HTTP_TRANSFER_ELIGIBILITY_TABLE: readonly DirectHttpTransferEligibilityRow[] =
   Object.freeze([
-    {
-      endpointReachableDirect: false,
-      exceedsSingleShotThreshold: undefined,
-      mode: 'fallback-ws-transport',
-      allowed: false,
-      initialChunked: false,
-    },
-    {
-      endpointReachableDirect: true,
-      exceedsSingleShotThreshold: false,
-      mode: 'http-single-shot',
-      allowed: true,
-      initialChunked: false,
-    },
-    {
-      endpointReachableDirect: true,
-      exceedsSingleShotThreshold: true,
-      mode: 'http-resumable-chunked',
-      allowed: true,
-      initialChunked: true,
-    },
+    { endpointReachableDirect: false, exceedsSingleShotThreshold: undefined, mode: 'fallback-ws-transport', allowed: false, initialChunked: false },
+    { endpointReachableDirect: true, exceedsSingleShotThreshold: false, mode: 'http-single-shot', allowed: true, initialChunked: false },
+    { endpointReachableDirect: true, exceedsSingleShotThreshold: true, mode: 'http-resumable-chunked', allowed: true, initialChunked: true },
   ]);
 
 export interface DirectHttpTransferEligibilityHotInput {
@@ -303,11 +182,7 @@ export interface DirectHttpTransferEligibilityOutput {
   readonly formattedHostPort: string;
 }
 
-export const SESSION_HTTP_TRANSFER_ELIGIBILITY_CHIPS: WasmSessionChip<readonly DirectHttpTransferEligibilityRow[], DirectHttpTransferEligibilityHotInput, DirectHttpTransferEligibilityOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly DirectHttpTransferEligibilityRow[]; input: DirectHttpTransferEligibilityHotInput }, DirectHttpTransferEligibilityOutput>('android_session_session_http_transfer_eligibility', { table, input });
-  },
-};
+export const SESSION_HTTP_TRANSFER_ELIGIBILITY_CHIPS = networkWasmChip<readonly DirectHttpTransferEligibilityRow[], DirectHttpTransferEligibilityHotInput, DirectHttpTransferEligibilityOutput>('android_session_session_http_transfer_eligibility');;
 
 // ---------------------------------------------------------------------------
 // 5. Direct HTTP Transfer Response Policy
@@ -332,41 +207,11 @@ export interface DirectHttpTransferResponseRow {
 // @table:decisions module=session_transfer_chips object=DirectHttpTransferResponsePolicy
 export const DIRECT_HTTP_TRANSFER_RESPONSE_TABLE: readonly DirectHttpTransferResponseRow[] =
   Object.freeze([
-    {
-      responseOk: true,
-      isFinalChunk: true,
-      isUnsupportedEndpointStatus: undefined,
-      isRetryableOffsetConflict: undefined,
-      action: 'verify-final-receipt',
-    },
-    {
-      responseOk: true,
-      isFinalChunk: false,
-      isUnsupportedEndpointStatus: undefined,
-      isRetryableOffsetConflict: undefined,
-      action: 'advance-next-chunk',
-    },
-    {
-      responseOk: false,
-      isFinalChunk: undefined,
-      isUnsupportedEndpointStatus: true,
-      isRetryableOffsetConflict: undefined,
-      action: 'fallback-ws-unsupported-daemon',
-    },
-    {
-      responseOk: false,
-      isFinalChunk: undefined,
-      isUnsupportedEndpointStatus: false,
-      isRetryableOffsetConflict: true,
-      action: 'resync-offset-and-retry',
-    },
-    {
-      responseOk: false,
-      isFinalChunk: undefined,
-      isUnsupportedEndpointStatus: false,
-      isRetryableOffsetConflict: false,
-      action: 'throw-http-transfer-error',
-    },
+    { responseOk: true, isFinalChunk: true, isUnsupportedEndpointStatus: undefined, isRetryableOffsetConflict: undefined, action: 'verify-final-receipt' },
+    { responseOk: true, isFinalChunk: false, isUnsupportedEndpointStatus: undefined, isRetryableOffsetConflict: undefined, action: 'advance-next-chunk' },
+    { responseOk: false, isFinalChunk: undefined, isUnsupportedEndpointStatus: true, isRetryableOffsetConflict: undefined, action: 'fallback-ws-unsupported-daemon' },
+    { responseOk: false, isFinalChunk: undefined, isUnsupportedEndpointStatus: false, isRetryableOffsetConflict: true, action: 'resync-offset-and-retry' },
+    { responseOk: false, isFinalChunk: undefined, isUnsupportedEndpointStatus: false, isRetryableOffsetConflict: false, action: 'throw-http-transfer-error' },
   ]);
 
 export interface DirectHttpTransferResponseHotInput {
@@ -378,8 +223,4 @@ export interface DirectHttpTransferResponseHotInput {
 }
 
 
-export const SESSION_HTTP_TRANSFER_RESPONSE_CHIPS: WasmSessionChip<readonly DirectHttpTransferResponseRow[], DirectHttpTransferResponseHotInput, DirectHttpTransferResponseAction> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: readonly DirectHttpTransferResponseRow[]; input: DirectHttpTransferResponseHotInput }, DirectHttpTransferResponseAction>('android_session_session_http_transfer_response', { table, input });
-  },
-};
+export const SESSION_HTTP_TRANSFER_RESPONSE_CHIPS = networkWasmChip<readonly DirectHttpTransferResponseRow[], DirectHttpTransferResponseHotInput, DirectHttpTransferResponseAction>('android_session_session_http_transfer_response');;

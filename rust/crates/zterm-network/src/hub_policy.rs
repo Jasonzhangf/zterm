@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure File Hub / Clipboard Hub policy (`hub.*`).
 //!
 //! Migrated from `packages/shared/src/operators/file-hub-chips.ts` and
@@ -8,6 +9,8 @@
 //! clipboard filtering and idempotent sync classification evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{lut, ring_dedup};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -295,31 +298,14 @@ fn prepare_passthrough<R>(_cold: &HubPolicyColdPolicy, request: R) -> Result<R, 
     Ok(request)
 }
 
-#[compile_chips(typed)]
-pub fn hub_best_route_chips() -> impl CompositeChip<HubPolicyColdPolicy, BestRouteRequest, BestRouteOutcome>
-{
-    StaticChain::bind_chips(
-        "hub.best_route",
-        "best_route_request",
-        "best_route_outcome",
-        [
-            Chip::new(
-                "prepare_best_route",
-                "best_route_request",
-                "best_route_facts",
-                Effect::Pure,
-                prepare_passthrough::<BestRouteRequest>,
-            ),
-            Chip::new(
-                "decide_best_route",
-                "best_route_facts",
-                "best_route_outcome",
-                Effect::Pure,
-                chip_decide_best_route,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub hub_best_route_chips, CompositeChip<HubPolicyColdPolicy, BestRouteRequest, BestRouteOutcome>,
+    chain "hub.best_route", "best_route_request", "best_route_outcome",
+    stages [
+        ("prepare_best_route", "best_route_request", "best_route_facts", prepare_passthrough::<BestRouteRequest>),
+        ("decide_best_route", "best_route_facts", "best_route_outcome", chip_decide_best_route),
+    ],
+);
 
 fn chip_decide_best_route(
     cold: &HubPolicyColdPolicy,
@@ -328,31 +314,14 @@ fn chip_decide_best_route(
     Ok(best_route(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn hub_storage_selection_chips(
-) -> impl CompositeChip<HubPolicyColdPolicy, StorageSelectionRequest, StorageSelectionOutcome> {
-    StaticChain::bind_chips(
-        "hub.storage_selection",
-        "storage_selection_request",
-        "storage_selection_outcome",
-        [
-            Chip::new(
-                "prepare_storage_selection",
-                "storage_selection_request",
-                "storage_selection_facts",
-                Effect::Pure,
-                prepare_passthrough::<StorageSelectionRequest>,
-            ),
-            Chip::new(
-                "decide_storage_selection",
-                "storage_selection_facts",
-                "storage_selection_outcome",
-                Effect::Pure,
-                chip_decide_storage_selection,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub hub_storage_selection_chips, CompositeChip<HubPolicyColdPolicy, StorageSelectionRequest, StorageSelectionOutcome>,
+    chain "hub.storage_selection", "storage_selection_request", "storage_selection_outcome",
+    stages [
+        ("prepare_storage_selection", "storage_selection_request", "storage_selection_facts", prepare_passthrough::<StorageSelectionRequest>),
+        ("decide_storage_selection", "storage_selection_facts", "storage_selection_outcome", chip_decide_storage_selection),
+    ],
+);
 
 fn chip_decide_storage_selection(
     cold: &HubPolicyColdPolicy,
@@ -361,31 +330,14 @@ fn chip_decide_storage_selection(
     Ok(storage_selection(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn hub_clipboard_filter_chips(
-) -> impl CompositeChip<HubPolicyColdPolicy, ClipboardFilterRequest, ClipboardFilterOutcome> {
-    StaticChain::bind_chips(
-        "hub.clipboard_filter",
-        "clipboard_filter_request",
-        "clipboard_filter_outcome",
-        [
-            Chip::new(
-                "prepare_clipboard_filter",
-                "clipboard_filter_request",
-                "clipboard_filter_facts",
-                Effect::Pure,
-                prepare_passthrough::<ClipboardFilterRequest>,
-            ),
-            Chip::new(
-                "decide_clipboard_filter",
-                "clipboard_filter_facts",
-                "clipboard_filter_outcome",
-                Effect::Pure,
-                chip_decide_clipboard_filter,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub hub_clipboard_filter_chips, CompositeChip<HubPolicyColdPolicy, ClipboardFilterRequest, ClipboardFilterOutcome>,
+    chain "hub.clipboard_filter", "clipboard_filter_request", "clipboard_filter_outcome",
+    stages [
+        ("prepare_clipboard_filter", "clipboard_filter_request", "clipboard_filter_facts", prepare_passthrough::<ClipboardFilterRequest>),
+        ("decide_clipboard_filter", "clipboard_filter_facts", "clipboard_filter_outcome", chip_decide_clipboard_filter),
+    ],
+);
 
 fn chip_decide_clipboard_filter(
     cold: &HubPolicyColdPolicy,
@@ -394,31 +346,14 @@ fn chip_decide_clipboard_filter(
     Ok(clipboard_filter(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn hub_clipboard_idempotent_sync_chips(
-) -> impl CompositeChip<HubPolicyColdPolicy, ClipboardIdempotentSyncRequest, ClipboardIdempotentSyncOutcome> {
-    StaticChain::bind_chips(
-        "hub.clipboard_idempotent_sync",
-        "clipboard_idempotent_sync_request",
-        "clipboard_idempotent_sync_outcome",
-        [
-            Chip::new(
-                "prepare_clipboard_idempotent_sync",
-                "clipboard_idempotent_sync_request",
-                "clipboard_idempotent_sync_facts",
-                Effect::Pure,
-                prepare_passthrough::<ClipboardIdempotentSyncRequest>,
-            ),
-            Chip::new(
-                "decide_clipboard_idempotent_sync",
-                "clipboard_idempotent_sync_facts",
-                "clipboard_idempotent_sync_outcome",
-                Effect::Pure,
-                chip_decide_clipboard_idempotent_sync,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub hub_clipboard_idempotent_sync_chips, CompositeChip<HubPolicyColdPolicy, ClipboardIdempotentSyncRequest, ClipboardIdempotentSyncOutcome>,
+    chain "hub.clipboard_idempotent_sync", "clipboard_idempotent_sync_request", "clipboard_idempotent_sync_outcome",
+    stages [
+        ("prepare_clipboard_idempotent_sync", "clipboard_idempotent_sync_request", "clipboard_idempotent_sync_facts", prepare_passthrough::<ClipboardIdempotentSyncRequest>),
+        ("decide_clipboard_idempotent_sync", "clipboard_idempotent_sync_facts", "clipboard_idempotent_sync_outcome", chip_decide_clipboard_idempotent_sync),
+    ],
+);
 
 fn chip_decide_clipboard_idempotent_sync(
     cold: &HubPolicyColdPolicy,

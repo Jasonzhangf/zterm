@@ -1,11 +1,8 @@
 // @policy-table
 
 
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmMacChip<TTable, TInput, TOutput> {
-  run(table: TTable, input: TInput): TOutput;
-}
 export type MacRemoteWindowRoutePolicyMode = 'auto' | 'webrtc-udp-ipv4' | 'webrtc-udp-ipv6' | 'direct-only' | 'relay-only';
 export type MacRemoteWindowPhase = 'idle' | 'loading-targets' | 'connecting' | 'streaming' | 'stopping' | 'cleanup-pending' | 'stopped' | 'error';
 
@@ -50,12 +47,7 @@ interface ClassifiedMacRwIceCandidateFacts {
   readonly isIpv6: boolean;
 }
 
-export const MAC_RW_ICE_CANDIDATE_POLICY_CHIPS: WasmMacChip<readonly MacRwIceCandidatePolicyRow[], MacRwIceCandidatePolicyHotInput, boolean> =
-  {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacRwIceCandidatePolicyRow[]; input: MacRwIceCandidatePolicyHotInput }, boolean>('mac_mac_remote_window_ice_candidate_policy', { table, input });
-    },
-  };
+export const MAC_RW_ICE_CANDIDATE_POLICY_CHIPS = networkWasmChip<readonly MacRwIceCandidatePolicyRow[], MacRwIceCandidatePolicyHotInput, boolean>('mac_mac_remote_window_ice_candidate_policy');;
 
 export type MacRwIceIpClass = 'tailscale-ipv6' | 'tailscale-ipv4' | 'private-lan' | 'generic-ipv6' | 'public-ipv4';
 
@@ -92,12 +84,7 @@ interface ClassifiedMacRwIcePathFacts {
   readonly fallbackCandidateType: string | null;
 }
 
-export const MAC_RW_ICE_PATH_LABEL_CHIPS: WasmMacChip<readonly MacRwIcePathLabelRow[], MacRwIcePathLabelHotInput, string | null> =
-  {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacRwIcePathLabelRow[]; input: MacRwIcePathLabelHotInput }, string | null>('mac_mac_remote_window_ice_path_label', { table, input });
-    },
-  };
+export const MAC_RW_ICE_PATH_LABEL_CHIPS = networkWasmChip<readonly MacRwIcePathLabelRow[], MacRwIcePathLabelHotInput, string | null>('mac_mac_remote_window_ice_path_label');;
 
 export type MacRwTransportRecoveryAction = 'noop' | 'request-targets' | 'restart-stream' | 'surface-transport-error';
 
@@ -148,12 +135,7 @@ export interface MacRwTransportRecoveryOutput {
   readonly resetRouteMemory: boolean;
 }
 
-export const MAC_RW_TRANSPORT_RECOVERY_CHIPS: WasmMacChip<readonly MacRwTransportRecoveryRow[], MacRwTransportRecoveryHotInput, MacRwTransportRecoveryOutput> =
-  {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacRwTransportRecoveryRow[]; input: MacRwTransportRecoveryHotInput }, MacRwTransportRecoveryOutput>('mac_mac_remote_window_transport_recovery', { table, input });
-    },
-  };
+export const MAC_RW_TRANSPORT_RECOVERY_CHIPS = networkWasmChip<readonly MacRwTransportRecoveryRow[], MacRwTransportRecoveryHotInput, MacRwTransportRecoveryOutput>('mac_mac_remote_window_transport_recovery');;
 
 export type MacRwStreamStartExecutionMode = 'reject-op-disabled' | 'local-atlas-crop-switch' | 'hot-switch-desktop-target' | 'cold-start-v2';
 
@@ -196,12 +178,7 @@ interface ClassifiedMacRwStreamStartModeFacts {
   readonly canHotSwitchDesktop: boolean;
 }
 
-export const MAC_RW_STREAM_START_MODE_CHIPS: WasmMacChip<readonly MacRwStreamStartModeRow[], MacRwStreamStartModeHotInput, MacRwStreamStartExecutionMode> =
-  {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacRwStreamStartModeRow[]; input: MacRwStreamStartModeHotInput }, MacRwStreamStartExecutionMode>('mac_mac_remote_window_stream_start_mode', { table, input });
-    },
-  };
+export const MAC_RW_STREAM_START_MODE_CHIPS = networkWasmChip<readonly MacRwStreamStartModeRow[], MacRwStreamStartModeHotInput, MacRwStreamStartExecutionMode>('mac_mac_remote_window_stream_start_mode');;
 
 export type MacRwSilentRecoveryAction = 'noop-user-stopped' | 'await-control-reconnect' | 'reconnect-transport-and-retry' | 'delayed-stream-retry' | 'exhausted-error';
 
@@ -270,12 +247,7 @@ export interface MacRwSilentRecoveryOutput {
   readonly triggerTransportReconnect: boolean;
 }
 
-export const MAC_RW_SILENT_RECOVERY_CHIPS: WasmMacChip<MacRwSilentRecoveryColdPolicy, MacRwSilentRecoveryHotInput, MacRwSilentRecoveryOutput> =
-  {
-    run(table, input) {
-      return evalNetworkWasm<{ table: MacRwSilentRecoveryColdPolicy; input: MacRwSilentRecoveryHotInput }, MacRwSilentRecoveryOutput>('mac_mac_remote_window_silent_recovery', { table, input });
-    },
-  };
+export const MAC_RW_SILENT_RECOVERY_CHIPS = networkWasmChip<MacRwSilentRecoveryColdPolicy, MacRwSilentRecoveryHotInput, MacRwSilentRecoveryOutput>('mac_mac_remote_window_silent_recovery');;
 
 export type MacRwTargetsCatalogDisposition = 'error-empty-catalog' | 'refresh-live-stream-targets' | 'keep-stopped-catalog' | 'auto-start-resolved-target' | 'idle-await-selection';
 
@@ -310,12 +282,7 @@ interface ClassifiedMacRwTargetsCatalogFacts {
   readonly hasResolvedTarget: boolean;
 }
 
-export const MAC_RW_TARGETS_CATALOG_CHIPS: WasmMacChip<readonly MacRwTargetsCatalogRow[], MacRwTargetsCatalogHotInput, MacRwTargetsCatalogDisposition> =
-  {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacRwTargetsCatalogRow[]; input: MacRwTargetsCatalogHotInput }, MacRwTargetsCatalogDisposition>('mac_mac_remote_window_targets_catalog', { table, input });
-    },
-  };
+export const MAC_RW_TARGETS_CATALOG_CHIPS = networkWasmChip<readonly MacRwTargetsCatalogRow[], MacRwTargetsCatalogHotInput, MacRwTargetsCatalogDisposition>('mac_mac_remote_window_targets_catalog');;
 
 export type MacRwStopSettlementAction = 'ignore-non-terminal' | 'complete-local-stop' | 'recover-unexpected-remote-stop' | 'reset-idle-after-stop';
 export interface MacRwStopSettlementRow {
@@ -333,11 +300,6 @@ export const MAC_RW_STOP_STATUS_SETTLEMENT_TABLE: readonly MacRwStopSettlementRo
 ]);
 export interface MacRwStopSettlementInput { readonly status: string; readonly localStopPending: boolean; readonly hasActiveTarget: boolean; readonly disposed: boolean; }
 export interface MacRwStopSettlementOutput { readonly action: MacRwStopSettlementAction; readonly isTerminalStopStatus: boolean; }
-export const MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS: WasmMacChip<readonly MacRwStopSettlementRow[], MacRwStopSettlementInput, MacRwStopSettlementOutput> =
-  {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacRwStopSettlementRow[]; input: MacRwStopSettlementInput }, MacRwStopSettlementOutput>('mac_mac_remote_window_stop_settlement', { table, input });
-    },
-  };
+export const MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS = networkWasmChip<readonly MacRwStopSettlementRow[], MacRwStopSettlementInput, MacRwStopSettlementOutput>('mac_mac_remote_window_stop_settlement');;
 export const decideMacRwStopStatusSettlement = (input: MacRwStopSettlementInput, table: readonly MacRwStopSettlementRow[] = MAC_RW_STOP_STATUS_SETTLEMENT_TABLE): MacRwStopSettlementOutput =>
   MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS.run(table, input);

@@ -32,48 +32,12 @@ export type RelayHttpAuthGateRow = {
 
 // @table:decisions module=relay_server_chips object=RelayHttpRouteAdmission
 export const RELAY_HTTP_AUTH_GATE_TABLE: readonly RelayHttpAuthGateRow[] = Object.freeze([
-  {
-    isOptionsPreflight: true,
-    hasMatchedRoute: undefined,
-    authMode: undefined,
-    requiresBodySchema: undefined,
-    action: 'respond-options-204',
-  },
-  {
-    isOptionsPreflight: false,
-    hasMatchedRoute: false,
-    authMode: undefined,
-    requiresBodySchema: undefined,
-    action: 'respond-not-found-404',
-  },
-  {
-    isOptionsPreflight: false,
-    hasMatchedRoute: true,
-    authMode: 'public',
-    requiresBodySchema: undefined,
-    action: 'dispatch-public',
-  },
-  {
-    isOptionsPreflight: false,
-    hasMatchedRoute: true,
-    authMode: 'token-or-query',
-    requiresBodySchema: undefined,
-    action: 'authenticate-token-or-query',
-  },
-  {
-    isOptionsPreflight: false,
-    hasMatchedRoute: true,
-    authMode: 'bearer-strict',
-    requiresBodySchema: true,
-    action: 'authenticate-bearer-and-validate-body',
-  },
-  {
-    isOptionsPreflight: false,
-    hasMatchedRoute: true,
-    authMode: 'bearer-strict',
-    requiresBodySchema: false,
-    action: 'authenticate-bearer-only',
-  },]);
+  { isOptionsPreflight: true, hasMatchedRoute: undefined, authMode: undefined, requiresBodySchema: undefined, action: 'respond-options-204' },
+  { isOptionsPreflight: false, hasMatchedRoute: false, authMode: undefined, requiresBodySchema: undefined, action: 'respond-not-found-404' },
+  { isOptionsPreflight: false, hasMatchedRoute: true, authMode: 'public', requiresBodySchema: undefined, action: 'dispatch-public' },
+  { isOptionsPreflight: false, hasMatchedRoute: true, authMode: 'token-or-query', requiresBodySchema: undefined, action: 'authenticate-token-or-query' },
+  { isOptionsPreflight: false, hasMatchedRoute: true, authMode: 'bearer-strict', requiresBodySchema: true, action: 'authenticate-bearer-and-validate-body' },
+  { isOptionsPreflight: false, hasMatchedRoute: true, authMode: 'bearer-strict', requiresBodySchema: false, action: 'authenticate-bearer-only', },]);
 
 export interface RelayHttpAuthGateInput {
   readonly method: string;
@@ -107,21 +71,9 @@ export type RelayHostRegistrationRow = {
 
 // @table:decisions module=relay_server_chips object=RelayHostRegistrationAdmission
 export const RELAY_HOST_REGISTRATION_TABLE: readonly RelayHostRegistrationRow[] = Object.freeze([
-  {
-    validRegistration: false,
-    hasExistingHost: undefined,
-    action: 'reject-unauthorized-host',
-  },
-  {
-    validRegistration: true,
-    hasExistingHost: true,
-    action: 'replace-existing-host-and-register',
-  },
-  {
-    validRegistration: true,
-    hasExistingHost: false,
-    action: 'register-fresh-host',
-  },]);
+  { validRegistration: false, hasExistingHost: undefined, action: 'reject-unauthorized-host' },
+  { validRegistration: true, hasExistingHost: true, action: 'replace-existing-host-and-register' },
+  { validRegistration: true, hasExistingHost: false, action: 'register-fresh-host', },]);
 
 export interface RelayHostRegistrationChipInput {
   readonly isAuthenticated: boolean;
@@ -165,76 +117,13 @@ export type RelayClientPeerAdmitRow = {
 
 // @table:decisions module=relay_server_chips object=RelayClientPeerLeaseResolution
 export const RELAY_CLIENT_PEER_ADMIT_TABLE: readonly RelayClientPeerAdmitRow[] = Object.freeze([
-  {
-    isAuthenticated: false,
-    hasHostId: undefined,
-    hasDeviceId: undefined,
-    isTargetHostOnline: undefined,
-    hasActiveLeasePeer: undefined,
-    hasResumableIdlePeer: undefined,
-    action: 'reject-unauthorized-client',
-    rejectCloseCode: 4001,
-  },
-  {
-    isAuthenticated: true,
-    hasHostId: false,
-    hasDeviceId: undefined,
-    isTargetHostOnline: undefined,
-    hasActiveLeasePeer: undefined,
-    hasResumableIdlePeer: undefined,
-    action: 'reject-missing-host-id',
-    rejectCloseCode: 4000,
-  },
-  {
-    isAuthenticated: true,
-    hasHostId: true,
-    hasDeviceId: false,
-    isTargetHostOnline: undefined,
-    hasActiveLeasePeer: undefined,
-    hasResumableIdlePeer: undefined,
-    action: 'reject-missing-device-id',
-    rejectCloseCode: 4000,
-  },
-  {
-    isAuthenticated: true,
-    hasHostId: true,
-    hasDeviceId: true,
-    isTargetHostOnline: false,
-    hasActiveLeasePeer: undefined,
-    hasResumableIdlePeer: undefined,
-    action: 'reject-host-offline',
-    rejectCloseCode: 4404,
-  },
-  {
-    isAuthenticated: true,
-    hasHostId: true,
-    hasDeviceId: true,
-    isTargetHostOnline: true,
-    hasActiveLeasePeer: true,
-    hasResumableIdlePeer: undefined,
-    action: 'rebind-active-lease',
-    rejectCloseCode: null,
-  },
-  {
-    isAuthenticated: true,
-    hasHostId: true,
-    hasDeviceId: true,
-    isTargetHostOnline: true,
-    hasActiveLeasePeer: false,
-    hasResumableIdlePeer: true,
-    action: 'resume-idle-lease',
-    rejectCloseCode: null,
-  },
-  {
-    isAuthenticated: true,
-    hasHostId: true,
-    hasDeviceId: true,
-    isTargetHostOnline: true,
-    hasActiveLeasePeer: false,
-    hasResumableIdlePeer: false,
-    action: 'allocate-new-peer',
-    rejectCloseCode: null,
-  },]);
+  { isAuthenticated: false, hasHostId: undefined, hasDeviceId: undefined, isTargetHostOnline: undefined, hasActiveLeasePeer: undefined, hasResumableIdlePeer: undefined, action: 'reject-unauthorized-client', rejectCloseCode: 4001 },
+  { isAuthenticated: true, hasHostId: false, hasDeviceId: undefined, isTargetHostOnline: undefined, hasActiveLeasePeer: undefined, hasResumableIdlePeer: undefined, action: 'reject-missing-host-id', rejectCloseCode: 4000 },
+  { isAuthenticated: true, hasHostId: true, hasDeviceId: false, isTargetHostOnline: undefined, hasActiveLeasePeer: undefined, hasResumableIdlePeer: undefined, action: 'reject-missing-device-id', rejectCloseCode: 4000 },
+  { isAuthenticated: true, hasHostId: true, hasDeviceId: true, isTargetHostOnline: false, hasActiveLeasePeer: undefined, hasResumableIdlePeer: undefined, action: 'reject-host-offline', rejectCloseCode: 4404 },
+  { isAuthenticated: true, hasHostId: true, hasDeviceId: true, isTargetHostOnline: true, hasActiveLeasePeer: true, hasResumableIdlePeer: undefined, action: 'rebind-active-lease', rejectCloseCode: null },
+  { isAuthenticated: true, hasHostId: true, hasDeviceId: true, isTargetHostOnline: true, hasActiveLeasePeer: false, hasResumableIdlePeer: true, action: 'resume-idle-lease', rejectCloseCode: null },
+  { isAuthenticated: true, hasHostId: true, hasDeviceId: true, isTargetHostOnline: true, hasActiveLeasePeer: false, hasResumableIdlePeer: false, action: 'allocate-new-peer', rejectCloseCode: null, },]);
 
 export interface RelayClientPeerAdmitInput {
   readonly isAuthenticated: boolean;
@@ -284,54 +173,12 @@ export type RelayHostEnvelopeRouteRow = {
 
 // @table:decisions module=relay_server_chips object=RelayHostEnvelopeRoute
 export const RELAY_HOST_ENVELOPE_ROUTE_TABLE: readonly RelayHostEnvelopeRouteRow[] = Object.freeze([
-  {
-    isCurrentHostSocket: false,
-    isDirectoryUpdate: undefined,
-    hasTargetPeerClient: undefined,
-    isPeerClose: undefined,
-    isForwardableOpenSignal: undefined,
-    action: 'drop-stale-host',
-  },
-  {
-    isCurrentHostSocket: true,
-    isDirectoryUpdate: true,
-    hasTargetPeerClient: undefined,
-    isPeerClose: undefined,
-    isForwardableOpenSignal: undefined,
-    action: 'apply-directory-update',
-  },
-  {
-    isCurrentHostSocket: true,
-    isDirectoryUpdate: false,
-    hasTargetPeerClient: false,
-    isPeerClose: undefined,
-    isForwardableOpenSignal: undefined,
-    action: 'drop-missing-peer',
-  },
-  {
-    isCurrentHostSocket: true,
-    isDirectoryUpdate: false,
-    hasTargetPeerClient: true,
-    isPeerClose: true,
-    isForwardableOpenSignal: undefined,
-    action: 'close-target-peer',
-  },
-  {
-    isCurrentHostSocket: true,
-    isDirectoryUpdate: false,
-    hasTargetPeerClient: true,
-    isPeerClose: false,
-    isForwardableOpenSignal: true,
-    action: 'forward-signal-to-open-peer',
-  },
-  {
-    isCurrentHostSocket: true,
-    isDirectoryUpdate: false,
-    hasTargetPeerClient: true,
-    isPeerClose: false,
-    isForwardableOpenSignal: false,
-    action: 'drop-unhandled-envelope',
-  },]);
+  { isCurrentHostSocket: false, isDirectoryUpdate: undefined, hasTargetPeerClient: undefined, isPeerClose: undefined, isForwardableOpenSignal: undefined, action: 'drop-stale-host' },
+  { isCurrentHostSocket: true, isDirectoryUpdate: true, hasTargetPeerClient: undefined, isPeerClose: undefined, isForwardableOpenSignal: undefined, action: 'apply-directory-update' },
+  { isCurrentHostSocket: true, isDirectoryUpdate: false, hasTargetPeerClient: false, isPeerClose: undefined, isForwardableOpenSignal: undefined, action: 'drop-missing-peer' },
+  { isCurrentHostSocket: true, isDirectoryUpdate: false, hasTargetPeerClient: true, isPeerClose: true, isForwardableOpenSignal: undefined, action: 'close-target-peer' },
+  { isCurrentHostSocket: true, isDirectoryUpdate: false, hasTargetPeerClient: true, isPeerClose: false, isForwardableOpenSignal: true, action: 'forward-signal-to-open-peer' },
+  { isCurrentHostSocket: true, isDirectoryUpdate: false, hasTargetPeerClient: true, isPeerClose: false, isForwardableOpenSignal: false, action: 'drop-unhandled-envelope', },]);
 
 export interface RelayHostEnvelopeRouteInput {
   readonly isCurrentHostSocket: boolean;

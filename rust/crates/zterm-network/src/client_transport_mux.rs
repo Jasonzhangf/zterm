@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure client physical transport + mux channel lifecycle chips
 //! (`client_transport_mux.*`).
 //!
@@ -7,6 +8,8 @@
 //! enabled-op projection and atomic channel open/close evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use std::collections::BTreeMap;
 
 use appsdk_chip_compiler::compile_chips;
@@ -347,34 +350,14 @@ fn chip_decide_enabled_ops(
     Ok(ClientTransportMuxEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn client_transport_mux_enabled_ops_chips() -> impl CompositeChip<
-    ClientTransportMuxColdPolicy,
-    ClientTransportMuxEnabledOpsRequest,
-    ClientTransportMuxEnabledOpsOutcome,
-> {
-    StaticChain::bind_chips(
-        "client_transport_mux.fsm_enabled_ops",
-        "client_transport_mux_enabled_ops_request",
-        "client_transport_mux_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_client_transport_mux_enabled_ops",
-                "client_transport_mux_enabled_ops_request",
-                "client_transport_mux_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_client_transport_mux_enabled_ops",
-                "client_transport_mux_enabled_ops_facts",
-                "client_transport_mux_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub client_transport_mux_enabled_ops_chips, CompositeChip< ClientTransportMuxColdPolicy, ClientTransportMuxEnabledOpsRequest, ClientTransportMuxEnabledOpsOutcome, >,
+    chain "client_transport_mux.fsm_enabled_ops", "client_transport_mux_enabled_ops_request", "client_transport_mux_enabled_ops_outcome",
+    stages [
+        ("prepare_client_transport_mux_enabled_ops", "client_transport_mux_enabled_ops_request", "client_transport_mux_enabled_ops_facts", chip_prepare_enabled_ops),
+        ("decide_client_transport_mux_enabled_ops", "client_transport_mux_enabled_ops_facts", "client_transport_mux_enabled_ops_outcome", chip_decide_enabled_ops),
+    ],
+);
 
 fn chip_prepare_transition(
     _cold: &ClientTransportMuxColdPolicy,
@@ -612,34 +595,14 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn client_transport_mux_transition_chips() -> impl CompositeChip<
-    ClientTransportMuxColdPolicy,
-    ClientTransportMuxTransitionRequest,
-    ClientTransportMuxTransitionOutcome,
-> {
-    StaticChain::bind_chips(
-        "client_transport_mux.fsm_transition",
-        "client_transport_mux_transition_request",
-        "client_transport_mux_transition_outcome",
-        [
-            Chip::new(
-                "prepare_client_transport_mux_transition",
-                "client_transport_mux_transition_request",
-                "client_transport_mux_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_client_transport_mux_transition",
-                "client_transport_mux_transition_facts",
-                "client_transport_mux_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub client_transport_mux_transition_chips, CompositeChip< ClientTransportMuxColdPolicy, ClientTransportMuxTransitionRequest, ClientTransportMuxTransitionOutcome, >,
+    chain "client_transport_mux.fsm_transition", "client_transport_mux_transition_request", "client_transport_mux_transition_outcome",
+    stages [
+        ("prepare_client_transport_mux_transition", "client_transport_mux_transition_request", "client_transport_mux_transition_facts", chip_prepare_transition),
+        ("decide_client_transport_mux_transition", "client_transport_mux_transition_facts", "client_transport_mux_transition_outcome", chip_decide_transition),
+    ],
+);
 
 #[cfg(test)]
 mod tests {

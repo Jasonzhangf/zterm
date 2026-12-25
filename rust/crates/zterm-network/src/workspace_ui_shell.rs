@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure mutually-exclusive workspace/right-rail panel policy chips
 //! (`workspace_ui_shell.*`).
 //!
@@ -7,6 +8,8 @@
 //! evaluate through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -199,34 +202,14 @@ fn chip_decide_enabled_ops(
     Ok(WorkspaceUiShellEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_ui_shell_enabled_ops_chips() -> impl CompositeChip<
-    WorkspaceUiShellColdPolicy,
-    WorkspaceUiShellEnabledOpsRequest,
-    WorkspaceUiShellEnabledOpsOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace_ui_shell.fsm_enabled_ops",
-        "workspace_ui_shell_enabled_ops_request",
-        "workspace_ui_shell_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_workspace_ui_shell_enabled_ops",
-                "workspace_ui_shell_enabled_ops_request",
-                "workspace_ui_shell_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_workspace_ui_shell_enabled_ops",
-                "workspace_ui_shell_enabled_ops_facts",
-                "workspace_ui_shell_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub workspace_ui_shell_enabled_ops_chips, CompositeChip< WorkspaceUiShellColdPolicy, WorkspaceUiShellEnabledOpsRequest, WorkspaceUiShellEnabledOpsOutcome, >,
+    chain "workspace_ui_shell.fsm_enabled_ops", "workspace_ui_shell_enabled_ops_request", "workspace_ui_shell_enabled_ops_outcome",
+    stages [
+        ("prepare_workspace_ui_shell_enabled_ops", "workspace_ui_shell_enabled_ops_request", "workspace_ui_shell_enabled_ops_facts", chip_prepare_enabled_ops),
+        ("decide_workspace_ui_shell_enabled_ops", "workspace_ui_shell_enabled_ops_facts", "workspace_ui_shell_enabled_ops_outcome", chip_decide_enabled_ops),
+    ],
+);
 
 fn chip_prepare_transition(
     _cold: &WorkspaceUiShellColdPolicy,
@@ -327,34 +310,14 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn workspace_ui_shell_transition_chips() -> impl CompositeChip<
-    WorkspaceUiShellColdPolicy,
-    WorkspaceUiShellTransitionRequest,
-    WorkspaceUiShellTransitionOutcome,
-> {
-    StaticChain::bind_chips(
-        "workspace_ui_shell.fsm_transition",
-        "workspace_ui_shell_transition_request",
-        "workspace_ui_shell_transition_outcome",
-        [
-            Chip::new(
-                "prepare_workspace_ui_shell_transition",
-                "workspace_ui_shell_transition_request",
-                "workspace_ui_shell_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_workspace_ui_shell_transition",
-                "workspace_ui_shell_transition_facts",
-                "workspace_ui_shell_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub workspace_ui_shell_transition_chips, CompositeChip< WorkspaceUiShellColdPolicy, WorkspaceUiShellTransitionRequest, WorkspaceUiShellTransitionOutcome, >,
+    chain "workspace_ui_shell.fsm_transition", "workspace_ui_shell_transition_request", "workspace_ui_shell_transition_outcome",
+    stages [
+        ("prepare_workspace_ui_shell_transition", "workspace_ui_shell_transition_request", "workspace_ui_shell_transition_facts", chip_prepare_transition),
+        ("decide_workspace_ui_shell_transition", "workspace_ui_shell_transition_facts", "workspace_ui_shell_transition_outcome", chip_decide_transition),
+    ],
+);
 
 #[cfg(test)]
 mod tests {

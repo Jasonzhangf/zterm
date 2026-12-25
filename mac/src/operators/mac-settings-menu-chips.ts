@@ -2,12 +2,9 @@
 
 import type { SyncedLayoutSyncStatus } from '@zterm/shared/workspace/synced-layout';
 
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
-interface WasmMacChip<TTable, TInput, TOutput> {
-  run(table: TTable, input: TInput): TOutput;
-}
 // ---------------------------------------------------------------------------
 // 1. File Hub Storage View Mode & Action Guard Policy
 // ---------------------------------------------------------------------------
@@ -56,15 +53,7 @@ interface ClassifiedMacSettingsFileHubFacts {
   readonly registerOpen: boolean;
 }
 
-export const MAC_SETTINGS_FILE_HUB_VIEW_CHIPS: WasmMacChip<
-  readonly MacSettingsFileHubViewRow[],
-  MacSettingsFileHubViewInput,
-  MacSettingsFileHubViewProjection
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacSettingsFileHubViewRow[]; input: MacSettingsFileHubViewInput }, MacSettingsFileHubViewProjection>('mac_mac_settings_menu_file_hub_view', { table, input });
-    },
-  };
+export const MAC_SETTINGS_FILE_HUB_VIEW_CHIPS = networkWasmChip<readonly MacSettingsFileHubViewRow[], MacSettingsFileHubViewInput, MacSettingsFileHubViewProjection>('mac_mac_settings_menu_file_hub_view');;
 
 // ---------------------------------------------------------------------------
 // 2. Profile & Cloud Sync View Policy
@@ -98,30 +87,9 @@ export interface MacSettingsCloudViewRow {
 
 // @table:decisions module=mac_settings_menu_chips object=MacSettingsProfileSyncPolicy
 export const MAC_SETTINGS_PROFILE_SYNC_VIEW_TABLE: readonly MacSettingsCloudViewRow[] = Object.freeze([
-  {
-    signedIn: false,
-    hasCloudLayouts: undefined,
-    listState: 'signed-out',
-    accountButtonClass: 'mac-primary-button',
-    accountButtonLabel: '登录账号',
-    emptyMessage: '登录 ZTerm 账号后可上传/下载云端布局。',
-  },
-  {
-    signedIn: true,
-    hasCloudLayouts: false,
-    listState: 'empty',
-    accountButtonClass: 'mac-secondary-button',
-    accountButtonLabel: '管理账号',
-    emptyMessage: '云端暂无同步布局',
-  },
-  {
-    signedIn: true,
-    hasCloudLayouts: true,
-    listState: 'populated',
-    accountButtonClass: 'mac-secondary-button',
-    accountButtonLabel: '管理账号',
-    emptyMessage: '',
-  },
+  { signedIn: false, hasCloudLayouts: undefined, listState: 'signed-out', accountButtonClass: 'mac-primary-button', accountButtonLabel: '登录账号', emptyMessage: '登录 ZTerm 账号后可上传/下载云端布局。' },
+  { signedIn: true, hasCloudLayouts: false, listState: 'empty', accountButtonClass: 'mac-secondary-button', accountButtonLabel: '管理账号', emptyMessage: '云端暂无同步布局' },
+  { signedIn: true, hasCloudLayouts: true, listState: 'populated', accountButtonClass: 'mac-secondary-button', accountButtonLabel: '管理账号', emptyMessage: '' },
 ]);
 
 export interface MacSettingsProfileSyncViewInput {
@@ -144,15 +112,7 @@ interface ClassifiedMacSettingsProfileSyncFacts {
   readonly relayUsername: string | null;
 }
 
-export const MAC_SETTINGS_PROFILE_SYNC_VIEW_CHIPS: WasmMacChip<
-  readonly MacSettingsCloudViewRow[],
-  MacSettingsProfileSyncViewInput,
-  MacSettingsProfileSyncViewProjection
-> = {
-    run(table, input) {
-      return evalNetworkWasm<{ table: readonly MacSettingsCloudViewRow[]; input: MacSettingsProfileSyncViewInput }, MacSettingsProfileSyncViewProjection>('mac_mac_settings_menu_profile_sync_view', { table, input });
-    },
-  };
+export const MAC_SETTINGS_PROFILE_SYNC_VIEW_CHIPS = networkWasmChip<readonly MacSettingsCloudViewRow[], MacSettingsProfileSyncViewInput, MacSettingsProfileSyncViewProjection>('mac_mac_settings_menu_profile_sync_view');;
 
 // ---------------------------------------------------------------------------
 // 3. Static option lists & lookup helpers for MacSettingsMenu

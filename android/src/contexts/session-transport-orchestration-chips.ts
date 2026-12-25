@@ -1,9 +1,6 @@
 // @policy-table
-import { evalNetworkWasm } from '@zterm/shared';
+import { networkWasmChip } from '@zterm/shared';
 
-interface WasmSessionChip<TTable, THotInput, TOutput> {
-  run(table: TTable, input: THotInput): TOutput;
-}
 
 // ---------------------------------------------------------------------------
 // 1. Target Network Signal Sweep Plan (@table:decisions + CompositeChip)
@@ -22,26 +19,10 @@ export type TargetNetworkSignalSweepRow = {
 
 // @table:decisions module=session_transport_orchestration_chips object=TargetNetworkSignalSweepPlan
 export const TARGET_NETWORK_SIGNAL_SWEEP_TABLE: readonly TargetNetworkSignalSweepRow[] = Object.freeze([
-  {
-    foreground: true,
-    fingerprintChanged: true,
-    mode: 'generation-changed-fail-sweep',
-  },
-  {
-    foreground: true,
-    fingerprintChanged: false,
-    mode: 'foreground-standby-probe-sweep',
-  },
-  {
-    foreground: false,
-    fingerprintChanged: true,
-    mode: 'generation-changed-fail-sweep',
-  },
-  {
-    foreground: false,
-    fingerprintChanged: false,
-    mode: 'background-probe-sweep',
-  },
+  { foreground: true, fingerprintChanged: true, mode: 'generation-changed-fail-sweep' },
+  { foreground: true, fingerprintChanged: false, mode: 'foreground-standby-probe-sweep' },
+  { foreground: false, fingerprintChanged: true, mode: 'generation-changed-fail-sweep' },
+  { foreground: false, fingerprintChanged: false, mode: 'background-probe-sweep' },
 ]);
 
 export interface TargetNetworkSignalSweepInput {
@@ -58,11 +39,7 @@ export interface TargetNetworkSignalSweepOutput {
   readonly generationFailureMessage: string;
 }
 
-export const TARGET_NETWORK_SIGNAL_SWEEP_CHIPS: WasmSessionChip<typeof TARGET_NETWORK_SIGNAL_SWEEP_TABLE, TargetNetworkSignalSweepInput, TargetNetworkSignalSweepOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof TARGET_NETWORK_SIGNAL_SWEEP_TABLE; input: TargetNetworkSignalSweepInput }, TargetNetworkSignalSweepOutput>('android_session_target_network_signal_sweep', { table, input });
-  },
-};
+export const TARGET_NETWORK_SIGNAL_SWEEP_CHIPS = networkWasmChip<typeof TARGET_NETWORK_SIGNAL_SWEEP_TABLE, TargetNetworkSignalSweepInput, TargetNetworkSignalSweepOutput>('android_session_target_network_signal_sweep');;
 
 // ---------------------------------------------------------------------------
 // 2. Target Network Probe Socket Admission (@table:decisions + CompositeChip)
@@ -86,54 +63,12 @@ export type TargetNetworkProbeAdmissionRow = {
 
 // @table:decisions module=session_transport_orchestration_chips object=TargetNetworkProbeTargetAdmission
 export const TARGET_NETWORK_PROBE_ADMISSION_TABLE: readonly TargetNetworkProbeAdmissionRow[] = Object.freeze([
-  {
-    eligibleClientSocket: false,
-    foreground: undefined,
-    isConnecting: undefined,
-    isStaleConnecting: undefined,
-    isSocketOpen: undefined,
-    action: 'skip-missing-or-service-socket',
-  },
-  {
-    eligibleClientSocket: true,
-    foreground: false,
-    isConnecting: undefined,
-    isStaleConnecting: undefined,
-    isSocketOpen: undefined,
-    action: 'execute-target-probe',
-  },
-  {
-    eligibleClientSocket: true,
-    foreground: true,
-    isConnecting: true,
-    isStaleConnecting: true,
-    isSocketOpen: undefined,
-    action: 'retire-stale-foreground-connecting',
-  },
-  {
-    eligibleClientSocket: true,
-    foreground: true,
-    isConnecting: true,
-    isStaleConnecting: false,
-    isSocketOpen: undefined,
-    action: 'skip-foreground-connecting',
-  },
-  {
-    eligibleClientSocket: true,
-    foreground: true,
-    isConnecting: false,
-    isStaleConnecting: undefined,
-    isSocketOpen: true,
-    action: 'probe-foreground-open',
-  },
-  {
-    eligibleClientSocket: true,
-    foreground: true,
-    isConnecting: false,
-    isStaleConnecting: undefined,
-    isSocketOpen: false,
-    action: 'execute-target-probe',
-  },
+  { eligibleClientSocket: false, foreground: undefined, isConnecting: undefined, isStaleConnecting: undefined, isSocketOpen: undefined, action: 'skip-missing-or-service-socket' },
+  { eligibleClientSocket: true, foreground: false, isConnecting: undefined, isStaleConnecting: undefined, isSocketOpen: undefined, action: 'execute-target-probe' },
+  { eligibleClientSocket: true, foreground: true, isConnecting: true, isStaleConnecting: true, isSocketOpen: undefined, action: 'retire-stale-foreground-connecting' },
+  { eligibleClientSocket: true, foreground: true, isConnecting: true, isStaleConnecting: false, isSocketOpen: undefined, action: 'skip-foreground-connecting' },
+  { eligibleClientSocket: true, foreground: true, isConnecting: false, isStaleConnecting: undefined, isSocketOpen: true, action: 'probe-foreground-open' },
+  { eligibleClientSocket: true, foreground: true, isConnecting: false, isStaleConnecting: undefined, isSocketOpen: false, action: 'execute-target-probe' },
 ]);
 
 export interface TargetNetworkProbeAdmissionInput {
@@ -147,11 +82,7 @@ export interface TargetNetworkProbeAdmissionInput {
   readonly openStateValue: number;
 }
 
-export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: WasmSessionChip<typeof TARGET_NETWORK_PROBE_ADMISSION_TABLE, TargetNetworkProbeAdmissionInput, TargetNetworkProbeAdmissionAction> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof TARGET_NETWORK_PROBE_ADMISSION_TABLE; input: TargetNetworkProbeAdmissionInput }, TargetNetworkProbeAdmissionAction>('android_session_target_network_probe_admission', { table, input });
-  },
-};
+export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS = networkWasmChip<typeof TARGET_NETWORK_PROBE_ADMISSION_TABLE, TargetNetworkProbeAdmissionInput, TargetNetworkProbeAdmissionAction>('android_session_target_network_probe_admission');;
 
 // ---------------------------------------------------------------------------
 // 3. Target Network Probe Failure Route (@table:decisions + CompositeChip)
@@ -170,32 +101,16 @@ export type TargetNetworkProbeFailureRouteRow = {
 
 // @table:decisions module=session_transport_orchestration_chips object=TargetNetworkProbeFailureRoute
 export const TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE: readonly TargetNetworkProbeFailureRouteRow[] = Object.freeze([
-  {
-    isInconclusiveBackgroundTimeout: true,
-    isNativeSnapshotError: undefined,
-    action: 'log-inconclusive-background-timeout',
-  },
-  {
-    isInconclusiveBackgroundTimeout: false,
-    isNativeSnapshotError: true,
-    action: 'submit-native-snapshot-probe-error',
-  },
-  {
-    isInconclusiveBackgroundTimeout: false,
-    isNativeSnapshotError: false,
-    action: 'submit-target-socket-failure',
-  },]);
+  { isInconclusiveBackgroundTimeout: true, isNativeSnapshotError: undefined, action: 'log-inconclusive-background-timeout' },
+  { isInconclusiveBackgroundTimeout: false, isNativeSnapshotError: true, action: 'submit-native-snapshot-probe-error' },
+  { isInconclusiveBackgroundTimeout: false, isNativeSnapshotError: false, action: 'submit-target-socket-failure', },]);
 
 export interface TargetNetworkProbeFailureRouteInput {
   readonly foreground: boolean;
   readonly failureType: string;
 }
 
-export const TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS: WasmSessionChip<typeof TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE, TargetNetworkProbeFailureRouteInput, TargetNetworkProbeFailureRouteAction> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE; input: TargetNetworkProbeFailureRouteInput }, TargetNetworkProbeFailureRouteAction>('android_session_target_network_probe_failure_route', { table, input });
-  },
-};
+export const TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS = networkWasmChip<typeof TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE, TargetNetworkProbeFailureRouteInput, TargetNetworkProbeFailureRouteAction>('android_session_target_network_probe_failure_route');;
 
 // ---------------------------------------------------------------------------
 // 4. Session Live Buffer Admission Policy (@table:decisions + CompositeChip)
@@ -217,34 +132,10 @@ export type SessionLiveBufferAdmissionRow = {
 
 // @table:decisions module=session_transport_orchestration_chips object=SessionLiveBufferAdmissionPolicy
 export const SESSION_LIVE_BUFFER_ADMISSION_TABLE: readonly SessionLiveBufferAdmissionRow[] = Object.freeze([
-  {
-    isActiveOrLive: true,
-    sessionExists: undefined,
-    hasLocalWindow: undefined,
-    action: 'accept-active-or-live',
-    accepted: true,
-  },
-  {
-    isActiveOrLive: false,
-    sessionExists: false,
-    hasLocalWindow: undefined,
-    action: 'reject-missing-session',
-    accepted: false,
-  },
-  {
-    isActiveOrLive: false,
-    sessionExists: true,
-    hasLocalWindow: false,
-    action: 'accept-cold-without-local-window',
-    accepted: true,
-  },
-  {
-    isActiveOrLive: false,
-    sessionExists: true,
-    hasLocalWindow: true,
-    action: 'reject-inactive-with-local-window',
-    accepted: false,
-  },]);
+  { isActiveOrLive: true, sessionExists: undefined, hasLocalWindow: undefined, action: 'accept-active-or-live', accepted: true },
+  { isActiveOrLive: false, sessionExists: false, hasLocalWindow: undefined, action: 'reject-missing-session', accepted: false },
+  { isActiveOrLive: false, sessionExists: true, hasLocalWindow: false, action: 'accept-cold-without-local-window', accepted: true },
+  { isActiveOrLive: false, sessionExists: true, hasLocalWindow: true, action: 'reject-inactive-with-local-window', accepted: false, },]);
 
 export interface SessionLiveBufferAdmissionInput {
   readonly isActiveOrLive: boolean;
@@ -257,8 +148,4 @@ export interface SessionLiveBufferAdmissionOutput {
   readonly accepted: boolean;
 }
 
-export const SESSION_LIVE_BUFFER_ADMISSION_CHIPS: WasmSessionChip<typeof SESSION_LIVE_BUFFER_ADMISSION_TABLE, SessionLiveBufferAdmissionInput, SessionLiveBufferAdmissionOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof SESSION_LIVE_BUFFER_ADMISSION_TABLE; input: SessionLiveBufferAdmissionInput }, SessionLiveBufferAdmissionOutput>('android_session_session_live_buffer_admission', { table, input });
-  },
-};
+export const SESSION_LIVE_BUFFER_ADMISSION_CHIPS = networkWasmChip<typeof SESSION_LIVE_BUFFER_ADMISSION_TABLE, SessionLiveBufferAdmissionInput, SessionLiveBufferAdmissionOutput>('android_session_session_live_buffer_admission');;

@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure terminal buffer policy circuits (`terminal.*`), migrated from
 //! `packages/shared/src/terminal/{gap-utils,buffer-sync-planner,gap-repair-planner,
 //! buffer-sync-request-planner,pull-state-planner,buffer-head-state,foreground-resume}.ts`.
@@ -8,6 +9,7 @@
 //! foreground resume decisions evaluate through `pipeline_runtime::operators`
 //! tables and chips exported via `terminal_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::flag_lut::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
 use pipeline_runtime::operators::mux;
@@ -260,9 +262,9 @@ pub struct GapMergeFacts {
     normalized: Vec<TerminalGapRange>,
 }
 
-#[compile_chips(typed)]
-pub fn gap_merge_ranges_chips(
-) -> impl CompositeChip<TerminalColdPolicy, GapRangesRequest, Vec<TerminalGapRange>> {
+zterm_chips_typed!(
+    pub gap_merge_ranges_chips,
+    CompositeChip<TerminalColdPolicy, GapRangesRequest, Vec<TerminalGapRange>>,
     StaticChain::bind_chips(
         "terminal.gap.merge_ranges",
         "terminal_gap_ranges_request",
@@ -284,7 +286,7 @@ pub fn gap_merge_ranges_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_gap_ranges(
     _cold: &TerminalColdPolicy,
@@ -330,9 +332,9 @@ pub struct GapIntersectFacts {
     clipped: Vec<TerminalGapRange>,
 }
 
-#[compile_chips(typed)]
-pub fn gap_intersect_ranges_chips(
-) -> impl CompositeChip<TerminalColdPolicy, GapIntersectRequest, Vec<TerminalGapRange>> {
+zterm_chips_typed!(
+    pub gap_intersect_ranges_chips,
+    CompositeChip<TerminalColdPolicy, GapIntersectRequest, Vec<TerminalGapRange>>,
     StaticChain::bind_chips(
         "terminal.gap.intersect_ranges",
         "terminal_gap_intersect_request",
@@ -354,7 +356,7 @@ pub fn gap_intersect_ranges_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_clip_intersecting_ranges(
     _cold: &TerminalColdPolicy,
@@ -410,9 +412,9 @@ pub struct RequestedWindowFacts {
     min_start_index: Option<f64>,
 }
 
-#[compile_chips(typed)]
-pub fn gap_requested_window_chips(
-) -> impl CompositeChip<TerminalColdPolicy, RequestedWindowRequest, ResolvedWindow> {
+zterm_chips_typed!(
+    pub gap_requested_window_chips,
+    CompositeChip<TerminalColdPolicy, RequestedWindowRequest, ResolvedWindow>,
     StaticChain::bind_chips(
         "terminal.gap.requested_window",
         "terminal_gap_window_request",
@@ -434,7 +436,7 @@ pub fn gap_requested_window_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_normalize_window_inputs(
     _cold: &TerminalColdPolicy,
@@ -491,9 +493,9 @@ pub struct PullFollowFacts {
     same_end_revision_advanced: bool,
 }
 
-#[compile_chips(typed)]
-pub fn sync_should_pull_chips(
-) -> impl CompositeChip<TerminalColdPolicy, ShouldPullFollowBufferParams, bool> {
+zterm_chips_typed!(
+    pub sync_should_pull_chips,
+    CompositeChip<TerminalColdPolicy, ShouldPullFollowBufferParams, bool>,
     StaticChain::bind_chips(
         "terminal.sync.should_pull",
         "terminal_pull_decision_request",
@@ -515,7 +517,7 @@ pub fn sync_should_pull_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_derive_pull_follow_facts(
     _cold: &TerminalColdPolicy,
@@ -575,9 +577,9 @@ pub struct CatchUpFacts {
     forced_same_end_refresh: bool,
 }
 
-#[compile_chips(typed)]
-pub fn sync_should_catch_up_chips(
-) -> impl CompositeChip<TerminalColdPolicy, ShouldCatchUpFollowTailAfterBufferApplyParams, bool> {
+zterm_chips_typed!(
+    pub sync_should_catch_up_chips,
+    CompositeChip<TerminalColdPolicy, ShouldCatchUpFollowTailAfterBufferApplyParams, bool>,
     StaticChain::bind_chips(
         "terminal.sync.should_catch_up",
         "terminal_catch_up_request",
@@ -599,7 +601,7 @@ pub fn sync_should_catch_up_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_derive_catch_up_facts(
     _cold: &TerminalColdPolicy,
@@ -659,9 +661,9 @@ pub struct VisibleRepairFacts {
     missing: Vec<TerminalGapRange>,
 }
 
-#[compile_chips(typed)]
-pub fn repair_visible_ranges_chips(
-) -> impl CompositeChip<TerminalColdPolicy, VisibleRangeRepairParams, Vec<TerminalGapRange>> {
+zterm_chips_typed!(
+    pub repair_visible_ranges_chips,
+    CompositeChip<TerminalColdPolicy, VisibleRangeRepairParams, Vec<TerminalGapRange>>,
     StaticChain::bind_chips(
         "terminal.repair.visible_ranges",
         "terminal_visible_repair_request",
@@ -683,7 +685,7 @@ pub fn repair_visible_ranges_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_collect_visible_repair_ranges(
     _cold: &TerminalColdPolicy,
@@ -777,9 +779,9 @@ pub struct TailRefreshFacts {
     facts: [bool; 4],
 }
 
-#[compile_chips(typed)]
-pub fn request_tail_window_chips(
-) -> impl CompositeChip<TerminalColdPolicy, ResolveTailRefreshWindowParams, ResolvedWindow> {
+zterm_chips_typed!(
+    pub request_tail_window_chips,
+    CompositeChip<TerminalColdPolicy, ResolveTailRefreshWindowParams, ResolvedWindow>,
     StaticChain::bind_chips(
         "terminal.request.tail_window",
         "terminal_tail_window_request",
@@ -801,7 +803,7 @@ pub fn request_tail_window_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_build_tail_refresh_candidates(
     _cold: &TerminalColdPolicy,
@@ -890,9 +892,9 @@ pub struct ReadingMissingParts {
     after: Vec<TerminalGapRange>,
 }
 
-#[compile_chips(typed)]
-pub fn request_reading_missing_chips(
-) -> impl CompositeChip<TerminalColdPolicy, ReadingMissingRequest, Vec<TerminalGapRange>> {
+zterm_chips_typed!(
+    pub request_reading_missing_chips,
+    CompositeChip<TerminalColdPolicy, ReadingMissingRequest, Vec<TerminalGapRange>>,
     StaticChain::bind_chips(
         "terminal.request.reading_missing",
         "terminal_reading_missing_request",
@@ -914,7 +916,7 @@ pub fn request_reading_missing_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_collect_reading_missing_parts(
     _cold: &TerminalColdPolicy,
@@ -999,9 +1001,9 @@ pub struct RepairSignatureFacts {
     ranges: Vec<SignatureRange>,
 }
 
-#[compile_chips(typed)]
-pub fn pull_repair_signature_chips(
-) -> impl CompositeChip<TerminalColdPolicy, RepairSignatureRequest, String> {
+zterm_chips_typed!(
+    pub pull_repair_signature_chips,
+    CompositeChip<TerminalColdPolicy, RepairSignatureRequest, String>,
     StaticChain::bind_chips(
         "terminal.pull.repair_signature",
         "terminal_repair_signature_request",
@@ -1023,7 +1025,7 @@ pub fn pull_repair_signature_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_normalize_repair_signature_ranges(
     _cold: &TerminalColdPolicy,
@@ -1118,9 +1120,9 @@ pub struct SatisfyFacts {
     payload_end_index: f64,
 }
 
-#[compile_chips(typed)]
-pub fn pull_satisfies_chips(
-) -> impl CompositeChip<TerminalColdPolicy, PullSatisfiesRequest, bool> {
+zterm_chips_typed!(
+    pub pull_satisfies_chips,
+    CompositeChip<TerminalColdPolicy, PullSatisfiesRequest, bool>,
     StaticChain::bind_chips(
         "terminal.pull.satisfies",
         "terminal_satisfy_request",
@@ -1142,7 +1144,7 @@ pub fn pull_satisfies_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_normalize_satisfy_payload(
     _cold: &TerminalColdPolicy,
@@ -1213,9 +1215,9 @@ pub struct PullCoverFacts {
     snapshot: NormalizedRequestSnapshot,
 }
 
-#[compile_chips(typed)]
-pub fn pull_covers_request_chips(
-) -> impl CompositeChip<TerminalColdPolicy, PullCoverRequest, bool> {
+zterm_chips_typed!(
+    pub pull_covers_request_chips,
+    CompositeChip<TerminalColdPolicy, PullCoverRequest, bool>,
     StaticChain::bind_chips(
         "terminal.pull.covers_request",
         "terminal_pull_cover_request",
@@ -1237,7 +1239,7 @@ pub fn pull_covers_request_chips(
             ),
         ],
     )
-}
+);
 
 fn string_or_empty(value: &Option<Value>) -> String {
     value
@@ -1315,9 +1317,9 @@ pub struct PullExactFacts {
     target_head_revision: Option<f64>,
 }
 
-#[compile_chips(typed)]
-pub fn pull_matches_exact_chips(
-) -> impl CompositeChip<TerminalColdPolicy, PullMatchExactRequest, bool> {
+zterm_chips_typed!(
+    pub pull_matches_exact_chips,
+    CompositeChip<TerminalColdPolicy, PullMatchExactRequest, bool>,
     StaticChain::bind_chips(
         "terminal.pull.matches_exact",
         "terminal_pull_exact_request",
@@ -1339,7 +1341,7 @@ pub fn pull_matches_exact_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_normalize_pull_exact_request(
     _cold: &TerminalColdPolicy,
@@ -1433,9 +1435,9 @@ pub struct HeadBoundsFacts {
     buffer_start_index: Option<f64>,
 }
 
-#[compile_chips(typed)]
-pub fn head_inspect_chips(
-) -> impl CompositeChip<TerminalColdPolicy, HeadInspectRequest, HeadInspectOutcome> {
+zterm_chips_typed!(
+    pub head_inspect_chips,
+    CompositeChip<TerminalColdPolicy, HeadInspectRequest, HeadInspectOutcome>,
     StaticChain::bind_chips(
         "terminal.head.inspect",
         "terminal_head_inspect_request",
@@ -1457,7 +1459,7 @@ pub fn head_inspect_chips(
             ),
         ],
     )
-}
+);
 
 fn read_available_end_candidate(
     source: AvailableEndSource,
@@ -1551,9 +1553,9 @@ impl Serialize for AuthoritativeEndValue {
     }
 }
 
-#[compile_chips(typed)]
-pub fn head_authoritative_end_chips(
-) -> impl CompositeChip<TerminalColdPolicy, AuthoritativeEndRequest, AuthoritativeEndValue> {
+zterm_chips_typed!(
+    pub head_authoritative_end_chips,
+    CompositeChip<TerminalColdPolicy, AuthoritativeEndRequest, AuthoritativeEndValue>,
     StaticChain::bind_chips(
         "terminal.head.authoritative_end",
         "terminal_authoritative_end_request",
@@ -1575,7 +1577,7 @@ pub fn head_authoritative_end_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_authoritative_end_inputs(
     _cold: &TerminalColdPolicy,
@@ -1642,9 +1644,9 @@ pub struct LocalWindowFacts {
     revision: Option<f64>,
 }
 
-#[compile_chips(typed)]
-pub fn head_has_local_window_chips(
-) -> impl CompositeChip<TerminalColdPolicy, LocalWindowRequest, bool> {
+zterm_chips_typed!(
+    pub head_has_local_window_chips,
+    CompositeChip<TerminalColdPolicy, LocalWindowRequest, bool>,
     StaticChain::bind_chips(
         "terminal.head.has_local_window",
         "terminal_local_window_request",
@@ -1666,7 +1668,7 @@ pub fn head_has_local_window_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_local_window_values(
     _cold: &TerminalColdPolicy,
@@ -1729,9 +1731,9 @@ pub struct ForegroundResumeDecision {
     pub skip_reason: Option<&'static str>,
 }
 
-#[compile_chips(typed)]
-pub fn foreground_resume_chips(
-) -> impl CompositeChip<TerminalColdPolicy, ForegroundResumeRequest, ForegroundResumeDecision> {
+zterm_chips_typed!(
+    pub foreground_resume_chips,
+    CompositeChip<TerminalColdPolicy, ForegroundResumeRequest, ForegroundResumeDecision>,
     StaticChain::bind_chips(
         "terminal.foreground.resume",
         "terminal_foreground_resume_request",
@@ -1753,7 +1755,7 @@ pub fn foreground_resume_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_derive_foreground_resume_facts(
     _cold: &TerminalColdPolicy,
@@ -1818,9 +1820,9 @@ pub struct ForegroundStateFacts {
     action: ForegroundStateAction,
 }
 
-#[compile_chips(typed)]
-pub fn foreground_state_chips(
-) -> impl CompositeChip<TerminalColdPolicy, ForegroundStateRequest, ForegroundResumeState> {
+zterm_chips_typed!(
+    pub foreground_state_chips,
+    CompositeChip<TerminalColdPolicy, ForegroundStateRequest, ForegroundResumeState>,
     StaticChain::bind_chips(
         "terminal.foreground.state",
         "terminal_foreground_state_request",
@@ -1842,7 +1844,7 @@ pub fn foreground_state_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_resolve_foreground_state_action(
     cold: &TerminalColdPolicy,

@@ -2,10 +2,10 @@
 //! Android session shell lifecycle and preview lattice projection.
 //! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
+use zterm_chip_wrapper::zterm_chips_typed;
 
 pub const SHELL_LIFECYCLE_GRAPH_ID: &str = "android.session_shell_lifecycle";
 pub const PREVIEW_LATTICE_GRAPH_ID: &str = "android.session_preview_lattice";
@@ -134,9 +134,9 @@ fn chip_project_shell_surfaces(
     })
 }
 
-#[compile_chips(typed)]
-pub fn session_shell_lifecycle_chips(
-) -> impl CompositeChip<ShellLifecycleColdPolicy, ShellLifecycleHotInput, ShellLifecycleReceipt> {
+zterm_chips_typed!(
+    pub session_shell_lifecycle_chips,
+    CompositeChip<ShellLifecycleColdPolicy, ShellLifecycleHotInput, ShellLifecycleReceipt>,
     StaticChain::bind_chips(
         "android.session_shell_lifecycle.chips",
         "shell_request",
@@ -165,7 +165,7 @@ pub fn session_shell_lifecycle_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. Session Preview Lattice (`android.session_preview_lattice.chips`)
@@ -269,9 +269,9 @@ fn chip_apply_preview_focus(
     })
 }
 
-#[compile_chips(typed)]
-pub fn session_preview_lattice_chips(
-) -> impl CompositeChip<PreviewLatticeColdPolicy, PreviewLatticeHotInput, PreviewLatticeReceipt> {
+zterm_chips_typed!(
+    pub session_preview_lattice_chips,
+    CompositeChip<PreviewLatticeColdPolicy, PreviewLatticeHotInput, PreviewLatticeReceipt>,
     StaticChain::bind_chips(
         "android.session_preview_lattice.chips",
         "preview_request",
@@ -300,7 +300,7 @@ pub fn session_preview_lattice_chips(
             ),
         ],
     )
-}
+);
 
 pub fn inspect_phase5_chips() -> [Inspection; 2] {
     [

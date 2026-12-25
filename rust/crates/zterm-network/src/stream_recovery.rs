@@ -1,10 +1,13 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure stream-intent recovery and re-entry decision table (`window.stream_recovery`).
 //!
 //! Migrated from `packages/shared/src/fsm/stream-recovery-table.ts`.
 //! Zero IO: fact encoding and ordered decision-table evaluation evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -348,34 +351,14 @@ fn chip_decide_stream_recovery(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn stream_recovery_chips() -> impl CompositeChip<
-    StreamRecoveryColdPolicy,
-    StreamIntentRecoveryFacts,
-    StreamIntentRecoveryDecision,
-> {
-    StaticChain::bind_chips(
-        "window.stream_recovery",
-        "stream_recovery_request",
-        "stream_recovery_decision",
-        [
-            Chip::new(
-                "prepare_stream_recovery_facts",
-                "stream_recovery_request",
-                "stream_recovery_fact_bits",
-                Effect::Pure,
-                chip_prepare_stream_recovery,
-            ),
-            Chip::new(
-                "decide_stream_recovery",
-                "stream_recovery_fact_bits",
-                "stream_recovery_decision",
-                Effect::Pure,
-                chip_decide_stream_recovery,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub stream_recovery_chips, CompositeChip< StreamRecoveryColdPolicy, StreamIntentRecoveryFacts, StreamIntentRecoveryDecision, >,
+    chain "window.stream_recovery", "stream_recovery_request", "stream_recovery_decision",
+    stages [
+        ("prepare_stream_recovery_facts", "stream_recovery_request", "stream_recovery_fact_bits", chip_prepare_stream_recovery),
+        ("decide_stream_recovery", "stream_recovery_fact_bits", "stream_recovery_decision", chip_decide_stream_recovery),
+    ],
+);
 
 #[cfg(test)]
 mod tests {

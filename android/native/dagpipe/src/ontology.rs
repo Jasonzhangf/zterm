@@ -1,7 +1,6 @@
 //! Authoritative V1 Client & Bridge Ontology, Operation Catalog (`Catalog::bind`),
 //! Compiled `CompositeChip` (`#[compile_chips(typed)]`) Linear Chains, and `inspect_dagpipe` Introspection.
 
-use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::catalog::{checked, Catalog, Operation};
 use pipeline_runtime::ontology::{
     BoundRelation, Chip, CompositeChip, Effect, ObjectRule, Ontology, Ownership, RelationRule,
@@ -9,6 +8,7 @@ use pipeline_runtime::ontology::{
 };
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
+use zterm_chip_wrapper::zterm_chips_typed;
 
 pub type BridgeOperation = Operation<String, serde_json::Result<Value>>;
 
@@ -739,9 +739,9 @@ fn chip_input_emit(
     })
 }
 
-#[compile_chips(typed)]
-fn input_dispatch_chips(
-) -> impl CompositeChip<InputDispatchColdPolicy, InputDispatchHotInput, InputDispatchEmission> {
+zterm_chips_typed!(
+    input_dispatch_chips,
+    CompositeChip<InputDispatchColdPolicy, InputDispatchHotInput, InputDispatchEmission>,
     StaticChain::bind_chips(
         "android.input_dispatch.chips",
         "committed_text",
@@ -770,7 +770,7 @@ fn input_dispatch_chips(
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone, Copy)]
 pub struct ControlCommandColdPolicy {
@@ -842,9 +842,9 @@ fn chip_control_execute(
     })
 }
 
-#[compile_chips(typed)]
-fn control_command_chips(
-) -> impl CompositeChip<ControlCommandColdPolicy, ControlCommandHotInput, ControlCommandReceipt> {
+zterm_chips_typed!(
+    control_command_chips,
+    CompositeChip<ControlCommandColdPolicy, ControlCommandHotInput, ControlCommandReceipt>,
     StaticChain::bind_chips(
         "android.control_command.chips",
         "control_request",
@@ -873,7 +873,7 @@ fn control_command_chips(
             ),
         ],
     )
-}
+);
 
 pub fn run_control_command_chips(request: &Value) -> Value {
     let command_id = extract_arc(request, "arc.control_request")
@@ -955,9 +955,9 @@ fn chip_finish_config_transfer(
     })
 }
 
-#[compile_chips(typed)]
-fn config_export_chips(
-) -> impl CompositeChip<ConfigTransferColdPolicy, ConfigTransferHotInput, ConfigTransferReceipt> {
+zterm_chips_typed!(
+    config_export_chips,
+    CompositeChip<ConfigTransferColdPolicy, ConfigTransferHotInput, ConfigTransferReceipt>,
     StaticChain::bind_chips(
         "android.config_export.chips",
         "config_export_request",
@@ -979,7 +979,7 @@ fn config_export_chips(
             ),
         ],
     )
-}
+);
 
 pub fn run_config_export_chips(request: &Value) -> Value {
     let config_id = extract_arc(request, "arc.config_export_request")
@@ -1005,9 +1005,9 @@ pub fn run_config_export_chips(request: &Value) -> Value {
     }
 }
 
-#[compile_chips(typed)]
-fn config_import_chips(
-) -> impl CompositeChip<ConfigTransferColdPolicy, ConfigTransferHotInput, ConfigTransferReceipt> {
+zterm_chips_typed!(
+    config_import_chips,
+    CompositeChip<ConfigTransferColdPolicy, ConfigTransferHotInput, ConfigTransferReceipt>,
     StaticChain::bind_chips(
         "android.config_import.chips",
         "config_import_request",
@@ -1029,7 +1029,7 @@ fn config_import_chips(
             ),
         ],
     )
-}
+);
 
 pub fn run_config_import_chips(request: &Value) -> Value {
     let config_id = extract_arc(request, "arc.config_import_request")

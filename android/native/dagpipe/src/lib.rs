@@ -25,6 +25,17 @@ fn json_to_string(result: serde_json::Result<serde_json::Value>) -> String {
     }
 }
 
+#[cfg(feature = "napi")]
+fn compile_phase_response(result: Result<Vec<String>, pipeline_runtime::CompileError>) -> String {
+    match result {
+        Ok(graphs) => json_to_string(Ok(serde_json::json!({ "ok": true, "graphs": graphs }))),
+        Err(error) => {
+            serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message }))
+                .unwrap_or_default()
+        }
+    }
+}
+
 pub fn compile_all_dagpipe_phases_result() -> Result<Vec<String>, String> {
     let mut graphs = Vec::new();
     graphs.extend(phase2_core::compile_phase2_graphs().map_err(|error| error.message)?);
@@ -76,13 +87,7 @@ pub fn compile_all_dagpipe_phases() -> String {
 #[cfg(feature = "napi")]
 #[napi]
 pub fn compile_phase2() -> String {
-    match phase2_core::compile_phase2_graphs() {
-        Ok(graphs) => json_to_string(Ok(serde_json::json!({ "ok": true, "graphs": graphs }))),
-        Err(error) => {
-            serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message }))
-                .unwrap_or_default()
-        }
-    }
+    compile_phase_response(phase2_core::compile_phase2_graphs())
 }
 
 #[cfg(feature = "napi")]
@@ -100,13 +105,7 @@ pub fn run_phase2_daemon_connection(input_json: String) -> String {
 #[cfg(feature = "napi")]
 #[napi]
 pub fn compile_phase3() -> String {
-    match phase3_core::compile_phase3_graphs() {
-        Ok(graphs) => json_to_string(Ok(serde_json::json!({ "ok": true, "graphs": graphs }))),
-        Err(error) => {
-            serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message }))
-                .unwrap_or_default()
-        }
-    }
+    compile_phase_response(phase3_core::compile_phase3_graphs())
 }
 
 #[cfg(feature = "napi")]
@@ -130,13 +129,7 @@ pub fn run_phase3_screenshot(input_json: String) -> String {
 #[cfg(feature = "napi")]
 #[napi]
 pub fn compile_phase4() -> String {
-    match phase4_core::compile_phase4_graphs() {
-        Ok(graphs) => json_to_string(Ok(serde_json::json!({ "ok": true, "graphs": graphs }))),
-        Err(error) => {
-            serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message }))
-                .unwrap_or_default()
-        }
-    }
+    compile_phase_response(phase4_core::compile_phase4_graphs())
 }
 
 #[cfg(feature = "napi")]
@@ -148,13 +141,7 @@ pub fn run_phase4_remote_window(input_json: String) -> String {
 #[cfg(feature = "napi")]
 #[napi]
 pub fn compile_phase5() -> String {
-    match phase5_core::compile_phase5_graphs() {
-        Ok(graphs) => json_to_string(Ok(serde_json::json!({ "ok": true, "graphs": graphs }))),
-        Err(error) => {
-            serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message }))
-                .unwrap_or_default()
-        }
-    }
+    compile_phase_response(phase5_core::compile_phase5_graphs())
 }
 
 #[cfg(feature = "napi")]
@@ -172,13 +159,7 @@ pub fn run_phase5_preview_lattice(input_json: String) -> String {
 #[cfg(feature = "napi")]
 #[napi]
 pub fn compile_phase6() -> String {
-    match phase6_core::compile_phase6_graphs() {
-        Ok(graphs) => json_to_string(Ok(serde_json::json!({ "ok": true, "graphs": graphs }))),
-        Err(error) => {
-            serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message }))
-                .unwrap_or_default()
-        }
-    }
+    compile_phase_response(phase6_core::compile_phase6_graphs())
 }
 
 #[cfg(feature = "napi")]
@@ -208,13 +189,7 @@ pub fn run_phase6_config_import(input_json: String) -> String {
 #[cfg(feature = "napi")]
 #[napi]
 pub fn compile_phase7() -> String {
-    match phase7_core::compile_phase7_graphs() {
-        Ok(graphs) => json_to_string(Ok(serde_json::json!({ "ok": true, "graphs": graphs }))),
-        Err(error) => {
-            serde_json::to_string(&serde_json::json!({ "ok": false, "error": error.message }))
-                .unwrap_or_default()
-        }
-    }
+    compile_phase_response(phase7_core::compile_phase7_graphs())
 }
 
 #[cfg(feature = "napi")]

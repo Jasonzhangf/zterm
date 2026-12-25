@@ -2,11 +2,11 @@
 //! file upload, attachment delivery, and remote screenshot runtime validation.
 //! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
+use zterm_chip_wrapper::zterm_chips_typed;
 
 const FILE_TRANSFER_THROUGHPUT_CONTRACT_JSON: &str =
     include_str!("../../../contracts/file-transfer-throughput.json");
@@ -174,10 +174,9 @@ fn chip_settle_upload_completion(
     })
 }
 
-#[compile_chips(typed)]
-pub fn file_transfer_upload_chips(
-) -> impl CompositeChip<FileTransferUploadColdPolicy, FileTransferUploadHotInput, UploadCompletionReceipt>
-{
+zterm_chips_typed!(
+    pub file_transfer_upload_chips,
+    CompositeChip<FileTransferUploadColdPolicy, FileTransferUploadHotInput, UploadCompletionReceipt>,
     StaticChain::bind_chips(
         "daemon.file_transfer_upload.chips",
         "upload_intent",
@@ -206,7 +205,7 @@ pub fn file_transfer_upload_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. Attachment Delivery (`daemon.attachment_delivery.chips`)
@@ -301,12 +300,13 @@ fn chip_publish_attachment_receipt(
     })
 }
 
-#[compile_chips(typed)]
-pub fn attachment_delivery_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub attachment_delivery_chips,
+    CompositeChip<
     AttachmentDeliveryColdPolicy,
     AttachmentDeliveryHotInput,
     PublishedAttachmentReceipt,
-> {
+>,
     StaticChain::bind_chips(
         "daemon.attachment_delivery.chips",
         "attachment_request",
@@ -335,7 +335,7 @@ pub fn attachment_delivery_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. Remote Screenshot (`terminal.remote_screenshot.chips`)
@@ -411,10 +411,9 @@ fn chip_store_screenshot_frame(
     })
 }
 
-#[compile_chips(typed)]
-pub fn remote_screenshot_chips(
-) -> impl CompositeChip<RemoteScreenshotColdPolicy, RemoteScreenshotHotInput, StoredScreenshotReceipt>
-{
+zterm_chips_typed!(
+    pub remote_screenshot_chips,
+    CompositeChip<RemoteScreenshotColdPolicy, RemoteScreenshotHotInput, StoredScreenshotReceipt>,
     StaticChain::bind_chips(
         "terminal.remote_screenshot.chips",
         "screenshot_request",
@@ -443,7 +442,7 @@ pub fn remote_screenshot_chips(
             ),
         ],
     )
-}
+);
 
 pub fn inspect_phase3_chips() -> [Inspection; 3] {
     [

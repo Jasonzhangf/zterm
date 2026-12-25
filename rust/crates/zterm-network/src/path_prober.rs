@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure multi-path background prober policy (`net.prober.*`), migrated from
 //! `packages/shared/src/connection/traversal/multi-path-prober.ts`.
 //!
@@ -7,6 +8,8 @@
 //! and post-switch rollback all evaluate through `pipeline_runtime::operators`
 //! chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
 use pipeline_runtime::operators::{arith, cmp, fold, logic, mux, timer};
@@ -169,15 +172,7 @@ pub const PATH_PREFERENCE_WEIGHT_RULES: &[(MachinePathKind, f64)] = &[
 ];
 
 // @table:decisions id=zterm_network.prober_backoff_rows object=MachinePathHealth module=zterm_network
-pub const PROBER_BACKOFF_ROWS: &[timer::RetryBackoffRow<()>] = &[timer::RetryBackoffRow {
-    min_attempt: 1,
-    max_attempt: None,
-    action: (),
-    base_delay_ms: BASE_FAILURE_COOLDOWN_MS,
-    multiplier_num: 2,
-    multiplier_den: 1,
-    max_delay_ms: MAX_FAILURE_COOLDOWN_MS,
-}];
+pub const PROBER_BACKOFF_ROWS: &[timer::RetryBackoffRow<()>] = &[timer::RetryBackoffRow {min_attempt:1, max_attempt:None, action:(), base_delay_ms:BASE_FAILURE_COOLDOWN_MS, multiplier_num:2, multiplier_den:1, max_delay_ms:MAX_FAILURE_COOLDOWN_MS,}];
 
 #[derive(Debug, Clone, Copy)]
 pub struct PathProberColdPolicy {
@@ -403,31 +398,14 @@ fn chip_apply_probe_record(
     Ok(mux::mux2_owned(facts.outcome.ok, ok_health, fail_health))
 }
 
-#[compile_chips(typed)]
-pub fn probe_record_chips(
-) -> impl CompositeChip<PathProberColdPolicy, ProbeRecordRequest, MachinePathHealth> {
-    StaticChain::bind_chips(
-        "net.prober.record_result",
-        "probe_record_request",
-        "probe_record_next_health",
-        [
-            Chip::new(
-                "classify_probe_record",
-                "probe_record_request",
-                "probe_record_facts",
-                Effect::Pure,
-                chip_classify_probe_record,
-            ),
-            Chip::new(
-                "apply_probe_record",
-                "probe_record_facts",
-                "probe_record_next_health",
-                Effect::Pure,
-                chip_apply_probe_record,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub probe_record_chips, CompositeChip<PathProberColdPolicy, ProbeRecordRequest, MachinePathHealth>,
+    chain "net.prober.record_result", "probe_record_request", "probe_record_next_health",
+    stages [
+        ("classify_probe_record", "probe_record_request", "probe_record_facts", chip_classify_probe_record),
+        ("apply_probe_record", "probe_record_facts", "probe_record_next_health", chip_apply_probe_record),
+    ],
+);
 
 pub fn record_multi_path_probe_result(
     prev: &MachinePathHealth,
@@ -498,31 +476,14 @@ fn chip_apply_rollback_penalty(
     })
 }
 
-#[compile_chips(typed)]
-pub fn rollback_penalty_chips(
-) -> impl CompositeChip<PathProberColdPolicy, RollbackPenaltyRequest, MachinePathHealth> {
-    StaticChain::bind_chips(
-        "net.prober.rollback_penalty",
-        "prober_rollback_request",
-        "prober_rollback_health",
-        [
-            Chip::new(
-                "classify_rollback_penalty",
-                "prober_rollback_request",
-                "prober_rollback_facts",
-                Effect::Pure,
-                chip_classify_rollback_penalty,
-            ),
-            Chip::new(
-                "apply_rollback_penalty",
-                "prober_rollback_facts",
-                "prober_rollback_health",
-                Effect::Pure,
-                chip_apply_rollback_penalty,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub rollback_penalty_chips, CompositeChip<PathProberColdPolicy, RollbackPenaltyRequest, MachinePathHealth>,
+    chain "net.prober.rollback_penalty", "prober_rollback_request", "prober_rollback_health",
+    stages [
+        ("classify_rollback_penalty", "prober_rollback_request", "prober_rollback_facts", chip_classify_rollback_penalty),
+        ("apply_rollback_penalty", "prober_rollback_facts", "prober_rollback_health", chip_apply_rollback_penalty),
+    ],
+);
 
 pub fn apply_post_switch_rollback_penalty(
     prev: &MachinePathHealth,
@@ -739,31 +700,14 @@ fn chip_decide_prober_selection(
     Ok(decide_prober_selection(&facts))
 }
 
-#[compile_chips(typed)]
-pub fn prober_select_chips(
-) -> impl CompositeChip<PathProberColdPolicy, ProberSelectRequest, MultiPathSelectionResult> {
-    StaticChain::bind_chips(
-        "net.prober.select_path",
-        "prober_select_request",
-        "prober_selection_result",
-        [
-            Chip::new(
-                "classify_prober_select_facts",
-                "prober_select_request",
-                "prober_select_facts",
-                Effect::Pure,
-                chip_classify_prober_select_facts,
-            ),
-            Chip::new(
-                "decide_prober_selection",
-                "prober_select_facts",
-                "prober_selection_result",
-                Effect::Pure,
-                chip_decide_prober_selection,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub prober_select_chips, CompositeChip<PathProberColdPolicy, ProberSelectRequest, MultiPathSelectionResult>,
+    chain "net.prober.select_path", "prober_select_request", "prober_selection_result",
+    stages [
+        ("classify_prober_select_facts", "prober_select_request", "prober_select_facts", chip_classify_prober_select_facts),
+        ("decide_prober_selection", "prober_select_facts", "prober_selection_result", chip_decide_prober_selection),
+    ],
+);
 
 pub fn select_best_healthy_path(
     table: &[MachinePathHealth],
@@ -880,31 +824,14 @@ fn chip_decide_post_switch_verdict(
     ))
 }
 
-#[compile_chips(typed)]
-pub fn post_switch_verdict_chips(
-) -> impl CompositeChip<PathProberColdPolicy, PostSwitchEvalRequest, PostSwitchVerdict> {
-    StaticChain::bind_chips(
-        "net.prober.evaluate_post_switch",
-        "post_switch_eval_request",
-        "post_switch_verdict",
-        [
-            Chip::new(
-                "classify_post_switch_health",
-                "post_switch_eval_request",
-                "post_switch_facts",
-                Effect::Pure,
-                chip_classify_post_switch_health,
-            ),
-            Chip::new(
-                "decide_post_switch_verdict",
-                "post_switch_facts",
-                "post_switch_verdict",
-                Effect::Pure,
-                chip_decide_post_switch_verdict,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub post_switch_verdict_chips, CompositeChip<PathProberColdPolicy, PostSwitchEvalRequest, PostSwitchVerdict>,
+    chain "net.prober.evaluate_post_switch", "post_switch_eval_request", "post_switch_verdict",
+    stages [
+        ("classify_post_switch_health", "post_switch_eval_request", "post_switch_facts", chip_classify_post_switch_health),
+        ("decide_post_switch_verdict", "post_switch_facts", "post_switch_verdict", chip_decide_post_switch_verdict),
+    ],
+);
 
 pub fn evaluate_post_switch_health(
     guard: &PostSwitchGuardState,

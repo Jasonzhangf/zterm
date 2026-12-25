@@ -35,48 +35,12 @@ export interface BridgeServerNameNormalizeRow {
 // @table:decisions module=bridge_settings_chips object=BridgeServerNameNormalizationPolicy
 export const BRIDGE_SERVER_NAME_NORMALIZE_TABLE: readonly BridgeServerNameNormalizeRow[] =
   Object.freeze([
-    {
-      hasStableDaemonName: true,
-      hasExplicitName: false,
-      isExplicitEndpointLike: false,
-      hasTargetHost: undefined,
-      source: 'stable-daemon-name',
-    },
-    {
-      hasStableDaemonName: true,
-      hasExplicitName: true,
-      isExplicitEndpointLike: true,
-      hasTargetHost: undefined,
-      source: 'stable-daemon-name',
-    },
-    {
-      hasStableDaemonName: true,
-      hasExplicitName: true,
-      isExplicitEndpointLike: false,
-      hasTargetHost: undefined,
-      source: 'explicit-name',
-    },
-    {
-      hasStableDaemonName: false,
-      hasExplicitName: true,
-      isExplicitEndpointLike: undefined,
-      hasTargetHost: undefined,
-      source: 'explicit-name',
-    },
-    {
-      hasStableDaemonName: false,
-      hasExplicitName: false,
-      isExplicitEndpointLike: false,
-      hasTargetHost: true,
-      source: 'target-host',
-    },
-    {
-      hasStableDaemonName: false,
-      hasExplicitName: false,
-      isExplicitEndpointLike: false,
-      hasTargetHost: false,
-      source: 'fallback-server',
-    },
+    { hasStableDaemonName: true, hasExplicitName: false, isExplicitEndpointLike: false, hasTargetHost: undefined, source: 'stable-daemon-name' },
+    { hasStableDaemonName: true, hasExplicitName: true, isExplicitEndpointLike: true, hasTargetHost: undefined, source: 'stable-daemon-name' },
+    { hasStableDaemonName: true, hasExplicitName: true, isExplicitEndpointLike: false, hasTargetHost: undefined, source: 'explicit-name' },
+    { hasStableDaemonName: false, hasExplicitName: true, isExplicitEndpointLike: undefined, hasTargetHost: undefined, source: 'explicit-name' },
+    { hasStableDaemonName: false, hasExplicitName: false, isExplicitEndpointLike: false, hasTargetHost: true, source: 'target-host' },
+    { hasStableDaemonName: false, hasExplicitName: false, isExplicitEndpointLike: false, hasTargetHost: false, source: 'fallback-server' },
   ]);
 
 export interface BridgeServerNameNormalizeHotInput {
@@ -119,42 +83,12 @@ export interface BridgeServerCanonicalScoreRow {
 // @table:decisions module=bridge_settings_chips object=BridgeServerCanonicalityPolicy
 export const BRIDGE_SERVER_CANONICAL_SCORE_TABLE: readonly BridgeServerCanonicalScoreRow[] =
   Object.freeze([
-    {
-      hasRelayDeviceId: true,
-      hostIdMatchesDeviceId: true,
-      nameMatchesDeviceName: true,
-      score: 4,
-    },
-    {
-      hasRelayDeviceId: true,
-      hostIdMatchesDeviceId: true,
-      nameMatchesDeviceName: false,
-      score: 3,
-    },
-    {
-      hasRelayDeviceId: true,
-      hostIdMatchesDeviceId: false,
-      nameMatchesDeviceName: true,
-      score: 2,
-    },
-    {
-      hasRelayDeviceId: true,
-      hostIdMatchesDeviceId: false,
-      nameMatchesDeviceName: false,
-      score: 1,
-    },
-    {
-      hasRelayDeviceId: false,
-      hostIdMatchesDeviceId: false,
-      nameMatchesDeviceName: true,
-      score: 1,
-    },
-    {
-      hasRelayDeviceId: false,
-      hostIdMatchesDeviceId: false,
-      nameMatchesDeviceName: false,
-      score: 0,
-    },
+    { hasRelayDeviceId: true, hostIdMatchesDeviceId: true, nameMatchesDeviceName: true, score: 4 },
+    { hasRelayDeviceId: true, hostIdMatchesDeviceId: true, nameMatchesDeviceName: false, score: 3 },
+    { hasRelayDeviceId: true, hostIdMatchesDeviceId: false, nameMatchesDeviceName: true, score: 2 },
+    { hasRelayDeviceId: true, hostIdMatchesDeviceId: false, nameMatchesDeviceName: false, score: 1 },
+    { hasRelayDeviceId: false, hostIdMatchesDeviceId: false, nameMatchesDeviceName: true, score: 1 },
+    { hasRelayDeviceId: false, hostIdMatchesDeviceId: false, nameMatchesDeviceName: false, score: 0 },
   ]);
 
 export interface BridgeServerCanonicalScoreHotInput {
@@ -211,42 +145,12 @@ export interface BridgeDrawerFilterModeRow {
 // @table:decisions module=bridge_settings_chips object=BridgeSessionDrawerFilterModePolicy
 export const BRIDGE_DRAWER_FILTER_MODE_TABLE: readonly BridgeDrawerFilterModeRow[] =
   Object.freeze([
-    {
-      isObjectValue: false,
-      modeToken: undefined,
-      includeFilter: false,
-      resolvedMode: 'all',
-    },
-    {
-      isObjectValue: true,
-      modeToken: 'only-master',
-      includeFilter: true,
-      resolvedMode: 'only-master',
-    },
-    {
-      isObjectValue: true,
-      modeToken: 'hide-worker',
-      includeFilter: true,
-      resolvedMode: 'hide-worker',
-    },
-    {
-      isObjectValue: true,
-      modeToken: 'hide-subagent',
-      includeFilter: true,
-      resolvedMode: 'hide-worker',
-    },
-    {
-      isObjectValue: true,
-      modeToken: 'all',
-      includeFilter: true,
-      resolvedMode: 'all',
-    },
-    {
-      isObjectValue: true,
-      modeToken: 'unknown',
-      includeFilter: true,
-      resolvedMode: 'all',
-    },
+    { isObjectValue: false, modeToken: undefined, includeFilter: false, resolvedMode: 'all' },
+    { isObjectValue: true, modeToken: 'only-master', includeFilter: true, resolvedMode: 'only-master' },
+    { isObjectValue: true, modeToken: 'hide-worker', includeFilter: true, resolvedMode: 'hide-worker' },
+    { isObjectValue: true, modeToken: 'hide-subagent', includeFilter: true, resolvedMode: 'hide-worker' },
+    { isObjectValue: true, modeToken: 'all', includeFilter: true, resolvedMode: 'all' },
+    { isObjectValue: true, modeToken: 'unknown', includeFilter: true, resolvedMode: 'all' },
   ]);
 
 export interface BridgeDrawerFilterModeHotInput {
@@ -297,62 +201,13 @@ export interface BridgeDefaultServerResolveRow {
 // @table:decisions module=bridge_settings_chips object=BridgeDefaultServerResolutionPolicy
 export const BRIDGE_DEFAULT_SERVER_RESOLVE_TABLE: readonly BridgeDefaultServerResolveRow[] =
   Object.freeze([
-    {
-      hasRawDefaultId: true,
-      hasMatchingAliasId: true,
-      hasMatchingDirectId: undefined,
-      hasUniqueLegacyEndpointMatch: undefined,
-      hasMatchingActiveEndpointId: undefined,
-      source: 'canonical-alias',
-    },
-    {
-      hasRawDefaultId: true,
-      hasMatchingAliasId: false,
-      hasMatchingDirectId: true,
-      hasUniqueLegacyEndpointMatch: undefined,
-      hasMatchingActiveEndpointId: undefined,
-      source: 'direct-id',
-    },
-    {
-      hasRawDefaultId: true,
-      hasMatchingAliasId: false,
-      hasMatchingDirectId: false,
-      hasUniqueLegacyEndpointMatch: true,
-      hasMatchingActiveEndpointId: undefined,
-      source: 'unique-legacy-endpoint',
-    },
-    {
-      hasRawDefaultId: true,
-      hasMatchingAliasId: false,
-      hasMatchingDirectId: false,
-      hasUniqueLegacyEndpointMatch: false,
-      hasMatchingActiveEndpointId: true,
-      source: 'active-target-endpoint',
-    },
-    {
-      hasRawDefaultId: true,
-      hasMatchingAliasId: false,
-      hasMatchingDirectId: false,
-      hasUniqueLegacyEndpointMatch: false,
-      hasMatchingActiveEndpointId: false,
-      source: 'none',
-    },
-    {
-      hasRawDefaultId: false,
-      hasMatchingAliasId: undefined,
-      hasMatchingDirectId: undefined,
-      hasUniqueLegacyEndpointMatch: undefined,
-      hasMatchingActiveEndpointId: true,
-      source: 'active-target-endpoint',
-    },
-    {
-      hasRawDefaultId: false,
-      hasMatchingAliasId: undefined,
-      hasMatchingDirectId: undefined,
-      hasUniqueLegacyEndpointMatch: undefined,
-      hasMatchingActiveEndpointId: false,
-      source: 'none',
-    },
+    { hasRawDefaultId: true, hasMatchingAliasId: true, hasMatchingDirectId: undefined, hasUniqueLegacyEndpointMatch: undefined, hasMatchingActiveEndpointId: undefined, source: 'canonical-alias' },
+    { hasRawDefaultId: true, hasMatchingAliasId: false, hasMatchingDirectId: true, hasUniqueLegacyEndpointMatch: undefined, hasMatchingActiveEndpointId: undefined, source: 'direct-id' },
+    { hasRawDefaultId: true, hasMatchingAliasId: false, hasMatchingDirectId: false, hasUniqueLegacyEndpointMatch: true, hasMatchingActiveEndpointId: undefined, source: 'unique-legacy-endpoint' },
+    { hasRawDefaultId: true, hasMatchingAliasId: false, hasMatchingDirectId: false, hasUniqueLegacyEndpointMatch: false, hasMatchingActiveEndpointId: true, source: 'active-target-endpoint' },
+    { hasRawDefaultId: true, hasMatchingAliasId: false, hasMatchingDirectId: false, hasUniqueLegacyEndpointMatch: false, hasMatchingActiveEndpointId: false, source: 'none' },
+    { hasRawDefaultId: false, hasMatchingAliasId: undefined, hasMatchingDirectId: undefined, hasUniqueLegacyEndpointMatch: undefined, hasMatchingActiveEndpointId: true, source: 'active-target-endpoint' },
+    { hasRawDefaultId: false, hasMatchingAliasId: undefined, hasMatchingDirectId: undefined, hasUniqueLegacyEndpointMatch: undefined, hasMatchingActiveEndpointId: false, source: 'none' },
   ]);
 
 export interface BridgeDefaultServerResolveHotInput {

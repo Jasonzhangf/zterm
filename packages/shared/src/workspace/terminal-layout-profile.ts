@@ -1,3 +1,5 @@
+// @policy-table
+import { resolvePaneProfileHeader } from '../react/pane-profile';
 export interface TerminalLayoutProfile {
   mode: 'single-pane' | 'phone-portrait-vertical-group' | 'tablet-portrait-horizontal-group' | 'split-default' | 'split-landscape';
   header: {
@@ -66,38 +68,10 @@ export const TERMINAL_SESSION_GROUP_LAYOUT_OPTIONS: readonly {
   },
 ] as const;
 
-const PHONE_HEADER_TOUCH_SAFE_OFFSET_PX = 20;
-const PHONE_SPLIT_HEADER_TOUCH_SAFE_OFFSET_PX = 0;
-
 function buildSplitLandscapeProfile(safeTopInsetPx: number): TerminalLayoutProfile {
   return {
     mode: 'split-landscape',
-    header: {
-      outerPadding: `${safeTopInsetPx + PHONE_SPLIT_HEADER_TOUCH_SAFE_OFFSET_PX + 1}px 4px 2px`,
-      rowGap: '3px',
-      paneGap: '3px',
-      backButtonSize: '22px',
-      backButtonRadius: '8px',
-      backButtonFontSize: '15px',
-      panePadding: '1px 3px',
-      paneRadius: '10px',
-      paneBadgeMinWidth: '18px',
-      paneBadgeHeight: '18px',
-      paneScrollerMinHeight: '24px',
-      tabMinWidthActive: '84px',
-      tabMaxWidthActive: '120px',
-      tabMinWidthIdle: '58px',
-      tabMaxWidthIdle: '96px',
-      tabMinHeight: '22px',
-      tabRadius: '9px',
-      tabFontSize: '10px',
-      tabActivePadding: '0 24px 0 7px',
-      tabIdlePadding: '0 7px',
-      closeButtonRight: '2px',
-      plusButtonSize: '22px',
-      plusButtonRadius: '8px',
-      plusButtonFontSize: '15px',
-    },
+    header: resolvePaneProfileHeader('phoneSplitLandscape', safeTopInsetPx),
     stage: {
       outerMargin: '0 3px',
       containerRadius: '0',
@@ -115,32 +89,7 @@ function buildSplitLandscapeProfile(safeTopInsetPx: number): TerminalLayoutProfi
 function buildSplitDefaultProfile(safeTopInsetPx: number): TerminalLayoutProfile {
   return {
     mode: 'split-default',
-    header: {
-      outerPadding: `${safeTopInsetPx + PHONE_SPLIT_HEADER_TOUCH_SAFE_OFFSET_PX + 2}px 4px 4px`,
-      rowGap: '4px',
-      paneGap: '4px',
-      backButtonSize: '24px',
-      backButtonRadius: '8px',
-      backButtonFontSize: '16px',
-      panePadding: '2px 4px',
-      paneRadius: '12px',
-      paneBadgeMinWidth: '20px',
-      paneBadgeHeight: '20px',
-      paneScrollerMinHeight: '30px',
-      tabMinWidthActive: '96px',
-      tabMaxWidthActive: '136px',
-      tabMinWidthIdle: '66px',
-      tabMaxWidthIdle: '112px',
-      tabMinHeight: '28px',
-      tabRadius: '10px',
-      tabFontSize: '10.5px',
-      tabActivePadding: '0 28px 0 8px',
-      tabIdlePadding: '0 8px',
-      closeButtonRight: '3px',
-      plusButtonSize: '24px',
-      plusButtonRadius: '8px',
-      plusButtonFontSize: '16px',
-    },
+    header: resolvePaneProfileHeader('phoneSplitDefault', safeTopInsetPx),
     stage: {
       outerMargin: '0 4px',
       containerRadius: '0',
@@ -158,32 +107,7 @@ function buildSplitDefaultProfile(safeTopInsetPx: number): TerminalLayoutProfile
 function buildSinglePaneProfile(safeTopInsetPx: number): TerminalLayoutProfile {
   return {
     mode: 'single-pane',
-    header: {
-      outerPadding: `${safeTopInsetPx + PHONE_HEADER_TOUCH_SAFE_OFFSET_PX}px 6px 6px`,
-      rowGap: '6px',
-      paneGap: '6px',
-      backButtonSize: '36px',
-      backButtonRadius: '12px',
-      backButtonFontSize: '20px',
-      panePadding: '0',
-      paneRadius: '0',
-      paneBadgeMinWidth: '20px',
-      paneBadgeHeight: '20px',
-      paneScrollerMinHeight: '36px',
-      tabMinWidthActive: '112px',
-      tabMaxWidthActive: '154px',
-      tabMinWidthIdle: '74px',
-      tabMaxWidthIdle: '128px',
-      tabMinHeight: '34px',
-      tabRadius: '12px',
-      tabFontSize: '11px',
-      tabActivePadding: '0 34px 0 12px',
-      tabIdlePadding: '0 12px',
-      closeButtonRight: '8px',
-      plusButtonSize: '36px',
-      plusButtonRadius: '12px',
-      plusButtonFontSize: '20px',
-    },
+    header: resolvePaneProfileHeader('phoneSingle', safeTopInsetPx),
     stage: {
       outerMargin: '0 4px',
       containerRadius: '14px',
@@ -222,14 +146,13 @@ export function resolveTerminalSessionGroupLayoutAxis(options: {
   landscape?: boolean;
   mode?: TerminalSessionGroupLayoutMode | null;
 }): TerminalSessionGroupLayoutAxis {
-const safeWidth = Math.max(0, Math.round(options.viewportWidth || 0));
-const safeHeight = Math.max(1, Math.round(options.viewportHeight || 1));
-const landscape = options.landscape ?? safeWidth >= safeHeight;
-if ((landscape)) return 'horizontal' as TerminalSessionGroupLayoutAxis;
-const aspectRatio = safeWidth / safeHeight;
-return (aspectRatio <= TERMINAL_SESSION_GROUP_WIDE_ASPECT_RATIO) ? ('vertical' as TerminalSessionGroupLayoutAxis) : (normalizeTerminalSessionGroupLayoutMode(options.mode) === 'vertical'
-    ? 'vertical' as TerminalSessionGroupLayoutAxis
-    : 'horizontal' as TerminalSessionGroupLayoutAxis);
+  const safeWidth = Math.max(0, Math.round(options.viewportWidth || 0));
+  const safeHeight = Math.max(1, Math.round(options.viewportHeight || 1));
+  return (options.landscape ?? safeWidth >= safeHeight)
+    ? 'horizontal'
+    : safeWidth / safeHeight <= TERMINAL_SESSION_GROUP_WIDE_ASPECT_RATIO
+      ? 'vertical'
+      : normalizeTerminalSessionGroupLayoutMode(options.mode) === 'vertical' ? 'vertical' : 'horizontal';
 }
 
 export function resolveTerminalLayoutProfile(options: {
@@ -239,10 +162,14 @@ export function resolveTerminalLayoutProfile(options: {
   sessionGroupVisible?: boolean;
   sessionGroupAxis?: TerminalSessionGroupLayoutAxis;
 }): TerminalLayoutProfile {
-const safeTopInsetPx = Math.max(0, Math.round(options.topInsetPx || 0));
-return (options.splitVisible) ? (options.landscape
-      ? buildSplitLandscapeProfile(safeTopInsetPx)
-      : buildSplitDefaultProfile(safeTopInsetPx)) : (options.sessionGroupVisible && !options.landscape) ? (options.sessionGroupAxis === 'horizontal'
-      ? buildTabletPortraitHorizontalGroupProfile(safeTopInsetPx)
-      : buildPhonePortraitVerticalGroupProfile(safeTopInsetPx)) : (buildSinglePaneProfile(safeTopInsetPx));
+  const safeTopInsetPx = Math.max(0, Math.round(options.topInsetPx || 0));
+  return options.splitVisible
+    ? (options.landscape
+        ? buildSplitLandscapeProfile(safeTopInsetPx)
+        : buildSplitDefaultProfile(safeTopInsetPx))
+    : options.sessionGroupVisible && !options.landscape
+      ? (options.sessionGroupAxis === 'horizontal'
+          ? buildTabletPortraitHorizontalGroupProfile(safeTopInsetPx)
+          : buildPhonePortraitVerticalGroupProfile(safeTopInsetPx))
+      : buildSinglePaneProfile(safeTopInsetPx);
 }

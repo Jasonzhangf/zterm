@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure resumable file-transfer lifecycle FSM (`transfer.fsm_*`).
 //!
 //! Migrated from `packages/shared/src/fsm/file-transfer-fsm.ts`.
@@ -6,6 +7,8 @@
 //! evaluate through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -201,34 +204,14 @@ fn chip_decide_enabled_ops(
     Ok(FileTransferEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn file_transfer_enabled_ops_chips() -> impl CompositeChip<
-    FileTransferColdPolicy,
-    FileTransferEnabledOpsRequest,
-    FileTransferEnabledOpsOutcome,
-> {
-    StaticChain::bind_chips(
-        "transfer.fsm_enabled_ops",
-        "file_transfer_enabled_ops_request",
-        "file_transfer_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_file_transfer_enabled_ops",
-                "file_transfer_enabled_ops_request",
-                "file_transfer_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_file_transfer_enabled_ops",
-                "file_transfer_enabled_ops_facts",
-                "file_transfer_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub file_transfer_enabled_ops_chips, CompositeChip< FileTransferColdPolicy, FileTransferEnabledOpsRequest, FileTransferEnabledOpsOutcome, >,
+    chain "transfer.fsm_enabled_ops", "file_transfer_enabled_ops_request", "file_transfer_enabled_ops_outcome",
+    stages [
+        ("prepare_file_transfer_enabled_ops", "file_transfer_enabled_ops_request", "file_transfer_enabled_ops_facts", chip_prepare_enabled_ops),
+        ("decide_file_transfer_enabled_ops", "file_transfer_enabled_ops_facts", "file_transfer_enabled_ops_outcome", chip_decide_enabled_ops),
+    ],
+);
 
 fn find_transition<'a>(
     cold: &'a FileTransferColdPolicy,
@@ -311,34 +294,14 @@ fn chip_decide_transition(
     }))
 }
 
-#[compile_chips(typed)]
-pub fn file_transfer_transition_chips() -> impl CompositeChip<
-    FileTransferColdPolicy,
-    FileTransferTransitionRequest,
-    FileTransferTransitionOutcome,
-> {
-    StaticChain::bind_chips(
-        "transfer.fsm_transition",
-        "file_transfer_transition_request",
-        "file_transfer_transition_outcome",
-        [
-            Chip::new(
-                "prepare_file_transfer_transition",
-                "file_transfer_transition_request",
-                "file_transfer_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_file_transfer_transition",
-                "file_transfer_transition_facts",
-                "file_transfer_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub file_transfer_transition_chips, CompositeChip< FileTransferColdPolicy, FileTransferTransitionRequest, FileTransferTransitionOutcome, >,
+    chain "transfer.fsm_transition", "file_transfer_transition_request", "file_transfer_transition_outcome",
+    stages [
+        ("prepare_file_transfer_transition", "file_transfer_transition_request", "file_transfer_transition_facts", chip_prepare_transition),
+        ("decide_file_transfer_transition", "file_transfer_transition_facts", "file_transfer_transition_outcome", chip_decide_transition),
+    ],
+);
 
 #[cfg(test)]
 mod tests {

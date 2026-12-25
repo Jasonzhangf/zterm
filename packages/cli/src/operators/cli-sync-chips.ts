@@ -24,30 +24,10 @@ export interface CliSyncPublishEntryDiffRow {
 // @table:decisions module=cli_sync_chips object=CliSyncPublishFileDeltaPolicy
 export const CLI_SYNC_PUBLISH_ENTRY_DIFF_TABLE: readonly CliSyncPublishEntryDiffRow[] =
   Object.freeze([
-    {
-      force: true,
-      hasPrevEntry: undefined,
-      matchesPrevDigestAndSize: undefined,
-      action: 'upload-changed-file',
-    },
-    {
-      force: false,
-      hasPrevEntry: false,
-      matchesPrevDigestAndSize: undefined,
-      action: 'upload-changed-file',
-    },
-    {
-      force: false,
-      hasPrevEntry: true,
-      matchesPrevDigestAndSize: false,
-      action: 'upload-changed-file',
-    },
-    {
-      force: false,
-      hasPrevEntry: true,
-      matchesPrevDigestAndSize: true,
-      action: 'skip-unchanged-file',
-    },
+    { force: true, hasPrevEntry: undefined, matchesPrevDigestAndSize: undefined, action: 'upload-changed-file' },
+    { force: false, hasPrevEntry: false, matchesPrevDigestAndSize: undefined, action: 'upload-changed-file' },
+    { force: false, hasPrevEntry: true, matchesPrevDigestAndSize: false, action: 'upload-changed-file' },
+    { force: false, hasPrevEntry: true, matchesPrevDigestAndSize: true, action: 'skip-unchanged-file' },
   ]);
 
 export interface CliSyncPublishEntryDiffHotInput {
@@ -110,41 +90,11 @@ export interface CliSyncPullEntryDispositionRow {
 // @table:decisions module=cli_sync_chips object=CliSyncPullFileDispositionPolicy
 export const CLI_SYNC_PULL_ENTRY_DISPOSITION_TABLE: readonly CliSyncPullEntryDispositionRow[] =
   Object.freeze([
-    {
-      matchesPreservePattern: true,
-      force: undefined,
-      localFileMatchesExpectedSize: undefined,
-      cachedEntryMatchesStatAndSha: undefined,
-      disposition: 'skip-preserved-entry',
-    },
-    {
-      matchesPreservePattern: false,
-      force: true,
-      localFileMatchesExpectedSize: undefined,
-      cachedEntryMatchesStatAndSha: undefined,
-      disposition: 'download-entry',
-    },
-    {
-      matchesPreservePattern: false,
-      force: false,
-      localFileMatchesExpectedSize: false,
-      cachedEntryMatchesStatAndSha: undefined,
-      disposition: 'download-entry',
-    },
-    {
-      matchesPreservePattern: false,
-      force: false,
-      localFileMatchesExpectedSize: true,
-      cachedEntryMatchesStatAndSha: true,
-      disposition: 'skip-cached-stat-match',
-    },
-    {
-      matchesPreservePattern: false,
-      force: false,
-      localFileMatchesExpectedSize: true,
-      cachedEntryMatchesStatAndSha: false,
-      disposition: 'verify-local-sha256',
-    },
+    { matchesPreservePattern: true, force: undefined, localFileMatchesExpectedSize: undefined, cachedEntryMatchesStatAndSha: undefined, disposition: 'skip-preserved-entry' },
+    { matchesPreservePattern: false, force: true, localFileMatchesExpectedSize: undefined, cachedEntryMatchesStatAndSha: undefined, disposition: 'download-entry' },
+    { matchesPreservePattern: false, force: false, localFileMatchesExpectedSize: false, cachedEntryMatchesStatAndSha: undefined, disposition: 'download-entry' },
+    { matchesPreservePattern: false, force: false, localFileMatchesExpectedSize: true, cachedEntryMatchesStatAndSha: true, disposition: 'skip-cached-stat-match' },
+    { matchesPreservePattern: false, force: false, localFileMatchesExpectedSize: true, cachedEntryMatchesStatAndSha: false, disposition: 'verify-local-sha256' },
   ]);
 
 export interface CliSyncPullEntryDispositionHotInput {
@@ -215,21 +165,9 @@ export interface CliSyncPullPruneRow {
 // @table:decisions module=cli_sync_chips object=CliSyncPullPrunePolicy
 export const CLI_SYNC_PULL_PRUNE_POLICY_TABLE: readonly CliSyncPullPruneRow[] =
   Object.freeze([
-    {
-      presentInManifest: true,
-      matchesPreservePattern: undefined,
-      action: 'retain-manifest-entry',
-    },
-    {
-      presentInManifest: false,
-      matchesPreservePattern: true,
-      action: 'retain-preserved-path',
-    },
-    {
-      presentInManifest: false,
-      matchesPreservePattern: false,
-      action: 'prune-deleted-upstream-file',
-    },
+    { presentInManifest: true, matchesPreservePattern: undefined, action: 'retain-manifest-entry' },
+    { presentInManifest: false, matchesPreservePattern: true, action: 'retain-preserved-path' },
+    { presentInManifest: false, matchesPreservePattern: false, action: 'prune-deleted-upstream-file' },
   ]);
 
 export interface CliSyncPullPruneHotInput {
@@ -274,21 +212,9 @@ export interface CliSyncOsSchedulerBackendRow {
 // @table:decisions module=cli_sync_chips object=CliSyncOsSchedulerBackendPolicy
 export const CLI_SYNC_OS_SCHEDULER_BACKEND_TABLE: readonly CliSyncOsSchedulerBackendRow[] =
   Object.freeze([
-    {
-      skipByEnv: true,
-      isDarwinPlatform: undefined,
-      backend: 'skipped-by-env',
-    },
-    {
-      skipByEnv: false,
-      isDarwinPlatform: true,
-      backend: 'darwin-launchd',
-    },
-    {
-      skipByEnv: false,
-      isDarwinPlatform: false,
-      backend: 'posix-crontab',
-    },
+    { skipByEnv: true, isDarwinPlatform: undefined, backend: 'skipped-by-env' },
+    { skipByEnv: false, isDarwinPlatform: true, backend: 'darwin-launchd' },
+    { skipByEnv: false, isDarwinPlatform: false, backend: 'posix-crontab' },
   ]);
 
 export interface CliSyncOsSchedulerBackendHotInput {

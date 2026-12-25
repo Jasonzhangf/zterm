@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '@zterm/shared';
+import { evalNetworkWasm, networkWasmChip } from '@zterm/shared';
 
 interface WasmSessionChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -51,55 +51,13 @@ export type MuxChannelCloseDispositionRow = {
 
 // @table:decisions module=session_transport_failure_chips object=MuxChannelCloseDisposition
 export const MUX_CHANNEL_CLOSE_DISPOSITION_TABLE: readonly MuxChannelCloseDispositionRow[] = Object.freeze([
-  {
-    channelCurrent: false,
-    isNoBodyDemand: true,
-    hasExpectedIdentity: undefined,
-    shouldReconnectNow: undefined,
-    action: 'stale-ignore',
-  },
-  {
-    channelCurrent: false,
-    isNoBodyDemand: false,
-    hasExpectedIdentity: true,
-    shouldReconnectNow: undefined,
-    action: 'stale-ignore',
-  },
-  {
-    channelCurrent: true,
-    isNoBodyDemand: true,
-    hasExpectedIdentity: undefined,
-    shouldReconnectNow: undefined,
-    action: 'idle-no-body-demand',
-  },
-  {
-    channelCurrent: true,
-    isNoBodyDemand: false,
-    hasExpectedIdentity: true,
-    shouldReconnectNow: true,
-    action: 'exact-reconnect',
-  },
-  {
-    channelCurrent: true,
-    isNoBodyDemand: false,
-    hasExpectedIdentity: true,
-    shouldReconnectNow: false,
-    action: 'exact-idle',
-  },
-  {
-    channelCurrent: false,
-    isNoBodyDemand: false,
-    hasExpectedIdentity: false,
-    shouldReconnectNow: undefined,
-    action: 'query-control-sessions',
-  },
-  {
-    channelCurrent: true,
-    isNoBodyDemand: false,
-    hasExpectedIdentity: false,
-    shouldReconnectNow: undefined,
-    action: 'query-control-sessions',
-  },]);
+  { channelCurrent: false, isNoBodyDemand: true, hasExpectedIdentity: undefined, shouldReconnectNow: undefined, action: 'stale-ignore' },
+  { channelCurrent: false, isNoBodyDemand: false, hasExpectedIdentity: true, shouldReconnectNow: undefined, action: 'stale-ignore' },
+  { channelCurrent: true, isNoBodyDemand: true, hasExpectedIdentity: undefined, shouldReconnectNow: undefined, action: 'idle-no-body-demand' },
+  { channelCurrent: true, isNoBodyDemand: false, hasExpectedIdentity: true, shouldReconnectNow: true, action: 'exact-reconnect' },
+  { channelCurrent: true, isNoBodyDemand: false, hasExpectedIdentity: true, shouldReconnectNow: false, action: 'exact-idle' },
+  { channelCurrent: false, isNoBodyDemand: false, hasExpectedIdentity: false, shouldReconnectNow: undefined, action: 'query-control-sessions' },
+  { channelCurrent: true, isNoBodyDemand: false, hasExpectedIdentity: false, shouldReconnectNow: undefined, action: 'query-control-sessions', },]);
 
 export interface MuxChannelCloseChipInput {
   readonly channelCurrent: boolean;
@@ -117,11 +75,7 @@ export interface MuxChannelCloseChipOutput {
 
 
 
-export const MUX_CHANNEL_CLOSE_CHIPS: WasmSessionChip<typeof MUX_CHANNEL_CLOSE_DISPOSITION_TABLE, MuxChannelCloseChipInput, MuxChannelCloseChipOutput> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof MUX_CHANNEL_CLOSE_DISPOSITION_TABLE; input: MuxChannelCloseChipInput }, MuxChannelCloseChipOutput>('android_session_mux_channel_close', { table, input });
-  },
-};
+export const MUX_CHANNEL_CLOSE_CHIPS = networkWasmChip<typeof MUX_CHANNEL_CLOSE_DISPOSITION_TABLE, MuxChannelCloseChipInput, MuxChannelCloseChipOutput>('android_session_mux_channel_close');;
 
 // ---------------------------------------------------------------------------
 // 2. Mux Channel Control-Status Outcome (@table:decisions + CompositeChip)
@@ -145,48 +99,12 @@ export type MuxChannelControlStatusRow = {
 
 // @table:decisions module=session_transport_failure_chips object=MuxChannelControlStatusOutcome
 export const MUX_CHANNEL_CONTROL_STATUS_TABLE: readonly MuxChannelControlStatusRow[] = Object.freeze([
-  {
-    channelCurrent: false,
-    queryUnavailable: undefined,
-    sessionMissing: undefined,
-    shouldReconnectNow: undefined,
-    outcome: 'stale-ignore',
-  },
-  {
-    channelCurrent: true,
-    queryUnavailable: true,
-    sessionMissing: undefined,
-    shouldReconnectNow: true,
-    outcome: 'unavailable-reconnect',
-  },
-  {
-    channelCurrent: true,
-    queryUnavailable: true,
-    sessionMissing: undefined,
-    shouldReconnectNow: false,
-    outcome: 'unavailable-noop',
-  },
-  {
-    channelCurrent: true,
-    queryUnavailable: false,
-    sessionMissing: true,
-    shouldReconnectNow: undefined,
-    outcome: 'close-missing-session',
-  },
-  {
-    channelCurrent: true,
-    queryUnavailable: false,
-    sessionMissing: false,
-    shouldReconnectNow: true,
-    outcome: 'present-reconnect',
-  },
-  {
-    channelCurrent: true,
-    queryUnavailable: false,
-    sessionMissing: false,
-    shouldReconnectNow: false,
-    outcome: 'present-noop',
-  },]);
+  { channelCurrent: false, queryUnavailable: undefined, sessionMissing: undefined, shouldReconnectNow: undefined, outcome: 'stale-ignore' },
+  { channelCurrent: true, queryUnavailable: true, sessionMissing: undefined, shouldReconnectNow: true, outcome: 'unavailable-reconnect' },
+  { channelCurrent: true, queryUnavailable: true, sessionMissing: undefined, shouldReconnectNow: false, outcome: 'unavailable-noop' },
+  { channelCurrent: true, queryUnavailable: false, sessionMissing: true, shouldReconnectNow: undefined, outcome: 'close-missing-session' },
+  { channelCurrent: true, queryUnavailable: false, sessionMissing: false, shouldReconnectNow: true, outcome: 'present-reconnect' },
+  { channelCurrent: true, queryUnavailable: false, sessionMissing: false, shouldReconnectNow: false, outcome: 'present-noop', },]);
 
 export interface MuxChannelControlStatusInput {
   readonly channelCurrent: boolean;
@@ -195,11 +113,7 @@ export interface MuxChannelControlStatusInput {
   readonly shouldReconnectNow: boolean;
 }
 
-export const MUX_CHANNEL_CONTROL_STATUS_CHIPS: WasmSessionChip<typeof MUX_CHANNEL_CONTROL_STATUS_TABLE, MuxChannelControlStatusInput, MuxChannelControlStatusAction> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof MUX_CHANNEL_CONTROL_STATUS_TABLE; input: MuxChannelControlStatusInput }, MuxChannelControlStatusAction>('android_session_mux_channel_control_status', { table, input });
-  },
-};
+export const MUX_CHANNEL_CONTROL_STATUS_CHIPS = networkWasmChip<typeof MUX_CHANNEL_CONTROL_STATUS_TABLE, MuxChannelControlStatusInput, MuxChannelControlStatusAction>('android_session_mux_channel_control_status');;
 
 // ---------------------------------------------------------------------------
 // 3. Target Socket Failure Route & Per-Channel Replay Plan (@table:decisions + CompositeChip)
@@ -271,11 +185,7 @@ export interface TargetMuxChannelFailureChipInput {
   readonly retryable: boolean;
 }
 
-export const TARGET_MUX_CHANNEL_FAILURE_CHIPS: WasmSessionChip<typeof TARGET_MUX_CHANNEL_FAILURE_TABLE, TargetMuxChannelFailureChipInput, TargetMuxChannelFailurePlanKind> = {
-  run(table, input) {
-    return evalNetworkWasm<{ table: typeof TARGET_MUX_CHANNEL_FAILURE_TABLE; input: TargetMuxChannelFailureChipInput }, TargetMuxChannelFailurePlanKind>('android_session_target_mux_channel_failure', { table, input });
-  },
-};
+export const TARGET_MUX_CHANNEL_FAILURE_CHIPS = networkWasmChip<typeof TARGET_MUX_CHANNEL_FAILURE_TABLE, TargetMuxChannelFailureChipInput, TargetMuxChannelFailurePlanKind>('android_session_target_mux_channel_failure');;
 
 // ---------------------------------------------------------------------------
 // Runtime Executors Backed by Compiled CompositeChips

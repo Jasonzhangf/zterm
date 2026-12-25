@@ -90,6 +90,15 @@ fn is_ws_authorized(headers: &HeaderMap, query_token: Option<&str>, expected_tok
     )
 }
 
+macro_rules! require_ws_authorized {
+    ($state:ident, $headers:ident, $q:ident) => {
+        if !is_ws_authorized(&$headers, $q.token.as_deref(), &$state.auth_token) {
+            return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+        }
+    };
+}
+
+
 enum MuxInboundOutcome {
     Handled,
     SendValue(serde_json::Value),
@@ -504,9 +513,7 @@ async fn handle_root_or_ws(
     ws: Option<WebSocketUpgrade>,
 ) -> Response {
     if let Some(upgrade) = ws {
-        if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
-            return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
-        }
+        require_ws_authorized!(state, headers, q);
         let host_id = state.daemon_host_id.clone();
         let pty = Arc::clone(&state.pty);
         let media = Arc::clone(&state.media);
@@ -664,9 +671,7 @@ async fn handle_remote_transfer_status(
     headers: HeaderMap,
     Query(q): Query<RemoteTransferStatusQuery>,
 ) -> Response {
-    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
-        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
-    }
+    require_ws_authorized!(state, headers, q);
     state.transfer.handle_http_upload_status(q).await
 }
 
@@ -676,9 +681,7 @@ async fn handle_remote_transfer_post(
     Query(q): Query<RemoteTransferQuery>,
     body: Body,
 ) -> Response {
-    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
-        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
-    }
+    require_ws_authorized!(state, headers, q);
     state
         .transfer
         .handle_http_remote_transfer(
@@ -696,9 +699,7 @@ async fn handle_files_download_get(
     headers: HeaderMap,
     Query(q): Query<FileDownloadQuery>,
 ) -> Response {
-    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
-        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
-    }
+    require_ws_authorized!(state, headers, q);
     state
         .transfer
         .handle_http_file_download(headers, q, false)
@@ -710,9 +711,7 @@ async fn handle_files_download_head(
     headers: HeaderMap,
     Query(q): Query<FileDownloadQuery>,
 ) -> Response {
-    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
-        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
-    }
+    require_ws_authorized!(state, headers, q);
     state
         .transfer
         .handle_http_file_download(headers, q, true)
@@ -725,9 +724,7 @@ async fn handle_deliveries_enqueue(
     Query(q): Query<WsTokenQuery>,
     Json(body): Json<EnqueueDeliveryRequest>,
 ) -> Response {
-    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
-        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
-    }
+    require_ws_authorized!(state, headers, q);
     state.delivery.handle_http_enqueue(body)
 }
 
@@ -736,9 +733,7 @@ async fn handle_deliveries_list(
     headers: HeaderMap,
     Query(q): Query<WsTokenQuery>,
 ) -> Response {
-    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
-        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
-    }
+    require_ws_authorized!(state, headers, q);
     state.delivery.handle_http_list()
 }
 
@@ -748,9 +743,7 @@ async fn handle_deliveries_get(
     Query(q): Query<WsTokenQuery>,
     AxumPath(id): AxumPath<String>,
 ) -> Response {
-    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
-        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
-    }
+    require_ws_authorized!(state, headers, q);
     state.delivery.handle_http_get(&id)
 }
 

@@ -1,5 +1,7 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! A slot belongs to an application. Closing a window never releases its registration.
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -58,26 +60,10 @@ struct AdmissionRule {
 
 // @table:decisions object=StageCapacity module=stage_fsm
 const STAGE_ASSIGN_TRANSITIONS: &[AdmissionRule] = &[
-    AdmissionRule {
-        state: true,
-        fact: true,
-        op: Admission::Reuse,
-    },
-    AdmissionRule {
-        state: true,
-        fact: false,
-        op: Admission::Reuse,
-    },
-    AdmissionRule {
-        state: false,
-        fact: true,
-        op: Admission::Vacant,
-    },
-    AdmissionRule {
-        state: false,
-        fact: false,
-        op: RECLAIM,
-    },
+    AdmissionRule {state:true, fact:true, op:Admission::Reuse,},
+    AdmissionRule {state:true, fact:false, op:Admission::Reuse,},
+    AdmissionRule {state:false, fact:true, op:Admission::Vacant,},
+    AdmissionRule {state:false, fact:false, op:RECLAIM,},
 ];
 
 impl StageMemory {
@@ -303,12 +289,9 @@ fn chip_build_stage_registration<'a>(
     Ok(StageAdmissionOutcome { result })
 }
 
-#[compile_chips(typed)]
-pub fn stage_slot_assignment_chips<'a>() -> impl CompositeChip<
-    StageAssignmentColdPolicy<'a>,
-    StageAssignRequest,
-    StageAdmissionOutcome,
-> {
+zterm_chips_typed!(
+    pub stage_slot_assignment_chips<'a>,
+    CompositeChip< StageAssignmentColdPolicy<'a>, StageAssignRequest, StageAdmissionOutcome, >,
     StaticChain::bind_chips(
         "media.stage.slot_assignment",
         "stage_assign_request",
@@ -330,7 +313,7 @@ pub fn stage_slot_assignment_chips<'a>() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

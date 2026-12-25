@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure remembered stream target and canonical app identity policy (`window.*`).
 //!
 //! Migrated from `packages/shared/src/remote-window/last-stream-target.ts`.
@@ -7,6 +8,8 @@
 //! ranking, remembered/saved target matching and recovery selection evaluate
 //! through `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{identity, logic};
 use pipeline_runtime::operators::mux;
@@ -28,66 +31,16 @@ pub struct CanonicalAppAliasRule {
 
 // @table:decisions object=CanonicalAppAliasRule module=zterm_network
 pub const CANONICAL_APP_ALIAS_RULES: &[CanonicalAppAliasRule] = &[
-    CanonicalAppAliasRule {
-        canonical_key: "antigravity",
-        canonical_name: "Antigravity",
-        aliases: &["antigravity", "anti gravity", "anti-gravity", "anti_gravity"],
-        bundle_ids: &["com.google.antigravity", "com.antigravity.app"],
-    },
-    CanonicalAppAliasRule {
-        canonical_key: "gemini-desktop",
-        canonical_name: "Gemini Desktop",
-        aliases: &["gemini", "gemini desktop", "gemini-desktop", "google gemini"],
-        bundle_ids: &["com.google.gemini", "com.gemini.desktop"],
-    },
-    CanonicalAppAliasRule {
-        canonical_key: "google-chrome",
-        canonical_name: "Google Chrome",
-        aliases: &["google chrome", "chrome", "google-chrome", "chromium", "google-chrome-stable"],
-        bundle_ids: &["com.google.chrome", "org.chromium.chromium", "google-chrome", "chromium"],
-    },
-    CanonicalAppAliasRule {
-        canonical_key: "iterm2",
-        canonical_name: "iTerm",
-        aliases: &["iterm", "iterm2", "iterm 2"],
-        bundle_ids: &["com.googlecode.iterm2"],
-    },
-    CanonicalAppAliasRule {
-        canonical_key: "wechat",
-        canonical_name: "WeChat",
-        aliases: &["wechat", "weixin", "微信"],
-        bundle_ids: &["com.tencent.xinwechat"],
-    },
-    CanonicalAppAliasRule {
-        canonical_key: "visual-studio-code",
-        canonical_name: "Visual Studio Code",
-        aliases: &["visual studio code", "vscode", "vs code", "code"],
-        bundle_ids: &["com.microsoft.vscode", "code"],
-    },
-    CanonicalAppAliasRule {
-        canonical_key: "zterm",
-        canonical_name: "ZTerm",
-        aliases: &["zterm", "zterm mac", "zterm-mac"],
-        bundle_ids: &["com.zterm.mac", "com.jsonstudio.zterm"],
-    },
-    CanonicalAppAliasRule {
-        canonical_key: "cursor",
-        canonical_name: "Cursor",
-        aliases: &["cursor"],
-        bundle_ids: &["com.todesktop.230313mzl4w4u92", "cursor"],
-    },
-    CanonicalAppAliasRule {
-        canonical_key: "finder",
-        canonical_name: "Finder",
-        aliases: &["finder", "访达"],
-        bundle_ids: &["com.apple.finder"],
-    },
-    CanonicalAppAliasRule {
-        canonical_key: "deepseek-harness",
-        canonical_name: "DeepSeek Harness",
-        aliases: &["deepseek harness", "deepseek-harness"],
-        bundle_ids: &[],
-    },
+    CanonicalAppAliasRule {canonical_key:"antigravity", canonical_name:"Antigravity", aliases:&["antigravity", "anti gravity", "anti-gravity", "anti_gravity"], bundle_ids:&["com.google.antigravity", "com.antigravity.app"],},
+    CanonicalAppAliasRule {canonical_key:"gemini-desktop", canonical_name:"Gemini Desktop", aliases:&["gemini", "gemini desktop", "gemini-desktop", "google gemini"], bundle_ids:&["com.google.gemini", "com.gemini.desktop"],},
+    CanonicalAppAliasRule {canonical_key:"google-chrome", canonical_name:"Google Chrome", aliases:&["google chrome", "chrome", "google-chrome", "chromium", "google-chrome-stable"], bundle_ids:&["com.google.chrome", "org.chromium.chromium", "google-chrome", "chromium"],},
+    CanonicalAppAliasRule {canonical_key:"iterm2", canonical_name:"iTerm", aliases:&["iterm", "iterm2", "iterm 2"], bundle_ids:&["com.googlecode.iterm2"],},
+    CanonicalAppAliasRule {canonical_key:"wechat", canonical_name:"WeChat", aliases:&["wechat", "weixin", "微信"], bundle_ids:&["com.tencent.xinwechat"],},
+    CanonicalAppAliasRule {canonical_key:"visual-studio-code", canonical_name:"Visual Studio Code", aliases:&["visual studio code", "vscode", "vs code", "code"], bundle_ids:&["com.microsoft.vscode", "code"],},
+    CanonicalAppAliasRule {canonical_key:"zterm", canonical_name:"ZTerm", aliases:&["zterm", "zterm mac", "zterm-mac"], bundle_ids:&["com.zterm.mac", "com.jsonstudio.zterm"],},
+    CanonicalAppAliasRule {canonical_key:"cursor", canonical_name:"Cursor", aliases:&["cursor"], bundle_ids:&["com.todesktop.230313mzl4w4u92", "cursor"],},
+    CanonicalAppAliasRule {canonical_key:"finder", canonical_name:"Finder", aliases:&["finder", "访达"], bundle_ids:&["com.apple.finder"],},
+    CanonicalAppAliasRule {canonical_key:"deepseek-harness", canonical_name:"DeepSeek Harness", aliases:&["deepseek harness", "deepseek-harness"], bundle_ids:&[],},
 ];
 
 // @table:decisions id=zterm_network.stream_target_recovery_rules object=StreamTargetRecoveryPolicy module=zterm_network
@@ -969,34 +922,14 @@ fn chip_decide_app_name(
     Ok(AppNameOutcome { value })
 }
 
-#[compile_chips(typed)]
-pub fn app_name_chips() -> impl CompositeChip<
-    LastStreamTargetColdPolicy,
-    AppNameRequest,
-    AppNameOutcome,
-> {
-    StaticChain::bind_chips(
-        "window.app_name",
-        "app_name_request",
-        "app_name_outcome",
-        [
-            Chip::new(
-                "prepare_app_name",
-                "app_name_request",
-                "app_name_facts",
-                Effect::Pure,
-                chip_prepare_app_name,
-            ),
-            Chip::new(
-                "decide_app_name",
-                "app_name_facts",
-                "app_name_outcome",
-                Effect::Pure,
-                chip_decide_app_name,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub app_name_chips, CompositeChip< LastStreamTargetColdPolicy, AppNameRequest, AppNameOutcome, >,
+    chain "window.app_name", "app_name_request", "app_name_outcome",
+    stages [
+        ("prepare_app_name", "app_name_request", "app_name_facts", chip_prepare_app_name),
+        ("decide_app_name", "app_name_facts", "app_name_outcome", chip_decide_app_name),
+    ],
+);
 
 fn chip_prepare_app_identity_matches(
     _cold: &LastStreamTargetColdPolicy,
@@ -1014,34 +947,14 @@ fn chip_decide_app_identity_matches(
     })
 }
 
-#[compile_chips(typed)]
-pub fn app_identity_matches_chips() -> impl CompositeChip<
-    LastStreamTargetColdPolicy,
-    AppIdentityMatchesRequest,
-    AppIdentityMatchesOutcome,
-> {
-    StaticChain::bind_chips(
-        "window.app_identity_matches",
-        "app_identity_matches_request",
-        "app_identity_matches_outcome",
-        [
-            Chip::new(
-                "prepare_app_identity_matches",
-                "app_identity_matches_request",
-                "app_identity_matches_facts",
-                Effect::Pure,
-                chip_prepare_app_identity_matches,
-            ),
-            Chip::new(
-                "decide_app_identity_matches",
-                "app_identity_matches_facts",
-                "app_identity_matches_outcome",
-                Effect::Pure,
-                chip_decide_app_identity_matches,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub app_identity_matches_chips, CompositeChip< LastStreamTargetColdPolicy, AppIdentityMatchesRequest, AppIdentityMatchesOutcome, >,
+    chain "window.app_identity_matches", "app_identity_matches_request", "app_identity_matches_outcome",
+    stages [
+        ("prepare_app_identity_matches", "app_identity_matches_request", "app_identity_matches_facts", chip_prepare_app_identity_matches),
+        ("decide_app_identity_matches", "app_identity_matches_facts", "app_identity_matches_outcome", chip_decide_app_identity_matches),
+    ],
+);
 
 fn chip_prepare_resolve_target(
     _cold: &LastStreamTargetColdPolicy,
@@ -1059,34 +972,14 @@ fn chip_decide_resolve_target(
     })
 }
 
-#[compile_chips(typed)]
-pub fn resolve_canonical_app_target_chips() -> impl CompositeChip<
-    LastStreamTargetColdPolicy,
-    ResolveCanonicalAppTargetRequest,
-    ResolveCanonicalAppTargetOutcome,
-> {
-    StaticChain::bind_chips(
-        "window.app_target_resolve",
-        "app_target_resolve_request",
-        "app_target_resolve_outcome",
-        [
-            Chip::new(
-                "prepare_app_target_resolve",
-                "app_target_resolve_request",
-                "app_target_resolve_facts",
-                Effect::Pure,
-                chip_prepare_resolve_target,
-            ),
-            Chip::new(
-                "decide_app_target_resolve",
-                "app_target_resolve_facts",
-                "app_target_resolve_outcome",
-                Effect::Pure,
-                chip_decide_resolve_target,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub resolve_canonical_app_target_chips, CompositeChip< LastStreamTargetColdPolicy, ResolveCanonicalAppTargetRequest, ResolveCanonicalAppTargetOutcome, >,
+    chain "window.app_target_resolve", "app_target_resolve_request", "app_target_resolve_outcome",
+    stages [
+        ("prepare_app_target_resolve", "app_target_resolve_request", "app_target_resolve_facts", chip_prepare_resolve_target),
+        ("decide_app_target_resolve", "app_target_resolve_facts", "app_target_resolve_outcome", chip_decide_resolve_target),
+    ],
+);
 
 fn chip_prepare_target_match(
     _cold: &LastStreamTargetColdPolicy,
@@ -1102,34 +995,14 @@ fn chip_decide_target_match(
     Ok(evaluate_unique_target_match(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn target_match_chips() -> impl CompositeChip<
-    LastStreamTargetColdPolicy,
-    TargetMatchRequest,
-    TargetMatchOutcome,
-> {
-    StaticChain::bind_chips(
-        "window.target_match",
-        "target_match_request",
-        "target_match_outcome",
-        [
-            Chip::new(
-                "prepare_target_match",
-                "target_match_request",
-                "target_match_facts",
-                Effect::Pure,
-                chip_prepare_target_match,
-            ),
-            Chip::new(
-                "decide_target_match",
-                "target_match_facts",
-                "target_match_outcome",
-                Effect::Pure,
-                chip_decide_target_match,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub target_match_chips, CompositeChip< LastStreamTargetColdPolicy, TargetMatchRequest, TargetMatchOutcome, >,
+    chain "window.target_match", "target_match_request", "target_match_outcome",
+    stages [
+        ("prepare_target_match", "target_match_request", "target_match_facts", chip_prepare_target_match),
+        ("decide_target_match", "target_match_facts", "target_match_outcome", chip_decide_target_match),
+    ],
+);
 
 fn chip_prepare_selection_decision(
     _cold: &LastStreamTargetColdPolicy,
@@ -1145,31 +1018,11 @@ fn chip_decide_selection_decision(
     Ok(selection_decision(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn selection_decision_chips() -> impl CompositeChip<
-    LastStreamTargetColdPolicy,
-    SelectionDecisionRequest,
-    SelectionDecisionOutcome,
-> {
-    StaticChain::bind_chips(
-        "window.selection_decision",
-        "selection_decision_request",
-        "selection_decision_outcome",
-        [
-            Chip::new(
-                "prepare_selection_decision",
-                "selection_decision_request",
-                "selection_decision_facts",
-                Effect::Pure,
-                chip_prepare_selection_decision,
-            ),
-            Chip::new(
-                "decide_selection_decision",
-                "selection_decision_facts",
-                "selection_decision_outcome",
-                Effect::Pure,
-                chip_decide_selection_decision,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub selection_decision_chips, CompositeChip< LastStreamTargetColdPolicy, SelectionDecisionRequest, SelectionDecisionOutcome, >,
+    chain "window.selection_decision", "selection_decision_request", "selection_decision_outcome",
+    stages [
+        ("prepare_selection_decision", "selection_decision_request", "selection_decision_facts", chip_prepare_selection_decision),
+        ("decide_selection_decision", "selection_decision_facts", "selection_decision_outcome", chip_decide_selection_decision),
+    ],
+);

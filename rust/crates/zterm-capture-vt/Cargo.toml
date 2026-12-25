@@ -7,6 +7,7 @@ edition.workspace = true
 appsdk-table-engine.workspace = true
 appsdk-chip-compiler.workspace = true
 pipeline_runtime.workspace = true
+zterm-chip-wrapper = { path = "../zterm-chip-wrapper" }
 anyhow.workspace = true
 bytes.workspace = true
 serde_json.workspace = true

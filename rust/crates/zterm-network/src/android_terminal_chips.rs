@@ -1,10 +1,13 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure Android terminal / remote-window frontend decision circuits.
 //!
 //! Migrated from the eleven Android terminal and remote-window operator files.
 //! Cold tables flow through requests; production code uses zero handwritten
 //! conditional branching.
 
+use zterm_chip_wrapper::zterm_chips_typed;
+use crate::chip_decide::classify_value;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
@@ -44,6 +47,73 @@ fn pick_facts(table: &[Value], facts: &Value) -> Result<Value, String> {
     let pred = |row: &Value| entries.iter().all(|(k, v)| row.get(k).map_or(true, |rv| rv == v));
     lut::lookup_unique(table, pred).cloned().map_err(|e| e.to_string())
 }
+fn key_object(f: &Value, keys: &[&str]) -> Value {
+    Value::Object(keys.iter().map(|k| ((*k).to_string(), f.get(*k).cloned().unwrap_or(Value::Null))).collect())
+}
+fn pick_fields(f: &Value, keys: &[&str]) -> Result<Value, String> {
+    pick_facts(&table_of(f), &key_object(f, keys))
+}
+fn pick_ctx_fields(f: &Value, keys: &[&str]) -> Result<Value, String> {
+    pick_facts(&ctx_rows(&f["table"]), &key_object(f, keys))
+}
+fn pick_rules_fields(f: &Value, keys: &[&str]) -> Result<Value, String> {
+    let rules = f["table"].get("rules").and_then(Value::as_array).cloned().unwrap_or_default();
+    pick_facts(&rules, &key_object(f, keys))
+}
+macro_rules! terminal_decide_field {
+    ($name:ident, $field:literal, [$($key:literal),* $(,)?]) => {
+        fn $name(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
+            let row = pick_fields(&f, &[$($key),*])?;
+            Ok(row[$field].clone())
+        }
+    };
+}
+macro_rules! terminal_decide_ctx_field {
+    ($name:ident, $field:literal, [$($key:literal),* $(,)?]) => {
+        fn $name(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
+            let row = pick_ctx_fields(&f, &[$($key),*])?;
+            Ok(row[$field].clone())
+        }
+    };
+}
+macro_rules! terminal_decide_rules_field {
+    ($name:ident, $field:literal, [$($key:literal),* $(,)?]) => {
+        fn $name(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
+            let row = pick_rules_fields(&f, &[$($key),*])?;
+            Ok(row[$field].clone())
+        }
+    };
+}
+macro_rules! terminal_decide_with {
+    ($name:ident, [$($key:literal),* $(,)?], $compute:ident) => {
+        fn $name(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
+            let row = pick_fields(&f, &[$($key),*])?;
+            Ok($compute(&row, &f))
+        }
+    };
+}
+macro_rules! terminal_decide_projection {
+    ($name:ident, [$($key:literal),* $(,)?], [$($row_key:literal),* $(,)?], [$($input_key:literal),* $(,)?]) => {
+        fn $name(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
+            let row = pick_fields(&f, &[$($key),*])?;
+            let mut out = serde_json::Map::new();
+            $(out.insert($row_key.to_string(), row[$row_key].clone());)*
+            $(out.insert($input_key.to_string(), f[$input_key].clone());)*
+            Ok(Value::Object(out))
+        }
+    };
+}
+macro_rules! terminal_decide_rules_projection {
+    ($name:ident, [$($key:literal),* $(,)?], [$($row_key:literal),* $(,)?], [$($input_key:literal),* $(,)?]) => {
+        fn $name(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
+            let row = pick_rules_fields(&f, &[$($key),*])?;
+            let mut out = serde_json::Map::new();
+            $(out.insert($row_key.to_string(), row[$row_key].clone());)*
+            $(out.insert($input_key.to_string(), f[$input_key].clone());)*
+            Ok(Value::Object(out))
+        }
+    };
+}
 fn js_round(v: f64) -> f64 { (v + 0.5).floor() }
 fn sel<T>(c: bool, a: T, b: T) -> T { c.then_some(a).unwrap_or(b) }
 fn sel_lazy<T>(c: bool, a: impl FnOnce() -> T, b: impl FnOnce() -> T) -> T { mux::mux2_lazy(c, (), |_| a(), |_| b()) }
@@ -52,26 +122,27 @@ fn num_label(n: f64) -> String { num_css(n) }
 fn nonempty(s: &str) -> bool { !s.is_empty() }
 
 // --- terminal_keyboard_viewport_policy ---
-fn classify_shell_height(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "isAndroid": jb(&i, "isAndroid"),
-        "hasImeActivity": jb(&i, "terminalKeyboardRequested") || jf(&i, "keyboardInset") > 0.0,
-        "keyboardViewportAlreadyResized": jb(&i, "keyboardViewportAlreadyResized"),
-        "hasPositiveRawHeight": jf(&i, "rawShellHeight") > 0.0,
-        "rawShellHeight": jf(&i, "rawShellHeight"),
-        "stableLayoutViewportHeight": jf(&i, "stableLayoutViewportHeight"),
-        "currentLayoutViewportHeight": jf(&i, "currentLayoutViewportHeight"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_shell_height,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "isAndroid": jb(&i, "isAndroid"),
+            "hasImeActivity": jb(&i, "terminalKeyboardRequested") || jf(&i, "keyboardInset") > 0.0,
+            "keyboardViewportAlreadyResized": jb(&i, "keyboardViewportAlreadyResized"),
+            "hasPositiveRawHeight": jf(&i, "rawShellHeight") > 0.0,
+            "rawShellHeight": jf(&i, "rawShellHeight"),
+            "stableLayoutViewportHeight": jf(&i, "stableLayoutViewportHeight"),
+            "currentLayoutViewportHeight": jf(&i, "currentLayoutViewportHeight"),
+        }))
+    },
+);
+
 fn decide_shell_height(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "isAndroid": f["isAndroid"],
-        "hasImeActivity": f["hasImeActivity"],
-        "keyboardViewportAlreadyResized": f["keyboardViewportAlreadyResized"],
-        "hasPositiveRawHeight": f["hasPositiveRawHeight"],
-    }))?;
+    let row = pick_fields(&f, &["isAndroid", "hasImeActivity", "keyboardViewportAlreadyResized", "hasPositiveRawHeight"])?;
     let source = js(&row, "heightSource");
     let layout = sel(source == "stable-pre-ime", jf(&f, "stableLayoutViewportHeight"), jf(&f, "currentLayoutViewportHeight"));
     let shell = jf(&f, "rawShellHeight").max(layout);
@@ -83,94 +154,93 @@ fn decide_shell_height(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value,
     }))
 }
 
-fn classify_keyboard_toggle(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "isAndroid": jb(&i, "isAndroid"),
-        "androidKeyboardVisible": jb(&i, "androidKeyboardVisible"),
-        "nonAndroidKeyboardActive": jb(&i, "terminalKeyboardRequested") || jf(&i, "keyboardInset") > 0.0,
-        "quickBarEditorFocused": jb(&i, "quickBarEditorFocused"),
-    }))
-}
-fn decide_keyboard_toggle(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "isAndroid": f["isAndroid"],
-        "androidKeyboardVisible": f["androidKeyboardVisible"],
-        "nonAndroidKeyboardActive": f["nonAndroidKeyboardActive"],
-    }))?;
-    let focused = jb(&f, "quickBarEditorFocused");
-    Ok(json!({
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_keyboard_toggle,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "isAndroid": jb(&i, "isAndroid"),
+            "androidKeyboardVisible": jb(&i, "androidKeyboardVisible"),
+            "nonAndroidKeyboardActive": jb(&i, "terminalKeyboardRequested") || jf(&i, "keyboardInset") > 0.0,
+            "quickBarEditorFocused": jb(&i, "quickBarEditorFocused"),
+        }))
+    },
+);
+
+fn keyboard_toggle_output(row: &Value, f: &Value) -> Value {
+    let focused = jb(f, "quickBarEditorFocused");
+    json!({
         "action": row["action"],
         "nextRequested": row["nextRequested"],
         "blurQuickBarFirst": focused,
-        "clearAndroidEditorActive": focused && jb(&f, "isAndroid"),
-    }))
+        "clearAndroidEditorActive": focused && jb(f, "isAndroid"),
+    })
 }
+terminal_decide_with!(decide_keyboard_toggle, ["isAndroid", "androidKeyboardVisible", "nonAndroidKeyboardActive"], keyboard_toggle_output);
 
-fn classify_ime_emit(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "hasActiveSession": jb(&i, "hasActiveSession"),
-        "hasNonEmptyData": jf(&i, "payloadByteCount") > 0.0,
-        "quickBarEditorFocused": jb(&i, "quickBarEditorFocused"),
-    }))
-}
-fn decide_ime_emit(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "hasActiveSession": f["hasActiveSession"],
-        "hasNonEmptyData": f["hasNonEmptyData"],
-        "quickBarEditorFocused": f["quickBarEditorFocused"],
-    }))?;
-    Ok(json!({"shouldEmit": row["shouldEmit"], "dropReason": row["dropReason"]}))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_ime_emit,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "hasActiveSession": jb(&i, "hasActiveSession"),
+            "hasNonEmptyData": jf(&i, "payloadByteCount") > 0.0,
+            "quickBarEditorFocused": jb(&i, "quickBarEditorFocused"),
+        }))
+    },
+);
 
-fn classify_ime_key_route(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "sessionEligible": !jb(&i, "disposed") && !jb(&i, "quickBarEditorFocused") && (jb(&i, "hasActiveSession") || jb(&i, "hasRemoteWindowInputContext")),
-        "hasRemoteWindowInputContext": jb(&i, "hasRemoteWindowInputContext"),
-        "metaKey": jb(&i, "metaKey"),
-        "hasCtrlChord": jb(&i, "hasCtrlChord"),
-        "hasTerminalKeySequence": jb(&i, "hasTerminalKeySequence"),
-    }))
-}
-fn decide_ime_key_route(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "sessionEligible": f["sessionEligible"],
-        "hasRemoteWindowInputContext": f["hasRemoteWindowInputContext"],
-        "metaKey": f["metaKey"],
-        "hasCtrlChord": f["hasCtrlChord"],
-        "hasTerminalKeySequence": f["hasTerminalKeySequence"],
-    }))?;
-    Ok(row["action"].clone())
-}
+terminal_decide_projection!(decide_ime_emit, ["hasActiveSession", "hasNonEmptyData", "quickBarEditorFocused"], ["shouldEmit", "dropReason"], []);
+
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_ime_key_route,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "sessionEligible": !jb(&i, "disposed") && !jb(&i, "quickBarEditorFocused") && (jb(&i, "hasActiveSession") || jb(&i, "hasRemoteWindowInputContext")),
+            "hasRemoteWindowInputContext": jb(&i, "hasRemoteWindowInputContext"),
+            "metaKey": jb(&i, "metaKey"),
+            "hasCtrlChord": jb(&i, "hasCtrlChord"),
+            "hasTerminalKeySequence": jb(&i, "hasTerminalKeySequence"),
+        }))
+    },
+);
+
+terminal_decide_field!(decide_ime_key_route, "action", ["sessionEligible", "hasRemoteWindowInputContext", "metaKey", "hasCtrlChord", "hasTerminalKeySequence"]);
 
 
 // --- terminal_quickbar_policy ---
-fn classify_quickbar_surface(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let mode = js(&i, "shellMode");
-    let shell_collapsed = !jb(&i, "cornerDocked")
-        && (mode == "floating-collapsed" || jb(&i, "collapsed"))
-        && !jb(&i, "floatingMenuOpen") && !jb(&i, "editorOpen") && !jb(&i, "shortcutEditorOpen");
-    Ok(json!({
-        "table": r.table,
-        "remoteWindowMode": jb(&i, "remoteWindowMode"),
-        "isInlineMode": mode == "inline",
-        "shellCollapsed": shell_collapsed,
-        "floatingMenuOpen": jb(&i, "floatingMenuOpen"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_quickbar_surface,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let mode = js(&i, "shellMode");
+        let shell_collapsed = !jb(&i, "cornerDocked")
+            && (mode == "floating-collapsed" || jb(&i, "collapsed"))
+            && !jb(&i, "floatingMenuOpen") && !jb(&i, "editorOpen") && !jb(&i, "shortcutEditorOpen");
+        Ok(json!({
+            "table": r.table,
+            "remoteWindowMode": jb(&i, "remoteWindowMode"),
+            "isInlineMode": mode == "inline",
+            "shellCollapsed": shell_collapsed,
+            "floatingMenuOpen": jb(&i, "floatingMenuOpen"),
+        }))
+    },
+);
+
 fn decide_quickbar_surface(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "remoteWindowMode": f["remoteWindowMode"],
-        "isInlineMode": f["isInlineMode"],
-        "shellCollapsed": f["shellCollapsed"],
-        "floatingMenuOpen": f["floatingMenuOpen"],
-    }))?;
+    let row = pick_fields(&f, &["remoteWindowMode", "isInlineMode", "shellCollapsed", "floatingMenuOpen"])?;
     let collapsed = jb(&f, "shellCollapsed");
     let floating = jb(&f, "floatingMenuOpen");
     Ok(json!({
@@ -182,43 +252,48 @@ fn decide_quickbar_surface(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Va
     }))
 }
 
-fn classify_quickbar_draft(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let prev = i.get("previousSessionId").cloned().unwrap_or(Value::Null);
-    let next = i.get("nextSessionId").cloned().unwrap_or(Value::Null);
-    let persisted_eq = os(&i, "nextPersistedValue").unwrap_or_default() == os(&i, "currentRefValue").unwrap_or_default();
-    Ok(json!({
-        "table": r.table,
-        "sessionChanged": prev != next,
-        "preserveDirtyFocusedDraft": jb(&i, "quickInputFocused") && jb(&i, "quickInputDirty") && !persisted_eq,
-        "persistedEqualsCurrentRef": persisted_eq,
-    }))
-}
-fn decide_quickbar_draft(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "sessionChanged": f["sessionChanged"],
-        "preserveDirtyFocusedDraft": f["preserveDirtyFocusedDraft"],
-        "persistedEqualsCurrentRef": f["persistedEqualsCurrentRef"],
-    }))?;
-    Ok(row["action"].clone())
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_quickbar_draft,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let prev = i.get("previousSessionId").cloned().unwrap_or(Value::Null);
+        let next = i.get("nextSessionId").cloned().unwrap_or(Value::Null);
+        let persisted_eq = os(&i, "nextPersistedValue").unwrap_or_default() == os(&i, "currentRefValue").unwrap_or_default();
+        Ok(json!({
+            "table": r.table,
+            "sessionChanged": prev != next,
+            "preserveDirtyFocusedDraft": jb(&i, "quickInputFocused") && jb(&i, "quickInputDirty") && !persisted_eq,
+            "persistedEqualsCurrentRef": persisted_eq,
+        }))
+    },
+);
 
-fn classify_quickbar_split(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let mut counts: Vec<f64> = Vec::new();
-    arr(&i, "splitCountOptions").iter().filter_map(Value::as_f64).for_each(|n| {
-        mux::mux2_lazy((n.is_finite() && n >= 1.0 && !counts.iter().any(|x| *x == n)), (), |_| Some( counts.push(n)), |_| None);
-    });
-    counts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    Ok(json!({
-        "table": r.table,
-        "cornerDocked": jb(&i, "cornerDocked"),
-        "splitAvailable": jb(&i, "splitAvailable"),
-        "splitVisible": jb(&i, "splitVisible"),
-        "currentSplitCount": jf(&i, "currentSplitCount"),
-        "normalizedCounts": counts,
-    }))
-}
+terminal_decide_field!(decide_quickbar_draft, "action", ["sessionChanged", "preserveDirtyFocusedDraft", "persistedEqualsCurrentRef"]);
+
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_quickbar_split,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let mut counts: Vec<f64> = Vec::new();
+        arr(&i, "splitCountOptions").iter().filter_map(Value::as_f64).for_each(|n| {
+            mux::mux2_lazy((n.is_finite() && n >= 1.0 && !counts.iter().any(|x| *x == n)), (), |_| Some( counts.push(n)), |_| None);
+        });
+        counts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        Ok(json!({
+            "table": r.table,
+            "cornerDocked": jb(&i, "cornerDocked"),
+            "splitAvailable": jb(&i, "splitAvailable"),
+            "splitVisible": jb(&i, "splitVisible"),
+            "currentSplitCount": jf(&i, "currentSplitCount"),
+            "normalizedCounts": counts,
+        }))
+    },
+);
+
 fn decide_quickbar_split(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let counts = f["normalizedCounts"].as_array().cloned().unwrap_or_default();
     let row = pick_facts(&table_of(&f), &json!({
@@ -240,40 +315,35 @@ fn decide_quickbar_split(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Valu
     Ok(json!({"mode": row["mode"], "normalizedCounts": counts, "actions": actions}))
 }
 
-fn classify_quickbar_attach(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let sid = os(&i, "activeSessionId").unwrap_or_default();
-    Ok(json!({
-        "table": r.table,
-        "hasFile": jb(&i, "hasFile"),
-        "hasTargetSession": !sid.is_empty(),
-        "isDownloadsReveal": js(&i, "pendingMode") == "downloads-reveal",
-    }))
-}
-fn decide_quickbar_attach(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "hasFile": f["hasFile"],
-        "hasTargetSession": f["hasTargetSession"],
-        "isDownloadsReveal": f["isDownloadsReveal"],
-    }))?;
-    Ok(row["action"].clone())
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_quickbar_attach,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let sid = os(&i, "activeSessionId").unwrap_or_default();
+        Ok(json!({
+            "table": r.table,
+            "hasFile": jb(&i, "hasFile"),
+            "hasTargetSession": !sid.is_empty(),
+            "isDownloadsReveal": js(&i, "pendingMode") == "downloads-reveal",
+        }))
+    },
+);
 
-fn classify_quickbar_orientation(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "landscape": jb(&i, "landscape"), "cornerDocked": jb(&i, "cornerDocked")}))
-}
-fn decide_quickbar_row_layout(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"landscape": f["landscape"], "cornerDocked": f["cornerDocked"]}))?;
-    Ok(json!({
-        "mode": row["mode"],
-        "useMergedTopScroll": row["useMergedTopScroll"],
-        "showBothTopEditors": row["showBothTopEditors"],
-        "embedToolsInSecondRow": row["embedToolsInSecondRow"],
-        "compactToolRow": row["compactToolRow"],
-        "hideTopKeyboard": row["hideTopKeyboard"],
-    }))
-}
+terminal_decide_field!(decide_quickbar_attach, "action", ["hasFile", "hasTargetSession", "isDownloadsReveal"]);
+
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_quickbar_orientation,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "landscape": jb(&i, "landscape"), "cornerDocked": jb(&i, "cornerDocked")}))
+    },
+);
+
+terminal_decide_projection!(decide_quickbar_row_layout, ["landscape", "cornerDocked"], ["mode", "useMergedTopScroll", "showBothTopEditors", "embedToolsInSecondRow", "compactToolRow", "hideTopKeyboard"], []);
 
 
 // --- terminal_page_policy ---
@@ -287,59 +357,66 @@ fn norm_session_ids(i: &Value) -> Vec<String> {
     });
     out
 }
-fn classify_pane_attach(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ids = norm_session_ids(&i);
-    let pane = i.get("intent").and_then(|x| x.get("paneId")).and_then(Value::as_str).unwrap_or("").trim().to_string();
-    let nonce = i.get("intent").and_then(|x| x.get("nonce")).and_then(Value::as_f64).map(|x| x as i64);
-    let applied = i.get("appliedNonce").and_then(Value::as_f64).map(|x| x as i64);
-    let known: Vec<String> = arr(&i, "knownSessionIds").iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
-    let panes: Vec<String> = arr(&i, "workspacePaneIds").iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
-    Ok(json!({
-        "table": r.table,
-        "alreadyApplied": applied.is_some() && applied == nonce,
-        "normalizedSessionIds": ids,
-        "normalizedPaneId": pane,
-        "validPayload": !ids.is_empty() && !pane.is_empty(),
-        "paneExists": panes.iter().any(|p| *p == pane),
-        "allSessionsPresent": ids.iter().all(|id| known.iter().any(|k| k == id)),
-    }))
-}
-fn decide_pane_attach(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "alreadyApplied": f["alreadyApplied"],
-        "validPayload": f["validPayload"],
-        "paneExists": f["paneExists"],
-        "allSessionsPresent": f["allSessionsPresent"],
-    }))?;
-    let disp = js(&row, "disposition");
-    Ok(json!({
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_pane_attach,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let ids = norm_session_ids(&i);
+        let pane = i.get("intent").and_then(|x| x.get("paneId")).and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let nonce = i.get("intent").and_then(|x| x.get("nonce")).and_then(Value::as_f64).map(|x| x as i64);
+        let applied = i.get("appliedNonce").and_then(Value::as_f64).map(|x| x as i64);
+        let known: Vec<String> = arr(&i, "knownSessionIds").iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+        let panes: Vec<String> = arr(&i, "workspacePaneIds").iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+        Ok(json!({
+            "table": r.table,
+            "alreadyApplied": applied.is_some() && applied == nonce,
+            "normalizedSessionIds": ids,
+            "normalizedPaneId": pane,
+            "validPayload": !ids.is_empty() && !pane.is_empty(),
+            "paneExists": panes.iter().any(|p| *p == pane),
+            "allSessionsPresent": ids.iter().all(|id| known.iter().any(|k| k == id)),
+        }))
+    },
+);
+
+fn pane_attach_output(row: &Value, f: &Value) -> Value {
+    let disp = js(row, "disposition");
+    json!({
         "disposition": row["disposition"],
         "normalizedSessionIds": f["normalizedSessionIds"],
         "normalizedPaneId": f["normalizedPaneId"],
         "markNonceApplied": disp == "reject-invalid" || disp == "reject-missing-pane" || disp == "attach",
-    }))
+    })
 }
+terminal_decide_with!(decide_pane_attach, ["alreadyApplied", "validPayload", "paneExists", "allSessionsPresent"], pane_attach_output);
 
-fn classify_tab_swipe(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let direction = js(&i, "direction");
-    let open_drawer = jb(&i, "sessionDrawerGestureEnabled") && direction == "previous";
-    let all: Vec<Value> = arr(&i, "allSessions").to_vec();
-    let active_entries: Vec<Value> = arr(&i, "activePaneSessionIds").iter().filter_map(|idv| {
-        let id = idv.as_str()?;
-        all.iter().find(|s| s.get("id").and_then(Value::as_str) == Some(id)).cloned()
-    }).collect();
-    let scoped: Vec<Value> = sel(jb(&i, "splitActive"), active_entries, all);
-    let sid = js(&i, "sessionId");
-    let cur = scoped.iter().position(|s| s.get("id").and_then(Value::as_str) == Some(sid.as_str()));
-    let step = sel(direction == "previous", -1i64, 1i64);
-    let target: Option<String> = mux::mux2_lazy((!open_drawer), (), |_| Some( cur.and_then(|idx| {
-        let next = idx as i64 + step;
-        mux::mux2_lazy((next >= 0 && (next as usize) < scoped.len()), (), |_| Some( scoped[next as usize].get("id").and_then(Value::as_str).map(str::to_string)), |_| None).flatten()
-    }).filter(|id| *id != sid)), |_| None).flatten();
-    Ok(json!({"table": r.table, "openDrawerOnPrevious": open_drawer, "targetSessionId": target}))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_tab_swipe,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let direction = js(&i, "direction");
+        let open_drawer = jb(&i, "sessionDrawerGestureEnabled") && direction == "previous";
+        let all: Vec<Value> = arr(&i, "allSessions").to_vec();
+        let active_entries: Vec<Value> = arr(&i, "activePaneSessionIds").iter().filter_map(|idv| {
+            let id = idv.as_str()?;
+            all.iter().find(|s| s.get("id").and_then(Value::as_str) == Some(id)).cloned()
+        }).collect();
+        let scoped: Vec<Value> = sel(jb(&i, "splitActive"), active_entries, all);
+        let sid = js(&i, "sessionId");
+        let cur = scoped.iter().position(|s| s.get("id").and_then(Value::as_str) == Some(sid.as_str()));
+        let step = sel(direction == "previous", -1i64, 1i64);
+        let target: Option<String> = mux::mux2_lazy((!open_drawer), (), |_| Some( cur.and_then(|idx| {
+            let next = idx as i64 + step;
+            mux::mux2_lazy((next >= 0 && (next as usize) < scoped.len()), (), |_| Some( scoped[next as usize].get("id").and_then(Value::as_str).map(str::to_string)), |_| None).flatten()
+        }).filter(|id| *id != sid)), |_| None).flatten();
+        Ok(json!({"table": r.table, "openDrawerOnPrevious": open_drawer, "targetSessionId": target}))
+    },
+);
+
 fn decide_tab_swipe(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let target = f.get("targetSessionId").cloned().unwrap_or(Value::Null);
     let has_target = target.as_str().map_or(false, |s| !s.is_empty());
@@ -515,14 +592,20 @@ fn tab_switch_target(ws: &Value, active_session_id: &Value, sessions: &[Value]) 
         .and_then(|tab| tab.get("sessionId").cloned())
         .unwrap_or(Value::Null)
 }
-fn classify_pane_close(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ws = i.get("workspace").cloned().unwrap_or(json!({}));
-    let panes = ws["panes"].as_array().map_or(0, |a| a.len());
-    let has_quad = ws.get("quadLayout").map_or(false, |v| !v.is_null() && v != &Value::Bool(false));
-    let strategy = sel(has_quad, "quad-close", sel(panes == 1, "clear-single-pane", "prune-and-focus-retained"));
-    Ok(json!({"table": r.table, "input": i, "strategy": strategy}))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_pane_close,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let ws = i.get("workspace").cloned().unwrap_or(json!({}));
+        let panes = ws["panes"].as_array().map_or(0, |a| a.len());
+        let has_quad = ws.get("quadLayout").map_or(false, |v| !v.is_null() && v != &Value::Bool(false));
+        let strategy = sel(has_quad, "quad-close", sel(panes == 1, "clear-single-pane", "prune-and-focus-retained"));
+        Ok(json!({"table": r.table, "input": i, "strategy": strategy}))
+    },
+);
+
 fn decide_pane_close(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let input = f["input"].clone();
     let pane_id = js(&input, "paneId");
@@ -553,35 +636,36 @@ fn decide_pane_close(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, S
     Ok(json!({"strategy": strategy, "nextWorkspace": next_workspace, "switchToTuiSessionId": switch_id}))
 }
 
-fn classify_workspace_restore(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let wsid = os(&i, "workspaceId").unwrap_or_default();
-    let active_pane = i.get("activePaneSessionId").cloned().unwrap_or(Value::Null);
-    let interactive = i.get("interactiveSessionId").cloned().unwrap_or(Value::Null);
-    let active = i.get("activeSessionId").cloned().unwrap_or(Value::Null);
-    let editing = jb(&i, "workspaceEditing");
-    let snap = i.get("restoredSnapshot").filter(|v| !v.is_null());
-    let already = snap.map_or(false, |s| js(s, "workspaceId") == wsid && s.get("sessionId") == Some(&active_pane));
-    let waiting = str_truthy(&active_pane) && !str_truthy(&interactive);
-    let needs = str_truthy(&interactive) && active != interactive;
-    Ok(json!({
-        "table": r.table,
-        "workspaceId": wsid,
-        "activePaneSessionId": active_pane,
-        "interactiveSessionId": interactive,
-        "eligibleWorkspace": !wsid.is_empty() && !editing,
-        "alreadyRestored": already,
-        "waitingInteractive": waiting,
-        "needsActiveSwitch": needs,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_workspace_restore,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let wsid = os(&i, "workspaceId").unwrap_or_default();
+        let active_pane = i.get("activePaneSessionId").cloned().unwrap_or(Value::Null);
+        let interactive = i.get("interactiveSessionId").cloned().unwrap_or(Value::Null);
+        let active = i.get("activeSessionId").cloned().unwrap_or(Value::Null);
+        let editing = jb(&i, "workspaceEditing");
+        let snap = i.get("restoredSnapshot").filter(|v| !v.is_null());
+        let already = snap.map_or(false, |s| js(s, "workspaceId") == wsid && s.get("sessionId") == Some(&active_pane));
+        let waiting = str_truthy(&active_pane) && !str_truthy(&interactive);
+        let needs = str_truthy(&interactive) && active != interactive;
+        Ok(json!({
+            "table": r.table,
+            "workspaceId": wsid,
+            "activePaneSessionId": active_pane,
+            "interactiveSessionId": interactive,
+            "eligibleWorkspace": !wsid.is_empty() && !editing,
+            "alreadyRestored": already,
+            "waitingInteractive": waiting,
+            "needsActiveSwitch": needs,
+        }))
+    },
+);
+
 fn decide_workspace_restore(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "eligibleWorkspace": f["eligibleWorkspace"],
-        "alreadyRestored": f["alreadyRestored"],
-        "waitingInteractive": f["waitingInteractive"],
-        "needsActiveSwitch": f["needsActiveSwitch"],
-    }))?;
+    let row = pick_fields(&f, &["eligibleWorkspace", "alreadyRestored", "waitingInteractive", "needsActiveSwitch"])?;
     let action = js(&row, "action");
     let commit = row.get("commitSnapshot").and_then(Value::as_bool).unwrap_or(false);
     Ok(json!({
@@ -593,120 +677,115 @@ fn decide_workspace_restore(_: &AndroidTerminalColdPolicy, f: Value) -> Result<V
 
 
 // --- remote_window_overlay_chips ---
-fn classify_video_primary(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let is_err = js(&i, "streamStatus") == "error";
-    let frozen = jb(&i, "frozenFrameAvailable");
-    Ok(json!({
-        "table": r.table,
-        "isDetachedIdle": !jb(&i, "streamStarted") && !frozen && !is_err,
-        "isUnbufferedError": is_err && !frozen,
-        "overviewCropVisible": jb(&i, "overviewCropVisible"),
-        "hasDecodedFrame": jb(&i, "hasDecodedFrame"),
-        "frozenFrameAvailable": frozen,
-    }))
-}
-fn decide_video_primary(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "isDetachedIdle": f["isDetachedIdle"],
-        "isUnbufferedError": f["isUnbufferedError"],
-        "overviewCropVisible": f["overviewCropVisible"],
-        "hasDecodedFrame": f["hasDecodedFrame"],
-        "frozenFrameAvailable": f["frozenFrameAvailable"],
-    }))?;
-    Ok(json!({"primaryMode": row["primaryMode"], "activeStep": row["activeStep"]}))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_video_primary,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let is_err = js(&i, "streamStatus") == "error";
+        let frozen = jb(&i, "frozenFrameAvailable");
+        Ok(json!({
+            "table": r.table,
+            "isDetachedIdle": !jb(&i, "streamStarted") && !frozen && !is_err,
+            "isUnbufferedError": is_err && !frozen,
+            "overviewCropVisible": jb(&i, "overviewCropVisible"),
+            "hasDecodedFrame": jb(&i, "hasDecodedFrame"),
+            "frozenFrameAvailable": frozen,
+        }))
+    },
+);
 
-fn classify_target_select(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let phase = js(&i, "phase");
-    let found = jb(&i, "targetFound");
-    let kind = js(&i, "targetKind");
-    let bundle = os(&i, "targetAppBundleId").unwrap_or_default().trim().to_string();
-    let non_composite = js(&i, "nonCompositeBundleId");
-    Ok(json!({
-        "table": r.table,
-        "isSelectablePhase": phase == "pickerOpen" || phase == "targetLocked",
-        "isLockedPhase": phase == "targetLocked",
-        "targetFound": found,
-        "shouldAutoComposite": found && (kind != "app-window" || bundle != non_composite),
-    }))
-}
-fn decide_target_select(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "isSelectablePhase": f["isSelectablePhase"],
-        "targetFound": f["targetFound"],
-        "isLockedPhase": f["isLockedPhase"],
-    }))?;
-    Ok(json!({"disposition": row["disposition"], "shouldAutoComposite": f["shouldAutoComposite"], "missingMessage": row["missingMessage"]}))
-}
+terminal_decide_projection!(decide_video_primary, ["isDetachedIdle", "isUnbufferedError", "overviewCropVisible", "hasDecodedFrame", "frozenFrameAvailable"], ["primaryMode", "activeStep"], []);
 
-fn classify_fresh_target(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let bundle = os(&i, "appBundleId").unwrap_or_default();
-    let pid_truthy = of(&i, "pid").map_or(false, |x| x != 0.0 && !x.is_nan());
-    Ok(json!({
-        "table": r.table,
-        "hasExactTargetIdMatch": jb(&i, "hasExactTargetIdMatch"),
-        "hasUniqueWindowMatch": jf(&i, "exactWindowMatchCount") == 1.0,
-        "eligibleForAppPidFallback": js(&i, "selectedKind") == "app-window" && !bundle.trim().is_empty() && pid_truthy,
-        "hasUniqueAppPidMatch": jf(&i, "appPidMatchCount") == 1.0,
-    }))
-}
-fn decide_fresh_target(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "hasExactTargetIdMatch": f["hasExactTargetIdMatch"],
-        "hasUniqueWindowMatch": f["hasUniqueWindowMatch"],
-        "eligibleForAppPidFallback": f["eligibleForAppPidFallback"],
-        "hasUniqueAppPidMatch": f["hasUniqueAppPidMatch"],
-    }))?;
-    Ok(row["matchSource"].clone())
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_target_select,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let phase = js(&i, "phase");
+        let found = jb(&i, "targetFound");
+        let kind = js(&i, "targetKind");
+        let bundle = os(&i, "targetAppBundleId").unwrap_or_default().trim().to_string();
+        let non_composite = js(&i, "nonCompositeBundleId");
+        Ok(json!({
+            "table": r.table,
+            "isSelectablePhase": phase == "pickerOpen" || phase == "targetLocked",
+            "isLockedPhase": phase == "targetLocked",
+            "targetFound": found,
+            "shouldAutoComposite": found && (kind != "app-window" || bundle != non_composite),
+        }))
+    },
+);
 
-fn classify_stream_setup(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let normalized = js(&i, "rawStreamId").trim().to_string();
-    let duplicate = !normalized.is_empty()
-        && os(&i, "currentStreamId").unwrap_or_default() == normalized
-        && os(&i, "currentStreamStatus").unwrap_or_default() != "error";
-    Ok(json!({
-        "table": r.table,
-        "isTargetLocked": js(&i, "phase") == "targetLocked",
-        "normalizedStreamId": normalized,
-        "hasStreamId": !normalized.is_empty(),
-        "isDuplicateActiveStream": duplicate,
-    }))
-}
-fn decide_stream_setup(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "isTargetLocked": f["isTargetLocked"],
-        "hasStreamId": f["hasStreamId"],
-        "isDuplicateActiveStream": f["isDuplicateActiveStream"],
-    }))?;
-    Ok(json!({"action": row["action"], "normalizedStreamId": f["normalizedStreamId"], "errorMessage": row["errorMessage"]}))
-}
+terminal_decide_projection!(decide_target_select, ["isSelectablePhase", "targetFound", "isLockedPhase"], ["disposition", "missingMessage"], ["shouldAutoComposite"]);
+
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_fresh_target,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let bundle = os(&i, "appBundleId").unwrap_or_default();
+        let pid_truthy = of(&i, "pid").map_or(false, |x| x != 0.0 && !x.is_nan());
+        Ok(json!({
+            "table": r.table,
+            "hasExactTargetIdMatch": jb(&i, "hasExactTargetIdMatch"),
+            "hasUniqueWindowMatch": jf(&i, "exactWindowMatchCount") == 1.0,
+            "eligibleForAppPidFallback": js(&i, "selectedKind") == "app-window" && !bundle.trim().is_empty() && pid_truthy,
+            "hasUniqueAppPidMatch": jf(&i, "appPidMatchCount") == 1.0,
+        }))
+    },
+);
+
+terminal_decide_field!(decide_fresh_target, "matchSource", ["hasExactTargetIdMatch", "hasUniqueWindowMatch", "eligibleForAppPidFallback", "hasUniqueAppPidMatch"]);
+
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_stream_setup,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let normalized = js(&i, "rawStreamId").trim().to_string();
+        let duplicate = !normalized.is_empty()
+            && os(&i, "currentStreamId").unwrap_or_default() == normalized
+            && os(&i, "currentStreamStatus").unwrap_or_default() != "error";
+        Ok(json!({
+            "table": r.table,
+            "isTargetLocked": js(&i, "phase") == "targetLocked",
+            "normalizedStreamId": normalized,
+            "hasStreamId": !normalized.is_empty(),
+            "isDuplicateActiveStream": duplicate,
+        }))
+    },
+);
+
+terminal_decide_projection!(decide_stream_setup, ["isTargetLocked", "hasStreamId", "isDuplicateActiveStream"], ["action", "errorMessage"], ["normalizedStreamId"]);
 
 
 // --- remote_window_stream_starter_chips ---
-fn classify_stream_start_admission(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let prev = jb(&i, "isTargetLocked") && jb(&i, "streamStarted") && jb(&i, "hasStreamId");
-    let switch_pending = jb(&i, "directLaunch") && jb(&i, "isTargetLocked") && jb(&i, "isConnectingFsm") && !jb(&i, "sameTargetId");
-    Ok(json!({
-        "table": r.table,
-        "useSwitchTargetEvent": (prev || switch_pending) && !jb(&i, "takeover"),
-        "previousHadStream": prev,
-        "sameTargetRetry": jb(&i, "isTargetLocked") && jb(&i, "sameTargetId"),
-        "canAutoCompositeSameApp": jb(&i, "canAutoCompositeSameApp"),
-        "useFloatingPresentation": jb(&i, "embedded") && !jb(&i, "embeddedFullscreen"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_stream_start_admission,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let prev = jb(&i, "isTargetLocked") && jb(&i, "streamStarted") && jb(&i, "hasStreamId");
+        let switch_pending = jb(&i, "directLaunch") && jb(&i, "isTargetLocked") && jb(&i, "isConnectingFsm") && !jb(&i, "sameTargetId");
+        Ok(json!({
+            "table": r.table,
+            "useSwitchTargetEvent": (prev || switch_pending) && !jb(&i, "takeover"),
+            "previousHadStream": prev,
+            "sameTargetRetry": jb(&i, "isTargetLocked") && jb(&i, "sameTargetId"),
+            "canAutoCompositeSameApp": jb(&i, "canAutoCompositeSameApp"),
+            "useFloatingPresentation": jb(&i, "embedded") && !jb(&i, "embeddedFullscreen"),
+        }))
+    },
+);
+
 fn decide_stream_start_admission(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "useSwitchTargetEvent": f["useSwitchTargetEvent"],
-        "previousHadStream": f["previousHadStream"],
-        "sameTargetRetry": f["sameTargetRetry"],
-    }))?;
+    let row = pick_fields(&f, &["useSwitchTargetEvent", "previousHadStream", "sameTargetRetry"])?;
     Ok(json!({
         "admissionEventKind": row["admissionEventKind"],
         "previousHadStream": f["previousHadStream"],
@@ -718,87 +797,92 @@ fn decide_stream_start_admission(_: &AndroidTerminalColdPolicy, f: Value) -> Res
     }))
 }
 
-fn classify_stream_video_profile(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "hasWorkspaceAtlasTargets": jb(&i, "hasWorkspaceAtlasTargets"),
-        "resolutionScaleIsNative": jb(&i, "resolutionScaleIsNative"),
-        "hasMaxBitrateCap": jb(&i, "hasMaxBitrateCap"),
-        "ephemeralRecoverySmooth": jb(&i, "ephemeralRecoverySmooth"),
-    }))
-}
-fn decide_stream_video_profile(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "hasWorkspaceAtlasTargets": f["hasWorkspaceAtlasTargets"],
-        "resolutionScaleIsNative": f["resolutionScaleIsNative"],
-        "hasMaxBitrateCap": f["hasMaxBitrateCap"],
-    }))?;
-    Ok(json!({
-        "resolverKind": row["resolverKind"],
-        "computeAreaScaledProfile": row["computeAreaScaledProfile"],
-        "applyAreaScaledBitrate": row["applyAreaScaledBitrate"],
-        "useNativeCaptureDimensions": row["useNativeCaptureDimensions"],
-        "forceSmoothPreference": f["ephemeralRecoverySmooth"],
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_stream_video_profile,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "hasWorkspaceAtlasTargets": jb(&i, "hasWorkspaceAtlasTargets"),
+            "resolutionScaleIsNative": jb(&i, "resolutionScaleIsNative"),
+            "hasMaxBitrateCap": jb(&i, "hasMaxBitrateCap"),
+            "ephemeralRecoverySmooth": jb(&i, "ephemeralRecoverySmooth"),
+        }))
+    },
+);
 
-fn classify_stream_launch(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "hasStartStreamCallback": jb(&i, "hasStartStreamCallback"),
-        "hasTargetSessionId": jf(&i, "trimmedTargetSessionIdLength") > 0.0,
-        "hasPreviousStreamId": jb(&i, "hasPreviousStreamId"),
-    }))
+fn stream_video_profile_output(row: &Value, f: &Value) -> Value {
+    let smooth = f.get("ephemeralRecoverySmooth").cloned().unwrap_or(Value::Null);
+    let mut out = serde_json::Map::new();
+    out.insert("resolverKind".to_string(), row["resolverKind"].clone());
+    out.insert("computeAreaScaledProfile".to_string(), row["computeAreaScaledProfile"].clone());
+    out.insert("applyAreaScaledBitrate".to_string(), row["applyAreaScaledBitrate"].clone());
+    out.insert("useNativeCaptureDimensions".to_string(), row["useNativeCaptureDimensions"].clone());
+    out.insert("forceSmoothPreference".to_string(), smooth);
+    Value::Object(out)
 }
-fn decide_stream_launch(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "hasStartStreamCallback": f["hasStartStreamCallback"],
-        "hasTargetSessionId": f["hasTargetSessionId"],
-        "hasPreviousStreamId": f["hasPreviousStreamId"],
-    }))?;
-    Ok(row["dispatchAction"].clone())
-}
+terminal_decide_with!(decide_stream_video_profile, ["hasWorkspaceAtlasTargets", "resolutionScaleIsNative", "hasMaxBitrateCap"], stream_video_profile_output);
 
-fn classify_stream_settlement(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "outcomeKind": js(&i, "outcomeKind"),
-        "requestStillOwned": jb(&i, "requestEpochMatches") && jb(&i, "pendingFocusStreamMatches"),
-        "hasHandoff": jb(&i, "hasHandoff"),
-        "activeHandoffMatches": jb(&i, "activeHandoffMatches"),
-        "downgradeHandoffFailureToDirect": jb(&i, "previousWasInvalidated") || jb(&i, "sameTargetRetry"),
-    }))
-}
-fn decide_stream_settlement(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "outcomeKind": f["outcomeKind"],
-        "requestStillOwned": f["requestStillOwned"],
-        "hasHandoff": f["hasHandoff"],
-        "activeHandoffMatches": f["activeHandoffMatches"],
-        "downgradeHandoffFailureToDirect": f["downgradeHandoffFailureToDirect"],
-    }))?;
-    Ok(row["settlementAction"].clone())
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_stream_launch,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "hasStartStreamCallback": jb(&i, "hasStartStreamCallback"),
+            "hasTargetSessionId": jf(&i, "trimmedTargetSessionIdLength") > 0.0,
+            "hasPreviousStreamId": jb(&i, "hasPreviousStreamId"),
+        }))
+    },
+);
+
+terminal_decide_field!(decide_stream_launch, "dispatchAction", ["hasStartStreamCallback", "hasTargetSessionId", "hasPreviousStreamId"]);
+
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_stream_settlement,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "outcomeKind": js(&i, "outcomeKind"),
+            "requestStillOwned": jb(&i, "requestEpochMatches") && jb(&i, "pendingFocusStreamMatches"),
+            "hasHandoff": jb(&i, "hasHandoff"),
+            "activeHandoffMatches": jb(&i, "activeHandoffMatches"),
+            "downgradeHandoffFailureToDirect": jb(&i, "previousWasInvalidated") || jb(&i, "sameTargetRetry"),
+        }))
+    },
+);
+
+terminal_decide_field!(decide_stream_settlement, "settlementAction", ["outcomeKind", "requestStillOwned", "hasHandoff", "activeHandoffMatches", "downgradeHandoffFailureToDirect"]);
 
 
 // --- terminal_view_policy ---
-fn classify_mirror_bounds(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let vp = jf(&i, "viewportClientWidthPx");
-    let logical = jf(&i, "logicalWidthPx");
-    let positive = vp > 0.0 && logical > 0.0;
-    Ok(json!({
-        "table": r.table,
-        "isMirrorFixed": js(&i, "widthMode") == "mirror-fixed",
-        "hasPositiveGeometry": positive,
-        "ratio": sel(positive, vp / logical, 1.0),
-        "viewportClientWidthPx": vp,
-        "logicalWidthPx": logical,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_mirror_bounds,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let vp = jf(&i, "viewportClientWidthPx");
+        let logical = jf(&i, "logicalWidthPx");
+        let positive = vp > 0.0 && logical > 0.0;
+        Ok(json!({
+            "table": r.table,
+            "isMirrorFixed": js(&i, "widthMode") == "mirror-fixed",
+            "hasPositiveGeometry": positive,
+            "ratio": sel(positive, vp / logical, 1.0),
+            "viewportClientWidthPx": vp,
+            "logicalWidthPx": logical,
+        }))
+    },
+);
+
 fn decide_mirror_bounds(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let ratio = jf(&f, "ratio");
     let row = pick_facts(&table_of(&f), &json!({
@@ -813,58 +897,55 @@ fn decide_mirror_bounds(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value
     Ok(json!({"mode": row["mode"], "autoFitScale": auto_fit, "minScale": min_scale, "maxHorizontalOffsetPx": max_offset}))
 }
 
-fn classify_follow_guard(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let guard = jb(&i, "hasPendingDriftGuard");
-    let bottom_target = i.get("pendingBottomTarget").filter(|v| !v.is_null());
-    let drift_target = guard && bottom_target.is_some();
-    let early = jb(&i, "isReadingMode") || jb(&i, "hasRecentLayoutChange") || drift_target || jb(&i, "hasPendingViewportRealign") || guard;
-    let ignored = !early && jb(&i, "ignoredProgrammaticScroll");
-    let host = jf(&i, "hostScrollTop");
-    let settled = jf(&i, "lastSettledScrollTop");
-    let upward = host.max(0.0) < settled - 1.0;
-    Ok(json!({
-        "table": r.table,
-        "isReadingMode": jb(&i, "isReadingMode"),
-        "hasRecentLayoutChange": jb(&i, "hasRecentLayoutChange"),
-        "hasPendingDriftWithTarget": drift_target,
-        "hasPendingViewportRealign": jb(&i, "hasPendingViewportRealign"),
-        "hasPendingDriftGuard": guard,
-        "scrollTopUnchanged": (host - settled).abs() <= 1.0,
-        "ignoredProgrammaticScroll": ignored,
-        "shouldRealignOffBottomNonUpward": !upward && !jb(&i, "isStillAtBottom"),
-        "pendingBottomTarget": bottom_target.cloned().unwrap_or(Value::Null),
-    }))
-}
-fn decide_follow_guard(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "isReadingMode": f["isReadingMode"],
-        "hasRecentLayoutChange": f["hasRecentLayoutChange"],
-        "hasPendingDriftWithTarget": f["hasPendingDriftWithTarget"],
-        "hasPendingViewportRealign": f["hasPendingViewportRealign"],
-        "hasPendingDriftGuard": f["hasPendingDriftGuard"],
-        "scrollTopUnchanged": f["scrollTopUnchanged"],
-        "ignoredProgrammaticScroll": f["ignoredProgrammaticScroll"],
-        "shouldRealignOffBottomNonUpward": f["shouldRealignOffBottomNonUpward"],
-    }))?;
-    Ok(json!({"action": row["action"], "handled": row["handled"], "pendingBottomTarget": f["pendingBottomTarget"]}))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_follow_guard,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let guard = jb(&i, "hasPendingDriftGuard");
+        let bottom_target = i.get("pendingBottomTarget").filter(|v| !v.is_null());
+        let drift_target = guard && bottom_target.is_some();
+        let early = jb(&i, "isReadingMode") || jb(&i, "hasRecentLayoutChange") || drift_target || jb(&i, "hasPendingViewportRealign") || guard;
+        let ignored = !early && jb(&i, "ignoredProgrammaticScroll");
+        let host = jf(&i, "hostScrollTop");
+        let settled = jf(&i, "lastSettledScrollTop");
+        let upward = host.max(0.0) < settled - 1.0;
+        Ok(json!({
+            "table": r.table,
+            "isReadingMode": jb(&i, "isReadingMode"),
+            "hasRecentLayoutChange": jb(&i, "hasRecentLayoutChange"),
+            "hasPendingDriftWithTarget": drift_target,
+            "hasPendingViewportRealign": jb(&i, "hasPendingViewportRealign"),
+            "hasPendingDriftGuard": guard,
+            "scrollTopUnchanged": (host - settled).abs() <= 1.0,
+            "ignoredProgrammaticScroll": ignored,
+            "shouldRealignOffBottomNonUpward": !upward && !jb(&i, "isStillAtBottom"),
+            "pendingBottomTarget": bottom_target.cloned().unwrap_or(Value::Null),
+        }))
+    },
+);
 
-fn classify_surface_layer(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "isMirrorFixed": js(&i, "widthMode") == "mirror-fixed",
-        "copyModeActive": jb(&i, "copyModeActive"),
-        "visualScaleValue": jf(&i, "visualScaleValue"),
-        "horizontalShiftPx": jf(&i, "horizontalShiftPx"),
-    }))
-}
+terminal_decide_projection!(decide_follow_guard, ["isReadingMode", "hasRecentLayoutChange", "hasPendingDriftWithTarget", "hasPendingViewportRealign", "hasPendingDriftGuard", "scrollTopUnchanged", "ignoredProgrammaticScroll", "shouldRealignOffBottomNonUpward"], ["action", "handled"], ["pendingBottomTarget"]);
+
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_surface_layer,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "isMirrorFixed": js(&i, "widthMode") == "mirror-fixed",
+            "copyModeActive": jb(&i, "copyModeActive"),
+            "visualScaleValue": jf(&i, "visualScaleValue"),
+            "horizontalShiftPx": jf(&i, "horizontalShiftPx"),
+        }))
+    },
+);
+
 fn decide_surface_layer(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "isMirrorFixed": f["isMirrorFixed"],
-        "copyModeActive": f["copyModeActive"],
-    }))?;
+    let row = pick_fields(&f, &["isMirrorFixed", "copyModeActive"])?;
     let mirror = jb(&f, "isMirrorFixed");
     let scaled = mirror && (jf(&f, "visualScaleValue") - 1.0).abs() > 0.001;
     let shifted = mirror && jf(&f, "horizontalShiftPx") != 0.0;
@@ -880,20 +961,26 @@ fn decide_surface_layer(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value
     Ok(Value::Object(out))
 }
 
-fn classify_follow_target(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let table = r.table.as_array().cloned().unwrap_or_default();
-    let threshold = table.first().and_then(|row| row.get("zoomScaleThreshold")).and_then(Value::as_f64).unwrap_or(1.0);
-    Ok(json!({
-        "table": r.table,
-        "hasHost": jb(&i, "hasHost"),
-        "isMirrorFixedZoomed": js(&i, "widthMode") == "mirror-fixed" && jf(&i, "mirrorFixedVisualScale") > threshold,
-        "domBottomScrollTop": (jf(&i, "domScrollHeight") - jf(&i, "domClientHeight")).max(0.0),
-        "logicalScrollTop": jf(&i, "logicalScrollTop"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_follow_target,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let table = r.table.as_array().cloned().unwrap_or_default();
+        let threshold = table.first().and_then(|row| row.get("zoomScaleThreshold")).and_then(Value::as_f64).unwrap_or(1.0);
+        Ok(json!({
+            "table": r.table,
+            "hasHost": jb(&i, "hasHost"),
+            "isMirrorFixedZoomed": js(&i, "widthMode") == "mirror-fixed" && jf(&i, "mirrorFixedVisualScale") > threshold,
+            "domBottomScrollTop": (jf(&i, "domScrollHeight") - jf(&i, "domClientHeight")).max(0.0),
+            "logicalScrollTop": jf(&i, "logicalScrollTop"),
+        }))
+    },
+);
+
 fn decide_follow_target(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"hasHost": f["hasHost"], "isMirrorFixedZoomed": f["isMirrorFixedZoomed"]}))?;
+    let row = pick_fields(&f, &["hasHost", "isMirrorFixedZoomed"])?;
     let mode = js(&row, "targetMode");
     let resolved = sel(mode == "dom-scroll-bottom", jf(&f, "domBottomScrollTop"), sel(mode == "logical-render-bottom", jf(&f, "logicalScrollTop"), 0.0));
     Ok(json!({"targetMode": row["targetMode"], "resolvedScrollTop": resolved}))
@@ -901,18 +988,24 @@ fn decide_follow_target(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value
 
 
 // --- remote_window_overlay_projection_policy ---
-fn classify_close_dialog(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let raw = os(&i, "rawPhaseOrStatus").unwrap_or_default();
-    let known = ["closed", "idle", "confirming", "closing", "unsupported", "not_closed", "failed", "unverified"];
-    Ok(json!({
-        "table": r.table,
-        "phaseKind": sel(known.contains(&raw.as_str()), raw, "unverified".to_string()),
-        "stateOrPayloadMessage": i.get("stateOrPayloadMessage").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_close_dialog,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let raw = os(&i, "rawPhaseOrStatus").unwrap_or_default();
+        let known = ["closed", "idle", "confirming", "closing", "unsupported", "not_closed", "failed", "unverified"];
+        Ok(json!({
+            "table": r.table,
+            "phaseKind": sel(known.contains(&raw.as_str()), raw, "unverified".to_string()),
+            "stateOrPayloadMessage": i.get("stateOrPayloadMessage").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
+        }))
+    },
+);
+
 fn decide_close_dialog(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"phaseKind": f["phaseKind"]}))?;
+    let row = pick_fields(&f, &["phaseKind"])?;
     let mut out = serde_json::Map::new();
     out.insert("phaseKind".to_string(), row["phaseKind"].clone());
     out.insert("isClosedOutcome".to_string(), row["isClosedOutcome"].clone());
@@ -937,48 +1030,49 @@ fn decide_close_dialog(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value,
     Ok(Value::Object(out))
 }
 
-fn classify_aspect_resize(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let policy = js(&i, "resizePolicy");
-    Ok(json!({
-        "table": r.table,
-        "eligibleToResize": policy != "preserve-remote" && jb(&i, "targetEligibleForAdapt") && jb(&i, "hasValidSurfaceSize") && jb(&i, "aspectDeltaExceedsThresholdOrForced"),
-        "isPpiMode": policy == "resize-remote-ppi",
-        "isNarrowSurface": jf(&i, "surfaceWidthPx") < 520.0,
-        "isBrowserTarget": jb(&i, "isBrowserTarget"),
-    }))
-}
-fn decide_aspect_resize(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "eligibleToResize": f["eligibleToResize"],
-        "isPpiMode": f["isPpiMode"],
-        "isNarrowSurface": f["isNarrowSurface"],
-        "isBrowserTarget": f["isBrowserTarget"],
-    }))?;
-    Ok(json!({"resizeMode": row["resizeMode"], "ppiScale": row["ppiScale"], "minWidthPx": row["minWidthPx"], "maxWidthPx": row["maxWidthPx"]}))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_aspect_resize,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let policy = js(&i, "resizePolicy");
+        Ok(json!({
+            "table": r.table,
+            "eligibleToResize": policy != "preserve-remote" && jb(&i, "targetEligibleForAdapt") && jb(&i, "hasValidSurfaceSize") && jb(&i, "aspectDeltaExceedsThresholdOrForced"),
+            "isPpiMode": policy == "resize-remote-ppi",
+            "isNarrowSurface": jf(&i, "surfaceWidthPx") < 520.0,
+            "isBrowserTarget": jb(&i, "isBrowserTarget"),
+        }))
+    },
+);
 
-fn classify_controller_disposition(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let mut ids: Vec<String> = Vec::new();
-    mux::mux2_lazy(jb(&i, "canStopStreams"), (), |_| Some( {
-        ["lockedStreamId", "canvasStreamId", "focusStreamId", "pendingFocusStreamId"].iter().for_each(|k| {
-            os(&i, k).filter(|s| !s.is_empty() && !ids.contains(s)).map(|s| ids.push(s));
-        });
-    }), |_| None);
-    Ok(json!({
-        "table": r.table,
-        "browserRestrictedReject": jb(&i, "browserOnly") && !jb(&i, "isBrowserTarget"),
-        "hasWorkspaceAtlas": jb(&i, "hasWorkspaceAtlas"),
-        "embeddedExplicitClose": jb(&i, "closeEmbedded") && jb(&i, "embedded"),
-        "streamIdsToStop": ids,
-    }))
-}
+terminal_decide_projection!(decide_aspect_resize, ["eligibleToResize", "isPpiMode", "isNarrowSurface", "isBrowserTarget"], ["resizeMode", "ppiScale", "minWidthPx", "maxWidthPx"], []);
+
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_controller_disposition,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let mut ids: Vec<String> = Vec::new();
+        mux::mux2_lazy(jb(&i, "canStopStreams"), (), |_| Some( {
+            ["lockedStreamId", "canvasStreamId", "focusStreamId", "pendingFocusStreamId"].iter().for_each(|k| {
+                os(&i, k).filter(|s| !s.is_empty() && !ids.contains(s)).map(|s| ids.push(s));
+            });
+        }), |_| None);
+        Ok(json!({
+            "table": r.table,
+            "browserRestrictedReject": jb(&i, "browserOnly") && !jb(&i, "isBrowserTarget"),
+            "hasWorkspaceAtlas": jb(&i, "hasWorkspaceAtlas"),
+            "embeddedExplicitClose": jb(&i, "closeEmbedded") && jb(&i, "embedded"),
+            "streamIdsToStop": ids,
+        }))
+    },
+);
+
 fn decide_controller_disposition(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "browserRestrictedReject": f["browserRestrictedReject"],
-        "hasWorkspaceAtlas": f["hasWorkspaceAtlas"],
-    }))?;
+    let row = pick_fields(&f, &["browserRestrictedReject", "hasWorkspaceAtlas"])?;
     Ok(json!({
         "pickRoute": row["pickRoute"],
         "suppressEmbeddedReopen": f["embeddedExplicitClose"],
@@ -1001,57 +1095,60 @@ fn join_item(v: Option<&Value>) -> String {
     v.and_then(|x| x.as_str().map(str::to_string).or(x.as_f64().map(num_css)).or(x.as_bool().map(|b| b.to_string())))
         .unwrap_or_default()
 }
-fn classify_input_enqueue(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let payload = i.get("payload").cloned().unwrap_or(json!({}));
-    let event = payload.get("event").cloned().unwrap_or(json!({}));
-    let kind = js(&event, "kind");
-    let is_continuous = kind == "scroll" || (kind == "pointer" && js(&event, "phase") == "move") || (kind == "gamepad" && jb(&event, "connected"));
-    let now = jf(&i, "nowMs");
-    let sampled = opt_f(&payload, "sampledAtMs").unwrap_or(now);
-    let action_deadline = jf(&r.table, "actionDeadlineMs");
-    let mut base = payload.clone();
-    base["deliveryKind"] = json!(sel(is_continuous, "sample", "action"));
-    base["sampledAtMs"] = json!(sampled);
-    mux::mux2_lazy((!is_continuous), (), |_| Some( {
-        let deadline = opt_f(&payload, "deadlineMs").unwrap_or(sampled + action_deadline);
-        base["deadlineMs"] = json!(deadline);
-    }), |_| None);
-    let explicit = os(&payload, "requestId").unwrap_or_default().trim().to_string();
-    let seq = sel(!explicit.is_empty(), explicit, js(&i, "generatedSequence"));
-    let control = json!({
-        "version": 1,
-        "sequence": seq,
-        "lane": sel(is_continuous, "continuous", "reliable"),
-        "attempt": 1,
-        "sentAtMs": now,
-    });
-    let mut parts: Vec<String> = vec![
-        js(&i, "sessionId"),
-        js(&payload, "streamId"),
-        js(&payload, "targetId"),
-        join_item(payload.get("layoutGeneration")),
-        join_item(event.get("kind")),
-    ];
-    mux::mux2_lazy((kind == "gamepad"), (), |_| Some( parts.push(js_string(event.get("padIndex").unwrap_or(&Value::Null)))), |_| None);
-    let continuous_key = parts.join("|");
-    let existing_kind = i.get("existingContinuousPayload").and_then(|v| v.get("event")).map(|e| js(e, "kind")).unwrap_or_default();
-    let can_coalesce = is_continuous && kind == "scroll" && existing_kind == "scroll";
-    Ok(json!({
-        "table": r.table,
-        "isContinuous": is_continuous,
-        "canCoalesceScroll": can_coalesce,
-        "continuousKey": continuous_key,
-        "basePayload": base,
-        "existingContinuousPayload": i.get("existingContinuousPayload").cloned().unwrap_or(Value::Null),
-        "control": control,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_input_enqueue,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let payload = i.get("payload").cloned().unwrap_or(json!({}));
+        let event = payload.get("event").cloned().unwrap_or(json!({}));
+        let kind = js(&event, "kind");
+        let is_continuous = kind == "scroll" || (kind == "pointer" && js(&event, "phase") == "move") || (kind == "gamepad" && jb(&event, "connected"));
+        let now = jf(&i, "nowMs");
+        let sampled = opt_f(&payload, "sampledAtMs").unwrap_or(now);
+        let action_deadline = jf(&r.table, "actionDeadlineMs");
+        let mut base = payload.clone();
+        base["deliveryKind"] = json!(sel(is_continuous, "sample", "action"));
+        base["sampledAtMs"] = json!(sampled);
+        mux::mux2_lazy((!is_continuous), (), |_| Some( {
+            let deadline = opt_f(&payload, "deadlineMs").unwrap_or(sampled + action_deadline);
+            base["deadlineMs"] = json!(deadline);
+        }), |_| None);
+        let explicit = os(&payload, "requestId").unwrap_or_default().trim().to_string();
+        let seq = sel(!explicit.is_empty(), explicit, js(&i, "generatedSequence"));
+        let control = json!({
+            "version": 1,
+            "sequence": seq,
+            "lane": sel(is_continuous, "continuous", "reliable"),
+            "attempt": 1,
+            "sentAtMs": now,
+        });
+        let mut parts: Vec<String> = vec![
+            js(&i, "sessionId"),
+            js(&payload, "streamId"),
+            js(&payload, "targetId"),
+            join_item(payload.get("layoutGeneration")),
+            join_item(event.get("kind")),
+        ];
+        mux::mux2_lazy((kind == "gamepad"), (), |_| Some( parts.push(js_string(event.get("padIndex").unwrap_or(&Value::Null)))), |_| None);
+        let continuous_key = parts.join("|");
+        let existing_kind = i.get("existingContinuousPayload").and_then(|v| v.get("event")).map(|e| js(e, "kind")).unwrap_or_default();
+        let can_coalesce = is_continuous && kind == "scroll" && existing_kind == "scroll";
+        Ok(json!({
+            "table": r.table,
+            "isContinuous": is_continuous,
+            "canCoalesceScroll": can_coalesce,
+            "continuousKey": continuous_key,
+            "basePayload": base,
+            "existingContinuousPayload": i.get("existingContinuousPayload").cloned().unwrap_or(Value::Null),
+            "control": control,
+        }))
+    },
+);
+
 fn decide_input_enqueue(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&ctx_rows(&f["table"]), &json!({
-        "isContinuous": f["isContinuous"],
-        "canCoalesceScroll": f["canCoalesceScroll"],
-    }))?;
+    let row = pick_ctx_fields(&f, &["isContinuous", "canCoalesceScroll"])?;
     let action = js(&row, "action");
     let base = f["basePayload"].clone();
     let existing = f.get("existingContinuousPayload").cloned().unwrap_or(Value::Null);
@@ -1071,53 +1168,50 @@ fn decide_input_enqueue(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value
     Ok(json!({"action": row["action"], "continuousKey": f["continuousKey"], "normalizedPayload": normalized, "control": f["control"]}))
 }
 
-fn classify_input_ack(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ctx = r.table;
-    let in_flight = i.get("inFlight").filter(|v| !v.is_null());
-    let seq_match = in_flight.map_or(false, |fl| js(fl, "sequence") == js(&i, "ackSequence"));
-    let matched = seq_match.then_some(in_flight.cloned()).flatten();
-    matched.map_or_else(|| Ok(json!({
-        "table": ctx,
-        "sequenceMatchesInFlight": false,
-        "payloadValid": false,
-        "accepted": false,
-        "canRetry": false,
-        "notDispatchedNack": false,
-    })), |fl| {
-        let manifest = os(&i, "ackTargetManifestId").unwrap_or_default();
-        let valid = js(&i, "ackStreamId") == js(&fl, "streamId")
-            && js(&i, "ackTargetId") == js(&fl, "targetId")
-            && (!jb(&i, "carriesGeometry") || js(&fl, "eventKind") == "window-resize")
-            && (manifest.is_empty() || manifest == js(&fl, "targetId"));
-        let max_attempts = opt_f(&i, "maxAttempts").unwrap_or(jf(&ctx, "maxReliableAttempts"));
-        let attempt = jf(&fl, "attempt");
-        let accepted = jb(&i, "ackAccepted");
-        let can_retry = !accepted && jb(&i, "ackRetryable") && attempt < max_attempts;
-        let code = os(&i, "ackErrorCode").unwrap_or_default();
-        let code_known = arr(&ctx, "notDispatchedNackCodes").iter().filter_map(Value::as_str).any(|c| c == code);
-        let nack = !accepted && !code.is_empty() && code_known;
-        Ok(json!({
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_input_ack,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let ctx = r.table;
+        let in_flight = i.get("inFlight").filter(|v| !v.is_null());
+        let seq_match = in_flight.map_or(false, |fl| js(fl, "sequence") == js(&i, "ackSequence"));
+        let matched = seq_match.then_some(in_flight.cloned()).flatten();
+        matched.map_or_else(|| Ok(json!({
             "table": ctx,
-            "sequenceMatchesInFlight": true,
-            "payloadValid": valid,
-            "accepted": accepted,
-            "canRetry": can_retry,
-            "notDispatchedNack": nack,
-        }))
-    })
-}
+            "sequenceMatchesInFlight": false,
+            "payloadValid": false,
+            "accepted": false,
+            "canRetry": false,
+            "notDispatchedNack": false,
+        })), |fl| {
+            let manifest = os(&i, "ackTargetManifestId").unwrap_or_default();
+            let valid = js(&i, "ackStreamId") == js(&fl, "streamId")
+                && js(&i, "ackTargetId") == js(&fl, "targetId")
+                && (!jb(&i, "carriesGeometry") || js(&fl, "eventKind") == "window-resize")
+                && (manifest.is_empty() || manifest == js(&fl, "targetId"));
+            let max_attempts = opt_f(&i, "maxAttempts").unwrap_or(jf(&ctx, "maxReliableAttempts"));
+            let attempt = jf(&fl, "attempt");
+            let accepted = jb(&i, "ackAccepted");
+            let can_retry = !accepted && jb(&i, "ackRetryable") && attempt < max_attempts;
+            let code = os(&i, "ackErrorCode").unwrap_or_default();
+            let code_known = arr(&ctx, "notDispatchedNackCodes").iter().filter_map(Value::as_str).any(|c| c == code);
+            let nack = !accepted && !code.is_empty() && code_known;
+            Ok(json!({
+                "table": ctx,
+                "sequenceMatchesInFlight": true,
+                "payloadValid": valid,
+                "accepted": accepted,
+                "canRetry": can_retry,
+                "notDispatchedNack": nack,
+            }))
+        })
+    },
+);
 
-fn decide_input_ack(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&ctx_rows(&f["table"]), &json!({
-        "sequenceMatchesInFlight": f["sequenceMatchesInFlight"],
-        "payloadValid": f["payloadValid"],
-        "accepted": f["accepted"],
-        "canRetry": f["canRetry"],
-        "notDispatchedNack": f["notDispatchedNack"],
-    }))?;
-    Ok(row["action"].clone())
-}
+
+terminal_decide_ctx_field!(decide_input_ack, "action", ["sequenceMatchesInFlight", "payloadValid", "accepted", "canRetry", "notDispatchedNack"]);
 
 fn json_to_num(v: Option<&Value>) -> Option<f64> {
     v.and_then(|x| x.as_f64()
@@ -1134,79 +1228,79 @@ fn atlas_grid_for_max(max_slot: f64) -> Option<(f64, f64)> {
         .or(((max_slot - 5.0).abs() < f64::EPSILON).then_some((3.0, 2.0)))
 }
 
-fn classify_atlas_verify(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let reply = i.get("reply").cloned().unwrap_or(json!({}));
-    let stream_id = js(&i, "streamId");
-    let raw_epoch = reply.get("workspaceEpoch").and_then(Value::as_str).unwrap_or("");
-    let reply_epoch: Option<String> = mux::mux2_lazy((reply.get("workspaceAttemptId").and_then(Value::as_str) == Some(stream_id.as_str()) && !raw_epoch.trim().is_empty()), (), |_| Some( raw_epoch.to_string()), |_| None);
-    let requested = i.get("selectedTargets").and_then(Value::as_array);
-    let positions = i.get("workspaceAtlasSlots").and_then(Value::as_array);
-    let layout = reply.get("tiledLayout").filter(|v| v.is_object());
-    let confirmed = reply.get("workspaceAtlasSlots").and_then(Value::as_array);
-    let expected_grid = positions.filter(|p| !p.is_empty()).and_then(|p| {
-        let max = p.iter().filter_map(Value::as_f64).fold(f64::NEG_INFINITY, f64::max);
-        mux::mux2_lazy(max.is_finite(), (), |_| Some( atlas_grid_for_max(max)), |_| None).flatten()
-    });
-    let workspace_atlas = jb(&i, "workspaceAtlas");
-    let topology = !workspace_atlas || {
-        let checks = requested.is_some() && positions.is_some() && layout.is_some() && expected_grid.is_some() && confirmed.is_some();
-        mux::mux2_lazy(checks, (), |_| {
-            let req = requested.unwrap();
-            let pos = positions.unwrap();
-            let lay = layout.unwrap();
-            let conf = confirmed.unwrap();
-            let grid = expected_grid.unwrap();
-            let cols = jf(lay, "cols"); let rows = jf(lay, "rows");
-            let slots = lay.get("slots").and_then(Value::as_array);
-            let unique = {
-                let mut seen: Vec<Value> = Vec::new();
-                conf.iter().for_each(|c| {
-                    let key = c.as_f64().map(|x| json!(x.to_bits())).unwrap_or(c.clone());
-                    mux::mux2_lazy((!seen.contains(&key)), (), |_| Some( seen.push(key)), |_| None);
-                });
-                seen.len() == req.len()
-            };
-            let base_ok = slots.is_some() && slots.map_or(false, |sl| sl.len() == req.len())
-                && conf.len() == req.len() && unique
-                && (cols - grid.0).abs() < f64::EPSILON && (rows - grid.1).abs() < f64::EPSILON;
-            mux::mux2_lazy(base_ok, (), |_| {
-                let slot_list = slots.unwrap();
-                !slot_list.iter().enumerate().any(|(index, tile)| {
-                    let confirmed_val = conf.get(index).cloned().unwrap_or(Value::Null);
-                    let pos_index = pos.iter().position(|p| {
-                        p.as_f64().zip(confirmed_val.as_f64()).map_or(p == &confirmed_val, |(a, b)| a == b)
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_atlas_verify,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let reply = i.get("reply").cloned().unwrap_or(json!({}));
+        let stream_id = js(&i, "streamId");
+        let raw_epoch = reply.get("workspaceEpoch").and_then(Value::as_str).unwrap_or("");
+        let reply_epoch: Option<String> = mux::mux2_lazy((reply.get("workspaceAttemptId").and_then(Value::as_str) == Some(stream_id.as_str()) && !raw_epoch.trim().is_empty()), (), |_| Some( raw_epoch.to_string()), |_| None);
+        let requested = i.get("selectedTargets").and_then(Value::as_array);
+        let positions = i.get("workspaceAtlasSlots").and_then(Value::as_array);
+        let layout = reply.get("tiledLayout").filter(|v| v.is_object());
+        let confirmed = reply.get("workspaceAtlasSlots").and_then(Value::as_array);
+        let expected_grid = positions.filter(|p| !p.is_empty()).and_then(|p| {
+            let max = p.iter().filter_map(Value::as_f64).fold(f64::NEG_INFINITY, f64::max);
+            mux::mux2_lazy(max.is_finite(), (), |_| Some( atlas_grid_for_max(max)), |_| None).flatten()
+        });
+        let workspace_atlas = jb(&i, "workspaceAtlas");
+        let topology = !workspace_atlas || {
+            let checks = requested.is_some() && positions.is_some() && layout.is_some() && expected_grid.is_some() && confirmed.is_some();
+            mux::mux2_lazy(checks, (), |_| {
+                let req = requested.unwrap();
+                let pos = positions.unwrap();
+                let lay = layout.unwrap();
+                let conf = confirmed.unwrap();
+                let grid = expected_grid.unwrap();
+                let cols = jf(lay, "cols"); let rows = jf(lay, "rows");
+                let slots = lay.get("slots").and_then(Value::as_array);
+                let unique = {
+                    let mut seen: Vec<Value> = Vec::new();
+                    conf.iter().for_each(|c| {
+                        let key = c.as_f64().map(|x| json!(x.to_bits())).unwrap_or(c.clone());
+                        mux::mux2_lazy((!seen.contains(&key)), (), |_| Some( seen.push(key)), |_| None);
                     });
-                    let member = pos_index.and_then(|pi| req.get(pi));
-                    let Some(member) = member else { return true; };
-                    let target_id = tile.get("targetId").and_then(Value::as_str);
-                    let member_target = member.get("streamTargetId").and_then(Value::as_str);
-                    let pid_ok = val_eq_num(tile.get("pid"), member.get("videoTarget").and_then(|vt| vt.get("pid")));
-                    let wid_ok = val_eq_num(tile.get("windowId"), member.get("videoTarget").and_then(|vt| vt.get("windowId")));
-                    target_id != member_target || !pid_ok || !wid_ok
-                })
+                    seen.len() == req.len()
+                };
+                let base_ok = slots.is_some() && slots.map_or(false, |sl| sl.len() == req.len())
+                    && conf.len() == req.len() && unique
+                    && (cols - grid.0).abs() < f64::EPSILON && (rows - grid.1).abs() < f64::EPSILON;
+                mux::mux2_lazy(base_ok, (), |_| {
+                    let slot_list = slots.unwrap();
+                    !slot_list.iter().enumerate().any(|(index, tile)| {
+                        let confirmed_val = conf.get(index).cloned().unwrap_or(Value::Null);
+                        let pos_index = pos.iter().position(|p| {
+                            p.as_f64().zip(confirmed_val.as_f64()).map_or(p == &confirmed_val, |(a, b)| a == b)
+                        });
+                        let member = pos_index.and_then(|pi| req.get(pi));
+                        let Some(member) = member else { return true; };
+                        let target_id = tile.get("targetId").and_then(Value::as_str);
+                        let member_target = member.get("streamTargetId").and_then(Value::as_str);
+                        let pid_ok = val_eq_num(tile.get("pid"), member.get("videoTarget").and_then(|vt| vt.get("pid")));
+                        let wid_ok = val_eq_num(tile.get("windowId"), member.get("videoTarget").and_then(|vt| vt.get("windowId")));
+                        target_id != member_target || !pid_ok || !wid_ok
+                    })
+                }, |_| false)
             }, |_| false)
-        }, |_| false)
-    };
-    let mut facts = json!({
-        "table": r.table,
-        "hasWorkspacePreparation": jb(&i, "hasWorkspacePreparation"),
-        "isCancelled": jb(&i, "isCancelled"),
-        "hasValidEpoch": reply_epoch.is_some(),
-        "requiresAtlasVerify": workspace_atlas,
-        "atlasTopologyMatches": topology,
-    });
-    reply_epoch.map(|ep| { facts["workspaceEpoch"] = json!(ep); });
-    Ok(facts)
-}
+        };
+        let mut facts = json!({
+            "table": r.table,
+            "hasWorkspacePreparation": jb(&i, "hasWorkspacePreparation"),
+            "isCancelled": jb(&i, "isCancelled"),
+            "hasValidEpoch": reply_epoch.is_some(),
+            "requiresAtlasVerify": workspace_atlas,
+            "atlasTopologyMatches": topology,
+        });
+        reply_epoch.map(|ep| { facts["workspaceEpoch"] = json!(ep); });
+        Ok(facts)
+    },
+);
+
 fn decide_atlas_verify(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "hasWorkspacePreparation": f["hasWorkspacePreparation"],
-        "isCancelled": f["isCancelled"],
-        "hasValidEpoch": f["hasValidEpoch"],
-        "requiresAtlasVerify": f["requiresAtlasVerify"],
-        "atlasTopologyMatches": f["atlasTopologyMatches"],
-    }))?;
+    let row = pick_fields(&f, &["hasWorkspacePreparation", "isCancelled", "hasValidEpoch", "requiresAtlasVerify", "atlasTopologyMatches"])?;
     let outcome = js(&row, "outcome");
     let error = sel(outcome == "reject-preparation-cancelled", Some("候选分区已取消"),
         sel(outcome == "reject-missing-epoch", Some("主机未返回本次候选分区的确认版本"),
@@ -1218,15 +1312,18 @@ fn decide_atlas_verify(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value,
     Ok(Value::Object(out))
 }
 
-fn classify_quality_settle(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let status = js(&i, "status");
-    Ok(json!({"table": r.table, "isApplied": status == "applied", "isDegradedUnknownBitrate": status == "degraded-unknown-bitrate"}))
-}
-fn decide_quality_settle(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"isApplied": f["isApplied"], "isDegradedUnknownBitrate": f["isDegradedUnknownBitrate"]}))?;
-    Ok(row["outcome"].clone())
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_quality_settle,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let status = js(&i, "status");
+        Ok(json!({"table": r.table, "isApplied": status == "applied", "isDegradedUnknownBitrate": status == "degraded-unknown-bitrate"}))
+    },
+);
+
+terminal_decide_field!(decide_quality_settle, "outcome", ["isApplied", "isDegradedUnknownBitrate"]);
 
 
 // --- remote_window_video_quality_chips ---
@@ -1239,28 +1336,30 @@ fn truthy(v: &Value) -> bool {
         .or(v.as_array().map(|a| !a.is_empty()))
         .unwrap_or(v.is_object())
 }
-fn classify_zoom_capture(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let scale = finite_opt(&i, "zoomScale").unwrap_or(1.0);
-    let prev = finite_opt(&i, "previousFactor");
-    let engage = jf(&r.table, "engageScale");
-    let release = jf(&r.table, "releaseScale");
-    let min_sticky = jf(&r.table, "minStickyFactor");
-    Ok(json!({
-        "table": r.table,
-        "scale": scale,
-        "previousFactor": prev,
-        "crossesEngageThreshold": scale >= engage,
-        "belowReleaseThreshold": scale < release,
-        "hasStickyPrevious": prev.map_or(false, |p| p >= min_sticky),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_zoom_capture,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let scale = finite_opt(&i, "zoomScale").unwrap_or(1.0);
+        let prev = finite_opt(&i, "previousFactor");
+        let engage = jf(&r.table, "engageScale");
+        let release = jf(&r.table, "releaseScale");
+        let min_sticky = jf(&r.table, "minStickyFactor");
+        Ok(json!({
+            "table": r.table,
+            "scale": scale,
+            "previousFactor": prev,
+            "crossesEngageThreshold": scale >= engage,
+            "belowReleaseThreshold": scale < release,
+            "hasStickyPrevious": prev.map_or(false, |p| p >= min_sticky),
+        }))
+    },
+);
+
 fn decide_zoom_capture(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&ctx_rows(&f["table"]), &json!({
-        "crossesEngageThreshold": f["crossesEngageThreshold"],
-        "belowReleaseThreshold": f["belowReleaseThreshold"],
-        "hasStickyPrevious": f["hasStickyPrevious"],
-    }))?;
+    let row = pick_ctx_fields(&f, &["crossesEngageThreshold", "belowReleaseThreshold", "hasStickyPrevious"])?;
     let mode = js(&row, "mode");
     let ctx = &f["table"];
     let max_factor = jf(ctx, "maxFactor");
@@ -1270,125 +1369,126 @@ fn decide_zoom_capture(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value,
     Ok(json!({"mode": row["mode"], "factor": factor}))
 }
 
-fn classify_video_pressure(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let sample = i.get("sample").cloned().unwrap_or(json!({}));
-    let ctx = &r.table;
-    let loss = finite_opt(&sample, "receivedPacketLossRatio");
-    let dropped = finite_opt(&sample, "framesDropped");
-    let freeze = finite_opt(&sample, "freezeCount");
-    let jitter = finite_opt(&sample, "jitterBufferDelayMs");
-    let rtt = finite_opt(&sample, "rttMs");
-    let baseline = finite_opt(&i, "baselineRttMs");
-    let has_loss = loss.map_or(false, |x| x >= jf(ctx, "minLossRatio"));
-    let has_render = dropped.map_or(false, |x| x >= jf(ctx, "minDroppedFrames")) || freeze.map_or(false, |x| x > 0.0);
-    let severe = dropped.map_or(false, |x| x >= jf(ctx, "severeDroppedFrames")) || freeze.map_or(false, |x| x >= jf(ctx, "severeFreezeCount"));
-    let rtt_spike = crate::client_abr::is_baseline_relative_rtt_spike(rtt, baseline);
-    let has_latency = rtt_spike || jitter.map_or(false, |x| x >= jf(ctx, "maxJitterDelayMs"));
-    Ok(json!({
-        "table": r.table,
-        "hasPacketLossPressure": has_loss,
-        "hasRenderPressure": has_render,
-        "hasSevereRender": severe,
-        "hasLatencyPressure": has_latency,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_video_pressure,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let sample = i.get("sample").cloned().unwrap_or(json!({}));
+        let ctx = &r.table;
+        let loss = finite_opt(&sample, "receivedPacketLossRatio");
+        let dropped = finite_opt(&sample, "framesDropped");
+        let freeze = finite_opt(&sample, "freezeCount");
+        let jitter = finite_opt(&sample, "jitterBufferDelayMs");
+        let rtt = finite_opt(&sample, "rttMs");
+        let baseline = finite_opt(&i, "baselineRttMs");
+        let has_loss = loss.map_or(false, |x| x >= jf(ctx, "minLossRatio"));
+        let has_render = dropped.map_or(false, |x| x >= jf(ctx, "minDroppedFrames")) || freeze.map_or(false, |x| x > 0.0);
+        let severe = dropped.map_or(false, |x| x >= jf(ctx, "severeDroppedFrames")) || freeze.map_or(false, |x| x >= jf(ctx, "severeFreezeCount"));
+        let rtt_spike = crate::client_abr::is_baseline_relative_rtt_spike(rtt, baseline);
+        let has_latency = rtt_spike || jitter.map_or(false, |x| x >= jf(ctx, "maxJitterDelayMs"));
+        Ok(json!({
+            "table": r.table,
+            "hasPacketLossPressure": has_loss,
+            "hasRenderPressure": has_render,
+            "hasSevereRender": severe,
+            "hasLatencyPressure": has_latency,
+        }))
+    },
+);
+
 fn decide_video_pressure(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&ctx_rows(&f["table"]), &json!({
-        "hasPacketLossPressure": f["hasPacketLossPressure"],
-        "hasRenderPressure": f["hasRenderPressure"],
-        "hasLatencyPressure": f["hasLatencyPressure"],
-    }))?;
+    let row = pick_ctx_fields(&f, &["hasPacketLossPressure", "hasRenderPressure", "hasLatencyPressure"])?;
     let forward = jb(&row, "forwardSevereRender");
     Ok(json!({"cause": row["cause"], "severe": forward && jb(&f, "hasSevereRender")}))
 }
 
-fn classify_adaptive_step(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "hasKnownCaps": jb(&i, "hasKnownCaps"),
-        "hasSample": jb(&i, "hasSample"),
-        "hasPressure": js(&i, "pressureCause") != "none",
-        "shouldDowngrade": jb(&i, "shouldDowngrade"),
-        "aboveBaselineLevel": jf(&i, "previousLevel") > 0.0,
-        "hasEstablishedMetrics": jb(&i, "hasEstablishedMetrics"),
-        "restoreWindowElapsed": jb(&i, "restoreWindowElapsed"),
-    }))
-}
-fn decide_adaptive_step(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "hasKnownCaps": f["hasKnownCaps"],
-        "hasSample": f["hasSample"],
-        "hasPressure": f["hasPressure"],
-        "shouldDowngrade": f["shouldDowngrade"],
-        "aboveBaselineLevel": f["aboveBaselineLevel"],
-        "hasEstablishedMetrics": f["hasEstablishedMetrics"],
-        "restoreWindowElapsed": f["restoreWindowElapsed"],
-    }))?;
-    Ok(row["outcome"].clone())
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_adaptive_step,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "hasKnownCaps": jb(&i, "hasKnownCaps"),
+            "hasSample": jb(&i, "hasSample"),
+            "hasPressure": js(&i, "pressureCause") != "none",
+            "shouldDowngrade": jb(&i, "shouldDowngrade"),
+            "aboveBaselineLevel": jf(&i, "previousLevel") > 0.0,
+            "hasEstablishedMetrics": jb(&i, "hasEstablishedMetrics"),
+            "restoreWindowElapsed": jb(&i, "restoreWindowElapsed"),
+        }))
+    },
+);
 
-fn classify_initial_network(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let present = i.is_object();
-    let obj = sel(present, i.clone(), json!({}));
-    let raw_eff = obj.get("effectiveType").filter(|v| truthy(v)).map(js_string).unwrap_or_default();
-    let eff = raw_eff.to_lowercase();
-    let downlink = finite_pos(&obj, "downlinkMbps");
-    let has_net = present;
-    let severe = has_net && (truthy(obj.get("saveData").unwrap_or(&Value::Null))
-        || eff == "slow-2g" || eff == "2g" || downlink.map_or(false, |x| x < 2.0));
-    let moderate = has_net && (eff == "3g" || downlink.map_or(false, |x| x < 5.0));
-    let rtt = finite_opt(&obj, "rttMs").unwrap_or(0.0);
-    Ok(json!({
-        "table": r.table,
-        "hasNetwork": has_net,
-        "isSevereConstrained": severe,
-        "isModerateConstrained": moderate,
-        "isHighLatency": has_net && rtt >= 500.0,
-    }))
-}
-fn decide_initial_network(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "hasNetwork": f["hasNetwork"],
-        "isSevereConstrained": f["isSevereConstrained"],
-        "isModerateConstrained": f["isModerateConstrained"],
-        "isHighLatency": f["isHighLatency"],
-    }))?;
-    Ok(json!({"cause": row["cause"], "level": row["level"]}))
-}
+terminal_decide_field!(decide_adaptive_step, "outcome", ["hasKnownCaps", "hasSample", "hasPressure", "shouldDowngrade", "aboveBaselineLevel", "hasEstablishedMetrics", "restoreWindowElapsed"]);
+
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_initial_network,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let present = i.is_object();
+        let obj = sel(present, i.clone(), json!({}));
+        let raw_eff = obj.get("effectiveType").filter(|v| truthy(v)).map(js_string).unwrap_or_default();
+        let eff = raw_eff.to_lowercase();
+        let downlink = finite_pos(&obj, "downlinkMbps");
+        let has_net = present;
+        let severe = has_net && (truthy(obj.get("saveData").unwrap_or(&Value::Null))
+            || eff == "slow-2g" || eff == "2g" || downlink.map_or(false, |x| x < 2.0));
+        let moderate = has_net && (eff == "3g" || downlink.map_or(false, |x| x < 5.0));
+        let rtt = finite_opt(&obj, "rttMs").unwrap_or(0.0);
+        Ok(json!({
+            "table": r.table,
+            "hasNetwork": has_net,
+            "isSevereConstrained": severe,
+            "isModerateConstrained": moderate,
+            "isHighLatency": has_net && rtt >= 500.0,
+        }))
+    },
+);
+
+terminal_decide_projection!(decide_initial_network, ["hasNetwork", "isSevereConstrained", "isModerateConstrained", "isHighLatency"], ["cause", "level"], []);
 
 
 // --- remote_window_surface_input_policy ---
 fn rect_obj(v: &Value) -> Value { json!({"x": jf(v, "x"), "y": jf(v, "y"), "width": jf(v, "width"), "height": jf(v, "height")}) }
-fn classify_surface_source(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let target = i.get("target").cloned().unwrap_or(json!({}));
-    let vt = target.get("videoTarget").cloned().unwrap_or(json!({}));
-    let crop = vt.get("cropRectTopLeftPx").filter(|v| truthy(v));
-    let base = rect_obj(crop.unwrap_or(vt.get("windowBoundsTopLeftPx").unwrap_or(&Value::Null)));
-    let layout = i.get("compositeLayout").filter(|v| !v.is_null());
-    let slot = i.get("focusedWindowSlot").filter(|v| !v.is_null());
-    let overview = jb(&i, "hasOverviewMediaStream");
-    let dual = mux::mux2_lazy((layout.is_some() && slot.is_some() && overview), (), |_| Some( {
-        let slot_id = js(slot.unwrap(), "windowId");
-        let cw = arr(&target, "compositeWindows").iter().find(|item| js(item, "windowId") == slot_id);
-        let wr_from_cw = cw.and_then(|c| c.get("windowBoundsTopLeftPx")).filter(|v| truthy(v));
-        let same = slot_id == js(&vt, "windowId");
-        let wr = wr_from_cw.or(mux::mux2_lazy(same, (), |_| Some( vt.get("windowBoundsTopLeftPx")), |_| None).flatten().filter(|v| truthy(v)));
-        wr.map(rect_obj)
-    }), |_| None).flatten();
-    Ok(json!({
-        "table": r.table,
-        "base": base,
-        "compositeLayout": i.get("compositeLayout").cloned().unwrap_or(Value::Null),
-        "focusedWindowSlot": i.get("focusedWindowSlot").cloned().unwrap_or(Value::Null),
-        "hasOverviewMediaStream": overview,
-        "dualStreamWindowRect": dual.unwrap_or(Value::Null),
-        "displaySourceSize": i.get("displaySourceSize").cloned().unwrap_or(Value::Null),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_surface_source,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let target = i.get("target").cloned().unwrap_or(json!({}));
+        let vt = target.get("videoTarget").cloned().unwrap_or(json!({}));
+        let crop = vt.get("cropRectTopLeftPx").filter(|v| truthy(v));
+        let base = rect_obj(crop.unwrap_or(vt.get("windowBoundsTopLeftPx").unwrap_or(&Value::Null)));
+        let layout = i.get("compositeLayout").filter(|v| !v.is_null());
+        let slot = i.get("focusedWindowSlot").filter(|v| !v.is_null());
+        let overview = jb(&i, "hasOverviewMediaStream");
+        let dual = mux::mux2_lazy((layout.is_some() && slot.is_some() && overview), (), |_| Some( {
+            let slot_id = js(slot.unwrap(), "windowId");
+            let cw = arr(&target, "compositeWindows").iter().find(|item| js(item, "windowId") == slot_id);
+            let wr_from_cw = cw.and_then(|c| c.get("windowBoundsTopLeftPx")).filter(|v| truthy(v));
+            let same = slot_id == js(&vt, "windowId");
+            let wr = wr_from_cw.or(mux::mux2_lazy(same, (), |_| Some( vt.get("windowBoundsTopLeftPx")), |_| None).flatten().filter(|v| truthy(v)));
+            wr.map(rect_obj)
+        }), |_| None).flatten();
+        Ok(json!({
+            "table": r.table,
+            "base": base,
+            "compositeLayout": i.get("compositeLayout").cloned().unwrap_or(Value::Null),
+            "focusedWindowSlot": i.get("focusedWindowSlot").cloned().unwrap_or(Value::Null),
+            "hasOverviewMediaStream": overview,
+            "dualStreamWindowRect": dual.unwrap_or(Value::Null),
+            "displaySourceSize": i.get("displaySourceSize").cloned().unwrap_or(Value::Null),
+        }))
+    },
+);
+
 fn decide_surface_source(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_facts(&table_of(&f), &json!({
         "hasCompositeLayout": !f["compositeLayout"].is_null(),
@@ -1410,208 +1510,196 @@ fn decide_surface_source(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Valu
     Ok(json!({"mode": row["mode"], "sourceRect": rect, "atlasNormCrop": crop.unwrap_or(Value::Null)}))
 }
 
-fn classify_pinch_move(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "hasTwoPointers": jf(&i, "activePointerCount") >= 2.0,
-        "canAnchorViewport": jb(&i, "isTargetLocked") && jb(&i, "remoteWindowInteractionEnabled") && jb(&i, "hasPositiveSurfaceRect"),
-    }))
-}
-fn decide_pinch_move(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"hasTwoPointers": f["hasTwoPointers"], "canAnchorViewport": f["canAnchorViewport"]}))?;
-    Ok(row["disposition"].clone())
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_pinch_move,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "hasTwoPointers": jf(&i, "activePointerCount") >= 2.0,
+            "canAnchorViewport": jb(&i, "isTargetLocked") && jb(&i, "remoteWindowInteractionEnabled") && jb(&i, "hasPositiveSurfaceRect"),
+        }))
+    },
+);
 
-fn classify_double_tap(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let eligible = jb(&i, "isLeftClick") && jb(&i, "isTargetLocked") && js(&i, "touchMode") == "classic" && js(&i, "pointerType") == "touch";
-    let last = i.get("lastTap").filter(|v| !v.is_null());
-    let within = eligible && last.map_or(false, |tap| {
-        let dt = jf(&i, "nowMs") - jf(tap, "atMs");
-        let dx = jf(&i, "clientX") - jf(tap, "clientX");
-        let dy = jf(&i, "clientY") - jf(tap, "clientY");
-        dt <= jf(&r.table, "doubleTapMs") && (dx * dx + dy * dy).sqrt() <= jf(&r.table, "doubleTapSlopPx")
-    });
-    Ok(json!({"table": r.table, "eligibleClassicTouchClick": eligible, "withinDoubleTapWindow": within, "isFullscreenMode": jb(&i, "isFullscreenMode")}))
-}
-fn decide_double_tap(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let rules = f["table"].get("rules").and_then(Value::as_array).cloned().unwrap_or_default();
-    let row = pick_facts(&rules, &json!({
-        "eligibleClassicTouchClick": f["eligibleClassicTouchClick"],
-        "withinDoubleTapWindow": f["withinDoubleTapWindow"],
-        "isFullscreenMode": f["isFullscreenMode"],
-    }))?;
-    Ok(row["action"].clone())
-}
+terminal_decide_field!(decide_pinch_move, "disposition", ["hasTwoPointers", "canAnchorViewport"]);
 
-fn classify_surface_wheel(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let has_split = of(&i, "splitClipHeight").is_some();
-    let delta_mode = jf(&i, "deltaMode");
-    let unit = sel(delta_mode == 2.0 && has_split, jf(&i, "splitClipHeight"),
-        sel(delta_mode == 1.0, jf(&r.table, "lineDeltaUnitPx"), 1.0));
-    Ok(json!({
-        "table": r.table,
-        "activeForWheel": jb(&i, "remoteWindowInteractionEnabled") && !jb(&i, "adjusting"),
-        "isCtrlPinchWheel": jb(&i, "ctrlKey"),
-        "shouldPanSplitSurface": has_split && jf(&i, "deltaY") != 0.0 && !jb(&i, "ctrlKey"),
-        "splitPanDeltaY": jf(&i, "deltaY") * unit,
-    }))
-}
-fn decide_surface_wheel(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let rules = f["table"].get("rules").and_then(Value::as_array).cloned().unwrap_or_default();
-    let row = pick_facts(&rules, &json!({
-        "activeForWheel": f["activeForWheel"],
-        "isCtrlPinchWheel": f["isCtrlPinchWheel"],
-        "shouldPanSplitSurface": f["shouldPanSplitSurface"],
-    }))?;
-    Ok(json!({"action": row["action"], "splitPanDeltaY": f["splitPanDeltaY"]}))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_double_tap,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let eligible = jb(&i, "isLeftClick") && jb(&i, "isTargetLocked") && js(&i, "touchMode") == "classic" && js(&i, "pointerType") == "touch";
+        let last = i.get("lastTap").filter(|v| !v.is_null());
+        let within = eligible && last.map_or(false, |tap| {
+            let dt = jf(&i, "nowMs") - jf(tap, "atMs");
+            let dx = jf(&i, "clientX") - jf(tap, "clientX");
+            let dy = jf(&i, "clientY") - jf(tap, "clientY");
+            dt <= jf(&r.table, "doubleTapMs") && (dx * dx + dy * dy).sqrt() <= jf(&r.table, "doubleTapSlopPx")
+        });
+        Ok(json!({"table": r.table, "eligibleClassicTouchClick": eligible, "withinDoubleTapWindow": within, "isFullscreenMode": jb(&i, "isFullscreenMode")}))
+    },
+);
+
+terminal_decide_rules_field!(decide_double_tap, "action", ["eligibleClassicTouchClick", "withinDoubleTapWindow", "isFullscreenMode"]);
+
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_surface_wheel,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let has_split = of(&i, "splitClipHeight").is_some();
+        let delta_mode = jf(&i, "deltaMode");
+        let unit = sel(delta_mode == 2.0 && has_split, jf(&i, "splitClipHeight"),
+            sel(delta_mode == 1.0, jf(&r.table, "lineDeltaUnitPx"), 1.0));
+        Ok(json!({
+            "table": r.table,
+            "activeForWheel": jb(&i, "remoteWindowInteractionEnabled") && !jb(&i, "adjusting"),
+            "isCtrlPinchWheel": jb(&i, "ctrlKey"),
+            "shouldPanSplitSurface": has_split && jf(&i, "deltaY") != 0.0 && !jb(&i, "ctrlKey"),
+            "splitPanDeltaY": jf(&i, "deltaY") * unit,
+        }))
+    },
+);
+
+terminal_decide_rules_projection!(decide_surface_wheel, ["activeForWheel", "isCtrlPinchWheel", "shouldPanSplitSurface"], ["action"], ["splitPanDeltaY"]);
 
 fn pinch_direction(ratio: f64) -> &'static str { sel(ratio > 1.0, "expand", sel(ratio < 1.0, "shrink", "neutral")) }
 fn pinch_crossed(dir: &str, ratio: f64) -> bool { (dir == "expand" && ratio >= 1.15) || (dir == "shrink" && ratio <= 0.85) }
 
-fn classify_workspace_pinch(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ratio = jf(&i, "scaleRatio");
-    let dir = pinch_direction(ratio);
-    Ok(json!({
-        "table": r.table,
-        "eligible": jb(&i, "eligible"),
-        "stageTransitionHandled": jb(&i, "stageTransitionHandled"),
-        "workspacePaneZoomed": jb(&i, "workspacePaneZoomed"),
-        "atBaseScale": jf(&i, "startScale") <= 1.02 && jf(&i, "currentScale") <= 1.02,
-        "direction": dir,
-        "crossedThreshold": pinch_crossed(dir, ratio),
-    }))
-}
-fn decide_workspace_pinch(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "eligible": f["eligible"],
-        "stageTransitionHandled": f["stageTransitionHandled"],
-        "workspacePaneZoomed": f["workspacePaneZoomed"],
-        "atBaseScale": f["atBaseScale"],
-        "direction": f["direction"],
-        "crossedThreshold": f["crossedThreshold"],
-    }))?;
-    Ok(row["action"].clone())
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_workspace_pinch,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let ratio = jf(&i, "scaleRatio");
+        let dir = pinch_direction(ratio);
+        Ok(json!({
+            "table": r.table,
+            "eligible": jb(&i, "eligible"),
+            "stageTransitionHandled": jb(&i, "stageTransitionHandled"),
+            "workspacePaneZoomed": jb(&i, "workspacePaneZoomed"),
+            "atBaseScale": jf(&i, "startScale") <= 1.02 && jf(&i, "currentScale") <= 1.02,
+            "direction": dir,
+            "crossedThreshold": pinch_crossed(dir, ratio),
+        }))
+    },
+);
 
-fn classify_pinch_fullscreen(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ratio = jf(&i, "scaleRatio");
-    let dir = pinch_direction(ratio);
-    Ok(json!({
-        "table": r.table,
-        "gameMode": jb(&i, "gameMode"),
-        "eligible": jb(&i, "eligible"),
-        "stageTransitionHandled": jb(&i, "stageTransitionHandled"),
-        "isFloating": jb(&i, "isFloating"),
-        "atBaseScale": jf(&i, "startScale") <= 1.02 && jf(&i, "currentScale") <= 1.02,
-        "immersiveFullscreen": jb(&i, "immersiveFullscreen"),
-        "direction": dir,
-        "crossedThreshold": pinch_crossed(dir, ratio),
-    }))
-}
-fn decide_pinch_fullscreen(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "gameMode": f["gameMode"],
-        "eligible": f["eligible"],
-        "stageTransitionHandled": f["stageTransitionHandled"],
-        "isFloating": f["isFloating"],
-        "atBaseScale": f["atBaseScale"],
-        "immersiveFullscreen": f["immersiveFullscreen"],
-        "direction": f["direction"],
-        "crossedThreshold": f["crossedThreshold"],
-    }))?;
-    Ok(row["action"].clone())
-}
+terminal_decide_field!(decide_workspace_pinch, "action", ["eligible", "stageTransitionHandled", "workspacePaneZoomed", "atBaseScale", "direction", "crossedThreshold"]);
 
-fn classify_long_press(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "blocked": jb(&i, "adjusting") || jf(&i, "activePointerCount") > 1.0,
-        "inputMode": js(&i, "inputMode"),
-        "eligibleTouchPending": js(&i, "gestureMode") == "actionPending" && !jb(&i, "suppressTap"),
-        "eligibleTouchPan": js(&i, "gestureMode") == "pan" && !jb(&i, "panMoved"),
-        "eligibleVirtualMouse": jb(&i, "hasVirtualMouseGesture") && !jb(&i, "virtualMouseMoved") && !jb(&i, "virtualMouseDraggingSelection"),
-    }))
-}
-fn decide_long_press(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "blocked": f["blocked"],
-        "inputMode": f["inputMode"],
-        "eligibleTouchPending": f["eligibleTouchPending"],
-        "eligibleTouchPan": f["eligibleTouchPan"],
-        "eligibleVirtualMouse": f["eligibleVirtualMouse"],
-    }))?;
-    Ok(row["action"].clone())
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_pinch_fullscreen,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let ratio = jf(&i, "scaleRatio");
+        let dir = pinch_direction(ratio);
+        Ok(json!({
+            "table": r.table,
+            "gameMode": jb(&i, "gameMode"),
+            "eligible": jb(&i, "eligible"),
+            "stageTransitionHandled": jb(&i, "stageTransitionHandled"),
+            "isFloating": jb(&i, "isFloating"),
+            "atBaseScale": jf(&i, "startScale") <= 1.02 && jf(&i, "currentScale") <= 1.02,
+            "immersiveFullscreen": jb(&i, "immersiveFullscreen"),
+            "direction": dir,
+            "crossedThreshold": pinch_crossed(dir, ratio),
+        }))
+    },
+);
+
+terminal_decide_field!(decide_pinch_fullscreen, "action", ["gameMode", "eligible", "stageTransitionHandled", "isFloating", "atBaseScale", "immersiveFullscreen", "direction", "crossedThreshold"]);
+
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_long_press,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "blocked": jb(&i, "adjusting") || jf(&i, "activePointerCount") > 1.0,
+            "inputMode": js(&i, "inputMode"),
+            "eligibleTouchPending": js(&i, "gestureMode") == "actionPending" && !jb(&i, "suppressTap"),
+            "eligibleTouchPan": js(&i, "gestureMode") == "pan" && !jb(&i, "panMoved"),
+            "eligibleVirtualMouse": jb(&i, "hasVirtualMouseGesture") && !jb(&i, "virtualMouseMoved") && !jb(&i, "virtualMouseDraggingSelection"),
+        }))
+    },
+);
+
+terminal_decide_field!(decide_long_press, "action", ["blocked", "inputMode", "eligibleTouchPending", "eligibleTouchPan", "eligibleVirtualMouse"]);
 
 
 // --- remote_window_bottom_docks_policy ---
-fn classify_composer_ime(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "editable": !jb(&i, "readOnly"), "harmony": jb(&i, "hasHarmonyShowBridge")}))
-}
-fn decide_composer_ime(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"editable": f["editable"], "harmony": f["harmony"]}))?;
-    Ok(row["action"].clone())
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_composer_ime,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "editable": !jb(&i, "readOnly"), "harmony": jb(&i, "hasHarmonyShowBridge")}))
+    },
+);
 
-fn classify_draft_ack(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let pending = i.get("pending").filter(|v| !v.is_null());
-    let ack_seq = os(&i, "ackSequence").unwrap_or_default();
-    let seq_matched = pending.map_or(false, |p| !ack_seq.is_empty() && ack_seq == js(p, "sequence"));
-    let workspace_ok = !jb(&i, "workspace") || {
-        let ack_stream = i.get("ackStreamId").cloned().unwrap_or(Value::Null);
-        let active_stream = i.get("activeStreamId").cloned().unwrap_or(Value::Null);
-        let ack_target = i.get("ackTargetId").cloned().unwrap_or(Value::Null);
-        let pending_target = pending.and_then(|p| p.get("targetId")).cloned().unwrap_or(Value::Null);
-        ack_stream == active_stream && ack_target == pending_target
-    };
-    let text = pending.and_then(|p| p.get("text")).and_then(Value::as_str).unwrap_or("");
-    Ok(json!({
-        "table": r.table,
-        "matchesPendingAck": pending.is_some() && seq_matched && workspace_ok,
-        "currentDraftMatchesPending": pending.map_or(false, |p| js(&i, "currentDraftText") == js(p, "text")),
-        "needsTrailingAutoEnter": pending.is_some() && !text.ends_with('\r') && !text.ends_with('\n'),
-    }))
-}
-fn decide_draft_ack(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "matchesPendingAck": f["matchesPendingAck"],
-        "currentDraftMatchesPending": f["currentDraftMatchesPending"],
-        "needsTrailingAutoEnter": f["needsTrailingAutoEnter"],
-    }))?;
-    Ok(json!({"action": row["action"], "shouldClearDraft": row["shouldClearDraft"], "shouldScheduleAutoEnter": row["shouldScheduleAutoEnter"]}))
-}
+terminal_decide_field!(decide_composer_ime, "action", ["editable", "harmony"]);
 
-fn classify_dock_occlusion(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let measured = jf(&i, "pcMeasuredHeightPx");
-    let has_measured = measured > 0.0;
-    Ok(json!({
-        "table": r.table,
-        "landscapeFloating": jb(&i, "landscapeFloating"),
-        "pcKeyboardOpen": jb(&i, "pcKeyboardOpen"),
-        "pcKeyboardFloating": jb(&i, "pcKeyboardFloating"),
-        "hasMeasuredPcHeight": has_measured,
-        "baseOcclusionPx": jf(&i, "baseOcclusionPx").max(0.0),
-        "ceilPcHeightPx": sel(has_measured, measured.ceil(), 0.0),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_draft_ack,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let pending = i.get("pending").filter(|v| !v.is_null());
+        let ack_seq = os(&i, "ackSequence").unwrap_or_default();
+        let seq_matched = pending.map_or(false, |p| !ack_seq.is_empty() && ack_seq == js(p, "sequence"));
+        let workspace_ok = !jb(&i, "workspace") || {
+            let ack_stream = i.get("ackStreamId").cloned().unwrap_or(Value::Null);
+            let active_stream = i.get("activeStreamId").cloned().unwrap_or(Value::Null);
+            let ack_target = i.get("ackTargetId").cloned().unwrap_or(Value::Null);
+            let pending_target = pending.and_then(|p| p.get("targetId")).cloned().unwrap_or(Value::Null);
+            ack_stream == active_stream && ack_target == pending_target
+        };
+        let text = pending.and_then(|p| p.get("text")).and_then(Value::as_str).unwrap_or("");
+        Ok(json!({
+            "table": r.table,
+            "matchesPendingAck": pending.is_some() && seq_matched && workspace_ok,
+            "currentDraftMatchesPending": pending.map_or(false, |p| js(&i, "currentDraftText") == js(p, "text")),
+            "needsTrailingAutoEnter": pending.is_some() && !text.ends_with('\r') && !text.ends_with('\n'),
+        }))
+    },
+);
+
+terminal_decide_projection!(decide_draft_ack, ["matchesPendingAck", "currentDraftMatchesPending", "needsTrailingAutoEnter"], ["action", "shouldClearDraft", "shouldScheduleAutoEnter"], []);
+
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_dock_occlusion,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let measured = jf(&i, "pcMeasuredHeightPx");
+        let has_measured = measured > 0.0;
+        Ok(json!({
+            "table": r.table,
+            "landscapeFloating": jb(&i, "landscapeFloating"),
+            "pcKeyboardOpen": jb(&i, "pcKeyboardOpen"),
+            "pcKeyboardFloating": jb(&i, "pcKeyboardFloating"),
+            "hasMeasuredPcHeight": has_measured,
+            "baseOcclusionPx": jf(&i, "baseOcclusionPx").max(0.0),
+            "ceilPcHeightPx": sel(has_measured, measured.ceil(), 0.0),
+        }))
+    },
+);
+
 fn decide_dock_occlusion(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let rules = f["table"].get("rules").and_then(Value::as_array).cloned().unwrap_or_default();
-    let row = pick_facts(&rules, &json!({
-        "landscapeFloating": f["landscapeFloating"],
-        "pcKeyboardOpen": f["pcKeyboardOpen"],
-        "pcKeyboardFloating": f["pcKeyboardFloating"],
-        "hasMeasuredPcHeight": f["hasMeasuredPcHeight"],
-    }))?;
+    let row = pick_rules_fields(&f, &["landscapeFloating", "pcKeyboardOpen", "pcKeyboardFloating", "hasMeasuredPcHeight"])?;
     let mode = js(&row, "mode");
     let base = jf(&f, "baseOcclusionPx");
     let fallback = jf(&f["table"], "fallbackPcHeightPx");
@@ -1621,33 +1709,34 @@ fn decide_dock_occlusion(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Valu
     Ok(json!({"mode": row["mode"], "occlusionPx": occ}))
 }
 
-fn classify_pc_key(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ex = i.get("explicitMods").filter(|v| truthy(v));
-    let sticky = i.get("stickyMods").cloned().unwrap_or(json!({}));
-    let has_sticky = jb(&sticky, "ctrl") || jb(&sticky, "shift") || jb(&sticky, "alt") || jb(&sticky, "meta");
-    let pick_mod = |k: &str| -> bool {
-        ex.map_or_else(|| jb(&sticky, k), |e| jb(e, k))
-    };
-    let elapsed = jf(&i, "elapsedSinceSwipeMs");
-    Ok(json!({
-        "table": r.table,
-        "suppressedBySwipe": elapsed >= 0.0 && elapsed < jf(&r.table, "swipeSuppressWindowMs"),
-        "canSendInput": jb(&i, "canSendInput"),
-        "shouldClearStickyMods": ex.is_none() && !jb(&i, "pcComboMode") && has_sticky,
-        "ctrlKey": pick_mod("ctrl"),
-        "shiftKey": pick_mod("shift"),
-        "altKey": pick_mod("alt"),
-        "metaKey": pick_mod("meta"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_pc_key,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let ex = i.get("explicitMods").filter(|v| truthy(v));
+        let sticky = i.get("stickyMods").cloned().unwrap_or(json!({}));
+        let has_sticky = jb(&sticky, "ctrl") || jb(&sticky, "shift") || jb(&sticky, "alt") || jb(&sticky, "meta");
+        let pick_mod = |k: &str| -> bool {
+            ex.map_or_else(|| jb(&sticky, k), |e| jb(e, k))
+        };
+        let elapsed = jf(&i, "elapsedSinceSwipeMs");
+        Ok(json!({
+            "table": r.table,
+            "suppressedBySwipe": elapsed >= 0.0 && elapsed < jf(&r.table, "swipeSuppressWindowMs"),
+            "canSendInput": jb(&i, "canSendInput"),
+            "shouldClearStickyMods": ex.is_none() && !jb(&i, "pcComboMode") && has_sticky,
+            "ctrlKey": pick_mod("ctrl"),
+            "shiftKey": pick_mod("shift"),
+            "altKey": pick_mod("alt"),
+            "metaKey": pick_mod("meta"),
+        }))
+    },
+);
+
 fn decide_pc_key(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
-    let rules = f["table"].get("rules").and_then(Value::as_array).cloned().unwrap_or_default();
-    let row = pick_facts(&rules, &json!({
-        "suppressedBySwipe": f["suppressedBySwipe"],
-        "canSendInput": f["canSendInput"],
-        "shouldClearStickyMods": f["shouldClearStickyMods"],
-    }))?;
+    let row = pick_rules_fields(&f, &["suppressedBySwipe", "canSendInput", "shouldClearStickyMods"])?;
     let action = js(&row, "action");
     Ok(json!({
         "action": row["action"],
@@ -1658,345 +1747,392 @@ fn decide_pc_key(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, Strin
 }
 
 // --- generated compile-time chains ---
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_keyboard_shell_height_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+zterm_chips_typed!(
+    pub android_terminal_terminal_keyboard_shell_height_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_keyboard.shell_height.chips", "shell_height_facts", "shell_height_plan", [
         Chip::new("classify_terminal_keyboard.shell_height.chips", "shell_height_facts", "classified_terminal_keyboard.shell_height.chips", Effect::Pure, classify_shell_height),
         Chip::new("decide_terminal_keyboard.shell_height.chips", "classified_terminal_keyboard.shell_height.chips", "shell_height_plan", Effect::Pure, decide_shell_height),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_keyboard_toggle_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_terminal_keyboard_toggle_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_keyboard.toggle.chips", "keyboard_toggle_facts", "keyboard_toggle_plan", [
         Chip::new("classify_terminal_keyboard.toggle.chips", "keyboard_toggle_facts", "classified_terminal_keyboard.toggle.chips", Effect::Pure, classify_keyboard_toggle),
         Chip::new("decide_terminal_keyboard.toggle.chips", "classified_terminal_keyboard.toggle.chips", "keyboard_toggle_plan", Effect::Pure, decide_keyboard_toggle),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_keyboard_ime_emit_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_terminal_keyboard_ime_emit_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_keyboard.ime_emit.chips", "ime_emit_facts", "ime_emit_gate", [
         Chip::new("classify_terminal_keyboard.ime_emit.chips", "ime_emit_facts", "classified_terminal_keyboard.ime_emit.chips", Effect::Pure, classify_ime_emit),
         Chip::new("decide_terminal_keyboard.ime_emit.chips", "classified_terminal_keyboard.ime_emit.chips", "ime_emit_gate", Effect::Pure, decide_ime_emit),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_keyboard_ime_key_route_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_terminal_keyboard_ime_key_route_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_keyboard.ime_key_route.chips", "ime_key_facts", "ime_key_action", [
         Chip::new("classify_terminal_keyboard.ime_key_route.chips", "ime_key_facts", "classified_terminal_keyboard.ime_key_route.chips", Effect::Pure, classify_ime_key_route),
         Chip::new("decide_terminal_keyboard.ime_key_route.chips", "classified_terminal_keyboard.ime_key_route.chips", "ime_key_action", Effect::Pure, decide_ime_key_route),
     ])
-}
+);
 
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_quickbar_shell_surface_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+zterm_chips_typed!(
+    pub android_terminal_terminal_quickbar_shell_surface_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_quickbar.shell_surface.chips", "quickbar_surface_facts", "quickbar_surface_state", [
         Chip::new("classify_terminal_quickbar.shell_surface.chips", "quickbar_surface_facts", "classified_terminal_quickbar.shell_surface.chips", Effect::Pure, classify_quickbar_surface),
         Chip::new("decide_terminal_quickbar.shell_surface.chips", "classified_terminal_quickbar.shell_surface.chips", "quickbar_surface_state", Effect::Pure, decide_quickbar_surface),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_quickbar_draft_sync_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_terminal_quickbar_draft_sync_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_quickbar.draft_sync.chips", "quickbar_draft_facts", "quickbar_draft_action", [
         Chip::new("classify_terminal_quickbar.draft_sync.chips", "quickbar_draft_facts", "classified_terminal_quickbar.draft_sync.chips", Effect::Pure, classify_quickbar_draft),
         Chip::new("decide_terminal_quickbar.draft_sync.chips", "classified_terminal_quickbar.draft_sync.chips", "quickbar_draft_action", Effect::Pure, decide_quickbar_draft),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_quickbar_split_tool_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_terminal_quickbar_split_tool_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_quickbar.split_tool.chips", "quickbar_split_facts", "quickbar_split_plan", [
         Chip::new("classify_terminal_quickbar.split_tool.chips", "quickbar_split_facts", "classified_terminal_quickbar.split_tool.chips", Effect::Pure, classify_quickbar_split),
         Chip::new("decide_terminal_quickbar.split_tool.chips", "classified_terminal_quickbar.split_tool.chips", "quickbar_split_plan", Effect::Pure, decide_quickbar_split),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_quickbar_file_attach_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_terminal_quickbar_file_attach_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_quickbar.file_attach.chips", "quickbar_attach_facts", "quickbar_attach_action", [
         Chip::new("classify_terminal_quickbar.file_attach.chips", "quickbar_attach_facts", "classified_terminal_quickbar.file_attach.chips", Effect::Pure, classify_quickbar_attach),
         Chip::new("decide_terminal_quickbar.file_attach.chips", "classified_terminal_quickbar.file_attach.chips", "quickbar_attach_action", Effect::Pure, decide_quickbar_attach),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_quickbar_row_layout_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_terminal_quickbar_row_layout_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_quickbar.row_layout.chips", "quickbar_orientation_facts", "quickbar_row_layout_plan", [
         Chip::new("classify_terminal_quickbar.row_layout.chips", "quickbar_orientation_facts", "classified_terminal_quickbar.row_layout.chips", Effect::Pure, classify_quickbar_orientation),
         Chip::new("decide_terminal_quickbar.row_layout.chips", "classified_terminal_quickbar.row_layout.chips", "quickbar_row_layout_plan", Effect::Pure, decide_quickbar_row_layout),
     ])
-}
+);
 
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_page_pane_attach_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+zterm_chips_typed!(
+    pub android_terminal_terminal_page_pane_attach_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_page.pane_attach_admission.chips", "pane_attach_input", "pane_attach_plan", [
         Chip::new("classify_terminal_page.pane_attach_admission.chips", "pane_attach_input", "classified_terminal_page.pane_attach_admission.chips", Effect::Pure, classify_pane_attach),
         Chip::new("decide_terminal_page.pane_attach_admission.chips", "classified_terminal_page.pane_attach_admission.chips", "pane_attach_plan", Effect::Pure, decide_pane_attach),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_page_tab_swipe_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_terminal_page_tab_swipe_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_page.tab_swipe.chips", "tab_swipe_input", "tab_swipe_plan", [
         Chip::new("classify_terminal_page.tab_swipe.chips", "tab_swipe_input", "classified_terminal_page.tab_swipe.chips", Effect::Pure, classify_tab_swipe),
         Chip::new("decide_terminal_page.tab_swipe.chips", "classified_terminal_page.tab_swipe.chips", "tab_swipe_plan", Effect::Pure, decide_tab_swipe),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_page_workspace_pane_close_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_terminal_page_workspace_pane_close_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_page.workspace_pane_close.chips", "pane_close_input", "pane_close_plan", [
         Chip::new("classify_terminal_page.workspace_pane_close.chips", "pane_close_input", "classified_terminal_page.workspace_pane_close.chips", Effect::Pure, classify_pane_close),
         Chip::new("decide_terminal_page.workspace_pane_close.chips", "classified_terminal_page.workspace_pane_close.chips", "pane_close_plan", Effect::Pure, decide_pane_close),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_page_workspace_restore_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_terminal_page_workspace_restore_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_page.workspace_restore.chips", "workspace_restore_input", "workspace_restore_plan", [
         Chip::new("classify_terminal_page.workspace_restore.chips", "workspace_restore_input", "classified_terminal_page.workspace_restore.chips", Effect::Pure, classify_workspace_restore),
         Chip::new("decide_terminal_page.workspace_restore.chips", "classified_terminal_page.workspace_restore.chips", "workspace_restore_plan", Effect::Pure, decide_workspace_restore),
     ])
-}
+);
 
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_overlay_video_primary_mode_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+zterm_chips_typed!(
+    pub android_terminal_remote_window_overlay_video_primary_mode_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_overlay.video_primary_mode.chips", "video_render_hot_facts", "video_render_mode_plan", [
         Chip::new("classify_remote_window_overlay.video_primary_mode.chips", "video_render_hot_facts", "classified_remote_window_overlay.video_primary_mode.chips", Effect::Pure, classify_video_primary),
         Chip::new("decide_remote_window_overlay.video_primary_mode.chips", "classified_remote_window_overlay.video_primary_mode.chips", "video_render_mode_plan", Effect::Pure, decide_video_primary),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_overlay_target_select_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_overlay_target_select_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_overlay.target_select.chips", "overlay_target_select_facts", "overlay_target_select_plan", [
         Chip::new("classify_remote_window_overlay.target_select.chips", "overlay_target_select_facts", "classified_remote_window_overlay.target_select.chips", Effect::Pure, classify_target_select),
         Chip::new("decide_remote_window_overlay.target_select.chips", "classified_remote_window_overlay.target_select.chips", "overlay_target_select_plan", Effect::Pure, decide_target_select),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_overlay_fresh_target_match_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_overlay_fresh_target_match_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_overlay.fresh_target_match.chips", "fresh_target_candidate_counts", "fresh_target_match_source", [
         Chip::new("classify_remote_window_overlay.fresh_target_match.chips", "fresh_target_candidate_counts", "classified_remote_window_overlay.fresh_target_match.chips", Effect::Pure, classify_fresh_target),
         Chip::new("decide_remote_window_overlay.fresh_target_match.chips", "classified_remote_window_overlay.fresh_target_match.chips", "fresh_target_match_source", Effect::Pure, decide_fresh_target),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_overlay_stream_setup_admit_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_overlay_stream_setup_admit_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_overlay.stream_setup_admit.chips", "stream_setup_request_facts", "stream_setup_admission_plan", [
         Chip::new("classify_remote_window_overlay.stream_setup_admit.chips", "stream_setup_request_facts", "classified_remote_window_overlay.stream_setup_admit.chips", Effect::Pure, classify_stream_setup),
         Chip::new("decide_remote_window_overlay.stream_setup_admit.chips", "classified_remote_window_overlay.stream_setup_admit.chips", "stream_setup_admission_plan", Effect::Pure, decide_stream_setup),
     ])
-}
+);
 
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_stream_starter_admission_intent_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+zterm_chips_typed!(
+    pub android_terminal_remote_window_stream_starter_admission_intent_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_stream_starter.admission_intent.chips", "stream_start_admission_facts", "stream_start_admission_intent", [
         Chip::new("classify_remote_window_stream_starter.admission_intent.chips", "stream_start_admission_facts", "classified_remote_window_stream_starter.admission_intent.chips", Effect::Pure, classify_stream_start_admission),
         Chip::new("decide_remote_window_stream_starter.admission_intent.chips", "classified_remote_window_stream_starter.admission_intent.chips", "stream_start_admission_intent", Effect::Pure, decide_stream_start_admission),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_stream_starter_video_profile_mode_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_stream_starter_video_profile_mode_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_stream_starter.video_profile_mode.chips", "stream_start_video_profile_facts", "stream_start_video_profile_mode", [
         Chip::new("classify_remote_window_stream_starter.video_profile_mode.chips", "stream_start_video_profile_facts", "classified_remote_window_stream_starter.video_profile_mode.chips", Effect::Pure, classify_stream_video_profile),
         Chip::new("decide_remote_window_stream_starter.video_profile_mode.chips", "classified_remote_window_stream_starter.video_profile_mode.chips", "stream_start_video_profile_mode", Effect::Pure, decide_stream_video_profile),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_stream_starter_launch_dispatch_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_stream_starter_launch_dispatch_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_stream_starter.launch_dispatch.chips", "stream_start_launch_facts", "stream_start_launch_action", [
         Chip::new("classify_remote_window_stream_starter.launch_dispatch.chips", "stream_start_launch_facts", "classified_remote_window_stream_starter.launch_dispatch.chips", Effect::Pure, classify_stream_launch),
         Chip::new("decide_remote_window_stream_starter.launch_dispatch.chips", "classified_remote_window_stream_starter.launch_dispatch.chips", "stream_start_launch_action", Effect::Pure, decide_stream_launch),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_stream_starter_settlement_policy_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_stream_starter_settlement_policy_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_stream_starter.settlement_policy.chips", "stream_start_settlement_facts", "stream_start_settlement_action", [
         Chip::new("classify_remote_window_stream_starter.settlement_policy.chips", "stream_start_settlement_facts", "classified_remote_window_stream_starter.settlement_policy.chips", Effect::Pure, classify_stream_settlement),
         Chip::new("decide_remote_window_stream_starter.settlement_policy.chips", "classified_remote_window_stream_starter.settlement_policy.chips", "stream_start_settlement_action", Effect::Pure, decide_stream_settlement),
     ])
-}
+);
 
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_view_mirror_fixed_bounds_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+zterm_chips_typed!(
+    pub android_terminal_terminal_view_mirror_fixed_bounds_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_view.mirror_fixed_bounds.chips", "mirror_fixed_bounds_input", "mirror_fixed_bounds_plan", [
         Chip::new("classify_terminal_view.mirror_fixed_bounds.chips", "mirror_fixed_bounds_input", "classified_terminal_view.mirror_fixed_bounds.chips", Effect::Pure, classify_mirror_bounds),
         Chip::new("decide_terminal_view.mirror_fixed_bounds.chips", "classified_terminal_view.mirror_fixed_bounds.chips", "mirror_fixed_bounds_plan", Effect::Pure, decide_mirror_bounds),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_view_follow_scroll_guard_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_terminal_view_follow_scroll_guard_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_view.follow_scroll_guard.chips", "follow_scroll_guard_input", "follow_scroll_guard_plan", [
         Chip::new("classify_terminal_view.follow_scroll_guard.chips", "follow_scroll_guard_input", "classified_terminal_view.follow_scroll_guard.chips", Effect::Pure, classify_follow_guard),
         Chip::new("decide_terminal_view.follow_scroll_guard.chips", "classified_terminal_view.follow_scroll_guard.chips", "follow_scroll_guard_plan", Effect::Pure, decide_follow_guard),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_view_surface_layer_style_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_terminal_view_surface_layer_style_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_view.surface_layer_style.chips", "surface_layer_style_input", "surface_layer_style_plan", [
         Chip::new("classify_terminal_view.surface_layer_style.chips", "surface_layer_style_input", "classified_terminal_view.surface_layer_style.chips", Effect::Pure, classify_surface_layer),
         Chip::new("decide_terminal_view.surface_layer_style.chips", "classified_terminal_view.surface_layer_style.chips", "surface_layer_style_plan", Effect::Pure, decide_surface_layer),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_terminal_view_follow_scroll_target_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_terminal_view_follow_scroll_target_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("terminal_view.follow_scroll_target.chips", "follow_scroll_target_input", "follow_scroll_target_plan", [
         Chip::new("classify_terminal_view.follow_scroll_target.chips", "follow_scroll_target_input", "classified_terminal_view.follow_scroll_target.chips", Effect::Pure, classify_follow_target),
         Chip::new("decide_terminal_view.follow_scroll_target.chips", "classified_terminal_view.follow_scroll_target.chips", "follow_scroll_target_plan", Effect::Pure, decide_follow_target),
     ])
-}
+);
 
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_overlay_projection_close_dialog_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+zterm_chips_typed!(
+    pub android_terminal_remote_window_overlay_projection_close_dialog_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_overlay.close_dialog.chips", "close_dialog_facts", "close_dialog_projection", [
         Chip::new("classify_remote_window_overlay.close_dialog.chips", "close_dialog_facts", "classified_remote_window_overlay.close_dialog.chips", Effect::Pure, classify_close_dialog),
         Chip::new("decide_remote_window_overlay.close_dialog.chips", "classified_remote_window_overlay.close_dialog.chips", "close_dialog_projection", Effect::Pure, decide_close_dialog),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_overlay_projection_aspect_resize_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_overlay_projection_aspect_resize_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_overlay.aspect_resize.chips", "aspect_resize_facts", "aspect_resize_plan", [
         Chip::new("classify_remote_window_overlay.aspect_resize.chips", "aspect_resize_facts", "classified_remote_window_overlay.aspect_resize.chips", Effect::Pure, classify_aspect_resize),
         Chip::new("decide_remote_window_overlay.aspect_resize.chips", "classified_remote_window_overlay.aspect_resize.chips", "aspect_resize_plan", Effect::Pure, decide_aspect_resize),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_overlay_projection_controller_disposition_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_overlay_projection_controller_disposition_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_overlay.controller_disposition.chips", "controller_disposition_facts", "controller_disposition_plan", [
         Chip::new("classify_remote_window_overlay.controller_disposition.chips", "controller_disposition_facts", "classified_remote_window_overlay.controller_disposition.chips", Effect::Pure, classify_controller_disposition),
         Chip::new("decide_remote_window_overlay.controller_disposition.chips", "classified_remote_window_overlay.controller_disposition.chips", "controller_disposition_plan", Effect::Pure, decide_controller_disposition),
     ])
-}
+);
 
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_message_input_enqueue_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+zterm_chips_typed!(
+    pub android_terminal_remote_window_message_input_enqueue_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window.input_enqueue_plan.chips", "raw_remote_window_input", "remote_window_input_enqueue_plan", [
         Chip::new("classify_remote_window.input_enqueue_plan.chips", "raw_remote_window_input", "classified_remote_window.input_enqueue_plan.chips", Effect::Pure, classify_input_enqueue),
         Chip::new("decide_remote_window.input_enqueue_plan.chips", "classified_remote_window.input_enqueue_plan.chips", "remote_window_input_enqueue_plan", Effect::Pure, decide_input_enqueue),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_message_input_ack_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_message_input_ack_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window.input_ack_disposition.chips", "remote_window_input_ack_frame", "remote_window_input_ack_action", [
         Chip::new("classify_remote_window.input_ack_disposition.chips", "remote_window_input_ack_frame", "classified_remote_window.input_ack_disposition.chips", Effect::Pure, classify_input_ack),
         Chip::new("decide_remote_window.input_ack_disposition.chips", "classified_remote_window.input_ack_disposition.chips", "remote_window_input_ack_action", Effect::Pure, decide_input_ack),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_message_atlas_verify_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_message_atlas_verify_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window.workspace_atlas_verify.chips", "stream_start_reply_context", "workspace_atlas_verification", [
         Chip::new("classify_remote_window.workspace_atlas_verify.chips", "stream_start_reply_context", "classified_remote_window.workspace_atlas_verify.chips", Effect::Pure, classify_atlas_verify),
         Chip::new("decide_remote_window.workspace_atlas_verify.chips", "classified_remote_window.workspace_atlas_verify.chips", "workspace_atlas_verification", Effect::Pure, decide_atlas_verify),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_message_quality_settle_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_message_quality_settle_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window.quality_settle_outcome.chips", "stream_quality_result_status", "stream_quality_settle_outcome", [
         Chip::new("classify_remote_window.quality_settle_outcome.chips", "stream_quality_result_status", "classified_remote_window.quality_settle_outcome.chips", Effect::Pure, classify_quality_settle),
         Chip::new("decide_remote_window.quality_settle_outcome.chips", "classified_remote_window.quality_settle_outcome.chips", "stream_quality_settle_outcome", Effect::Pure, decide_quality_settle),
     ])
-}
+);
 
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_video_quality_zoom_capture_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+zterm_chips_typed!(
+    pub android_terminal_remote_window_video_quality_zoom_capture_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window.zoom_capture_factor.chips", "zoom_scale_observation", "zoom_capture_factor_decision", [
         Chip::new("classify_remote_window.zoom_capture_factor.chips", "zoom_scale_observation", "classified_remote_window.zoom_capture_factor.chips", Effect::Pure, classify_zoom_capture),
         Chip::new("decide_remote_window.zoom_capture_factor.chips", "classified_remote_window.zoom_capture_factor.chips", "zoom_capture_factor_decision", Effect::Pure, decide_zoom_capture),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_video_quality_pressure_classify_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_video_quality_pressure_classify_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window.video_pressure_classify.chips", "receiver_stats_sample", "classified_video_pressure", [
         Chip::new("classify_remote_window.video_pressure_classify.chips", "receiver_stats_sample", "classified_remote_window.video_pressure_classify.chips", Effect::Pure, classify_video_pressure),
         Chip::new("decide_remote_window.video_pressure_classify.chips", "classified_remote_window.video_pressure_classify.chips", "classified_video_pressure", Effect::Pure, decide_video_pressure),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_video_quality_adaptive_step_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_video_quality_adaptive_step_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window.video_adaptive_step.chips", "adaptive_step_facts", "adaptive_step_outcome", [
         Chip::new("classify_remote_window.video_adaptive_step.chips", "adaptive_step_facts", "classified_remote_window.video_adaptive_step.chips", Effect::Pure, classify_adaptive_step),
         Chip::new("decide_remote_window.video_adaptive_step.chips", "classified_remote_window.video_adaptive_step.chips", "adaptive_step_outcome", Effect::Pure, decide_adaptive_step),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_video_quality_initial_network_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_video_quality_initial_network_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window.initial_network_profile.chips", "network_quality_hint", "initial_network_tier", [
         Chip::new("classify_remote_window.initial_network_profile.chips", "network_quality_hint", "classified_remote_window.initial_network_profile.chips", Effect::Pure, classify_initial_network),
         Chip::new("decide_remote_window.initial_network_profile.chips", "classified_remote_window.initial_network_profile.chips", "initial_network_tier", Effect::Pure, decide_initial_network),
     ])
-}
+);
 
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_surface_source_rect_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+zterm_chips_typed!(
+    pub android_terminal_remote_window_surface_source_rect_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_surface.source_rect.chips", "surface_source_facts", "surface_source_projection", [
         Chip::new("classify_remote_window_surface.source_rect.chips", "surface_source_facts", "classified_remote_window_surface.source_rect.chips", Effect::Pure, classify_surface_source),
         Chip::new("decide_remote_window_surface.source_rect.chips", "classified_remote_window_surface.source_rect.chips", "surface_source_projection", Effect::Pure, decide_surface_source),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_surface_pinch_disposition_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_surface_pinch_disposition_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_surface.pinch_disposition.chips", "pinch_facts", "pinch_disposition", [
         Chip::new("classify_remote_window_surface.pinch_disposition.chips", "pinch_facts", "classified_remote_window_surface.pinch_disposition.chips", Effect::Pure, classify_pinch_move),
         Chip::new("decide_remote_window_surface.pinch_disposition.chips", "classified_remote_window_surface.pinch_disposition.chips", "pinch_disposition", Effect::Pure, decide_pinch_move),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_surface_classic_double_tap_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_surface_classic_double_tap_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_surface.classic_double_tap.chips", "double_tap_facts", "double_tap_action", [
         Chip::new("classify_remote_window_surface.classic_double_tap.chips", "double_tap_facts", "classified_remote_window_surface.classic_double_tap.chips", Effect::Pure, classify_double_tap),
         Chip::new("decide_remote_window_surface.classic_double_tap.chips", "classified_remote_window_surface.classic_double_tap.chips", "double_tap_action", Effect::Pure, decide_double_tap),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_surface_wheel_route_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_surface_wheel_route_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_surface.wheel_route.chips", "wheel_facts", "wheel_route", [
         Chip::new("classify_remote_window_surface.wheel_route.chips", "wheel_facts", "classified_remote_window_surface.wheel_route.chips", Effect::Pure, classify_surface_wheel),
         Chip::new("decide_remote_window_surface.wheel_route.chips", "classified_remote_window_surface.wheel_route.chips", "wheel_route", Effect::Pure, decide_surface_wheel),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_surface_workspace_pinch_stage_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_surface_workspace_pinch_stage_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_surface.workspace_pinch_stage.chips", "workspace_pinch_facts", "workspace_pinch_stage_action", [
         Chip::new("classify_remote_window_surface.workspace_pinch_stage.chips", "workspace_pinch_facts", "classified_remote_window_surface.workspace_pinch_stage.chips", Effect::Pure, classify_workspace_pinch),
         Chip::new("decide_remote_window_surface.workspace_pinch_stage.chips", "classified_remote_window_surface.workspace_pinch_stage.chips", "workspace_pinch_stage_action", Effect::Pure, decide_workspace_pinch),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_surface_pinch_fullscreen_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_surface_pinch_fullscreen_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_surface.pinch_fullscreen_mode.chips", "pinch_fullscreen_facts", "pinch_fullscreen_action", [
         Chip::new("classify_remote_window_surface.pinch_fullscreen_mode.chips", "pinch_fullscreen_facts", "classified_remote_window_surface.pinch_fullscreen_mode.chips", Effect::Pure, classify_pinch_fullscreen),
         Chip::new("decide_remote_window_surface.pinch_fullscreen_mode.chips", "classified_remote_window_surface.pinch_fullscreen_mode.chips", "pinch_fullscreen_action", Effect::Pure, decide_pinch_fullscreen),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_surface_long_press_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_surface_long_press_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_surface.long_press_action.chips", "surface_long_press_facts", "surface_long_press_action", [
         Chip::new("classify_remote_window_surface.long_press_action.chips", "surface_long_press_facts", "classified_remote_window_surface.long_press_action.chips", Effect::Pure, classify_long_press),
         Chip::new("decide_remote_window_surface.long_press_action.chips", "classified_remote_window_surface.long_press_action.chips", "surface_long_press_action", Effect::Pure, decide_long_press),
     ])
-}
+);
 
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_docks_composer_ime_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+zterm_chips_typed!(
+    pub android_terminal_remote_window_docks_composer_ime_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_docks.composer_ime.chips", "composer_ime_facts", "composer_ime_action", [
         Chip::new("classify_remote_window_docks.composer_ime.chips", "composer_ime_facts", "classified_remote_window_docks.composer_ime.chips", Effect::Pure, classify_composer_ime),
         Chip::new("decide_remote_window_docks.composer_ime.chips", "classified_remote_window_docks.composer_ime.chips", "composer_ime_action", Effect::Pure, decide_composer_ime),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_docks_draft_ack_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_docks_draft_ack_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_docks.draft_ack.chips", "draft_ack_facts", "draft_ack_settlement", [
         Chip::new("classify_remote_window_docks.draft_ack.chips", "draft_ack_facts", "classified_remote_window_docks.draft_ack.chips", Effect::Pure, classify_draft_ack),
         Chip::new("decide_remote_window_docks.draft_ack.chips", "classified_remote_window_docks.draft_ack.chips", "draft_ack_settlement", Effect::Pure, decide_draft_ack),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_docks_occlusion_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_docks_occlusion_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_docks.occlusion.chips", "dock_occlusion_facts", "dock_occlusion_plan", [
         Chip::new("classify_remote_window_docks.occlusion.chips", "dock_occlusion_facts", "classified_remote_window_docks.occlusion.chips", Effect::Pure, classify_dock_occlusion),
         Chip::new("decide_remote_window_docks.occlusion.chips", "classified_remote_window_docks.occlusion.chips", "dock_occlusion_plan", Effect::Pure, decide_dock_occlusion),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_terminal_remote_window_docks_pc_key_dispatch_chips() -> impl CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_terminal_remote_window_docks_pc_key_dispatch_chips,
+    CompositeChip<AndroidTerminalColdPolicy, TerminalValueRequest, Value>,
     StaticChain::bind_chips("remote_window_docks.pc_key_dispatch.chips", "pc_key_facts", "pc_key_plan", [
         Chip::new("classify_remote_window_docks.pc_key_dispatch.chips", "pc_key_facts", "classified_remote_window_docks.pc_key_dispatch.chips", Effect::Pure, classify_pc_key),
         Chip::new("decide_remote_window_docks.pc_key_dispatch.chips", "classified_remote_window_docks.pc_key_dispatch.chips", "pc_key_plan", Effect::Pure, decide_pc_key),
     ])
-}
+);
 
 #[cfg(test)]
 mod tests {

@@ -28,30 +28,10 @@ export interface CliMirrorEffectiveBoundsRow {
 // @table:decisions module=cli_mirror_consumer_chips object=CliMirrorEffectiveBoundsPolicy
 export const CLI_MIRROR_EFFECTIVE_BOUNDS_TABLE: readonly CliMirrorEffectiveBoundsRow[] =
   Object.freeze([
-    {
-      hasHead: true,
-      headNotBehindCurrentBody: true,
-      bodyMatchesSessionEpoch: undefined,
-      source: 'use-head-bounds',
-    },
-    {
-      hasHead: true,
-      headNotBehindCurrentBody: false,
-      bodyMatchesSessionEpoch: undefined,
-      source: 'use-current-body-bounds',
-    },
-    {
-      hasHead: false,
-      headNotBehindCurrentBody: undefined,
-      bodyMatchesSessionEpoch: true,
-      source: 'use-current-body-bounds',
-    },
-    {
-      hasHead: false,
-      headNotBehindCurrentBody: undefined,
-      bodyMatchesSessionEpoch: false,
-      source: 'no-bounds-available',
-    },
+    { hasHead: true, headNotBehindCurrentBody: true, bodyMatchesSessionEpoch: undefined, source: 'use-head-bounds' },
+    { hasHead: true, headNotBehindCurrentBody: false, bodyMatchesSessionEpoch: undefined, source: 'use-current-body-bounds' },
+    { hasHead: false, headNotBehindCurrentBody: undefined, bodyMatchesSessionEpoch: true, source: 'use-current-body-bounds' },
+    { hasHead: false, headNotBehindCurrentBody: undefined, bodyMatchesSessionEpoch: false, source: 'no-bounds-available' },
   ]);
 
 export interface CliMirrorEffectiveBoundsHotInput {
@@ -113,30 +93,10 @@ export interface CliMirrorVisibleRequestRow {
 // @table:decisions module=cli_mirror_consumer_chips object=CliMirrorVisibleRequestRoute
 export const CLI_MIRROR_VISIBLE_REQUEST_TABLE: readonly CliMirrorVisibleRequestRow[] =
   Object.freeze([
-    {
-      hasVisibleDemand: false,
-      hasHead: undefined,
-      needsTailRefresh: undefined,
-      route: 'noop-no-demand',
-    },
-    {
-      hasVisibleDemand: true,
-      hasHead: false,
-      needsTailRefresh: undefined,
-      route: 'request-debounced-head',
-    },
-    {
-      hasVisibleDemand: true,
-      hasHead: true,
-      needsTailRefresh: true,
-      route: 'request-tail-refresh',
-    },
-    {
-      hasVisibleDemand: true,
-      hasHead: true,
-      needsTailRefresh: false,
-      route: 'request-reading-gap-repair',
-    },
+    { hasVisibleDemand: false, hasHead: undefined, needsTailRefresh: undefined, route: 'noop-no-demand' },
+    { hasVisibleDemand: true, hasHead: false, needsTailRefresh: undefined, route: 'request-debounced-head' },
+    { hasVisibleDemand: true, hasHead: true, needsTailRefresh: true, route: 'request-tail-refresh' },
+    { hasVisibleDemand: true, hasHead: true, needsTailRefresh: false, route: 'request-reading-gap-repair' },
   ]);
 
 export interface CliMirrorVisibleRequestHotInput {
@@ -195,30 +155,10 @@ export interface CliMirrorHeadEpochRow {
 // @table:decisions module=cli_mirror_consumer_chips object=CliMirrorHeadEpochTransition
 export const CLI_MIRROR_HEAD_EPOCH_TABLE: readonly CliMirrorHeadEpochRow[] =
   Object.freeze([
-    {
-      startsNewEpoch: true,
-      hasPositiveCeiling: true,
-      clearsRejectedCeiling: undefined,
-      action: 'reset-epoch-with-ceiling',
-    },
-    {
-      startsNewEpoch: true,
-      hasPositiveCeiling: false,
-      clearsRejectedCeiling: undefined,
-      action: 'reset-epoch-without-ceiling',
-    },
-    {
-      startsNewEpoch: false,
-      hasPositiveCeiling: undefined,
-      clearsRejectedCeiling: true,
-      action: 'advance-head-and-clear-ceiling',
-    },
-    {
-      startsNewEpoch: false,
-      hasPositiveCeiling: undefined,
-      clearsRejectedCeiling: false,
-      action: 'advance-head-keep-epoch',
-    },
+    { startsNewEpoch: true, hasPositiveCeiling: true, clearsRejectedCeiling: undefined, action: 'reset-epoch-with-ceiling' },
+    { startsNewEpoch: true, hasPositiveCeiling: false, clearsRejectedCeiling: undefined, action: 'reset-epoch-without-ceiling' },
+    { startsNewEpoch: false, hasPositiveCeiling: undefined, clearsRejectedCeiling: true, action: 'advance-head-and-clear-ceiling' },
+    { startsNewEpoch: false, hasPositiveCeiling: undefined, clearsRejectedCeiling: false, action: 'advance-head-keep-epoch' },
   ]);
 
 export interface CliMirrorHeadEpochHotInput {
@@ -301,46 +241,11 @@ export interface CliMirrorFrameRejectionRow {
 // @table:decisions module=cli_mirror_consumer_chips object=CliMirrorFrameRejectionPolicy
 export const CLI_MIRROR_FRAME_REJECTION_TABLE: readonly CliMirrorFrameRejectionRow[] =
   Object.freeze([
-    {
-      isStaleFrame: true,
-      isOlderThanRecordedError: undefined,
-      hasRepairRange: undefined,
-      alreadyDispatchedForTarget: undefined,
-      disposition: 'keep-pending-only',
-      repairStatus: null,
-    },
-    {
-      isStaleFrame: false,
-      isOlderThanRecordedError: true,
-      hasRepairRange: undefined,
-      alreadyDispatchedForTarget: undefined,
-      disposition: 'keep-pending-only',
-      repairStatus: null,
-    },
-    {
-      isStaleFrame: false,
-      isOlderThanRecordedError: false,
-      hasRepairRange: false,
-      alreadyDispatchedForTarget: undefined,
-      disposition: 'record-error-unavailable',
-      repairStatus: 'unavailable',
-    },
-    {
-      isStaleFrame: false,
-      isOlderThanRecordedError: false,
-      hasRepairRange: true,
-      alreadyDispatchedForTarget: true,
-      disposition: 'record-error-already-dispatched',
-      repairStatus: 'dispatched',
-    },
-    {
-      isStaleFrame: false,
-      isOlderThanRecordedError: false,
-      hasRepairRange: true,
-      alreadyDispatchedForTarget: false,
-      disposition: 'record-error-and-dispatch-repair',
-      repairStatus: 'pending',
-    },
+    { isStaleFrame: true, isOlderThanRecordedError: undefined, hasRepairRange: undefined, alreadyDispatchedForTarget: undefined, disposition: 'keep-pending-only', repairStatus: null },
+    { isStaleFrame: false, isOlderThanRecordedError: true, hasRepairRange: undefined, alreadyDispatchedForTarget: undefined, disposition: 'keep-pending-only', repairStatus: null },
+    { isStaleFrame: false, isOlderThanRecordedError: false, hasRepairRange: false, alreadyDispatchedForTarget: undefined, disposition: 'record-error-unavailable', repairStatus: 'unavailable' },
+    { isStaleFrame: false, isOlderThanRecordedError: false, hasRepairRange: true, alreadyDispatchedForTarget: true, disposition: 'record-error-already-dispatched', repairStatus: 'dispatched' },
+    { isStaleFrame: false, isOlderThanRecordedError: false, hasRepairRange: true, alreadyDispatchedForTarget: false, disposition: 'record-error-and-dispatch-repair', repairStatus: 'pending' },
   ]);
 
 export interface CliMirrorFrameRejectionHotInput {

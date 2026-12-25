@@ -22,6 +22,7 @@ zterm-network = { path = "../../crates/zterm-network" }
 zterm-protocol = { path = "../../crates/zterm-protocol" }
 appsdk-table-engine.workspace = true
 pipeline_runtime.workspace = true
+zterm-chip-wrapper = { path = "../../crates/zterm-chip-wrapper" }
 appsdk-chip-compiler.workspace = true
 zterm-virtual-mic = { path = "../../crates/zterm-virtual-mic" }
 zterm-webrtc = { path = "../../crates/zterm-webrtc" }

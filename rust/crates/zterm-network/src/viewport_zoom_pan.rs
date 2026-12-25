@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure viewport zoom/pan, IME lift, display-mode and PiP policy chips
 //! (`viewport.zoom_pan_*`).
 //!
@@ -7,6 +8,8 @@
 //! clamping, state resolution and memory reduction evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{arith, cmp, logic, lut, mux};
@@ -309,34 +312,14 @@ fn chip_decide_enabled_ops(
     Ok(ViewportZoomPanEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn viewport_zoom_pan_enabled_ops_chips() -> impl CompositeChip<
-    ViewportZoomPanColdPolicy,
-    ViewportZoomPanEnabledOpsRequest,
-    ViewportZoomPanEnabledOpsOutcome,
-> {
-    StaticChain::bind_chips(
-        "viewport.zoom_pan_enabled_ops",
-        "viewport_zoom_pan_enabled_ops_request",
-        "viewport_zoom_pan_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_viewport_zoom_pan_enabled_ops",
-                "viewport_zoom_pan_enabled_ops_request",
-                "viewport_zoom_pan_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_viewport_zoom_pan_enabled_ops",
-                "viewport_zoom_pan_enabled_ops_facts",
-                "viewport_zoom_pan_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub viewport_zoom_pan_enabled_ops_chips, CompositeChip< ViewportZoomPanColdPolicy, ViewportZoomPanEnabledOpsRequest, ViewportZoomPanEnabledOpsOutcome, >,
+    chain "viewport.zoom_pan_enabled_ops", "viewport_zoom_pan_enabled_ops_request", "viewport_zoom_pan_enabled_ops_outcome",
+    stages [
+        ("prepare_viewport_zoom_pan_enabled_ops", "viewport_zoom_pan_enabled_ops_request", "viewport_zoom_pan_enabled_ops_facts", chip_prepare_enabled_ops),
+        ("decide_viewport_zoom_pan_enabled_ops", "viewport_zoom_pan_enabled_ops_facts", "viewport_zoom_pan_enabled_ops_outcome", chip_decide_enabled_ops),
+    ],
+);
 
 fn chip_prepare_transition(
     _cold: &ViewportZoomPanColdPolicy,
@@ -486,34 +469,14 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn viewport_zoom_pan_transition_chips() -> impl CompositeChip<
-    ViewportZoomPanColdPolicy,
-    ViewportZoomPanTransitionRequest,
-    ViewportZoomPanTransitionOutcome,
-> {
-    StaticChain::bind_chips(
-        "viewport.zoom_pan_transition",
-        "viewport_zoom_pan_transition_request",
-        "viewport_zoom_pan_transition_outcome",
-        [
-            Chip::new(
-                "prepare_viewport_zoom_pan_transition",
-                "viewport_zoom_pan_transition_request",
-                "viewport_zoom_pan_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_viewport_zoom_pan_transition",
-                "viewport_zoom_pan_transition_facts",
-                "viewport_zoom_pan_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
-}
+zterm_chips_chain!(
+    pub viewport_zoom_pan_transition_chips, CompositeChip< ViewportZoomPanColdPolicy, ViewportZoomPanTransitionRequest, ViewportZoomPanTransitionOutcome, >,
+    chain "viewport.zoom_pan_transition", "viewport_zoom_pan_transition_request", "viewport_zoom_pan_transition_outcome",
+    stages [
+        ("prepare_viewport_zoom_pan_transition", "viewport_zoom_pan_transition_request", "viewport_zoom_pan_transition_facts", chip_prepare_transition),
+        ("decide_viewport_zoom_pan_transition", "viewport_zoom_pan_transition_facts", "viewport_zoom_pan_transition_outcome", chip_decide_transition),
+    ],
+);
 
 #[cfg(test)]
 mod tests {

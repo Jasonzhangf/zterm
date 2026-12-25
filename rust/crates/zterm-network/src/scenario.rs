@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Table-driven Scenario FSM & Policy-Selection wired operator (`net.scenario.fsm_select`).
 //!
 //! Zero handwritten policy branching:
@@ -10,6 +11,8 @@
 //!    via `@table:decisions object=NetworkPolicyProfile` reading parameters from the locked
 //!    `NetworkPolicyPayload` cold slot.
 
+use zterm_chip_wrapper::zterm_chips_chain;
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::{active_network_policy, CompactIdrPlan, NetworkPolicyPayload};
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
@@ -47,21 +50,9 @@ pub struct NetworkPathRule {
 // (effective_relay, lan_direct) -> network path class (relay dominates; LAN only when direct)
 // @table:decisions id=zterm_network.network_path_class_rules object=NetworkScenarioPolicy module=zterm_network
 pub const NETWORK_PATH_CLASS_RULES: &[NetworkPathRule] = &[
-    NetworkPathRule {
-        effective_relay: Some(true),
-        lan_direct: None,
-        class: NetworkPathClass::Relay,
-    },
-    NetworkPathRule {
-        effective_relay: Some(false),
-        lan_direct: Some(true),
-        class: NetworkPathClass::LanDirect,
-    },
-    NetworkPathRule {
-        effective_relay: Some(false),
-        lan_direct: Some(false),
-        class: NetworkPathClass::WanDirect,
-    },
+    NetworkPathRule {effective_relay:Some(true), lan_direct:None, class:NetworkPathClass::Relay,},
+    NetworkPathRule {effective_relay:Some(false), lan_direct:Some(true), class:NetworkPathClass::LanDirect,},
+    NetworkPathRule {effective_relay:Some(false), lan_direct:Some(false), class:NetworkPathClass::WanDirect,},
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -300,55 +291,13 @@ pub struct ScenarioPolicyBundleRule {
 // Maps each ScenarioFsmState to its authoritative policy bundle slot (zero handwritten match).
 // @table:decisions id=zterm_network.scenario_policy_bundle_rules object=NetworkPolicyProfile module=zterm_network
 pub const SCENARIO_POLICY_BUNDLE_RULES: &[ScenarioPolicyBundleRule] = &[
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::Idle,
-        policy_slot: PolicySlotKind::Wan,
-        pacer_bypass: false,
-        startup_fps: 30,
-        policy_bundle_id: "bundle.idle.wan_safe",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S1LanSingleFullscreen,
-        policy_slot: PolicySlotKind::Lan,
-        pacer_bypass: true,
-        startup_fps: 60,
-        policy_bundle_id: "bundle.s1.lan_low_latency",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S2WanDirectFullscreen,
-        policy_slot: PolicySlotKind::Wan,
-        pacer_bypass: false,
-        startup_fps: 30,
-        policy_bundle_id: "bundle.s2.wan_direct_short_vt",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S3WanSharedWithLan,
-        policy_slot: PolicySlotKind::Wan,
-        pacer_bypass: false,
-        startup_fps: 30,
-        policy_bundle_id: "bundle.s3.wan_leads_shared",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S4WanMultiAppAtlas,
-        policy_slot: PolicySlotKind::Wan,
-        pacer_bypass: false,
-        startup_fps: 30,
-        policy_bundle_id: "bundle.s4.wan_atlas_compact",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S5RelayMobileAtlas,
-        policy_slot: PolicySlotKind::Relay,
-        pacer_bypass: false,
-        startup_fps: 24,
-        policy_bundle_id: "bundle.s5.relay_conservative",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S6DegradedRecovery,
-        policy_slot: PolicySlotKind::Relay,
-        pacer_bypass: false,
-        startup_fps: 20,
-        policy_bundle_id: "bundle.s6.degraded_compact_idr",
-    },
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::Idle, policy_slot:PolicySlotKind::Wan, pacer_bypass:false, startup_fps:30, policy_bundle_id:"bundle.idle.wan_safe",},
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::S1LanSingleFullscreen, policy_slot:PolicySlotKind::Lan, pacer_bypass:true, startup_fps:60, policy_bundle_id:"bundle.s1.lan_low_latency",},
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::S2WanDirectFullscreen, policy_slot:PolicySlotKind::Wan, pacer_bypass:false, startup_fps:30, policy_bundle_id:"bundle.s2.wan_direct_short_vt",},
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::S3WanSharedWithLan, policy_slot:PolicySlotKind::Wan, pacer_bypass:false, startup_fps:30, policy_bundle_id:"bundle.s3.wan_leads_shared",},
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::S4WanMultiAppAtlas, policy_slot:PolicySlotKind::Wan, pacer_bypass:false, startup_fps:30, policy_bundle_id:"bundle.s4.wan_atlas_compact",},
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::S5RelayMobileAtlas, policy_slot:PolicySlotKind::Relay, pacer_bypass:false, startup_fps:24, policy_bundle_id:"bundle.s5.relay_conservative",},
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::S6DegradedRecovery, policy_slot:PolicySlotKind::Relay, pacer_bypass:false, startup_fps:20, policy_bundle_id:"bundle.s6.degraded_compact_idr",},
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -512,45 +461,25 @@ fn chip_select_scenario_policy_bundle(
     })
 }
 
-#[compile_chips(typed)]
-pub fn network_scenario_fsm_chips() -> impl CompositeChip<
+zterm_chips_chain!(
+    pub network_scenario_fsm_chips, CompositeChip<
     ScenarioFsmColdPolicy,
     ScenarioTransitionInput,
     SelectedScenarioPolicy,
-> {
-    const { assert!(std::mem::size_of::<ScenarioTransitionInput>() <= 128) };
+>,
+    pre {
+const { assert!(std::mem::size_of::<ScenarioTransitionInput>() <= 128) };
     const { assert!(std::mem::size_of::<PathClassified<ScenarioTransitionInput>>() <= 128) };
     const { assert!(std::mem::size_of::<ScenarioTransitioned>() <= 128) };
     const { assert!(std::mem::size_of::<SelectedScenarioPolicy>() <= 128) };
-    StaticChain::bind_chips(
-        "net.scenario.fsm_select",
-        "scenario_transition_request",
-        "selected_scenario_policy",
-        [
-            Chip::new(
-                "classify_network_path",
-                "scenario_transition_request",
-                "scenario_path_classified",
-                Effect::Pure,
-                chip_classify_network_path,
-            ),
-            Chip::new(
-                "transition_scenario_fsm",
-                "scenario_path_classified",
-                "scenario_transitioned",
-                Effect::Pure,
-                chip_transition_scenario_fsm,
-            ),
-            Chip::new(
-                "select_scenario_policy_bundle",
-                "scenario_transitioned",
-                "selected_scenario_policy",
-                Effect::Pure,
-                chip_select_scenario_policy_bundle,
-            ),
-        ],
-    )
-}
+    },
+    chain "net.scenario.fsm_select", "scenario_transition_request", "selected_scenario_policy",
+    stages [
+        ("classify_network_path", "scenario_transition_request", "scenario_path_classified", chip_classify_network_path),
+        ("transition_scenario_fsm", "scenario_path_classified", "scenario_transitioned", chip_transition_scenario_fsm),
+        ("select_scenario_policy_bundle", "scenario_transitioned", "selected_scenario_policy", chip_select_scenario_policy_bundle),
+    ],
+);
 
 pub fn inspect_scenario_fsm_chips() -> Inspection {
     network_scenario_fsm_chips().inspect()

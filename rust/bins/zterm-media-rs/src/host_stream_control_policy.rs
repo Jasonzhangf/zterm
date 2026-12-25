@@ -9,31 +9,11 @@ pub(crate) struct StaticOptionRow {
 
 // @table:decisions id=host_stream_control.atlas_bandwidth_strategy_options object=HostStreamControl module=host_stream_control
 pub(crate) const ATLAS_BANDWIDTH_STRATEGY_OPTIONS: &[StaticOptionRow] = &[
-    StaticOptionRow {
-        value: "primary-high-fps",
-        label: "同分辨率 · 非焦点降帧（默认）",
-        description: Some("所有窗口保持原始分辨率，切换 0ms；弱网时仅降低非焦点窗口帧率"),
-    },
-    StaticOptionRow {
-        value: "uniform-native",
-        label: "同分辨率 · 同帧率",
-        description: Some("所有窗口保持原始分辨率与相同帧率，适合高带宽局域网"),
-    },
-    StaticOptionRow {
-        value: "primary-quarter",
-        label: "主清从 1/4（省带宽）",
-        description: Some("仅主窗口原分辨率，其余窗口采集端 1/4 缩放（仅移动端极端弱网建议）"),
-    },
-    StaticOptionRow {
-        value: "primary-quarter-low-fps",
-        label: "主清从 1/4 + 降帧",
-        description: Some("主窗口原分辨率高帧率，其余窗口 1/4 分辨率且低帧率"),
-    },
-    StaticOptionRow {
-        value: "dynamic-weak-net",
-        label: "弱网动态降分辨率",
-        description: Some("弱网时自动按阶梯降低分辨率与帧率维持流畅"),
-    },
+    StaticOptionRow {value:"primary-high-fps", label:"同分辨率 · 非焦点降帧（默认）", description:Some("所有窗口保持原始分辨率，切换 0ms；弱网时仅降低非焦点窗口帧率"),},
+    StaticOptionRow {value:"uniform-native", label:"同分辨率 · 同帧率", description:Some("所有窗口保持原始分辨率与相同帧率，适合高带宽局域网"),},
+    StaticOptionRow {value:"primary-quarter", label:"主清从 1/4（省带宽）", description:Some("仅主窗口原分辨率，其余窗口采集端 1/4 缩放（仅移动端极端弱网建议）"),},
+    StaticOptionRow {value:"primary-quarter-low-fps", label:"主清从 1/4 + 降帧", description:Some("主窗口原分辨率高帧率，其余窗口 1/4 分辨率且低帧率"),},
+    StaticOptionRow {value:"dynamic-weak-net", label:"弱网动态降分辨率", description:Some("弱网时自动按阶梯降低分辨率与帧率维持流畅"),},
 ];
 
 // @table:decisions id=host_stream_control.stage_font_tier_options object=HostStreamControl module=host_stream_control
@@ -85,21 +65,9 @@ pub(crate) struct OsStreamCapabilityRow {
 
 // @table:decisions id=host_stream_control.os_stream_capability_rules object=HostStreamControl module=host_stream_control
 pub(crate) const OS_STREAM_CAPABILITY_RULES: &[OsStreamCapabilityRow] = &[
-    OsStreamCapabilityRow {
-        os: "macos",
-        hevc_supported: true,
-        fps_values: &[30, 60, 90, 120],
-    },
-    OsStreamCapabilityRow {
-        os: "windows",
-        hevc_supported: false,
-        fps_values: &[30, 60],
-    },
-    OsStreamCapabilityRow {
-        os: "linux",
-        hevc_supported: false,
-        fps_values: &[30, 60],
-    },
+    OsStreamCapabilityRow {os:"macos", hevc_supported:true, fps_values:&[30, 60, 90, 120],},
+    OsStreamCapabilityRow {os:"windows", hevc_supported:false, fps_values:&[30, 60],},
+    OsStreamCapabilityRow {os:"linux", hevc_supported:false, fps_values:&[30, 60],},
 ];
 
 #[derive(Debug, Clone, Copy)]

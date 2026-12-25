@@ -17,30 +17,10 @@ pub(crate) struct WorkspaceCommitFocusRule {
 
 // @table:decisions object=WorkspaceAction module=workspace_attempt
 pub(crate) const WORKSPACE_COMMIT_FOCUS_RULES: &[WorkspaceCommitFocusRule] = &[
-    WorkspaceCommitFocusRule {
-        has_window_target: false,
-        focus_ok: None,
-        capture_live: None,
-        disposition: WorkspaceCommitFocusDisposition::Commit,
-    },
-    WorkspaceCommitFocusRule {
-        has_window_target: true,
-        focus_ok: Some(true),
-        capture_live: None,
-        disposition: WorkspaceCommitFocusDisposition::Commit,
-    },
-    WorkspaceCommitFocusRule {
-        has_window_target: true,
-        focus_ok: Some(false),
-        capture_live: Some(true),
-        disposition: WorkspaceCommitFocusDisposition::CommitWithWarn,
-    },
-    WorkspaceCommitFocusRule {
-        has_window_target: true,
-        focus_ok: Some(false),
-        capture_live: Some(false),
-        disposition: WorkspaceCommitFocusDisposition::RejectCaptureStopped,
-    },
+    WorkspaceCommitFocusRule {has_window_target:false, focus_ok:None, capture_live:None, disposition:WorkspaceCommitFocusDisposition::Commit,},
+    WorkspaceCommitFocusRule {has_window_target:true, focus_ok:Some(true), capture_live:None, disposition:WorkspaceCommitFocusDisposition::Commit,},
+    WorkspaceCommitFocusRule {has_window_target:true, focus_ok:Some(false), capture_live:Some(true), disposition:WorkspaceCommitFocusDisposition::CommitWithWarn,},
+    WorkspaceCommitFocusRule {has_window_target:true, focus_ok:Some(false), capture_live:Some(false), disposition:WorkspaceCommitFocusDisposition::RejectCaptureStopped,},
 ];
 
 pub(crate) fn resolve_workspace_commit_focus(
