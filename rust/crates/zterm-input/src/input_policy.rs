@@ -47,41 +47,11 @@ pub struct InputBoxFocusRule {
 
 // @table:decisions id=zterm_input.input_box_focus_strategy_rules object=WindowFocus module=zterm_input
 pub const INPUT_BOX_FOCUS_STRATEGY_RULES: &[InputBoxFocusRule] = &[
-    InputBoxFocusRule {
-        already_focused_editable: true,
-        has_verified_remembered: None,
-        has_discovered_editable: None,
-        has_last_window_click: None,
-        action: InputBoxFocusAction::KeepFocusedEditable,
-    },
-    InputBoxFocusRule {
-        already_focused_editable: false,
-        has_verified_remembered: Some(true),
-        has_discovered_editable: None,
-        has_last_window_click: None,
-        action: InputBoxFocusAction::ClickRememberedEditable,
-    },
-    InputBoxFocusRule {
-        already_focused_editable: false,
-        has_verified_remembered: Some(false),
-        has_discovered_editable: Some(true),
-        has_last_window_click: None,
-        action: InputBoxFocusAction::ClickDiscoveredEditable,
-    },
-    InputBoxFocusRule {
-        already_focused_editable: false,
-        has_verified_remembered: Some(false),
-        has_discovered_editable: Some(false),
-        has_last_window_click: Some(true),
-        action: InputBoxFocusAction::ClickLastWindowPoint,
-    },
-    InputBoxFocusRule {
-        already_focused_editable: false,
-        has_verified_remembered: Some(false),
-        has_discovered_editable: Some(false),
-        has_last_window_click: Some(false),
-        action: InputBoxFocusAction::NoInputPointFound,
-    },
+    InputBoxFocusRule {already_focused_editable:true, has_verified_remembered:None, has_discovered_editable:None, has_last_window_click:None, action:InputBoxFocusAction::KeepFocusedEditable,},
+    InputBoxFocusRule {already_focused_editable:false, has_verified_remembered:Some(true), has_discovered_editable:None, has_last_window_click:None, action:InputBoxFocusAction::ClickRememberedEditable,},
+    InputBoxFocusRule {already_focused_editable:false, has_verified_remembered:Some(false), has_discovered_editable:Some(true), has_last_window_click:None, action:InputBoxFocusAction::ClickDiscoveredEditable,},
+    InputBoxFocusRule {already_focused_editable:false, has_verified_remembered:Some(false), has_discovered_editable:Some(false), has_last_window_click:Some(true), action:InputBoxFocusAction::ClickLastWindowPoint,},
+    InputBoxFocusRule {already_focused_editable:false, has_verified_remembered:Some(false), has_discovered_editable:Some(false), has_last_window_click:Some(false), action:InputBoxFocusAction::NoInputPointFound,},
 ];
 
 pub fn decide_input_box_focus_action_with_rules(

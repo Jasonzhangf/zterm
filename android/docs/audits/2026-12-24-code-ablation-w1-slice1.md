@@ -258,3 +258,15 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - 覆盖 55 个 TS 生产文件、908 个表行；`+908 / -6,883`（净减 **5,975 行**），不改变任何字段、顺序、冻结方式与决策语义。
 - 效果：规则表按行对齐、可整表扫读；表内重复样板显著收缩，后续合表/删减规则时 diff 与审计成本更低。
 - 验证：`table_tool.py check-standard --root . --strict` PASS（1,980 files / 717 table tags / 0 findings）；`pnpm run verify:local` 全部门禁通过；`pnpm --dir android exec tsc --noEmit -p tsconfig.json` 通过。
+
+## Wave T23 — Rust 静态表行 canonical 化 + SessionContext 稳定门面去手写
+
+- Rust 35 个文件的 `@table` 静态数组规则行统一为单行 canonical struct literal（字符串字面量逐字节保持、跳过含注释或超 300 字符的行），618 行表项压缩，`rust/**` 侧净减 **4,243 行**；与 T22 的 TS 表单行渲染对齐，便于整表扫读与后续合表。
+- `SessionContext.tsx` 删除 54 个逐方法手写 `contextRuntimeRef.current.*` 稳定转发器和重复的 `refs` 字段清单：改为从 `useSessionProviderRuntime` 暴露的 `refs` 原样透传给 assemblies，并用通用 `Object.keys` 动态稳定转发器 + 5 个显式特例（路由兼容、路由准备、文件传输订阅、窗口消息订阅、窗口输入回执订阅）替代 59 项手写 `stableFacade`；净减 **167 行**，消除字段清单漂移。
+- 总计 36 文件，`+951 / -5,361`，净减 **4,410 行**。
+- 验证：
+  - `cargo check --manifest-path rust/Cargo.toml --workspace` 通过。
+  - `cargo test -p zterm-network --lib` 165 passed；`cargo test -p zterm-capture-vt --lib` 64 passed（2 ignored）。
+  - `appsdk verify .`：`status=ok`、`reuse_findings_count=0`。
+  - `table_tool.py check-standard --root . --strict`：PASS（1,980 files / 717 table tags / 0 findings）。
+  - `SessionContext.ws-refresh.test.tsx` + `session-context-infra-facade-runtime.test.ts`：161 passed；`tsc --noEmit` 通过。

@@ -199,39 +199,9 @@ pub struct DisplayAppMoverMode {
 // Facts: [isDisplay, isVirtual]
 // @table:decisions id=zterm_network.display_app_mover_rules object=RemoteWindowStream module=zterm_shared hit=unique
 pub const DISPLAY_APP_MOVER_MODE_RULES: &[FlagRow<DisplayAppMoverMode, 2>] = &[
-    FlagRow {
-        when: [NOT, ANY],
-        out: DisplayAppMoverMode {
-            visible: false,
-            mode: "hidden",
-            default_fullscreen: false,
-            button_label: "",
-            panel_title: "",
-            item_action_label: "",
-        },
-    },
-    FlagRow {
-        when: [IS, IS],
-        out: DisplayAppMoverMode {
-            visible: true,
-            mode: "virtual-display",
-            default_fullscreen: true,
-            button_label: "移入全屏",
-            panel_title: "选择 APP 移入虚拟屏并全屏",
-            item_action_label: "移入并全屏",
-        },
-    },
-    FlagRow {
-        when: [IS, NOT],
-        out: DisplayAppMoverMode {
-            visible: true,
-            mode: "physical-display",
-            default_fullscreen: false,
-            button_label: "移入应用",
-            panel_title: "选择 APP 移到此屏幕",
-            item_action_label: "移到此屏",
-        },
-    },
+    FlagRow {when:[NOT, ANY], out:DisplayAppMoverMode{visible:false, mode:"hidden", default_fullscreen:false, button_label:"", panel_title:"", item_action_label:"",},},
+    FlagRow {when:[IS, IS], out:DisplayAppMoverMode{visible:true, mode:"virtual-display", default_fullscreen:true, button_label:"移入全屏", panel_title:"选择 APP 移入虚拟屏并全屏", item_action_label:"移入并全屏",},},
+    FlagRow {when:[IS, NOT], out:DisplayAppMoverMode{visible:true, mode:"physical-display", default_fullscreen:false, button_label:"移入应用", panel_title:"选择 APP 移到此屏幕", item_action_label:"移到此屏",},},
 ];
 
 pub fn resolve_display_app_mover(facts: [bool; 2]) -> Result<DisplayAppMoverMode, String> {
@@ -442,22 +412,8 @@ pub struct GameModeCapturePolicy {
 // Facts: [gameMode]
 // @table:decisions id=zterm_network.game_mode_capture_policy_rules object=GameModeProfilePolicy module=zterm_shared hit=unique
 pub const GAME_MODE_CAPTURE_POLICY_RULES: &[FlagRow<GameModeCapturePolicy, 1>] = &[
-    FlagRow {
-        when: [IS],
-        out: GameModeCapturePolicy {
-            cap_to_target_display: true,
-            allow_zoom_amplification: false,
-            lock_fullscreen_viewport: true,
-        },
-    },
-    FlagRow {
-        when: [NOT],
-        out: GameModeCapturePolicy {
-            cap_to_target_display: false,
-            allow_zoom_amplification: true,
-            lock_fullscreen_viewport: false,
-        },
-    },
+    FlagRow {when:[IS], out:GameModeCapturePolicy{cap_to_target_display:true, allow_zoom_amplification:false, lock_fullscreen_viewport:true,},},
+    FlagRow {when:[NOT], out:GameModeCapturePolicy{cap_to_target_display:false, allow_zoom_amplification:true, lock_fullscreen_viewport:false,},},
 ];
 
 pub fn resolve_game_mode_capture_policy(facts: [bool; 1]) -> Result<GameModeCapturePolicy, String> {

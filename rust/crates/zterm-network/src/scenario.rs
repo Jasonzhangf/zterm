@@ -50,21 +50,9 @@ pub struct NetworkPathRule {
 // (effective_relay, lan_direct) -> network path class (relay dominates; LAN only when direct)
 // @table:decisions id=zterm_network.network_path_class_rules object=NetworkScenarioPolicy module=zterm_network
 pub const NETWORK_PATH_CLASS_RULES: &[NetworkPathRule] = &[
-    NetworkPathRule {
-        effective_relay: Some(true),
-        lan_direct: None,
-        class: NetworkPathClass::Relay,
-    },
-    NetworkPathRule {
-        effective_relay: Some(false),
-        lan_direct: Some(true),
-        class: NetworkPathClass::LanDirect,
-    },
-    NetworkPathRule {
-        effective_relay: Some(false),
-        lan_direct: Some(false),
-        class: NetworkPathClass::WanDirect,
-    },
+    NetworkPathRule {effective_relay:Some(true), lan_direct:None, class:NetworkPathClass::Relay,},
+    NetworkPathRule {effective_relay:Some(false), lan_direct:Some(true), class:NetworkPathClass::LanDirect,},
+    NetworkPathRule {effective_relay:Some(false), lan_direct:Some(false), class:NetworkPathClass::WanDirect,},
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -303,55 +291,13 @@ pub struct ScenarioPolicyBundleRule {
 // Maps each ScenarioFsmState to its authoritative policy bundle slot (zero handwritten match).
 // @table:decisions id=zterm_network.scenario_policy_bundle_rules object=NetworkPolicyProfile module=zterm_network
 pub const SCENARIO_POLICY_BUNDLE_RULES: &[ScenarioPolicyBundleRule] = &[
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::Idle,
-        policy_slot: PolicySlotKind::Wan,
-        pacer_bypass: false,
-        startup_fps: 30,
-        policy_bundle_id: "bundle.idle.wan_safe",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S1LanSingleFullscreen,
-        policy_slot: PolicySlotKind::Lan,
-        pacer_bypass: true,
-        startup_fps: 60,
-        policy_bundle_id: "bundle.s1.lan_low_latency",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S2WanDirectFullscreen,
-        policy_slot: PolicySlotKind::Wan,
-        pacer_bypass: false,
-        startup_fps: 30,
-        policy_bundle_id: "bundle.s2.wan_direct_short_vt",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S3WanSharedWithLan,
-        policy_slot: PolicySlotKind::Wan,
-        pacer_bypass: false,
-        startup_fps: 30,
-        policy_bundle_id: "bundle.s3.wan_leads_shared",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S4WanMultiAppAtlas,
-        policy_slot: PolicySlotKind::Wan,
-        pacer_bypass: false,
-        startup_fps: 30,
-        policy_bundle_id: "bundle.s4.wan_atlas_compact",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S5RelayMobileAtlas,
-        policy_slot: PolicySlotKind::Relay,
-        pacer_bypass: false,
-        startup_fps: 24,
-        policy_bundle_id: "bundle.s5.relay_conservative",
-    },
-    ScenarioPolicyBundleRule {
-        state: ScenarioFsmState::S6DegradedRecovery,
-        policy_slot: PolicySlotKind::Relay,
-        pacer_bypass: false,
-        startup_fps: 20,
-        policy_bundle_id: "bundle.s6.degraded_compact_idr",
-    },
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::Idle, policy_slot:PolicySlotKind::Wan, pacer_bypass:false, startup_fps:30, policy_bundle_id:"bundle.idle.wan_safe",},
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::S1LanSingleFullscreen, policy_slot:PolicySlotKind::Lan, pacer_bypass:true, startup_fps:60, policy_bundle_id:"bundle.s1.lan_low_latency",},
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::S2WanDirectFullscreen, policy_slot:PolicySlotKind::Wan, pacer_bypass:false, startup_fps:30, policy_bundle_id:"bundle.s2.wan_direct_short_vt",},
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::S3WanSharedWithLan, policy_slot:PolicySlotKind::Wan, pacer_bypass:false, startup_fps:30, policy_bundle_id:"bundle.s3.wan_leads_shared",},
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::S4WanMultiAppAtlas, policy_slot:PolicySlotKind::Wan, pacer_bypass:false, startup_fps:30, policy_bundle_id:"bundle.s4.wan_atlas_compact",},
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::S5RelayMobileAtlas, policy_slot:PolicySlotKind::Relay, pacer_bypass:false, startup_fps:24, policy_bundle_id:"bundle.s5.relay_conservative",},
+    ScenarioPolicyBundleRule {state:ScenarioFsmState::S6DegradedRecovery, policy_slot:PolicySlotKind::Relay, pacer_bypass:false, startup_fps:20, policy_bundle_id:"bundle.s6.degraded_compact_idr",},
 ];
 
 #[derive(Debug, Clone, Copy)]

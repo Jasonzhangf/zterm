@@ -30,48 +30,12 @@ pub struct WindowsKeyInjectionRule {
 
 // @table:decisions object=WindowsKeyInjection module=zterm_input
 pub const WINDOWS_KEY_INJECTION_RULES: &[WindowsKeyInjectionRule] = &[
-    WindowsKeyInjectionRule {
-        hardware_keycode: Some(true),
-        has_modifier: None,
-        has_text: None,
-        has_scancode: Some(true),
-        mode: WindowsKeyInjectionMode::HardwareScancode,
-    },
-    WindowsKeyInjectionRule {
-        hardware_keycode: Some(true),
-        has_modifier: None,
-        has_text: Some(true),
-        has_scancode: Some(false),
-        mode: WindowsKeyInjectionMode::UnicodeText,
-    },
-    WindowsKeyInjectionRule {
-        hardware_keycode: Some(true),
-        has_modifier: None,
-        has_text: Some(false),
-        has_scancode: Some(false),
-        mode: WindowsKeyInjectionMode::VirtualKeyWithScancode,
-    },
-    WindowsKeyInjectionRule {
-        hardware_keycode: Some(false),
-        has_modifier: Some(false),
-        has_text: Some(true),
-        has_scancode: None,
-        mode: WindowsKeyInjectionMode::UnicodeText,
-    },
-    WindowsKeyInjectionRule {
-        hardware_keycode: Some(false),
-        has_modifier: Some(true),
-        has_text: None,
-        has_scancode: None,
-        mode: WindowsKeyInjectionMode::ModifiedChord,
-    },
-    WindowsKeyInjectionRule {
-        hardware_keycode: Some(false),
-        has_modifier: Some(false),
-        has_text: Some(false),
-        has_scancode: None,
-        mode: WindowsKeyInjectionMode::VirtualKeyWithScancode,
-    },
+    WindowsKeyInjectionRule {hardware_keycode:Some(true), has_modifier:None, has_text:None, has_scancode:Some(true), mode:WindowsKeyInjectionMode::HardwareScancode,},
+    WindowsKeyInjectionRule {hardware_keycode:Some(true), has_modifier:None, has_text:Some(true), has_scancode:Some(false), mode:WindowsKeyInjectionMode::UnicodeText,},
+    WindowsKeyInjectionRule {hardware_keycode:Some(true), has_modifier:None, has_text:Some(false), has_scancode:Some(false), mode:WindowsKeyInjectionMode::VirtualKeyWithScancode,},
+    WindowsKeyInjectionRule {hardware_keycode:Some(false), has_modifier:Some(false), has_text:Some(true), has_scancode:None, mode:WindowsKeyInjectionMode::UnicodeText,},
+    WindowsKeyInjectionRule {hardware_keycode:Some(false), has_modifier:Some(true), has_text:None, has_scancode:None, mode:WindowsKeyInjectionMode::ModifiedChord,},
+    WindowsKeyInjectionRule {hardware_keycode:Some(false), has_modifier:Some(false), has_text:Some(false), has_scancode:None, mode:WindowsKeyInjectionMode::VirtualKeyWithScancode,},
 ];
 
 pub fn decide_windows_key_injection(facts: WindowsKeyInjectionFacts) -> WindowsKeyInjectionMode {

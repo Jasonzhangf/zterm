@@ -17,11 +17,7 @@ pub struct LinuxBrowserScaleRule {
 
 // @table:decisions id=linux_browser_policy.linux_browser_scale_rules object=LinuxBrowserPolicy module=linux_browser_policy
 pub const LINUX_BROWSER_SCALE_RULES: &[LinuxBrowserScaleRule] = &[
-    LinuxBrowserScaleRule {
-        min_width_for_2x: 640,
-        min_logical_w: 320,
-        min_logical_h: 240,
-    },
+    LinuxBrowserScaleRule {min_width_for_2x:640, min_logical_w:320, min_logical_h:240,},
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,12 +30,7 @@ pub struct LinuxBrowserDimensionLimits {
 
 // @table:decisions id=linux_browser_policy.linux_browser_dimension_limits object=LinuxBrowserPolicy module=linux_browser_policy
 pub const LINUX_BROWSER_DIMENSION_LIMITS: &[LinuxBrowserDimensionLimits] = &[
-    LinuxBrowserDimensionLimits {
-        min_side: 320,
-        max_long_side: 1280,
-        default_w: 720,
-        default_h: 1280,
-    },
+    LinuxBrowserDimensionLimits {min_side:320, max_long_side:1280, default_w:720, default_h:1280,},
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

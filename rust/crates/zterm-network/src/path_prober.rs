@@ -172,15 +172,7 @@ pub const PATH_PREFERENCE_WEIGHT_RULES: &[(MachinePathKind, f64)] = &[
 ];
 
 // @table:decisions id=zterm_network.prober_backoff_rows object=MachinePathHealth module=zterm_network
-pub const PROBER_BACKOFF_ROWS: &[timer::RetryBackoffRow<()>] = &[timer::RetryBackoffRow {
-    min_attempt: 1,
-    max_attempt: None,
-    action: (),
-    base_delay_ms: BASE_FAILURE_COOLDOWN_MS,
-    multiplier_num: 2,
-    multiplier_den: 1,
-    max_delay_ms: MAX_FAILURE_COOLDOWN_MS,
-}];
+pub const PROBER_BACKOFF_ROWS: &[timer::RetryBackoffRow<()>] = &[timer::RetryBackoffRow {min_attempt:1, max_attempt:None, action:(), base_delay_ms:BASE_FAILURE_COOLDOWN_MS, multiplier_num:2, multiplier_den:1, max_delay_ms:MAX_FAILURE_COOLDOWN_MS,}];
 
 #[derive(Debug, Clone, Copy)]
 pub struct PathProberColdPolicy {

@@ -104,18 +104,8 @@ pub struct GroupSyncRule {
 
 // @table:decisions id=zterm_network.group_sync_rules object=SyncedWindowGroupSync module=zterm_network
 pub const GROUP_SYNC_RULES: &[GroupSyncRule] = &[
-    GroupSyncRule {
-        mode: "accept-supported-group",
-        replace_with_incoming: true,
-        drop_removed: true,
-        preserve_existing_on_add: false,
-    },
-    GroupSyncRule {
-        mode: "live-sync",
-        replace_with_incoming: false,
-        drop_removed: true,
-        preserve_existing_on_add: true,
-    },
+    GroupSyncRule {mode:"accept-supported-group", replace_with_incoming:true, drop_removed:true, preserve_existing_on_add:false,},
+    GroupSyncRule {mode:"live-sync", replace_with_incoming:false, drop_removed:true, preserve_existing_on_add:true,},
 ];
 
 #[derive(Debug, Clone, Copy)]

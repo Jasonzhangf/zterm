@@ -41,30 +41,9 @@ pub struct RouteAuthDirectRouteRule {
 
 // @table:decisions object=RouteAuthDirectRoute module=zterm_network
 pub const ROUTE_AUTH_DIRECT_ROUTE_RULES: &[RouteAuthDirectRouteRule] = &[
-    RouteAuthDirectRouteRule {
-        id: "tailscale",
-        fact: "isTailscaleHost",
-        op: "tailscale",
-        traversal_path: "tailscale",
-        is_tailscale: Some(true),
-        is_private_lan: None,
-    },
-    RouteAuthDirectRouteRule {
-        id: "lan",
-        fact: "isPrivateLan",
-        op: "lan",
-        traversal_path: "lan",
-        is_tailscale: Some(false),
-        is_private_lan: Some(true),
-    },
-    RouteAuthDirectRouteRule {
-        id: "public",
-        fact: "defaultHost",
-        op: "public",
-        traversal_path: "ipv4",
-        is_tailscale: Some(false),
-        is_private_lan: Some(false),
-    },
+    RouteAuthDirectRouteRule {id:"tailscale", fact:"isTailscaleHost", op:"tailscale", traversal_path:"tailscale", is_tailscale:Some(true), is_private_lan:None,},
+    RouteAuthDirectRouteRule {id:"lan", fact:"isPrivateLan", op:"lan", traversal_path:"lan", is_tailscale:Some(false), is_private_lan:Some(true),},
+    RouteAuthDirectRouteRule {id:"public", fact:"defaultHost", op:"public", traversal_path:"ipv4", is_tailscale:Some(false), is_private_lan:Some(false),},
 ];
 
 #[derive(Debug, Clone, Copy)]

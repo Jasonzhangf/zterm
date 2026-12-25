@@ -79,21 +79,9 @@ pub struct VtFpsCompensationRule {
 // so AverageBitRate must NEVER be inflated above the QoS bitrate budget.
 // @table:decisions id=zterm-capture-vt.vt_fps_compensation_rules object=VideoToolboxRateControlPolicy module=zterm-capture-vt
 pub const VT_FPS_COMPENSATION_RULES: &[VtFpsCompensationRule] = &[
-    VtFpsCompensationRule {
-        valid_fps: false,
-        target_below_ceiling: None,
-        action: VtFpsCompensationAction::PassThrough,
-    },
-    VtFpsCompensationRule {
-        valid_fps: true,
-        target_below_ceiling: Some(false),
-        action: VtFpsCompensationAction::PassThrough,
-    },
-    VtFpsCompensationRule {
-        valid_fps: true,
-        target_below_ceiling: Some(true),
-        action: VtFpsCompensationAction::PassThrough,
-    },
+    VtFpsCompensationRule {valid_fps:false, target_below_ceiling:None, action:VtFpsCompensationAction::PassThrough,},
+    VtFpsCompensationRule {valid_fps:true, target_below_ceiling:Some(false), action:VtFpsCompensationAction::PassThrough,},
+    VtFpsCompensationRule {valid_fps:true, target_below_ceiling:Some(true), action:VtFpsCompensationAction::PassThrough,},
 ];
 
 /// Resolves VideoToolbox `AverageBitRate` without inflating it above the QoS target budget,
@@ -127,26 +115,11 @@ pub struct MacDisplayWakeDecisionSpecRow {
 
 // @table:decisions object=MacDisplayCaptureWakePolicy module=zterm-capture-vt
 pub const MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC: &[MacDisplayWakeDecisionSpecRow] = &[
-    MacDisplayWakeDecisionSpecRow {
-        when: |f| !f.needs_window_only && f.display_present_and_awake,
-        op: MacDisplayWakeApprovedAction::OpenDisplayFilter,
-    },
-    MacDisplayWakeDecisionSpecRow {
-        when: |f| f.needs_window_only && f.window_present && f.host_display_awake,
-        op: MacDisplayWakeApprovedAction::OpenWindowFilter,
-    },
-    MacDisplayWakeDecisionSpecRow {
-        when: |f| f.attempt < f.max_wake_attempts,
-        op: MacDisplayWakeApprovedAction::WakeAndRetryShareableContent,
-    },
-    MacDisplayWakeDecisionSpecRow {
-        when: |f| !f.needs_explicit_display && f.window_present,
-        op: MacDisplayWakeApprovedAction::OpenHeadlessWindowFilter,
-    },
-    MacDisplayWakeDecisionSpecRow {
-        when: |_| true,
-        op: MacDisplayWakeApprovedAction::RejectUnavailableSource,
-    },
+    MacDisplayWakeDecisionSpecRow {when:|f| !f.needs_window_only && f.display_present_and_awake, op:MacDisplayWakeApprovedAction::OpenDisplayFilter,},
+    MacDisplayWakeDecisionSpecRow {when:|f| f.needs_window_only && f.window_present && f.host_display_awake, op:MacDisplayWakeApprovedAction::OpenWindowFilter,},
+    MacDisplayWakeDecisionSpecRow {when:|f| f.attempt < f.max_wake_attempts, op:MacDisplayWakeApprovedAction::WakeAndRetryShareableContent,},
+    MacDisplayWakeDecisionSpecRow {when:|f| !f.needs_explicit_display && f.window_present, op:MacDisplayWakeApprovedAction::OpenHeadlessWindowFilter,},
+    MacDisplayWakeDecisionSpecRow {when:|_| true, op:MacDisplayWakeApprovedAction::RejectUnavailableSource,},
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,19 +162,8 @@ pub struct MacWindowCaptureFilterDecisionSpecRow {
 
 // @table:decisions object=MacWindowCaptureFilterPolicy module=zterm-capture-vt
 pub const MAC_WINDOW_CAPTURE_FILTER_DECISION_SPEC: &[MacWindowCaptureFilterDecisionSpecRow] = &[
-    MacWindowCaptureFilterDecisionSpecRow {
-        when: |f| {
-            f.window_on_screen
-                && f.display_available
-                && f.window_within_display
-                && f.display_awake
-        },
-        op: MacWindowCaptureFilterMode::DisplayIncludingWindow,
-    },
-    MacWindowCaptureFilterDecisionSpecRow {
-        when: |_| true,
-        op: MacWindowCaptureFilterMode::DesktopIndependentWindow,
-    },
+    MacWindowCaptureFilterDecisionSpecRow {when:|f|{f.window_on_screen && f.display_available && f.window_within_display && f.display_awake}, op:MacWindowCaptureFilterMode::DisplayIncludingWindow,},
+    MacWindowCaptureFilterDecisionSpecRow {when:|_| true, op:MacWindowCaptureFilterMode::DesktopIndependentWindow,},
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

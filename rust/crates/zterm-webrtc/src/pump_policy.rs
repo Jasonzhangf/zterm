@@ -25,21 +25,9 @@ pub struct WriteSampleTimeoutRule {
 // Ordered from highest threshold down: first matching row wins.
 // @table:decisions object=WebRtcPumpWriteTimeoutPolicy module=zterm_webrtc::pump_policy
 pub const WRITE_SAMPLE_TIMEOUT_POLICY_RULES: &[WriteSampleTimeoutRule] = &[
-    WriteSampleTimeoutRule {
-        id: "close-wedged-subscriber-after-4-timeouts",
-        min_consecutive_timeouts: 4,
-        action: WriteSampleTimeoutAction::CloseWedgedSubscriber,
-    },
-    WriteSampleTimeoutRule {
-        id: "drop-and-warn-on-timeout",
-        min_consecutive_timeouts: 1,
-        action: WriteSampleTimeoutAction::DropAndWarn,
-    },
-    WriteSampleTimeoutRule {
-        id: "ok-when-zero-timeouts",
-        min_consecutive_timeouts: 0,
-        action: WriteSampleTimeoutAction::Ok,
-    },
+    WriteSampleTimeoutRule {id:"close-wedged-subscriber-after-4-timeouts", min_consecutive_timeouts:4, action:WriteSampleTimeoutAction::CloseWedgedSubscriber,},
+    WriteSampleTimeoutRule {id:"drop-and-warn-on-timeout", min_consecutive_timeouts:1, action:WriteSampleTimeoutAction::DropAndWarn,},
+    WriteSampleTimeoutRule {id:"ok-when-zero-timeouts", min_consecutive_timeouts:0, action:WriteSampleTimeoutAction::Ok,},
 ];
 
 pub fn decide_write_sample_timeout_with_rules(

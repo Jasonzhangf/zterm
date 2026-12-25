@@ -35,41 +35,11 @@ struct QualityResizeRule {
 
 // @table:decisions object=HardwareEncoder module=main_policy
 pub(crate) const QUALITY_REQUEST_RESIZE_RULES: &[QualityResizeRule] = &[
-    QualityResizeRule {
-        exclusive_encoder: Some(true),
-        is_atlas: Some(false),
-        req_dims_valid: Some(true),
-        dims_differ: Some(true),
-        op: QualityResizeOp::LiveResize,
-    },
-    QualityResizeRule {
-        exclusive_encoder: Some(false),
-        is_atlas: None,
-        req_dims_valid: None,
-        dims_differ: None,
-        op: QualityResizeOp::KeepCurrent,
-    },
-    QualityResizeRule {
-        exclusive_encoder: Some(true),
-        is_atlas: Some(true),
-        req_dims_valid: None,
-        dims_differ: None,
-        op: QualityResizeOp::KeepCurrent,
-    },
-    QualityResizeRule {
-        exclusive_encoder: Some(true),
-        is_atlas: Some(false),
-        req_dims_valid: Some(false),
-        dims_differ: None,
-        op: QualityResizeOp::KeepCurrent,
-    },
-    QualityResizeRule {
-        exclusive_encoder: Some(true),
-        is_atlas: Some(false),
-        req_dims_valid: Some(true),
-        dims_differ: Some(false),
-        op: QualityResizeOp::KeepCurrent,
-    },
+    QualityResizeRule {exclusive_encoder:Some(true), is_atlas:Some(false), req_dims_valid:Some(true), dims_differ:Some(true), op:QualityResizeOp::LiveResize,},
+    QualityResizeRule {exclusive_encoder:Some(false), is_atlas:None, req_dims_valid:None, dims_differ:None, op:QualityResizeOp::KeepCurrent,},
+    QualityResizeRule {exclusive_encoder:Some(true), is_atlas:Some(true), req_dims_valid:None, dims_differ:None, op:QualityResizeOp::KeepCurrent,},
+    QualityResizeRule {exclusive_encoder:Some(true), is_atlas:Some(false), req_dims_valid:Some(false), dims_differ:None, op:QualityResizeOp::KeepCurrent,},
+    QualityResizeRule {exclusive_encoder:Some(true), is_atlas:Some(false), req_dims_valid:Some(true), dims_differ:Some(false), op:QualityResizeOp::KeepCurrent,},
 ];
 
 pub(crate) fn resolve_quality_resize_op(

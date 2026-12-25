@@ -102,46 +102,11 @@ pub struct AtlasBandwidthStrategySpec {
 
 // @table:decisions id=zterm_network.atlas_bandwidth_strategy_rules object=AtlasBandwidthStrategyPolicy module=zterm_network
 pub const ATLAS_BANDWIDTH_STRATEGY_RULES: &[AtlasBandwidthStrategySpec] = &[
-    AtlasBandwidthStrategySpec {
-        strategy: AtlasBandwidthStrategy::UniformNative,
-        packing_mode: AtlasPackingMode::UniformNative,
-        secondary_fps_throttle: false,
-        secondary_fps_divisor: 1,
-        allow_dynamic_resolution_scale: false,
-        min_dynamic_scale_pct: 100,
-    },
-    AtlasBandwidthStrategySpec {
-        strategy: AtlasBandwidthStrategy::PrimaryQuarter,
-        packing_mode: AtlasPackingMode::PrimaryPlusQuarter,
-        secondary_fps_throttle: false,
-        secondary_fps_divisor: 1,
-        allow_dynamic_resolution_scale: false,
-        min_dynamic_scale_pct: 100,
-    },
-    AtlasBandwidthStrategySpec {
-        strategy: AtlasBandwidthStrategy::PrimaryHighFps,
-        packing_mode: AtlasPackingMode::UniformNative,
-        secondary_fps_throttle: true,
-        secondary_fps_divisor: 3,
-        allow_dynamic_resolution_scale: false,
-        min_dynamic_scale_pct: 100,
-    },
-    AtlasBandwidthStrategySpec {
-        strategy: AtlasBandwidthStrategy::PrimaryQuarterLowFps,
-        packing_mode: AtlasPackingMode::PrimaryPlusQuarter,
-        secondary_fps_throttle: true,
-        secondary_fps_divisor: 3,
-        allow_dynamic_resolution_scale: false,
-        min_dynamic_scale_pct: 100,
-    },
-    AtlasBandwidthStrategySpec {
-        strategy: AtlasBandwidthStrategy::ExtremeDynamicScale,
-        packing_mode: AtlasPackingMode::PrimaryPlusQuarter,
-        secondary_fps_throttle: true,
-        secondary_fps_divisor: 4,
-        allow_dynamic_resolution_scale: true,
-        min_dynamic_scale_pct: 50,
-    },
+    AtlasBandwidthStrategySpec {strategy:AtlasBandwidthStrategy::UniformNative, packing_mode:AtlasPackingMode::UniformNative, secondary_fps_throttle:false, secondary_fps_divisor:1, allow_dynamic_resolution_scale:false, min_dynamic_scale_pct:100,},
+    AtlasBandwidthStrategySpec {strategy:AtlasBandwidthStrategy::PrimaryQuarter, packing_mode:AtlasPackingMode::PrimaryPlusQuarter, secondary_fps_throttle:false, secondary_fps_divisor:1, allow_dynamic_resolution_scale:false, min_dynamic_scale_pct:100,},
+    AtlasBandwidthStrategySpec {strategy:AtlasBandwidthStrategy::PrimaryHighFps, packing_mode:AtlasPackingMode::UniformNative, secondary_fps_throttle:true, secondary_fps_divisor:3, allow_dynamic_resolution_scale:false, min_dynamic_scale_pct:100,},
+    AtlasBandwidthStrategySpec {strategy:AtlasBandwidthStrategy::PrimaryQuarterLowFps, packing_mode:AtlasPackingMode::PrimaryPlusQuarter, secondary_fps_throttle:true, secondary_fps_divisor:3, allow_dynamic_resolution_scale:false, min_dynamic_scale_pct:100,},
+    AtlasBandwidthStrategySpec {strategy:AtlasBandwidthStrategy::ExtremeDynamicScale, packing_mode:AtlasPackingMode::PrimaryPlusQuarter, secondary_fps_throttle:true, secondary_fps_divisor:4, allow_dynamic_resolution_scale:true, min_dynamic_scale_pct:50,},
 ];
 
 pub fn resolve_atlas_bandwidth_strategy(

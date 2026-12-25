@@ -17,10 +17,6 @@ import type {
   RemoteWindowControlMessage,
   RemoteWindowInputDeliveryOutcomeV1,
 } from '../lib/remote-window-message-runtime';
-import type {
-  SessionTargetNetworkProbeFailure,
-  SessionTargetNetworkSignal,
-} from './session-context-target-network-probe-runtime';
 import { DEFAULT_BRIDGE_SETTINGS } from '../lib/bridge-settings';
 import { isSessionTransportRouteCompatible, retireIncompatibleTargetTransport } from '../lib/session-transport-runtime';
 import { buildTargetTransportHeartbeatKey } from './session-context-socket-runtime';
@@ -38,7 +34,6 @@ import {
 } from './session-context-provider-assemblies';
 import {
   initialSessionManagerState,
-  type SessionCloseOptions,
   type SessionContextValue,
   type SessionProviderProps,
   sessionReducer,
@@ -47,6 +42,11 @@ export { shouldReconnectActivatedSession } from './session-transport-open-helper
 
 import { sessionStatusSignalChannel, type SessionStatusSignalPayload } from '@zterm/shared';
 export const subscribeSessionStatusSignal = (listener: (payload: SessionStatusSignalPayload) => void) => sessionStatusSignalChannel.subscribe(listener);
+
+type StableSessionFacade = Omit<
+  SessionContextValue,
+  'state' | 'scheduleStates' | 'virtualMicSnapshot' | 'toggleVirtualMic' | 'startVirtualMicPtt' | 'stopVirtualMicPtt'
+>;
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
@@ -66,48 +66,21 @@ export function SessionProvider({
   const {
     scheduleStates,
     setScheduleStates,
-    refs: {
-      sessionDebugMetricsStoreRef,
-      transportRuntimeStoreRef,
-      sessionBufferStoreRef,
-      sessionRenderGateRef,
-      sessionHeadStoreRef,
-      sessionHeartbeatStoreRef,
-      sessionReconnectStoreRef,
-      targetNetworkProbeRuntimeRef,
-      handshakeTimeoutsRef,
-      sessionVisibleRangeRef,
-      lastActivatedSessionIdRef,
-      lastActiveReentryAtRef,
-      lastConnectedBaselineAtRef,
-      connectedBaselineBurstGuardRef,
-      sessionRevisionResetRef,
-      sessionTailRefreshStoreRef,
-      lastHeadRequestAtRef,
-      bufferFrameAssemblyRef,
-      sessionPullStateRef,
-      sessionAttachTokensRef,
-      pendingSessionTransportOpenIntentsRef,
-      tmuxTargetRequestsRef,
-      activeBodySubscriptionSuppressedRef,
-      remoteScreenshotRuntimeRef,
-      remoteWindowMessageRuntimeRef,
-      remoteWindowReceiverRuntimeRef,
-      fileTransferMessageRuntimeRef,
-      imagePasteWaiterRuntimeRef,
-      foregroundActiveRef,
-      handleSocketConnectedBaselineRef,
-      finalizeSocketFailureBaselineRef,
-      handleSocketServerMessageRef,
-      attachmentStoreRef,
-      attachmentFetchRuntimeRef,
-      virtualMicControllerRef,
-    },
- } = useSessionProviderRuntime({
-   appForegroundActive,
+    refs,
+  } = useSessionProviderRuntime({
+    appForegroundActive,
     bridgeSettings,
     wsUrl,
   });
+  const {
+    virtualMicControllerRef,
+    transportRuntimeStoreRef,
+    remoteWindowMessageRuntimeRef,
+    sessionHeartbeatStoreRef,
+    fileTransferMessageRuntimeRef,
+    attachmentStoreRef,
+    attachmentFetchRuntimeRef,
+  } = refs;
   const {
     scheduleStates: assembledScheduleStates,
     getSessionRenderBufferSnapshot,
@@ -174,43 +147,7 @@ export function SessionProvider({
     bridgeSettings,
     terminalCacheLines,
     wsUrl,
-    refs: {
-      sessionDebugMetricsStoreRef,
-      transportRuntimeStoreRef,
-      sessionBufferStoreRef,
-      sessionRenderGateRef,
-      sessionHeadStoreRef,
-      sessionHeartbeatStoreRef,
-      sessionReconnectStoreRef,
-      targetNetworkProbeRuntimeRef,
-      handshakeTimeoutsRef,
-      sessionVisibleRangeRef,
-      lastActivatedSessionIdRef,
-      lastActiveReentryAtRef,
-      lastConnectedBaselineAtRef,
-      connectedBaselineBurstGuardRef,
-      sessionRevisionResetRef,
-      sessionTailRefreshStoreRef,
-      lastHeadRequestAtRef,
-      bufferFrameAssemblyRef,
-      sessionPullStateRef,
-      sessionAttachTokensRef,
-      pendingSessionTransportOpenIntentsRef,
-      tmuxTargetRequestsRef,
-      activeBodySubscriptionSuppressedRef,
-      remoteScreenshotRuntimeRef,
-      remoteWindowMessageRuntimeRef,
-      remoteWindowReceiverRuntimeRef,
-      fileTransferMessageRuntimeRef,
-      imagePasteWaiterRuntimeRef,
-      foregroundActiveRef,
-      handleSocketConnectedBaselineRef,
-      finalizeSocketFailureBaselineRef,
-      handleSocketServerMessageRef,
-      attachmentStoreRef,
-      attachmentFetchRuntimeRef,
-      virtualMicControllerRef,
-    },
+    refs,
   });
 
   const contextRuntime = {
@@ -276,140 +213,36 @@ export function SessionProvider({
   const contextRuntimeRef = useRef(contextRuntime);
   contextRuntimeRef.current = contextRuntime;
 
-  const stableFacade = useMemo(() => ({
-    isSessionTransportRouteCompatible: (sessionId: string, host: Parameters<typeof createSession>[0]) => (
-      isSessionTransportRouteCompatible(transportRuntimeStoreRef.current, sessionId, host)
-    ),
-    prepareSessionTransportRoute: (host: Parameters<typeof createSession>[0]) => retireIncompatibleTargetTransport(
-      transportRuntimeStoreRef.current, host,
-      (targetKey) => sessionHeartbeatStoreRef.current.deleteSession(buildTargetTransportHeartbeatKey(targetKey)),
-    ),
-    getSessionDebugMetrics: (sessionId: string) => contextRuntimeRef.current.getSessionDebugMetrics(sessionId),
-    getSessionTraversalDiagnostics: (sessionId: string) => contextRuntimeRef.current.getSessionTraversalDiagnostics(sessionId),
-    createSession: (...args: Parameters<typeof createSession>) => contextRuntimeRef.current.createSession(...args),
-    closeSession: (id: string, options?: SessionCloseOptions) => contextRuntimeRef.current.closeSession(id, options),
-    switchSession: (id: string, options?: { refreshSource?: 'explicit-resume' | 'active-reentry' }) => (
-      contextRuntimeRef.current.switchSession(id, options)
-    ),
-    moveSession: (id: string, toIndex: number) => contextRuntimeRef.current.moveSession(id, toIndex),
-    renameSession: (id: string, name: string) => contextRuntimeRef.current.renameSession(id, name),
-    renameRemoteSession: (id: string, name: string) => contextRuntimeRef.current.renameRemoteSession(id, name),
-    reconnectSession: (id: string) => contextRuntimeRef.current.reconnectSession(id),
-    reconnectAllSessions: () => contextRuntimeRef.current.reconnectAllSessions(),
-    setLiveSessionIds: (ids: string[]) => contextRuntimeRef.current.setLiveSessionIds(ids),
-    setActiveBodySubscriptionSuppressed: (suppressed: boolean) => (
-      contextRuntimeRef.current.setActiveBodySubscriptionSuppressed(suppressed)
-    ),
-    resumeActiveSessionTransport: (id: string) => contextRuntimeRef.current.resumeActiveSessionTransport(id),
-    notifyTargetNetworkSignal: (
-      signal: SessionTargetNetworkSignal,
-    ) => contextRuntimeRef.current.notifyTargetNetworkSignal(signal),
-    reportTargetNetworkProbeError: (failure: SessionTargetNetworkProbeFailure) => (
-      contextRuntimeRef.current.reportTargetNetworkProbeError(failure)
-    ),
-    sendTerminalResize: (sessionId: string, cols?: number | null, rows?: number | null, widthMode?: 'adaptive-phone' | 'mirror-fixed') => (
-      contextRuntimeRef.current.sendTerminalResize(sessionId, cols, rows, widthMode)
-    ),
-    sendMessage: (sessionId: string, msg: Parameters<typeof sendMessage>[1]) => (
-      contextRuntimeRef.current.sendMessage(sessionId, msg)
-    ),
-    sendInput: (sessionId: string, data: string) => contextRuntimeRef.current.sendInput(sessionId, data),
-    sendImagePaste: (...args: Parameters<typeof sendImagePaste>) => (
-      contextRuntimeRef.current.sendImagePaste(...args)
-    ),
-    sendFileAttach: (...args: Parameters<typeof sendFileAttach>) => (
-      contextRuntimeRef.current.sendFileAttach(...args)
-    ),
-    requestRemoteScreenshot: (
-      sessionId: string,
-      onProgress?: Parameters<typeof requestRemoteScreenshot>[1],
-      request?: Parameters<typeof requestRemoteScreenshot>[2],
-    ) => contextRuntimeRef.current.requestRemoteScreenshot(sessionId, onProgress, request),
-    requestRemoteClipboardText: (sessionId: string) => contextRuntimeRef.current.requestRemoteClipboardText(sessionId),
-    requestRemoteWindowTargets: (
-      sessionId: string,
-    ) => (
-      contextRuntimeRef.current.requestRemoteWindowTargets(sessionId)
-    ),
-    requestRemoteWindowStreamStart: (...args: Parameters<typeof requestRemoteWindowStreamStart>) => (
-      contextRuntimeRef.current.requestRemoteWindowStreamStart(...args)
-    ),
-    updateRemoteWindowStreamQuality: (...args: Parameters<typeof updateRemoteWindowStreamQuality>) => (
-      contextRuntimeRef.current.updateRemoteWindowStreamQuality(...args)
-    ),
-    setRemoteWindowBrowserUserAgent: (...args: Parameters<typeof setRemoteWindowBrowserUserAgent>) => (
-      contextRuntimeRef.current.setRemoteWindowBrowserUserAgent(...args)
-    ),
-    updateRemoteWindowFocus: (...args: Parameters<typeof updateRemoteWindowFocus>) => (
-      contextRuntimeRef.current.updateRemoteWindowFocus(...args)
-    ),
-    stopRemoteWindowStream: (sessionId: string, streamId: string) => (
-      contextRuntimeRef.current.stopRemoteWindowStream(sessionId, streamId)
-    ),
-    closeRemoteWindowStream: (sessionId: string, streamId: string, targetId: string) => (
-      contextRuntimeRef.current.closeRemoteWindowStream(sessionId, streamId, targetId)
-    ),
-    launchRemoteWindowTarget: (
-      sessionId: string,
-      request: Omit<import('../lib/types').RemoteWindowLaunchRequestPayload, 'requestId' | 'sessionId'>,
-    ) => contextRuntimeRef.current.launchRemoteWindowTarget!(sessionId, request),
-    unlockRemoteWindowHost: (...args: Parameters<typeof unlockRemoteWindowHost>) => (
-      contextRuntimeRef.current.unlockRemoteWindowHost(...args)
-    ),
-    sendRemoteWindowInput: (...args: Parameters<typeof sendRemoteWindowInput>): string => (
-      contextRuntimeRef.current.sendRemoteWindowInput(...args)
-    ),
-    resizeRemoteWindowTarget: (...args: Parameters<typeof resizeRemoteWindowTarget>) => (
-      contextRuntimeRef.current.resizeRemoteWindowTarget(...args)
-    ),
-    updateSessionViewport: (
-      sessionId: string,
-      visibleRange: Parameters<typeof updateSessionViewport>[1],
-    ) => contextRuntimeRef.current.updateSessionViewport(sessionId, visibleRange),
-    requestScheduleList: (sessionId: string) => contextRuntimeRef.current.requestScheduleList(sessionId),
-    manageTmuxSessionsOnOpenTransport: (
-      sessionId: string,
-      message: Parameters<typeof manageTmuxSessionsOnOpenTransport>[1],
-    ) => contextRuntimeRef.current.manageTmuxSessionsOnOpenTransport(sessionId, message),
-    queryTerminalSessionCatalogOnOpenTransport: (
-      sessionId: string,
-      message: Parameters<typeof manageTmuxSessionsOnOpenTransport>[1],
-    ) => contextRuntimeRef.current.queryTerminalSessionCatalogOnOpenTransport(sessionId, message),
-    upsertScheduleJob: (sessionId: string, job: Parameters<typeof upsertScheduleJob>[1]) => (
-      contextRuntimeRef.current.upsertScheduleJob(sessionId, job)
-    ),
-    deleteScheduleJob: (sessionId: string, jobId: string) => contextRuntimeRef.current.deleteScheduleJob(sessionId, jobId),
-    toggleScheduleJob: (sessionId: string, jobId: string, enabled: boolean) => (
-      contextRuntimeRef.current.toggleScheduleJob(sessionId, jobId, enabled)
-    ),
-    runScheduleJobNow: (sessionId: string, jobId: string) => contextRuntimeRef.current.runScheduleJobNow(sessionId, jobId),
-    getSessionScheduleState: (sessionId: string) => contextRuntimeRef.current.getSessionScheduleState(sessionId),
-    getActiveSession: () => contextRuntimeRef.current.getActiveSession(),
-    getSession: (id: string) => contextRuntimeRef.current.getSession(id),
-    getSessionRenderBufferSnapshot: (sessionId: string) => contextRuntimeRef.current.getSessionRenderBufferSnapshot(sessionId),
-    getSessionBufferStore: () => contextRuntimeRef.current.getSessionBufferStore(),
-    getSessionRenderBufferStore: () => contextRuntimeRef.current.getSessionRenderBufferStore(),
-    getSessionHeadStore: () => contextRuntimeRef.current.getSessionHeadStore(),
-    onFileTransferMessage: (handler: (msg: any) => void) => {
-      return fileTransferMessageRuntimeRef.current.subscribe(handler);
-    },
-    getPendingAttachmentCount: () => contextRuntimeRef.current.getPendingAttachmentCount(),
-    getPendingAttachments: () => contextRuntimeRef.current.getPendingAttachments(),
-    queryAttachmentHistory: () => {
-      return contextRuntimeRef.current.queryAttachmentHistory();
-    },
-    fetchAttachmentAsset: (attachmentId: string, asset: 'preview' | 'original') => {
-      return contextRuntimeRef.current.fetchAttachmentAsset(attachmentId, asset);
-    },
-    onRemoteWindowMessage: (handler: (msg: RemoteWindowControlMessage) => void) => {
-      return remoteWindowMessageRuntimeRef.current.subscribe(handler);
-    },
-    onRemoteWindowInputOutcome: (handler: (outcome: RemoteWindowInputDeliveryOutcomeV1) => void) => {
-      return remoteWindowMessageRuntimeRef.current.subscribeInputOutcome(handler);
-    },
-    sendMessageRaw: (sessionId: string, msg: unknown) => contextRuntimeRef.current.sendMessageRaw(sessionId, msg),
-    sendTargetHeartbeat: () => contextRuntimeRef.current.sendTargetHeartbeat(),
-  }), [fileTransferMessageRuntimeRef, remoteWindowMessageRuntimeRef, transportRuntimeStoreRef, sessionHeartbeatStoreRef]);
+  const stableFacade = useMemo<StableSessionFacade>(() => {
+    const runtime = contextRuntimeRef.current as unknown as Record<string, unknown>;
+    const forwarded: Record<string, (...args: unknown[]) => unknown> = {};
+    for (const key of Object.keys(runtime)) {
+      if (typeof runtime[key] !== 'function') {
+        continue;
+      }
+      forwarded[key] = (...args: unknown[]) => {
+        const latest = (contextRuntimeRef.current as unknown as Record<string, unknown>)[key];
+        return typeof latest === 'function' ? (latest as (...rest: unknown[]) => unknown)(...args) : undefined;
+      };
+    }
+    return {
+      ...forwarded,
+      isSessionTransportRouteCompatible: (sessionId: string, host: Parameters<typeof createSession>[0]) => (
+        isSessionTransportRouteCompatible(transportRuntimeStoreRef.current, sessionId, host)
+      ),
+      prepareSessionTransportRoute: (host: Parameters<typeof createSession>[0]) => retireIncompatibleTargetTransport(
+        transportRuntimeStoreRef.current, host,
+        (targetKey) => sessionHeartbeatStoreRef.current.deleteSession(buildTargetTransportHeartbeatKey(targetKey)),
+      ),
+      onFileTransferMessage: (handler: (msg: any) => void) => fileTransferMessageRuntimeRef.current.subscribe(handler),
+      onRemoteWindowMessage: (handler: (msg: RemoteWindowControlMessage) => void) => (
+        remoteWindowMessageRuntimeRef.current.subscribe(handler)
+      ),
+      onRemoteWindowInputOutcome: (handler: (outcome: RemoteWindowInputDeliveryOutcomeV1) => void) => (
+        remoteWindowMessageRuntimeRef.current.subscribeInputOutcome(handler)
+      ),
+    } as unknown as StableSessionFacade;
+  }, [fileTransferMessageRuntimeRef, remoteWindowMessageRuntimeRef, transportRuntimeStoreRef, sessionHeartbeatStoreRef]);
 
   const [virtualMicSnapshot, setVirtualMicSnapshot] = useState(() => virtualMicControllerRef.current.getSnapshot());
   useEffect(() => {

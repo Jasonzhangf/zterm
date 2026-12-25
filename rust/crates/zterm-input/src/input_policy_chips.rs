@@ -1301,48 +1301,12 @@ pub struct WindowReadinessRule {
 
 // @table:decisions object=WindowCaptureReadiness module=zterm_input
 pub const WINDOW_READINESS_RULES: &[WindowReadinessRule] = &[
-    WindowReadinessRule {
-        window_exists: Some(false),
-        is_minimized: None,
-        allow_restore: None,
-        offscreen_clipped: None,
-        action: WindowReadinessAction::RejectClosed,
-    },
-    WindowReadinessRule {
-        window_exists: Some(true),
-        is_minimized: Some(true),
-        allow_restore: Some(true),
-        offscreen_clipped: None,
-        action: WindowReadinessAction::RestoreNoActivateAndClamp,
-    },
-    WindowReadinessRule {
-        window_exists: Some(true),
-        is_minimized: Some(true),
-        allow_restore: Some(false),
-        offscreen_clipped: None,
-        action: WindowReadinessAction::AliveMinimized,
-    },
-    WindowReadinessRule {
-        window_exists: Some(true),
-        is_minimized: Some(false),
-        allow_restore: Some(true),
-        offscreen_clipped: Some(true),
-        action: WindowReadinessAction::ClampOnscreenNoActivate,
-    },
-    WindowReadinessRule {
-        window_exists: Some(true),
-        is_minimized: Some(false),
-        allow_restore: Some(true),
-        offscreen_clipped: Some(false),
-        action: WindowReadinessAction::Ready,
-    },
-    WindowReadinessRule {
-        window_exists: Some(true),
-        is_minimized: Some(false),
-        allow_restore: Some(false),
-        offscreen_clipped: None,
-        action: WindowReadinessAction::Ready,
-    },
+    WindowReadinessRule {window_exists:Some(false), is_minimized:None, allow_restore:None, offscreen_clipped:None, action:WindowReadinessAction::RejectClosed,},
+    WindowReadinessRule {window_exists:Some(true), is_minimized:Some(true), allow_restore:Some(true), offscreen_clipped:None, action:WindowReadinessAction::RestoreNoActivateAndClamp,},
+    WindowReadinessRule {window_exists:Some(true), is_minimized:Some(true), allow_restore:Some(false), offscreen_clipped:None, action:WindowReadinessAction::AliveMinimized,},
+    WindowReadinessRule {window_exists:Some(true), is_minimized:Some(false), allow_restore:Some(true), offscreen_clipped:Some(true), action:WindowReadinessAction::ClampOnscreenNoActivate,},
+    WindowReadinessRule {window_exists:Some(true), is_minimized:Some(false), allow_restore:Some(true), offscreen_clipped:Some(false), action:WindowReadinessAction::Ready,},
+    WindowReadinessRule {window_exists:Some(true), is_minimized:Some(false), allow_restore:Some(false), offscreen_clipped:None, action:WindowReadinessAction::Ready,},
 ];
 
 #[derive(Debug, Clone, Copy)]

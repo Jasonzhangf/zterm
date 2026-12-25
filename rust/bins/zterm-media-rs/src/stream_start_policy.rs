@@ -74,27 +74,9 @@ pub(crate) struct NonLanInitialEncoderStartRule {
 // (relay_only, hint_is_wan) -> conservative initial encoder params so Relay/WAN never starts at 33 Mbps / 60 fps
 // @table:decisions id=stream_start.non_lan_initial_encoder_start_rules object=InitialEncoderBudget module=stream_start
 pub(crate) const NON_LAN_INITIAL_ENCODER_START_RULES: &[NonLanInitialEncoderStartRule] = &[
-    NonLanInitialEncoderStartRule {
-        relay_only: true,
-        hint_is_wan: None,
-        bitrate_cap_bps: Some(1_500_000),
-        fps_cap: Some(24),
-        is_lan_direct: false,
-    },
-    NonLanInitialEncoderStartRule {
-        relay_only: false,
-        hint_is_wan: Some(true),
-        bitrate_cap_bps: Some(4_000_000),
-        fps_cap: Some(30),
-        is_lan_direct: false,
-    },
-    NonLanInitialEncoderStartRule {
-        relay_only: false,
-        hint_is_wan: Some(false),
-        bitrate_cap_bps: Some(4_000_000),
-        fps_cap: Some(30),
-        is_lan_direct: false,
-    },
+    NonLanInitialEncoderStartRule {relay_only:true, hint_is_wan:None, bitrate_cap_bps:Some(1_500_000), fps_cap:Some(24), is_lan_direct:false,},
+    NonLanInitialEncoderStartRule {relay_only:false, hint_is_wan:Some(true), bitrate_cap_bps:Some(4_000_000), fps_cap:Some(30), is_lan_direct:false,},
+    NonLanInitialEncoderStartRule {relay_only:false, hint_is_wan:Some(false), bitrate_cap_bps:Some(4_000_000), fps_cap:Some(30), is_lan_direct:false,},
 ];
 
 pub(crate) fn resolve_non_lan_initial_encoder_start(relay_only: bool, hint_is_wan: bool) -> (Option<u32>, Option<u32>, bool) {
