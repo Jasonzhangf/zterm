@@ -52,7 +52,7 @@
 3. **被 `ignored` 的 Rust 测试**：`zterm-capture-vt` 2 个、`zterm-media-rs` 3 个 ignored 测试没有在门禁中强制记录原因；建议在测试旁注明原因或移入环境门禁。
 4. **iOS 视觉测试仍是手工脚本**：`ios/tests/home.sh` 依赖外部截屏 + `tesseract` OCR，没有自动截图夹具，不属于可自动执行的测试门禁。
 5. **环境门控用例依赖外部环境**：`TmuxSessionPickerSheet.loopback.test.tsx`、`application-liveconsumer.test.ts` 等按环境变量条件跳过是合理设计，但需要 nightly/真实 loopback 任务实际运行，不能只以默认 Vitest 绿灯计算覆盖。
-6. **Windows 上扩展后的 CLI script 测试未在本机执行**：已加 POSIX mode 保护，最终结果依赖 `cli-platform.yml` 的 Windows runner 验证。
+6. **Windows 上扩展后的 CLI script 测试**：首轮 Windows runner 实际执行时暴露 4 个只在 Windows 出现的问题，均已修复（私有 receipt ACL 改用 `whoami`+`icacls` 精确授权；跨平台路径按目标平台拼接；Windows 不加载 staged `node-pty` 原生模块以避免卸载锁文件，并保留单独 staging 校验；隔离环境路径断言跨平台化），需以新一轮 Windows CI 结果确认。
 7. **L5 真机/打包验收**：继续由 `zterm-mobile-dev`、`zterm-mac-dev`、`zterm-windows-dev` 与 `verify:l5` 负责，daemon smoke 与单测不能替代。
 
 ## CI 回验补记（合并 main 后）
@@ -60,3 +60,4 @@
 - 合并最新 `main` 后 `android/.build-meta.json` 为 `3776`，再次执行 `sync-version.mjs`，Harmony 版本同步为 `0.1.6.3776 / 1100037760`。
 - Android 的 `test:android-scripts` 没有直接写进 workflow，而是纳入 `run-prebuild-gates` 的 grouped gate，保持 CI Android 测试入口单一；Rust CI job 补齐 `dagpipe-sdk` 链接；CLI Linux job 显式重建 `node-pty`，staging 时兜底复制 native 文件。
 - CI 全量 Android Vitest 暴露 `standby-mux` 在释放仍在 CONNECTING 的 WebSocket 时移除 `onerror` 导致 Node/ws 异步 error 未捕获；已保留 no-op error sink，并增加确定性回归测试。
+- CLI Windows runner 首次真正执行 99 个 script tests，暴露 4 个失败并已修复：`protectWindowsPrivateFile` 的 PowerShell `Set-Acl` 在 Windows runner 上失败，改为 `whoami /user` 读取当前 SID 后调用 `icacls /inheritance:r /grant:r` 仅授权当前用户、SYSTEM、Administrators，并在失败信息中保留诊断输出；`installedCliBin/installedCliPackageRoot` 按目标 platform 使用 `win32.join`/`posix.join`，不再受运行机路径分隔符影响；Windows 上 `node-pty` 原生模块加载后无法删除其临时副本，与生产逻辑一致改为不加载 staged 副本、单独用 `stageNodePty` 验证 staging 成功；隔离环境 `XDG_CONFIG_HOME` 断言改为 `join()` 比较。

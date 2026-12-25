@@ -276,37 +276,42 @@ class InteractivePtyShell {
   }
 }
 
+function stageNodePty(installation, stageRoot) {
+  const packageRoot = join(stageRoot, 'node-pty');
+  cpSync(installation.packageRoot, packageRoot, {
+    recursive: true,
+    dereference: true,
+  });
+  const stagedNative = join(packageRoot, installation.ptyNativeRelativePath);
+  if (!existsSync(stagedNative)) {
+    mkdirSync(dirname(stagedNative), { recursive: true });
+    copyFileSync(installation.ptyNativePath, stagedNative);
+  }
+  if (installation.conPtyNativePath) {
+    const stagedConPty = join(
+      packageRoot,
+      installation.conPtyNativePath.slice(installation.packageRoot.length + 1),
+    );
+    if (!existsSync(stagedConPty)) {
+      mkdirSync(dirname(stagedConPty), { recursive: true });
+      copyFileSync(installation.conPtyNativePath, stagedConPty);
+    }
+  }
+  const spawnHelper = join(
+    packageRoot,
+    installation.spawnHelperRelativePath,
+  );
+  if (process.platform !== 'win32' && existsSync(spawnHelper)) {
+    chmodSync(spawnHelper, 0o755);
+  }
+  return packageRoot;
+}
+
 function loadNodePty(ptyPackageRoot, stageRoot = undefined) {
   const installation = resolveRemoteNodePty(ptyPackageRoot);
   let packageRoot = installation.packageRoot;
   if (stageRoot) {
-    packageRoot = join(stageRoot, 'node-pty');
-    cpSync(installation.packageRoot, packageRoot, {
-      recursive: true,
-      dereference: true,
-    });
-    const stagedNative = join(packageRoot, installation.ptyNativeRelativePath);
-    if (!existsSync(stagedNative)) {
-      mkdirSync(dirname(stagedNative), { recursive: true });
-      copyFileSync(installation.ptyNativePath, stagedNative);
-    }
-    if (installation.conPtyNativePath) {
-      const stagedConPty = join(
-        packageRoot,
-        installation.conPtyNativePath.slice(installation.packageRoot.length + 1),
-      );
-      if (!existsSync(stagedConPty)) {
-        mkdirSync(dirname(stagedConPty), { recursive: true });
-        copyFileSync(installation.conPtyNativePath, stagedConPty);
-      }
-    }
-    const spawnHelper = join(
-      packageRoot,
-      installation.spawnHelperRelativePath,
-    );
-    if (process.platform !== 'win32' && existsSync(spawnHelper)) {
-      chmodSync(spawnHelper, 0o755);
-    }
+    packageRoot = stageNodePty(installation, stageRoot);
   }
   const packageRequire = createRequire(installation.entry);
   const pty = packageRequire(packageRoot);
@@ -971,4 +976,5 @@ export {
   executeHarness,
   loadNodePty,
   main,
+  stageNodePty,
 };
