@@ -77,54 +77,12 @@ export type SavedConnectionOpenRouteRow = {
 
 // @table:decisions module=session_open_action_chips object=SavedConnectionOpenRoute
 export const SAVED_CONNECTION_OPEN_ROUTE_TABLE: readonly SavedConnectionOpenRouteRow[] = Object.freeze([
-  {
-    hasExplicitSelection: true,
-    hasReusablePreferredSession: undefined,
-    hasExistingHostSessionName: undefined,
-    hasMatchingOpenTab: undefined,
-    isRexBackend: undefined,
-    action: 'run-explicit-selection',
-  },
-  {
-    hasExplicitSelection: false,
-    hasReusablePreferredSession: true,
-    hasExistingHostSessionName: undefined,
-    hasMatchingOpenTab: undefined,
-    isRexBackend: undefined,
-    action: 'activate-reusable-preferred',
-  },
-  {
-    hasExplicitSelection: false,
-    hasReusablePreferredSession: false,
-    hasExistingHostSessionName: true,
-    hasMatchingOpenTab: true,
-    isRexBackend: undefined,
-    action: 'activate-existing-tab',
-  },
-  {
-    hasExplicitSelection: false,
-    hasReusablePreferredSession: false,
-    hasExistingHostSessionName: true,
-    hasMatchingOpenTab: false,
-    isRexBackend: undefined,
-    action: 'connect-saved-draft',
-  },
-  {
-    hasExplicitSelection: false,
-    hasReusablePreferredSession: false,
-    hasExistingHostSessionName: false,
-    hasMatchingOpenTab: undefined,
-    isRexBackend: true,
-    action: 'reject-rex-catalog-required',
-  },
-  {
-    hasExplicitSelection: false,
-    hasReusablePreferredSession: false,
-    hasExistingHostSessionName: false,
-    hasMatchingOpenTab: undefined,
-    isRexBackend: false,
-    action: 'discover-remote-catalog',
-  },]);
+  { hasExplicitSelection: true, hasReusablePreferredSession: undefined, hasExistingHostSessionName: undefined, hasMatchingOpenTab: undefined, isRexBackend: undefined, action: 'run-explicit-selection' },
+  { hasExplicitSelection: false, hasReusablePreferredSession: true, hasExistingHostSessionName: undefined, hasMatchingOpenTab: undefined, isRexBackend: undefined, action: 'activate-reusable-preferred' },
+  { hasExplicitSelection: false, hasReusablePreferredSession: false, hasExistingHostSessionName: true, hasMatchingOpenTab: true, isRexBackend: undefined, action: 'activate-existing-tab' },
+  { hasExplicitSelection: false, hasReusablePreferredSession: false, hasExistingHostSessionName: true, hasMatchingOpenTab: false, isRexBackend: undefined, action: 'connect-saved-draft' },
+  { hasExplicitSelection: false, hasReusablePreferredSession: false, hasExistingHostSessionName: false, hasMatchingOpenTab: undefined, isRexBackend: true, action: 'reject-rex-catalog-required' },
+  { hasExplicitSelection: false, hasReusablePreferredSession: false, hasExistingHostSessionName: false, hasMatchingOpenTab: undefined, isRexBackend: false, action: 'discover-remote-catalog', },]);
 
 export interface SavedConnectionOpenRouteInput {
   readonly hasExplicitSelection: boolean;
@@ -194,46 +152,11 @@ export type RemoteCatalogSessionPickRow = {
 
 // @table:decisions module=session_open_action_chips object=RemoteCatalogSessionPick
 export const REMOTE_CATALOG_SESSION_PICK_TABLE: readonly RemoteCatalogSessionPickRow[] = Object.freeze([
-  {
-    hasHistoryMatch: true,
-    hasCeoMatch: undefined,
-    hasJennyMatch: undefined,
-    hasFirstRemoteSession: undefined,
-    source: 'reuse-history',
-    requiresRemoteCreate: false,
-  },
-  {
-    hasHistoryMatch: false,
-    hasCeoMatch: true,
-    hasJennyMatch: undefined,
-    hasFirstRemoteSession: undefined,
-    source: 'pick-ceo',
-    requiresRemoteCreate: false,
-  },
-  {
-    hasHistoryMatch: false,
-    hasCeoMatch: false,
-    hasJennyMatch: true,
-    hasFirstRemoteSession: undefined,
-    source: 'pick-jenny',
-    requiresRemoteCreate: false,
-  },
-  {
-    hasHistoryMatch: false,
-    hasCeoMatch: false,
-    hasJennyMatch: false,
-    hasFirstRemoteSession: true,
-    source: 'pick-first-remote',
-    requiresRemoteCreate: false,
-  },
-  {
-    hasHistoryMatch: false,
-    hasCeoMatch: false,
-    hasJennyMatch: false,
-    hasFirstRemoteSession: false,
-    source: 'create-generated',
-    requiresRemoteCreate: true,
-  },]);
+  { hasHistoryMatch: true, hasCeoMatch: undefined, hasJennyMatch: undefined, hasFirstRemoteSession: undefined, source: 'reuse-history', requiresRemoteCreate: false },
+  { hasHistoryMatch: false, hasCeoMatch: true, hasJennyMatch: undefined, hasFirstRemoteSession: undefined, source: 'pick-ceo', requiresRemoteCreate: false },
+  { hasHistoryMatch: false, hasCeoMatch: false, hasJennyMatch: true, hasFirstRemoteSession: undefined, source: 'pick-jenny', requiresRemoteCreate: false },
+  { hasHistoryMatch: false, hasCeoMatch: false, hasJennyMatch: false, hasFirstRemoteSession: true, source: 'pick-first-remote', requiresRemoteCreate: false },
+  { hasHistoryMatch: false, hasCeoMatch: false, hasJennyMatch: false, hasFirstRemoteSession: false, source: 'create-generated', requiresRemoteCreate: true, },]);
 
 export interface RemoteCatalogSessionPickInput {
   readonly remoteSessionNames: readonly string[];
@@ -358,30 +281,10 @@ export type QuickTabOpenRouteRow = {
 
 // @table:decisions module=session_open_action_chips object=QuickTabOpenRoute
 export const QUICK_TAB_OPEN_ROUTE_TABLE: readonly QuickTabOpenRouteRow[] = Object.freeze([
-  {
-    hasResolvedTarget: true,
-    isRexTarget: true,
-    isHerdrRequest: undefined,
-    action: 'reject-rex-create',
-  },
-  {
-    hasResolvedTarget: true,
-    isRexTarget: false,
-    isHerdrRequest: true,
-    action: 'open-herdr-picker',
-  },
-  {
-    hasResolvedTarget: true,
-    isRexTarget: false,
-    isHerdrRequest: false,
-    action: 'create-and-open-tmux',
-  },
-  {
-    hasResolvedTarget: false,
-    isRexTarget: undefined,
-    isHerdrRequest: undefined,
-    action: 'open-generic-picker',
-  },]);
+  { hasResolvedTarget: true, isRexTarget: true, isHerdrRequest: undefined, action: 'reject-rex-create' },
+  { hasResolvedTarget: true, isRexTarget: false, isHerdrRequest: true, action: 'open-herdr-picker' },
+  { hasResolvedTarget: true, isRexTarget: false, isHerdrRequest: false, action: 'create-and-open-tmux' },
+  { hasResolvedTarget: false, isRexTarget: undefined, isHerdrRequest: undefined, action: 'open-generic-picker', },]);
 
 export interface QuickTabOpenRouteInput {
   readonly target: BridgeTarget | null;
@@ -441,30 +344,10 @@ export type StreamControlHostPrepRow = {
 
 // @table:decisions module=session_open_action_chips object=StreamControlHostPreparation
 export const STREAM_CONTROL_HOST_PREP_TABLE: readonly StreamControlHostPrepRow[] = Object.freeze([
-  {
-    hasExisting: false,
-    isErrorState: undefined,
-    needsReconnect: undefined,
-    action: 'create-new-control',
-  },
-  {
-    hasExisting: true,
-    isErrorState: true,
-    needsReconnect: undefined,
-    action: 'close-errored-and-create',
-  },
-  {
-    hasExisting: true,
-    isErrorState: false,
-    needsReconnect: true,
-    action: 'reconnect-existing',
-  },
-  {
-    hasExisting: true,
-    isErrorState: false,
-    needsReconnect: false,
-    action: 'reuse-healthy-existing',
-  },]);
+  { hasExisting: false, isErrorState: undefined, needsReconnect: undefined, action: 'create-new-control' },
+  { hasExisting: true, isErrorState: true, needsReconnect: undefined, action: 'close-errored-and-create' },
+  { hasExisting: true, isErrorState: false, needsReconnect: true, action: 'reconnect-existing' },
+  { hasExisting: true, isErrorState: false, needsReconnect: false, action: 'reuse-healthy-existing', },]);
 
 export interface StreamControlHostPrepInput {
   readonly existingState: Session['state'] | null;

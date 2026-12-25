@@ -21,54 +21,12 @@ export interface MacPaneHeaderActionRule {
 
 // @table:decisions object=MacPaneHeaderPolicy module=mac_pane_header_policy
 export const MAC_PANE_HEADER_ACTION_RULES: readonly MacPaneHeaderActionRule[] = Object.freeze([
-  {
-    actionId: 'detach',
-    icon: 'layout-single',
-    label: '独立串流',
-    tooltip: '将当前窗口独立为单独串流，不受组合降清影响',
-    streamOnly: true,
-    requiresHandler: true,
-  },
-  {
-    actionId: 'split-right',
-    icon: 'split-vertical',
-    label: '向右分屏',
-    tooltip: '在当前面板右侧新建分屏',
-    streamOnly: false,
-    requiresHandler: false,
-  },
-  {
-    actionId: 'split-down',
-    icon: 'split-horizontal',
-    label: '向下分屏',
-    tooltip: '在当前面板下方新建分屏',
-    streamOnly: false,
-    requiresHandler: false,
-  },
-  {
-    actionId: 'float',
-    icon: 'grid',
-    label: '弹出浮窗',
-    tooltip: '将此面板弹出为独立浮窗（保持比例缩放）',
-    streamOnly: false,
-    requiresHandler: true,
-  },
-  {
-    actionId: 'fullscreen',
-    icon: 'fullscreen',
-    label: '单格全屏',
-    tooltip: '将此分屏铺满整个显示器 (Esc 退出)',
-    streamOnly: false,
-    requiresHandler: true,
-  },
-  {
-    actionId: 'close',
-    icon: 'close',
-    label: '关闭面板',
-    tooltip: '关闭当前分屏面板',
-    streamOnly: false,
-    requiresHandler: true,
-  },
+  { actionId: 'detach', icon: 'layout-single', label: '独立串流', tooltip: '将当前窗口独立为单独串流，不受组合降清影响', streamOnly: true, requiresHandler: true },
+  { actionId: 'split-right', icon: 'split-vertical', label: '向右分屏', tooltip: '在当前面板右侧新建分屏', streamOnly: false, requiresHandler: false },
+  { actionId: 'split-down', icon: 'split-horizontal', label: '向下分屏', tooltip: '在当前面板下方新建分屏', streamOnly: false, requiresHandler: false },
+  { actionId: 'float', icon: 'grid', label: '弹出浮窗', tooltip: '将此面板弹出为独立浮窗（保持比例缩放）', streamOnly: false, requiresHandler: true },
+  { actionId: 'fullscreen', icon: 'fullscreen', label: '单格全屏', tooltip: '将此分屏铺满整个显示器 (Esc 退出)', streamOnly: false, requiresHandler: true },
+  { actionId: 'close', icon: 'close', label: '关闭面板', tooltip: '关闭当前分屏面板', streamOnly: false, requiresHandler: true },
 ]);
 
 export function resolveMacPaneHeaderActionSpec(actionId: MacPaneHeaderActionId): MacPaneHeaderActionRule {
@@ -129,36 +87,8 @@ export const MAC_PANE_SWITCHER_TIER_RULES: readonly MacPaneSwitcherTierRule[] = 
     nextTier: 'choose-host',
     nextTierLabel: '切换其他机器 ›',
   },
-  {
-    tier: 'choose-host',
-    title: '选择机器',
-    showDetachFromGroupButton: false,
-    showCurrentHostApps: false,
-    showActiveGroups: false,
-    showDisplays: false,
-    showVirtualDisplays: false,
-    showHostList: true,
-    showHostActions: false,
-    backTier: 'current-stream',
-    backLabel: '‹ 返回当前应用',
-    nextTier: null,
-    nextTierLabel: null,
-  },
-  {
-    tier: 'host-actions',
-    title: '目标机器操作',
-    showDetachFromGroupButton: false,
-    showCurrentHostApps: false,
-    showActiveGroups: false,
-    showDisplays: false,
-    showVirtualDisplays: false,
-    showHostList: false,
-    showHostActions: true,
-    backTier: 'choose-host',
-    backLabel: '‹ 返回机器列表',
-    nextTier: null,
-    nextTierLabel: null,
-  },
+  { tier: 'choose-host', title: '选择机器', showDetachFromGroupButton: false, showCurrentHostApps: false, showActiveGroups: false, showDisplays: false, showVirtualDisplays: false, showHostList: true, showHostActions: false, backTier: 'current-stream', backLabel: '‹ 返回当前应用', nextTier: null, nextTierLabel: null },
+  { tier: 'host-actions', title: '目标机器操作', showDetachFromGroupButton: false, showCurrentHostApps: false, showActiveGroups: false, showDisplays: false, showVirtualDisplays: false, showHostList: false, showHostActions: true, backTier: 'choose-host', backLabel: '‹ 返回机器列表', nextTier: null, nextTierLabel: null },
 ]);
 
 export function resolveMacPaneSwitcherTierSpec(tier: MacPaneSwitcherTier): MacPaneSwitcherTierRule {
@@ -182,30 +112,8 @@ export interface MacTopRightStreamConfigRule {
 
 // @table:decisions object=MacTopRightStreamConfigPolicy module=mac_pane_header_policy
 export const MAC_TOP_RIGHT_STREAM_CONFIG_RULES: readonly MacTopRightStreamConfigRule[] = Object.freeze([
-  {
-    scope: 'combined-group',
-    heading: '串流配置',
-    scopeBadge: '共享组合',
-    showEditCurrentGroup: true,
-    editCurrentGroupHint: '修改组合会同步影响共享此组合推流的窗口',
-    showBandwidthAxes: true,
-    showDynamicWeakNetScale: true,
-    showFontTierSelector: true,
-    showEncoderControls: true,
-    encoderScopeNotice: '编码参数作用于当前串流连接',
-  },
-  {
-    scope: 'single-stream',
-    heading: '串流配置',
-    scopeBadge: '仅当前这一路',
-    showEditCurrentGroup: false,
-    editCurrentGroupHint: '',
-    showBandwidthAxes: false,
-    showDynamicWeakNetScale: false,
-    showFontTierSelector: false,
-    showEncoderControls: true,
-    encoderScopeNotice: '仅影响当前这一路',
-  },
+  { scope: 'combined-group', heading: '串流配置', scopeBadge: '共享组合', showEditCurrentGroup: true, editCurrentGroupHint: '修改组合会同步影响共享此组合推流的窗口', showBandwidthAxes: true, showDynamicWeakNetScale: true, showFontTierSelector: true, showEncoderControls: true, encoderScopeNotice: '编码参数作用于当前串流连接' },
+  { scope: 'single-stream', heading: '串流配置', scopeBadge: '仅当前这一路', showEditCurrentGroup: false, editCurrentGroupHint: '', showBandwidthAxes: false, showDynamicWeakNetScale: false, showFontTierSelector: false, showEncoderControls: true, encoderScopeNotice: '仅影响当前这一路' },
 ]);
 
 export function resolveMacTopRightStreamConfigSpec(scope: MacStreamConfigScope): MacTopRightStreamConfigRule {
@@ -261,34 +169,9 @@ export interface MacPanelGroupMembershipRule {
 
 // @table:decisions object=MacPanelGroupMembershipPolicy module=mac_pane_header_policy
 export const MAC_PANEL_GROUP_MEMBERSHIP_ACTION_TABLE: readonly MacPanelGroupMembershipRule[] = Object.freeze([
-  {
-    isStreaming: true,
-    isAppWindow: true,
-    isInCombinedGroup: true,
-    hasDetachHandler: true,
-    hasRejoinHandler: undefined,
-    mode: 'detach',
-    label: '独立',
-    menuLabel: '把当前面板切为独立单流',
-    tooltip: '将当前窗口独立为单独串流（可随时加回组合）',
-  },
-  {
-    isStreaming: true,
-    isAppWindow: true,
-    isInCombinedGroup: false,
-    hasDetachHandler: undefined,
-    hasRejoinHandler: true,
-    mode: 'rejoin',
-    label: '加回组合',
-    menuLabel: '把当前窗口加回主机组合',
-    tooltip: '将当前独立窗口重新加入主机共享组合（保持当前排版）',
-  },
-  {
-    mode: 'none',
-    label: '',
-    menuLabel: '',
-    tooltip: '',
-  },
+  { isStreaming: true, isAppWindow: true, isInCombinedGroup: true, hasDetachHandler: true, hasRejoinHandler: undefined, mode: 'detach', label: '独立', menuLabel: '把当前面板切为独立单流', tooltip: '将当前窗口独立为单独串流（可随时加回组合）' },
+  { isStreaming: true, isAppWindow: true, isInCombinedGroup: false, hasDetachHandler: undefined, hasRejoinHandler: true, mode: 'rejoin', label: '加回组合', menuLabel: '把当前窗口加回主机组合', tooltip: '将当前独立窗口重新加入主机共享组合（保持当前排版）' },
+  { mode: 'none', label: '', menuLabel: '', tooltip: '' },
 ]);
 
 export function resolveMacPanelGroupMembershipAction(params: {

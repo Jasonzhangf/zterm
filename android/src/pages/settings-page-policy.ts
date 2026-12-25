@@ -24,34 +24,10 @@ type SettingsDiagUploadTargetRow = {
 
 // @table:decisions module=settings_page_policy object=SettingsDiagnosticsUploadTargetPlan
 export const SETTINGS_DIAG_UPLOAD_TARGET_TABLE: readonly SettingsDiagUploadTargetRow[] = [
-  {
-    isRelayTarget: true,
-    hasRelayWsChannel: true,
-    plan: 'upload-to-relay-with-ws-fallback',
-    authSource: 'relay-token',
-    attachRelayWs: true,
-  },
-  {
-    isRelayTarget: true,
-    hasRelayWsChannel: false,
-    plan: 'upload-to-relay-http-only',
-    authSource: 'relay-token',
-    attachRelayWs: false,
-  },
-  {
-    isRelayTarget: false,
-    hasRelayWsChannel: true,
-    plan: 'upload-to-daemon-with-ws-fallback',
-    authSource: 'daemon-token',
-    attachRelayWs: true,
-  },
-  {
-    isRelayTarget: false,
-    hasRelayWsChannel: false,
-    plan: 'upload-to-daemon-http-only',
-    authSource: 'daemon-token',
-    attachRelayWs: false,
-  },
+  { isRelayTarget: true, hasRelayWsChannel: true, plan: 'upload-to-relay-with-ws-fallback', authSource: 'relay-token', attachRelayWs: true },
+  { isRelayTarget: true, hasRelayWsChannel: false, plan: 'upload-to-relay-http-only', authSource: 'relay-token', attachRelayWs: false },
+  { isRelayTarget: false, hasRelayWsChannel: true, plan: 'upload-to-daemon-with-ws-fallback', authSource: 'daemon-token', attachRelayWs: true },
+  { isRelayTarget: false, hasRelayWsChannel: false, plan: 'upload-to-daemon-http-only', authSource: 'daemon-token', attachRelayWs: false },
 ];
 
 export interface SettingsDiagUploadTargetInput {
@@ -152,41 +128,11 @@ type SettingsUpdateManifestSyncRow = {
 
 // @table:decisions module=settings_page_policy object=SettingsUpdateManifestAutoSync
 export const SETTINGS_UPDATE_MANIFEST_SYNC_TABLE: readonly SettingsUpdateManifestSyncRow[] = [
-  {
-    userEditedInSession: true,
-    pinnedByUserOrSelection: undefined,
-    hasTailscaleCandidate: undefined,
-    hasRelayCandidate: undefined,
-    action: 'preserve-current-draft',
-  },
-  {
-    userEditedInSession: false,
-    pinnedByUserOrSelection: true,
-    hasTailscaleCandidate: undefined,
-    hasRelayCandidate: undefined,
-    action: 'preserve-current-draft',
-  },
-  {
-    userEditedInSession: false,
-    pinnedByUserOrSelection: false,
-    hasTailscaleCandidate: true,
-    hasRelayCandidate: undefined,
-    action: 'apply-tailscale-candidate',
-  },
-  {
-    userEditedInSession: false,
-    pinnedByUserOrSelection: false,
-    hasTailscaleCandidate: false,
-    hasRelayCandidate: true,
-    action: 'apply-relay-candidate',
-  },
-  {
-    userEditedInSession: false,
-    pinnedByUserOrSelection: false,
-    hasTailscaleCandidate: false,
-    hasRelayCandidate: false,
-    action: 'fallback-props-preferences',
-  },
+  { userEditedInSession: true, pinnedByUserOrSelection: undefined, hasTailscaleCandidate: undefined, hasRelayCandidate: undefined, action: 'preserve-current-draft' },
+  { userEditedInSession: false, pinnedByUserOrSelection: true, hasTailscaleCandidate: undefined, hasRelayCandidate: undefined, action: 'preserve-current-draft' },
+  { userEditedInSession: false, pinnedByUserOrSelection: false, hasTailscaleCandidate: true, hasRelayCandidate: undefined, action: 'apply-tailscale-candidate' },
+  { userEditedInSession: false, pinnedByUserOrSelection: false, hasTailscaleCandidate: false, hasRelayCandidate: true, action: 'apply-relay-candidate' },
+  { userEditedInSession: false, pinnedByUserOrSelection: false, hasTailscaleCandidate: false, hasRelayCandidate: false, action: 'fallback-props-preferences' },
 ];
 
 export interface SettingsUpdateManifestSyncInput {
@@ -280,14 +226,8 @@ type SettingsLivePreviewReconcileRow = {
 
 // @table:decisions module=settings_page_policy object=SettingsLivePreviewReconcilePolicy
 export const SETTINGS_LIVE_PREVIEW_RECONCILE_TABLE: readonly SettingsLivePreviewReconcileRow[] = [
-  {
-    hasLivePreviewPatch: true,
-    action: 'patch-appearance-fields-only',
-  },
-  {
-    hasLivePreviewPatch: false,
-    action: 'replace-full-draft-and-sort-servers',
-  },
+  { hasLivePreviewPatch: true, action: 'patch-appearance-fields-only' },
+  { hasLivePreviewPatch: false, action: 'replace-full-draft-and-sort-servers' },
 ];
 
 export interface SettingsLivePreviewReconcileInput {
@@ -326,24 +266,9 @@ type SettingsSaveCommitRow = {
 
 // @table:decisions module=settings_page_policy object=SettingsSaveCommitDisposition
 export const SETTINGS_SAVE_COMMIT_TABLE: readonly SettingsSaveCommitRow[] = [
-  {
-    bridgeSaveOk: false,
-    updateSaveOk: undefined,
-    outcome: 'bridge-save-failed',
-    nextSaveState: 'error',
-  },
-  {
-    bridgeSaveOk: true,
-    updateSaveOk: false,
-    outcome: 'update-preferences-save-failed',
-    nextSaveState: 'error',
-  },
-  {
-    bridgeSaveOk: true,
-    updateSaveOk: true,
-    outcome: 'all-saved',
-    nextSaveState: 'saved',
-  },
+  { bridgeSaveOk: false, updateSaveOk: undefined, outcome: 'bridge-save-failed', nextSaveState: 'error' },
+  { bridgeSaveOk: true, updateSaveOk: false, outcome: 'update-preferences-save-failed', nextSaveState: 'error' },
+  { bridgeSaveOk: true, updateSaveOk: true, outcome: 'all-saved', nextSaveState: 'saved' },
 ];
 
 export interface SettingsSaveCommitInput {

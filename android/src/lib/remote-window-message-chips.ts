@@ -261,21 +261,9 @@ export type RemoteWindowInputEnqueueRow = {
 
 // @table:decisions module=remote_window_message_chips object=RemoteWindowInputEnqueuePlan
 export const REMOTE_WINDOW_INPUT_ENQUEUE_TABLE: readonly RemoteWindowInputEnqueueRow[] = Object.freeze([
-  {
-    isContinuous: false,
-    canCoalesceScroll: undefined,
-    action: 'enqueue-reliable-action',
-  },
-  {
-    isContinuous: true,
-    canCoalesceScroll: true,
-    action: 'coalesce-continuous-scroll',
-  },
-  {
-    isContinuous: true,
-    canCoalesceScroll: false,
-    action: 'store-continuous-sample',
-  },]);
+  { isContinuous: false, canCoalesceScroll: undefined, action: 'enqueue-reliable-action' },
+  { isContinuous: true, canCoalesceScroll: true, action: 'coalesce-continuous-scroll' },
+  { isContinuous: true, canCoalesceScroll: false, action: 'store-continuous-sample', },]);
 
 export interface RemoteWindowInputEnqueueChipInput {
   readonly sessionId: string;
@@ -326,54 +314,12 @@ export type RemoteWindowInputAckRow = {
 
 // @table:decisions module=remote_window_message_chips object=RemoteWindowInputAckDisposition
 export const REMOTE_WINDOW_INPUT_ACK_TABLE: readonly RemoteWindowInputAckRow[] = Object.freeze([
-  {
-    sequenceMatchesInFlight: false,
-    payloadValid: undefined,
-    accepted: undefined,
-    canRetry: undefined,
-    notDispatchedNack: undefined,
-    action: 'notify-unmatched-only',
-  },
-  {
-    sequenceMatchesInFlight: true,
-    payloadValid: false,
-    accepted: undefined,
-    canRetry: undefined,
-    notDispatchedNack: undefined,
-    action: 'reject-mismatched-payload',
-  },
-  {
-    sequenceMatchesInFlight: true,
-    payloadValid: true,
-    accepted: false,
-    canRetry: true,
-    notDispatchedNack: undefined,
-    action: 'retry-reliable-input',
-  },
-  {
-    sequenceMatchesInFlight: true,
-    payloadValid: true,
-    accepted: true,
-    canRetry: undefined,
-    notDispatchedNack: undefined,
-    action: 'settle-delivered-confirmed',
-  },
-  {
-    sequenceMatchesInFlight: true,
-    payloadValid: true,
-    accepted: false,
-    canRetry: false,
-    notDispatchedNack: true,
-    action: 'settle-failed-not-dispatched',
-  },
-  {
-    sequenceMatchesInFlight: true,
-    payloadValid: true,
-    accepted: false,
-    canRetry: false,
-    notDispatchedNack: false,
-    action: 'settle-failed-unconfirmed',
-  },]);
+  { sequenceMatchesInFlight: false, payloadValid: undefined, accepted: undefined, canRetry: undefined, notDispatchedNack: undefined, action: 'notify-unmatched-only' },
+  { sequenceMatchesInFlight: true, payloadValid: false, accepted: undefined, canRetry: undefined, notDispatchedNack: undefined, action: 'reject-mismatched-payload' },
+  { sequenceMatchesInFlight: true, payloadValid: true, accepted: false, canRetry: true, notDispatchedNack: undefined, action: 'retry-reliable-input' },
+  { sequenceMatchesInFlight: true, payloadValid: true, accepted: true, canRetry: undefined, notDispatchedNack: undefined, action: 'settle-delivered-confirmed' },
+  { sequenceMatchesInFlight: true, payloadValid: true, accepted: false, canRetry: false, notDispatchedNack: true, action: 'settle-failed-not-dispatched' },
+  { sequenceMatchesInFlight: true, payloadValid: true, accepted: false, canRetry: false, notDispatchedNack: false, action: 'settle-failed-unconfirmed', },]);
 
 export interface RemoteWindowInputAckChipInput {
   readonly inFlight: {
@@ -428,70 +374,14 @@ export type WorkspaceAtlasVerificationRow = {
 
 // @table:decisions module=remote_window_message_chips object=RemoteWindowWorkspaceAtlasVerification
 export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE: readonly WorkspaceAtlasVerificationRow[] = Object.freeze([
-  {
-    hasWorkspacePreparation: true,
-    isCancelled: true,
-    hasValidEpoch: undefined,
-    requiresAtlasVerify: undefined,
-    atlasTopologyMatches: undefined,
-    outcome: 'reject-preparation-cancelled',
-  },
-  {
-    hasWorkspacePreparation: true,
-    isCancelled: false,
-    hasValidEpoch: false,
-    requiresAtlasVerify: undefined,
-    atlasTopologyMatches: undefined,
-    outcome: 'reject-missing-epoch',
-  },
-  {
-    hasWorkspacePreparation: true,
-    isCancelled: false,
-    hasValidEpoch: true,
-    requiresAtlasVerify: false,
-    atlasTopologyMatches: undefined,
-    outcome: 'accept-non-atlas',
-  },
-  {
-    hasWorkspacePreparation: true,
-    isCancelled: false,
-    hasValidEpoch: true,
-    requiresAtlasVerify: true,
-    atlasTopologyMatches: false,
-    outcome: 'reject-atlas-mismatch',
-  },
-  {
-    hasWorkspacePreparation: true,
-    isCancelled: false,
-    hasValidEpoch: true,
-    requiresAtlasVerify: true,
-    atlasTopologyMatches: true,
-    outcome: 'accept-verified-atlas',
-  },
-  {
-    hasWorkspacePreparation: false,
-    isCancelled: undefined,
-    hasValidEpoch: undefined,
-    requiresAtlasVerify: false,
-    atlasTopologyMatches: undefined,
-    outcome: 'accept-non-atlas',
-  },
-  {
-    hasWorkspacePreparation: false,
-    isCancelled: undefined,
-    hasValidEpoch: undefined,
-    requiresAtlasVerify: true,
-    atlasTopologyMatches: false,
-    outcome: 'reject-atlas-mismatch',
-  },
-  {
-    hasWorkspacePreparation: false,
-    isCancelled: undefined,
-    hasValidEpoch: undefined,
-    requiresAtlasVerify: true,
-    atlasTopologyMatches: true,
-    outcome: 'accept-verified-atlas',
-  },]);
+  { hasWorkspacePreparation: true, isCancelled: true, hasValidEpoch: undefined, requiresAtlasVerify: undefined, atlasTopologyMatches: undefined, outcome: 'reject-preparation-cancelled' },
+  { hasWorkspacePreparation: true, isCancelled: false, hasValidEpoch: false, requiresAtlasVerify: undefined, atlasTopologyMatches: undefined, outcome: 'reject-missing-epoch' },
+  { hasWorkspacePreparation: true, isCancelled: false, hasValidEpoch: true, requiresAtlasVerify: false, atlasTopologyMatches: undefined, outcome: 'accept-non-atlas' },
+  { hasWorkspacePreparation: true, isCancelled: false, hasValidEpoch: true, requiresAtlasVerify: true, atlasTopologyMatches: false, outcome: 'reject-atlas-mismatch' },
+  { hasWorkspacePreparation: true, isCancelled: false, hasValidEpoch: true, requiresAtlasVerify: true, atlasTopologyMatches: true, outcome: 'accept-verified-atlas' },
+  { hasWorkspacePreparation: false, isCancelled: undefined, hasValidEpoch: undefined, requiresAtlasVerify: false, atlasTopologyMatches: undefined, outcome: 'accept-non-atlas' },
+  { hasWorkspacePreparation: false, isCancelled: undefined, hasValidEpoch: undefined, requiresAtlasVerify: true, atlasTopologyMatches: false, outcome: 'reject-atlas-mismatch' },
+  { hasWorkspacePreparation: false, isCancelled: undefined, hasValidEpoch: undefined, requiresAtlasVerify: true, atlasTopologyMatches: true, outcome: 'accept-verified-atlas', },]);
 
 export interface WorkspaceAtlasVerifyChipInput {
   readonly streamId: string;
@@ -540,21 +430,9 @@ export type RemoteWindowQualitySettleRow = {
 
 // @table:decisions module=remote_window_message_chips object=RemoteWindowQualitySettlePolicy
 export const REMOTE_WINDOW_QUALITY_SETTLE_TABLE: readonly RemoteWindowQualitySettleRow[] = Object.freeze([
-  {
-    isApplied: true,
-    isDegradedUnknownBitrate: undefined,
-    outcome: 'resolve-applied',
-  },
-  {
-    isApplied: false,
-    isDegradedUnknownBitrate: true,
-    outcome: 'resolve-degraded-bitrate',
-  },
-  {
-    isApplied: false,
-    isDegradedUnknownBitrate: false,
-    outcome: 'reject-quality-error',
-  },]);
+  { isApplied: true, isDegradedUnknownBitrate: undefined, outcome: 'resolve-applied' },
+  { isApplied: false, isDegradedUnknownBitrate: true, outcome: 'resolve-degraded-bitrate' },
+  { isApplied: false, isDegradedUnknownBitrate: false, outcome: 'reject-quality-error', },]);
 
 export interface RemoteWindowQualitySettleChipContext {
   readonly settleTable: readonly RemoteWindowQualitySettleRow[];

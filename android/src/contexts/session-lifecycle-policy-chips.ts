@@ -80,66 +80,12 @@ export type SessionCloseDispositionRow = {
 
 // @table:decisions module=session_lifecycle_policy_chips object=SessionCloseDispositionPolicy
 export const SESSION_CLOSE_DISPOSITION_TABLE: readonly SessionCloseDispositionRow[] = Object.freeze([
-  {
-    preserveTargetTransport: true,
-    canSendStopFrame: true,
-    isLastTargetSession: undefined,
-    stopFrameKind: 'unsubscribe-body',
-    markManualClosed: false,
-    shouldCloseSocket: false,
-    shouldCloseControlSocket: false,
-    purgeSessionStores: false,
-  },
-  {
-    preserveTargetTransport: true,
-    canSendStopFrame: false,
-    isLastTargetSession: undefined,
-    stopFrameKind: 'none',
-    markManualClosed: false,
-    shouldCloseSocket: false,
-    shouldCloseControlSocket: false,
-    purgeSessionStores: false,
-  },
-  {
-    preserveTargetTransport: false,
-    canSendStopFrame: true,
-    isLastTargetSession: true,
-    stopFrameKind: 'close-session',
-    markManualClosed: true,
-    shouldCloseSocket: true,
-    shouldCloseControlSocket: true,
-    purgeSessionStores: true,
-  },
-  {
-    preserveTargetTransport: false,
-    canSendStopFrame: true,
-    isLastTargetSession: false,
-    stopFrameKind: 'close-session',
-    markManualClosed: true,
-    shouldCloseSocket: true,
-    shouldCloseControlSocket: false,
-    purgeSessionStores: true,
-  },
-  {
-    preserveTargetTransport: false,
-    canSendStopFrame: false,
-    isLastTargetSession: true,
-    stopFrameKind: 'none',
-    markManualClosed: true,
-    shouldCloseSocket: true,
-    shouldCloseControlSocket: true,
-    purgeSessionStores: true,
-  },
-  {
-    preserveTargetTransport: false,
-    canSendStopFrame: false,
-    isLastTargetSession: false,
-    stopFrameKind: 'none',
-    markManualClosed: true,
-    shouldCloseSocket: true,
-    shouldCloseControlSocket: false,
-    purgeSessionStores: true,
-  },]);
+  { preserveTargetTransport: true, canSendStopFrame: true, isLastTargetSession: undefined, stopFrameKind: 'unsubscribe-body', markManualClosed: false, shouldCloseSocket: false, shouldCloseControlSocket: false, purgeSessionStores: false },
+  { preserveTargetTransport: true, canSendStopFrame: false, isLastTargetSession: undefined, stopFrameKind: 'none', markManualClosed: false, shouldCloseSocket: false, shouldCloseControlSocket: false, purgeSessionStores: false },
+  { preserveTargetTransport: false, canSendStopFrame: true, isLastTargetSession: true, stopFrameKind: 'close-session', markManualClosed: true, shouldCloseSocket: true, shouldCloseControlSocket: true, purgeSessionStores: true },
+  { preserveTargetTransport: false, canSendStopFrame: true, isLastTargetSession: false, stopFrameKind: 'close-session', markManualClosed: true, shouldCloseSocket: true, shouldCloseControlSocket: false, purgeSessionStores: true },
+  { preserveTargetTransport: false, canSendStopFrame: false, isLastTargetSession: true, stopFrameKind: 'none', markManualClosed: true, shouldCloseSocket: true, shouldCloseControlSocket: true, purgeSessionStores: true },
+  { preserveTargetTransport: false, canSendStopFrame: false, isLastTargetSession: false, stopFrameKind: 'none', markManualClosed: true, shouldCloseSocket: true, shouldCloseControlSocket: false, purgeSessionStores: true, },]);
 
 export interface SessionCloseDispositionInput {
   readonly preserveTargetTransport: boolean;
@@ -183,41 +129,11 @@ export type SessionScheduleReconnectRow = {
 
 // @table:decisions module=session_lifecycle_policy_chips object=SessionScheduleReconnectGate
 export const SESSION_SCHEDULE_RECONNECT_GATE_TABLE: readonly SessionScheduleReconnectRow[] = Object.freeze([
-  {
-    blockedByManualOrHost: true,
-    retryable: undefined,
-    autoReconnectAllowed: undefined,
-    exceededMaxAttempts: undefined,
-    action: 'drop-manual-or-hostless',
-  },
-  {
-    blockedByManualOrHost: false,
-    retryable: false,
-    autoReconnectAllowed: undefined,
-    exceededMaxAttempts: undefined,
-    action: 'fail-non-retryable',
-  },
-  {
-    blockedByManualOrHost: false,
-    retryable: true,
-    autoReconnectAllowed: false,
-    exceededMaxAttempts: undefined,
-    action: 'park-idle-blocked',
-  },
-  {
-    blockedByManualOrHost: false,
-    retryable: true,
-    autoReconnectAllowed: true,
-    exceededMaxAttempts: true,
-    action: 'fail-max-attempts',
-  },
-  {
-    blockedByManualOrHost: false,
-    retryable: true,
-    autoReconnectAllowed: true,
-    exceededMaxAttempts: false,
-    action: 'arm-reconnect-attempt',
-  },]);
+  { blockedByManualOrHost: true, retryable: undefined, autoReconnectAllowed: undefined, exceededMaxAttempts: undefined, action: 'drop-manual-or-hostless' },
+  { blockedByManualOrHost: false, retryable: false, autoReconnectAllowed: undefined, exceededMaxAttempts: undefined, action: 'fail-non-retryable' },
+  { blockedByManualOrHost: false, retryable: true, autoReconnectAllowed: false, exceededMaxAttempts: undefined, action: 'park-idle-blocked' },
+  { blockedByManualOrHost: false, retryable: true, autoReconnectAllowed: true, exceededMaxAttempts: true, action: 'fail-max-attempts' },
+  { blockedByManualOrHost: false, retryable: true, autoReconnectAllowed: true, exceededMaxAttempts: false, action: 'arm-reconnect-attempt', },]);
 
 export interface SessionScheduleReconnectGateInput {
   readonly isManualClosed: boolean;

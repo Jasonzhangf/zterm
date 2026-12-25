@@ -17,14 +17,7 @@ export interface FloatingMirrorRenderRow extends FloatingMirrorRenderFacts {
 
 // @table:objects module=floating_live_mirror_policy
 export const FLOATING_LIVE_MIRROR_POLICY_OBJECTS = Object.freeze([
-  {
-    object: 'FloatingMirrorRenderPolicy',
-    idField: 'mode',
-    authorityStore: 'floating-live-mirror-policy',
-    derivedViews: 'FloatingLiveStreamMirror',
-    owner: 'floating_live_mirror_policy',
-    stateful: false,
-  },
+  { object: 'FloatingMirrorRenderPolicy', idField: 'mode', authorityStore: 'floating-live-mirror-policy', derivedViews: 'FloatingLiveStreamMirror', owner: 'floating_live_mirror_policy', stateful: false },
 ]);
 
 // @table:decisions module=floating_live_mirror_policy object=FloatingMirrorRenderPolicy

@@ -28,46 +28,10 @@ export type RelayChallengeVerificationRow = {
 
 // @table:decisions module=relay_store_chips object=RelayMachineChallengeVerification
 export const RELAY_CHALLENGE_VERIFICATION_TABLE: readonly RelayChallengeVerificationRow[] = Object.freeze([
-  {
-    challengeExists: false,
-    isExpired: undefined,
-    proofMatches: undefined,
-    disposition: 'reject-not-found',
-    deleteStoredChallenge: false,
-    errorStatus: 404,
-    errorCode: 'challenge_not_found',
-    errorMessage: 'machine challenge was not found',
-  },
-  {
-    challengeExists: true,
-    isExpired: true,
-    proofMatches: undefined,
-    disposition: 'reject-expired',
-    deleteStoredChallenge: true,
-    errorStatus: 410,
-    errorCode: 'challenge_expired',
-    errorMessage: 'machine challenge has expired',
-  },
-  {
-    challengeExists: true,
-    isExpired: false,
-    proofMatches: false,
-    disposition: 'reject-invalid-proof',
-    deleteStoredChallenge: true,
-    errorStatus: 403,
-    errorCode: 'challenge_invalid',
-    errorMessage: 'machine challenge proof is invalid',
-  },
-  {
-    challengeExists: true,
-    isExpired: false,
-    proofMatches: true,
-    disposition: 'accept-challenge',
-    deleteStoredChallenge: true,
-    errorStatus: null,
-    errorCode: null,
-    errorMessage: null,
-  },]);
+  { challengeExists: false, isExpired: undefined, proofMatches: undefined, disposition: 'reject-not-found', deleteStoredChallenge: false, errorStatus: 404, errorCode: 'challenge_not_found', errorMessage: 'machine challenge was not found' },
+  { challengeExists: true, isExpired: true, proofMatches: undefined, disposition: 'reject-expired', deleteStoredChallenge: true, errorStatus: 410, errorCode: 'challenge_expired', errorMessage: 'machine challenge has expired' },
+  { challengeExists: true, isExpired: false, proofMatches: false, disposition: 'reject-invalid-proof', deleteStoredChallenge: true, errorStatus: 403, errorCode: 'challenge_invalid', errorMessage: 'machine challenge proof is invalid' },
+  { challengeExists: true, isExpired: false, proofMatches: true, disposition: 'accept-challenge', deleteStoredChallenge: true, errorStatus: null, errorCode: null, errorMessage: null, },]);
 
 export interface RelayChallengeConsumeInput {
   readonly storedChallenge: {
@@ -121,60 +85,12 @@ export type RelayOfflineDeviceCleanupRow = {
 
 // @table:decisions module=relay_store_chips object=RelayOfflineDeviceCleanupPolicy
 export const RELAY_OFFLINE_DEVICE_CLEANUP_TABLE: readonly RelayOfflineDeviceCleanupRow[] = Object.freeze([
-  {
-    hasOwnedRows: false,
-    ownedByForeignAccount: true,
-    hasStoredConnectionFlag: undefined,
-    allRowsHaveDaemonHostId: undefined,
-    hasPhysicalSocketConnection: undefined,
-    disposition: 'reject-not-owned',
-    rejectReason: 'not_owned',
-  },
-  {
-    hasOwnedRows: false,
-    ownedByForeignAccount: false,
-    hasStoredConnectionFlag: undefined,
-    allRowsHaveDaemonHostId: undefined,
-    hasPhysicalSocketConnection: undefined,
-    disposition: 'mark-absent',
-    rejectReason: null,
-  },
-  {
-    hasOwnedRows: true,
-    ownedByForeignAccount: undefined,
-    hasStoredConnectionFlag: true,
-    allRowsHaveDaemonHostId: undefined,
-    hasPhysicalSocketConnection: undefined,
-    disposition: 'reject-stored-online',
-    rejectReason: 'online',
-  },
-  {
-    hasOwnedRows: true,
-    ownedByForeignAccount: undefined,
-    hasStoredConnectionFlag: false,
-    allRowsHaveDaemonHostId: false,
-    hasPhysicalSocketConnection: undefined,
-    disposition: 'reject-not-daemon',
-    rejectReason: 'not_daemon',
-  },
-  {
-    hasOwnedRows: true,
-    ownedByForeignAccount: undefined,
-    hasStoredConnectionFlag: false,
-    allRowsHaveDaemonHostId: true,
-    hasPhysicalSocketConnection: true,
-    disposition: 'reject-physically-online',
-    rejectReason: 'online',
-  },
-  {
-    hasOwnedRows: true,
-    ownedByForeignAccount: undefined,
-    hasStoredConnectionFlag: false,
-    allRowsHaveDaemonHostId: true,
-    hasPhysicalSocketConnection: false,
-    disposition: 'remove-offline-daemon',
-    rejectReason: null,
-  },]);
+  { hasOwnedRows: false, ownedByForeignAccount: true, hasStoredConnectionFlag: undefined, allRowsHaveDaemonHostId: undefined, hasPhysicalSocketConnection: undefined, disposition: 'reject-not-owned', rejectReason: 'not_owned' },
+  { hasOwnedRows: false, ownedByForeignAccount: false, hasStoredConnectionFlag: undefined, allRowsHaveDaemonHostId: undefined, hasPhysicalSocketConnection: undefined, disposition: 'mark-absent', rejectReason: null },
+  { hasOwnedRows: true, ownedByForeignAccount: undefined, hasStoredConnectionFlag: true, allRowsHaveDaemonHostId: undefined, hasPhysicalSocketConnection: undefined, disposition: 'reject-stored-online', rejectReason: 'online' },
+  { hasOwnedRows: true, ownedByForeignAccount: undefined, hasStoredConnectionFlag: false, allRowsHaveDaemonHostId: false, hasPhysicalSocketConnection: undefined, disposition: 'reject-not-daemon', rejectReason: 'not_daemon' },
+  { hasOwnedRows: true, ownedByForeignAccount: undefined, hasStoredConnectionFlag: false, allRowsHaveDaemonHostId: true, hasPhysicalSocketConnection: true, disposition: 'reject-physically-online', rejectReason: 'online' },
+  { hasOwnedRows: true, ownedByForeignAccount: undefined, hasStoredConnectionFlag: false, allRowsHaveDaemonHostId: true, hasPhysicalSocketConnection: false, disposition: 'remove-offline-daemon', rejectReason: null, },]);
 
 export interface RelayOfflineDeviceCleanupInput {
   readonly deviceId: string;
@@ -267,17 +183,7 @@ export const RELAY_MACHINE_ENROLL_TABLE: readonly RelayMachineEnrollRow[] = Obje
     errorCode: 'machine_already_owned',
     errorMessage: 'machine proof is already owned by another account',
   },
-  {
-    hasExistingProofMatch: true,
-    proofOwnedByCaller: true,
-    proofMachineActive: false,
-    proofBoundToSameDevice: undefined,
-    callerAlreadyHasDeviceEnrolled: undefined,
-    disposition: 'reject-proof-revoked',
-    errorStatus: 403,
-    errorCode: 'machine_revoked',
-    errorMessage: 'machine is revoked',
-  },
+  { hasExistingProofMatch: true, proofOwnedByCaller: true, proofMachineActive: false, proofBoundToSameDevice: undefined, callerAlreadyHasDeviceEnrolled: undefined, disposition: 'reject-proof-revoked', errorStatus: 403, errorCode: 'machine_revoked', errorMessage: 'machine is revoked' },
   {
     hasExistingProofMatch: true,
     proofOwnedByCaller: true,
@@ -289,17 +195,7 @@ export const RELAY_MACHINE_ENROLL_TABLE: readonly RelayMachineEnrollRow[] = Obje
     errorCode: 'machine_device_conflict',
     errorMessage: 'machine proof is already bound to another deviceId',
   },
-  {
-    hasExistingProofMatch: true,
-    proofOwnedByCaller: true,
-    proofMachineActive: true,
-    proofBoundToSameDevice: true,
-    callerAlreadyHasDeviceEnrolled: undefined,
-    disposition: 'reuse-existing-machine-idempotent',
-    errorStatus: null,
-    errorCode: null,
-    errorMessage: null,
-  },
+  { hasExistingProofMatch: true, proofOwnedByCaller: true, proofMachineActive: true, proofBoundToSameDevice: true, callerAlreadyHasDeviceEnrolled: undefined, disposition: 'reuse-existing-machine-idempotent', errorStatus: null, errorCode: null, errorMessage: null },
   {
     hasExistingProofMatch: false,
     proofOwnedByCaller: undefined,
@@ -311,17 +207,7 @@ export const RELAY_MACHINE_ENROLL_TABLE: readonly RelayMachineEnrollRow[] = Obje
     errorCode: 'machine_device_conflict',
     errorMessage: 'deviceId is already enrolled for this account',
   },
-  {
-    hasExistingProofMatch: false,
-    proofOwnedByCaller: undefined,
-    proofMachineActive: undefined,
-    proofBoundToSameDevice: undefined,
-    callerAlreadyHasDeviceEnrolled: false,
-    disposition: 'create-new-active-machine',
-    errorStatus: null,
-    errorCode: null,
-    errorMessage: null,
-  },]);
+  { hasExistingProofMatch: false, proofOwnedByCaller: undefined, proofMachineActive: undefined, proofBoundToSameDevice: undefined, callerAlreadyHasDeviceEnrolled: false, disposition: 'create-new-active-machine', errorStatus: null, errorCode: null, errorMessage: null, },]);
 
 export interface RelayMachineEnrollInput {
   readonly callerUserId: string;
@@ -392,105 +278,15 @@ export type RelayMachineAccessGateRow = {
 
 // @table:decisions module=relay_store_chips object=RelayMachinePossessionAndRevokeGate
 export const RELAY_MACHINE_ACCESS_GATE_TABLE: readonly RelayMachineAccessGateRow[] = Object.freeze([
-  {
-    machineExists: false,
-    ownedByCaller: undefined,
-    operation: undefined,
-    isActive: undefined,
-    tokenHashMatches: undefined,
-    disposition: 'reject-machine-not-found',
-    errorStatus: 404,
-    errorCode: 'machine_not_found',
-    errorMessage: 'machine was not found',
-  },
-  {
-    machineExists: true,
-    ownedByCaller: false,
-    operation: undefined,
-    isActive: undefined,
-    tokenHashMatches: undefined,
-    disposition: 'reject-machine-not-owned',
-    errorStatus: 403,
-    errorCode: 'machine_not_owned',
-    errorMessage: 'machine is not owned by this account',
-  },
-  {
-    machineExists: true,
-    ownedByCaller: true,
-    operation: 'revoke',
-    isActive: false,
-    tokenHashMatches: undefined,
-    disposition: 'noop-already-revoked',
-    errorStatus: null,
-    errorCode: null,
-    errorMessage: null,
-  },
-  {
-    machineExists: true,
-    ownedByCaller: true,
-    operation: 'revoke',
-    isActive: true,
-    tokenHashMatches: undefined,
-    disposition: 'commit-revoke-machine',
-    errorStatus: null,
-    errorCode: null,
-    errorMessage: null,
-  },
-  {
-    machineExists: true,
-    ownedByCaller: true,
-    operation: 'create-possession',
-    isActive: false,
-    tokenHashMatches: undefined,
-    disposition: 'reject-machine-revoked',
-    errorStatus: 403,
-    errorCode: 'machine_revoked',
-    errorMessage: 'machine is revoked',
-  },
-  {
-    machineExists: true,
-    ownedByCaller: true,
-    operation: 'create-possession',
-    isActive: true,
-    tokenHashMatches: undefined,
-    disposition: 'issue-possession-challenge',
-    errorStatus: null,
-    errorCode: null,
-    errorMessage: null,
-  },
-  {
-    machineExists: true,
-    ownedByCaller: true,
-    operation: 'verify-possession',
-    isActive: false,
-    tokenHashMatches: undefined,
-    disposition: 'reject-machine-revoked',
-    errorStatus: 403,
-    errorCode: 'machine_revoked',
-    errorMessage: 'machine is revoked',
-  },
-  {
-    machineExists: true,
-    ownedByCaller: true,
-    operation: 'verify-possession',
-    isActive: true,
-    tokenHashMatches: false,
-    disposition: 'reject-possession-invalid',
-    errorStatus: 403,
-    errorCode: 'possession_invalid',
-    errorMessage: 'device proof is invalid',
-  },
-  {
-    machineExists: true,
-    ownedByCaller: true,
-    operation: 'verify-possession',
-    isActive: true,
-    tokenHashMatches: true,
-    disposition: 'grant-possession-verified',
-    errorStatus: null,
-    errorCode: null,
-    errorMessage: null,
-  },]);
+  { machineExists: false, ownedByCaller: undefined, operation: undefined, isActive: undefined, tokenHashMatches: undefined, disposition: 'reject-machine-not-found', errorStatus: 404, errorCode: 'machine_not_found', errorMessage: 'machine was not found' },
+  { machineExists: true, ownedByCaller: false, operation: undefined, isActive: undefined, tokenHashMatches: undefined, disposition: 'reject-machine-not-owned', errorStatus: 403, errorCode: 'machine_not_owned', errorMessage: 'machine is not owned by this account' },
+  { machineExists: true, ownedByCaller: true, operation: 'revoke', isActive: false, tokenHashMatches: undefined, disposition: 'noop-already-revoked', errorStatus: null, errorCode: null, errorMessage: null },
+  { machineExists: true, ownedByCaller: true, operation: 'revoke', isActive: true, tokenHashMatches: undefined, disposition: 'commit-revoke-machine', errorStatus: null, errorCode: null, errorMessage: null },
+  { machineExists: true, ownedByCaller: true, operation: 'create-possession', isActive: false, tokenHashMatches: undefined, disposition: 'reject-machine-revoked', errorStatus: 403, errorCode: 'machine_revoked', errorMessage: 'machine is revoked' },
+  { machineExists: true, ownedByCaller: true, operation: 'create-possession', isActive: true, tokenHashMatches: undefined, disposition: 'issue-possession-challenge', errorStatus: null, errorCode: null, errorMessage: null },
+  { machineExists: true, ownedByCaller: true, operation: 'verify-possession', isActive: false, tokenHashMatches: undefined, disposition: 'reject-machine-revoked', errorStatus: 403, errorCode: 'machine_revoked', errorMessage: 'machine is revoked' },
+  { machineExists: true, ownedByCaller: true, operation: 'verify-possession', isActive: true, tokenHashMatches: false, disposition: 'reject-possession-invalid', errorStatus: 403, errorCode: 'possession_invalid', errorMessage: 'device proof is invalid' },
+  { machineExists: true, ownedByCaller: true, operation: 'verify-possession', isActive: true, tokenHashMatches: true, disposition: 'grant-possession-verified', errorStatus: null, errorCode: null, errorMessage: null, },]);
 
 export interface RelayMachineAccessGateInput {
   readonly operation: RelayMachineAccessOperation;

@@ -175,20 +175,8 @@ export interface MacRailKeyboardModeMetaRow {
 
 // @table:decisions module=mac_remote_rail_chips object=MacRailKeyboardModeMeta
 export const MAC_RAIL_KEYBOARD_MODE_META_TABLE: readonly MacRailKeyboardModeMetaRow[] = Object.freeze([
-  {
-    mode: 'hardware',
-    label: '键码:直通',
-    cornerTitle: '当前：硬件键码直通（适配虚拟机）',
-    sidebarTitle: '当前：硬件键码直通（适配虚拟机）',
-    active: true,
-  },
-  {
-    mode: 'auto',
-    label: '键码:自动',
-    cornerTitle: '当前：自动识别（普通应用支持输入法）',
-    sidebarTitle: '当前：自动识别（虚拟机自动直通，普通应用支持输入法）',
-    active: false,
-  },
+  { mode: 'hardware', label: '键码:直通', cornerTitle: '当前：硬件键码直通（适配虚拟机）', sidebarTitle: '当前：硬件键码直通（适配虚拟机）', active: true },
+  { mode: 'auto', label: '键码:自动', cornerTitle: '当前：自动识别（普通应用支持输入法）', sidebarTitle: '当前：自动识别（虚拟机自动直通，普通应用支持输入法）', active: false },
 ]);
 
 export interface MacRailStatusToneColdPolicy {

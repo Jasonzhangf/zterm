@@ -25,26 +25,10 @@ export type TraversalCandidateBatchPlanRow = {
 };
 // @table:decisions module=traversal_socket_chips object=TraversalCandidateBatchPlan
 export const TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE: readonly TraversalCandidateBatchPlanRow[] = Object.freeze([
-  {
-    hasNonEmptyBatch: false,
-    boundInitial: true,
-    action: 'emit-initial-terminal',
-  },
-  {
-    hasNonEmptyBatch: false,
-    boundInitial: false,
-    action: 'finish-standard-failure',
-  },
-  {
-    hasNonEmptyBatch: true,
-    boundInitial: true,
-    action: 'connect-initial-batch',
-  },
-  {
-    hasNonEmptyBatch: true,
-    boundInitial: false,
-    action: 'connect-standard-batch',
-  },]);
+  { hasNonEmptyBatch: false, boundInitial: true, action: 'emit-initial-terminal' },
+  { hasNonEmptyBatch: false, boundInitial: false, action: 'finish-standard-failure' },
+  { hasNonEmptyBatch: true, boundInitial: true, action: 'connect-initial-batch' },
+  { hasNonEmptyBatch: true, boundInitial: false, action: 'connect-standard-batch', },]);
 export interface TraversalCandidateBatchPlanInput {
   readonly selected: TraversalPlanCandidate | null;
   readonly diagnostics: readonly TraversalRouteSelectionDiagnosticFact[];
@@ -112,41 +96,11 @@ export type TraversalStandardOpenRow = {
 };
 // @table:decisions module=traversal_socket_chips object=TraversalStandardOpenDisposition
 export const TRAVERSAL_STANDARD_OPEN_TABLE: readonly TraversalStandardOpenRow[] = Object.freeze([
-  {
-    isAttemptInactive: true,
-    hasRaceHello: undefined,
-    requireOpenConfirmation: undefined,
-    hasPendingSettle: undefined,
-    action: 'ignore-inactive-open',
-  },
-  {
-    isAttemptInactive: false,
-    hasRaceHello: true,
-    requireOpenConfirmation: undefined,
-    hasPendingSettle: undefined,
-    action: 'send-race-mux-hello',
-  },
-  {
-    isAttemptInactive: false,
-    hasRaceHello: false,
-    requireOpenConfirmation: false,
-    hasPendingSettle: undefined,
-    action: 'settle-winner-immediately',
-  },
-  {
-    isAttemptInactive: false,
-    hasRaceHello: false,
-    requireOpenConfirmation: true,
-    hasPendingSettle: true,
-    action: 'enqueue-opened-fallback',
-  },
-  {
-    isAttemptInactive: false,
-    hasRaceHello: false,
-    requireOpenConfirmation: true,
-    hasPendingSettle: false,
-    action: 'promote-provisional-and-notify',
-  },]);
+  { isAttemptInactive: true, hasRaceHello: undefined, requireOpenConfirmation: undefined, hasPendingSettle: undefined, action: 'ignore-inactive-open' },
+  { isAttemptInactive: false, hasRaceHello: true, requireOpenConfirmation: undefined, hasPendingSettle: undefined, action: 'send-race-mux-hello' },
+  { isAttemptInactive: false, hasRaceHello: false, requireOpenConfirmation: false, hasPendingSettle: undefined, action: 'settle-winner-immediately' },
+  { isAttemptInactive: false, hasRaceHello: false, requireOpenConfirmation: true, hasPendingSettle: true, action: 'enqueue-opened-fallback' },
+  { isAttemptInactive: false, hasRaceHello: false, requireOpenConfirmation: true, hasPendingSettle: false, action: 'promote-provisional-and-notify', },]);
 export interface TraversalStandardOpenInput {
   readonly isAdvanced: boolean;
   readonly closedByClient: boolean;
@@ -182,41 +136,11 @@ export type TraversalStandardCloseRow = {
 };
 // @table:decisions module=traversal_socket_chips object=TraversalStandardCloseDisposition
 export const TRAVERSAL_STANDARD_CLOSE_TABLE: readonly TraversalStandardCloseRow[] = Object.freeze([
-  {
-    isSupersededUnsettled: true,
-    isSettled: undefined,
-    closedByClient: undefined,
-    autoReconnect: undefined,
-    action: 'ignore-superseded-close',
-  },
-  {
-    isSupersededUnsettled: false,
-    isSettled: false,
-    closedByClient: false,
-    autoReconnect: undefined,
-    action: 'fail-unsettled-attempt',
-  },
-  {
-    isSupersededUnsettled: false,
-    isSettled: true,
-    closedByClient: false,
-    autoReconnect: true,
-    action: 'record-disconnect-and-reconnect',
-  },
-  {
-    isSupersededUnsettled: false,
-    isSettled: true,
-    closedByClient: false,
-    autoReconnect: false,
-    action: 'record-disconnect-and-release',
-  },
-  {
-    isSupersededUnsettled: false,
-    isSettled: undefined,
-    closedByClient: true,
-    autoReconnect: undefined,
-    action: 'emit-client-closed',
-  },]);
+  { isSupersededUnsettled: true, isSettled: undefined, closedByClient: undefined, autoReconnect: undefined, action: 'ignore-superseded-close' },
+  { isSupersededUnsettled: false, isSettled: false, closedByClient: false, autoReconnect: undefined, action: 'fail-unsettled-attempt' },
+  { isSupersededUnsettled: false, isSettled: true, closedByClient: false, autoReconnect: true, action: 'record-disconnect-and-reconnect' },
+  { isSupersededUnsettled: false, isSettled: true, closedByClient: false, autoReconnect: false, action: 'record-disconnect-and-release' },
+  { isSupersededUnsettled: false, isSettled: undefined, closedByClient: true, autoReconnect: undefined, action: 'emit-client-closed', },]);
 export interface TraversalStandardCloseInput {
   readonly isAdvanced: boolean;
   readonly isSettled: boolean;
@@ -249,34 +173,10 @@ export type TraversalInitialFailureFallbackRow = {
 };
 // @table:decisions module=traversal_socket_chips object=TraversalInitialFailureFallback
 export const TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE: readonly TraversalInitialFailureFallbackRow[] = Object.freeze([
-  {
-    failureAction: 'advance',
-    isAuthTermination: undefined,
-    canFallbackPastDirectWsAuth: undefined,
-    action: 'advance-to-fallback',
-    recordAuthFailure: false,
-  },
-  {
-    failureAction: 'terminate',
-    isAuthTermination: true,
-    canFallbackPastDirectWsAuth: true,
-    action: 'advance-past-unauthenticated-direct-ws',
-    recordAuthFailure: true,
-  },
-  {
-    failureAction: 'terminate',
-    isAuthTermination: true,
-    canFallbackPastDirectWsAuth: false,
-    action: 'terminate-initial-transaction',
-    recordAuthFailure: true,
-  },
-  {
-    failureAction: 'terminate',
-    isAuthTermination: false,
-    canFallbackPastDirectWsAuth: undefined,
-    action: 'terminate-initial-transaction',
-    recordAuthFailure: false,
-  },]);
+  { failureAction: 'advance', isAuthTermination: undefined, canFallbackPastDirectWsAuth: undefined, action: 'advance-to-fallback', recordAuthFailure: false },
+  { failureAction: 'terminate', isAuthTermination: true, canFallbackPastDirectWsAuth: true, action: 'advance-past-unauthenticated-direct-ws', recordAuthFailure: true },
+  { failureAction: 'terminate', isAuthTermination: true, canFallbackPastDirectWsAuth: false, action: 'terminate-initial-transaction', recordAuthFailure: true },
+  { failureAction: 'terminate', isAuthTermination: false, canFallbackPastDirectWsAuth: undefined, action: 'terminate-initial-transaction', recordAuthFailure: false, },]);
 export interface TraversalInitialFailureFallbackInput {
   readonly candidateKind: TraversalPlanCandidate['kind'];
   readonly candidateUrl: string;
@@ -376,41 +276,11 @@ export interface TraversalStandardMessageRouteRow {
 // @table:decisions module=traversal_socket_chips object=TraversalStandardMessageRoute
 export const TRAVERSAL_STANDARD_MESSAGE_ROUTE_TABLE: readonly TraversalStandardMessageRouteRow[] =
   Object.freeze([
-    {
-      isInactive: true,
-      awaitingRaceReady: undefined,
-      isValidMuxReadyForStandby: undefined,
-      blockedByOpenConfirmation: undefined,
-      action: 'ignore',
-    },
-    {
-      isInactive: false,
-      awaitingRaceReady: true,
-      isValidMuxReadyForStandby: false,
-      blockedByOpenConfirmation: undefined,
-      action: 'fail-invalid-race-ready',
-    },
-    {
-      isInactive: false,
-      awaitingRaceReady: true,
-      isValidMuxReadyForStandby: true,
-      blockedByOpenConfirmation: undefined,
-      action: 'promote-race-winner-and-forward',
-    },
-    {
-      isInactive: false,
-      awaitingRaceReady: false,
-      isValidMuxReadyForStandby: undefined,
-      blockedByOpenConfirmation: true,
-      action: 'ignore',
-    },
-    {
-      isInactive: false,
-      awaitingRaceReady: false,
-      isValidMuxReadyForStandby: undefined,
-      blockedByOpenConfirmation: false,
-      action: 'forward',
-    },
+    { isInactive: true, awaitingRaceReady: undefined, isValidMuxReadyForStandby: undefined, blockedByOpenConfirmation: undefined, action: 'ignore' },
+    { isInactive: false, awaitingRaceReady: true, isValidMuxReadyForStandby: false, blockedByOpenConfirmation: undefined, action: 'fail-invalid-race-ready' },
+    { isInactive: false, awaitingRaceReady: true, isValidMuxReadyForStandby: true, blockedByOpenConfirmation: undefined, action: 'promote-race-winner-and-forward' },
+    { isInactive: false, awaitingRaceReady: false, isValidMuxReadyForStandby: undefined, blockedByOpenConfirmation: true, action: 'ignore' },
+    { isInactive: false, awaitingRaceReady: false, isValidMuxReadyForStandby: undefined, blockedByOpenConfirmation: false, action: 'forward' },
   ]);
 
 export interface TraversalStandardMessageRouteInput {

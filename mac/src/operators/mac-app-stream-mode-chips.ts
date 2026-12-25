@@ -15,18 +15,8 @@ export interface MacAppStreamEnabledOp {
 
 // @table:decisions object=MacAppStreamMode module=mac.app-stream-mode
 export const MAC_APP_STREAM_MODE_ENABLED_OPS_RULES = Object.freeze([
-  {
-    when: {
-      $or: [
-        { $eq: [{ $get: 'row.allowedStates' }, '*'] },
-        { $contains: [{ $get: 'row.allowedStates' }, { $get: 'mode' }] },
-      ],
-    },
-    result: { enabled: true },
-  },
-  {
-    result: { enabled: false, reason: { $get: 'row.disabledReason' } },
-  },
+  { when: { $or: [ { $eq: [{ $get: 'row.allowedStates' }, '*'] }, { $contains: [{ $get: 'row.allowedStates' }, { $get: 'mode' }] }, ], }, result: { enabled: true } },
+  { result: { enabled: false, reason: { $get: 'row.disabledReason' } } },
 ] as const);
 
 export const MAC_APP_STREAM_MODE_TRANSITION_TABLE = Object.freeze({
