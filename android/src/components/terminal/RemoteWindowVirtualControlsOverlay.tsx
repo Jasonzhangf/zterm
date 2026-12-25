@@ -85,7 +85,8 @@ export interface RemoteWindowVirtualControlsOverlayProps {
   onCommitCanvasLift?: () => void;
   /** Toggles manual upward canvas lift on/off. */
   onToggleCanvasLift?: () => void;
-  /** Optional portal target; defaults to document.body for independent top-level layering. */
+  /** Optional portal target; defaults to document.body for independent top-level layering.
+   * Pass null to render inline as an absolute layer inside the nearest positioned container. */
   portalContainer?: HTMLElement | null;
 }
 
@@ -1167,7 +1168,7 @@ const layerNode = (
       data-layer="independent"
       onContextMenu={(event) => event.preventDefault()}
       style={{
-        position: 'fixed',
+        position: portalContainer !== undefined ? 'absolute' : 'fixed',
         inset: 0,
         zIndex: 160,
         isolation: 'isolate',

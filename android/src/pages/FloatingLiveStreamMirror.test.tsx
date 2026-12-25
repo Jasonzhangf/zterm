@@ -318,4 +318,38 @@ describe('FloatingLiveStreamMirror', () => {
 
     unregister();
   });
+
+  it('shows the default virtual mouse floating ball inside the business floating window', () => {
+    window.localStorage.clear();
+    const sourceCanvas = document.createElement('canvas');
+    sourceCanvas.width = 640;
+    sourceCanvas.height = 360;
+    const unregister = registerFloatingLiveSurface('ws-1::pane-float', {
+      getDrawable: () => sourceCanvas,
+      getSessionContext: () => ({ sessionId: 'sess-1', streamId: 'stream-1', targetId: 'win-1' }),
+    });
+    const { rerender } = render(
+      <FloatingLiveStreamMirror
+        paneKey="ws-1::pane-float"
+        mode="window"
+        title="App Float"
+        onActiveWorkspace
+        sendInput={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('virtual-mouse-collapsed-ball')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-virtual-space-layer').style.position).toBe('absolute');
+
+    rerender(
+      <FloatingLiveStreamMirror
+        paneKey="ws-1::pane-float"
+        mode="orb"
+        title="App Float"
+        onActiveWorkspace
+        sendInput={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('remote-window-virtual-space-layer')).toBeNull();
+    unregister();
+  });
 });

@@ -942,7 +942,9 @@ return null;
 })();
 }
 
-/** Independent layer activation policy: never depends on corner drawers or menu chrome. */
+/** Independent layer activation policy: never depends on corner drawers or menu chrome.
+ * Floating covers the floating window, workspace-embedded pane, and business floating window,
+ * so the default virtual mouse ball must remain available in every interactive remote surface. */
 export function resolveVirtualControlLayerActive(input: {
   phase: string;
   mode: string;
@@ -952,7 +954,7 @@ export function resolveVirtualControlLayerActive(input: {
 }): boolean {
   return (
     input.phase === 'targetLocked'
-    && input.mode === 'fullscreen'
+    && (input.mode === 'floating' || input.mode === 'fullscreen')
     && input.interactionEnabled
     && input.hasInputAuthority
     && !input.pipActive
