@@ -500,6 +500,30 @@ export function RemoteWindowMorePanel({
     </>
   );
 
+  const renderBrowserUserAgentField = () => (
+    browserMode && onBrowserUserAgentChange ? (
+      <label style={styles.moreField}>
+        <span>浏览器排版</span>
+        <AmbientSelect
+          aria-label="浏览器移动 UA"
+          data-testid="remote-window-browser-user-agent-select"
+          value={browserUserAgent}
+          disabled={browserUserAgentStatus === 'pending'}
+          onChange={(event) => {
+            onBrowserUserAgentChange(event.currentTarget.value as RemoteWindowBrowserUserAgent);
+            onDismiss();
+          }}
+          style={styles.bitrateSelect}
+        >
+          <PanelOptions options={BROWSER_UA_OPTIONS} />
+        </AmbientSelect>
+        <span data-testid="remote-window-browser-user-agent-status">
+          {browserUserAgentStatus === 'pending' ? '正在切换…' : browserUserAgentStatus === 'rejected' ? `失败：${browserUserAgentError || 'CDP 未接受'}` : browserUserAgentStatus === 'applied' ? '已应用' : ''}
+        </span>
+      </label>
+    ) : null
+  );
+
   const renderAudioPrivacyBrowserFields = (showBrowser = true) => (
     <>
       <div style={styles.moreField}>
@@ -531,27 +555,7 @@ export function RemoteWindowMorePanel({
           </div>
         </>
       ) : null}
-      {showBrowser && browserMode && onBrowserUserAgentChange ? (
-        <label style={styles.moreField}>
-          <span>浏览器排版</span>
-          <AmbientSelect
-            aria-label="浏览器移动 UA"
-            data-testid="remote-window-browser-user-agent-select"
-            value={browserUserAgent}
-            disabled={browserUserAgentStatus === 'pending'}
-            onChange={(event) => {
-              onBrowserUserAgentChange(event.currentTarget.value as RemoteWindowBrowserUserAgent);
-              onDismiss();
-            }}
-            style={styles.bitrateSelect}
-          >
-            <PanelOptions options={BROWSER_UA_OPTIONS} />
-          </AmbientSelect>
-          <span data-testid="remote-window-browser-user-agent-status">
-            {browserUserAgentStatus === 'pending' ? '正在切换…' : browserUserAgentStatus === 'rejected' ? `失败：${browserUserAgentError || 'CDP 未接受'}` : browserUserAgentStatus === 'applied' ? '已应用' : ''}
-          </span>
-        </label>
-      ) : null}
+      {showBrowser ? renderBrowserUserAgentField() : null}
     </>
   );
 
@@ -671,28 +675,7 @@ export function RemoteWindowMorePanel({
             />
           </div>
           {renderDisplayOrientationFields()}
-          {browserMode && onBrowserUserAgentChange ? (
-            <label style={styles.moreField}>
-              <span>浏览器排版</span>
-              <AmbientSelect
-                aria-label="浏览器移动 UA"
-                data-testid="remote-window-browser-user-agent-select"
-                value={browserUserAgent}
-                disabled={browserUserAgentStatus === 'pending'}
-                onChange={(event) => {
-                  onBrowserUserAgentChange(event.currentTarget.value as RemoteWindowBrowserUserAgent);
-                  onDismiss();
-                }}
-                style={styles.bitrateSelect}
-              >
-                <option value="desktop">桌面版</option>
-                <option value="mobile">移动版</option>
-              </AmbientSelect>
-              <span data-testid="remote-window-browser-user-agent-status">
-                {browserUserAgentStatus === 'pending' ? '正在切换…' : browserUserAgentStatus === 'rejected' ? `失败：${browserUserAgentError || 'CDP 未接受'}` : browserUserAgentStatus === 'applied' ? '已应用' : ''}
-              </span>
-            </label>
-          ) : null}
+          {renderBrowserUserAgentField()}
           {quickTools ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6, borderTop: '1px solid color-mix(in srgb, var(--zterm-panel-border) 60%, transparent)' }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)' }}>画面与操作</span>

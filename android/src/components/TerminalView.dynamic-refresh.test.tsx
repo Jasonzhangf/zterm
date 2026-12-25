@@ -45,6 +45,19 @@ class ResizeObserverMock {
   }
 }
 
+async function advanceTerminalTimers(ms: number) {
+  await act(async () => {
+    vi.advanceTimersByTime(ms);
+  });
+}
+
+function mockScrollHeight(el: Element, value: number | (() => number)) {
+  Object.defineProperty(el, 'scrollHeight', {
+    configurable: true,
+    get: typeof value === 'function' ? value : () => value,
+  });
+}
+
 function makeLiveHeadStoreRef(entries?: Array<[string, any]>) {
   const liveHeads = new Map<string, any>(entries || []);
   return {
@@ -1333,16 +1346,9 @@ describe('TerminalView minimal mirror render', () => {
           currentScrollTop = value;
         },
       });
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return 1360;
-        },
-      });
+      mockScrollHeight(scroller, 1360);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(currentScrollTop).toBe(952);
       const initialScrollTopWriteCount = scrollTopWriteCount;
@@ -1352,9 +1358,7 @@ describe('TerminalView minimal mirror render', () => {
         viewportRows: 24,
       });
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(readRenderedRows(view.container)).toContain('row-080');
       expect(currentScrollTop).toBe(952);
@@ -1389,12 +1393,7 @@ describe('TerminalView minimal mirror render', () => {
         currentScrollTop = value;
       },
     });
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return 1360;
-      },
-    });
+    mockScrollHeight(scroller, 1360);
 
     await waitFor(() => {
       expect(scroller.scrollTop).toBe(952);
@@ -1433,12 +1432,7 @@ describe('TerminalView minimal mirror render', () => {
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
     let currentScrollHeight = 2040;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return currentScrollHeight;
-      },
-    });
+    mockScrollHeight(scroller, () => currentScrollHeight);
     scrollFromBottomIntoReading(scroller);
 
     await waitFor(() => {
@@ -1467,12 +1461,7 @@ describe('TerminalView minimal mirror render', () => {
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return 2040;
-      },
-    });
+    mockScrollHeight(scroller, 2040);
     scrollFromBottomIntoReading(scroller);
 
     await waitFor(() => {
@@ -1505,12 +1494,7 @@ describe('TerminalView minimal mirror render', () => {
 
     await waitFor(() => expect(onViewportChange).toHaveBeenCalled());
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return 680;
-      },
-    });
+    mockScrollHeight(scroller, 680);
     scroller.scrollTop = 272;
     fireEvent.scroll(scroller);
     scrollFromBottomIntoReading(scroller);
@@ -1797,12 +1781,7 @@ describe('TerminalView minimal mirror render', () => {
         currentScrollTop = value;
       },
     });
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return currentScrollHeight;
-      },
-    });
+    mockScrollHeight(scroller, () => currentScrollHeight);
 
     await waitFor(() => expect(readRenderedRows(view.container)).toContain('row-030'));
     await waitFor(() => expect(currentScrollTop).toBe(102));
@@ -1862,12 +1841,7 @@ describe('TerminalView minimal mirror render', () => {
         currentScrollTop = value;
       },
     });
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return currentScrollHeight;
-      },
-    });
+    mockScrollHeight(scroller, () => currentScrollHeight);
 
     await waitFor(() => expect(readRenderedRows(view.container)).toContain('old-030'));
     await waitFor(() => expect(currentScrollTop).toBe(102));
@@ -2153,12 +2127,7 @@ describe('TerminalView minimal mirror render', () => {
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
     let currentScrollHeight = 2040;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return currentScrollHeight;
-      },
-    });
+    mockScrollHeight(scroller, () => currentScrollHeight);
     scrollFromBottomIntoReading(scroller);
 
     await waitFor(() => {
@@ -2191,12 +2160,7 @@ describe('TerminalView minimal mirror render', () => {
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
     let currentScrollHeight = 2040;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return currentScrollHeight;
-      },
-    });
+    mockScrollHeight(scroller, () => currentScrollHeight);
     scrollFromBottomIntoReading(scroller);
 
     await waitFor(() => {
@@ -2246,12 +2210,7 @@ describe('TerminalView minimal mirror render', () => {
         currentScrollTop = value;
       },
     });
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return 1224;
-      },
-    });
+    mockScrollHeight(scroller, 1224);
 
     await waitFor(() => {
       expect(scroller.scrollTop).toBe(816);
@@ -2308,12 +2267,7 @@ describe('TerminalView minimal mirror render', () => {
         currentScrollTop = value;
       },
     });
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return 2040;
-      },
-    });
+    mockScrollHeight(scroller, 2040);
 
     await waitFor(() => {
       expect(scroller.scrollTop).toBe(1632);
@@ -2358,12 +2312,7 @@ describe('TerminalView minimal mirror render', () => {
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
     let currentScrollHeight = 2040;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return currentScrollHeight;
-      },
-    });
+    mockScrollHeight(scroller, () => currentScrollHeight);
     scrollFromBottomIntoReading(scroller);
 
     await waitFor(() => {
@@ -2397,12 +2346,7 @@ describe('TerminalView minimal mirror render', () => {
     const view = renderTerminalSession(session, { onViewportChange });
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return 1360;
-      },
-    });
+    mockScrollHeight(scroller, 1360);
     scrollFromBottomIntoReading(scroller);
 
     await waitFor(() => {
@@ -2454,12 +2398,7 @@ describe('TerminalView minimal mirror render', () => {
         currentScrollTop = value;
       },
     });
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return 2040;
-      },
-    });
+    mockScrollHeight(scroller, 2040);
 
     scroller.scrollTop = 1632;
     fireEvent.scroll(scroller);
@@ -2531,16 +2470,9 @@ describe('TerminalView minimal mirror render', () => {
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
       let scrollHeight = 1360;
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return scrollHeight;
-        },
-      });
+      mockScrollHeight(scroller, () => scrollHeight);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(952);
       expect(readRenderedRows(view.container)).toContain('row-080');
@@ -2600,16 +2532,9 @@ describe('TerminalView minimal mirror render', () => {
           currentScrollTop = value;
         },
       });
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return 1360;
-        },
-      });
+      mockScrollHeight(scroller, 1360);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(952);
       expect(readRenderedRows(view.container)).toContain('prompt-$');
@@ -2678,12 +2603,7 @@ describe('TerminalView minimal mirror render', () => {
       },
     });
     const zoomedContentHeight = 80 * 17 * 2; // 80 rows * physical 17px * visualScale 2
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return zoomedContentHeight;
-      },
-    });
+    mockScrollHeight(scroller, () => zoomedContentHeight);
     Object.defineProperty(scroller, 'clientHeight', {
       configurable: true,
       get() {
@@ -2776,12 +2696,7 @@ describe('TerminalView minimal mirror render', () => {
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
     let currentScrollHeight = 2040;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return currentScrollHeight;
-      },
-    });
+    mockScrollHeight(scroller, () => currentScrollHeight);
     scrollFromBottomIntoReading(scroller);
 
     await waitFor(() => {
@@ -3399,12 +3314,7 @@ describe('TerminalView minimal mirror render', () => {
     const view = renderTerminalSession(session);
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return 1320;
-      },
-    });
+    mockScrollHeight(scroller, 1320);
 
     const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
 
@@ -3424,12 +3334,7 @@ describe('TerminalView minimal mirror render', () => {
     const view = renderTerminalSession(session);
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return 2400;
-      },
-    });
+    mockScrollHeight(scroller, 2400);
 
     const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
 
@@ -3559,12 +3464,7 @@ describe('TerminalView minimal mirror render', () => {
     const view = renderTerminalSession(session, { onViewportChange });
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return 1360;
-      },
-    });
+    mockScrollHeight(scroller, 1360);
 
     await waitFor(() => {
       expect(scroller.scrollTop).toBe(952);
@@ -3588,12 +3488,7 @@ describe('TerminalView minimal mirror render', () => {
       const view = renderTerminalSession(session);
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return 1394;
-        },
-      });
+      mockScrollHeight(scroller, 1394);
 
       const nextSession81 = makeSession({
         revision: 2,
@@ -3613,9 +3508,7 @@ describe('TerminalView minimal mirror render', () => {
         terminalSessionElement(nextSession82),
       );
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(986);
     } finally {
@@ -3642,16 +3535,9 @@ describe('TerminalView minimal mirror render', () => {
           currentScrollTop = value;
         },
       });
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return scrollHeight;
-        },
-      });
+      mockScrollHeight(scroller, () => scrollHeight);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(952);
       expect(readRenderedRows(view.container)).toContain('row-080');
@@ -3692,16 +3578,9 @@ describe('TerminalView minimal mirror render', () => {
           currentScrollTop = value;
         },
       });
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return scrollHeight;
-        },
-      });
+      mockScrollHeight(scroller, () => scrollHeight);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(952);
       expect(readRenderedRows(view.container)).toContain('row-080');
@@ -3720,9 +3599,7 @@ describe('TerminalView minimal mirror render', () => {
         terminalSessionElement(nextSession, { widthMode: "mirror-fixed" }),
       );
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBeGreaterThan(0);
       expect(scroller.scrollTop).toBeLessThanOrEqual(Math.max(0, scrollHeight - 408));
@@ -3742,16 +3619,9 @@ describe('TerminalView minimal mirror render', () => {
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
       let scrollHeight = 1360;
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return scrollHeight;
-        },
-      });
+      mockScrollHeight(scroller, () => scrollHeight);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(952);
       onViewportChange.mockClear();
@@ -3766,9 +3636,7 @@ describe('TerminalView minimal mirror render', () => {
 
       expect(onViewportChange.mock.calls.some(([, payload]) => payload?.mode === 'reading')).toBe(false);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(969);
       expect(onViewportChange.mock.calls.some(([, payload]) => payload?.mode === 'reading')).toBe(false);
@@ -3787,16 +3655,9 @@ describe('TerminalView minimal mirror render', () => {
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
       let scrollHeight = 1360;
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return scrollHeight;
-        },
-      });
+      mockScrollHeight(scroller, () => scrollHeight);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(952);
       onViewportChange.mockClear();
@@ -3812,9 +3673,7 @@ describe('TerminalView minimal mirror render', () => {
 
       expect(onViewportChange.mock.calls.some(([, payload]) => payload?.mode === 'reading')).toBe(false);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(969);
       expect(view.container.querySelector('[data-terminal-history-loading="true"]')).toBeFalsy();
@@ -3833,16 +3692,9 @@ describe('TerminalView minimal mirror render', () => {
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
       let scrollHeight = 1360;
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return scrollHeight;
-        },
-      });
+      mockScrollHeight(scroller, () => scrollHeight);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(952);
       onViewportChange.mockClear();
@@ -3858,9 +3710,7 @@ describe('TerminalView minimal mirror render', () => {
 
       expect(onViewportChange.mock.calls.some(([, payload]) => payload?.mode === 'reading')).toBe(false);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(969);
       expect(onViewportChange.mock.calls.some(([, payload]) => payload?.mode === 'reading')).toBe(false);
@@ -3879,16 +3729,9 @@ describe('TerminalView minimal mirror render', () => {
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
       let scrollHeight = 1360;
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return scrollHeight;
-        },
-      });
+      mockScrollHeight(scroller, () => scrollHeight);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(952);
       onViewportChange.mockClear();
@@ -3908,9 +3751,7 @@ describe('TerminalView minimal mirror render', () => {
 
       expect(onViewportChange.mock.calls.some(([, payload]) => payload?.mode === 'reading')).toBe(false);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(onViewportChange.mock.calls.some(([, payload]) => payload?.mode === 'reading')).toBe(false);
     } finally {
@@ -3930,16 +3771,9 @@ describe('TerminalView minimal mirror render', () => {
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
       let scrollHeight = 1360;
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return scrollHeight;
-        },
-      });
+      mockScrollHeight(scroller, () => scrollHeight);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
       expect(onViewportChange).toHaveBeenLastCalledWith(session.id, {
         mode: 'follow',
         viewportEndIndex: 80,
@@ -3952,9 +3786,7 @@ describe('TerminalView minimal mirror render', () => {
       act(() => {
         ResizeObserverMock.triggerAll();
       });
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       const renderedRows = readRenderedIndexedRows(view.container);
       expect(renderedRows.length).toBeGreaterThan(0);
@@ -3988,16 +3820,9 @@ describe('TerminalView minimal mirror render', () => {
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
       let scrollHeight = 1360;
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return scrollHeight;
-        },
-      });
+      mockScrollHeight(scroller, () => scrollHeight);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       onViewportChange.mockClear();
       mockClientHeight = 272;
@@ -4029,9 +3854,7 @@ describe('TerminalView minimal mirror render', () => {
 
       expect(onViewportChange.mock.calls.some(([, payload]) => payload?.mode === 'reading')).toBe(false);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(onViewportChange.mock.calls.some(([, payload]) => payload?.mode === 'reading')).toBe(false);
 
@@ -4066,12 +3889,7 @@ describe('TerminalView minimal mirror render', () => {
     const view = renderTerminalSession(session, { onViewportChange });
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return 1360;
-      },
-    });
+    mockScrollHeight(scroller, 1360);
 
     await waitFor(() => {
       expect(scroller.scrollTop).toBe(952);
@@ -4101,16 +3919,9 @@ describe('TerminalView minimal mirror render', () => {
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
       let scrollHeight = 1360;
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return scrollHeight;
-        },
-      });
+      mockScrollHeight(scroller, () => scrollHeight);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(952);
       expect(readRenderedRows(view.container)).toContain('row-080');
@@ -4138,16 +3949,9 @@ describe('TerminalView minimal mirror render', () => {
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
       let scrollHeight = 1360;
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return scrollHeight;
-        },
-      });
+      mockScrollHeight(scroller, () => scrollHeight);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(952);
       expect(readRenderedRows(view.container)).toContain('row-080');
@@ -4162,9 +3966,7 @@ describe('TerminalView minimal mirror render', () => {
       scroller.scrollTop = 760;
       fireEvent.scroll(scroller);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(onViewportChange.mock.calls.some(([, payload]) => payload?.mode === 'reading')).toBe(false);
       const rows = readRenderedRows(view.container);
@@ -4186,16 +3988,9 @@ describe('TerminalView minimal mirror render', () => {
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
       let scrollHeight = 1360;
-      Object.defineProperty(scroller, 'scrollHeight', {
-        configurable: true,
-        get() {
-          return scrollHeight;
-        },
-      });
+      mockScrollHeight(scroller, () => scrollHeight);
 
-      await act(async () => {
-        vi.advanceTimersByTime(120);
-      });
+      await advanceTerminalTimers(120);
 
       expect(scroller.scrollTop).toBe(952);
       expect(readRenderedRows(view.container)).toContain('row-080');
@@ -4295,12 +4090,7 @@ describe('TerminalView minimal mirror render', () => {
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
     let scrollHeight = 1360;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return scrollHeight;
-      },
-    });
+    mockScrollHeight(scroller, () => scrollHeight);
 
     await waitFor(() => {
       expect(readRenderedRows(view.container)).toContain('row-080');
@@ -4334,12 +4124,7 @@ describe('TerminalView minimal mirror render', () => {
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
     let scrollHeight = 1360;
-    Object.defineProperty(scroller, 'scrollHeight', {
-      configurable: true,
-      get() {
-        return scrollHeight;
-      },
-    });
+    mockScrollHeight(scroller, () => scrollHeight);
 
     await waitFor(() => {
       expect(readRenderedRows(view.container)).toContain('row-080');
@@ -4505,14 +4290,10 @@ describe('TerminalView minimal mirror render', () => {
 
     expect(requestAnimationFrameSpy).not.toHaveBeenCalled();
 
-    await act(async () => {
-      vi.advanceTimersByTime(31);
-    });
+    await advanceTerminalTimers(31);
     expect(requestAnimationFrameSpy).not.toHaveBeenCalled();
 
-    await act(async () => {
-      vi.advanceTimersByTime(1);
-    });
+    await advanceTerminalTimers(1);
     expect(requestAnimationFrameSpy).toHaveBeenCalledTimes(1);
     requestAnimationFrameSpy.mockRestore();
     vi.useRealTimers();

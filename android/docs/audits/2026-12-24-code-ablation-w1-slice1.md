@@ -308,3 +308,12 @@ First physical-deletion slice toward the approved 50% production-code reduction 
   - `() => { return expr; }` 单返回箭头函数体收敛为 `() => expr`（要求块与表达式均单行、无注释，跳过以 `{` 开头的表达式以避免对象字面量歧义）。
 - 覆盖 123 个生产文件、192 处单语句结构；`+189 / -573`（净减 **384 行**）。不改动测试文件与多行/含注释节点。
 - 验证：Android `tsc --noEmit` 通过；shared/CLI/mac 类型检查生产代码无新增错误（shared 与 CLI 仅有既有测试文件噪声）；Android 10 个相关测试文件 510 passed；CLI 全量 vitest 43 文件 400 passed（1 skipped）；mac 全量 vitest 79 文件 480 passed。
+
+## Wave T29 — 跨模块串流/远程窗口重复收口与测试基础设施复用
+
+- Rust `stream_start.rs`：新增 `open_capture_or_reject` 统一 CreateDistinctEncoder / CreateFresh 两条捕获源启动失败路径（启动失败时群组刷新拒绝与 send_stream_start_failed 分支），新增 `build_started_stream_offer` 统一 stream offer envelope 与 atlas groupId 注入；`+119 / -88`。
+- Android `RemoteWindowBottomDocks.tsx`：新增 `sendStandaloneEnterTo` / `sendStandaloneTextTo` 与 `dispatchHarmonyImeDirectPayload`，合并 onText 与 flushDirectImeProxy 两套 IME 派发、离线排队与独立文本/回车发送路径，并统一 10 余处直接派发调用；`+67 / -159`。
+- Android `RemoteWindowMorePanel.tsx`：抽取 `renderBrowserUserAgentField`，让 audio/privacy 区与 quick 区共享同一浏览器移动 UA 字段与状态展示；`+26 / -43`。
+- Mac `MacRemoteWindowStage.tsx`：抽取 `renderSwitchHostButton`，合并 4 处切换主机按钮（保留首处 SWITCH_TO_DESKTOP + CLOSE_PANEL 钩子）；`+28 / -57`。
+- 测试侧复用：`RemoteWindowOverlay.test.tsx` 新增 `mockElementRect` 替换 17 处重复 getBoundingClientRect 定义；`SessionContext.ws-refresh.test.tsx` 新增 `flushMicrotasks` 替换 39 处 act/Promise 样板；`TerminalView.dynamic-refresh.test.tsx` 新增 `mockScrollHeight` 与 `advanceTerminalTimers` 替换 36 处 scrollHeight 定义与 26 处 timer act 样板。
+- 合计 7 文件 `+386 / -825`（净减 **439 行**）。验证：`cargo check -p zterm-media-rs` 通过；Android/mac/app `tsc --noEmit` 通过；Android RemoteWindowOverlay 175、BottomDocks 45、MorePanel 相关 220、SessionContext.ws-refresh 143、TerminalView.dynamic-refresh 83 全部通过；mac MacRemoteWindow 30 通过。

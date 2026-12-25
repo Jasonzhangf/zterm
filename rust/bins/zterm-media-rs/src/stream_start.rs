@@ -1251,6 +1251,43 @@ async fn open_capture_session(
     Ok(arc_cap)
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn open_capture_or_reject(
+    request: &RemoteWindowStreamStartRequestV2Payload,
+    outbox: &crate::encoder_pool::OutboundWsTx,
+    state: &Arc<AppState>,
+    capture_cfg: CaptureConfig,
+    capture_budget: (u32, u32),
+    tiles: &[[u32; 6]],
+    workspace: bool,
+    crop_selected: bool,
+    failure_log: &'static str,
+) -> Option<Arc<CaptureVtSession>> {
+    let startup_timeout_ms = if tiles.is_empty() { 5000 } else { 8000 };
+    match open_capture_session(capture_cfg, capture_budget, tiles, startup_timeout_ms).await {
+        Ok(cap) => Some(cap),
+        Err(err) => {
+            if workspace || crop_selected {
+                schedule_desktop_stage_release_if_unused(state).await;
+            }
+            if err.is_startup() {
+                let active_groups = collect_current_active_groups(state).await;
+                tracing::warn!(%err, "could not open selected capture source");
+                reject_unavailable_source_with_groups(request, outbox, "无法打开所选来源。请刷新来源列表。", &active_groups);
+            } else {
+                tracing::warn!(
+                    request_id = %request.request_id,
+                    stream_id = %request.stream_id,
+                    error = %err,
+                    "{}", failure_log
+                );
+                send_stream_start_failed(request, outbox, state, &err.to_string()).await;
+            }
+            None
+        }
+    }
+}
+
 fn shared_atlas_capture_config(
     state: &Arc<AppState>,
     encoder_key: EncoderKey,
@@ -2250,6 +2287,48 @@ fn build_offer_envelope(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_started_stream_offer(
+    request: &RemoteWindowStreamStartRequestV2Payload,
+    target_id: String,
+    offer_sdp: String,
+    frame_width: u32,
+    frame_height: u32,
+    frame_rate: u32,
+    target_kind: &str,
+    tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout>,
+    encoder_key: EncoderKey,
+) -> Value {
+    let lane_role = match request.purpose.as_deref() {
+        Some("overview") => "overview",
+        _ => "focus",
+    };
+    let mut offer = build_offer_envelope(
+        request,
+        target_id,
+        offer_sdp,
+        RemoteWindowStreamMediaBinding {
+            role: lane_role.to_string(),
+            epoch: 0,
+            media_stream_id: "zterm-remote-window".to_string(),
+            track_id: "video".to_string(),
+        },
+        RemoteWindowStreamCaptureInfo {
+            source: if cfg!(target_os = "linux") { "X11" } else { "ScreenCaptureKit" }.into(),
+            frame_width,
+            frame_height,
+            frame_rate,
+            target_kind: target_kind.to_string(),
+        },
+        tiled_layout,
+        "webrtc-video",
+    );
+    if encoder_key.target_pid == crate::workspace_atlas::ATLAS_PID {
+        offer["payload"]["groupId"] = json!(build_active_group_id(encoder_key));
+    }
+    offer
+}
+
 pub(crate) async fn reconcile_atlas_packing_mode(
     encoder_key: EncoderKey,
     state: &Arc<AppState>,
@@ -2950,33 +3029,17 @@ pub(crate) async fn handle_start_v2(
                         final_h = synced_h;
                         tiled_layout = synced_layout;
                     }
-                    let lane_role = match req.purpose.as_deref() {
-                        Some("overview") => "overview",
-                        _ => "focus",
-                    };
-                    let mut offer = build_offer_envelope(
+                    let offer = build_started_stream_offer(
                         &req,
                         target_id,
                         offer_sdp,
-                        RemoteWindowStreamMediaBinding {
-                            role: lane_role.to_string(),
-                            epoch: 0,
-                            media_stream_id: "zterm-remote-window".to_string(),
-                            track_id: "video".to_string(),
-                        },
-                        RemoteWindowStreamCaptureInfo {
-                            source: if cfg!(target_os = "linux") { "X11" } else { "ScreenCaptureKit" }.into(),
-                            frame_width: final_w,
-                            frame_height: final_h,
-                            frame_rate: demand.fps,
-                            target_kind: if is_display { "desktop" } else { "app-window" }.to_string(),
-                        },
+                        final_w,
+                        final_h,
+                        demand.fps,
+                        if is_display { "desktop" } else { "app-window" },
                         tiled_layout,
-                        "webrtc-video",
+                        encoder_key,
                     );
-                    if encoder_key.target_pid == crate::workspace_atlas::ATLAS_PID {
-                        offer["payload"]["groupId"] = json!(build_active_group_id(encoder_key));
-                    }
                     let _ = out_tx.send(offer);
                     spawn_webrtc_event_loop(
                         conn_id,
@@ -4555,28 +4618,20 @@ pub(crate) async fn handle_start_v2(
                 ?encoder_key,
                 "active encoder key had incompatible subscribers; allocating distinct encoder instead of refusing"
             );
-            let startup_timeout_ms = if tiles.is_empty() { 5000 } else { 8000 };
-            let arc_cap = match open_capture_session(capture_cfg.clone(), capture_budget, &tiles, startup_timeout_ms).await {
-                Ok(cap) => cap,
-                Err(err) => {
-                    if workspace || crop_rect.is_some() {
-                        schedule_desktop_stage_release_if_unused(state).await;
-                    }
-                    if err.is_startup() {
-                        let active_groups = collect_current_active_groups(state).await;
-                        tracing::warn!(%err, "could not open selected capture source");
-                        reject_unavailable_source_with_groups(&req, out_tx, "无法打开所选来源。请刷新来源列表。", &active_groups);
-                    } else {
-                        tracing::warn!(
-                            request_id = %req.request_id,
-                            stream_id = %req.stream_id,
-                            error = %err,
-                            "capture start failed for distinct encoder"
-                        );
-                        send_stream_start_failed(&req, out_tx, state, &err.to_string()).await;
-                    }
-                    return;
-                }
+            let Some(arc_cap) = open_capture_or_reject(
+                &req,
+                out_tx,
+                state,
+                capture_cfg.clone(),
+                capture_budget,
+                &tiles,
+                workspace,
+                crop_rect.is_some(),
+                "capture start failed for distinct encoder",
+            )
+            .await
+            else {
+                return;
             };
             if publish_workspace {
                 arc_cap
@@ -4615,28 +4670,20 @@ pub(crate) async fn handle_start_v2(
                 }
                 crate::encoder_pool::drop_captures_blocking(evicted).await;
             }
-            let startup_timeout_ms = if tiles.is_empty() { 5000 } else { 8000 };
-            let arc_cap = match open_capture_session(capture_cfg.clone(), capture_budget, &tiles, startup_timeout_ms).await {
-                Ok(cap) => cap,
-                Err(err) => {
-                    if workspace || crop_rect.is_some() {
-                        schedule_desktop_stage_release_if_unused(state).await;
-                    }
-                    if err.is_startup() {
-                        let active_groups = collect_current_active_groups(state).await;
-                        tracing::warn!(%err, "could not open selected capture source");
-                        reject_unavailable_source_with_groups(&req, out_tx, "无法打开所选来源。请刷新来源列表。", &active_groups);
-                    } else {
-                        tracing::warn!(
-                            request_id = %req.request_id,
-                            stream_id = %req.stream_id,
-                            error = %err,
-                            "capture start failed"
-                        );
-                        send_stream_start_failed(&req, out_tx, state, &err.to_string()).await;
-                    }
-                    return;
-                }
+            let Some(arc_cap) = open_capture_or_reject(
+                &req,
+                out_tx,
+                state,
+                capture_cfg.clone(),
+                capture_budget,
+                &tiles,
+                workspace,
+                crop_rect.is_some(),
+                "capture start failed",
+            )
+            .await
+            else {
+                return;
             };
             // Workspace opens are serialized by _opening and stage_transition.
             // Until the transport is ready an abort must drop the unpublished VT session.
@@ -4985,35 +5032,19 @@ pub(crate) async fn handle_start_v2(
             .await;
         }
     }
-    let lane_role = match req.purpose.as_deref() {
-        Some("overview") => "overview",
-        _ => "focus",
-    };
-    let mut offer = build_offer_envelope(
+    let mut offer = build_started_stream_offer(
         &req,
         target_id,
         offer_sdp,
-        RemoteWindowStreamMediaBinding {
-            role: lane_role.to_string(),
-            epoch: 0,
-            media_stream_id: "zterm-remote-window".to_string(),
-            track_id: "video".to_string(),
-        },
-        RemoteWindowStreamCaptureInfo {
-            source: if cfg!(target_os = "linux") { "X11" } else { "ScreenCaptureKit" }.into(),
-            frame_width: canvas_w,
-            frame_height: canvas_h,
-            frame_rate: capture_cfg.fps,
-            target_kind: if target_window_id == 0 { "desktop" } else { "app-window" }.to_string(),
-        },
+        canvas_w,
+        canvas_h,
+        capture_cfg.fps,
+        if target_window_id == 0 { "desktop" } else { "app-window" },
         tiled_layout,
-        "webrtc-video",
+        encoder_key,
     );
     if let Some(plan) = &atlas_plan {
         offer["payload"]["workspaceAtlasSlots"] = json!(plan.numbers());
-    }
-    if encoder_key.target_pid == crate::workspace_atlas::ATLAS_PID {
-        offer["payload"]["groupId"] = json!(build_active_group_id(encoder_key));
     }
     if candidate {
         offer["payload"]["workspaceAttemptId"] = json!(req.stream_id);

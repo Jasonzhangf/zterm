@@ -418,18 +418,18 @@ function readRawMuxFrames(ws: MockWebSocket, startIndex = 0) {
     .map((item) => JSON.parse(item));
 }
 
-async function openMockSessionChannels(count: number) {
+async function flushMicrotasks(turns = 1) {
   await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
+    for (let i = 0; i < turns; i += 1) await Promise.resolve();
   });
+}
+
+async function openMockSessionChannels(count: number) {
+  await flushMicrotasks(2);
   for (const ws of MockWebSocket.physicalInstances) {
     ws.triggerOpen();
   }
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-  });
+  await flushMicrotasks(2);
   expect(MockWebSocket.instances).toHaveLength(count);
 }
 
@@ -445,9 +445,7 @@ async function waitForMockSessionInstances(count: number) {
         ws.triggerOpen();
       }
     }
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await flushMicrotasks();
   }
   await waitFor(() => expect(MockWebSocket.instances).toHaveLength(count));
 }
@@ -516,9 +514,7 @@ async function waitForAtLeastMockSessionInstances(count: number) {
         ws.triggerOpen();
       }
     }
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await flushMicrotasks();
   }
   await waitFor(() => expect(MockWebSocket.instances.length).toBeGreaterThanOrEqual(count));
 }
@@ -1401,9 +1397,7 @@ describe('SessionContext websocket dynamic refresh', () => {
     try {
       renderSessionContext();
 
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
       expect(MockWebSocket.instances).toHaveLength(1);
       const ws = MockWebSocket.instances[0]!;
       ws.triggerOpen();
@@ -1413,21 +1407,15 @@ describe('SessionContext websocket dynamic refresh', () => {
 
       sendMockWsMessage(ws, 'buffer-sync', linesToPayload(['stable-line-001', 'stable-line-002'], 2, 1))
 
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
 
       expect(screen.getByTestId('session-lines').textContent).toContain('stable-line-001');
       await vi.advanceTimersByTimeAsync(33);
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
       // The render gate has no per-session debounce; only the RAF batch needs one frame to flush.
       for (let frame = 0; frame < 5 && !screen.getByTestId('render-session-lines').textContent?.includes('stable-line-001'); frame += 1) {
         await vi.advanceTimersByTimeAsync(16);
-        await act(async () => {
-          await Promise.resolve();
-        });
+        await flushMicrotasks();
       }
       expect(screen.getByTestId('render-session-lines').textContent).toContain('stable-line-001');
       expect(screen.getByTestId('render-session-revision').textContent).toBe('1');
@@ -2021,9 +2009,7 @@ describe('SessionContext websocket dynamic refresh', () => {
     try {
       renderSessionContext();
 
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
       expect(MockWebSocket.instances).toHaveLength(1);
       const ws = MockWebSocket.instances[0]!;
       ws.triggerOpen();
@@ -2031,9 +2017,7 @@ describe('SessionContext websocket dynamic refresh', () => {
           sessionId: 'session-1',
         })
 
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
       expect(screen.getByTestId('session-state').textContent).toBe('connected');
       ws.sent.length = 0;
 
@@ -2068,9 +2052,7 @@ describe('SessionContext websocket dynamic refresh', () => {
         </SessionProvider>,
       );
 
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
       expect(MockWebSocket.instances).toHaveLength(1);
       const ws = MockWebSocket.instances[0]!;
       ws.triggerOpen();
@@ -2078,9 +2060,7 @@ describe('SessionContext websocket dynamic refresh', () => {
           sessionId: 'session-1',
         })
 
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
       ws.sent.length = 0;
 
       await act(async () => {
@@ -2114,9 +2094,7 @@ describe('SessionContext websocket dynamic refresh', () => {
         </SessionProvider>,
       );
 
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
       expect(MockWebSocket.instances).toHaveLength(1);
       const ws = MockWebSocket.instances[0]!;
       ws.triggerOpen();
@@ -2124,9 +2102,7 @@ describe('SessionContext websocket dynamic refresh', () => {
           sessionId: 'session-1',
         })
 
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
       ws.sent.length = 0;
 
       view.rerender(
@@ -2135,9 +2111,7 @@ describe('SessionContext websocket dynamic refresh', () => {
         </SessionProvider>,
       );
 
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
 
       expect(readSentMessages(ws).some((item) => item.type === 'buffer-head-request')).toBe(true);
     } finally {
@@ -2273,9 +2247,7 @@ describe('SessionContext websocket dynamic refresh', () => {
         </SessionProvider>,
       );
 
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
       expect(MockWebSocket.instances).toHaveLength(1);
       const ws = MockWebSocket.instances[0]!;
       ws.triggerOpen();
@@ -2283,9 +2255,7 @@ describe('SessionContext websocket dynamic refresh', () => {
           sessionId: 'session-1',
         })
 
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
 
       ws.sent.length = 0;
       await act(async () => {
@@ -2335,10 +2305,7 @@ describe('SessionContext websocket dynamic refresh', () => {
       sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
       sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
 
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
+      await flushMicrotasks(2);
       expect(screen.getByTestId('active-session').textContent).toBe('session-1');
       fireEvent.click(screen.getByText('live-both'));
       sendMockWsMessage(ws1, 'buffer-head', { sessionId: 'session-1', revision: 1, latestEndIndex: 0, availableStartIndex: 0, availableEndIndex: 0 })
@@ -2370,10 +2337,7 @@ describe('SessionContext websocket dynamic refresh', () => {
     sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
     sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
 
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+    await flushMicrotasks(2);
     expect(screen.getByTestId('active-session').textContent).toBe('session-1');
     ws1.sent.length = 0;
     ws2.sent.length = 0;
@@ -2404,10 +2368,7 @@ describe('SessionContext websocket dynamic refresh', () => {
       sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
       sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
 
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
+      await flushMicrotasks(2);
       expect(screen.getByTestId('active-session').textContent).toBe('session-1');
       for (const button of row.liveButtons) fireEvent.click(screen.getByText(button));
       ws1.sent.length = 0;
@@ -2438,10 +2399,7 @@ describe('SessionContext websocket dynamic refresh', () => {
       sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
       sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
 
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
+      await flushMicrotasks(2);
 
       fireEvent.click(screen.getByText('switch-second'));
       fireEvent.click(screen.getByText('live-second-only'));
@@ -2540,10 +2498,7 @@ describe('SessionContext websocket dynamic refresh', () => {
       sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
       sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
 
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
+      await flushMicrotasks(2);
 
       expect(screen.getByTestId('active-session').textContent).toBe('session-1');
       fireEvent.click(screen.getByText('live-both'));
@@ -2561,10 +2516,7 @@ describe('SessionContext websocket dynamic refresh', () => {
       sendMockWsMessage(ws2, 'buffer-head', { sessionId: 'session-2', revision: 1, latestEndIndex: 0, availableStartIndex: 0, availableEndIndex: 0 })
 
       fireEvent.click(screen.getByText('switch-second'));
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
+      await flushMicrotasks(2);
       expect(screen.getByTestId('active-session').textContent).toBe('session-2');
       sendMockWsMessage(ws2, 'buffer-head', { sessionId: 'session-2', revision: 2, latestEndIndex: 0, availableStartIndex: 0, availableEndIndex: 0 })
       ws1.sent.length = 0;
@@ -2596,16 +2548,10 @@ describe('SessionContext websocket dynamic refresh', () => {
       sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
       sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
 
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
+      await flushMicrotasks(2);
 
       fireEvent.click(screen.getByText('switch-second'));
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
+      await flushMicrotasks(2);
       expect(screen.getByTestId('active-session').textContent).toBe('session-2');
       sendMockWsMessage(ws2, 'buffer-head', { sessionId: 'session-2', revision: 1, latestEndIndex: 0, availableStartIndex: 0, availableEndIndex: 0 })
       fireEvent.click(screen.getByText('live-second-duplicated'));
@@ -2862,9 +2808,7 @@ describe('SessionContext websocket dynamic refresh', () => {
         </SessionProvider>,
       );
 
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
       expect(MockWebSocket.instances).toHaveLength(1);
       const ws1 = MockWebSocket.instances[0]!;
       ws1.triggerOpen();
@@ -2877,10 +2821,7 @@ describe('SessionContext websocket dynamic refresh', () => {
           revision: 1,
           lines: [[119, 'tail-before-pong-stall']],
         }))
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
+      await flushMicrotasks(2);
       expect(screen.getByTestId('session-lines').textContent).toContain('tail-before-pong-stall');
 
       ws1.sent.length = 0;
@@ -4222,9 +4163,7 @@ describe('SessionContext websocket dynamic refresh', () => {
     renderSessionContext();
 
     const ws = await connectMockSession();
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await flushMicrotasks();
     expect(screen.getByTestId('session-state').textContent).toBe('connected');
     sendMockWsMessage(ws, 'buffer-sync', indexedPayload({
         startIndex: 0,
@@ -4232,9 +4171,7 @@ describe('SessionContext websocket dynamic refresh', () => {
         revision: 3,
         lines: Array.from({ length: 240 }, (_, index) => [index, `row-${String(index).padStart(3, '0')}`] as const),
       }))
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await flushMicrotasks();
     expect(screen.getByTestId('session-revision').textContent).toBe('3');
     ws.sent.length = 0;
 
@@ -4245,9 +4182,7 @@ describe('SessionContext websocket dynamic refresh', () => {
         availableStartIndex: 0,
         availableEndIndex: 240,
       })
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await flushMicrotasks();
     const sentMessages = readSentMessages(ws);
     const tailRefresh = sentMessages.find((item) => item.type === 'buffer-sync-request');
     expect(tailRefresh).toMatchObject({
@@ -4263,9 +4198,7 @@ describe('SessionContext websocket dynamic refresh', () => {
     renderSessionContext();
 
     const ws = await connectMockSession();
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await flushMicrotasks();
 
     sendMockWsMessage(ws, 'buffer-sync', indexedPayload({
         startIndex: 0,
@@ -5004,9 +4937,7 @@ describe('SessionContext websocket dynamic refresh', () => {
 
     ws2.sent.length = 0;
     fireEvent.click(screen.getByText('send-second-input'));
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await flushMicrotasks();
 
     await waitFor(() => {
       const sentMessages = readSentMessages(ws2);
@@ -5024,9 +4955,7 @@ describe('SessionContext websocket dynamic refresh', () => {
 
     ws2.sent.length = 0;
     fireEvent.click(screen.getByText('send-second-input'));
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await flushMicrotasks();
 
     await waitFor(() => {
       const sentMessages = readSentMessages(ws2);
@@ -5058,9 +4987,7 @@ describe('SessionContext websocket dynamic refresh', () => {
 
     ws2.sent.length = 0;
     fireEvent.click(screen.getByText('send-second-input'));
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await flushMicrotasks();
 
     await waitFor(() => {
       const sentMessages = readSentMessages(ws2);
@@ -5079,9 +5006,7 @@ describe('SessionContext websocket dynamic refresh', () => {
 
     ws2.sent.length = 0;
     fireEvent.click(screen.getByText('send-second-input'));
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await flushMicrotasks();
 
     await waitFor(() => {
       const sentMessages = readSentMessages(ws2);
@@ -5890,16 +5815,12 @@ describe('SessionContext websocket dynamic refresh', () => {
         </SessionProvider>,
       );
 
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
       expect(MockWebSocket.instances).toHaveLength(1);
       const ws = MockWebSocket.instances[0]!;
       ws.triggerOpen();
       sendMockWsMessage(ws, 'connected', { sessionId: 'session-1' })
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
 
       const trueCount = () => readSentMessages(ws).filter((item) =>
         item.type === 'body-subscription' && item.payload?.subscribed === true).length;
@@ -5918,9 +5839,7 @@ describe('SessionContext websocket dynamic refresh', () => {
           <SessionHarness />
         </SessionProvider>,
       );
-      await act(async () => {
-        await Promise.resolve();
-      });
+      await flushMicrotasks();
 
       // Background: no further renewal is sent, so the daemon's attach lease
       // expires and releases the session while the physical link stays up.
@@ -6074,10 +5993,7 @@ describe('SessionContext websocket dynamic refresh', () => {
       fireEvent.click(screen.getByText('switch-first'));
       fireEvent.click(screen.getByText('switch-second'));
 
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
+      await flushMicrotasks(2);
 
       expect(MockWebSocket.physicalInstances).toHaveLength(1);
       expect(readMuxChannelOpenMessages(rootSocket)

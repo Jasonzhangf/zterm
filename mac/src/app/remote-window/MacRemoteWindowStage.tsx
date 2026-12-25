@@ -1,5 +1,5 @@
 // @policy-pep
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
   applyWorkspaceUiShellEvent,
@@ -2378,6 +2378,23 @@ try {
     }
 })();
 }, []);
+const renderSwitchHostButton = (options: { buttonStyle?: CSSProperties; beforeSwitch?: () => void } = {}) => (
+  onSwitchHost ? (
+    <button
+      type="button"
+      className="mac-secondary-button"
+      data-testid="mac-stream-switch-host-button"
+      style={options.buttonStyle}
+      onClick={() => {
+        options.beforeSwitch?.();
+        clientRef.current?.stopStream();
+        onSwitchHost();
+      }}
+    >
+      切换主机
+    </button>
+  ) : null
+);
 const renderQuickBar = () => (
         <MacFloatingQuickBar
           micActive={micSnapshot.active}
@@ -2752,22 +2769,13 @@ if ((screenMode === 'immersive')) {
               选择显示器或窗口
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {onSwitchHost ? (
-                <button
-                  type="button"
-                  className="mac-secondary-button"
-                  data-testid="mac-stream-switch-host-button"
-                  style={{ fontSize: 11, padding: '2px 8px' }}
-                  onClick={() => {
-                    dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
-                    setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
-                    clientRef.current?.stopStream();
-                    onSwitchHost();
-                  }}
-                >
-                  切换主机
-                </button>
-              ) : null}
+              {renderSwitchHostButton({
+                buttonStyle: { fontSize: 11, padding: '2px 8px' },
+                beforeSwitch: () => {
+                  dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+                  setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+                },
+              })}
               <button
                 type="button"
                 className="mac-secondary-button"
@@ -3789,19 +3797,7 @@ if ((stopStatusText)) {
             if ((snapshot.activeTarget)) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
           }}
         />
-        {onSwitchHost ? (
-          <button
-            type="button"
-            className="mac-secondary-button"
-            data-testid="mac-stream-switch-host-button"
-            onClick={() => {
-              clientRef.current?.stopStream();
-              onSwitchHost();
-            }}
-          >
-            切换主机
-          </button>
-        ) : null}
+        {renderSwitchHostButton()}
         <button type="button" className="mac-secondary-button" onClick={onClose}>关闭串流标签</button>
       </div>
     </div>
@@ -4098,20 +4094,7 @@ if ((awaitingSourceSelection && !appsMenuOpen)) {
                       >
                         刷新目标列表
                       </button>
-                      {onSwitchHost ? (
-                        <button
-                          type="button"
-                          className="mac-secondary-button"
-                          data-testid="mac-stream-switch-host-button"
-                          style={{ fontSize: 12 }}
-                          onClick={() => {
-                            clientRef.current?.stopStream();
-                            onSwitchHost();
-                          }}
-                        >
-                          切换主机
-                        </button>
-                      ) : null}
+                      {renderSwitchHostButton({ buttonStyle: { fontSize: 12 } })}
                     </div>
                   </div>
                 </div>
@@ -4432,19 +4415,7 @@ clientRef.current?.submitRemoteUnlock({
               >
                 刷新目标列表
               </button>
-              {onSwitchHost ? (
-                <button
-                  type="button"
-                  className="mac-secondary-button"
-                  data-testid="mac-stream-switch-host-button"
-                  onClick={() => {
-                    clientRef.current?.stopStream();
-                    onSwitchHost();
-                  }}
-                >
-                  切换主机
-                </button>
-              ) : null}
+              {renderSwitchHostButton()}
             </div>
           </div>
           );
