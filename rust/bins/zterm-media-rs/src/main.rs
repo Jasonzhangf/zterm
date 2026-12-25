@@ -1340,14 +1340,23 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     } else if old_key.target_display_id != 0 || is_display_target {
                         reason = "display_switch_requires_start_v2";
                     } else if already_in_capture && msg_type == "remote-window-stream-update-focus" && target_pid > 0 && target_window_id > 0 {
-                        // Only explicit user input focuses the host OS window; view-focus updates
-                        // update subscription/ROI state after read-only window liveness check.
+                        // Switching to an app in App mode is explicit user intent: focus the exact
+                        // host window and its primary editable input box via AX so quick phrases can
+                        // be injected without tapping the field (and raising the phone IME first).
                         let (focus_ok, native_focus_confirmed) = if crate::ontology::decide_host_os_focus(
                             crate::ontology::HostOsFocusTrigger::StreamViewFocusUpdate,
                         ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
                         {
-                            let focus_res = workspace_attempt::focus_window(target_pid, target_window_id).await;
-                            if focus_res.is_ok() {
+                            let focus_res = workspace_attempt::focus_window_and_input_box(target_pid, target_window_id).await;
+                            if let Ok(input_focused) = focus_res {
+                                if !input_focused {
+                                    tracing::debug!(
+                                        stream_id = %stream_id,
+                                        pid = target_pid,
+                                        wid = target_window_id,
+                                        "app switch focused host window but found no editable input box"
+                                    );
+                                }
                                 (true, true)
                             } else {
                                 let still_exists = tokio::task::spawn_blocking(move || {

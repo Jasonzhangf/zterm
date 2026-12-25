@@ -696,7 +696,7 @@ pub const HOST_OS_FOCUS_RULES: &[HostOsFocusRule] = &[
     },
     HostOsFocusRule {
         trigger: HostOsFocusTrigger::StreamViewFocusUpdate,
-        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+        decision: HostOsFocusDecision::FocusInteractedWindow,
     },
     HostOsFocusRule {
         trigger: HostOsFocusTrigger::StreamHotSwitch,
@@ -1031,7 +1031,6 @@ mod tests {
             HostOsFocusTrigger::StreamStart,
             HostOsFocusTrigger::StagePlacement,
             HostOsFocusTrigger::WorkspaceCommit,
-            HostOsFocusTrigger::StreamViewFocusUpdate,
             HostOsFocusTrigger::StreamHotSwitch,
             HostOsFocusTrigger::VirtualDisplayPlacement,
             HostOsFocusTrigger::PassiveScroll,
@@ -1042,6 +1041,7 @@ mod tests {
             );
         }
         for trigger in [
+            HostOsFocusTrigger::StreamViewFocusUpdate,
             HostOsFocusTrigger::OccludedScroll,
             HostOsFocusTrigger::UserClickOrPointerDown,
             HostOsFocusTrigger::UserKeyDown,

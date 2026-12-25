@@ -124,11 +124,26 @@ pub(crate) async fn focus_window(pid: i32, wid: u32) -> Result<(), &'static str>
         .ok_or("workspace_focus_failed")
 }
 
+/// Focuses the exact app window and then best-effort focuses its primary editable input box
+/// through Accessibility (the same effect as tapping the field once on the host).
+pub(crate) async fn focus_window_and_input_box(pid: i32, wid: u32) -> Result<bool, &'static str> {
+    focus_window(pid, wid).await?;
+    Ok(tokio::task::spawn_blocking(move || {
+        zterm_input::ensure_editable_input_box_focused(pid, wid, true)
+    })
+    .await
+    .unwrap_or(false))
+}
+
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn failed_native_focus_cannot_confirm_a_workspace_switch() {
     // Invalid PID returns before calling the system accessibility API.
     assert_eq!(focus_window(0, 23).await, Err("workspace_focus_failed"));
+    assert_eq!(
+        focus_window_and_input_box(0, 23).await,
+        Err("workspace_focus_failed")
+    );
 }
 
 async fn execute(
