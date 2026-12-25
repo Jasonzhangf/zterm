@@ -679,7 +679,7 @@ pub const HOST_OS_FOCUS_RULES: &[(HostOsFocusTrigger, HostOsFocusDecision)] = &[
     (HostOsFocusTrigger::StreamStart, HostOsFocusDecision::PreserveCurrentOsFocus),
     (HostOsFocusTrigger::StagePlacement, HostOsFocusDecision::PreserveCurrentOsFocus),
     (HostOsFocusTrigger::WorkspaceCommit, HostOsFocusDecision::PreserveCurrentOsFocus),
-    (HostOsFocusTrigger::StreamViewFocusUpdate, HostOsFocusDecision::PreserveCurrentOsFocus),
+    (HostOsFocusTrigger::StreamViewFocusUpdate, HostOsFocusDecision::FocusInteractedWindow),
     (HostOsFocusTrigger::StreamHotSwitch, HostOsFocusDecision::PreserveCurrentOsFocus),
     (HostOsFocusTrigger::VirtualDisplayPlacement, HostOsFocusDecision::PreserveCurrentOsFocus),
     (HostOsFocusTrigger::PassiveScroll, HostOsFocusDecision::PreserveCurrentOsFocus),
