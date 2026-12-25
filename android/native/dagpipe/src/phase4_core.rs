@@ -2,10 +2,10 @@
 //! remote-window stream admission, overlay projection, and touch injection.
 //! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
+use zterm_chip_wrapper::zterm_chips_typed;
 
 pub const REMOTE_WINDOW_GRAPH_ID: &str = "remote.window_stream_overlay";
 pub const PHASE4_GRAPH_VERSION: &str = "0.1";

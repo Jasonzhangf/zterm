@@ -2,11 +2,11 @@
 //! file upload, attachment delivery, and remote screenshot runtime validation.
 //! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
+use zterm_chip_wrapper::zterm_chips_typed;
 
 const FILE_TRANSFER_THROUGHPUT_CONTRACT_JSON: &str =
     include_str!("../../../contracts/file-transfer-throughput.json");

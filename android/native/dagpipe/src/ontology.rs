@@ -1,7 +1,6 @@
 //! Authoritative V1 Client & Bridge Ontology, Operation Catalog (`Catalog::bind`),
 //! Compiled `CompositeChip` (`#[compile_chips(typed)]`) Linear Chains, and `inspect_dagpipe` Introspection.
 
-use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::catalog::{checked, Catalog, Operation};
 use pipeline_runtime::ontology::{
     BoundRelation, Chip, CompositeChip, Effect, ObjectRule, Ontology, Ownership, RelationRule,
@@ -9,6 +8,7 @@ use pipeline_runtime::ontology::{
 };
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
+use zterm_chip_wrapper::zterm_chips_typed;
 
 pub type BridgeOperation = Operation<String, serde_json::Result<Value>>;
 

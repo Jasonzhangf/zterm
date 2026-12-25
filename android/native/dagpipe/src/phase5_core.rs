@@ -2,10 +2,10 @@
 //! Android session shell lifecycle and preview lattice projection.
 //! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
+use zterm_chip_wrapper::zterm_chips_typed;
 
 pub const SHELL_LIFECYCLE_GRAPH_ID: &str = "android.session_shell_lifecycle";
 pub const PREVIEW_LATTICE_GRAPH_ID: &str = "android.session_preview_lattice";

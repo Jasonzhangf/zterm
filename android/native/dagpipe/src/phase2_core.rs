@@ -1,11 +1,11 @@
 //! DAGpipe Phase 2 compile-time 4-slot `#[compile_chips(typed)]` circuits for
 //! Relay account peer routing, daemon connection catalog, and Android connection policies.
 
-use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
+use zterm_chip_wrapper::zterm_chips_typed;
 
 pub const RELAY_GRAPH_ID: &str = "relay.account_peer_route";
 pub const DAEMON_CONNECTION_CATALOG_GRAPH_ID: &str = "daemon.connection_channel_catalog";

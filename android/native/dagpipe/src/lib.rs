@@ -25,7 +25,6 @@ fn json_to_string(result: serde_json::Result<serde_json::Value>) -> String {
     }
 }
 
-
 #[cfg(feature = "napi")]
 fn compile_phase_response(result: Result<Vec<String>, pipeline_runtime::CompileError>) -> String {
     match result {
