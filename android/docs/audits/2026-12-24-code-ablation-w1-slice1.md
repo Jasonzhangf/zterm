@@ -134,3 +134,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - Updated `shared_remote_window_chips.rs` classifiers to evaluate the static Rust tables directly instead of TS-supplied `table` JSON; WASM output contracts unchanged.
 - Deleted the 12 TS `@table` declarations and table constants from 9 `packages/shared/src/remote-window/*` files; TS now sends only decision inputs.
 - Gates: `check-standard --strict` 0 findings; `extract --strict` 0 parseErrors; `cargo test -p zterm-network` 165 passed; shared remote-window vitest 23 files / 127 tests passed; `verify:local`, shared `tsc`, Mac and Android `type-check` passed.
+
+## Wave T6 — Game-mode and virtual-control tables moved to Rust owner
+
+- Extended `rust/crates/zterm-network/src/shared_remote_window_tables.rs` with 4 standard `FlagRow` tables (`GAME_MODE_PROFILE_RULES` 6-row normalized path-kind decision, `GAME_MODE_CAPTURE_POLICY_RULES`, `VIRTUAL_CONTROL_TAP_ACTION_RULES`, `VIRTUAL_CONTROL_DRAG_MODE_RULES`) plus gamepad button index→mask plain constant mapping.
+- Updated `shared_remote_window_chips.rs` to evaluate Rust tables directly for game mode profile/capture bounds/gamepad projection/virtual-control tap & drag; removed TS-supplied table lookup helpers.
+- Deleted all TS `@table` declarations/tables from `packages/shared/src/remote-window/game-mode-policy.ts` and `virtual-controls.ts`; added `VirtualControlTapAction`/`VirtualControlDragPolicy` objects and relations to `packages/shared/src/config/ontology.ts`.
+- Gates: `check-standard --strict` 0 findings; `extract --strict` 0 parseErrors; `cargo test -p zterm-network` 165 passed; shared remote-window vitest 23 files / 127 tests passed; `verify:local`, shared `tsc`, Mac/Android `type-check` passed.

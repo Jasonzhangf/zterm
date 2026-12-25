@@ -19,107 +19,13 @@ export interface GameModePolicyDecision {
   readonly forceHardwareKeyboard: boolean;
 }
 
-// @table:decisions id=game-mode-policy.game_mode_profile_rules object=GameModeProfilePolicy module=game-mode-policy
-const GAME_MODE_PROFILE_RULES = Object.freeze([
-  {
-    gameMode: true,
-    pathKind: 'lan' as const,
-    decision: {
-      playoutDelaySec: 0,
-      jitterBufferTargetMs: 0,
-      defaultFps: 120,
-      maxFpsCap: GAME_MODE_MAX_FPS_CAP,
-      maxBitrateCapBps: 80_000_000,
-      minLanBitrateBps: 25_000_000,
-      keyframeIntervalSec: 12,
-      maxFrameAgeMs: 24,
-      forceHardwareKeyboard: true,
-    } satisfies GameModePolicyDecision,
-  },
-  {
-    gameMode: true,
-    pathKind: 'tailscale' as const,
-    decision: {
-      playoutDelaySec: 0.008,
-      jitterBufferTargetMs: 8,
-      defaultFps: 60,
-      maxFpsCap: GAME_MODE_MAX_FPS_CAP,
-      maxBitrateCapBps: 35_000_000,
-      minLanBitrateBps: 12_000_000,
-      keyframeIntervalSec: 12,
-      maxFrameAgeMs: 28,
-      forceHardwareKeyboard: true,
-    } satisfies GameModePolicyDecision,
-  },
-  {
-    gameMode: true,
-    pathKind: 'p2p' as const,
-    decision: {
-      playoutDelaySec: 0.008,
-      jitterBufferTargetMs: 8,
-      defaultFps: 60,
-      maxFpsCap: GAME_MODE_MAX_FPS_CAP,
-      maxBitrateCapBps: 35_000_000,
-      minLanBitrateBps: 12_000_000,
-      keyframeIntervalSec: 12,
-      maxFrameAgeMs: 28,
-      forceHardwareKeyboard: true,
-    } satisfies GameModePolicyDecision,
-  },
-  {
-    gameMode: true,
-    pathKind: 'relay' as const,
-    decision: {
-      playoutDelaySec: 0.016,
-      jitterBufferTargetMs: 16,
-      defaultFps: 30,
-      maxFpsCap: GAME_MODE_MAX_FPS_CAP,
-      maxBitrateCapBps: 20_000_000,
-      minLanBitrateBps: 6_000_000,
-      keyframeIntervalSec: 12,
-      maxFrameAgeMs: 36,
-      forceHardwareKeyboard: true,
-    } satisfies GameModePolicyDecision,
-  },
-  {
-    gameMode: true,
-    pathKind: 'unknown' as const,
-    decision: {
-      playoutDelaySec: 0.016,
-      jitterBufferTargetMs: 16,
-      defaultFps: 30,
-      maxFpsCap: GAME_MODE_MAX_FPS_CAP,
-      maxBitrateCapBps: 20_000_000,
-      minLanBitrateBps: 6_000_000,
-      keyframeIntervalSec: 12,
-      maxFrameAgeMs: 36,
-      forceHardwareKeyboard: true,
-    } satisfies GameModePolicyDecision,
-  },
-  {
-    gameMode: false,
-    pathKind: undefined,
-    decision: {
-      playoutDelaySec: 0.03,
-      jitterBufferTargetMs: 30,
-      defaultFps: 60,
-      maxFpsCap: GAME_MODE_MAX_FPS_CAP,
-      maxBitrateCapBps: 80_000_000,
-      minLanBitrateBps: 0,
-      keyframeIntervalSec: 12,
-      maxFrameAgeMs: 120,
-      forceHardwareKeyboard: false,
-    } satisfies GameModePolicyDecision,
-  },
-]);
-
 export function resolveGameModePolicy(
   gameMode: boolean,
   pathKind: RemoteWindowPlayoutPath = 'unknown',
 ): GameModePolicyDecision {
-  return evalNetworkWasm<{ table: typeof GAME_MODE_PROFILE_RULES; input: { gameMode: boolean; pathKind: RemoteWindowPlayoutPath } }, GameModePolicyDecision>(
+  return evalNetworkWasm<{ input: { gameMode: boolean; pathKind: RemoteWindowPlayoutPath } }, GameModePolicyDecision>(
     'shared_remote_window_game_mode_profile',
-    { table: GAME_MODE_PROFILE_RULES, input: { gameMode, pathKind } },
+    { input: { gameMode, pathKind } },
   );
 }
 
@@ -129,30 +35,10 @@ export interface GameModeCapturePolicy {
   readonly lockFullscreenViewport: boolean;
 }
 
-// @table:decisions id=game-mode-policy.game_mode_capture_policy_rules object=GameModeProfilePolicy module=game-mode-policy
-const GAME_MODE_CAPTURE_POLICY_RULES = Object.freeze([
-  {
-    gameMode: true,
-    policy: {
-      capToTargetDisplay: true,
-      allowZoomAmplification: false,
-      lockFullscreenViewport: true,
-    } satisfies GameModeCapturePolicy,
-  },
-  {
-    gameMode: false,
-    policy: {
-      capToTargetDisplay: false,
-      allowZoomAmplification: true,
-      lockFullscreenViewport: false,
-    } satisfies GameModeCapturePolicy,
-  },
-]);
-
 export function resolveGameModeCapturePolicy(gameMode: boolean): GameModeCapturePolicy {
-  return evalNetworkWasm<{ table: typeof GAME_MODE_CAPTURE_POLICY_RULES; input: { gameMode: boolean } }, GameModeCapturePolicy>(
+  return evalNetworkWasm<{ input: { gameMode: boolean } }, GameModeCapturePolicy>(
     'shared_remote_window_game_mode_capture_policy',
-    { table: GAME_MODE_CAPTURE_POLICY_RULES, input: { gameMode } },
+    { input: { gameMode } },
   );
 }
 
@@ -180,9 +66,9 @@ export function resolveGameModeCaptureBounds(options: {
   targetDisplayWidthPx: number | null;
   targetDisplayHeightPx: number | null;
 }): { width: number; height: number } {
-  return evalNetworkWasm<{ table: typeof GAME_MODE_CAPTURE_POLICY_RULES; input: typeof options }, { width: number; height: number }>(
+  return evalNetworkWasm<{ input: typeof options }, { width: number; height: number }>(
     'shared_remote_window_game_mode_capture_bounds',
-    { table: GAME_MODE_CAPTURE_POLICY_RULES, input: options },
+    { input: options },
   );
 }
 
@@ -223,25 +109,6 @@ export function writeRemoteWindowPinchToFullscreenMode(enabled: boolean): void {
   remotePinchToFullscreenSignalChannel.publish(enabled);
 }
 
-// @table:decisions object=GamepadInputProjection module=game-mode-policy
-export const STANDARD_GAMEPAD_TO_XUSB_BUTTON_MAP = Object.freeze([
-  { index: 0, mask: 0x1000 },  // A
-  { index: 1, mask: 0x2000 },  // B
-  { index: 2, mask: 0x4000 },  // X
-  { index: 3, mask: 0x8000 },  // Y
-  { index: 4, mask: 0x0100 },  // LB
-  { index: 5, mask: 0x0200 },  // RB
-  { index: 8, mask: 0x0020 },  // Back
-  { index: 9, mask: 0x0010 },  // Start
-  { index: 10, mask: 0x0040 }, // LThumb
-  { index: 11, mask: 0x0080 }, // RThumb
-  { index: 12, mask: 0x0001 }, // DPad Up
-  { index: 13, mask: 0x0002 }, // DPad Down
-  { index: 14, mask: 0x0004 }, // DPad Left
-  { index: 15, mask: 0x0008 }, // DPad Right
-  { index: 16, mask: 0x0400 }, // Guide
-] as const);
-
 export interface WebGamepadButtonLike {
   readonly pressed: boolean;
   readonly value?: number;
@@ -276,9 +143,9 @@ export function projectWebGamepadToInputEvent(
   gamepad: WebGamepadLike,
   padIndexOverride?: number,
 ): RemoteGamepadInputEvent {
-  return evalNetworkWasm<{ table: typeof STANDARD_GAMEPAD_TO_XUSB_BUTTON_MAP; input: { gamepad: WebGamepadLike; padIndexOverride?: number } }, RemoteGamepadInputEvent>(
+  return evalNetworkWasm<{ input: { gamepad: WebGamepadLike; padIndexOverride?: number } }, RemoteGamepadInputEvent>(
     'shared_remote_window_gamepad_projection',
-    { table: STANDARD_GAMEPAD_TO_XUSB_BUTTON_MAP, input: { gamepad, padIndexOverride } },
+    { input: { gamepad, padIndexOverride } },
   );
 }
 

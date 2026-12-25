@@ -2,7 +2,7 @@
 //! Pure shared remote-window table-policy circuits.
 
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::lut;
+use pipeline_runtime::operators::flag_lut;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -16,7 +16,9 @@ use crate::shared_remote_window_tables::{
     atlas_focus_uv_crop_enabled, resolve_app_stream_routing, resolve_display_app_mover,
     resolve_focus_canvas_backend, resolve_remote_audio_command, resolve_source_picker_launcher,
     resolve_stream_visibility, source_picker_show_shared_group, source_picker_visible_kinds,
-    stage_side_gutter_side_rails, thumbnail_projection_should_skip, validate_virtual_display_size,
+    resolve_game_mode_capture_policy, resolve_game_mode_profile, resolve_virtual_control_drag_mode,
+    resolve_virtual_control_tap_action, stage_side_gutter_side_rails, thumbnail_projection_should_skip,
+    validate_virtual_display_size, STANDARD_GAMEPAD_TO_XUSB_BUTTON_MAP,
 };
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -38,24 +40,11 @@ fn jf(v: &Value, k: &str) -> f64 { v.get(k).and_then(Value::as_f64).unwrap_or(0.
 fn of(v: &Value, k: &str) -> Option<f64> { v.get(k).and_then(Value::as_f64) }
 fn js(v: &Value, k: &str) -> String { v.get(k).and_then(Value::as_str).unwrap_or("").to_string() }
 fn arr(v: &Value, k: &str) -> Vec<Value> { v.get(k).and_then(Value::as_array).cloned().unwrap_or_default() }
-fn rows(v: &Value) -> Vec<Value> { v.as_array().cloned().unwrap_or_default() }
 fn sel<T>(c: bool, a: T, b: T) -> T { c.then_some(a).unwrap_or(b) }
 fn round_js(x: f64) -> f64 { (x + 0.5).floor() }
 fn clamp(v: f64, lo: f64, hi: f64) -> f64 { v.max(lo).min(hi) }
 fn finite_pos(x: f64) -> bool { x.is_finite() && x > 0.0 }
 fn is_int(x: f64) -> bool { x.is_finite() && x.fract() == 0.0 }
-
-fn row_matches(row: &Value, facts: &Value) -> bool {
-    facts.as_object().map_or(false, |m| {
-        m.iter().all(|(k, v)| {
-            row.get(k).map_or(true, |rv| rv.is_null() || rv == &json!("*") || rv == v)
-        })
-    })
-}
-fn lookup(table: &Value, facts: &Value) -> Result<Value, String> {
-    let rs = rows(table);
-    lut::lookup_unique(&rs, |row| row_matches(row, facts)).cloned().map_err(|e| e.to_string())
-}
 
 // --- app stream routing ---
 fn classify_app_stream_routing(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
@@ -129,15 +118,22 @@ fn decide_atlas_focus_uv_crop(_: &SharedRemoteWindowColdPolicy, f: Value) -> Res
 
 // --- game mode policy ---
 fn classify_game_mode_profile(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let path_kind = r.input.get("pathKind").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("unknown").to_string();
-    let row = lookup(&r.table, &json!({"gameMode": jb(&r.input, "gameMode"), "pathKind": path_kind}))?;
-    Ok(json!({"decision": row["decision"]}))
+    let path_kind = r.input.get("pathKind").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("unknown");
+    let decision = resolve_game_mode_profile([
+        jb(&r.input, "gameMode"),
+        path_kind == "lan",
+        path_kind == "tailscale",
+        path_kind == "p2p",
+        path_kind == "relay",
+        !["lan", "tailscale", "p2p", "relay"].contains(&path_kind),
+    ])?;
+    Ok(json!({"decision": decision}))
 }
 fn decide_game_mode_profile(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f["decision"].clone()) }
 
 fn classify_game_mode_capture_policy(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let row = lookup(&r.table, &json!({"gameMode": jb(&r.input, "gameMode")}))?;
-    Ok(json!({"policy": row["policy"]}))
+    let policy = resolve_game_mode_capture_policy([jb(&r.input, "gameMode")])?;
+    Ok(json!({"policy": policy}))
 }
 fn decide_game_mode_capture_policy(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f["policy"].clone()) }
 
@@ -145,8 +141,7 @@ fn classify_game_mode_capture_bounds(_: &SharedRemoteWindowColdPolicy, r: Shared
     let i = r.input;
     let req_w = round_js(jf(&i, "requestedWidth")).max(2.0);
     let req_h = round_js(jf(&i, "requestedHeight")).max(2.0);
-    let row = lookup(&r.table, &json!({"gameMode": jb(&i, "gameMode")}))?;
-    let cap = row["policy"].get("capToTargetDisplay").and_then(Value::as_bool).unwrap_or(false);
+    let cap = resolve_game_mode_capture_policy([jb(&i, "gameMode")])?.cap_to_target_display;
     let dw = of(&i, "targetDisplayWidthPx");
     let dh = of(&i, "targetDisplayHeightPx");
     let valid_display = dw.map_or(false, finite_pos) && dh.map_or(false, finite_pos);
@@ -187,15 +182,13 @@ fn norm_trigger(btn: &Value) -> i64 {
 fn classify_gamepad_projection(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
     let i = r.input;
     let gamepad = &i["gamepad"];
-    let map_rows = rows(&r.table);
     let buttons_arr = arr(gamepad, "buttons");
     let mut mask: i64 = 0;
-    for entry in map_rows {
-        let idx = jf(&entry, "index") as usize;
+    for &(idx, bit) in STANDARD_GAMEPAD_TO_XUSB_BUTTON_MAP {
         let btn = buttons_arr.get(idx).cloned().unwrap_or(Value::Null);
         let value_on = of(&btn, "value").map_or(false, |v| v > 0.5);
         let on = jb(&btn, "pressed") || value_on;
-        mask |= sel(on, jf(&entry, "mask") as i64, 0);
+        mask |= sel(on, bit, 0);
     }
     let override_idx = of(&i, "padIndexOverride");
     let gp_idx = of(gamepad, "index").unwrap_or(0.0);
@@ -417,46 +410,41 @@ fn is_modifier_key_spec(spec: &Value) -> bool {
     ["Control", "Alt", "Shift", "Meta"].contains(&key.as_str())
         || ["ControlLeft", "ControlRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight"].contains(&code.as_str())
 }
-fn tap_rule_matches(rule_id: &str, widget: &Value) -> bool {
-    let key_seq_len = arr(widget, "keySequence").len();
-    let text_seq = js(widget, "textSequence");
-    let spec = &widget["keySpec"];
-    let is_modifier = is_modifier_key_spec(spec) && key_seq_len == 0 && text_seq.is_empty();
-    let single_key = !js(spec, "key").is_empty() && !js(spec, "code").is_empty();
-    (rule_id == "latched-modifier" && is_modifier)
-        || (rule_id == "key-sequence-macro" && key_seq_len > 0)
-        || (rule_id == "text-sequence-command" && !text_seq.is_empty())
-        || (rule_id == "single-key-spec" && single_key)
-        || rule_id == "no-op"
-}
 fn classify_virtual_control_tap(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let rs = rows(&r.table);
     let widget = r.input;
-    let action = rs.iter()
-        .find(|row| tap_rule_matches(&js(row, "ruleId"), &widget))
-        .map_or("none".to_string(), |row| js(row, "action"));
-    Ok(json!({"action": action}))
+    let has_key_sequence = !arr(&widget, "keySequence").is_empty();
+    let text_sequence = js(&widget, "textSequence");
+    let spec = &widget["keySpec"];
+    let is_latched_modifier = is_modifier_key_spec(spec) && !has_key_sequence && text_sequence.is_empty();
+    let has_text_sequence = !has_key_sequence && !text_sequence.is_empty();
+    let has_single_key = !js(spec, "key").is_empty() && !js(spec, "code").is_empty()
+        && !is_latched_modifier && !has_key_sequence && !has_text_sequence;
+    let action = resolve_virtual_control_tap_action([
+        is_latched_modifier,
+        has_key_sequence,
+        has_text_sequence,
+        has_single_key,
+    ])?;
+    Ok(json!({"action": action.as_str()}))
 }
 fn decide_virtual_control_tap(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"action": f["action"]})) }
 
-fn drag_rule_matches(rule_id: &str, facts: &Value) -> bool {
-    let editing = jb(facts, "editing");
-    let kind = js(facts, "kind");
-    let collapsed = jb(facts, "collapsed");
-    let scroll_zone = jb(facts, "isScrollZone");
-    (rule_id == "editing-immediate-drag" && editing)
-        || (rule_id == "collapsed-virtual-mouse-short-drag" && !editing && kind == "virtual-mouse" && collapsed)
-        || (rule_id == "expanded-mouse-wheel-local" && !editing && kind == "virtual-mouse" && !collapsed && scroll_zone)
-        || (rule_id == "expanded-mouse-body-short-drag" && !editing && kind == "virtual-mouse" && !collapsed)
-        || rule_id == "fixed-widget-long-press-drag"
-}
 fn classify_virtual_control_drag(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let rs = rows(&r.table);
     let facts = r.input;
-    let mode = rs.iter()
-        .find(|row| drag_rule_matches(&js(row, "ruleId"), &facts))
-        .map_or("long-press-drag".to_string(), |row| js(row, "mode"));
-    Ok(json!({"mode": mode}))
+    let editing = jb(&facts, "editing");
+    let is_virtual_mouse = js(&facts, "kind") == "virtual-mouse";
+    let collapsed = jb(&facts, "collapsed");
+    let scroll_zone = jb(&facts, "isScrollZone");
+    let collapsed_virtual_mouse = !editing && is_virtual_mouse && collapsed;
+    let expanded_mouse_wheel = !editing && is_virtual_mouse && !collapsed && scroll_zone;
+    let expanded_mouse_body = !editing && is_virtual_mouse && !collapsed && !scroll_zone;
+    let mode = resolve_virtual_control_drag_mode([
+        editing,
+        collapsed_virtual_mouse,
+        expanded_mouse_wheel,
+        expanded_mouse_body,
+    ])?;
+    Ok(json!({"mode": mode.as_str()}))
 }
 fn decide_virtual_control_drag(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"mode": f["mode"]})) }
 
