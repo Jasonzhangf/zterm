@@ -964,6 +964,55 @@ describe('MacRemoteWindowClient', () => {
     }
   });
 
+  it('surfaces media_projection_required explicitly as error without infinite silent recovery or reconnect', () => {
+    vi.useFakeTimers();
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    const reconnect = vi.fn();
+    let onServerMessage: ((msg: BridgeServerMessage) => void) | null = null;
+    const client = new MacRemoteWindowClient({
+      sendRawJson: (msg) => {
+        sent.push(msg as { type: string; payload?: Record<string, unknown> });
+        return true;
+      },
+      onServerMessage: (h) => {
+        onServerMessage = h;
+        return () => {
+          onServerMessage = null;
+        };
+      },
+      getState: () => ({ connection: { status: 'connected' } }),
+      subscribe: () => () => {},
+      reconnect,
+    });
+
+    try {
+      const target = makeTarget('android-display:0:display:0', 'desktop');
+      client.startStream(target, { width: 390, height: 844 });
+      const activeStreamId = client.getSnapshot().streamId!;
+
+      onServerMessage!({
+        type: 'remote-window-error',
+        payload: {
+          requestId: 'req-cap',
+          streamId: activeStreamId,
+          code: 'media_projection_required',
+          message: 'Grant screen capture permission or connect privileged worker on the Android host first.',
+        },
+      } as unknown as BridgeServerMessage);
+
+      expect(client.getSnapshot().phase).toBe('error');
+      expect(client.getSnapshot().error).toContain('手机端尚未开启录屏授权或特权采集服务');
+
+      const startsBefore = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').length;
+      vi.advanceTimersByTime(10_000);
+      expect(sent.filter((m) => m.type === 'remote-window-stream-start-v2-request')).toHaveLength(startsBefore);
+      expect(reconnect).not.toHaveBeenCalled();
+    } finally {
+      client.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it('requests compact keyframe on decoder stall then triggers takeover reconnect when framesDecoded stays frozen', async () => {
     vi.useFakeTimers();
     const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];

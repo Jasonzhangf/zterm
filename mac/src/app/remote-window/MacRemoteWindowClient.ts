@@ -267,6 +267,14 @@ const NON_FATAL_REMOTE_WINDOW_ERROR_CODES: ReadonlySet<string> = new Set([
   'unsupported_message_type',
   'remote_window_stream_quality_missing',
 ]);
+const TERMINAL_HOST_CAPTURE_ERROR_CODES: ReadonlySet<string> = new Set([
+  'remote_window_source_unavailable',
+  'media_projection_required',
+  'capture_init_failed',
+]);
+const HOST_CAPTURE_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
+  media_projection_required: '手机端尚未开启录屏授权或特权采集服务（请在手机 ZTerm 内授权录屏或启动 Root/Shizuku 采集服务）',
+});
 /** Platform copy for shared receiver peer-loss events (decision owned by receiver-engine). */
 type MacPeerLostKey = 'peer-dead:ice' | 'peer-dead:connection' | 'grace-expired:timer';
 const MAC_PEER_LOST_COPY_TABLE: Readonly<Record<MacPeerLostKey, { history: string; reason: string }>> = {
@@ -2708,11 +2716,15 @@ this.setSnapshot({ preferredCodec: 'h264' });
 this.scheduleSilentRecovery(message);
 return;
 })();
-})() : (errCode === 'remote_window_source_unavailable') ? (() => {
-return (!this.startRequestId || typed.payload?.requestId !== this.startRequestId || errStreamId !== this.snapshot.streamId) ? (() => { return; })() : (() => {
+})() : (TERMINAL_HOST_CAPTURE_ERROR_CODES.has(errCode)) ? (() => {
+const matchesActiveAttempt =
+  (errStreamId && errStreamId === this.snapshot.streamId)
+  || (Boolean(this.startRequestId) && typed.payload?.requestId === this.startRequestId);
+const displayMessage = HOST_CAPTURE_ERROR_MESSAGES[errCode] ?? message;
+return (!matchesActiveAttempt) ? (() => { return; })() : (() => {
 this.stopStream(false);
-this.setSnapshot({ phase: 'error', activeTarget: null, selectedTargets: [], error: message });
-this.recordHistory('error', message);
+this.setSnapshot({ phase: 'error', activeTarget: null, selectedTargets: [], error: displayMessage });
+this.recordHistory('error', displayMessage);
 return;
 })();
 })() : (() => {

@@ -906,6 +906,9 @@ public class AndroidDaemonHostService extends Service {
         super.onCreate();
         lastAppContext = getApplicationContext();
         activeInstance = this;
+        File ztermDir = getDaemonZtermDir(this);
+        SHARED_WORKER_CLIENT.setConfigDir(ztermDir);
+        new Thread(() -> SHARED_WORKER_CLIENT.tryReconnectSaved(ztermDir), "zterm-priv-reconnect").start();
         ensureNotificationChannel();
     }
 
@@ -960,6 +963,11 @@ public class AndroidDaemonHostService extends Service {
             return START_NOT_STICKY;
         }
 
+        File ztermDir = getDaemonZtermDir(this);
+        SHARED_WORKER_CLIENT.setConfigDir(ztermDir);
+        if (!SHARED_WORKER_CLIENT.isConnected()) {
+            new Thread(() -> SHARED_WORKER_CLIENT.tryReconnectSaved(ztermDir), "zterm-priv-reconnect").start();
+        }
         acquireKeepAliveLocks();
         ensureMediaIpcServerStarted();
         startSupervisor(binary, opts);
