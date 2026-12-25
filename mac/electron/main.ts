@@ -45,6 +45,7 @@ import {
   resolveDefaultRendererIndexPath,
   type MacManagedWindow,
   type MacWindowActionName,
+  type MacWindowCloseChoice,
   type MacWindowDisplayContext,
   type MacWindowManager,
   type MacWindowRecord,
@@ -1181,6 +1182,36 @@ return state ? { ok: true, state } : { ok: false, error: 'Window is not floating
 },
   },
   {
+    channel: 'zterm:window:set-portal-aspect',
+    schema: { portalId: 'nonEmptyString' },
+    handler: (event, payload?: { portalId?: string; aspectRatio?: number; chromeHeight?: number }) => {
+      return (screenshotHelperOnlyMode || !macWindowManager) ? { ok: false, error: 'Window manager unavailable' } : (() => {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        const windowId = macWindowManager.getWindowIdForWebContents(event.sender);
+        const record = windowId ? (macWindowManager.getWindowRecord(windowId) ?? undefined) : undefined;
+        const primaryDisplay = screen.getPrimaryDisplay();
+        const ctx: MacWindowDisplayContext = win && !win.isDestroyed()
+          ? resolveDisplayContextForWindow(win, record)
+          : {
+              displayId: primaryDisplay.id,
+              displayLabel: primaryDisplay.internal ? '内建显示器' : '当前屏幕',
+              workArea: { ...primaryDisplay.workArea },
+            };
+        const aspectRatio = Number(payload?.aspectRatio);
+        const portalId = typeof payload?.portalId === 'string' ? payload.portalId.trim() : '';
+        return (!portalId || !Number.isFinite(aspectRatio) || aspectRatio <= 0)
+          ? { ok: false, error: 'Invalid portal aspect ratio' }
+          : {
+              ok: macWindowManager.setFloatingPortalAspectRatio(portalId, {
+                aspectRatio,
+                chromeHeight: typeof payload?.chromeHeight === 'number' ? payload.chromeHeight : undefined,
+                displayContext: ctx,
+              }),
+            };
+      })();
+    },
+  },
+  {
     channel: 'zterm:window:set-floating-always-on-top',
     schema: {},
     handler: (event, payload?: { alwaysOnTop?: boolean }) => {
@@ -2181,6 +2212,8 @@ async function startNormalAppReady() {
     createScreenshotHelperWindow();
     app.focus({ steal: true });
   })() : (() => {
+    const CLOSE_ALL_3BTN_TABLE: readonly MacWindowCloseChoice[] = ['close-all', 'close-only-this', 'cancel'];
+    const CLOSE_ALL_2BTN_TABLE: readonly MacWindowCloseChoice[] = ['close-all', 'cancel'];
     macWindowManager = createMacWindowManager({
       createBrowserWindow: (options) => new BrowserWindow(options),
       preloadPath: path.join(__dirname, 'preload.cjs'),
@@ -2191,6 +2224,28 @@ async function startNormalAppReady() {
       createRestorePillWindow: createRestorePillBrowserWindow,
       createFloatingOrbWindow: (options) => createFloatingOrbWindow(options, __dirname, process.resourcesPath),
       resolveDisplayContextForWindow,
+      confirmCloseWindow: (context) => (
+        alphaSmokeMode
+          ? 'close-all'
+          : (() => {
+              const hasOtherManaged = context.otherManagedWindows > 0;
+              const buttons = hasOtherManaged
+                ? ['关闭全部窗口并退出', '仅关闭当前窗口', '取消']
+                : ['关闭全部窗口并退出', '取消'];
+              const cancelId = buttons.length - 1;
+              const table = hasOtherManaged ? CLOSE_ALL_3BTN_TABLE : CLOSE_ALL_2BTN_TABLE;
+              const idx = dialog.showMessageBoxSync(context.window as BrowserWindow, {
+                type: 'question',
+                title: '关闭 ZTerm',
+                message: `当前共有 ${context.totalOpenWindows} 个打开的窗口，是否全部关闭？`,
+                detail: '选择“关闭全部窗口并退出”会完整保留所有窗口状态，下次启动原样恢复。',
+                buttons,
+                defaultId: 0,
+                cancelId,
+              });
+              return table[idx] ?? 'cancel';
+            })()
+      ),
     });
     installMainAppMenu(macWindowManager);
     void ensureEmbeddedMacDaemonInstalledAndRunning({

@@ -3,6 +3,7 @@ import {
   canSessionSendConnectedControl,
   generateWorkspaceId,
   isSessionOpenRuntimeEntry,
+  resolveAndroidStageAspectRatio,
   sessionSemanticOwnersMatch,
 } from '@zterm/shared';
 import {
@@ -1154,7 +1155,10 @@ return true;
     target: import('./lib/types').RemoteWindowStreamTargetManifest,
     kind: 'stream' | 'host-browser' = 'stream',
     catalog?: import('./lib/types').RemoteWindowStreamTargetManifest[],
-    options?: { routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app' },
+    options?: {
+      routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app';
+      openInFloatingWindow?: boolean;
+    },
   ) => {
 const origin = workspacePickerOriginRef.current;
 return (!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.paneId) ? (() => { return; })() : (() => {
@@ -1197,6 +1201,21 @@ edit('bind', {
       content: selection,
       catalog: catalog?.map(item => workspaceStreamSelection(host.id, item, kind)),
     });
+options?.openInFloatingWindow && (() => {
+  const next = reduceBusinessFloatingWindowMode({ mode: 'closed', lastOpenMode: 'window' }, 'detach');
+  setFloatingMeasuredAspect(resolveAndroidStageAspectRatio(target));
+  setFloatingEntity({
+    mode: next.mode,
+    lastOpenMode: next.lastOpenMode,
+    targetKey: `${activePage.id}::${editor.pane}`,
+    targetIdentity: {
+      kind: selection.kind,
+      hostId: host.id,
+      targetId: target.streamTargetId,
+      title: target.videoTarget.title || host.name,
+    },
+  });
+})();
 workspacePickerOriginRef.current = null;
 })();
 })();

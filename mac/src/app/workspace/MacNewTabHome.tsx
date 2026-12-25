@@ -1,7 +1,9 @@
 // @policy-table
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  isTouchScreenHostOrTarget,
   resolveHostLauncherActions,
+  resolveTouchStreamLaunchPolicy,
   supportsRemoteWindowHost,
   type Host,
   type HostSharedGroupSummary,
@@ -36,6 +38,7 @@ export interface MacNewTabHomeProps {
   onOpenNewTab?: () => void;
   onOpenNewWindow?: () => void;
   onOpenHostInNewWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
+  onOpenHostInFloatingPortal?: (host: Host) => void;
   onOpenRelayLogin?: () => void;
   onRefreshCloudLayouts?: () => void;
   onRefreshHostSharedGroups?: () => void;
@@ -74,6 +77,7 @@ export function MacNewTabHome({
   onOpenNewTab,
   onOpenNewWindow,
   onOpenHostInNewWindow,
+  onOpenHostInFloatingPortal,
   onOpenRelayLogin,
   onRefreshCloudLayouts,
   onRefreshHostSharedGroups,
@@ -424,6 +428,9 @@ try {
                 hasLiveOrSavedGroup: hasLiveGroup,
                 hasBrowserCapability: streamCapable,
               });
+              const touchLaunchPolicy = resolveTouchStreamLaunchPolicy(
+                isTouchScreenHostOrTarget({ hostCapabilities: host.hostCapabilities }),
+              );
               const streamKey = `stream:${host.id}`;
               const streamSelected = selectedKeys.has(streamKey);
               const defaultTuiKey = `tui:${host.id}:${sessions[0] || host.sessionName || 'main'}`;
@@ -450,10 +457,21 @@ try {
                   <div className="mac-new-tab-card__btns">
                     {launcherActions.showStream ? (
                       <>
+                        {touchLaunchPolicy.showFloatingOption && onOpenHostInFloatingPortal && mode === 'single' ? (
+                          <button
+                            type="button"
+                            className="mac-primary-button mac-new-tab-mini-btn"
+                            data-testid={`mac-new-tab-host-floating-${host.id}`}
+                            title="直接以紧凑比例锁定悬浮窗打开触摸屏目标"
+                            onClick={() => onOpenHostInFloatingPortal(host)}
+                          >
+                            悬浮窗打开
+                          </button>
+                        ) : null}
                         {launcherActions.showFullscreen ? (
                           <button
                             type="button"
-                            className={`mac-primary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? ' is-selected' : ''}`}
+                            className={`${touchLaunchPolicy.showFloatingOption ? 'mac-secondary-button' : 'mac-primary-button'} mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? ' is-selected' : ''}`}
                             data-testid={`mac-new-tab-host-fullscreen-${host.id}`}
                             onClick={() => handleHostAction(host, 'stream:fullscreen')}
                           >
@@ -598,6 +616,20 @@ try {
         >
           {supportsRemoteWindowHost(hostContextMenu.host) ? (
             <>
+              {onOpenHostInFloatingPortal ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="mac-new-tab-host-menu-open-floating"
+                  onClick={() => {
+                    const targetHost = hostContextMenu.host;
+                    setHostContextMenu(null);
+                    onOpenHostInFloatingPortal(targetHost);
+                  }}
+                >
+                  以悬浮窗打开
+                </button>
+              ) : null}
               <button
                 type="button"
                 role="menuitem"

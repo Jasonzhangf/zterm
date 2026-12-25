@@ -1352,4 +1352,83 @@ describe('ConnectionsPage workspace app & browser routing policy', () => {
     fireEvent.click(screen.getByRole('button', { name: /TUI/ }));
     await vi.waitFor(() => expect(onListWorkspaceSessions).toHaveBeenCalledTimes(1));
   });
+
+  it('offers direct floating window launch button for android touch-screen stream targets', async () => {
+    const androidHost: Host = {
+      id: 'h-android-touch',
+      name: 'OnePlus PLZ110',
+      bridgeHost: '192.168.0.56',
+      bridgePort: 3333,
+      daemonHostId: 'daemon-android-touch',
+      authType: 'password',
+      authToken: 'tok',
+      sessionName: '',
+      hostCapabilities: ['android-host'],
+      tags: [],
+      pinned: false,
+      createdAt: 1,
+      lastConnected: 1,
+    };
+    const androidTarget = {
+      streamTargetId: 'android-display:0:display:0',
+      displayRotationDeg: 0 as const,
+      sourcePixelWidth: 1080,
+      sourcePixelHeight: 2400,
+      videoTarget: {
+        kind: 'android-display' as const,
+        windowId: 'display:0',
+        title: 'Phone Screen',
+        ownerName: 'OnePlus',
+        displayId: '0',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1080, height: 2400 },
+        displayBoundsTopLeftPx: { x: 0, y: 0, width: 1080, height: 2400 },
+      },
+      inputTarget: { kind: 'android-display' as const, windowId: 'display:0' },
+      capture: {
+        source: 'MediaProjection' as const,
+        coordinateSpace: 'android-display-px' as const,
+        scale: 1,
+        createdAt: '2026-12-25T00:00:00.000Z',
+      },
+    };
+    const onConnectStreamTarget = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ daemonHostId: 'daemon-android-touch', mediaAvailable: true, mediaLoad: { activeStreams: [] } }),
+    })));
+    try {
+      render(
+        <ConnectionsPage
+          savedConnections={[androidHost]}
+          streamControlSessions={[makeActiveSession({
+            id: 'ctrl-android-touch',
+            connectionName: androidHost.name,
+            daemonHostId: 'daemon-android-touch',
+            bridgeHost: androidHost.bridgeHost,
+            bridgePort: androidHost.bridgePort,
+            sessionName: '__zterm_stream_control__',
+            title: 'control',
+            state: 'connected',
+          })]}
+          activeSessionId="ctrl-android-touch"
+          onRequestStreamTargets={async () => ({ requestId: 'r-android', targets: [androidTarget] })}
+          onConnectStreamTarget={onConnectStreamTarget}
+          onOpenSettings={vi.fn()}
+        />,
+      );
+
+      fireEvent.click(await screen.findByTestId('saved-connection-open-stream'));
+      const floatBtn = await screen.findByTestId('stream-entry-target-floating-btn');
+      fireEvent.click(floatBtn);
+      expect(onConnectStreamTarget).toHaveBeenCalledWith(
+        'ctrl-android-touch',
+        androidTarget,
+        'stream',
+        [androidTarget],
+        { openInFloatingWindow: true },
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

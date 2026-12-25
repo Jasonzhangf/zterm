@@ -5,6 +5,9 @@ import {
   DEFAULT_BRIDGE_PORT,
   MacTerminalView,
   isDesktopDisplayTarget,
+  isTouchScreenHostOrTarget,
+  resolveAndroidStageAspectRatio,
+  resolveTouchStreamLaunchPolicy,
   resolveUiSurfaceLayout,
   supportsRemoteWindowHost,
   type BridgeSettings,
@@ -203,6 +206,7 @@ export function MacTerminalPane({
   onOpenNewTab,
   onOpenNewWindow,
   onOpenHostInNewWindow,
+  onOpenHostInFloatingPortal,
   onOpenHostSession,
   onCommitMultiPaneBatch,
 }: {
@@ -322,6 +326,10 @@ export function MacTerminalPane({
   onOpenNewTab?: () => void;
   onOpenNewWindow?: () => void;
   onOpenHostInNewWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
+  onOpenHostInFloatingPortal?: (
+    host: Host,
+    options?: { targetId?: string; aspectRatio?: number; contentWidth?: number; contentHeight?: number; title?: string },
+  ) => void;
   onOpenHostSession?: (host: Host, sessionName: string) => void;
   onCommitMultiPaneBatch?: (
     items: readonly MacNewTabBatchItem[],
@@ -2022,6 +2030,15 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
               onToggleSplitDirection={() => onToggleSplitDirection?.(pane.id)}
               onOpenDedicatedStreamTab={(mode, appTarget) => onOpenDedicatedStreamTab?.(pane.id, activeTab.id, mode, appTarget)}
               onOpenStandaloneAppPanels={(apps) => onOpenStandaloneAppPanels?.(pane.id, activeTab.id, apps)}
+              onOpenTargetInFloatingPortal={onOpenHostInFloatingPortal && currentPaneHost
+                ? (target) => {
+                    onOpenHostInFloatingPortal(currentPaneHost, {
+                      targetId: target.streamTargetId,
+                      aspectRatio: resolveAndroidStageAspectRatio(target),
+                      title: `${currentPaneHost.name || currentPaneHost.bridgeHost} · ${target.videoTarget.title || 'Screen'}`,
+                    });
+                  }
+                : undefined}
               onDetachPanelStandaloneApp={(target) => onDetachPanelStandaloneApp?.(pane.id, activeTab.id, target)}
               onRejoinPanelCombinedGroup={(target) => onRejoinPanelCombinedGroup?.(pane.id, activeTab.id, target)}
               onAssignPanelAppTarget={(slot) => onAssignPanelAppTarget?.(pane.id, activeTab.id, slot)}
@@ -2267,6 +2284,7 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
             onOpenNewTab={onOpenNewTab}
             onOpenNewWindow={onOpenNewWindow}
             onOpenHostInNewWindow={onOpenHostInNewWindow}
+            onOpenHostInFloatingPortal={onOpenHostInFloatingPortal}
             onOpenRelayLogin={onOpenRelayLogin}
             onRefreshCloudLayouts={onRefreshCloudLayouts}
             onRefreshHostSharedGroups={onRefreshHostSharedGroups}
@@ -2376,9 +2394,26 @@ const nextTitle = `${hostLabel} · ${targetLabel}`;
                     gap: 8,
                   }}
                 >
+                  {resolveTouchStreamLaunchPolicy(
+                    isTouchScreenHostOrTarget({ hostCapabilities: pendingStreamHost.hostCapabilities }),
+                  ).showFloatingOption && onOpenHostInFloatingPortal ? (
+                    <button
+                      type="button"
+                      className="mac-primary-button"
+                      data-testid={`mac-pane-stream-type-floating-${pane.id}`}
+                      onClick={() => {
+                        onOpenHostInFloatingPortal(pendingStreamHost);
+                        setPendingStreamHost(null);
+                      }}
+                      style={{ width: '100%', padding: '10px 12px', minHeight: 44, justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}
+                    >
+                      <span style={{ fontSize: 13, fontWeight: 600 }}>以悬浮窗打开（推荐触摸屏）</span>
+                      <span style={{ fontSize: 11, opacity: 0.85 }}>紧凑竖屏 · 锁定比例</span>
+                    </button>
+                  ) : null}
                   <button
                     type="button"
-                    className="mac-primary-button"
+                    className={resolveTouchStreamLaunchPolicy(isTouchScreenHostOrTarget({ hostCapabilities: pendingStreamHost.hostCapabilities })).showFloatingOption ? 'mac-secondary-button' : 'mac-primary-button'}
                     data-testid={`mac-pane-stream-type-fullscreen-${pane.id}`}
                     onClick={() => {
                       try {

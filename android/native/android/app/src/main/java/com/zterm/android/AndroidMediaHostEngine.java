@@ -1,6 +1,8 @@
 package com.zterm.android;
 
 import android.Manifest;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -40,6 +42,7 @@ import org.webrtc.MediaStream;
 import org.webrtc.MediaStreamTrack;
 import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
+import org.webrtc.RtpParameters;
 import org.webrtc.RtpReceiver;
 import org.webrtc.RtpSender;
 import org.webrtc.ScreenCapturerAndroid;
@@ -107,6 +110,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         int width;
         int height;
         int fps;
+        int maxBitrateBps;
 
         StreamSession(
             String streamId,
@@ -116,7 +120,8 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             AndroidMediaIpcServer.ReplySender reply,
             int width,
             int height,
-            int fps
+            int fps,
+            int maxBitrateBps
         ) {
             this.streamId = streamId;
             this.requestId = requestId;
@@ -126,6 +131,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             this.width = width;
             this.height = height;
             this.fps = fps;
+            this.maxBitrateBps = maxBitrateBps;
         }
     }
 
@@ -298,7 +304,38 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                     handleStreamUpdateFocus(requestId, payload, replySender);
                     break;
                 case "remote-window-shortcuts-get-request":
+                case "remote-window-shortcuts-sync-request":
                     handleShortcutsGet(requestId, replySender);
+                    break;
+                case "remote-clipboard-get":
+                    handleClipboardGet(requestId, payload, replySender);
+                    break;
+                case "remote-clipboard-set":
+                    handleClipboardSet(payload);
+                    break;
+                case "remote-clipboard-paste":
+                    handleClipboardPaste(requestId, payload, replySender);
+                    break;
+                case "remote-window-launch-request":
+                    sendTypedPayload(replySender, "remote-window-launch-result", requestId, "unsupported");
+                    break;
+                case "remote-window-close-request":
+                    sendTypedPayload(replySender, "remote-window-close-result", requestId, "unsupported");
+                    break;
+                case "virtual-mic-start":
+                case "virtual-mic-stop":
+                    sendVirtualMicState(replySender);
+                    break;
+                case "virtual-mic-audio":
+                case "virtual-mic-ptt-down":
+                case "virtual-mic-ptt-up":
+                    Log.d(TAG, "Ignoring virtual-mic message on Android host: " + type);
+                    break;
+                case "remote-cu-config-set":
+                    sendCuResult(replySender, "remote-cu-config-result", requestId, false, "unsupported_on_android");
+                    break;
+                case "remote-cu-handoff-request":
+                    sendCuResult(replySender, "remote-cu-handoff-result", requestId, false, "unsupported_on_android");
                     break;
                 case "remote-window-encoder-priority-request":
                 case "remote-window-stage-relayout-request":
@@ -362,6 +399,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 toRemove.add(entry.getKey());
             }
         }
+        Log.i(TAG, "onWebSocketClosed connId=" + connId + " removedCount=" + toRemove.size());
         for (String streamId : toRemove) {
             StreamSession session = activeStreams.remove(streamId);
             disposeSession(session);
@@ -379,6 +417,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
     void stopAll() {
         List<StreamSession> sessions = new ArrayList<>(activeStreams.values());
+        Log.i(TAG, "stopAll activeCount=" + sessions.size());
         activeStreams.clear();
         for (StreamSession session : sessions) {
             disposeSession(session);
@@ -414,8 +453,19 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         JSONObject profile = payload.optJSONObject("videoProfile");
         int requestedW = profile != null ? profile.optInt("maxCaptureWidth", geo.width) : geo.width;
         int requestedH = profile != null ? profile.optInt("maxCaptureHeight", geo.height) : geo.height;
+        int requestedMaxBitrateBps = profile != null ? profile.optInt("maxBitrateBps", 8_000_000) : 8_000_000;
+        String preference = profile != null ? profile.optString("preference", "quality") : "quality";
         int fps = Math.max(5, Math.min(60, profile != null ? profile.optInt("maxFrameRateFps", DEFAULT_FPS) : DEFAULT_FPS));
-        int[] targetSize = fitWithin(geo.width, geo.height, requestedW, requestedH);
+        int effReqW = requestedW;
+        int effReqH = requestedH;
+        if (!"smooth".equalsIgnoreCase(preference)) {
+            boolean portrait = geo.height >= geo.width;
+            int minW = portrait ? Math.min(geo.width, 720) : Math.min(geo.width, 1280);
+            int minH = portrait ? Math.min(geo.height, 1568) : Math.min(geo.height, 720);
+            effReqW = Math.max(effReqW, minW);
+            effReqH = Math.max(effReqH, minH);
+        }
+        int[] targetSize = fitWithin(geo.width, geo.height, effReqW, effReqH);
 
         VideoTrack videoTrack;
         PeerConnectionFactory factory;
@@ -449,7 +499,17 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         if (requestedTargetId.isEmpty()) {
             requestedTargetId = TARGET_DISPLAY_ID;
         }
-        StreamSession session = new StreamSession(streamId, requestId, requestedTargetId, connId, reply, actualW, actualH, actualFps);
+        StreamSession session = new StreamSession(
+            streamId,
+            requestId,
+            requestedTargetId,
+            connId,
+            reply,
+            actualW,
+            actualH,
+            actualFps,
+            requestedMaxBitrateBps
+        );
         Log.i(TAG, "Starting stream " + streamId + " target=" + requestedTargetId + " size=" + actualW + "x" + actualH + "@" + actualFps + " source=" + sharedCaptureSource + " icePolicy=" + payload.optString("iceTransportPolicy", "all"));
         PeerConnection pc = factory.createPeerConnection(rtcConfig, new PeerConnection.Observer() {
             @Override
@@ -521,6 +581,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         }
         session.peerConnection = pc;
         session.videoSender = pc.addTrack(videoTrack, Collections.singletonList("zterm-android-display"));
+        applyVideoSenderParameters(session.videoSender, requestedMaxBitrateBps, actualFps);
 
         StreamSession previous = activeStreams.put(streamId, session);
         if (previous != null) {
@@ -611,19 +672,22 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             sendError(reply, requestId, streamId, "invalid_answer", "Missing answer SDP");
             return;
         }
+        String answerSdp = injectStartBitrateSdp(answer.optString("sdp", ""), 4000, 1500, 12000);
         SessionDescription remoteDesc = new SessionDescription(
             SessionDescription.Type.ANSWER,
-            answer.optString("sdp", "")
+            answerSdp
         );
         session.peerConnection.setRemoteDescription(new SimpleSdpObserver() {
             @Override
             public void onSetSuccess() {
+                applyVideoSenderParameters(session.videoSender, session.maxBitrateBps, session.fps);
                 List<IceCandidate> buffered;
                 synchronized (session.pendingRemoteIceCandidates) {
                     session.remoteDescriptionSet = true;
                     buffered = new ArrayList<>(session.pendingRemoteIceCandidates);
                     session.pendingRemoteIceCandidates.clear();
                 }
+                Log.i(TAG, "setRemoteDescription ok stream=" + streamId + " bufferedCands=" + buffered.size());
                 for (IceCandidate cand : buffered) {
                     try {
                         session.peerConnection.addIceCandidate(cand);
@@ -649,6 +713,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
             @Override
             public void onSetFailure(String error) {
+                Log.w(TAG, "setRemoteDescription failed stream=" + streamId + " err=" + error);
                 sendError(reply, requestId, streamId, "set_remote_description_failed", error);
             }
         }, remoteDesc);
@@ -699,8 +764,17 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         body.put("targetId", payload.optString("targetId", TARGET_DISPLAY_ID));
         body.put("status", "applied");
         if (payload.has("videoProfile")) {
-            body.put("requestedVideoProfile", payload.optJSONObject("videoProfile"));
-            body.put("appliedVideoProfile", payload.optJSONObject("videoProfile"));
+            JSONObject profile = payload.optJSONObject("videoProfile");
+            body.put("requestedVideoProfile", profile);
+            body.put("appliedVideoProfile", profile);
+            StreamSession session = activeStreams.get(payload.optString("streamId", ""));
+            if (session != null && profile != null) {
+                int nextMaxBps = profile.optInt("maxBitrateBps", session.maxBitrateBps);
+                int nextFps = profile.optInt("maxFrameRateFps", session.fps);
+                session.maxBitrateBps = nextMaxBps;
+                session.fps = Math.max(5, Math.min(60, nextFps));
+                applyVideoSenderParameters(session.videoSender, session.maxBitrateBps, session.fps);
+            }
         }
         JSONObject msg = new JSONObject();
         msg.put("type", "remote-window-stream-quality-result");
@@ -723,6 +797,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         throws JSONException {
         String streamId = payload.optString("streamId", "");
         StreamSession removed = activeStreams.remove(streamId);
+        Log.i(TAG, "handleStreamStop stream=" + streamId + " req=" + requestId + " hadSession=" + (removed != null));
         if (removed != null) {
             disposeSession(removed);
             releaseSharedCapturerIfUnused();
@@ -1391,7 +1466,8 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 .createPeerConnectionFactory();
         }
         if (usePrivilegedFallback) {
-            int[] capped = fitWithin(width, height, 720, 1280);
+            boolean portrait = height >= width;
+            int[] capped = fitWithin(width, height, portrait ? 1080 : 2400, portrait ? 2400 : 1080);
             captureWidth = capped[0];
             captureHeight = capped[1];
             captureFps = Math.min(fps, 10);
@@ -1418,7 +1494,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             screenCapturer.startCapture(captureWidth, captureHeight, captureFps);
             sharedCaptureSource = "AndroidMediaProjection";
         } else {
-            videoSource = peerConnectionFactory.createVideoSource(false);
+            videoSource = peerConnectionFactory.createVideoSource(true);
             videoSource.adaptOutputFormat(captureWidth, captureHeight, captureFps);
             sharedCaptureSource = "AndroidSurfaceControl";
             startPrivilegedFrameCapturerLocked(videoSource, captureWidth, captureHeight, captureFps);
@@ -1441,9 +1517,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         Log.i(TAG, "PrivilegedFrameCapturer started target=" + outW + "x" + outH + "@" + fps + "fps (pace=" + paceIntervalMs + "ms)");
         privilegedCapturerThread = new Thread(() -> {
             long frameCount = 0L;
+            int computedSampleSize = 0;
             BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
             decodeOpts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-            decodeOpts.inSampleSize = 2;
             while (privilegedCapturerRunning.get() && isPrivilegedWorkerActive()) {
                 long startedMs = System.currentTimeMillis();
                 Bitmap raw = null;
@@ -1458,6 +1534,18 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                         String b64 = shot.optString("dataBase64", "");
                         if (!b64.isEmpty()) {
                             byte[] png = Base64.decode(b64, Base64.DEFAULT);
+                            if (computedSampleSize == 0) {
+                                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                                bounds.inJustDecodeBounds = true;
+                                BitmapFactory.decodeByteArray(png, 0, png.length, bounds);
+                                int sample = 1;
+                                while ((bounds.outWidth / (sample * 2)) >= outW && (bounds.outHeight / (sample * 2)) >= outH) {
+                                    sample *= 2;
+                                }
+                                computedSampleSize = sample;
+                                decodeOpts.inSampleSize = sample;
+                                Log.i(TAG, "PrivilegedFrameCapturer src=" + bounds.outWidth + "x" + bounds.outHeight + " out=" + outW + "x" + outH + " inSampleSize=" + sample);
+                            }
                             raw = BitmapFactory.decodeByteArray(png, 0, png.length, decodeOpts);
                             if (raw != null) {
                                 if (raw.getWidth() != outW || raw.getHeight() != outH) {
@@ -1700,6 +1788,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         if (session == null || session.peerConnection == null) {
             return;
         }
+        Log.i(TAG, "disposeSession stream=" + session.streamId);
         try {
             session.peerConnection.close();
         } catch (Throwable ignored) {
@@ -1745,6 +1834,60 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         } catch (Throwable ignored) {
         }
         return new DisplayGeometry(width, height, rotationDeg);
+    }
+
+    private static void applyVideoSenderParameters(RtpSender sender, int requestedMaxBitrateBps, int maxFps) {
+        if (sender == null) {
+            return;
+        }
+        try {
+            RtpParameters params = sender.getParameters();
+            if (params == null) {
+                return;
+            }
+            params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION;
+            int maxBps = Math.max(3_000_000, Math.min(20_000_000, requestedMaxBitrateBps > 0 ? requestedMaxBitrateBps : 8_000_000));
+            int minBps = Math.min(maxBps, 1_500_000);
+            int clampedFps = Math.max(5, Math.min(60, maxFps));
+            if (params.encodings != null) {
+                for (RtpParameters.Encoding enc : params.encodings) {
+                    enc.maxBitrateBps = maxBps;
+                    enc.minBitrateBps = minBps;
+                    enc.maxFramerate = clampedFps;
+                    enc.scaleResolutionDownBy = 1.0;
+                }
+            }
+            boolean applied = sender.setParameters(params);
+            Log.i(TAG, "applyVideoSenderParameters applied=" + applied + " maxBps=" + maxBps + " minBps=" + minBps + " fps=" + clampedFps + " pref=MAINTAIN_RESOLUTION");
+        } catch (Throwable error) {
+            Log.w(TAG, "applyVideoSenderParameters error: " + error.getMessage());
+        }
+    }
+
+    private static String injectStartBitrateSdp(String sdp, int startKbps, int minKbps, int maxKbps) {
+        if (sdp == null || sdp.isEmpty()) {
+            return sdp;
+        }
+        String lineSep = sdp.contains("\r\n") ? "\r\n" : "\n";
+        String[] lines = sdp.split("\r?\n", -1);
+        boolean inVideo = false;
+        String suffix = ";x-google-min-bitrate=" + minKbps
+            + ";x-google-start-bitrate=" + startKbps
+            + ";x-google-max-bitrate=" + maxKbps;
+        StringBuilder out = new StringBuilder(sdp.length() + 128);
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            if (line.startsWith("m=")) {
+                inVideo = line.startsWith("m=video");
+            } else if (inVideo && line.startsWith("a=fmtp:") && !line.contains("x-google-start-bitrate")) {
+                line = line + suffix;
+            }
+            if (i > 0) {
+                out.append(lineSep);
+            }
+            out.append(line);
+        }
+        return out.toString();
     }
 
     private static int[] fitWithin(int srcW, int srcH, int maxW, int maxH) {
@@ -1873,6 +2016,130 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         msg.put("requestId", requestId);
         msg.put("payload", payload);
         reply.send(msg.toString());
+    }
+
+    private void handleClipboardGet(
+        String requestId,
+        JSONObject payload,
+        AndroidMediaIpcServer.ReplySender reply
+    ) {
+        String lastSignature = payload.optString("lastSignature", "");
+        JSONObject data = new JSONObject();
+        try {
+            data.put("requestId", requestId);
+            String text = null;
+            try {
+                ClipboardManager cm = (ClipboardManager) appContext.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null && cm.hasPrimaryClip()) {
+                    ClipData clip = cm.getPrimaryClip();
+                    if (clip != null && clip.getItemCount() > 0) {
+                        CharSequence cs = clip.getItemAt(0).coerceToText(appContext);
+                        if (cs != null && cs.length() > 0) {
+                            text = cs.toString();
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            if (text != null && !text.isEmpty()) {
+                String sig = "text:" + text.length() + ":" + text.hashCode();
+                if (!sig.equals(lastSignature)) {
+                    data.put("signature", sig);
+                    data.put("text", text);
+                    data.put("unchanged", false);
+                } else {
+                    data.put("unchanged", true);
+                }
+            } else {
+                data.put("unchanged", true);
+            }
+            JSONObject msg = new JSONObject();
+            msg.put("type", "remote-clipboard-data");
+            msg.put("payload", data);
+            reply.send(msg.toString());
+        } catch (JSONException ignored) {
+        }
+    }
+
+    private void handleClipboardSet(JSONObject payload) {
+        String text = payload.optString("text", "");
+        if (text.isEmpty()) {
+            return;
+        }
+        try {
+            ClipboardManager cm = (ClipboardManager) appContext.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("zterm", text));
+            }
+        } catch (Throwable error) {
+            Log.d(TAG, "Ignoring clipboard set error on Android host: " + error.getMessage());
+        }
+    }
+
+    private void handleClipboardPaste(
+        String requestId,
+        JSONObject payload,
+        AndroidMediaIpcServer.ReplySender reply
+    ) {
+        handleClipboardSet(payload);
+        try {
+            JSONObject res = new JSONObject();
+            res.put("requestId", requestId);
+            res.put("ok", false);
+            res.put("error", "Direct paste not supported on Android host");
+            JSONObject msg = new JSONObject();
+            msg.put("type", "remote-clipboard-paste-result");
+            msg.put("payload", res);
+            reply.send(msg.toString());
+        } catch (JSONException ignored) {
+        }
+    }
+
+    private static void sendTypedPayload(
+        AndroidMediaIpcServer.ReplySender reply,
+        String type,
+        String requestId,
+        String status
+    ) {
+        try {
+            JSONObject res = new JSONObject();
+            res.put("requestId", requestId);
+            res.put("status", status);
+            JSONObject msg = new JSONObject();
+            msg.put("type", type);
+            msg.put("payload", res);
+            reply.send(msg.toString());
+        } catch (JSONException ignored) {
+        }
+    }
+
+    private static void sendVirtualMicState(AndroidMediaIpcServer.ReplySender reply) {
+        try {
+            JSONObject res = new JSONObject();
+            res.put("active", false);
+            JSONObject msg = new JSONObject();
+            msg.put("type", "virtual-mic-state");
+            msg.put("payload", res);
+            reply.send(msg.toString());
+        } catch (JSONException ignored) {
+        }
+    }
+
+    private static void sendCuResult(
+        AndroidMediaIpcServer.ReplySender reply,
+        String type,
+        String requestId,
+        boolean ok,
+        String error
+    ) {
+        try {
+            JSONObject res = new JSONObject();
+            res.put("requestId", requestId);
+            res.put("ok", ok);
+            res.put("error", error);
+            sendCuEnvelope(reply, type, requestId, res);
+        } catch (JSONException ignored) {
+        }
     }
 
     private static void sendError(

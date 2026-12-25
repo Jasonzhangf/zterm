@@ -92,6 +92,40 @@ const ROTATION_SWAP_AXES_TABLE: Readonly<Record<number, boolean>> = Object.freez
 });
 
 const DEFAULT_ANDROID_ASPECT_RATIO = 9 / 16;
+export const DEFAULT_TOUCH_FLOATING_ASPECT_RATIO = 9 / 19.5;
+export const DEFAULT_DESKTOP_FLOATING_ASPECT_RATIO = 16 / 10;
+
+const TOUCH_CAPABILITY_TABLE: Readonly<Record<string, boolean>> = Object.freeze({
+  'android-host': true,
+});
+
+export type TouchStreamLaunchMode = 'floating-window' | 'tab';
+
+export interface TouchStreamLaunchPolicy {
+  readonly showFloatingOption: boolean;
+  readonly recommendedLaunchMode: TouchStreamLaunchMode;
+  readonly defaultAspectRatio: number;
+}
+
+export interface TouchStreamLaunchPolicyRow extends TouchStreamLaunchPolicy {
+  readonly isTouchTarget: boolean;
+}
+
+// @table:decisions module=android_host_controls object=TouchStreamLaunchPolicy
+export const TOUCH_STREAM_LAUNCH_POLICY_TABLE: readonly TouchStreamLaunchPolicyRow[] = Object.freeze([
+  {
+    isTouchTarget: true,
+    showFloatingOption: true,
+    recommendedLaunchMode: 'floating-window',
+    defaultAspectRatio: DEFAULT_TOUCH_FLOATING_ASPECT_RATIO,
+  },
+  {
+    isTouchTarget: false,
+    showFloatingOption: false,
+    recommendedLaunchMode: 'tab',
+    defaultAspectRatio: DEFAULT_DESKTOP_FLOATING_ASPECT_RATIO,
+  },
+]);
 
 function clampUnit(value: number): number {
   const safe = Number.isFinite(value) ? value : 0;
@@ -140,6 +174,34 @@ export function isAndroidRemoteTarget(
   const videoKind = target?.videoTarget?.kind ?? '';
   const coordSpace = target?.capture?.coordinateSpace ?? '';
   return Boolean(ANDROID_VIDEO_TARGET_KIND_TABLE[videoKind] || ANDROID_COORDINATE_SPACE_TABLE[coordSpace]);
+}
+
+/**
+ * Returns true when the host capabilities or target manifest denote a touch-screen device.
+ */
+export function isTouchScreenHostOrTarget(input: {
+  readonly hostCapabilities?: readonly string[] | null;
+  readonly target?: AndroidRemoteTargetCandidate | RemoteWindowStreamTargetManifest | null;
+}): boolean {
+  const hasTouchCap = Boolean(
+    input.hostCapabilities?.some((cap) => Boolean(TOUCH_CAPABILITY_TABLE[cap.trim().toLowerCase()])),
+  );
+  return hasTouchCap || isAndroidRemoteTarget(input.target);
+}
+
+/**
+ * Resolves declarative launch options for touch-screen vs standard desktop stream targets.
+ */
+export function resolveTouchStreamLaunchPolicy(
+  isTouchTarget: boolean,
+  table: readonly TouchStreamLaunchPolicyRow[] = TOUCH_STREAM_LAUNCH_POLICY_TABLE,
+): TouchStreamLaunchPolicy {
+  const row = table.find((entry) => entry.isTouchTarget === isTouchTarget) ?? table[table.length - 1]!;
+  return {
+    showFloatingOption: row.showFloatingOption,
+    recommendedLaunchMode: row.recommendedLaunchMode,
+    defaultAspectRatio: row.defaultAspectRatio,
+  };
 }
 
 /**

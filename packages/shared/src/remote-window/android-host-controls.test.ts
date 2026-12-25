@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   ANDROID_HOST_QUICK_ACTIONS,
+  DEFAULT_DESKTOP_FLOATING_ASPECT_RATIO,
+  DEFAULT_TOUCH_FLOATING_ASPECT_RATIO,
+  TOUCH_STREAM_LAUNCH_POLICY_TABLE,
   buildDragSwipePointerEvents,
   buildVirtualPinchPointerEvents,
   isAndroidRemoteTarget,
+  isTouchScreenHostOrTarget,
   resolveAndroidStageAspectRatio,
+  resolveTouchStreamLaunchPolicy,
 } from './android-host-controls';
 
 describe('android host controls operators', () => {
@@ -125,5 +130,40 @@ describe('android host controls operators', () => {
       normalizedX: 0.5,
       normalizedY: 0,
     });
+  });
+
+  it('detects touch-screen hosts/targets and resolves launch policy via table swap', () => {
+    expect(isTouchScreenHostOrTarget({ hostCapabilities: ['android-host'] })).toBe(true);
+    expect(isTouchScreenHostOrTarget({ hostCapabilities: ['ANDROID-HOST'] })).toBe(true);
+    expect(isTouchScreenHostOrTarget({ target: { videoTarget: { kind: 'android-display' } } })).toBe(true);
+    expect(isTouchScreenHostOrTarget({ hostCapabilities: ['codec:h264'], target: { videoTarget: { kind: 'display' } } })).toBe(false);
+    expect(isTouchScreenHostOrTarget({})).toBe(false);
+
+    expect(resolveTouchStreamLaunchPolicy(true)).toEqual({
+      showFloatingOption: true,
+      recommendedLaunchMode: 'floating-window',
+      defaultAspectRatio: DEFAULT_TOUCH_FLOATING_ASPECT_RATIO,
+    });
+    expect(resolveTouchStreamLaunchPolicy(false)).toEqual({
+      showFloatingOption: false,
+      recommendedLaunchMode: 'tab',
+      defaultAspectRatio: DEFAULT_DESKTOP_FLOATING_ASPECT_RATIO,
+    });
+
+    const swapped = resolveTouchStreamLaunchPolicy(
+      false,
+      TOUCH_STREAM_LAUNCH_POLICY_TABLE.map((row) =>
+        row.isTouchTarget
+          ? row
+          : {
+              ...row,
+              showFloatingOption: true,
+              recommendedLaunchMode: 'floating-window' as const,
+              defaultAspectRatio: 4 / 3,
+            },
+      ),
+    );
+    expect(swapped.showFloatingOption).toBe(true);
+    expect(swapped.defaultAspectRatio).toBeCloseTo(4 / 3, 6);
   });
 });

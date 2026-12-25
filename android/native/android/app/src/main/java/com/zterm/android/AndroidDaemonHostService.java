@@ -641,11 +641,23 @@ public class AndroidDaemonHostService extends Service {
                     : "android-host-" + opts.hostId;
                 relayObj.put("hostId", daemonHostId);
                 relayObj.put("deviceId", daemonHostId);
+            } else if (relayObj.optString("hostId", "").trim().isEmpty()) {
+                String rawModel = (Build.MODEL != null && !Build.MODEL.trim().isEmpty()) ? Build.MODEL.trim() : "android";
+                String sanitizedModel = rawModel.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+                if (sanitizedModel.isEmpty()) {
+                    sanitizedModel = "device";
+                }
+                String defaultHostId = "android-host-" + sanitizedModel;
+                relayObj.put("hostId", defaultHostId);
+                if (relayObj.optString("deviceId", "").trim().isEmpty()) {
+                    relayObj.put("deviceId", defaultHostId);
+                }
             }
             if (!opts.deviceName.isEmpty()) {
                 relayObj.put("deviceName", opts.deviceName);
-            } else if (!opts.hostId.isEmpty() && relayObj.optString("deviceName", "").trim().isEmpty()) {
-                relayObj.put("deviceName", opts.hostId);
+            } else if (relayObj.optString("deviceName", "").trim().isEmpty()) {
+                String fallbackName = ((Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "") + " " + (Build.MODEL != null ? Build.MODEL.trim() : "")).trim();
+                relayObj.put("deviceName", !fallbackName.isEmpty() ? fallbackName : relayObj.optString("hostId", "Android Host"));
             }
             relayConfigured = isRelayObjectComplete(relayObj);
         } else {

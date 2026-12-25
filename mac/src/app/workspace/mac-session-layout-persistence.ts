@@ -99,11 +99,12 @@ return 'unknown';
 
 function stripTreeToLayoutOnly(node?: SplitTreeNode<MacWorkbenchTab>): MacPersistedLayoutTreeNode | undefined {
 return (!node) ? (() => { return undefined; })() : (node.type === 'leaf') ? (() => {
-    return {
-      id: node.id,
+    const paneId = node.pane?.id ?? (node as { paneId?: string }).paneId;
+    return paneId ? {
+      id: node.id ?? `leaf:${paneId}`,
       type: 'leaf',
-      paneId: node.pane.id,
-    };
+      paneId,
+    } : undefined;
   })() : (() => {
 const first = stripTreeToLayoutOnly(node.first);
 const second = stripTreeToLayoutOnly(node.second);

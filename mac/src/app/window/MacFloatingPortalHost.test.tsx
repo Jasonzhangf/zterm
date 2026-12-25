@@ -4,11 +4,16 @@ import { MacFloatingPortalHost, resolveMacFloatingPortalSize } from './MacFloati
 import type { MacRuntimeRegistry } from '../runtime/MacRuntimeRegistry';
 
 vi.mock('../remote-window/MacRemoteWindowStage', () => ({
-  MacRemoteWindowStage: (props: { persistKey?: string; isFloatingWindow?: boolean }) => (
+  MacRemoteWindowStage: (props: {
+    persistKey?: string;
+    isFloatingWindow?: boolean;
+    onContentAspectRatioChange?: (dims: { width: number; height: number; source: 'video' | 'slot' | 'target' }) => void;
+  }) => (
     <div
       data-testid="mock-portal-remote-stage"
       data-persist-key={props.persistKey || ''}
       data-floating={props.isFloatingWindow ? 'true' : 'false'}
+      onClick={() => props.onContentAspectRatioChange?.({ width: 1080, height: 2400, source: 'video' })}
     />
   ),
 }));
@@ -88,9 +93,28 @@ describe('MacFloatingPortalHost', () => {
       />,
     );
 
-    const stage = portalRoot.querySelector('[data-testid="mock-portal-remote-stage"]');
+    const stage = portalRoot.querySelector('[data-testid="mock-portal-remote-stage"]')!;
     expect(stage?.getAttribute('data-persist-key')).toBe('rk-1::tab-1');
     expect(stage?.getAttribute('data-floating')).toBe('true');
+
+    const header = portalRoot.querySelector('[data-testid="mac-floating-portal-header"]') as HTMLElement;
+    expect(header.style.padding).toBe('0px 10px');
+
+    const setPortalAspect = vi.fn().mockResolvedValue({ ok: true });
+    const prevZtermMac = (window as unknown as { ztermMac?: unknown }).ztermMac;
+    (window as unknown as { ztermMac?: unknown }).ztermMac = {
+      windowManager: { setFloatingPortalAspectRatio: setPortalAspect },
+    };
+    try {
+      fireEvent.click(stage);
+      expect(setPortalAspect).toHaveBeenCalledWith({
+        portalId: 'fp-1',
+        aspectRatio: 1080 / 2400,
+        chromeHeight: 32,
+      });
+    } finally {
+      (window as unknown as { ztermMac?: unknown }).ztermMac = prevZtermMac;
+    }
 
     fireEvent.click(portalRoot.querySelector('[data-testid="mac-floating-portal-dock-back"]')!);
     expect(onDockBack).toHaveBeenCalledWith('fp-1');

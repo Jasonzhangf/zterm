@@ -235,4 +235,35 @@ describe('MacNewTabHome', () => {
     fireEvent.click(screen.getByTestId('mac-new-tab-host-menu-open-fullscreen'));
     expect(onOpenHostInNewWindow).toHaveBeenCalledWith(mbaHost, 'stream:fullscreen');
   });
+
+  it('shows direct floating window launch button for touch-screen android-host targets', () => {
+    const androidHost: Host = {
+      ...makeHost('h-plz', 'OnePlus PLZ110'),
+      daemonHostId: 'plz-box',
+      bridgeHost: '192.168.0.56',
+      bridgePort: 3333,
+      hostCapabilities: ['android-host', 'codec:h264'],
+      tags: ['online'],
+    };
+    const onOpenHostInFloatingPortal = vi.fn();
+    render(
+      <MacNewTabHome
+        paneId="p1"
+        hosts={[androidHost]}
+        onSelectTuiQuick={vi.fn()}
+        onSelectStreamQuick={vi.fn()}
+        onSelectWebQuick={vi.fn()}
+        onSelectLocalQuick={vi.fn()}
+        onBindHost={vi.fn()}
+        onOpenConnectionLauncher={vi.fn()}
+        onOpenHostInFloatingPortal={onOpenHostInFloatingPortal}
+        onCommitMultiPaneBatch={vi.fn()}
+      />,
+    );
+
+    const floatBtn = screen.getByTestId('mac-new-tab-host-floating-h-plz');
+    expect(floatBtn.textContent).toBe('悬浮窗打开');
+    fireEvent.click(floatBtn);
+    expect(onOpenHostInFloatingPortal).toHaveBeenCalledWith(androidHost);
+  });
 });

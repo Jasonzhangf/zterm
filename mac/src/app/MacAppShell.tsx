@@ -79,7 +79,9 @@ import {
 import { MacRelayLoginModal } from './server-directory/MacRelayLoginModal';
 import {
   MacFloatingPortalHost,
+  FLOATING_PORTAL_HEADER_HEIGHT,
   resolveMacFloatingPortalSize,
+  syncPortalDocumentStyles,
   type MacFloatingPortalItem,
 } from './window/MacFloatingPortalHost';
 import { releaseMacRemoteStreamScope } from './remote-window/MacRemoteWindowStage';
@@ -206,6 +208,11 @@ import {
   resolveFloatingContentAspect,
   type FloatingContentOrientation,
 } from '../operators/mac-floating-window-policy';
+import {
+  DEFAULT_DESKTOP_FLOATING_ASPECT_RATIO,
+  DEFAULT_TOUCH_FLOATING_ASPECT_RATIO,
+  isTouchScreenHostOrTarget,
+} from '@zterm/shared';
 import {
   normalizeBindPaneHostMode,
   resolveMacRemoteStreamSourceKind,
@@ -368,7 +375,70 @@ return createWorkbenchStateFromWorkspaceRecord(store.load(windowId), hosts);
 }
 const MAC_APP_TABS_LAYOUT_PREFIX = 'zterm:mac-app-tabs-layout:v1:';
 const MAC_APP_TABS_LAST_SESSION_KEY = `${MAC_APP_TABS_LAYOUT_PREFIX}last-session`;
+const MAC_FLOATING_PORTALS_PREFIX = 'zterm:mac-floating-portals:v1:';
 const lastSavedAppTabsJsonByKey = new Map<string, string>();
+
+interface PersistedFloatingPortalEntry {
+  readonly tab: MacWorkbenchTab;
+  readonly title: string;
+  readonly initialAspectRatio: number;
+}
+
+function createMacFloatingPortalsCell(key: string) {
+  return createStorageSchemaTable({
+    portals: {
+      kind: 'custom',
+      key: `${MAC_FLOATING_PORTALS_PREFIX}${key}`,
+      fallback: [] as PersistedFloatingPortalEntry[],
+      parse: (raw) => (!raw)
+        ? []
+        : (() => {
+            try {
+              const parsed = JSON.parse(raw);
+              return Array.isArray(parsed)
+                ? parsed.filter(
+                    (entry): entry is PersistedFloatingPortalEntry =>
+                      Boolean(entry)
+                      && typeof entry === 'object'
+                      && typeof entry.title === 'string'
+                      && entry.tab
+                      && typeof entry.tab === 'object',
+                  )
+                : [];
+            } catch {
+              return [];
+            }
+          })(),
+      serialize: (value) => (value.length > 0 ? JSON.stringify(value) : null),
+    },
+  }).portals;
+}
+
+function loadPersistedFloatingPortals(
+  windowId: string,
+  allowLastSessionFallback = true,
+): PersistedFloatingPortalEntry[] {
+  const own = createMacFloatingPortalsCell(windowId).read();
+  return own.length > 0
+    ? own
+    : (allowLastSessionFallback && !hasOtherLiveMacWindows(windowId)
+      ? createMacFloatingPortalsCell('last-session').read()
+      : []);
+}
+
+function savePersistedFloatingPortals(windowId: string, portals: readonly MacFloatingPortalItem[]): void {
+  const entries: PersistedFloatingPortalEntry[] = portals.map((item) => ({
+    tab: item.tab,
+    title: item.title,
+    initialAspectRatio:
+      typeof item.initialAspectRatio === 'number' && Number.isFinite(item.initialAspectRatio) && item.initialAspectRatio > 0
+        ? item.initialAspectRatio
+        : DEFAULT_DESKTOP_FLOATING_ASPECT_RATIO,
+  }));
+  createMacFloatingPortalsCell(windowId).write(entries);
+  (!hasOtherLiveMacWindows(windowId) || entries.length > 0)
+    && createMacFloatingPortalsCell('last-session').write(entries);
+}
 
 export function sanitizeRestoredAppTabs(appTabs: NonNullable<MacWorkbenchState['appTabs']>): NonNullable<MacWorkbenchState['appTabs']> {
   return restoreMacSessionTwoLayer({ appTabs })?.appTabs ?? [];
@@ -418,8 +488,13 @@ function saveMacAppTabsLayout(
     lastSavedAppTabsJsonByKey.set(windowKey, serialized);
     createMacAppTabsLayoutCell(windowId).write(payload);
   })() : undefined);
+  const hasNonEmpty = hasAnyNonEmptyWorkbenchTab(payload.appTabs);
+  const existingLastSession = loadLastSessionMacAppTabsLayout();
+  const existingLastSessionHasContent = Boolean(
+    existingLastSession?.appTabs?.length && hasAnyNonEmptyWorkbenchTab(existingLastSession.appTabs),
+  );
   const canUpdateLastSession = options?.updateLastSession !== false
-    && (!hasOtherLiveMacWindows(windowId) || hasAnyNonEmptyWorkbenchTab(payload.appTabs));
+    && (hasNonEmpty || (!hasOtherLiveMacWindows(windowId) && !existingLastSessionHasContent));
   ((canUpdateLastSession && (options?.force || lastSavedAppTabsJsonByKey.get(MAC_APP_TABS_LAST_SESSION_KEY) !== serialized)) ? (() => {
     lastSavedAppTabsJsonByKey.set(MAC_APP_TABS_LAST_SESSION_KEY, serialized);
     createMacAppTabsLayoutCell('last-session').write(payload);
@@ -485,6 +560,7 @@ const [floatingPortals, setFloatingPortals] = useState<MacFloatingPortalItem[]>(
 const floatingPortalsRef = useRef<MacFloatingPortalItem[]>([]);
 floatingPortalsRef.current = floatingPortals;
 const dockingBackIdsRef = useRef<Set<string>>(new Set());
+const isWindowUnloadingRef = useRef(false);
 const floatingPortalStreamScopes = useMemo(
   () => new Set(floatingPortals.map((item) => item.sourceScope)),
   [floatingPortals],
@@ -508,21 +584,31 @@ const openSameProcessFloatingPortal = useCallback((
   const openFn = typeof window !== 'undefined' ? window.open : undefined;
   const runtimeKey = isStream ? resolveTabRuntimeKey(tab, hostsRef.current) : null;
   const hostEndpoint = isStream ? resolveTabTarget(tab, hostsRef.current) : null;
-  const isTouchTarget = Boolean(
-    tab.remoteStreamTargetId?.startsWith('android-display:')
-    || hostEndpoint?.hostCapabilities?.includes('android-host'),
-  );
+  const isTouchTarget = isTouchScreenHostOrTarget({
+    hostCapabilities: hostEndpoint?.hostCapabilities,
+    target: tab.remoteStreamTargetId?.startsWith('android-display:')
+      ? { videoTarget: { kind: 'android-display' } }
+      : null,
+  });
+  const safeRatio = Number.isFinite(info.aspectRatio) && info.aspectRatio > 0
+    ? info.aspectRatio
+    : (isTouchTarget ? DEFAULT_TOUCH_FLOATING_ASPECT_RATIO : DEFAULT_DESKTOP_FLOATING_ASPECT_RATIO);
   const size = resolveMacFloatingPortalSize({
-    aspectRatio: info.aspectRatio,
+    aspectRatio: safeRatio,
     isTouchTarget,
     contentWidth: info.contentWidth,
     contentHeight: info.contentHeight,
   });
   const portalId = `fp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const childWin = isStream && openFn
-    ? openFn('about:blank', `zterm-float-${portalId}`, `width=${size.width},height=${size.height},resizable=yes`)
+    ? openFn(
+        'about:blank',
+        `zterm-float-${portalId}`,
+        `width=${size.width},height=${size.height},aspectRatio=${safeRatio.toFixed(4)},chromeHeight=${FLOATING_PORTAL_HEADER_HEIGHT},resizable=yes`,
+      )
     : null;
   return (!childWin || !childWin.document?.body) ? false : (() => {
+    syncPortalDocumentStyles(document, childWin.document, info.title || tab.title || 'ZTerm Float');
     const portalRoot = childWin.document.createElement('div');
     portalRoot.id = 'zterm-floating-portal-root';
     portalRoot.style.width = '100vw';
@@ -540,12 +626,17 @@ const openSameProcessFloatingPortal = useCallback((
       hostEndpoint,
       childWindow: childWin,
       portalRoot,
+      initialAspectRatio: safeRatio,
     };
-    setFloatingPortals((prev) => [...prev, item]);
+    setFloatingPortals((prev) => {
+      const next = [...prev, item];
+      savePersistedFloatingPortals(windowId, next);
+      return next;
+    });
     onDetached();
     return true;
   })();
-}, []);
+}, [windowId]);
 const handleDockBackFloatingPortal = useCallback((portalId: string) => {
   const item = floatingPortalsRef.current.find((entry) => entry.id === portalId);
   return (!item) ? undefined : (() => {
@@ -556,19 +647,50 @@ const handleDockBackFloatingPortal = useCallback((portalId: string) => {
         ?? withTab.workspace.panes[0];
       return activePane ? setPaneContentTab(withTab, activePane.id, item.tab) : withTab;
     });
-    setFloatingPortals((prev) => prev.filter((entry) => entry.id !== portalId));
+    setFloatingPortals((prev) => {
+      const next = prev.filter((entry) => entry.id !== portalId);
+      savePersistedFloatingPortals(windowId, next);
+      return next;
+    });
     try { item.childWindow.close(); } catch {}
   })();
-}, []);
+}, [windowId]);
 const handleCloseFloatingPortal = useCallback((portalId: string) => {
   const item = floatingPortalsRef.current.find((entry) => entry.id === portalId);
   return (!item) ? undefined : (() => {
     dockingBackIdsRef.current.add(portalId);
-    setFloatingPortals((prev) => prev.filter((entry) => entry.id !== portalId));
+    setFloatingPortals((prev) => {
+      const next = prev.filter((entry) => entry.id !== portalId);
+      (!isWindowUnloadingRef.current) && savePersistedFloatingPortals(windowId, next);
+      return next;
+    });
     try { (!item.childWindow.closed) && item.childWindow.close(); } catch {}
     releaseMacRemoteStreamScope(item.sourceScope);
   })();
-}, []);
+}, [windowId]);
+const restoredFloatingPortalsRef = useRef(false);
+useEffect(() => {
+  const shouldRestore = Boolean(
+    isLoaded
+    && !restoredFloatingPortalsRef.current
+    && !props.initialFloating
+    && !props.__initialWorkbench,
+  );
+  shouldRestore && (() => {
+    restoredFloatingPortalsRef.current = true;
+    const saved = loadPersistedFloatingPortals(windowId, !props.initialDisplayLayout);
+    saved.forEach((entry) => {
+      openSameProcessFloatingPortal(
+        entry.tab,
+        {
+          title: entry.title,
+          aspectRatio: entry.initialAspectRatio,
+        },
+        () => {},
+      );
+    });
+  })();
+}, [isLoaded, openSameProcessFloatingPortal, props.__initialWorkbench, props.initialDisplayLayout, props.initialFloating, windowId]);
 const refreshLocalDisplays = useCallback(async () => {
     const [dispRes, instRes] = await Promise.all([
       window.ztermMac?.windowManager?.listDisplays?.(),
@@ -804,6 +926,28 @@ return info;
 })();
 });
   }, []);
+useEffect(() => {
+  const ratio = activeContentAspect?.aspectRatio;
+  const shouldSync = Boolean(
+    windowDisplayState.floating
+    && !windowDisplayState.collapsed
+    && !windowDisplayState.floatingOrb
+    && typeof ratio === 'number'
+    && Number.isFinite(ratio)
+    && ratio > 0
+    && (lastSyncedFloatAspectRef.current === null
+      || Math.abs(ratio - lastSyncedFloatAspectRef.current) > FLOATING_ASPECT_DEADBAND),
+  );
+  shouldSync && (() => {
+    lastSyncedFloatAspectRef.current = ratio!;
+    void window.ztermMac?.windowManager?.setFloatingAspectRatio?.({
+      aspectRatio: ratio!,
+      chromeHeight: FLOATING_CHROME_HEIGHT,
+    }).then((res) => {
+      res?.ok && res.state && setWindowDisplayState(res.state);
+    });
+  })();
+}, [activeContentAspect, windowDisplayState.collapsed, windowDisplayState.floating, windowDisplayState.floatingOrb]);
 const handleCreateIndependentWindow = useCallback(() => {
     void window.ztermMac?.windowManager?.createWindow?.();
   }, []);
@@ -1267,9 +1411,16 @@ useEffect(() => {
   flushWorkbenchPersistence(workbench);
 }, [flushWorkbenchPersistence, hosts, workbench]);
 useEffect(() => {
-  const onFlush = () => flushWorkbenchPersistence(workbenchRef.current, true);
+  const onFlush = () => {
+    isWindowUnloadingRef.current = true;
+    flushWorkbenchPersistence(workbenchRef.current, true);
+    savePersistedFloatingPortals(windowId, floatingPortalsRef.current);
+    floatingPortalsRef.current.forEach((item) => {
+      dockingBackIdsRef.current.add(item.id);
+    });
+  };
   const onVisibilityChange = () => {
-    ((document.visibilityState === 'hidden') ? onFlush() : undefined);
+    ((document.visibilityState === 'hidden') ? flushWorkbenchPersistence(workbenchRef.current, true) : undefined);
   };
   window.addEventListener('beforeunload', onFlush);
   window.addEventListener('pagehide', onFlush);
@@ -1279,7 +1430,7 @@ useEffect(() => {
     window.removeEventListener('pagehide', onFlush);
     document.removeEventListener('visibilitychange', onVisibilityChange);
   };
-}, [flushWorkbenchPersistence]);
+}, [flushWorkbenchPersistence, windowId]);
 useEffect(() => () => runtimeRegistry.dispose(), [runtimeRegistry]);
 useEffect(() => {
     const syncActiveTargets = () => {
@@ -1307,8 +1458,9 @@ const visibleStreamRuntimeKeys = useMemo(() => {
         ((key) ? (() => { keys.add(key); })() : undefined);
       })() : undefined);
     });
+    floatingPortalRuntimeKeys.forEach((key) => keys.add(key));
     return keys;
-  }, [hosts, pausedTabIds, workbench.workspace.panes]);
+  }, [floatingPortalRuntimeKeys, hosts, pausedTabIds, workbench.workspace.panes]);
 useEffect(() => {
     let createdAny = false;
     const activeTabPaused = Boolean(activeTab && pausedTabIds.has(activeTab.id));
@@ -1523,6 +1675,37 @@ const handleOpenHostInNewWindow = (host: Host, mode: MacBindPaneHostMode) => {
     ? showShellNotice('不允许本机回环串流自己，请选择其他在线机器')
     : !focusedExisting && dispatchOpenHostInNewWindow(host, normalized);
 };
+const handleOpenHostInFloatingPortal = useCallback((
+  host: Host,
+  options?: { targetId?: string; aspectRatio?: number; contentWidth?: number; contentHeight?: number; title?: string },
+) => {
+  const isLoopback = isSelfOrLoopbackHost(host, localSelfIdentity);
+  return isLoopback
+    ? (showShellNotice('不允许本机回环串流自己，请选择其他在线机器'), false)
+    : (() => {
+        const target = toEditableHost(host);
+        rememberTarget(target);
+        const tab = createRemoteStreamTab(target, host.id, {
+          sourceKind: 'fullscreen',
+          ...(options?.targetId ? { targetId: options.targetId } : {}),
+        });
+        const isTouch = isTouchScreenHostOrTarget({ hostCapabilities: host.hostCapabilities });
+        const aspectRatio = typeof options?.aspectRatio === 'number' && Number.isFinite(options.aspectRatio) && options.aspectRatio > 0
+          ? options.aspectRatio
+          : (isTouch ? DEFAULT_TOUCH_FLOATING_ASPECT_RATIO : DEFAULT_DESKTOP_FLOATING_ASPECT_RATIO);
+        const opened = openSameProcessFloatingPortal(
+          tab,
+          {
+            title: options?.title || host.name || host.bridgeHost,
+            aspectRatio,
+            contentWidth: options?.contentWidth,
+            contentHeight: options?.contentHeight,
+          },
+          () => {},
+        );
+        return opened;
+      })();
+}, [localSelfIdentity, openSameProcessFloatingPortal, showShellNotice]);
 const handleSplitAndBindPaneHost = (paneId: string, host: Host, mode: MacBindPaneHostMode) => {
 const normalized = normalizeBindPaneHostMode(mode);
 return (normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity)) ? (() => {
@@ -2944,6 +3127,7 @@ return hosts.find((h) => h.id === onlineServer.id || h.bridgeHost === parseEndpo
             onOpenNewTab={() => setWorkbench((current) => appendEmptyAppTab(current))}
             onOpenNewWindow={handleCreateIndependentWindow}
             onOpenHostInNewWindow={handleOpenHostInNewWindow}
+            onOpenHostInFloatingPortal={handleOpenHostInFloatingPortal}
             onOpenHostSession={handleOpenHostSession}
             onCommitMultiPaneBatch={handleCommitMultiPaneBatch}
           />

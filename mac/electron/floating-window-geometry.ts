@@ -60,13 +60,16 @@ export function computeFloatingMinSize(
   };
 }
 
-function clampRectIntoWorkArea(rect: Rectangle, workArea: Rectangle): Rectangle {
-  const width = Math.min(Math.round(rect.width), Math.max(160, Math.round(workArea.width)));
-  const height = Math.min(Math.round(rect.height), Math.max(160, Math.round(workArea.height)));
+export function clampRectIntoWorkArea(rect: Rectangle, workArea: Rectangle, topMargin: number = 0): Rectangle {
+  const safeTopMargin = Math.max(0, Math.round(topMargin));
+  const maxW = Math.max(160, Math.round(workArea.width));
+  const maxH = Math.max(160, Math.round(workArea.height - safeTopMargin));
+  const width = Math.min(Math.round(rect.width), maxW);
+  const height = Math.min(Math.round(rect.height), maxH);
   const minX = Math.round(workArea.x);
-  const minY = Math.round(workArea.y);
+  const minY = Math.round(workArea.y + safeTopMargin);
   const maxX = Math.round(workArea.x + Math.max(0, workArea.width - width));
-  const maxY = Math.round(workArea.y + Math.max(0, workArea.height - height));
+  const maxY = Math.round(workArea.y + Math.max(safeTopMargin, workArea.height - height));
   return {
     x: Math.min(maxX, Math.max(minX, Math.round(rect.x))),
     y: Math.min(maxY, Math.max(minY, Math.round(rect.y))),

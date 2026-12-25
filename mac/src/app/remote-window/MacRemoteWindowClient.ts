@@ -263,6 +263,10 @@ const RECOVERY_CAUSE_EVENT_TYPE_TABLE = {
   'control-drop': 'CONTROL_DROP',
   'ice-failed': 'ICE_FAILED',
 } as const;
+const NON_FATAL_REMOTE_WINDOW_ERROR_CODES: ReadonlySet<string> = new Set([
+  'unsupported_message_type',
+  'remote_window_stream_quality_missing',
+]);
 /** Platform copy for shared receiver peer-loss events (decision owned by receiver-engine). */
 type MacPeerLostKey = 'peer-dead:ice' | 'peer-dead:connection' | 'grace-expired:timer';
 const MAC_PEER_LOST_COPY_TABLE: Readonly<Record<MacPeerLostKey, { history: string; reason: string }>> = {
@@ -2610,7 +2614,9 @@ this.setSnapshot({
       on: 'remote-window-error',
       handle: (typed) => {
 const message = String(typed.payload?.message || 'Remote window stream error');
-return (typed.payload?.code === 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') ? (() => {
+const errCode = typeof typed.payload?.code === 'string' ? typed.payload.code : '';
+const errStreamId = typeof typed.payload?.streamId === 'string' ? typed.payload.streamId.trim() : '';
+return (errCode === 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') ? (() => {
           this.clearRecoveryTimers();
           this.closePeerTransport();
           this.setSnapshot({
@@ -2621,10 +2627,10 @@ return (typed.payload?.code === 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') ? (()
             error: message,
             hostUnlock: {
               required: true,
-              supported: typed.payload.unlockSupported !== false,
-              hasSavedCredential: Boolean(typed.payload.hasSavedCredential),
-              autoUnlockEnabled: Boolean(typed.payload.autoUnlockEnabled),
-              username: String(typed.payload.username || ''),
+              supported: typed.payload?.unlockSupported !== false,
+              hasSavedCredential: Boolean(typed.payload?.hasSavedCredential),
+              autoUnlockEnabled: Boolean(typed.payload?.autoUnlockEnabled),
+              username: String(typed.payload?.username || ''),
               pending: false,
               feedback: '',
             },
@@ -2635,18 +2641,18 @@ return (typed.payload?.code === 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') ? (()
 const rawGroups = Array.isArray(typed.payload?.activeGroups)
           ? (typed.payload.activeGroups as RemoteWindowActiveEncoderGroup[])
           : [];
-return (typed.payload?.code === 'remote_window_encoder_budget_exceeded'
-          || (typed.payload?.code === 'remote_window_source_unavailable' && rawGroups.length > 0)) ? (() => {
-return (typed.payload.streamId &&
+return (errCode === 'remote_window_encoder_budget_exceeded'
+          || (errCode === 'remote_window_source_unavailable' && rawGroups.length > 0)) ? (() => {
+return (errStreamId &&
             this.snapshot.streamId &&
-            typed.payload.streamId !== this.snapshot.streamId) ? (() => {
+            errStreamId !== this.snapshot.streamId) ? (() => {
             return;
           })() : (() => {
-const rawActive = Array.isArray(typed.payload.activeStreams)
-            ? (typed.payload.activeStreams as RemoteWindowActiveEncoderStreamSummary[])
+const rawActive = Array.isArray(typed.payload?.activeStreams)
+            ? (typed.payload?.activeStreams as RemoteWindowActiveEncoderStreamSummary[])
             : [];
-const maxEncoders = Number(typed.payload.maxEncoders ?? 1) || 1;
-const failedStreamId = String(typed.payload.streamId || this.snapshot.streamId || '');
+const maxEncoders = Number(typed.payload?.maxEncoders ?? 1) || 1;
+const failedStreamId = String(errStreamId || this.snapshot.streamId || '');
 this.clearRecoveryTimers();
 this.closePeerTransport();
 this.setSnapshot({
@@ -2666,7 +2672,7 @@ this.setSnapshot({
 this.recordHistory('error', message);
 return;
 })();
-})() : (typed.payload?.code === 'LAN_WAN_PRIORITY_CONFLICT') ? (() => {
+})() : (errCode === 'LAN_WAN_PRIORITY_CONFLICT') ? (() => {
 const p = typed.payload as {
             streamId?: string;
             existingNetworkClass?: string;
@@ -2691,10 +2697,10 @@ this.setSnapshot({
 this.recordHistory('mode', message);
 return;
 })();
-})() : (typed.payload?.code === 'remote_window_codec_fallback_h264') ? (() => {
-return (typed.payload.streamId &&
+})() : (errCode === 'remote_window_codec_fallback_h264') ? (() => {
+return (errStreamId &&
             this.snapshot.streamId &&
-            typed.payload.streamId !== this.snapshot.streamId) ? (() => {
+            errStreamId !== this.snapshot.streamId) ? (() => {
             return;
           })() : (() => {
 this.recordHistory('mode', message);
@@ -2702,16 +2708,31 @@ this.setSnapshot({ preferredCodec: 'h264' });
 this.scheduleSilentRecovery(message);
 return;
 })();
-})() : (typed.payload?.code === 'remote_window_source_unavailable') ? (() => {
-return (!this.startRequestId || typed.payload.requestId !== this.startRequestId || typed.payload.streamId !== this.snapshot.streamId) ? (() => { return; })() : (() => {
+})() : (errCode === 'remote_window_source_unavailable') ? (() => {
+return (!this.startRequestId || typed.payload?.requestId !== this.startRequestId || errStreamId !== this.snapshot.streamId) ? (() => { return; })() : (() => {
 this.stopStream(false);
 this.setSnapshot({ phase: 'error', activeTarget: null, selectedTargets: [], error: message });
 this.recordHistory('error', message);
 return;
 })();
 })() : (() => {
-this.recordHistory('error', message);
-this.scheduleSilentRecovery(message);
+const fallbackActions: Record<'log-mode' | 'ignore' | 'log-error' | 'recover', () => void> = {
+  'log-mode': () => { this.recordHistory('mode', message); },
+  ignore: () => {},
+  'log-error': () => { this.recordHistory('error', message); },
+  recover: () => {
+    this.recordHistory('error', message);
+    this.scheduleSilentRecovery(message);
+  },
+};
+const fallbackAction: keyof typeof fallbackActions = NON_FATAL_REMOTE_WINDOW_ERROR_CODES.has(errCode)
+  ? 'log-mode'
+  : errStreamId && this.snapshot.streamId && errStreamId !== this.snapshot.streamId
+    ? 'ignore'
+    : !errStreamId && this.snapshot.phase === 'streaming' && Boolean(this.snapshot.streamId)
+      ? 'log-error'
+      : 'recover';
+fallbackActions[fallbackAction]();
 })();
 })();
 },

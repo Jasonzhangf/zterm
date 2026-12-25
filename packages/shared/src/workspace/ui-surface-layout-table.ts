@@ -218,7 +218,7 @@ export const UI_SURFACE_LAYOUT_TABLE: readonly UiSurfaceLayoutRow[] = Object.fre
     showMainStage: true,
     chromeHeightPx: 0,
     extraBottomChromeHeightPx: 0,
-    showFloatingQuickBar: false,
+    showFloatingQuickBar: true,
     dockBottomBar: false,
     showStandaloneNetworkPriorityOverlay: false,
     showCornerSourceCapsule: false,

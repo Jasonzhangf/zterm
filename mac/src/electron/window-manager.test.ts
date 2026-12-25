@@ -11,7 +11,7 @@ import {
 
 class FakeWindow implements MacManagedWindow {
   readonly options: BrowserWindowConstructorOptions;
-  readonly listeners = new Map<string, Array<() => void>>();
+  readonly listeners = new Map<string, Array<(arg?: unknown) => void>>();
   readonly webContents = {
     on: vi.fn(),
     send: vi.fn(),
@@ -56,6 +56,13 @@ class FakeWindow implements MacManagedWindow {
   });
   setVisibleOnAllWorkspaces = vi.fn();
   close = vi.fn(() => {
+    let prevented = false;
+    this.emit('close', {
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    if (prevented) return;
     this.destroyed = true;
     this.emit('closed');
   });
@@ -86,8 +93,8 @@ class FakeWindow implements MacManagedWindow {
   }
 
   on(
-    event: 'focus' | 'closed' | 'ready-to-show' | 'minimize' | 'restore' | 'enter-full-screen' | 'leave-full-screen',
-    listener: () => void,
+    event: 'focus' | 'closed' | 'close' | 'ready-to-show' | 'minimize' | 'restore' | 'enter-full-screen' | 'leave-full-screen',
+    listener: (arg?: unknown) => void,
   ): this {
     const listeners = this.listeners.get(event) ?? [];
     listeners.push(listener);
@@ -95,8 +102,8 @@ class FakeWindow implements MacManagedWindow {
     return this;
   }
 
-  emit(event: string) {
-    (this.listeners.get(event) ?? []).forEach((listener) => listener());
+  emit(event: string, arg?: unknown) {
+    [...(this.listeners.get(event) ?? [])].forEach((listener) => listener(arg));
   }
 
   isDestroyed() {
@@ -458,7 +465,7 @@ describe('MacWindowManager', () => {
     win.emit('ready-to-show');
     expect(win.maximize).not.toHaveBeenCalled();
     expect(win.alwaysOnTop).toBe(true);
-    expect(win.setAspectRatio).toHaveBeenCalledWith(0);
+    expect(win.setAspectRatio).toHaveBeenCalledWith(portraitRatio, { width: 0, height: 32 });
     const bounds = win.getBounds();
     expect(bounds.width).toBeLessThan(bounds.height - 32);
 
@@ -566,26 +573,24 @@ describe('MacWindowManager', () => {
     expect(repinned?.alwaysOnTop).toBe(true);
     expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'floating');
 
-    // Native minimize collapses floating window into 56x56 hovering orb instead of disappearing.
+    // Native minimize lets macOS cleanly minimize floating window to Dock without bouncing back into an orb.
     win.emit('minimize');
-    expect(win.restore).toHaveBeenCalled();
-    expect(win.getBounds().width).toBe(56);
-    expect(win.getBounds().height).toBe(56);
-    expect(manager.getWindowDisplayState(created.windowId, displayCtx).floatingOrb).toBe(true);
-
-    // Expanding from orb restores EXACT previously resized floating bounds (NOT full-screen workArea).
-    const restored = manager.applyWindowDisplayAction(created.windowId, 'expand', displayCtx);
-    expect(restored?.floating).toBe(true);
-    expect(restored?.floatingOrb).toBe(false);
+    expect(win.restore).not.toHaveBeenCalled();
+    expect(manager.getWindowDisplayState(created.windowId, displayCtx).floatingOrb).toBe(false);
     expect(win.getBounds()).toEqual(customBounds);
 
-    // Collapse action on floating window also turns it into an orb and toggle-collapse restores exact bounds.
+    // Restoring from Dock re-applies the locked aspect ratio cleanly.
+    win.emit('restore');
+    expect(win.setAspectRatio).toHaveBeenLastCalledWith(16 / 9, { width: 0, height: 32 });
+
+    // Explicit collapse action ("缩球") on floating window still enters orb and restores exact bounds + aspect ratio.
     const orbState = manager.applyWindowDisplayAction(created.windowId, 'collapse', displayCtx);
     expect(orbState?.floatingOrb).toBe(true);
     expect(win.getBounds().width).toBe(56);
     const expandedAgain = manager.applyWindowDisplayAction(created.windowId, 'toggle-collapse', displayCtx);
     expect(expandedAgain?.floatingOrb).toBe(false);
     expect(win.getBounds()).toEqual(customBounds);
+    expect(win.setAspectRatio).toHaveBeenLastCalledWith(16 / 9, { width: 0, height: 32 });
 
     // Highlighting a minimized floating orb restores it before focusing.
     manager.applyWindowDisplayAction(created.windowId, 'collapse', displayCtx);
@@ -593,6 +598,107 @@ describe('MacWindowManager', () => {
     expect(manager.highlightWindow(created.windowId)).toBe(true);
     expect(manager.getWindowDisplayState(created.windowId, displayCtx).floatingOrb).toBe(false);
     expect(win.getBounds()).toEqual(customBounds);
+  });
+
+  it('locks zterm-float-* portal child windows to target aspect ratio without hiddenInset titlebar overlap', () => {
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      resolveDisplayContextForWindow: () => ({
+        displayId: 1,
+        displayLabel: '内建显示器',
+        workArea: { x: 0, y: 25, width: 1440, height: 875 },
+      }),
+    });
+    const { window } = manager.createWindow();
+    let openHandler: ((details: { url: string; frameName: string; features: string }) => {
+      action: string;
+      overrideBrowserWindowOptions?: Record<string, unknown>;
+    }) | undefined;
+    let didCreateListener: ((child: Record<string, unknown>, details: { frameName?: string }) => void) | undefined;
+    const wc = window.webContents as unknown as {
+      setWindowOpenHandler: (fn: typeof openHandler) => void;
+      on: (event: string, fn: typeof didCreateListener) => void;
+    };
+    wc.setWindowOpenHandler = (fn) => { openHandler = fn; };
+    wc.on = (event, fn) => {
+      if (event === 'did-create-window') didCreateListener = fn;
+    };
+    // Re-register through a fresh window so mocked wc hooks are captured at creation time.
+    const wc2 = {
+      send: vi.fn(),
+      on: vi.fn((event: string, fn: typeof didCreateListener) => {
+        if (event === 'did-create-window') didCreateListener = fn;
+      }),
+      setWindowOpenHandler: vi.fn((fn: typeof openHandler) => { openHandler = fn; }),
+    };
+    const fakeMainWin = new FakeWindow({});
+    Object.assign(fakeMainWin, { webContents: wc2 });
+    const portalManager = createMacWindowManager({
+      createBrowserWindow: () => fakeMainWin,
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      resolveDisplayContextForWindow: () => ({
+        displayId: 1,
+        displayLabel: '内建显示器',
+        workArea: { x: 0, y: 25, width: 1440, height: 875 },
+      }),
+    });
+    portalManager.createWindow();
+
+    expect(openHandler).toBeDefined();
+    expect(didCreateListener).toBeDefined();
+    const decision = openHandler!({
+      url: 'about:blank',
+      frameName: 'zterm-float-fp-test',
+      features: 'width=390,height=820,aspectRatio=0.45,chromeHeight=32,resizable=yes',
+    });
+    expect(decision.action).toBe('allow');
+    expect(decision.overrideBrowserWindowOptions?.titleBarStyle).toBeUndefined();
+    expect(decision.overrideBrowserWindowOptions?.useContentSize).toBe(true);
+    expect(decision.overrideBrowserWindowOptions?.frame).toBe(true);
+    expect(decision.overrideBrowserWindowOptions?.minimizable).toBe(true);
+
+    let childBounds = { x: 0, y: 0, width: 390, height: 848 };
+    let childContentBounds = { x: 0, y: 28, width: 390, height: 820 };
+    const childWin = {
+      setVisibleOnAllWorkspaces: vi.fn(),
+      setAlwaysOnTop: vi.fn(),
+      setMinimumSize: vi.fn(),
+      setAspectRatio: vi.fn(),
+      setContentSize: vi.fn((w: number, h: number) => {
+        childContentBounds = { ...childContentBounds, width: w, height: h };
+        childBounds = { ...childBounds, width: w, height: h + 28 };
+      }),
+      setPosition: vi.fn((x: number, y: number) => {
+        childBounds = { ...childBounds, x, y };
+        childContentBounds = { ...childContentBounds, x, y: y + 28 };
+      }),
+      getBounds: vi.fn(() => childBounds),
+      getContentBounds: vi.fn(() => childContentBounds),
+      isDestroyed: vi.fn(() => false),
+      on: vi.fn(),
+    };
+    didCreateListener!(childWin, { frameName: 'zterm-float-fp-test' });
+    expect(childWin.setAspectRatio).toHaveBeenCalledWith(0.45, { width: 0, height: 32 });
+    expect(childBounds.y).toBeGreaterThanOrEqual(37); // workArea.y (25) + top margin (12)
+
+    // Live aspect ratio update snaps portal child window cleanly to landscape.
+    const updated = portalManager.setFloatingPortalAspectRatio('fp-test', {
+      aspectRatio: 16 / 9,
+      chromeHeight: 32,
+      displayContext: {
+        displayId: 1,
+        displayLabel: '内建显示器',
+        workArea: { x: 0, y: 25, width: 1440, height: 875 },
+      },
+    });
+    expect(updated).toBe(true);
+    expect(childWin.setAspectRatio).toHaveBeenLastCalledWith(16 / 9, { width: 0, height: 32 });
+    expect(childContentBounds.width).toBeGreaterThan(childContentBounds.height - 32);
   });
 
   it('allows pinning any normal (non-floating) window on top at floating level and reports alwaysOnTop in window list', () => {
@@ -1011,5 +1117,141 @@ describe('MacWindowManager', () => {
     expect(manager.getWindowDisplayState(created.windowId, displayCtx).displayId).toBe(2);
     expect(win.getBounds().x).toBeGreaterThanOrEqual(1440);
     expect(manager.getFloatingPayload(created.windowId)?.title).toBe('Detached Workspace Tab');
+  });
+
+  it('prompts on close when multiple windows are open and respects cancel choice', () => {
+    const store = createMemoryMacWindowRecordStore();
+    const confirmCloseWindow = vi.fn(() => 'cancel' as const);
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: store,
+      confirmCloseWindow,
+      resolveDisplayContextForWindow: () => ({
+        displayId: 1,
+        displayLabel: '内建显示器',
+        workArea: { x: 0, y: 25, width: 1440, height: 875 },
+      }),
+    });
+
+    const main = manager.createWindow();
+    const floating = manager.createFloatingWindow({
+      title: 'Phone Float',
+      tab: { id: 'tab-phone', kind: 'remote-stream', title: 'Phone Float' },
+      aspectRatio: 9 / 19.5,
+      chromeHeight: 32,
+      displayContext: {
+        displayId: 1,
+        displayLabel: '内建显示器',
+        workArea: { x: 0, y: 25, width: 1440, height: 875 },
+      },
+    });
+
+    main.window.close?.();
+    expect(confirmCloseWindow).toHaveBeenCalledTimes(1);
+    expect(confirmCloseWindow).toHaveBeenCalledWith(expect.objectContaining({
+      windowId: main.windowId,
+      totalOpenWindows: 2,
+      otherManagedWindows: 1,
+      portalWindows: 0,
+    }));
+    expect(main.window.isDestroyed()).toBe(false);
+    expect(floating.window.isDestroyed()).toBe(false);
+  });
+
+  it('closes all windows and restores all 100 windows verbatim when user chooses close-all', () => {
+    const store = createMemoryMacWindowRecordStore();
+    let seq = 0;
+    const confirmCloseWindow = vi.fn(() => 'close-all' as const);
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      createWindowId: () => `win-${String(++seq).padStart(3, '0')}`,
+      recordStore: store,
+      confirmCloseWindow,
+      resolveDisplayContextForWindow: () => ({
+        displayId: 1,
+        displayLabel: '内建显示器',
+        workArea: { x: 0, y: 25, width: 1440, height: 875 },
+      }),
+    });
+
+    const created = Array.from({ length: 100 }, (_, i) => {
+      const item = manager.createWindow();
+      item.window.setBounds?.({ x: 10 + i, y: 20 + i, width: 900 + (i % 50), height: 620 + (i % 40) });
+      return item;
+    });
+
+    created[0]!.window.close?.();
+    expect(confirmCloseWindow).toHaveBeenCalledTimes(1);
+    expect(confirmCloseWindow).toHaveBeenCalledWith(expect.objectContaining({
+      totalOpenWindows: 100,
+      otherManagedWindows: 99,
+    }));
+    expect(created.every((item) => item.window.isDestroyed())).toBe(true);
+
+    const saved = store.dump();
+    expect(saved).toHaveLength(100);
+    const restoredManager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: store,
+      resolveDisplayContextForWindow: () => ({
+        displayId: 1,
+        displayLabel: '内建显示器',
+        workArea: { x: 0, y: 25, width: 1440, height: 875 },
+      }),
+    });
+    const restored = restoredManager.restoreWindows();
+    expect(restored).toHaveLength(100);
+    expect(restored.map((item) => item.windowId).sort()).toEqual(created.map((item) => item.windowId).sort());
+  });
+
+  it('closes only the target window when user chooses close-only-this', () => {
+    const store = createMemoryMacWindowRecordStore();
+    const confirmCloseWindow = vi.fn(() => 'close-only-this' as const);
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: store,
+      confirmCloseWindow,
+    });
+
+    const w1 = manager.createWindow();
+    const w2 = manager.createWindow();
+    w1.window.close?.();
+    expect(confirmCloseWindow).toHaveBeenCalledTimes(1);
+    expect(w1.window.isDestroyed()).toBe(true);
+    expect(w2.window.isDestroyed()).toBe(false);
+    expect(store.dump().map((r) => r.windowId)).toEqual([w2.windowId]);
+  });
+
+  it('does not prompt when closing the sole open window and persists it verbatim', () => {
+    const store = createMemoryMacWindowRecordStore();
+    const confirmCloseWindow = vi.fn(() => 'cancel' as const);
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: store,
+      confirmCloseWindow,
+    });
+
+    const w1 = manager.createWindow();
+    w1.window.setBounds?.({ x: 80, y: 90, width: 1200, height: 800 });
+    w1.window.close?.();
+    expect(confirmCloseWindow).not.toHaveBeenCalled();
+    expect(w1.window.isDestroyed()).toBe(true);
+    expect(store.dump()).toHaveLength(1);
+    expect(store.dump()[0]?.bounds).toEqual({ x: 80, y: 90, width: 1200, height: 800 });
   });
 });

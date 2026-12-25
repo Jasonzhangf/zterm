@@ -15,9 +15,11 @@ import {
   HOST_MAX_ATLAS_SLOTS,
   isAndroidRemoteTarget,
   isDesktopDisplayTarget,
+  isTouchScreenHostOrTarget,
   listMovableHostApps,
   orderSupportedGroupsForPrompt,
   resolveDisplayAppMoverMode,
+  resolveTouchStreamLaunchPolicy,
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
   NETWORK_ROUTE_CONSTANTS,
@@ -371,6 +373,7 @@ interface MacRemoteWindowStageProps {
     appTarget?: { targetId: string; title: string },
   ) => void;
   onOpenStandaloneAppPanels?: (apps: ReadonlyArray<{ targetId: string; title: string; appName?: string; appBundleId?: string }>) => void;
+  onOpenTargetInFloatingPortal?: (target: RemoteWindowStreamTargetManifest) => void;
   onDetachPanelStandaloneApp?: (target: RemoteWindowStreamTargetManifest) => void;
   onRejoinPanelCombinedGroup?: (target: RemoteWindowStreamTargetManifest) => void;
   onAssignPanelAppTarget?: (slot: MacRemoteTiledSlotProp) => void;
@@ -439,7 +442,7 @@ return true;
 });
 }
 
-export function MacRemoteWindowStage({ open, active = true, embedded = false, isFloatingWindow = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, active = true, embedded = false, isFloatingWindow = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onOpenTargetInFloatingPortal, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
 const stageLayout = resolveUiSurfaceLayout({
   platform: 'mac',
   surface: 'remote-stream',
@@ -2467,6 +2470,11 @@ return () => {
     };
 })();
 }, [autoResizeWindow, open, snapshot.activeTarget, snapshot.phase, snapshot.streamId]);
+const updateVideoDims = (width: number, height: number) => {
+  (width > 16 && height > 16) && setVideoDims((prev) => (
+    prev && prev.width === width && prev.height === height ? prev : { width, height }
+  ));
+};
 useEffect(() => {
 const video = videoRef.current;
 return (!video) ? (() => {
@@ -2476,11 +2484,7 @@ const nextStream = snapshot.mediaStream ?? null;
 ((video.srcObject !== nextStream) ? (() => {
       video.srcObject = nextStream;
     })() : undefined);
-((video.videoWidth > 0 && video.videoHeight > 0) ? (() => {
-      setVideoDims((prev) => (prev && prev.width === video.videoWidth && prev.height === video.videoHeight
-        ? prev
-        : { width: video.videoWidth, height: video.videoHeight }));
-    })() : undefined);
+updateVideoDims(video.videoWidth, video.videoHeight);
 ((nextStream) ? (() => {
       void video.play().catch(() => {});
     })() : undefined);
@@ -2493,21 +2497,32 @@ useEffect(() => {
 }, [snapshot.activeTarget?.streamTargetId]);
 useEffect(() => {
 const cb = onContentAspectRatioChangeRef.current;
-return (!cb) ? (() => { return; })() : (slotCrop?.origWidth && slotCrop?.origHeight && slotCrop.origWidth > 0 && slotCrop.origHeight > 0) ? (() => {
-      cb({ width: slotCrop.origWidth, height: slotCrop.origHeight, source: 'slot' });
-      return;
-    })() : (slotCrop && slotCrop.nw > 0 && slotCrop.nh > 0 && videoDims && videoDims.width > 0 && videoDims.height > 0) ? (() => {
-      cb({ width: Math.round(videoDims.width * slotCrop.nw), height: Math.round(videoDims.height * slotCrop.nh), source: 'slot' });
-      return;
-    })() : (videoDims && videoDims.width > 0 && videoDims.height > 0) ? (() => {
-      cb({ width: videoDims.width, height: videoDims.height, source: 'video' });
-      return;
-    })() : (() => {
-const targetBounds = snapshot.activeTarget?.videoTarget?.cropRectTopLeftPx ?? snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
-((targetBounds && targetBounds.width > 0 && targetBounds.height > 0) ? (() => {
-      cb({ width: targetBounds.width, height: targetBounds.height, source: 'target' });
-    })() : undefined);
-})();
+const hasRealVideoDims = Boolean(videoDims && videoDims.width > 16 && videoDims.height > 16);
+const target = snapshot.activeTarget;
+const srcW = target?.sourcePixelWidth ?? 0;
+const srcH = target?.sourcePixelHeight ?? 0;
+const targetBounds = target?.videoTarget?.cropRectTopLeftPx ?? target?.videoTarget?.windowBoundsTopLeftPx;
+const resolvedAspect = cb ? [
+  slotCrop?.origWidth && slotCrop?.origHeight && slotCrop.origWidth > 16 && slotCrop.origHeight > 16
+    ? { width: slotCrop.origWidth, height: slotCrop.origHeight, source: 'slot' as const }
+    : null,
+  slotCrop && slotCrop.nw > 0 && slotCrop.nh > 0 && hasRealVideoDims
+    ? { width: Math.round(videoDims!.width * slotCrop.nw), height: Math.round(videoDims!.height * slotCrop.nh), source: 'slot' as const }
+    : null,
+  hasRealVideoDims
+    ? { width: videoDims!.width, height: videoDims!.height, source: 'video' as const }
+    : null,
+  isAndroidRemoteTarget(target)
+    ? { width: Math.round(resolveAndroidStageAspectRatio(target) * 1000), height: 1000, source: 'target' as const }
+    : null,
+  srcW > 16 && srcH > 16
+    ? { width: srcW, height: srcH, source: 'target' as const }
+    : null,
+  targetBounds && targetBounds.width > 16 && targetBounds.height > 16
+    ? { width: targetBounds.width, height: targetBounds.height, source: 'target' as const }
+    : null,
+].find((item) => item !== null) : null;
+resolvedAspect && cb?.(resolvedAspect);
 }, [slotCrop, snapshot.activeTarget, videoDims]);
 const getSurfaceSize = () => {
     const rect = surfaceRef.current?.getBoundingClientRect();
@@ -3878,8 +3893,8 @@ clientRef.current?.selectStreamTargets(ordered, getSurfaceSize());
                 playsInline
                 muted
                 data-panel-cropped="true"
-                onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                onLoadedMetadata={(e) => updateVideoDims(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
+                onResize={(e) => updateVideoDims(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
                 style={macAtlasHolding ? { ...stageViewport.croppedVideoStyle, opacity: 0 } : stageViewport.croppedVideoStyle}
               />
               {macAtlasHolding ? (
@@ -3904,8 +3919,8 @@ clientRef.current?.selectStreamTargets(ordered, getSurfaceSize());
                   autoPlay
                   playsInline
                   muted
-                  onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                  onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                  onLoadedMetadata={(e) => updateVideoDims(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
+                  onResize={(e) => updateVideoDims(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
                   style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
                 />
                 {macAtlasHolding ? (
@@ -3924,8 +3939,8 @@ clientRef.current?.selectStreamTargets(ordered, getSurfaceSize());
                   autoPlay
                   playsInline
                   muted
-                  onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                  onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                  onLoadedMetadata={(e) => updateVideoDims(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
+                  onResize={(e) => updateVideoDims(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
                   style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
                 />
                 {macAtlasHolding ? (
@@ -4100,26 +4115,50 @@ return (stopStatusText) ? (() => {
                     : null}
                   {uniqueDisplays.length > 0 ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {uniqueDisplays.map((display) => (
-                        <button
-                          key={display.streamTargetId}
-                          type="button"
-                          className="mac-primary-button"
-                          style={{ width: '100%', textAlign: 'left', padding: '7px 10px', fontSize: 12 }}
-                          onClick={() => {
-                            clientRef.current?.setStreamSourceKind('fullscreen');
-                            onRemoteStreamTargetChangeRef.current?.(
-                              buildRemoteTargetChangeInfo(display, [display], 'standalone', 'fullscreen'),
-                            );
-                            dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
-                            lastTiledSigRef.current = '';
-                            onTiledSlotsChangeRef.current?.([]);
-                            clientRef.current?.startStream(display, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false, manualConnect: true });
-                          }}
-                        >
-                          全屏桌面 · {display.videoTarget.title}
-                        </button>
-                      ))}
+                      {uniqueDisplays.map((display) => {
+                        const showFloatBtn = Boolean(
+                          onOpenTargetInFloatingPortal
+                          && !isFloatingWindow
+                          && resolveTouchStreamLaunchPolicy(
+                            isTouchScreenHostOrTarget({
+                              hostCapabilities: hostEndpoint?.hostCapabilities,
+                              target: display,
+                            }),
+                          ).showFloatingOption,
+                        );
+                        return (
+                          <div key={display.streamTargetId} style={{ display: 'flex', gap: 6 }}>
+                            <button
+                              type="button"
+                              className={showFloatBtn ? 'mac-secondary-button' : 'mac-primary-button'}
+                              style={{ flex: 1, textAlign: 'left', padding: '7px 10px', fontSize: 12 }}
+                              onClick={() => {
+                                clientRef.current?.setStreamSourceKind('fullscreen');
+                                onRemoteStreamTargetChangeRef.current?.(
+                                  buildRemoteTargetChangeInfo(display, [display], 'standalone', 'fullscreen'),
+                                );
+                                dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+                                lastTiledSigRef.current = '';
+                                onTiledSlotsChangeRef.current?.([]);
+                                clientRef.current?.startStream(display, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false, manualConnect: true });
+                              }}
+                            >
+                              全屏桌面 · {display.videoTarget.title}
+                            </button>
+                            {showFloatBtn ? (
+                              <button
+                                type="button"
+                                className="mac-primary-button"
+                                data-testid={`mac-stage-target-floating-${display.streamTargetId}`}
+                                style={{ flexShrink: 0, padding: '7px 10px', fontSize: 12 }}
+                                onClick={() => onOpenTargetInFloatingPortal?.(display)}
+                              >
+                                悬浮窗打开
+                              </button>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </div>
                   ) : null}
                   {virtualDisplayTemplate && hostVirtualDisplayPresets.length > 0 ? (

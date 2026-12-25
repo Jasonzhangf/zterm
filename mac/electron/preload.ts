@@ -95,6 +95,8 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:window:toggle-floating', options) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
     setFloatingAspectRatio: (options: { aspectRatio: number; chromeHeight?: number }) =>
       ipcRenderer.invoke('zterm:window:set-floating-aspect', options) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
+    setFloatingPortalAspectRatio: (options: { portalId: string; aspectRatio: number; chromeHeight?: number }) =>
+      ipcRenderer.invoke('zterm:window:set-portal-aspect', options) as Promise<{ ok: boolean; error?: string }>,
     setFloatingAlwaysOnTop: (options: { alwaysOnTop: boolean }) =>
       ipcRenderer.invoke('zterm:window:set-floating-always-on-top', options) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
     setFloatingOrb: (options: { orb: boolean }) =>

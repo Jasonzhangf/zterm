@@ -148,6 +148,10 @@ interface MacPaneWorkbenchProps {
   onOpenNewTab?: () => void;
   onOpenNewWindow?: () => void;
   onOpenHostInNewWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
+  onOpenHostInFloatingPortal?: (
+    host: Host,
+    options?: { targetId?: string; aspectRatio?: number; contentWidth?: number; contentHeight?: number; title?: string },
+  ) => void;
   onOpenHostSession?: (host: Host, sessionName: string) => void;
   onCommitMultiPaneBatch?: (
     items: readonly MacNewTabBatchItem[],
@@ -209,6 +213,7 @@ export function MacPaneWorkbench({
   onOpenNewTab,
   onOpenNewWindow,
   onOpenHostInNewWindow,
+  onOpenHostInFloatingPortal,
   onOpenHostSession,
   onCommitMultiPaneBatch,
 }: MacPaneWorkbenchProps) {
@@ -884,6 +889,7 @@ return new Map(
         onOpenNewTab={onOpenNewTab}
         onOpenNewWindow={onOpenNewWindow}
         onOpenHostInNewWindow={onOpenHostInNewWindow}
+        onOpenHostInFloatingPortal={onOpenHostInFloatingPortal}
         onOpenHostSession={onOpenHostSession}
         onCommitMultiPaneBatch={onCommitMultiPaneBatch}
       />

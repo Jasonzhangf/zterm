@@ -2053,4 +2053,72 @@ describe('MacRemoteWindowClient', () => {
       (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection = prevPc;
     }
   });
+
+  it('ignores non-fatal unsupported_message_type and unrelated remote-window-error frames while streaming', async () => {
+    const peer = {
+      connectionState: 'connected',
+      iceConnectionState: 'connected',
+      close: vi.fn(),
+      getTransceivers: () => [],
+      setRemoteDescription: async () => {},
+      createAnswer: async () => ({ type: 'answer', sdp: 'ok' }),
+      setLocalDescription: async () => {},
+      getStats: async () => new Map(),
+      ontrack: undefined as undefined | ((ev: unknown) => void),
+    };
+    const prevPc = (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection;
+    (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection = class {
+      constructor() { return peer; }
+    };
+    let receive: (msg: BridgeServerMessage) => void = () => {};
+    const reconnectSpy = vi.fn();
+    const client = new MacRemoteWindowClient({
+      sendRawJson: () => true,
+      onServerMessage: (fn) => { receive = fn; return () => {}; },
+      reconnect: reconnectSpy,
+      getState: () => ({ connection: { status: 'connected' } }),
+    });
+    try {
+      const target = makeTarget('display:0', 'desktop');
+      client.startStream(target, { width: 576, height: 1280 });
+      const streamId = client.getSnapshot().streamId;
+      receive({
+        type: 'remote-window-stream-offer-v2',
+        payload: { streamId, offer: { type: 'offer', sdp: 'ok' } },
+      } as unknown as BridgeServerMessage);
+      await vi.waitFor(() => expect(peer.ontrack).toBeTypeOf('function'));
+      peer.ontrack!({ receiver: {}, streams: [{}] });
+      expect(client.getSnapshot().phase).toBe('streaming');
+
+      // 1. Auxiliary unsupported_message_type with empty streamId must not tear down the stream or reconnect
+      receive({
+        type: 'remote-window-error',
+        payload: { code: 'unsupported_message_type', message: 'Unsupported on Android Tier 0: remote-clipboard-get' },
+      } as unknown as BridgeServerMessage);
+      expect(reconnectSpy).not.toHaveBeenCalled();
+      expect(peer.close).not.toHaveBeenCalled();
+      expect(client.getSnapshot().phase).toBe('streaming');
+
+      // 2. Error with unrelated streamId must not tear down the active stream or reconnect
+      receive({
+        type: 'remote-window-error',
+        payload: { streamId: 'other-stream-id', code: 'internal_error', message: 'stale error' },
+      } as unknown as BridgeServerMessage);
+      expect(reconnectSpy).not.toHaveBeenCalled();
+      expect(peer.close).not.toHaveBeenCalled();
+      expect(client.getSnapshot().phase).toBe('streaming');
+
+      // 3. Auxiliary error with empty streamId while streaming must not tear down the active stream or reconnect
+      receive({
+        type: 'remote-window-error',
+        payload: { code: 'internal_error', message: 'auxiliary command failed' },
+      } as unknown as BridgeServerMessage);
+      expect(reconnectSpy).not.toHaveBeenCalled();
+      expect(peer.close).not.toHaveBeenCalled();
+      expect(client.getSnapshot().phase).toBe('streaming');
+    } finally {
+      client.dispose();
+      (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection = prevPc;
+    }
+  });
 });

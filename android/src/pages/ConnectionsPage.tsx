@@ -4,11 +4,13 @@ import {
   decideAppStreamRouting,
   formatRemoteWindowAppName,
   isDesktopDisplayTarget,
+  isTouchScreenHostOrTarget,
   projectHostStreamCatalog,
   readRemoteStreamHistory,
   readSavedVirtualDisplayDimensions,
   resolveHostStreamCapability,
   resolveSessionSemanticDaemonId,
+  resolveTouchStreamLaunchPolicy,
   sessionSemanticOwnersMatch,
   VIRTUAL_DISPLAY_DEFAULT_HEIGHT,
   VIRTUAL_DISPLAY_DEFAULT_WIDTH,
@@ -129,7 +131,10 @@ interface ConnectionsPageProps {
     target: RemoteWindowStreamTargetManifest,
     kind?: 'stream' | 'host-browser',
     catalog?: RemoteWindowStreamTargetManifest[],
-    options?: { routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app' },
+    options?: {
+      routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app';
+      openInFloatingWindow?: boolean;
+    },
   ) => void;
   workspaceExistingHostApps?: {
     hostAppCount: (host: Host) => number;
@@ -1600,38 +1605,80 @@ return (
                         const isDesktop = target.videoTarget.windowId.startsWith('display:');
                         const title = formatRemoteWindowAppName(target);
                         const bounds = target.videoTarget.windowBoundsTopLeftPx;
+                        const touchLaunchPolicy = resolveTouchStreamLaunchPolicy(
+                          isTouchScreenHostOrTarget({
+                            hostCapabilities: resolvedStreamMachine.host?.hostCapabilities,
+                            target,
+                          }),
+                        );
                         return (
-                          <AmbientButton
+                          <div
                             key={target.streamTargetId}
-                            type="button"
-                            data-testid="stream-entry-target-row"
-                            onClick={() => resolvedStreamSessionId && launchStreamTarget(resolvedStreamSessionId, target)}
-                            style={{
-                              ...homeAction,
-                              flexWrap: 'wrap',
-                              width: '100%',
-                              padding: '12px 14px',
-                              borderRadius: '14px',
-                              border: '1px solid var(--zterm-panel-border)',
-                              background: 'var(--zterm-panel-surface)',
-                              color: 'var(--zterm-panel-text)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: '10px',
-                              textAlign: 'left',
-                            }}
+                            style={{ display: 'flex', alignItems: 'stretch', gap: '6px', width: '100%' }}
                           >
-                            <span style={{ minWidth: 0, flex: '1 1 8rem' }}>
-                              <span style={homeTitle}>{title}</span>
-                              <span style={{ display: 'block', marginTop: '3px', fontSize: '12px', color: mobileTheme.colors.lightMuted }}>
-                                {isDesktop ? '全屏桌面' : '应用窗口'}{bounds ? ` · ${Math.round(bounds.width)}×${Math.round(bounds.height)}` : ''}
+                            <AmbientButton
+                              type="button"
+                              data-testid="stream-entry-target-row"
+                              onClick={() => resolvedStreamSessionId && launchStreamTarget(resolvedStreamSessionId, target)}
+                              style={{
+                                ...homeAction,
+                                flexWrap: 'wrap',
+                                flex: 1,
+                                minWidth: 0,
+                                padding: '12px 14px',
+                                borderRadius: '14px',
+                                border: '1px solid var(--zterm-panel-border)',
+                                background: 'var(--zterm-panel-surface)',
+                                color: 'var(--zterm-panel-text)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '10px',
+                                textAlign: 'left',
+                              }}
+                            >
+                              <span style={{ minWidth: 0, flex: '1 1 8rem' }}>
+                                <span style={homeTitle}>{title}</span>
+                                <span style={{ display: 'block', marginTop: '3px', fontSize: '12px', color: mobileTheme.colors.lightMuted }}>
+                                  {isDesktop ? '全屏桌面' : '应用窗口'}{bounds ? ` · ${Math.round(bounds.width)}×${Math.round(bounds.height)}` : ''}
+                                </span>
                               </span>
-                            </span>
-                            <span style={{ fontSize: '12px', fontWeight: 900, color: 'var(--zterm-panel-accent)', whiteSpace: 'nowrap' }}>
-                              进入串流 →
-                            </span>
-                          </AmbientButton>
+                              <span style={{ fontSize: '12px', fontWeight: 900, color: 'var(--zterm-panel-accent)', whiteSpace: 'nowrap' }}>
+                                进入串流 →
+                              </span>
+                            </AmbientButton>
+                            {touchLaunchPolicy.showFloatingOption ? (
+                              <AmbientButton
+                                type="button"
+                                data-testid="stream-entry-target-floating-btn"
+                                onClick={() => {
+                                  resolvedStreamSessionId
+                                    && currentCatalogSessionRef.current === resolvedStreamSessionId
+                                    && onConnectStreamTarget?.(
+                                      resolvedStreamSessionId,
+                                      target,
+                                      'stream',
+                                      currentStreamTargets ?? undefined,
+                                      { openInFloatingWindow: true },
+                                    );
+                                }}
+                                style={{
+                                  ...homeAction,
+                                  flexShrink: 0,
+                                  padding: '0 12px',
+                                  borderRadius: '14px',
+                                  border: '1px solid var(--zterm-panel-accent)',
+                                  background: 'var(--zterm-panel-surface)',
+                                  color: 'var(--zterm-panel-accent)',
+                                  fontSize: '12px',
+                                  fontWeight: 800,
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                悬浮窗打开
+                              </AmbientButton>
+                            ) : null}
+                          </div>
                         );
                       })}
                       {streamCatalog.state === 'empty' ? (

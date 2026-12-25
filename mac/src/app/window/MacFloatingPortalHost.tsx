@@ -1,8 +1,9 @@
 // @policy-table
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { globalRenderPortRegistry, type BridgeSettings, type EditableHost, type Host } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
+import { FLOATING_ASPECT_DEADBAND, formatAspectRatioLabel } from '../../operators/mac-floating-window-policy';
 import type { MacRuntimeRegistry } from '../runtime/MacRuntimeRegistry';
 import type { MacRuntimeKey } from '../workspace/workspace-store';
 import type { MacWorkbenchTab } from '../workbench';
@@ -58,6 +59,7 @@ export interface MacFloatingPortalItem {
   readonly hostEndpoint: EditableHost | null;
   readonly childWindow: Window;
   readonly portalRoot: HTMLElement;
+  readonly initialAspectRatio?: number;
 }
 
 export interface MacFloatingPortalHostProps {
@@ -70,7 +72,7 @@ export interface MacFloatingPortalHostProps {
   readonly dockingBackIdsRef: React.MutableRefObject<Set<string>>;
 }
 
-function syncPortalDocumentStyles(sourceDoc: Document, targetDoc: Document, title: string): void {
+export function syncPortalDocumentStyles(sourceDoc: Document, targetDoc: Document, title: string): void {
   targetDoc.title = title || 'ZTerm Float';
   targetDoc.documentElement.className = sourceDoc.documentElement.className;
   targetDoc.documentElement.style.cssText = sourceDoc.documentElement.style.cssText;
@@ -106,12 +108,25 @@ function SingleFloatingPortal({
 }) {
   const onCloseRef = useRef(onClosePortal);
   onCloseRef.current = onClosePortal;
+  const lastAspectRatioRef = useRef<number | null>(
+    typeof item.initialAspectRatio === 'number' && Number.isFinite(item.initialAspectRatio) && item.initialAspectRatio > 0
+      ? item.initialAspectRatio
+      : null,
+  );
+  const [aspectLabel, setAspectLabel] = useState<string | null>(() => (
+    lastAspectRatioRef.current !== null
+      ? formatAspectRatioLabel(Math.round(lastAspectRatioRef.current * 1000), 1000, lastAspectRatioRef.current)
+      : null
+  ));
+
+  useLayoutEffect(() => {
+    syncPortalDocumentStyles(document, item.childWindow.document, item.title);
+  }, [item.childWindow, item.title]);
 
   useEffect(() => {
     const win = item.childWindow;
     const ownerId = `mac-portal:${item.id}`;
     globalRenderPortRegistry.retainScope(item.sourceScope, ownerId);
-    syncPortalDocumentStyles(document, win.document, item.title);
     const handleUnload = () => {
       const isDockingBack = dockingBackIdsRef.current.has(item.id);
       dockingBackIdsRef.current.delete(item.id);
@@ -122,7 +137,25 @@ function SingleFloatingPortal({
       win.removeEventListener('beforeunload', handleUnload);
       globalRenderPortRegistry.unretainScope(item.sourceScope, ownerId);
     };
-  }, [dockingBackIdsRef, item.childWindow, item.id, item.title]);
+  }, [dockingBackIdsRef, item.childWindow, item.id, item.sourceScope]);
+
+  const handleContentAspectRatioChange = (dims: { width: number; height: number; source: 'video' | 'slot' | 'target' }) => {
+    const valid = Number.isFinite(dims.width) && Number.isFinite(dims.height) && dims.width > 0 && dims.height > 0;
+    const nextRatio = valid ? dims.width / dims.height : 0;
+    const changed = valid && (
+      lastAspectRatioRef.current === null
+      || Math.abs(nextRatio - lastAspectRatioRef.current) > FLOATING_ASPECT_DEADBAND
+    );
+    changed && (() => {
+      lastAspectRatioRef.current = nextRatio;
+      setAspectLabel(formatAspectRatioLabel(dims.width, dims.height, nextRatio));
+      void window.ztermMac?.windowManager?.setFloatingPortalAspectRatio?.({
+        portalId: item.id,
+        aspectRatio: nextRatio,
+        chromeHeight: FLOATING_PORTAL_HEADER_HEIGHT,
+      });
+    })();
+  };
 
   const transport = item.runtimeKey ? runtimeRegistry.getRuntime(item.runtimeKey) : null;
   const sourceKind = item.tab.remoteStreamSourceKind
@@ -150,12 +183,12 @@ function SingleFloatingPortal({
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 8,
-          padding: '0 8px 0 72px',
+          padding: '0 10px',
           background: 'rgba(15, 23, 42, 0.96)',
           borderBottom: '1px solid rgba(148, 163, 184, 0.2)',
           userSelect: 'none',
-          WebkitAppRegion: 'drag',
-        } as React.CSSProperties}
+          boxSizing: 'border-box',
+        }}
       >
         <span
           style={{
@@ -165,9 +198,22 @@ function SingleFloatingPortal({
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
           }}
         >
-          {item.title}
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {item.title}
+          </span>
+          {aspectLabel ? (
+            <span
+              className="mac-floating-window-header__ratio"
+              data-testid="mac-floating-portal-ratio"
+            >
+              {aspectLabel}
+            </span>
+          ) : null}
         </span>
         <div
           style={{
@@ -175,8 +221,7 @@ function SingleFloatingPortal({
             alignItems: 'center',
             gap: 4,
             flexShrink: 0,
-            WebkitAppRegion: 'no-drag',
-          } as React.CSSProperties}
+          }}
         >
           <button
             type="button"
@@ -240,6 +285,7 @@ function SingleFloatingPortal({
           transport={transport}
           onReconnectTransport={item.runtimeKey ? () => { runtimeRegistry.reconnectRuntime(item.runtimeKey!); } : undefined}
           bridgeSettings={bridgeSettings}
+          onContentAspectRatioChange={handleContentAspectRatioChange}
           onClose={() => onClosePortal(item.id)}
         />
       </div>
