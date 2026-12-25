@@ -30,48 +30,12 @@ export interface CliAuthBootstrapRow {
 // @table:decisions module=cli_auth_bootstrap_chips object=CliAuthBootstrapPolicy
 export const CLI_AUTH_BOOTSTRAP_TABLE: readonly CliAuthBootstrapRow[] =
   Object.freeze([
-    {
-      mode: 'auto',
-      hasStoredAuth: true,
-      explicitLogoutObserved: undefined,
-      hasDaemonRelayCredentials: undefined,
-      action: 'use-stored',
-    },
-    {
-      mode: 'auto',
-      hasStoredAuth: false,
-      explicitLogoutObserved: true,
-      hasDaemonRelayCredentials: undefined,
-      action: 'missing-after-logout',
-    },
-    {
-      mode: 'auto',
-      hasStoredAuth: false,
-      explicitLogoutObserved: false,
-      hasDaemonRelayCredentials: true,
-      action: 'bootstrap-from-daemon',
-    },
-    {
-      mode: 'auto',
-      hasStoredAuth: false,
-      explicitLogoutObserved: false,
-      hasDaemonRelayCredentials: false,
-      action: 'require-login',
-    },
-    {
-      mode: 'from-daemon',
-      hasStoredAuth: undefined,
-      explicitLogoutObserved: undefined,
-      hasDaemonRelayCredentials: true,
-      action: 'bootstrap-from-daemon',
-    },
-    {
-      mode: 'from-daemon',
-      hasStoredAuth: undefined,
-      explicitLogoutObserved: undefined,
-      hasDaemonRelayCredentials: false,
-      action: 'reject-missing-daemon-relay',
-    },
+    { mode: 'auto', hasStoredAuth: true, explicitLogoutObserved: undefined, hasDaemonRelayCredentials: undefined, action: 'use-stored' },
+    { mode: 'auto', hasStoredAuth: false, explicitLogoutObserved: true, hasDaemonRelayCredentials: undefined, action: 'missing-after-logout' },
+    { mode: 'auto', hasStoredAuth: false, explicitLogoutObserved: false, hasDaemonRelayCredentials: true, action: 'bootstrap-from-daemon' },
+    { mode: 'auto', hasStoredAuth: false, explicitLogoutObserved: false, hasDaemonRelayCredentials: false, action: 'require-login' },
+    { mode: 'from-daemon', hasStoredAuth: undefined, explicitLogoutObserved: undefined, hasDaemonRelayCredentials: true, action: 'bootstrap-from-daemon' },
+    { mode: 'from-daemon', hasStoredAuth: undefined, explicitLogoutObserved: undefined, hasDaemonRelayCredentials: false, action: 'reject-missing-daemon-relay' },
   ]);
 
 export interface CliAuthBootstrapHotInput {

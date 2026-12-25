@@ -34,54 +34,12 @@ export interface TraversalWebRtcReadyStateRow {
 // @table:decisions module=socket_backends_chips object=TraversalWebRtcReadyStateProjection
 export const RTC_BACKEND_READY_STATE_TABLE: readonly TraversalWebRtcReadyStateRow[] =
   Object.freeze([
-    {
-      isDisposed: true,
-      isPublishedAndChannelOpen: undefined,
-      isChannelClosing: undefined,
-      isChannelClosed: undefined,
-      isSignalClosing: undefined,
-      readyState: 3,
-    },
-    {
-      isDisposed: false,
-      isPublishedAndChannelOpen: true,
-      isChannelClosing: undefined,
-      isChannelClosed: undefined,
-      isSignalClosing: undefined,
-      readyState: 1,
-    },
-    {
-      isDisposed: false,
-      isPublishedAndChannelOpen: false,
-      isChannelClosing: true,
-      isChannelClosed: undefined,
-      isSignalClosing: undefined,
-      readyState: 2,
-    },
-    {
-      isDisposed: false,
-      isPublishedAndChannelOpen: false,
-      isChannelClosing: false,
-      isChannelClosed: true,
-      isSignalClosing: undefined,
-      readyState: 3,
-    },
-    {
-      isDisposed: false,
-      isPublishedAndChannelOpen: false,
-      isChannelClosing: false,
-      isChannelClosed: false,
-      isSignalClosing: true,
-      readyState: 2,
-    },
-    {
-      isDisposed: false,
-      isPublishedAndChannelOpen: false,
-      isChannelClosing: false,
-      isChannelClosed: false,
-      isSignalClosing: false,
-      readyState: 0,
-    },
+    { isDisposed: true, isPublishedAndChannelOpen: undefined, isChannelClosing: undefined, isChannelClosed: undefined, isSignalClosing: undefined, readyState: 3 },
+    { isDisposed: false, isPublishedAndChannelOpen: true, isChannelClosing: undefined, isChannelClosed: undefined, isSignalClosing: undefined, readyState: 1 },
+    { isDisposed: false, isPublishedAndChannelOpen: false, isChannelClosing: true, isChannelClosed: undefined, isSignalClosing: undefined, readyState: 2 },
+    { isDisposed: false, isPublishedAndChannelOpen: false, isChannelClosing: false, isChannelClosed: true, isSignalClosing: undefined, readyState: 3 },
+    { isDisposed: false, isPublishedAndChannelOpen: false, isChannelClosing: false, isChannelClosed: false, isSignalClosing: true, readyState: 2 },
+    { isDisposed: false, isPublishedAndChannelOpen: false, isChannelClosing: false, isChannelClosed: false, isSignalClosing: false, readyState: 0 },
   ]);
 
 export interface TraversalWebRtcReadyStateHotInput {
@@ -128,60 +86,12 @@ export interface TraversalWebRtcResolvedRouteRow {
 // @table:decisions module=socket_backends_chips object=TraversalWebRtcResolvedRoutePolicy
 export const RTC_BACKEND_ROUTE_DETECT_TABLE: readonly TraversalWebRtcResolvedRouteRow[] =
   Object.freeze([
-    {
-      hasPeerConnection: false,
-      hasNominatedPair: undefined,
-      usesTurnCandidate: undefined,
-      candidatePathIsRelay: undefined,
-      promoteToRtcRelay: false,
-      relayTransportUpdate: 'preserve',
-      emitSelectedPair: false,
-    },
-    {
-      hasPeerConnection: true,
-      hasNominatedPair: false,
-      usesTurnCandidate: undefined,
-      candidatePathIsRelay: true,
-      promoteToRtcRelay: true,
-      relayTransportUpdate: 'preserve',
-      emitSelectedPair: false,
-    },
-    {
-      hasPeerConnection: true,
-      hasNominatedPair: false,
-      usesTurnCandidate: undefined,
-      candidatePathIsRelay: false,
-      promoteToRtcRelay: false,
-      relayTransportUpdate: 'preserve',
-      emitSelectedPair: false,
-    },
-    {
-      hasPeerConnection: true,
-      hasNominatedPair: true,
-      usesTurnCandidate: true,
-      candidatePathIsRelay: undefined,
-      promoteToRtcRelay: true,
-      relayTransportUpdate: 'turn',
-      emitSelectedPair: true,
-    },
-    {
-      hasPeerConnection: true,
-      hasNominatedPair: true,
-      usesTurnCandidate: false,
-      candidatePathIsRelay: true,
-      promoteToRtcRelay: true,
-      relayTransportUpdate: 'direct',
-      emitSelectedPair: true,
-    },
-    {
-      hasPeerConnection: true,
-      hasNominatedPair: true,
-      usesTurnCandidate: false,
-      candidatePathIsRelay: false,
-      promoteToRtcRelay: false,
-      relayTransportUpdate: 'direct',
-      emitSelectedPair: true,
-    },
+    { hasPeerConnection: false, hasNominatedPair: undefined, usesTurnCandidate: undefined, candidatePathIsRelay: undefined, promoteToRtcRelay: false, relayTransportUpdate: 'preserve', emitSelectedPair: false },
+    { hasPeerConnection: true, hasNominatedPair: false, usesTurnCandidate: undefined, candidatePathIsRelay: true, promoteToRtcRelay: true, relayTransportUpdate: 'preserve', emitSelectedPair: false },
+    { hasPeerConnection: true, hasNominatedPair: false, usesTurnCandidate: undefined, candidatePathIsRelay: false, promoteToRtcRelay: false, relayTransportUpdate: 'preserve', emitSelectedPair: false },
+    { hasPeerConnection: true, hasNominatedPair: true, usesTurnCandidate: true, candidatePathIsRelay: undefined, promoteToRtcRelay: true, relayTransportUpdate: 'turn', emitSelectedPair: true },
+    { hasPeerConnection: true, hasNominatedPair: true, usesTurnCandidate: false, candidatePathIsRelay: true, promoteToRtcRelay: true, relayTransportUpdate: 'direct', emitSelectedPair: true },
+    { hasPeerConnection: true, hasNominatedPair: true, usesTurnCandidate: false, candidatePathIsRelay: false, promoteToRtcRelay: false, relayTransportUpdate: 'direct', emitSelectedPair: true },
   ]);
 
 export interface TraversalWebRtcResolvedRouteHotInput {
@@ -252,31 +162,11 @@ export interface TraversalWebRtcConnectionStateRow {
 // @table:decisions module=socket_backends_chips object=TraversalWebRtcConnectionStatePolicy
 export const RTC_BACKEND_CONN_STATE_TABLE: readonly TraversalWebRtcConnectionStateRow[] =
   Object.freeze([
-    {
-      stateBucket: 'failed',
-      action: 'dispose-and-fail-rtc-state',
-      closeCode: 1006,
-    },
-    {
-      stateBucket: 'closed',
-      action: 'dispose-and-fail-closed',
-      closeCode: 1000,
-    },
-    {
-      stateBucket: 'disconnected',
-      action: 'schedule-disconnected-grace',
-      closeCode: null,
-    },
-    {
-      stateBucket: 'connected',
-      action: 'clear-grace-and-refresh-route',
-      closeCode: null,
-    },
-    {
-      stateBucket: 'other',
-      action: 'noop',
-      closeCode: null,
-    },
+    { stateBucket: 'failed', action: 'dispose-and-fail-rtc-state', closeCode: 1006 },
+    { stateBucket: 'closed', action: 'dispose-and-fail-closed', closeCode: 1000 },
+    { stateBucket: 'disconnected', action: 'schedule-disconnected-grace', closeCode: null },
+    { stateBucket: 'connected', action: 'clear-grace-and-refresh-route', closeCode: null },
+    { stateBucket: 'other', action: 'noop', closeCode: null },
   ]);
 
 export interface TraversalWebRtcConnectionStateHotInput {
@@ -334,70 +224,14 @@ export interface TraversalWebRtcSignalFrameRow {
 // @table:decisions module=socket_backends_chips object=TraversalWebRtcSignalFramePolicy
 export const RTC_BACKEND_SIGNAL_FRAME_TABLE: readonly TraversalWebRtcSignalFrameRow[] =
   Object.freeze([
-    {
-      frameKind: 'rtc-error',
-      hasPeerConnection: undefined,
-      isEligibleIceCandidate: undefined,
-      hasRemoteDescription: undefined,
-      pendingQueueIsFull: undefined,
-      action: 'reject-rtc-error',
-    },
-    {
-      frameKind: 'rtc-answer',
-      hasPeerConnection: false,
-      isEligibleIceCandidate: undefined,
-      hasRemoteDescription: undefined,
-      pendingQueueIsFull: undefined,
-      action: 'reject-answer-before-init',
-    },
-    {
-      frameKind: 'rtc-answer',
-      hasPeerConnection: true,
-      isEligibleIceCandidate: undefined,
-      hasRemoteDescription: undefined,
-      pendingQueueIsFull: undefined,
-      action: 'apply-remote-answer',
-    },
-    {
-      frameKind: 'rtc-candidate',
-      hasPeerConnection: undefined,
-      isEligibleIceCandidate: false,
-      hasRemoteDescription: undefined,
-      pendingQueueIsFull: undefined,
-      action: 'ignore-frame',
-    },
-    {
-      frameKind: 'rtc-candidate',
-      hasPeerConnection: undefined,
-      isEligibleIceCandidate: true,
-      hasRemoteDescription: false,
-      pendingQueueIsFull: true,
-      action: 'throw-ice-queue-full',
-    },
-    {
-      frameKind: 'rtc-candidate',
-      hasPeerConnection: undefined,
-      isEligibleIceCandidate: true,
-      hasRemoteDescription: false,
-      pendingQueueIsFull: false,
-      action: 'enqueue-pending-ice',
-    },
-    {
-      frameKind: 'rtc-candidate',
-      hasPeerConnection: undefined,
-      isEligibleIceCandidate: true,
-      hasRemoteDescription: true,
-      pendingQueueIsFull: undefined,
-      action: 'apply-live-ice',
-    },
-    {
-      frameKind: 'other',
-      hasPeerConnection: undefined,
-      isEligibleIceCandidate: undefined,
-      hasRemoteDescription: undefined,
-      pendingQueueIsFull: undefined,
-      action: 'ignore-frame',
-    },
+    { frameKind: 'rtc-error', hasPeerConnection: undefined, isEligibleIceCandidate: undefined, hasRemoteDescription: undefined, pendingQueueIsFull: undefined, action: 'reject-rtc-error' },
+    { frameKind: 'rtc-answer', hasPeerConnection: false, isEligibleIceCandidate: undefined, hasRemoteDescription: undefined, pendingQueueIsFull: undefined, action: 'reject-answer-before-init' },
+    { frameKind: 'rtc-answer', hasPeerConnection: true, isEligibleIceCandidate: undefined, hasRemoteDescription: undefined, pendingQueueIsFull: undefined, action: 'apply-remote-answer' },
+    { frameKind: 'rtc-candidate', hasPeerConnection: undefined, isEligibleIceCandidate: false, hasRemoteDescription: undefined, pendingQueueIsFull: undefined, action: 'ignore-frame' },
+    { frameKind: 'rtc-candidate', hasPeerConnection: undefined, isEligibleIceCandidate: true, hasRemoteDescription: false, pendingQueueIsFull: true, action: 'throw-ice-queue-full' },
+    { frameKind: 'rtc-candidate', hasPeerConnection: undefined, isEligibleIceCandidate: true, hasRemoteDescription: false, pendingQueueIsFull: false, action: 'enqueue-pending-ice' },
+    { frameKind: 'rtc-candidate', hasPeerConnection: undefined, isEligibleIceCandidate: true, hasRemoteDescription: true, pendingQueueIsFull: undefined, action: 'apply-live-ice' },
+    { frameKind: 'other', hasPeerConnection: undefined, isEligibleIceCandidate: undefined, hasRemoteDescription: undefined, pendingQueueIsFull: undefined, action: 'ignore-frame' },
   ]);
 
 export interface TraversalWebRtcSignalFrameHotInput {

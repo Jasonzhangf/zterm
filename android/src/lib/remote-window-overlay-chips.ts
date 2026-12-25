@@ -29,60 +29,12 @@ export interface RemoteWindowVideoPrimaryModeRow {
 // @table:decisions module=remote_window_overlay_chips object=RemoteWindowVideoPrimaryModePolicy
 export const REMOTE_WINDOW_VIDEO_PRIMARY_MODE_TABLE: readonly RemoteWindowVideoPrimaryModeRow[] =
   Object.freeze([
-    {
-      isDetachedIdle: true,
-      isUnbufferedError: undefined,
-      overviewCropVisible: undefined,
-      hasDecodedFrame: undefined,
-      frozenFrameAvailable: undefined,
-      primaryMode: 'detach',
-      activeStep: 'none',
-    },
-    {
-      isDetachedIdle: false,
-      isUnbufferedError: true,
-      overviewCropVisible: undefined,
-      hasDecodedFrame: undefined,
-      frozenFrameAvailable: undefined,
-      primaryMode: 'failed',
-      activeStep: 'none',
-    },
-    {
-      isDetachedIdle: false,
-      isUnbufferedError: false,
-      overviewCropVisible: true,
-      hasDecodedFrame: undefined,
-      frozenFrameAvailable: undefined,
-      primaryMode: 'active',
-      activeStep: 'overviewCrop',
-    },
-    {
-      isDetachedIdle: false,
-      isUnbufferedError: false,
-      overviewCropVisible: false,
-      hasDecodedFrame: true,
-      frozenFrameAvailable: undefined,
-      primaryMode: 'active',
-      activeStep: 'liveDecoded',
-    },
-    {
-      isDetachedIdle: false,
-      isUnbufferedError: false,
-      overviewCropVisible: false,
-      hasDecodedFrame: false,
-      frozenFrameAvailable: true,
-      primaryMode: 'active',
-      activeStep: 'frozenReconnecting',
-    },
-    {
-      isDetachedIdle: false,
-      isUnbufferedError: false,
-      overviewCropVisible: false,
-      hasDecodedFrame: false,
-      frozenFrameAvailable: false,
-      primaryMode: 'active',
-      activeStep: 'awaitingFirstFrame',
-    },
+    { isDetachedIdle: true, isUnbufferedError: undefined, overviewCropVisible: undefined, hasDecodedFrame: undefined, frozenFrameAvailable: undefined, primaryMode: 'detach', activeStep: 'none' },
+    { isDetachedIdle: false, isUnbufferedError: true, overviewCropVisible: undefined, hasDecodedFrame: undefined, frozenFrameAvailable: undefined, primaryMode: 'failed', activeStep: 'none' },
+    { isDetachedIdle: false, isUnbufferedError: false, overviewCropVisible: true, hasDecodedFrame: undefined, frozenFrameAvailable: undefined, primaryMode: 'active', activeStep: 'overviewCrop' },
+    { isDetachedIdle: false, isUnbufferedError: false, overviewCropVisible: false, hasDecodedFrame: true, frozenFrameAvailable: undefined, primaryMode: 'active', activeStep: 'liveDecoded' },
+    { isDetachedIdle: false, isUnbufferedError: false, overviewCropVisible: false, hasDecodedFrame: false, frozenFrameAvailable: true, primaryMode: 'active', activeStep: 'frozenReconnecting' },
+    { isDetachedIdle: false, isUnbufferedError: false, overviewCropVisible: false, hasDecodedFrame: false, frozenFrameAvailable: false, primaryMode: 'active', activeStep: 'awaitingFirstFrame' },
   ]);
 
 export interface RemoteWindowVideoPrimaryModeHotInput {
@@ -127,41 +79,11 @@ export interface RemoteWindowTargetSelectionRow {
 // @table:decisions module=remote_window_overlay_chips object=RemoteWindowTargetSelectionPolicy
 export const REMOTE_WINDOW_TARGET_SELECT_TABLE: readonly RemoteWindowTargetSelectionRow[] =
   Object.freeze([
-    {
-      isSelectablePhase: false,
-      targetFound: undefined,
-      isLockedPhase: undefined,
-      disposition: 'ignore-unselectable-phase',
-      missingMessage: null,
-    },
-    {
-      isSelectablePhase: true,
-      targetFound: false,
-      isLockedPhase: true,
-      disposition: 'fail-locked-missing-target',
-      missingMessage: 'Selected remote window target is no longer in the catalog',
-    },
-    {
-      isSelectablePhase: true,
-      targetFound: false,
-      isLockedPhase: false,
-      disposition: 'fail-picker-missing-target',
-      missingMessage: 'Selected remote window target is no longer in the catalog',
-    },
-    {
-      isSelectablePhase: true,
-      targetFound: true,
-      isLockedPhase: true,
-      disposition: 'rebind-locked-target',
-      missingMessage: null,
-    },
-    {
-      isSelectablePhase: true,
-      targetFound: true,
-      isLockedPhase: false,
-      disposition: 'enter-locked-target',
-      missingMessage: null,
-    },
+    { isSelectablePhase: false, targetFound: undefined, isLockedPhase: undefined, disposition: 'ignore-unselectable-phase', missingMessage: null },
+    { isSelectablePhase: true, targetFound: false, isLockedPhase: true, disposition: 'fail-locked-missing-target', missingMessage: 'Selected remote window target is no longer in the catalog' },
+    { isSelectablePhase: true, targetFound: false, isLockedPhase: false, disposition: 'fail-picker-missing-target', missingMessage: 'Selected remote window target is no longer in the catalog' },
+    { isSelectablePhase: true, targetFound: true, isLockedPhase: true, disposition: 'rebind-locked-target', missingMessage: null },
+    { isSelectablePhase: true, targetFound: true, isLockedPhase: false, disposition: 'enter-locked-target', missingMessage: null },
   ]);
 
 export interface RemoteWindowTargetSelectHotInput {
@@ -206,41 +128,11 @@ export interface RemoteWindowFreshTargetMatchRow {
 // @table:decisions module=remote_window_overlay_chips object=RemoteWindowFreshTargetResolution
 export const REMOTE_WINDOW_FRESH_TARGET_MATCH_TABLE: readonly RemoteWindowFreshTargetMatchRow[] =
   Object.freeze([
-    {
-      hasExactTargetIdMatch: true,
-      hasUniqueWindowMatch: undefined,
-      eligibleForAppPidFallback: undefined,
-      hasUniqueAppPidMatch: undefined,
-      matchSource: 'exact-stream-target-id',
-    },
-    {
-      hasExactTargetIdMatch: false,
-      hasUniqueWindowMatch: true,
-      eligibleForAppPidFallback: undefined,
-      hasUniqueAppPidMatch: undefined,
-      matchSource: 'unique-window-identity',
-    },
-    {
-      hasExactTargetIdMatch: false,
-      hasUniqueWindowMatch: false,
-      eligibleForAppPidFallback: false,
-      hasUniqueAppPidMatch: undefined,
-      matchSource: 'no-match',
-    },
-    {
-      hasExactTargetIdMatch: false,
-      hasUniqueWindowMatch: false,
-      eligibleForAppPidFallback: true,
-      hasUniqueAppPidMatch: true,
-      matchSource: 'unique-app-bundle-pid',
-    },
-    {
-      hasExactTargetIdMatch: false,
-      hasUniqueWindowMatch: false,
-      eligibleForAppPidFallback: true,
-      hasUniqueAppPidMatch: false,
-      matchSource: 'no-match',
-    },
+    { hasExactTargetIdMatch: true, hasUniqueWindowMatch: undefined, eligibleForAppPidFallback: undefined, hasUniqueAppPidMatch: undefined, matchSource: 'exact-stream-target-id' },
+    { hasExactTargetIdMatch: false, hasUniqueWindowMatch: true, eligibleForAppPidFallback: undefined, hasUniqueAppPidMatch: undefined, matchSource: 'unique-window-identity' },
+    { hasExactTargetIdMatch: false, hasUniqueWindowMatch: false, eligibleForAppPidFallback: false, hasUniqueAppPidMatch: undefined, matchSource: 'no-match' },
+    { hasExactTargetIdMatch: false, hasUniqueWindowMatch: false, eligibleForAppPidFallback: true, hasUniqueAppPidMatch: true, matchSource: 'unique-app-bundle-pid' },
+    { hasExactTargetIdMatch: false, hasUniqueWindowMatch: false, eligibleForAppPidFallback: true, hasUniqueAppPidMatch: false, matchSource: 'no-match' },
   ]);
 
 export interface RemoteWindowFreshTargetMatchHotInput {
@@ -280,34 +172,10 @@ export interface RemoteWindowStreamSetupRow {
 // @table:decisions module=remote_window_overlay_chips object=RemoteWindowStreamSetupAdmission
 export const REMOTE_WINDOW_STREAM_SETUP_TABLE: readonly RemoteWindowStreamSetupRow[] =
   Object.freeze([
-    {
-      isTargetLocked: false,
-      hasStreamId: undefined,
-      isDuplicateActiveStream: undefined,
-      action: 'ignore-not-locked',
-      errorMessage: null,
-    },
-    {
-      isTargetLocked: true,
-      hasStreamId: false,
-      isDuplicateActiveStream: undefined,
-      action: 'fail-missing-stream-id',
-      errorMessage: 'Remote window stream requires streamId',
-    },
-    {
-      isTargetLocked: true,
-      hasStreamId: true,
-      isDuplicateActiveStream: true,
-      action: 'noop-already-active-stream',
-      errorMessage: null,
-    },
-    {
-      isTargetLocked: true,
-      hasStreamId: true,
-      isDuplicateActiveStream: false,
-      action: 'admit-and-start-stream',
-      errorMessage: null,
-    },
+    { isTargetLocked: false, hasStreamId: undefined, isDuplicateActiveStream: undefined, action: 'ignore-not-locked', errorMessage: null },
+    { isTargetLocked: true, hasStreamId: false, isDuplicateActiveStream: undefined, action: 'fail-missing-stream-id', errorMessage: 'Remote window stream requires streamId' },
+    { isTargetLocked: true, hasStreamId: true, isDuplicateActiveStream: true, action: 'noop-already-active-stream', errorMessage: null },
+    { isTargetLocked: true, hasStreamId: true, isDuplicateActiveStream: false, action: 'admit-and-start-stream', errorMessage: null },
   ]);
 
 export interface RemoteWindowStreamSetupHotInput {

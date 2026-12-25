@@ -21,30 +21,10 @@ type FileEntryOpenDispositionRow = {
 
 // @table:decisions module=file_transfer_sheet_policy object=FileBrowserEntryOpenDisposition
 export const FILE_BROWSER_ENTRY_OPEN_TABLE: readonly FileEntryOpenDispositionRow[] = [
-  {
-    isDirectory: true,
-    canPreviewText: undefined,
-    browserMode: undefined,
-    intent: 'enter-directory',
-  },
-  {
-    isDirectory: false,
-    canPreviewText: true,
-    browserMode: undefined,
-    intent: 'preview-text',
-  },
-  {
-    isDirectory: false,
-    canPreviewText: false,
-    browserMode: true,
-    intent: 'unsupported-browser-preview',
-  },
-  {
-    isDirectory: false,
-    canPreviewText: false,
-    browserMode: false,
-    intent: 'toggle-select',
-  },
+  { isDirectory: true, canPreviewText: undefined, browserMode: undefined, intent: 'enter-directory' },
+  { isDirectory: false, canPreviewText: true, browserMode: undefined, intent: 'preview-text' },
+  { isDirectory: false, canPreviewText: false, browserMode: true, intent: 'unsupported-browser-preview' },
+  { isDirectory: false, canPreviewText: false, browserMode: false, intent: 'toggle-select' },
 ];
 
 export interface FileEntryOpenIntentInput {
@@ -92,54 +72,12 @@ type FileVerificationFastPathRow = {
 
 // @table:decisions module=file_transfer_sheet_policy object=FileVerificationFastPathPolicy
 export const FILE_VERIFICATION_FAST_PATH_TABLE: readonly FileVerificationFastPathRow[] = [
-  {
-    isActiveWithTarget: false,
-    hasDaemonScope: undefined,
-    hasExplicitByteSize: undefined,
-    remotePathAligned: undefined,
-    hasMatchingRemoteFile: undefined,
-    action: 'noop-inactive',
-  },
-  {
-    isActiveWithTarget: true,
-    hasDaemonScope: false,
-    hasExplicitByteSize: undefined,
-    remotePathAligned: undefined,
-    hasMatchingRemoteFile: undefined,
-    action: 'abort-missing-daemon-scope',
-  },
-  {
-    isActiveWithTarget: true,
-    hasDaemonScope: true,
-    hasExplicitByteSize: true,
-    remotePathAligned: undefined,
-    hasMatchingRemoteFile: undefined,
-    action: 'download-with-explicit-size',
-  },
-  {
-    isActiveWithTarget: true,
-    hasDaemonScope: true,
-    hasExplicitByteSize: false,
-    remotePathAligned: false,
-    hasMatchingRemoteFile: undefined,
-    action: 'navigate-target-remote-path',
-  },
-  {
-    isActiveWithTarget: true,
-    hasDaemonScope: true,
-    hasExplicitByteSize: false,
-    remotePathAligned: true,
-    hasMatchingRemoteFile: false,
-    action: 'schedule-remote-list-retry',
-  },
-  {
-    isActiveWithTarget: true,
-    hasDaemonScope: true,
-    hasExplicitByteSize: false,
-    remotePathAligned: true,
-    hasMatchingRemoteFile: true,
-    action: 'download-matched-remote-entry',
-  },
+  { isActiveWithTarget: false, hasDaemonScope: undefined, hasExplicitByteSize: undefined, remotePathAligned: undefined, hasMatchingRemoteFile: undefined, action: 'noop-inactive' },
+  { isActiveWithTarget: true, hasDaemonScope: false, hasExplicitByteSize: undefined, remotePathAligned: undefined, hasMatchingRemoteFile: undefined, action: 'abort-missing-daemon-scope' },
+  { isActiveWithTarget: true, hasDaemonScope: true, hasExplicitByteSize: true, remotePathAligned: undefined, hasMatchingRemoteFile: undefined, action: 'download-with-explicit-size' },
+  { isActiveWithTarget: true, hasDaemonScope: true, hasExplicitByteSize: false, remotePathAligned: false, hasMatchingRemoteFile: undefined, action: 'navigate-target-remote-path' },
+  { isActiveWithTarget: true, hasDaemonScope: true, hasExplicitByteSize: false, remotePathAligned: true, hasMatchingRemoteFile: false, action: 'schedule-remote-list-retry' },
+  { isActiveWithTarget: true, hasDaemonScope: true, hasExplicitByteSize: false, remotePathAligned: true, hasMatchingRemoteFile: true, action: 'download-matched-remote-entry' },
 ];
 
 export interface FileVerificationFastPathTarget {
@@ -266,30 +204,10 @@ type FileRemotePanelStateRow = {
 
 // @table:decisions module=file_transfer_sheet_policy object=FileRemotePanelStateProjection
 export const FILE_REMOTE_PANEL_STATE_TABLE: readonly FileRemotePanelStateRow[] = [
-  {
-    remoteLoading: true,
-    hasRemoteError: undefined,
-    hasVisibleEntries: undefined,
-    viewState: 'loading',
-  },
-  {
-    remoteLoading: false,
-    hasRemoteError: true,
-    hasVisibleEntries: undefined,
-    viewState: 'error',
-  },
-  {
-    remoteLoading: false,
-    hasRemoteError: false,
-    hasVisibleEntries: false,
-    viewState: 'empty',
-  },
-  {
-    remoteLoading: false,
-    hasRemoteError: false,
-    hasVisibleEntries: true,
-    viewState: 'entries',
-  },
+  { remoteLoading: true, hasRemoteError: undefined, hasVisibleEntries: undefined, viewState: 'loading' },
+  { remoteLoading: false, hasRemoteError: true, hasVisibleEntries: undefined, viewState: 'error' },
+  { remoteLoading: false, hasRemoteError: false, hasVisibleEntries: false, viewState: 'empty' },
+  { remoteLoading: false, hasRemoteError: false, hasVisibleEntries: true, viewState: 'entries' },
 ];
 
 export interface FileRemotePanelStateInput {
@@ -363,41 +281,11 @@ type FileLocalPanelStateRow = {
 
 // @table:decisions module=file_transfer_sheet_policy object=FileLocalPanelStateProjection
 export const FILE_LOCAL_PANEL_STATE_TABLE: readonly FileLocalPanelStateRow[] = [
-  {
-    localLoading: true,
-    permissionExplicitlyDenied: undefined,
-    hasLocalListError: undefined,
-    hasVisibleEntries: undefined,
-    viewState: 'loading',
-  },
-  {
-    localLoading: false,
-    permissionExplicitlyDenied: true,
-    hasLocalListError: undefined,
-    hasVisibleEntries: undefined,
-    viewState: 'permission-denied',
-  },
-  {
-    localLoading: false,
-    permissionExplicitlyDenied: false,
-    hasLocalListError: true,
-    hasVisibleEntries: undefined,
-    viewState: 'list-error',
-  },
-  {
-    localLoading: false,
-    permissionExplicitlyDenied: false,
-    hasLocalListError: false,
-    hasVisibleEntries: false,
-    viewState: 'empty',
-  },
-  {
-    localLoading: false,
-    permissionExplicitlyDenied: false,
-    hasLocalListError: false,
-    hasVisibleEntries: true,
-    viewState: 'entries',
-  },
+  { localLoading: true, permissionExplicitlyDenied: undefined, hasLocalListError: undefined, hasVisibleEntries: undefined, viewState: 'loading' },
+  { localLoading: false, permissionExplicitlyDenied: true, hasLocalListError: undefined, hasVisibleEntries: undefined, viewState: 'permission-denied' },
+  { localLoading: false, permissionExplicitlyDenied: false, hasLocalListError: true, hasVisibleEntries: undefined, viewState: 'list-error' },
+  { localLoading: false, permissionExplicitlyDenied: false, hasLocalListError: false, hasVisibleEntries: false, viewState: 'empty' },
+  { localLoading: false, permissionExplicitlyDenied: false, hasLocalListError: false, hasVisibleEntries: true, viewState: 'entries' },
 ];
 
 export interface FileLocalPanelStateInput {

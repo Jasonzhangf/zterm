@@ -25,41 +25,11 @@ export interface ScreenshotAnnotationToolRule {
 
 // @table:decisions object=PanelScreenshotAnnotationToolPolicy module=mac_panel_screenshot_editor_policy
 export const SCREENSHOT_ANNOTATION_TOOL_RULES: readonly ScreenshotAnnotationToolRule[] = Object.freeze([
-  {
-    id: 'crop',
-    label: '裁切',
-    tooltip: '拖动或调整选区边界（仅限当前面板）',
-    cursor: 'move',
-    geometryKind: 'crop',
-  },
-  {
-    id: 'arrow',
-    label: '箭头',
-    tooltip: '拖动绘制红色箭头',
-    cursor: 'crosshair',
-    geometryKind: 'vector',
-  },
-  {
-    id: 'redact-brush',
-    label: '涂抹遮挡',
-    tooltip: '自由涂抹遮挡敏感内容',
-    cursor: 'crosshair',
-    geometryKind: 'polyline',
-  },
-  {
-    id: 'redact-block',
-    label: '遮挡块',
-    tooltip: '拖动绘制马赛克遮挡块',
-    cursor: 'crosshair',
-    geometryKind: 'rect',
-  },
-  {
-    id: 'box',
-    label: '矩形框',
-    tooltip: '拖动绘制红色矩形框',
-    cursor: 'crosshair',
-    geometryKind: 'rect',
-  },
+  { id: 'crop', label: '裁切', tooltip: '拖动或调整选区边界（仅限当前面板）', cursor: 'move', geometryKind: 'crop' },
+  { id: 'arrow', label: '箭头', tooltip: '拖动绘制红色箭头', cursor: 'crosshair', geometryKind: 'vector' },
+  { id: 'redact-brush', label: '涂抹遮挡', tooltip: '自由涂抹遮挡敏感内容', cursor: 'crosshair', geometryKind: 'polyline' },
+  { id: 'redact-block', label: '遮挡块', tooltip: '拖动绘制马赛克遮挡块', cursor: 'crosshair', geometryKind: 'rect' },
+  { id: 'box', label: '矩形框', tooltip: '拖动绘制红色矩形框', cursor: 'crosshair', geometryKind: 'rect' },
 ]);
 
 export function resolveScreenshotToolRule(

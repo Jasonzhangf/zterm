@@ -15,29 +15,9 @@ export interface ReceiverMediaPlanReconcileOutput {
 
 // @table:decisions object=ReceiverMediaPlan module=android.remote_window
 export const RECEIVER_MEDIA_PLAN_RECONCILE_RULES = Object.freeze([
-  {
-    when: { $get: 'downgraded' },
-    result: {
-      matched: true,
-      ruleId: 'serverDowngradedToSingleFocus',
-      downgraded: { $get: 'downgraded' },
-    },
-  },
-  {
-    when: { $eq: [{ $get: 'startedPlan' }, { $get: 'expectedPlan' }] },
-    result: {
-      matched: true,
-      ruleId: 'exactMatch',
-      downgraded: { $get: 'downgraded' },
-    },
-  },
-  {
-    result: {
-      matched: false,
-      ruleId: null,
-      downgraded: { $get: 'downgraded' },
-    },
-  },
+  { when: { $get: 'downgraded' }, result: { matched: true, ruleId: 'serverDowngradedToSingleFocus', downgraded: { $get: 'downgraded' }, } },
+  { when: { $eq: [{ $get: 'startedPlan' }, { $get: 'expectedPlan' }] }, result: { matched: true, ruleId: 'exactMatch', downgraded: { $get: 'downgraded' }, } },
+  { result: { matched: false, ruleId: null, downgraded: { $get: 'downgraded' }, } },
 ] as const);
 
 export function reconcileReceiverMediaPlanChip(

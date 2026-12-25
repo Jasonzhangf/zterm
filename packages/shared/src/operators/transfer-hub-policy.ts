@@ -45,21 +45,9 @@ export interface TransferHubItemDeliveryRule {
 
 // @table:decisions module=transfer_hub_policy object=TransferHubItemDeliveryPolicy
 export const TRANSFER_HUB_ITEM_DELIVERY_RULES: readonly TransferHubItemDeliveryRule[] = Object.freeze([
-  {
-    kind: 'text',
-    deliveryAction: 'paste-text-to-active-app',
-    actionLabel: '投到当前 APP（粘贴文字）',
-  },
-  {
-    kind: 'image',
-    deliveryAction: 'paste-image-to-active-app',
-    actionLabel: '投到当前 APP（粘贴图片）',
-  },
-  {
-    kind: 'file',
-    deliveryAction: 'download-and-paste-path',
-    actionLabel: '投到当前 APP（下载并贴入路径）',
-  },
+  { kind: 'text', deliveryAction: 'paste-text-to-active-app', actionLabel: '投到当前 APP（粘贴文字）' },
+  { kind: 'image', deliveryAction: 'paste-image-to-active-app', actionLabel: '投到当前 APP（粘贴图片）' },
+  { kind: 'file', deliveryAction: 'download-and-paste-path', actionLabel: '投到当前 APP（下载并贴入路径）' },
 ]);
 
 export function resolveTransferHubDelivery(kind: TransferHubItemKind): TransferHubItemDeliveryRule {

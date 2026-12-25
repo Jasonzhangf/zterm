@@ -36,30 +36,9 @@ export interface MacQuickBarShortcutRouteRow {
 
 // @table:decisions module=mac_quickbar_chips object=MacQuickBarShortcutRoutePolicy
 export const MAC_QUICKBAR_SHORTCUT_ROUTE_TABLE: readonly MacQuickBarShortcutRouteRow[] = Object.freeze([
-  {
-    hasSequence: true,
-    hasModifier: undefined,
-    shortcutKind: 'phrase',
-    rowBucket: 'combo-row',
-    dispatchKind: 'send-text',
-    repeatIntervalMs: REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS,
-  },
-  {
-    hasSequence: false,
-    hasModifier: true,
-    shortcutKind: 'combo',
-    rowBucket: 'combo-row',
-    dispatchKind: 'send-key',
-    repeatIntervalMs: REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS,
-  },
-  {
-    hasSequence: false,
-    hasModifier: false,
-    shortcutKind: 'single',
-    rowBucket: 'single-row',
-    dispatchKind: 'send-key',
-    repeatIntervalMs: REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS,
-  },
+  { hasSequence: true, hasModifier: undefined, shortcutKind: 'phrase', rowBucket: 'combo-row', dispatchKind: 'send-text', repeatIntervalMs: REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS },
+  { hasSequence: false, hasModifier: true, shortcutKind: 'combo', rowBucket: 'combo-row', dispatchKind: 'send-key', repeatIntervalMs: REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS },
+  { hasSequence: false, hasModifier: false, shortcutKind: 'single', rowBucket: 'single-row', dispatchKind: 'send-key', repeatIntervalMs: REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS },
 ]);
 
 export interface MacQuickBarShortcutRouteOutput {

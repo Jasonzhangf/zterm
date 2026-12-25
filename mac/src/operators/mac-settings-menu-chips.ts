@@ -98,30 +98,9 @@ export interface MacSettingsCloudViewRow {
 
 // @table:decisions module=mac_settings_menu_chips object=MacSettingsProfileSyncPolicy
 export const MAC_SETTINGS_PROFILE_SYNC_VIEW_TABLE: readonly MacSettingsCloudViewRow[] = Object.freeze([
-  {
-    signedIn: false,
-    hasCloudLayouts: undefined,
-    listState: 'signed-out',
-    accountButtonClass: 'mac-primary-button',
-    accountButtonLabel: '登录账号',
-    emptyMessage: '登录 ZTerm 账号后可上传/下载云端布局。',
-  },
-  {
-    signedIn: true,
-    hasCloudLayouts: false,
-    listState: 'empty',
-    accountButtonClass: 'mac-secondary-button',
-    accountButtonLabel: '管理账号',
-    emptyMessage: '云端暂无同步布局',
-  },
-  {
-    signedIn: true,
-    hasCloudLayouts: true,
-    listState: 'populated',
-    accountButtonClass: 'mac-secondary-button',
-    accountButtonLabel: '管理账号',
-    emptyMessage: '',
-  },
+  { signedIn: false, hasCloudLayouts: undefined, listState: 'signed-out', accountButtonClass: 'mac-primary-button', accountButtonLabel: '登录账号', emptyMessage: '登录 ZTerm 账号后可上传/下载云端布局。' },
+  { signedIn: true, hasCloudLayouts: false, listState: 'empty', accountButtonClass: 'mac-secondary-button', accountButtonLabel: '管理账号', emptyMessage: '云端暂无同步布局' },
+  { signedIn: true, hasCloudLayouts: true, listState: 'populated', accountButtonClass: 'mac-secondary-button', accountButtonLabel: '管理账号', emptyMessage: '' },
 ]);
 
 export interface MacSettingsProfileSyncViewInput {

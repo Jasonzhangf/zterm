@@ -251,3 +251,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - 新宏统一固定 `Effect::Pure` 纯芯片效应，chain/port/节点名全部以字面量参数传入，降低各文件手工拼 `Chip::new` 节点链的重复与漂移风险；支持 2/3/4/6 个 stage 的同一结构。
 - 54 个 `zterm-network` / `zterm-capture-vt` 文件共 221 处多行芯片接线改写为 `zterm_chips_chain!`；55 个文件合计 `+1,652 / -5,318`（净减 **3,666 行**）。
 - 验证：`cargo check -p zterm-network --lib`、`cargo check -p zterm-media-rs` 通过；`zterm-network` 165 个单测、`zterm-capture-vt` 64 个单测（2 ignored）通过；`appsdk verify .`（reuse findings 0）通过；`table_tool.py check-standard --root . --strict` PASS（717 table tags, 0 findings）。
+
+## Wave T22 — TS table rows single-line canonical rendering
+
+- 对 `android/src`、`packages/shared/src`、`packages/cli/src`、`mac/src` 中带 `@table` 标注且以 `_TABLE/_RULES/_POLICY` 导出的静态表做统一行渲染：每个静态规则行收敛为单行 canonical object，最长 320 字符，跳过含注释或模板字面量压缩的复杂行。
+- 覆盖 55 个 TS 生产文件、908 个表行；`+908 / -6,883`（净减 **5,975 行**），不改变任何字段、顺序、冻结方式与决策语义。
+- 效果：规则表按行对齐、可整表扫读；表内重复样板显著收缩，后续合表/删减规则时 diff 与审计成本更低。
+- 验证：`table_tool.py check-standard --root . --strict` PASS（1,980 files / 717 table tags / 0 findings）；`pnpm run verify:local` 全部门禁通过；`pnpm --dir android exec tsc --noEmit -p tsconfig.json` 通过。
