@@ -55,6 +55,18 @@ export interface RelayTmuxSessionSnapshot {
 
 export type RelayRegisteredAppStatus = 'online' | 'busy' | 'degraded' | 'offline';
 
+export type AndroidHostTier = 'standard' | 'shizuku-adb' | 'root';
+
+export interface AndroidHostCapabilityMetadata {
+  hostTier: AndroidHostTier;
+  apiLevel: number;
+  unlockSupported: boolean;
+  privacyScreenOffSupported: boolean;
+  rootModuleInstalled: boolean;
+  shellBackends: string[];
+  fullFsEnabled: boolean;
+}
+
 export interface RelayRegisteredApp {
   appId: string;
   instanceId: string;

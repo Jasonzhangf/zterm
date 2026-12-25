@@ -27,6 +27,7 @@ import type {
   SettingsUpdateUiSlot,
 } from '../lib/plugin-settings-update/settings-update-contract';
 import { ConnectionConfigSection } from '../components/settings/ConnectionConfigSection';
+import { AndroidHostSettingsSection } from '../components/settings/AndroidHostSettingsSection';
 import { FileHubSettingsSection } from '../components/settings/FileHubSettingsSection';
 import type { VirtualMicPttKey } from '@zterm/shared/protocol';
 import {
@@ -763,6 +764,7 @@ setDraft({ ...settings, servers: sortBridgeServers(settings.servers) });
             relayDevices={relayDevices}
             mutedColor={settingsTheme.muted}
           />
+          <AndroidHostSettingsSection mutedColor={settingsTheme.muted} />
         </SettingsGroup>
         ) : null}
 

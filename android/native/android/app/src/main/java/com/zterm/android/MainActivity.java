@@ -67,6 +67,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PickedImageUriPlugin.class);
         registerPlugin(StoragePermissionPlugin.class);
         registerPlugin(AndroidConnectionServicePlugin.class);
+        registerPlugin(AndroidDaemonHostPlugin.class);
         registerPlugin(DagpipeCorePlugin.class);
         registerPlugin(ScreenOrientationPlugin.class);
         registerPlugin(NetworkIdentityPlugin.class);

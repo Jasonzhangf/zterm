@@ -416,7 +416,8 @@ fn execute_event(
     match event {
         RemoteWindowInputEvent::Focus
         | RemoteWindowInputEvent::WindowResize { .. }
-        | RemoteWindowInputEvent::Gamepad { .. } => {}
+        | RemoteWindowInputEvent::Gamepad { .. }
+        | RemoteWindowInputEvent::AndroidAction { .. } => {}
         RemoteWindowInputEvent::Pointer {
             phase,
             button,

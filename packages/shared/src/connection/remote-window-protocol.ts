@@ -62,8 +62,12 @@ export interface RemoteWindowStreamTargetManifest {
   workspaceAtlasSlots?: boolean;
   /** Host can hold placement changes pending client commit/cancel. */
   workspaceTransactions?: boolean;
+  /** Android display rotation in clockwise degrees, used to align aspect ratio and input mapping. */
+  displayRotationDeg?: 0 | 90 | 180 | 270;
+  /** True when the active Android surface is protected by FLAG_SECURE and cannot be captured. */
+  secureSurfaceBlocked?: boolean;
   videoTarget: {
-    kind: 'app-window' | 'iterm2-pane';
+    kind: 'app-window' | 'iterm2-pane' | 'android-display';
     appBundleId: string;
     ownerName?: string;
     pid: number;
@@ -97,8 +101,8 @@ export interface RemoteWindowStreamTargetManifest {
   focusPolicy: 'bring-to-focus' | 'no-focus-steal';
   inputRoute: 'os-event' | 'iterm2-api' | 'tmux-input';
   capture: {
-    source: 'ScreenCaptureKit' | 'X11';
-    coordinateSpace: 'macos-top-left-px' | 'x11-root-px';
+    source: 'ScreenCaptureKit' | 'X11' | 'AndroidMediaProjection' | 'AndroidSurfaceControl';
+    coordinateSpace: 'macos-top-left-px' | 'x11-root-px' | 'android-display-px';
     /** Explicit units for legacy *Px geometry fields; absent means unknown. */
     logicalGeometry?: {
       coordinateSpace: 'macos-global-points';
@@ -166,6 +170,22 @@ export interface RemoteWindowStreamErrorPayload {
   username?: string;
 }
 
+export type RemoteWindowUnlockLockState = 'unlocked' | 'locked-afu' | 'locked-bfu' | 'screen-off';
+
+export type RemoteWindowUnlockMethod = 'pin' | 'password' | 'pattern' | 'swipe';
+
+export type RemoteWindowAndroidAction =
+  | 'back'
+  | 'home'
+  | 'recents'
+  | 'notifications'
+  | 'quick-settings'
+  | 'power'
+  | 'lock'
+  | 'volume-up'
+  | 'volume-down'
+  | 'rotate';
+
 export interface RemoteWindowUnlockStatusRequestPayload {
   requestId: string;
 }
@@ -177,6 +197,12 @@ export interface RemoteWindowUnlockStatusResponsePayload {
   hasSavedCredential: boolean;
   autoUnlockEnabled: boolean;
   username: string;
+  lockState?: RemoteWindowUnlockLockState;
+  unlockMethodsSupported?: RemoteWindowUnlockMethod[];
+  consecutiveFailures?: number;
+  maxAttemptsBeforeCircuitBreak?: number;
+  cooldownUntilMs?: number;
+  circuitBroken?: boolean;
 }
 
 export interface RemoteWindowUnlockRequestPayload {
@@ -186,6 +212,9 @@ export interface RemoteWindowUnlockRequestPayload {
   remember?: boolean;
   autoUnlock?: boolean;
   clearSaved?: boolean;
+  unlockMethod?: RemoteWindowUnlockMethod;
+  patternPath?: number[];
+  wakeScreenOnly?: boolean;
 }
 
 export interface RemoteWindowUnlockResponsePayload {
@@ -972,6 +1001,10 @@ export interface RemoteWindowInputEventPayload {
         thumbLy: number;
         thumbRx: number;
         thumbRy: number;
+      }
+    | {
+        kind: 'android-action';
+        action: RemoteWindowAndroidAction;
       };
 }
 

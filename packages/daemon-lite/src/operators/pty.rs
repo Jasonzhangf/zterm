@@ -118,6 +118,25 @@ pub struct PtyManager {
     updates_tx: broadcast::Sender<SessionUpdateEvent>,
 }
 
+#[cfg(not(windows))]
+fn resolve_posix_shell(
+    env_override: Option<&str>,
+    candidates: &[&str],
+    exists: impl Fn(&str) -> bool,
+) -> String {
+    if let Some(shell) = env_override.map(str::trim).filter(|s| !s.is_empty()) {
+        if exists(shell) {
+            return shell.to_string();
+        }
+    }
+    for candidate in candidates {
+        if exists(candidate) {
+            return (*candidate).to_string();
+        }
+    }
+    "/bin/sh".to_string()
+}
+
 fn default_shell() -> String {
     #[cfg(windows)]
     {
@@ -125,12 +144,11 @@ fn default_shell() -> String {
     }
     #[cfg(not(windows))]
     {
-        for candidate in ["/bin/zsh", "/bin/bash", "/bin/ash", "/bin/sh"] {
-            if std::path::Path::new(candidate).exists() {
-                return candidate.to_string();
-            }
-        }
-        "/bin/sh".to_string()
+        let android_override = std::env::var("ZTERM_ANDROID_SHELL").ok();
+        let candidates = ["/bin/zsh", "/bin/bash", "/bin/ash", "/bin/sh", "/system/bin/sh"];
+        resolve_posix_shell(android_override.as_deref(), &candidates, |path| {
+            std::path::Path::new(path).exists()
+        })
     }
 }
 
@@ -704,5 +722,27 @@ mod tests {
         pty.sessions.lock().unwrap().get_mut("cache-test").unwrap().revision = 8;
         let (_, snap3) = pty.snapshot("cache-test", None).expect("snap3");
         assert!(!Arc::ptr_eq(&snap1, &snap3), "bumped revision must refresh snapshot");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn posix_shell_resolution_supports_android_override_and_system_bin_sh() {
+        let candidates = ["/bin/zsh", "/bin/bash", "/bin/ash", "/bin/sh", "/system/bin/sh"];
+        assert_eq!(
+            resolve_posix_shell(
+                Some("/data/data/com.termux/files/usr/bin/bash"),
+                &candidates,
+                |p| p == "/data/data/com.termux/files/usr/bin/bash" || p == "/system/bin/sh",
+            ),
+            "/data/data/com.termux/files/usr/bin/bash"
+        );
+        assert_eq!(
+            resolve_posix_shell(None, &candidates, |p| p == "/system/bin/sh"),
+            "/system/bin/sh"
+        );
+        assert_eq!(
+            resolve_posix_shell(Some("/missing/shell"), &candidates, |p| p == "/system/bin/sh"),
+            "/system/bin/sh"
+        );
     }
 }

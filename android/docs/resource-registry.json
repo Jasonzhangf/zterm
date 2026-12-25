@@ -4435,6 +4435,90 @@
         "docs/design/2026-11-29-v1-modular-refactor-design.md",
         "docs/modules/project-modules.md"
       ]
+    },
+    {
+      "resource_id": "resource.android_daemon_host_service",
+      "resource_type": "platform_client_truth",
+      "status": "active",
+      "identity": "Capacitor plugin bridge and Android foreground service lifecycle owner for the embedded libzterm_daemon_lite.so host daemon (API 29+).",
+      "owner_feature": "mainline_source.android",
+      "truth_store": "src/plugins/AndroidDaemonHostPlugin.ts and native/android/app/src/main/java/com/zterm/android/AndroidDaemonHostService.java",
+      "allowed_operations": [
+        "read_host_status",
+        "read_rom_checklist",
+        "start_host_daemon",
+        "stop_host_daemon",
+        "open_permission_settings"
+      ],
+      "direct_relations": [
+        "resource.runtime_home"
+      ],
+      "indirect_relations": [
+        "resource.daemon_process"
+      ],
+      "via_resources": [
+        "resource.runtime_home"
+      ],
+      "forbidden_direct_relations": [
+        "resource.open_tab",
+        "resource.active_session",
+        "resource.mirror_store",
+        "resource.client_sparse_buffer",
+        "resource.renderer_window",
+        "resource.ui_projection"
+      ],
+      "required_gates": [
+        "src/lib/resource-registry-truth.test.ts",
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "canonical_docs": [
+        "docs/design/2026-12-25-android-host-daemon-spec.md",
+        "docs/dagpipe/android-host-daemon.graph.json",
+        "docs/resource-map.md"
+      ]
+    },
+    {
+      "resource_id": "resource.android_host_settings_projection",
+      "resource_type": "projection_resource",
+      "status": "active",
+      "identity": "Settings UI projection for Android Host / Daemon mode toggle, tier badge, security toggles, and ROM permission self-check checklist.",
+      "owner_feature": "settings.config_transfer",
+      "truth_store": "src/components/settings/AndroidHostSettingsSection.tsx",
+      "allowed_operations": [
+        "project_host_status",
+        "project_rom_checklist",
+        "toggle_host_mode",
+        "update_local_host_preferences",
+        "open_permission_settings"
+      ],
+      "direct_relations": [
+        "resource.android_daemon_host_service",
+        "resource.ui_projection"
+      ],
+      "indirect_relations": [
+        "resource.runtime_home"
+      ],
+      "via_resources": [
+        "resource.android_daemon_host_service"
+      ],
+      "forbidden_direct_relations": [
+        "resource.open_tab",
+        "resource.active_session",
+        "resource.tmux_session",
+        "resource.mirror_store"
+      ],
+      "required_gates": [
+        "src/components/settings/AndroidHostSettingsSection.test.tsx",
+        "src/lib/resource-registry-truth.test.ts",
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "canonical_docs": [
+        "docs/design/2026-12-25-android-host-daemon-spec.md",
+        "docs/dagpipe/android-host-daemon.graph.json",
+        "docs/resource-map.md"
+      ]
     }
   ],
   "required_indirect_relations": [

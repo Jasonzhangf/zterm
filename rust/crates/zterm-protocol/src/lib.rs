@@ -54,6 +54,12 @@ pub struct RemoteWindowStreamTargetManifest {
     pub focus_policy: String,
     #[serde(default)]
     pub video_target: RemoteWindowVideoTarget,
+    /// Optional Android display rotation in clockwise degrees (0 | 90 | 180 | 270).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_rotation_deg: Option<u16>,
+    /// True when the active Android surface is blocked by FLAG_SECURE.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secure_surface_blocked: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -289,6 +295,29 @@ pub struct RemoteWindowStreamStopRequestPayload {
     pub purpose: Option<String>,
 }
 
+/// Android host navigation, system shade, power/lock, volume, or rotation action.
+/// Mirrors `RemoteWindowAndroidAction` in `packages/shared/src/connection/remote-window-protocol.ts`.
+///
+/// Note on unlock wire parity: `RemoteWindowUnlockStatusResponsePayload` and
+/// `RemoteWindowUnlockRequestPayload` optional fields (`lockState`, `unlockMethodsSupported`,
+/// `consecutiveFailures`, `maxAttemptsBeforeCircuitBreak`, `cooldownUntilMs`, `circuitBroken`,
+/// `unlockMethod`, `patternPath`, `wakeScreenOnly`) are owned in
+/// `packages/daemon-lite/src/operators/windows_unlock.rs` (not declared in `zterm-protocol`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum RemoteWindowAndroidAction {
+    Back,
+    Home,
+    Recents,
+    Notifications,
+    QuickSettings,
+    Power,
+    Lock,
+    VolumeUp,
+    VolumeDown,
+    Rotate,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum RemoteWindowInputEvent {
@@ -377,6 +406,10 @@ pub enum RemoteWindowInputEvent {
         thumb_ly: i16,
         thumb_rx: i16,
         thumb_ry: i16,
+    },
+    #[serde(rename_all = "camelCase")]
+    AndroidAction {
+        action: RemoteWindowAndroidAction,
     },
 }
 
@@ -559,5 +592,75 @@ mod tests {
             }
             _ => panic!("expected gamepad event"),
         }
+    }
+
+    #[test]
+    fn roundtrips_android_action_and_manifest_extensions() {
+        let cases = [
+            ("back", RemoteWindowAndroidAction::Back),
+            ("home", RemoteWindowAndroidAction::Home),
+            ("recents", RemoteWindowAndroidAction::Recents),
+            ("notifications", RemoteWindowAndroidAction::Notifications),
+            ("quick-settings", RemoteWindowAndroidAction::QuickSettings),
+            ("power", RemoteWindowAndroidAction::Power),
+            ("lock", RemoteWindowAndroidAction::Lock),
+            ("volume-up", RemoteWindowAndroidAction::VolumeUp),
+            ("volume-down", RemoteWindowAndroidAction::VolumeDown),
+            ("rotate", RemoteWindowAndroidAction::Rotate),
+        ];
+
+        for (wire, expected) in cases {
+            let input_json = format!(
+                r#"{{
+                  "streamId": "android-stream-1",
+                  "targetId": "android-display:0",
+                  "event": {{ "kind": "android-action", "action": "{wire}" }}
+                }}"#
+            );
+            let parsed: RemoteWindowInputEventPayload = serde_json::from_str(&input_json).unwrap();
+            assert_eq!(parsed.event, RemoteWindowInputEvent::AndroidAction { action: expected });
+            let serialized = serde_json::to_value(&parsed).unwrap();
+            assert_eq!(serialized["event"]["kind"], "android-action");
+            assert_eq!(serialized["event"]["action"], wire);
+        }
+
+        let invalid_json = r#"{
+          "streamId": "android-stream-1",
+          "targetId": "android-display:0",
+          "event": { "kind": "android-action", "action": "unknown-action" }
+        }"#;
+        assert!(serde_json::from_str::<RemoteWindowInputEventPayload>(invalid_json).is_err());
+
+        let legacy_manifest: RemoteWindowStreamTargetManifest = serde_json::from_str(
+            r#"{
+              "streamTargetId": "desktop-0",
+              "inputRoute": "os-event",
+              "focusPolicy": "bring-to-focus",
+              "videoTarget": { "kind": "desktop", "pid": 0, "windowId": "1", "title": "Desktop" }
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(legacy_manifest.display_rotation_deg, None);
+        assert_eq!(legacy_manifest.secure_surface_blocked, None);
+        let legacy_val = serde_json::to_value(&legacy_manifest).unwrap();
+        assert!(legacy_val.get("displayRotationDeg").is_none());
+        assert!(legacy_val.get("secureSurfaceBlocked").is_none());
+
+        let android_manifest: RemoteWindowStreamTargetManifest = serde_json::from_str(
+            r#"{
+              "streamTargetId": "android-display:0",
+              "inputRoute": "os-event",
+              "focusPolicy": "bring-to-focus",
+              "displayRotationDeg": 90,
+              "secureSurfaceBlocked": true,
+              "videoTarget": { "kind": "android-display", "pid": 0, "windowId": "0", "title": "Phone" }
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(android_manifest.display_rotation_deg, Some(90));
+        assert_eq!(android_manifest.secure_surface_blocked, Some(true));
+        let android_val = serde_json::to_value(&android_manifest).unwrap();
+        assert_eq!(android_val["displayRotationDeg"], 90);
+        assert_eq!(android_val["secureSurfaceBlocked"], true);
     }
 }

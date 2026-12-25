@@ -854,6 +854,8 @@
         "src/pages/SettingsPage.theme.test.tsx",
         "src/components/settings/AppUpdateSection.tsx",
         "src/components/settings/AppUpdateSection.test.tsx",
+        "src/components/settings/AndroidHostSettingsSection.tsx",
+        "src/components/settings/AndroidHostSettingsSection.test.tsx",
         "packages/shared/src/interaction/projection.ts",
         "docs/testing/config-transfer-test-design.md"
       ],
@@ -1395,6 +1397,7 @@
         "packages/shared/src/connection/bridge-settings.ts",
         "packages/shared/src/react/pane-profile.ts",
         "packages/shared/src/react/pane-profile.test.ts",
+        "src/plugins/AndroidDaemonHostPlugin.ts",
         "docs/testing/terminal-shell-theme-test-design.md"
       ],
       "forbidden_paths": [],

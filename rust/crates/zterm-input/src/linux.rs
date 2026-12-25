@@ -454,7 +454,8 @@ fn inject_linux_event(event: RemoteWindowInputEvent) {
             }
         }
         RemoteWindowInputEvent::WindowResize { .. }
-        | RemoteWindowInputEvent::Gamepad { .. } => {}
+        | RemoteWindowInputEvent::Gamepad { .. }
+        | RemoteWindowInputEvent::AndroidAction { .. } => {}
     }
 }
 

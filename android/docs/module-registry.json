@@ -2939,6 +2939,52 @@
       "owned_paths": [
         "src/modules/monitor/"
       ]
+    },
+    {
+      "module_id": "client.android_host_daemon",
+      "runtime_side": "client",
+      "level": 1,
+      "parent_module_id": "client.runtime",
+      "owner_feature": "mainline_source.android",
+      "responsibility": "Own the Android Host / Daemon Capacitor plugin bridge and Settings UI projection (status, tier badge, security toggles, and ROM checklist); the embedded daemon binary remains the single truth owner for host runtime state.",
+      "owned_resources": [
+        "resource.android_daemon_host_service",
+        "resource.android_host_settings_projection"
+      ],
+      "consumed_resources": [
+        "resource.runtime_home",
+        "resource.ui_projection"
+      ],
+      "pending_resources": [],
+      "public_interfaces": [
+        "src/plugins/AndroidDaemonHostPlugin.ts",
+        "src/components/settings/AndroidHostSettingsSection.tsx"
+      ],
+      "forbidden_resources": [
+        "resource.open_tab",
+        "resource.active_session",
+        "resource.tmux_session",
+        "resource.mirror_store",
+        "resource.client_sparse_buffer",
+        "resource.renderer_window"
+      ],
+      "canonical_docs": [
+        "docs/design/2026-12-25-android-host-daemon-spec.md",
+        "docs/dagpipe/android-host-daemon.graph.json",
+        "docs/modules/project-modules.md"
+      ],
+      "required_gates": [
+        "src/components/settings/AndroidHostSettingsSection.test.tsx",
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/edge-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "status": "active",
+      "owned_paths": [
+        "src/plugins/AndroidDaemonHostPlugin.ts",
+        "src/components/settings/AndroidHostSettingsSection.tsx",
+        "src/components/settings/AndroidHostSettingsSection.test.tsx"
+      ]
     }
   ]
 }

@@ -235,7 +235,14 @@ async fn handle_terminal_exec(
     };
     #[cfg(not(target_os = "windows"))]
     let mut cmd = {
-        let mut c = Command::new("/bin/sh");
+        let shell = if Path::new("/bin/sh").exists() {
+            "/bin/sh"
+        } else if Path::new("/system/bin/sh").exists() {
+            "/system/bin/sh"
+        } else {
+            "/bin/sh"
+        };
+        let mut c = Command::new(shell);
         c.args(["-lc", cmd_str]);
         c
     };
