@@ -25,87 +25,58 @@ pub enum RelayEndpointKind {
     RelayRtc,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RelayEndpointKindRule {
-    pub kind: RelayEndpointKind,
-    pub wire: &'static str,
-}
-
-// @table:decisions object=RelayEndpointKindRule module=zterm_network
-pub const RELAY_ENDPOINT_KIND_RULES: &[RelayEndpointKindRule] = &[
-    RelayEndpointKindRule { kind: RelayEndpointKind::Lan, wire: "lan" },
-    RelayEndpointKindRule { kind: RelayEndpointKind::RtcDirect, wire: "rtc-direct" },
-    RelayEndpointKindRule { kind: RelayEndpointKind::Tailscale, wire: "tailscale" },
-    RelayEndpointKindRule { kind: RelayEndpointKind::Ipv6, wire: "ipv6" },
-    RelayEndpointKindRule { kind: RelayEndpointKind::Ipv4, wire: "ipv4" },
-    RelayEndpointKindRule { kind: RelayEndpointKind::RelayRtc, wire: "relay-rtc" },
+// @table:protocols id=zterm_network.relay_endpoint_kind_rules
+pub const RELAY_ENDPOINT_KIND_RULES: &[(RelayEndpointKind, &str)] = &[
+    (RelayEndpointKind::Lan, "lan"),
+    (RelayEndpointKind::RtcDirect, "rtc-direct"),
+    (RelayEndpointKind::Tailscale, "tailscale"),
+    (RelayEndpointKind::Ipv6, "ipv6"),
+    (RelayEndpointKind::Ipv4, "ipv4"),
+    (RelayEndpointKind::RelayRtc, "relay-rtc"),
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RelayWireTokenRule {
-    pub token: &'static str,
-}
+pub const RELAY_COLLAB_ROLE_RULES: &[&str] = &["ceo", "master", "worker"];
 
-// @table:decisions object=RelayWireTokenRule module=zterm_network
-pub const RELAY_COLLAB_ROLE_RULES: &[RelayWireTokenRule] = &[
-    RelayWireTokenRule { token: "ceo" },
-    RelayWireTokenRule { token: "master" },
-    RelayWireTokenRule { token: "worker" },
-];
+pub const RELAY_REGISTERED_APP_STATUS_RULES: &[&str] = &["online", "busy", "degraded", "offline"];
 
-// @table:decisions object=RelayWireTokenRule module=zterm_network
-pub const RELAY_REGISTERED_APP_STATUS_RULES: &[RelayWireTokenRule] = &[
-    RelayWireTokenRule { token: "online" },
-    RelayWireTokenRule { token: "busy" },
-    RelayWireTokenRule { token: "degraded" },
-    RelayWireTokenRule { token: "offline" },
-];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RelayAllowedFieldRule {
-    pub scope: &'static str,
-    pub field: &'static str,
-}
-
-// @table:decisions object=RelayAllowedFieldRule module=zterm_network
-pub const RELAY_ALLOWED_FIELD_RULES: &[RelayAllowedFieldRule] = &[
-    RelayAllowedFieldRule { scope: "relay-update", field: "endpoints" },
-    RelayAllowedFieldRule { scope: "relay-update", field: "sessions" },
-    RelayAllowedFieldRule { scope: "relay-update", field: "apps" },
-    RelayAllowedFieldRule { scope: "relay-update", field: "publishedAt" },
-    RelayAllowedFieldRule { scope: "endpoint", field: "id" },
-    RelayAllowedFieldRule { scope: "endpoint", field: "kind" },
-    RelayAllowedFieldRule { scope: "endpoint", field: "host" },
-    RelayAllowedFieldRule { scope: "endpoint", field: "port" },
-    RelayAllowedFieldRule { scope: "endpoint", field: "wsUrl" },
-    RelayAllowedFieldRule { scope: "endpoint", field: "relayHostId" },
-    RelayAllowedFieldRule { scope: "endpoint", field: "authToken" },
-    RelayAllowedFieldRule { scope: "endpoint", field: "authRequired" },
-    RelayAllowedFieldRule { scope: "endpoint", field: "lastSeenAt" },
-    RelayAllowedFieldRule { scope: "session-collab", field: "role" },
-    RelayAllowedFieldRule { scope: "session-collab", field: "displayName" },
-    RelayAllowedFieldRule { scope: "session-collab", field: "agentState" },
-    RelayAllowedFieldRule { scope: "session", field: "name" },
-    RelayAllowedFieldRule { scope: "session", field: "cwd" },
-    RelayAllowedFieldRule { scope: "session", field: "title" },
-    RelayAllowedFieldRule { scope: "session", field: "collab" },
-    RelayAllowedFieldRule { scope: "session", field: "updatedAt" },
-    RelayAllowedFieldRule { scope: "registered-app", field: "appId" },
-    RelayAllowedFieldRule { scope: "registered-app", field: "instanceId" },
-    RelayAllowedFieldRule { scope: "registered-app", field: "version" },
-    RelayAllowedFieldRule { scope: "registered-app", field: "protocolVersion" },
-    RelayAllowedFieldRule { scope: "registered-app", field: "status" },
-    RelayAllowedFieldRule { scope: "registered-app", field: "capabilities" },
-    RelayAllowedFieldRule { scope: "registered-app", field: "metadata" },
-    RelayAllowedFieldRule { scope: "registered-app", field: "updatedAt" },
+pub const RELAY_ALLOWED_FIELD_RULES: &[(&str, &str)] = &[
+    ("relay-update", "endpoints"),
+    ("relay-update", "sessions"),
+    ("relay-update", "apps"),
+    ("relay-update", "publishedAt"),
+    ("endpoint", "id"),
+    ("endpoint", "kind"),
+    ("endpoint", "host"),
+    ("endpoint", "port"),
+    ("endpoint", "wsUrl"),
+    ("endpoint", "relayHostId"),
+    ("endpoint", "authToken"),
+    ("endpoint", "authRequired"),
+    ("endpoint", "lastSeenAt"),
+    ("session-collab", "role"),
+    ("session-collab", "displayName"),
+    ("session-collab", "agentState"),
+    ("session", "name"),
+    ("session", "cwd"),
+    ("session", "title"),
+    ("session", "collab"),
+    ("session", "updatedAt"),
+    ("registered-app", "appId"),
+    ("registered-app", "instanceId"),
+    ("registered-app", "version"),
+    ("registered-app", "protocolVersion"),
+    ("registered-app", "status"),
+    ("registered-app", "capabilities"),
+    ("registered-app", "metadata"),
+    ("registered-app", "updatedAt"),
 ];
 
 #[derive(Debug, Clone, Copy)]
 pub struct RelayDirectoryColdPolicy {
-    pub endpoint_kinds: &'static [RelayEndpointKindRule],
-    pub collab_roles: &'static [RelayWireTokenRule],
-    pub app_statuses: &'static [RelayWireTokenRule],
-    pub allowed_fields: &'static [RelayAllowedFieldRule],
+    pub endpoint_kinds: &'static [(RelayEndpointKind, &'static str)],
+    pub collab_roles: &'static [&'static str],
+    pub app_statuses: &'static [&'static str],
+    pub allowed_fields: &'static [(&'static str, &'static str)],
 }
 
 pub const DEFAULT_RELAY_DIRECTORY_COLD_POLICY: RelayDirectoryColdPolicy = RelayDirectoryColdPolicy {
@@ -203,20 +174,23 @@ fn endpoint_kind_of(cold: &RelayDirectoryColdPolicy, value: Option<&Value>) -> O
     value
         .and_then(Value::as_str)
         .and_then(|raw| {
-            lut::lookup_unique(cold.endpoint_kinds, |r| cmp::eq(r.wire, raw))
-                .ok()
-                .map(|r| r.kind)
+            cold.endpoint_kinds
+                .iter()
+                .find(|(_, wire)| cmp::eq(*wire, raw))
+                .map(|(kind, _)| *kind)
         })
 }
 
 fn endpoint_kind_wire(cold: &RelayDirectoryColdPolicy, kind: RelayEndpointKind) -> &'static str {
-    lut::lookup_unique(cold.endpoint_kinds, |r| cmp::eq(r.kind, kind))
-        .map(|r| r.wire)
+    cold.endpoint_kinds
+        .iter()
+        .find(|(k, _)| cmp::eq(*k, kind))
+        .map(|(_, wire)| *wire)
         .unwrap_or("lan")
 }
 
-fn token_in(rows: &[RelayWireTokenRule], token: &str) -> bool {
-    lut::lookup_unique(rows, |r| cmp::eq(r.token, token)).is_ok()
+fn token_in(rows: &[&str], token: &str) -> bool {
+    rows.iter().any(|item| *item == token)
 }
 
 // ---------------------------------------------------------------------------
@@ -239,7 +213,7 @@ fn reject_unknown_fields(
         !cold
             .allowed_fields
             .iter()
-            .any(|rule| logic::and(cmp::eq(rule.scope, scope), cmp::eq(rule.field, key.as_str())))
+            .any(|(allowed_scope, field)| logic::and(cmp::eq(*allowed_scope, scope), cmp::eq(*field, key.as_str())))
     });
     unknown.map_or(Ok(()), |key| {
         Err(format!("unknown {label}control field: {key}"))

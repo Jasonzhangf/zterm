@@ -58,7 +58,7 @@ export interface RemoteWindowReconnectCopyRow extends RemoteWindowReconnectCopyF
   readonly showManualActions: boolean;
 }
 
-// @table:decisions module=remote_window_recovery_state object=RemoteWindowOverlay
+// @table:decisions id=remote_window_recovery_state.remote_window_reconnect_copy_table module=remote_window_recovery_state object=RemoteWindowOverlay
 export const REMOTE_WINDOW_RECONNECT_COPY_TABLE: readonly RemoteWindowReconnectCopyRow[] = Object.freeze([
   { recovering: false, hasFrozenScene: false, silentRetryActive: false, graceElapsed: false, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
   { recovering: false, hasFrozenScene: false, silentRetryActive: false, graceElapsed: true, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
@@ -84,7 +84,7 @@ export interface RemoteWindowReconnectUserCopyRow {
   readonly label: string;
 }
 
-// @table:ui module=remote_window_recovery_state object=RemoteWindowOverlay
+// @table:protocols module=remote_window_recovery_state object=RemoteWindowOverlay
 export const REMOTE_WINDOW_RECONNECT_USER_COPY_TABLE: readonly RemoteWindowReconnectUserCopyRow[] = Object.freeze([
   { streamStatus: 'starting', hasFrozenScene: true, label: '正在重连…' },
   { streamStatus: 'awaiting-first-data', hasFrozenScene: true, label: '正在重连…' },
@@ -137,7 +137,7 @@ interface RemoteWindowLivenessProbeDelayRule {
   readonly delayMs: number;
 }
 
-// @table:decisions module=remote_window_recovery_state object=RemoteWindowOverlay
+// @table:decisions id=remote_window_recovery_state.remote_window_liveness_probe_delay_table module=remote_window_recovery_state object=RemoteWindowOverlay
 export const REMOTE_WINDOW_LIVENESS_PROBE_DELAY_TABLE: readonly RemoteWindowLivenessProbeDelayRule[] = Object.freeze([
   { trigger: 'foreground-resume', delayMs: 150 },
   { trigger: 'foreground-resume-pending', delayMs: 1200 },
@@ -182,7 +182,7 @@ const REMOTE_WINDOW_RECOVERY_ATTEMPT = {
   $if: [REMOTE_WINDOW_RECOVERY_IS_SYNC, { $get: 'attempt' }, 0],
 };
 
-// @table:decisions module=remote_window_recovery_state object=RemoteWindowOverlay
+// @table:decisions id=remote_window_recovery_state.remote_window_recovery_decision_table module=remote_window_recovery_state object=RemoteWindowOverlay
 export const REMOTE_WINDOW_RECOVERY_DECISION_TABLE: readonly RemoteWindowRecoveryDecisionRule[] = Object.freeze<readonly RemoteWindowRecoveryDecisionRule[]>([
   {
     when: { $or: [{ $not: { $get: 'locked' } }, { $eq: [{ $get: 'streamStatus' }, 'streaming'] }] },

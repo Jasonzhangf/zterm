@@ -62,13 +62,19 @@ pub struct NetworkTransportPlaneEnabledOpRule {
     pub reason: u8,
 }
 
-// @table:decisions object=NetworkTransportPlaneEnabledOps module=zterm_network
+impl NetworkTransportPlaneEnabledOpRule {
+    pub const fn new(op: &'static str, allowed_states: &'static [&'static str], guard: u8, reason: u8) -> Self {
+        Self { op, allowed_states, guard, reason }
+    }
+}
+
+// @table:transitions object=NetworkTransportPlaneEnabledOps module=zterm_network
 pub const NETWORK_TRANSPORT_PLANE_ENABLED_OPS_RULES: &[NetworkTransportPlaneEnabledOpRule] = &[
-    NetworkTransportPlaneEnabledOpRule { op: "sendSmallPacketFast", allowed_states: FAST_OPEN_STATES, guard: GUARD_NONE, reason: REASON_FAST_DC_NOT_READY },
-    NetworkTransportPlaneEnabledOpRule { op: "sendControlWs", allowed_states: ALL_STATES, guard: GUARD_CONTROL_WS_OPEN, reason: REASON_CONTROL_WS_CLOSED },
-    NetworkTransportPlaneEnabledOpRule { op: "upgradeToDataChannel", allowed_states: ALL_STATES, guard: GUARD_CAN_UPGRADE_TO_DC, reason: REASON_ALREADY_ON_DC },
-    NetworkTransportPlaneEnabledOpRule { op: "dropCoalescableMove", allowed_states: BACKPRESSURED_STATES, guard: GUARD_NONE, reason: REASON_NOT_BACKPRESSURED },
-    NetworkTransportPlaneEnabledOpRule { op: "resetPlane", allowed_states: RESETTABLE_STATES, guard: GUARD_NONE, reason: REASON_ALREADY_DISCONNECTED },
+    NetworkTransportPlaneEnabledOpRule::new("sendSmallPacketFast", FAST_OPEN_STATES, GUARD_NONE, REASON_FAST_DC_NOT_READY),
+    NetworkTransportPlaneEnabledOpRule::new("sendControlWs", ALL_STATES, GUARD_CONTROL_WS_OPEN, REASON_CONTROL_WS_CLOSED),
+    NetworkTransportPlaneEnabledOpRule::new("upgradeToDataChannel", ALL_STATES, GUARD_CAN_UPGRADE_TO_DC, REASON_ALREADY_ON_DC),
+    NetworkTransportPlaneEnabledOpRule::new("dropCoalescableMove", BACKPRESSURED_STATES, GUARD_NONE, REASON_NOT_BACKPRESSURED),
+    NetworkTransportPlaneEnabledOpRule::new("resetPlane", RESETTABLE_STATES, GUARD_NONE, REASON_ALREADY_DISCONNECTED),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,15 +84,21 @@ pub struct NetworkTransportPlaneTransitionRule {
     pub action: u8,
 }
 
-// @table:decisions object=NetworkTransportPlaneTransitions module=zterm_network
+impl NetworkTransportPlaneTransitionRule {
+    pub const fn new(states: &'static [&'static str], op: &'static str, action: u8) -> Self {
+        Self { states, op, action }
+    }
+}
+
+// @table:transitions object=NetworkTransportPlaneTransitions module=zterm_network
 pub const NETWORK_TRANSPORT_PLANE_TRANSITION_RULES: &[NetworkTransportPlaneTransitionRule] = &[
-    NetworkTransportPlaneTransitionRule { states: ALL_STATES, op: "CONTROL_WS_OPENED", action: ACTION_CONTROL_WS_OPENED },
-    NetworkTransportPlaneTransitionRule { states: ALL_STATES, op: "CONTROL_WS_CLOSED", action: ACTION_CONTROL_WS_CLOSED },
-    NetworkTransportPlaneTransitionRule { states: ALL_STATES, op: "FAST_DC_OPENED", action: ACTION_FAST_DC_OPENED },
-    NetworkTransportPlaneTransitionRule { states: ALL_STATES, op: "RELIABLE_DC_OPENED", action: ACTION_RELIABLE_DC_OPENED },
-    NetworkTransportPlaneTransitionRule { states: ALL_STATES, op: "DC_CLOSED", action: ACTION_DC_CLOSED },
-    NetworkTransportPlaneTransitionRule { states: ALL_STATES, op: "BUFFERED_BYTES_UPDATED", action: ACTION_BUFFERED_BYTES_UPDATED },
-    NetworkTransportPlaneTransitionRule { states: ALL_STATES, op: "RESET", action: ACTION_RESET },
+    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "CONTROL_WS_OPENED", ACTION_CONTROL_WS_OPENED),
+    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "CONTROL_WS_CLOSED", ACTION_CONTROL_WS_CLOSED),
+    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "FAST_DC_OPENED", ACTION_FAST_DC_OPENED),
+    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "RELIABLE_DC_OPENED", ACTION_RELIABLE_DC_OPENED),
+    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "DC_CLOSED", ACTION_DC_CLOSED),
+    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "BUFFERED_BYTES_UPDATED", ACTION_BUFFERED_BYTES_UPDATED),
+    NetworkTransportPlaneTransitionRule::new(ALL_STATES, "RESET", ACTION_RESET),
 ];
 
 #[derive(Debug, Clone, Copy)]

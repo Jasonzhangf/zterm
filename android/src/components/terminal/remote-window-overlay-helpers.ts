@@ -247,7 +247,7 @@ export function formatTargetSubtitle(target: RemoteWindowStreamTargetManifest) {
   return [tmux, `${geometry.width}x${geometry.height}`, route, inputMode].filter(Boolean).join(' · ');
 }
 
-// @table:ui object=RemoteWindowStage kind=status_meta module=remote-window
+// @table:protocols object=RemoteWindowStage kind=status_meta module=remote-window
 const REMOTE_WINDOW_STAGE_LABELS = {
   starting: { label: '正在建立视频流' },
   'awaiting-first-data': { label: '已完成信令协商，等待视频数据' },

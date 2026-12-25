@@ -24,7 +24,7 @@ export interface WorkspaceAtlasGridRow {
   readonly rows: number;
 }
 
-// @table:decisions object=SyncedWindowGroupSync module=zterm_shared
+// @table:decisions id=zterm_shared.workspace_atlas_grid_rules object=SyncedWindowGroupSync module=zterm_shared
 export const WORKSPACE_ATLAS_GRID_RULES: readonly WorkspaceAtlasGridRow[] = [
   { minSlot: 1, maxSlot: 4, cols: 2, rows: 2 },
   { minSlot: 5, maxSlot: 5, cols: 3, rows: 2 },
@@ -710,7 +710,7 @@ export interface HostResolutionPriorityRow {
   readonly field: 'daemonHostId' | 'deviceId' | 'hostname';
 }
 
-// @table:decisions object=SyncedWindowGroupSync module=zterm_shared
+// @table:decisions id=zterm_shared.host_resolution_priority_rows object=SyncedWindowGroupSync module=zterm_shared
 export const HOST_RESOLUTION_PRIORITY_ROWS: readonly HostResolutionPriorityRow[] = [
   { rank: 1, field: 'daemonHostId' },
   { rank: 2, field: 'deviceId' },
@@ -741,7 +741,7 @@ export interface DesktopArrangementRow {
   readonly geometry: 'fixed-1x1' | 'single-row' | 'square-grid';
 }
 
-// @table:decisions object=SyncedWindowGroupSync module=zterm_shared
+// @table:decisions id=zterm_shared.desktop_arrangement_rows object=SyncedWindowGroupSync module=zterm_shared
 export const DESKTOP_ARRANGEMENT_ROWS: readonly DesktopArrangementRow[] = [
   { preference: 'tabs', minCount: 1, maxCount: 16, arrangement: 'tabs', geometry: 'fixed-1x1' },
   { preference: 'columns', minCount: 1, maxCount: 16, arrangement: 'columns', geometry: 'single-row' },
@@ -788,7 +788,7 @@ interface SyncStatusRow {
   readonly status: SyncedLayoutSyncStatus;
 }
 
-// @table:decisions object=SyncedWindowGroupSync module=zterm_shared
+// @table:decisions id=zterm_shared.synced_layout_status_rows object=SyncedWindowGroupSync module=zterm_shared
 export const SYNCED_LAYOUT_STATUS_ROWS: readonly SyncStatusRow[] = [
   { hasBinding: false, hasCloud: false, localChanged: '*', cloudChanged: '*', sameContent: '*', status: 'local-only' },
   { hasBinding: true, hasCloud: false, localChanged: '*', cloudChanged: '*', sameContent: '*', status: 'cloud-deleted' },
@@ -836,7 +836,7 @@ interface UploadDecisionRow {
   readonly action: SyncedLayoutUploadAction;
 }
 
-// @table:decisions object=SyncedWindowGroupSync module=zterm_shared
+// @table:decisions id=zterm_shared.synced_layout_upload_rows object=SyncedWindowGroupSync module=zterm_shared
 export const SYNCED_LAYOUT_UPLOAD_ROWS: readonly UploadDecisionRow[] = [
   { hasBinding: true, cloudExistsById: true, cloudExistsByName: '*', needsConflictConfirm: false, forceOverwrite: '*', action: 'update-cloud' },
   { hasBinding: true, cloudExistsById: true, cloudExistsByName: '*', needsConflictConfirm: true, forceOverwrite: true, action: 'update-cloud' },
@@ -868,7 +868,7 @@ interface DownloadDecisionRow {
   readonly action: SyncedLayoutDownloadAction;
 }
 
-// @table:decisions object=SyncedWindowGroupSync module=zterm_shared
+// @table:decisions id=zterm_shared.synced_layout_download_rows object=SyncedWindowGroupSync module=zterm_shared
 export const SYNCED_LAYOUT_DOWNLOAD_ROWS: readonly DownloadDecisionRow[] = [
   { hasLocalMatch: false, localDirty: '*', forceOverwrite: '*', action: 'create-local' },
   { hasLocalMatch: true, localDirty: false, forceOverwrite: '*', action: 'overwrite-local' },
@@ -1335,7 +1335,7 @@ export interface AdaptiveStageLayoutRow {
   readonly mode: 'tiled-grid' | 'quad-left' | 'quad-bottom' | 'preserve';
 }
 
-// @table:decisions object=SyncedWindowGroupSync module=zterm_shared
+// @table:decisions id=zterm_shared.adaptive_stage_layout_rows object=SyncedWindowGroupSync module=zterm_shared
 export const ADAPTIVE_STAGE_LAYOUT_ROWS: readonly AdaptiveStageLayoutRow[] = [
   { widthClass: 'desktop', landscape: '*', tiledEligible: true, platform: 'desktop', mode: 'preserve' },
   { widthClass: 'desktop', landscape: '*', tiledEligible: false, platform: 'desktop', mode: 'preserve' },

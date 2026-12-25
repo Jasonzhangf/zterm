@@ -35,7 +35,7 @@ type Attempt = {
 };
 type Editor = Draft & { attempt?: Attempt; notice?: string };
 
-// @table:decisions object=WorkspaceCommit module=workspace_editor
+// @table:decisions id=workspace_editor.candidate_group_policy object=WorkspaceCommit module=workspace_editor
 const CANDIDATE_GROUP_POLICY = [
   { newTab: true, unchangedInLive: null, op: 'prepare' },
   { newTab: false, unchangedInLive: true, op: 'reuse-live' },
@@ -96,7 +96,7 @@ export function workspacePrimaryAllowed(layout: AndroidWorkspaceState) {
   return decideWorkspaceExact(PRIMARY, { occupied: Boolean(occupied.length), focused }).allow;
 }
 
-// @table:decisions object=WorkspaceCommit module=workspace_editor
+// @table:decisions id=workspace_editor.commit object=WorkspaceCommit module=workspace_editor
 const COMMIT = [
   { error: true, direct: null, groups: null, changed: null, op: 'reject' },
   { error: false, direct: true, groups: null, changed: null, op: 'commit' },
@@ -112,7 +112,7 @@ const DISPLAY = [
   { mode: 'none', enoughPanes: null, op: 'single' },
 ] as const;
 
-// @table:decisions object=WorkspaceBinding module=workspace_editor
+// @table:decisions id=workspace_editor.bind_target object=WorkspaceBinding module=workspace_editor
 const BIND_TARGET = [
   { exact: true, uniqueMissing: null, op: 'refresh' },
   { exact: false, uniqueMissing: true, op: 'reopen' },
@@ -598,7 +598,7 @@ break __policyT4;
   return { editor, liveKey, groupRevisions, send, changeLayout, terminalTarget, discard: () => update() };
 }
 
-// @table:decisions object=WorkspaceBinding module=workspace_editor
+// @table:decisions id=workspace_editor.bind object=WorkspaceBinding module=workspace_editor
 const BIND = [
   { minCount: 1, maxCount: 1, mode: '*', focus: 'selected', orientation: 'retain' },
   { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'none', focus: 'retain', orientation: 'expand' },

@@ -2,24 +2,10 @@
 //! Pure policy circuit for Linux virtual-display browser 1:1 container sizing,
 //! device scale factor selection, and mobile User-Agent profile lookup.
 
-use pipeline_runtime::operators::{arith, cmp, logic, mux};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LinuxBrowserUaProfile {
-    pub id: &'static str,
-    pub user_agent: &'static str,
-}
-
-// @table:decisions object=LinuxBrowserPolicy module=linux_browser_policy
-pub const LINUX_BROWSER_UA_PROFILES: &[LinuxBrowserUaProfile] = &[
-    LinuxBrowserUaProfile {
-        id: "android",
-        user_agent: "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-    },
-    LinuxBrowserUaProfile {
-        id: "iphone",
-        user_agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1",
-    },
+use pipeline_runtime::operators::{arith, cmp, logic, mux};// @table:decisions id=linux_browser_policy.linux_browser_ua_profiles object=LinuxBrowserPolicy module=linux_browser_policy
+pub const LINUX_BROWSER_UA_PROFILES: &[(&'static str, &'static str)] = &[
+    ("android", "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"),
+    ("iphone", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +15,7 @@ pub struct LinuxBrowserScaleRule {
     pub min_logical_h: u32,
 }
 
-// @table:decisions object=LinuxBrowserPolicy module=linux_browser_policy
+// @table:decisions id=linux_browser_policy.linux_browser_scale_rules object=LinuxBrowserPolicy module=linux_browser_policy
 pub const LINUX_BROWSER_SCALE_RULES: &[LinuxBrowserScaleRule] = &[
     LinuxBrowserScaleRule {
         min_width_for_2x: 640,
@@ -46,7 +32,7 @@ pub struct LinuxBrowserDimensionLimits {
     pub default_h: u32,
 }
 
-// @table:decisions object=LinuxBrowserPolicy module=linux_browser_policy
+// @table:decisions id=linux_browser_policy.linux_browser_dimension_limits object=LinuxBrowserPolicy module=linux_browser_policy
 pub const LINUX_BROWSER_DIMENSION_LIMITS: &[LinuxBrowserDimensionLimits] = &[
     LinuxBrowserDimensionLimits {
         min_side: 320,
@@ -104,7 +90,7 @@ pub fn resolve_linux_browser_launch_plan_with_tables(
     xvfb_h: u32,
     ua_profile_index: usize,
     scale_rule: LinuxBrowserScaleRule,
-    profiles: &'static [LinuxBrowserUaProfile],
+    profiles: &[(&'static str, &'static str)],
 ) -> LinuxBrowserLaunchPlan {
     let (safe_w, safe_h) = resolve_linux_virtual_display_size(xvfb_w, xvfb_h);
     let scale_factor = mux::mux2(cmp::ge(safe_w, scale_rule.min_width_for_2x), 2u32, 1u32);
@@ -114,7 +100,7 @@ pub fn resolve_linux_browser_launch_plan_with_tables(
     let max_idx = profiles.len().saturating_sub(1);
     let clamped_idx = mux::mux2(cmp::ge(ua_profile_index, profiles.len()), 0usize, ua_profile_index);
     let safe_idx = mux::mux2(cmp::gt(profiles.len(), 0usize), clamped_idx.min(max_idx), 0usize);
-    let user_agent = profiles[safe_idx].user_agent;
+    let user_agent = profiles[safe_idx].1;
     LinuxBrowserLaunchPlan {
         xvfb_w: safe_w,
         xvfb_h: safe_h,

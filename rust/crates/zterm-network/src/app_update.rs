@@ -39,16 +39,11 @@ pub const APP_UPDATE_DELIVERY_RULES: &[AppUpdateDeliveryRule] = &[
     AppUpdateDeliveryRule { trigger: "periodic-background", suppressed: Some(false), has_staged_ready_package: Some(false), update_available: Some(false), already_downloading: None, action: "none" },
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AppUpdateDownloadCompletionRule {
-    pub initiated_silently: bool,
-    pub action: &'static str,
-}
 
 // @table:decisions object=AppUpdateDownloadCompletionPolicy module=zterm_network
-pub const APP_UPDATE_DOWNLOAD_COMPLETION_RULES: &[AppUpdateDownloadCompletionRule] = &[
-    AppUpdateDownloadCompletionRule { initiated_silently: true, action: "stage-for-next-startup" },
-    AppUpdateDownloadCompletionRule { initiated_silently: false, action: "prompt-install-immediately" },
+pub const APP_UPDATE_DOWNLOAD_COMPLETION_RULES: &[(bool, &'static str)] = &[
+    (true, "stage-for-next-startup"),
+    (false, "prompt-install-immediately"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,12 +54,18 @@ pub struct AppUpdateEnabledOpRule {
     pub reason_kind: u8,
 }
 
-// @table:decisions object=AppUpdateOtaEnabledOps module=zterm_network
+impl AppUpdateEnabledOpRule {
+    pub const fn new(op: &'static str, allowed_states: &'static [&'static str], needs_package_url: bool, reason_kind: u8) -> Self {
+        Self { op, allowed_states, needs_package_url, reason_kind }
+    }
+}
+
+// @table:transitions object=AppUpdateOtaEnabledOps module=zterm_network
 pub const APP_UPDATE_ENABLED_OP_RULES: &[AppUpdateEnabledOpRule] = &[
-    AppUpdateEnabledOpRule { op: "check", allowed_states: &["IDLE", "UP_TO_DATE", "UPDATE_AVAILABLE", "ERROR"], needs_package_url: false, reason_kind: 0 },
-    AppUpdateEnabledOpRule { op: "downloadAndInstall", allowed_states: &["UPDATE_AVAILABLE"], needs_package_url: true, reason_kind: 1 },
-    AppUpdateEnabledOpRule { op: "cancel", allowed_states: &["CHECKING", "DOWNLOADING"], needs_package_url: false, reason_kind: 2 },
-    AppUpdateEnabledOpRule { op: "retry", allowed_states: &["ERROR"], needs_package_url: false, reason_kind: 3 },
+    AppUpdateEnabledOpRule::new("check", &["IDLE", "UP_TO_DATE", "UPDATE_AVAILABLE", "ERROR"], false, 0),
+    AppUpdateEnabledOpRule::new("downloadAndInstall", &["UPDATE_AVAILABLE"], true, 1),
+    AppUpdateEnabledOpRule::new("cancel", &["CHECKING", "DOWNLOADING"], false, 2),
+    AppUpdateEnabledOpRule::new("retry", &["ERROR"], false, 3),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +80,12 @@ pub struct AppUpdateTransitionRule {
     pub should_force_relaunch: bool,
 }
 
+impl AppUpdateTransitionRule {
+    pub const fn new(from: &'static str, op: &'static str, to: &'static str, effect: u8, guard: u8, reason: &'static str, should_release_lock: bool, should_force_relaunch: bool) -> Self {
+        Self { from, op, to, effect, guard, reason, should_release_lock, should_force_relaunch }
+    }
+}
+
 const GUARD_NONE: u8 = 0;
 const GUARD_PACKAGE_URL: u8 = 1;
 const GUARD_HAS_VERSION: u8 = 2;
@@ -89,34 +96,34 @@ const GUARD_NO_VERSION: u8 = 3;
 // 6 EXTRACT_COMPLETE, 7 INSTALL_COMPLETE, 8 CANCEL, 9 FAIL.
 // @table:transitions object=AppUpdateOta module=zterm_network initial=IDLE terminal=RESTARTING
 pub const APP_UPDATE_TRANSITION_RULES: &[AppUpdateTransitionRule] = &[
-    AppUpdateTransitionRule { from: "IDLE", op: "CHECK_START", to: "CHECKING", effect: 0, guard: GUARD_NONE, reason: "检查最新版本中", should_release_lock: false, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "UP_TO_DATE", op: "CHECK_START", to: "CHECKING", effect: 0, guard: GUARD_NONE, reason: "检查最新版本中", should_release_lock: false, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "UPDATE_AVAILABLE", op: "CHECK_START", to: "CHECKING", effect: 0, guard: GUARD_NONE, reason: "检查最新版本中", should_release_lock: false, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "ERROR", op: "CHECK_START", to: "CHECKING", effect: 0, guard: GUARD_NONE, reason: "检查最新版本中", should_release_lock: false, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "CHECKING", op: "CHECK_UP_TO_DATE", to: "UP_TO_DATE", effect: 1, guard: GUARD_NONE, reason: "当前已是最新版本", should_release_lock: true, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "CHECKING", op: "CHECK_AVAILABLE", to: "UPDATE_AVAILABLE", effect: 2, guard: GUARD_NONE, reason: "", should_release_lock: true, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "UPDATE_AVAILABLE", op: "DOWNLOAD_START", to: "DOWNLOADING", effect: 3, guard: GUARD_PACKAGE_URL, reason: "", should_release_lock: false, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "DOWNLOADING", op: "DOWNLOAD_PROGRESS", to: "DOWNLOADING", effect: 4, guard: GUARD_NONE, reason: "", should_release_lock: false, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "DOWNLOADING", op: "DOWNLOAD_COMPLETE", to: "VERIFYING_AND_EXTRACTING", effect: 5, guard: GUARD_NONE, reason: "校验并解压安装包", should_release_lock: false, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "VERIFYING_AND_EXTRACTING", op: "EXTRACT_COMPLETE", to: "INSTALLING", effect: 6, guard: GUARD_NONE, reason: "安装新版本应用中", should_release_lock: false, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "INSTALLING", op: "INSTALL_COMPLETE", to: "RESTARTING", effect: 7, guard: GUARD_NONE, reason: "安装完成，强制重启到新版本", should_release_lock: true, should_force_relaunch: true },
-    AppUpdateTransitionRule { from: "CHECKING", op: "CANCEL", to: "UPDATE_AVAILABLE", effect: 8, guard: GUARD_HAS_VERSION, reason: "已取消更新操作", should_release_lock: true, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "CHECKING", op: "CANCEL", to: "IDLE", effect: 8, guard: GUARD_NO_VERSION, reason: "已取消更新操作", should_release_lock: true, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "DOWNLOADING", op: "CANCEL", to: "UPDATE_AVAILABLE", effect: 8, guard: GUARD_HAS_VERSION, reason: "已取消更新操作", should_release_lock: true, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "DOWNLOADING", op: "CANCEL", to: "IDLE", effect: 8, guard: GUARD_NO_VERSION, reason: "已取消更新操作", should_release_lock: true, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "CHECKING", op: "FAIL", to: "ERROR", effect: 9, guard: GUARD_NONE, reason: "", should_release_lock: true, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "UP_TO_DATE", op: "FAIL", to: "ERROR", effect: 9, guard: GUARD_NONE, reason: "", should_release_lock: true, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "UPDATE_AVAILABLE", op: "FAIL", to: "ERROR", effect: 9, guard: GUARD_NONE, reason: "", should_release_lock: true, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "DOWNLOADING", op: "FAIL", to: "ERROR", effect: 9, guard: GUARD_NONE, reason: "", should_release_lock: true, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "VERIFYING_AND_EXTRACTING", op: "FAIL", to: "ERROR", effect: 9, guard: GUARD_NONE, reason: "", should_release_lock: true, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "INSTALLING", op: "FAIL", to: "ERROR", effect: 9, guard: GUARD_NONE, reason: "", should_release_lock: true, should_force_relaunch: false },
-    AppUpdateTransitionRule { from: "ERROR", op: "FAIL", to: "ERROR", effect: 9, guard: GUARD_NONE, reason: "", should_release_lock: true, should_force_relaunch: false },
+    AppUpdateTransitionRule::new("IDLE", "CHECK_START", "CHECKING", 0, GUARD_NONE, "检查最新版本中", false, false),
+    AppUpdateTransitionRule::new("UP_TO_DATE", "CHECK_START", "CHECKING", 0, GUARD_NONE, "检查最新版本中", false, false),
+    AppUpdateTransitionRule::new("UPDATE_AVAILABLE", "CHECK_START", "CHECKING", 0, GUARD_NONE, "检查最新版本中", false, false),
+    AppUpdateTransitionRule::new("ERROR", "CHECK_START", "CHECKING", 0, GUARD_NONE, "检查最新版本中", false, false),
+    AppUpdateTransitionRule::new("CHECKING", "CHECK_UP_TO_DATE", "UP_TO_DATE", 1, GUARD_NONE, "当前已是最新版本", true, false),
+    AppUpdateTransitionRule::new("CHECKING", "CHECK_AVAILABLE", "UPDATE_AVAILABLE", 2, GUARD_NONE, "", true, false),
+    AppUpdateTransitionRule::new("UPDATE_AVAILABLE", "DOWNLOAD_START", "DOWNLOADING", 3, GUARD_PACKAGE_URL, "", false, false),
+    AppUpdateTransitionRule::new("DOWNLOADING", "DOWNLOAD_PROGRESS", "DOWNLOADING", 4, GUARD_NONE, "", false, false),
+    AppUpdateTransitionRule::new("DOWNLOADING", "DOWNLOAD_COMPLETE", "VERIFYING_AND_EXTRACTING", 5, GUARD_NONE, "校验并解压安装包", false, false),
+    AppUpdateTransitionRule::new("VERIFYING_AND_EXTRACTING", "EXTRACT_COMPLETE", "INSTALLING", 6, GUARD_NONE, "安装新版本应用中", false, false),
+    AppUpdateTransitionRule::new("INSTALLING", "INSTALL_COMPLETE", "RESTARTING", 7, GUARD_NONE, "安装完成，强制重启到新版本", true, true),
+    AppUpdateTransitionRule::new("CHECKING", "CANCEL", "UPDATE_AVAILABLE", 8, GUARD_HAS_VERSION, "已取消更新操作", true, false),
+    AppUpdateTransitionRule::new("CHECKING", "CANCEL", "IDLE", 8, GUARD_NO_VERSION, "已取消更新操作", true, false),
+    AppUpdateTransitionRule::new("DOWNLOADING", "CANCEL", "UPDATE_AVAILABLE", 8, GUARD_HAS_VERSION, "已取消更新操作", true, false),
+    AppUpdateTransitionRule::new("DOWNLOADING", "CANCEL", "IDLE", 8, GUARD_NO_VERSION, "已取消更新操作", true, false),
+    AppUpdateTransitionRule::new("CHECKING", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
+    AppUpdateTransitionRule::new("UP_TO_DATE", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
+    AppUpdateTransitionRule::new("UPDATE_AVAILABLE", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
+    AppUpdateTransitionRule::new("DOWNLOADING", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
+    AppUpdateTransitionRule::new("VERIFYING_AND_EXTRACTING", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
+    AppUpdateTransitionRule::new("INSTALLING", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
+    AppUpdateTransitionRule::new("ERROR", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
 ];
 
 #[derive(Debug, Clone, Copy)]
 pub struct AppUpdateColdPolicy {
     pub delivery: &'static [AppUpdateDeliveryRule],
-    pub download_completion: &'static [AppUpdateDownloadCompletionRule],
+    pub download_completion: &'static [(bool, &'static str)],
     pub enabled_ops: &'static [AppUpdateEnabledOpRule],
     pub transitions: &'static [AppUpdateTransitionRule],
 }
@@ -375,8 +382,8 @@ fn chip_decide_download_completion(
         || {
             lut::pla_unique(
                 cold.download_completion,
-                |rule| rule.initiated_silently == request.initiated_silently,
-                |rule| Ok(rule.action.to_string()),
+                |rule| rule.0 == request.initiated_silently,
+                |rule| Ok(rule.1.to_string()),
             )
             .map_err(str::to_string)
         },

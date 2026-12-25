@@ -26,7 +26,7 @@ export interface ProportionalRailPolicyRow {
   readonly defaultAspect: number;
 }
 
-// @table:decisions object=PreviewRailGesture module=zterm_shared
+// @table:decisions id=zterm_shared.proportional_preview_rail_rules object=PreviewRailGesture module=zterm_shared
 export const PROPORTIONAL_PREVIEW_RAIL_RULES: readonly ProportionalRailPolicyRow[] = Object.freeze([
   {
     mode: 'bottom',

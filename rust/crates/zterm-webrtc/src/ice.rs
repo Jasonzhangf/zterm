@@ -19,7 +19,6 @@ mod tests {
     use zterm_network::ice_policy::{
         prioritize_ice_candidate_with_policy, IceCandidateKind, IceCandidateKindRule,
         IceCandidateScheduleRule, IceScheduleColdPolicy, IceScheduleSlot, IceTypClass,
-        IceTypRule,
     };
 
     const TS_CANDIDATE: &str = "candidate:1 1 udp 2122260223 100.86.84.63 52272 typ host generation 0";
@@ -88,7 +87,7 @@ mod tests {
     fn ice_typ_row_override_changes_relay_stagger() {
         let relay = "candidate:3 1 udp 16777215 159.75.134.56 3478 typ relay raddr 0.0.0.0 rport 0";
         assert_eq!(prioritize_and_classify_ice_candidate(relay, &HashSet::new(), false).1, 1500);
-        static RELAY_AS_OTHER: &[IceTypRule] = &[IceTypRule { typ: "host", class: IceTypClass::Host }];
+        static RELAY_AS_OTHER: &[(&str, IceTypClass)] = &[("host", IceTypClass::Host)];
         let cold = IceScheduleColdPolicy {
             typ_rules: RELAY_AS_OTHER,
             ..zterm_network::ice_policy::default_ice_schedule_cold_policy()

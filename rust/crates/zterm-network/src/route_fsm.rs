@@ -54,33 +54,13 @@ pub enum NetworkRouteEvent {
     RecoveryProbeSucceeded,
     PostSwitchPassed,
     PostSwitchFailed,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct RouteCandidateRankRule {
-    pub path_kind: NetworkRoutePathKind,
-    pub rank: u8,
-}
-
-// Lower rank = higher preference: LAN > Public P2P > Tailscale > Relay.
-// @table:decisions object=NetworkRoutePolicy module=zterm_network
-pub const ROUTE_CANDIDATE_RANK_RULES: &[RouteCandidateRankRule] = &[
-    RouteCandidateRankRule {
-        path_kind: NetworkRoutePathKind::Lan,
-        rank: 1,
-    },
-    RouteCandidateRankRule {
-        path_kind: NetworkRoutePathKind::P2p,
-        rank: 2,
-    },
-    RouteCandidateRankRule {
-        path_kind: NetworkRoutePathKind::Tailscale,
-        rank: 3,
-    },
-    RouteCandidateRankRule {
-        path_kind: NetworkRoutePathKind::Relay,
-        rank: 4,
-    },
+}// Lower rank = higher preference: LAN > Public P2P > Tailscale > Relay.
+// @table:decisions id=zterm_network.route_candidate_rank_rules object=NetworkRoutePolicy module=zterm_network
+pub const ROUTE_CANDIDATE_RANK_RULES: &[(NetworkRoutePathKind, u8)] = &[
+    (NetworkRoutePathKind::Lan, 1),
+    (NetworkRoutePathKind::P2p, 2),
+    (NetworkRoutePathKind::Tailscale, 3),
+    (NetworkRoutePathKind::Relay, 4),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -94,130 +74,32 @@ pub struct RouteTransitionRule {
     pub rule_id: &'static str,
 }
 
-// @table:decisions object=NetworkRoutePolicy module=zterm_network
+impl RouteTransitionRule {
+    pub const fn new(from_state: Option<NetworkRouteState>, event: NetworkRouteEvent, user_policy: Option<NetworkRouteUserPolicy>, relay_available: Option<bool>, next_state: NetworkRouteState, ice_transport_relay_only: bool, rule_id: &'static str) -> Self {
+        Self { from_state, event, user_policy, relay_available, next_state, ice_transport_relay_only, rule_id }
+    }
+}
+
+// @table:transitions id=zterm_network.network_route_transitions object=NetworkRoutePolicy module=zterm_network
 pub const NETWORK_ROUTE_TRANSITIONS: &[RouteTransitionRule] = &[
-    RouteTransitionRule {
-        from_state: None,
-        event: NetworkRouteEvent::UserStop,
-        user_policy: None,
-        relay_available: None,
-        next_state: NetworkRouteState::Idle,
-        ice_transport_relay_only: false,
-        rule_id: "route.stop.idle",
-    },
-    RouteTransitionRule {
-        from_state: Some(NetworkRouteState::Idle),
-        event: NetworkRouteEvent::UserStart,
-        user_policy: Some(NetworkRouteUserPolicy::RelayOnly),
-        relay_available: None,
-        next_state: NetworkRouteState::ManualLocked,
-        ice_transport_relay_only: true,
-        rule_id: "route.start.manual_relay",
-    },
-    RouteTransitionRule {
-        from_state: Some(NetworkRouteState::Idle),
-        event: NetworkRouteEvent::UserStart,
-        user_policy: None,
-        relay_available: None,
-        next_state: NetworkRouteState::ProbingDirectFirst,
-        ice_transport_relay_only: false,
-        rule_id: "route.start.probe_direct_first",
-    },
-    RouteTransitionRule {
-        from_state: None,
-        event: NetworkRouteEvent::IceConnectedDirect,
-        user_policy: None,
-        relay_available: None,
-        next_state: NetworkRouteState::ConnectedDirect,
-        ice_transport_relay_only: false,
-        rule_id: "route.ice.connected_direct",
-    },
-    RouteTransitionRule {
-        from_state: None,
-        event: NetworkRouteEvent::IceConnectedRelay,
-        user_policy: Some(NetworkRouteUserPolicy::RelayOnly),
-        relay_available: None,
-        next_state: NetworkRouteState::ManualLocked,
-        ice_transport_relay_only: true,
-        rule_id: "route.ice.connected_manual_relay",
-    },
-    RouteTransitionRule {
-        from_state: None,
-        event: NetworkRouteEvent::IceConnectedRelay,
-        user_policy: None,
-        relay_available: None,
-        next_state: NetworkRouteState::FallbackRelay,
-        ice_transport_relay_only: true,
-        rule_id: "route.ice.connected_fallback_relay",
-    },
-    RouteTransitionRule {
-        from_state: Some(NetworkRouteState::ProbingDirectFirst),
-        event: NetworkRouteEvent::IceFailed,
-        user_policy: Some(NetworkRouteUserPolicy::Auto),
-        relay_available: Some(true),
-        next_state: NetworkRouteState::FallbackRelay,
-        ice_transport_relay_only: true,
-        rule_id: "route.direct_failed.fallback_relay",
-    },
-    RouteTransitionRule {
-        from_state: Some(NetworkRouteState::ProbingDirectFirst),
-        event: NetworkRouteEvent::IceFailed,
-        user_policy: None,
-        relay_available: None,
-        next_state: NetworkRouteState::FailedExhausted,
-        ice_transport_relay_only: false,
-        rule_id: "route.direct_failed.exhausted",
-    },
-    RouteTransitionRule {
-        from_state: Some(NetworkRouteState::ConnectedDirect),
-        event: NetworkRouteEvent::LinkDegraded,
-        user_policy: None,
-        relay_available: None,
-        next_state: NetworkRouteState::DegradedObserving,
-        ice_transport_relay_only: false,
-        rule_id: "route.connected.degraded_observing",
-    },
-    RouteTransitionRule {
-        from_state: Some(NetworkRouteState::DegradedObserving),
-        event: NetworkRouteEvent::IceFailed,
-        user_policy: Some(NetworkRouteUserPolicy::Auto),
-        relay_available: Some(true),
-        next_state: NetworkRouteState::FallbackRelay,
-        ice_transport_relay_only: true,
-        rule_id: "route.degraded.fallback_relay",
-    },
-    RouteTransitionRule {
-        from_state: Some(NetworkRouteState::FallbackRelay),
-        event: NetworkRouteEvent::RecoveryProbeSucceeded,
-        user_policy: None,
-        relay_available: None,
-        next_state: NetworkRouteState::PostSwitchVerify,
-        ice_transport_relay_only: false,
-        rule_id: "route.relay.post_switch_verify",
-    },
-    RouteTransitionRule {
-        from_state: Some(NetworkRouteState::PostSwitchVerify),
-        event: NetworkRouteEvent::PostSwitchPassed,
-        user_policy: None,
-        relay_available: None,
-        next_state: NetworkRouteState::ConnectedDirect,
-        ice_transport_relay_only: false,
-        rule_id: "route.post_switch.commit_direct",
-    },
-    RouteTransitionRule {
-        from_state: Some(NetworkRouteState::PostSwitchVerify),
-        event: NetworkRouteEvent::PostSwitchFailed,
-        user_policy: None,
-        relay_available: None,
-        next_state: NetworkRouteState::FallbackRelay,
-        ice_transport_relay_only: true,
-        rule_id: "route.post_switch.rollback_relay",
-    },
+    RouteTransitionRule::new(None, NetworkRouteEvent::UserStop, None, None, NetworkRouteState::Idle, false, "route.stop.idle"),
+    RouteTransitionRule::new(Some(NetworkRouteState::Idle), NetworkRouteEvent::UserStart, Some(NetworkRouteUserPolicy::RelayOnly), None, NetworkRouteState::ManualLocked, true, "route.start.manual_relay"),
+    RouteTransitionRule::new(Some(NetworkRouteState::Idle), NetworkRouteEvent::UserStart, None, None, NetworkRouteState::ProbingDirectFirst, false, "route.start.probe_direct_first"),
+    RouteTransitionRule::new(None, NetworkRouteEvent::IceConnectedDirect, None, None, NetworkRouteState::ConnectedDirect, false, "route.ice.connected_direct"),
+    RouteTransitionRule::new(None, NetworkRouteEvent::IceConnectedRelay, Some(NetworkRouteUserPolicy::RelayOnly), None, NetworkRouteState::ManualLocked, true, "route.ice.connected_manual_relay"),
+    RouteTransitionRule::new(None, NetworkRouteEvent::IceConnectedRelay, None, None, NetworkRouteState::FallbackRelay, true, "route.ice.connected_fallback_relay"),
+    RouteTransitionRule::new(Some(NetworkRouteState::ProbingDirectFirst), NetworkRouteEvent::IceFailed, Some(NetworkRouteUserPolicy::Auto), Some(true), NetworkRouteState::FallbackRelay, true, "route.direct_failed.fallback_relay"),
+    RouteTransitionRule::new(Some(NetworkRouteState::ProbingDirectFirst), NetworkRouteEvent::IceFailed, None, None, NetworkRouteState::FailedExhausted, false, "route.direct_failed.exhausted"),
+    RouteTransitionRule::new(Some(NetworkRouteState::ConnectedDirect), NetworkRouteEvent::LinkDegraded, None, None, NetworkRouteState::DegradedObserving, false, "route.connected.degraded_observing"),
+    RouteTransitionRule::new(Some(NetworkRouteState::DegradedObserving), NetworkRouteEvent::IceFailed, Some(NetworkRouteUserPolicy::Auto), Some(true), NetworkRouteState::FallbackRelay, true, "route.degraded.fallback_relay"),
+    RouteTransitionRule::new(Some(NetworkRouteState::FallbackRelay), NetworkRouteEvent::RecoveryProbeSucceeded, None, None, NetworkRouteState::PostSwitchVerify, false, "route.relay.post_switch_verify"),
+    RouteTransitionRule::new(Some(NetworkRouteState::PostSwitchVerify), NetworkRouteEvent::PostSwitchPassed, None, None, NetworkRouteState::ConnectedDirect, false, "route.post_switch.commit_direct"),
+    RouteTransitionRule::new(Some(NetworkRouteState::PostSwitchVerify), NetworkRouteEvent::PostSwitchFailed, None, None, NetworkRouteState::FallbackRelay, true, "route.post_switch.rollback_relay"),
 ];
 
 #[derive(Debug, Clone, Copy)]
 pub struct NetworkRouteColdPolicy {
-    pub ranks: &'static [RouteCandidateRankRule],
+    pub ranks: &'static [(NetworkRoutePathKind, u8)],
     pub transitions: &'static [RouteTransitionRule],
 }
 
@@ -319,9 +201,9 @@ pub fn inspect_route_chips() -> Inspection {
 }
 
 pub fn route_candidate_rank(kind: NetworkRoutePathKind) -> u8 {
-    table_engine::find_rule(ROUTE_CANDIDATE_RANK_RULES, |r| r.path_kind == kind)
+    table_engine::find_rule(ROUTE_CANDIDATE_RANK_RULES, |r| r.0 == kind)
         .expect("complete ROUTE_CANDIDATE_RANK_RULES")
-        .map_or(u8::MAX, |r| r.rank)
+        .map_or(u8::MAX, |r| r.1)
 }
 
 pub fn evaluate_route_transition(input: NetworkRouteHotInput) -> Result<NetworkRouteDecision, String> {

@@ -19,7 +19,7 @@ export interface GameModePolicyDecision {
   readonly forceHardwareKeyboard: boolean;
 }
 
-// @table:decisions object=GameModeProfilePolicy module=game-mode-policy
+// @table:decisions id=game-mode-policy.game_mode_profile_rules object=GameModeProfilePolicy module=game-mode-policy
 const GAME_MODE_PROFILE_RULES = Object.freeze([
   {
     gameMode: true,
@@ -129,7 +129,7 @@ export interface GameModeCapturePolicy {
   readonly lockFullscreenViewport: boolean;
 }
 
-// @table:decisions object=GameModeProfilePolicy module=game-mode-policy
+// @table:decisions id=game-mode-policy.game_mode_capture_policy_rules object=GameModeProfilePolicy module=game-mode-policy
 const GAME_MODE_CAPTURE_POLICY_RULES = Object.freeze([
   {
     gameMode: true,

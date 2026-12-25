@@ -3,7 +3,7 @@
 use appsdk_table_engine::find_rule;
 use pipeline_runtime::operators::lut;
 
-// @table:decisions object=DesktopStage module=workspace_atlas
+// @table:decisions id=workspace_atlas.atlas_grid_rules object=DesktopStage module=workspace_atlas
 const ATLAS_GRID_RULES: &[(u8, u8, u32, u32)] = &[
     (1, 4, 2, 2),
     (5, 6, 3, 2),
@@ -47,7 +47,7 @@ const ATLAS_BANDWIDTH_STRATEGY_NAMES: &[&str] = &[
     "primary-quarter-low-fps",
 ];
 
-// @table:decisions object=AtlasBandwidthStrategyPolicy module=workspace_atlas
+// @table:decisions id=workspace_atlas.atlas_bandwidth_strategy_aliases object=AtlasBandwidthStrategyPolicy module=workspace_atlas
 const ATLAS_BANDWIDTH_STRATEGY_ALIASES: &[(&str, AtlasBandwidthStrategy)] = &[
     ("uniform-native", AtlasBandwidthStrategy::UniformNative),
     ("uniform_native", AtlasBandwidthStrategy::UniformNative),
@@ -102,7 +102,7 @@ pub(crate) struct AtlasBandwidthStrategySpec {
     pub min_dynamic_scale_pct: u32,
 }
 
-// @table:decisions object=AtlasBandwidthStrategyPolicy module=workspace_atlas
+// @table:decisions id=workspace_atlas.atlas_bandwidth_strategy_rules object=AtlasBandwidthStrategyPolicy module=workspace_atlas
 pub(crate) const ATLAS_BANDWIDTH_STRATEGY_RULES: &[AtlasBandwidthStrategySpec] = &[
     AtlasBandwidthStrategySpec {
         strategy: AtlasBandwidthStrategy::UniformNative,
@@ -173,7 +173,7 @@ pub(crate) fn decide_atlas_packing_mode_for_strategy(
 // When global primary/secondary scaling is OFF, ALWAYS use UniformNative (all panes full crisp native resolution).
 // When active unpaused subscribers focus DIFFERENT windows, never crush one client's
 // main window into a 1/4-scale secondary slot; always use UniformNative.
-// @table:decisions object=DesktopStage module=workspace_atlas
+// @table:decisions id=workspace_atlas.atlas_packing_mode_rules object=DesktopStage module=workspace_atlas
 const ATLAS_PACKING_MODE_RULES: &[(bool, bool, bool, bool, AtlasPackingMode)] = &[
     // primary_secondary_scaling_enabled = false -> always UniformNative (8 combos)
     (false, false, false, false, AtlasPackingMode::UniformNative),

@@ -66,7 +66,7 @@ pub struct ResolutionModeRule {
     pub half: bool,
 }
 
-// @table:decisions object=ClientAbrPolicy module=zterm_network
+// @table:decisions id=zterm_network.client_resolution_mode_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_RESOLUTION_MODE_RULES: &[ResolutionModeRule] = &[
     ResolutionModeRule { mode: ResolutionMode::Native, short_edge: 0, half: false },
     ResolutionModeRule { mode: ResolutionMode::Half, short_edge: 0, half: true },
@@ -113,7 +113,7 @@ pub struct StreamResolutionPriorityRule {
     pub smooth_cap_1080p: bool,
 }
 
-// @table:decisions object=ClientAbrPolicy module=zterm_network
+// @table:decisions id=zterm_network.client_stream_resolution_priority_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_STREAM_RESOLUTION_PRIORITY_RULES: &[StreamResolutionPriorityRule] = &[
     StreamResolutionPriorityRule {
         resolution_locked: true,
@@ -181,16 +181,10 @@ pub enum ProfileApplyAction {
     UpdateQualityInPlace,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct ProfileApplyRule {
-    pub stream_shape_changed: bool,
-    pub action: ProfileApplyAction,
-}
-
-// @table:decisions object=ClientAbrPolicy module=zterm_network
-pub const CLIENT_PROFILE_APPLY_RULES: &[ProfileApplyRule] = &[
-    ProfileApplyRule { stream_shape_changed: true, action: ProfileApplyAction::RestartStream },
-    ProfileApplyRule { stream_shape_changed: false, action: ProfileApplyAction::UpdateQualityInPlace },
+// @table:decisions id=zterm_network.client_profile_apply_rules object=ClientAbrPolicy module=zterm_network
+pub const CLIENT_PROFILE_APPLY_RULES: &[(bool, ProfileApplyAction)] = &[
+    (true, ProfileApplyAction::RestartStream),
+    (false, ProfileApplyAction::UpdateQualityInPlace),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,8 +207,8 @@ pub fn decide_profile_apply_action(prev: &ProfileShape, next: &ProfileShape) -> 
     );
     lut::pla_unique(
         CLIENT_PROFILE_APPLY_RULES,
-        |r| cmp::eq(r.stream_shape_changed, changed),
-        |r| Ok(r.action),
+        |r| cmp::eq(r.0, changed),
+        |r| Ok(r.1),
     )
     .map_err(str::to_string)
 }
@@ -247,7 +241,7 @@ pub struct SmoothBitrateScaleRow {
     pub step_down_one_rung: Option<bool>,
 }
 
-// @table:decisions object=ClientAbrPolicy module=zterm_network
+// @table:decisions id=zterm_network.client_smooth_bitrate_scale_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_SMOOTH_BITRATE_SCALE_RULES: &[SmoothBitrateScaleRow] = &[
     SmoothBitrateScaleRow {
         is_smooth_preference: false,
@@ -517,7 +511,7 @@ pub struct ClientCodecNegotiationRow {
     pub include_h264_fallback: bool,
 }
 
-// @table:decisions object=ClientAbrPolicy module=zterm_network
+// @table:decisions id=zterm_network.client_codec_negotiation_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_CODEC_NEGOTIATION_RULES: &[ClientCodecNegotiationRow] = &[
     ClientCodecNegotiationRow {
         request_kind: ClientCodecRequestKind::ExplicitHevc,
@@ -574,7 +568,7 @@ pub struct CodecOrderRow {
     pub order: &'static [&'static str],
 }
 
-// @table:decisions object=ClientAbrPolicy module=zterm_network
+// @table:decisions id=zterm_network.client_codec_order_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_CODEC_ORDER_RULES: &[CodecOrderRow] = &[
     CodecOrderRow { key: "h265", order: &["H265", "HEVC", "H264", "VP8"] },
     CodecOrderRow { key: "hevc", order: &["H265", "HEVC", "H264", "VP8"] },
@@ -802,7 +796,7 @@ pub struct AbrLossAttributionRow {
     pub diagnosis_template: AbrLossDiagnosisTemplate,
 }
 
-// @table:decisions object=ClientAbrPolicy module=zterm_network
+// @table:decisions id=zterm_network.client_loss_attribution_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_LOSS_ATTRIBUTION_RULES: &[AbrLossAttributionRow] = &[
     AbrLossAttributionRow {
         congested: false,
@@ -1148,7 +1142,7 @@ pub struct AutoRouteSwitchTableRow {
     pub switch_to: Option<AutoRouteSwitchTarget>,
 }
 
-// @table:decisions object=ClientAbrPolicy module=zterm_network
+// @table:decisions id=zterm_network.client_auto_route_switch_table object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_AUTO_ROUTE_SWITCH_TABLE: &[AutoRouteSwitchTableRow] = &[
     AutoRouteSwitchTableRow {
         eligible_for_auto_switch: false,
@@ -1369,7 +1363,7 @@ pub struct AbrStepPhaseActionRow {
     pub phase_action: AbrStepPhaseAction,
 }
 
-// @table:decisions object=ClientAbrPolicy module=zterm_network
+// @table:decisions id=zterm_network.client_abr_step_phase_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_ABR_STEP_PHASE_RULES: &[AbrStepPhaseActionRow] = &[
     AbrStepPhaseActionRow {
         congested: true,
@@ -1567,24 +1561,18 @@ pub struct PrefCongestionRule {
     pub severe_fps_drop_steps: usize,
 }
 
-// @table:decisions object=ClientAbrPolicy module=zterm_network
+// @table:decisions id=zterm_network.client_abr_pref_congestion_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_ABR_PREF_CONGESTION_RULES: &[PrefCongestionRule] = &[
     PrefCongestionRule { preference: AbrPreference::Quality, bitrate_drop_factor: 0.94, severe_fps_drop_steps: 2 },
     PrefCongestionRule { preference: AbrPreference::Balanced, bitrate_drop_factor: 0.88, severe_fps_drop_steps: 1 },
     PrefCongestionRule { preference: AbrPreference::Smooth, bitrate_drop_factor: 0.82, severe_fps_drop_steps: 1 },
 ];
 
-#[derive(Debug, Clone, Copy)]
-pub struct GopRampRule {
-    pub min_ticks: u32,
-    pub gop_sec: u32,
-}
-
-// @table:decisions object=ClientAbrPolicy module=zterm_network
-pub const CLIENT_ABR_GOP_RAMP_RULES: &[GopRampRule] = &[
-    GopRampRule { min_ticks: GOP_STEP_8S_TICKS * 2, gop_sec: 20 },
-    GopRampRule { min_ticks: GOP_STEP_8S_TICKS, gop_sec: 15 },
-    GopRampRule { min_ticks: GOP_STEP_6S_TICKS, gop_sec: 10 },
+// @table:decisions id=zterm_network.client_abr_gop_ramp_rules object=ClientAbrPolicy module=zterm_network
+pub const CLIENT_ABR_GOP_RAMP_RULES: &[(u32, u32)] = &[
+    (GOP_STEP_8S_TICKS * 2, 20),
+    (GOP_STEP_8S_TICKS, 15),
+    (GOP_STEP_6S_TICKS, 10),
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1793,8 +1781,8 @@ pub fn step_remote_window_abr(
     let gop_stable_ticks = mux::mux2(can_ramp_gop, prev.gop_stable_ticks.saturating_add(1), prev.gop_stable_ticks);
     let target_gop = lut::pla_ordered(
         CLIENT_ABR_GOP_RAMP_RULES,
-        |r| cmp::ge(gop_stable_ticks, r.min_ticks),
-        |r| Ok(r.gop_sec),
+        |r| cmp::ge(gop_stable_ticks, r.0),
+        |r| Ok(r.1),
     )
     .unwrap_or(6);
     let gop_ramped = logic::and(can_ramp_gop, cmp::gt(target_gop, current_gop));
@@ -1980,7 +1968,7 @@ pub struct AdaptiveCeilingRule {
     pub max_ceiling_fps: u32,
 }
 
-// @table:decisions object=ClientAbrPolicy module=zterm_network
+// @table:decisions id=zterm_network.client_adaptive_ceiling_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_ADAPTIVE_CEILING_RULES: &[AdaptiveCeilingRule] = &[
     AdaptiveCeilingRule { path_kind: AbrPathKind::Lan, high_res_4k: Some(true), game_mode: None, max_ceiling_bitrate_bps: 80_000_000, max_ceiling_fps: 90 },
     AdaptiveCeilingRule { path_kind: AbrPathKind::Lan, high_res_4k: Some(false), game_mode: Some(true), max_ceiling_bitrate_bps: 80_000_000, max_ceiling_fps: 144 },
@@ -2046,7 +2034,7 @@ pub struct ClientLinkTelemetryStatusRule {
     pub status_label: &'static str,
 }
 
-// @table:decisions object=ClientAbrPolicy module=zterm_network
+// @table:decisions id=zterm_network.client_link_telemetry_status_rules object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_LINK_TELEMETRY_STATUS_RULES: &[ClientLinkTelemetryStatusRule] = &[
     ClientLinkTelemetryStatusRule { stalled: Some(true), high_loss: None, mild_degraded: None, waiting: None, kind: ClientLinkTelemetryKind::Stalled, attribution: AbrLossAttribution::RouteDegraded, status_label: "画面停滞" },
     ClientLinkTelemetryStatusRule { stalled: Some(false), high_loss: Some(true), mild_degraded: None, waiting: None, kind: ClientLinkTelemetryKind::Congested, attribution: AbrLossAttribution::BitrateOvershoot, status_label: "拥塞丢包" },

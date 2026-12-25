@@ -116,7 +116,7 @@ export const VIRTUAL_CONTROLS_COMMAND_OBJECTS = Object.freeze([
   { object: 'VirtualControlsCommandPolicy', idField: 'command', authorityStore: 'RemoteWindowVirtualControlsOverlay', derivedViews: 'virtualControlsState', owner: 'remote_window_virtual_controls_overlay', stateful: false },
 ]);
 
-// @table:decisions module=remote_window_virtual_controls_overlay object=VirtualControlsCommandPolicy
+// @table:decisions id=remote_window_virtual_controls_overlay.virtual_controls_command_table module=remote_window_virtual_controls_overlay object=VirtualControlsCommandPolicy
 export const VIRTUAL_CONTROLS_COMMAND_TABLE: readonly VirtualControlsCommandRow[] = Object.freeze([
   { command: 'toggle-visible', currentlyVisible: true, action: 'hide-overlay', ensureVisible: false, forceEdit: false, forcePicker: false, clearEditingWidgetId: false },
   { command: 'toggle-visible', currentlyVisible: false, action: 'show-overlay', ensureVisible: true, forceEdit: undefined, forcePicker: undefined, clearEditingWidgetId: false },
@@ -215,7 +215,7 @@ interface VirtualMouseEdgeLiftRow {
   readonly action: VirtualMouseEdgeLiftAction;
 }
 
-// @table:decisions module=remote_window_virtual_controls_overlay object=VirtualControlsCommandPolicy
+// @table:decisions id=remote_window_virtual_controls_overlay.virtual_mouse_edge_lift_table module=remote_window_virtual_controls_overlay object=VirtualControlsCommandPolicy
 export const VIRTUAL_MOUSE_EDGE_LIFT_TABLE: readonly VirtualMouseEdgeLiftRow[] = Object.freeze([
   { atBottomEdge: true, atTopEdge: false, stepDirection: 'down', isCanvasLifted: undefined, action: 'lift-canvas-up' },
   { atBottomEdge: false, atTopEdge: true, stepDirection: 'up', isCanvasLifted: true, action: 'lower-canvas-down' },

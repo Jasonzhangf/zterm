@@ -4,7 +4,7 @@ use crate::encoder_pool::{MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS};
 use crate::stream_start::STREAM_MAX_MISSED_HEARTBEATS;
 
 // Atlas budgets already account for every member and the link cap.
-// @table:decisions object=InitialEncoderBudget module=stream_start
+// @table:decisions id=stream_start.initial_encoder_budget_floors object=InitialEncoderBudget module=stream_start
 pub(crate) const INITIAL_ENCODER_BUDGET_FLOORS: &[(bool, std::ops::RangeInclusive<u64>, u32)] = &[
     (true, 0..=u64::MAX, MIN_ENCODER_BITRATE_BPS),
     (false, 0..=999_999, MIN_ENCODER_BITRATE_BPS),
@@ -20,7 +20,7 @@ pub(crate) struct StreamBitrateCapRule {
     pub(crate) max_bps: u32,
 }
 
-// @table:decisions object=InitialEncoderBudget module=stream_start
+// @table:decisions id=stream_start.stream_max_bitrate_cap_rules object=InitialEncoderBudget module=stream_start
 pub(crate) const STREAM_MAX_BITRATE_CAP_RULES: &[StreamBitrateCapRule] = &[
     StreamBitrateCapRule { relay_only: Some(true), is_smooth: Some(true), high_fps_or_game: None, max_bps: RELAY_MAX_BITRATE_BPS },
     StreamBitrateCapRule { relay_only: Some(true), is_smooth: Some(false), high_fps_or_game: None, max_bps: RELAY_MAX_BITRATE_BPS },
@@ -53,7 +53,7 @@ pub(crate) struct StreamCaptureBoxCapRule {
 
 // Explicit >1080p client requests on macOS/Windows are never silently capped; Linux Xvfb/x264 uses bounded caps.
 // macOS/Windows never auto-downscale resolution at startup; only final-stage Smooth QoS may step down gradually.
-// @table:decisions object=InitialEncoderBudget module=stream_start
+// @table:decisions id=stream_start.stream_capture_box_cap_rules object=InitialEncoderBudget module=stream_start
 pub(crate) const STREAM_CAPTURE_BOX_CAP_RULES: &[StreamCaptureBoxCapRule] = &[
     StreamCaptureBoxCapRule { is_linux: true, wan_or_smooth: Some(true), explicit_high_res: None, is_portrait: Some(true), cap_box: Some((720, 1280)) },
     StreamCaptureBoxCapRule { is_linux: true, wan_or_smooth: Some(true), explicit_high_res: None, is_portrait: Some(false), cap_box: Some((1280, 720)) },
@@ -72,7 +72,7 @@ pub(crate) struct NonLanInitialEncoderStartRule {
 }
 
 // (relay_only, hint_is_wan) -> conservative initial encoder params so Relay/WAN never starts at 33 Mbps / 60 fps
-// @table:decisions object=InitialEncoderBudget module=stream_start
+// @table:decisions id=stream_start.non_lan_initial_encoder_start_rules object=InitialEncoderBudget module=stream_start
 pub(crate) const NON_LAN_INITIAL_ENCODER_START_RULES: &[NonLanInitialEncoderStartRule] = &[
     NonLanInitialEncoderStartRule {
         relay_only: true,
@@ -114,7 +114,7 @@ pub(crate) enum AtlasStagePlacementPolicy {
 }
 
 // (workspace, adapt_geometry) -> placement policy
-// @table:decisions object=DesktopStage module=stream_start
+// @table:decisions id=stream_start.atlas_stage_placement_policy_table object=DesktopStage module=stream_start
 pub(crate) const ATLAS_STAGE_PLACEMENT_POLICY_TABLE: &[pipeline_runtime::operators::flag_lut::FlagRow<AtlasStagePlacementPolicy, 2>] = &[
     pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::NOT], out: AtlasStagePlacementPolicy::PreserveNativeLiveBounds },
     pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS], out: AtlasStagePlacementPolicy::StageOnDesktop },
@@ -139,7 +139,7 @@ pub(crate) enum StageTransitionPendingDecision {
 }
 
 // (has_pending, same_conn_owner, candidate) -> decision
-// @table:decisions object=DesktopStage module=stream_start
+// @table:decisions id=stream_start.stage_transition_pending_table object=DesktopStage module=stream_start
 pub(crate) const STAGE_TRANSITION_PENDING_TABLE: &[pipeline_runtime::operators::flag_lut::FlagRow<StageTransitionPendingDecision, 3>] = &[
     pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::NOT, pipeline_runtime::operators::flag_lut::ANY, pipeline_runtime::operators::flag_lut::ANY], out: StageTransitionPendingDecision::Allow },
     pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS], out: StageTransitionPendingDecision::Allow },
@@ -165,16 +165,10 @@ pub(crate) enum StreamHeartbeatAction {
     CloseExpired,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct StreamHeartbeatRule {
-    pub(crate) expired: bool,
-    pub(crate) action: StreamHeartbeatAction,
-}
-
 // @table:decisions object=StreamSubscription module=zterm_media_rs
-pub(crate) const STREAM_HEARTBEAT_LIVENESS_RULES: &[StreamHeartbeatRule] = &[
-    StreamHeartbeatRule { expired: false, action: StreamHeartbeatAction::KeepAlive },
-    StreamHeartbeatRule { expired: true, action: StreamHeartbeatAction::CloseExpired },
+pub(crate) const STREAM_HEARTBEAT_LIVENESS_RULES: &[(bool, StreamHeartbeatAction)] = &[
+    (false, StreamHeartbeatAction::KeepAlive),
+    (true, StreamHeartbeatAction::CloseExpired),
 ];
 
 pub(crate) fn resolve_stream_heartbeat_action(missed_heartbeats: u32) -> StreamHeartbeatAction {
@@ -182,8 +176,8 @@ pub(crate) fn resolve_stream_heartbeat_action(missed_heartbeats: u32) -> StreamH
     appsdk_table_engine::decide(
         STREAM_HEARTBEAT_LIVENESS_RULES,
         appsdk_table_engine::Mode::Unique,
-        |row| row.expired == expired,
-        |row| Ok(row.action),
+        |row| row.0 == expired,
+        |row| Ok(row.1),
     )
     .expect("complete disjoint STREAM_HEARTBEAT_LIVENESS_RULES")[0]
 }
@@ -195,7 +189,7 @@ pub(crate) enum GroupConflictCandidateAction {
 }
 
 // (has_suggestion, matches_existing_active_group) -> action
-// @table:decisions object=DesktopStage module=stream_start
+// @table:decisions id=stream_start.group_conflict_candidate_rules object=DesktopStage module=stream_start
 pub(crate) const GROUP_CONFLICT_CANDIDATE_RULES: &[pipeline_runtime::operators::flag_lut::FlagRow<GroupConflictCandidateAction, 2>] = &[
     pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::NOT], out: GroupConflictCandidateAction::IncludeActiveAndSuggested },
     pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS], out: GroupConflictCandidateAction::IncludeActiveOnly },
@@ -220,7 +214,7 @@ pub(crate) enum SharedGroupMutationAction {
 }
 
 // (is_workspace_atlas, not_candidate, not_overview, has_shared_source_with_siblings, new_key_differs) -> action
-// @table:decisions object=HardwareEncoder module=stream_start
+// @table:decisions id=stream_start.shared_group_mutation_table object=HardwareEncoder module=stream_start
 pub(crate) const SHARED_GROUP_MUTATION_TABLE: &[pipeline_runtime::operators::flag_lut::FlagRow<SharedGroupMutationAction, 5>] = &[
     pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS], out: SharedGroupMutationAction::MigrateSiblingsInPlace },
     pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::NOT, pipeline_runtime::operators::flag_lut::ANY, pipeline_runtime::operators::flag_lut::ANY, pipeline_runtime::operators::flag_lut::ANY, pipeline_runtime::operators::flag_lut::ANY], out: SharedGroupMutationAction::KeepSeparate },
@@ -258,7 +252,7 @@ pub(crate) enum WindowTargetRebindAction {
 }
 
 // (exact_found_on_screen, has_live_on_screen_app_match) -> action
-// @table:decisions object=DesktopStage module=stream_start
+// @table:decisions id=stream_start.window_target_rebind_table object=DesktopStage module=stream_start
 pub(crate) const WINDOW_TARGET_REBIND_TABLE: &[pipeline_runtime::operators::flag_lut::FlagRow<WindowTargetRebindAction, 2>] = &[
     pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::ANY], out: WindowTargetRebindAction::KeepExact },
     pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::NOT, pipeline_runtime::operators::flag_lut::IS], out: WindowTargetRebindAction::RebindToLiveOnScreenSibling },
@@ -275,7 +269,7 @@ pub(crate) struct AtlasSupersetReuseRule {
     pub(crate) priority: u8,
 }
 
-// @table:decisions object=HardwareEncoder module=stream_start
+// @table:decisions id=stream_start.atlas_superset_reuse_rules object=HardwareEncoder module=stream_start
 pub(crate) const ATLAS_SUPERSET_REUSE_RULES: &[AtlasSupersetReuseRule] = &[
     AtlasSupersetReuseRule { exact_codec: true,  target_is_h264: true,  allowed: true,  priority: 0 },
     AtlasSupersetReuseRule { exact_codec: true,  target_is_h264: false, allowed: true,  priority: 0 },

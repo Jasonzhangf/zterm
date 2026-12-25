@@ -16,7 +16,7 @@ interface WasmTerminalChip<TTable, THotInput, TOutput> {
 export const PC_VIEWS = ['shortcuts', 'main', 'fn'] as const;
 export type PcKeyboardView = (typeof PC_VIEWS)[number];
 
-// @table:ui object=PcVirtualKeyboard kind=pc_modifier_label_ui module=RemoteWindowBottomDocks
+// @table:protocols object=PcVirtualKeyboard kind=pc_modifier_label_ui module=RemoteWindowBottomDocks
 export const PC_MODIFIER_LABEL_UI_TABLE = {
   ctrl: { mac: 'Ctrl', win: 'Ctrl' },
   shift: { mac: 'Shift', win: 'Shift' },
@@ -503,7 +503,7 @@ export interface RemoteWindowInputTriggerPresentationRow {
   readonly label: string;
 }
 
-// @table:decisions module=RemoteWindowBottomDocks object=RemoteWindowStream
+// @table:decisions id=RemoteWindowBottomDocks.remote_window_input_trigger_presentation_table module=RemoteWindowBottomDocks object=RemoteWindowStream
 export const REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE: readonly RemoteWindowInputTriggerPresentationRow[] = Object.freeze([
   { inputOpen: true, directImeInput: undefined, iconName: 'close', label: '收起' },
   { inputOpen: false, directImeInput: true, iconName: 'kbd-ime', label: '输入' },
@@ -535,7 +535,7 @@ export interface RemoteWindowQuickTransferActionRow {
   readonly commandKind: 'pick-image' | 'pick-file';
 }
 
-// @table:ui object=RemoteWindowStream kind=quick_transfer_actions_ui module=RemoteWindowBottomDocks
+// @table:protocols object=RemoteWindowStream kind=quick_transfer_actions_ui module=RemoteWindowBottomDocks
 export const REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE: readonly RemoteWindowQuickTransferActionRow[] = Object.freeze([
   {
     id: 'image',
@@ -575,7 +575,7 @@ export interface RemoteWindowEffectivePasteShortcutRow {
   readonly effectiveShortcut: RemoteWindowPasteShortcutKind;
 }
 
-// @table:decisions module=RemoteWindowBottomDocks object=RemoteWindowStream
+// @table:decisions id=RemoteWindowBottomDocks.remote_window_effective_paste_shortcut_table module=RemoteWindowBottomDocks object=RemoteWindowStream
 export const REMOTE_WINDOW_EFFECTIVE_PASTE_SHORTCUT_TABLE: readonly RemoteWindowEffectivePasteShortcutRow[] = Object.freeze([
   { isNonMacTarget: true, preferredShortcut: undefined, effectiveShortcut: 'ctrl+v' },
   { isNonMacTarget: false, preferredShortcut: 'ctrl+v', effectiveShortcut: 'ctrl+v' },
@@ -607,7 +607,7 @@ export interface RemoteWindowHostClipboardShortcutRow {
   readonly ctrlKey: boolean;
 }
 
-// @table:decisions module=RemoteWindowBottomDocks object=RemoteWindowStream
+// @table:decisions id=RemoteWindowBottomDocks.remote_window_host_clipboard_shortcut_table module=RemoteWindowBottomDocks object=RemoteWindowStream
 export const REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE: readonly RemoteWindowHostClipboardShortcutRow[] = Object.freeze([
   {
     actionId: 'copy',
@@ -679,7 +679,7 @@ export interface RemoteWindowInputTriggerActionRow {
   readonly action: RemoteWindowInputTriggerAction;
 }
 
-// @table:decisions module=RemoteWindowBottomDocks object=RemoteWindowStream
+// @table:decisions id=RemoteWindowBottomDocks.remote_window_input_trigger_action_table module=RemoteWindowBottomDocks object=RemoteWindowStream
 export const REMOTE_WINDOW_INPUT_TRIGGER_ACTION_TABLE: readonly RemoteWindowInputTriggerActionRow[] = Object.freeze([
   { inputOpen: true, directImeInput: undefined, imeOpen: undefined, action: 'close-composer' },
   { inputOpen: false, directImeInput: undefined, imeOpen: undefined, action: 'open-composer' },
@@ -707,7 +707,7 @@ export interface RemoteWindowBrowserNavActionRow {
   readonly ctrlKey: boolean;
 }
 
-// @table:decisions module=RemoteWindowBottomDocks object=RemoteWindowStream
+// @table:decisions id=RemoteWindowBottomDocks.remote_window_browser_nav_actions_table module=RemoteWindowBottomDocks object=RemoteWindowStream
 export const REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE: readonly RemoteWindowBrowserNavActionRow[] = Object.freeze([
   {
     actionId: 'back',

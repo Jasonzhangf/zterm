@@ -21,7 +21,7 @@ pub struct AtlasSecondaryGridRule {
     pub sec_rows: u32,
 }
 
-// @table:decisions object=AtlasGeometryPolicy module=workspace_atlas_chips
+// @table:decisions id=workspace_atlas_chips.atlas_secondary_grid_rules object=AtlasGeometryPolicy module=workspace_atlas_chips
 pub const ATLAS_SECONDARY_GRID_RULES: &[AtlasSecondaryGridRule] = &[
     AtlasSecondaryGridRule { secondary_count: 1, sec_cols: 1, sec_rows: 1 },
     AtlasSecondaryGridRule { secondary_count: 2, sec_cols: 1, sec_rows: 2 },
@@ -39,7 +39,7 @@ pub struct AtlasUniformGridRule {
     pub candidates: &'static [(u32, u32)],
 }
 
-// @table:decisions object=AtlasGeometryPolicy module=workspace_atlas_chips
+// @table:decisions id=workspace_atlas_chips.atlas_uniform_grid_rules object=AtlasGeometryPolicy module=workspace_atlas_chips
 pub const ATLAS_UNIFORM_GRID_RULES: &[AtlasUniformGridRule] = &[
     AtlasUniformGridRule { member_count: 2, candidates: &[(2, 1), (1, 2)] },
     AtlasUniformGridRule { member_count: 3, candidates: &[(3, 1), (2, 2), (1, 3)] },
@@ -58,7 +58,7 @@ pub struct AtlasEnvelopeRule {
     pub max_native_source_axis: u32,
 }
 
-// @table:decisions object=AtlasGeometryPolicy module=workspace_atlas_chips
+// @table:decisions id=workspace_atlas_chips.atlas_envelope_rules object=AtlasGeometryPolicy module=workspace_atlas_chips
 pub const ATLAS_ENVELOPE_RULES: &[AtlasEnvelopeRule] = &[
     AtlasEnvelopeRule {
         max_axis: MAX_ATLAS_AXIS,

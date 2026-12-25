@@ -58,15 +58,21 @@ pub struct AppPageNavEnabledOpRule {
     pub reason: u8,
 }
 
-// @table:decisions object=AppPageNavEnabledOps module=zterm_network
+impl AppPageNavEnabledOpRule {
+    pub const fn new(op: &'static str, allowed_states: &'static [&'static str], reason: u8) -> Self {
+        Self { op, allowed_states, reason }
+    }
+}
+
+// @table:transitions object=AppPageNavEnabledOps module=zterm_network
 pub const APP_PAGE_NAV_ENABLED_OPS_RULES: &[AppPageNavEnabledOpRule] = &[
-    AppPageNavEnabledOpRule { op: "openTuiSession", allowed_states: OPS_FROM_HOME_OR_TERMINAL, reason: REASON_OPEN_TUI },
-    AppPageNavEnabledOpRule { op: "openStream", allowed_states: OPS_FROM_HOME_OR_TERMINAL, reason: REASON_OPEN_STREAM },
-    AppPageNavEnabledOpRule { op: "openSettings", allowed_states: OPS_FROM_CONNECTIONS_TERMINAL_STREAM, reason: REASON_OPEN_SETTINGS },
-    AppPageNavEnabledOpRule { op: "openHostProps", allowed_states: OPS_FROM_CONNECTIONS, reason: REASON_OPEN_HOST_PROPS },
-    AppPageNavEnabledOpRule { op: "closeStream", allowed_states: OPS_FROM_STREAM, reason: REASON_NOT_STREAM },
-    AppPageNavEnabledOpRule { op: "switchToTui", allowed_states: OPS_FROM_STREAM, reason: REASON_NOT_STREAM },
-    AppPageNavEnabledOpRule { op: "backToHome", allowed_states: OPS_FROM_NON_HOME, reason: REASON_ALREADY_HOME },
+    AppPageNavEnabledOpRule::new("openTuiSession", OPS_FROM_HOME_OR_TERMINAL, REASON_OPEN_TUI),
+    AppPageNavEnabledOpRule::new("openStream", OPS_FROM_HOME_OR_TERMINAL, REASON_OPEN_STREAM),
+    AppPageNavEnabledOpRule::new("openSettings", OPS_FROM_CONNECTIONS_TERMINAL_STREAM, REASON_OPEN_SETTINGS),
+    AppPageNavEnabledOpRule::new("openHostProps", OPS_FROM_CONNECTIONS, REASON_OPEN_HOST_PROPS),
+    AppPageNavEnabledOpRule::new("closeStream", OPS_FROM_STREAM, REASON_NOT_STREAM),
+    AppPageNavEnabledOpRule::new("switchToTui", OPS_FROM_STREAM, REASON_NOT_STREAM),
+    AppPageNavEnabledOpRule::new("backToHome", OPS_FROM_NON_HOME, REASON_ALREADY_HOME),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,17 +85,23 @@ pub struct AppPageNavTransitionRule {
     pub refusal: &'static str,
 }
 
+impl AppPageNavTransitionRule {
+    pub const fn new(states: &'static [&'static str], op: &'static str, guard: u8, to: &'static str, action: u8, refusal: &'static str) -> Self {
+        Self { states, op, guard, to, action, refusal }
+    }
+}
+
 // Guard codes: 0 none, 1 non-empty sessionId, 2 implicit switch, 3 explicit switch.
-// @table:decisions object=AppPageNavTransitions module=zterm_network
+// @table:transitions object=AppPageNavTransitions module=zterm_network
 pub const APP_PAGE_NAV_TRANSITION_RULES: &[AppPageNavTransitionRule] = &[
-    AppPageNavTransitionRule { states: OPS_FROM_HOME_OR_TERMINAL, op: "OPEN_TUI_SESSION", guard: GUARD_HAS_SESSION_ID, to: STATE_TERMINAL, action: ACTION_OPEN_TUI_SESSION, refusal: "" },
-    AppPageNavTransitionRule { states: OPS_FROM_CONNECTIONS_TERMINAL_STREAM, op: "OPEN_STREAM", guard: GUARD_HAS_STREAM_ID, to: STATE_STREAM, action: ACTION_OPEN_STREAM, refusal: "" },
-    AppPageNavTransitionRule { states: OPS_FROM_STREAM, op: "CLOSE_STREAM", guard: GUARD_NONE, to: STATE_CONNECTIONS, action: ACTION_CLOSE_STREAM, refusal: "" },
-    AppPageNavTransitionRule { states: OPS_FROM_STREAM, op: "SWITCH_TO_TUI", guard: GUARD_IMPLICIT_SWITCH, to: STATE_STREAM, action: ACTION_REFUSE, refusal: "implicit switch from STREAM to TUI is forbidden" },
-    AppPageNavTransitionRule { states: OPS_FROM_STREAM, op: "SWITCH_TO_TUI", guard: GUARD_EXPLICIT_SWITCH, to: STATE_TERMINAL, action: ACTION_SWITCH_TO_TUI, refusal: "" },
-    AppPageNavTransitionRule { states: OPS_FROM_CONNECTIONS_TERMINAL_STREAM, op: "OPEN_SETTINGS", guard: GUARD_NONE, to: STATE_SETTINGS, action: ACTION_OPEN_SETTINGS, refusal: "" },
-    AppPageNavTransitionRule { states: OPS_FROM_CONNECTIONS, op: "OPEN_HOST_PROPS", guard: GUARD_NONE, to: STATE_CONNECTION_PROPERTIES, action: ACTION_OPEN_HOST_PROPS, refusal: "" },
-    AppPageNavTransitionRule { states: OPS_FROM_NON_HOME, op: "BACK_TO_HOME", guard: GUARD_NONE, to: STATE_CONNECTIONS, action: ACTION_BACK_TO_HOME, refusal: "" },
+    AppPageNavTransitionRule::new(OPS_FROM_HOME_OR_TERMINAL, "OPEN_TUI_SESSION", GUARD_HAS_SESSION_ID, STATE_TERMINAL, ACTION_OPEN_TUI_SESSION, ""),
+    AppPageNavTransitionRule::new(OPS_FROM_CONNECTIONS_TERMINAL_STREAM, "OPEN_STREAM", GUARD_HAS_STREAM_ID, STATE_STREAM, ACTION_OPEN_STREAM, ""),
+    AppPageNavTransitionRule::new(OPS_FROM_STREAM, "CLOSE_STREAM", GUARD_NONE, STATE_CONNECTIONS, ACTION_CLOSE_STREAM, ""),
+    AppPageNavTransitionRule::new(OPS_FROM_STREAM, "SWITCH_TO_TUI", GUARD_IMPLICIT_SWITCH, STATE_STREAM, ACTION_REFUSE, "implicit switch from STREAM to TUI is forbidden"),
+    AppPageNavTransitionRule::new(OPS_FROM_STREAM, "SWITCH_TO_TUI", GUARD_EXPLICIT_SWITCH, STATE_TERMINAL, ACTION_SWITCH_TO_TUI, ""),
+    AppPageNavTransitionRule::new(OPS_FROM_CONNECTIONS_TERMINAL_STREAM, "OPEN_SETTINGS", GUARD_NONE, STATE_SETTINGS, ACTION_OPEN_SETTINGS, ""),
+    AppPageNavTransitionRule::new(OPS_FROM_CONNECTIONS, "OPEN_HOST_PROPS", GUARD_NONE, STATE_CONNECTION_PROPERTIES, ACTION_OPEN_HOST_PROPS, ""),
+    AppPageNavTransitionRule::new(OPS_FROM_NON_HOME, "BACK_TO_HOME", GUARD_NONE, STATE_CONNECTIONS, ACTION_BACK_TO_HOME, ""),
 ];
 
 #[derive(Debug, Clone, Copy)]

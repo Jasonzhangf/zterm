@@ -20,42 +20,11 @@ const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 // Cold policy tables
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RouteAuthCloseCodeRule {
-    pub code: i64,
-}
+pub const ROUTE_AUTH_CLOSE_CODES: &[i64] = &[4001, 4003, 4401];
 
-// @table:decisions object=RouteAuthCloseCode module=zterm_network
-pub const ROUTE_AUTH_CLOSE_CODES: &[RouteAuthCloseCodeRule] = &[
-    RouteAuthCloseCodeRule { code: 4001 },
-    RouteAuthCloseCodeRule { code: 4003 },
-    RouteAuthCloseCodeRule { code: 4401 },
-];
+pub const ROUTE_AUTH_ERROR_SUBSTRINGS: &[&str] = &["unauthorized", "forbidden", "invalid token"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RouteAuthErrorSubstringRule {
-    pub token: &'static str,
-}
-
-// @table:decisions object=RouteAuthErrorSubstring module=zterm_network
-pub const ROUTE_AUTH_ERROR_SUBSTRINGS: &[RouteAuthErrorSubstringRule] = &[
-    RouteAuthErrorSubstringRule { token: "unauthorized" },
-    RouteAuthErrorSubstringRule { token: "forbidden" },
-    RouteAuthErrorSubstringRule { token: "invalid token" },
-];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RouteAuthSchemeRule {
-    pub prefix: &'static str,
-}
-
-// @table:decisions object=RouteAuthScheme module=zterm_network
-pub const ROUTE_AUTH_SCHEME_PREFIXES: &[RouteAuthSchemeRule] = &[
-    RouteAuthSchemeRule { prefix: "http://" },
-    RouteAuthSchemeRule { prefix: "https://" },
-    RouteAuthSchemeRule { prefix: "ws://" },
-    RouteAuthSchemeRule { prefix: "wss://" },
-];
+pub const ROUTE_AUTH_SCHEME_PREFIXES: &[&str] = &["http://", "https://", "ws://", "wss://"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RouteAuthDirectRouteRule {
@@ -97,9 +66,9 @@ pub const ROUTE_AUTH_DIRECT_ROUTE_RULES: &[RouteAuthDirectRouteRule] = &[
 
 #[derive(Debug, Clone, Copy)]
 pub struct RouteAuthColdPolicy {
-    pub close_codes: &'static [RouteAuthCloseCodeRule],
-    pub error_substrings: &'static [RouteAuthErrorSubstringRule],
-    pub scheme_prefixes: &'static [RouteAuthSchemeRule],
+    pub close_codes: &'static [i64],
+    pub error_substrings: &'static [&'static str],
+    pub scheme_prefixes: &'static [&'static str],
     pub direct_route_rules: &'static [RouteAuthDirectRouteRule],
 }
 
@@ -208,9 +177,9 @@ fn strip_scheme(trimmed: &str, cold: &RouteAuthColdPolicy) -> String {
     let matched = cold
         .scheme_prefixes
         .iter()
-        .find(|rule| lower.starts_with(rule.prefix));
+        .find(|prefix| lower.starts_with(**prefix));
     matched
-        .map(|rule| trimmed[rule.prefix.len()..].to_string())
+        .map(|prefix| trimmed[prefix.len()..].to_string())
         .unwrap_or(trimmed.to_string())
 }
 
@@ -287,13 +256,13 @@ fn auth_reason_matches(cold: &RouteAuthColdPolicy, lower_reason: &str) -> bool {
     let substring_hit = cold
         .error_substrings
         .iter()
-        .any(|rule| lower_reason.contains(rule.token));
+        .any(|token| lower_reason.contains(*token));
     let token_hit = lower_reason
         .split(|c: char| !c.is_ascii_digit())
         .filter(|token| !token.is_empty())
         .filter_map(|token| token.parse::<i64>().ok())
         .any(|code| {
-            lut::lookup_unique(cold.close_codes, |rule| cmp::eq(rule.code, code)).is_ok()
+            cold.close_codes.contains(&code)
         });
     logic::or(substring_hit, token_hit)
 }
@@ -378,7 +347,7 @@ fn chip_decide_auth_failure(
     facts: AuthFailureFacts,
 ) -> Result<RouteAuthAuthFailureOutcome, String> {
     let code_hit = facts.normalized_code.map_or(false, |code| {
-        lut::lookup_unique(cold.close_codes, |rule| cmp::eq(rule.code, code)).is_ok()
+        cold.close_codes.contains(&code)
     });
     let reason_hit = logic::and(
         !facts.lower_reason.is_empty(),

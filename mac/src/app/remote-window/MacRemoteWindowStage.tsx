@@ -177,7 +177,7 @@ return 'other' as MacStageActiveElementKind;
 })();
 }
 
-// @table:decisions module=mac_remote_window_stage object=MacRemoteWindowStage
+// @table:decisions id=mac_remote_window_stage.mac_stage_focus_claim_rules module=mac_remote_window_stage object=MacRemoteWindowStage
 export const MAC_STAGE_FOCUS_CLAIM_RULES: readonly {
   readonly isActiveStage: boolean | null;
   readonly activeElementKind: MacStageActiveElementKind;
@@ -230,7 +230,7 @@ export interface MacPanelTargetMenuState {
   refreshTargets: () => void;
 }
 
-// @table:decisions module=mac_remote_window_stage object=MacRemoteWindowStage
+// @table:decisions id=mac_remote_window_stage.mac_target_active_status_rules module=mac_remote_window_stage object=MacRemoteWindowStage
 export const MAC_TARGET_ACTIVE_STATUS_RULES: readonly {
   readonly groupKind: RemoteWindowActiveEncoderGroup['kind'] | null;
   readonly statusKind: 'app-group' | 'standalone-app' | 'display' | 'idle';

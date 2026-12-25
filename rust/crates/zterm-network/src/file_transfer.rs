@@ -19,33 +19,19 @@ pub struct FileTransferEnabledOpRule {
     pub reason_kind: u8,
 }
 
-// @table:decisions object=FileTransferEnabledOps module=zterm_network
+impl FileTransferEnabledOpRule {
+    pub const fn new(op: &'static str, allowed_states: &'static [&'static str], reason_kind: u8) -> Self {
+        Self { op, allowed_states, reason_kind }
+    }
+}
+
+// @table:transitions object=FileTransferEnabledOps module=zterm_network
 pub const FILE_TRANSFER_ENABLED_OP_RULES: &[FileTransferEnabledOpRule] = &[
-    FileTransferEnabledOpRule {
-        op: "start",
-        allowed_states: &["IDLE"],
-        reason_kind: 0,
-    },
-    FileTransferEnabledOpRule {
-        op: "pause",
-        allowed_states: &["TRANSFERRING"],
-        reason_kind: 1,
-    },
-    FileTransferEnabledOpRule {
-        op: "resume",
-        allowed_states: &["PAUSED"],
-        reason_kind: 2,
-    },
-    FileTransferEnabledOpRule {
-        op: "retry",
-        allowed_states: &["ERROR"],
-        reason_kind: 3,
-    },
-    FileTransferEnabledOpRule {
-        op: "cancel",
-        allowed_states: &["TRANSFERRING", "PAUSED", "ERROR"],
-        reason_kind: 4,
-    },
+    FileTransferEnabledOpRule::new("start", &["IDLE"], 0),
+    FileTransferEnabledOpRule::new("pause", &["TRANSFERRING"], 1),
+    FileTransferEnabledOpRule::new("resume", &["PAUSED"], 2),
+    FileTransferEnabledOpRule::new("retry", &["ERROR"], 3),
+    FileTransferEnabledOpRule::new("cancel", &["TRANSFERRING", "PAUSED", "ERROR"], 4),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,114 +44,29 @@ pub struct FileTransferTransitionRule {
     pub should_finalize_handle: bool,
 }
 
+impl FileTransferTransitionRule {
+    pub const fn new(states: &'static [&'static str], op: &'static str, to: &'static str, effect: u8, reason: &'static str, should_finalize_handle: bool) -> Self {
+        Self { states, op, to, effect, reason, should_finalize_handle }
+    }
+}
+
 // Effects: 0 START, 1 CHUNK_PROGRESS, 2 PAUSE, 3 RESUME, 4 RETRY,
 // 5 BEGIN_SAVE, 6 COMPLETE, 7 CANCEL, 8 FAIL.
-// @table:decisions object=FileTransferTransitions module=zterm_network
+// @table:transitions object=FileTransferTransitions module=zterm_network
 pub const FILE_TRANSFER_TRANSITION_RULES: &[FileTransferTransitionRule] = &[
-    FileTransferTransitionRule {
-        states: &["IDLE"],
-        op: "START",
-        to: "TRANSFERRING",
-        effect: 0,
-        reason: "开始文件传输",
-        should_finalize_handle: false,
-    },
-    FileTransferTransitionRule {
-        states: &["TRANSFERRING"],
-        op: "CHUNK_PROGRESS",
-        to: "TRANSFERRING",
-        effect: 1,
-        reason: "传输进度推进",
-        should_finalize_handle: false,
-    },
-    FileTransferTransitionRule {
-        states: &["TRANSFERRING"],
-        op: "PAUSE",
-        to: "PAUSED",
-        effect: 2,
-        reason: "已暂停传输",
-        should_finalize_handle: false,
-    },
-    FileTransferTransitionRule {
-        states: &["PAUSED"],
-        op: "RESUME",
-        to: "TRANSFERRING",
-        effect: 3,
-        reason: "从暂停位置续传",
-        should_finalize_handle: false,
-    },
-    FileTransferTransitionRule {
-        states: &["ERROR"],
-        op: "RETRY",
-        to: "TRANSFERRING",
-        effect: 4,
-        reason: "从错误态断点重试",
-        should_finalize_handle: false,
-    },
-    FileTransferTransitionRule {
-        states: &["TRANSFERRING"],
-        op: "BEGIN_SAVE",
-        to: "SAVING",
-        effect: 5,
-        reason: "传输完成，落盘校验中",
-        should_finalize_handle: false,
-    },
-    FileTransferTransitionRule {
-        states: &["TRANSFERRING"],
-        op: "COMPLETE",
-        to: "DONE",
-        effect: 6,
-        reason: "文件传输完成",
-        should_finalize_handle: true,
-    },
-    FileTransferTransitionRule {
-        states: &["SAVING"],
-        op: "COMPLETE",
-        to: "DONE",
-        effect: 6,
-        reason: "文件传输完成",
-        should_finalize_handle: true,
-    },
-    FileTransferTransitionRule {
-        states: &["TRANSFERRING"],
-        op: "CANCEL",
-        to: "CANCELLED",
-        effect: 7,
-        reason: "用户取消传输",
-        should_finalize_handle: true,
-    },
-    FileTransferTransitionRule {
-        states: &["PAUSED"],
-        op: "CANCEL",
-        to: "CANCELLED",
-        effect: 7,
-        reason: "用户取消传输",
-        should_finalize_handle: true,
-    },
-    FileTransferTransitionRule {
-        states: &["ERROR"],
-        op: "CANCEL",
-        to: "CANCELLED",
-        effect: 7,
-        reason: "用户取消传输",
-        should_finalize_handle: true,
-    },
-    FileTransferTransitionRule {
-        states: &["TRANSFERRING"],
-        op: "FAIL",
-        to: "ERROR",
-        effect: 8,
-        reason: "transfer failed",
-        should_finalize_handle: true,
-    },
-    FileTransferTransitionRule {
-        states: &["SAVING"],
-        op: "FAIL",
-        to: "ERROR",
-        effect: 8,
-        reason: "transfer failed",
-        should_finalize_handle: true,
-    },
+    FileTransferTransitionRule::new(&["IDLE"], "START", "TRANSFERRING", 0, "开始文件传输", false),
+    FileTransferTransitionRule::new(&["TRANSFERRING"], "CHUNK_PROGRESS", "TRANSFERRING", 1, "传输进度推进", false),
+    FileTransferTransitionRule::new(&["TRANSFERRING"], "PAUSE", "PAUSED", 2, "已暂停传输", false),
+    FileTransferTransitionRule::new(&["PAUSED"], "RESUME", "TRANSFERRING", 3, "从暂停位置续传", false),
+    FileTransferTransitionRule::new(&["ERROR"], "RETRY", "TRANSFERRING", 4, "从错误态断点重试", false),
+    FileTransferTransitionRule::new(&["TRANSFERRING"], "BEGIN_SAVE", "SAVING", 5, "传输完成，落盘校验中", false),
+    FileTransferTransitionRule::new(&["TRANSFERRING"], "COMPLETE", "DONE", 6, "文件传输完成", true),
+    FileTransferTransitionRule::new(&["SAVING"], "COMPLETE", "DONE", 6, "文件传输完成", true),
+    FileTransferTransitionRule::new(&["TRANSFERRING"], "CANCEL", "CANCELLED", 7, "用户取消传输", true),
+    FileTransferTransitionRule::new(&["PAUSED"], "CANCEL", "CANCELLED", 7, "用户取消传输", true),
+    FileTransferTransitionRule::new(&["ERROR"], "CANCEL", "CANCELLED", 7, "用户取消传输", true),
+    FileTransferTransitionRule::new(&["TRANSFERRING"], "FAIL", "ERROR", 8, "transfer failed", true),
+    FileTransferTransitionRule::new(&["SAVING"], "FAIL", "ERROR", 8, "transfer failed", true),
 ];
 
 #[derive(Debug, Clone, Copy)]

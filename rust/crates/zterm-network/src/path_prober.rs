@@ -158,23 +158,17 @@ pub struct PostSwitchGuardOptions {
     pub now_ms: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PathPreferenceWeightRule {
-    pub kind: MachinePathKind,
-    pub weight: f64,
-}
-
-// @table:decisions object=MachinePathHealth module=zterm_network
-pub const PATH_PREFERENCE_WEIGHT_RULES: &[PathPreferenceWeightRule] = &[
-    PathPreferenceWeightRule { kind: MachinePathKind::Lan, weight: 22.0 },
-    PathPreferenceWeightRule { kind: MachinePathKind::WebrtcP2p, weight: 18.0 },
-    PathPreferenceWeightRule { kind: MachinePathKind::Ipv4, weight: 14.0 },
-    PathPreferenceWeightRule { kind: MachinePathKind::Ipv6, weight: 13.0 },
-    PathPreferenceWeightRule { kind: MachinePathKind::Tailscale, weight: 10.0 },
-    PathPreferenceWeightRule { kind: MachinePathKind::Relay, weight: 0.0 },
+// @table:decisions id=zterm_network.path_preference_weight_rules object=MachinePathHealth module=zterm_network
+pub const PATH_PREFERENCE_WEIGHT_RULES: &[(MachinePathKind, f64)] = &[
+    (MachinePathKind::Lan, 22.0),
+    (MachinePathKind::WebrtcP2p, 18.0),
+    (MachinePathKind::Ipv4, 14.0),
+    (MachinePathKind::Ipv6, 13.0),
+    (MachinePathKind::Tailscale, 10.0),
+    (MachinePathKind::Relay, 0.0),
 ];
 
-// @table:decisions object=MachinePathHealth module=zterm_network
+// @table:decisions id=zterm_network.prober_backoff_rows object=MachinePathHealth module=zterm_network
 pub const PROBER_BACKOFF_ROWS: &[timer::RetryBackoffRow<()>] = &[timer::RetryBackoffRow {
     min_attempt: 1,
     max_attempt: None,
@@ -187,7 +181,7 @@ pub const PROBER_BACKOFF_ROWS: &[timer::RetryBackoffRow<()>] = &[timer::RetryBac
 
 #[derive(Debug, Clone, Copy)]
 pub struct PathProberColdPolicy {
-    pub preference_weights: &'static [PathPreferenceWeightRule],
+    pub preference_weights: &'static [(MachinePathKind, f64)],
     pub backoff_rows: &'static [timer::RetryBackoffRow<()>],
 }
 
@@ -209,10 +203,10 @@ fn clamp_f64(value: f64, low: f64, high: f64) -> f64 {
 }
 
 pub fn static_preference_weight(kind: MachinePathKind) -> f64 {
-    table_engine::find_rule(PATH_PREFERENCE_WEIGHT_RULES, |r| cmp::eq(r.kind, kind))
+    table_engine::find_rule(PATH_PREFERENCE_WEIGHT_RULES, |r| cmp::eq(r.0, kind))
         .ok()
         .flatten()
-        .map_or(0.0, |r| r.weight)
+        .map_or(0.0, |r| r.1)
 }
 
 pub fn create_initial_path_health(candidate: MachinePathCandidate) -> MachinePathHealth {

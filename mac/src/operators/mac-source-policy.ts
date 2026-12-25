@@ -41,7 +41,7 @@ export interface MacStreamSourceBehaviorRow {
   readonly defaultMode: 'desktop' | undefined;
 }
 
-// @table:decisions object=MacWorkbench module=mac_source_policy
+// @table:decisions id=mac_source_policy.mac_stream_source_behavior_rules object=MacWorkbench module=mac_source_policy
 export const MAC_STREAM_SOURCE_BEHAVIOR_RULES: readonly MacStreamSourceBehaviorRow[] = Object.freeze([
   {
     sourceKind: 'group',
@@ -129,7 +129,7 @@ interface MacLegacyStreamSourceRule {
   readonly resolved: MacRemoteStreamSourceKind;
 }
 
-// @table:decisions object=MacWorkbench module=mac_source_policy
+// @table:decisions id=mac_source_policy.mac_legacy_stream_source_rules object=MacWorkbench module=mac_source_policy
 const MAC_LEGACY_STREAM_SOURCE_RULES: readonly MacLegacyStreamSourceRule[] = Object.freeze([
   { hasExplicitSourceKind: false, isBrowser: true, isDesktopDisplay: undefined, isStandalone: undefined, resolved: 'browser' },
   { hasExplicitSourceKind: false, isBrowser: false, isDesktopDisplay: true, isStandalone: undefined, resolved: 'fullscreen' },
@@ -182,7 +182,7 @@ interface MacTargetSourceKindRule {
   readonly resolved: MacRemoteStreamSourceKind;
 }
 
-// @table:decisions object=MacWorkbench module=mac_source_policy
+// @table:decisions id=mac_source_policy.mac_target_source_kind_rules object=MacWorkbench module=mac_source_policy
 export const MAC_TARGET_SOURCE_KIND_RULES: readonly MacTargetSourceKindRule[] = Object.freeze([
   { isDisplay: true, currentGroupMerged: undefined, isBrowser: undefined, multiOrMerged: undefined, isStandalone: undefined, resolved: 'fullscreen' },
   { isDisplay: false, currentGroupMerged: true, isBrowser: undefined, multiOrMerged: undefined, isStandalone: undefined, resolved: 'group' },
@@ -211,7 +211,7 @@ interface MacStageEffectiveSourceKindRule {
   readonly resolved: MacRemoteStreamSourceKind;
 }
 
-// @table:decisions object=MacWorkbench module=mac_source_policy
+// @table:decisions id=mac_source_policy.mac_stage_effective_source_kind_rules object=MacWorkbench module=mac_source_policy
 export const MAC_STAGE_EFFECTIVE_SOURCE_KIND_RULES: readonly MacStageEffectiveSourceKindRule[] = Object.freeze([
   { preferBrowserTarget: true, dedicatedMode: 'none', wantsSharedGroupRestore: undefined, resolved: 'browser' },
   { preferBrowserTarget: false, dedicatedMode: 'desktop', wantsSharedGroupRestore: undefined, resolved: 'fullscreen' },

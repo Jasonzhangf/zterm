@@ -727,10 +727,10 @@ impl WebRtcStreamSession {
                 .map(|u| u.trim().to_ascii_lowercase())
                 .collect();
             for rule in zterm_network::traversal_config::PUBLIC_UDP_HOLE_PUNCH_STUN_HOSTS {
-                let key = rule.url.trim().to_ascii_lowercase();
+                let key = (*rule).trim().to_ascii_lowercase();
                 if seen_stun.insert(key) {
                     ice_servers.push(RTCIceServer {
-                        urls: vec![rule.url.to_string()],
+                        urls: vec![(*rule).to_string()],
                         ..Default::default()
                     });
                 }

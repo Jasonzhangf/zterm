@@ -42,14 +42,14 @@ interface Props {
   relayAccessToken?: string;
 }
 
-// @table:ui object=WorkspaceLayoutEditor kind=display_options module=WorkspaceLayoutEditor
+// @table:protocols object=WorkspaceLayoutEditor kind=display_options module=WorkspaceLayoutEditor
 const DISPLAY_OPTIONS = [
   { mode: 'left', label: '左主右缩', lines: 'M15 2v16M15 7h8M15 13h8' },
   { mode: 'bottom', label: '上缩下主', lines: 'M1 8h22M8 2v6M16 2v6' },
   { mode: undefined, label: '单屏', lines: '' },
 ] as const;
 
-// @table:decisions object=WorkspaceLayoutEditor module=workspace_layout_editor
+// @table:decisions id=workspace_layout_editor.slot_rows object=WorkspaceLayoutEditor module=workspace_layout_editor
 const SLOT_ROWS = [
   { content: 'empty', main: null, label: '添加', promote: false, remove: false },
   { content: 'assigned', main: true, label: '替换', promote: false, remove: true },
@@ -63,20 +63,20 @@ const APPLY_ROWS = [
   { quad: false, multiple: true, note: '已选择 {count} 项。要同时显示，请选择“左主右缩”或“上缩下主”。', label: '仅应用第 {slot} 格' },
 ] as const;
 
-// @table:decisions object=SyncedWindowGroupSync module=workspace_layout_editor
+// @table:decisions id=workspace_layout_editor.slot_merge_toggle_rows object=SyncedWindowGroupSync module=workspace_layout_editor
 const SLOT_MERGE_TOGGLE_ROWS = [
   { eligible: false, sameHostMultiple: null, showToggle: false },
   { eligible: true, sameHostMultiple: false, showToggle: false },
   { eligible: true, sameHostMultiple: true, showToggle: true },
 ] as const;
 
-// @table:decisions object=SyncedWindowGroupSync module=workspace_layout_editor
+// @table:decisions id=workspace_layout_editor.visible_slots_policy object=SyncedWindowGroupSync module=workspace_layout_editor
 const VISIBLE_SLOTS_POLICY = [
   { quad: true, mode: 'all' as const },
   { quad: false, mode: 'single' as const },
 ] as const;
 
-// @table:decisions object=WorkspaceLayoutEditor module=workspace_layout_editor
+// @table:decisions id=workspace_layout_editor.conflict_ui_rows object=WorkspaceLayoutEditor module=workspace_layout_editor
 const CONFLICT_UI_ROWS = [
   { hasError: false, hasSupportedGroups: false, showConflictOptions: false, footerMode: 'apply' as const },
   { hasError: false, hasSupportedGroups: true, showConflictOptions: true, footerMode: 'accept-supported' as const },
