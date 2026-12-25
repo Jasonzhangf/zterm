@@ -3,7 +3,7 @@ import type {
   AccountClientErrorCode,
   AccountClientStage,
 } from '../account-client.js';
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { matchPolicyTable, tableExpr as E } from '../../../shared/src/operators/table-match.js';
 
 interface WasmCliAccountClientChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -115,10 +115,36 @@ export const CLI_ACCOUNT_SLOT_SERVER_ERROR_CHIPS: WasmCliAccountClientChip<
   CliAccountSlotServerErrorOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliAccountSlotServerErrorRow[]; input: CliAccountSlotServerErrorHotInput },
-      CliAccountSlotServerErrorOutput
-    >('cli_account_client_slot_server_error', { table, input });
+    const knownPairs = [
+      'invalid_request:400',
+      'invalid_slot_config:400',
+      'invalid_device_set:400',
+      'auth_invalid:401',
+      'device_cleanup_rejected:409',
+      'request_too_large:413',
+      'slot_config_unavailable:503',
+      'persistence_failed:503',
+    ];
+    const rawCode = E.when(E.eq(E.get('input.rawServerCode'), null), '', E.get('input.rawServerCode'));
+    const envelopeEligible = E.and(
+      E.get('input.isJsonContentType'),
+      E.get('input.isErrorEnvelope'),
+      E.ne(rawCode, ''),
+    );
+    const candidate = E.concat(rawCode, ':', E.get('input.httpStatus'));
+    return matchPolicyTable<CliAccountSlotServerErrorOutput>({
+      table,
+      input,
+      factExprs: {
+        envelopeEligible,
+        matchedPairKey: E.when(
+          E.and(envelopeEligible, E.contains(knownPairs, candidate)),
+          candidate,
+          'unmatched',
+        ),
+      },
+      outputFields: ['definitiveRejection', 'resolvedCode'],
+    });
   },
 };
 
@@ -187,10 +213,30 @@ export const CLI_ACCOUNT_SLOT_HTTP_ACTION_CHIPS: WasmCliAccountClientChip<
   string
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliAccountSlotHttpActionRow[]; input: CliAccountSlotHttpActionHotInput },
-      string
-    >('cli_account_client_slot_http_action', { table, input });
+    return matchPolicyTable<string>({
+      table,
+      input,
+      factExprs: {
+        isUncertainSlotWrite: E.and(
+          E.eq(E.get('input.stage'), 'slot-write'),
+          E.not(E.get('input.definitiveRejection')),
+        ),
+        statusBucket: E.when(
+          E.eq(E.get('input.httpStatus'), 401),
+          '401',
+          E.when(
+            E.eq(E.get('input.httpStatus'), 400),
+            '400',
+            E.when(
+              E.eq(E.get('input.httpStatus'), 409),
+              '409',
+              E.when(E.eq(E.get('input.httpStatus'), 413), '413', '503_or_other'),
+            ),
+          ),
+        ),
+      },
+      scalarField: 'actionText',
+    });
   },
 };
 
@@ -266,10 +312,24 @@ export const CLI_ACCOUNT_HTTP_RESPONSE_GATE_CHIPS: WasmCliAccountClientChip<
   CliAccountHttpResponseGateAction
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliAccountHttpResponseGateRow[]; input: CliAccountHttpResponseGateHotInput },
-      CliAccountHttpResponseGateAction
-    >('cli_account_client_http_response_gate', { table, input });
+    const isSlotStage = E.or(
+      E.eq(E.get('input.stage'), 'slot-read'),
+      E.eq(E.get('input.stage'), 'slot-write'),
+    );
+    return matchPolicyTable<CliAccountHttpResponseGateAction>({
+      table,
+      input,
+      factExprs: {
+        isSlotStage,
+        isNonSlotAuthStatus: E.and(
+          E.not(isSlotStage),
+          E.or(E.eq(E.get('input.httpStatus'), 401), E.eq(E.get('input.httpStatus'), 403)),
+        ),
+        isSlotNotFoundStatus: E.and(isSlotStage, E.eq(E.get('input.httpStatus'), 404)),
+        responseOk: E.get('input.responseOk'),
+      },
+      scalarField: 'action',
+    });
   },
 };
 
@@ -403,9 +463,17 @@ export const CLI_ACCOUNT_RELAY_URL_VALIDATE_CHIPS: WasmCliAccountClientChip<
 > = {
   run(table, input) {
     const facts = classifyRelayUrlHostFacts(input.rawInput);
-    return evalNetworkWasm<
-      { table: readonly CliAccountRelayUrlValidateRow[]; input: CliAccountRelayUrlValidateHostFacts },
-      CliAccountRelayUrlValidateOutput
-    >('cli_account_client_relay_url_validate', { table, input: facts });
+    return matchPolicyTable<CliAccountRelayUrlValidateOutput>({
+      table,
+      input: facts,
+      factExprs: {
+        hasNonEmptyString: E.get('input.hasNonEmptyString'),
+        isParseableUrl: E.get('input.isParseableUrl'),
+        isHttpOrHttpsProtocol: E.get('input.isHttpOrHttpsProtocol'),
+        hasNoQueryOrHash: E.get('input.hasNoQueryOrHash'),
+      },
+      outputFields: ['action', 'errorMessage'],
+      outputExprs: { normalizedUrl: E.get('input.normalizedUrl') },
+    });
   },
 };

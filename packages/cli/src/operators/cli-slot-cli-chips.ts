@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { matchPolicyTable } from '../../../shared/src/operators/table-match.js';
 
 interface WasmCliSlotCliChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -138,10 +138,29 @@ export const CLI_SLOT_BINDING_PREFLIGHT_CHIPS: WasmCliSlotCliChip<
   CliSlotBindingPreflightOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotBindingPreflightRow[]; input: CliSlotBindingPreflightHotInput },
-      CliSlotBindingPreflightOutput
-    >('cli_slot_cli_binding_preflight', { table, input });
+    return matchPolicyTable<CliSlotBindingPreflightOutput>({
+      table,
+      input,
+      factExprs: {
+        stage: { $get: 'input.stage' },
+        bindingShapeValid: {
+          $and: [
+            { $get: 'input.hasCompleteIdentityStrings' },
+            { $get: 'input.backendValid' },
+            { $get: 'input.widthModeValid' },
+          ],
+        },
+        hasStoredAuth: { $get: 'input.hasStoredAuth' },
+        authMatchesBinding: { $get: 'input.authMatchesBinding' },
+        exactServerMatched: {
+          $and: [
+            { $eq: [{ $get: 'input.matchingDeviceCount' }, 1] },
+            { $get: 'input.daemonHostMatches' },
+          ],
+        },
+      },
+      outputFields: ['outcome', 'errorCode'],
+    });
   },
 };
 
@@ -236,10 +255,22 @@ export const CLI_SLOT_LIST_PROJECTION_CHIPS: WasmCliSlotCliChip<
   CliSlotListProjectionOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotListProjectionRow[]; input: CliSlotListProjectionHotInput },
-      CliSlotListProjectionOutput
-    >('cli_slot_cli_list_projection', { table, input });
+    return matchPolicyTable<CliSlotListProjectionOutput>({
+      table,
+      input,
+      factExprs: {
+        hasDirectory: { $get: 'input.hasDirectory' },
+        slotFoundInDirectory: { $get: 'input.slotFoundInDirectory' },
+        hasDaemon: { $get: 'input.hasDaemon' },
+        daemonConnected: { $get: 'input.daemonConnected' },
+      },
+      outputFields: ['slotRowMode', 'slotStatusLabel', 'daemonBadge'],
+      outputExprs: {
+        clientBadge: {
+          $if: [{ $get: 'input.clientConnected' }, 'client:online', 'client:offline'],
+        },
+      },
+    });
   },
 };
 
@@ -377,10 +408,18 @@ export const CLI_SLOT_SYNC_SCOPE_CHIPS: WasmCliSlotCliChip<
   CliSlotSyncScopeOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotSyncScopeRow[]; input: CliSlotSyncScopeHotInput },
-      CliSlotSyncScopeOutput
-    >('cli_slot_cli_sync_scope', { table, input });
+    return matchPolicyTable<CliSlotSyncScopeOutput>({
+      table,
+      input,
+      factExprs: {
+        isSingleArg: { $eq: [{ $get: 'input.argCount' }, 1] },
+        firstArgIsAllFlag: { $get: 'input.firstArgIsAllFlag' },
+        hasValidPositiveSlot: { $gte: [{ $get: 'input.parsedSlotNumber' }, 1] },
+        direction: { $get: 'input.direction' },
+        hasZeroSyncedCount: { $eq: [{ $get: 'input.syncedCount' }, 0] },
+      },
+      outputFields: ['scopeOutcome', 'messageTemplate'],
+    });
   },
 };
 
@@ -513,9 +552,26 @@ export const CLI_SLOT_SET_AND_PREVIEW_CHIPS: WasmCliSlotCliChip<
   CliSlotSetAndPreviewAction
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliSlotSetAndPreviewRow[]; input: CliSlotSetAndPreviewHotInput },
-      CliSlotSetAndPreviewAction
-    >('cli_slot_cli_set_and_preview', { table, input });
+    return matchPolicyTable<CliSlotSetAndPreviewAction>({
+      table,
+      input,
+      factExprs: {
+        mode: { $get: 'input.mode' },
+        hasValidSlot: { $get: 'input.hasValidSlot' },
+        hasOptionSyntaxError: { $get: 'input.hasOptionSyntaxError' },
+        widthModeSupported: { $get: 'input.widthModeSupported' },
+        optionArgsMatchExpectedLength: {
+          $eq: [{ $get: 'input.optionArgsLength' }, { $get: 'input.expectedOptionArgsLength' }],
+        },
+        snapshotStatus: {
+          $if: [
+            { $ne: [{ $get: 'input.snapshotStatus' }, null] },
+            { $get: 'input.snapshotStatus' },
+            'available',
+          ],
+        },
+      },
+      scalarField: 'action',
+    });
   },
 };

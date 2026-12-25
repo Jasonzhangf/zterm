@@ -1,5 +1,5 @@
 // @policy-table
-import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+import { matchPolicyTable, tableExpr as E } from '../../../shared/src/operators/table-match.js';
 
 interface WasmCliClientChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -166,9 +166,28 @@ export const CLI_EXEC_SESSION_SELECT_CHIPS: WasmCliClientChip<
   CliExecSessionSelectOutput
 > = {
   run(table, input) {
-    return evalNetworkWasm<
-      { table: readonly CliExecSessionSelectRow[]; input: CliExecSessionSelectHotInput },
-      CliExecSessionSelectOutput
-    >('cli_exec_session_select', { table, input });
+    const matchBucket = (path: string) =>
+      E.when(
+        E.eq(E.get(path), 1),
+        'unique',
+        E.when(E.gt(E.get(path), 1), 'multiple', 'none'),
+      );
+    return matchPolicyTable<CliExecSessionSelectOutput>({
+      table,
+      input,
+      factExprs: {
+        targetKind: E.get('input.targetKind'),
+        explicitMatchBucket: matchBucket('input.explicitMatchCount'),
+        hasBoundExactMatch: E.get('input.hasBoundExactMatch'),
+        boundNameMatchBucket: matchBucket('input.boundNameMatchCount'),
+        catalogBucket: E.when(
+          E.eq(E.get('input.sessionCount'), 0),
+          'empty',
+          E.when(E.eq(E.get('input.sessionCount'), 1), 'single', 'multiple'),
+        ),
+        hasMainSession: E.get('input.hasMainSession'),
+      },
+      outputFields: ['action'],
+    });
   },
 };
