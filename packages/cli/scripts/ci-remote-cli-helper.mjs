@@ -427,45 +427,75 @@ export function resolveVitestCli() {
   return entry;
 }
 
-const WINDOWS_PRIVATE_ACL_SCRIPT = `
-$ErrorActionPreference = 'Stop'
-$path = $env:REMOTE_CLI_PRIVATE_PATH
-$acl = [System.Security.AccessControl.FileSecurity]::new()
-$acl.SetAccessRuleProtection($true, $false)
-$current = [Security.Principal.WindowsIdentity]::GetCurrent().User
-$system = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-18')
-$administrators = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
-foreach ($sid in @($current, $system, $administrators)) {
-  $rights = [System.Security.AccessControl.FileSystemRights]::FullControl
-  $allow = [System.Security.AccessControl.AccessControlType]::Allow
-  $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, $rights, $allow)
-  $acl.AddAccessRule($rule) | Out-Null
+function windowsSystemExecutable(name, env) {
+  const root = env.SystemRoot || env.SYSTEMROOT || env.windir || 'C:\\Windows';
+  const candidate = join(root, 'System32', name);
+  return existsSync(candidate) ? candidate : name;
 }
-Set-Acl -LiteralPath $path -AclObject $acl
-`;
 
-export function protectWindowsPrivateFile(path, env = process.env) {
+function currentWindowsUserSid(env) {
   const result = spawnSync(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_PRIVATE_ACL_SCRIPT],
+    windowsSystemExecutable('whoami.exe', env),
+    ['/user', '/fo', 'csv', '/nh'],
     {
       encoding: 'utf8',
-      env: {
-        ...createChildEnvironment(
-          dirname(path),
-          dirname(path),
-          env,
-        ),
-        REMOTE_CLI_PRIVATE_PATH: path,
-      },
+      env,
+      windowsHide: true,
+      timeout: 15_000,
+    },
+  );
+  const match = result.status === 0
+    ? /"((?:S-1-)[0-9-]+)"\s*$/mu.exec(result.stdout.trim())
+    : null;
+  if (!match) {
+    const detail = [result.stderr, result.stdout]
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+/gu, ' ')
+      .trim()
+      .slice(0, 300);
+    throw new CiRemoteContractError(
+      'receipt_acl_protection_failed',
+      `unable to resolve the current Windows user SID${detail ? `: ${detail}` : ''}`,
+    );
+  }
+  return match[1];
+}
+
+export function protectWindowsPrivateFile(path, env = process.env) {
+  const childEnv = createChildEnvironment(
+    dirname(path),
+    dirname(path),
+    env,
+  );
+  const currentSid = currentWindowsUserSid(childEnv);
+  const result = spawnSync(
+    windowsSystemExecutable('icacls.exe', childEnv),
+    [
+      path,
+      '/inheritance:r',
+      '/grant:r',
+      `*${currentSid}:(F)`,
+      '*S-1-5-18:(F)',
+      '*S-1-5-32-544:(F)',
+    ],
+    {
+      encoding: 'utf8',
+      env: childEnv,
       windowsHide: true,
       timeout: 30_000,
     },
   );
   if (result.error || result.status !== 0) {
+    const detail = [result.stderr, result.stdout]
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+/gu, ' ')
+      .trim()
+      .slice(0, 300);
     throw new CiRemoteContractError(
       'receipt_acl_protection_failed',
-      'unable to protect the private receipt ACL before writing',
+      `unable to protect the private receipt ACL before writing${detail ? `: ${detail}` : ''}`,
     );
   }
 }

@@ -1261,6 +1261,55 @@ return { ok: true, windowId: created.windowId };
 },
   },
   {
+    channel: 'zterm:window:detach-tab-window',
+    schema: { title: 'nonEmptyString' },
+    handler: (
+      event,
+      payload: {
+        title: string;
+        tab?: unknown;
+        layout?: unknown;
+        displayId?: number;
+      },
+    ) => {
+      const manager = macWindowManager;
+      const unavailable = screenshotHelperOnlyMode || !manager;
+      const sourceWin = unavailable ? null : BrowserWindow.fromWebContents(event.sender);
+      const sourceWindowId = unavailable ? undefined : (manager!.getWindowIdForWebContents(event.sender) ?? undefined);
+      const record = sourceWindowId ? (manager!.getWindowRecord(sourceWindowId) ?? undefined) : undefined;
+      const requestedDisplay = !unavailable && typeof payload.displayId === 'number'
+        ? screen.getAllDisplays().find((d) => d.id === Number(payload.displayId))
+        : undefined;
+      const requestedInfo = requestedDisplay
+        ? listLocalMacDisplays().find((d) => d.displayId === requestedDisplay.id)
+        : undefined;
+      const primaryDisplay = screen.getPrimaryDisplay();
+      const ctx: MacWindowDisplayContext = requestedDisplay
+        ? {
+            displayId: requestedDisplay.id,
+            displayLabel: requestedInfo?.label || (requestedDisplay.internal ? '内建显示器' : '外接显示器'),
+            workArea: { ...requestedDisplay.workArea },
+          }
+        : sourceWin && !sourceWin.isDestroyed()
+          ? resolveDisplayContextForWindow(sourceWin, record)
+          : {
+              displayId: primaryDisplay.id,
+              displayLabel: primaryDisplay.internal ? '内建显示器' : '当前屏幕',
+              workArea: { ...primaryDisplay.workArea },
+            };
+      const created = unavailable ? null : manager!.createDetachedWindow({
+        title: payload.title,
+        tab: payload.tab,
+        layout: payload.layout,
+        sourceWindowId,
+        displayContext: ctx,
+      });
+      return created
+        ? { ok: true, windowId: created.windowId }
+        : { ok: false, error: 'Window manager unavailable' };
+    },
+  },
+  {
     channel: 'zterm:window:get-floating-payload',
     handler: (event, payload?: { windowId?: string }) => {
 return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {

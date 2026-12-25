@@ -3,9 +3,11 @@ import { spawnSync } from 'node:child_process';
 import {
   InteractivePtyShell,
   loadNodePty,
+  stageNodePty,
 } from './remote-cli-blackbox.mjs';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -70,12 +72,30 @@ function receipt(overrides = {}) {
   };
 }
 
+function removeTestDirectory(directory) {
+  try {
+    rmSync(directory, {
+      recursive: true,
+      force: true,
+      maxRetries: 3,
+      retryDelay: 50,
+    });
+  } catch (error) {
+    if (
+      process.platform !== 'win32'
+      || (error?.code !== 'EPERM' && error?.code !== 'EBUSY')
+    ) {
+      throw error;
+    }
+  }
+}
+
 function withTempDirectory(action) {
   const directory = mkdtempSync(join(tmpdir(), 'remote-cli-blackbox-test-'));
   try {
     return action(directory);
   } finally {
-    rmSync(directory, { recursive: true, force: true });
+    removeTestDirectory(directory);
   }
 }
 
@@ -84,7 +104,7 @@ async function withTempDirectoryAsync(action) {
   try {
     return await action(directory);
   } finally {
-    rmSync(directory, { recursive: true, force: true });
+    removeTestDirectory(directory);
   }
 }
 
@@ -243,10 +263,32 @@ test('resolves the payload runtime node-pty root from a relative path', () => {
 
 test('stages node-pty into the owned temp root and starts only a local shell', async () => {
   await withTempDirectoryAsync(async (directory) => {
-    const { pty } = loadNodePty(
-      resolve(repoRoot, 'android', 'node_modules'),
-      directory,
+    const ptyRoot = resolve(repoRoot, 'android', 'node_modules');
+    const installation = resolveRemoteNodePty(ptyRoot);
+    if (process.platform === 'win32') {
+      const stagedRoot = stageNodePty(installation, directory);
+      assert.equal(
+        existsSync(join(stagedRoot, installation.ptyNativeRelativePath)),
+        true,
+      );
+    }
+    const { pty, installation: loadedInstallation } = loadNodePty(
+      ptyRoot,
+      process.platform === 'win32' ? undefined : directory,
     );
+    if (process.platform !== 'win32') {
+      assert.equal(
+        loadedInstallation.packageRoot,
+        join(directory, 'node-pty'),
+      );
+      assert.equal(
+        existsSync(join(
+          loadedInstallation.packageRoot,
+          loadedInstallation.ptyNativeRelativePath,
+        )),
+        true,
+      );
+    }
     const isolated = createIsolatedEnvironment(directory);
     const shell = await InteractivePtyShell.start({
       pty,
@@ -337,7 +379,7 @@ test('isolated environment and config contain no user config or production targe
     assert.equal(env.env.npm_config_userconfig, join(directory, 'npmrc'));
     assert.equal(env.env.HTTPS_PASSWORD, undefined);
     assert.equal(env.env.NODE_OPTIONS, undefined);
-    assert.match(env.env.XDG_CONFIG_HOME, /home\/\.config$/u);
+    assert.equal(env.env.XDG_CONFIG_HOME, join(directory, 'home', '.config'));
 
     const parsedReceipt = validateManagedReceipt(receipt());
     writeIsolatedLoginConfig(env.configPath, parsedReceipt);

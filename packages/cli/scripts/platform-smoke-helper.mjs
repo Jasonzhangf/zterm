@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, posix, relative, resolve, win32 } from 'node:path';
 
 export const SUPPORTED_TUPLES = new Set([
   'win32-x64',
@@ -37,22 +37,28 @@ export function assertSupportedTuple(
   return tuple;
 }
 
+function platformJoin(platform) {
+  return platform === 'win32' ? win32.join : posix.join;
+}
+
 export function installedCliBin(
   prefix,
   platform = process.platform,
 ) {
+  const joinPath = platformJoin(platform);
   return platform === 'win32'
-    ? join(prefix, 'zterm.cmd')
-    : join(prefix, 'bin', 'zterm');
+    ? joinPath(prefix, 'zterm.cmd')
+    : joinPath(prefix, 'bin', 'zterm');
 }
 
 export function installedCliPackageRoot(
   prefix,
   platform = process.platform,
 ) {
+  const joinPath = platformJoin(platform);
   return platform === 'win32'
-    ? join(prefix, 'node_modules', '@jsonstudio', 'zterm-cli')
-    : join(prefix, 'lib', 'node_modules', '@jsonstudio', 'zterm-cli');
+    ? joinPath(prefix, 'node_modules', '@jsonstudio', 'zterm-cli')
+    : joinPath(prefix, 'lib', 'node_modules', '@jsonstudio', 'zterm-cli');
 }
 
 function quoteWindowsArg(value) {

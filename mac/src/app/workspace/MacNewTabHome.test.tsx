@@ -197,10 +197,42 @@ describe('MacNewTabHome', () => {
     // Saved shared groups are NOT shown on host cards.
     expect(screen.queryByTestId('mac-new-tab-host-stream-h-win')).toBeNull();
 
+    expect(screen.queryByTestId('mac-new-tab-open-window')).toBeNull();
     // Default stream button launches fullscreen desktop; standalone button launches standalone picker.
     fireEvent.click(screen.getByTestId('mac-new-tab-host-fullscreen-h-mba'));
     expect(onBindHost).toHaveBeenCalledWith(mbaHost, 'stream:fullscreen');
     fireEvent.click(screen.getByTestId('mac-new-tab-host-standalone-h-mba'));
     expect(onBindHost).toHaveBeenCalledWith(mbaHost, 'stream:standalone');
+  });
+
+  it('opens new window ONLY from right-click context menu on host cards', () => {
+    const mbaHost: Host = {
+      ...makeHost('h-mba', 'MacBook Air'),
+      daemonHostId: 'mba-box',
+      bridgeHost: '100.66.1.90',
+      hostPlatform: 'darwin',
+      tags: ['online'],
+    };
+    const onOpenHostInNewWindow = vi.fn();
+    render(
+      <MacNewTabHome
+        paneId="p1"
+        hosts={[mbaHost]}
+        onSelectTuiQuick={vi.fn()}
+        onSelectStreamQuick={vi.fn()}
+        onSelectWebQuick={vi.fn()}
+        onSelectLocalQuick={vi.fn()}
+        onBindHost={vi.fn()}
+        onOpenConnectionLauncher={vi.fn()}
+        onOpenHostInNewWindow={onOpenHostInNewWindow}
+        onCommitMultiPaneBatch={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId('mac-new-tab-open-window')).toBeNull();
+    fireEvent.contextMenu(screen.getByTestId('mac-new-tab-host-h-mba'));
+    expect(screen.getByTestId('mac-new-tab-host-context-menu')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('mac-new-tab-host-menu-open-fullscreen'));
+    expect(onOpenHostInNewWindow).toHaveBeenCalledWith(mbaHost, 'stream:fullscreen');
   });
 });

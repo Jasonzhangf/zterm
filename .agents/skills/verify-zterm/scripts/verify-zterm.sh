@@ -88,6 +88,89 @@ required = [
 if not os.path.isdir(ev_dir):
     sys.stderr.write(f"[verify-zterm] ERROR: evidence dir missing: {ev_dir}\n")
     sys.exit(1)
+def fail(path, detail):
+    sys.stderr.write(f"[verify-zterm] ERROR: proof semantic invalid ({detail}): {path}\n")
+    sys.exit(1)
+
+def is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+def validate_feature_proof(feature, data, path):
+    if feature == "daemon-app-lease":
+        unauth = data.get("unauthCapabilities") or {}
+        caps = data.get("capabilities") or {}
+        reg = data.get("register") or {}
+        hb = data.get("heartbeat") or {}
+        delete = data.get("delete") or {}
+        hb_before = data.get("healthBefore")
+        hb_reg = data.get("healthAfterRegister")
+        hb_heartbeat = data.get("healthAfterHeartbeat")
+        hb_delete = data.get("healthAfterDelete")
+        if unauth.get("status") != 401:
+            fail(path, "unauthenticated capabilities must be 401")
+        if caps.get("status") != 200 or caps.get("ok") is not True:
+            fail(path, "authenticated capabilities must succeed")
+        if not (is_int(hb_before) and is_int(hb_reg) and hb_reg == hb_before + 1):
+            fail(path, "register must increment appsCount by one")
+        if not (is_int(hb_heartbeat) and hb_heartbeat == hb_reg):
+            fail(path, "heartbeat must not duplicate appsCount entries")
+        if not (is_int(hb_delete) and hb_delete == hb_before):
+            fail(path, "delete must restore appsCount")
+        if reg.get("status") != 200 or not is_int(reg.get("leaseTtlMs")) or reg.get("leaseTtlMs") <= 0:
+            fail(path, "register response missing lease TTL")
+        if hb.get("status") != 200 or hb.get("appStatus") != "online":
+            fail(path, "heartbeat must keep app online")
+        if delete.get("status") != 200 or delete.get("removed") is not True:
+            fail(path, "delete must remove lease")
+    elif feature == "terminal-session-lifecycle":
+        create = data.get("create") or {}
+        exec_proof = data.get("exec") or {}
+        delete = data.get("delete") or {}
+        created = data.get("listAfterCreate")
+        after_delete = data.get("listAfterDelete")
+        if not isinstance(created, list) or "verify-sess-01" not in created:
+            fail(path, "created session missing from readback list")
+        if not isinstance(after_delete, list) or "verify-sess-01" in after_delete:
+            fail(path, "deleted session still present in readback list")
+        if create.get("status") != 200 or create.get("sessionName") != "verify-sess-01":
+            fail(path, "create response mismatch")
+        if exec_proof.get("status") != 200 or exec_proof.get("exitCode") != 0 or exec_proof.get("markerFound") is not True:
+            fail(path, "exec response or marker readback invalid")
+        if delete.get("status") != 200:
+            fail(path, "delete response invalid")
+    elif feature == "delivery-outbox":
+        first = data.get("enqueue1") or {}
+        second = data.get("enqueue2Idempotent") or {}
+        get_proof = data.get("readbackGet") or {}
+        if data.get("unauthStatus") != 401:
+            fail(path, "unauthenticated delivery enqueue must be 401")
+        if first.get("status") != 200 or not isinstance(first.get("attachmentId"), str) or not first.get("attachmentId"):
+            fail(path, "first enqueue response missing attachmentId")
+        if second.get("status") != 200 or second.get("attachmentId") != first.get("attachmentId") or second.get("matched") is not True:
+            fail(path, "duplicate clientRequestId must be idempotent")
+        if get_proof.get("status") != 200 or get_proof.get("ok") is not True:
+            fail(path, "delivery readback failed")
+        if data.get("queueJsonPersisted") is not True or not is_int(data.get("queueRecordCount")) or data.get("queueRecordCount") < 1:
+            fail(path, "persisted queue readback invalid")
+    elif feature == "ws-mux-protocol":
+        if data.get("unauthRejected") is not True:
+            fail(path, "unauthenticated mux upgrade must be rejected")
+        if data.get("muxReadyType") != "mux-ready" or data.get("targetRequestIdMatched") is not True:
+            fail(path, "mux handshake or target correlation invalid")
+        if data.get("channelOpenedId") != "ch-mux-1" or data.get("cleanedReadbackAbsent") is not True:
+            fail(path, "mux channel open or cleanup readback invalid")
+    elif feature == "multi-surface-journeys":
+        channels = data.get("channelsOpened")
+        mid = data.get("sessionsMid")
+        if data.get("singlePhysicalTransport") is not True:
+            fail(path, "multi-surface proof must record a single physical transport")
+        if not isinstance(channels, list) or len(channels) != 2 or set(channels) != {"ch-a", "ch-b"}:
+            fail(path, "mux channels opened mismatch")
+        if data.get("sessionBSurvivedDeleteA") is not True or data.get("execMarkerOk") is not True or data.get("cleanedReadbackAbsent") is not True:
+            fail(path, "isolation or cleanup assertions missing")
+        if not isinstance(mid, list) or "verify-iso-a" in mid or "verify-iso-b" not in mid:
+            fail(path, "session isolation readback mismatch")
+
 valid = []
 for feature in required:
     path = os.path.join(ev_dir, f"{feature}.json")
@@ -109,6 +192,7 @@ for feature in required:
     if not isinstance(kinds, list) or not {"action", "response", "readback"}.issubset(set(kinds)):
         sys.stderr.write(f"[verify-zterm] ERROR: proof missing action/response/readback evidence kinds: {path}\n")
         sys.exit(1)
+    validate_feature_proof(feature, data, path)
     valid.append(feature)
 missing = [f for f in required if f not in valid]
 if require_all and missing:
@@ -858,6 +942,8 @@ if feature == "daemon-app-lease":
         "leaseTtlMs": 60000,
     }, token=local_token)
     assert st_hb == 200 and body_hb.get("ok") is True, f"heartbeat failed: {st_hb} {body_hb}"
+    st_h1b, body_h1b = req("GET", "/v1/health", token=local_token)
+    assert st_h1b == 200 and body_h1b.get("appsCount") == body_h1.get("appsCount"), f"heartbeat duplicated appsCount: {body_h1} -> {body_h1b}"
 
     st_del, body_del = req("DELETE", "/v1/apps/verify-app/inst-01", token=local_token)
     assert st_del == 200 and body_del.get("removed") is True, f"delete failed: {st_del} {body_del}"
@@ -875,6 +961,7 @@ if feature == "daemon-app-lease":
         "register": {"status": st_reg, "leaseTtlMs": body_reg.get("leaseTtlMs")},
         "healthAfterRegister": body_h1.get("appsCount"),
         "heartbeat": {"status": st_hb, "appStatus": body_hb.get("app", {}).get("status")},
+        "healthAfterHeartbeat": body_h1b.get("appsCount"),
         "delete": {"status": st_del, "removed": body_del.get("removed")},
         "healthAfterDelete": body_h2.get("appsCount"),
     }

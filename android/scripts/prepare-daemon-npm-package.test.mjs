@@ -58,6 +58,7 @@ function releaseFixture(root, tuple, os, arch, marker) {
   }
   if (os === 'darwin') {
     writeFixtureFile(releaseRoot, 'support/zterm-daemon', marker);
+    writeFixtureFile(releaseRoot, 'support/zterm-media-rs', marker);
   }
   writeFileSync(
     join(releaseRoot, 'zterm-package.json'),

@@ -228,3 +228,84 @@ export function unregisterActiveWindowTargets(
     writeRegistrySnapshot(storage, snapshot);
   })() : undefined;
 }
+
+export function findOtherActiveWindowForTarget(
+  currentWindowId: string,
+  targetKey: string | null,
+  liveWindowIds?: ReadonlySet<string> | null,
+  storage: RegistryStorage | null = resolveDefaultBrowserStorage(),
+  nowMs = Date.now(),
+): string | null {
+  const snapshot = targetKey ? readRegistrySnapshot(storage, nowMs) : null;
+  const match = snapshot ? Object.entries(snapshot).find(([winId, entry]) => {
+    const isOther = winId !== currentWindowId;
+    const isLive = !liveWindowIds || liveWindowIds.size === 0 || liveWindowIds.has(winId);
+    return isOther && isLive && entry.targets.includes(targetKey!);
+  }) : undefined;
+  return match ? match[0] : null;
+}
+
+export function buildHostFullscreenIdentityKey(
+  host: Pick<Host, 'id' | 'daemonHostId' | 'relayHostId' | 'bridgeHost' | 'bridgePort'>,
+): string {
+  const daemonHostId = host.daemonHostId?.trim();
+  const relayHostId = host.relayHostId?.trim();
+  return daemonHostId
+    ? `daemon:${daemonHostId}`
+    : relayHostId
+      ? `relay:${relayHostId}`
+      : host.id?.trim()
+        ? `id:${host.id.trim()}`
+        : `endpoint:${host.bridgeHost}:${host.bridgePort}`;
+}
+
+export function tabMatchesHostIdentity(
+  tab: MacWorkbenchTab,
+  host: Host,
+  hosts: Host[],
+): boolean {
+  const target = resolveTabTarget(tab, hosts);
+  const tabPersistedId = tab.persistedHostId?.trim();
+  const hostId = host.id?.trim();
+  const tabDaemonId = target?.daemonHostId?.trim();
+  const hostDaemonId = host.daemonHostId?.trim();
+  const tabRelayId = target?.relayHostId?.trim();
+  const hostRelayId = host.relayHostId?.trim();
+  return Boolean(
+    (tabPersistedId && hostId && tabPersistedId === hostId)
+    || (tabDaemonId && hostDaemonId && tabDaemonId === hostDaemonId)
+    || (tabRelayId && hostRelayId && tabRelayId === hostRelayId)
+    || (target && target.bridgeHost === host.bridgeHost && target.bridgePort === host.bridgePort),
+  );
+}
+
+export function findExistingFullscreenTabInWorkbench(
+  workbench: MacWorkbenchState,
+  host: Host,
+  hosts: Host[],
+  excludePaneId?: string,
+): { appTabId: string; paneId: string; tabId: string } | null {
+  const { appTabs } = ensureAppTabs(workbench);
+  const match = appTabs.reduce<{ appTabId: string; paneId: string; tabId: string } | null>((found, appTab) => {
+    return found ?? appTab.workspace.panes.reduce<{ appTabId: string; paneId: string; tabId: string } | null>((paneFound, pane) => {
+      return paneFound ?? ((excludePaneId && pane.id === excludePaneId)
+        ? null
+        : (() => {
+            const tab = pane.tabs.find(
+              (candidate) => candidate.kind === 'remote-stream'
+                && resolveMacRemoteStreamSourceKind(candidate) === 'fullscreen'
+                && tabMatchesHostIdentity(candidate, host, hosts),
+            );
+            return tab ? { appTabId: appTab.id, paneId: pane.id, tabId: tab.id } : null;
+          })());
+    }, null);
+  }, null);
+  return match;
+}
+
+export function isEmptySinglePaneAppTab(
+  appTab: { workspace: { panes: ReadonlyArray<{ tabs: ReadonlyArray<Pick<MacWorkbenchTab, 'kind'>> }> } },
+): boolean {
+  return appTab.workspace.panes.length === 1
+    && appTab.workspace.panes[0]!.tabs.every((tab) => tab.kind === 'empty');
+}

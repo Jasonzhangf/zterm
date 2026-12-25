@@ -207,7 +207,9 @@ test('writes a schema-valid private receipt with mode 0600', () => {
   const receipt = receiptFixture(root);
   try {
     writePrivateReceipt(receipt.receiptPath, receipt);
-    assert.equal(statSync(receipt.receiptPath).mode & 0o777, 0o600);
+    if (process.platform !== 'win32') {
+      assert.equal(statSync(receipt.receiptPath).mode & 0o777, 0o600);
+    }
     assert.deepEqual(readPrivateReceipt(receipt.receiptPath), receipt);
     assert.match(readFileSync(receipt.receiptPath, 'utf8'), /"managedTest": true/u);
   } finally {

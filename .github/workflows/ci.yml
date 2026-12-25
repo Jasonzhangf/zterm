@@ -227,6 +227,8 @@ jobs:
           pnpm --dir packages/runtime-contracts run build
           pnpm --dir packages/shared run build
 
+      - *compile-workspace-core
+
       - name: Runtime contracts tests
         run: |
           pnpm --dir packages/runtime-contracts run type-check
@@ -242,8 +244,8 @@ jobs:
           pnpm --dir ios run type-check
           pnpm --dir ios run test
 
-      - name: Harmony version linkage tests
-        run: node --test harmony/tests/version-linkage.test.mjs
+      - name: Harmony web build and full tests
+        run: pnpm run test:harmony
 
   # Tier 1: Rust workspace core
   rust:
@@ -257,8 +259,13 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      - uses: ./.github/actions/dagpipe-sdk
+
       - name: V1 workspace Rust operator
         run: cargo test --locked --manifest-path rust/crates/zterm-core/Cargo.toml
+
+      - name: Rust workspace library and binary tests
+        run: cargo test --locked --manifest-path rust/Cargo.toml -p zterm-protocol -p zterm-input -p zterm-network -p zterm-terminal -p zterm-capture-vt --lib --bins
 
   # Tier 1: DAGpipe native & phase1 gates (only when dagpipe files change or Full CI)
   dagpipe:
@@ -360,7 +367,7 @@ jobs:
       - name: Exercise native streaming tables, semantic chips, and daemon-lite
         if: ${{ needs.detect-changes.outputs.rust == 'true' }}
         run: |
-          cargo test --locked --manifest-path rust/Cargo.toml -p zterm-webrtc -p zterm-media-rs --lib --bins
+          cargo test --locked --manifest-path rust/Cargo.toml --lib --bins --tests
           cargo test --locked --manifest-path packages/daemon-lite/Cargo.toml
 
       - name: Build desktop shared contracts

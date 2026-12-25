@@ -85,6 +85,14 @@ function transpileKeyboardBridge(bridge) {
     .replace(/ as Error/g, '');
 }
 
+async function waitFor(predicate, label, timeoutMs = 800) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${label}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 test('user taps ask the system to show the keyboard for the existing ArkWeb editor on every request', async () => {
   const bridge = source.match(/class KeyboardBridge \{[\s\S]*?\n\}/)?.[0];
   assert.ok(bridge, 'the local document needs a native IME request bridge');
@@ -169,13 +177,81 @@ test('KeyboardBridge showRemoteIme re-attaches IMF on every trigger, preferring 
   assert.ok(bridge);
   const js = transpileKeyboardBridge(bridge);
   const calls = [];
-  const infos = [];
   const controller = {
-    async showTextInput() { calls.push('showTextInput'); },
+    async showTextInput() { calls.push('showTextInput'); throw new Error('ArkWeb editor unbound'); },
     async attach(showKeyboard, _config, reason) { calls.push(['attach', showKeyboard, reason]); },
     async attachWithUIContext(uiContext, config, options) {
       calls.push(['attachWithUIContext', uiContext.id, config.inputAttribute.textInputType, options.showKeyboard, options.requestKeyboardReason]);
     },
+    async hideTextInput() { calls.push('hideTextInput'); },
+    async stopInputSession() { calls.push('stopInputSession'); },
+    on() {},
+    off() {},
+  };
+  const attachCalls = () => calls.filter((call) => Array.isArray(call));
+  const keyboard = vm.runInNewContext('new (' + js + ')()', {
+    inputMethod: {
+      RequestKeyboardReason: { TOUCH: 2 },
+      TextInputType: { TEXT: 0 },
+      EnterKeyType: { SEND: 4 },
+      getController() { return controller; },
+    },
+    hilog: {
+      info() {},
+      error(domain, tag, fmt, msg) { throw new Error(`unexpected hilog ${fmt}: ${msg}`); },
+    },
+    setTimeout,
+  });
+  keyboard.bind(() => {}, { id: 'ctx-1' });
+  keyboard.showRemoteIme();
+  await waitFor(() => attachCalls().length === 1, 'first attachWithUIContext');
+  keyboard.showRemoteIme();
+  await waitFor(() => attachCalls().length === 2, 'second attachWithUIContext');
+  assert.deepEqual(attachCalls(), [
+    ['attachWithUIContext', 'ctx-1', 0, true, 2],
+    ['attachWithUIContext', 'ctx-1', 0, true, 2],
+  ]);
+
+  calls.length = 0;
+  keyboard.bind(() => {});
+  keyboard.showRemoteIme();
+  await waitFor(() => attachCalls().length === 1, 'attach fallback without uiContext');
+  assert.deepEqual(attachCalls(), [['attach', true, 2]]);
+
+  // When attachWithUIContext throws, attachNativeSession falls back to attach().
+  calls.length = 0;
+  controller.attachWithUIContext = async () => {
+    calls.push('attachWithUIContext-failed');
+    throw new Error('uiContext unavailable');
+  };
+  keyboard.bind(() => {}, { id: 'ctx-fail' });
+  keyboard.showRemoteIme();
+  await waitFor(() => attachCalls().length === 1, 'attach fallback after uiContext failure');
+  assert.deepEqual(attachCalls(), [['attach', true, 2]]);
+
+  // Stale nativeAttached session is detached before show() triggers ArkWeb IMF, and benign detached hide errors are suppressed.
+  calls.length = 0;
+  controller.showTextInput = async (reason) => { calls.push(['showTextInput', reason]); };
+  keyboard.show();
+  await waitFor(() => calls.some((call) => Array.isArray(call) && call[0] === 'showTextInput'), 'show() preferred bound editor path');
+  assert.equal(calls[0], 'stopInputSession');
+  assert.ok(calls.some((call) => Array.isArray(call) && call[0] === 'showTextInput' && call[1] === 2));
+
+  controller.hideTextInput = async () => { throw new Error('input method client detached. need to be attached first!'); };
+  calls.length = 0;
+  keyboard.hide();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, []);
+});
+
+test('KeyboardBridge showRemoteIme prefers ArkWeb showTextInput and retries once without attaching IMF when the editor is bound', async () => {
+  const bridge = source.match(/class KeyboardBridge \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(bridge);
+  const js = transpileKeyboardBridge(bridge);
+  const calls = [];
+  const controller = {
+    async showTextInput(reason) { calls.push(['showTextInput', reason]); },
+    async attach() { calls.push('attach'); },
     async hideTextInput() { calls.push('hideTextInput'); },
     async stopInputSession() { calls.push('stopInputSession'); },
     on() {},
@@ -188,50 +264,13 @@ test('KeyboardBridge showRemoteIme re-attaches IMF on every trigger, preferring 
       EnterKeyType: { SEND: 4 },
       getController() { return controller; },
     },
-    hilog: {
-      info(_domain, _tag, fmt, arg) { infos.push([fmt, arg]); },
-      error(domain, tag, fmt, msg) { throw new Error(`unexpected hilog ${fmt}: ${msg}`); },
-    },
+    hilog: { info() {}, error(domain, tag, fmt, msg) { throw new Error(`unexpected hilog ${fmt}: ${msg}`); } },
+    setTimeout,
   });
   keyboard.bind(() => {}, { id: 'ctx-1' });
   keyboard.showRemoteIme();
-  await new Promise(resolve => setImmediate(resolve));
-  keyboard.showRemoteIme();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, [
-    ['attachWithUIContext', 'ctx-1', 0, true, 2],
-    ['attachWithUIContext', 'ctx-1', 0, true, 2],
-  ]);
-  assert.deepEqual(infos, [
-    ['Remote IME attach succeeded (uiContext=%{public}s)', 'true'],
-    ['Remote IME attach succeeded (uiContext=%{public}s)', 'true'],
-  ]);
-
-  calls.length = 0;
-  keyboard.bind(() => {});
-  keyboard.showRemoteIme();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, [['attach', true, 2]]);
-
-  // When attachWithUIContext throws, attachRemoteImeSession falls back to attach().
-  calls.length = 0;
-  controller.attachWithUIContext = async () => { throw new Error('uiContext unavailable'); };
-  keyboard.bind(() => {}, { id: 'ctx-fail' });
-  keyboard.showRemoteIme();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, [['attach', true, 2]]);
-
-  // Stale nativeAttached session is detached before show() triggers ArkWeb IMF, and benign detached hide errors are suppressed.
-  calls.length = 0;
-  keyboard.show();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, ['stopInputSession', 'showTextInput']);
-
-  controller.hideTextInput = async () => { throw new Error('input method client detached. need to be attached first!'); };
-  calls.length = 0;
-  keyboard.hide();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, []);
+  await waitFor(() => calls.length === 2, 'primary showTextInput + delayed retry');
+  assert.deepEqual(calls, [['showTextInput', 2], ['showTextInput', 2]]);
 });
 
 test('KeyboardBridge generation guard cancels stale show() and hide() before they detach a newer showRemoteIme() session', async () => {
@@ -242,7 +281,7 @@ test('KeyboardBridge generation guard cancels stale show() and hide() before the
   let resolveSlowAttach;
   let attachCalls = 0;
   const controller = {
-    async showTextInput() { calls.push('showTextInput'); },
+    async showTextInput() { calls.push('showTextInput'); throw new Error('ArkWeb editor unbound'); },
     async attach(showKeyboard) {
       attachCalls += 1;
       calls.push(['attach', attachCalls, showKeyboard]);
@@ -267,16 +306,23 @@ test('KeyboardBridge generation guard cancels stale show() and hide() before the
       warn() {},
       error(domain, tag, fmt, msg) { throw new Error(`unexpected hilog ${fmt}: ${msg}`); },
     },
+    setTimeout,
   });
   keyboard.bind(() => {});
 
-  // Start a slow showRemoteIme(), then hide() before it finishes: stale attach must clean up without staying active.
+  // Start a slow showRemoteIme(), wait until native attach is in flight, then hide() before it resolves.
   keyboard.showRemoteIme();
-  await new Promise(resolve => setImmediate(resolve));
+  await waitFor(() => typeof resolveSlowAttach === 'function', 'slow attach start');
   keyboard.hide();
   resolveSlowAttach();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, [['attach', 1, true], 'hideTextInput', 'stopInputSession']);
+  await waitFor(() => calls.includes('stopInputSession'), 'stale attach cleanup');
+  assert.deepEqual(calls, [
+    'showTextInput',
+    'showTextInput',
+    ['attach', 1, true],
+    'hideTextInput',
+    'stopInputSession',
+  ]);
 
   // Verify the HarmonyOS JS dispatch wrapper warns instead of silently swallowing errors.
   assert.match(source, /Harmony IME JS dispatch failed:/);
@@ -289,7 +335,7 @@ test('KeyboardBridge commits streaming voice setPreviewText once on finishTextPr
   const scripts = [];
   const events = new Map();
   const controller = {
-    async showTextInput() {},
+    async showTextInput() { throw new Error('ArkWeb editor unbound'); },
     async attach() {},
     async hideTextInput() {},
     async stopInputSession() {},
@@ -308,10 +354,11 @@ test('KeyboardBridge commits streaming voice setPreviewText once on finishTextPr
       warn() {},
       error(domain, tag, fmt, msg) { throw new Error(`unexpected hilog ${fmt}: ${msg}`); },
     },
+    setTimeout,
   });
   keyboard.bind((script) => scripts.push(script));
   keyboard.showRemoteIme();
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await waitFor(() => events.has('setPreviewText'), 'native preview listeners');
 
   // Streaming voice dictation updates preview text incrementally without emitting remote onText.
   events.get('setPreviewText')('你', { start: -1, end: -1 });
@@ -350,8 +397,7 @@ test('KeyboardBridge commits streaming voice setPreviewText once on finishTextPr
 
   // Cleanup clears listeners and resets shadow cursor buffer.
   keyboard.hide();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(events.size, 0);
+  await waitFor(() => events.size === 0, 'listener cleanup');
 });
 
 test('native page show and ability foreground explicitly notify the Web foreground recovery owner with dedupe', () => {

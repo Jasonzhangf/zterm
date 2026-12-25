@@ -203,32 +203,34 @@ export function windowsReceiptAclIsPrivate(value) {
   return allowEntries.some((entry) => entry.sid === currentUserSid);
 }
 
+function windowsPowerShellExecutable() {
+  const root = process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows';
+  const candidate = join(
+    root,
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+  return existsSync(candidate) ? candidate : 'powershell.exe';
+}
+
 export function readWindowsReceiptAcl(path) {
   const script = `
 $ErrorActionPreference = 'Stop'
 $path = $env:REMOTE_CLI_RECEIPT_PATH
-$acl = Get-Acl -LiteralPath $path
-$current = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$owner = ([Security.Principal.NTAccount]$acl.Owner).Translate(
-  [Security.Principal.SecurityIdentifier]
-).Value
-$entries = @($acl.Access | ForEach-Object {
-  [pscustomobject]@{
-    sid = $_.IdentityReference.Translate(
-      [Security.Principal.SecurityIdentifier]
-    ).Value
-    accessType = $_.AccessControlType.ToString()
-    rights = $_.FileSystemRights.ToString()
-  }
-})
-[pscustomobject]@{
-  currentUserSid = $current
-  ownerSid = $owner
-  entries = $entries
-} | ConvertTo-Json -Depth 5 -Compress
+$acl = [System.IO.File]::GetAccessControl($path)
+$sidType = [System.Security.Principal.SecurityIdentifier]
+$current = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$owner = $acl.GetOwner($sidType).Value
+$lines = @("current\`t$current", "owner\`t$owner")
+foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
+  $lines += "entry\`t$($rule.IdentityReference.Value)\`t$($rule.AccessControlType.ToString())\`t$($rule.FileSystemRights.ToString())"
+}
+[Console]::Out.Write(($lines -join "\`n"))
 `;
   const result = spawnSync(
-    'powershell.exe',
+    windowsPowerShellExecutable(),
     ['-NoProfile', '-NonInteractive', '-Command', script],
     {
       encoding: 'utf8',
@@ -242,19 +244,39 @@ $entries = @($acl.Access | ForEach-Object {
     },
   );
   if (result.error || result.status !== 0) {
+    const detail = [result.error?.message, result.stderr, result.stdout]
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+/gu, ' ')
+      .trim()
+      .slice(0, 300);
     throw new RemoteCliContractError(
       'receipt_acl_unreadable',
-      'unable to read private receipt Windows ACL',
+      `unable to read private receipt Windows ACL${detail ? `: ${detail}` : ''}`,
     );
   }
-  try {
-    return JSON.parse(result.stdout);
-  } catch {
+  const acl = { currentUserSid: '', ownerSid: '', entries: [] };
+  for (const rawLine of result.stdout.split(/\r?\n/u)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const [kind, first, accessType, rights] = line.split('\t');
+    if (kind === 'current') acl.currentUserSid = first || '';
+    if (kind === 'owner') acl.ownerSid = first || '';
+    if (kind === 'entry') {
+      acl.entries.push({
+        sid: first || '',
+        accessType: accessType || '',
+        rights: rights || '',
+      });
+    }
+  }
+  if (!acl.currentUserSid || !acl.ownerSid) {
     throw new RemoteCliContractError(
       'receipt_acl_invalid',
       'private receipt Windows ACL response was invalid',
     );
   }
+  return acl;
 }
 
 export function assertReceiptPrivacy(

@@ -13,8 +13,11 @@ export function monitorStandbyMux(routes: WebSocketTraversalCandidate[], platfor
       const old = ws;
       ws = null;
       ready = false;
-            if ((old)) {
-        old.onclose = old.onerror = old.onmessage = old.onopen = null;
+      if (old) {
+        old.onclose = old.onmessage = old.onopen = null;
+        // Closing a still-connecting WebSocket aborts the handshake and emits
+        // an error asynchronously; keep a sink so Node/ws cannot crash process.
+        old.onerror = () => {};
         old.close();
       }
     };

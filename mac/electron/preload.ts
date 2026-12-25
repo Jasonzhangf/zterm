@@ -106,7 +106,14 @@ contextBridge.exposeInMainWorld('ztermMac', {
       chromeHeight?: number;
       preferredContentWidth?: number;
       preferredContentHeight?: number;
+      layout?: unknown;
     }) => ipcRenderer.invoke('zterm:window:detach-pane-floating', payload) as Promise<{ ok: boolean; windowId?: string; error?: string }>,
+    detachTabToWindow: (payload: {
+      title: string;
+      tab?: unknown;
+      layout?: unknown;
+      displayId?: number;
+    }) => ipcRenderer.invoke('zterm:window:detach-tab-window', payload) as Promise<{ ok: boolean; windowId?: string; error?: string }>,
     getFloatingPayload: (windowId?: string) =>
       ipcRenderer.invoke('zterm:window:get-floating-payload', windowId ? { windowId } : undefined) as Promise<{ ok: boolean; payload?: unknown; error?: string }>,
     onDisplayStateChanged: (listener: (state: unknown) => void) => {

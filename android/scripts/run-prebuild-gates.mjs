@@ -37,6 +37,7 @@ export const PREBUILD_GATE_SCRIPTS = Object.freeze([
   'test:terminal:regression:core',
   'test:relay:account-directory',
   'test:workspace:panes',
+  'test:android-scripts',
 ]);
 
 export const CI_ONLY_GATE_SCRIPTS = Object.freeze([

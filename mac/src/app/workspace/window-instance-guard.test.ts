@@ -6,6 +6,8 @@ import {
   buildRemoteStreamInstanceTargetKey,
   collectActiveWindowTargetKeys,
   collectPausedDuplicateStreamTabIds,
+  findExistingFullscreenTabInWorkbench,
+  findOtherActiveWindowForTarget,
   hasOtherLiveMacWindows,
   readOtherActiveWindowTargets,
   registerActiveWindowTargets,
@@ -121,5 +123,39 @@ describe('window-instance-guard', () => {
     unregisterActiveWindowTargets('win-1', window.localStorage, 2_500);
     expect(hasOtherLiveMacWindows('win-2', window.localStorage, 2_600)).toBe(false);
     expect(readOtherActiveWindowTargets('win-2', window.localStorage, 2_600).size).toBe(0);
+  });
+
+  it('finds existing fullscreen tab in workbench while ignoring standalone app tabs, and locates live other windows', () => {
+    const host = makeHost('host-mac');
+    const standaloneTab = createRemoteStreamTab({
+      name: host.name,
+      bridgeHost: host.bridgeHost,
+      bridgePort: host.bridgePort,
+      sessionName: host.sessionName,
+      authType: host.authType,
+      authToken: host.authToken,
+    }, host.id, { sourceKind: 'standalone' });
+    const fullscreenTab = createRemoteStreamTab({
+      name: host.name,
+      bridgeHost: host.bridgeHost,
+      bridgePort: host.bridgePort,
+      sessionName: host.sessionName,
+      authType: host.authType,
+      authToken: host.authToken,
+    }, host.id, { sourceKind: 'fullscreen' });
+
+    const wb = createInitialWorkbenchState();
+    wb.workspace.panes[0]!.tabs = [standaloneTab];
+    wb.workspace.panes[0]!.activeTabId = standaloneTab.id;
+    expect(findExistingFullscreenTabInWorkbench(wb, host, [host])).toBeNull();
+
+    wb.workspace.panes[0]!.tabs = [standaloneTab, fullscreenTab];
+    const match = findExistingFullscreenTabInWorkbench(wb, host, [host]);
+    expect(match?.tabId).toBe(fullscreenTab.id);
+
+    const fsKey = buildRemoteStreamInstanceTargetKey(fullscreenTab, [host])!;
+    registerActiveWindowTargets('win-a', [fsKey], window.localStorage, 5_000);
+    expect(findOtherActiveWindowForTarget('win-b', fsKey, new Set(['win-a', 'win-b']), window.localStorage, 5_500)).toBe('win-a');
+    expect(findOtherActiveWindowForTarget('win-b', fsKey, new Set(['win-b']), window.localStorage, 5_500)).toBeNull();
   });
 });

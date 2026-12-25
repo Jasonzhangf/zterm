@@ -88,7 +88,21 @@ vi.mock('@zterm/shared', async () => {
 import type { EditableHost, Host, BridgeSettings } from '@zterm/shared';
 
 vi.mock('./MacPaneWorkbench', () => ({
-  MacPaneWorkbench: ({ workbench, splitVisible, platform, runtimeRegistry }: { workbench: MacWorkbenchState; splitVisible: boolean; platform: string; runtimeRegistry: unknown }) => {
+  MacPaneWorkbench: ({
+    workbench,
+    splitVisible,
+    platform,
+    runtimeRegistry,
+    hosts,
+    onBindPaneHost,
+  }: {
+    workbench: MacWorkbenchState;
+    splitVisible: boolean;
+    platform: string;
+    runtimeRegistry: unknown;
+    hosts?: Host[];
+    onBindPaneHost?: (paneId: string, host: Host, mode: 'stream:fullscreen' | 'stream:standalone' | 'tui') => boolean | void;
+  }) => {
     const frames = workbench.workspace.panes.map((p, i) => (
       <div
         key={p.id}
@@ -98,6 +112,7 @@ vi.mock('./MacPaneWorkbench', () => ({
         data-pane-index={i}
       />
     ));
+    const firstHost = hosts?.[0];
     return (
       <main
         data-testid={splitVisible ? 'pane-stage-split' : 'pane-stage-single'}
@@ -105,6 +120,20 @@ vi.mock('./MacPaneWorkbench', () => ({
         data-has-runtime-registry={runtimeRegistry ? 'true' : 'false'}
       >
         {frames}
+        {firstHost && onBindPaneHost ? (
+          <>
+            <button
+              type="button"
+              data-testid={`mock-bind-fullscreen-${firstHost.id}`}
+              onClick={() => onBindPaneHost(workbench.workspace.activePaneId, firstHost, 'stream:fullscreen')}
+            />
+            <button
+              type="button"
+              data-testid={`mock-bind-standalone-${firstHost.id}`}
+              onClick={() => onBindPaneHost(workbench.workspace.activePaneId, firstHost, 'stream:standalone')}
+            />
+          </>
+        ) : null}
       </main>
     );
   },
@@ -1020,5 +1049,153 @@ describe('MacAppShell layout (red baseline)', () => {
     const saved = JSON.parse(window.localStorage.getItem(`zterm:mac-app-tabs-layout:v1:${winId}`) || '{}');
     expect(saved.layout.appTabs.map((t: { id: string }) => t.id)).toEqual(['tab-a', 'tab-b']);
     expect(saved.content['tab-b']['pane-b'][0].sessionName).toBe('beta');
+  });
+
+  it('detaches an app tab into a normal window or compact floating window via context menu and removes it from source', async () => {
+    const winId = 'mac-detach-tab-test-win';
+    const host = {
+      id: 'h-win-detach',
+      name: 'Windows PC',
+      bridgeHost: '100.75.122.121',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authToken: 'tok',
+      authType: 'token' as const,
+      tags: ['online'],
+      pinned: false,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    window.localStorage.setItem(
+      `zterm:mac-app-tabs-layout:v1:${winId}`,
+      JSON.stringify({
+        version: 2,
+        layout: {
+          activeAppTabId: 'tab-alpha',
+          appTabs: [
+            { id: 'tab-alpha', title: 'Alpha', activePaneId: 'p-a', panes: [{ id: 'p-a', activeTabId: 't-a' }] },
+            { id: 'tab-beta', title: 'Beta', activePaneId: 'p-b', panes: [{ id: 'p-b', activeTabId: 't-b' }] },
+          ],
+        },
+        content: {
+          'tab-alpha': { 'p-a': [{ id: 't-a', kind: 'connection', title: 'Alpha SSH', persistedHostId: host.id, sessionName: 'alpha' }] },
+          'tab-beta': { 'p-b': [{ id: 't-b', kind: 'connection', title: 'Beta SSH', persistedHostId: host.id, sessionName: 'beta' }] },
+        },
+      }),
+    );
+
+    const detachTabToWindow = vi.fn().mockResolvedValue({ ok: true, windowId: 'detached-win-1' });
+    const detachPaneToFloatingWindow = vi.fn().mockResolvedValue({ ok: true, windowId: 'detached-float-1' });
+    const toggleFloating = vi.fn().mockResolvedValue({ ok: true, state: { floating: true } });
+    (window as any).ztermMac.windowManager = {
+      ...((window as any).ztermMac.windowManager ?? {}),
+      detachTabToWindow,
+      detachPaneToFloatingWindow,
+      toggleFloating,
+    };
+
+    render(
+      <MacAppShell
+        windowId={winId}
+        hosts={[host]}
+        isLoaded={true}
+        bridgeSettings={makeBridgeSettings()}
+        setBridgeSettings={vi.fn() as any}
+        addHost={vi.fn() as any}
+        updateHost={vi.fn()}
+      />,
+    );
+
+    // Right-click Beta tab -> 移出为独立窗口
+    fireEvent.contextMenu(screen.getByTestId('mac-app-tab-tab-beta'));
+    expect(screen.getByTestId('mac-app-tab-context-menu')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('mac-app-tab-detach-window'));
+    await waitFor(() => expect(detachTabToWindow).toHaveBeenCalledTimes(1));
+    expect(detachTabToWindow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Beta',
+        layout: expect.objectContaining({ version: 2 }),
+      }),
+    );
+    await waitFor(() => expect(screen.queryByTestId('mac-app-tab-tab-beta')).toBeNull());
+
+    // Now add a second tab back and click topbar 浮窗 -> detaches active tab instead of whole window
+    fireEvent.click(screen.getByTestId('mac-app-tab-add'));
+    fireEvent.click(screen.getByTestId('mac-window-float-button'));
+    await waitFor(() => expect(detachPaneToFloatingWindow).toHaveBeenCalledTimes(1));
+    expect(toggleFloating).not.toHaveBeenCalled();
+  });
+
+  it('deduplicates fullscreen desktop to existing tab with notice while allowing multi-instance standalone app tabs', async () => {
+    const winId = 'mac-fs-dedup-test-win';
+    const host = {
+      id: 'h-win-dedup',
+      name: 'Windows PC',
+      daemonHostId: 'win-box-dedup',
+      bridgeHost: '100.75.122.121',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authToken: 'tok',
+      authType: 'token' as const,
+      hostPlatform: 'win32',
+      tags: ['online'],
+      pinned: false,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    window.localStorage.setItem(
+      `zterm:mac-app-tabs-layout:v1:${winId}`,
+      JSON.stringify({
+        version: 2,
+        layout: {
+          activeAppTabId: 'tab-fs',
+          appTabs: [
+            { id: 'tab-fs', title: 'Win FS', activePaneId: 'p-fs', panes: [{ id: 'p-fs', activeTabId: 't-fs' }] },
+          ],
+        },
+        content: {
+          'tab-fs': {
+            'p-fs': [{
+              id: 't-fs',
+              kind: 'remote-stream',
+              title: 'Windows PC 全屏桌面',
+              persistedHostId: host.id,
+              sourceKind: 'fullscreen',
+              targetId: 'app-window:0:display:1',
+            }],
+          },
+        },
+      }),
+    );
+
+    render(
+      <MacAppShell
+        windowId={winId}
+        hosts={[host]}
+        isLoaded={true}
+        bridgeSettings={makeBridgeSettings()}
+        setBridgeSettings={vi.fn() as any}
+        addHost={vi.fn() as any}
+        updateHost={vi.fn()}
+      />,
+    );
+
+    // Open a new blank tab and bind fullscreen desktop on the same host
+    fireEvent.click(screen.getByTestId('mac-app-tab-add'));
+    const fsBtn = await screen.findByTestId('mock-bind-fullscreen-h-win-dedup');
+    fireEvent.click(fsBtn);
+
+    // Should focus existing fullscreen tab, close the redundant blank tab, and show non-blocking notice
+    await waitFor(() => expect(screen.getByTestId('mac-shell-notice').textContent).toContain('全屏默认单实例'));
+    expect(screen.getByTestId('mac-app-tab-tab-fs').getAttribute('data-active')).toBe('true');
+
+    // Opening standalone app stream on the same host in a new tab MUST still be allowed
+    fireEvent.click(screen.getByTestId('mac-app-tab-add'));
+    const appBtn = await screen.findByTestId('mock-bind-standalone-h-win-dedup');
+    fireEvent.click(appBtn);
+    await waitFor(() => {
+      const tabs = document.querySelectorAll('[data-testid^="mac-app-tab-"]');
+      expect(Array.from(tabs).filter((el) => el.classList.contains('mac-window-card')).length).toBe(2);
+    });
   });
 });

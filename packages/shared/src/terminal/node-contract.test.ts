@@ -194,7 +194,7 @@ describe('shared foundation node contract', () => {
     expect(hub.getListenerErrorCount()).toBe(2);
   });
 
-  it('keeps data and control envelopes non-interchangeable', async () => {
+  it('keeps data and control envelopes non-interchangeable', () => {
     const data = new DemoDataNode(new DebugRegistry(), new DebugHub());
     const control = new StubControlNode();
 
@@ -203,6 +203,6 @@ describe('shared foundation node contract', () => {
     // @ts-expect-error ControlNode cannot execute a DataEnvelope.
     void control.execute(createDataEnvelope('rows', 1, []));
 
-    expect(true).toBe(true);
+    // Type-level contract only: tsc fails if either @ts-expect-error line starts compiling.
   });
 });
