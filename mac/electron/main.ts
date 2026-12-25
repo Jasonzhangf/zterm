@@ -49,6 +49,7 @@ import {
   type MacWindowManager,
   type MacWindowRecord,
 } from './window-manager.js';
+import { createFloatingOrbBrowserWindow as createFloatingOrbWindow } from './floating-orb-window.js';
 import {
   MAC_HOTKEY_BLUR_GRACE_MS,
   resolveSwallowedHotkeyTargetAction,
@@ -2137,6 +2138,7 @@ app.whenReady().then(async () => {
       recordStore: createFileMacWindowRecordStore(path.join(app.getPath('userData'), 'mac-window-records.v1.json')),
       logger: console,
       createRestorePillWindow: createRestorePillBrowserWindow,
+      createFloatingOrbWindow: (options) => createFloatingOrbWindow(options, __dirname, process.resourcesPath),
       resolveDisplayContextForWindow,
     });
     installMainAppMenu(macWindowManager);
