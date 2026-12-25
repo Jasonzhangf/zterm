@@ -164,9 +164,13 @@ import {
 import { MacLocalConnectionHubPopover } from './window/MacLocalConnectionHubPopover';
 import type { MacWindowInstanceSummaryInfo, MacWindowPaneSummaryInfo } from '../vite-env.d';
 import {
+  buildRemoteStreamInstanceTargetKey,
   collectActiveWindowTargetKeys,
   collectPausedDuplicateStreamTabIds,
+  findExistingFullscreenTabInWorkbench,
+  findOtherActiveWindowForTarget,
   hasOtherLiveMacWindows,
+  isEmptySinglePaneAppTab,
   readOtherActiveWindowTargets,
   registerActiveWindowTargets,
   resolveMacWindowInitialRestorePolicy,
@@ -578,23 +582,77 @@ const handleSetWindowFullScreen = useCallback((fullScreen?: boolean) => {
       ((res?.ok && res.state) ? (() => { setWindowDisplayState(res.state); })() : undefined);
     });
   }, []);
+const handleDetachAppTabToWindow = useCallback((targetAppTabId: string, displayId?: number) => {
+  const detachWindow = window.ztermMac?.windowManager?.detachTabToWindow;
+  const view = ensureAppTabs(workbenchRef.current);
+  const targetTab = view.appTabs.find((t) => t.id === targetAppTabId);
+  const layout = targetTab
+    ? serializeMacSessionTwoLayer({ appTabs: [targetTab], activeAppTabId: targetTab.id })
+    : null;
+  const firstTab = targetTab?.workspace.panes[0]?.tabs.find((t) => t.id === targetTab.workspace.panes[0]?.activeTabId)
+    ?? targetTab?.workspace.panes[0]?.tabs[0];
+  detachWindow && targetTab && layout && void detachWindow({
+    title: targetTab.title || 'ZTerm',
+    ...(firstTab ? { tab: firstTab } : {}),
+    layout,
+    ...(typeof displayId === 'number' ? { displayId } : {}),
+  }).then((res) => {
+    res?.ok && setWorkbench((current) => closeAppTab(current, targetAppTabId));
+  });
+}, []);
+const handleDetachAppTabToFloating = useCallback((targetAppTabId: string) => {
+  const detachFloat = window.ztermMac?.windowManager?.detachPaneToFloatingWindow;
+  const view = ensureAppTabs(workbenchRef.current);
+  const targetTab = view.appTabs.find((t) => t.id === targetAppTabId);
+  const primaryPane = targetTab?.workspace.panes.find((p) => p.id === targetTab.workspace.activePaneId)
+    ?? targetTab?.workspace.panes[0];
+  const primaryTab = primaryPane?.tabs.find((t) => t.id === primaryPane.activeTabId)
+    ?? primaryPane?.tabs[0];
+  const preparedTab = primaryTab ? prepareTabForFloatingWindow(primaryTab) : null;
+  const rect = terminalStageRef.current?.getBoundingClientRect();
+  const resolved = activeContentAspect ?? resolveFloatingContentAspect({
+    domWidth: rect?.width,
+    domHeight: rect?.height,
+  });
+  const layout = targetTab
+    ? serializeMacSessionTwoLayer({ appTabs: [targetTab], activeAppTabId: targetTab.id })
+    : null;
+  detachFloat && targetTab && preparedTab && layout && void detachFloat({
+    tab: preparedTab,
+    title: targetTab.title || preparedTab.title || 'ZTerm Float',
+    aspectRatio: resolved.aspectRatio,
+    chromeHeight: FLOATING_CHROME_HEIGHT,
+    preferredContentWidth: Math.min(820, resolved.contentWidth),
+    preferredContentHeight: Math.min(540, resolved.contentHeight),
+    layout,
+  }).then((res) => {
+    res?.ok && setWorkbench((current) => closeAppTab(current, targetAppTabId));
+  });
+}, [activeContentAspect]);
 const handleToggleWindowFloating = useCallback((floating?: boolean) => {
+    const view = ensureAppTabs(workbenchRef.current);
+    const wantsEnterFloating = floating !== false && !windowDisplayState.floating;
+    const detachActiveTab = wantsEnterFloating
+      && view.appTabs.length > 1
+      && Boolean(window.ztermMac?.windowManager?.detachPaneToFloatingWindow);
     const rect = terminalStageRef.current?.getBoundingClientRect();
     const resolved = activeContentAspect ?? resolveFloatingContentAspect({
       domWidth: rect?.width,
       domHeight: rect?.height,
     });
-    void window.ztermMac?.windowManager?.toggleFloating?.({
-      ...(typeof floating === 'boolean' ? { floating } : {}),
-      aspectRatio: resolved.aspectRatio,
-      chromeHeight: FLOATING_CHROME_HEIGHT,
-    }).then((res) => {
-      ((res?.ok && res.state) ? (() => {
-        lastSyncedFloatAspectRef.current = res.state.aspectRatio ?? resolved.aspectRatio;
-        setWindowDisplayState(res.state);
-      })() : undefined);
-    });
-  }, [activeContentAspect]);
+    detachActiveTab
+      ? handleDetachAppTabToFloating(view.activeAppTabId)
+      : void window.ztermMac?.windowManager?.toggleFloating?.({
+          ...(typeof floating === 'boolean' ? { floating } : {}),
+          aspectRatio: resolved.aspectRatio,
+          chromeHeight: FLOATING_CHROME_HEIGHT,
+        }).then((res) => {
+          ((res?.ok && res.state) ? (() => {
+            lastSyncedFloatAspectRef.current = res.state.aspectRatio ?? resolved.aspectRatio;
+            setWindowDisplayState(res.state);
+          })() : undefined);
+        });
+  }, [activeContentAspect, handleDetachAppTabToFloating, windowDisplayState.floating]);
 const handleToggleFloatingPinOnTop = useCallback((alwaysOnTop?: boolean) => {
     const nextPinned = typeof alwaysOnTop === 'boolean'
       ? alwaysOnTop
@@ -808,6 +866,20 @@ const handleGlobalNetworkPriorityChange = useCallback((primaryNetwork: 'lan' | '
     })() : undefined);
   }, [applyGlobalNetworkPriorityLww, relayAccount]);
 const [appTabMenu, setAppTabMenu] = useState<{ appTabId: string; left: number; top: number } | null>(null);
+const [addTabMenu, setAddTabMenu] = useState<{ left: number; top: number } | null>(null);
+const [shellNotice, setShellNotice] = useState<string | null>(null);
+const shellNoticeTimerRef = useRef<number | null>(null);
+const showShellNotice = useCallback((message: string) => {
+  setShellNotice(message);
+  shellNoticeTimerRef.current !== null && window.clearTimeout(shellNoticeTimerRef.current);
+  shellNoticeTimerRef.current = window.setTimeout(() => {
+    shellNoticeTimerRef.current = null;
+    setShellNotice(null);
+  }, 3500);
+}, []);
+useEffect(() => () => {
+  shellNoticeTimerRef.current !== null && window.clearTimeout(shellNoticeTimerRef.current);
+}, []);
 const [renamingAppTabId, setRenamingAppTabId] = useState<string | null>(null);
 const [renamingAppTabTitle, setRenamingAppTabTitle] = useState('');
 const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
@@ -976,57 +1048,68 @@ useEffect(() => {
     return () => { off?.(); };
   }, []);
 useEffect(() => {
-return (!appTabMenu) ? (() => { return; })() : (() => {
-const dismiss = () => setAppTabMenu(null);
-window.addEventListener('pointerdown', dismiss);
-return () => window.removeEventListener('pointerdown', dismiss);
-})();
-}, [appTabMenu]);
-useEffect(() => {
-return (!props.initialFloating) ? (() => { return; })() : (() => {
-const fetchPayload = window.ztermMac?.windowManager?.getFloatingPayload;
-return (!fetchPayload) ? (() => { return; })() : (() => {
-let active = true;
-void fetchPayload(windowId).then((res) => {
-return (!active || !res?.ok || !res.payload?.tab) ? (() => { return; })() : (() => {
-const detachedTab = res.payload.tab as MacWorkbenchTab;
-((res.payload.aspectRatio > 0) ? (() => {
-        const aspect = res.payload.aspectRatio;
-        const orient: FloatingContentOrientation = aspect < 0.95 ? 'portrait' : aspect > 1.05 ? 'landscape' : 'square';
-        setActiveContentAspect((prev) => prev ?? {
-          aspectRatio: aspect,
-          contentWidth: orient === 'portrait' ? 420 : 760,
-          contentHeight: Math.round((orient === 'portrait' ? 420 : 760) / aspect),
-          orientation: orient,
-          label: orient === 'portrait' ? '竖屏' : orient === 'landscape' ? '横屏' : '方屏',
-        });
-      })() : undefined);
-const restoredLayout = res.payload.layout ? restoreMacSessionTwoLayer(res.payload.layout) : null;
-const restoredActiveTab = restoredLayout?.appTabs?.length
-  ? (restoredLayout.appTabs.find((t) => t.id === restoredLayout.activeAppTabId) ?? restoredLayout.appTabs[0]!)
-  : null;
-setWorkbench((current) => {
-return restoredActiveTab ? (() => {
-  return {
-    ...current,
-    workspace: restoredActiveTab.workspace,
-    paneTreeRoot: restoredActiveTab.paneTreeRoot,
-    appTabs: restoredLayout!.appTabs,
-    activeAppTabId: restoredActiveTab.id,
+  const dismiss = () => {
+    setAppTabMenu(null);
+    setAddTabMenu(null);
   };
-})() : (() => {
-const firstPane = current.workspace.panes[0];
-return (!firstPane) ? (() => { return current; })() : (() => {
-return setPaneContentTab(current, firstPane.id, detachedTab);
-})();
-})();
-});
-})();
-});
-return () => { active = false; };
-})();
-})();
-}, [props.initialFloating, windowId]);
+  return (appTabMenu || addTabMenu)
+    ? (window.addEventListener('pointerdown', dismiss), () => window.removeEventListener('pointerdown', dismiss))
+    : undefined;
+}, [appTabMenu, addTabMenu]);
+useEffect(() => {
+  const fetchPayload = window.ztermMac?.windowManager?.getFloatingPayload;
+  let active = true;
+  const applyHydratedPayload = (payload: {
+    tab: unknown;
+    aspectRatio: number;
+    layout?: unknown;
+  }) => {
+    const detachedTab = (payload.tab ?? null) as MacWorkbenchTab | null;
+    const isFloatingPayload = Boolean(props.initialFloating);
+    const shouldSeedAspect = isFloatingPayload && payload.aspectRatio > 0;
+    const aspect = shouldSeedAspect ? payload.aspectRatio : 0;
+    const orient: FloatingContentOrientation = aspect < 0.95 ? 'portrait' : aspect > 1.05 ? 'landscape' : 'square';
+    shouldSeedAspect && setActiveContentAspect((prev) => prev ?? {
+      aspectRatio: aspect,
+      contentWidth: orient === 'portrait' ? 420 : 760,
+      contentHeight: Math.round((orient === 'portrait' ? 420 : 760) / aspect),
+      orientation: orient,
+      label: orient === 'portrait' ? '竖屏' : orient === 'landscape' ? '横屏' : '方屏',
+    });
+    const restoredLayout = payload.layout ? restoreMacSessionTwoLayer(payload.layout) : null;
+    const restoredActiveTab = restoredLayout?.appTabs?.length
+      ? (restoredLayout.appTabs.find((t) => t.id === restoredLayout.activeAppTabId) ?? restoredLayout.appTabs[0]!)
+      : null;
+    setWorkbench((current) => {
+      const firstPane = current.workspace.panes[0];
+      return restoredActiveTab
+        ? {
+            ...current,
+            workspace: restoredActiveTab.workspace,
+            paneTreeRoot: restoredActiveTab.paneTreeRoot,
+            appTabs: restoredLayout!.appTabs,
+            activeAppTabId: restoredActiveTab.id,
+          }
+        : firstPane && detachedTab
+          ? setPaneContentTab(current, firstPane.id, detachedTab)
+          : current;
+    });
+    restoredLayout?.appTabs?.length && setPausedTabIds((prev) => {
+      const next = new Set(prev);
+      restoredLayout.appTabs.forEach((appTab) => {
+        appTab.workspace.panes.forEach((pane) => {
+          pane.tabs.forEach((tab) => { next.delete(tab.id); });
+        });
+      });
+      return next;
+    });
+  };
+  !props.__initialWorkbench && fetchPayload && void fetchPayload(windowId).then((res) => {
+    const payload = res?.ok ? res.payload : null;
+    active && payload && (payload.tab || payload.layout) && applyHydratedPayload(payload);
+  });
+  return () => { active = false; };
+}, [props.__initialWorkbench, props.initialFloating, windowId]);
 const hostsRef = useRef(hosts);
 hostsRef.current = hosts;
 const flushWorkbenchPersistence = useCallback((snapshotWorkbench: MacWorkbenchState = workbenchRef.current, force = false) => {
@@ -1207,11 +1290,65 @@ return (isSelfOrLoopbackHost(target, localSelfIdentity)) ? (() => {
 setWorkbench((current) => openRemoteStreamAsAppTab(current, target, hosts, persistedHostId));
 })();
 };
+const focusInWindowFullscreenTab = (
+  existingInWindow: { appTabId: string; paneId: string; tabId: string },
+  hostName: string,
+) => {
+  const current = workbenchRef.current;
+  const view = ensureAppTabs(current);
+  const prevActiveTab = view.appTabs.find((t) => t.id === view.activeAppTabId);
+  const shouldCloseBlankActive = Boolean(
+    prevActiveTab
+    && prevActiveTab.id !== existingInWindow.appTabId
+    && isEmptySinglePaneAppTab(prevActiveTab)
+    && view.appTabs.length > 1,
+  );
+  setWorkbench((prev) => {
+    const base = shouldCloseBlankActive && prevActiveTab ? closeAppTab(prev, prevActiveTab.id) : prev;
+    const activated = activateAppTab(base, existingInWindow.appTabId);
+    const nextWorkspace = {
+      ...activated.workspace,
+      activePaneId: existingInWindow.paneId,
+      panes: activated.workspace.panes.map((pane) => (
+        pane.id === existingInWindow.paneId ? { ...pane, activeTabId: existingInWindow.tabId } : pane
+      )),
+    };
+    return { ...activated, workspace: nextWorkspace };
+  });
+  showShellNotice(`已切换到「${hostName}」全屏桌面（同一主机全屏默认单实例）`);
+  return true;
+};
+const focusOtherWindowFullscreenTab = (otherWindowId: string, hostName: string) => {
+  const view = ensureAppTabs(workbenchRef.current);
+  const prevActiveTab = view.appTabs.find((t) => t.id === view.activeAppTabId);
+  void window.ztermMac?.windowManager?.highlightWindow?.(otherWindowId);
+  prevActiveTab && isEmptySinglePaneAppTab(prevActiveTab) && view.appTabs.length > 1
+    && setWorkbench((prev) => closeAppTab(prev, prevActiveTab.id));
+  showShellNotice(`已切换到其他窗口中的「${hostName}」全屏桌面（同一主机全屏默认单实例）`);
+  return true;
+};
+const tryFocusExistingFullscreenInstance = (host: Host, sourcePaneId?: string): boolean => {
+  const hostName = host.name || host.bridgeHost;
+  const existingInWindow = findExistingFullscreenTabInWorkbench(workbenchRef.current, host, hosts, sourcePaneId);
+  const targetKey = existingInWindow
+    ? null
+    : buildRemoteStreamInstanceTargetKey(
+        createRemoteStreamTab(toEditableHost(host), host.id, { sourceKind: 'fullscreen' }),
+        hosts,
+      );
+  const liveWindowIds = new Set(windowInstances.map((inst) => inst.windowId));
+  const otherWindowId = existingInWindow ? null : findOtherActiveWindowForTarget(windowId, targetKey, liveWindowIds);
+  return existingInWindow
+    ? focusInWindowFullscreenTab(existingInWindow, hostName)
+    : otherWindowId
+      ? focusOtherWindowFullscreenTab(otherWindowId, hostName)
+      : false;
+};
 const handleBindPaneHost = (paneId: string, host: Host, mode: MacBindPaneHostMode) => {
 const normalized = normalizeBindPaneHostMode(mode);
 return (normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity)) ? (() => {
       throw new Error('不允许本机回环串流自己，请选择其他在线机器');
-    })() : (() => {
+    })() : (normalized === 'fullscreen' && tryFocusExistingFullscreenInstance(host, paneId)) ? true : (() => {
 const target = toEditableHost(host);
 const persisted = rememberTarget(target);
 return (persisted?.ok === false) ? (() => { throw persisted.error; })() : (normalized !== 'tui') ? (() => {
@@ -1232,11 +1369,41 @@ setWorkbench((current) => {
 })();
 })();
 };
+const dispatchOpenHostInNewWindow = (host: Host, normalized: ReturnType<typeof normalizeBindPaneHostMode>) => {
+  const detachWindow = window.ztermMac?.windowManager?.detachTabToWindow;
+  const target = toEditableHost(host);
+  const nextTab = normalized !== 'tui'
+    ? createRemoteStreamTab(target, host.id, {
+        sourceKind: normalized,
+        ...(normalized === 'browser' ? { preferredTargetKind: 'browser' } : {}),
+      })
+    : createConnectionTab(target, host.id);
+  const tempBase = createInitialWorkbenchState();
+  const tempWithTab = setPaneContentTab(tempBase, tempBase.workspace.activePaneId, nextTab);
+  const tempAppTab = ensureAppTabs(tempWithTab).appTabs[0]!;
+  const layout = serializeMacSessionTwoLayer({
+    appTabs: [{ ...tempAppTab, title: host.name || host.bridgeHost }],
+    activeAppTabId: tempAppTab.id,
+  });
+  detachWindow ? (rememberTarget(target), void detachWindow({
+    title: host.name || host.bridgeHost,
+    tab: nextTab,
+    layout,
+  })) : handleCreateIndependentWindow();
+};
+const handleOpenHostInNewWindow = (host: Host, mode: MacBindPaneHostMode) => {
+  const normalized = normalizeBindPaneHostMode(mode);
+  const isLoopback = normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity);
+  const focusedExisting = !isLoopback && normalized === 'fullscreen' && tryFocusExistingFullscreenInstance(host);
+  isLoopback
+    ? showShellNotice('不允许本机回环串流自己，请选择其他在线机器')
+    : !focusedExisting && dispatchOpenHostInNewWindow(host, normalized);
+};
 const handleSplitAndBindPaneHost = (paneId: string, host: Host, mode: MacBindPaneHostMode) => {
 const normalized = normalizeBindPaneHostMode(mode);
 return (normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity)) ? (() => {
       throw new Error('不允许本机回环串流自己，请选择其他在线机器');
-    })() : (() => {
+    })() : (normalized === 'fullscreen' && tryFocusExistingFullscreenInstance(host)) ? undefined : (() => {
 const target = toEditableHost(host);
 const persisted = rememberTarget(target);
 return (persisted?.ok === false) ? (() => { throw persisted.error; })() : (() => {
@@ -2395,9 +2562,14 @@ try {
               type="button"
               data-testid="mac-app-tab-add"
               aria-label="新建标签页"
-              title="新建标签页 (Cmd+T)"
+              title="新建标签页 (Cmd+T)，右键可新建独立窗口"
               style={{ flexShrink: 0 }}
               onClick={() => setWorkbench((current) => appendEmptyAppTab(current))}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setAppTabMenu(null);
+                setAddTabMenu({ left: e.clientX, top: e.clientY });
+              }}
             >
               +
             </button>
@@ -2638,6 +2810,7 @@ return hosts.find((h) => h.id === onlineServer.id || h.bridgeHost === parseEndpo
             onOpenRelayLogin={() => setRelayLoginOpen(true)}
             onOpenNewTab={() => setWorkbench((current) => appendEmptyAppTab(current))}
             onOpenNewWindow={handleCreateIndependentWindow}
+            onOpenHostInNewWindow={handleOpenHostInNewWindow}
             onOpenHostSession={handleOpenHostSession}
             onCommitMultiPaneBatch={handleCommitMultiPaneBatch}
           />
@@ -2958,13 +3131,71 @@ syncRelayHosts(next);
           setRelayAccount(null);
         }}
       />
+      {shellNotice ? (
+        <div
+          data-testid="mac-shell-notice"
+          role="status"
+          style={{
+            position: 'fixed',
+            top: 44,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 1700,
+            background: 'rgba(15, 23, 42, 0.92)',
+            color: '#f8fafc',
+            border: '1px solid rgba(148, 163, 184, 0.32)',
+            borderRadius: 999,
+            padding: '6px 14px',
+            fontSize: 12,
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
+            pointerEvents: 'none',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {shellNotice}
+        </div>
+      ) : null}
+      {addTabMenu ? (
+        <div
+          className="mac-pane-context-menu"
+          data-testid="mac-app-tab-add-context-menu"
+          style={{
+            left: `min(${addTabMenu.left}px, 100vw - var(--menu-width) - 4px)`,
+            top: `min(${addTabMenu.top}px, 100vh - 96px)`,
+          }}
+          role="menu"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setAddTabMenu(null);
+              setWorkbench((current) => appendEmptyAppTab(current));
+            }}
+          >
+            新建标签页 (New Tab)
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="mac-app-tab-add-new-window"
+            onClick={() => {
+              setAddTabMenu(null);
+              handleCreateIndependentWindow();
+            }}
+          >
+            新建独立窗口
+          </button>
+        </div>
+      ) : null}
       {appTabMenu ? (
         <div
           className="mac-pane-context-menu"
           data-testid="mac-app-tab-context-menu"
           style={{
             left: `min(${appTabMenu.left}px, 100vw - var(--menu-width) - 4px)`,
-            top: `min(${appTabMenu.top}px, 100vh - 104px)`,
+            top: `min(${appTabMenu.top}px, 100vh - 260px)`,
           }}
           role="menu"
           onPointerDown={(e) => e.stopPropagation()}
@@ -2978,6 +3209,45 @@ syncRelayHosts(next);
             }}
           >
             新建标签页 (New Tab)
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="mac-app-tab-detach-window"
+            onClick={() => {
+              const targetId = appTabMenu.appTabId;
+              setAppTabMenu(null);
+              handleDetachAppTabToWindow(targetId);
+            }}
+          >
+            移出为独立窗口
+          </button>
+          {localDisplays.length > 1 ? localDisplays.map((display) => (
+            <button
+              key={display.displayId}
+              type="button"
+              role="menuitem"
+              data-testid={`mac-app-tab-detach-display-${display.displayId}`}
+              onClick={() => {
+                const targetId = appTabMenu.appTabId;
+                setAppTabMenu(null);
+                handleDetachAppTabToWindow(targetId, display.displayId);
+              }}
+            >
+              {`移到「${display.label}」新窗口`}
+            </button>
+          )) : null}
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="mac-app-tab-detach-floating"
+            onClick={() => {
+              const targetId = appTabMenu.appTabId;
+              setAppTabMenu(null);
+              handleDetachAppTabToFloating(targetId);
+            }}
+          >
+            移出为独立浮窗
           </button>
           <button
             type="button"

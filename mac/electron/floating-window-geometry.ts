@@ -82,11 +82,21 @@ export function computeFloatingWindowBounds(options: {
   preferredContentWidth?: number;
   preferredContentHeight?: number;
   anchorBounds?: Rectangle;
+  compactCap?: boolean;
 }): Rectangle {
   const ratio = clampFloatingAspectRatio(options.aspectRatio);
   const chrome = Math.max(0, Math.round(options.chromeHeight ?? DEFAULT_FLOATING_CHROME_HEIGHT));
-  const maxContentW = Math.max(200, Math.round(options.workArea.width * 0.82));
-  const maxContentH = Math.max(200, Math.round(options.workArea.height * 0.82) - chrome);
+  const useCompactCap = options.compactCap !== false;
+  const maxContentW = useCompactCap
+    ? (ratio < 0.95
+      ? Math.min(460, Math.max(320, Math.round(options.workArea.width * 0.36)))
+      : Math.min(820, Math.max(320, Math.round(options.workArea.width * 0.56))))
+    : Math.max(200, Math.round(options.workArea.width * 0.82));
+  const maxContentH = useCompactCap
+    ? (ratio < 0.95
+      ? Math.min(720, Math.max(220, Math.round(options.workArea.height * 0.72) - chrome))
+      : Math.min(540, Math.max(220, Math.round(options.workArea.height * 0.56) - chrome)))
+    : Math.max(200, Math.round(options.workArea.height * 0.82) - chrome);
   const minSize = computeFloatingMinSize(ratio, chrome, options.workArea);
   const minContentW = minSize.minWidth;
   const minContentH = Math.max(120, minSize.minHeight - chrome);
@@ -148,5 +158,6 @@ export function snapBoundsToAspectRatio(
     chromeHeight: chrome,
     preferredContentWidth,
     anchorBounds: currentBounds,
+    compactCap: false,
   });
 }

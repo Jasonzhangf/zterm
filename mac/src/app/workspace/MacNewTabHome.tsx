@@ -35,6 +35,7 @@ export interface MacNewTabHomeProps {
   onOpenConnectionLauncher: () => void;
   onOpenNewTab?: () => void;
   onOpenNewWindow?: () => void;
+  onOpenHostInNewWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
   onOpenRelayLogin?: () => void;
   onRefreshCloudLayouts?: () => void;
   onRefreshHostSharedGroups?: () => void;
@@ -72,6 +73,7 @@ export function MacNewTabHome({
   onOpenConnectionLauncher,
   onOpenNewTab,
   onOpenNewWindow,
+  onOpenHostInNewWindow,
   onOpenRelayLogin,
   onRefreshCloudLayouts,
   onRefreshHostSharedGroups,
@@ -88,6 +90,22 @@ export function MacNewTabHome({
   const [batchItems, setBatchItems] = useState<MacNewTabBatchItem[]>([]);
   const [batchPreset, setBatchPreset] = useState<MacNewTabBatchPreset>('auto');
   const [actionError, setActionError] = useState('');
+  const [hostContextMenu, setHostContextMenu] = useState<{ host: Host; left: number; top: number } | null>(null);
+
+  useEffect(() => {
+    const dismiss = () => setHostContextMenu(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.key === 'Escape' && setHostContextMenu(null);
+    };
+    return hostContextMenu
+      ? (window.addEventListener('pointerdown', dismiss),
+        window.addEventListener('keydown', onKeyDown),
+        () => {
+          window.removeEventListener('pointerdown', dismiss);
+          window.removeEventListener('keydown', onKeyDown);
+        })
+      : undefined;
+  }, [hostContextMenu]);
 
   useEffect(() => {
 const el = rootRef.current;
@@ -328,16 +346,6 @@ try {
               + 新标签页
             </button>
           ) : null}
-          {onOpenNewWindow ? (
-            <button
-              className="mac-secondary-button"
-              type="button"
-              data-testid="mac-new-tab-open-window"
-              onClick={onOpenNewWindow}
-            >
-              + 新窗口
-            </button>
-          ) : null}
         </div>
       </div>
 
@@ -425,6 +433,11 @@ try {
                   key={host.id}
                   className="mac-new-tab-card mac-new-tab-card--host"
                   data-testid={`mac-new-tab-host-${host.id}`}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setHostContextMenu({ host, left: e.clientX, top: e.clientY });
+                  }}
                 >
                   <div className="mac-new-tab-card__head">
                     <span
@@ -568,6 +581,74 @@ try {
               一次性展开 ({batchItems.length})
             </button>
           </div>
+        </div>
+      ) : null}
+      {hostContextMenu ? (
+        <div
+          className="mac-pane-context-menu"
+          data-testid="mac-new-tab-host-context-menu"
+          role="menu"
+          style={{
+            position: 'fixed',
+            zIndex: 1600,
+            left: `min(${hostContextMenu.left}px, 100vw - 208px)`,
+            top: `min(${hostContextMenu.top}px, 100vh - 180px)`,
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {supportsRemoteWindowHost(hostContextMenu.host) ? (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="mac-new-tab-host-menu-open-fullscreen"
+                onClick={() => {
+                  const targetHost = hostContextMenu.host;
+                  setHostContextMenu(null);
+                  onOpenHostInNewWindow?.(targetHost, 'stream:fullscreen');
+                }}
+              >
+                在新窗口打开全屏桌面
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="mac-new-tab-host-menu-open-standalone"
+                onClick={() => {
+                  const targetHost = hostContextMenu.host;
+                  setHostContextMenu(null);
+                  onOpenHostInNewWindow?.(targetHost, 'stream:standalone');
+                }}
+              >
+                在新窗口打开应用串流
+              </button>
+            </>
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="mac-new-tab-host-menu-open-tui"
+            onClick={() => {
+              const targetHost = hostContextMenu.host;
+              setHostContextMenu(null);
+              onOpenHostInNewWindow?.(targetHost, 'tui');
+            }}
+          >
+            在新窗口打开终端
+          </button>
+          {onOpenNewWindow ? (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="mac-new-tab-host-menu-new-blank-window"
+              onClick={() => {
+                setHostContextMenu(null);
+                onOpenNewWindow();
+              }}
+            >
+              新建空白独立窗口
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

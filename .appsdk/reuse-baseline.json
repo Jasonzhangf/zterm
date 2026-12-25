@@ -7317,6 +7317,11 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "06950c3f9c811637",
+      "location": "packages/cli/src/operators/cli-connection-chips.ts:238"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "0697e58b59af2d39",
       "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:265"
     },
@@ -23287,6 +23292,11 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "15066a74edb18e1b",
+      "location": "packages/cli/src/operators/cli-slots-chips.ts:101"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "1507a81705d51e40",
       "location": "rust/crates/zterm-network/src/cli_hub.rs:253"
     },
@@ -23919,6 +23929,16 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "15a83255f5b1556e",
       "location": "rust/crates/zterm-network/src/android_terminal_chips.rs:1828"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "15a8737a78b409c6",
+      "location": "packages/cli/src/operators/cli-mirror-consumer-chips.ts:160"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "15a8737a78b409c6",
+      "location": "packages/cli/src/operators/cli-mirror-consumer-chips.ts:75"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -25524,6 +25544,16 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "17262dadafdee020",
       "location": "rust/crates/zterm-network/src/android_session_chips.rs:637"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1726522686557e4d",
+      "location": "packages/cli/src/operators/cli-connection-chips.ts:310"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1726522686557e4d",
+      "location": "packages/cli/src/operators/cli-connection-chips.ts:310"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -40634,6 +40664,11 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "2517ef567df8b3a6",
       "location": "rust/crates/zterm-network/src/cli_app_messaging.rs:107"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "251989adfd8351c4",
+      "location": "packages/cli/src/operators/cli-mirror-consumer-chips.ts:75"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -107141,6 +107176,11 @@
       "location": "rust/bins/zterm-media-rs/src/media_chips.rs:554"
     },
     {
+      "code": "REUSE_TABLE_OVERLAP",
+      "fingerprint": "6167eec1aa102870",
+      "location": "rust/crates/zterm-network/src/shared_remote_window_tables.rs:127"
+    },
+    {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "61682762e1c6e05d",
       "location": "rust/crates/zterm-network/src/android_terminal_chips.rs:1973"
@@ -136289,6 +136329,11 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "7c950e601765d53b",
       "location": "android/native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7c9611a4f4cc8f2e",
+      "location": "packages/cli/src/operators/cli-auth-bootstrap-chips.ts:94"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -171929,6 +171974,11 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "9d1a9680d87b06e6",
       "location": "rust/crates/zterm-network/src/android_terminal_chips.rs:1799"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9d1acfb04c767b10",
+      "location": "rust/crates/zterm-network/src/shared_remote_window_chips.rs:79"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -241027,6 +241077,16 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "dbd979352d0423e1",
+      "location": "packages/cli/src/operators/cli-connection-chips.ts:310"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "dbd979352d0423e1",
+      "location": "packages/cli/src/operators/cli-connection-chips.ts:370"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "dbd9d23bb900e285",
       "location": "rust/crates/zterm-network/src/android_terminal_chips.rs:1828"
     },
@@ -241089,6 +241149,11 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "dbe294a34a0464e7",
       "location": "rust/crates/zterm-network/src/android_terminal_chips.rs:1814"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "dbe52d3525e1ec4c",
+      "location": "packages/cli/src/operators/cli-daemon-management-chips.ts:287"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",

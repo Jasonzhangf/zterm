@@ -146,6 +146,7 @@ interface MacPaneWorkbenchProps {
   onOpenRelayLogin?: () => void;
   onOpenNewTab?: () => void;
   onOpenNewWindow?: () => void;
+  onOpenHostInNewWindow?: (host: Host, mode: MacBindPaneHostMode) => void;
   onOpenHostSession?: (host: Host, sessionName: string) => void;
   onCommitMultiPaneBatch?: (
     items: readonly MacNewTabBatchItem[],
@@ -205,6 +206,7 @@ export function MacPaneWorkbench({
   onOpenRelayLogin,
   onOpenNewTab,
   onOpenNewWindow,
+  onOpenHostInNewWindow,
   onOpenHostSession,
   onCommitMultiPaneBatch,
 }: MacPaneWorkbenchProps) {
@@ -870,6 +872,7 @@ return new Map(
         onOpenRelayLogin={onOpenRelayLogin}
         onOpenNewTab={onOpenNewTab}
         onOpenNewWindow={onOpenNewWindow}
+        onOpenHostInNewWindow={onOpenHostInNewWindow}
         onOpenHostSession={onOpenHostSession}
         onCommitMultiPaneBatch={onCommitMultiPaneBatch}
       />
