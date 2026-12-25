@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode, type TouchEvent } from 'react';
 import {
   createResourceDrawerGestureRuntime,
@@ -70,7 +69,7 @@ function setPointerCaptureSafely(element: HTMLElement, pointerId: number) {
 
 function releasePointerCaptureSafely(element: HTMLElement, pointerId: number) {
   try {
-    ((element.hasPointerCapture?.(pointerId)) ? (() => { element.releasePointerCapture?.(pointerId); })() : undefined);
+        if ((element.hasPointerCapture?.(pointerId))) element.releasePointerCapture?.(pointerId);
   } catch (error) {
     console.warn('[ResourceBottomSheet] pointer capture release unavailable:', error);
   }
@@ -107,20 +106,18 @@ useEffect(() => {
     setSubmittedUrl(webUrl);
   }, [webUrl]);
 useEffect(() => {
-    ((!open) ? (() => { setExpanded(false); })() : undefined);
-    ((open && !previousOpenRef.current) ? (() => {
-      setTab(initialTab);
-    })() : undefined);
+        if ((!open)) setExpanded(false);
+        if ((open && !previousOpenRef.current)) setTab(initialTab);
     previousOpenRef.current = open;
   }, [initialTab, open]);
 useEffect(() => {
-return (placement) ? (() => { return; })() : (typeof window.matchMedia !== 'function') ? (() => { return; })() : (() => {
+if ((placement)) return undefined;
+if ((typeof window.matchMedia !== 'function')) return undefined;
 const media = window.matchMedia('(min-width: 768px)');
 const update = () => setResponsivePlacement(media.matches ? 'end' : 'bottom');
 update();
 media.addEventListener?.('change', update);
 return () => media.removeEventListener?.('change', update);
-})();
 }, [placement]);
 const resolvedPlacement = placement || responsivePlacement;
 const streamExpanded = expanded && tab === 'stream';
@@ -129,9 +126,7 @@ const submitWebUrl = useCallback(() => {
     const value = draftUrl.trim();
     try {
       const parsed = new URL(value);
-      ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ? (() => {
-        throw new Error('仅支持 http:// 或 https:// 地址');
-      })() : undefined);
+            if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) throw new Error('仅支持 http:// 或 https:// 地址');
       setUrlError(null);
       setSubmittedUrl(parsed.toString());
       onWebUrlChange?.(parsed.toString());
@@ -144,11 +139,11 @@ const handleGestureStart = (key: string, target: EventTarget | null, clientY: nu
   };
 const handleGestureEnd = (key: string, clientY: number) => {
     const action = gestureRuntime.current.end(key, clientY);
-    ((action === 'close') ? (() => { onClose(); })() : undefined);
-    ((action === 'expand') ? (() => {
+        if ((action === 'close')) onClose();
+        if ((action === 'expand')) {
       setExpanded(true);
       onExpand?.();
-    })() : undefined);
+    }
   };
 const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
     const touch = event.changedTouches[0] ?? event.touches[0];
@@ -157,26 +152,25 @@ const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
 const handleTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
     for (const touch of Array.from(event.changedTouches)) {
       const key = touchGestureKey(touch);
-      ((gestureRuntime.current.isActive(key)) ? (() => {
-        handleGestureEnd(key, touch.clientY);
-      })() : (() => {
+            if ((gestureRuntime.current.isActive(key))) handleGestureEnd(key, touch.clientY);
+      else {
         // Content/toolbar/backdrop gestures may reach the shell but must never
         // complete a handle drag; only the drag owner recorded at touchstart
         // can produce an expand/close action.
         gestureRuntime.current.cancel(key);
-      })());
+      }
     }
   };
 const handleTouchCancel = (event: TouchEvent<HTMLDivElement>) => {
 const touches = event.changedTouches.length > 0 ? event.changedTouches : event.touches;
-return (touches.length === 0) ? (() => {
-      gestureRuntime.current.cancel(touchGestureKey(undefined));
-      return;
-    })() : (() => {
+if ((touches.length === 0)) {
+gestureRuntime.current.cancel(touchGestureKey(undefined));
+return;
+}
 for (const touch of Array.from(touches)) {
       gestureRuntime.current.cancel(touchGestureKey(touch));
     }
-})();
+return undefined;
 };
 const handlePointerStart = (event: PointerEvent<HTMLDivElement>) => {
     handleGestureStart(`pointer:${event.pointerId}`, event.target, event.clientY);
@@ -190,14 +184,11 @@ const remoteWindowNode = renderRemoteWindow
       ? renderRemoteWindow(open, 'web', expanded)
       : renderRemoteWindow(open && tab === 'stream', 'stream', expanded, handleExitStreamFullscreen)
     : null;
-return (!open) ? (() => {
-    return (
+return (!open) ? ((
       <div aria-hidden="true" style={{ display: 'none' }}>
         {renderFileBrowser(false)}
       </div>
-    );
-  })() : (() => {
-return (
+    )) : ((
     <div
       data-testid="resource-bottom-sheet-overlay"
       {...{ [RESOURCE_DRAWER_GESTURE_ATTRS.page]: RESOURCE_DRAWER_GESTURE_PAGE_IDS.backdrop, [RESOURCE_DRAWER_GESTURE_ATTRS.scope]: RESOURCE_DRAWER_GESTURE_SCOPE_IDS.drawerShell }}
@@ -330,6 +321,5 @@ return (
         ) : null}
       </section>
     </div>
-  );
-})();
+  ));
 }

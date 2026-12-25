@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AmbientButton, MinimalIcon } from '../ambient';
@@ -65,114 +64,88 @@ const triggerRef = useRef<Element | null>(null);
 const [rendered, setRendered] = useState(open);
 const [closing, setClosing] = useState(false);
 useEffect(() => {
-return (!open || !autoDismissMs || autoDismissMs <= 0) ? (() => {
-      return;
-    })() : (() => {
+if ((!open || !autoDismissMs || autoDismissMs <= 0)) return undefined;
 const handle = window.setTimeout(() => {
       onConfirm?.();
     }, autoDismissMs);
 return () => window.clearTimeout(handle);
-})();
 }, [autoDismissMs, onConfirm, open]);
 useEffect(() => {
-return (open) ? (() => {
-      triggerRef.current = document.activeElement;
-      setClosing(false);
-      setRendered(true);
-      return;
-    })() : (!rendered) ? (() => {
-      return;
-    })() : (() => {
+if ((open)) {
+triggerRef.current = document.activeElement;
+setClosing(false);
+setRendered(true);
+return;
+}
+if ((!rendered)) return undefined;
 setClosing(true);
 const handle = window.setTimeout(() => {
       setRendered(false);
       setClosing(false);
     }, 150);
 return () => window.clearTimeout(handle);
-})();
 }, [open, rendered]);
 useEffect(() => {
-return (!open || !rendered) ? (() => {
-      return;
-    })() : (() => {
+if ((!open || !rendered)) return undefined;
 panelRef.current?.focus({ preventScroll: true });
 const previousTrigger = triggerRef.current;
 return () => {
-      ((previousTrigger instanceof HTMLElement) ? (() => {
-        previousTrigger.focus({ preventScroll: true });
-      })() : undefined);
+            if ((previousTrigger instanceof HTMLElement)) previousTrigger.focus({ preventScroll: true });
     };
-})();
 }, [open, rendered]);
 useEffect(() => {
-return (!open || !rendered) ? (() => {
-      return;
-    })() : (() => {
+if ((!open || !rendered)) return undefined;
 const handleKeyDown = (event: KeyboardEvent) => {
-return (event.key === 'Escape') ? (() => {
-        event.preventDefault();
-        event.stopPropagation();
-        ((!busy) ? (() => {
-          onCancel?.();
-        })() : undefined);
-        return;
-      })() : (event.key !== 'Tab') ? (() => {
-        return;
-      })() : (() => {
+if ((event.key === 'Escape')) {
+event.preventDefault();
+event.stopPropagation();
+if ((!busy)) onCancel?.();
+return;
+}
+if ((event.key !== 'Tab')) return undefined;
 const panel = panelRef.current;
-return (!panel) ? (() => {
-        return;
-      })() : (() => {
+if ((!panel)) return undefined;
 const focusable = Array.from(panel.querySelectorAll<HTMLElement>(
         'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href]',
       ));
-return (focusable.length === 0) ? (() => {
-        event.preventDefault();
-        panel.focus();
-        return;
-      })() : (() => {
+if ((focusable.length === 0)) {
+event.preventDefault();
+panel.focus();
+return;
+}
 const first = focusable[0]!;
 const last = focusable[focusable.length - 1]!;
 const active = document.activeElement;
-return (event.shiftKey && (active === first || active === panel)) ? (() => {
-        event.preventDefault();
-        last.focus();
-        return;
-      })() : (!event.shiftKey && (active === panel || active === first)) ? (() => {
-        event.preventDefault();
-        first.focus();
-        return;
-      })() : (() => {
-((!event.shiftKey && active === last) ? (() => {
-        event.preventDefault();
-        first.focus();
-      })() : undefined);
-})();
-})();
-})();
-})();
+if ((event.shiftKey && (active === first || active === panel))) {
+event.preventDefault();
+last.focus();
+return;
+}
+if ((!event.shiftKey && (active === panel || active === first))) {
+event.preventDefault();
+first.focus();
+return;
+}
+if ((!event.shiftKey && active === last)) {
+  event.preventDefault();
+  first.focus();
+}
+return undefined;
 };
 document.addEventListener('keydown', handleKeyDown, true);
 return () => document.removeEventListener('keydown', handleKeyDown, true);
-})();
 }, [busy, onCancel, open, rendered]);
-return (!rendered) ? (() => {
-    return null;
-  })() : (() => {
+if ((!rendered)) return null;
 const accent = toneAccent[tone];
 const handleConfirm = () => {
-return (busy) ? (() => {
-      return;
-    })() : (() => {
+if ((busy)) return undefined;
 onConfirm?.();
-})();
+return undefined;
 };
 const handleCancel = () => {
-return (busy) ? (() => {
-      return;
-    })() : (() => {
+if ((busy)) return undefined;
 onCancel?.();
-})();
+return undefined;
 };
 const dialog = (
     <div
@@ -194,9 +167,7 @@ const dialog = (
             : 'ztermDialogFade 160ms ease-out',
         }}
         onPointerDown={(event) => {
-          ((event.target === event.currentTarget) ? (() => {
-            handleCancel();
-          })() : undefined);
+                    if ((event.target === event.currentTarget)) handleCancel();
         }}
         onClick={(event) => event.stopPropagation()}
       >
@@ -361,5 +332,4 @@ const dialog = (
     </div>
   );
 return createPortal(dialog, document.body);
-})();
 }

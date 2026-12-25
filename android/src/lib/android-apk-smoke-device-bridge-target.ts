@@ -1,4 +1,3 @@
-// @policy-table
 import { normalizeBridgeSettings, type BridgeSettings } from './bridge-settings';
 
 export interface ApkSmokeBridgeDebugTarget {
@@ -25,22 +24,16 @@ function asRecord(value: unknown) {
 
 function normalizeFragmentedSessionId(value: string) {
 const normalized = value.trim();
-return (!normalized) ? (() => {
-    return '';
-  })() : (normalized.startsWith('session-')) ? (() => {
-    return /^session-[A-Za-z0-9_-]+$/u.test(normalized)
+if ((!normalized)) return '';
+if ((normalized.startsWith('session-'))) {
+return /^session-[A-Za-z0-9_-]+$/u.test(normalized)
       ? normalized
       : '';
-  })() : (() => {
+}
 const clean = normalized
     .replace(/^[A-Za-z]-((?:\d{10,})-[A-Za-z0-9]+)$/u, '$1')
     .replace(/^((?:\d{10,})-[A-Za-z0-9]+)$/u, '$1');
-return (/^(?:\d{10,})-[A-Za-z0-9]+$/u.test(clean)) ? (() => {
-    return `session-${clean}`;
-  })() : (() => {
-return '';
-})();
-})();
+return (/^(?:\d{10,})-[A-Za-z0-9]+$/u.test(clean)) ? (`session-${clean}`) : ('');
 }
 
 function normalizeFragmentedWindow(window: string) {
@@ -54,62 +47,43 @@ function extractIpv4Value(window: string, key: string) {
 
 function extractPortValue(window: string, key: string) {
 const match = window.match(new RegExp(`(?:${key})[^0-9]{0,12}(\\d{2,5})`, 'iu'));
-return (!match) ? (() => {
-    return Number.NaN;
-  })() : (() => {
+if ((!match)) return Number.NaN;
 const raw = match[1] || '';
-return (raw.startsWith('3333')) ? (() => {
-    return 3333;
-  })() : (() => {
-return Number.parseInt(raw, 10);
-})();
-})();
+return (raw.startsWith('3333')) ? (3333) : (Number.parseInt(raw, 10));
 }
 
 function extractDelimitedFragment(window: string, key: string, stopTokens: string[]) {
 const startMatch = window.match(new RegExp(`(?:${key})[^A-Za-z0-9]{0,12}`, 'iu'));
-return (!startMatch || startMatch.index === undefined) ? (() => {
-    return '';
-  })() : (() => {
+if ((!startMatch || startMatch.index === undefined)) return '';
 const startIndex = startMatch.index + startMatch[0].length;
 const tail = window.slice(startIndex);
 let endIndex = tail.length;
 for (const stopToken of stopTokens) {
     const index = tail.search(new RegExp(stopToken, 'iu'));
-    ((index >= 0) ? (() => {
-      endIndex = Math.min(endIndex, index);
-    })() : undefined);
+        if ((index >= 0)) endIndex = Math.min(endIndex, index);
   }
 return tail
     .slice(0, endIndex)
     .replace(/^"+/u, '')
     .replace(/"+$/u, '')
     .trim();
-})();
 }
 
 function extractFragmentedSessionId(window: string) {
 const match = window.match(/sessionId[^A-Za-z0-9]{0,12}([A-Za-z]-)?(\d{10,}-[A-Za-z0-9]+)/iu);
-return (!match) ? (() => {
-    return '';
-  })() : (() => {
+if ((!match)) return '';
 const candidate = `${match[1] || ''}${match[2] || ''}`;
 return normalizeFragmentedSessionId(candidate);
-})();
 }
 
 function sanitizeExtractedToken(token: string | undefined) {
 const normalized = token?.trim() || '';
-return (!normalized) ? (() => {
-    return '';
-  })() : (() => {
+if ((!normalized)) return '';
 const cutoffTokens = ['autoCommand', 'createdAt', 'password', 'tags', 'lastConnect', 'CacheLines', 'servers', 'defaultServerId'];
 let endIndex = normalized.length;
 for (const tokenStop of cutoffTokens) {
     const index = normalized.search(new RegExp(tokenStop, 'iu'));
-    ((index >= 0) ? (() => {
-      endIndex = Math.min(endIndex, index);
-    })() : undefined);
+        if ((index >= 0)) endIndex = Math.min(endIndex, index);
   }
 return normalized
     .slice(0, endIndex)
@@ -117,38 +91,28 @@ return normalized
     .replace(/^[^A-Za-z0-9]+/u, '')
     .replace(/[^A-Za-z0-9._!@#$:-]+$/u, '')
     .trim();
-})();
 }
 
 function sanitizeExtractedDaemonHostId(value: string | undefined) {
 const normalized = value?.trim() || '';
-return (!normalized) ? (() => {
-    return '';
-  })() : (() => {
+if ((!normalized)) return '';
 const match = normalized.match(/[A-Za-z0-9._:-]+/u);
 return match?.[0] || '';
-})();
 }
 
 function parseInlineJsonFromLine(line: string) {
 const firstObject = line.indexOf('{');
 const firstArray = line.indexOf('[');
 const start = [firstObject, firstArray].filter((value) => value >= 0).sort((left, right) => left - right)[0] ?? -1;
-return (start < 0) ? (() => {
-    return null;
-  })() : (() => {
+if ((start < 0)) return null;
 const end = Math.max(line.lastIndexOf('}'), line.lastIndexOf(']'));
-return (end <= start) ? (() => {
-    return null;
-  })() : (() => {
+if ((end <= start)) return null;
 const candidate = line.slice(start, end + 1);
 try {
     return JSON.parse(candidate) as unknown;
   } catch {
     return null;
   }
-})();
-})();
 }
 
 function collectJsonValues(lines: string[]) {
@@ -160,24 +124,24 @@ function collectJsonValues(lines: string[]) {
 function extractActiveSessionId(lines: string[]) {
   __policyT1: for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]!.trim();
-    for (let __policyOnce3 = (!line.includes('zterm:active-session')) ? 1 : 0; __policyOnce3-- > 0;) {
+    if ((!line.includes('zterm:active-session'))) {
       continue __policyT1;
     }
     const sameLineSessionId = normalizeFragmentedSessionId(line);
-    for (let __policyOnce4 = (sameLineSessionId && line === sameLineSessionId) ? 1 : 0; __policyOnce4-- > 0;) {
+    if ((sameLineSessionId && line === sameLineSessionId)) {
       return sameLineSessionId;
     }
     const next = lines[index + 1]?.trim() || '';
     const nextSessionId = normalizeFragmentedSessionId(next);
-    for (let __policyOnce5 = (nextSessionId && next === nextSessionId) ? 1 : 0; __policyOnce5-- > 0;) {
+    if ((nextSessionId && next === nextSessionId)) {
       return nextSessionId;
     }
     const keyIsFragmented = !line.includes('zterm:active-session') || line !== 'zterm:active-session';
-    for (let __policyOnce1 = (keyIsFragmented) ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((keyIsFragmented)) {
       const fragmentedWindow = lines.slice(index, index + 8).join('');
       const fragmentedMatch = fragmentedWindow.match(/[A-Za-z]-\d{10,}-[A-Za-z0-9]+/u);
       const fragmentedSessionId = normalizeFragmentedSessionId(fragmentedMatch?.[0] || '');
-      for (let __policyOnce6 = (fragmentedSessionId) ? 1 : 0; __policyOnce6-- > 0;) {
+      if ((fragmentedSessionId)) {
         return fragmentedSessionId;
       }
     }
@@ -187,11 +151,11 @@ function extractActiveSessionId(lines: string[]) {
 
 function hasExplicitEmptyOpenTabsTruth(lines: string[]) {
   __policyT2: for (let index = 0; index < lines.length; index += 1) {
-    for (let __policyOnce7 = (!lines[index]?.includes('zterm:open-tabs')) ? 1 : 0; __policyOnce7-- > 0;) {
+    if ((!lines[index]?.includes('zterm:open-tabs'))) {
       continue __policyT2;
     }
     const window = normalizeFragmentedWindow(lines.slice(index, index + 4).join(''));
-    for (let __policyOnce8 = (/zterm:open-tabs[^A-Za-z0-9]{0,8}[A-Za-z]?\[\]/u.test(window)) ? 1 : 0; __policyOnce8-- > 0;) {
+    if ((/zterm:open-tabs[^A-Za-z0-9]{0,8}[A-Za-z]?\[\]/u.test(window))) {
       return true;
     }
   }
@@ -204,18 +168,14 @@ const tabs: Record<string, unknown>[] = [];
 for (const array of arrays) {
     __policyT3: for (const entry of array) {
       const record = asRecord(entry);
-      for (let __policyOnce9 = (!record) ? 1 : 0; __policyOnce9-- > 0;) {
+      if ((!record)) {
         continue __policyT3;
       }
       const liveRecord = record!;
-      ((asString(liveRecord.bridgeHost) && Number.isFinite(asNumber(liveRecord.bridgePort))) ? (() => {
-        tabs.push(liveRecord);
-      })() : undefined);
+            if ((asString(liveRecord.bridgeHost) && Number.isFinite(asNumber(liveRecord.bridgePort)))) tabs.push(liveRecord);
     }
   }
-return (tabs.length === 0) ? (() => {
-    return null;
-  })() : (() => {
+if ((tabs.length === 0)) return null;
 const preferred = activeSessionId
     ? tabs.find((entry) => asString(entry.sessionId) === activeSessionId) || null
     : null;
@@ -229,21 +189,20 @@ return {
     sessionName: asString(selected.sessionName) || undefined,
     daemonHostId: asString(selected.daemonHostId) || undefined,
   };
-})();
 }
 
 function pickFromBridgeSettings(values: unknown[]): ApkSmokeBridgeDebugTarget | null {
   __policyT4: for (const value of values) {
     const record = asRecord(value);
-    for (let __policyOnce11 = (!record) ? 1 : 0; __policyOnce11-- > 0;) {
+    if ((!record)) {
       continue __policyT4;
     }
     const liveRecord = record!;
-    for (let __policyOnce12 = (!('targetHost' in liveRecord || 'servers' in liveRecord)) ? 1 : 0; __policyOnce12-- > 0;) {
+    if ((!('targetHost' in liveRecord || 'servers' in liveRecord))) {
       continue __policyT4;
     }
     const normalized = normalizeBridgeSettings(liveRecord as Partial<BridgeSettings>);
-    for (let __policyOnce13 = (normalized.targetHost.trim()) ? 1 : 0; __policyOnce13-- > 0;) {
+    if ((normalized.targetHost.trim())) {
       return {
         source: 'bridge-settings-target',
         bridgeHost: normalized.targetHost.trim(),
@@ -252,7 +211,7 @@ function pickFromBridgeSettings(values: unknown[]): ApkSmokeBridgeDebugTarget | 
       };
     }
     const defaultServer = normalized.servers.find((server) => server.id === normalized.defaultServerId) || normalized.servers[0] || null;
-    for (let __policyOnce14 = (defaultServer && defaultServer.targetHost.trim()) ? 1 : 0; __policyOnce14-- > 0;) {
+    if ((defaultServer && defaultServer.targetHost.trim())) {
       return {
         source: 'bridge-settings-server',
         bridgeHost: defaultServer.targetHost.trim(),
@@ -270,13 +229,13 @@ function pickFromHosts(values: unknown[]): ApkSmokeBridgeDebugTarget | null {
   for (const array of arrays) {
     __policyT5: for (const entry of array) {
       const record = asRecord(entry);
-      for (let __policyOnce15 = (!record) ? 1 : 0; __policyOnce15-- > 0;) {
+      if ((!record)) {
         continue __policyT5;
       }
       const liveRecord = record!;
       const bridgeHost = asString(liveRecord.bridgeHost);
       const bridgePort = asNumber(liveRecord.bridgePort);
-      for (let __policyOnce16 = (!bridgeHost || !Number.isFinite(bridgePort)) ? 1 : 0; __policyOnce16-- > 0;) {
+      if ((!bridgeHost || !Number.isFinite(bridgePort))) {
         continue __policyT5;
       }
       return {
@@ -295,13 +254,13 @@ function pickFromHosts(values: unknown[]): ApkSmokeBridgeDebugTarget | null {
 function collectFragmentedOpenTabTargets(lines: string[]) {
   const candidates: ApkSmokeBridgeDebugTarget[] = [];
   __policyT6: for (let index = 0; index < lines.length; index += 1) {
-    for (let __policyOnce17 = (!lines[index]?.includes('zterm:open-tabs')) ? 1 : 0; __policyOnce17-- > 0;) {
+    if ((!lines[index]?.includes('zterm:open-tabs'))) {
       continue __policyT6;
     }
     const window = normalizeFragmentedWindow(lines.slice(index, index + 12).join(''));
     const bridgeHost = extractIpv4Value(window, 'bridgeHost');
     const bridgePort = extractPortValue(window, 'bridgePort|Port');
-    for (let __policyOnce18 = (!bridgeHost || !Number.isFinite(bridgePort)) ? 1 : 0; __policyOnce18-- > 0;) {
+    if ((!bridgeHost || !Number.isFinite(bridgePort))) {
       continue __policyT6;
     }
     const sessionId = extractFragmentedSessionId(window) || undefined;
@@ -330,32 +289,25 @@ function collectFragmentedOpenTabTargets(lines: string[]) {
 
 function pickFromFragmentedOpenTabs(lines: string[], activeSessionId: string) {
 const candidates = collectFragmentedOpenTabTargets(lines);
-return (candidates.length === 0) ? (() => {
-    return null;
-  })() : (() => {
+if ((candidates.length === 0)) return null;
 const preferred = activeSessionId
     ? candidates.find((candidate) => candidate.sessionId === activeSessionId) || null
     : null;
-return (preferred) ? (() => {
-    return {
+return (preferred) ? ({
       ...preferred,
       source: 'active-open-tab' as const,
-    };
-  })() : (() => {
-return candidates[0] || null;
-})();
-})();
+    }) : (candidates[0] || null);
 }
 
 function pickFromFragmentedBridgeSettings(lines: string[]) {
   __policyT7: for (let index = 0; index < lines.length; index += 1) {
-    for (let __policyOnce19 = (!lines[index]?.includes('bridge-settings')) ? 1 : 0; __policyOnce19-- > 0;) {
+    if ((!lines[index]?.includes('bridge-settings'))) {
       continue __policyT7;
     }
     const window = normalizeFragmentedWindow(lines.slice(index, index + 8).join(''));
     const bridgeHost = extractIpv4Value(window, 'targetHost');
     const bridgePort = extractPortValue(window, 'targetPort|Port');
-    for (let __policyOnce20 = (!bridgeHost || !Number.isFinite(bridgePort)) ? 1 : 0; __policyOnce20-- > 0;) {
+    if ((!bridgeHost || !Number.isFinite(bridgePort))) {
       continue __policyT7;
     }
     const authToken = sanitizeExtractedToken(
@@ -374,13 +326,7 @@ function pickFromFragmentedBridgeSettings(lines: string[]) {
 
 function isLikelyCanonicalBridgeAuthToken(token: string | undefined) {
 const normalized = token?.trim() || '';
-return (!normalized) ? (() => {
-    return false;
-  })() : (!/^[A-Za-z0-9._:-]+$/u.test(normalized)) ? (() => {
-    return false;
-  })() : (() => {
-return /[A-Za-z]{2,}/u.test(normalized);
-})();
+return (!normalized) ? (false) : (!/^[A-Za-z0-9._:-]+$/u.test(normalized)) ? (false) : (/[A-Za-z]{2,}/u.test(normalized));
 }
 
 export function extractApkSmokeBridgeDebugTargetFromStorageDump(rawDump: string): {
@@ -405,21 +351,15 @@ export function extractApkSmokeBridgeDebugTargetFromStorageDump(rawDump: string)
         || pickFromFragmentedOpenTabs(lines, activeSessionId)
         || null
       );
-  const target = (() => {
-return (openTabTarget && bridgeSettingsTarget) ? (() => {
-      return {
+  const target = ((openTabTarget && bridgeSettingsTarget) ? ({
         ...openTabTarget,
         authToken: isLikelyCanonicalBridgeAuthToken(openTabTarget.authToken)
           ? openTabTarget.authToken
           : (bridgeSettingsTarget.authToken || openTabTarget.authToken),
-      } satisfies ApkSmokeBridgeDebugTarget;
-    })() : (() => {
-return openTabTarget
+      } satisfies ApkSmokeBridgeDebugTarget) : (openTabTarget
       || bridgeSettingsTarget
       || pickFromHosts(jsonValues)
-      || null;
-})();
-})();
+      || null));
   return {
     activeSessionId: activeSessionId || null,
     parsedJsonCount: jsonValues.length,
@@ -430,7 +370,7 @@ return openTabTarget
 function parseStorageJsonValues(snapshot: Record<string, unknown>) {
   const values: unknown[] = [];
   __policyT8: for (const rawValue of Object.values(snapshot)) {
-    for (let __policyOnce21 = (typeof rawValue !== 'string' || !rawValue.trim()) ? 1 : 0; __policyOnce21-- > 0;) {
+    if ((typeof rawValue !== 'string' || !rawValue.trim())) {
       continue __policyT8;
     }
     try {
@@ -444,13 +384,9 @@ function parseStorageJsonValues(snapshot: Record<string, unknown>) {
 
 function resolveStorageActiveSessionId(snapshot: Record<string, unknown>) {
 const explicit = asString(snapshot['zterm:active-session']);
-return (explicit) ? (() => {
-    return explicit;
-  })() : (() => {
+if ((explicit)) return explicit;
 const rawLayout = snapshot['zterm:terminal-layout'];
-return (typeof rawLayout !== 'string' || !rawLayout.trim()) ? (() => {
-    return '';
-  })() : (() => {
+if ((typeof rawLayout !== 'string' || !rawLayout.trim())) return '';
 let layout: Record<string, unknown>;
 try {
     layout = asRecord(JSON.parse(rawLayout)) || {};
@@ -466,8 +402,6 @@ const tabs = Array.isArray(asRecord(activePane)?.tabs) ? asRecord(activePane)?.t
 const activeTabId = asString(asRecord(activePane)?.activeTabId);
 const activeTab = tabs.find((tab) => asString(asRecord(tab)?.id) === activeTabId);
 return asString(asRecord(activeTab)?.sessionId);
-})();
-})();
 }
 
 export function extractApkSmokeBridgeDebugTargetFromLocalStorageSnapshot(
@@ -481,14 +415,14 @@ export function extractApkSmokeBridgeDebugTargetFromLocalStorageSnapshot(
   const jsonValues = parseStorageJsonValues(snapshot);
   const openTabsValue = snapshot['zterm:open-tabs'];
   let openTabs: unknown[] = [];
-  ((typeof openTabsValue === 'string' && openTabsValue.trim()) ? (() => {
+    if ((typeof openTabsValue === 'string' && openTabsValue.trim())) {
     try {
       const parsed = JSON.parse(openTabsValue);
       openTabs = Array.isArray(parsed) ? parsed : [];
     } catch {
       openTabs = [];
     }
-  })() : undefined);
+  }
   const hasOpenTabs = openTabs.length > 0;
   const target = hasOpenTabs
     ? (

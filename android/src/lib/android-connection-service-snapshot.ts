@@ -1,4 +1,3 @@
-// @policy-table
 import { runAndroidConnectionServiceTransitionChip } from './android-connection-service-chips';
 import type {
   AndroidConnectionServiceRoutePolicy,
@@ -152,12 +151,9 @@ const result = runAndroidConnectionServiceTransitionChip(
       event,
       { now: ctx.now(), heartbeatMissesBeforeReconnect: ctx.heartbeatMissesBeforeReconnect },
     );
-return (!result.matched) ? (() => {
-      return false;
-    })() : (() => {
+if ((!result.matched)) return false;
 memory = { ...result.next, retiredGenerations: new Set(result.next.retiredGenerations) };
 return true;
-})();
 };
 
   return {

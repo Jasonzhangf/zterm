@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   applyPermissionCheckResults,
@@ -75,9 +74,7 @@ export function usePermissionChecklist(
   }, []);
 
   const refresh = useCallback(async (): Promise<PermissionItemState[]> => {
-return (!adapter.enabled) ? (() => {
-      return itemsRef.current;
-    })() : (async () => {
+return (!adapter.enabled) ? (itemsRef.current) : (async () => {
 setIsChecking(true);
 try {
       const results = await adapter.checkAll();
@@ -87,16 +84,16 @@ try {
       setHasChecked(true);
       const nextSummary = summarizePermissionChecklist(nextItems);
       const dismissedForCurrentInstall = dismissedCell.read() === currentVersion;
-      ((!autoOpenedOnceRef.current
+            if ((!autoOpenedOnceRef.current
         && shouldAutoOpenPermissionChecklist({
           enabled: adapter.enabled,
           hasChecked: true,
           allGranted: nextSummary.allGranted,
           dismissedForCurrentInstall,
-        })) ? (() => {
+        }))) {
         autoOpenedOnceRef.current = true;
         setIsOpen(true);
-      })() : undefined);
+      }
       return nextItems;
     } finally {
       setIsChecking(false);
@@ -106,7 +103,7 @@ try {
 
   const requestPermission = useCallback(
     async (id: string): Promise<void> => {
-return (!adapter.enabled) ? (() => { return; })() : (async () => {
+return (!adapter.enabled) ? undefined : (async () => {
 setActiveRequestId(id);
 updateItemById(id, { requesting: true });
 try {
@@ -127,14 +124,14 @@ try {
   );
 
   const activateAllPending = useCallback(async (): Promise<void> => {
-return (!adapter.enabled || isActivatingAll) ? (() => { return; })() : (async () => {
+return (!adapter.enabled || isActivatingAll) ? undefined : (async () => {
 setIsActivatingAll(true);
 try {
       const currentItems = await refresh();
       const pending = currentItems.filter((item) => !isPermissionSatisfied(item.status));
       __policyT1: for (const item of pending) {
         await requestPermission(item.id);
-        for (let __policyOnce2 = (item.opensSystemSettings) ? 1 : 0; __policyOnce2-- > 0;) {
+        if ((item.opensSystemSettings)) {
           break __policyT1;
         }
       }
@@ -160,30 +157,27 @@ try {
   }, [currentVersion, dismissedCell]);
 
   useEffect(() => {
-return (!adapter.enabled) ? (() => { return; })() : (() => {
+if ((!adapter.enabled)) return undefined;
 void refresh();
-})();
+return undefined;
 }, [adapter.enabled, refresh]);
 
   useEffect(() => {
-return (!adapter.enabled || !isOpen) ? (() => { return; })() : (() => {
+if ((!adapter.enabled || !isOpen)) return undefined;
 const handleResume = () => {
       void refresh();
     };
 const handleVisibility = () => {
-      ((typeof document !== 'undefined' && document.visibilityState === 'visible') ? (() => {
-        void refresh();
-      })() : undefined);
+            if ((typeof document !== 'undefined' && document.visibilityState === 'visible')) void refresh();
     };
-((typeof window !== 'undefined') ? (() => { window.addEventListener('focus', handleResume); })() : undefined);
-((typeof document !== 'undefined') ? (() => { document.addEventListener('visibilitychange', handleVisibility); })() : undefined);
+if ((typeof window !== 'undefined')) window.addEventListener('focus', handleResume);
+if ((typeof document !== 'undefined')) document.addEventListener('visibilitychange', handleVisibility);
 const unsubscribeAdapter = adapter.subscribeAppResume?.(handleResume);
 return () => {
-      ((typeof window !== 'undefined') ? (() => { window.removeEventListener('focus', handleResume); })() : undefined);
-      ((typeof document !== 'undefined') ? (() => { document.removeEventListener('visibilitychange', handleVisibility); })() : undefined);
+            if ((typeof window !== 'undefined')) window.removeEventListener('focus', handleResume);
+            if ((typeof document !== 'undefined')) document.removeEventListener('visibilitychange', handleVisibility);
       unsubscribeAdapter?.();
     };
-})();
 }, [adapter, isOpen, refresh]);
 
   return {

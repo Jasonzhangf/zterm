@@ -1,4 +1,3 @@
-// @policy-table
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import type { DomainModuleId } from './module-config';
 
@@ -62,20 +61,14 @@ export abstract class BaseModuleOperator<TState extends object, TIntent, TProjec
   }
 
   start(): void | Promise<void> {
-return (this.disposed) ? (() => {
-      throw new Error(`[ModuleOperator:${this.operatorId}] Cannot start a disposed operator.`);
-    })() : (this.started) ? (() => {
-      return;
-    })() : (() => {
+if ((this.disposed)) throw new Error(`[ModuleOperator:${this.operatorId}] Cannot start a disposed operator.`);
+if ((this.started)) return undefined;
 this.started = true;
 return this.onStart();
-})();
 }
 
   handleIntent(windowId: string, intent: TIntent): void | Promise<void> {
-return (this.disposed) ? (() => {
-      return;
-    })() : (() => {
+if ((this.disposed)) return undefined;
 const normalizedWindowId = this.normalizeWindowId(windowId);
 const intentType =
       intent && typeof intent === 'object' && 'type' in (intent as Record<string, unknown>)
@@ -91,16 +84,15 @@ this.eventBus?.publish(
       { source: this.operatorId },
     );
 return this.onIntent(normalizedWindowId, intent);
-})();
 }
 
   getState(windowId: string): Readonly<TState> {
     const normalizedWindowId = this.normalizeWindowId(windowId);
     let current = this.windowStates.get(normalizedWindowId);
-    ((!current) ? (() => {
+        if ((!current)) {
       current = Object.freeze({ ...this.createInitialStateFn(normalizedWindowId) });
       this.windowStates.set(normalizedWindowId, current);
-    })() : undefined);
+    }
     return current;
   }
 
@@ -108,9 +100,7 @@ return this.onIntent(normalizedWindowId, intent);
 const normalizedWindowId = this.normalizeWindowId(windowId);
 const currentState = this.getState(normalizedWindowId);
 const cached = this.projectionCache.get(normalizedWindowId);
-return (cached && cached.stateRef === currentState) ? (() => {
-      return cached.projection;
-    })() : (() => {
+if ((cached && cached.stateRef === currentState)) return cached.projection;
 const projection = this.projectStateFn(normalizedWindowId, currentState);
 const frozenProjection =
       projection && typeof projection === 'object'
@@ -121,24 +111,18 @@ this.projectionCache.set(normalizedWindowId, {
       projection: frozenProjection,
     });
 return frozenProjection;
-})();
 }
 
   subscribe(listener: () => void): () => void {
-return (this.disposed) ? (() => {
-      return () => {};
-    })() : (() => {
+if ((this.disposed)) return () => {};
 this.listeners.add(listener);
 return () => {
       this.listeners.delete(listener);
     };
-})();
 }
 
   dispose(reason: string): void {
-return (this.disposed) ? (() => {
-      return;
-    })() : (() => {
+if ((this.disposed)) return undefined;
 this.disposed = true;
 this.started = false;
 try {
@@ -148,22 +132,18 @@ try {
       this.projectionCache.clear();
       this.windowStates.clear();
     }
-})();
+return undefined;
 }
 
   protected updateWindowState(
     windowId: string,
     updater: (prev: Readonly<TState>) => TState,
   ): Readonly<TState> {
-return (this.disposed) ? (() => {
-      return this.getState(windowId);
-    })() : (() => {
+if ((this.disposed)) return this.getState(windowId);
 const normalizedWindowId = this.normalizeWindowId(windowId);
 const prev = this.getState(normalizedWindowId);
 const candidate = updater(prev);
-return (Object.is(candidate, prev)) ? (() => {
-      return prev;
-    })() : (() => {
+if ((Object.is(candidate, prev))) return prev;
 const next = Object.freeze({ ...candidate });
 this.windowStates.set(normalizedWindowId, next);
 this.projectionCache.delete(normalizedWindowId);
@@ -181,8 +161,6 @@ for (const listener of Array.from(this.listeners)) {
       listener();
     }
 return next;
-})();
-})();
 }
 
   protected listWindowIds(): readonly string[] {
@@ -197,11 +175,8 @@ return next;
 
   private normalizeWindowId(windowId: string): string {
 const trimmed = windowId?.trim();
-return (!trimmed) ? (() => {
-      throw new Error(`[ModuleOperator:${this.operatorId}] windowId must be a non-empty string.`);
-    })() : (() => {
+if ((!trimmed)) throw new Error(`[ModuleOperator:${this.operatorId}] windowId must be a non-empty string.`);
 return trimmed;
-})();
 }
 }
 
@@ -217,23 +192,18 @@ export class OperatorRegistry {
     moduleId: DomainModuleId,
     operator: ModuleOperator<TState, TIntent, TProjection>,
   ): void {
-return (this.operators.has(moduleId)) ? (() => {
-      throw new Error(`[OperatorRegistry] Operator for module "${moduleId}" is already registered.`);
-    })() : (() => {
+if ((this.operators.has(moduleId))) throw new Error(`[OperatorRegistry] Operator for module "${moduleId}" is already registered.`);
 this.operators.set(moduleId, operator as ModuleOperator<unknown, unknown, unknown>);
 this.registrationOrder.push(moduleId);
-})();
+return undefined;
 }
 
   getOperator<TState = unknown, TIntent = unknown, TProjection = unknown>(
     moduleId: DomainModuleId,
   ): ModuleOperator<TState, TIntent, TProjection> {
 const operator = this.operators.get(moduleId);
-return (!operator) ? (() => {
-      throw new Error(`[OperatorRegistry] No operator registered for module "${moduleId}".`);
-    })() : (() => {
+if ((!operator)) throw new Error(`[OperatorRegistry] No operator registered for module "${moduleId}".`);
 return operator as ModuleOperator<TState, TIntent, TProjection>;
-})();
 }
 
   hasOperator(moduleId: DomainModuleId): boolean {
@@ -247,7 +217,7 @@ return operator as ModuleOperator<TState, TIntent, TProjection>;
   async startAll(): Promise<void> {
     for (const moduleId of this.registrationOrder) {
       const operator = this.operators.get(moduleId);
-      for (let __policyOnce2 = (operator) ? 1 : 0; __policyOnce2-- > 0;) {
+      if ((operator)) {
         await operator!.start();
       }
     }
@@ -266,9 +236,7 @@ return operator as ModuleOperator<TState, TIntent, TProjection>;
     const reverseOrder = [...this.registrationOrder].reverse();
     for (const moduleId of reverseOrder) {
       const operator = this.operators.get(moduleId);
-      ((operator) ? (() => {
-        operator.dispose(reason);
-      })() : undefined);
+            if ((operator)) operator.dispose(reason);
     }
     this.operators.clear();
     this.registrationOrder.length = 0;

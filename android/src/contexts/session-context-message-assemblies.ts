@@ -1,4 +1,3 @@
-// @policy-table
 import { runtimeDebug } from '../lib/runtime-debug';
 import type { MutableRefObject } from 'react';
 import type {

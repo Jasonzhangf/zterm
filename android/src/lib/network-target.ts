@@ -1,4 +1,3 @@
-// @policy-table
 import {
   extractNormalizedEndpointHost,
   isPrivateLanIpv4Host as isSharedPrivateLanIpv4Host,

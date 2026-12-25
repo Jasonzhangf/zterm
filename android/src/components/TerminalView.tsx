@@ -1,4 +1,3 @@
-// @policy-table
 import {
   memo,
   useCallback,
@@ -280,9 +279,7 @@ function TerminalViewComponent({
 
   const onWheelStep = useCallback((step: MirrorFixedWheelStep) => {
 const host = containerRef.current;
-return (!host || !sessionIdRef.current) ? (() => {
-      return;
-    })() : (() => {
+if ((!host || !sessionIdRef.current)) return undefined;
 const rect = host.getBoundingClientRect();
 const col = Math.max(
       1,
@@ -294,7 +291,7 @@ const row = Math.max(
     );
 const sequence = encodeTerminalSgrMouseWheel(step.direction, col, row);
 onInputRef.current?.(sessionIdRef.current, sequence);
-})();
+return undefined;
 }, [mirrorFixedAutoFitScale, resolvedCellWidthPx]);
 
   const mirrorFixedZoomPan = useMirrorFixedZoomPan({
@@ -464,20 +461,15 @@ onInputRef.current?.(sessionIdRef.current, sequence);
   const renderGeometryRevisionRafRef = useRef<number | null>(null);
 
   const focusTerminal = useCallback(() => {
-return (!allowDomFocus) ? (() => {
-      return;
-    })() : (() => {
+if ((!allowDomFocus)) return undefined;
 const input = inputRef.current;
-return (!input) ? (() => {
-      return;
-    })() : (() => {
+if ((!input)) return undefined;
 input.disabled = false;
 input.readOnly = false;
 input.focus({ preventScroll: true });
 const end = input.value.length;
 input.setSelectionRange(end, end);
-})();
-})();
+return undefined;
 }, [allowDomFocus]);
   const focusTerminalRef = useRef(focusTerminal);
   const cursorKeysAppRef = useRef(renderBuffer.cursorKeysApp);
@@ -608,12 +600,10 @@ const nextSignal = resolveTerminalWidthModeSignal({
         nextViewport,
         previousWidthSignal: lastWidthModeSignalRef.current,
       });
-return (!nextSignal) ? (() => {
-        return;
-      })() : (() => {
+if ((!nextSignal)) return undefined;
 lastWidthModeSignalRef.current = nextSignal;
 onWidthModeChange?.(sessionId!, nextSignal.mode, nextSignal.cols);
-})();
+return undefined;
 },
     [onWidthModeChange, refreshActive, sessionId, widthMode],
   );
@@ -629,23 +619,18 @@ const plan = resolveTerminalResizeCommitPlan({
         previousViewport,
         nextViewport,
       });
-return (plan.action === "skip") ? (() => {
-        return;
-      })() : (() => {
-((resizeCommitTimerRef.current) ? (() => {
-        window.clearTimeout(resizeCommitTimerRef.current);
-      })() : undefined);
-return (plan.action === "store-only") ? (() => {
-        lastViewportRef.current = plan.viewport;
-        return;
-      })() : (() => {
+if ((plan.action === "skip")) return undefined;
+if ((resizeCommitTimerRef.current)) window.clearTimeout(resizeCommitTimerRef.current);
+if ((plan.action === "store-only")) {
+lastViewportRef.current = plan.viewport;
+return;
+}
 resizeCommitTimerRef.current = window.setTimeout(() => {
         lastViewportRef.current = plan.viewport;
         onResize?.(sessionId!, plan.viewport.cols, plan.viewport.rows);
         resizeCommitTimerRef.current = null;
       }, 60);
-})();
-})();
+return undefined;
 },
     [onResize, sessionId, widthMode],
   );
@@ -654,13 +639,9 @@ resizeCommitTimerRef.current = window.setTimeout(() => {
   // 只改 viewportRows，不改 tmux/daemon geometry——这是 renderer projection，
   // 不是 terminal resize。
   useLayoutEffect(() => {
-return (widthMode !== "mirror-fixed" || !refreshActive || !sessionId) ? (() => {
-      return;
-    })() : (() => {
+if ((widthMode !== "mirror-fixed" || !refreshActive || !sessionId)) return undefined;
 const host = containerRef.current;
-return (!host || host.clientHeight <= 0) ? (() => {
-      return;
-    })() : (() => {
+if ((!host || host.clientHeight <= 0)) return undefined;
 const resolvedRowHeightPx = Math.max(
       1,
       parseInt(resolvedRowHeight, 10) || parseInt(rowHeight, 10) || 17,
@@ -672,8 +653,7 @@ const nextRows = Math.max(
 setMeasuredViewportRows((current) =>
       current === nextRows ? current : nextRows,
     );
-})();
-})();
+return undefined;
 }, [
     rowHeight,
     resolvedRowHeight,
@@ -685,9 +665,7 @@ setMeasuredViewportRows((current) =>
 
   const syncViewport = useCallback(() => {
 const host = containerRef.current;
-return (!host || !refreshActive || !sessionId) ? (() => {
-      return;
-    })() : (() => {
+if ((!host || !refreshActive || !sessionId)) return undefined;
 const nextViewport = measureTerminalViewport(host, fontSize, rowHeight);
 const nextClientHeight = Math.max(0, Math.round(host.clientHeight || 0));
 markFollowViewportRealignOnLayoutDrift(
@@ -700,11 +678,9 @@ markFollowViewportRealignOnLayoutDrift(
     );
 commitMeasuredViewportState(nextViewport, nextClientHeight);
 const previousViewport = lastViewportRef.current;
-(((host.clientWidth || 0) >= 180) ? (() => {
-      emitWidthModeSignalIfNeeded(nextViewport);
-    })() : undefined);
+if (((host.clientWidth || 0) >= 180)) emitWidthModeSignalIfNeeded(nextViewport);
 scheduleViewportResizeCommit(nextViewport, previousViewport);
-})();
+return undefined;
 }, [
     commitMeasuredViewportState,
     emitWidthModeSignalIfNeeded,
@@ -727,9 +703,7 @@ scheduleViewportResizeCommit(nextViewport, previousViewport);
         viewportEndIndex?: number;
       },
     ) => {
-return (!refreshActive || !sessionId || !onViewportChange) ? (() => {
-        return;
-      })() : (() => {
+if ((!refreshActive || !sessionId || !onViewportChange)) return undefined;
 const demand = buildTerminalViewportDemandWithRepair({
         nextMode,
         nextRenderBottomIndex,
@@ -745,13 +719,10 @@ const repairFreshnessKey = Array.isArray(missingRanges) && missingRanges.length 
         ? `:fresh:${renderBuffer.revision}:${renderBuffer.daemonHeadRevision}:${renderBuffer.startIndex}:${renderBuffer.endIndex}`
         : "";
 const key = `${buildTerminalViewportDemandKey(demand)}${repairFreshnessKey}`;
-return (lastReportedViewportRef.current === key) ? (() => {
-        return;
-      })() : (() => {
+if ((lastReportedViewportRef.current === key)) return undefined;
 lastReportedViewportRef.current = key;
 onViewportChange(sessionId, demand);
-})();
-})();
+return undefined;
 },
     [
       followDemandAnchorEndIndex,
@@ -878,11 +849,7 @@ onViewportChange(sessionId, demand);
         followVisualBottomIndex,
         resolveScrollTop: (nextRenderBottomIndex) => {
 const host = containerRef.current;
-return (!host) ? (() => {
-            return resolveScrollTopForRenderBottomIndex(nextRenderBottomIndex);
-          })() : (() => {
-return resolveFollowScrollTarget(host, nextRenderBottomIndex);
-})();
+return (!host) ? (resolveScrollTopForRenderBottomIndex(nextRenderBottomIndex)) : (resolveFollowScrollTarget(host, nextRenderBottomIndex));
 },
       },
     );
@@ -910,20 +877,17 @@ return resolveFollowScrollTarget(host, nextRenderBottomIndex);
   );
 
   const syncFollowScrollToAnchor = useCallback(() => {
-return (!refreshActive || isReading()) ? (() => {
-      return false;
-    })() : (() => {
+if ((!refreshActive || isReading())) return false;
 syncScrollHostToRenderBottom(followVisualBottomIndex);
 return true;
-})();
 }, [followVisualBottomIndex, isReading, refreshActive, syncScrollHostToRenderBottom]);
 
   const handleFollowModeScrollGuards = useCallback(
     (host: HTMLDivElement) => {
 const state = readFollowScrollState();
 const reading = isReading();
-return (reading) ? (() => {
-        return decideTerminalFollowScrollGuard({
+if ((reading)) {
+return decideTerminalFollowScrollGuard({
           isReadingMode: true,
           hasRecentLayoutChange: false,
           hasPendingDriftGuard: false,
@@ -934,7 +898,7 @@ return (reading) ? (() => {
           consumeIgnoredProgrammaticScroll: () => false,
           isStillAtBottom: true,
         }).handled;
-      })() : (() => {
+}
 const observedScrollTop = Math.max(0, host.scrollTop);
 const guardDecision = decideTerminalFollowScrollGuard({
         isReadingMode: false,
@@ -983,7 +947,6 @@ break __policyT1;
 }
 }
 return guardDecision.handled;
-})();
 },
     [
       applyTransition,
@@ -1009,19 +972,17 @@ return guardDecision.handled;
         immediateScrollSync?: boolean;
       },
     ) => {
-((options?.immediateScrollSync) ? (() => {
-        applyTransition(
-          markTerminalFollowImmediateSyncRuntime(readFollowScrollState()),
-        );
-      })() : undefined);
-return (options?.queueScrollSync === false) ? (() => {
-        return;
-      })() : (() => {
+if ((options?.immediateScrollSync)) {
+  applyTransition(
+    markTerminalFollowImmediateSyncRuntime(readFollowScrollState()),
+  );
+}
+if ((options?.queueScrollSync === false)) return undefined;
 queueFollowVisualRealign({
         renderBottomIndex: nextRenderBottomIndex,
         guardPendingFollowDrift: options?.guardPendingFollowDrift,
       });
-})();
+return undefined;
 },
     [applyTransition, queueFollowVisualRealign, readFollowScrollState],
   );
@@ -1145,9 +1106,7 @@ queueFollowVisualRealign({
   );
 
   useLayoutEffect(() => {
-return (previousSessionIdRef.current === sessionId) ? (() => {
-      return;
-    })() : (() => {
+if ((previousSessionIdRef.current === sessionId)) return undefined;
 previousSessionIdRef.current = sessionId;
 applyTransition(resetTerminalFollowScrollRuntime(
       readFollowScrollState(),
@@ -1163,7 +1122,7 @@ previousRefreshSessionIdRef.current = sessionId;
 previousInputResetEpochRef.current = inputResetEpoch;
 previousFollowResetEpochRef.current = followResetEpoch;
 previousTermGridPaddingTopPxRef.current = null;
-})();
+return undefined;
 }, [
     applyTransition,
     followResetEpoch,
@@ -1175,9 +1134,7 @@ previousTermGridPaddingTopPxRef.current = null;
   ]);
 
   useLayoutEffect(() => {
-return (!consumeFollowResetTrigger()) ? (() => {
-      return;
-    })() : (() => {
+if ((!consumeFollowResetTrigger())) return undefined;
 lastWidthModeSignalRef.current = null;
 runViewportRefreshRef.current();
 alignRenderBottomToFollow({
@@ -1192,24 +1149,21 @@ const rafId = window.requestAnimationFrame(() => {
       });
     });
 return () => window.cancelAnimationFrame(rafId);
-})();
 }, [alignRenderBottomToFollow, consumeFollowResetTrigger]);
 
   useEffect(() => {
-return (!active || !onWidthModeChange || !sessionId) ? (() => {
-      lastWidthModeSignalRef.current = null;
-      return;
-    })() : (() => {
+if ((!active || !onWidthModeChange || !sessionId)) {
+lastWidthModeSignalRef.current = null;
+return;
+}
 runViewportRefreshRef.current();
-})();
+return undefined;
 }, [active, onWidthModeChange, sessionId, widthMode]);
 
   useEffect(() => {
-return (!consumeViewportRefreshTrigger()) ? (() => {
-      return;
-    })() : (() => {
+if ((!consumeViewportRefreshTrigger())) return undefined;
 runViewportRefresh();
-})();
+return undefined;
 }, [consumeViewportRefreshTrigger, runViewportRefresh]);
 
   useTerminalViewportSyncEffects({
@@ -1296,29 +1250,24 @@ const clickAction = decideTerminalSurfaceClickDisposition({
           previewProjection,
           allowDomFocus,
         });
-return (clickAction === "ignore-missing-session" || clickAction === "ignore-preview-projection" || !sessionId) ? (() => {
-          return;
-        })() : (() => {
+if ((clickAction === "ignore-missing-session" || clickAction === "ignore-preview-projection" || !sessionId)) return undefined;
 alignRenderBottomToFollow({
           resetReportedViewport: true,
           immediateScrollSync: true,
         });
-return (clickAction === "align-follow-and-focus-dom") ? (() => {
-          focusTerminal();
-          return;
-        })() : (() => {
+if ((clickAction === "align-follow-and-focus-dom")) {
+focusTerminal();
+return;
+}
 onActivateInput?.(sessionId);
-})();
-})();
+return undefined;
 }}
       onContextMenu={suppressNativeCopyMenu}
       onScroll={(event) => {
 const host = event.currentTarget as HTMLDivElement;
-return (handleFollowModeScrollGuards(host)) ? (() => {
-          return;
-        })() : (() => {
+if ((handleFollowModeScrollGuards(host))) return undefined;
 applyScrollState(host.scrollTop, host);
-})();
+return undefined;
 }}
       onTouchMove={mirrorFixedZoomPan.onTouchMove}
       onTouchStart={mirrorFixedZoomPan.onTouchStart}

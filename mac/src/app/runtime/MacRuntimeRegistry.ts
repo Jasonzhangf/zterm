@@ -1,4 +1,3 @@
-// @policy-table
 import { useSyncExternalStore } from 'react';
 import { buildEmptyScheduleState } from '@zterm/shared';
 import type { EditableHost, Host } from '@zterm/shared';
@@ -76,25 +75,15 @@ export const EMPTY_MAC_RUNTIME_STATE: TerminalRuntimeState = {
 };
 
 function normalizeRuntimeKey(runtimeKey: MacRuntimeKey | string | null | undefined): MacRuntimeKey | null {
-return (runtimeKey == null) ? (() => {
-    return null;
-  })() : (() => {
+if ((runtimeKey == null)) return null;
 const normalized = String(runtimeKey).trim();
-return (!normalized) ? (() => {
-    return null;
-  })() : (() => {
-return normalized as MacRuntimeKey;
-})();
-})();
+return (!normalized) ? (null) : (normalized as MacRuntimeKey);
 }
 
 function requireRuntimeKey(runtimeKey: MacRuntimeKey | string | null | undefined): MacRuntimeKey {
 const normalized = normalizeRuntimeKey(runtimeKey);
-return (!normalized) ? (() => {
-    throw new MacRuntimeRegistryError('Mac runtime key must be a non-empty string');
-  })() : (() => {
+if ((!normalized)) throw new MacRuntimeRegistryError('Mac runtime key must be a non-empty string');
 return normalized;
-})();
 }
 
 function buildRemoteTargetSignature(
@@ -117,14 +106,10 @@ function buildRemoteTargetSignature(
 }
 
 function buildEnsureTargetSignature(target: MacRuntimeEnsureTarget) {
-return (target.kind === 'local-tmux') ? (() => {
-    return JSON.stringify({
+return (target.kind === 'local-tmux') ? (JSON.stringify({
       kind: 'local-tmux',
       sessionName: target.sessionName.trim(),
-    });
-  })() : (() => {
-return buildRemoteTargetSignature(target.target, target.connectionPlane ?? 'terminal');
-})();
+    })) : (buildRemoteTargetSignature(target.target, target.connectionPlane ?? 'terminal'));
 }
 
 function subscribeNoop() {
@@ -140,9 +125,7 @@ function recordAlphaP0RuntimeRegistryEvent(
   },
 ) {
 const smoke = (globalThis as any).__ztermAlphaSmoke;
-return (!smoke || typeof smoke !== 'object') ? (() => {
-    return;
-  })() : (() => {
+if ((!smoke || typeof smoke !== 'object')) return undefined;
 const calls = Array.isArray(smoke[eventName]) ? smoke[eventName] : [];
 const target = details.target;
 const sessionName = target?.kind === 'local-tmux'
@@ -158,7 +141,7 @@ calls.push({
     viewState: details.viewState,
   });
 smoke[eventName] = calls;
-})();
+return undefined;
 }
 
 export function createMacRuntimeRegistry(factory: MacRuntimeFactory = createTerminalRuntime): MacRuntimeRegistry {
@@ -177,9 +160,7 @@ export function createMacRuntimeRegistry(factory: MacRuntimeFactory = createTerm
 
   const getOrCreateEntry = (runtimeKey: MacRuntimeKey): RuntimeEntry => {
 const existing = entries.get(runtimeKey);
-return (existing) ? (() => {
-      return existing;
-    })() : (() => {
+if ((existing)) return existing;
 const runtime = factory();
 const entry: RuntimeEntry = {
       runtime,
@@ -192,28 +173,22 @@ entries.set(runtimeKey, entry);
 runtime.setActivityMode(runtimeKey === activeRuntimeKey ? 'active' : 'idle');
 emitRuntime(runtimeKey);
 return entry;
-})();
 };
 
   const disposeRuntime = (runtimeKeyInput: MacRuntimeKey | string | null | undefined) => {
 const runtimeKey = normalizeRuntimeKey(runtimeKeyInput);
-return (!runtimeKey) ? (() => {
-      return;
-    })() : (() => {
+if ((!runtimeKey)) return undefined;
 const entry = entries.get(runtimeKey);
-return (!entry) ? (() => {
-      return;
-    })() : (() => {
+if ((!entry)) return undefined;
 entry.unsubscribe();
 entry.runtime.dispose();
 entries.delete(runtimeKey);
-((activeRuntimeKey === runtimeKey) ? (() => {
-      activeRuntimeKey = null;
-      emitActive();
-    })() : undefined);
+if ((activeRuntimeKey === runtimeKey)) {
+  activeRuntimeKey = null;
+  emitActive();
+}
 emitRuntime(runtimeKey);
-})();
-})();
+return undefined;
 };
 
   const connectEntry = (
@@ -223,28 +198,24 @@ emitRuntime(runtimeKey);
     options?: { force?: boolean },
   ) => {
 const nextSignature = buildEnsureTargetSignature(target);
-return (!options?.force && entry.connectedSignature === nextSignature) ? (() => {
-      return;
-    })() : (() => {
-((target.kind === 'local-tmux') ? (() => {
-      const localTarget = {
-        sessionName: target.sessionName.trim(),
-        title: target.title,
-      };
-      ((options?.force) ? (() => {
-        entry.runtime.connectLocalTmux(localTarget, { force: true });
-      })() : (() => {
-        entry.runtime.connectLocalTmux(localTarget);
-      })());
-    })() : (() => {
-      entry.runtime.connectRemote(target.target, {
-        mode: target.connectionPlane ?? 'terminal',
-        ...(options?.force ? { force: true } : {}),
-      });
-    })());
+if ((!options?.force && entry.connectedSignature === nextSignature)) return undefined;
+if ((target.kind === 'local-tmux')) {
+  const localTarget = {
+    sessionName: target.sessionName.trim(),
+    title: target.title,
+  };
+    if ((options?.force)) entry.runtime.connectLocalTmux(localTarget, { force: true });
+  else entry.runtime.connectLocalTmux(localTarget);
+}
+else {
+  entry.runtime.connectRemote(target.target, {
+    mode: target.connectionPlane ?? 'terminal',
+    ...(options?.force ? { force: true } : {}),
+  });
+}
 recordAlphaP0RuntimeRegistryEvent('runtimeConnectCalls', { runtimeKey, target });
 entry.connectedSignature = nextSignature;
-})();
+return undefined;
 };
 
   return {
@@ -254,16 +225,15 @@ const entry = getOrCreateEntry(runtimeKey);
 const nextSignature = buildEnsureTargetSignature(target);
 entry.target = target;
 entry.targetSignature = nextSignature;
-return (options?.connect === false) ? (() => {
-        entry.runtime.setActivityMode(runtimeKey === activeRuntimeKey ? 'active' : 'idle');
-        emitRuntime(runtimeKey);
-        return entry.runtime;
-      })() : (() => {
+if ((options?.connect === false)) {
+entry.runtime.setActivityMode(runtimeKey === activeRuntimeKey ? 'active' : 'idle');
+emitRuntime(runtimeKey);
+return entry.runtime;
+}
 connectEntry(runtimeKey, entry, target);
 entry.runtime.setActivityMode(runtimeKey === activeRuntimeKey ? 'active' : 'idle');
 emitRuntime(runtimeKey);
 return entry.runtime;
-})();
 },
     getRuntime(runtimeKeyInput) {
       const runtimeKey = normalizeRuntimeKey(runtimeKeyInput);
@@ -271,30 +241,21 @@ return entry.runtime;
     },
     getRuntimeState(runtimeKeyInput) {
 const runtimeKey = normalizeRuntimeKey(runtimeKeyInput);
-return (!runtimeKey) ? (() => {
-        return EMPTY_MAC_RUNTIME_STATE;
-      })() : (() => {
-return entries.get(runtimeKey)?.runtime.getState() ?? EMPTY_MAC_RUNTIME_STATE;
-})();
+return (!runtimeKey) ? (EMPTY_MAC_RUNTIME_STATE) : (entries.get(runtimeKey)?.runtime.getState() ?? EMPTY_MAC_RUNTIME_STATE);
 },
     subscribeRuntime(runtimeKeyInput, listener) {
 const runtimeKey = normalizeRuntimeKey(runtimeKeyInput);
-return (!runtimeKey) ? (() => {
-        return subscribeNoop();
-      })() : (() => {
+if ((!runtimeKey)) return subscribeNoop();
 let listeners = runtimeListeners.get(runtimeKey);
-((!listeners) ? (() => {
-        listeners = new Set();
-        runtimeListeners.set(runtimeKey, listeners);
-      })() : undefined);
+if ((!listeners)) {
+  listeners = new Set();
+  runtimeListeners.set(runtimeKey, listeners);
+}
 listeners.add(listener);
 return () => {
         listeners?.delete(listener);
-        ((listeners?.size === 0) ? (() => {
-          runtimeListeners.delete(runtimeKey);
-        })() : undefined);
+                if ((listeners?.size === 0)) runtimeListeners.delete(runtimeKey);
       };
-})();
 },
     getActiveRuntimeKey() {
       return activeRuntimeKey;
@@ -305,71 +266,52 @@ return () => {
     },
     setActiveRuntimeKey(runtimeKeyInput) {
 const nextRuntimeKey = normalizeRuntimeKey(runtimeKeyInput);
-return (nextRuntimeKey === activeRuntimeKey) ? (() => {
-        return;
-      })() : (() => {
+if ((nextRuntimeKey === activeRuntimeKey)) return undefined;
 const previousRuntimeKey = activeRuntimeKey;
 activeRuntimeKey = nextRuntimeKey;
-((previousRuntimeKey && previousRuntimeKey !== nextRuntimeKey) ? (() => {
-        entries.get(previousRuntimeKey)?.runtime.setActivityMode('idle');
-        emitRuntime(previousRuntimeKey);
-      })() : undefined);
-((nextRuntimeKey) ? (() => {
-        entries.get(nextRuntimeKey)?.runtime.setActivityMode('active');
-        emitRuntime(nextRuntimeKey);
-      })() : undefined);
+if ((previousRuntimeKey && previousRuntimeKey !== nextRuntimeKey)) {
+  entries.get(previousRuntimeKey)?.runtime.setActivityMode('idle');
+  emitRuntime(previousRuntimeKey);
+}
+if ((nextRuntimeKey)) {
+  entries.get(nextRuntimeKey)?.runtime.setActivityMode('active');
+  emitRuntime(nextRuntimeKey);
+}
 emitActive();
-})();
+return undefined;
 },
     reconnectRuntime(runtimeKeyInput) {
 const runtimeKey = normalizeRuntimeKey(runtimeKeyInput);
-return (!runtimeKey) ? (() => {
-        return false;
-      })() : (() => {
+if ((!runtimeKey)) return false;
 const entry = entries.get(runtimeKey);
-return (!entry?.target) ? (() => {
-        return false;
-      })() : (() => {
+if ((!entry?.target)) return false;
 entry.connectedSignature = '';
 connectEntry(runtimeKey, entry, entry.target, { force: true });
 entry.runtime.setActivityMode(runtimeKey === activeRuntimeKey ? 'active' : 'idle');
 emitRuntime(runtimeKey);
 return true;
-})();
-})();
 },
     disconnectRuntime(runtimeKeyInput) {
 const runtimeKey = normalizeRuntimeKey(runtimeKeyInput);
-return (!runtimeKey) ? (() => {
-        return false;
-      })() : (() => {
+if ((!runtimeKey)) return false;
 const entry = entries.get(runtimeKey);
-return (!entry) ? (() => {
-        return false;
-      })() : (() => {
+if ((!entry)) return false;
 entry.runtime.disconnect();
 recordAlphaP0RuntimeRegistryEvent('runtimeDisconnectCalls', { runtimeKey, target: entry.target });
 entry.connectedSignature = '';
 emitRuntime(runtimeKey);
 return true;
-})();
-})();
 },
     sendInput(runtimeKeyInput, data) {
 const runtime = this.getRuntime(runtimeKeyInput);
-return (!runtime) ? (() => {
-        return false;
-      })() : (() => {
+if ((!runtime)) return false;
 runtime.sendInput(data);
 return true;
-})();
 },
     updateViewport(runtimeKeyInput, viewState) {
 const runtimeKey = normalizeRuntimeKey(runtimeKeyInput);
 const runtime = this.getRuntime(runtimeKeyInput);
-return (!runtime) ? (() => {
-        return false;
-      })() : (() => {
+if ((!runtime)) return false;
 recordAlphaP0RuntimeRegistryEvent('runtimeViewportCalls', {
         runtimeKey: runtimeKey!,
         target: entries.get(runtimeKey!)?.target,
@@ -377,16 +319,12 @@ recordAlphaP0RuntimeRegistryEvent('runtimeViewportCalls', {
       });
 runtime.updateViewport(viewState);
 return true;
-})();
 },
     resizeTerminal(runtimeKeyInput, cols, rows) {
 const runtime = this.getRuntime(runtimeKeyInput);
-return (!runtime) ? (() => {
-        return false;
-      })() : (() => {
+if ((!runtime)) return false;
 runtime.resizeTerminal(cols, rows);
 return true;
-})();
 },
     disposeRuntime,
     releaseRuntime: disposeRuntime,

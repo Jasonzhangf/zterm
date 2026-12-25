@@ -1,4 +1,3 @@
-// @policy-table
 import type { RemoteWindowStreamTargetManifest } from '../connection/protocol';
 
 export const CHROME_CDP_APP_BUNDLE_IDS = new Set([
@@ -27,27 +26,19 @@ export const REMOTE_WINDOW_BROWSER_BUNDLE_IDS = new Set([
 export function isRemoteWindowCdpBrowserTarget(
   target: RemoteWindowStreamTargetManifest | null | undefined,
 ): boolean {
-return (!target || target.videoTarget.kind !== 'app-window') ? (() => {
-    return false;
-  })() : (CHROME_CDP_APP_BUNDLE_IDS.has(target.videoTarget.appBundleId)) ? (() => {
-    return true;
-  })() : (() => {
+if ((!target || target.videoTarget.kind !== 'app-window')) return false;
+if ((CHROME_CDP_APP_BUNDLE_IDS.has(target.videoTarget.appBundleId))) return true;
 const owner = (target.videoTarget.ownerName || '').trim().toLowerCase();
 return owner === 'ego lite' || owner === 'ego-lite' || owner === 'google chrome' || owner === 'chromium';
-})();
 }
 
 export function isRemoteWindowBrowserTarget(
   target: RemoteWindowStreamTargetManifest | null | undefined,
 ): boolean {
-return (!target || target.videoTarget.kind !== 'app-window') ? (() => {
-    return false;
-  })() : (REMOTE_WINDOW_BROWSER_BUNDLE_IDS.has(target.videoTarget.appBundleId) || isRemoteWindowCdpBrowserTarget(target)) ? (() => {
-    return true;
-  })() : (() => {
+if ((!target || target.videoTarget.kind !== 'app-window')) return false;
+if ((REMOTE_WINDOW_BROWSER_BUNDLE_IDS.has(target.videoTarget.appBundleId) || isRemoteWindowCdpBrowserTarget(target))) return true;
 const owner = (target.videoTarget.ownerName || '').trim().toLowerCase();
 return owner === 'safari' || owner === 'arc' || owner === 'microsoft edge' || owner === 'firefox' || owner === 'brave browser';
-})();
 }
 
 export function computeDesktopRemoteWindowResizeSize(options: {

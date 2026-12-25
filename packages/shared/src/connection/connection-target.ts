@@ -1,4 +1,3 @@
-// @policy-table
 import type { EditableHost, Host } from './types';
 import type { TerminalBackendKind } from './protocol';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
@@ -50,12 +49,9 @@ function buildId() {
 
 export function getResolvedSessionName(target: { sessionName?: string; name?: string }) {
 const explicit = target.sessionName?.trim();
-return (explicit) ? (() => {
-    return explicit;
-  })() : (() => {
+if ((explicit)) return explicit;
 const derivedName = target.name?.trim();
 return derivedName || 'zterm';
-})();
 }
 
 export function formatBridgeEndpoint(target: { bridgeHost: string; bridgePort: number }) {
@@ -93,21 +89,13 @@ export function resolveSessionSemanticDaemonId(input: SessionSemanticOwnerInput)
 export function sessionSemanticOwnersMatch(left: SessionSemanticOwnerInput, right: SessionSemanticOwnerInput) {
 const leftDaemonId = resolveSessionSemanticDaemonId(left);
 const rightDaemonId = resolveSessionSemanticDaemonId(right);
-return (leftDaemonId && rightDaemonId) ? (() => {
-    return leftDaemonId === rightDaemonId;
-  })() : (() => {
-return asTrimmedString(left.bridgeHost) === asTrimmedString(right.bridgeHost)
-    && normalizeOwnerPort(left.bridgePort) === normalizeOwnerPort(right.bridgePort);
-})();
+return (leftDaemonId && rightDaemonId) ? (leftDaemonId === rightDaemonId) : (asTrimmedString(left.bridgeHost) === asTrimmedString(right.bridgeHost)
+    && normalizeOwnerPort(left.bridgePort) === normalizeOwnerPort(right.bridgePort));
 }
 
 export function buildSessionSemanticOwnerKey(input: SessionSemanticOwnerInput) {
 const daemonHostId = resolveSessionSemanticDaemonId(input);
-return (daemonHostId) ? (() => {
-    return `daemon:${daemonHostId}`;
-  })() : (() => {
-return `bridge:${asTrimmedString(input.bridgeHost)}::${normalizeOwnerPort(input.bridgePort)}`;
-})();
+return (daemonHostId) ? (`daemon:${daemonHostId}`) : (`bridge:${asTrimmedString(input.bridgeHost)}::${normalizeOwnerPort(input.bridgePort)}`);
 }
 
 export function buildHostSemanticReuseKey(target: {
@@ -130,12 +118,10 @@ export function buildHostSemanticReuseKey(target: {
 }
 
 export function normalizeHost(input: unknown): Host | null {
-return (!input || typeof input !== 'object') ? (() => {
-    return null;
-  })() : (() => {
+if ((!input || typeof input !== 'object')) return null;
 const candidate = input as LegacyStoredHost;
-return (candidate.terminalBackend !== undefined && candidate.terminalBackend !== 'tmux'
-    && candidate.terminalBackend !== 'herdr' && candidate.terminalBackend !== 'rex') ? (() => { return null; })() : (() => {
+if ((candidate.terminalBackend !== undefined && candidate.terminalBackend !== 'tmux'
+    && candidate.terminalBackend !== 'herdr' && candidate.terminalBackend !== 'rex')) return null;
 const name = asString(candidate.name).trim();
 const rawBridgeHost = asString(candidate.bridgeHost ?? candidate.host).trim();
 const bridgePort = resolveEffectiveBridgePort({
@@ -146,9 +132,7 @@ const bridgeHost = resolveNormalizedBridgeHost({
     bridgeHost: rawBridgeHost,
     bridgePort,
   });
-return (!name || !bridgeHost) ? (() => {
-    return null;
-  })() : (() => {
+if ((!name || !bridgeHost)) return null;
 const rawCandidates = (candidate as { relayEndpointCandidates?: unknown }).relayEndpointCandidates;
 const relayEndpointCandidates = Array.isArray(rawCandidates)
     ? rawCandidates.filter(
@@ -217,9 +201,6 @@ return {
     ...(isStorageDevice ? { isStorageDevice } : {}),
     ...(storageProfile ? { storageProfile } : {}),
   };
-})();
-})();
-})();
 }
 
 export function buildStoredHost(host: EditableHost): Host {

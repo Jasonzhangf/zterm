@@ -1,4 +1,3 @@
-// @policy-table
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import type { AuthenticatedAccount } from './account-client.js';
@@ -23,10 +22,10 @@ interface LazyWrtcModule {
 let cachedWrtcModule: LazyWrtcModule | null = null;
 
 function loadWrtcModule(): LazyWrtcModule {
-  ((!cachedWrtcModule) ? (() => {
+    if ((!cachedWrtcModule)) {
     const loaded = require('@roamhq/wrtc') as LazyWrtcModule | { default?: LazyWrtcModule };
     cachedWrtcModule = ('default' in loaded && loaded.default) ? loaded.default : (loaded as LazyWrtcModule);
-  })() : undefined);
+  }
   return cachedWrtcModule;
 }
 
@@ -49,9 +48,8 @@ export async function createApplicationConnection(
   signal?: AbortSignal,
   options: SessionConnectionRouteOptions = {},
 ): Promise<SessionConnection> {
-return (signal?.aborted) ? (() => {
-    throw abortError();
-  })() : (async () => {
+if ((signal?.aborted)) throw abortError();
+return (async () => {
 const clientInstanceId = randomUUID();
 const traversalFactory = createNodeTraversalFactory({
     WebSocket,
@@ -71,7 +69,7 @@ const connection = new SessionConnection({
     rtcIceTransportPolicy: options.rtcIceTransportPolicy,
   });
 try {
-    for (const __policyCond2 of [(!signal)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
+    for (const __policyCond2 of [(!signal)]) { if (__policyCond2) {
       await connection.ready();
     } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
       const liveSignal = signal!;
@@ -85,15 +83,15 @@ const settle = (action: () => void) => {
           action();
         };
 liveSignal.addEventListener('abort', onAbort, { once: true });
-return (liveSignal.aborted) ? (() => {
-          onAbort();
-          return;
-        })() : (() => {
+if ((liveSignal.aborted)) {
+onAbort();
+return;
+}
 connection.ready().then(
           () => settle(resolve),
           (error) => settle(() => reject(error)),
         );
-})();
+return undefined;
 });
     } }
   } catch (error) {

@@ -1,4 +1,3 @@
-// @policy-table
 import type {
   BufferHeadPayload,
   TerminalBufferPayload,
@@ -185,19 +184,12 @@ export function resolveSessionDisplayBackend(input: {
   expectedSessionIdentity?: string | null;
   sessionName?: string | null;
 }): TerminalBackendKind {
-return (input.terminalBackend === 'rex' || input.terminalBackend === 'herdr') ? (() => {
-    return input.terminalBackend as TerminalBackendKind;
-  })() : (() => {
+if ((input.terminalBackend === 'rex' || input.terminalBackend === 'herdr')) return input.terminalBackend as TerminalBackendKind;
 const stableId = input.expectedSessionIdentity?.trim() || '';
-return (stableId.startsWith('rex:v1:')) ? (() => { return 'rex' as TerminalBackendKind; })() : (stableId.startsWith('herdr:v1:')) ? (() => { return 'herdr' as TerminalBackendKind; })() : (() => {
+if ((stableId.startsWith('rex:v1:'))) return 'rex' as TerminalBackendKind;
+if ((stableId.startsWith('herdr:v1:'))) return 'herdr' as TerminalBackendKind;
 const name = input.sessionName?.trim() || '';
-return (name.startsWith('rex-') && /-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(name)) ? (() => {
-    return 'rex' as TerminalBackendKind;
-  })() : (() => {
-return (input.terminalBackend || 'tmux') as TerminalBackendKind;
-})();
-})();
-})();
+return (name.startsWith('rex-') && /-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(name)) ? ('rex' as TerminalBackendKind) : ((input.terminalBackend || 'tmux') as TerminalBackendKind);
 }
 
 export function formatSessionDisplayTitle(input: {
@@ -209,18 +201,14 @@ export function formatSessionDisplayTitle(input: {
   collab?: { displayName?: string | null } | null;
 }): string {
 const custom = input.customName?.trim();
-return (custom) ? (() => { return custom; })() : (() => {
+if ((custom)) return custom;
 const rawName = input.sessionName.trim();
 const backend = resolveSessionDisplayBackend(input);
-return (backend !== 'rex') ? (() => {
-    return input.title?.trim() || rawName;
-  })() : (() => {
+if ((backend !== 'rex')) return input.title?.trim() || rawName;
 const collabName = input.collab?.displayName?.trim();
 const blockMatch = rawName.match(/^rex-(.+)-([0-9a-f]{8})(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
 const shortId = blockMatch?.[2]?.slice(0, 4) || '';
-return (collabName) ? (() => {
-    return shortId ? `${collabName} · ${shortId}` : collabName;
-  })() : (() => {
+if ((collabName)) return shortId ? `${collabName} · ${shortId}` : collabName;
 const body = (blockMatch ? blockMatch[1] : rawName.replace(/^rex-/u, ''))
     .replace(/-Window-[0-9a-f]{8}(?=-|$)/iu, '')
     .replace(/-Terminal(?=-|$)/iu, '')
@@ -228,7 +216,4 @@ const body = (blockMatch ? blockMatch[1] : rawName.replace(/^rex-/u, ''))
     .trim();
 const cleanBody = body || rawName;
 return shortId ? `${cleanBody} (${shortId})` : cleanBody;
-})();
-})();
-})();
 }

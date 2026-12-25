@@ -1,4 +1,3 @@
-// @policy-table
 // Drawer visibility truth. Classify only from the daemon-owned Collab
 // projection; the client never infers a role from a session name.
 import type { TerminalSessionCollabProjection } from '@zterm/shared/protocol';
@@ -43,24 +42,21 @@ function normalizeMode(value: string | undefined): SessionDrawerFilterMode {
 }
 
 function normalizeNameList(names: unknown): string[] {
-return (!Array.isArray(names)) ? (() => {
-    return [];
-  })() : (() => {
+if ((!Array.isArray(names))) return [];
 const seen = new Set<string>();
 const normalized: string[] = [];
 __policyT1: for (const raw of names) {
-    for (let __policyOnce1 = (typeof raw !== 'string') ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((typeof raw !== 'string')) {
       continue __policyT1;
     }
     const name = raw.trim();
-    for (let __policyOnce2 = (!name || seen.has(name)) ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((!name || seen.has(name))) {
       continue __policyT1;
     }
     seen.add(name);
     normalized.push(name);
   }
 return normalized;
-})();
 }
 
 export function createDefaultSessionDrawerFilterConfig(): SessionDrawerFilterConfig {
@@ -93,15 +89,12 @@ export function serializeSessionDrawerFilterConfig(config: SessionDrawerFilterCo
 }
 
 export function parseSessionDrawerFilterConfig(raw: string | null | undefined): SessionDrawerFilterConfig {
-return (!raw) ? (() => {
-    return createDefaultSessionDrawerFilterConfig();
-  })() : (() => {
+if ((!raw)) return createDefaultSessionDrawerFilterConfig();
 try {
     return normalizeSessionDrawerFilterConfig(JSON.parse(raw) as unknown);
   } catch {
     return createDefaultSessionDrawerFilterConfig();
   }
-})();
 }
 
 export function resolveSessionNameForVisibility(input: {
@@ -113,26 +106,14 @@ export function resolveSessionNameForVisibility(input: {
 export function classifySessionDrawerVisibility(
   collab: TerminalSessionCollabProjection | null | undefined,
 ): SessionDrawerFilterClass {
-return (collab?.role === 'ceo' || collab?.role === 'master') ? (() => {
-    return 'master' as SessionDrawerFilterClass;
-  })() : (collab?.role === 'worker') ? (() => {
-    return 'worker' as SessionDrawerFilterClass;
-  })() : (() => {
-return 'unclassified' as SessionDrawerFilterClass;
-})();
+return (collab?.role === 'ceo' || collab?.role === 'master') ? ('master' as SessionDrawerFilterClass) : (collab?.role === 'worker') ? ('worker' as SessionDrawerFilterClass) : ('unclassified' as SessionDrawerFilterClass);
 }
 
 export function sessionMatchesDrawerVisibility(
   sessionClass: SessionDrawerFilterClass,
   mode: SessionDrawerFilterMode,
 ): boolean {
-return (mode === 'only-master') ? (() => {
-    return sessionClass === 'master';
-  })() : (mode === 'hide-worker') ? (() => {
-    return sessionClass !== 'worker';
-  })() : (() => {
-return true;
-})();
+return (mode === 'only-master') ? (sessionClass === 'master') : (mode === 'hide-worker') ? (sessionClass !== 'worker') : (true);
 }
 
 export function hideSessionName(
@@ -141,14 +122,10 @@ export function hideSessionName(
 ): SessionDrawerFilterConfig {
 const normalized = normalizeSessionDrawerFilterConfig(config);
 const name = sessionName.trim();
-return (!name || normalized.hiddenSessionNames.includes(name)) ? (() => {
-    return normalized;
-  })() : (() => {
-return {
+return (!name || normalized.hiddenSessionNames.includes(name)) ? (normalized) : ({
     ...normalized,
     hiddenSessionNames: [...normalized.hiddenSessionNames, name],
-  };
-})();
+  });
 }
 
 export function restoreHiddenSessionName(
@@ -157,14 +134,10 @@ export function restoreHiddenSessionName(
 ): SessionDrawerFilterConfig {
 const normalized = normalizeSessionDrawerFilterConfig(config);
 const name = sessionName.trim();
-return (!name || !normalized.hiddenSessionNames.includes(name)) ? (() => {
-    return normalized;
-  })() : (() => {
-return {
+return (!name || !normalized.hiddenSessionNames.includes(name)) ? (normalized) : ({
     ...normalized,
     hiddenSessionNames: normalized.hiddenSessionNames.filter((item) => item !== name),
-  };
-})();
+  });
 }
 
 export function restoreAllHiddenSessions(config: SessionDrawerFilterConfig): SessionDrawerFilterConfig {
@@ -230,13 +203,10 @@ export function filterSessionsByDrawerVisibility<T>(
   const hiddenSessionNames = new Set(normalized.hiddenSessionNames);
   return sessions.filter((session) => {
 const sessionName = resolveSessionName(session).trim();
-return (sessionName && hiddenSessionNames.has(sessionName)) ? (() => {
-      return false;
-    })() : (() => {
+if ((sessionName && hiddenSessionNames.has(sessionName))) return false;
 const sessionClass = classifySessionDrawerVisibility(
       resolveCollab?.(session),
     );
 return sessionMatchesDrawerVisibility(sessionClass, normalized.mode);
-})();
 });
 }

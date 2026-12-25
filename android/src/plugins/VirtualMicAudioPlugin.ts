@@ -1,4 +1,3 @@
-// @policy-table
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 export interface VirtualMicAudioFrameEvent {
@@ -36,29 +35,27 @@ function encodeInt16ToBase64(samples: Int16Array): string {
 }
 
 function stopWebCapture(): void {
-  ((webProcessor) ? (() => {
+    if ((webProcessor)) {
     webProcessor.disconnect();
     webProcessor.onaudioprocess = null;
     webProcessor = null;
-  })() : undefined);
-  ((webAudioContext) ? (() => {
+  }
+    if ((webAudioContext)) {
     void webAudioContext.close().catch(() => {});
     webAudioContext = null;
-  })() : undefined);
-  ((webStream) ? (() => {
+  }
+    if ((webStream)) {
     for (const track of webStream.getTracks()) {
       track.stop();
     }
     webStream = null;
-  })() : undefined);
+  }
 }
 
 export const VirtualMicAudioPlugin: VirtualMicAudioPluginInterface = {
   async checkPermission(): Promise<{ granted: boolean }> {
-return (Capacitor.isNativePlatform()) ? (() => {
-      return NativeVirtualMicAudio.checkPermission();
-    })() : (async () => {
-for (let __policyOnce4 = (typeof navigator !== 'undefined' && Boolean(navigator.permissions?.query)) ? 1 : 0; __policyOnce4-- > 0;) {
+return (Capacitor.isNativePlatform()) ? (NativeVirtualMicAudio.checkPermission()) : (async () => {
+if ((typeof navigator !== 'undefined' && Boolean(navigator.permissions?.query))) {
       try {
         const result = await navigator.permissions.query({ name: 'microphone' as PermissionName });
         return { granted: result.state === 'granted' };
@@ -71,11 +68,7 @@ return { granted: false };
 },
 
   async ensurePermission(): Promise<{ granted: boolean }> {
-return (Capacitor.isNativePlatform()) ? (() => {
-      return NativeVirtualMicAudio.ensurePermission();
-    })() : (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) ? (() => {
-      return { granted: false };
-    })() : (async () => {
+return (Capacitor.isNativePlatform()) ? (NativeVirtualMicAudio.ensurePermission()) : (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) ? ({ granted: false }) : (async () => {
 try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       for (const track of stream.getTracks()) {
@@ -89,11 +82,9 @@ try {
 },
 
   async startCapture(options?: { sampleRate?: number }): Promise<{ started: boolean; sampleRate?: number }> {
-return (Capacitor.isNativePlatform()) ? (() => {
-      return NativeVirtualMicAudio.startCapture(options);
-    })() : (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) ? (() => {
-      throw new Error('Microphone capture is not available in this browser');
-    })() : (async () => {
+if ((Capacitor.isNativePlatform())) return NativeVirtualMicAudio.startCapture(options);
+if ((typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia)) throw new Error('Microphone capture is not available in this browser');
+return (async () => {
 stopWebCapture();
 const targetRate = options?.sampleRate ?? 16000;
 webStream = await navigator.mediaDevices.getUserMedia({
@@ -132,27 +123,21 @@ return { started: true, sampleRate: webAudioContext.sampleRate };
 },
 
   async stopCapture(): Promise<{ stopped: boolean }> {
-return (Capacitor.isNativePlatform()) ? (() => {
-      return NativeVirtualMicAudio.stopCapture();
-    })() : (() => {
+if ((Capacitor.isNativePlatform())) return NativeVirtualMicAudio.stopCapture();
 stopWebCapture();
 return { stopped: true };
-})();
 },
 
   async addListener(
     eventName: 'audioFrame',
     listenerFunc: (event: VirtualMicAudioFrameEvent) => void,
   ): Promise<PluginListenerHandle> {
-return (Capacitor.isNativePlatform()) ? (() => {
-      return NativeVirtualMicAudio.addListener(eventName, listenerFunc);
-    })() : (() => {
+if ((Capacitor.isNativePlatform())) return NativeVirtualMicAudio.addListener(eventName, listenerFunc);
 webListeners.add(listenerFunc);
 return {
       remove: async () => {
         webListeners.delete(listenerFunc);
       },
     };
-})();
 },
 };

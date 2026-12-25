@@ -1,4 +1,3 @@
-// @policy-table
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { useTerminalPipEligibility } from '../hooks/useTerminalPipEligibility';
@@ -387,8 +386,8 @@ function TerminalPageComponent({
       interactiveSessionId: interactiveSession?.id ?? null,
       activeSessionId: activeSession?.id ?? null,
     });
-    ((plan.nextSnapshot) ? (() => { restoredWorkspaceRef.current = plan.nextSnapshot; })() : undefined);
-    ((plan.switchSessionId) ? (() => { onSwitchSession(plan.switchSessionId); })() : undefined);
+        if ((plan.nextSnapshot)) restoredWorkspaceRef.current = plan.nextSnapshot;
+        if ((plan.switchSessionId)) onSwitchSession(plan.switchSessionId);
   }, [activePaneSessionId, activeSession?.id, interactiveSession, onSwitchSession, workspaceId, workspaceEditing]);
 
   const copyRuntime = useTerminalPageCopyRuntime({
@@ -497,51 +496,43 @@ function TerminalPageComponent({
   });
 
   useEffect(() => {
-return (!pendingPaneAttachIntent) ? (() => {
-      return;
-    })() : (() => {
+if ((!pendingPaneAttachIntent)) return undefined;
 const decision = decideTerminalPaneAttach({
       intent: pendingPaneAttachIntent,
       appliedNonce: appliedPaneAttachIntentNonceRef.current,
       knownSessionIds: new Set(sessions.map((session) => session.id)),
       workspacePaneIds: workspace.panes.map((pane) => pane.id),
     });
-return (decision.disposition === 'skip-applied' || decision.disposition === 'wait-sessions') ? (() => {
-      return;
-    })() : (() => {
-((decision.markNonceApplied) ? (() => {
-      appliedPaneAttachIntentNonceRef.current = pendingPaneAttachIntent.nonce;
-    })() : undefined);
-return (decision.disposition === 'reject-invalid') ? (() => {
-      console.error('[TerminalPage] Refused pane-attach intent without explicit sessionIds/paneId.', pendingPaneAttachIntent);
-      onPaneAttachIntentApplied?.(pendingPaneAttachIntent);
-      return;
-    })() : (decision.disposition === 'reject-missing-pane') ? (() => {
-      console.error('[TerminalPage] Refused pane-attach intent because target pane does not exist.', {
-        paneId: decision.normalizedPaneId,
-        workspacePaneIds: workspace.panes.map((pane) => pane.id),
-        sessionIds: decision.normalizedSessionIds,
-      });
-      onPaneAttachIntentApplied?.(pendingPaneAttachIntent);
-      return;
-    })() : (() => {
+if ((decision.disposition === 'skip-applied' || decision.disposition === 'wait-sessions')) return undefined;
+if ((decision.markNonceApplied)) appliedPaneAttachIntentNonceRef.current = pendingPaneAttachIntent.nonce;
+if ((decision.disposition === 'reject-invalid')) {
+console.error('[TerminalPage] Refused pane-attach intent without explicit sessionIds/paneId.', pendingPaneAttachIntent);
+onPaneAttachIntentApplied?.(pendingPaneAttachIntent);
+return;
+}
+if ((decision.disposition === 'reject-missing-pane')) {
+console.error('[TerminalPage] Refused pane-attach intent because target pane does not exist.', {
+  paneId: decision.normalizedPaneId,
+  workspacePaneIds: workspace.panes.map((pane) => pane.id),
+  sessionIds: decision.normalizedSessionIds,
+});
+onPaneAttachIntentApplied?.(pendingPaneAttachIntent);
+return;
+}
 attachSessionsToPane(decision.normalizedSessionIds, decision.normalizedPaneId);
 onPaneAttachIntentApplied?.(pendingPaneAttachIntent);
-})();
-})();
-})();
+return undefined;
 }, [attachSessionsToPane, onPaneAttachIntentApplied, pendingPaneAttachIntent, sessions, workspace.panes]);
 
   useLayoutEffect(() => {
-return (!onLiveSessionIdsChange) ? (() => {
-      previousLivePaneSessionIdsKeyRef.current = livePaneSessionIdsKey;
-      return;
-    })() : (previousLivePaneSessionIdsKeyRef.current === livePaneSessionIdsKey) ? (() => {
-      return;
-    })() : (() => {
+if ((!onLiveSessionIdsChange)) {
+previousLivePaneSessionIdsKeyRef.current = livePaneSessionIdsKey;
+return;
+}
+if ((previousLivePaneSessionIdsKeyRef.current === livePaneSessionIdsKey)) return undefined;
 previousLivePaneSessionIdsKeyRef.current = livePaneSessionIdsKey;
 onLiveSessionIdsChange(livePaneSessionIds);
-})();
+return undefined;
 }, [livePaneSessionIds, livePaneSessionIdsKey, onLiveSessionIdsChange]);
 
   useEffect(() => {
@@ -582,13 +573,9 @@ onLiveSessionIdsChange(livePaneSessionIds);
 
   const handleQuickBarOpenScheduleComposer = useCallback((text: string) => {
 const targetSessionId = terminalActionSessionId;
-return (!targetSessionId) ? (() => {
-      return;
-    })() : (() => {
+if ((!targetSessionId)) return undefined;
 const targetSession = sessionsRef.current.find((session) => session.id === targetSessionId);
-return (!targetSession) ? (() => {
-      return;
-    })() : (() => {
+if ((!targetSession)) return undefined;
 onRequestScheduleList?.(targetSessionId);
 setScheduleComposerTarget({
       sessionId: targetSession.id,
@@ -596,8 +583,7 @@ setScheduleComposerTarget({
       nonce: Date.now(),
       seedText: text,
     });
-})();
-})();
+return undefined;
 }, [onRequestScheduleList, terminalActionSessionId]);
 
   useEffect(() => {
@@ -629,28 +615,24 @@ setScheduleComposerTarget({
       allSessions: sessionsRef.current,
       activePaneSessionIds: splitActive ? getPaneSessionIds(activePaneIdRef.current) : [],
     });
-    ((route.action === 'switch-pane-tab' && route.targetSessionId) ? (() => {
+        if ((route.action === 'switch-pane-tab' && route.targetSessionId)) {
       const targetPane = splitActive ? findPaneForSession(route.targetSessionId) : null;
-      ((splitActive && targetPane) ? (() => {
-        switchTabInPane(targetPane.id, `tab-${route.targetSessionId}`);
-      })() : undefined);
+            if ((splitActive && targetPane)) switchTabInPane(targetPane.id, `tab-${route.targetSessionId}`);
       onSwitchSession(route.targetSessionId);
-    })() : undefined);
+    }
   }, [findPaneForSession, getPaneSessionIds, onSwitchSession, switchTabInPane, workspaceLayout]);
 
   const onOpenConnections = useCallback(() => openConnections(), [openConnections]);
   const handleStreamExit = useCallback(() => openConnections('stream'), [openConnections]);
 
   const handleRemoteWindowOverlayOpenStateChange = useCallback((open: boolean) => {
-    ((open) ? (() => {
-      hideTerminalInputForRemoteWindow();
-    })() : undefined);
+        if ((open)) hideTerminalInputForRemoteWindow();
   }, [hideTerminalInputForRemoteWindow]);
 
   const handleRemoteWindowBodySubscriptionSuppressedChange = useCallback((suppressed: boolean) => {
-return (workspaceLayout && suppressed) ? (() => { return; })() : (() => {
+if ((workspaceLayout && suppressed)) return undefined;
 onActiveBodySubscriptionSuppressedChange?.(suppressed);
-})();
+return undefined;
 }, [onActiveBodySubscriptionSuppressedChange, workspaceLayout]);
 
   const handleRemoteWindowInputContextChange = useCallback((context: RemoteWindowInputContext | null) => {
@@ -663,10 +645,10 @@ onActiveBodySubscriptionSuppressedChange?.(suppressed);
   }, []);
 
   useLayoutEffect(() => {
-return (!workspaceId) ? (() => { return; })() : (() => {
+if ((!workspaceId)) return undefined;
 handleRemoteWindowInputContextChange(null);
 handleRemoteWindowBodySubscriptionSuppressedChange(false);
-})();
+return undefined;
 }, [workspaceId, workspace.activePaneId, handleRemoteWindowInputContextChange, handleRemoteWindowBodySubscriptionSuppressedChange]);
 
   const handleTerminalFocusOwnerActivate = useCallback(() => {

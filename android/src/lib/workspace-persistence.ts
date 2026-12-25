@@ -29,7 +29,7 @@ const LAYOUT_SYNC_BINDINGS_KEY = 'zterm:workspace-layout-sync-bindings:v1';
 
 function readNamedLayouts(): Map<string, AndroidWorkspaceState> {
 const raw = getBrowserStorage()?.getItem(NAMED_LAYOUTS_KEY);
-return (raw == null) ? (() => { return new Map(); })() : (() => {
+return (raw == null) ? (new Map()) : (() => {
 const records: unknown = JSON.parse(raw);
 return (!Array.isArray(records)) ? (() => { throw new Error('保存的布局列表无效'); })() : (() => {
 const layouts = new Map<string, AndroidWorkspaceState>();
@@ -90,7 +90,7 @@ const storage = getBrowserStorage();
 return (!storage) ? (() => { throw new Error('当前设备无法修改布局'); })() : (() => {
 const layouts = readNamedLayouts();
 const target = layouts.get(from);
-return (!target) ? (() => { throw new Error(`未找到布局：${from}`); })() : (from === to) ? (() => { return; })() : (layouts.has(to)) ? (() => { throw new Error(`已存在同名布局：${to}`); })() : (() => {
+return (!target) ? (() => { throw new Error(`未找到布局：${from}`); })() : (from === to) ? undefined : (layouts.has(to)) ? (() => { throw new Error(`已存在同名布局：${to}`); })() : (() => {
 const next = new Map<string, AndroidWorkspaceState>();
 for (const [k, v] of layouts.entries()) {
     next.set(k === from ? to : k, v);
@@ -104,11 +104,11 @@ renameWorkspaceLayoutSyncBinding(from, to);
 
 export function deleteWorkspaceLayout(name: string): boolean {
 const key = name.trim();
-return (!key) ? (() => { return false; })() : (() => {
+return (!key) ? (false) : (() => {
 const storage = getBrowserStorage();
 return (!storage) ? (() => { throw new Error('当前设备无法删除布局'); })() : (() => {
 const layouts = readNamedLayouts();
-return (!layouts.delete(key)) ? (() => { return false; })() : (() => {
+return (!layouts.delete(key)) ? (false) : (() => {
 storage.setItem(NAMED_LAYOUTS_KEY, JSON.stringify([...layouts]));
 deleteWorkspaceLayoutSyncBinding(key);
 return true;
@@ -119,7 +119,7 @@ return true;
 
 export function readWorkspaceLayoutSyncBindings(): Record<string, LocalSyncedLayoutBinding> {
 const raw = getBrowserStorage()?.getItem(LAYOUT_SYNC_BINDINGS_KEY);
-return (!raw) ? (() => { return {}; })() : (() => {
+return (!raw) ? ({}) : (() => {
 try {
     const parsed = JSON.parse(raw) as unknown;
     for (let __policyOnce3 = (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) ? 1 : 0; __policyOnce3-- > 0;) { return {}; }
@@ -136,7 +136,7 @@ export function upsertWorkspaceLayoutSyncBinding(
 ): void {
 const key = layoutName.trim();
 const storage = getBrowserStorage();
-return (!key || !storage) ? (() => { return; })() : (() => {
+return (!key || !storage) ? undefined : (() => {
 const all = readWorkspaceLayoutSyncBindings();
 all[key] = binding;
 storage.setItem(LAYOUT_SYNC_BINDINGS_KEY, JSON.stringify(all));
@@ -146,9 +146,9 @@ storage.setItem(LAYOUT_SYNC_BINDINGS_KEY, JSON.stringify(all));
 export function deleteWorkspaceLayoutSyncBinding(layoutName: string): void {
 const key = layoutName.trim();
 const storage = getBrowserStorage();
-return (!key || !storage) ? (() => { return; })() : (() => {
+return (!key || !storage) ? undefined : (() => {
 const all = readWorkspaceLayoutSyncBindings();
-return (!(key in all)) ? (() => { return; })() : (() => {
+return (!(key in all)) ? undefined : (() => {
 delete all[key];
 storage.setItem(LAYOUT_SYNC_BINDINGS_KEY, JSON.stringify(all));
 })();
@@ -159,9 +159,9 @@ export function renameWorkspaceLayoutSyncBinding(oldName: string, newName: strin
 const from = oldName.trim();
 const to = newName.trim();
 const storage = getBrowserStorage();
-return (!from || !to || from === to || !storage) ? (() => { return; })() : (() => {
+return (!from || !to || from === to || !storage) ? undefined : (() => {
 const all = readWorkspaceLayoutSyncBindings();
-return (!(from in all)) ? (() => { return; })() : (() => {
+return (!(from in all)) ? undefined : (() => {
 all[to] = all[from];
 delete all[from];
 storage.setItem(LAYOUT_SYNC_BINDINGS_KEY, JSON.stringify(all));
@@ -183,7 +183,7 @@ export function workspaceStreamMetadata(value: Pick<StreamContent, 'title' | 'ap
 function stripHostPort(value: string): string {
 const trimmed = value.trim();
 const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(trimmed);
-return (bracketed?.[1]) ? (() => { return bracketed[1]; })() : (() => {
+return (bracketed?.[1]) ? (bracketed[1]) : (() => {
 const hostPort = /^([^:]+):(\d+)$/.exec(trimmed);
 return hostPort?.[1] ? hostPort[1] : trimmed;
 })();
@@ -239,7 +239,7 @@ export function resolveWorkspaceHostByConnectionRef(
   connectionRef: string | undefined,
 ): Host | undefined {
 const ref = connectionRef?.trim();
-return (!ref || hosts.length === 0) ? (() => { return undefined; })() : (() => {
+return (!ref || hosts.length === 0) ? (undefined) : (() => {
 const { canonicalTokens, endpointTokens } = extractConnectionRefTokens(ref);
 const byId = hosts.find((host) => host.id.trim() === ref);
 const canonicalMatches = hosts.filter((host) => {
@@ -324,9 +324,7 @@ export function workspaceStreamSelection(
 function normalizeWorkspaceContent(input: unknown): WorkspaceContent {
 return (!input || typeof input !== 'object') ? (() => { throw new Error('workspace content must be an object'); })() : (() => {
 const value = input as Partial<WorkspaceContent>;
-return (value.kind === 'tui' && typeof value.sessionId === 'string' && value.sessionId.trim()) ? (() => {
-    return { kind: 'tui', sessionId: value.sessionId.trim(), ...(typeof value.connectionRef === 'string' ? { connectionRef: value.connectionRef } : {}) };
-  })() : ((value.kind === 'stream' || value.kind === 'host-browser')
+return (value.kind === 'tui' && typeof value.sessionId === 'string' && value.sessionId.trim()) ? ({ kind: 'tui', sessionId: value.sessionId.trim(), ...(typeof value.connectionRef === 'string' ? { connectionRef: value.connectionRef } : {}) }) : ((value.kind === 'stream' || value.kind === 'host-browser')
     && typeof value.connectionRef === 'string' && value.connectionRef.trim()
     && typeof value.targetRef === 'string' && value.targetRef.trim()) ? (() => {
     const adaptedAppRef = typeof value.adaptedAppRef === 'string' && value.adaptedAppRef.trim() ? value.adaptedAppRef.trim() : undefined;
@@ -378,14 +376,12 @@ return { version: 1, activeWorkspaceId, autoRestore: candidate.autoRestore !== f
 
 export function readPersistedWorkspaceBook(): WorkspaceBook | null {
 const raw = getBrowserStorage()?.getItem(WORKSPACE_BOOK_STORAGE_KEY);
-return (raw === null || raw === undefined) ? (() => { return null; })() : (() => {
-return normalizeWorkspaceBook(JSON.parse(raw));
-})();
+return (raw === null || raw === undefined) ? (null) : (normalizeWorkspaceBook(JSON.parse(raw)));
 }
 
 export function persistWorkspaceBook(book: WorkspaceBook): void {
 const storage = getBrowserStorage();
-return (!storage) ? (() => { return; })() : (() => {
+return (!storage) ? undefined : (() => {
 storage.setItem(WORKSPACE_BOOK_STORAGE_KEY, JSON.stringify(normalizeWorkspaceBook(book)));
 })();
 }
@@ -439,15 +435,11 @@ return (!id || typeof candidate.size !== 'number' || !Number.isFinite(candidate.
     throw new Error(`workspace pane ${index} must declare explicit id and positive size`);
   })() : (() => {
 const size = candidate.size;
-return (tabs.length === 0) ? (() => {
-return (candidate.tabs.length > 0) ? (() => {
+return (tabs.length === 0) ? ((candidate.tabs.length > 0) ? (() => {
       throw new Error(`workspace pane ${index} contains no valid tabs`);
     })() : (typeof candidate.activeTabId !== 'string' || candidate.activeTabId !== '') ? (() => {
       throw new Error(`empty workspace pane ${index} must declare activeTabId as empty string`);
-    })() : (() => {
-return { id, size, tabs, activeTabId: '' };
-})();
-})() : (typeof candidate.activeTabId !== 'string' || !tabs.some((tab) => tab.id === candidate.activeTabId)) ? (() => {
+    })() : ({ id, size, tabs, activeTabId: '' })) : (typeof candidate.activeTabId !== 'string' || !tabs.some((tab) => tab.id === candidate.activeTabId)) ? (() => {
     throw new Error(`workspace pane ${index} activeTabId must reference a declared tab`);
   })() : (() => {
 const activeTabId = candidate.activeTabId;
@@ -475,8 +467,7 @@ const activePaneId = typeof candidate.activePaneId === 'string'
     && normalizedPanes.some((pane) => pane.id === candidate.activePaneId)
     ? candidate.activePaneId
     : normalizedPanes[0].id;
-return (candidate.quadLayout !== undefined) ? (() => {
-return ((candidate.quadLayout !== 'left' && candidate.quadLayout !== 'bottom')
+return (candidate.quadLayout !== undefined) ? (((candidate.quadLayout !== 'left' && candidate.quadLayout !== 'bottom')
       || panes.length < 1 || panes.length > MAX_QUAD_PANES
       || new Set(panes.map(pane => pane.id)).size !== panes.length) ? (() => {
       throw new Error(`workspace quad layout requires ${MIN_QUAD_PANES} to ${MAX_QUAD_PANES} unique slots and a supported orientation`);
@@ -490,8 +481,7 @@ const compacted = distributeEvenPaneSizes(occupied);
 const nextActiveId = compacted.some((pane) => pane.id === activePaneId) ? activePaneId : compacted[0]!.id;
 return { panes: compacted, activePaneId: nextActiveId, quadLayout: candidate.quadLayout };
 })();
-})();
-})() : (candidate.splitTree === undefined) ? (() => { return { panes: normalizedPanes, activePaneId }; })() : (() => {
+})()) : (candidate.splitTree === undefined) ? ({ panes: normalizedPanes, activePaneId }) : (() => {
 const seen = new Set<string>();
 const nodes = new Set<string>();
 const readTree = (value: unknown): SplitTreeNode<AndroidWorkspaceTab> => {
@@ -506,17 +496,13 @@ seen.add(pane.id);
 return { id: node.id, type: 'leaf', pane };
 })();
 })() : (node.type !== 'split' || !['row', 'column'].includes(node.direction)
-      || !Number.isFinite(node.ratio) || node.ratio <= 0 || node.ratio >= 1) ? (() => { throw new Error('invalid workspace split branch'); })() : (() => {
-return { id: node.id, type: 'split', direction: node.direction, ratio: node.ratio,
-      first: readTree(node.first), second: readTree(node.second) };
-})();
+      || !Number.isFinite(node.ratio) || node.ratio <= 0 || node.ratio >= 1) ? (() => { throw new Error('invalid workspace split branch'); })() : ({ id: node.id, type: 'split', direction: node.direction, ratio: node.ratio,
+      first: readTree(node.first), second: readTree(node.second) });
 })();
 })();
 };
 const splitTree = readTree(candidate.splitTree);
-return (seen.size !== normalizedPanes.length) ? (() => { throw new Error('workspace split tree must cover every pane'); })() : (() => {
-return { panes: normalizedPanes, activePaneId, splitTree };
-})();
+return (seen.size !== normalizedPanes.length) ? (() => { throw new Error('workspace split tree must cover every pane'); })() : ({ panes: normalizedPanes, activePaneId, splitTree });
 })();
 })();
 })();
@@ -524,15 +510,11 @@ return { panes: normalizedPanes, activePaneId, splitTree };
 }
 
 function normalizeLegacyTerminalLayout(input: unknown): TerminalLayoutState | null {
-return (!input || typeof input !== 'object') ? (() => {
-    return null;
-  })() : (() => {
+return (!input || typeof input !== 'object') ? (null) : (() => {
 const candidate = input as Partial<TerminalLayoutState>;
 return (!('splitEnabled' in candidate)
     && !('splitSecondarySessionId' in candidate)
-    && !('splitPaneAssignments' in candidate)) ? (() => {
-    return null;
-  })() : (() => {
+    && !('splitPaneAssignments' in candidate)) ? (null) : (() => {
 const assignmentsInput = candidate.splitPaneAssignments;
 const splitPaneAssignments: TerminalLayoutState['splitPaneAssignments'] = {};
 for (let __policyOnce3 = (assignmentsInput && typeof assignmentsInput === 'object') ? 1 : 0; __policyOnce3-- > 0;) {
@@ -560,9 +542,7 @@ function createPane(
   paneId: string,
   activeSessionId: string | null,
 ): AndroidWorkspacePane | null {
-return (sessionIds.length === 0) ? (() => {
-    return null;
-  })() : (() => {
+return (sessionIds.length === 0) ? (null) : (() => {
 const tabs: AndroidWorkspaceTab[] = sessionIds.map((sessionId) => ({
     id: `tab-${sessionId}`,
     sessionId,
@@ -584,9 +564,7 @@ function migrateLegacyTerminalLayout(
   sessionIds: string[],
   activeSessionId: string | null,
 ): AndroidWorkspaceState {
-return (sessionIds.length === 0) ? (() => {
-    return createDefaultWorkspaceState<AndroidWorkspaceTab>({ id: 'tab-init', sessionId: '' });
-  })() : (() => {
+return (sessionIds.length === 0) ? (createDefaultWorkspaceState<AndroidWorkspaceTab>({ id: 'tab-init', sessionId: '' })) : (() => {
 const uniqueSessionIds = Array.from(new Set(sessionIds.filter(Boolean)));
 const primarySessionIds = uniqueSessionIds.filter(
     (sessionId) => layout.splitPaneAssignments[sessionId] !== 'secondary',
@@ -594,9 +572,7 @@ const primarySessionIds = uniqueSessionIds.filter(
 const secondarySessionIds = uniqueSessionIds.filter(
     (sessionId) => layout.splitPaneAssignments[sessionId] === 'secondary',
   );
-return (!layout.splitEnabled || secondarySessionIds.length === 0) ? (() => {
-    return createWorkspaceFromSessions(uniqueSessionIds, activeSessionId);
-  })() : (() => {
+return (!layout.splitEnabled || secondarySessionIds.length === 0) ? (createWorkspaceFromSessions(uniqueSessionIds, activeSessionId)) : (() => {
 const primaryPane = createPane(
     primarySessionIds.length > 0 ? primarySessionIds : [uniqueSessionIds[0]],
     'pane-main',
@@ -609,16 +585,12 @@ const secondaryPane = createPane(
       ? layout.splitSecondarySessionId
       : activeSessionId,
   );
-return (!primaryPane || !secondaryPane) ? (() => {
-    return createWorkspaceFromSessions(uniqueSessionIds, activeSessionId);
-  })() : (() => {
-return {
+return (!primaryPane || !secondaryPane) ? (createWorkspaceFromSessions(uniqueSessionIds, activeSessionId)) : ({
     panes: distributeEvenPaneSizes([primaryPane, secondaryPane]),
     activePaneId: activeSessionId && secondarySessionIds.includes(activeSessionId)
       ? secondaryPane.id
       : primaryPane.id,
-  };
-})();
+  });
 })();
 })();
 }
@@ -627,9 +599,7 @@ export function createWorkspaceFromSessions(
   sessionIds: string[],
   activeSessionId: string | null = null,
 ): AndroidWorkspaceState {
-return (sessionIds.length === 0) ? (() => {
-    return createDefaultWorkspaceState<AndroidWorkspaceTab>({ id: 'tab-init', sessionId: '' });
-  })() : (() => {
+return (sessionIds.length === 0) ? (createDefaultWorkspaceState<AndroidWorkspaceTab>({ id: 'tab-init', sessionId: '' })) : (() => {
 const tabs: AndroidWorkspaceTab[] = sessionIds.map((sessionId) => ({
     id: `tab-${sessionId}`,
     sessionId,
@@ -663,13 +633,9 @@ export function readPersistedWorkspace(
   activeSessionId: string | null = null,
 ): AndroidWorkspaceState {
 const storage = getBrowserStorage();
-return (!storage) ? (() => {
-    return createWorkspaceFromSessions(sessionIds, activeSessionId);
-  })() : (() => {
+return (!storage) ? (createWorkspaceFromSessions(sessionIds, activeSessionId)) : (() => {
 const raw = storage.getItem(STORAGE_KEYS.TERMINAL_LAYOUT);
-return (raw === null) ? (() => {
-    return createWorkspaceFromSessions(sessionIds, activeSessionId);
-  })() : (() => {
+return (raw === null) ? (createWorkspaceFromSessions(sessionIds, activeSessionId)) : (() => {
 let parsed: unknown = null;
 try {
     parsed = JSON.parse(raw);
@@ -677,13 +643,9 @@ try {
     console.error('[workspace-persistence] Failed to parse workspace:', error);
     throw error;
   }
-return (parsed && typeof parsed === 'object' && Array.isArray((parsed as Partial<AndroidWorkspaceState>).panes)) ? (() => {
-    return normalizeAndroidWorkspaceState(parsed);
-  })() : (() => {
+return (parsed && typeof parsed === 'object' && Array.isArray((parsed as Partial<AndroidWorkspaceState>).panes)) ? (normalizeAndroidWorkspaceState(parsed)) : (() => {
 const legacyLayout = normalizeLegacyTerminalLayout(parsed);
-return (legacyLayout) ? (() => {
-    return migrateLegacyTerminalLayout(legacyLayout, sessionIds, activeSessionId);
-  })() : (() => {
+return (legacyLayout) ? (migrateLegacyTerminalLayout(legacyLayout, sessionIds, activeSessionId)) : (() => {
 throw new Error('persisted workspace must match the workspace or legacy terminal layout schema');
 })();
 })();
@@ -693,9 +655,7 @@ throw new Error('persisted workspace must match the workspace or legacy terminal
 
 export function persistWorkspace(workspace: AndroidWorkspaceState): void {
 const storage = getBrowserStorage();
-return (!storage) ? (() => {
-    return;
-  })() : (() => {
+return (!storage) ? undefined : (() => {
 try {
     storage.setItem(STORAGE_KEYS.TERMINAL_LAYOUT, JSON.stringify(workspace));
   } catch (error) {

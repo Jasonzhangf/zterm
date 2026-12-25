@@ -1,4 +1,3 @@
-// @policy-table
 import { StringDecoder } from 'node:string_decoder';
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
@@ -55,11 +54,8 @@ class NodePromptHandler implements PromptPort {
   }
 
   password(message: string): Promise<string> {
-return (!isTty(this.input)) ? (() => {
-      return Promise.reject(new PromptUnsupportedError());
-    })() : (this.signal?.aborted) ? (() => {
-      return Promise.reject(new PromptCancelledError('password'));
-    })() : (() => {
+if ((!isTty(this.input))) return Promise.reject(new PromptUnsupportedError());
+if ((this.signal?.aborted)) return Promise.reject(new PromptCancelledError('password'));
 const tty = this.input;
 this.output.write(message);
 const wasRaw = tty.isRaw === true;
@@ -74,7 +70,7 @@ return new Promise<string>((resolve, reject) => {
 const wasPaused = this.input.isPaused();
 let settled = false;
 const finish = (error?: Error) => {
-return (settled) ? (() => { return; })() : (() => {
+if ((settled)) return undefined;
 settled = true;
 this.input.removeListener('data', onData);
 this.input.removeListener('end', onEnd);
@@ -84,10 +80,11 @@ try {
         } catch {
           // The password promise still settles after a failed terminal restore.
         }
-((wasPaused) ? (() => { this.input.pause(); })() : undefined);
+if ((wasPaused)) this.input.pause();
 this.output.write('\n');
-((error) ? (() => { reject(error); })() : (() => { resolve(value); })());
-})();
+if ((error)) reject(error);
+else resolve(value);
+return undefined;
 };
 const onAbort = () => finish(new PromptCancelledError('password'));
 const onData = (chunk: Buffer | string) => {
@@ -95,35 +92,32 @@ const onData = (chunk: Buffer | string) => {
           ? chunk
           : decoder.write(chunk);
         __policyT1: for (const character of text) {
-          for (let __policyOnce3 = (character === '\r' || character === '\n') ? 1 : 0; __policyOnce3-- > 0;) {
+          if ((character === '\r' || character === '\n')) {
             finish();
             return;
           }
-          for (let __policyOnce4 = (character === '\u0003' || character === '\u0004') ? 1 : 0; __policyOnce4-- > 0;) {
+          if ((character === '\u0003' || character === '\u0004')) {
             finish(new PromptCancelledError('password'));
             return;
           }
-          for (let __policyOnce5 = (character === '\u0008' || character === '\u007f') ? 1 : 0; __policyOnce5-- > 0;) {
+          if ((character === '\u0008' || character === '\u007f')) {
             value = Array.from(value).slice(0, -1).join('');
             continue __policyT1;
           }
-          ((character >= ' ') ? (() => {
-            value += character;
-          })() : undefined);
+                    if ((character >= ' ')) value += character;
         }
       };
 const onEnd = () => finish(new PromptCancelledError('password'));
 this.input.on('data', onData);
 this.input.once('end', onEnd);
 this.signal?.addEventListener('abort', onAbort, { once: true });
-return (this.signal?.aborted) ? (() => {
-        onAbort();
-        return;
-      })() : (() => {
+if ((this.signal?.aborted)) {
+onAbort();
+return;
+}
 this.input.resume();
-})();
+return undefined;
 });
-})();
 }
 
   async select<T>(message: string, choices: readonly PromptChoice<T>[]): Promise<T> {
@@ -134,7 +128,7 @@ this.input.resume();
     while (true) {
       const answer = await this.askLine(`选择 [1-${choices.length}]: `);
       const index = Number(answer.trim());
-      for (let __policyOnce7 = (Number.isSafeInteger(index) && index >= 1 && index <= choices.length) ? 1 : 0; __policyOnce7-- > 0;) {
+      if ((Number.isSafeInteger(index) && index >= 1 && index <= choices.length)) {
         return choices[index - 1].value;
       }
       this.output.write('请输入列表中的编号。\n');
@@ -144,17 +138,14 @@ this.input.resume();
   async confirm(message: string): Promise<boolean> {
     while (true) {
       const answer = (await this.askLine(`${message} [y/N]: `)).trim().toLowerCase();
-      for (let __policyOnce8 = (answer === 'y' || answer === 'yes') ? 1 : 0; __policyOnce8-- > 0;) { return true; }
-      for (let __policyOnce9 = (answer === '' || answer === 'n' || answer === 'no') ? 1 : 0; __policyOnce9-- > 0;) { return false; }
+      if ((answer === 'y' || answer === 'yes')) { return true; }
+      if ((answer === '' || answer === 'n' || answer === 'no')) { return false; }
       this.output.write('请输入 y 确认，或输入 N 取消。\n');
     }
   }
 
   private askLine(message: string): Promise<string> {
-return (this.signal?.aborted) ? (() => {
-      return Promise.reject(new PromptCancelledError('text'));
-    })() : (() => {
-return new Promise<string>((resolve, reject) => {
+return (this.signal?.aborted) ? (Promise.reject(new PromptCancelledError('text'))) : (new Promise<string>((resolve, reject) => {
 const interface_ = createInterface({
         input: this.input,
         output: this.output,
@@ -162,38 +153,37 @@ const interface_ = createInterface({
       });
 let settled = false;
 const settle = (action: () => void) => {
-return (settled) ? (() => { return; })() : (() => {
+if ((settled)) return undefined;
 settled = true;
 interface_.removeListener('SIGINT', onSignal);
 interface_.removeListener('close', onClose);
 this.signal?.removeEventListener('abort', onAbort);
 interface_.close();
 action();
-})();
+return undefined;
 };
 const onSignal = () => settle(() => reject(new PromptCancelledError('text')));
 const onAbort = () => settle(() => reject(new PromptCancelledError('text')));
 const onClose = () => {
-        ((!settled) ? (() => { settle(() => reject(new PromptCancelledError('text'))); })() : undefined);
+                if ((!settled)) settle(() => reject(new PromptCancelledError('text')));
       };
 interface_.once('SIGINT', onSignal);
 interface_.once('close', onClose);
 this.signal?.addEventListener('abort', onAbort, { once: true });
-return (this.signal?.aborted) ? (() => {
-        onAbort();
-        return;
-      })() : (() => {
+if ((this.signal?.aborted)) {
+onAbort();
+return;
+}
 interface_.question(message, (answer) => {
-return (answer.includes('\u0003') || answer.includes('\u0004')) ? (() => {
-          settle(() => reject(new PromptCancelledError('text')));
-          return;
-        })() : (() => {
+if ((answer.includes('\u0003') || answer.includes('\u0004'))) {
+settle(() => reject(new PromptCancelledError('text')));
+return;
+}
 settle(() => resolve(answer));
-})();
+return undefined;
 });
-})();
-});
-})();
+return undefined;
+}));
 }
 }
 

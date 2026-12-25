@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { decideStreamIntentRecovery } from '@zterm/shared';
 import type { RemoteWindowStreamTargetManifest, RemoteWindowStreamTargetsResponsePayload } from '../../lib/types';
@@ -39,9 +38,9 @@ export function useRemoteWindowSelectionAdmission({
   const selectionEpochRef = useRef(0);
   const handleSelectTarget = useCallback((selectedTarget: RemoteWindowStreamTargetManifest, intent?: 'direct-launch') => {
 const selectionEpoch = ++selectionEpochRef.current;
-for (let __policyOnce1 = (state.phase === 'targetLocked' && state.streamStatus === 'starting'
+if ((state.phase === 'targetLocked' && state.streamStatus === 'starting'
       && state.target.streamTargetId === selectedTarget.streamTargetId && !state.streamHandoff
-      && intent !== 'direct-launch') ? 1 : 0; __policyOnce1-- > 0;) {
+      && intent !== 'direct-launch')) {
       const recovery = decideStreamIntentRecovery({
         op: 'reselect-same-app',
         hostReachable: true,
@@ -51,97 +50,78 @@ for (let __policyOnce1 = (state.phase === 'targetLocked' && state.streamStatus =
         streamHealth: 'stalled-or-muted',
         windowMatch: 'exact',
       });
-      for (let __policyOnce1 = (recovery.action === 'focus-existing') ? 1 : 0; __policyOnce1-- > 0;) { return; }
+      if ((recovery.action === 'focus-existing')) { return; }
     }
 const streamRequestEpoch = streamRequestEpochRef.current;
 const catalogTargets = 'targets' in state ? state.targets : [];
 const targetSessionId = activeSessionId?.trim() || '';
-return (!streamEnabled || !targetSessionId) ? (() => {
-      onAdmittedRef.current(selectedTarget, catalogTargets, streamRequestEpoch + 1);
-      return;
-    })() : (() => {
+if ((!streamEnabled || !targetSessionId)) {
+onAdmittedRef.current(selectedTarget, catalogTargets, streamRequestEpoch + 1);
+return;
+}
 void requestFreshTargets(targetSessionId).then((payload) => {
-return (selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch) ? (() => {
-        return;
-      })() : (() => {
+if ((selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch)) return undefined;
 const freshTarget = resolveLaunchTarget(selectedTarget, payload.targets);
-return (freshTarget) ? (() => {
-        ((intent === 'direct-launch') ? (() => { onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1, intent); })() : (() => { onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1); })());
-        return;
-      })() : (() => {
+if ((freshTarget)) {
+if ((intent === 'direct-launch')) onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1, intent);
+else onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1);
+return;
+}
 const appIdentity = [
         selectedTarget.videoTarget.appBundleId?.trim(),
         selectedTarget.videoTarget.pid ? `pid ${selectedTarget.videoTarget.pid}` : null,
       ].filter(Boolean).join(', ');
 const mismatchMsg = `远程窗口已变化，刷新后未找到唯一匹配窗口${appIdentity ? `（${appIdentity}）` : ''}，请重新选择`;
 setState((current) => {
-return (current.phase === 'pickerOpen') ? (() => {
-          return {
+return (current.phase === 'pickerOpen') ? ({
             ...current,
             targets: payload.targets,
             errors: payload.errors ?? [],
             errorMessage: mismatchMsg,
-          };
-        })() : (current.phase === 'targetLocked') ? (() => {
-          return {
+          }) : (current.phase === 'targetLocked') ? ({
             ...current,
             targets: payload.targets,
             errors: payload.errors ?? [],
             streamErrorMessage: mismatchMsg,
-          };
-        })() : (() => {
-return current;
-})();
+          }) : (current);
 });
-})();
-})();
+return undefined;
 }).catch((error: unknown) => {
-return (selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch) ? (() => {
-        return;
-      })() : (() => {
+if ((selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch)) return undefined;
 const errMsg = `远程窗口刷新失败：${error instanceof Error ? error.message : String(error)}`;
 setState((current) => {
-return (current.phase === 'pickerOpen') ? (() => {
-          return { ...current, errorMessage: errMsg };
-        })() : (current.phase === 'targetLocked') ? (() => {
-          return { ...current, streamErrorMessage: errMsg };
-        })() : (() => {
-return current;
-})();
+return (current.phase === 'pickerOpen') ? ({ ...current, errorMessage: errMsg }) : (current.phase === 'targetLocked') ? ({ ...current, streamErrorMessage: errMsg }) : (current);
 });
-})();
+return undefined;
 });
-})();
+return undefined;
 }, [activeSessionId, onAdmitted, requestFreshTargets, resolveLaunchTarget, setState, state, streamEnabled, streamRequestEpochRef]);
 
   const lastDirectLaunch = useRef<{ sessionId: string; nonce: number } | null>(null);
   useEffect(() => {
-return (!pendingStreamLaunchIntent || pendingStreamLaunchIntent.sessionId !== activeSessionId) ? (() => { return; })() : (() => {
+if ((!pendingStreamLaunchIntent || pendingStreamLaunchIntent.sessionId !== activeSessionId)) return undefined;
 const { sessionId, nonce, target } = pendingStreamLaunchIntent;
-return (lastDirectLaunch.current?.sessionId === sessionId && lastDirectLaunch.current.nonce === nonce) ? (() => { return; })() : (() => {
+if ((lastDirectLaunch.current?.sessionId === sessionId && lastDirectLaunch.current.nonce === nonce)) return undefined;
 lastDirectLaunch.current = { sessionId, nonce };
 setState(current => {
-return (current.phase !== 'closed') ? (() => { return current; })() : (() => {
+if ((current.phase !== 'closed')) return current;
 const picker = beginRemoteWindowTargetEnumeration(current);
 return applyRemoteWindowTargetCatalog(picker.state, picker.requestEpoch, { requestId: `direct-launch-${nonce}`, targets: [target] });
-})();
 });
 handleSelectTarget(target, 'direct-launch');
 onStreamLaunchIntentConsumed?.(nonce);
-})();
-})();
+return undefined;
 }, [activeSessionId, handleSelectTarget, onStreamLaunchIntentConsumed, pendingStreamLaunchIntent, setState]);
   const lastPlayback = useRef<{ session: string; stream: string; target: string } | null>(null);
   useEffect(() => {
-return (!activeSessionId || !onStreamPlaying || state.phase !== 'targetLocked'
-      || state.streamStatus !== 'streaming' || !state.streamId || state.streamHandoff) ? (() => { return; })() : (() => {
+if ((!activeSessionId || !onStreamPlaying || state.phase !== 'targetLocked'
+      || state.streamStatus !== 'streaming' || !state.streamId || state.streamHandoff)) return undefined;
 const last = lastPlayback.current;
-return (last?.session === activeSessionId && last.stream === state.streamId
-      && last.target === state.target.streamTargetId) ? (() => { return; })() : (() => {
+if ((last?.session === activeSessionId && last.stream === state.streamId
+      && last.target === state.target.streamTargetId)) return undefined;
 lastPlayback.current = { session: activeSessionId, stream: state.streamId, target: state.target.streamTargetId };
 onStreamPlaying(activeSessionId, state.target);
-})();
-})();
+return undefined;
 }, [activeSessionId, onStreamPlaying, state]);
   return handleSelectTarget;
 }

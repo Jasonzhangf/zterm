@@ -366,8 +366,7 @@ export function ConnectionsWorkspacePickerSection({
                 </AmbientButton>
               )}
             </div>
-          ) : (() => {
-            return workspaceVirtualCandidate ? null : (() => {
+          ) : (workspaceVirtualCandidate ? null : (() => {
             const visibleKinds = resolveVisiblePickerKinds({
               supportsStream: sourceSupportsStream,
               hasBrowserCapability: sourceHasBrowser ?? sourceSupportsStream,
@@ -406,8 +405,7 @@ export function ConnectionsWorkspacePickerSection({
                 })}
               </div>
             );
-            })();
-          })()}
+            })())}
           {tuiHost ? (
             <div style={{ display: 'grid', gap: 8 }}>
               {sourceSessions.map((item) => {

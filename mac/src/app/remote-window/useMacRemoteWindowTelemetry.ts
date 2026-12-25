@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useState, type MutableRefObject } from 'react';
 import type { EditableHost } from '@zterm/shared';
 import type { MacRemoteWindowClient, MacRemoteWindowNetStats } from './MacRemoteWindowClient';
@@ -43,27 +42,25 @@ export function useMacRemoteWindowTelemetry({
 const netApi = (window as unknown as {
       ztermMac?: { network?: { listInterfaces?: () => Promise<LocalNetworkInterface[]> } };
     }).ztermMac?.network;
-return (!netApi?.listInterfaces) ? (() => { return; })() : (() => {
+if ((!netApi?.listInterfaces)) return undefined;
 void netApi.listInterfaces().then((list) => {
-      ((Array.isArray(list)) ? (() => { setLocalInterfaces(list); })() : undefined);
+            if ((Array.isArray(list))) setLocalInterfaces(list);
     }).catch(() => {});
-})();
+return undefined;
 }, [netStatsOpen]);
 
   useEffect(() => {
-return (!netStatsOpen) ? (() => {
-      return undefined;
-    })() : (() => {
+if ((!netStatsOpen)) return undefined;
 const host = hostEndpoint?.bridgeHost.trim();
 const port = hostEndpoint?.bridgePort;
-return (!host || !port) ? (() => {
-      setHostLoad(null);
-      return undefined;
-    })() : (() => {
+if ((!host || !port)) {
+setHostLoad(null);
+return undefined;
+}
 let cancelled = false;
 const pollLoad = () => {
       void fetchMacHostHealthMediaLoad(host, port, 1500).then((load) => {
-        ((!cancelled && load) ? (() => { setHostLoad(load); })() : undefined);
+                if ((!cancelled && load)) setHostLoad(load);
       });
     };
 pollLoad();
@@ -72,19 +69,17 @@ return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-})();
-})();
 }, [netStatsOpen, hostEndpoint?.bridgeHost, hostEndpoint?.bridgePort]);
 
   useEffect(() => {
-return (!streaming) ? (() => {
-      setNetStats((prev) => (prev === null ? prev : null));
-      return;
-    })() : (() => {
+if ((!streaming)) {
+setNetStats((prev) => (prev === null ? prev : null));
+return;
+}
 let cancelled = false;
 const poll = () => {
       void clientRef.current?.getNetworkStats().then((s) => {
-        ((!cancelled && s) ? (() => { setNetStats(s); })() : undefined);
+                if ((!cancelled && s)) setNetStats(s);
       });
     };
 poll();
@@ -93,19 +88,18 @@ return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-})();
 }, [clientRef, streaming, netStatsOpen]);
 
   useEffect(() => {
-return (!streaming) ? (() => { return; })() : (() => {
+if ((!streaming)) return undefined;
 const canvas = document.createElement('canvas');
 canvas.width = 240;
 canvas.height = 135;
 const ctx = canvas.getContext('2d');
-return (!ctx) ? (() => { return undefined; })() : (() => {
+if ((!ctx)) return undefined;
 const captureThumb = () => {
 const video = videoRef.current;
-return (!video || video.videoWidth <= 0 || video.videoHeight <= 0) ? (() => { return; })() : (() => {
+if ((!video || video.videoWidth <= 0 || video.videoHeight <= 0)) return undefined;
 try {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -115,14 +109,12 @@ try {
       } catch {
         // ignore tainted canvas errors
       }
-})();
+return undefined;
 };
 const first = window.setTimeout(captureThumb, 1500);
 return () => {
       window.clearTimeout(first);
     };
-})();
-})();
 }, [streaming, activeTargetId, persistKey, thumbHostKey, videoRef]);
 
   return {

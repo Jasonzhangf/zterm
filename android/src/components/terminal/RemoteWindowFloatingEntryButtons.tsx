@@ -1,4 +1,3 @@
-// @policy-table
 import type { MutableRefObject, PointerEventHandler, RefObject, TouchEventHandler } from 'react';
 import { AmbientButton } from '../ambient';
 import { styles } from './remote-window-overlay-styles';
@@ -54,10 +53,7 @@ export function RemoteWindowFloatingEntryButtons({
   onOpenBrowserEntry,
   onExplicitClose,
 }: RemoteWindowFloatingEntryButtonsProps) {
-return (embedded || (phase !== 'closed' && phase !== 'targetEnumerating' && phase !== 'pickerOpen')) ? (() => {
-    return null;
-  })() : (() => {
-return (
+return (embedded || (phase !== 'closed' && phase !== 'targetEnumerating' && phase !== 'pickerOpen')) ? (null) : ((
     <>
       <AmbientButton
         ref={entryButtonRef}
@@ -73,14 +69,13 @@ return (
         onTouchEnd={entryDragHandlers.onTouchEnd}
         onTouchCancel={entryDragHandlers.onTouchCancel}
         onClick={() => {
-return (suppressEntryClickRef.current) ? (() => {
-            return;
-          })() : (phase === 'closed') ? (() => {
-            onOpenStreamEntry();
-            return;
-          })() : (() => {
+if ((suppressEntryClickRef.current)) return undefined;
+if ((phase === 'closed')) {
+onOpenStreamEntry();
+return;
+}
 onExplicitClose();
-})();
+return undefined;
 }}
         style={{
           ...styles.entryButton,
@@ -107,14 +102,13 @@ onExplicitClose();
           onTouchEnd={browserEntryDragHandlers.onTouchEnd}
           onTouchCancel={browserEntryDragHandlers.onTouchCancel}
           onClick={() => {
-return (suppressBrowserEntryClickRef.current) ? (() => {
-              return;
-            })() : (phase === 'closed') ? (() => {
-              onOpenBrowserEntry();
-              return;
-            })() : (() => {
+if ((suppressBrowserEntryClickRef.current)) return undefined;
+if ((phase === 'closed')) {
+onOpenBrowserEntry();
+return;
+}
 onExplicitClose();
-})();
+return undefined;
 }}
           style={{
             ...styles.entryButton,
@@ -129,8 +123,7 @@ onExplicitClose();
         </AmbientButton>
       ) : null}
     </>
-  );
-})();
+  ));
 }
 
 export interface RemoteWindowConnectingOverlayProps {

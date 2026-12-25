@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, type MutableRefObject, type RefObject } from 'react';
 import { createTerminalDomInputController } from '@zterm/shared';
 import { normalizeTerminalCommittedText } from '../../lib/terminal-input-normalization';
@@ -34,9 +33,7 @@ export function useTerminalDomInputBridge({
 }: UseTerminalDomInputBridgeOptions): void {
   useEffect(() => {
 const input = inputRef.current;
-return (!input) ? (() => {
-      return;
-    })() : (() => {
+if ((!input)) return undefined;
 input.disabled = !allowDomFocus;
 input.readOnly = !allowDomFocus;
 input.tabIndex = allowDomFocus ? 0 : -1;
@@ -49,17 +46,13 @@ input.style.left = domInputOffscreen ? '-9999px' : '50%';
 input.style.bottom = domInputOffscreen ? 'auto' : '12px';
 input.style.top = domInputOffscreen ? '0' : 'auto';
 input.style.transform = domInputOffscreen ? 'none' : 'translateX(-50%)';
-((!allowDomFocus) ? (() => {
-      input.blur();
-    })() : undefined);
-})();
+if ((!allowDomFocus)) input.blur();
+return undefined;
 }, [allowDomFocus, domInputOffscreen, inputRef]);
 
   useEffect(() => {
 const input = inputRef.current;
-return (!input || !allowDomFocus) ? (() => {
-      return;
-    })() : (() => {
+if ((!input || !allowDomFocus)) return undefined;
 const domInputController = createTerminalDomInputController({
       input,
       sessionIdRef,
@@ -98,14 +91,11 @@ return () => {
       input.removeEventListener('change', domInputController.handleChange);
       input.removeEventListener('keydown', domInputController.handleKeyDown);
     };
-})();
 }, [allowDomFocus, cursorKeysAppRef, focusTerminalRef, inputRef, onInputRef, sessionIdRef]);
 
   useEffect(() => {
-return (!active || !allowDomFocus) ? (() => {
-      return;
-    })() : (() => {
+if ((!active || !allowDomFocus)) return undefined;
 focusTerminal();
-})();
+return undefined;
 }, [active, allowDomFocus, focusNonce, focusTerminal]);
 }

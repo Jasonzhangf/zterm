@@ -518,9 +518,7 @@ export function enrichSessionTargetFromSavedHosts(
   target: BridgeTarget,
 ): BridgeTarget {
 const daemonHostId = (target.daemonHostId || target.relayHostId || '').trim();
-return (!daemonHostId) ? (() => {
-    return target;
-  })() : (() => {
+return (!daemonHostId) ? (target) : (() => {
 const matchedHost = [...hosts]
     .filter((host) => (host.daemonHostId || host.relayHostId || '').trim() === daemonHostId)
     .sort(
@@ -528,10 +526,7 @@ const matchedHost = [...hosts]
         Math.max(b.lastConnected || 0, b.createdAt || 0)
         - Math.max(a.lastConnected || 0, a.createdAt || 0),
     )[0];
-return (!matchedHost) ? (() => {
-    return target;
-  })() : (() => {
-return normalizeBridgeTarget({
+return (!matchedHost) ? (target) : (normalizeBridgeTarget({
     ...target,
     bridgeHost: target.bridgeHost || matchedHost.bridgeHost,
     bridgePort: target.bridgePort || matchedHost.bridgePort,
@@ -541,8 +536,7 @@ return normalizeBridgeTarget({
     authToken: target.authToken || matchedHost.authToken,
     relayEndpointCandidates:
       target.relayEndpointCandidates || matchedHost.relayEndpointCandidates || [],
-  });
-})();
+  }));
 })();
 }
 
@@ -554,9 +548,7 @@ export function resolveSessionOpenTargetByHostKey(options: {
   sessions: readonly Session[];
 }): BridgeTarget | null {
 const normalizedHostKey = options.hostKey?.trim();
-return (!normalizedHostKey) ? (() => {
-    return null;
-  })() : (() => {
+return (!normalizedHostKey) ? (null) : (() => {
 const matchedDevice = listOnlineTraversalRelayDaemonDevices([...options.relayDevices]).find(
     (device) =>
       device.daemon.hostId.trim() === normalizedHostKey
@@ -568,13 +560,11 @@ const matchedDevice = listOnlineTraversalRelayDaemonDevices([...options.relayDev
           || `${endpoint.host?.trim() || ''}:${endpoint.port || 0}` === normalizedHostKey,
       ),
   );
-return (matchedDevice) ? (() => {
-    return enrichSessionTargetFromSavedHosts(
+return (matchedDevice) ? (enrichSessionTargetFromSavedHosts(
       options.hosts,
       resolveRelayWebRtcFirstDeviceBridgeTarget(options.bridgeServers, matchedDevice)
         || resolveRelayDeviceBridgeTarget(options.bridgeServers, matchedDevice),
-    );
-  })() : (() => {
+    )) : (() => {
 const matchedHost = [...options.hosts]
     .filter(
       (host) =>
@@ -591,9 +581,7 @@ const matchedHost = [...options.hosts]
         Math.max(right.lastConnected || 0, right.createdAt)
         - Math.max(left.lastConnected || 0, left.createdAt),
     )[0];
-return (matchedHost) ? (() => {
-    return buildBridgeTargetFromHost(matchedHost);
-  })() : (() => {
+return (matchedHost) ? (buildBridgeTargetFromHost(matchedHost)) : (() => {
 const matchedPreset = options.bridgeServers.find(
     (server) =>
       server.id.trim() === normalizedHostKey
@@ -608,15 +596,13 @@ const matchedPreset = options.bridgeServers.find(
         bridgePort: server.targetPort,
       }) === normalizedHostKey,
   );
-return (matchedPreset) ? (() => {
-    return normalizeBridgeTarget({
+return (matchedPreset) ? (normalizeBridgeTarget({
       bridgeHost: matchedPreset.targetHost,
       bridgePort: matchedPreset.targetPort,
       daemonHostId: matchedPreset.relayHostId,
       relayHostId: matchedPreset.relayHostId,
       authToken: matchedPreset.authToken,
-    });
-  })() : (() => {
+    })) : (() => {
 const matchedSession = options.sessions.find(
     (session) =>
       session.daemonHostId?.trim() === normalizedHostKey
@@ -625,17 +611,13 @@ const matchedSession = options.sessions.find(
       || session.bridgeHost.trim() === normalizedHostKey
       || `${session.bridgeHost.trim()}:${session.bridgePort}` === normalizedHostKey,
   );
-return (matchedSession) ? (() => {
-    return normalizeBridgeTarget({
+return (matchedSession) ? (normalizeBridgeTarget({
       bridgeHost: matchedSession.bridgeHost,
       bridgePort: matchedSession.bridgePort,
       daemonHostId: matchedSession.daemonHostId,
       relayHostId: matchedSession.daemonHostId,
       authToken: matchedSession.authToken,
-    });
-  })() : (() => {
-return null;
-})();
+    })) : (null);
 })();
 })();
 })();

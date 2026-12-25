@@ -1,4 +1,3 @@
-// @policy-table
 import { createStorageSchemaTable } from '@zterm/shared';
 
 export type RemoteWindowFontScalePreset = 'small' | 'medium' | 'large';
@@ -91,14 +90,14 @@ export function resolveUnifiedStreamCanvasProfile(options: {
   const baseW = Math.max(vpW, MIN_HOST_WINDOW_BASELINE_W);
   let logicalW = Math.round(baseW * spec.windowScale);
   let logicalH = Math.round(logicalW / aspect);
-  ((logicalW > maxWinW) ? (() => {
+    if ((logicalW > maxWinW)) {
     logicalW = maxWinW;
     logicalH = Math.round(logicalW / aspect);
-  })() : undefined);
-  ((logicalH > maxWinH) ? (() => {
+  }
+    if ((logicalH > maxWinH)) {
     logicalH = maxWinH;
     logicalW = Math.round(logicalH * aspect);
-  })() : undefined);
+  }
 
   return {
     preset: options.preset,

@@ -374,16 +374,12 @@ export function MacTerminalPane({
     [hosts, localSelfIdentity, serverDirectoryServers],
   );
   const currentPaneHost = useMemo(() => {
-return (!activeTab) ? (() => { return null; })() : (() => {
+return (!activeTab) ? (null) : (() => {
 for (let __policyOnce1 = (activeTab.persistedHostId) ? 1 : 0; __policyOnce1-- > 0;) {
       const byId = hosts.find((h) => h.id === activeTab.persistedHostId);
       for (let __policyOnce4 = (byId) ? 1 : 0; __policyOnce4-- > 0;) { return byId; }
     }
-return (activeTarget) ? (() => {
-      return hosts.find((h) => h.bridgeHost === activeTarget.bridgeHost && h.bridgePort === activeTarget.bridgePort) ?? null;
-    })() : (() => {
-return null;
-})();
+return (activeTarget) ? (hosts.find((h) => h.bridgeHost === activeTarget.bridgeHost && h.bridgePort === activeTarget.bridgePort) ?? null) : (null);
 })();
 }, [activeTab, activeTarget, hosts]);
   const [selectedSwitcherHostId, setSelectedSwitcherHostId] = useState<string>('');
@@ -400,9 +396,9 @@ return null;
   const targetSwitcherBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-return (!switchingHost) ? (() => { return; })() : (() => {
+return (!switchingHost) ? undefined : (() => {
 const onKeyDown = (event: KeyboardEvent) => {
-return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+return (event.key !== 'Escape') ? undefined : (() => {
 event.preventDefault();
 event.stopPropagation();
 setSwitchingHost(false);
@@ -421,17 +417,15 @@ return () => window.removeEventListener('keydown', onKeyDown, true);
   const switcherTierSpec = resolveMacPaneSwitcherTierSpec(switcherStep);
 
   useEffect(() => {
-return (!targetMenuOpen) ? (() => { return; })() : (() => {
+return (!targetMenuOpen) ? undefined : (() => {
 const onPointerDown = (event: PointerEvent) => {
 const target = event.target as Node | null;
-return (target && (targetMenuRef.current?.contains(target) || targetSwitcherBtnRef.current?.contains(target))) ? (() => {
-        return;
-      })() : (() => {
+return (target && (targetMenuRef.current?.contains(target) || targetSwitcherBtnRef.current?.contains(target))) ? undefined : (() => {
 setTargetMenuOpen(false);
 })();
 };
 const onKeyDown = (event: KeyboardEvent) => {
-return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+return (event.key !== 'Escape') ? undefined : (() => {
 event.preventDefault();
 event.stopPropagation();
 setTargetMenuOpen(false);
@@ -453,9 +447,9 @@ return () => {
   }, []);
 
   const deliverTerminalExternalFile = useCallback(async (file: File) => {
-return (!runtimeKey || !file) ? (() => { return; })() : (activeTab?.kind === 'connection') ? (async () => {
+return (!runtimeKey || !file) ? undefined : (activeTab?.kind === 'connection') ? (async () => {
 const runtime = runtimeRegistry.getRuntime(runtimeKey);
-return (!runtime) ? (() => { return; })() : (async () => {
+return (!runtime) ? undefined : (async () => {
 const rawHost = activeTarget?.bridgeHost?.trim() || '';
 const rawPort = activeTarget?.bridgePort;
 const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
@@ -483,7 +477,7 @@ const localPath = (file as File & { path?: string }).path || file.name;
 })();
 }, [activeTab?.kind, activeTarget?.authToken, activeTarget?.bridgeHost, activeTarget?.bridgePort, bridgeSettings.targetAuthToken, runtimeKey, runtimeRegistry]);
   const deliverTerminalHubFile = useCallback(async (item: { itemId: string; fileName?: string; mimeType?: string; bytesBase64?: string }) => {
-return (!runtimeKey) ? (() => { return; })() : (item.bytesBase64) ? (async () => {
+return (!runtimeKey) ? undefined : (item.bytesBase64) ? (async () => {
   const binary = atob(item.bytesBase64!);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
@@ -506,10 +500,10 @@ const fileHubApi = typeof window !== 'undefined'
           };
         }).ztermMac?.fileHub
       : undefined;
-return (!fileHubApi?.fetchForDelivery) ? (() => { return; })() : (async () => {
+return (!fileHubApi?.fetchForDelivery) ? undefined : (async () => {
 const fetched = await fileHubApi.fetchForDelivery!({ itemId: item.itemId, fileName: item.fileName });
-return (!fetched.ok) ? (() => { return; })() : (activeTab?.kind === 'connection') ? (async () => {
-return (!fetched.bytesBase64) ? (() => { return; })() : (async () => {
+return (!fetched.ok) ? undefined : (activeTab?.kind === 'connection') ? (async () => {
+return (!fetched.bytesBase64) ? undefined : (async () => {
 const binary = atob(fetched.bytesBase64!);
 const bytes = new Uint8Array(binary.length);
 for (let i = 0; i < binary.length; i += 1) {
@@ -551,9 +545,7 @@ const targetPath = fetched.localPath || fetched.fileName || item.fileName;
   const onRegisterDeliveryHandlerRef = useRef(onRegisterDeliveryHandler);
   onRegisterDeliveryHandlerRef.current = onRegisterDeliveryHandler;
   useEffect(() => {
-return (activeTab?.kind === 'remote-stream') ? (() => {
-      return undefined;
-    })() : (!runtimeKey || activeTab?.kind === 'empty' || activeTab?.kind === 'web') ? (() => {
+return (activeTab?.kind === 'remote-stream') ? (undefined) : (!runtimeKey || activeTab?.kind === 'empty' || activeTab?.kind === 'web') ? (() => {
       onRegisterDeliveryHandlerRef.current?.(pane.id, null);
       return undefined;
     })() : (() => {
@@ -617,7 +609,7 @@ return undefined;
     });
   }, [activeTab?.remoteStreamSlot, streamContentDims]);
   useEffect(() => {
-return (!onPaneContentAspectChange) ? (() => { return; })() : (() => {
+return (!onPaneContentAspectChange) ? undefined : (() => {
 ((activeTab?.kind === 'remote-stream' && streamContentDims) ? (() => {
       const resolved = resolvePaneFloatingAspect();
       onPaneContentAspectChange(pane.id, {
@@ -639,9 +631,7 @@ return (!onPaneContentAspectChange) ? (() => { return; })() : (() => {
 
   useEffect(() => {
 const view = webviewRef.current;
-return (!view || !isElectronWebviewSupported || activeTab?.kind !== 'web') ? (() => {
-      return;
-    })() : (() => {
+return (!view || !isElectronWebviewSupported || activeTab?.kind !== 'web') ? undefined : (() => {
 const handleNavigate = (event: Event) => {
       const nextUrl = (event as Event & { url?: string }).url;
       ((nextUrl) ? (() => {
@@ -667,7 +657,7 @@ return () => {
 
   const [paneDragGhost, setPaneDragGhost] = useState<{ x: number; y: number; title: string } | null>(null);
   const startPointerPaneDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-return (e.button !== 0 || !activeTab) ? (() => { return; })() : (() => {
+return (e.button !== 0 || !activeTab) ? undefined : (() => {
 e.preventDefault();
 e.stopPropagation();
 const startX = e.clientX;
@@ -694,17 +684,15 @@ __policyT1: for (const el of Array.from(nodes)) {
           })() : undefined);
         })() : undefined);
       }
-return (!best) ? (() => { return null; })() : (() => {
-return {
+return (!best) ? (null) : ({
         targetPaneId: best.paneId,
         zone: resolvePaneDropZone(best.rect, clientX, clientY),
-      };
-})();
+      });
 };
 const onMove = (ev: PointerEvent) => {
 const dx = ev.clientX - startX;
 const dy = ev.clientY - startY;
-return (!dragging && Math.hypot(dx, dy) < 5) ? (() => { return; })() : (() => {
+return (!dragging && Math.hypot(dx, dy) < 5) ? undefined : (() => {
 ((!dragging) ? (() => {
         dragging = true;
         document.body.style.cursor = 'grabbing';
@@ -852,7 +840,7 @@ return (action === 'hot-switch-live-display' && payload?.display && panelTargetM
       panelTargetMenuState.joinGroup(payload.group);
       setTargetMenuOpen(false);
       return;
-    })() : (!targetHost) ? (() => { return; })() : (action === 'rebind-pane-remote-stream') ? (() => {
+    })() : (!targetHost) ? undefined : (action === 'rebind-pane-remote-stream') ? (() => {
       rebindCurrentPaneToHost(targetHost, 'stream:fullscreen');
       return;
     })() : (action === 'rebind-pane-tui') ? (() => {
@@ -901,7 +889,7 @@ return (action === 'hot-switch-live-display' && payload?.display && panelTargetM
         transition: 'opacity 120ms ease',
       }}
       onDragOver={(e) => {
-return (!onPaneDragOver) ? (() => { return; })() : (!e.dataTransfer.types.includes('application/x-zterm-pane-tab')) ? (() => { return; })() : (() => {
+return (!onPaneDragOver) ? undefined : (!e.dataTransfer.types.includes('application/x-zterm-pane-tab')) ? undefined : (() => {
 e.preventDefault();
 e.dataTransfer.dropEffect = 'move';
 const zone = resolvePaneDropZone(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
@@ -909,13 +897,13 @@ onPaneDragOver(pane.id, zone);
 })();
 }}
       onDragLeave={(e) => {
-return (!onPaneDragLeave) ? (() => { return; })() : (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) ? (() => { return; })() : (() => {
+return (!onPaneDragLeave) ? undefined : (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) ? undefined : (() => {
 onPaneDragLeave(pane.id);
 })();
 }}
       onDrop={(e) => {
 const raw = e.dataTransfer.getData('application/x-zterm-pane-tab');
-return (!raw || !onPaneDrop) ? (() => { return; })() : (() => {
+return (!raw || !onPaneDrop) ? undefined : (() => {
 e.preventDefault();
 const zone = resolvePaneDropZone(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
 try {
@@ -936,7 +924,7 @@ try {
           className={isFloatingWindow ? 'mac-pane-heading mac-pane-heading--floating' : 'mac-pane-heading'}
           style={{ position: 'relative' }}
           onContextMenu={(event) => {
-return (!activeTab) ? (() => { return; })() : (() => {
+return (!activeTab) ? undefined : (() => {
 event.preventDefault();
 event.stopPropagation();
 onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.clientY });
@@ -1868,7 +1856,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
         <div
           data-testid={`mac-pane-drag-handle-${pane.id}`}
           onPointerDown={(e) => {
-return ((e.target as HTMLElement | null)?.closest('button,input')) ? (() => { return; })() : (() => {
+return ((e.target as HTMLElement | null)?.closest('button,input')) ? undefined : (() => {
 startPointerPaneDrag(e);
 })();
 }}
@@ -2068,7 +2056,7 @@ startPointerPaneDrag(e);
               onContentAspectRatioChange={setStreamContentDims}
               onPanelTargetMenuStateChange={setPanelTargetMenuState}
               onActiveTargetChange={(target) => {
-return (!target || !onAutoTitleTab) ? (() => { return; })() : (() => {
+return (!target || !onAutoTitleTab) ? undefined : (() => {
 const hostLabel = activeTab.draftTarget?.name?.trim() || activeTab.draftTarget?.bridgeHost?.trim() || 'Remote';
 const targetLabel = isDesktopDisplayTarget(target)
                   ? (target.videoTarget.title?.trim() || '显示器')

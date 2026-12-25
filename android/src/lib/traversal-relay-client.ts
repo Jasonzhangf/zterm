@@ -1,4 +1,3 @@
-// @policy-table
 import { createGenerationSnapshotTable } from '@zterm/shared';
 import { APP_VERSION } from './app-version';
 import { DEFAULT_RELAY_BASE_URL } from './mobile-config';
@@ -87,24 +86,20 @@ function asString(value: unknown) {
 
 export function normalizeTraversalRelayBaseUrl(input: string) {
 const raw = input.trim();
-return (!raw) ? (() => {
-    return '';
-  })() : (() => {
+if ((!raw)) return '';
 try {
     const parsed = new URL(raw.includes('://') ? raw : `http://${raw}`);
     const normalizedPath = parsed.pathname.replace(/\/+$/, '');
     const segments = normalizedPath.split('/').filter(Boolean);
     const relayIndex = segments.indexOf('relay');
-    ((relayIndex >= 0) ? (() => {
-      parsed.pathname = `/${segments.slice(0, relayIndex + 1).join('/')}/`;
-    })() : (() => { ((segments.length > 0) ? (() => {
-      parsed.pathname = `/${segments.join('/')}/relay/`;
-    })() : (() => {
-      parsed.pathname = '/relay/';
-    })()); })());
+        if ((relayIndex >= 0)) parsed.pathname = `/${segments.slice(0, relayIndex + 1).join('/')}/`;
+    else {
+            if ((segments.length > 0)) parsed.pathname = `/${segments.join('/')}/relay/`;
+      else parsed.pathname = '/relay/';
+    }
     parsed.search = '';
     parsed.hash = '';
-    for (let __policyOnce2 = (LEGACY_DEFAULT_TRAVERSAL_RELAY_HOSTS.has(parsed.hostname)) ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((LEGACY_DEFAULT_TRAVERSAL_RELAY_HOSTS.has(parsed.hostname))) {
       return getDefaultTraversalRelayBaseUrl();
     }
     return parsed.toString();
@@ -112,7 +107,6 @@ try {
     console.error('[traversal-relay-client] Failed to normalize relay base url:', error);
     return '';
   }
-})();
 }
 
 export function getDefaultTraversalRelayBaseUrl() {
@@ -151,7 +145,7 @@ async function readTraversalRelayAuthPayload(response: Response, allowInvalidJso
   try {
     return await response.json() as TraversalRelayAuthPayload;
   } catch (error) {
-    for (let __policyOnce3 = (allowInvalidJson) ? 1 : 0; __policyOnce3-- > 0;) {
+    if ((allowInvalidJson)) {
       return {} as TraversalRelayAuthPayload;
     }
     throw error;
@@ -176,14 +170,13 @@ export const DEFAULT_RELAY_DEVICE_NAME_BY_PLATFORM_TABLE: Readonly<Record<string
 };
 
 function resolvePlatform() {
-return (typeof navigator === 'undefined') ? (() => { return 'web'; })() : (() => {
+if ((typeof navigator === 'undefined')) return 'web';
 const userAgent = navigator.userAgent.toLowerCase();
 return (
     RELAY_PLATFORM_DETECTION_RULE_TABLE.find((rule) =>
       rule.tokens.some((token) => userAgent.includes(token)),
     )?.platform ?? 'web'
   );
-})();
 }
 
 function buildDefaultDeviceName(platform: string) {
@@ -194,16 +187,13 @@ export function buildDefaultDeviceId(platform: string) {
 const storage = getBrowserStorage();
 const storageKey = `zterm:relay-device-id:${platform}`;
 const stored = asString(storage?.getItem(storageKey)).trim();
-return (stored && !isLegacyFixedRelayDeviceId(platform, stored)) ? (() => {
-    return stored;
-  })() : (() => {
+if ((stored && !isLegacyFixedRelayDeviceId(platform, stored))) return stored;
 const randomId = typeof globalThis.crypto?.randomUUID === 'function'
     ? globalThis.crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const deviceId = `zterm-${platform}-${randomId.toLowerCase()}`;
 storage?.setItem(storageKey, deviceId);
 return deviceId;
-})();
 }
 
 function isLegacyFixedRelayDeviceId(platform: string, deviceId: string) {
@@ -214,11 +204,7 @@ function isLegacyFixedRelayDeviceId(platform: string, deviceId: string) {
 
 function resolveRelayDeviceId(platform: string, candidateDeviceId: unknown) {
 const candidate = asString(candidateDeviceId).trim();
-return (candidate && !isLegacyFixedRelayDeviceId(platform, candidate)) ? (() => {
-    return candidate;
-  })() : (() => {
-return buildDefaultDeviceId(platform);
-})();
+return (candidate && !isLegacyFixedRelayDeviceId(platform, candidate)) ? (candidate) : (buildDefaultDeviceId(platform));
 }
 
 function resolveTraversalRelayDeviceMeta(account?: Partial<TraversalRelayAccountState> | null): TraversalRelayDeviceMeta {
@@ -249,14 +235,10 @@ function readRelaySettingsCandidateDeviceMeta(candidate: Partial<TraversalRelayA
 }
 
 function normalizeStoredState(input: unknown): TraversalRelayAccountState | null {
-return (!input || typeof input !== 'object') ? (() => {
-    return null;
-  })() : (() => {
+if ((!input || typeof input !== 'object')) return null;
 const candidate = input as Partial<TraversalRelayAccountState>;
 const relayBaseUrl = normalizeTraversalRelayBaseUrl(asString(candidate.relayBaseUrl));
-return (!relayBaseUrl) ? (() => {
-    return null;
-  })() : (() => {
+if ((!relayBaseUrl)) return null;
 const platform = asString(candidate.platform).trim() || resolvePlatform();
 const deviceMeta = readRelaySettingsCandidateDeviceMeta(candidate, platform);
 return {
@@ -281,17 +263,12 @@ return {
       : Date.now(),
     relaySettings: normalizeStoredStateRelaySettings(candidate.relaySettings, deviceMeta),
   };
-})();
-})();
 }
 
 function requireRelayAccountDirectory(input: unknown) {
 const directory = normalizeRelayAccountDirectory(input);
-return (!directory) ? (() => {
-    throw new Error('relay account directory missing or invalid');
-  })() : (() => {
+if ((!directory)) throw new Error('relay account directory missing or invalid');
 return directory;
-})();
 }
 
 function normalizeStoredStateRelaySettings(
@@ -336,25 +313,20 @@ function storedRelayDeviceIdentityNeedsMigration(
   input: unknown,
   normalized: TraversalRelayAccountState,
 ) {
-return (!input || typeof input !== 'object') ? (() => {
-    return false;
-  })() : (() => {
+if ((!input || typeof input !== 'object')) return false;
 const candidate = input as Partial<TraversalRelayAccountState>;
 const relay = candidate.relaySettings && typeof candidate.relaySettings === 'object'
     ? candidate.relaySettings as TraversalRelayClientSettings
     : undefined;
 return asString(candidate.deviceId).trim() !== normalized.deviceId
     || (relay ? asString(relay.deviceId).trim() !== normalized.relaySettings?.deviceId : false);
-})();
 }
 
 const relayAccountSnapshotTable = createGenerationSnapshotTable<TraversalRelayAccountState | null>(null);
 
 export function readTraversalRelayAccountState(): TraversalRelayAccountState | null {
 const storage = getBrowserStorage();
-return (!storage) ? (() => {
-    return null;
-  })() : (() => {
+if ((!storage)) return null;
 try {
     const stored = storage.getItem(STORAGE_KEY) || 'null';
     return normalizeStoredState(JSON.parse(stored));
@@ -362,17 +334,16 @@ try {
     console.error('[traversal-relay-client] Failed to read account state:', error);
     return null;
   }
-})();
 }
 
 export function migrateTraversalRelayAccountIdentityIfNeeded(): boolean {
 const storage = getBrowserStorage();
-return (!storage) ? (() => { return false; })() : (() => {
+if ((!storage)) return false;
 try {
     const stored = storage.getItem(STORAGE_KEY) || 'null';
     const parsed = JSON.parse(stored);
     const normalized = normalizeStoredState(parsed);
-    for (let __policyOnce4 = (normalized && storedRelayDeviceIdentityNeedsMigration(parsed, normalized)) ? 1 : 0; __policyOnce4-- > 0;) {
+    if ((normalized && storedRelayDeviceIdentityNeedsMigration(parsed, normalized))) {
       storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
       relayAccountSnapshotTable.publish(normalized);
       return true;
@@ -381,7 +352,6 @@ try {
   } catch {
     return false;
   }
-})();
 }
 
 export function publishTraversalRelayAccountSnapshot(state: TraversalRelayAccountState | null) {
@@ -396,27 +366,23 @@ export function subscribeTraversalRelayAccountState(
 
 export function writeTraversalRelayAccountState(state: TraversalRelayAccountState | null) {
 const storage = getBrowserStorage();
-return (!storage) ? (() => {
-    return;
-  })() : (!state) ? (() => {
-    storage.removeItem(STORAGE_KEY);
-    relayAccountSnapshotTable.publish(null);
-    return;
-  })() : (() => {
+if ((!storage)) return undefined;
+if ((!state)) {
+storage.removeItem(STORAGE_KEY);
+relayAccountSnapshotTable.publish(null);
+return;
+}
 storage.setItem(STORAGE_KEY, JSON.stringify(state));
 relayAccountSnapshotTable.publish(state);
-})();
+return undefined;
 }
 
 function readCurrentTraversalRelayStreamAccount(base: TraversalRelayAccountState) {
 const current = readTraversalRelayAccountState();
-return (current
+if ((current
     && current.accessToken === base.accessToken
-    && normalizeTraversalRelayBaseUrl(current.relayBaseUrl) === normalizeTraversalRelayBaseUrl(base.relayBaseUrl)) ? (() => {
-    return current;
-  })() : (() => {
+    && normalizeTraversalRelayBaseUrl(current.relayBaseUrl) === normalizeTraversalRelayBaseUrl(base.relayBaseUrl))) return current;
 throw new Error('relay device stream identity mismatch: account logged out, replaced, or token rotated');
-})();
 }
 
 export function deriveTraversalRelayClientSettings(
@@ -430,9 +396,7 @@ const username = asString(payload.user?.username).trim();
 const wsDevicesUrl = asString(payload.ws?.devices).trim();
 const wsHostUrl = asString(payload.ws?.host).trim();
 const wsClientUrl = asString(payload.ws?.client).trim();
-return (!relayBaseUrl || !accessToken || !wsDevicesUrl || !wsHostUrl || !wsClientUrl) ? (() => {
-    return undefined;
-  })() : (() => {
+if ((!relayBaseUrl || !accessToken || !wsDevicesUrl || !wsHostUrl || !wsClientUrl)) return undefined;
 const deviceMeta = resolveTraversalRelayDeviceMeta(deviceMetaInput || null);
 return {
     relayBaseUrl,
@@ -450,7 +414,6 @@ return {
     turnCredential: asString(payload.turn?.credential),
     updatedAt: Date.now(),
   };
-})();
 }
 
 export function applyTraversalRelaySettings(base: BridgeSettings, relay: TraversalRelayClientSettings | undefined): BridgeSettings {
@@ -474,9 +437,8 @@ const response = await fetch(buildHttpUrl(options.relayBaseUrl, '/api/auth/regis
     }),
   });
 const payload = await response.json() as TraversalRelayAuthPayload;
-return (!response.ok) ? (() => {
-    throw new Error(payload.message || `register failed: HTTP ${response.status}`);
-  })() : (async () => {
+if ((!response.ok)) throw new Error(payload.message || `register failed: HTTP ${response.status}`);
+return (async () => {
 return payload;
 })();
 }
@@ -495,9 +457,8 @@ const response = await fetch(buildHttpUrl(options.relayBaseUrl, '/api/auth/login
     }),
   });
 const payload = await response.json() as TraversalRelayAuthPayload;
-return (!response.ok) ? (() => {
-    throw new Error(payload.message || `login failed: HTTP ${response.status}`);
-  })() : (async () => {
+if ((!response.ok)) throw new Error(payload.message || `login failed: HTTP ${response.status}`);
+return (async () => {
 const current = readTraversalRelayAccountState();
 const deviceMeta = resolveTraversalRelayDeviceMeta(current);
 const nextState: TraversalRelayAccountState = {
@@ -539,9 +500,7 @@ try {
       signal: controller.signal,
     });
   } catch (error) {
-    ((error instanceof Error && error.name === 'AbortError') ? (() => {
-      throw new Error(`relay refresh timed out after ${timeoutMs}ms`);
-    })() : undefined);
+        if ((error instanceof Error && error.name === 'AbortError')) throw new Error(`relay refresh timed out after ${timeoutMs}ms`);
     throw error;
   } finally {
     globalThis.clearTimeout(timer);
@@ -551,17 +510,14 @@ return (!response.ok && (response.status === 401 || response.status === 403)) ? 
     throw new TraversalRelayAuthenticationError(payload.message || 'Relay 登录已失效', response.status);
   })() : (async () => {
 const payload = await readTraversalRelayAuthPayload(response, !response.ok);
-return (!response.ok) ? (() => {
-    throw new Error(payload.message || `me failed: HTTP ${response.status}`);
-  })() : (async () => {
+if ((!response.ok)) throw new Error(payload.message || `me failed: HTTP ${response.status}`);
+return (async () => {
 const refreshPayload: TraversalRelayAuthPayload = {
     ...payload,
     accessToken: asString(payload.accessToken).trim() || normalizedState.accessToken,
   };
 const nextRelaySettings = deriveTraversalRelayClientSettings(refreshPayload, normalizedState);
-return (!nextRelaySettings) ? (() => {
-    throw new Error('relay control payload missing ws/control settings');
-  })() : (() => {
+if ((!nextRelaySettings)) throw new Error('relay control payload missing ws/control settings');
 const nextState: TraversalRelayAccountState = {
     ...normalizedState,
     accessToken: refreshPayload.accessToken || normalizedState.accessToken,
@@ -581,7 +537,6 @@ return {
   };
 })();
 })();
-})();
 }
 
 export function connectTraversalRelayDevicesStream(options: {
@@ -596,9 +551,7 @@ export function connectTraversalRelayDevicesStream(options: {
   onDebugRequest?: (payload: RelayDebugRequestPayload, socket: WebSocket) => void;
 }) {
 const relay = options.account.relaySettings;
-return (!relay?.wsDevicesUrl) ? (() => {
-    throw new Error('relay device stream url missing');
-  })() : (() => {
+if ((!relay?.wsDevicesUrl)) throw new Error('relay device stream url missing');
 const deviceMeta = resolveTraversalRelayDeviceMeta(options.account);
 const url = new URL(relay.wsDevicesUrl);
 url.searchParams.set('token', options.account.accessToken);
@@ -622,7 +575,7 @@ socket.onopen = () => {
 socket.onmessage = (event) => {
     try {
       const payload = JSON.parse(String(event.data)) as RelayDeviceStreamMessage;
-      for (let __policyOnce6 = ((payload.type === 'devices-snapshot' || payload.type === 'device-updated') && Array.isArray(payload.payload?.devices)) ? 1 : 0; __policyOnce6-- > 0;) {
+      if (((payload.type === 'devices-snapshot' || payload.type === 'device-updated') && Array.isArray(payload.payload?.devices))) {
         const currentAccount = readCurrentTraversalRelayStreamAccount(options.account);
         const nextState: TraversalRelayAccountState = {
           ...currentAccount,
@@ -633,9 +586,9 @@ socket.onmessage = (event) => {
         options.onDevices((payload as { payload?: { devices: TraversalRelayDeviceSnapshot[] } }).payload!.devices!);
         return;
       }
-      for (let __policyOnce2 = (payload.type === 'directory-snapshot') ? 1 : 0; __policyOnce2-- > 0;) {
+      if ((payload.type === 'directory-snapshot')) {
         const directory = normalizeRelayAccountDirectory((payload as { payload?: { directory?: unknown } }).payload?.directory);
-        for (let __policyOnce7 = (!directory) ? 1 : 0; __policyOnce7-- > 0;) {
+        if ((!directory)) {
           options.onError?.('relay directory snapshot missing or invalid');
           return;
         }
@@ -648,13 +601,13 @@ socket.onmessage = (event) => {
         options.onDirectory?.(directory!);
         return;
       }
-      for (let __policyOnce8 = (payload.type === 'control-pong') ? 1 : 0; __policyOnce8-- > 0;) {
+      if ((payload.type === 'control-pong')) {
         options.onControlPong?.((payload as { payload?: { sentAt?: number; receivedAt?: number } }).payload || {});
         return;
       }
-      for (let __policyOnce3 = (payload.type === 'global-network-policy-update') ? 1 : 0; __policyOnce3-- > 0;) {
+      if ((payload.type === 'global-network-policy-update')) {
         const p = (payload as { payload?: Partial<GlobalNetworkPriorityPolicy> }).payload;
-        ((p && (p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan')) ? (() => {
+                if ((p && (p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan'))) {
           const policy: GlobalNetworkPriorityPolicy = {
             schemaVersion: 1,
             primaryNetwork: p.primaryNetwork as 'lan' | 'wan',
@@ -663,22 +616,18 @@ socket.onmessage = (event) => {
           };
           notifyGlobalNetworkPolicyListeners(policy);
           options.onGlobalNetworkPolicy?.(policy);
-        })() : undefined);
+        }
         return;
       }
-      for (let __policyOnce10 = (payload.type === 'relay-error') ? 1 : 0; __policyOnce10-- > 0;) {
+      if ((payload.type === 'relay-error')) {
         options.onError?.((payload as { reason?: string }).reason || 'relay device stream error');
         return;
       }
-      ((payload.type === 'client-debug-request') ? (() => {
-        options.onDebugRequest?.(payload.payload || {}, socket);
-      })() : undefined);
+            if ((payload.type === 'client-debug-request')) options.onDebugRequest?.(payload.payload || {}, socket);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       options.onError?.(message);
-      ((message.startsWith('relay device stream identity mismatch')) ? (() => {
-        socket.close();
-      })() : undefined);
+            if ((message.startsWith('relay device stream identity mismatch'))) socket.close();
     }
   };
 socket.onerror = () => {
@@ -688,7 +637,6 @@ socket.onclose = (event) => {
     options.onClose?.(event);
   };
 return socket;
-})();
 }
 
 export function sendTraversalRelayClientDebugSnapshot(options: {
@@ -698,9 +646,7 @@ export function sendTraversalRelayClientDebugSnapshot(options: {
   reason?: string;
   snapshot?: unknown;
 }) {
-return (options.socket.readyState !== WebSocket.OPEN) ? (() => {
-    return false;
-  })() : (() => {
+if ((options.socket.readyState !== WebSocket.OPEN)) return false;
 options.socket.send(JSON.stringify({
     type: 'client-debug-snapshot',
     payload: {
@@ -714,7 +660,6 @@ options.socket.send(JSON.stringify({
     },
   }));
 return true;
-})();
 }
 
 export function sendTraversalRelayClientDebugLogs(options: {
@@ -723,16 +668,12 @@ export function sendTraversalRelayClientDebugLogs(options: {
   limit?: number;
   sinceSeq?: number;
 }) {
-return (options.socket.readyState !== WebSocket.OPEN) ? (() => {
-    return false;
-  })() : (() => {
+if ((options.socket.readyState !== WebSocket.OPEN)) return false;
 const entries = readRuntimeDebugEntries({
     limit: options.limit,
     sinceSeq: options.sinceSeq,
   });
-return (entries.length === 0) ? (() => {
-    return false;
-  })() : (() => {
+if ((entries.length === 0)) return false;
 options.socket.send(JSON.stringify({
     type: 'client-debug-log',
     payload: {
@@ -741,22 +682,18 @@ options.socket.send(JSON.stringify({
     },
   }));
 return true;
-})();
-})();
 }
 
 const globalNetworkPolicyListeners = new Set<(policy: GlobalNetworkPriorityPolicy) => void>();
 let latestGlobalNetworkPolicy: GlobalNetworkPriorityPolicy | null = null;
 
 function notifyGlobalNetworkPolicyListeners(policy: GlobalNetworkPriorityPolicy) {
-return (latestGlobalNetworkPolicy && policy.updatedAtMs < latestGlobalNetworkPolicy.updatedAtMs) ? (() => {
-    return;
-  })() : (() => {
+if ((latestGlobalNetworkPolicy && policy.updatedAtMs < latestGlobalNetworkPolicy.updatedAtMs)) return undefined;
 latestGlobalNetworkPolicy = policy;
 for (const listener of globalNetworkPolicyListeners) {
     listener(policy);
   }
-})();
+return undefined;
 }
 
 export function getCachedGlobalNetworkPolicy(): GlobalNetworkPriorityPolicy | null {

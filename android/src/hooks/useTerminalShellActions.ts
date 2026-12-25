@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { BridgeSettings } from '../lib/bridge-settings';
 import type { OpenTabRuntimeRefs } from './useOpenTabRuntime';
@@ -84,53 +83,43 @@ export function useTerminalShellActions(options: UseTerminalShellActionsOptions)
   }, [bridgeSettings.terminalWidthMode, sendTerminalResize]);
 
   const handleTerminalWidthModeChange = useCallback((sessionId: string, mode: TerminalWidthMode, cols?: number | null) => {
-return (mode === 'adaptive-phone') ? (() => {
-      sendTerminalResize(sessionId, cols, undefined, mode);
-      return;
-    })() : (() => {
+if ((mode === 'adaptive-phone')) {
+sendTerminalResize(sessionId, cols, undefined, mode);
+return;
+}
 sendTerminalResize(sessionId, undefined, undefined, mode);
-})();
+return undefined;
 }, [sendTerminalResize]);
 
   const handleSendSessionDraft = useCallback((sessionId: string, value: string) => {
-return (!value) ? (() => {
-      return;
-    })() : (() => {
+if ((!value)) return undefined;
 const normalized = value.replace(/\r?\n/g, '\r');
 const payload = /[\r\n]$/.test(normalized) ? normalized : `${normalized}\r`;
-((openTabStateRef.current.activeSessionId !== sessionId) ? (() => {
-      handleSwitchSession(sessionId);
-    })() : undefined);
+if ((openTabStateRef.current.activeSessionId !== sessionId)) handleSwitchSession(sessionId);
 handleTerminalInput(sessionId, payload);
 clearSessionDraft(sessionId);
-})();
+return undefined;
 }, [clearSessionDraft, handleSwitchSession, handleTerminalInput, openTabStateRef]);
 
   const handleQuickActionInput = useCallback((sequence: string, sessionId?: string) => {
 const targetSessionId = sessionId || terminalActiveSessionIdRef.current;
-return (!targetSessionId) ? (() => {
-      return;
-    })() : (() => {
+if ((!targetSessionId)) return undefined;
 handleTerminalInput(targetSessionId, sequence);
-})();
+return undefined;
 }, [handleTerminalInput, terminalActiveSessionIdRef]);
 
   const handleSessionDraftChange = useCallback((value: string, sessionId?: string) => {
 const targetSessionId = sessionId || terminalActiveSessionIdRef.current;
-return (!targetSessionId) ? (() => {
-      return;
-    })() : (() => {
+if ((!targetSessionId)) return undefined;
 setSessionDraft(targetSessionId, value);
-})();
+return undefined;
 }, [setSessionDraft, terminalActiveSessionIdRef]);
 
   const handleSessionDraftSend = useCallback((value: string, sessionId?: string) => {
 const targetSessionId = sessionId || terminalActiveSessionIdRef.current;
-return (!targetSessionId) ? (() => {
-      return;
-    })() : (() => {
+if ((!targetSessionId)) return undefined;
 handleSendSessionDraft(targetSessionId, value);
-})();
+return undefined;
 }, [handleSendSessionDraft, terminalActiveSessionIdRef]);
 
   const sessionRenderBufferStore = useMemo(() => getSessionRenderBufferStore(), [getSessionRenderBufferStore]);

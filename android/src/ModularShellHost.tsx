@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { AppContent, AppPluginRuntimeErrorView, useAppRuntimeHost } from './App';
 import { SessionProvider } from './contexts/SessionContext';
@@ -119,16 +118,15 @@ function SingleTrackMonitorOverlay({
   }, [runtime]);
 
   useEffect(() => {
-    return (typeof window === 'undefined') ? (() => { return; })() : (() => {
-      const handleKeyDown = (event: KeyboardEvent) => {
-        for (let __policyOnce1 = (event.key === 'Escape' && runtime.overlayOperator.getSnapshot().activeCorner === null) ? 1 : 0; __policyOnce1-- > 0;) {
-          event.preventDefault();
-          onReturnToWorkspace();
-        }
-      };
-      window.addEventListener('keydown', handleKeyDown);
-      return () => window.removeEventListener('keydown', handleKeyDown);
-    })();
+        if ((typeof window === 'undefined')) return undefined;
+        const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.key === 'Escape' && runtime.overlayOperator.getSnapshot().activeCorner === null)) {
+        event.preventDefault();
+        onReturnToWorkspace();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onReturnToWorkspace, runtime]);
 
   return (
@@ -187,10 +185,7 @@ export function ModularShellHost({ viewportOverride }: ModularShellHostProps = {
   const handleReturnToWorkspace = useCallback(() => setActiveSurface('workspace'), []);
   const surfaceSpec = resolveSingleTrackSurface(activeSurface);
 
-  return (runtime.pluginRuntimeError) ? (() => {
-    return <AppPluginRuntimeErrorView error={runtime.pluginRuntimeError} />;
-  })() : (() => {
-    return (
+  return (runtime.pluginRuntimeError) ? (<AppPluginRuntimeErrorView error={runtime.pluginRuntimeError} />) : ((
       <SessionProvider
         terminalCacheLines={runtime.bridgeSettings.terminalCacheLines}
         bridgeSettings={runtime.bridgeSettings}
@@ -226,6 +221,5 @@ export function ModularShellHost({ viewportOverride }: ModularShellHostProps = {
           />
         ) : null}
       </SessionProvider>
-    );
-  })();
+    ));
 }

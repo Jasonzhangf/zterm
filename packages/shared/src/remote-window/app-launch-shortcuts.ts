@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * Pure semantic operators for remote-app launch shortcuts, frequency ranking,
  * and Top-N projection shared across Mac, Android, and HarmonyOS clients.
@@ -65,9 +64,7 @@ export function sortRemoteAppLaunchShortcutsByFrequency(
   items: readonly RemoteAppLaunchShortcut[],
 ): RemoteAppLaunchShortcut[] {
   return [...items].sort((a, b) => {
-return (b.launchCount !== a.launchCount) ? (() => { return b.launchCount - a.launchCount; })() : (b.lastUsedAt !== a.lastUsedAt) ? (() => { return b.lastUsedAt - a.lastUsedAt; })() : (() => {
-return a.label.localeCompare(b.label, 'zh-Hans-CN');
-})();
+return (b.launchCount !== a.launchCount) ? (b.launchCount - a.launchCount) : (b.lastUsedAt !== a.lastUsedAt) ? (b.lastUsedAt - a.lastUsedAt) : (a.label.localeCompare(b.label, 'zh-Hans-CN'));
 });
 }
 
@@ -92,19 +89,19 @@ export function recordRemoteAppLaunchUse(
   nowMs = Date.now(),
 ): RemoteAppLaunchShortcut[] {
 const trimmed = appName.trim();
-return (!trimmed) ? (() => { return [...items]; })() : (() => {
+if ((!trimmed)) return [...items];
 const targetKey = normalizeKey(trimmed);
 const index = items.findIndex((item) => normalizeKey(item.appName) === targetKey);
-return (index >= 0) ? (() => {
-    const existing = items[index]!;
-    const next = [...items];
-    next[index] = {
-      ...existing,
-      launchCount: Math.max(0, existing.launchCount) + 1,
-      lastUsedAt: nowMs,
-    };
-    return sortRemoteAppLaunchShortcutsByFrequency(next);
-  })() : (() => {
+if ((index >= 0)) {
+const existing = items[index]!;
+const next = [...items];
+next[index] = {
+  ...existing,
+  launchCount: Math.max(0, existing.launchCount) + 1,
+  lastUsedAt: nowMs,
+};
+return sortRemoteAppLaunchShortcutsByFrequency(next);
+}
 const created: RemoteAppLaunchShortcut = {
     id: `custom-${targetKey.replace(/[^a-z0-9]+/g, '-')}-${nowMs}`,
     appName: trimmed,
@@ -114,8 +111,6 @@ const created: RemoteAppLaunchShortcut = {
     builtIn: false,
   };
 return sortRemoteAppLaunchShortcutsByFrequency([...items, created]);
-})();
-})();
 }
 
 export function upsertRemoteAppLaunchShortcut(
@@ -128,22 +123,22 @@ export function upsertRemoteAppLaunchShortcut(
   nowMs = Date.now(),
 ): RemoteAppLaunchShortcut[] {
 const appName = input.appName.trim();
-return (!appName) ? (() => { return [...items]; })() : (() => {
+if ((!appName)) return [...items];
 const label = (input.label ?? '').trim() || appName;
 const shortcutKey = input.shortcutKey?.trim() || undefined;
 const targetKey = normalizeKey(appName);
 const index = items.findIndex((item) => normalizeKey(item.appName) === targetKey);
-return (index >= 0) ? (() => {
-    const existing = items[index]!;
-    const next = [...items];
-    next[index] = {
-      ...existing,
-      appName,
-      label,
-      ...(shortcutKey ? { shortcutKey } : { shortcutKey: undefined }),
-    };
-    return sortRemoteAppLaunchShortcutsByFrequency(next);
-  })() : (() => {
+if ((index >= 0)) {
+const existing = items[index]!;
+const next = [...items];
+next[index] = {
+  ...existing,
+  appName,
+  label,
+  ...(shortcutKey ? { shortcutKey } : { shortcutKey: undefined }),
+};
+return sortRemoteAppLaunchShortcutsByFrequency(next);
+}
 const created: RemoteAppLaunchShortcut = {
     id: `custom-${targetKey.replace(/[^a-z0-9]+/g, '-')}-${nowMs}`,
     appName,
@@ -154,8 +149,6 @@ const created: RemoteAppLaunchShortcut = {
     builtIn: false,
   };
 return sortRemoteAppLaunchShortcutsByFrequency([...items, created]);
-})();
-})();
 }
 
 export function removeRemoteAppLaunchShortcut(
@@ -169,11 +162,9 @@ export function removeRemoteAppLaunchShortcut(
 }
 
 export function normalizeRemoteAppLaunchShortcuts(raw: unknown): RemoteAppLaunchShortcut[] {
-return (!Array.isArray(raw)) ? (() => {
-    return createDefaultRemoteAppLaunchShortcuts();
-  })() : (() => {
+if ((!Array.isArray(raw))) return createDefaultRemoteAppLaunchShortcuts();
 const valid = raw.filter((item): item is RemoteAppLaunchShortcut => {
-return (!item || typeof item !== 'object') ? (() => { return false; })() : (() => {
+if ((!item || typeof item !== 'object')) return false;
 const candidate = item as Partial<RemoteAppLaunchShortcut>;
 return (
       typeof candidate.id === 'string'
@@ -187,12 +178,10 @@ return (
       && typeof candidate.lastUsedAt === 'number'
       && Number.isFinite(candidate.lastUsedAt)
     );
-})();
 });
 return valid.length > 0
     ? sortRemoteAppLaunchShortcutsByFrequency(valid)
     : createDefaultRemoteAppLaunchShortcuts();
-})();
 }
 
 

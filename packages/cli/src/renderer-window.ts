@@ -1,4 +1,3 @@
-// @policy-table
 import type {
   TerminalCell,
   TerminalCursorState,
@@ -134,9 +133,9 @@ function cropVisibleCells(
   let usedColumns = 0;
   __policyT1: for (let index = sourceStartOffset; index < cells.length && usedColumns < visibleCols; index += 1) {
     const input = cells[index];
-    for (let __policyOnce1 = (!input || input.width === 0) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
+    if ((!input || input.width === 0)) { continue __policyT1; }
     const width = input.width === 2 ? 2 : 1;
-    for (let __policyOnce2 = (width === 2 && usedColumns + width > visibleCols) ? 1 : 0; __policyOnce2-- > 0;) { break __policyT1; }
+    if ((width === 2 && usedColumns + width > visibleCols)) { break __policyT1; }
     output.push(childCell(input));
     usedColumns += width;
   }
@@ -171,18 +170,13 @@ export function createRendererWindow(options: RendererWindowOptions = {}): Rende
       state.tailEndIndex,
       Math.max(Math.min(state.tailEndIndex, availableStartIndex + state.visibleRows), state.renderBottomIndex),
     );
-    ((state.renderBottomIndex >= state.tailEndIndex) ? (() => {
-      state.mode = 'follow';
-    })() : undefined);
+        if ((state.renderBottomIndex >= state.tailEndIndex)) state.mode = 'follow';
   }
 
   function buildSnapshot(): RendererSnapshot {
     clampHorizontalOffset(currentBuffer);
-    ((state.mode === 'follow') ? (() => {
-      state.renderBottomIndex = state.tailEndIndex;
-    })() : (() => {
-      clampReadingBottom();
-    })());
+        if ((state.mode === 'follow')) state.renderBottomIndex = state.tailEndIndex;
+    else clampReadingBottom();
 
     const startIndex = Math.max(availableStartIndex, state.renderBottomIndex - state.visibleRows);
     const rows: RendererVisibleRow[] = [];
@@ -206,9 +200,9 @@ export function createRendererWindow(options: RendererWindowOptions = {}): Rende
         gap,
       });
 
-      ((sourceCursor
+            if ((sourceCursor
         && sourceCursor.visible
-        && sourceCursor.rowIndex === absoluteIndex) ? (() => {
+        && sourceCursor.rowIndex === absoluteIndex)) {
         const screenCol = sourceCursor.col - cropped.sourceStartOffset;
         cursor = {
           rowIndex: sourceCursor.rowIndex,
@@ -217,10 +211,10 @@ export function createRendererWindow(options: RendererWindowOptions = {}): Rende
           screenRow,
           screenCol: screenCol >= 0 && screenCol < state.visibleCols ? screenCol : null,
         };
-      })() : undefined);
+      }
     }
 
-    ((!cursor && sourceCursor) ? (() => {
+        if ((!cursor && sourceCursor)) {
       cursor = {
         rowIndex: sourceCursor.rowIndex,
         col: sourceCursor.col,
@@ -228,7 +222,7 @@ export function createRendererWindow(options: RendererWindowOptions = {}): Rende
         screenRow: null,
         screenCol: null,
       };
-    })() : undefined);
+    }
 
     return {
       revision: state.revision,
@@ -256,19 +250,13 @@ export function createRendererWindow(options: RendererWindowOptions = {}): Rende
     currentBuffer = buffer;
     state.revision = buffer.revision;
     setHead(buffer);
-    ((state.mode === 'follow') ? (() => {
-      state.renderBottomIndex = state.tailEndIndex;
-    })() : undefined);
+        if ((state.mode === 'follow')) state.renderBottomIndex = state.tailEndIndex;
     return buildSnapshot();
   }
 
   function setViewport(viewport: { visibleRows?: number; visibleCols?: number }) {
-    ((viewport.visibleRows !== undefined) ? (() => {
-      state.visibleRows = positiveInteger(viewport.visibleRows, state.visibleRows);
-    })() : undefined);
-    ((viewport.visibleCols !== undefined) ? (() => {
-      state.visibleCols = positiveInteger(viewport.visibleCols, state.visibleCols);
-    })() : undefined);
+        if ((viewport.visibleRows !== undefined)) state.visibleRows = positiveInteger(viewport.visibleRows, state.visibleRows);
+        if ((viewport.visibleCols !== undefined)) state.visibleCols = positiveInteger(viewport.visibleCols, state.visibleCols);
     return buildSnapshot();
   }
 
@@ -302,11 +290,7 @@ export function createRendererWindow(options: RendererWindowOptions = {}): Rende
   }
 
   function noteRemoteInput() {
-return (state.mode === 'reading') ? (() => {
-      return follow();
-    })() : (() => {
-return buildSnapshot();
-})();
+return (state.mode === 'reading') ? (follow()) : (buildSnapshot());
 }
 
   return {

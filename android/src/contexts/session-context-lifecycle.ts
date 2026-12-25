@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useRef } from 'react';
 import { getSessionTransportResource, type SessionTransportRuntimeStore } from '../lib/session-transport-runtime';
 import type { SessionHeartbeatStore } from '../lib/session-heartbeat-store';
@@ -91,20 +90,9 @@ export function resolvePassiveVisibleRefreshTickMs(
   transportHealth?: TransportHealth,
 ): number {
 const normalizedActiveTickMs = Math.max(16, Math.floor(activeHeadRefreshTickMs || 33));
-return (!transportHealth) ? (() => {
-    return Math.max(160, Math.min(240, normalizedActiveTickMs * 6));
-  })() : (() => {
+if ((!transportHealth)) return Math.max(160, Math.min(240, normalizedActiveTickMs * 6));
 const { bufferedBytes, backpressured, connected } = transportHealth;
-return (!connected || backpressured || bufferedBytes >= PASSIVE_BACKPRESSURE_BYTES) ? (() => {
-    // Slow lane: disconnected or backpressured — stay conservative
-    return Math.max(100, Math.min(240, normalizedActiveTickMs * 6));
-  })() : (bufferedBytes === 0) ? (() => {
-    // Fast lane: clean transport — allow near-active cadence
-    return Math.max(16, Math.min(50, normalizedActiveTickMs));
-  })() : (() => {
-return Math.max(50, Math.min(100, normalizedActiveTickMs * 2));
-})();
-})();
+return (!connected || backpressured || bufferedBytes >= PASSIVE_BACKPRESSURE_BYTES) ? (Math.max(100, Math.min(240, normalizedActiveTickMs * 6))) : (bufferedBytes === 0) ? (Math.max(16, Math.min(50, normalizedActiveTickMs))) : (Math.max(50, Math.min(100, normalizedActiveTickMs * 2)));
 }
 
 export function resolvePassiveTickTransportHealth(
@@ -132,23 +120,16 @@ export function shouldScheduleActiveTickRefresh(options: {
   now?: number;
 }) {
 const session = options.state.sessions.find((item) => item.id === options.sessionId) || null;
-return (!session) ? (() => {
-    return false;
-  })() : (session.state !== 'connected') ? (() => {
-    return true;
-  })() : (() => {
+if ((!session)) return false;
+if ((session.state !== 'connected')) return true;
 const lastTerminalActivityAt = resolveTerminalActivityAt({
     sessionId: options.sessionId,
     heartbeatStore: options.heartbeatStore,
     lastConnectedBaselineAtRef: options.lastConnectedBaselineAtRef,
   });
-return (lastTerminalActivityAt <= 0) ? (() => {
-    return options.state.activeSessionId === options.sessionId;
-  })() : (() => {
+if ((lastTerminalActivityAt <= 0)) return options.state.activeSessionId === options.sessionId;
 const now = options.now ?? Date.now();
 return now - lastTerminalActivityAt >= Math.max(0, Math.floor(options.headStalePingMs || 0));
-})();
-})();
 }
 
 export function shouldSchedulePassiveVisibleTickRefresh(options: {
@@ -160,25 +141,17 @@ export function shouldSchedulePassiveVisibleTickRefresh(options: {
   now?: number;
 }) {
 const session = options.state.sessions.find((item) => item.id === options.sessionId) || null;
-return (!session) ? (() => {
-    return false;
-  })() : (session.state !== 'connected') ? (() => {
-    return true;
-  })() : (options.state.activeSessionId === options.sessionId) ? (() => {
-    return false;
-  })() : (() => {
+if ((!session)) return false;
+if ((session.state !== 'connected')) return true;
+if ((options.state.activeSessionId === options.sessionId)) return false;
 const lastTerminalActivityAt = resolveTerminalActivityAt({
     sessionId: options.sessionId,
     heartbeatStore: options.heartbeatStore,
     lastConnectedBaselineAtRef: options.lastConnectedBaselineAtRef,
   });
-return (lastTerminalActivityAt <= 0) ? (() => {
-    return true;
-  })() : (() => {
+if ((lastTerminalActivityAt <= 0)) return true;
 const now = options.now ?? Date.now();
 return now - lastTerminalActivityAt >= Math.max(0, Math.floor(options.headStalePingMs || 0));
-})();
-})();
 }
 
 export function selectNextPassiveVisibleRefreshCandidate<TSessionId extends string>(
@@ -186,11 +159,8 @@ export function selectNextPassiveVisibleRefreshCandidate<TSessionId extends stri
   cursor: number,
   shouldRefresh: (sessionId: TSessionId) => boolean,
 ): { sessionId: TSessionId | null; nextCursor: number } {
-return (refreshTargets.length === 0) ? (() => {
-    return { sessionId: null, nextCursor: 0 };
-  })() : (!Number.isFinite(cursor) || !Number.isInteger(cursor) || cursor < 0) ? (() => {
-    throw new Error('[session-context-lifecycle] passive visible refresh cursor must be a non-negative integer.');
-  })() : (() => {
+if ((refreshTargets.length === 0)) return { sessionId: null, nextCursor: 0 };
+if ((!Number.isFinite(cursor) || !Number.isInteger(cursor) || cursor < 0)) throw new Error('[session-context-lifecycle] passive visible refresh cursor must be a non-negative integer.');
 const safeCursor = cursor % refreshTargets.length;
 const orderedRefreshTargets = [
     ...refreshTargets.slice(safeCursor),
@@ -202,7 +172,6 @@ return {
     sessionId: selectedSessionId,
     nextCursor: selectedIndex >= 0 ? (selectedIndex + 1) % refreshTargets.length : safeCursor,
   };
-})();
 }
 
 function resolveTerminalActivityAt(options: {
@@ -292,18 +261,16 @@ const nextForegroundActive = options.appForegroundActive !== false;
 const previousForegroundActive = lastForegroundActiveRef.current;
 options.refs.foregroundActiveRef.current = nextForegroundActive;
 lastForegroundActiveRef.current = nextForegroundActive;
-return (!nextForegroundActive) ? (() => {
-      return;
-    })() : (() => {
+if ((!nextForegroundActive)) return undefined;
 const nextForegroundResumeEpoch = Number.isFinite(options.foregroundResumeEpoch)
       ? Number(options.foregroundResumeEpoch)
       : null;
-for (const __policyCond1 of [(nextForegroundResumeEpoch !== null)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
-      for (let __policyOnce1 = (lastForegroundResumeEpochRef.current === nextForegroundResumeEpoch) ? 1 : 0; __policyOnce1-- > 0;) {
+for (const __policyCond1 of [(nextForegroundResumeEpoch !== null)]) { if (__policyCond1) {
+      if ((lastForegroundResumeEpochRef.current === nextForegroundResumeEpoch)) {
         return;
       }
       lastForegroundResumeEpochRef.current = nextForegroundResumeEpoch;
-    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { for (let __policyOnce2 = (previousForegroundActive === nextForegroundActive) ? 1 : 0; __policyOnce2-- > 0;) {
+    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { if ((previousForegroundActive === nextForegroundActive)) {
       return;
     } } }
 const resumeState = options.refs.stateRef.current;
@@ -319,7 +286,7 @@ for (const sessionId of targets) {
         markResumeTail: true,
       });
     }
-})();
+return undefined;
 }, [options.appForegroundActive, options.foregroundResumeEpoch]);
 
   useEffect(() => {
@@ -335,9 +302,7 @@ for (const sessionId of targets) {
   }, [options.flushRuntimeDebugLogs]);
 
   useEffect(() => {
-return (options.appForegroundActive === false) ? (() => {
-      return;
-    })() : (() => {
+if ((options.appForegroundActive === false)) return undefined;
 const timer = window.setInterval(() => {
       const now = Date.now();
       options.refs.sessionDebugMetricsStoreRef.current.refresh(
@@ -362,23 +327,21 @@ const timer = window.setInterval(() => {
       );
     }, 500);
 return () => window.clearInterval(timer);
-})();
 }, [options.appForegroundActive]);
 
   useEffect(() => {
-return (!options.state.activeSessionId) ? (() => {
-      options.refs.lastActivatedSessionIdRef.current = null;
-      return;
-    })() : (options.refs.lastActivatedSessionIdRef.current === options.state.activeSessionId) ? (() => {
-      return;
-    })() : (() => {
+if ((!options.state.activeSessionId)) {
+options.refs.lastActivatedSessionIdRef.current = null;
+return;
+}
+if ((options.refs.lastActivatedSessionIdRef.current === options.state.activeSessionId)) return undefined;
 options.refs.lastActivatedSessionIdRef.current = options.state.activeSessionId;
 options.ensureActiveSessionFresh({
       sessionId: options.state.activeSessionId,
       source: 'active-reentry',
       forceHead: true,
     });
-})();
+return undefined;
 }, [options.ensureActiveSessionFresh, options.state.activeSessionId]);
 
   useEffect(() => {
@@ -401,127 +364,102 @@ options.ensureActiveSessionFresh({
       ),
     ]));
     refreshTargets.forEach((sessionId) => {
-return (sessionId === options.state.activeSessionId) ? (() => {
-        return;
-      })() : (() => {
+if ((sessionId === options.state.activeSessionId)) return undefined;
 options.ensureActiveSessionFresh({
         sessionId,
         source: 'active-reentry',
         forceHead: true,
       });
-})();
+return undefined;
 });
   }, [options.ensureActiveSessionFresh, options.state.liveSessionIds, options.state.sessions]);
 
   useEffect(() => {
-return (options.appForegroundActive === false) ? (() => {
-      return;
-    })() : (() => {
+if ((options.appForegroundActive === false)) return undefined;
 const timer = window.setInterval(() => {
       const state = options.refs.stateRef?.current;
-      for (let __policyOnce2 = (state) ? 1 : 0; __policyOnce2-- > 0;) {
+      if ((state)) {
         const liveSessionIds = new Set(Array.isArray(state.liveSessionIds) ? state.liveSessionIds : []);
         __policyT1: for (const session of state.sessions) {
           const isAttachTarget = session.id === state.activeSessionId || liveSessionIds.has(session.id);
-          for (let __policyOnce3 = (!isAttachTarget) ? 1 : 0; __policyOnce3-- > 0;) {
+          if ((!isAttachTarget)) {
             continue __policyT1;
           }
           const resource = getSessionTransportResource(options.refs.transportRuntimeStoreRef.current, session.id);
           const channelState = resource.channel?.state;
           const physicalOpen = resource.terminalSocket?.readyState === WebSocket.OPEN;
-          ((physicalOpen && (channelState === 'closed' || channelState === 'closing')) ? (() => {
+                    if ((physicalOpen && (channelState === 'closed' || channelState === 'closing'))) {
             options.ensureActiveSessionFresh({
               sessionId: session.id,
               source: 'foreground-resume',
               forceHead: true,
             });
-          })() : undefined);
+          }
         }
       }
       renewForegroundSessionAttachLeaseRef.current('foreground-attach-heartbeat');
     }, FOREGROUND_ATTACH_LEASE_RENEW_INTERVAL_MS);
 return () => window.clearInterval(timer);
-})();
 }, [options.appForegroundActive]);
 
   useEffect(() => {
-return (options.appForegroundActive === false) ? (() => {
-      return;
-    })() : (() => {
+if ((options.appForegroundActive === false)) return undefined;
 const timer = window.setInterval(() => {
       flushRuntimeDebugLogsRef.current();
     }, options.clientRuntimeDebugFlushIntervalMs);
 return () => window.clearInterval(timer);
-})();
 }, [options.appForegroundActive, options.clientRuntimeDebugFlushIntervalMs]);
 
   useEffect(() => {
-return (options.appForegroundActive === false) ? (() => {
-      return;
-    })() : (() => {
+if ((options.appForegroundActive === false)) return undefined;
 let cancelled = false;
 let timer: number | null = null;
 const scheduleNext = () => {
-return (cancelled) ? (() => {
-        return;
-      })() : (!options.refs.foregroundActiveRef.current) ? (() => {
-        return;
-      })() : (() => {
+if ((cancelled)) return undefined;
+if ((!options.refs.foregroundActiveRef.current)) return undefined;
 const nextDelay = Math.max(16, options.resolveActiveHeadRefreshTickMs(options.refs.stateRef.current.activeSessionId));
 timer = window.setTimeout(() => {
-return (cancelled) ? (() => {
-          return;
-        })() : (!options.refs.foregroundActiveRef.current) ? (() => {
-          return;
-        })() : (() => {
+if ((cancelled)) return undefined;
+if ((!options.refs.foregroundActiveRef.current)) return undefined;
 const activeSessionId = options.refs.stateRef.current.activeSessionId;
-return (!activeSessionId) ? (() => {
-          scheduleNext();
-          return;
-        })() : (() => {
+if ((!activeSessionId)) {
+scheduleNext();
+return;
+}
 const now = Date.now();
 const headStalePingMs = options.resolveHeadStalePingMs(activeSessionId);
-((shouldScheduleActiveTickRefresh({
+if ((shouldScheduleActiveTickRefresh({
           state: options.refs.stateRef.current,
           sessionId: activeSessionId,
           heartbeatStore: options.refs.heartbeatStore,
           lastConnectedBaselineAtRef: options.refs.lastConnectedBaselineAtRef,
           headStalePingMs,
           now,
-        })) ? (() => {
-          options.ensureActiveSessionFresh({
-            sessionId: activeSessionId,
-            source: 'active-tick',
-          });
-        })() : undefined);
+        }))) {
+  options.ensureActiveSessionFresh({
+    sessionId: activeSessionId,
+    source: 'active-tick',
+  });
+}
 scheduleNext();
-})();
-})();
+return undefined;
 }, nextDelay);
-})();
+return undefined;
 };
 scheduleNext();
 return () => {
       cancelled = true;
-      ((timer !== null) ? (() => {
-        window.clearTimeout(timer);
-      })() : undefined);
+            if ((timer !== null)) window.clearTimeout(timer);
     };
-})();
 }, [options.appForegroundActive, options.ensureActiveSessionFresh, options.resolveActiveHeadRefreshTickMs, options.resolveHeadStalePingMs]);
 
   useEffect(() => {
-return (options.appForegroundActive === false) ? (() => {
-      return;
-    })() : (() => {
+if ((options.appForegroundActive === false)) return undefined;
 let cancelled = false;
 let timer: number | null = null;
 const scheduleNext = () => {
-return (cancelled) ? (() => {
-        return;
-      })() : (!options.refs.foregroundActiveRef.current) ? (() => {
-        return;
-      })() : (() => {
+if ((cancelled)) return undefined;
+if ((!options.refs.foregroundActiveRef.current)) return undefined;
 const refreshTargets = buildPassiveVisibleRefreshTargets(options.refs.stateRef.current);
 const nextDelay = refreshTargets.length === 0
         ? Math.max(100, resolvePassiveVisibleRefreshTickMs(
@@ -539,12 +477,11 @@ const nextDelay = refreshTargets.length === 0
             );
           }));
 timer = window.setTimeout(() => {
-return (cancelled) ? (() => {
-          return;
-        })() : (refreshTargets.length === 0) ? (() => {
-          scheduleNext();
-          return;
-        })() : (() => {
+if ((cancelled)) return undefined;
+if ((refreshTargets.length === 0)) {
+scheduleNext();
+return;
+}
 const now = Date.now();
 const candidate = selectNextPassiveVisibleRefreshCandidate(
           refreshTargets,
@@ -563,25 +500,22 @@ const candidate = selectNextPassiveVisibleRefreshCandidate(
         );
 passiveVisibleRefreshCursorRef.current = candidate.nextCursor;
 const sessionId = candidate.sessionId;
-((sessionId) ? (() => {
-          options.ensureActiveSessionFresh({
-            sessionId,
-            source: 'active-tick',
-          });
-        })() : undefined);
+if ((sessionId)) {
+  options.ensureActiveSessionFresh({
+    sessionId,
+    source: 'active-tick',
+  });
+}
 scheduleNext();
-})();
+return undefined;
 }, nextDelay);
-})();
+return undefined;
 };
 scheduleNext();
 return () => {
       cancelled = true;
-      ((timer !== null) ? (() => {
-        window.clearTimeout(timer);
-      })() : undefined);
+            if ((timer !== null)) window.clearTimeout(timer);
     };
-})();
 }, [options.appForegroundActive, options.ensureActiveSessionFresh, options.resolveActiveHeadRefreshTickMs, options.resolveHeadStalePingMs]);
 
   useEffect(() => () => {

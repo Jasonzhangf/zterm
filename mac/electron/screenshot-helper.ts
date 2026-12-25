@@ -1,4 +1,3 @@
-// @policy-table
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -62,11 +61,7 @@ function sendResponse(socket: net.Socket, response: ScreenshotHelperResponse) {
 }
 
 function resolveCaptureErrorMessage(error: unknown) {
-return (error && typeof error === 'object' && 'message' in error && typeof (error as { message?: unknown }).message === 'string') ? (() => {
-    return (error as { message: string }).message;
-  })() : (() => {
-return String(error || 'remote screenshot helper failed');
-})();
+return (error && typeof error === 'object' && 'message' in error && typeof (error as { message?: unknown }).message === 'string') ? ((error as { message: string }).message) : (String(error || 'remote screenshot helper failed'));
 }
 
 async function openScreenCaptureSettings() {
@@ -82,9 +77,7 @@ async function ensureScreenCapturePermission() {
 const electronModule = await import('electron');
 const { desktopCapturer, systemPreferences } = electronModule;
 const initialStatus = systemPreferences?.getMediaAccessStatus?.('screen') ?? 'unknown';
-return (initialStatus === 'granted') ? (() => {
-    return;
-  })() : (async () => {
+return (initialStatus === 'granted') ? undefined : (async () => {
 try {
     await desktopCapturer.getSources({
       types: ['screen'],
@@ -93,17 +86,19 @@ try {
     });
   } catch (error) {
     const refreshedStatus = systemPreferences?.getMediaAccessStatus?.('screen') ?? initialStatus;
-    for (let __policyOnce1 = (refreshedStatus !== 'granted') ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((refreshedStatus !== 'granted')) {
       await openScreenCaptureSettings();
       throw new Error(`screen capture permission ${refreshedStatus}: ${resolveCaptureErrorMessage(error)}`);
     }
   }
 const finalStatus = systemPreferences?.getMediaAccessStatus?.('screen') ?? initialStatus;
-return (finalStatus !== 'granted') ? (async () => {
+if ((finalStatus !== 'granted')) {
+return (async () => {
     await openScreenCaptureSettings();
     throw new Error(`screen capture permission ${finalStatus}: desktopCapturer permission probe did not grant Screen Recording access`);
-  })() : (() => {
-})();
+  })();
+}
+return undefined;
 })();
 }
 
@@ -117,13 +112,14 @@ try {
   } catch (error) {
     const message = resolveCaptureErrorMessage(error);
     const refreshedStatus = electronModule.systemPreferences?.getMediaAccessStatus?.('screen') ?? initialStatus;
-    for (let __policyOnce2 = (refreshedStatus !== 'granted') ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((refreshedStatus !== 'granted')) {
       await openScreenCaptureSettings();
       throw new Error(`screen capture permission ${refreshedStatus}: ${message}`);
     }
     throw new Error(message);
   }
-return (!existsSync(outputPath)) ? (async () => {
+if ((!existsSync(outputPath))) {
+return (async () => {
 const refreshedStatus = electronModule.systemPreferences?.getMediaAccessStatus?.('screen') ?? initialStatus;
 return (refreshedStatus !== 'granted') ? (async () => {
       await openScreenCaptureSettings();
@@ -131,8 +127,9 @@ return (refreshedStatus !== 'granted') ? (async () => {
     })() : (async () => {
 throw new Error('screencapture completed without producing an output file');
 })();
-})() : (() => {
 })();
+}
+return undefined;
 }
 
 async function enrichCaptureFailure(error: unknown) {
@@ -140,16 +137,14 @@ const baseMessage = resolveCaptureErrorMessage(error);
 try {
     const electronModule = await import('electron');
     const mediaAccessStatus = electronModule.systemPreferences?.getMediaAccessStatus?.('screen');
-    for (let __policyOnce3 = (mediaAccessStatus && mediaAccessStatus !== 'granted') ? 1 : 0; __policyOnce3-- > 0;) {
+    if ((mediaAccessStatus && mediaAccessStatus !== 'granted')) {
       await openScreenCaptureSettings();
       return `screen capture permission ${mediaAccessStatus}: ${baseMessage}`;
     }
   } catch {
     // keep original error if electron permission introspection is unavailable
   }
-return (!/screen capture permission/i.test(baseMessage) && !/desktopCapturer returned no usable screen source/i.test(baseMessage) && !/screencapture completed without producing an output file/i.test(baseMessage)) ? (() => {
-    return baseMessage;
-  })() : (async () => {
+return (!/screen capture permission/i.test(baseMessage) && !/desktopCapturer returned no usable screen source/i.test(baseMessage) && !/screencapture completed without producing an output file/i.test(baseMessage)) ? (baseMessage) : (async () => {
 return baseMessage;
 })();
 }
@@ -179,9 +174,7 @@ export async function startScreenshotHelperServer(
   socketPath = DEFAULT_REMOTE_SCREENSHOT_HELPER_SOCKET_PATH,
 ): Promise<ScreenshotHelperServerController> {
   mkdirSync(dirname(socketPath), { recursive: true });
-  ((existsSync(socketPath)) ? (() => {
-    rmSync(socketPath, { force: true });
-  })() : undefined);
+    if ((existsSync(socketPath))) rmSync(socketPath, { force: true });
 
   const server = net.createServer((socket) => {
     let buffer = '';
@@ -192,10 +185,10 @@ export async function startScreenshotHelperServer(
       while (newlineIndex >= 0) {
         const line = buffer.slice(0, newlineIndex).trim();
         buffer = buffer.slice(newlineIndex + 1);
-        for (let __policyOnce1 = (line.length > 0) ? 1 : 0; __policyOnce1-- > 0;) {
+        if ((line.length > 0)) {
           try {
             const request = JSON.parse(line) as CaptureScreenRequest;
-            for (let __policyOnce5 = (request.type !== 'capture-screen' || typeof request.requestId !== 'string' || typeof request.outputPath !== 'string') ? 1 : 0; __policyOnce5-- > 0;) {
+            if ((request.type !== 'capture-screen' || typeof request.requestId !== 'string' || typeof request.outputPath !== 'string')) {
               sendResponse(socket, {
                 type: 'capture-failed',
                 requestId: typeof request.requestId === 'string' ? request.requestId : 'unknown',
@@ -230,17 +223,15 @@ export async function startScreenshotHelperServer(
     close: async () => {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => {
-return (error) ? (() => {
-            reject(error);
-            return;
-          })() : (() => {
+if ((error)) {
+reject(error);
+return;
+}
 resolve();
-})();
+return undefined;
 });
       });
-      ((existsSync(socketPath)) ? (() => {
-        rmSync(socketPath, { force: true });
-      })() : undefined);
+            if ((existsSync(socketPath))) rmSync(socketPath, { force: true });
     },
   };
 }

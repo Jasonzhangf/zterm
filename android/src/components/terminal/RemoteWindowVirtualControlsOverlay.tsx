@@ -257,8 +257,7 @@ export function RemoteWindowZoomResetPill({
 }) {
 const zoomed = scale > 1.01;
 const lifted = manualLiftPx > 1;
-return (!zoomed && !lifted) ? (() => { return null; })() : (() => {
-return (
+return (!zoomed && !lifted) ? (null) : ((
     <button
       type="button"
       data-testid="remote-window-zoom-reset-pill"
@@ -284,8 +283,7 @@ return (
     >
       {zoomed ? `${scale.toFixed(1)}× · 复位` : '画面已上抬 · 复位'}
     </button>
-  );
-})();
+  ));
 }
 
 export function RemoteWindowVirtualControlsOverlay({
@@ -362,19 +360,13 @@ const resolveExpandedVirtualMouseCursorPos = useCallback((
     widget: VirtualControlWidget | null | undefined,
     geometry: RemoteWindowTouchSurfaceGeometry | null,
   ): VirtualMousePosition | null => {
-return (!widget || widget.kind !== 'virtual-mouse' || widget.collapsed || !geometry) ? (() => {
-      return null;
-    })() : (() => {
+return (!widget || widget.kind !== 'virtual-mouse' || widget.collapsed || !geometry) ? (null) : (() => {
 const rect = containerRef.current?.getBoundingClientRect() ?? null;
-return (!rect || rect.width <= 0 || rect.height <= 0) ? (() => {
-      return null;
-    })() : (() => {
-return alignVirtualCursorNearMouse(
+return (!rect || rect.width <= 0 || rect.height <= 0) ? (null) : (alignVirtualCursorNearMouse(
       rect.left + widget.xPct * rect.width,
       rect.top + widget.yPct * rect.height,
       geometry,
-    );
-})();
+    ));
 })();
 }, []);
 const syncCursorToExpandedMouse = useCallback((
@@ -384,9 +376,7 @@ const syncCursorToExpandedMouse = useCallback((
   ): VirtualMousePosition | null => {
 const geometry = resolveSurfaceInputGeometry();
 const nextPos = resolveExpandedVirtualMouseCursorPos(widget, geometry);
-return (!nextPos || !geometry) ? (() => {
-      return null;
-    })() : (() => {
+return (!nextPos || !geometry) ? (null) : (() => {
 const prev = virtualMousePosRef.current;
 ((prev.normX !== nextPos.normX || prev.normY !== nextPos.normY) ? (() => {
       virtualMousePosRef.current = nextPos;
@@ -407,11 +397,11 @@ return nextPos;
     virtualMousePosRef,
   ]);
 const releaseLongPressMouseDragIfActive = useCallback((g: NonNullable<typeof widgetGestureRef.current>) => {
-return (!g.longPressDragSelection) ? (() => { return; })() : (() => {
+return (!g.longPressDragSelection) ? undefined : (() => {
 g.longPressDragSelection = false;
 setLongPressDragActive(false);
 const geometry = resolveSurfaceInputGeometry();
-return (!geometry) ? (() => { return; })() : (() => {
+return (!geometry) ? undefined : (() => {
 const expandedWidget = stateRef.current.widgets.find((item) => item.id === g.widgetId && !item.collapsed) ?? null;
 const pos = resolveExpandedVirtualMouseCursorPos(expandedWidget, geometry) ?? virtualMousePosRef.current;
 virtualMousePosRef.current = pos;
@@ -447,12 +437,12 @@ clearWidgetGestureRef.current = clearWidgetGesture;
 useEffect(() => () => clearWidgetGestureRef.current(), []);
 const cancelLongPressDrag = useCallback(() => {
 const g = widgetGestureRef.current;
-return (!g) ? (() => { return; })() : (() => {
+return (!g) ? undefined : (() => {
 ((g.mouseDragHoldTimerId !== null) ? (() => {
       window.clearTimeout(g.mouseDragHoldTimerId);
       g.mouseDragHoldTimerId = null;
     })() : undefined);
-return (g.dragMode !== 'long-press-drag' || g.dragging) ? (() => { return; })() : (() => {
+return (g.dragMode !== 'long-press-drag' || g.dragging) ? undefined : (() => {
 ((g.timerId !== null) ? (() => {
       window.clearTimeout(g.timerId);
       g.timerId = null;
@@ -476,9 +466,7 @@ const expandedVirtualMouseYPct = expandedVirtualMouseWidget?.yPct ?? null;
 const syncCursorToExpandedMouseRef = useRef(syncCursorToExpandedMouse);
 syncCursorToExpandedMouseRef.current = syncCursorToExpandedMouse;
 useEffect(() => {
-return (!active || !state.visible || editing || !expandedVirtualMouseId) ? (() => {
-      return;
-    })() : (() => {
+return (!active || !state.visible || editing || !expandedVirtualMouseId) ? undefined : (() => {
 const sync = () => {
       const widget = stateRef.current.widgets.find((w) => w.id === expandedVirtualMouseId && !w.collapsed);
       ((widget) ? (() => {
@@ -486,7 +474,7 @@ const sync = () => {
       })() : undefined);
     };
 sync();
-return (typeof window === 'undefined') ? (() => { return undefined; })() : (() => {
+return (typeof window === 'undefined') ? (undefined) : (() => {
 window.addEventListener('resize', sync);
 return () => window.removeEventListener('resize', sync);
 })();
@@ -501,14 +489,10 @@ return () => window.removeEventListener('resize', sync);
     viewportSyncKey,
   ]);
 useEffect(() => {
-return (!active || !state.visible || !expandedVirtualMouseId || editing || dragLockActive || activeDragWidgetId) ? (() => {
-      return;
-    })() : (() => {
+return (!active || !state.visible || !expandedVirtualMouseId || editing || dragLockActive || activeDragWidgetId) ? undefined : (() => {
 const timer = window.setTimeout(() => {
 const current = stateRef.current;
-return (!current.widgets.some((w) => w.id === expandedVirtualMouseId && !w.collapsed)) ? (() => {
-        return;
-      })() : (() => {
+return (!current.widgets.some((w) => w.id === expandedVirtualMouseId && !w.collapsed)) ? undefined : (() => {
 updateState(toggleVirtualControlCollapsed(current, expandedVirtualMouseId));
 })();
 }, VIRTUAL_MOUSE_IDLE_SHRINK_MS);
@@ -525,17 +509,13 @@ return () => window.clearTimeout(timer);
     updateState,
   ]);
 useEffect(() => {
-return (!active || !quickActionWidgetId || activeDragWidgetId === quickActionWidgetId) ? (() => {
-      return;
-    })() : (() => {
+return (!active || !quickActionWidgetId || activeDragWidgetId === quickActionWidgetId) ? undefined : (() => {
 const timer = window.setTimeout(() => {
       setQuickActionWidgetId(null);
     }, 4000);
 const handleWindowPointerDown = (event: PointerEvent) => {
 const targetEl = event.target as HTMLElement | null;
-return (targetEl?.closest(`[data-testid="virtual-widget-${quickActionWidgetId}"]`)) ? (() => {
-        return;
-      })() : (() => {
+return (targetEl?.closest(`[data-testid="virtual-widget-${quickActionWidgetId}"]`)) ? undefined : (() => {
 setQuickActionWidgetId(null);
 })();
 };
@@ -562,10 +542,7 @@ useEffect(() => {
     };
   }, [active, editing]);
 useEffect(() => {
-return (!active) ? (() => {
-      return undefined;
-    })() : (() => {
-return remoteVirtualControlsCommandChannel.subscribe((command) => {
+return (!active) ? (undefined) : (remoteVirtualControlsCommandChannel.subscribe((command) => {
 suppressedTapUntilRef.current.clear();
 setQuickActionWidgetId(null);
 const plan = decideVirtualControlsCommand({
@@ -599,12 +576,9 @@ return (plan.action === 'toggle-edit') ? (() => {
         setPickerOpen(plan.forcePicker);
       })() : undefined);
 })();
-});
-})();
+}));
 }, [active, updateState]);
-return (!active) ? (() => {
-    return null;
-  })() : (() => {
+return (!active) ? (null) : (() => {
 const opacitySpec = VIRTUAL_CONTROL_OPACITY_TABLE[state.opacityMode];
 const shellGlass = buildPanelGlass(opacitySpec.panelAlpha);
 const activeLatchedModifierList = (): VirtualControlModifierKind[] =>
@@ -612,7 +586,7 @@ const activeLatchedModifierList = (): VirtualControlModifierKind[] =>
       .filter((row) => latchedModifiers[row.modifier])
       .map((row) => row.modifier);
 const emitLatchedModifierChord = (phase: 'down' | 'up', activeMods: VirtualControlModifierKind[]) => {
-return (activeMods.length === 0) ? (() => { return; })() : (() => {
+return (activeMods.length === 0) ? undefined : (() => {
 const hw = readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode();
 __policyT1: for (const mod of activeMods) {
       const row = VIRTUAL_CONTROL_MODIFIER_KEY_TABLE.find((entry) => entry.modifier === mod);
@@ -644,13 +618,11 @@ return (pinned) ? (() => {
         setVirtualMousePos(pinned);
       })() : undefined);
       return pinned;
-    })() : (() => {
-return virtualMousePosRef.current;
-})();
+    })() : (virtualMousePosRef.current);
 };
 const fireMouseClick = (button: 'left' | 'right' | 'middle') => {
 const geometry = resolveSurfaceInputGeometry();
-return (!geometry) ? (() => { return; })() : (() => {
+return (!geometry) ? undefined : (() => {
 const cursorPos = ensureCurrentMouseCursorPos(geometry);
 publishRemoteWindowInputContext();
 return (button === 'left' && dragLockActiveRef.current) ? (() => {
@@ -670,7 +642,7 @@ emitLatchedModifierChord('up', activeMods);
 };
 const toggleMouseDragLock = () => {
 const geometry = resolveSurfaceInputGeometry();
-return (!geometry) ? (() => { return; })() : (() => {
+return (!geometry) ? undefined : (() => {
 const cursorPos = ensureCurrentMouseCursorPos(geometry);
 publishRemoteWindowInputContext();
 const next = !dragLockActiveRef.current;
@@ -689,7 +661,7 @@ setDragLockActive(next);
 };
 const fireMouseWheel = (deltaY: number) => {
 const geometry = resolveSurfaceInputGeometry();
-return (!geometry) ? (() => { return; })() : (() => {
+return (!geometry) ? undefined : (() => {
 const cursorPos = ensureCurrentMouseCursorPos(geometry);
 publishRemoteWindowInputContext();
 emitRemoteWindowActionInput(buildVirtualMouseScrollEvent(cursorPos, geometry, deltaY), 'continuous');
@@ -760,7 +732,7 @@ const applyWidgetReposition = (
 const rect = g.rect && g.rect.width > 0 && g.rect.height > 0
       ? g.rect
       : containerRef.current?.getBoundingClientRect() ?? null;
-return (!rect || rect.width <= 0 || rect.height <= 0) ? (() => { return null; })() : (() => {
+return (!rect || rect.width <= 0 || rect.height <= 0) ? (null) : (() => {
 g.rect = rect;
 ((g.startCenterX === null || g.startCenterY === null) ? (() => {
       g.startCenterX = g.widgetXPct * rect.width;
@@ -792,13 +764,13 @@ return nextState.widgets.find((item) => item.id === g.widgetId) ?? null;
 })();
 };
 const engageVirtualMouseLongPressDrag = (g: NonNullable<typeof widgetGestureRef.current>) => {
-return (!g.allowLongPressDragSelection || g.longPressDragSelection || dragLockActiveRef.current) ? (() => { return; })() : (() => {
+return (!g.allowLongPressDragSelection || g.longPressDragSelection || dragLockActiveRef.current) ? undefined : (() => {
 ((g.mouseDragHoldTimerId !== null) ? (() => {
       window.clearTimeout(g.mouseDragHoldTimerId);
       g.mouseDragHoldTimerId = null;
     })() : undefined);
 const geometry = resolveSurfaceInputGeometry();
-return (!geometry) ? (() => { return; })() : (() => {
+return (!geometry) ? undefined : (() => {
 const widget = stateRef.current.widgets.find((item) => item.id === g.widgetId && !item.collapsed) ?? null;
 const pos = resolveExpandedVirtualMouseCursorPos(widget, geometry) ?? virtualMousePosRef.current;
 virtualMousePosRef.current = pos;
@@ -826,10 +798,9 @@ const processWidgetPointerMove = (
     rawEvent?: { preventDefault?: () => void; stopPropagation?: () => void },
   ) => {
 const g = widgetGestureRef.current;
-return (!g || g.pointerId !== pointerId) ? (() => { return; })() : (() => {
+return (!g || g.pointerId !== pointerId) ? undefined : (() => {
 const dist = Math.hypot(clientX - g.startX, clientY - g.startY);
-return (g.dragMode === 'immediate-drag') ? (() => {
-return (!g.dragging && dist <= SHORT_DRAG_THRESHOLD_PX) ? (() => { return; })() : (() => {
+return (g.dragMode === 'immediate-drag') ? ((!g.dragging && dist <= SHORT_DRAG_THRESHOLD_PX) ? undefined : (() => {
 ((!g.dragging) ? (() => {
         ((g.mouseDragHoldTimerId !== null) ? (() => {
           window.clearTimeout(g.mouseDragHoldTimerId);
@@ -863,8 +834,7 @@ g.lastY = clientY;
         markVirtualMouseActivity();
       })() : undefined);
 return;
-})();
-})() : (!g.dragging) ? (() => {
+})()) : (!g.dragging) ? (() => {
       ((!g.cancelledByMove && dist > LONG_PRESS_CANCEL_PX) ? (() => {
         ((g.timerId !== null) ? (() => {
           window.clearTimeout(g.timerId);
@@ -885,7 +855,7 @@ const processWidgetPointerUp = (
     rawEvent?: { stopPropagation?: () => void },
   ) => {
 const g = widgetGestureRef.current;
-return (!g || g.pointerId !== pointerId) ? (() => { return; })() : (() => {
+return (!g || g.pointerId !== pointerId) ? undefined : (() => {
 const wasDragging = g.dragging;
 const wasCollapsedBallTap = g.isCollapsedMouseBall && !editing && !wasDragging;
 const wasVirtualMouse = g.isVirtualMouse;
@@ -917,7 +887,7 @@ return (wasDragging) ? (() => {
 };
 const processWidgetPointerCancel = (pointerId: number) => {
 const g = widgetGestureRef.current;
-return (!g || g.pointerId !== pointerId) ? (() => { return; })() : (() => {
+return (!g || g.pointerId !== pointerId) ? undefined : (() => {
 const shouldCommitCanvasLift = g.syncCursorWithMouse && g.dragging;
 clearWidgetGesture();
 ((shouldCommitCanvasLift) ? (() => {
@@ -926,31 +896,31 @@ clearWidgetGesture();
 })();
 };
 const attachWindowGestureListeners = () => {
-return (typeof window === 'undefined') ? (() => { return; })() : (() => {
+return (typeof window === 'undefined') ? undefined : (() => {
 windowGestureCleanupRef.current?.();
 const onWindowMove = (ev: PointerEvent) => {
-return (handledGestureNativeEventsRef.current.has(ev)) ? (() => { return; })() : (() => {
+return (handledGestureNativeEventsRef.current.has(ev)) ? undefined : (() => {
 handledGestureNativeEventsRef.current.add(ev);
 processWidgetPointerMove(ev.pointerId, ev.clientX, ev.clientY, ev);
 })();
 };
 const onWindowUp = (ev: PointerEvent) => {
-return (handledGestureNativeEventsRef.current.has(ev)) ? (() => { return; })() : (() => {
+return (handledGestureNativeEventsRef.current.has(ev)) ? undefined : (() => {
 handledGestureNativeEventsRef.current.add(ev);
 processWidgetPointerUp(ev.pointerId, ev);
 })();
 };
 const onWindowCancel = (ev: PointerEvent) => {
-return (handledGestureNativeEventsRef.current.has(ev)) ? (() => { return; })() : (() => {
+return (handledGestureNativeEventsRef.current.has(ev)) ? undefined : (() => {
 handledGestureNativeEventsRef.current.add(ev);
 processWidgetPointerCancel(ev.pointerId);
 })();
 };
 const onWindowTouchMove = (ev: TouchEvent) => {
 const g = widgetGestureRef.current;
-return (!g) ? (() => { return; })() : (() => {
+return (!g) ? undefined : (() => {
 const touch = ev.touches[0];
-return (!touch) ? (() => { return; })() : (() => {
+return (!touch) ? undefined : (() => {
 ev.preventDefault();
 processWidgetPointerMove(g.pointerId, touch.clientX, touch.clientY, ev);
 })();
@@ -958,13 +928,13 @@ processWidgetPointerMove(g.pointerId, touch.clientX, touch.clientY, ev);
 };
 const onWindowTouchEnd = (ev: TouchEvent) => {
 const g = widgetGestureRef.current;
-return (!g) ? (() => { return; })() : (() => {
+return (!g) ? undefined : (() => {
 processWidgetPointerUp(g.pointerId, ev);
 })();
 };
 const onWindowTouchCancel = () => {
 const g = widgetGestureRef.current;
-return (!g) ? (() => { return; })() : (() => {
+return (!g) ? undefined : (() => {
 processWidgetPointerCancel(g.pointerId);
 })();
 };
@@ -986,9 +956,7 @@ windowGestureCleanupRef.current = () => {
 };
 const handleWidgetPointerDown = (event: ReactPointerEvent<HTMLDivElement>, widget: VirtualControlWidget) => {
 const targetEl = event.target as HTMLElement | null;
-return (targetEl?.closest('[data-virtual-remove-btn="true"]') || targetEl?.closest('[data-virtual-edit-btn="true"]')) ? (() => {
-      return;
-    })() : (() => {
+return (targetEl?.closest('[data-virtual-remove-btn="true"]') || targetEl?.closest('[data-virtual-edit-btn="true"]')) ? undefined : (() => {
 event.stopPropagation();
 suppressedTapUntilRef.current.delete(widget.id);
 ((quickActionWidgetId && quickActionWidgetId !== widget.id) ? (() => {
@@ -1005,9 +973,7 @@ const dragMode = resolveVirtualControlDragMode({
       isDragHandle,
       isScrollZone,
     });
-return (dragMode === 'widget-local') ? (() => {
-      return;
-    })() : (() => {
+return (dragMode === 'widget-local') ? undefined : (() => {
 clearWidgetGesture();
 const rect = containerRef.current?.getBoundingClientRect() ?? null;
 const validRect = rect && rect.width > 0 && rect.height > 0 ? rect : null;
@@ -1031,9 +997,7 @@ return (dragMode === 'immediate-drag') ? (() => {
       const mouseDragHoldTimerId = allowLongPressDragSelection && !dragLockActiveRef.current
         ? window.setTimeout(() => {
 const activeGesture = widgetGestureRef.current;
-return (!activeGesture || activeGesture.pointerId !== event.pointerId || activeGesture.widgetId !== widget.id || activeGesture.dragging) ? (() => {
-              return;
-            })() : (() => {
+return (!activeGesture || activeGesture.pointerId !== event.pointerId || activeGesture.widgetId !== widget.id || activeGesture.dragging) ? undefined : (() => {
 engageVirtualMouseLongPressDrag(activeGesture);
 })();
 }, REMOTE_WINDOW_LONG_PRESS_MS)
@@ -1074,9 +1038,7 @@ const activeGesture = widgetGestureRef.current;
 return (!activeGesture
         || activeGesture.pointerId !== event.pointerId
         || activeGesture.widgetId !== widget.id
-        || activeGesture.cancelledByMove) ? (() => {
-        return;
-      })() : (() => {
+        || activeGesture.cancelledByMove) ? undefined : (() => {
 activeGesture.dragging = true;
 activeGesture.timerId = null;
 suppressedTapUntilRef.current.set(widget.id, Date.now() + 800);

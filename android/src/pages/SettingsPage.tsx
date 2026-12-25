@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OtaButtonView } from '@zterm/shared';
 import { MinimalIcon } from '../components/ambient';
@@ -176,7 +175,7 @@ const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategory
       getValue: (c) => c.draft.raisedControls ? 'raised' : 'flat',
       onChange: (value, c) => {
         const raisedControls = value === 'raised';
-        ((c.onRaisedControlsChange) ? (() => { c.livePreviewPatchRef.current = { raisedControls }; })() : undefined);
+                if ((c.onRaisedControlsChange)) c.livePreviewPatchRef.current = { raisedControls };
         c.setDraft((cur) => ({ ...cur, raisedControls }));
         c.onRaisedControlsChange?.(raisedControls);
       } }] },
@@ -184,7 +183,7 @@ const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategory
     fields: [{ kind: 'skin-cards', id: 'terminalShellSkin', options: SKIN_FORM_OPTS, getValue: (c) => c.draft.terminalShellSkin ?? SKIN_FORM_OPTS[0].id,
       onChange: (v, c) => {
         const skin = v as BridgeSettings['terminalShellSkin'];
-        ((c.onTerminalShellSkinChange) ? (() => { c.livePreviewPatchRef.current = { terminalShellSkin: skin }; })() : undefined);
+                if ((c.onTerminalShellSkinChange)) c.livePreviewPatchRef.current = { terminalShellSkin: skin };
         c.setDraft((cur) => ({ ...cur, terminalShellSkin: skin }));
         c.onTerminalShellSkinChange?.(skin);
       } }] },
@@ -245,56 +244,55 @@ function SettingsNumberInput({ field, ctx }: {
 function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: SettingsFormCtx, muted: string) {
 const heading = 'fieldHeading' in field && field.fieldHeading
     ? <div style={{ marginTop: '12px', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.fieldHeading}</div> : null;
-return (field.kind === 'select') ? (() => {
-    return (
-      <div key={field.id} style={field.getDefaultValue ? { marginTop: '12px' } : undefined}>
+if ((field.kind === 'select')) {
+return <div key={field.id} style={field.getDefaultValue ? { marginTop: '12px' } : undefined}>
         {heading}
         <AmbientSelect aria-label={field.ariaLabel} data-testid={field.testId}
           {...(field.getValue ? { value: field.getValue(ctx) } : { defaultValue: field.getDefaultValue?.(ctx) })}
           onChange={(e) => field.onChange(e.currentTarget.value, ctx)}>
           {field.options.map((o) => <option key={o.id} value={o.id} style={{ background: '#182230', color: '#f3f6fb' }}>{o.label}</option>)}
         </AmbientSelect>
-      </div>
-    );
-  })() : (field.kind === 'skin-cards') ? (() => {
-    const cur = field.getValue(ctx);
-    return (
-      <div key={field.id} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(8rem, 100%), 1fr))', gap: '8px' }}>
-        {field.options.map((o) => (
-          <AmbientButton key={o.id} variant="settings-skin-option" selected={cur === o.id} aria-pressed={cur === o.id} onClick={() => field.onChange(o.id, ctx)}>
-            <div style={{ fontSize: '15px', fontWeight: 850 }}>{o.label}</div>
-            <div style={{ marginTop: '5px', fontSize: '11px', lineHeight: 1.35, color: muted }}>{o.description}</div>
-          </AmbientButton>
-        ))}
-      </div>
-    );
-  })() : (field.kind === 'segment') ? (() => {
-    const cur = field.getValue(ctx);
-    return (
-      <div key={field.id} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-        {field.options.map((o) => (
-          <AmbientButton
-            key={o.id}
-            variant="settings-segment"
-            selected={cur === o.id}
-            aria-pressed={cur === o.id}
-            title={o.description}
-            onClick={() => field.onChange(o.id, ctx)}
-            style={{ flex: '1 1 max-content', minHeight: '44px', padding: '6px 10px', maxWidth: '100%' }}
-          >
-            {o.label}
-          </AmbientButton>
-        ))}
-      </div>
-    );
-  })() : (field.kind === 'number') ? (() => {
-    return (
-      <div key={field.id}>
+      </div>;
+}
+if ((field.kind === 'skin-cards')) {
+const cur = field.getValue(ctx);
+return (
+  <div key={field.id} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(8rem, 100%), 1fr))', gap: '8px' }}>
+    {field.options.map((o) => (
+      <AmbientButton key={o.id} variant="settings-skin-option" selected={cur === o.id} aria-pressed={cur === o.id} onClick={() => field.onChange(o.id, ctx)}>
+        <div style={{ fontSize: '15px', fontWeight: 850 }}>{o.label}</div>
+        <div style={{ marginTop: '5px', fontSize: '11px', lineHeight: 1.35, color: muted }}>{o.description}</div>
+      </AmbientButton>
+    ))}
+  </div>
+);
+}
+if ((field.kind === 'segment')) {
+const cur = field.getValue(ctx);
+return (
+  <div key={field.id} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+    {field.options.map((o) => (
+      <AmbientButton
+        key={o.id}
+        variant="settings-segment"
+        selected={cur === o.id}
+        aria-pressed={cur === o.id}
+        title={o.description}
+        onClick={() => field.onChange(o.id, ctx)}
+        style={{ flex: '1 1 max-content', minHeight: '44px', padding: '6px 10px', maxWidth: '100%' }}
+      >
+        {o.label}
+      </AmbientButton>
+    ))}
+  </div>
+);
+}
+if ((field.kind === 'number')) {
+return <div key={field.id}>
         <label htmlFor={field.inputId} style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.label}</label>
         <SettingsNumberInput field={field} ctx={ctx} />
-      </div>
-    );
-  })() : (() => {
+      </div>;
+}
 const checked = field.getChecked(ctx);
 return (
     <div key={field.id}>
@@ -305,7 +303,6 @@ return (
       </AmbientButton>
     </div>
   );
-})();
 }
 
 function DeclarativeFormSections({ activeCategory, groupCategory, ctx, muted }: {
@@ -434,23 +431,18 @@ export function SettingsPage({
     const seen = new Set<string>();
     const add = (id: string, label: string, rawHost: string | undefined, rawPort: number | undefined) => {
 const host = (rawHost || '').trim();
-return (!host) ? (() => { return; })() : (() => {
+if ((!host)) return undefined;
 const url = /^https?:\/\//i.test(host)
         ? host.replace(/\/+$/, '')
         : `http://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${rawPort || 3333}`;
-return (seen.has(url)) ? (() => { return; })() : (() => {
+if ((seen.has(url))) return undefined;
 seen.add(url);
 candidates.push({ id, label, url });
-})();
-})();
+return undefined;
 };
-    ((diagTargetOverride?.host) ? (() => {
-      add('selected', `Daemon (${diagTargetOverride.label || diagTargetOverride.host})`, diagTargetOverride.host, diagTargetOverride.port);
-    })() : undefined);
+        if ((diagTargetOverride?.host)) add('selected', `Daemon (${diagTargetOverride.label || diagTargetOverride.host})`, diagTargetOverride.host, diagTargetOverride.port);
     const defaultServer = getDefaultBridgeServer(draft);
-    ((defaultServer) ? (() => {
-      add('default', `Daemon (${defaultServer.name || defaultServer.targetHost})`, defaultServer.targetHost, defaultServer.targetPort);
-    })() : undefined);
+        if ((defaultServer)) add('default', `Daemon (${defaultServer.name || defaultServer.targetHost})`, defaultServer.targetHost, defaultServer.targetPort);
     add('target', 'Daemon (配置直连)', draft.targetHost, draft.targetPort);
     for (const srv of draft.servers ?? []) {
       add(`srv-${srv.id}`, `Daemon (${srv.name || srv.targetHost})`, srv.targetHost, srv.targetPort);
@@ -459,7 +451,7 @@ candidates.push({ id, label, url });
   }, [diagTargetOverride, draft]);
 
   const handleRunFourLayerDiagnostics = useCallback(async () => {
-return (diagRunning) ? (() => { return; })() : (async () => {
+return (diagRunning) ? undefined : (async () => {
 setDiagRunning(true);
 setDiagUploadResult(null);
 try {
@@ -494,14 +486,14 @@ try {
 }, [diagRunning, diagTargetOverride, draft, resolveDaemonCandidates]);
 
   useEffect(() => {
-    ((diagAutoRunRef.current) ? (() => {
+        if ((diagAutoRunRef.current)) {
       diagAutoRunRef.current = false;
       void handleRunFourLayerDiagnostics();
-    })() : undefined);
+    }
   }, [handleRunFourLayerDiagnostics]);
 
   const handleUploadFourLayerDiagnostics = useCallback(async () => {
-return (!diagReport || diagUploading) ? (() => { return; })() : (async () => {
+return (!diagReport || diagUploading) ? undefined : (async () => {
 setDiagUploading(true);
 try {
       const daemonCandidates = resolveDaemonCandidates();
@@ -540,17 +532,14 @@ try {
   const settingsTheme = resolveSettingsTheme(effectiveSkin);
   const saveResetTimerRef = useRef<number | null>(null);
   useEffect(() => {
-return (saveState !== 'saved') ? (() => {
-      return;
-    })() : (() => {
+if ((saveState !== 'saved')) return undefined;
 saveResetTimerRef.current = window.setTimeout(() => setSaveState('idle'), 3000);
 return () => {
-      ((saveResetTimerRef.current !== null) ? (() => {
+            if ((saveResetTimerRef.current !== null)) {
         window.clearTimeout(saveResetTimerRef.current);
         saveResetTimerRef.current = null;
-      })() : undefined);
+      }
     };
-})();
 }, [saveState]);
   const defaultServer = useMemo(() => getDefaultBridgeServer(draft), [draft]);
   const manifestCandidates = useMemo(
@@ -577,18 +566,18 @@ return () => {
 const reconcilePlan = decideSettingsLivePreviewReconcile({
       hasLivePreviewPatch: livePreviewPatchRef.current !== null,
     });
-return (reconcilePlan.action === 'patch-appearance-fields-only') ? (() => {
-      livePreviewPatchRef.current = null;
-      setDraft((current) => ({
-        ...current,
-        terminalThemeId: settings.terminalThemeId,
-        terminalShellSkin: settings.terminalShellSkin,
-        raisedControls: settings.raisedControls,
-      }));
-      return;
-    })() : (() => {
+if ((reconcilePlan.action === 'patch-appearance-fields-only')) {
+livePreviewPatchRef.current = null;
+setDraft((current) => ({
+  ...current,
+  terminalThemeId: settings.terminalThemeId,
+  terminalShellSkin: settings.terminalShellSkin,
+  raisedControls: settings.raisedControls,
+}));
+return;
+}
 setDraft({ ...settings, servers: sortBridgeServers(settings.servers) });
-})();
+return undefined;
 }, [settings]);
 
   const handleRelaySettingsChange = useCallback((nextRelay: BridgeSettings['traversalRelay']) => {
@@ -777,9 +766,7 @@ setDraft({ ...settings, servers: sortBridgeServers(settings.servers) });
           previewThemeId={id => resolveTerminalRendererThemeForSkin(id, effectiveSkin)}
           terminalThemeId={draft.terminalThemeId}
           onSelectTheme={(themeId) => {
-            ((onTerminalThemeChange) ? (() => {
-              livePreviewPatchRef.current = { terminalThemeId: themeId };
-            })() : undefined);
+                        if ((onTerminalThemeChange)) livePreviewPatchRef.current = { terminalThemeId: themeId };
             setDraft((current) => ({ ...current, terminalThemeId: themeId }));
             onTerminalThemeChange?.(themeId);
           }}
@@ -896,8 +883,7 @@ setDraft({ ...settings, servers: sortBridgeServers(settings.servers) });
                       { seg: 'client-to-relay', title: '手机 ↔ Relay 服务器通道' },
                     ] as const).map(({ seg, title }) => {
 const segLinks = diagReport.topology!.links.filter((l) => l.segment === seg);
-return (segLinks.length === 0) ? (() => { return null; })() : (() => {
-return (
+return (segLinks.length === 0) ? (null) : ((
                         <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderTop: '1px solid rgba(148,163,184,0.18)', paddingTop: '6px' }}>
                           <div style={{ fontSize: '11px', fontWeight: 700, color: settingsTheme.muted }}>{title}</div>
                           {segLinks.map((lnk) => (
@@ -911,8 +897,7 @@ return (
                             </div>
                           ))}
                         </div>
-                      );
-})();
+                      ));
 })}
                   </div>
                 ) : null}

@@ -1,4 +1,3 @@
-// @policy-table
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import {
   parseAndroidConnectionCommand,
@@ -131,14 +130,11 @@ const ANDROID_CONNECTION_PLUGIN_DISPATCH_TABLE: AndroidConnectionPluginDispatchT
 
 export function sendAndroidConnectionCommand(command: AndroidConnectionCommand): Promise<{ ok: boolean }> {
 const parsed = parseAndroidConnectionCommand(command);
-return (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') ? (() => {
-    return Promise.resolve({ ok: false });
-  })() : (() => {
+if ((!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android')) return Promise.resolve({ ok: false });
 const handler = ANDROID_CONNECTION_PLUGIN_DISPATCH_TABLE[parsed.type] as (
     cmd: AndroidConnectionCommand,
   ) => Promise<{ ok: boolean }>;
 return handler(parsed);
-})();
 }
 
 export const AndroidConnectionServicePlugin = AndroidConnectionService;

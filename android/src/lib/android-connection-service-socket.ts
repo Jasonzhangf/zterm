@@ -1,4 +1,3 @@
-// @policy-table
 import {
   addAndroidConnectionServiceListener,
   readAndroidConnectionServiceSnapshot,
@@ -33,11 +32,7 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
    */
   get bufferedAmount(): number {
 const flow = this.readySnapshot?.transportFlow;
-return (!flow) ? (() => {
-      return 0;
-    })() : (() => {
-return Math.max(0, Math.floor(flow.nativeBufferedBytes + flow.serviceQueuedBytes));
-})();
+return (!flow) ? (0) : (Math.max(0, Math.floor(flow.nativeBufferedBytes + flow.serviceQueuedBytes)));
 }
   get flowUnknown(): boolean {
     return !this.readySnapshot?.transportFlow;
@@ -49,12 +44,12 @@ return Math.max(0, Math.floor(flow.nativeBufferedBytes + flow.serviceQueuedBytes
   get onopen(): ((event?: Event) => void) | null { return this.openHandler; }
   set onopen(handler: ((event?: Event) => void) | null) {
     this.openHandler = handler;
-    ((handler) ? (() => { this.scheduleOpenProjection(); })() : undefined);
+        if ((handler)) this.scheduleOpenProjection();
   }
   get onmessage(): ((event: BridgeSocketMessageLike) => void) | null { return this.messageHandler; }
   set onmessage(handler: ((event: BridgeSocketMessageLike) => void) | null) {
     this.messageHandler = handler;
-    ((handler) ? (() => { this.scheduleOpenProjection(); })() : undefined);
+        if ((handler)) this.scheduleOpenProjection();
   }
   onerror: ((event?: Event) => void) | null = null;
   onclose: ((event?: BridgeSocketCloseLike) => void) | null = null;
@@ -82,9 +77,8 @@ return Math.max(0, Math.floor(flow.nativeBufferedBytes + flow.serviceQueuedBytes
   }
 
   async start(): Promise<AndroidConnectionServiceSnapshot | null> {
-return (this.disposed) ? (() => {
-      throw new Error('AndroidConnectionServiceTransportSocket is disposed');
-    })() : (async () => {
+if ((this.disposed)) throw new Error('AndroidConnectionServiceTransportSocket is disposed');
+return (async () => {
 this.projectionDetached = false;
 await this.attachNativeListeners();
 const snapshot = await readAndroidConnectionServiceSnapshot(this.targetKey);
@@ -99,11 +93,9 @@ return snapshot;
    * releases the service-owned target. Returns false when nothing was detached.
    */
   async reattach(): Promise<boolean> {
-return (this.disposed) ? (() => {
-      throw new Error('AndroidConnectionServiceTransportSocket is disposed');
-    })() : (!this.projectionDetached) ? (() => {
-      return false;
-    })() : (async () => {
+if ((this.disposed)) throw new Error('AndroidConnectionServiceTransportSocket is disposed');
+if ((!this.projectionDetached)) return false;
+return (async () => {
 this.projectionDetached = false;
 await this.attachNativeListeners();
 const snapshot = await readAndroidConnectionServiceSnapshot(this.targetKey);
@@ -115,64 +107,52 @@ return true;
   private async attachNativeListeners(): Promise<void> {
     const handles = await Promise.all([
       addAndroidConnectionServiceListener('androidConnectionSnapshot', (snapshot) => {
-return (this.disposed) ? (() => {
-          return;
-        })() : (() => {
+if ((this.disposed)) return undefined;
 this.applySnapshot(snapshot);
-})();
+return undefined;
 }),
       addAndroidConnectionServiceListener('androidConnectionServerFrame', (frame) => {
-return (this.disposed) ? (() => {
-          return;
-        })() : (() => {
+if ((this.disposed)) return undefined;
 this.dispatchServerFrame(frame);
-})();
+return undefined;
 }),
       addAndroidConnectionServiceListener('androidConnectionChannelMessage', (event) => {
-return (this.disposed) ? (() => {
-          return;
-        })() : (() => {
+if ((this.disposed)) return undefined;
 this.dispatchChannelMessage(event);
-})();
+return undefined;
 }),
       addAndroidConnectionServiceListener('androidConnectionChannelOpened', (event) => {
-return (this.disposed) ? (() => {
-          return;
-        })() : (() => {
+if ((this.disposed)) return undefined;
 this.dispatchChannelOpened(event);
-})();
+return undefined;
 }),
       addAndroidConnectionServiceListener('androidConnectionChannelClosed', (event) => {
-return (this.disposed) ? (() => {
-          return;
-        })() : (() => {
+if ((this.disposed)) return undefined;
 this.dispatchChannelClosed(event);
-})();
+return undefined;
 }),
       addAndroidConnectionServiceListener('androidConnectionError', (error: AndroidConnectionServiceErrorEvent) => {
-return (this.disposed) ? (() => {
-          return;
-        })() : (error.targetKey !== this.targetKey) ? (() => {
-          return;
-        })() : (error.kind === 'command-rejected') ? (() => {
-          // Native service rejected a command for this target while the JS
-          // adapter still projected the channel as usable. Rejecting one
-          // channel is a channel fact, not a physical transport fact. Tell
-          // the session owner so it can query tmux truth and reopen the exact
-          // mux channel before the next frame is sent.
-          const command = isRecord(error.command) ? error.command : null;
-          const channelId = typeof command?.channelId === 'string' ? command.channelId : '';
-          ((channelId
-            && (this.projectedChannelIds.has(channelId) || this.readyChannelIds.has(channelId))) ? (() => {
-            this.dispatchProjectedChannelClosed(
-              channelId,
-              error.errorCode || 'native-command-rejected',
-              error.errorCode || 'native_command_rejected',
-            );
-          })() : undefined);
-          return;
-        })() : (() => {
-})();
+if ((this.disposed)) return undefined;
+if ((error.targetKey !== this.targetKey)) return undefined;
+if ((error.kind === 'command-rejected')) {
+// Native service rejected a command for this target while the JS
+// adapter still projected the channel as usable. Rejecting one
+// channel is a channel fact, not a physical transport fact. Tell
+// the session owner so it can query tmux truth and reopen the exact
+// mux channel before the next frame is sent.
+const command = isRecord(error.command) ? error.command : null;
+const channelId = typeof command?.channelId === 'string' ? command.channelId : '';
+if ((channelId
+  && (this.projectedChannelIds.has(channelId) || this.readyChannelIds.has(channelId)))) {
+  this.dispatchProjectedChannelClosed(
+    channelId,
+    error.errorCode || 'native-command-rejected',
+    error.errorCode || 'native_command_rejected',
+  );
+}
+return;
+}
+return undefined;
 }),
     ]);
     this.removeListeners.push(...handles.map((handle) => () => handle.remove()));
@@ -180,26 +160,22 @@ return (this.disposed) ? (() => {
 
   getTransportFlowDiagnostics() {
 const flow = this.readySnapshot?.transportFlow;
-return (!flow) ? (() => {
-      return null;
-    })() : (() => {
-return {
+return (!flow) ? (null) : ({
       nativeBufferedBytes: Math.max(0, Math.floor(flow.nativeBufferedBytes)),
       serviceQueuedBytes: Math.max(0, Math.floor(flow.serviceQueuedBytes)),
       serviceQueuedFrames: Math.max(0, Math.floor(flow.serviceQueuedFrames)),
       backpressured: Boolean(flow.backpressured),
       sendStalled: Boolean(flow.sendStalled),
       sampledAt: Math.max(0, Math.floor(flow.sampledAt)),
-    };
-})();
+    });
 }
 
   private clearProjectedChannels(reason: string, code: string) {
 const channelIds = Array.from(this.projectedChannelIds);
-return (channelIds.length === 0) ? (() => {
-      this.readyChannelIds.clear();
-      return;
-    })() : (() => {
+if ((channelIds.length === 0)) {
+this.readyChannelIds.clear();
+return;
+}
 for (const channelId of channelIds) {
       this.readyChannelIds.delete(channelId);
       this.projectedChannelIds.delete(channelId);
@@ -214,15 +190,12 @@ for (const channelId of channelIds) {
         }),
       });
     }
-})();
+return undefined;
 }
 
   send(data: string | ArrayBuffer): void {
-return (this.disposed) ? (() => {
-      throw new Error('AndroidConnectionServiceTransportSocket is disposed');
-    })() : (typeof data !== 'string') ? (() => {
-      throw new Error('AndroidConnectionServiceTransportSocket requires JSON string channel frames');
-    })() : (() => {
+if ((this.disposed)) throw new Error('AndroidConnectionServiceTransportSocket is disposed');
+if ((typeof data !== 'string')) throw new Error('AndroidConnectionServiceTransportSocket requires JSON string channel frames');
 let parsed: unknown;
 try {
       parsed = JSON.parse(data);
@@ -230,50 +203,42 @@ try {
       this.reportFailure('invalid terminal channel frame', { authFailure: false });
       return;
     }
-return (!isRecord(parsed) || typeof parsed.type !== 'string') ? (() => {
-      this.reportFailure('invalid terminal channel frame', { authFailure: false });
-      return;
-    })() : (() => {
+if ((!isRecord(parsed) || typeof parsed.type !== 'string')) {
+this.reportFailure('invalid terminal channel frame', { authFailure: false });
+return;
+}
 const command = mapFrameToCommand(parsed);
-return (!command) ? (() => {
-      this.reportFailure(`unsupported terminal channel frame: ${parsed.type}`, { authFailure: false });
-      return;
-    })() : (() => {
+if ((!command)) {
+this.reportFailure(`unsupported terminal channel frame: ${parsed.type}`, { authFailure: false });
+return;
+}
 void Promise.resolve(sendAndroidConnectionCommand({ ...command, targetKey: this.targetKey })).catch((error) => {
-return (this.disposed) ? (() => {
-        return;
-      })() : (() => {
+if ((this.disposed)) return undefined;
 const channelId = readCommandChannelId(command);
-((channelId
-        && (this.projectedChannelIds.has(channelId) || this.readyChannelIds.has(channelId))) ? (() => {
-        this.dispatchProjectedChannelClosed(
-          channelId,
-          error instanceof Error ? error.message : String(error),
-          'native_command_rejected',
-        );
-      })() : undefined);
-})();
+if ((channelId
+        && (this.projectedChannelIds.has(channelId) || this.readyChannelIds.has(channelId)))) {
+  this.dispatchProjectedChannelClosed(
+    channelId,
+    error instanceof Error ? error.message : String(error),
+    'native_command_rejected',
+  );
+}
+return undefined;
 });
-})();
-})();
-})();
+return undefined;
 }
 
   close(_code?: number, _reason?: string): void {
-return (this.disposed) ? (() => {
-      return;
-    })() : (() => {
+if ((this.disposed)) return undefined;
 this.projectionDetached = true;
 this.readyState = WebSocket.CLOSED;
 this.removeNativeListeners();
 this.onclose?.({ code: 1000, reason: 'ui-detach' });
-})();
+return undefined;
 }
 
   reportFailure(reason: string, options?: { authFailure?: boolean }): void {
-return (this.disposed) ? (() => {
-      return;
-    })() : (() => {
+if ((this.disposed)) return undefined;
 const event: BridgeSocketCloseLike = {
       code: options?.authFailure ? 4001 : 4000,
       reason,
@@ -284,7 +249,7 @@ this.readyState = WebSocket.CLOSED;
 this.removeNativeListeners();
 this.onclose?.(event);
 this.onerror?.(new Event('error'));
-})();
+return undefined;
 }
 
   getDiagnostics() {
@@ -323,15 +288,15 @@ this.onerror?.(new Event('error'));
 
   private applySnapshot(snapshot: AndroidConnectionServiceSnapshot) {
 const isThisTarget = snapshot.target?.targetKey === this.targetKey;
-return (!isThisTarget) ? (() => {
-      return;
-    })() : (!matchesAndroidConnectionServiceTargetRoute(snapshot.target, this.target)) ? (() => {
-      ((snapshot.generation) ? (() => { this.retiredGenerations.add(snapshot.generation); })() : undefined);
-      return;
-    })() : (snapshot.state === 'resolving-target' || snapshot.state === 'connecting') ? (() => {
-return (snapshot.generation && this.retiredGenerations.has(snapshot.generation)) ? (() => { return; })() : (() => {
-for (const __policyCond1 of [(this.readyGeneration)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
-        for (let __policyOnce6 = (!snapshot.generation || snapshot.generation === this.readyGeneration) ? 1 : 0; __policyOnce6-- > 0;) { return; }
+if ((!isThisTarget)) return undefined;
+if ((!matchesAndroidConnectionServiceTargetRoute(snapshot.target, this.target))) {
+if ((snapshot.generation)) this.retiredGenerations.add(snapshot.generation);
+return;
+}
+if ((snapshot.state === 'resolving-target' || snapshot.state === 'connecting')) {
+if ((snapshot.generation && this.retiredGenerations.has(snapshot.generation))) return undefined;
+for (const __policyCond1 of [(this.readyGeneration)]) { if (__policyCond1) {
+        if ((!snapshot.generation || snapshot.generation === this.readyGeneration)) { return; }
         this.clearProjectedChannels('service-reconnect', 'native_reconnect');
         this.retiredGenerations.add(this.readyGeneration!);
         this.readyGeneration = null;
@@ -342,61 +307,56 @@ for (const __policyCond1 of [(this.readyGeneration)]) { for (let __policyOnce1 =
         this.readyChannelIds.clear();
         this.projectedChannelIds.clear();
         this.projectedChannelsGeneration = null;
-      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { ((this.pendingGeneration && snapshot.generation && snapshot.generation !== this.pendingGeneration) ? (() => {
-        this.retiredGenerations.add(this.pendingGeneration);
-      })() : undefined); } }
+      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {       if ((this.pendingGeneration && snapshot.generation && snapshot.generation !== this.pendingGeneration)) this.retiredGenerations.add(this.pendingGeneration); } }
 this.readyState = WebSocket.CONNECTING;
 this.pendingGeneration = snapshot.generation;
 return;
-})();
-})() : (snapshot.state === 'mux-ready' || snapshot.state === 'channels-ready' || snapshot.state === 'healthy') ? (() => {
-return (snapshot.generation != null && this.retiredGenerations.has(snapshot.generation)) ? (() => { return; })() : (() => {
+}
+if ((snapshot.state === 'mux-ready' || snapshot.state === 'channels-ready' || snapshot.state === 'healthy')) {
+if ((snapshot.generation != null && this.retiredGenerations.has(snapshot.generation))) return undefined;
 const payload = isRecord(snapshot.muxReadyPayload)
         ? snapshot.muxReadyPayload
         : this.muxReadyPayloadGeneration === snapshot.generation ? this.muxReadyPayload : null;
-return (!snapshot.generation || !payload) ? (() => { return; })() : (() => {
-((this.readyGeneration && snapshot.generation !== this.readyGeneration) ? (() => {
-        this.clearProjectedChannels('service-reconnect', 'native_reconnect');
-        this.retiredGenerations.add(this.readyGeneration!);
-        this.readyGeneration = null;
-        this.muxReadyGeneration = null;
-        this.muxReadyPayload = null;
-        this.muxReadyPayloadGeneration = null;
-        this.projectedOpenGeneration = null;
-        this.readyChannelIds.clear();
-        this.projectedChannelIds.clear();
-        this.projectedChannelsGeneration = null;
-      })() : undefined);
-((this.pendingGeneration && snapshot.generation !== this.pendingGeneration) ? (() => {
-        this.retiredGenerations.add(this.pendingGeneration);
-        this.pendingGeneration = null;
-      })() : undefined);
+if ((!snapshot.generation || !payload)) return undefined;
+if ((this.readyGeneration && snapshot.generation !== this.readyGeneration)) {
+  this.clearProjectedChannels('service-reconnect', 'native_reconnect');
+  this.retiredGenerations.add(this.readyGeneration!);
+  this.readyGeneration = null;
+  this.muxReadyGeneration = null;
+  this.muxReadyPayload = null;
+  this.muxReadyPayloadGeneration = null;
+  this.projectedOpenGeneration = null;
+  this.readyChannelIds.clear();
+  this.projectedChannelIds.clear();
+  this.projectedChannelsGeneration = null;
+}
+if ((this.pendingGeneration && snapshot.generation !== this.pendingGeneration)) {
+  this.retiredGenerations.add(this.pendingGeneration);
+  this.pendingGeneration = null;
+}
 this.readyGeneration = snapshot.generation;
 this.pendingGeneration = null;
 this.muxReadyPayload = { ...payload };
 this.muxReadyPayloadGeneration = snapshot.generation;
 this.readySnapshot = snapshot;
-((this.readyState !== WebSocket.OPEN) ? (() => {
-        this.readyState = WebSocket.OPEN;
-      })() : undefined);
+if ((this.readyState !== WebSocket.OPEN)) this.readyState = WebSocket.OPEN;
 this.reconcileSnapshotChannels(snapshot);
 return;
-})();
-})();
-})() : (snapshot.state === 'authentication-error' || snapshot.state === 'terminal-error') ? (() => {
-      this.reportFailure(snapshot.error?.message || snapshot.state, {
-        authFailure: snapshot.state === 'authentication-error',
-      });
-      return;
-    })() : (() => {
-for (let __policyOnce2 = (snapshot.state === 'backoff-reconnect') ? 1 : 0; __policyOnce2-- > 0;) {
+}
+if ((snapshot.state === 'authentication-error' || snapshot.state === 'terminal-error')) {
+this.reportFailure(snapshot.error?.message || snapshot.state, {
+  authFailure: snapshot.state === 'authentication-error',
+});
+return;
+}
+if ((snapshot.state === 'backoff-reconnect')) {
       const hadReadyGeneration = Boolean(this.readyGeneration);
       const hadPendingGeneration = Boolean(this.pendingGeneration);
-      for (let __policyOnce11 = (snapshot.generation && this.readyGeneration && snapshot.generation !== this.readyGeneration) ? 1 : 0; __policyOnce11-- > 0;) { return; }
+      if ((snapshot.generation && this.readyGeneration && snapshot.generation !== this.readyGeneration)) { return; }
       this.clearProjectedChannels('service-reconnect', 'native_reconnect');
       this.readyState = WebSocket.CLOSED;
       const retiredGeneration = snapshot.generation || this.readyGeneration || this.pendingGeneration;
-      ((retiredGeneration) ? (() => { this.retiredGenerations.add(retiredGeneration); })() : undefined);
+            if ((retiredGeneration)) this.retiredGenerations.add(retiredGeneration);
       this.readyGeneration = null;
       this.pendingGeneration = null;
       this.muxReadyGeneration = null;
@@ -407,47 +367,43 @@ for (let __policyOnce2 = (snapshot.state === 'backoff-reconnect') ? 1 : 0; __pol
       this.readyChannelIds.clear();
       this.projectedChannelIds.clear();
       this.projectedChannelsGeneration = null;
-      ((hadReadyGeneration || hadPendingGeneration) ? (() => {
-        this.onclose?.({ code: 1000, reason: 'service-reconnect' });
-      })() : undefined);
+            if ((hadReadyGeneration || hadPendingGeneration)) this.onclose?.({ code: 1000, reason: 'service-reconnect' });
     }
-})();
+return undefined;
 }
 
   private dispatchServerFrame(frame: AndroidConnectionServiceServerFrame) {
-return (this.disposed || frame.targetKey !== this.targetKey) ? (() => { return; })() : (this.retiredGenerations.has(frame.generation)
+if ((this.disposed || frame.targetKey !== this.targetKey)) return undefined;
+if ((this.retiredGenerations.has(frame.generation)
       || (this.readyGeneration && frame.generation !== this.readyGeneration)
-      || (!this.readyGeneration && this.pendingGeneration && frame.generation !== this.pendingGeneration)) ? (() => { return; })() : (frame.type === 'mux-ready') ? (() => {
-return (this.muxReadyGeneration === frame.generation) ? (() => { return; })() : (() => {
+      || (!this.readyGeneration && this.pendingGeneration && frame.generation !== this.pendingGeneration))) return undefined;
+if ((frame.type === 'mux-ready')) {
+if ((this.muxReadyGeneration === frame.generation)) return undefined;
 this.readyGeneration = frame.generation;
 this.pendingGeneration = null;
-((this.readyState !== WebSocket.OPEN) ? (() => { this.readyState = WebSocket.OPEN; })() : undefined);
+if ((this.readyState !== WebSocket.OPEN)) this.readyState = WebSocket.OPEN;
 this.muxReadyPayload = { ...frame.payload };
 this.muxReadyPayloadGeneration = frame.generation;
 this.scheduleOpenProjection();
 return;
-})();
-})() : (this.readyState !== WebSocket.OPEN) ? (() => {
-      return;
-    })() : (() => {
+}
+if ((this.readyState !== WebSocket.OPEN)) return undefined;
 this.onmessage?.({
       data: JSON.stringify({
         type: frame.type,
         payload: frame.payload,
       }),
     });
-})();
+return undefined;
 }
 
   private dispatchChannelOpened(event: AndroidConnectionServiceChannelOpenedEvent) {
-return (!this.acceptsReadyGeneration(event.targetKey, event.generation)) ? (() => {
-      return;
-    })() : (() => {
+if ((!this.acceptsReadyGeneration(event.targetKey, event.generation))) return undefined;
 this.readySnapshot = event.snapshot;
 const currentChannel = event.snapshot.channels.find(
       (channel) => channel.channelId === event.channelId && channel.state === 'open',
     );
-return (!currentChannel) ? (() => { return; })() : (() => {
+if ((!currentChannel)) return undefined;
 this.readyChannelIds.add(event.channelId);
 this.projectChannelOpened(
       event.generation,
@@ -456,14 +412,11 @@ this.projectChannelOpened(
       event.snapshot,
       currentChannel.stableId,
     );
-})();
-})();
+return undefined;
 }
 
   private dispatchChannelMessage(event: AndroidConnectionServiceChannelMessage) {
-return (!this.acceptsReadyGeneration(event.targetKey, event.generation)) ? (() => {
-      return;
-    })() : (() => {
+if ((!this.acceptsReadyGeneration(event.targetKey, event.generation))) return undefined;
 this.onmessage?.({
       data: JSON.stringify({
         type: 'mux-channel-message',
@@ -473,19 +426,17 @@ this.onmessage?.({
         },
       }),
     });
-})();
+return undefined;
 }
 
   private dispatchChannelClosed(event: AndroidConnectionServiceChannelClosedEvent) {
-return (!this.acceptsReadyGeneration(event.targetKey, event.generation)) ? (() => {
-      return;
-    })() : (() => {
+if ((!this.acceptsReadyGeneration(event.targetKey, event.generation))) return undefined;
 this.dispatchProjectedChannelClosed(
       event.channelId,
       event.reason || 'service-channel-closed',
       event.code,
     );
-})();
+return undefined;
 }
 
   private dispatchProjectedChannelClosed(channelId: string, reason: string, code?: string) {
@@ -504,18 +455,18 @@ this.dispatchProjectedChannelClosed(
   }
 
   private reconcileSnapshotChannels(snapshot: AndroidConnectionServiceSnapshot) {
-return (!this.readyGeneration || snapshot.generation !== this.readyGeneration) ? (() => { return; })() : (() => {
+if ((!this.readyGeneration || snapshot.generation !== this.readyGeneration)) return undefined;
 const openChannelIds = new Set(snapshot.channels
       .filter((channel) => channel.state === 'open')
       .map((channel) => channel.channelId));
 for (const channelId of Array.from(this.readyChannelIds)) {
-      ((!openChannelIds.has(channelId) && !this.projectedChannelIds.has(channelId)) ? (() => {
+            if ((!openChannelIds.has(channelId) && !this.projectedChannelIds.has(channelId))) {
         this.dispatchProjectedChannelClosed(
           channelId,
           'native-snapshot-channel-closed',
           'native_channel_closed',
         );
-      })() : undefined);
+      }
     }
 this.readyChannelIds = new Set([
       ...Array.from(openChannelIds).filter((channelId) => (
@@ -528,7 +479,7 @@ this.readyChannelIds = new Set([
       ...Array.from(this.readyChannelIds).filter((channelId) => this.projectedChannelIds.has(channelId)),
     ]);
 this.scheduleOpenProjection();
-})();
+return undefined;
 }
 
   private removeNativeListeners() {
@@ -549,12 +500,12 @@ this.scheduleOpenProjection();
     snapshot: AndroidConnectionServiceSnapshot,
     stableId?: string,
   ) {
-return (!this.onmessage || generation !== this.readyGeneration) ? (() => { return; })() : (() => {
-((this.projectedChannelsGeneration !== generation) ? (() => {
-      this.projectedChannelsGeneration = generation;
-      this.projectedChannelIds.clear();
-    })() : undefined);
-return (this.projectedChannelIds.has(channelId)) ? (() => { return; })() : (() => {
+if ((!this.onmessage || generation !== this.readyGeneration)) return undefined;
+if ((this.projectedChannelsGeneration !== generation)) {
+  this.projectedChannelsGeneration = generation;
+  this.projectedChannelIds.clear();
+}
+if ((this.projectedChannelIds.has(channelId))) return undefined;
 this.projectedChannelIds.add(channelId);
 this.onmessage({
       data: JSON.stringify({
@@ -567,34 +518,33 @@ this.onmessage({
         },
       }),
     });
-})();
-})();
+return undefined;
 }
 
   private scheduleOpenProjection() {
-return (this.openProjectionScheduled || this.disposed || !this.onopen) ? (() => { return; })() : (() => {
+if ((this.openProjectionScheduled || this.disposed || !this.onopen)) return undefined;
 this.openProjectionScheduled = true;
 queueMicrotask(() => {
 this.openProjectionScheduled = false;
-return (this.disposed || this.readyState !== WebSocket.OPEN || !this.onopen) ? (() => { return; })() : (() => {
+if ((this.disposed || this.readyState !== WebSocket.OPEN || !this.onopen)) return undefined;
 const generation = this.readyGeneration;
-return (!generation) ? (() => { return; })() : (() => {
-((this.projectedOpenGeneration !== generation) ? (() => {
-        this.projectedOpenGeneration = generation;
-        this.onopen(new Event('open'));
-      })() : undefined);
-((this.onmessage && this.muxReadyGeneration !== generation
-        && this.muxReadyPayloadGeneration === generation && this.muxReadyPayload) ? (() => {
-        this.muxReadyGeneration = generation;
-        this.onmessage({ data: JSON.stringify({ type: 'mux-ready', payload: this.muxReadyPayload }) });
-      })() : undefined);
-for (let __policyOnce3 = (this.readySnapshot) ? 1 : 0; __policyOnce3-- > 0;) {
+if ((!generation)) return undefined;
+if ((this.projectedOpenGeneration !== generation)) {
+  this.projectedOpenGeneration = generation;
+  this.onopen(new Event('open'));
+}
+if ((this.onmessage && this.muxReadyGeneration !== generation
+        && this.muxReadyPayloadGeneration === generation && this.muxReadyPayload)) {
+  this.muxReadyGeneration = generation;
+  this.onmessage({ data: JSON.stringify({ type: 'mux-ready', payload: this.muxReadyPayload }) });
+}
+if ((this.readySnapshot)) {
         __policyT1: for (const channelId of this.readyChannelIds) {
           const readySnapshot = this.readySnapshot!;
           const channel = readySnapshot.channels.find(
             (candidate) => candidate.channelId === channelId && candidate.state === 'open',
           );
-          for (let __policyOnce19 = (!channel?.sessionName) ? 1 : 0; __policyOnce19-- > 0;) { continue __policyT1; }
+          if ((!channel?.sessionName)) { continue __policyT1; }
           this.projectChannelOpened(
             generation,
             channelId,
@@ -604,9 +554,8 @@ for (let __policyOnce3 = (this.readySnapshot) ? 1 : 0; __policyOnce3-- > 0;) {
           );
         }
       }
-})();
-})();
+return undefined;
 });
-})();
+return undefined;
 }
 }

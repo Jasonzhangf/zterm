@@ -1,4 +1,3 @@
-// @policy-table
 import type { RemoteWindowStreamTargetManifest } from '../connection/remote-window-protocol';
 import { createStorageSchemaTable, type StorageLike } from '../fsm/storage-schema-table';
 import { isDesktopDisplayTarget } from './remote-window-semantics';
@@ -31,14 +30,10 @@ export const LAST_STREAM_TARGET_STORAGE_TABLE = createStorageSchemaTable({
     key: LAST_STREAM_TARGET_STORAGE_KEY,
     fallback: {} as Record<string, RememberedStreamTarget>,
     parse: (raw): Record<string, RememberedStreamTarget> => {
-return (!raw) ? (() => { return {}; })() : (() => {
+if ((!raw)) return {};
 const parsed = JSON.parse(raw) as unknown;
-return (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) ? (() => {
-        throw new TypeError('corrupt remembered stream target map');
-      })() : (() => {
+if ((!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) throw new TypeError('corrupt remembered stream target map');
 return parsed as Record<string, RememberedStreamTarget>;
-})();
-})();
 },
     serialize: (store: Record<string, RememberedStreamTarget>) => JSON.stringify(store),
   },
@@ -49,10 +44,9 @@ export function readRememberedStreamTarget(
   storageOverride?: StorageLike | null,
 ): RememberedStreamTarget | null {
 const key = normalizeKey(hostKey);
-return (!key) ? (() => { return null; })() : (() => {
+if ((!key)) return null;
 const entry = LAST_STREAM_TARGET_STORAGE_TABLE.byHost.read(storageOverride)[key];
 return entry && typeof entry.streamTargetId === 'string' && entry.streamTargetId ? entry : null;
-})();
 }
 
 export function writeRememberedStreamTarget(
@@ -61,8 +55,7 @@ export function writeRememberedStreamTarget(
   storageOverride?: StorageLike | null,
 ): boolean {
 const key = normalizeKey(hostKey);
-return (!key || !target?.streamTargetId) ? (() => { return false; })() : (() => {
-return LAST_STREAM_TARGET_STORAGE_TABLE.byHost.update(
+return (!key || !target?.streamTargetId) ? (false) : (LAST_STREAM_TARGET_STORAGE_TABLE.byHost.update(
     (current) => ({
       ...current,
       [key]: {
@@ -75,8 +68,7 @@ return LAST_STREAM_TARGET_STORAGE_TABLE.byHost.update(
       },
     }),
     storageOverride,
-  );
-})();
+  ));
 }
 
 export interface CanonicalAppQuery {
@@ -187,24 +179,20 @@ const outcome = evalNetworkWasm<
     },
     RawTargetMatchOutcome
   >('window_target_match', { kind, targets, query: query ?? null });
-return (outcome.status === 'matched' && typeof outcome.targetIndex === 'number') ? (() => {
+if ((outcome.status === 'matched' && typeof outcome.targetIndex === 'number')) {
 const target = targets[outcome.targetIndex];
-return (target) ? (() => {
-      return { status: 'matched', target, ruleId: outcome.ruleId ?? '' };
-    })() : (() => {
-return { status: 'none' };
-})();
-})() : (outcome.status === 'ambiguous' && outcome.ruleId) ? (() => {
-    return {
+return (target) ? ({ status: 'matched', target, ruleId: outcome.ruleId ?? '' }) : ({ status: 'none' });
+}
+if ((outcome.status === 'ambiguous' && outcome.ruleId)) {
+return {
       status: 'ambiguous',
       candidates: (outcome.candidateIndices ?? [])
         .map((index) => targets[index])
         .filter((target): target is RemoteWindowStreamTargetManifest => Boolean(target)),
       ruleId: outcome.ruleId,
     };
-  })() : (() => {
+}
 return { status: 'none' };
-})();
 }
 
 export function resolveRememberedStreamTargetOutcome(
@@ -269,11 +257,7 @@ const outcome = evalNetworkWasm<
     allowDefaultFallback: Boolean(allowDefaultFallback),
     hasDefaultPicker: Boolean(pickDefaultTarget),
   });
-return (outcome.op === 'select_default_target' && pickDefaultTarget) ? (() => {
-    return pickDefaultTarget(targets);
-  })() : (() => {
-return typeof outcome.targetIndex === 'number'
+return (outcome.op === 'select_default_target' && pickDefaultTarget) ? (pickDefaultTarget(targets)) : (typeof outcome.targetIndex === 'number'
     ? targets[outcome.targetIndex] ?? null
-    : null;
-})();
+    : null);
 }

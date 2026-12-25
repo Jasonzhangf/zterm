@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useRef, useState } from 'react';
 import type { Session, SessionDebugOverlayMetrics } from '../lib/types';
 import type { TraversalDiagnostics } from '../lib/traversal/types';
@@ -12,22 +11,14 @@ export const NETWORK_BANNER_GRACE_MS = 10_000;
 
 export function isAccountAuthFailureMessage(message?: string | null): boolean {
 const normalized = (message || '').trim();
-return (!normalized) ? (() => {
-    return false;
-  })() : (() => {
-return /authentication[-_ ]?error|auth[-_](?:close|http)|mux[-_]auth|\b(?:401|403)\b|unauthorized|forbidden|invalid token|logged out|token rotated|登录已失效|账号已登出/i.test(normalized);
-})();
+return (!normalized) ? (false) : (/authentication[-_ ]?error|auth[-_](?:close|http)|mux[-_]auth|\b(?:401|403)\b|unauthorized|forbidden|invalid token|logged out|token rotated|登录已失效|账号已登出/i.test(normalized));
 }
 
 export function resolveConnectionIssueActionableKey(options: {
   sessionState: Session['state'] | SessionDebugOverlayMetrics['status'] | null | undefined;
   reconnectAttempt: number | null | undefined;
 }) {
-return (options.sessionState === 'error') ? (() => {
-    return 'terminal-error';
-  })() : (() => {
-return null;
-})();
+return (options.sessionState === 'error') ? ('terminal-error') : (null);
 }
 
 export function resolveConnectionIssueActionable(options: {
@@ -73,34 +64,33 @@ export function useTerminalConnectionBannerDomain({
   const isAuthFailure = isAccountAuthFailureMessage(uiSession?.lastError);
 
   useEffect(() => {
-return (!connectionIssueActionableKey) ? (() => {
-      ((connectionIssueTimerRef.current !== null) ? (() => {
-        window.clearTimeout(connectionIssueTimerRef.current);
-        connectionIssueTimerRef.current = null;
-      })() : undefined);
-      setConnectionIssueVisible(false);
-      return;
-    })() : (isAuthFailure) ? (() => {
-      ((connectionIssueTimerRef.current !== null) ? (() => {
-        window.clearTimeout(connectionIssueTimerRef.current);
-        connectionIssueTimerRef.current = null;
-      })() : undefined);
-      setConnectionIssueVisible(true);
-      return;
-    })() : (connectionIssueVisible || connectionIssueTimerRef.current !== null) ? (() => {
-      return;
-    })() : (() => {
+if ((!connectionIssueActionableKey)) {
+if ((connectionIssueTimerRef.current !== null)) {
+  window.clearTimeout(connectionIssueTimerRef.current);
+  connectionIssueTimerRef.current = null;
+}
+setConnectionIssueVisible(false);
+return;
+}
+if ((isAuthFailure)) {
+if ((connectionIssueTimerRef.current !== null)) {
+  window.clearTimeout(connectionIssueTimerRef.current);
+  connectionIssueTimerRef.current = null;
+}
+setConnectionIssueVisible(true);
+return;
+}
+if ((connectionIssueVisible || connectionIssueTimerRef.current !== null)) return undefined;
 connectionIssueTimerRef.current = window.setTimeout(() => {
       connectionIssueTimerRef.current = null;
       setConnectionIssueVisible(true);
     }, NETWORK_BANNER_GRACE_MS);
 return () => {
-      ((connectionIssueTimerRef.current !== null) ? (() => {
+            if ((connectionIssueTimerRef.current !== null)) {
         window.clearTimeout(connectionIssueTimerRef.current);
         connectionIssueTimerRef.current = null;
-      })() : undefined);
+      }
     };
-})();
 }, [connectionIssueActionableKey, connectionIssueVisible, isAuthFailure]);
 
   const reconnectDialogPending =
@@ -109,27 +99,25 @@ return () => {
     uiSessionEffectiveStatus === 'closed';
 
   useEffect(() => {
-return (!reconnectDialogPending) ? (() => {
-      ((reconnectDialogTimerRef.current !== null) ? (() => {
-        window.clearTimeout(reconnectDialogTimerRef.current);
-        reconnectDialogTimerRef.current = null;
-      })() : undefined);
-      setReconnectDialogVisible(false);
-      return;
-    })() : (reconnectDialogVisible || reconnectDialogTimerRef.current !== null) ? (() => {
-      return;
-    })() : (() => {
+if ((!reconnectDialogPending)) {
+if ((reconnectDialogTimerRef.current !== null)) {
+  window.clearTimeout(reconnectDialogTimerRef.current);
+  reconnectDialogTimerRef.current = null;
+}
+setReconnectDialogVisible(false);
+return;
+}
+if ((reconnectDialogVisible || reconnectDialogTimerRef.current !== null)) return undefined;
 reconnectDialogTimerRef.current = window.setTimeout(() => {
       reconnectDialogTimerRef.current = null;
       setReconnectDialogVisible(true);
     }, NETWORK_BANNER_GRACE_MS);
 return () => {
-      ((reconnectDialogTimerRef.current !== null) ? (() => {
+            if ((reconnectDialogTimerRef.current !== null)) {
         window.clearTimeout(reconnectDialogTimerRef.current);
         reconnectDialogTimerRef.current = null;
-      })() : undefined);
+      }
     };
-})();
 }, [reconnectDialogPending, reconnectDialogVisible]);
 
   return {

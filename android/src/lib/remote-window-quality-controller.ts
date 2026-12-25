@@ -1,4 +1,3 @@
-// @policy-table
 import type {
   RemoteWindowStreamGroupBudget,
   RemoteWindowStreamQualityResultPayload,
@@ -61,17 +60,13 @@ function acknowledgedFromResult(
   result: RemoteWindowStreamQualityResultPayload,
 ): RemoteWindowQualityAcknowledged | null {
 return ((result.status !== 'applied' && result.status !== 'degraded-unknown-bitrate')
-    || !result.appliedVideoProfile) ? (() => {
-    return null;
-  })() : (() => {
-return {
+    || !result.appliedVideoProfile) ? (null) : ({
     revision: result.revision,
     qualityKey,
     profile: result.appliedVideoProfile,
     groupBudget: result.appliedGroupBudget ?? null,
     senderParametersDegraded: result.senderParametersDegraded ?? [],
-  };
-})();
+  });
 }
 
 export function beginRemoteWindowQualityRequest(options: {
@@ -96,25 +91,23 @@ export function acceptRemoteWindowQualityResult(
   state: RemoteWindowQualityApplyState,
   result: RemoteWindowStreamQualityResultPayload,
 ): RemoteWindowQualityApplyState {
-return (state.phase !== 'requested'
-    || result.revision !== state.revision) ? (() => {
-    return state;
-  })() : (result.status === 'rejected') ? (() => {
-    const code = result.error?.code || 'remote_window_stream_quality_rejected';
-    return {
-      phase: 'rejected',
-      revision: state.revision,
-      qualityKey: state.qualityKey,
-      requested: state.requested,
-      code,
-      message: result.error?.message || 'remote window quality request rejected',
-      unsupported: code === REMOTE_WINDOW_QUALITY_UNSUPPORTED_CODE,
-      acknowledged: state.acknowledged,
-    };
-  })() : (() => {
+if ((state.phase !== 'requested'
+    || result.revision !== state.revision)) return state;
+if ((result.status === 'rejected')) {
+const code = result.error?.code || 'remote_window_stream_quality_rejected';
+return {
+  phase: 'rejected',
+  revision: state.revision,
+  qualityKey: state.qualityKey,
+  requested: state.requested,
+  code,
+  message: result.error?.message || 'remote window quality request rejected',
+  unsupported: code === REMOTE_WINDOW_QUALITY_UNSUPPORTED_CODE,
+  acknowledged: state.acknowledged,
+};
+}
 const acknowledged = acknowledgedFromResult(state.qualityKey, result);
-return (!acknowledged) ? (() => {
-    return {
+return (!acknowledged) ? ({
       phase: 'rejected',
       revision: state.revision,
       qualityKey: state.qualityKey,
@@ -123,9 +116,7 @@ return (!acknowledged) ? (() => {
       message: 'remote window quality result omitted applied profile',
       unsupported: false,
       acknowledged: state.acknowledged,
-    };
-  })() : (() => {
-return {
+    }) : ({
     phase: 'applied',
     revision: state.revision,
     qualityKey: state.qualityKey,
@@ -133,9 +124,7 @@ return {
     groupBudget: result.appliedGroupBudget ?? null,
     result,
     acknowledged,
-  };
-})();
-})();
+  });
 }
 
 export function rejectRemoteWindowQualityRequest(options: {
@@ -144,9 +133,7 @@ export function rejectRemoteWindowQualityRequest(options: {
   message: string;
   code?: string;
 }): RemoteWindowQualityApplyState {
-return (options.state.phase !== 'requested' || options.state.revision !== options.revision) ? (() => {
-    return options.state;
-  })() : (() => {
+if ((options.state.phase !== 'requested' || options.state.revision !== options.revision)) return options.state;
 const code = options.code || 'remote_window_stream_quality_failed';
 return {
     phase: 'rejected',
@@ -158,7 +145,6 @@ return {
     unsupported: code === REMOTE_WINDOW_QUALITY_UNSUPPORTED_CODE,
     acknowledged: options.state.acknowledged,
   };
-})();
 }
 
 export function hasRemoteWindowQualityKey(

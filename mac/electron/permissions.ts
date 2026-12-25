@@ -1,4 +1,3 @@
-// @policy-table
 import { desktopCapturer, shell, systemPreferences } from 'electron';
 
 export const MAC_PERMISSION_IDS = ['screen-recording', 'accessibility', 'microphone'] as const;
@@ -17,9 +16,7 @@ const MICROPHONE_SETTINGS_URL =
   'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone';
 
 function mapMediaStatus(raw: string, settingsHint: string): MacPermissionCheckResult {
-return (raw === 'granted') ? (() => { return { status: 'granted' }; })() : (raw === 'denied' || raw === 'restricted') ? (() => { return { status: 'denied', detail: settingsHint }; })() : (() => {
-return { status: 'missing', detail: settingsHint };
-})();
+return (raw === 'granted') ? ({ status: 'granted' }) : (raw === 'denied' || raw === 'restricted') ? ({ status: 'denied', detail: settingsHint }) : ({ status: 'missing', detail: settingsHint });
 }
 
 interface MacPermissionSpecRow {
@@ -36,7 +33,7 @@ export const MAC_PERMISSION_SPEC_TABLE: Readonly<Record<MacPermissionId, MacPerm
       return mapMediaStatus(status, '需在系统设置 → 隐私与安全性 → 屏幕录制 中勾选 ZTerm');
     },
     request: async () => {
-return (checkMacPermission('screen-recording').status === 'granted') ? (() => { return { status: 'granted' }; })() : (async () => {
+return (checkMacPermission('screen-recording').status === 'granted') ? ({ status: 'granted' }) : (async () => {
 try {
         await desktopCapturer.getSources({
           types: ['screen'],
@@ -46,7 +43,7 @@ try {
         // Expected before user grants permission.
       }
 const afterProbe = checkMacPermission('screen-recording');
-for (let __policyOnce1 = (afterProbe.status !== 'granted') ? 1 : 0; __policyOnce1-- > 0;) {
+if ((afterProbe.status !== 'granted')) {
         await shell.openExternal(SCREEN_CAPTURE_SETTINGS_URL).catch(() => {});
       }
 return afterProbe;
@@ -63,11 +60,11 @@ return afterProbe;
         : { status: 'missing', detail: '需在系统设置 → 隐私与安全性 → 辅助功能 中勾选 ZTerm' };
     },
     request: async () => {
-return (checkMacPermission('accessibility').status === 'granted') ? (() => { return { status: 'granted' }; })() : (async () => {
+return (checkMacPermission('accessibility').status === 'granted') ? ({ status: 'granted' }) : (async () => {
 const trusted = typeof systemPreferences.isTrustedAccessibilityClient === 'function'
         ? systemPreferences.isTrustedAccessibilityClient(true)
         : false;
-return (trusted) ? (() => { return { status: 'granted' }; })() : (async () => {
+return (trusted) ? ({ status: 'granted' }) : (async () => {
 await shell.openExternal(ACCESSIBILITY_SETTINGS_URL).catch(() => {});
 return checkMacPermission('accessibility');
 })();
@@ -85,9 +82,9 @@ return checkMacPermission('accessibility');
 const before = typeof systemPreferences.getMediaAccessStatus === 'function'
         ? systemPreferences.getMediaAccessStatus('microphone')
         : 'unknown';
-return (before === 'granted') ? (() => { return { status: 'granted' }; })() : (async () => {
-for (const __policyCond1 of [(before === 'not-determined' && typeof systemPreferences.askForMediaAccess === 'function')]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
-        for (let __policyOnce2 = (await systemPreferences.askForMediaAccess('microphone')) ? 1 : 0; __policyOnce2-- > 0;) { return { status: 'granted' }; }
+return (before === 'granted') ? ({ status: 'granted' }) : (async () => {
+for (const __policyCond1 of [(before === 'not-determined' && typeof systemPreferences.askForMediaAccess === 'function')]) { if (__policyCond1) {
+        if ((await systemPreferences.askForMediaAccess('microphone'))) { return { status: 'granted' }; }
       } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
         await shell.openExternal(MICROPHONE_SETTINGS_URL).catch(() => {});
       } }
@@ -98,11 +95,7 @@ return checkMacPermission('microphone');
 };
 
 export function checkMacPermission(id: MacPermissionId): MacPermissionCheckResult {
-return (process.platform !== 'darwin' || !Object.prototype.hasOwnProperty.call(MAC_PERMISSION_SPEC_TABLE, id)) ? (() => {
-    return { status: 'unsupported' };
-  })() : (() => {
-return MAC_PERMISSION_SPEC_TABLE[id].check();
-})();
+return (process.platform !== 'darwin' || !Object.prototype.hasOwnProperty.call(MAC_PERMISSION_SPEC_TABLE, id)) ? ({ status: 'unsupported' }) : (MAC_PERMISSION_SPEC_TABLE[id].check());
 }
 
 export function checkAllMacPermissions(): Record<MacPermissionId, MacPermissionCheckResult> {
@@ -112,9 +105,5 @@ export function checkAllMacPermissions(): Record<MacPermissionId, MacPermissionC
 }
 
 export async function requestMacPermission(id: MacPermissionId): Promise<MacPermissionCheckResult> {
-return (process.platform !== 'darwin' || !Object.prototype.hasOwnProperty.call(MAC_PERMISSION_SPEC_TABLE, id)) ? (() => {
-    return { status: 'unsupported' };
-  })() : (() => {
-return MAC_PERMISSION_SPEC_TABLE[id].request();
-})();
+return (process.platform !== 'darwin' || !Object.prototype.hasOwnProperty.call(MAC_PERMISSION_SPEC_TABLE, id)) ? ({ status: 'unsupported' }) : (MAC_PERMISSION_SPEC_TABLE[id].request());
 }

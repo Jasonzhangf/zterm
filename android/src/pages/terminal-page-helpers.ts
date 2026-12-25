@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * TerminalPage 纯 helper 子模块（client.app_shell）。
  * 从 TerminalPage.tsx 拆出：drawer 状态归一、ui key 派生、session 分组投影；不含组件状态与 JSX。
@@ -22,10 +21,7 @@ export interface TerminalTabChromeItem {
 }
 
 export function terminalPageHeaderSessionUiKey(session: Session | null | undefined) {
-return (!session) ? (() => {
-    return '';
-  })() : (() => {
-return [
+return (!session) ? ('') : ([
     session.id,
     session.bridgeHost,
     String(session.bridgePort),
@@ -39,8 +35,7 @@ return [
     session.selectedIcePair?.remote?.candidateType || '',
     session.selectedIcePair?.remote?.address || '',
     String(session.selectedIcePair?.remote?.port || ''),
-  ].join('::');
-})();
+  ].join('::'));
 }
 
 export function terminalPageHeaderSessionsUiKey(sessions: Session[]) {
@@ -48,15 +43,11 @@ export function terminalPageHeaderSessionsUiKey(sessions: Session[]) {
 }
 
 export function terminalPageActiveRuntimeStatusKey(session: Session | null | undefined) {
-return (!session) ? (() => {
-    return '';
-  })() : (() => {
-return [
+return (!session) ? ('') : ([
     session.id,
     session.state,
     session.lastError || '',
-  ].join('::');
-})();
+  ].join('::'));
 }
 
 export function terminalPageRelayDevicesUiKey(relayDevices: readonly TraversalRelayDeviceSnapshot[] | undefined) {
@@ -93,11 +84,7 @@ export function resolveSessionInputEpoch(
   inputResetEpochBySession: Record<string, number> | undefined,
   sessionId: string | null | undefined,
 ) {
-return (!sessionId) ? (() => {
-    return -1;
-  })() : (() => {
-return inputResetEpochBySession?.[sessionId] || 0;
-})();
+return (!sessionId) ? (-1) : (inputResetEpochBySession?.[sessionId] || 0);
 }
 
 export function toTerminalTabChromeItem(session: Session): TerminalTabChromeItem {
@@ -153,34 +140,20 @@ export function resolveTerminalSessionGroupActiveSessionProjection(options: {
   sessions: Session[];
   activeSessionId: string | null;
 }): { slots: TerminalSessionGroupSlotIds; focusSlot: TerminalSessionGroupSlotName } | null {
-return (!options.activeSessionId) ? (() => {
-    return null;
-  })() : (() => {
+if ((!options.activeSessionId)) return null;
 const sessionIds = new Set(options.sessions.map((session) => session.id));
-return (!sessionIds.has(options.activeSessionId)) ? (() => {
-    return null;
-  })() : (() => {
+if ((!sessionIds.has(options.activeSessionId))) return null;
 const normalizedSlots = resolveTerminalSessionGroupSlotIds({
     slots: options.slots,
     sessions: options.sessions,
     centerSessionId: options.activeSessionId,
   });
-return (normalizedSlots.top === options.activeSessionId) ? (() => {
-    return { slots: normalizedSlots, focusSlot: 'top' };
-  })() : (normalizedSlots.center === options.activeSessionId) ? (() => {
-    return { slots: normalizedSlots, focusSlot: 'center' };
-  })() : (normalizedSlots.bottom === options.activeSessionId) ? (() => {
-    return { slots: normalizedSlots, focusSlot: 'bottom' };
-  })() : (() => {
-return {
+return (normalizedSlots.top === options.activeSessionId) ? ({ slots: normalizedSlots, focusSlot: 'top' }) : (normalizedSlots.center === options.activeSessionId) ? ({ slots: normalizedSlots, focusSlot: 'center' }) : (normalizedSlots.bottom === options.activeSessionId) ? ({ slots: normalizedSlots, focusSlot: 'bottom' }) : ({
     slots: resolveTerminalSessionGroupSlotIds({
       slots: resolveTerminalSessionGroupSlotReplacement(normalizedSlots, options.activeSessionId, 'center'),
       sessions: options.sessions,
       centerSessionId: options.activeSessionId,
     }),
     focusSlot: 'center',
-  };
-})();
-})();
-})();
+  });
 }

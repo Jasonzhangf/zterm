@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * Thin IO shell for the multi-path periodic background prober.
  *
@@ -222,19 +221,19 @@ export function createMultiPathBackgroundProber(options: {
   const currentIntervalMs = () => (connected ? connectedIntervalMs : idleIntervalMs);
 
   const reschedule = () => {
-return (stopped) ? (() => { return; })() : (() => {
-((timer !== null) ? (() => {
-      clearInterval(timer);
-      timer = null;
-    })() : undefined);
+if ((stopped)) return undefined;
+if ((timer !== null)) {
+  clearInterval(timer);
+  timer = null;
+}
 timer = setInterval(() => {
       void probeOnce(false);
     }, currentIntervalMs());
-})();
+return undefined;
 };
 
   const probeOnce = async (force = false) => {
-return (stopped || running) ? (() => { return table; })() : (async () => {
+return (stopped || running) ? (table) : (async () => {
 running = true;
 try {
       const nowMs = Date.now();
@@ -252,9 +251,7 @@ const shouldProbe = evalNetworkWasm<
             },
             boolean
           >('prober_should_probe', { entry, activePathId: activeId, force, nowMs, intervalMs });
-return (!shouldProbe) ? (() => {
-            return entry;
-          })() : (async () => {
+return (!shouldProbe) ? (entry) : (async () => {
 try {
             const outcome = await options.probeCandidate(entry.candidate);
             return recordMultiPathProbeResult(entry, outcome, Date.now());
@@ -280,18 +277,16 @@ try {
 
   return {
     start() {
-return (stopped || timer !== null) ? (() => { return; })() : (() => {
+if ((stopped || timer !== null)) return undefined;
 void probeOnce(true);
 reschedule();
-})();
+return undefined;
 },
     setConnected(nextConnected: boolean) {
-return (connected === nextConnected) ? (() => { return; })() : (() => {
+if ((connected === nextConnected)) return undefined;
 connected = nextConnected;
-((timer !== null) ? (() => {
-        reschedule();
-      })() : undefined);
-})();
+if ((timer !== null)) reschedule();
+return undefined;
 },
     updateActiveTelemetry(pathId: string, telemetry: { rttMs?: number | null; bandwidthBps?: number | null; lossPct?: number | null }) {
       const nowMs = Date.now();
@@ -310,10 +305,10 @@ connected = nextConnected;
     },
     stop() {
       stopped = true;
-      ((timer !== null) ? (() => {
+            if ((timer !== null)) {
         clearInterval(timer);
         timer = null;
-      })() : undefined);
+      }
     },
     probeOnce,
     getTable(): MachinePathHealth[] {

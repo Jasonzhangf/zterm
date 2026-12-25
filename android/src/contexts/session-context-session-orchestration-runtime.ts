@@ -1,4 +1,3 @@
-// @policy-table
 import type { MutableRefObject } from 'react';
 import type { Host, Session, SessionBufferState, SessionScheduleState } from '../lib/types';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
@@ -248,12 +247,12 @@ export function createSessionLifecycleRuntime(options: SessionLifecycleRuntimeOp
 
   const reopenSessionTerminalChannel = (sessionId: string) => {
 const host = options.readSessionTransportHost(sessionId);
-return (!host) ? (() => {
-      reconnectSession(sessionId);
-      return;
-    })() : (() => {
+if ((!host)) {
+reconnectSession(sessionId);
+return;
+}
 options.queueConnectTransportOpenIntent(sessionId, host);
-})();
+return undefined;
 };
 
   const reconnectAllSessions = () => {

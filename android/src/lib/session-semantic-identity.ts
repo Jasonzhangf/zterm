@@ -1,4 +1,3 @@
-// @policy-table
 import type { TerminalBackendKind } from '@zterm/shared/protocol';
 import {
   buildSessionSemanticOwnerKey,
@@ -40,12 +39,9 @@ export function buildSessionSemanticBackendKeySuffix(value?: TerminalBackendKind
 }
 
 function buildSessionSemanticExactIdentitySuffix(input: SessionSemanticIdentityInput) {
-return (normalizeSessionTerminalBackend(input.terminalBackend) !== 'rex') ? (() => {
-    return '';
-  })() : (() => {
+if ((normalizeSessionTerminalBackend(input.terminalBackend) !== 'rex')) return '';
 const identity = input.expectedSessionIdentity;
 return identity ? `::identity:${encodeURIComponent(identity)}` : '';
-})();
 }
 
 export function buildSessionSemanticReuseKey(input: SessionSemanticIdentityInput) {
@@ -59,12 +55,8 @@ export function buildSessionSemanticOwnerKeyVariants(input: SessionSemanticOwner
   const bridgeHost = asTrimmedString(input.bridgeHost);
   const bridgePort = normalizeBridgePort(input.bridgePort);
 
-  ((daemonHostId) ? (() => {
-    variants.push(`daemon:${daemonHostId}`);
-  })() : undefined);
-  ((bridgeHost || bridgePort > 0) ? (() => {
-    variants.push(`bridge:${bridgeHost}::${bridgePort}`);
-  })() : undefined);
+    if ((daemonHostId)) variants.push(`daemon:${daemonHostId}`);
+    if ((bridgeHost || bridgePort > 0)) variants.push(`bridge:${bridgeHost}::${bridgePort}`);
 
   return [...new Set(variants)];
 }
@@ -79,14 +71,12 @@ export function sessionSemanticReuseMatch(
   left: SessionSemanticIdentityInput,
   right: SessionSemanticIdentityInput,
 ) {
-return (asTrimmedString(left.sessionName) !== asTrimmedString(right.sessionName)
+if ((asTrimmedString(left.sessionName) !== asTrimmedString(right.sessionName)
     || !sessionSemanticOwnersMatch(left, right)
-    || normalizeSessionTerminalBackend(left.terminalBackend) !== normalizeSessionTerminalBackend(right.terminalBackend)) ? (() => {
-    return false;
-  })() : (normalizeSessionTerminalBackend(left.terminalBackend) === 'rex') ? (() => {
-    const leftIdentity = left.expectedSessionIdentity;
-    return Boolean(leftIdentity?.trim() && leftIdentity === right.expectedSessionIdentity);
-  })() : (() => {
+    || normalizeSessionTerminalBackend(left.terminalBackend) !== normalizeSessionTerminalBackend(right.terminalBackend))) return false;
+if ((normalizeSessionTerminalBackend(left.terminalBackend) === 'rex')) {
+const leftIdentity = left.expectedSessionIdentity;
+return Boolean(leftIdentity?.trim() && leftIdentity === right.expectedSessionIdentity);
+}
 return true;
-})();
 }

@@ -1,4 +1,3 @@
-// @policy-table
 import { basename } from 'node:path';
 import { AccountClient } from './account-client.js';
 import { createApplicationConnection } from './application-connection.js';
@@ -96,9 +95,7 @@ const HELP = `用法：
 
 async function runLogin(args: string[], context: MainContext): Promise<number> {
 return (args.length > 1
-    || (args.length === 1 && args[0] !== '--from-config' && args[0] !== '--from-daemon')) ? (() => {
-    return usage(context.stderr, 'zterm login [--from-config | --from-daemon]');
-  })() : (async () => {
+    || (args.length === 1 && args[0] !== '--from-config' && args[0] !== '--from-daemon')) ? (usage(context.stderr, 'zterm login [--from-config | --from-daemon]')) : (async () => {
 const result = args[0] === '--from-daemon'
     ? await loginFromDaemonCommand({
         store: context.store,
@@ -112,16 +109,18 @@ const result = args[0] === '--from-daemon'
         fromConfig: args[0] === '--from-config',
         signal: context.signal,
       });
-return (result.kind === 'ok') ? (() => {
-    writeLine(
-      context.stdout,
-      `登录成功：${result.value.username} @ ${result.value.relayBaseUrl}`,
-    );
-    return 0;
-  })() : (result.kind === 'cancelled') ? (() => {
-    writeLine(context.stderr, '登录已取消。');
-    return 130;
-  })() : (async () => {
+if ((result.kind === 'ok')) {
+writeLine(
+  context.stdout,
+  `登录成功：${result.value.username} @ ${result.value.relayBaseUrl}`,
+);
+return 0;
+}
+if ((result.kind === 'cancelled')) {
+writeLine(context.stderr, '登录已取消。');
+return 130;
+}
+return (async () => {
 printCommandFailure(result, context.stderr);
 return commandExitCode(result);
 })();
@@ -129,18 +128,20 @@ return commandExitCode(result);
 }
 
 async function runLogout(args: string[], context: MainContext): Promise<number> {
-return (args.length > 0) ? (() => { return usage(context.stderr, 'zterm logout'); })() : (async () => {
+return (args.length > 0) ? (usage(context.stderr, 'zterm logout')) : (async () => {
 const result = await logoutCommand({
     store: context.store,
     signal: context.signal,
   });
-return (result.kind === 'ok') ? (() => {
-    writeLine(context.stdout, result.value.message);
-    return 0;
-  })() : (result.kind === 'cancelled') ? (() => {
-    writeLine(context.stderr, '登出已取消。');
-    return 130;
-  })() : (async () => {
+if ((result.kind === 'ok')) {
+writeLine(context.stdout, result.value.message);
+return 0;
+}
+if ((result.kind === 'cancelled')) {
+writeLine(context.stderr, '登出已取消。');
+return 130;
+}
+return (async () => {
 printCommandFailure(result, context.stderr);
 return commandExitCode(result);
 })();
@@ -178,45 +179,46 @@ const CLI_COMMAND_SPEC_TABLE: Readonly<Record<string, CliSubcommandHandler>> = {
   app: runAppCommand,
   cu: runCuCommand,
   api: (args, ctx) => {
-return (args.length === 0 || (args.length === 1 && (args[0] === '--help' || args[0] === '-h' || args[0] === 'doc' || args[0] === 'help'))) ? (() => {
-      write(ctx.stdout, readBundledApiDoc());
-      return 0;
-    })() : (() => {
+if ((args.length === 0 || (args.length === 1 && (args[0] === '--help' || args[0] === '-h' || args[0] === 'doc' || args[0] === 'help')))) {
+write(ctx.stdout, readBundledApiDoc());
+return 0;
+}
 return usage(ctx.stderr, 'zterm api --help');
-})();
 },
   help: (args, ctx) => {
-return (args.length === 0) ? (() => { write(ctx.stdout, HELP); return 0; })() : (args.length === 1 && args[0] === 'api') ? (() => { write(ctx.stdout, readBundledApiDoc()); return 0; })() : (() => {
+if ((args.length === 0)) {
+write(ctx.stdout, HELP);
+return 0;
+}
+if ((args.length === 1 && args[0] === 'api')) {
+write(ctx.stdout, readBundledApiDoc());
+return 0;
+}
 return usage(ctx.stderr, 'zterm help [api]');
-})();
 },
 };
 
 async function dispatch(argv: string[], context: MainContext): Promise<number> {
 const globalFlagRow = CLI_GLOBAL_FLAG_TABLE.find((row) => row.matches(argv));
-return (globalFlagRow) ? (() => { return globalFlagRow.run(context); })() : (async () => {
+return (globalFlagRow) ? (globalFlagRow.run(context)) : (async () => {
 const [command, ...args] = argv;
 return (command === undefined) ? (async () => {
 const selected = await selectSlotCommand({ store: context.store, prompts: context.prompts, signal: context.signal });
-return (selected.kind !== 'ok') ? (() => {
-return (selected.kind === 'cancelled') ? (() => { writeLine(context.stderr, '槽位选择已取消。'); return 130; })() : (() => {
+return (selected.kind !== 'ok') ? ((selected.kind === 'cancelled') ? (() => { writeLine(context.stderr, '槽位选择已取消。'); return 130; })() : (() => {
 printCommandFailure(selected, context.stderr);
 return commandExitCode(selected);
-})();
-})() : (async () => {
+})()) : (async () => {
 return launchBinding(selected.value.binding, context);
 })();
 })() : (/^\d+$/.test(command)) ? (async () => {
-return (args.length > 0) ? (() => { return usage(context.stderr, 'zterm <slot>'); })() : (async () => {
+return (args.length > 0) ? (usage(context.stderr, 'zterm <slot>')) : (async () => {
 const slot = parseSlot(command);
-return (slot === undefined) ? (() => { return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。'); })() : (async () => {
+return (slot === undefined) ? (usage(context.stderr, '槽位编号必须是大于等于 1 的整数。')) : (async () => {
 const resolved = await resolveSlotCommand({ store: context.store, slot, signal: context.signal });
-return (resolved.kind !== 'ok') ? (() => {
-return (resolved.kind === 'cancelled') ? (() => { writeLine(context.stderr, '读取槽位已取消。'); return 130; })() : (() => {
+return (resolved.kind !== 'ok') ? ((resolved.kind === 'cancelled') ? (() => { writeLine(context.stderr, '读取槽位已取消。'); return 130; })() : (() => {
 printCommandFailure(resolved, context.stderr);
 return commandExitCode(resolved);
-})();
-})() : (async () => {
+})()) : (async () => {
 return launchBinding(resolved.value.binding, context);
 })();
 })();
@@ -261,8 +263,8 @@ export async function runMain(
   try {
     return await dispatch([...argv], context);
   } catch (error) {
-    for (let __policyOnce1 = (isUsageError(error)) ? 1 : 0; __policyOnce1-- > 0;) { return usage(stderr, (error as { usageMessage: string }).usageMessage); }
-    for (let __policyOnce2 = (context.signal.aborted || (error instanceof Error && error.name === 'AbortError')) ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((isUsageError(error))) { return usage(stderr, (error as { usageMessage: string }).usageMessage); }
+    if ((context.signal.aborted || (error instanceof Error && error.name === 'AbortError'))) {
       writeLine(stderr, '操作已取消。');
       return 130;
     }
@@ -276,7 +278,7 @@ function isCliEntry() {
   return name === 'zterm' || name === 'zterm.mjs' || name === 'main.mjs';
 }
 
-((isCliEntry()) ? (() => {
+if ((isCliEntry())) {
   const controller = new AbortController();
   const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   const handlers = signals.map((signal) => {
@@ -296,4 +298,4 @@ function isCliEntry() {
         process.removeListener(signal, handler);
       }
     });
-})() : undefined);
+}

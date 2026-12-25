@@ -1,4 +1,3 @@
-// @policy-table
 import { buildEmptyScheduleState } from '@zterm/shared';
 import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
 import type {
@@ -52,14 +51,14 @@ export function requestScheduleListRuntime(options: {
   sendMessage: (sessionId: string, msg: ClientMessage) => boolean;
 }) {
 const session = options.sessions.find((item) => item.id === options.sessionId) || null;
-return (!session) ? (() => {
-    options.setScheduleStateForSession(options.sessionId, (current) => ({
-      ...current,
-      loading: false,
-      error: 'schedule session not found',
-    }));
-    return;
-  })() : (() => {
+if ((!session)) {
+options.setScheduleStateForSession(options.sessionId, (current) => ({
+  ...current,
+  loading: false,
+  error: 'schedule session not found',
+}));
+return;
+}
 const sent = options.sendMessage(options.sessionId, {
     type: 'schedule-list',
     payload: { sessionName: session.sessionName },
@@ -70,7 +69,7 @@ options.setScheduleStateForSession(options.sessionId, (current) => ({
     loading: sent,
     error: sent ? undefined : 'schedule transport not connected',
   }));
-})();
+return undefined;
 }
 
 export function upsertScheduleJobRuntime(options: {
@@ -80,21 +79,21 @@ export function upsertScheduleJobRuntime(options: {
   setScheduleStateForSession: ScheduleStateSetter;
   sendMessage: (sessionId: string, msg: ClientMessage) => boolean;
 }) {
-return (!options.sessions.some((item) => item.id === options.sessionId)) ? (() => {
-    options.setScheduleStateForSession(options.sessionId, (current) => ({
-      ...current,
-      loading: false,
-      error: 'schedule session not found',
-    }));
-    return;
-  })() : (() => {
+if ((!options.sessions.some((item) => item.id === options.sessionId))) {
+options.setScheduleStateForSession(options.sessionId, (current) => ({
+  ...current,
+  loading: false,
+  error: 'schedule session not found',
+}));
+return;
+}
 const sent = options.sendMessage(options.sessionId, { type: 'schedule-upsert', payload: { job: options.job } });
 options.setScheduleStateForSession(options.sessionId, (current) => ({
     ...current,
     loading: sent,
     error: sent ? undefined : 'schedule transport not connected',
   }));
-})();
+return undefined;
 }
 
 export function deleteScheduleJobRuntime(options: {
@@ -104,21 +103,21 @@ export function deleteScheduleJobRuntime(options: {
   setScheduleStateForSession: ScheduleStateSetter;
   sendMessage: (sessionId: string, msg: ClientMessage) => boolean;
 }) {
-return (!options.sessions.some((item) => item.id === options.sessionId)) ? (() => {
-    options.setScheduleStateForSession(options.sessionId, (current) => ({
-      ...current,
-      loading: false,
-      error: 'schedule session not found',
-    }));
-    return;
-  })() : (() => {
+if ((!options.sessions.some((item) => item.id === options.sessionId))) {
+options.setScheduleStateForSession(options.sessionId, (current) => ({
+  ...current,
+  loading: false,
+  error: 'schedule session not found',
+}));
+return;
+}
 const sent = options.sendMessage(options.sessionId, { type: 'schedule-delete', payload: { jobId: options.jobId } });
 options.setScheduleStateForSession(options.sessionId, (current) => ({
     ...current,
     loading: sent,
     error: sent ? undefined : 'schedule transport not connected',
   }));
-})();
+return undefined;
 }
 
 export function toggleScheduleJobRuntime(options: {
@@ -129,14 +128,14 @@ export function toggleScheduleJobRuntime(options: {
   setScheduleStateForSession: ScheduleStateSetter;
   sendMessage: (sessionId: string, msg: ClientMessage) => boolean;
 }) {
-return (!options.sessions.some((item) => item.id === options.sessionId)) ? (() => {
-    options.setScheduleStateForSession(options.sessionId, (current) => ({
-      ...current,
-      loading: false,
-      error: 'schedule session not found',
-    }));
-    return;
-  })() : (() => {
+if ((!options.sessions.some((item) => item.id === options.sessionId))) {
+options.setScheduleStateForSession(options.sessionId, (current) => ({
+  ...current,
+  loading: false,
+  error: 'schedule session not found',
+}));
+return;
+}
 const sent = options.sendMessage(options.sessionId, {
     type: 'schedule-toggle',
     payload: { jobId: options.jobId, enabled: options.enabled },
@@ -146,7 +145,7 @@ options.setScheduleStateForSession(options.sessionId, (current) => ({
     loading: sent,
     error: sent ? undefined : 'schedule transport not connected',
   }));
-})();
+return undefined;
 }
 
 export function runScheduleJobNowRuntime(options: {
@@ -156,21 +155,21 @@ export function runScheduleJobNowRuntime(options: {
   setScheduleStateForSession: ScheduleStateSetter;
   sendMessage: (sessionId: string, msg: ClientMessage) => boolean;
 }) {
-return (!options.sessions.some((item) => item.id === options.sessionId)) ? (() => {
-    options.setScheduleStateForSession(options.sessionId, (current) => ({
-      ...current,
-      loading: false,
-      error: 'schedule session not found',
-    }));
-    return;
-  })() : (() => {
+if ((!options.sessions.some((item) => item.id === options.sessionId))) {
+options.setScheduleStateForSession(options.sessionId, (current) => ({
+  ...current,
+  loading: false,
+  error: 'schedule session not found',
+}));
+return;
+}
 const sent = options.sendMessage(options.sessionId, { type: 'schedule-run-now', payload: { jobId: options.jobId } });
 options.setScheduleStateForSession(options.sessionId, (current) => ({
     ...current,
     loading: sent,
     error: sent ? undefined : 'schedule transport not connected',
   }));
-})();
+return undefined;
 }
 
 export function updateSessionViewportRuntime(options: {
@@ -204,13 +203,9 @@ const declaredMissingRanges = (options.requestMissingRangesOverride || [])
       endIndex: Math.max(0, Math.floor(range.endIndex || 0)),
     }))
     .filter((range) => range.endIndex > range.startIndex);
-return (visibleRangeStatesEqual(previous, normalized) && declaredMissingRanges.length === 0) ? (() => {
-    return;
-  })() : (() => {
+if ((visibleRangeStatesEqual(previous, normalized) && declaredMissingRanges.length === 0)) return undefined;
 options.sessionVisibleRangeRef.current.set(options.sessionId, normalized);
-return (!options.isSessionTransportActive(options.sessionId)) ? (() => {
-    return;
-  })() : (() => {
+if ((!options.isSessionTransportActive(options.sessionId))) return undefined;
 const followViewportExpandedUpward = (
     options.viewportMode === 'follow'
     && Boolean(previous)
@@ -218,15 +213,11 @@ const followViewportExpandedUpward = (
     && normalized.startIndex < previous!.startIndex
     && normalized.viewportRows > previous!.viewportRows
   );
-return (options.triggerRepair === false && !followViewportExpandedUpward) ? (() => {
-    return;
-  })() : (() => {
+if ((options.triggerRepair === false && !followViewportExpandedUpward)) return undefined;
 const session = options.sessions.find((item) => item.id === options.sessionId) || null;
 const liveHead = options.sessionHeadStoreRef.current.getLiveHead(options.sessionId);
 const localBuffer = options.readSessionBufferSnapshot(options.sessionId);
-return (!session) ? (() => {
-    return;
-  })() : (() => {
+if ((!session)) return undefined;
 const expandedFollowRepairRange = followViewportExpandedUpward
     ? {
         startIndex: normalized.startIndex,
@@ -237,13 +228,11 @@ const headView = liveHead
     ? { daemonHeadRevision: liveHead.revision, daemonHeadEndIndex: liveHead.latestEndIndex }
     : { daemonHeadRevision: 0, daemonHeadEndIndex: 0 };
 const shouldRepairVisibleRange = shouldPullVisibleRangeBuffer(headView, normalized, liveHead, localBuffer);
-return ((
+if (((
       !shouldRepairVisibleRange
       && !expandedFollowRepairRange
       && declaredMissingRanges.length === 0
-    )) ? (() => {
-    return;
-  })() : (() => {
+    ))) return undefined;
 options.requestSessionBufferSync(options.sessionId, {
     reason: 'viewport-visible-range-demand',
     purpose: 'reading-repair',
@@ -265,11 +254,7 @@ options.requestSessionBufferSync(options.sessionId, {
         ? declaredMissingRanges
       : null,
   });
-})();
-})();
-})();
-})();
-})();
+return undefined;
 }
 
 export function getActiveSessionRuntime(options: {

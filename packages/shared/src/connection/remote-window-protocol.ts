@@ -1,4 +1,3 @@
-// @policy-table
 // ─── Remote window stream target catalog types ───
 
 export interface RemoteWindowStreamRequestPayload {
@@ -409,9 +408,7 @@ export const REMOTE_WINDOW_STREAM_ANSWER_CANCELLED_CODE = 'remote_window_stream_
 export function isRemoteWindowStreamStartRequestV2(
   value: unknown,
 ): value is RemoteWindowStreamStartRequestV2Payload {
-return (!value || typeof value !== 'object') ? (() => {
-    return false;
-  })() : (() => {
+if ((!value || typeof value !== 'object')) return false;
 const payload = value as Partial<RemoteWindowStreamStartRequestV2Payload> & { offer?: unknown };
 return typeof payload.requestId === 'string'
     && payload.requestId.length > 0
@@ -420,7 +417,6 @@ return typeof payload.requestId === 'string'
     && (payload.mediaPlan === 'single-focus' || payload.mediaPlan === 'overview-plus-focus')
     && payload.mediaPlanVersion === 2
     && !Object.prototype.hasOwnProperty.call(payload, 'offer');
-})();
 }
 
 const REMOTE_WINDOW_CLOSE_STATUSES: readonly RemoteWindowCloseStatus[] = [
@@ -471,9 +467,7 @@ return typeof payload.requestId === 'string'
 }
 
 export function isRemoteWindowCloseRequestPayload(value: unknown): value is RemoteWindowCloseRequestPayload {
-return (!value || typeof value !== 'object') ? (() => {
-    return false;
-  })() : (() => {
+if ((!value || typeof value !== 'object')) return false;
 const payload = value as Record<string, unknown>;
 return typeof payload.requestId === 'string'
     && payload.requestId.length > 0
@@ -483,13 +477,10 @@ return typeof payload.requestId === 'string'
     && payload.streamId.length > 0
     && typeof payload.targetId === 'string'
     && payload.targetId.length > 0;
-})();
 }
 
 export function isRemoteWindowCloseResultPayload(value: unknown): value is RemoteWindowCloseResultPayload {
-return (!value || typeof value !== 'object') ? (() => {
-    return false;
-  })() : (() => {
+if ((!value || typeof value !== 'object')) return false;
 const payload = value as Record<string, unknown>;
 return typeof payload.requestId === 'string'
     && payload.requestId.length > 0
@@ -501,7 +492,6 @@ return typeof payload.requestId === 'string'
     && payload.targetId.length > 0
     && typeof payload.status === 'string'
     && (REMOTE_WINDOW_CLOSE_STATUSES as readonly string[]).includes(payload.status);
-})();
 }
 
 // 双流：切换高码率主窗口（focus）流的捕获目标；低码率总览（overview）流保持不变

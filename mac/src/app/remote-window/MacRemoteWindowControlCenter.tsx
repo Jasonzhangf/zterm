@@ -1,4 +1,3 @@
-// @policy-table
 import { useState, type CSSProperties } from 'react';
 import {
   ATLAS_BANDWIDTH_STRATEGY_OPTIONS,
@@ -183,7 +182,7 @@ export function MacRemoteWindowControlCenter({
   const [diagUploading, setDiagUploading] = useState(false);
   const [diagUploadResult, setDiagUploadResult] = useState<DiagnosticsUploadResult | null>(null);
   const handleRunSelfTest = async () => {
-return (diagRunning) ? (() => { return; })() : (async () => {
+return (diagRunning) ? undefined : (async () => {
 setDiagRunning(true);
 setDiagUploadResult(null);
 try {
@@ -195,7 +194,7 @@ try {
 })();
 };
   const handleUploadDiagnostics = async () => {
-return (!diagReport || diagUploading) ? (() => { return; })() : (async () => {
+return (!diagReport || diagUploading) ? undefined : (async () => {
 setDiagUploading(true);
 try {
       const result = await sendMacDiagnosticsToServer(diagReport);

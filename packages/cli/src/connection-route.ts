@@ -1,4 +1,3 @@
-// @policy-table
 import type { AuthenticatedAccount } from './account-client.js';
 import type { RelayAccountDirectory } from '../../shared/src/connection/relay-directory.js';
 import { DEFAULT_BRIDGE_PORT } from '../../shared/src/connection/mobile-config.js';
@@ -33,31 +32,28 @@ function resolveExactDirectoryServer(
   selection: SessionConnectionServer,
 ) {
 const directory: RelayAccountDirectory = account.directory;
-return (directory.user.id !== account.user.id) ? (() => {
-    throw new SessionConnectionError('account and directory identities differ', {
-      stage: 'resolution',
-      code: 'invalid_context',
-    });
-  })() : (() => {
+if ((directory.user.id !== account.user.id)) {
+throw new SessionConnectionError('account and directory identities differ', {
+  stage: 'resolution',
+  code: 'invalid_context',
+});
+}
 const deviceId = asNonEmptyString(selection.deviceId);
 const daemonHostId = asNonEmptyString(selection.daemonHostId);
-return (!deviceId || !daemonHostId) ? (() => {
-    throw new SessionConnectionError('deviceId and daemonHostId are required', {
-      stage: 'resolution',
-      code: 'invalid_context',
-    });
-  })() : (() => {
+if ((!deviceId || !daemonHostId)) {
+throw new SessionConnectionError('deviceId and daemonHostId are required', {
+  stage: 'resolution',
+  code: 'invalid_context',
+});
+}
 const device = directory.devices.find((candidate) => candidate.deviceId === deviceId);
-return (!device?.daemon || device.daemon.hostId !== daemonHostId) ? (() => {
-    throw new SessionConnectionError('selected directory daemon was not found', {
-      stage: 'resolution',
-      code: 'invalid_context',
-    });
-  })() : (() => {
+if ((!device?.daemon || device.daemon.hostId !== daemonHostId)) {
+throw new SessionConnectionError('selected directory daemon was not found', {
+  stage: 'resolution',
+  code: 'invalid_context',
+});
+}
 return { device, daemon: device.daemon };
-})();
-})();
-})();
 }
 
 export function buildSessionConnectionRouteContext(
@@ -68,20 +64,20 @@ export function buildSessionConnectionRouteContext(
   options: SessionConnectionRouteOptions = {},
 ): SessionConnectionRouteContext {
 const clientId = asNonEmptyString(clientInstanceId);
-return (!clientId) ? (() => {
-    throw new SessionConnectionError('clientInstanceId is required', {
-      stage: 'resolution',
-      code: 'invalid_context',
-    });
-  })() : (() => {
+if ((!clientId)) {
+throw new SessionConnectionError('clientInstanceId is required', {
+  stage: 'resolution',
+  code: 'invalid_context',
+});
+}
 const { device, daemon } = resolveExactDirectoryServer(account, server);
-return (routeHealthScope.accountId !== account.user.id
-    || routeHealthScope.daemonHostId !== daemon.hostId) ? (() => {
-    throw new SessionConnectionError('route-health scope does not match the selected account and daemon', {
-      stage: 'resolution',
-      code: 'invalid_context',
-    });
-  })() : (() => {
+if ((routeHealthScope.accountId !== account.user.id
+    || routeHealthScope.daemonHostId !== daemon.hostId)) {
+throw new SessionConnectionError('route-health scope does not match the selected account and daemon', {
+  stage: 'resolution',
+  code: 'invalid_context',
+});
+}
 const firstDirectEndpoint = daemon.endpoints.find((endpoint) =>
     endpoint.kind === 'lan'
     || endpoint.kind === 'tailscale'
@@ -134,8 +130,6 @@ return {
     settings,
     routeHealthScope: { ...routeHealthScope },
   };
-})();
-})();
 }
 
 export function decodeMessageData(data: string | ArrayBuffer) {

@@ -1,4 +1,3 @@
-// @policy-table
 import type { Session } from "../lib/types";
 
 export interface TerminalTabChromeItem {
@@ -12,10 +11,7 @@ export interface TerminalTabChromeItem {
 }
 
 export function terminalPageRenderedSessionUiKey(session: Session | null | undefined) {
-return (!session) ? (() => {
-    return "";
-  })() : (() => {
-return [
+return (!session) ? ("") : ([
     session.id,
     session.hostId,
     session.connectionName,
@@ -31,8 +27,7 @@ return [
     session.selectedIcePair?.remote?.candidateType || "",
     session.selectedIcePair?.remote?.address || "",
     String(session.selectedIcePair?.remote?.port || ""),
-  ].join("::");
-})();
+  ].join("::"));
 }
 
 export function terminalPageRenderedSessionsUiKey(sessions: Session[]) {
@@ -42,10 +37,7 @@ export function terminalPageRenderedSessionsUiKey(sessions: Session[]) {
 }
 
 export function terminalPageHeaderSessionUiKey(session: Session | null | undefined) {
-return (!session) ? (() => {
-    return "";
-  })() : (() => {
-return [
+return (!session) ? ("") : ([
     session.id,
     session.bridgeHost,
     String(session.bridgePort),
@@ -53,8 +45,7 @@ return [
     session.customName || "",
     session.resolvedPath || "",
     session.resolvedRelayTransport || "",
-  ].join("::");
-})();
+  ].join("::"));
 }
 
 export function terminalPageHeaderSessionsUiKey(sessions: Session[]) {
@@ -66,22 +57,14 @@ export function terminalPageHeaderSessionsUiKey(sessions: Session[]) {
 export function terminalPageActiveRuntimeStatusKey(
   session: Session | null | undefined,
 ) {
-return (!session) ? (() => {
-    return "";
-  })() : (() => {
-return [session.id, session.state, session.lastError || ""].join("::");
-})();
+return (!session) ? ("") : ([session.id, session.state, session.lastError || ""].join("::"));
 }
 
 export function resolveSessionInputEpoch(
   inputResetEpochBySession: Record<string, number> | undefined,
   sessionId: string | null | undefined,
 ) {
-return (!sessionId) ? (() => {
-    return -1;
-  })() : (() => {
-return inputResetEpochBySession?.[sessionId] || 0;
-})();
+return (!sessionId) ? (-1) : (inputResetEpochBySession?.[sessionId] || 0);
 }
 
 export function resolveRenderedSessionsInputEpochKey(

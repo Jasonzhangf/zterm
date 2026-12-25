@@ -1,4 +1,3 @@
-// @policy-table
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 
 export type FileBrowserEntryType = 'file' | 'directory';
@@ -86,17 +85,14 @@ export function sortFileBrowserEntries(
 ): FileBrowserEntry[] {
   const direction = options.direction === 'desc' ? -1 : 1;
   return [...entries].sort((a, b) => {
-return (a.type !== b.type) ? (() => {
-      return a.type === 'directory' ? -1 : 1;
-    })() : (() => {
-for (let __policyOnce1 = (options.key === 'modifiedMs') ? 1 : 0; __policyOnce1-- > 0;) {
+if ((a.type !== b.type)) return a.type === 'directory' ? -1 : 1;
+if ((options.key === 'modifiedMs')) {
       const modifiedDelta = (a.modifiedMs - b.modifiedMs) * direction;
-      for (let __policyOnce1 = (modifiedDelta !== 0) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((modifiedDelta !== 0)) {
         return modifiedDelta;
       }
     }
 return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) * direction;
-})();
 });
 }
 
@@ -104,19 +100,15 @@ export function projectFileBrowserDirectoryResult(
   result: FileBrowserProviderDirectoryResult,
   sort: FileBrowserSortOptions = { key: 'name', direction: 'asc' },
 ): FileBrowserDirectoryReadProjection {
-return (!result.ok) ? (() => {
-    return {
+return (!result.ok) ? ({
       kind: 'error',
       path: result.path,
       error: result.error,
-    };
-  })() : (() => {
-return {
+    }) : ({
     kind: 'directory',
     path: normalizeFileBrowserPath(result.path),
     entries: sortFileBrowserEntries(result.entries, sort),
-  };
-})();
+  });
 }
 
 export function getFileBrowserExtension(fileName: string): string {

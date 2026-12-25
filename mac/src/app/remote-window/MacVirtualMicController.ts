@@ -1,4 +1,3 @@
-// @policy-table
 import type { BridgeServerMessage, VirtualMicStatePayload } from '@zterm/shared';
 import type { MacRemoteWindowTransportPort } from './MacRemoteWindowClient';
 
@@ -12,14 +11,14 @@ export interface MacVirtualMicSnapshot {
 const TARGET_SAMPLE_RATE = 16000;
 
 function downsampleFloat32ToInt16(input: Float32Array, inputSampleRate: number, targetSampleRate: number): Int16Array {
-return (inputSampleRate === targetSampleRate) ? (() => {
-    const out = new Int16Array(input.length);
-    for (let i = 0; i < input.length; i += 1) {
-      const s = Math.max(-1, Math.min(1, input[i]!));
-      out[i] = s < 0 ? Math.round(s * 0x8000) : Math.round(s * 0x7fff);
-    }
-    return out;
-  })() : (() => {
+if ((inputSampleRate === targetSampleRate)) {
+const out = new Int16Array(input.length);
+for (let i = 0; i < input.length; i += 1) {
+  const s = Math.max(-1, Math.min(1, input[i]!));
+  out[i] = s < 0 ? Math.round(s * 0x8000) : Math.round(s * 0x7fff);
+}
+return out;
+}
 const ratio = inputSampleRate / targetSampleRate;
 const outLength = Math.max(1, Math.floor(input.length / ratio));
 const out = new Int16Array(outLength);
@@ -37,7 +36,6 @@ for (let i = 0; i < outLength; i += 1) {
     out[i] = clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff);
   }
 return out;
-})();
 }
 
 function int16ToBase64(pcm: Int16Array): string {
@@ -72,26 +70,25 @@ export class MacVirtualMicController {
     this.transport = transport;
     this.unsubscribeTransport = transport.onServerMessage?.((msg: BridgeServerMessage) => {
 const typed = msg as { type: string; payload?: VirtualMicStatePayload };
-return (typed.type !== 'virtual-mic-state' || !typed.payload) ? (() => { return; })() : (() => {
+if ((typed.type !== 'virtual-mic-state' || !typed.payload)) return undefined;
 const state = typed.payload;
-return (state.error) ? (() => {
-        this.teardownCaptureOnly();
-        this.setSnapshot({
-          active: false,
-          pending: false,
-          deviceName: state.deviceName || '',
-          error: state.error,
-        });
-        return;
-      })() : (() => {
+if ((state.error)) {
+this.teardownCaptureOnly();
+this.setSnapshot({
+  active: false,
+  pending: false,
+  deviceName: state.deviceName || '',
+  error: state.error,
+});
+return;
+}
 this.setSnapshot({
         active: Boolean(state.active && state.ownerSelf),
         pending: false,
         deviceName: state.deviceName || this.snapshot.deviceName,
         error: '',
       });
-})();
-})();
+return undefined;
 }) ?? null;
   }
 
@@ -111,28 +108,29 @@ this.setSnapshot({
   }
 
   async toggle(): Promise<void> {
-return (this.snapshot.active || this.snapshot.pending) ? (() => {
-      this.stop();
-      return;
-    })() : (async () => {
+if ((this.snapshot.active || this.snapshot.pending)) {
+this.stop();
+return;
+}
+return (async () => {
 await this.start();
 })();
 }
 
   async start(): Promise<void> {
-return (this.snapshot.active || this.snapshot.pending) ? (() => { return; })() : (async () => {
+return (this.snapshot.active || this.snapshot.pending) ? undefined : (async () => {
 this.setSnapshot({ pending: true, error: '' });
 try {
       const askMic = (window as unknown as { ztermMac?: { media?: { askMicrophoneAccess?: () => Promise<boolean> } } })
         .ztermMac?.media?.askMicrophoneAccess;
-      for (let __policyOnce1 = (askMic) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((askMic)) {
         const granted = await askMic!();
-        for (let __policyOnce1 = (!granted) ? 1 : 0; __policyOnce1-- > 0;) {
+        if ((!granted)) {
           this.setSnapshot({ pending: false, active: false, error: '未获得系统麦克风权限，请在系统设置中允许 ZTerm 访问麦克风' });
           return;
         }
       }
-      for (let __policyOnce2 = (!navigator.mediaDevices?.getUserMedia) ? 1 : 0; __policyOnce2-- > 0;) {
+      if ((!navigator.mediaDevices?.getUserMedia)) {
         this.setSnapshot({ pending: false, active: false, error: '当前环境不支持麦克风采集' });
         return;
       }
@@ -163,23 +161,23 @@ try {
           channels: 1,
         },
       });
-      for (let __policyOnce3 = (!sent) ? 1 : 0; __policyOnce3-- > 0;) {
+      if ((!sent)) {
         this.teardownCaptureOnly();
         this.setSnapshot({ pending: false, active: false, error: '连接未就绪，无法启动麦克风透传' });
         return;
       }
 
       processor.onaudioprocess = (ev) => {
-return (!this.mediaStream) ? (() => { return; })() : (() => {
+if ((!this.mediaStream)) return undefined;
 const inputData = ev.inputBuffer.getChannelData(0);
 const pcm = downsampleFloat32ToInt16(inputData, audioCtx.sampleRate, TARGET_SAMPLE_RATE);
 const binarySent = this.sendVirtualMicPcm?.(pcm, TARGET_SAMPLE_RATE)
           ?? this.transport.sendVirtualMicPcm?.(pcm, TARGET_SAMPLE_RATE)
           ?? false;
-return (binarySent) ? (() => {
-          this.seq += 1;
-          return;
-        })() : (() => {
+if ((binarySent)) {
+this.seq += 1;
+return;
+}
 this.transport.sendRawJson({
           type: 'virtual-mic-audio',
           payload: {
@@ -187,8 +185,7 @@ this.transport.sendRawJson({
             dataBase64: int16ToBase64(pcm),
           },
         });
-})();
-})();
+return undefined;
 };
       sourceNode.connect(processor);
       processor.connect(audioCtx.destination);
@@ -210,25 +207,22 @@ this.transport.sendRawJson({
   private teardownCaptureOnly(): void {
     try { this.processor?.disconnect(); } catch { /* ignore */ }
     try { this.sourceNode?.disconnect(); } catch { /* ignore */ }
-    ((this.processor) ? (() => { this.processor.onaudioprocess = null; })() : undefined);
+        if ((this.processor)) this.processor.onaudioprocess = null;
     this.processor = null;
     this.sourceNode = null;
-    ((this.audioCtx) ? (() => {
+        if ((this.audioCtx)) {
       void this.audioCtx.close().catch(() => {});
       this.audioCtx = null;
-    })() : undefined);
-    ((this.mediaStream) ? (() => {
+    }
+        if ((this.mediaStream)) {
       this.mediaStream.getTracks().forEach((t) => t.stop());
       this.mediaStream = null;
-    })() : undefined);
+    }
   }
 
   dispose(): void {
-    ((this.snapshot.active || this.snapshot.pending) ? (() => {
-      this.stop();
-    })() : (() => {
-      this.teardownCaptureOnly();
-    })());
+        if ((this.snapshot.active || this.snapshot.pending)) this.stop();
+    else this.teardownCaptureOnly();
     this.unsubscribeTransport?.();
     this.unsubscribeTransport = null;
     this.listeners.clear();

@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import {
@@ -37,22 +36,19 @@ export async function requestAndSaveRemoteWindowScreenshot(
   target: RemoteWindowStreamTargetManifest,
   options?: { persist?: boolean },
 ) {
-return (!onRequestRemoteScreenshot) ? (() => {
-        throw new Error('当前没有可用的截图通道');
-      })() : (async () => {
+if ((!onRequestRemoteScreenshot)) throw new Error('当前没有可用的截图通道');
+return (async () => {
 const capture = await onRequestRemoteScreenshot(sessionId, undefined, {
         target: {
           kind: 'remote-window',
           target,
         },
       });
-return (options?.persist === false) ? (() => {
-        return {
+return (options?.persist === false) ? ({
           fileName: capture.fileName,
           savedPath: '',
           dataUrl: `data:${capture.mimeType || 'image/png'};base64,${capture.dataBase64}`,
-        };
-      })() : (async () => {
+        }) : (async () => {
 const savedPath = await persistRemoteScreenshotCaptureRuntime({
         fileName: capture.fileName,
         dataBase64: capture.dataBase64,
@@ -95,14 +91,15 @@ export function useTerminalRemoteScreenshotDomain({
 
   const handleRequestRemoteScreenshot = useCallback(async () => {
 const targetSessionId = terminalActionSessionId;
-return (!targetSessionId || !onRequestRemoteScreenshot) ? (() => {
-      showDialog({
-        tone: 'warning',
-        title: '无法截图',
-        message: '当前没有可用的目标 session',
-      });
-      return;
-    })() : (async () => {
+if ((!targetSessionId || !onRequestRemoteScreenshot)) {
+showDialog({
+  tone: 'warning',
+  title: '无法截图',
+  message: '当前没有可用的目标 session',
+});
+return;
+}
+return (async () => {
 const started = remoteScreenshotPreviewRuntimeRef.current.beginRequest();
 const requestEpoch = started.requestEpoch;
 setRemoteScreenshotPreview(started.state);
@@ -120,9 +117,9 @@ try {
         },
       );
 
-      for (let __policyOnce1 = (!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
+      if ((!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
           requestEpoch,
-        )) ? 1 : 0; __policyOnce1-- > 0;) {
+        ))) {
         return;
       }
       setRemoteScreenshotPreview((current) =>
@@ -140,9 +137,9 @@ try {
         ),
       );
     } catch (error) {
-      for (let __policyOnce2 = (!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
+      if ((!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
           requestEpoch,
-        )) ? 1 : 0; __policyOnce2-- > 0;) {
+        ))) {
         return;
       }
       setRemoteScreenshotPreview((current) =>
@@ -168,9 +165,7 @@ try {
   const handleSaveRemoteScreenshot = useCallback(async () => {
 return (!remoteScreenshotPreview?.previewDataUrl ||
       !remoteScreenshotPreview.rawDataBase64 ||
-      remoteScreenshotPreview.phase !== 'preview-ready') ? (() => {
-      return;
-    })() : (async () => {
+      remoteScreenshotPreview.phase !== 'preview-ready') ? undefined : (async () => {
 setRemoteScreenshotPreview((current) =>
       remoteScreenshotPreviewRuntimeRef.current.beginSave(current),
     );

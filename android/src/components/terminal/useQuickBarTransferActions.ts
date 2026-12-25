@@ -1,4 +1,3 @@
-// @policy-table
 import { useCallback, useRef, useState, type ChangeEvent, type MutableRefObject, type RefObject } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Keyboard } from "@capacitor/keyboard";
@@ -45,19 +44,19 @@ export function useQuickBarTransferActions({
   const sendImageFiles = useCallback(
     async (imageFiles: File[], sendOptions?: { clipboardOnly?: boolean }) => {
 const targetSessionId = activeSessionId || null;
-return (!targetSessionId) ? (() => {
-        showToast("当前没有可用的目标 session");
-        return;
-      })() : (async () => {
+if ((!targetSessionId)) {
+showToast("当前没有可用的目标 session");
+return;
+}
+return (async () => {
 const readableFiles = imageFiles.filter((file) => file.size > 0);
-return (readableFiles.length === 0) ? (() => {
-        showToast("未读取到可发送的图片内容");
-        return;
-      })() : (async () => {
+if ((readableFiles.length === 0)) {
+showToast("未读取到可发送的图片内容");
+return;
+}
+return (async () => {
 const uploadFiles = readableFiles.slice(0, 9);
-((readableFiles.length > 9) ? (() => {
-        showToast("一次最多发送 9 张图片");
-      })() : undefined);
+if ((readableFiles.length > 9)) showToast("一次最多发送 9 张图片");
 setImageUploadBatch({
         total: uploadFiles.length,
         completed: 0,
@@ -71,7 +70,7 @@ try {
             completed: index,
             activeFileName: file.name,
           });
-          for (const __policyCond2 of [(sendOptions?.clipboardOnly)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
+          for (const __policyCond2 of [(sendOptions?.clipboardOnly)]) { if (__policyCond2) {
             await onImagePaste?.(targetSessionId, file, { clipboardOnly: true });
           } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
             await onImagePaste?.(targetSessionId, file);
@@ -101,13 +100,15 @@ try {
 
   const handleSendClipboardText = useCallback(async () => {
 const targetSessionId = activeSessionId || null;
-return (!targetSessionId) ? (() => {
-      showToast("当前没有可用的目标 session");
-      return;
-    })() : (!clipboardDraftText) ? (() => {
-      showToast("请输入要写入剪贴板的文字");
-      return;
-    })() : (async () => {
+if ((!targetSessionId)) {
+showToast("当前没有可用的目标 session");
+return;
+}
+if ((!clipboardDraftText)) {
+showToast("请输入要写入剪贴板的文字");
+return;
+}
+return (async () => {
 setClipboardSending(true);
 try {
       const textFile = new File([clipboardDraftText], "clipboard.txt", {
@@ -131,52 +132,42 @@ try {
 
   const startImagePicker = useCallback((clipboardOnly: boolean) => {
 const input = imageInputRef.current;
-return (!input) ? (() => {
-      return;
-    })() : (() => {
+if ((!input)) return undefined;
 clipboardImageModeRef.current = clipboardOnly;
-return (Capacitor.isNativePlatform() && isPickedImageUriReadSupported()) ? (() => {
-      ((keyboardVisible) ? (() => {
-        void Keyboard.hide().catch(() => {});
-      })() : undefined);
-      void (async () => {
-        try {
-          const selection = await pickPickedImage();
-          for (let __policyOnce4 = (!selection) ? 1 : 0; __policyOnce4-- > 0;) {
-            return;
-          }
-          const liveSelection = selection!;
-          const file = await readPickedImageFile(liveSelection);
-          for (let __policyOnce5 = (!file) ? 1 : 0; __policyOnce5-- > 0;) {
-            showToast("未读取到可发送的图片内容");
-            return;
-          }
-          void sendImageFiles([file!], clipboardOnly ? { clipboardOnly: true } : undefined);
-        } catch (error) {
-          showToast(
-            error instanceof Error
-              ? `图片发送失败：${error.message}`
-              : "图片发送失败",
-          );
-        }
-      })();
+if ((Capacitor.isNativePlatform() && isPickedImageUriReadSupported())) {
+if ((keyboardVisible)) void Keyboard.hide().catch(() => {});
+void (async () => {
+  try {
+    const selection = await pickPickedImage();
+    if ((!selection)) {
       return;
-    })() : (() => {
+    }
+    const liveSelection = selection!;
+    const file = await readPickedImageFile(liveSelection);
+    if ((!file)) {
+      showToast("未读取到可发送的图片内容");
+      return;
+    }
+    void sendImageFiles([file!], clipboardOnly ? { clipboardOnly: true } : undefined);
+  } catch (error) {
+    showToast(
+      error instanceof Error
+        ? `图片发送失败：${error.message}`
+        : "图片发送失败",
+    );
+  }
+})();
+return;
+}
 const pickerInput = input as HTMLInputElement & { showPicker?: () => void };
 try {
-      ((typeof pickerInput.showPicker === "function") ? (() => {
-        pickerInput.showPicker();
-      })() : (() => {
-        input.click();
-      })());
+            if ((typeof pickerInput.showPicker === "function")) pickerInput.showPicker();
+      else input.click();
     } catch {
       input.click();
     }
-((Capacitor.isNativePlatform() && keyboardVisible) ? (() => {
-      void Keyboard.hide().catch(() => {});
-    })() : undefined);
-})();
-})();
+if ((Capacitor.isNativePlatform() && keyboardVisible)) void Keyboard.hide().catch(() => {});
+return undefined;
 }, [imageInputRef, keyboardVisible, sendImageFiles, showToast]);
 
   const handleImagePickerButtonClick = useCallback(() => {
@@ -189,19 +180,16 @@ const clipboardOnly = clipboardImageModeRef.current;
 clipboardImageModeRef.current = false;
 const selectedFiles = Array.from(event.target.files || []);
 event.currentTarget.value = "";
-return (selectedFiles.length === 0) ? (() => {
-        return;
-      })() : (() => {
+if ((selectedFiles.length === 0)) return undefined;
 const imageFiles = selectedFiles.filter((file) =>
         (file.type || "").startsWith("image/"),
       );
-return (imageFiles.length === 0) ? (() => {
-        showToast("未选择可发送的图片");
-        return;
-      })() : (() => {
+if ((imageFiles.length === 0)) {
+showToast("未选择可发送的图片");
+return;
+}
 void sendImageFiles(imageFiles, clipboardOnly ? { clipboardOnly: true } : undefined);
-})();
-})();
+return undefined;
 },
     [sendImageFiles, showToast],
   );
@@ -209,34 +197,25 @@ void sendImageFiles(imageFiles, clipboardOnly ? { clipboardOnly: true } : undefi
   const handleFilePickerButtonClick = useCallback(() => {
 pendingFileAttachModeRef.current = "attach";
 const input = fileInputRef.current;
-return (!input) ? (() => {
-      return;
-    })() : (() => {
+if ((!input)) return undefined;
 const pickerInput = input as HTMLInputElement & { showPicker?: () => void };
 try {
-      ((typeof pickerInput.showPicker === "function") ? (() => {
-        pickerInput.showPicker();
-      })() : (() => {
-        input.click();
-      })());
+            if ((typeof pickerInput.showPicker === "function")) pickerInput.showPicker();
+      else input.click();
     } catch {
       input.click();
     }
-((Capacitor.isNativePlatform() && keyboardVisible) ? (() => {
-      void Keyboard.hide().catch(() => {});
-    })() : undefined);
-})();
+if ((Capacitor.isNativePlatform() && keyboardVisible)) void Keyboard.hide().catch(() => {});
+return undefined;
 }, [fileInputRef, keyboardVisible, pendingFileAttachModeRef]);
 
   const handleSendFileRevealButtonClick = useCallback(() => {
 const input = fileInputRef.current;
-return (!input || !fileTransferSupported) ? (() => {
-      return;
-    })() : (() => {
+if ((!input || !fileTransferSupported)) return undefined;
 pendingFileAttachModeRef.current = "downloads-reveal";
 input.value = "";
 input.click();
-})();
+return undefined;
 }, [fileInputRef, fileTransferSupported, pendingFileAttachModeRef]);
 
   const handleSyncSheetButtonClick = useCallback(() => {

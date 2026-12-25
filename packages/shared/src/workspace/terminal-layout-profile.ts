@@ -1,4 +1,3 @@
-// @policy-table
 export interface TerminalLayoutProfile {
   mode: 'single-pane' | 'phone-portrait-vertical-group' | 'tablet-portrait-horizontal-group' | 'split-default' | 'split-landscape';
   header: {
@@ -226,18 +225,11 @@ export function resolveTerminalSessionGroupLayoutAxis(options: {
 const safeWidth = Math.max(0, Math.round(options.viewportWidth || 0));
 const safeHeight = Math.max(1, Math.round(options.viewportHeight || 1));
 const landscape = options.landscape ?? safeWidth >= safeHeight;
-return (landscape) ? (() => {
-    return 'horizontal' as TerminalSessionGroupLayoutAxis;
-  })() : (() => {
+if ((landscape)) return 'horizontal' as TerminalSessionGroupLayoutAxis;
 const aspectRatio = safeWidth / safeHeight;
-return (aspectRatio <= TERMINAL_SESSION_GROUP_WIDE_ASPECT_RATIO) ? (() => {
-    return 'vertical' as TerminalSessionGroupLayoutAxis;
-  })() : (() => {
-return normalizeTerminalSessionGroupLayoutMode(options.mode) === 'vertical'
+return (aspectRatio <= TERMINAL_SESSION_GROUP_WIDE_ASPECT_RATIO) ? ('vertical' as TerminalSessionGroupLayoutAxis) : (normalizeTerminalSessionGroupLayoutMode(options.mode) === 'vertical'
     ? 'vertical' as TerminalSessionGroupLayoutAxis
-    : 'horizontal' as TerminalSessionGroupLayoutAxis;
-})();
-})();
+    : 'horizontal' as TerminalSessionGroupLayoutAxis);
 }
 
 export function resolveTerminalLayoutProfile(options: {
@@ -248,15 +240,9 @@ export function resolveTerminalLayoutProfile(options: {
   sessionGroupAxis?: TerminalSessionGroupLayoutAxis;
 }): TerminalLayoutProfile {
 const safeTopInsetPx = Math.max(0, Math.round(options.topInsetPx || 0));
-return (options.splitVisible) ? (() => {
-    return options.landscape
+return (options.splitVisible) ? (options.landscape
       ? buildSplitLandscapeProfile(safeTopInsetPx)
-      : buildSplitDefaultProfile(safeTopInsetPx);
-  })() : (options.sessionGroupVisible && !options.landscape) ? (() => {
-    return options.sessionGroupAxis === 'horizontal'
+      : buildSplitDefaultProfile(safeTopInsetPx)) : (options.sessionGroupVisible && !options.landscape) ? (options.sessionGroupAxis === 'horizontal'
       ? buildTabletPortraitHorizontalGroupProfile(safeTopInsetPx)
-      : buildPhonePortraitVerticalGroupProfile(safeTopInsetPx);
-  })() : (() => {
-return buildSinglePaneProfile(safeTopInsetPx);
-})();
+      : buildPhonePortraitVerticalGroupProfile(safeTopInsetPx)) : (buildSinglePaneProfile(safeTopInsetPx));
 }

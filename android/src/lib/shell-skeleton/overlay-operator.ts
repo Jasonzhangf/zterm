@@ -1,4 +1,3 @@
-// @policy-table
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import type { CornerSlotId } from './module-config';
 
@@ -36,18 +35,16 @@ export class ShellOverlayOperator {
   getSnapshot = (): ShellOverlaySnapshot => this.snapshot;
 
   toggleCorner(slot: CornerSlotId, windowId: string): void {
-return (this.snapshot.activeCorner === slot && this.snapshot.windowId === windowId) ? (() => {
-      this.dismiss('trigger-toggle', windowId);
-      return;
-    })() : (() => {
+if ((this.snapshot.activeCorner === slot && this.snapshot.windowId === windowId)) {
+this.dismiss('trigger-toggle', windowId);
+return;
+}
 this.openCorner(slot, windowId);
-})();
+return undefined;
 }
 
   openCorner(slot: CornerSlotId, windowId: string): void {
-return (this.snapshot.activeCorner === slot && this.snapshot.windowId === windowId) ? (() => {
-      return;
-    })() : (() => {
+if ((this.snapshot.activeCorner === slot && this.snapshot.windowId === windowId)) return undefined;
 this.snapshot = Object.freeze({
       activeCorner: slot,
       windowId,
@@ -62,13 +59,11 @@ this.eventBus.publish(
       },
       { source: 'operator.overlay' },
     );
-})();
+return undefined;
 }
 
   dismiss(reason: OverlayDismissReason, fallbackWindowId = 'win-1'): void {
-return (this.snapshot.activeCorner === null) ? (() => {
-      return;
-    })() : (() => {
+if ((this.snapshot.activeCorner === null)) return undefined;
 const windowId = this.snapshot.windowId ?? fallbackWindowId;
 this.snapshot = Object.freeze({
       activeCorner: null,
@@ -84,7 +79,7 @@ this.eventBus.publish(
       },
       { source: 'operator.overlay' },
     );
-})();
+return undefined;
 }
 
   private notify(): void {

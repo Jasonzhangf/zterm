@@ -1,4 +1,3 @@
-// @policy-table
 import { useEffect, useRef, useState } from 'react';
 import {
   areGamepadEventsEqual,
@@ -29,38 +28,36 @@ const nativeGamepadConsumers = new Map<symbol, NativeGamepadHandler>();
 let nativeGamepadEventSeen = false;
 
 function installNativeGamepadDispatcher(): void {
-return (typeof window === 'undefined') ? (() => { return; })() : (() => {
+if ((typeof window === 'undefined')) return undefined;
 window.__ztermNativeGamepadEvent = (event, id) => {
-return (!event || event.kind !== 'gamepad') ? (() => { return; })() : (() => {
+if ((!event || event.kind !== 'gamepad')) return undefined;
 nativeGamepadEventSeen = true;
 const handlers = Array.from(nativeGamepadConsumers.values());
 const active = handlers[handlers.length - 1];
 active?.(event, id);
-})();
+return undefined;
 };
-})();
+return undefined;
 }
 
 function registerNativeGamepadConsumer(id: symbol, handler: NativeGamepadHandler): void {
   const wasEmpty = nativeGamepadConsumers.size === 0;
   nativeGamepadConsumers.set(id, handler);
-  ((wasEmpty || typeof window.__ztermNativeGamepadEvent !== 'function') ? (() => {
-    installNativeGamepadDispatcher();
-  })() : undefined);
+    if ((wasEmpty || typeof window.__ztermNativeGamepadEvent !== 'function')) installNativeGamepadDispatcher();
   window.ZTermGamepad?.setCaptureActive?.(true);
 }
 
 function unregisterNativeGamepadConsumer(id: symbol): void {
 const existed = nativeGamepadConsumers.delete(id);
-return (!existed) ? (() => { return; })() : (() => {
-((nativeGamepadConsumers.size === 0) ? (() => {
-    ((typeof window !== 'undefined') ? (() => {
-      delete window.__ztermNativeGamepadEvent;
-      window.ZTermGamepad?.setCaptureActive?.(false);
-    })() : undefined);
-    nativeGamepadEventSeen = false;
-  })() : undefined);
-})();
+if ((!existed)) return undefined;
+if ((nativeGamepadConsumers.size === 0)) {
+    if ((typeof window !== 'undefined')) {
+    delete window.__ztermNativeGamepadEvent;
+    window.ZTermGamepad?.setCaptureActive?.(false);
+  }
+  nativeGamepadEventSeen = false;
+}
+return undefined;
 }
 
 export function useRemoteWindowGamepad(options: {
@@ -78,26 +75,18 @@ export function useRemoteWindowGamepad(options: {
 
   useEffect(() => {
     const syncConnectedList = () => {
-return (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') ? (() => {
-        return;
-      })() : (() => {
+if ((typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function')) return undefined;
 const pads = Array.from(navigator.getGamepads() ?? []).filter(
         (gp): gp is Gamepad => Boolean(gp && gp.connected),
       );
 setConnectedGamepads((prev) => {
-return (prev.length === pads.length && prev.every((item, i) => item.index === pads[i]!.index && item.id === pads[i]!.id)) ? (() => {
-          return prev;
-        })() : (() => {
-return pads.map((gp) => ({ index: gp.index, id: gp.id }));
-})();
+return (prev.length === pads.length && prev.every((item, i) => item.index === pads[i]!.index && item.id === pads[i]!.id)) ? (prev) : (pads.map((gp) => ({ index: gp.index, id: gp.id })));
 });
-})();
+return undefined;
 };
     // Android WebView lazily starts Chromium Gamepad/Sensors threads on the first
     // navigator.getGamepads() call; defer querying Web Gamepad when native bridge handles input.
-    ((!hasNativeGamepadBridge()) ? (() => {
-      syncConnectedList();
-    })() : undefined);
+        if ((!hasNativeGamepadBridge())) syncConnectedList();
     window.addEventListener('gamepadconnected', syncConnectedList);
     window.addEventListener('gamepaddisconnected', syncConnectedList);
     return () => {
@@ -107,119 +96,106 @@ return pads.map((gp) => ({ index: gp.index, id: gp.id }));
   }, []);
 
   useEffect(() => {
-return (!streamGamepad) ? (() => {
-      ((lastStatesRef.current.size > 0) ? (() => {
-        for (const padIndex of lastStatesRef.current.keys()) {
-          dispatchRef.current([buildGamepadDisconnectEvent(padIndex)]);
-        }
-        lastStatesRef.current.clear();
-      })() : undefined);
-      return undefined;
-    })() : (() => {
+if ((!streamGamepad)) {
+if ((lastStatesRef.current.size > 0)) {
+  for (const padIndex of lastStatesRef.current.keys()) {
+    dispatchRef.current([buildGamepadDisconnectEvent(padIndex)]);
+  }
+  lastStatesRef.current.clear();
+}
+return undefined;
+}
 const consumerId = Symbol('remote-window-gamepad');
 let rafId = 0;
 let disposed = false;
 const hasConnectedWebGamepad = () => {
-return (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') ? (() => {
-        return false;
-      })() : (() => {
+if ((typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function')) return false;
 const pads = navigator.getGamepads() ?? [];
 for (const gp of pads) {
-        for (let __policyOnce5 = (gp && gp.connected) ? 1 : 0; __policyOnce5-- > 0;) { return true; }
+        if ((gp && gp.connected)) { return true; }
       }
 return false;
-})();
 };
 const pushState = (nextEvent: RemoteGamepadInputEvent, padLabel?: string) => {
 const prev = lastStatesRef.current.get(nextEvent.padIndex);
-return (areGamepadEventsEqual(prev, nextEvent)) ? (() => {
-        return;
-      })() : (() => {
-((!nextEvent.connected) ? (() => {
-        lastStatesRef.current.delete(nextEvent.padIndex);
-      })() : (() => {
-        lastStatesRef.current.set(nextEvent.padIndex, nextEvent);
-        ((padLabel) ? (() => {
-          setConnectedGamepads((list) => (
-            list.some((item) => item.index === nextEvent.padIndex)
-              ? list
-              : [...list, { index: nextEvent.padIndex, id: padLabel }]
-          ));
-        })() : undefined);
-      })());
+if ((areGamepadEventsEqual(prev, nextEvent))) return undefined;
+if ((!nextEvent.connected)) lastStatesRef.current.delete(nextEvent.padIndex);
+else {
+  lastStatesRef.current.set(nextEvent.padIndex, nextEvent);
+    if ((padLabel)) {
+    setConnectedGamepads((list) => (
+      list.some((item) => item.index === nextEvent.padIndex)
+        ? list
+        : [...list, { index: nextEvent.padIndex, id: padLabel }]
+    ));
+  }
+}
 dispatchRef.current([nextEvent]);
-})();
+return undefined;
 };
 registerNativeGamepadConsumer(consumerId, (event, id) => {
-return (disposed || !event || event.kind !== 'gamepad') ? (() => { return; })() : (() => {
+if ((disposed || !event || event.kind !== 'gamepad')) return undefined;
 pushState(event, id);
-})();
+return undefined;
 });
 const poll = () => {
 rafId = 0;
-return (disposed) ? (() => { return; })() : (nativeGamepadEventSeen) ? (() => {
-        return;
-      })() : (() => {
+if ((disposed)) return undefined;
+if ((nativeGamepadEventSeen)) return undefined;
 const activeIndices = new Set<number>();
-for (let __policyOnce1 = (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') ? 1 : 0; __policyOnce1-- > 0;) {
+if ((typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function')) {
         const pads = navigator.getGamepads() ?? [];
         __policyT1: for (const gp of pads) {
-          for (let __policyOnce7 = (!gp || !gp.connected) ? 1 : 0; __policyOnce7-- > 0;) { continue __policyT1; }
+          if ((!gp || !gp.connected)) { continue __policyT1; }
           const liveGp = gp!;
           activeIndices.add(liveGp.index);
           const mapped = projectWebGamepadToInputEvent(liveGp);
           pushState(mapped, liveGp.id);
         }
         for (const knownIdx of Array.from(lastStatesRef.current.keys())) {
-          ((!activeIndices.has(knownIdx)) ? (() => {
+                    if ((!activeIndices.has(knownIdx))) {
             const hadNativeRecent = knownIdx === 0 && activeIndices.size === 0;
             // Web Gamepad API disconnects emit zeroed event when no longer present.
-            ((!hadNativeRecent) ? (() => {
-              pushState(buildGamepadDisconnectEvent(knownIdx));
-            })() : undefined);
-          })() : undefined);
+                        if ((!hadNativeRecent)) pushState(buildGamepadDisconnectEvent(knownIdx));
+          }
         }
       }
-((activeIndices.size > 0) ? (() => {
-        rafId = window.requestAnimationFrame(poll);
-      })() : undefined);
-})();
+if ((activeIndices.size > 0)) rafId = window.requestAnimationFrame(poll);
+return undefined;
 };
 const ensureWebGamepadPolling = () => {
-return (disposed || rafId !== 0 || nativeGamepadEventSeen || !hasConnectedWebGamepad()) ? (() => { return; })() : (() => {
+if ((disposed || rafId !== 0 || nativeGamepadEventSeen || !hasConnectedWebGamepad())) return undefined;
 rafId = window.requestAnimationFrame(poll);
-})();
+return undefined;
 };
 const onGamepadChange = () => {
-      ((hasConnectedWebGamepad()) ? (() => {
-        ensureWebGamepadPolling();
-      })() : (() => { ((rafId !== 0) ? (() => {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
-        // Flush any disconnect transitions on the next synchronous poll check.
-        poll();
-      })() : undefined); })());
+            if ((hasConnectedWebGamepad())) ensureWebGamepadPolling();
+      else {
+                if ((rafId !== 0)) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+          // Flush any disconnect transitions on the next synchronous poll check.
+          poll();
+        }
+      }
     };
-((!hasNativeGamepadBridge()) ? (() => {
-      ensureWebGamepadPolling();
-    })() : undefined);
+if ((!hasNativeGamepadBridge())) ensureWebGamepadPolling();
 window.addEventListener('gamepadconnected', onGamepadChange);
 window.addEventListener('gamepaddisconnected', onGamepadChange);
 return () => {
       disposed = true;
       window.removeEventListener('gamepadconnected', onGamepadChange);
       window.removeEventListener('gamepaddisconnected', onGamepadChange);
-      ((rafId !== 0) ? (() => {
+            if ((rafId !== 0)) {
         window.cancelAnimationFrame(rafId);
         rafId = 0;
-      })() : undefined);
+      }
       unregisterNativeGamepadConsumer(consumerId);
       for (const padIndex of Array.from(lastStatesRef.current.keys())) {
         dispatchRef.current([buildGamepadDisconnectEvent(padIndex)]);
       }
       lastStatesRef.current.clear();
     };
-})();
 }, [streamGamepad]);
 
   return { connectedGamepads };

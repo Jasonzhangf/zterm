@@ -1,4 +1,3 @@
-// @policy-table
 function createMemoryStorage(): Storage {
   const values = new Map<string, string>();
 
@@ -26,15 +25,15 @@ function createMemoryStorage(): Storage {
 
 const memoryStorage = createMemoryStorage();
 
-((typeof window !== 'undefined' && typeof ResizeObserver === 'undefined') ? (() => {
+if ((typeof window !== 'undefined' && typeof ResizeObserver === 'undefined')) {
   globalThis.ResizeObserver = class implements ResizeObserver {
     observe() {}
     unobserve() {}
     disconnect() {}
   };
-})() : undefined);
+}
 
-((typeof globalThis.WebSocket === 'undefined') ? (() => {
+if ((typeof globalThis.WebSocket === 'undefined')) {
   Object.defineProperty(globalThis, 'WebSocket', {
     configurable: true,
     value: class WebSocketTestStub {
@@ -44,16 +43,16 @@ const memoryStorage = createMemoryStorage();
       static readonly CLOSED = 3;
     },
   });
-})() : undefined);
+}
 
 Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: memoryStorage,
 });
 
-((typeof window !== 'undefined') ? (() => {
+if ((typeof window !== 'undefined')) {
   Object.defineProperty(window, 'localStorage', {
     configurable: true,
     value: memoryStorage,
   });
-})() : undefined);
+}

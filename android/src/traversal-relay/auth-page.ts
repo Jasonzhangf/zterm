@@ -1,4 +1,3 @@
-// @policy-table
 export function buildAuthPage(mode: 'login' | 'register', routePath: (path: string) => string, basePath: string) {
   const pageTitle = mode === 'login' ? 'ZTerm Relay Login' : 'ZTerm Relay Register';
   return `<!doctype html>

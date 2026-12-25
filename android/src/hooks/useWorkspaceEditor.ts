@@ -71,9 +71,7 @@ const FLOW = [
 
 export function workspaceBackAction(phase: Attempt['phase']) {
 const action = decideWorkspaceExact(FLOW, { from: phase, event: 'back' });
-return (!('message' in action)) ? (() => { throw new Error('布局阶段缺少返回提示'); })() : (() => {
-return action;
-})();
+return (!('message' in action)) ? (() => { throw new Error('布局阶段缺少返回提示'); })() : (action);
 }
 
 const PRIMARY: readonly { readonly occupied: boolean; readonly focused: boolean; readonly allow: boolean }[] = [
@@ -122,7 +120,7 @@ const BIND_TARGET = [
 type StreamContent = Exclude<WorkspaceContent, { kind: 'tui' }>;
 
 function boundPane(layout: AndroidWorkspaceState, selected: WorkspaceContent, available?: readonly StreamContent[]) {
-return (selected.kind === 'tui') ? (() => { return { layout, existing: undefined }; })() : (() => {
+return (selected.kind === 'tui') ? ({ layout, existing: undefined }) : (() => {
 const candidates = layout.panes.flatMap(pane => {
     const saved = pane.tabs.find(tab => tab.id === pane.activeTabId)?.content;
     return saved && saved.kind !== 'tui' && saved.connectionRef === selected.connectionRef ? [{ pane, saved }] : [];
@@ -173,10 +171,8 @@ function appliedLayout(layout: AndroidWorkspaceState) {
 const enoughPanes = layout.panes.length >= MIN_QUAD_PANES;
 const display = decideWorkspaceExact(DISPLAY, { mode: layout.quadLayout ?? 'none', enoughPanes });
 const main = layout.panes.find(pane => pane.id === layout.activePaneId);
-return (!main) ? (() => { throw new Error('主位已不存在'); })() : (() => {
-return reconcileWorkspaceSplitTree(display.op === 'single'
-    ? { activePaneId: main.id, panes: [{ ...main, size: 1 }] } : layout);
-})();
+return (!main) ? (() => { throw new Error('主位已不存在'); })() : (reconcileWorkspaceSplitTree(display.op === 'single'
+    ? { activePaneId: main.id, panes: [{ ...main, size: 1 }] } : layout));
 }
 
 export function useWorkspaceEditor(
@@ -221,7 +217,7 @@ export function useWorkspaceEditor(
   } = {}) {
 const prev = current.current;
 const origin = data.page ?? page;
-return (data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.id)) ? (() => { return; })() : (() => {
+return (data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.id)) ? undefined : (() => {
 const state = !prev ? 'live' : prev.attempt?.phase ?? (prev.pane ? 'picker' : 'overview');
 const plan = decideWorkspaceExact(FLOW, { from: state, event });
 __policyT1: __policySw1001: {
@@ -306,7 +302,7 @@ for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
         const cancelling = { ...attempt, phase: 'withdrawing' as const };
         update({ ...prev!, notice: undefined, attempt: cancelling });
         void Promise.allSettled(Array.from(attempt.controls.values(), control => control.cancel())).then(results => {
-return (current.current?.attempt !== cancelling) ? (() => { return; })() : (() => {
+return (current.current?.attempt !== cancelling) ? undefined : (() => {
 const failed = results.find(r => r.status === 'rejected');
 ((failed) ? (() => {
             console.warn('布局撤销通知未确认', failed.reason);
@@ -515,7 +511,7 @@ for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
         const committing = { ...attempt, phase: 'committing' as const, pending };
         update({ ...prev!, attempt: committing });
         void Promise.allSettled(Array.from(attempt.controls.values(), control => control.commit())).then(results => {
-return (current.current?.attempt !== committing) ? (() => { return; })() : (() => {
+return (current.current?.attempt !== committing) ? undefined : (() => {
 const failed = results.find(r => r.status === 'rejected');
 return (failed) ? (() => {
             const partial = results.some(r => r.status === 'fulfilled');
@@ -546,7 +542,7 @@ commit(attempt.layout, prev!.newTab);
 })();
 }
   function changeLayout(layout: AndroidWorkspaceState) {
-return (current.current) ? (() => { return; })() : (() => {
+return (current.current) ? undefined : (() => {
 const old = workspaceComposition(page.layout, hosts);
 const next = workspaceComposition(layout, hosts);
 const remaining = layout.panes.filter(pane => pane.tabs.length);

@@ -1,4 +1,3 @@
-// @policy-table
 import {
   applyBufferSyncToSessionBuffer,
   createSessionBufferState,
@@ -45,11 +44,7 @@ function reduceCanonicalBuffer(
   message: BridgeBufferMessage,
   cacheLines: number,
 ): SessionBufferState {
-return (message.type !== 'buffer-sync') ? (() => {
-    return current;
-  })() : (() => {
-return applyBufferSyncToSessionBuffer(current, message.payload, cacheLines);
-})();
+return (message.type !== 'buffer-sync') ? (current) : (applyBufferSyncToSessionBuffer(current, message.payload, cacheLines));
 }
 
 export function createTerminalBufferStore(cacheLines = DEFAULT_TERMINAL_CACHE_LINES): TerminalBufferStore {
@@ -64,15 +59,13 @@ export function createTerminalBufferStore(cacheLines = DEFAULT_TERMINAL_CACHE_LI
   };
 
   const setBuffer = (nextBuffer: SessionBufferState) => {
-return (nextBuffer === state.canonicalBuffer) ? (() => {
-      return;
-    })() : (() => {
+if ((nextBuffer === state.canonicalBuffer)) return undefined;
 state = {
       canonicalBuffer: nextBuffer,
       renderBuffer: projectRenderBuffer(nextBuffer),
     };
 emit();
-})();
+return undefined;
 };
 
   return {
@@ -85,12 +78,9 @@ emit();
       setBuffer(createEmptyBuffer(cacheLines));
     },
     applyServerMessage: (message) => {
-return (!isBridgeBufferMessage(message)) ? (() => {
-        return false;
-      })() : (() => {
+if ((!isBridgeBufferMessage(message))) return false;
 setBuffer(reduceCanonicalBuffer(state.canonicalBuffer, message, cacheLines));
 return true;
-})();
 },
   };
 }

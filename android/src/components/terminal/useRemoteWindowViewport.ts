@@ -152,11 +152,7 @@ export function useRemoteWindowViewport({
 
   const readSurfaceSize = useCallback((): SurfaceSize | null => {
 const rect = videoSurfaceRef.current?.getBoundingClientRect();
-return (!rect || rect.width <= 0 || rect.height <= 0) ? (() => {
-      return surfaceSize;
-    })() : (() => {
-return { width: rect.width, height: rect.height };
-})();
+return (!rect || rect.width <= 0 || rect.height <= 0) ? (surfaceSize) : ({ width: rect.width, height: rect.height });
 }, [surfaceSize, videoSurfaceRef]);
 
   const setFullscreenViewport = useCallback((
@@ -245,15 +241,13 @@ return { width: rect.width, height: rect.height };
   }, [onResetGestures]);
 
   useEffect(() => {
-return (!lockFullscreenViewport) ? (() => {
-      return;
-    })() : (() => {
+return (!lockFullscreenViewport) ? undefined : (() => {
 resetFullscreenViewport();
 })();
 }, [lockFullscreenViewport, resetFullscreenViewport]);
 
   const liftFullscreenViewportBy = useCallback((deltaPanY: number) => {
-return (!Number.isFinite(deltaPanY) || deltaPanY === 0) ? (() => { return; })() : (() => {
+return (!Number.isFinite(deltaPanY) || deltaPanY === 0) ? undefined : (() => {
 lastAutoImePanRef.current = null;
 setFullscreenViewport((current) => ({
       ...current,
@@ -269,7 +263,7 @@ const allowance = resolveFullscreenManualUpwardLiftAllowancePx(measuredSurface, 
       widthFit,
       lockFullscreenViewport: lockFullscreenViewportRef.current,
     });
-return (allowance <= 0) ? (() => { return; })() : (() => {
+return (allowance <= 0) ? undefined : (() => {
 setFullscreenViewport((current) => (
       current.panY < -10
         ? {
@@ -287,16 +281,12 @@ commitFullscreenViewport();
 }, [commitFullscreenViewport, readSurfaceSize, setFullscreenViewport, widthFit]);
 
   const handleDoubleTapZoom = useCallback((clientX: number, clientY: number) => {
-return (!readSurfaceSize()) ? (() => {
-      return;
-    })() : (lockFullscreenViewportRef.current) ? (() => {
+return (!readSurfaceSize()) ? undefined : (lockFullscreenViewportRef.current) ? (() => {
       resetFullscreenViewport();
       return;
     })() : (() => {
 setFullscreenViewport((current) => {
-return (current.scale > 1.01) ? (() => {
-        return { scale: 1, panX: 0, panY: 0 };
-      })() : (() => {
+return (current.scale > 1.01) ? ({ scale: 1, panX: 0, panY: 0 }) : (() => {
 const scale = Math.min(REMOTE_WINDOW_FULLSCREEN_MAX_SCALE, current.scale * 2);
 const ratio = scale / current.scale;
 return {
@@ -335,7 +325,7 @@ commitFullscreenViewport();
 
   useLayoutEffect(() => {
 ((beforeSplit.current?.key !== lockedStreamKey) ? (() => { beforeSplit.current = null; })() : undefined);
-return (!lockedStreamKey || workspaceSplit === Boolean(beforeSplit.current)) ? (() => { return; })() : (() => {
+return (!lockedStreamKey || workspaceSplit === Boolean(beforeSplit.current)) ? undefined : (() => {
 commitFullscreenViewport();
 const restored = beforeSplit.current?.viewport ?? initialFullscreenViewport;
 beforeSplit.current = workspaceSplit ? { key: lockedStreamKey, viewport: fullscreenViewportRef.current } : null;
@@ -351,13 +341,11 @@ return (lockedPhase !== 'targetLocked') ? (() => {
       return;
     })() : (() => {
 const surface = videoSurfaceRef.current;
-return (!surface) ? (() => {
-      return;
-    })() : (() => {
+return (!surface) ? undefined : (() => {
 const viewport = window.visualViewport;
 const update = (event = 'layout') => {
 const currentState = stateRef.current;
-return (currentState.phase !== 'targetLocked') ? (() => { return; })() : (() => {
+return (currentState.phase !== 'targetLocked') ? undefined : (() => {
 const rect = surface.getBoundingClientRect();
 const formatRect = (value: { left: number; top: number; width: number; height: number } | null) => (
         value ? `${Math.round(value.left)},${Math.round(value.top)} ${Math.round(value.width)}x${Math.round(value.height)}` : '-'
@@ -372,11 +360,7 @@ setViewportDebugSnapshot({
         overlay: formatRect(floatingOverlayRef.current?.getBoundingClientRect() || null),
         updatedAt: Date.now(),
       });
-return (rect.width <= 0 || rect.height <= 0) ? (() => {
-        return;
-      })() : (isPipWindowActive()) ? (() => {
-        return;
-      })() : (() => {
+return (rect.width <= 0 || rect.height <= 0) ? undefined : (isPipWindowActive()) ? undefined : (() => {
 const next = { width: rect.width, height: rect.height };
 setSurfaceSize((current) => (
         current && current.width === next.width && current.height === next.height ? current : next
@@ -488,7 +472,7 @@ return () => {
 
   useEffect(() => {
 lastAutoImePanRef.current = null;
-return (!lockedStreamKey) ? (() => { return; })() : (() => {
+return (!lockedStreamKey) ? undefined : (() => {
 const reset = { scale: 1, panX: 0, panY: 0 };
 fullscreenViewportRef.current = reset;
 setFullscreenViewportState(reset);
@@ -505,7 +489,7 @@ const rect = videoSurfaceRef.current?.getBoundingClientRect();
 
   const lockedStreamStatus = state.phase === 'targetLocked' ? state.streamStatus : null;
   useEffect(() => {
-return (state.phase !== 'targetLocked') ? (() => { return; })() : (() => {
+return (state.phase !== 'targetLocked') ? undefined : (() => {
 const rect = videoSurfaceRef.current?.getBoundingClientRect();
 ((rect && rect.width > 0 && rect.height > 0) ? (() => {
       setSurfaceSize((current) => (
@@ -532,9 +516,7 @@ return (typeof ResizeObserver === 'function') ? (() => {
       const observer = new ResizeObserver(measure);
       observer.observe(dock);
       return () => observer.disconnect();
-    })() : (() => {
-return undefined;
-})();
+    })() : (undefined);
 })();
 }, [quickBarDockRef, state.phase, state.phase === 'targetLocked' ? state.mode : null]);
 
@@ -620,9 +602,7 @@ const lastAutoPan = lastAutoImePanRef.current;
 const manualPanActive = lastAutoPan
       ? Math.abs(current.panY - lastAutoPan.panY) > 1
       : Math.abs(current.panY) > 1;
-return (manualPanActive) ? (() => {
-      return;
-    })() : (() => {
+return (manualPanActive) ? undefined : (() => {
 const clamped = clampFullscreenViewport(
       { ...current, panY: requestedPanY },
       effectiveSurfaceSize,

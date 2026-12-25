@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * 共享悬浮控件拖拽逻辑（文件 bubble / 串流浮钮 / 串流浮层手柄同一套实现）。
  *
@@ -62,10 +61,9 @@ export function useIndependentFloatingEntryDrag(
   return useSharedDraggableDrag({
     getRect: () => {
 const button = buttonRef.current;
-return (!button) ? (() => { return null; })() : (() => {
+if ((!button)) return null;
 const rect = button.getBoundingClientRect();
 return { left: rect.left, top: rect.top, width: rect.width || 44, height: rect.height || 44 };
-})();
 },
     clampPosition: (x, y, width, height) => {
       const viewportWidth = Math.max(width + 16, Math.round(window.visualViewport?.width || window.innerWidth || 0));
@@ -101,10 +99,10 @@ export function useSharedDraggableDrag(options: {
   const threshold = options.dragThresholdPx ?? SHARED_DRAG_THRESHOLD_PX;
 
   const clearSuppressTimer = useCallback(() => {
-    ((suppressTimerRef.current !== null) ? (() => {
+        if ((suppressTimerRef.current !== null)) {
       window.clearTimeout(suppressTimerRef.current);
       suppressTimerRef.current = null;
-    })() : undefined);
+    }
   }, []);
 
   const finishDrag = useCallback(() => {
@@ -112,22 +110,18 @@ export function useSharedDraggableDrag(options: {
     pointerRef.current = null;
     touchRef.current = null;
     clearSuppressTimer();
-    ((wasActive) ? (() => {
+        if ((wasActive)) {
       options.onDragFinished();
       suppressTimerRef.current = window.setTimeout(() => {
         suppressTimerRef.current = null;
       }, SHARED_DRAG_SUPPRESS_CLICK_MS);
-    })() : undefined);
+    }
   }, [clearSuppressTimer, options]);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-return (event.pointerType === 'touch') ? (() => {
-      return;
-    })() : (() => {
+if ((event.pointerType === 'touch')) return undefined;
 const rect = options.getRect();
-return (!rect) ? (() => {
-      return;
-    })() : (() => {
+if ((!rect)) return undefined;
 event.preventDefault();
 try {
       event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -144,27 +138,20 @@ pointerRef.current = {
       width: rect.width,
       height: rect.height,
     };
-})();
-})();
+return undefined;
 }, [options]);
 
   const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-return (event.pointerType === 'touch') ? (() => {
-      return;
-    })() : (() => {
+if ((event.pointerType === 'touch')) return undefined;
 const drag = pointerRef.current;
-return (!drag || drag.pointerId !== event.pointerId) ? (() => {
-      return;
-    })() : (() => {
+if ((!drag || drag.pointerId !== event.pointerId)) return undefined;
 const deltaX = event.clientX - drag.startX;
 const deltaY = event.clientY - drag.startY;
-((!drag.active && Math.hypot(deltaX, deltaY) >= threshold) ? (() => {
-      drag.active = true;
-      options.onDragActive();
-    })() : undefined);
-return (!drag.active) ? (() => {
-      return;
-    })() : (() => {
+if ((!drag.active && Math.hypot(deltaX, deltaY) >= threshold)) {
+  drag.active = true;
+  options.onDragActive();
+}
+if ((!drag.active)) return undefined;
 event.preventDefault();
 options.onPositionChange(options.clampPosition(
       drag.originX + deltaX,
@@ -172,50 +159,37 @@ options.onPositionChange(options.clampPosition(
       drag.width,
       drag.height,
     ));
-})();
-})();
-})();
+return undefined;
 }, [options, threshold]);
 
   const handlePointerUp = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-return (event.pointerType === 'touch') ? (() => {
-      return;
-    })() : (() => {
+if ((event.pointerType === 'touch')) return undefined;
 const drag = pointerRef.current;
-return (!drag || drag.pointerId !== event.pointerId) ? (() => {
-      return;
-    })() : (() => {
+if ((!drag || drag.pointerId !== event.pointerId)) return undefined;
 finishDrag();
 try {
       event.currentTarget.releasePointerCapture?.(event.pointerId);
     } catch (error) {
       console.warn('[SharedDrag] pointer release failed:', error);
     }
-})();
-})();
+return undefined;
 }, [finishDrag]);
 
   const handlePointerCancel = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-return (event.pointerType === 'touch') ? (() => {
-      return;
-    })() : (() => {
-((pointerRef.current?.pointerId === event.pointerId) ? (() => {
-      finishDrag();
-    })() : undefined);
+if ((event.pointerType === 'touch')) return undefined;
+if ((pointerRef.current?.pointerId === event.pointerId)) finishDrag();
 try {
       event.currentTarget.releasePointerCapture?.(event.pointerId);
     } catch (error) {
       console.warn('[SharedDrag] pointer release failed:', error);
     }
-})();
+return undefined;
 }, [finishDrag]);
 
   const handleTouchStart = useCallback((event: ReactTouchEvent<HTMLElement>) => {
 const touch = event.touches[0];
 const rect = options.getRect();
-return (!touch || !rect) ? (() => {
-      return;
-    })() : (() => {
+if ((!touch || !rect)) return undefined;
 touchRef.current = {
       active: false,
       startX: touch.clientX,
@@ -225,24 +199,20 @@ touchRef.current = {
       width: rect.width,
       height: rect.height,
     };
-})();
+return undefined;
 }, [options]);
 
   const handleTouchMove = useCallback((event: ReactTouchEvent<HTMLElement>) => {
 const touch = event.touches[0];
 const drag = touchRef.current;
-return (!touch || !drag) ? (() => {
-      return;
-    })() : (() => {
+if ((!touch || !drag)) return undefined;
 const deltaX = touch.clientX - drag.startX;
 const deltaY = touch.clientY - drag.startY;
-((!drag.active && Math.hypot(deltaX, deltaY) >= threshold) ? (() => {
-      drag.active = true;
-      options.onDragActive();
-    })() : undefined);
-return (!drag.active) ? (() => {
-      return;
-    })() : (() => {
+if ((!drag.active && Math.hypot(deltaX, deltaY) >= threshold)) {
+  drag.active = true;
+  options.onDragActive();
+}
+if ((!drag.active)) return undefined;
 event.preventDefault();
 event.stopPropagation();
 options.onPositionChange(options.clampPosition(
@@ -251,8 +221,7 @@ options.onPositionChange(options.clampPosition(
       drag.width,
       drag.height,
     ));
-})();
-})();
+return undefined;
 }, [options, threshold]);
 
   const handleTouchEnd = useCallback(() => {
@@ -292,11 +261,9 @@ export function useIndependentFloatingEntryPosition(
   const handlers = useIndependentFloatingEntryDrag(buttonRef, setStoredPosition, onDragActive, onDragFinished);
   useEffect(() => {
     const rescue = () => {
-return (Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive)) ? (() => {
-        return;
-      })() : (() => {
+if ((Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive))) return undefined;
 const current = positionRef.current;
-return (current.x === null || current.y === null) ? (() => { return; })() : (() => {
+if ((current.x === null || current.y === null)) return undefined;
 const width = 44;
 const height = 44;
 const viewportWidth = Math.max(width + 16, Math.round(window.visualViewport?.width || window.innerWidth || 0));
@@ -305,9 +272,8 @@ const next = {
         x: Math.max(8, Math.min(current.x, viewportWidth - width - 8)),
         y: Math.max(24, Math.min(current.y, viewportHeight - height - 8)),
       };
-((next.x !== current.x || next.y !== current.y) ? (() => { setStoredPosition(next); })() : undefined);
-})();
-})();
+if ((next.x !== current.x || next.y !== current.y)) setStoredPosition(next);
+return undefined;
 };
     window.addEventListener('resize', rescue);
     window.visualViewport?.addEventListener('resize', rescue);

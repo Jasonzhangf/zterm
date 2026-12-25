@@ -1,4 +1,3 @@
-// @policy-table
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 interface ScreenOrientationPluginApi {
@@ -48,7 +47,7 @@ return true;
 const lockApi = window.screen?.orientation as
     | { lock?: (mode: string) => Promise<void>; unlock?: () => void }
     | undefined;
-for (let __policyOnce1 = (orientation === 'landscape' || orientation === 'portrait') ? 1 : 0; __policyOnce1-- > 0;) {
+if ((orientation === 'landscape' || orientation === 'portrait')) {
     try {
       await lockApi?.lock?.(orientation);
       return true;

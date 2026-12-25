@@ -1,4 +1,3 @@
-// @policy-table
 /**
  * TerminalConnectionStatusStrip 子组件（client.app_shell，从 TerminalPage.tsx 拆出）。
  * 只消费 Session 投影与回调；不持有 session 生命周期 / 传输真相。
@@ -62,25 +61,18 @@ const stableStatusRef = useRef<'connected' | 'unstable' | 'error'>('unstable');
 const unstableSinceRef = useRef<number>(0);
 const debouncedStatusRef = useRef<string>('waiting');
 useEffect(() => {
-return (!session) ? (() => {
-      return;
-    })() : (() => {
+if ((!session)) return undefined;
 const timer = window.setInterval(() => {
       setTick((value) => value + 1);
     }, 500);
 return () => window.clearInterval(timer);
-})();
 }, [session]);
 useEffect(() => () => {
-    ((renameLongPressTimerRef.current !== null) ? (() => {
-      window.clearTimeout(renameLongPressTimerRef.current);
-    })() : undefined);
+        if ((renameLongPressTimerRef.current !== null)) window.clearTimeout(renameLongPressTimerRef.current);
   }, []);
 useEffect(() => {
     const markKeyboardFocusIntent = (event: KeyboardEvent) => {
-      ((event.key === 'Tab') ? (() => {
-        keyboardFocusIntentRef.current = true;
-      })() : undefined);
+            if ((event.key === 'Tab')) keyboardFocusIntentRef.current = true;
     };
     const clearKeyboardFocusIntent = () => {
       keyboardFocusIntentRef.current = false;
@@ -93,9 +85,7 @@ useEffect(() => {
     };
   }, []);
 void tick;
-return (!session) ? (() => {
-    return null;
-  })() : (() => {
+if ((!session)) return null;
 const metrics = getSessionDebugMetrics ? getSessionDebugMetrics(session.id) : null;
 const uplinkBps = metrics?.uplinkBps || 0;
 const downlinkBps = metrics?.downlinkBps || 0;
@@ -107,30 +97,31 @@ const isStableConnected = !isTerminalState
     && rawStatus !== 'connecting'
     && rawStatus !== 'reconnecting'
     && (!session.lastError || session.state === 'connected');
-((isStableConnected) ? (() => {
-    stableStatusRef.current = 'connected';
-    unstableSinceRef.current = 0;
-    debouncedStatusRef.current = rawStatus;
-  })() : (() => { ((isTerminalState && stableStatusRef.current !== 'connected') ? (() => {
+if ((isStableConnected)) {
+  stableStatusRef.current = 'connected';
+  unstableSinceRef.current = 0;
+  debouncedStatusRef.current = rawStatus;
+}
+else {
+    if ((isTerminalState && stableStatusRef.current !== 'connected')) {
     stableStatusRef.current = 'error';
     unstableSinceRef.current = 0;
     debouncedStatusRef.current = rawStatus;
-  })() : (() => {
+  }
+  else {
     // Transitional state (connecting/reconnecting/brief drop)
-    ((stableStatusRef.current === 'connected' && unstableSinceRef.current === 0) ? (() => {
-      unstableSinceRef.current = now;
-    })() : undefined);
+        if ((stableStatusRef.current === 'connected' && unstableSinceRef.current === 0)) unstableSinceRef.current = now;
     const elapsedMs = now - unstableSinceRef.current;
-    ((elapsedMs < CONNECTION_STATUS_DEBOUNCE_MS && stableStatusRef.current === 'connected') ? (() => {
+        if ((elapsedMs < CONNECTION_STATUS_DEBOUNCE_MS && stableStatusRef.current === 'connected')) {
       // Still within 10s freeze grace window: keep status muted without flashing red
       debouncedStatusRef.current = 'waiting';
-    })() : (() => {
+    }
+    else {
       debouncedStatusRef.current = rawStatus;
-      ((stableStatusRef.current === 'connected') ? (() => {
-        stableStatusRef.current = isTerminalState ? 'error' : 'unstable';
-      })() : undefined);
-    })());
-  })()); })());
+            if ((stableStatusRef.current === 'connected')) stableStatusRef.current = isTerminalState ? 'error' : 'unstable';
+    }
+  }
+}
 const status = debouncedStatusRef.current as typeof rawStatus;
 const activityLabel = resolveConnectionActivityLabel(session, status);
 const statusTone = status === 'error' || status === 'closed'
@@ -156,25 +147,23 @@ return (
         keyboardFocusIntentRef.current = false;
       }}
       onFocus={(event) => {
-return (keyboardFocusIntentRef.current) ? (() => {
-          event.currentTarget.setAttribute('data-keyboard-focus', 'true');
-          return;
-        })() : (() => {
+if ((keyboardFocusIntentRef.current)) {
+event.currentTarget.setAttribute('data-keyboard-focus', 'true');
+return;
+}
 event.currentTarget.removeAttribute('data-keyboard-focus');
-})();
+return undefined;
 }}
       onBlur={(event) => {
         event.currentTarget.removeAttribute('data-keyboard-focus');
       }}
       onKeyDown={(event) => {
-return (event.key !== 'Enter' && event.key !== ' ') ? (() => {
-          return;
-        })() : (() => {
+if ((event.key !== 'Enter' && event.key !== ' ')) return undefined;
 event.preventDefault();
 keyboardFocusIntentRef.current = true;
 event.currentTarget.setAttribute('data-keyboard-focus', 'true');
 setRouteMenuOpen((current) => !current);
-})();
+return undefined;
 }}
       onClick={() => setRouteMenuOpen((current) => !current)}
       style={{
@@ -238,37 +227,33 @@ setRouteMenuOpen((current) => !current);
         data-testid='terminal-connection-status-session'
         aria-label={`重命名 session ${session.sessionName}`}
         onPointerDown={(event) => {
-return (!onRenameRemoteSession || event.button !== 0) ? (() => {
-            return;
-          })() : (() => {
-((renameLongPressTimerRef.current !== null) ? (() => {
-            window.clearTimeout(renameLongPressTimerRef.current);
-          })() : undefined);
+if ((!onRenameRemoteSession || event.button !== 0)) return undefined;
+if ((renameLongPressTimerRef.current !== null)) window.clearTimeout(renameLongPressTimerRef.current);
 renameLongPressTimerRef.current = window.setTimeout(() => {
             setRouteMenuOpen(false);
             setRenameErrorMessage(null);
             setRenameDialogOpen(true);
             renameLongPressTimerRef.current = null;
           }, SESSION_RENAME_LONG_PRESS_MS);
-})();
+return undefined;
 }}
         onPointerUp={() => {
-          ((renameLongPressTimerRef.current !== null) ? (() => {
+                    if ((renameLongPressTimerRef.current !== null)) {
             window.clearTimeout(renameLongPressTimerRef.current);
             renameLongPressTimerRef.current = null;
-          })() : undefined);
+          }
         }}
         onPointerCancel={() => {
-          ((renameLongPressTimerRef.current !== null) ? (() => {
+                    if ((renameLongPressTimerRef.current !== null)) {
             window.clearTimeout(renameLongPressTimerRef.current);
             renameLongPressTimerRef.current = null;
-          })() : undefined);
+          }
         }}
         onPointerLeave={() => {
-          ((renameLongPressTimerRef.current !== null) ? (() => {
+                    if ((renameLongPressTimerRef.current !== null)) {
             window.clearTimeout(renameLongPressTimerRef.current);
             renameLongPressTimerRef.current = null;
-          })() : undefined);
+          }
         }}
         onContextMenu={(event) => event.preventDefault()}
         onClick={(event) => {
@@ -394,10 +379,10 @@ renameLongPressTimerRef.current = window.setTimeout(() => {
           setRenameErrorMessage(null);
         }}
         onSubmit={(nextSessionName) => {
-return (!onRenameRemoteSession) ? (() => {
-            setRenameErrorMessage('当前会话不支持远程重命名');
-            return;
-          })() : (() => {
+if ((!onRenameRemoteSession)) {
+setRenameErrorMessage('当前会话不支持远程重命名');
+return;
+}
 setRenameErrorMessage(null);
 void Promise.resolve(onRenameRemoteSession(session.id, nextSessionName))
             .then(() => {
@@ -407,12 +392,11 @@ void Promise.resolve(onRenameRemoteSession(session.id, nextSessionName))
             .catch((error) => {
               setRenameErrorMessage(error instanceof Error ? error.message : String(error));
             });
-})();
+return undefined;
 }}
       />
     </>
   );
-})();
 });
 
 export type TerminalConnectionStatusStripProps = ComponentProps<typeof TerminalConnectionStatusStrip>;

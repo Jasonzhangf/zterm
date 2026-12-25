@@ -1,4 +1,3 @@
-// @policy-table
 import { useState } from 'react';
 import { DEFAULT_BRIDGE_PORT } from '../../lib/mobile-config';
 import { useTraversalRelayAccount } from '../../hooks/useTraversalRelayAccount';
@@ -94,7 +93,7 @@ export function buildConnectionConfigEntries(
   const onlineDevices = listOnlineTraversalRelayDaemonDevices(relayDevices);
   __policyT1: for (const device of onlineDevices) {
     const hostId = resolveRelayDaemonCanonicalHostId({ relayHostId: device.daemon.hostId }, relayDevices) || device.daemon.hostId.trim();
-    for (let __policyOnce1 = (!hostId) ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((!hostId)) {
       continue __policyT1;
     }
     const existing = canonicalDeviceMap.get(hostId) || [];
@@ -125,7 +124,7 @@ export function buildConnectionConfigEntries(
     // Complete presets are shown through the unified relay-online row.
     // Incomplete presets stay visible so their saved target is still manageable.
     const completePreset = Boolean(server.targetHost?.trim() && server.authToken?.trim());
-    for (let __policyOnce2 = (completePreset && daemonHostId && assignedHostIds.has(daemonHostId)) ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((completePreset && daemonHostId && assignedHostIds.has(daemonHostId))) {
       continue __policyT2;
     }
     const identity = describeBridgePresetIdentity(server);
@@ -206,9 +205,7 @@ export function ConnectionConfigSection({
   ].join(' · ');
   const handleAddServer = () => {
 const targetHost = draft.targetHost.trim();
-return (!targetHost) ? (() => {
-      return;
-    })() : (() => {
+if ((!targetHost)) return undefined;
 const targetPort = Number.parseInt(draft.targetPort, 10) || DEFAULT_BRIDGE_PORT;
 onSettingsChange((current) => upsertBridgeServer(current, {
       name: draft.name,
@@ -218,7 +215,7 @@ onSettingsChange((current) => upsertBridgeServer(current, {
       relayHostId: draft.relayHostId,
     }));
 setDraft({ name: '', targetHost: '', targetPort: String(DEFAULT_BRIDGE_PORT), authToken: '', relayHostId: '' });
-})();
+return undefined;
 };
 
   const handleLogin = async () => {
@@ -227,9 +224,7 @@ const result = await syncRelay('login', {
       username: loginUsername,
       password: loginPassword,
     }, settings.traversalRelay);
-return (!result) ? (() => {
-      return;
-    })() : (async () => {
+return (!result) ? undefined : (async () => {
 setLoginPassword('');
 onRelaySettingsChange(result.relaySettings);
 })();
@@ -517,48 +512,48 @@ onRelaySettingsChange(result.relaySettings);
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {entries.map((entry) => {
-return (entry.kind === 'bridge-preset') ? (() => {
-              const active = entry.active;
-              return (
-                <AmbientButton
-                  key={`preset:${entry.server.id}`}
-                  aria-pressed={active}
-                  onClick={() => onSettingsChange((current) => setDefaultBridgeServer(current, entry.server.id))}
-                  style={{
-                    height: 'auto',
-                    minHeight: '44px',
-                    overflowWrap: 'anywhere',
-                    whiteSpace: 'normal',
-                    border: '1px solid var(--zterm-skeu-edge-dark)',
-                    borderRadius: '20px',
-                    padding: '14px 16px',
-                    textAlign: 'left',
-                    backgroundColor: active ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-settings-surface)',
-                    color: active ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
-                    boxShadow: mobileTheme.shadow.soft,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                    alignItems: 'center',
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 800, fontSize: '14px' }}>{entry.server.name}</div>
-                    <div style={{ fontSize: '12px', opacity: 0.8, marginTop: '3px' }}>{entry.bridgeLabel}</div>
-                    {entry.daemonLabel ? (
-                      <div style={{ fontSize: '11px', opacity: 0.74, marginTop: '3px' }}>{entry.daemonLabel}</div>
-                    ) : null}
-                    <div style={{ fontSize: '11px', opacity: 0.74, marginTop: '3px' }}>
-                      {entry.targetBadge} · {entry.authLabel}
-                    </div>
-                  </div>
-                  <span style={{ fontSize: '12px', opacity: 0.8, flex: '0 0 auto' }}>
-                    {active ? '默认' : '使用'}
-                  </span>
-                </AmbientButton>
-              );
-            })() : (() => {
+if ((entry.kind === 'bridge-preset')) {
+const active = entry.active;
+return (
+  <AmbientButton
+    key={`preset:${entry.server.id}`}
+    aria-pressed={active}
+    onClick={() => onSettingsChange((current) => setDefaultBridgeServer(current, entry.server.id))}
+    style={{
+      height: 'auto',
+      minHeight: '44px',
+      overflowWrap: 'anywhere',
+      whiteSpace: 'normal',
+      border: '1px solid var(--zterm-skeu-edge-dark)',
+      borderRadius: '20px',
+      padding: '14px 16px',
+      textAlign: 'left',
+      backgroundColor: active ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-settings-surface)',
+      color: active ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
+      boxShadow: mobileTheme.shadow.soft,
+      cursor: 'pointer',
+      display: 'flex',
+      justifyContent: 'space-between',
+      gap: '12px',
+      alignItems: 'center',
+    }}
+  >
+    <div style={{ minWidth: 0 }}>
+      <div style={{ fontWeight: 800, fontSize: '14px' }}>{entry.server.name}</div>
+      <div style={{ fontSize: '12px', opacity: 0.8, marginTop: '3px' }}>{entry.bridgeLabel}</div>
+      {entry.daemonLabel ? (
+        <div style={{ fontSize: '11px', opacity: 0.74, marginTop: '3px' }}>{entry.daemonLabel}</div>
+      ) : null}
+      <div style={{ fontSize: '11px', opacity: 0.74, marginTop: '3px' }}>
+        {entry.targetBadge} · {entry.authLabel}
+      </div>
+    </div>
+    <span style={{ fontSize: '12px', opacity: 0.8, flex: '0 0 auto' }}>
+      {active ? '默认' : '使用'}
+    </span>
+  </AmbientButton>
+);
+}
 const device = entry.device;
 return (
               <div
@@ -614,7 +609,6 @@ return (
                 </span>
               </div>
             );
-})();
 })}
         </div>
       )}

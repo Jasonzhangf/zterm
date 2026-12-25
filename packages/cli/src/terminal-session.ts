@@ -279,7 +279,7 @@ function resolveIdleWaiters(value: boolean) {
     }
   }
 function currentGeneration() {
-return (!openedChannelId) ? (() => { return null; })() : (() => {
+return (!openedChannelId) ? (null) : (() => {
 generation ??= [
       binding.server.daemonHostId,
       binding.session.backend,
@@ -346,9 +346,7 @@ function finishTerminal(cleanup: TerminalCleanupResult) {
     resolveTerminal(synthesized);
   }
 async function requestCleanup(cause: TerminalCleanupCause) {
-return (cleanupStarted) ? (() => {
-      return;
-    })() : (async () => {
+return (cleanupStarted) ? undefined : (async () => {
 cleanupStarted = true;
 acceptingInput = false;
 openAbortController.abort(cause);
@@ -395,7 +393,7 @@ const mirror = createMirrorConsumer({
     visibleCols: viewport.cols,
     visibleRows: viewport.rows,
     sendRequest(message) {
-return (!channel || channelClosed || cleanupStarted) ? (() => { return false; })() : (() => {
+return (!channel || channelClosed || cleanupStarted) ? (false) : (() => {
 try {
         channel.send(message);
         return true;
@@ -480,9 +478,9 @@ function invalidateLogin() {
     void requestCleanup({ kind: 'network-error' });
   }
 async function verifyLogin() {
-return (cleanupStarted || !acceptingInput) ? (() => { return false; })() : (async () => {
+return (cleanupStarted || !acceptingInput) ? (false) : (async () => {
 const currentLoginId = await readCurrentLoginId();
-return (cleanupStarted) ? (() => { return false; })() : (currentLoginId !== initialLoginId) ? (() => {
+return (cleanupStarted) ? (false) : (currentLoginId !== initialLoginId) ? (() => {
       invalidateLogin();
       return false;
     })() : (async () => {
@@ -520,10 +518,10 @@ publishRendererSnapshot(snapshot);
 })();
 }
 async function processIntent(intent: LocalInputIntent) {
-return (cleanupStarted) ? (() => { return; })() : (intent.kind === 'local-command') ? (() => {
+return (cleanupStarted) ? undefined : (intent.kind === 'local-command') ? (() => {
       runLocalCommand(intent.command);
       return;
-    })() : (!(await verifyLogin())) ? (() => { return; })() : (cleanupStarted || !reliableQueue) ? (() => { return; })() : (async () => {
+    })() : (!(await verifyLogin())) ? undefined : (cleanupStarted || !reliableQueue) ? undefined : (async () => {
 const rendererSnapshot = renderer.noteRemoteInput();
 publishRendererSnapshot(rendererSnapshot);
 const enqueued = reliableQueue.enqueueText(intent.data);
@@ -551,7 +549,7 @@ function enqueueInputIntents(intents: readonly LocalInputIntent[]) {
     }
   }
 function onInputData(value: string | Uint8Array) {
-return (!acceptingInput || cleanupStarted) ? (() => { return; })() : (() => {
+return (!acceptingInput || cleanupStarted) ? undefined : (() => {
 const bytes = typeof value === 'string' ? Buffer.from(value, 'utf8') : value;
 const parsed = parser.feed(bytes);
 enqueueInputIntents(parsed.intents);
@@ -567,10 +565,7 @@ enqueueInputIntents(parsed.intents);
 })();
 }
 function waitForQueueIdle(timeoutMs: number) {
-return (reliableQueue?.snapshot().activeDepth === 0) ? (() => {
-      return Promise.resolve(true);
-    })() : (() => {
-return new Promise<boolean>((resolve) => {
+return (reliableQueue?.snapshot().activeDepth === 0) ? (Promise.resolve(true)) : (new Promise<boolean>((resolve) => {
       const waiter: IdleWaiter = {
         resolve,
         timer: setTimeout(() => {
@@ -580,12 +575,11 @@ return new Promise<boolean>((resolve) => {
       };
       timerUnref(waiter.timer);
       idleWaiters.add(waiter);
-    });
-})();
+    }));
 }
 async function finishInput(chain: Promise<void>, parserFailed: boolean) {
 await chain;
-return (cleanupStarted || !reliableQueue) ? (() => { return; })() : (parserFailed) ? (async () => {
+return (cleanupStarted || !reliableQueue) ? undefined : (parserFailed) ? (async () => {
       await requestCleanup({
         kind: 'input-failure',
         error: codedError('input_encoding_invalid'),
@@ -596,7 +590,7 @@ return (cleanupStarted || !reliableQueue) ? (() => { return; })() : (parserFaile
       return;
     })() : (async () => {
 const drained = await waitForQueueIdle(EOF_DRAIN_TIMEOUT_MS);
-return (cleanupStarted) ? (() => { return; })() : (drained) ? (async () => {
+return (cleanupStarted) ? undefined : (drained) ? (async () => {
       await requestCleanup({ kind: 'normal' });
       return;
     })() : (async () => {
@@ -613,7 +607,7 @@ await requestCleanup({
 })();
 }
 function onInputEnd() {
-return (!acceptingInput || cleanupStarted) ? (() => { return; })() : (() => {
+return (!acceptingInput || cleanupStarted) ? undefined : (() => {
 input.removeListener('data', onInputData);
 const parsed = parser.finish();
 enqueueInputIntents(parsed.intents);
@@ -628,13 +622,13 @@ function onInputError(error: unknown) {
     requestFailure({ kind: 'input-failure', error }, 'input', error);
   }
 function waitForOutputDrain() {
-return (drainWaiter) ? (() => { return drainWaiter.promise; })() : (() => {
+return (drainWaiter) ? (drainWaiter.promise) : (() => {
 let resolve!: () => void;
 const promise = new Promise<void>((settle) => {
       resolve = settle;
     });
 const listener = () => {
-return (!drainWaiter) ? (() => { return; })() : (() => {
+return (!drainWaiter) ? undefined : (() => {
 const waiter = drainWaiter;
 drainWaiter = null;
 output.removeListener('drain', listener);
@@ -647,7 +641,7 @@ return promise;
 })();
 }
 function releaseOutputDrainWaiter() {
-return (!drainWaiter) ? (() => { return; })() : (() => {
+return (!drainWaiter) ? undefined : (() => {
 const waiter = drainWaiter;
 drainWaiter = null;
 output.removeListener('drain', waiter.listener);
@@ -673,9 +667,7 @@ return (!next
       || binding.widthMode !== 'adaptive-phone'
       || !channel
       || channelClosed
-      || cleanupStarted) ? (() => {
-      return;
-    })() : (() => {
+      || cleanupStarted) ? undefined : (() => {
 try {
       channel.send({
         type: 'resize',
@@ -692,13 +684,13 @@ try {
 }
 function scheduleResize(next: Viewport) {
 pendingResize = { ...next };
-return (resizeTimer) ? (() => { return; })() : (() => {
+return (resizeTimer) ? undefined : (() => {
 resizeTimer = setTimeout(flushResize, RESIZE_DEBOUNCE_MS);
 timerUnref(resizeTimer);
 })();
 }
 function onViewportResize() {
-return (cleanupStarted) ? (() => { return; })() : (() => {
+return (cleanupStarted) ? undefined : (() => {
 const nextViewport = {
       cols: positiveDimension(output.columns, viewport.cols),
       rows: positiveDimension(output.rows, viewport.rows),
@@ -726,7 +718,7 @@ publishRendererSnapshot(rendererSnapshot);
 })();
 }
 function sendBodySubscription() {
-return (!channel || channelClosed || cleanupStarted) ? (() => { return; })() : (() => {
+return (!channel || channelClosed || cleanupStarted) ? undefined : (() => {
 try {
       channel.send({
         type: 'body-subscription',
@@ -765,9 +757,7 @@ const action = CLI_SESSION_CONNECTION_EVENT_CHIPS.run(
         hasReliableQueue: Boolean(reliableQueue),
       },
     );
-return (action === 'ignore-event') ? (() => {
-      return;
-    })() : (action === 'register-opened-channel' && event.type === 'channel-opened') ? (() => {
+return (action === 'ignore-event') ? undefined : (action === 'register-opened-channel' && event.type === 'channel-opened') ? (() => {
       openedChannelId = event.channelId;
       currentGeneration();
       mirror.registerSession(event.channelId, {
@@ -825,24 +815,20 @@ function onQueueEvent(event: ReliableInputRuntimeEvent) {
 function readTransport(): ReliableInputTransportSnapshot {
 const channelId = openedChannelId;
 const current = currentGeneration();
-return (!channel || !channelId || !current || channelClosed || cleanupStarted) ? (() => {
-      return {
+return (!channel || !channelId || !current || channelClosed || cleanupStarted) ? ({
         available: false,
         ready: false,
         backpressured: false,
         channel: channelId,
         generation: current,
         closed: true,
-      };
-    })() : (() => {
-return {
+      }) : ({
       available: true,
       ready: true,
       backpressured: false,
       channel: channelId,
       generation: current,
-    };
-})();
+    });
 }
 reliableQueue = createReliableInputQueue({
     policy: cliNoReplayPolicy,
@@ -865,12 +851,10 @@ channel.send({ type: 'input', payload });
     onEvent: onQueueEvent,
   });
 const started = await lifecycle.start();
-return (started.kind !== 'ok') ? (() => {
-    return {
+return (started.kind !== 'ok') ? ({
       exitCode: 1,
       message: `终端初始化失败（${started.error.stage}）。`,
-    };
-  })() : (async () => {
+    }) : (async () => {
 output.on('resize', onViewportResize);
 output.on('error', onOutputError);
 input.on('data', onInputData);
@@ -961,9 +945,9 @@ sendBodySubscription();
 heartbeatTimer = setInterval(sendBodySubscription, BODY_SUBSCRIPTION_HEARTBEAT_MS);
 timerUnref(heartbeatTimer);
 authTimer = setInterval(() => {
-return (cleanupStarted) ? (() => { return; })() : (() => {
+return (cleanupStarted) ? undefined : (() => {
 void readCurrentLoginId().then((currentLoginId) => {
-return (cleanupStarted) ? (() => { return; })() : (() => {
+return (cleanupStarted) ? undefined : (() => {
 ((currentLoginId !== initialLoginId) ? (() => {
         invalidateLogin();
       })() : undefined);

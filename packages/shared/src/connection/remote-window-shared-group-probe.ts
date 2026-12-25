@@ -1,4 +1,3 @@
-// @policy-table
 import { buildBridgeUrlFromTarget } from './bridge-url';
 import {
   buildTerminalMuxHello,
@@ -41,8 +40,8 @@ const list = Array.isArray(activeGroups) ? activeGroups : [];
 const liveGroup = list.find(
     (g) => g.kind === 'app-group' && !g.suggested && Array.isArray(g.members) && g.members.length >= 2,
   );
-return (liveGroup) ? (() => {
-    return {
+if ((liveGroup)) {
+return {
       status: 'live',
       groupId: liveGroup.groupId,
       title: liveGroup.title,
@@ -50,7 +49,7 @@ return (liveGroup) ? (() => {
       members: summarizeGroupMembers(liveGroup),
       checkedAt,
     };
-  })() : (() => {
+}
 const savedGroup = list.find(
     (g) =>
       g.kind === 'app-group'
@@ -60,24 +59,19 @@ const savedGroup = list.find(
       && Array.isArray(g.members)
       && g.members.length >= 2,
   );
-return (savedGroup) ? (() => {
-    return {
+return (savedGroup) ? ({
       status: 'saved',
       groupId: savedGroup.groupId,
       title: savedGroup.title,
       subscriberCount: 0,
       members: summarizeGroupMembers(savedGroup),
       checkedAt,
-    };
-  })() : (() => {
-return {
+    }) : ({
     status: 'none',
     subscriberCount: 0,
     members: [],
     checkedAt,
-  };
-})();
-})();
+  });
 }
 
 export function fetchHostRemoteWindowSharedGroup(
@@ -98,22 +92,23 @@ export function fetchHostRemoteWindowSharedGroup(
     let settled = false;
 
     const finish = (result: HostSharedGroupSummary | Error) => {
-return (settled) ? (() => { return; })() : (() => {
+if ((settled)) return undefined;
 settled = true;
 clearTimeout(timeout);
 ws.onopen = null;
 ws.onmessage = null;
 ws.onerror = null;
 ws.onclose = null;
-((ws.readyState < WebSocket.CLOSING) ? (() => {
-        try {
-          ws.close();
-        } catch {
-          // ignore close errors on completed probe
-        }
-      })() : undefined);
-((result instanceof Error) ? (() => { reject(result); })() : (() => { resolve(result); })());
-})();
+if ((ws.readyState < WebSocket.CLOSING)) {
+  try {
+    ws.close();
+  } catch {
+    // ignore close errors on completed probe
+  }
+}
+if ((result instanceof Error)) reject(result);
+else resolve(result);
+return undefined;
 };
 
     const timeout = setTimeout(() => {
@@ -147,37 +142,40 @@ ws.onclose = null;
             message?: string | { type?: string; payload?: Record<string, unknown> };
           };
         } | null;
-        for (let __policyOnce3 = (!frame || typeof frame !== 'object' || typeof frame.type !== 'string') ? 1 : 0; __policyOnce3-- > 0;) {
+        if ((!frame || typeof frame !== 'object' || typeof frame.type !== 'string')) {
           return;
         }
         const liveFrame = frame!;
-        for (let __policyOnce4 = (liveFrame.type === 'mux-error') ? 1 : 0; __policyOnce4-- > 0;) {
+        if ((liveFrame.type === 'mux-error')) {
           const msg = typeof liveFrame.payload?.message === 'string'
             ? liveFrame.payload.message
             : 'Mux error during shared group probe';
           finish(new Error(msg));
           return;
         }
-        for (let __policyOnce5 = (liveFrame.type === 'mux-ready' && !requestSent) ? 1 : 0; __policyOnce5-- > 0;) {
+        if ((liveFrame.type === 'mux-ready' && !requestSent)) {
           requestSent = true;
           ws.send(JSON.stringify(catalogFrame));
           return;
         }
-        for (let __policyOnce6 = (liveFrame.type !== 'mux-target-message' || !requestSent) ? 1 : 0; __policyOnce6-- > 0;) {
+        if ((liveFrame.type !== 'mux-target-message' || !requestSent)) {
           return;
         }
         const response = liveFrame.payload?.message;
-        for (let __policyOnce7 = (!response || typeof response === 'string') ? 1 : 0; __policyOnce7-- > 0;) { return; }
+        if ((!response || typeof response === 'string')) { return; }
         const liveResponse = response as { type?: string; payload?: Record<string, unknown> };
-        ((liveResponse.type === 'remote-window-targets-response') ? (() => {
+                if ((liveResponse.type === 'remote-window-targets-response')) {
           const activeGroups = liveResponse.payload?.activeGroups as readonly RemoteWindowActiveEncoderGroup[] | undefined;
           finish(extractCanonicalHostSharedGroup(activeGroups));
-        })() : (() => { ((liveResponse.type === 'remote-window-error' || liveResponse.type === 'error') ? (() => {
-          const msg = typeof liveResponse.payload?.message === 'string'
-            ? liveResponse.payload.message
-            : 'Failed to read remote-window shared group';
-          finish(new Error(msg));
-        })() : undefined); })());
+        }
+        else {
+                    if ((liveResponse.type === 'remote-window-error' || liveResponse.type === 'error')) {
+            const msg = typeof liveResponse.payload?.message === 'string'
+              ? liveResponse.payload.message
+              : 'Failed to read remote-window shared group';
+            finish(new Error(msg));
+          }
+        }
       } catch (error) {
         finish(error instanceof Error ? error : new Error(String(error)));
       }

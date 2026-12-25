@@ -1,4 +1,3 @@
-// @policy-table
 import type { TerminalBufferPayload } from '../../connection/types';
 import { evalTerminalWasm } from '../zterm-terminal-wasm';
 import type {
@@ -137,11 +136,8 @@ interface FrameExpireRequestWasm {
 const payloadEncoder = new TextEncoder();
 
 function requireReceivedAt(value: number) {
-return (!Number.isSafeInteger(value) || value < 0) ? (() => {
-    throw new TypeError('buffer frame assembly receivedAt must be a non-negative safe integer');
-  })() : (() => {
+if ((!Number.isSafeInteger(value) || value < 0)) throw new TypeError('buffer frame assembly receivedAt must be a non-negative safe integer');
 return value;
-})();
 }
 
 function measurePayloadBytes(payload: TerminalBufferPayload) {

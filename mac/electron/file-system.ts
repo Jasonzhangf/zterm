@@ -1,4 +1,3 @@
-// @policy-table
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,26 +68,20 @@ function errorToMessage(error: unknown): string {
 
 function validatePathInput(value: string, label: string): string {
 const trimmed = value.trim();
-return (!trimmed) ? (() => {
-    throw new Error(`${label} is required`);
-  })() : (() => {
+if ((!trimmed)) throw new Error(`${label} is required`);
 return path.resolve(trimmed);
-})();
 }
 
 function validateFileName(fileName: string): string {
 const trimmed = fileName.trim();
-return (!trimmed || trimmed.includes('/') || trimmed.includes('\\')) ? (() => {
-    throw new Error(`Invalid file name: ${fileName}`);
-  })() : (() => {
+if ((!trimmed || trimmed.includes('/') || trimmed.includes('\\'))) throw new Error(`Invalid file name: ${fileName}`);
 return trimmed;
-})();
 }
 
 export function resolveDefaultMacDownloadDir() {
   const downloads = path.join(os.homedir(), 'Downloads');
   try {
-    for (let __policyOnce1 = (fs.existsSync(downloads)) ? 1 : 0; __policyOnce1-- > 0;) { return downloads; }
+    if ((fs.existsSync(downloads))) { return downloads; }
   } catch {
     // ignore
   }
@@ -183,22 +176,18 @@ export function registerMacFileSystemIpcHandlers(
     service.mkdir(payload.dirPath));
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.getDownloadDir, () => service.getDownloadDir());
   ipcMain.handle(MAC_FILE_SYSTEM_CHANNELS.selectDirectory, async () => {
-return (!options.showOpenDialog) ? (() => {
-      return {
+return (!options.showOpenDialog) ? ({
         ok: false,
         error: 'Directory selection is unavailable',
-      } satisfies MacLocalDirectorySelectResult;
-    })() : (async () => {
+      } satisfies MacLocalDirectorySelectResult) : (async () => {
 const result = await options.showOpenDialog!({
       properties: ['openDirectory', 'createDirectory'],
     });
-return (result.canceled || !result.filePaths[0]) ? (() => {
-      return {
+return (result.canceled || !result.filePaths[0]) ? ({
         ok: false,
         canceled: true,
         error: 'Directory selection canceled',
-      } satisfies MacLocalDirectorySelectResult;
-    })() : (async () => {
+      } satisfies MacLocalDirectorySelectResult) : (async () => {
 return {
       ok: true,
       path: path.resolve(result.filePaths[0]),

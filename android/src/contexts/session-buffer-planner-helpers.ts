@@ -1,4 +1,3 @@
-// @policy-table
 import type {
   BufferSyncRequestPayload,
   SessionBufferState,
@@ -29,15 +28,11 @@ export interface SessionBufferHeadState {
 export function hasSessionLocalWindow(
   buffer: SessionBufferState | null | undefined,
 ): boolean {
-return (!buffer) ? (() => {
-    return false;
-  })() : (() => {
-return sharedHasLocalWindow(
+return (!buffer) ? (false) : (sharedHasLocalWindow(
     buffer.startIndex ?? 0,
     buffer.endIndex ?? 0,
     buffer.revision ?? 0,
-  );
-})();
+  ));
 }
 
 function buildBaseBufferSyncRequestPayload(
@@ -93,9 +88,7 @@ function collectVisibleRangeRepairRanges(
   liveHead: SessionBufferHeadState | null | undefined,
   buffer: SessionBufferState,
 ): TerminalGapRange[] {
-return (!visibleRange) ? (() => {
-    return [] as TerminalGapRange[];
-  })() : (() => {
+if ((!visibleRange)) return [] as TerminalGapRange[];
 const viewportRows = resolveVisibleRangeViewportRows(visibleRange, buffer);
 const viewportEndIndex = resolveVisibleRangeEndIndex(head, visibleRange, buffer);
 const { availableStartIndex } = resolveHeadAvailableBounds(liveHead, buffer);
@@ -121,7 +114,6 @@ return sharedComputeVisibleRangeRepairRanges({
     localEndIndex,
     localGapRanges: buffer.gapRanges,
   });
-})();
 }
 
 function buildTailRefreshBufferSyncRequestPayload(

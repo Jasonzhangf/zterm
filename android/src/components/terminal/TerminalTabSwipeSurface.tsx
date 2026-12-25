@@ -1,4 +1,3 @@
-// @policy-table
 import { memo, useCallback, useRef, type ReactNode } from 'react';
 import { TERMINAL_DRAWER_EDGE_SWIPE_START_PX } from '@zterm/shared';
 import {
@@ -33,20 +32,13 @@ export const TerminalTabSwipeSurface = memo(function TerminalTabSwipeSurface({
 
   const swipeEnabled = active && enabled && Boolean(onSwipeTab);
   const isEdgeSwipeStart = (clientX: number) => {
-return (typeof window === 'undefined') ? (() => {
-      return clientX <= TERMINAL_DRAWER_EDGE_SWIPE_START_PX;
-    })() : (() => {
+if ((typeof window === 'undefined')) return clientX <= TERMINAL_DRAWER_EDGE_SWIPE_START_PX;
 const viewportWidth = window.visualViewport?.width || window.innerWidth || 0;
-return (clientX <= TERMINAL_DRAWER_EDGE_SWIPE_START_PX) ? (() => {
-      return true;
-    })() : (() => {
-return (
+return (clientX <= TERMINAL_DRAWER_EDGE_SWIPE_START_PX) ? (true) : ((
       allowedStartEdge === 'both' &&
       viewportWidth > 0 &&
       clientX >= viewportWidth - TERMINAL_DRAWER_EDGE_SWIPE_START_PX
-    );
-})();
-})();
+    ));
 };
 
   return (
@@ -54,43 +46,35 @@ return (
       data-testid={`terminal-swipe-surface-${sessionId}`}
       data-swipe-enabled={swipeEnabled ? 'true' : 'false'}
       onTouchStart={(event) => {
-return (!swipeEnabled || event.touches.length !== 1) ? (() => {
-          resetGesture();
-          return;
-        })() : (() => {
+if ((!swipeEnabled || event.touches.length !== 1)) {
+resetGesture();
+return;
+}
 const touch = event.touches[0];
-return (!isEdgeSwipeStart(touch.clientX)) ? (() => {
-          resetGesture();
-          return;
-        })() : (() => {
+if ((!isEdgeSwipeStart(touch.clientX))) {
+resetGesture();
+return;
+}
 gestureRef.current = beginTerminalTabSwipeGesture(touch.clientX, touch.clientY);
-})();
-})();
+return undefined;
 }}
       onTouchMove={(event) => {
-return (!swipeEnabled || event.touches.length !== 1) ? (() => {
-          return;
-        })() : (() => {
+if ((!swipeEnabled || event.touches.length !== 1)) return undefined;
 gestureRef.current = updateTerminalTabSwipeGesture(
           gestureRef.current,
           event.touches[0].clientX,
           event.touches[0].clientY,
         );
-((gestureRef.current.axis === 'horizontal') ? (() => {
-          event.preventDefault();
-        })() : undefined);
-})();
+if ((gestureRef.current.axis === 'horizontal')) event.preventDefault();
+return undefined;
 }}
       onTouchEnd={() => {
 const direction = swipeEnabled ? resolveTerminalTabSwipeDirection(gestureRef.current) : null;
 resetGesture();
-return (!direction) ? (() => {
-          return;
-        })() : (allowedDirections !== 'both' && direction !== allowedDirections) ? (() => {
-          return;
-        })() : (() => {
+if ((!direction)) return undefined;
+if ((allowedDirections !== 'both' && direction !== allowedDirections)) return undefined;
 onSwipeTab?.(sessionId, direction);
-})();
+return undefined;
 }}
       onTouchCancel={resetGesture}
       style={{
