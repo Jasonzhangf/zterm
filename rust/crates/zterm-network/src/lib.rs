@@ -43,6 +43,7 @@ pub mod remote_window_policy;
 pub mod remote_window_semantics;
 pub mod workspace_synced_layout;
 pub mod atlas_bandwidth_policy;
+pub mod shared_remote_window_tables;
 pub mod cli_client;
 pub mod cli_hub;
 pub mod android_traversal_relay;
