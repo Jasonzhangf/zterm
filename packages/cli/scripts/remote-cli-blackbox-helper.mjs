@@ -219,22 +219,15 @@ export function readWindowsReceiptAcl(path) {
   const script = `
 $ErrorActionPreference = 'Stop'
 $path = $env:REMOTE_CLI_RECEIPT_PATH
-$acl = Get-Acl -LiteralPath $path
+$acl = [System.IO.File]::GetAccessControl($path)
 $sidType = [System.Security.Principal.SecurityIdentifier]
 $current = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $owner = $acl.GetOwner($sidType).Value
-$entries = @($acl.GetAccessRules($true, $true, $sidType) | ForEach-Object {
-  [pscustomobject]@{
-    sid = $_.IdentityReference.Value
-    accessType = $_.AccessControlType.ToString()
-    rights = $_.FileSystemRights.ToString()
-  }
-})
-[pscustomobject]@{
-  currentUserSid = $current
-  ownerSid = $owner
-  entries = $entries
-} | ConvertTo-Json -Depth 5 -Compress
+$lines = @("current\`t$current", "owner\`t$owner")
+foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
+  $lines += "entry\`t$($rule.IdentityReference.Value)\`t$($rule.AccessControlType.ToString())\`t$($rule.FileSystemRights.ToString())"
+}
+[Console]::Out.Write(($lines -join "\`n"))
 `;
   const result = spawnSync(
     windowsPowerShellExecutable(),
@@ -262,14 +255,28 @@ $entries = @($acl.GetAccessRules($true, $true, $sidType) | ForEach-Object {
       `unable to read private receipt Windows ACL${detail ? `: ${detail}` : ''}`,
     );
   }
-  try {
-    return JSON.parse(result.stdout);
-  } catch {
+  const acl = { currentUserSid: '', ownerSid: '', entries: [] };
+  for (const rawLine of result.stdout.split(/\r?\n/u)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const [kind, first, accessType, rights] = line.split('\t');
+    if (kind === 'current') acl.currentUserSid = first || '';
+    if (kind === 'owner') acl.ownerSid = first || '';
+    if (kind === 'entry') {
+      acl.entries.push({
+        sid: first || '',
+        accessType: accessType || '',
+        rights: rights || '',
+      });
+    }
+  }
+  if (!acl.currentUserSid || !acl.ownerSid) {
     throw new RemoteCliContractError(
       'receipt_acl_invalid',
       'private receipt Windows ACL response was invalid',
     );
   }
+  return acl;
 }
 
 export function assertReceiptPrivacy(
