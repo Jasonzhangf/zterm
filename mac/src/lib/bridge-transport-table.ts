@@ -266,7 +266,7 @@ export interface MacBridgeErrorRecoveryRuleRow {
   readonly decision: MacBridgeErrorRecoveryDecision;
 }
 
-// @table:decisions module=bridge-transport-table object=MacBridgeTransport
+// @table:decisions id=bridge-transport-table.mac_bridge_error_recovery_table module=bridge-transport-table object=MacBridgeTransport
 export const MAC_BRIDGE_ERROR_RECOVERY_TABLE: readonly MacBridgeErrorRecoveryRuleRow[] = Object.freeze([
   {
     id: 'auth-failure',
@@ -334,7 +334,7 @@ export interface MacBridgeHeartbeatRuleRow {
   readonly action: MacBridgeHeartbeatAction;
 }
 
-// @table:decisions module=bridge-transport-table object=MacBridgeTransport
+// @table:decisions id=bridge-transport-table.mac_bridge_heartbeat_action_table module=bridge-transport-table object=MacBridgeTransport
 export const MAC_BRIDGE_HEARTBEAT_ACTION_TABLE: readonly MacBridgeHeartbeatRuleRow[] = Object.freeze([
   {
     id: 'socket-closed',
@@ -374,7 +374,7 @@ export interface MacBridgeInputRecoveryRuleRow {
   readonly action: MacBridgeInputAction;
 }
 
-// @table:decisions module=bridge-transport-table object=MacBridgeTransport
+// @table:decisions id=bridge-transport-table.mac_bridge_input_recovery_table module=bridge-transport-table object=MacBridgeTransport
 export const MAC_BRIDGE_INPUT_RECOVERY_TABLE: readonly MacBridgeInputRecoveryRuleRow[] = Object.freeze([
   {
     id: 'send-live',

@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_FILE_HUB_TTL_MS,
   FILE_HUB_BEST_ROUTE_CHIP,
-  FILE_HUB_BEST_ROUTE_TABLE,
   FILE_HUB_MANIFEST_NAME,
   FILE_HUB_ROUTE_LABELS,
   FILE_HUB_SHARE_DIR_NAME,
@@ -766,7 +765,7 @@ const rawTargets = targetsText
       .map((s) => (s.toLowerCase() === 'all' || s === '*' ? '*' : s));
 const normalizedTargets = rawTargets.length === 0 || rawTargets.includes('*') ? ['*'] : rawTargets;
 const singleOnline = normalizedTargets.length === 1 && normalizedTargets[0] !== '*';
-const routePlan = FILE_HUB_BEST_ROUTE_CHIP.run(FILE_HUB_BEST_ROUTE_TABLE, {
+const routePlan = FILE_HUB_BEST_ROUTE_CHIP.run({
       preference: routePref,
       targetScope: singleOnline ? 'single-online' : 'multi-or-offline',
       t2sAvailable: true,

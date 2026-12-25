@@ -49,7 +49,7 @@ export interface PanelDropActionMeta {
   readonly labelTemplate: string;
 }
 
-// @table:decisions object=PanelDropPolicy module=panel_drop_policy
+// @table:decisions id=panel_drop_policy.panel_drop_action_meta object=PanelDropPolicy module=panel_drop_policy
 export const PANEL_DROP_ACTION_META: readonly PanelDropActionMeta[] = Object.freeze([
   { action: 'pane-reorder', showOverlay: false, labelTemplate: '' },
   { action: 'paste-image', showOverlay: true, labelTemplate: '松开粘贴图片到 {target}' },
@@ -58,7 +58,7 @@ export const PANEL_DROP_ACTION_META: readonly PanelDropActionMeta[] = Object.fre
   { action: 'ignore', showOverlay: false, labelTemplate: '' },
 ]);
 
-// @table:decisions object=PanelDropPolicy module=panel_drop_policy
+// @table:decisions id=panel_drop_policy.panel_drop_payload_rules object=PanelDropPolicy module=panel_drop_policy
 export const PANEL_DROP_PAYLOAD_RULES: readonly PanelDropPayloadRule[] = Object.freeze([
   {
     ruleId: 'pane-tab-reorder',

@@ -109,26 +109,14 @@ export const REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE = createStorageSchemaTable({
   },
 });
 
-// @table:decisions object=RemoteAudioStreamPolicy module=remote-audio-playback
-const REMOTE_AUDIO_COMMAND_RULES = [
-  { streaming: false, desiredEnabled: false, active: false, command: 'none' },
-  { streaming: false, desiredEnabled: false, active: true, command: 'none' },
-  { streaming: false, desiredEnabled: true, active: false, command: 'none' },
-  { streaming: false, desiredEnabled: true, active: true, command: 'none' },
-  { streaming: true, desiredEnabled: true, active: false, command: 'start' },
-  { streaming: true, desiredEnabled: true, active: true, command: 'none' },
-  { streaming: true, desiredEnabled: false, active: true, command: 'stop' },
-  { streaming: true, desiredEnabled: false, active: false, command: 'none' },
-] as const;
-
 export function resolveRemoteAudioCommand(facts: {
   streaming: boolean;
   desiredEnabled: boolean;
   active: boolean;
 }): 'start' | 'stop' | 'none' {
-  return evalNetworkWasm<{ table: typeof REMOTE_AUDIO_COMMAND_RULES; input: typeof facts }, { command: 'start' | 'stop' | 'none' }>(
+  return evalNetworkWasm<{ input: typeof facts }, { command: 'start' | 'stop' | 'none' }>(
     'shared_remote_window_remote_audio_command',
-    { table: REMOTE_AUDIO_COMMAND_RULES, input: facts },
+    { input: facts },
   ).command;
 }
 

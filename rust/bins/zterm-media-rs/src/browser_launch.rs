@@ -796,7 +796,7 @@ mod tests {
                 "--start-maximized",
                 "--window-position=0,0",
                 "--window-size=1920,1080",
-                &format!("--user-agent={}", crate::linux_browser_policy::LINUX_BROWSER_UA_PROFILES[0].user_agent),
+                &format!("--user-agent={}", crate::linux_browser_policy::LINUX_BROWSER_UA_PROFILES[0].1),
                 "about:blank",
             ]
         );

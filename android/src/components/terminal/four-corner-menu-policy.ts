@@ -176,7 +176,7 @@ export interface FourCornerLayerSpecRow {
   readonly defaultOpen: boolean;
 }
 
-// @table:ui module=four_corner_menu_policy object=FourCornerLayerSpec
+// @table:protocols module=four_corner_menu_policy object=FourCornerLayerSpec
 export const FOUR_CORNER_LAYER_SPEC_TABLE: readonly FourCornerLayerSpecRow[] = Object.freeze([
   {
     id: 'networkHudAdvanced',

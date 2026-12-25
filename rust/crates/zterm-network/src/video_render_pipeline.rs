@@ -73,12 +73,18 @@ pub struct VideoRenderPipelineEnabledOpRule {
     pub reason: u8,
 }
 
-// @table:decisions object=VideoRenderPipelineEnabledOps module=zterm_network
+impl VideoRenderPipelineEnabledOpRule {
+    pub const fn new(op: &'static str, allowed_states: &'static [&'static str], guard: u8, reason: u8) -> Self {
+        Self { op, allowed_states, guard, reason }
+    }
+}
+
+// @table:transitions object=VideoRenderPipelineEnabledOps module=zterm_network
 pub const VIDEO_RENDER_PIPELINE_ENABLED_OPS_RULES: &[VideoRenderPipelineEnabledOpRule] = &[
-    VideoRenderPipelineEnabledOpRule { op: "paintLiveFocus", allowed_states: LIVE_FOCUS_OP_STATES, guard: GUARD_NONE, reason: REASON_LIVE_FOCUS },
-    VideoRenderPipelineEnabledOpRule { op: "paintOverviewCrop", allowed_states: OVERVIEW_OP_STATES, guard: GUARD_NONE, reason: REASON_OVERVIEW_CROP },
-    VideoRenderPipelineEnabledOpRule { op: "showFrozenPlaceholder", allowed_states: FROZEN_OP_STATES, guard: GUARD_HAS_FROZEN, reason: REASON_FROZEN_FRAME },
-    VideoRenderPipelineEnabledOpRule { op: "clearSurface", allowed_states: NON_IDLE_STATES, guard: GUARD_NONE, reason: REASON_ALREADY_IDLE },
+    VideoRenderPipelineEnabledOpRule::new("paintLiveFocus", LIVE_FOCUS_OP_STATES, GUARD_NONE, REASON_LIVE_FOCUS),
+    VideoRenderPipelineEnabledOpRule::new("paintOverviewCrop", OVERVIEW_OP_STATES, GUARD_NONE, REASON_OVERVIEW_CROP),
+    VideoRenderPipelineEnabledOpRule::new("showFrozenPlaceholder", FROZEN_OP_STATES, GUARD_HAS_FROZEN, REASON_FROZEN_FRAME),
+    VideoRenderPipelineEnabledOpRule::new("clearSurface", NON_IDLE_STATES, GUARD_NONE, REASON_ALREADY_IDLE),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,20 +97,26 @@ pub struct VideoRenderPipelineTransitionRule {
     pub refusal: &'static str,
 }
 
-// @table:decisions object=VideoRenderPipelineTransitions module=zterm_network
+impl VideoRenderPipelineTransitionRule {
+    pub const fn new(states: &'static [&'static str], op: &'static str, guard: u8, action: u8, to: &'static str, refusal: &'static str) -> Self {
+        Self { states, op, guard, action, to, refusal }
+    }
+}
+
+// @table:transitions object=VideoRenderPipelineTransitions module=zterm_network
 pub const VIDEO_RENDER_PIPELINE_TRANSITION_RULES: &[VideoRenderPipelineTransitionRule] = &[
-    VideoRenderPipelineTransitionRule { states: ALL_STATES, op: "ATTACH_STREAM", guard: GUARD_ATTACH_HAS_FROZEN, action: ACTION_ATTACH, to: STATE_RENDERING_FROZEN_PLACEHOLDER, refusal: "" },
-    VideoRenderPipelineTransitionRule { states: ALL_STATES, op: "ATTACH_STREAM", guard: GUARD_ATTACH_NO_FROZEN, action: ACTION_ATTACH, to: STATE_AWAITING_FIRST_FRAME, refusal: "" },
-    VideoRenderPipelineTransitionRule { states: NON_IDLE_STATES, op: "ENTER_OVERVIEW_CROP", guard: GUARD_NONE, action: ACTION_OVERVIEW, to: STATE_RENDERING_OVERVIEW_CROP, refusal: "" },
-    VideoRenderPipelineTransitionRule { states: IDLE_STATES, op: "ENTER_OVERVIEW_CROP", guard: GUARD_NONE, action: ACTION_REFUSE, to: STATE_IDLE, refusal: "cannot enter overview crop in IDLE" },
-    VideoRenderPipelineTransitionRule { states: IDLE_STATES, op: "LIVE_FRAME_DECODED", guard: GUARD_NONE, action: ACTION_REFUSE, to: STATE_IDLE, refusal: "ignore decoded frame in IDLE" },
-    VideoRenderPipelineTransitionRule { states: NON_IDLE_STATES, op: "LIVE_FRAME_DECODED", guard: GUARD_INVALID_FRAME, action: ACTION_REFUSE, to: "", refusal: "invalid decoded frame dimensions" },
-    VideoRenderPipelineTransitionRule { states: NON_IDLE_STATES, op: "LIVE_FRAME_DECODED", guard: GUARD_VALID_FRAME, action: ACTION_DECODE_OK, to: STATE_RENDERING_LIVE_FOCUS, refusal: "" },
-    VideoRenderPipelineTransitionRule { states: IDLE_STATES, op: "STREAM_RECONNECTING", guard: GUARD_NONE, action: ACTION_REFUSE, to: STATE_IDLE, refusal: "already IDLE" },
-    VideoRenderPipelineTransitionRule { states: NON_IDLE_STATES, op: "STREAM_RECONNECTING", guard: GUARD_RECONNECT_HAS_FROZEN, action: ACTION_RECONNECT, to: STATE_RENDERING_FROZEN_PLACEHOLDER, refusal: "" },
-    VideoRenderPipelineTransitionRule { states: NON_IDLE_STATES, op: "STREAM_RECONNECTING", guard: GUARD_RECONNECT_NO_FROZEN, action: ACTION_RECONNECT, to: STATE_AWAITING_FIRST_FRAME, refusal: "" },
-    VideoRenderPipelineTransitionRule { states: ALL_STATES, op: "RENDER_FAILED", guard: GUARD_NONE, action: ACTION_FAIL, to: STATE_RENDER_ERROR, refusal: "" },
-    VideoRenderPipelineTransitionRule { states: ALL_STATES, op: "DETACH_STREAM", guard: GUARD_NONE, action: ACTION_DETACH, to: STATE_IDLE, refusal: "" },
+    VideoRenderPipelineTransitionRule::new(ALL_STATES, "ATTACH_STREAM", GUARD_ATTACH_HAS_FROZEN, ACTION_ATTACH, STATE_RENDERING_FROZEN_PLACEHOLDER, ""),
+    VideoRenderPipelineTransitionRule::new(ALL_STATES, "ATTACH_STREAM", GUARD_ATTACH_NO_FROZEN, ACTION_ATTACH, STATE_AWAITING_FIRST_FRAME, ""),
+    VideoRenderPipelineTransitionRule::new(NON_IDLE_STATES, "ENTER_OVERVIEW_CROP", GUARD_NONE, ACTION_OVERVIEW, STATE_RENDERING_OVERVIEW_CROP, ""),
+    VideoRenderPipelineTransitionRule::new(IDLE_STATES, "ENTER_OVERVIEW_CROP", GUARD_NONE, ACTION_REFUSE, STATE_IDLE, "cannot enter overview crop in IDLE"),
+    VideoRenderPipelineTransitionRule::new(IDLE_STATES, "LIVE_FRAME_DECODED", GUARD_NONE, ACTION_REFUSE, STATE_IDLE, "ignore decoded frame in IDLE"),
+    VideoRenderPipelineTransitionRule::new(NON_IDLE_STATES, "LIVE_FRAME_DECODED", GUARD_INVALID_FRAME, ACTION_REFUSE, "", "invalid decoded frame dimensions"),
+    VideoRenderPipelineTransitionRule::new(NON_IDLE_STATES, "LIVE_FRAME_DECODED", GUARD_VALID_FRAME, ACTION_DECODE_OK, STATE_RENDERING_LIVE_FOCUS, ""),
+    VideoRenderPipelineTransitionRule::new(IDLE_STATES, "STREAM_RECONNECTING", GUARD_NONE, ACTION_REFUSE, STATE_IDLE, "already IDLE"),
+    VideoRenderPipelineTransitionRule::new(NON_IDLE_STATES, "STREAM_RECONNECTING", GUARD_RECONNECT_HAS_FROZEN, ACTION_RECONNECT, STATE_RENDERING_FROZEN_PLACEHOLDER, ""),
+    VideoRenderPipelineTransitionRule::new(NON_IDLE_STATES, "STREAM_RECONNECTING", GUARD_RECONNECT_NO_FROZEN, ACTION_RECONNECT, STATE_AWAITING_FIRST_FRAME, ""),
+    VideoRenderPipelineTransitionRule::new(ALL_STATES, "RENDER_FAILED", GUARD_NONE, ACTION_FAIL, STATE_RENDER_ERROR, ""),
+    VideoRenderPipelineTransitionRule::new(ALL_STATES, "DETACH_STREAM", GUARD_NONE, ACTION_DETACH, STATE_IDLE, ""),
 ];
 
 #[derive(Debug, Clone, Copy)]

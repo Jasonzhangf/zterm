@@ -22,7 +22,7 @@ use crate::qos_tables::{
     resolve_qos_route_preference_policy, resolve_resolution_degrade_action,
     resolve_sampling_gradient_step, resolve_severe_cut_factor, resolve_wan_early_brake_action,
     resolve_wan_fps_plus_gate, PliRecoveryPlan, QosAdaptiveCeilingProbeRule, QosDegradeBitrateOp,
-    QosPreferencePriorityRule, QosProbeAxisRule, QosProbeStreakOp, QosProbeStreakRule,
+    QosProbeAxisRule, QosProbeStreakOp, QosProbeStreakRule,
     QosRecoverOp, ResolutionDegradeAction, SamplingGradientDirection, VideoQualityPreference,
     WanEarlyBrakeAction, WanInitialEncodeCapRule, QOS_ADAPTIVE_CEILING_PROBE_RULES, QOS_FPS_LADDER,
     QOS_PREFERENCE_PRIORITY_RULES, QOS_PROBE_AXIS_RULES, QOS_PROBE_STREAK_RULES,
@@ -251,7 +251,7 @@ pub fn run_pli_recovery_circuit(
 #[derive(Debug, Clone, Copy)]
 pub struct QosProbeColdPolicy {
     pub probe_rules: &'static [QosAdaptiveCeilingProbeRule],
-    pub priority_rules: &'static [QosPreferencePriorityRule],
+    pub priority_rules: &'static [(VideoQualityPreference, crate::qos_tables::QosPreferencePriorityPolicy)],
     pub streak_rules: &'static [QosProbeStreakRule],
     pub axis_rules: &'static [QosProbeAxisRule],
     pub fps_ladder: &'static [u32],
@@ -356,11 +356,11 @@ fn chip_classify_probe_facts(
         raw_probe,
     );
     let priority = table_engine::find_rule(cold.priority_rules, |r| {
-        cmp::eq(r.preference, hot.preference)
+        cmp::eq(r.0, hot.preference)
     })
     .map_err(str::to_string)?
     .ok_or_else(|| "QOS_PREFERENCE_PRIORITY_NO_MATCH".to_string())?
-    .policy;
+    .1;
     let base_ceiling = hot.base_ceiling_bps;
     let base_fps_cap = hot.base_fps_cap;
     let link_clean = logic::and(cmp::eq(hot.loss_pct, 0), logic::not(hot.queue_overflow_recent));

@@ -5,12 +5,10 @@
  * (ERROR -> TRANSFERRING) and enforces terminal immutability on DONE / CANCELLED.
  *
  * Runtime truth is owned by the pure Rust circuit module
- * `zterm_network::file_transfer` through zero-import `network_wasm`; the
- * exported tables below are compatibility/audit manifests only.
+ * `zterm_network::file_transfer` through zero-import `network_wasm`.
  */
 
 import type { FsmEnabledOp } from './index';
-import type { FsmEnabledOpRow } from './table-engine';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 
 export type FileTransferState =
@@ -65,44 +63,7 @@ export type FileTransferTransitionResult =
   | { ok: true; plan: FileTransferTransitionPlan }
   | { ok: false; reason: string };
 
-export const FILE_TRANSFER_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
-  FileTransferState,
-  FileTransferMemory,
-  FileTransferOp
->[] = [
-  { op: 'start', allowedStates: ['IDLE'], disabledReason: (m) => `cannot start in ${m.state}` },
-  { op: 'pause', allowedStates: ['TRANSFERRING'], disabledReason: (m) => `pause only allowed while TRANSFERRING (${m.state})` },
-  { op: 'resume', allowedStates: ['PAUSED'], disabledReason: (m) => `resume only allowed while PAUSED (${m.state})` },
-  { op: 'retry', allowedStates: ['ERROR'], disabledReason: (m) => `retry only allowed while ERROR (${m.state})` },
-  { op: 'cancel', allowedStates: ['TRANSFERRING', 'PAUSED', 'ERROR'], disabledReason: (m) => `cannot cancel in ${m.state}` },
-];
 
-// @table:transitions object=FileTransferSession module=file-transfer-fsm initial=IDLE terminal=DONE,CANCELLED
-export const FILE_TRANSFER_TRANSITION_SPEC = [
-  { from: 'IDLE', op: 'START', to: 'TRANSFERRING' },
-  { from: 'TRANSFERRING', op: 'CHUNK_PROGRESS', to: 'TRANSFERRING' },
-  { from: 'TRANSFERRING', op: 'PAUSE', to: 'PAUSED' },
-  { from: 'PAUSED', op: 'RESUME', to: 'TRANSFERRING' },
-  { from: 'ERROR', op: 'RETRY', to: 'TRANSFERRING' },
-  { from: 'TRANSFERRING', op: 'BEGIN_SAVE', to: 'SAVING' },
-  { from: 'TRANSFERRING', op: 'COMPLETE', to: 'DONE' },
-  { from: 'SAVING', op: 'COMPLETE', to: 'DONE' },
-  { from: 'TRANSFERRING', op: 'CANCEL', to: 'CANCELLED' },
-  { from: 'PAUSED', op: 'CANCEL', to: 'CANCELLED' },
-  { from: 'ERROR', op: 'CANCEL', to: 'CANCELLED' },
-  { from: 'TRANSFERRING', op: 'FAIL', to: 'ERROR' },
-  { from: 'SAVING', op: 'FAIL', to: 'ERROR' },
-] as const;
-
-/**
- * Compatibility view of the executable transition manifest. Runtime evaluation
- * is owned by the pure Rust circuit module `zterm_network::file_transfer`
- * through `network_wasm`.
- */
-export const FILE_TRANSFER_TRANSITION_TABLE = FILE_TRANSFER_TRANSITION_SPEC.map(({ op, ...row }) => ({
-  ...row,
-  on: op,
-}));
 
 export function createInitialFileTransferMemory(
   transferId: string,

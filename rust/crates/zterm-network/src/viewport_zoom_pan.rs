@@ -69,13 +69,19 @@ pub struct ViewportZoomPanEnabledOpRule {
     pub reason: u8,
 }
 
-// @table:decisions object=ViewportZoomPanEnabledOps module=zterm_network
+impl ViewportZoomPanEnabledOpRule {
+    pub const fn new(op: &'static str, allowed_states: &'static [&'static str], guard: u8, reason: u8) -> Self {
+        Self { op, allowed_states, guard, reason }
+    }
+}
+
+// @table:transitions object=ViewportZoomPanEnabledOps module=zterm_network
 pub const VIEWPORT_ZOOM_PAN_ENABLED_OPS_RULES: &[ViewportZoomPanEnabledOpRule] = &[
-    ViewportZoomPanEnabledOpRule { op: "zoomIn", allowed_states: NON_PIP_STATES, guard: EGUARD_ZOOM_IN, reason: REASON_ZOOM_IN },
-    ViewportZoomPanEnabledOpRule { op: "zoomOut", allowed_states: NON_PIP_STATES, guard: EGUARD_ZOOM_OUT, reason: REASON_ZOOM_OUT },
-    ViewportZoomPanEnabledOpRule { op: "pan", allowed_states: NON_PIP_STATES, guard: EGUARD_CAN_PAN, reason: REASON_PAN },
-    ViewportZoomPanEnabledOpRule { op: "resetZoom", allowed_states: NON_PIP_STATES, guard: EGUARD_VIEWPORT_CHANGED, reason: REASON_RESET },
-    ViewportZoomPanEnabledOpRule { op: "switchDisplayMode", allowed_states: NON_PIP_STATES, guard: EGUARD_NONE, reason: REASON_SWITCH_MODE },
+    ViewportZoomPanEnabledOpRule::new("zoomIn", NON_PIP_STATES, EGUARD_ZOOM_IN, REASON_ZOOM_IN),
+    ViewportZoomPanEnabledOpRule::new("zoomOut", NON_PIP_STATES, EGUARD_ZOOM_OUT, REASON_ZOOM_OUT),
+    ViewportZoomPanEnabledOpRule::new("pan", NON_PIP_STATES, EGUARD_CAN_PAN, REASON_PAN),
+    ViewportZoomPanEnabledOpRule::new("resetZoom", NON_PIP_STATES, EGUARD_VIEWPORT_CHANGED, REASON_RESET),
+    ViewportZoomPanEnabledOpRule::new("switchDisplayMode", NON_PIP_STATES, EGUARD_NONE, REASON_SWITCH_MODE),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,22 +93,28 @@ pub struct ViewportZoomPanTransitionRule {
     pub refusal: &'static str,
 }
 
+impl ViewportZoomPanTransitionRule {
+    pub const fn new(states: &'static [&'static str], op: &'static str, guard: u8, action: u8, refusal: &'static str) -> Self {
+        Self { states, op, guard, action, refusal }
+    }
+}
+
 // Ordered rules; refusal rows precede the general pan action.
-// @table:decisions object=ViewportZoomPanTransitions module=zterm_network
+// @table:transitions object=ViewportZoomPanTransitions module=zterm_network
 pub const VIEWPORT_ZOOM_PAN_TRANSITION_RULES: &[ViewportZoomPanTransitionRule] = &[
-    ViewportZoomPanTransitionRule { states: ALL_STATES, op: "SET_PIP", guard: TGUARD_PIP_ACTIVE, action: ACTION_SET_PIP_LOCKED, refusal: "" },
-    ViewportZoomPanTransitionRule { states: ALL_STATES, op: "SET_PIP", guard: TGUARD_NONE, action: ACTION_SET_PIP_RESTORE, refusal: "" },
-    ViewportZoomPanTransitionRule { states: &[STATE_PIP_LOCKED], op: "SET_DISPLAY_MODE", guard: TGUARD_NONE, action: ACTION_REFUSE, refusal: "viewport locked in PiP" },
-    ViewportZoomPanTransitionRule { states: &[STATE_PIP_LOCKED], op: "ZOOM_TO", guard: TGUARD_NONE, action: ACTION_REFUSE, refusal: "viewport locked in PiP" },
-    ViewportZoomPanTransitionRule { states: &[STATE_PIP_LOCKED], op: "PAN_BY", guard: TGUARD_NONE, action: ACTION_REFUSE, refusal: "viewport locked in PiP" },
-    ViewportZoomPanTransitionRule { states: &[STATE_PIP_LOCKED], op: "RESET_VIEWPORT", guard: TGUARD_NONE, action: ACTION_REFUSE, refusal: "viewport locked in PiP" },
-    ViewportZoomPanTransitionRule { states: &[STATE_PIP_LOCKED], op: "IME_LIFT_CHANGED", guard: TGUARD_NONE, action: ACTION_REFUSE, refusal: "viewport locked in PiP" },
-    ViewportZoomPanTransitionRule { states: NON_PIP_STATES, op: "SET_DISPLAY_MODE", guard: TGUARD_NONE, action: ACTION_SET_DISPLAY_MODE, refusal: "" },
-    ViewportZoomPanTransitionRule { states: NON_PIP_STATES, op: "ZOOM_TO", guard: TGUARD_NONE, action: ACTION_ZOOM_TO, refusal: "" },
-    ViewportZoomPanTransitionRule { states: NON_PIP_STATES, op: "PAN_BY", guard: TGUARD_PAN_DISABLED, action: ACTION_REFUSE, refusal: "pan disabled at baseline fit" },
-    ViewportZoomPanTransitionRule { states: NON_PIP_STATES, op: "PAN_BY", guard: TGUARD_NONE, action: ACTION_PAN_BY, refusal: "" },
-    ViewportZoomPanTransitionRule { states: NON_PIP_STATES, op: "RESET_VIEWPORT", guard: TGUARD_NONE, action: ACTION_RESET_VIEWPORT, refusal: "" },
-    ViewportZoomPanTransitionRule { states: NON_PIP_STATES, op: "IME_LIFT_CHANGED", guard: TGUARD_NONE, action: ACTION_IME_LIFT_CHANGED, refusal: "" },
+    ViewportZoomPanTransitionRule::new(ALL_STATES, "SET_PIP", TGUARD_PIP_ACTIVE, ACTION_SET_PIP_LOCKED, ""),
+    ViewportZoomPanTransitionRule::new(ALL_STATES, "SET_PIP", TGUARD_NONE, ACTION_SET_PIP_RESTORE, ""),
+    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "SET_DISPLAY_MODE", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
+    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "ZOOM_TO", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
+    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "PAN_BY", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
+    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "RESET_VIEWPORT", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
+    ViewportZoomPanTransitionRule::new(&[STATE_PIP_LOCKED], "IME_LIFT_CHANGED", TGUARD_NONE, ACTION_REFUSE, "viewport locked in PiP"),
+    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "SET_DISPLAY_MODE", TGUARD_NONE, ACTION_SET_DISPLAY_MODE, ""),
+    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "ZOOM_TO", TGUARD_NONE, ACTION_ZOOM_TO, ""),
+    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "PAN_BY", TGUARD_PAN_DISABLED, ACTION_REFUSE, "pan disabled at baseline fit"),
+    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "PAN_BY", TGUARD_NONE, ACTION_PAN_BY, ""),
+    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "RESET_VIEWPORT", TGUARD_NONE, ACTION_RESET_VIEWPORT, ""),
+    ViewportZoomPanTransitionRule::new(NON_PIP_STATES, "IME_LIFT_CHANGED", TGUARD_NONE, ACTION_IME_LIFT_CHANGED, ""),
 ];
 
 #[derive(Debug, Clone, Copy)]

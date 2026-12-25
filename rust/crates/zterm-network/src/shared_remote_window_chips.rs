@@ -2,13 +2,24 @@
 //! Pure shared remote-window table-policy circuits.
 
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::lut;
-use pipeline_runtime::operators::mux;
+use pipeline_runtime::operators::flag_lut;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::atlas_bandwidth_policy::{
+    atlas_strategy_axes_for, atlas_strategy_from_axes, normalize_atlas_bandwidth_strategy,
+    resolve_atlas_bandwidth_strategy, AtlasBandwidthStrategySpec, AtlasPackingMode,
+};
 use crate::policy_table;
+use crate::shared_remote_window_tables::{
+    atlas_focus_uv_crop_enabled, resolve_app_stream_routing, resolve_display_app_mover,
+    resolve_focus_canvas_backend, resolve_remote_audio_command, resolve_source_picker_launcher,
+    resolve_stream_visibility, source_picker_show_shared_group, source_picker_visible_kinds,
+    resolve_game_mode_capture_policy, resolve_game_mode_profile, resolve_virtual_control_drag_mode,
+    resolve_virtual_control_tap_action, stage_side_gutter_side_rails, thumbnail_projection_should_skip,
+    validate_virtual_display_size, STANDARD_GAMEPAD_TO_XUSB_BUTTON_MAP,
+};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SharedRemoteWindowColdPolicy;
@@ -29,64 +40,49 @@ fn jf(v: &Value, k: &str) -> f64 { v.get(k).and_then(Value::as_f64).unwrap_or(0.
 fn of(v: &Value, k: &str) -> Option<f64> { v.get(k).and_then(Value::as_f64) }
 fn js(v: &Value, k: &str) -> String { v.get(k).and_then(Value::as_str).unwrap_or("").to_string() }
 fn arr(v: &Value, k: &str) -> Vec<Value> { v.get(k).and_then(Value::as_array).cloned().unwrap_or_default() }
-fn rows(v: &Value) -> Vec<Value> { v.as_array().cloned().unwrap_or_default() }
 fn sel<T>(c: bool, a: T, b: T) -> T { c.then_some(a).unwrap_or(b) }
 fn round_js(x: f64) -> f64 { (x + 0.5).floor() }
 fn clamp(v: f64, lo: f64, hi: f64) -> f64 { v.max(lo).min(hi) }
 fn finite_pos(x: f64) -> bool { x.is_finite() && x > 0.0 }
 fn is_int(x: f64) -> bool { x.is_finite() && x.fract() == 0.0 }
 
-fn row_matches(row: &Value, facts: &Value) -> bool {
-    facts.as_object().map_or(false, |m| {
-        m.iter().all(|(k, v)| {
-            row.get(k).map_or(true, |rv| rv.is_null() || rv == &json!("*") || rv == v)
-        })
-    })
-}
-fn lookup(table: &Value, facts: &Value) -> Result<Value, String> {
-    let rs = rows(table);
-    lut::lookup_unique(&rs, |row| row_matches(row, facts)).cloned().map_err(|e| e.to_string())
-}
-
 // --- app stream routing ---
 fn classify_app_stream_routing(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
     let i = r.input;
-    let facts = json!({
-        "targetKind": js(&i, "targetKind"),
-        "hasExistingApps": jf(&i, "existingHostAppCount") >= 1.0,
-        "hostSupportsVirtualDisplay": jb(&i, "hostSupportsVirtualDisplay"),
-        "hostVirtualDisplayInUse": jb(&i, "hostVirtualDisplayInUse"),
-        "userChoice": js(&i, "userChoice"),
-    });
-    let row = lookup(&r.table, &facts)?;
-    Ok(json!({"action": row["action"]}))
+    let target_kind = js(&i, "targetKind");
+    let target_display = target_kind == "display";
+    let target_virtual_display = target_kind == "virtual-display";
+    let target_host_browser = target_kind == "host-browser";
+    let choice_merge = js(&i, "userChoice") == "merge-multi-app";
+    let standalone_ready = target_host_browser
+        && jb(&i, "hostSupportsVirtualDisplay")
+        && !jb(&i, "hostVirtualDisplayInUse");
+    let action = resolve_app_stream_routing([
+        target_display,
+        target_virtual_display,
+        target_host_browser,
+        choice_merge,
+        standalone_ready,
+    ])?;
+    Ok(json!({"action": action.as_str()}))
 }
 fn decide_app_stream_routing(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"action": f["action"]})) }
 
 // --- display app mover ---
 fn classify_display_app_mover(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let facts = json!({"isDisplay": jb(&r.input, "isDisplay"), "isVirtual": jb(&r.input, "isVirtual")});
-    let row = lookup(&r.table, &facts)?;
-    Ok(json!({
-        "visible": row["visible"],
-        "mode": row["mode"],
-        "defaultFullscreen": row["defaultFullscreen"],
-        "buttonLabel": row["buttonLabel"],
-        "panelTitle": row["panelTitle"],
-        "itemActionLabel": row["itemActionLabel"],
-    }))
+    let output = resolve_display_app_mover([jb(&r.input, "isDisplay"), jb(&r.input, "isVirtual")])?;
+    Ok(json!(output))
 }
 fn decide_display_app_mover(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f) }
 
 // --- focus canvas backend / atlas crop ---
 fn classify_focus_backend(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let facts = json!({
-        "contextLost": jb(&r.input, "contextLost"),
-        "webgl2Available": jb(&r.input, "webgl2Available"),
-        "webgl1Available": jb(&r.input, "webgl1Available"),
-    });
-    let row = lookup(&r.table, &facts)?;
-    Ok(json!({"backend": row["backend"]}))
+    let backend = resolve_focus_canvas_backend([
+        jb(&r.input, "contextLost"),
+        jb(&r.input, "webgl2Available"),
+        jb(&r.input, "webgl1Available"),
+    ])?;
+    Ok(json!({"backend": backend.as_str()}))
 }
 fn decide_focus_backend(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"backend": f["backend"]})) }
 
@@ -108,8 +104,8 @@ fn classify_atlas_focus_uv_crop(_: &SharedRemoteWindowColdPolicy, r: SharedRemot
     let crop_y = crop_y.unwrap_or(0.0);
     let crop_w = crop_w.unwrap_or(0.0);
     let crop_h = crop_h.unwrap_or(0.0);
-    let row = lookup(&r.table, &json!({"hasValidVideo": has_video, "hasValidCrop": has_crop}))?;
-    let full = js(&row, "mode") == "full-frame";
+    let use_crop = atlas_focus_uv_crop_enabled([has_video, has_crop])?;
+    let full = !use_crop;
     let vw = sel(full, 1.0, video_w);
     let vh = sel(full, 1.0, video_h);
     let u0 = sel(full, 0.0, clamp(crop_x / vw, 0.0, 1.0));
@@ -122,15 +118,22 @@ fn decide_atlas_focus_uv_crop(_: &SharedRemoteWindowColdPolicy, f: Value) -> Res
 
 // --- game mode policy ---
 fn classify_game_mode_profile(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let path_kind = r.input.get("pathKind").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("unknown").to_string();
-    let row = lookup(&r.table, &json!({"gameMode": jb(&r.input, "gameMode"), "pathKind": path_kind}))?;
-    Ok(json!({"decision": row["decision"]}))
+    let path_kind = r.input.get("pathKind").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("unknown");
+    let decision = resolve_game_mode_profile([
+        jb(&r.input, "gameMode"),
+        path_kind == "lan",
+        path_kind == "tailscale",
+        path_kind == "p2p",
+        path_kind == "relay",
+        !["lan", "tailscale", "p2p", "relay"].contains(&path_kind),
+    ])?;
+    Ok(json!({"decision": decision}))
 }
 fn decide_game_mode_profile(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f["decision"].clone()) }
 
 fn classify_game_mode_capture_policy(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let row = lookup(&r.table, &json!({"gameMode": jb(&r.input, "gameMode")}))?;
-    Ok(json!({"policy": row["policy"]}))
+    let policy = resolve_game_mode_capture_policy([jb(&r.input, "gameMode")])?;
+    Ok(json!({"policy": policy}))
 }
 fn decide_game_mode_capture_policy(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f["policy"].clone()) }
 
@@ -138,8 +141,7 @@ fn classify_game_mode_capture_bounds(_: &SharedRemoteWindowColdPolicy, r: Shared
     let i = r.input;
     let req_w = round_js(jf(&i, "requestedWidth")).max(2.0);
     let req_h = round_js(jf(&i, "requestedHeight")).max(2.0);
-    let row = lookup(&r.table, &json!({"gameMode": jb(&i, "gameMode")}))?;
-    let cap = row["policy"].get("capToTargetDisplay").and_then(Value::as_bool).unwrap_or(false);
+    let cap = resolve_game_mode_capture_policy([jb(&i, "gameMode")])?.cap_to_target_display;
     let dw = of(&i, "targetDisplayWidthPx");
     let dh = of(&i, "targetDisplayHeightPx");
     let valid_display = dw.map_or(false, finite_pos) && dh.map_or(false, finite_pos);
@@ -180,15 +182,13 @@ fn norm_trigger(btn: &Value) -> i64 {
 fn classify_gamepad_projection(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
     let i = r.input;
     let gamepad = &i["gamepad"];
-    let map_rows = rows(&r.table);
     let buttons_arr = arr(gamepad, "buttons");
     let mut mask: i64 = 0;
-    for entry in map_rows {
-        let idx = jf(&entry, "index") as usize;
+    for &(idx, bit) in STANDARD_GAMEPAD_TO_XUSB_BUTTON_MAP {
         let btn = buttons_arr.get(idx).cloned().unwrap_or(Value::Null);
         let value_on = of(&btn, "value").map_or(false, |v| v > 0.5);
         let on = jb(&btn, "pressed") || value_on;
-        mask |= sel(on, jf(&entry, "mask") as i64, 0);
+        mask |= sel(on, bit, 0);
     }
     let override_idx = of(&i, "padIndexOverride");
     let gp_idx = of(gamepad, "index").unwrap_or(0.0);
@@ -216,41 +216,43 @@ fn decide_gamepad_projection(_: &SharedRemoteWindowColdPolicy, f: Value) -> Resu
 
 // --- remote audio command ---
 fn classify_remote_audio_command(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let row = lookup(&r.table, &json!({
-        "streaming": jb(&r.input, "streaming"),
-        "desiredEnabled": jb(&r.input, "desiredEnabled"),
-        "active": jb(&r.input, "active"),
-    }))?;
-    Ok(json!({"command": row["command"]}))
+    let command = resolve_remote_audio_command([
+        jb(&r.input, "streaming"),
+        jb(&r.input, "desiredEnabled"),
+        jb(&r.input, "active"),
+    ])?;
+    Ok(json!({"command": command.as_str()}))
 }
 fn decide_remote_audio_command(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"command": f["command"]})) }
 
 // --- source picker ---
 fn classify_source_picker_visible_kinds(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let row = lookup(&r.table, &json!({
-        "supportsStream": jb(&r.input, "supportsStream"),
-        "hasBrowserCapability": jb(&r.input, "hasBrowserCapability"),
-    }))?;
-    Ok(json!({"kinds": row["kinds"]}))
+    let kinds = source_picker_visible_kinds([
+        jb(&r.input, "supportsStream"),
+        jb(&r.input, "hasBrowserCapability"),
+    ])?;
+    Ok(json!({"kinds": kinds}))
 }
 fn decide_source_picker_visible_kinds(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"kinds": f["kinds"]})) }
 
 fn classify_source_picker_shared_group(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let row = lookup(&r.table, &json!({
-        "supportsStream": jb(&r.input, "supportsStream"),
-        "groupStatus": js(&r.input, "groupStatus"),
-    }))?;
-    Ok(json!({"showInSharedSection": row["showInSharedSection"]}))
+    let status = js(&r.input, "groupStatus");
+    let live_or_saved = ["live", "saved"].contains(&status.as_str());
+    let show = source_picker_show_shared_group([
+        jb(&r.input, "supportsStream"),
+        live_or_saved,
+    ])?;
+    Ok(json!({"showInSharedSection": show}))
 }
 fn decide_source_picker_shared_group(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"showInSharedSection": f["showInSharedSection"]})) }
 
 fn classify_source_picker_launcher(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let row = lookup(&r.table, &json!({
-        "supportsStream": jb(&r.input, "supportsStream"),
-        "hasLiveOrSavedGroup": jb(&r.input, "hasLiveOrSavedGroup"),
-        "hasBrowserCapability": jb(&r.input, "hasBrowserCapability"),
-    }))?;
-    Ok(json!({"actions": row["actions"]}))
+    let actions = resolve_source_picker_launcher([
+        jb(&r.input, "supportsStream"),
+        jb(&r.input, "hasLiveOrSavedGroup"),
+        jb(&r.input, "hasBrowserCapability"),
+    ])?;
+    Ok(json!({"actions": actions}))
 }
 fn decide_source_picker_launcher(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"actions": f["actions"]})) }
 
@@ -268,8 +270,7 @@ fn classify_stage_side_gutter(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteW
     let right_raw = stage_w - (jf(rect, "left") + jf(rect, "width"));
     let right_g = sel(has_rect, right_raw.floor().max(0.0), 0.0);
     let has_room = left_g >= 76.0 && right_g >= 76.0;
-    let row = lookup(&r.table, &json!({"blocked": blocked, "hasSideRoom": has_room}))?;
-    let rails = js(&row, "mode") == "side-rails";
+    let rails = stage_side_gutter_side_rails([blocked, has_room])?;
     let left_rail = sel(rails, clamp(left_g - 12.0, 64.0, 112.0), 0.0);
     let right_rail = sel(rails, clamp(right_g - 12.0, 64.0, 112.0), 0.0);
     Ok(json!({
@@ -283,65 +284,68 @@ fn classify_stage_side_gutter(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteW
 fn decide_stage_side_gutter(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f) }
 
 // --- atlas bandwidth strategy ---
-fn normalize_strategy(table: &Value, raw: &Value, fallback_scaling: Option<bool>) -> String {
-    let candidate = raw.as_str().map(|s| s.trim().to_lowercase());
-    let aliases = table.get("aliases").cloned().unwrap_or(json!({}));
-    let matched = candidate.and_then(|c| aliases.get(&c).and_then(Value::as_str).map(str::to_string));
-    mux::mux_opt_lazy(matched, |value| value, || {
-        fallback_scaling.map_or("primary-high-fps".to_string(), |b| sel(b, "primary-quarter", "primary-high-fps").to_string())
+fn atlas_spec_json(spec: AtlasBandwidthStrategySpec) -> Value {
+    json!({
+        "strategy": spec.strategy.as_str(),
+        "packingMode": spec.packing_mode.as_wire(),
+        "primarySecondaryScaling": spec.packing_mode == AtlasPackingMode::PrimaryPlusQuarter,
+        "secondaryFpsThrottle": spec.secondary_fps_throttle,
+        "secondaryFpsDivisor": spec.secondary_fps_divisor,
+        "allowDynamicResolutionScale": spec.allow_dynamic_resolution_scale,
+        "minDynamicScalePct": spec.min_dynamic_scale_pct,
     })
 }
-fn strategy_spec(table: &Value, strategy: &Value, fallback_scaling: Option<bool>) -> Value {
-    let normalized = normalize_strategy(table, strategy, fallback_scaling);
-    let rules = table.get("rules").cloned().unwrap_or(json!([]));
-    let rs = rows(&rules);
-    rs.iter().find(|row| js(row, "strategy") == normalized).cloned()
-        .unwrap_or(rs.first().cloned().unwrap_or(json!({"strategy": "primary-high-fps"})))
+fn classify_atlas_axes_facts(r: &SharedRemoteWindowValueRequest) -> [bool; 3] {
+    [
+        jb(&r.input, "secondaryQuarterScale"),
+        jb(&r.input, "secondaryLowFps"),
+        jb(&r.input, "dynamicWeakNetScale"),
+    ]
 }
 fn classify_atlas_normalize(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    Ok(json!({"strategy": normalize_strategy(&r.table, &r.input["strategy"], r.input.get("fallbackScalingBool").and_then(Value::as_bool))}))
+    let raw = r.input.get("strategy").and_then(Value::as_str);
+    let fallback = r.input.get("fallbackScalingBool").and_then(Value::as_bool);
+    Ok(json!({"strategy": normalize_atlas_bandwidth_strategy(raw, fallback).as_str()}))
 }
 fn decide_atlas_normalize(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"strategy": f["strategy"]})) }
 
 fn classify_atlas_spec(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let spec = strategy_spec(&r.table, &r.input["strategy"], r.input.get("fallbackScalingBool").and_then(Value::as_bool));
-    Ok(json!({"spec": spec}))
+    let raw = r.input.get("strategy").and_then(Value::as_str);
+    let fallback = r.input.get("fallbackScalingBool").and_then(Value::as_bool);
+    let normalized = normalize_atlas_bandwidth_strategy(raw, fallback);
+    Ok(atlas_spec_json(resolve_atlas_bandwidth_strategy(normalized)))
 }
-fn decide_atlas_spec(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f["spec"].clone()) }
+fn decide_atlas_spec(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f) }
 
 fn classify_atlas_decompose(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let spec = strategy_spec(&r.table, &r.input["strategy"], r.input.get("fallbackScalingBool").and_then(Value::as_bool));
+    let raw = r.input.get("strategy").and_then(Value::as_str);
+    let fallback = r.input.get("fallbackScalingBool").and_then(Value::as_bool);
+    let normalized = normalize_atlas_bandwidth_strategy(raw, fallback);
+    let [secondary_quarter_scale, secondary_low_fps, dynamic_weak_net_scale] =
+        atlas_strategy_axes_for(normalized);
     Ok(json!({
-        "secondaryQuarterScale": jb(&spec, "primarySecondaryScaling"),
-        "secondaryLowFps": jb(&spec, "secondaryFpsThrottle"),
-        "dynamicWeakNetScale": jb(&spec, "allowDynamicResolutionScale"),
+        "secondaryQuarterScale": secondary_quarter_scale,
+        "secondaryLowFps": secondary_low_fps,
+        "dynamicWeakNetScale": dynamic_weak_net_scale,
     }))
 }
 fn decide_atlas_decompose(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f) }
 
 fn classify_atlas_from_axes(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let axes = json!({
-        "secondaryQuarterScale": jb(&i, "secondaryQuarterScale"),
-        "secondaryLowFps": jb(&i, "secondaryLowFps"),
-        "dynamicWeakNetScale": jb(&i, "dynamicWeakNetScale"),
-    });
-    let rs = r.table.get("axes").and_then(Value::as_array).cloned().unwrap_or_default();
-    let row = rs.iter().find(|row| row_matches(row, &axes));
-    let strategy = row.map_or("uniform-native".to_string(), |r| js(r, "strategy"));
-    Ok(json!({"strategy": strategy}))
+    let strategy = atlas_strategy_from_axes(classify_atlas_axes_facts(&r));
+    Ok(json!({"strategy": strategy.as_str()}))
 }
 fn decide_atlas_from_axes(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"strategy": f["strategy"]})) }
 
 // --- stream visibility ---
 fn classify_stream_visibility(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let row = lookup(&r.table, &json!({
-        "appForeground": jb(&r.input, "appForeground"),
-        "isFocused": jb(&r.input, "isFocused"),
-        "isVisibleInPreview": jb(&r.input, "isVisibleInPreview"),
-        "isAtlas": jb(&r.input, "isAtlas"),
-    }))?;
-    Ok(json!({"decision": row["decision"]}))
+    let decision = resolve_stream_visibility([
+        jb(&r.input, "appForeground"),
+        jb(&r.input, "isFocused"),
+        jb(&r.input, "isVisibleInPreview"),
+        jb(&r.input, "isAtlas"),
+    ])?;
+    Ok(json!({"decision": decision}))
 }
 fn decide_stream_visibility(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(f["decision"].clone()) }
 
@@ -361,13 +365,12 @@ fn classify_thumbnail_projection(_: &SharedRemoteWindowColdPolicy, r: SharedRemo
     let has_source = finite_pos(vw) && finite_pos(vh) && finite_pos(lw) && finite_pos(lh) && finite_pos(sw_in) && finite_pos(sh_in);
     let has_container = finite_pos(cw) && finite_pos(ch);
     let within = has_source && ox >= 0.0 && oy >= 0.0 && ox + sw_in <= lw + 1.0 && oy + sh_in <= lh + 1.0;
-    let row = lookup(&r.table, &json!({
-        "hasValidSource": has_source,
-        "hasValidContainer": has_container,
-        "slotWithinLayout": within,
-        "isAtlas": jb(&i, "isAtlas"),
-    }))?;
-    let skip = js(&row, "action") == "skip";
+    let skip = thumbnail_projection_should_skip([
+        has_source,
+        has_container,
+        within,
+        jb(&i, "isAtlas"),
+    ])?;
     let scale_x = vw / lw;
     let scale_y = vh / lh;
     let max_x = (vw.floor() - 1.0).max(0.0);
@@ -407,46 +410,41 @@ fn is_modifier_key_spec(spec: &Value) -> bool {
     ["Control", "Alt", "Shift", "Meta"].contains(&key.as_str())
         || ["ControlLeft", "ControlRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight"].contains(&code.as_str())
 }
-fn tap_rule_matches(rule_id: &str, widget: &Value) -> bool {
-    let key_seq_len = arr(widget, "keySequence").len();
-    let text_seq = js(widget, "textSequence");
-    let spec = &widget["keySpec"];
-    let is_modifier = is_modifier_key_spec(spec) && key_seq_len == 0 && text_seq.is_empty();
-    let single_key = !js(spec, "key").is_empty() && !js(spec, "code").is_empty();
-    (rule_id == "latched-modifier" && is_modifier)
-        || (rule_id == "key-sequence-macro" && key_seq_len > 0)
-        || (rule_id == "text-sequence-command" && !text_seq.is_empty())
-        || (rule_id == "single-key-spec" && single_key)
-        || rule_id == "no-op"
-}
 fn classify_virtual_control_tap(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let rs = rows(&r.table);
     let widget = r.input;
-    let action = rs.iter()
-        .find(|row| tap_rule_matches(&js(row, "ruleId"), &widget))
-        .map_or("none".to_string(), |row| js(row, "action"));
-    Ok(json!({"action": action}))
+    let has_key_sequence = !arr(&widget, "keySequence").is_empty();
+    let text_sequence = js(&widget, "textSequence");
+    let spec = &widget["keySpec"];
+    let is_latched_modifier = is_modifier_key_spec(spec) && !has_key_sequence && text_sequence.is_empty();
+    let has_text_sequence = !has_key_sequence && !text_sequence.is_empty();
+    let has_single_key = !js(spec, "key").is_empty() && !js(spec, "code").is_empty()
+        && !is_latched_modifier && !has_key_sequence && !has_text_sequence;
+    let action = resolve_virtual_control_tap_action([
+        is_latched_modifier,
+        has_key_sequence,
+        has_text_sequence,
+        has_single_key,
+    ])?;
+    Ok(json!({"action": action.as_str()}))
 }
 fn decide_virtual_control_tap(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"action": f["action"]})) }
 
-fn drag_rule_matches(rule_id: &str, facts: &Value) -> bool {
-    let editing = jb(facts, "editing");
-    let kind = js(facts, "kind");
-    let collapsed = jb(facts, "collapsed");
-    let scroll_zone = jb(facts, "isScrollZone");
-    (rule_id == "editing-immediate-drag" && editing)
-        || (rule_id == "collapsed-virtual-mouse-short-drag" && !editing && kind == "virtual-mouse" && collapsed)
-        || (rule_id == "expanded-mouse-wheel-local" && !editing && kind == "virtual-mouse" && !collapsed && scroll_zone)
-        || (rule_id == "expanded-mouse-body-short-drag" && !editing && kind == "virtual-mouse" && !collapsed)
-        || rule_id == "fixed-widget-long-press-drag"
-}
 fn classify_virtual_control_drag(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
-    let rs = rows(&r.table);
     let facts = r.input;
-    let mode = rs.iter()
-        .find(|row| drag_rule_matches(&js(row, "ruleId"), &facts))
-        .map_or("long-press-drag".to_string(), |row| js(row, "mode"));
-    Ok(json!({"mode": mode}))
+    let editing = jb(&facts, "editing");
+    let is_virtual_mouse = js(&facts, "kind") == "virtual-mouse";
+    let collapsed = jb(&facts, "collapsed");
+    let scroll_zone = jb(&facts, "isScrollZone");
+    let collapsed_virtual_mouse = !editing && is_virtual_mouse && collapsed;
+    let expanded_mouse_wheel = !editing && is_virtual_mouse && !collapsed && scroll_zone;
+    let expanded_mouse_body = !editing && is_virtual_mouse && !collapsed && !scroll_zone;
+    let mode = resolve_virtual_control_drag_mode([
+        editing,
+        collapsed_virtual_mouse,
+        expanded_mouse_wheel,
+        expanded_mouse_body,
+    ])?;
+    Ok(json!({"mode": mode.as_str()}))
 }
 fn decide_virtual_control_drag(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"mode": f["mode"]})) }
 
@@ -457,8 +455,8 @@ fn classify_virtual_display_validation(_: &SharedRemoteWindowColdPolicy, r: Shar
     let even_range = is_int(w) && is_int(h) && w >= 320.0 && w <= 4096.0 && h >= 320.0 && h <= 4096.0
         && w % 2.0 == 0.0 && h % 2.0 == 0.0;
     let within = even_range && w * h <= 8_388_608.0;
-    let row = lookup(&r.table, &json!({"evenInRange": even_range, "withinArea": within}))?;
-    Ok(json!({"error": row["error"]}))
+    let error = validate_virtual_display_size([even_range, within])?;
+    Ok(json!({"error": error}))
 }
 fn decide_virtual_display_validation(_: &SharedRemoteWindowColdPolicy, f: Value) -> Result<Value, String> { Ok(json!({"error": f["error"]})) }
 #[compile_chips(typed)]

@@ -36,17 +36,12 @@ pub const WORKSPACE_ATLAS_GRID_RULES: &[WorkspaceAtlasGridRule] = &[
     WorkspaceAtlasGridRule { min_slot: 5, max_slot: 5, cols: 3, rows: 2 },
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HostResolutionPriorityRule {
-    pub rank: u32,
-    pub field: &'static str,
-}
 
 // @table:decisions object=HostResolutionPriorityPolicy module=zterm_network
-pub const HOST_RESOLUTION_PRIORITY_RULES: &[HostResolutionPriorityRule] = &[
-    HostResolutionPriorityRule { rank: 1, field: "daemonHostId" },
-    HostResolutionPriorityRule { rank: 2, field: "deviceId" },
-    HostResolutionPriorityRule { rank: 3, field: "hostname" },
+pub const HOST_RESOLUTION_PRIORITY_RULES: &[(u32, &'static str)] = &[
+    (1, "daemonHostId"),
+    (2, "deviceId"),
+    (3, "hostname"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,7 +147,7 @@ pub const ADAPTIVE_STAGE_LAYOUT_RULES: &[AdaptiveStageLayoutRule] = &[
 #[derive(Debug, Clone, Copy)]
 pub struct SyncedLayoutColdPolicy {
     pub atlas_grids: &'static [WorkspaceAtlasGridRule],
-    pub host_priority: &'static [HostResolutionPriorityRule],
+    pub host_priority: &'static [(u32, &'static str)],
     pub desktop_arrangements: &'static [DesktopArrangementRule],
     pub sync_statuses: &'static [SyncStatusRule],
     pub upload_actions: &'static [UploadDecisionRule],
@@ -407,18 +402,18 @@ fn host_field_matches(field: &str, ref_value: &Option<String>, host: &HostRef) -
 fn host_resolve(cold: &SyncedLayoutColdPolicy, request: &HostResolveRequest) -> Option<usize> {
     let normalized = normalize_host_ref(&request.host_ref);
     let mut rules = cold.host_priority.to_vec();
-    rules.sort_by_key(|rule| rule.rank);
+    rules.sort_by_key(|rule| rule.0);
     rules
         .into_iter()
         .find_map(|rule| {
-            let field_value = mux::mux2_lazy((rule.field == "daemonHostId"), (), |_| Some( normalized.daemon_host_id.clone()), |_| None)
-                .or(mux::mux2_lazy((rule.field == "deviceId"), (), |_| Some( normalized.device_id.clone()), |_| None))
-                .or(mux::mux2_lazy((rule.field == "hostname"), (), |_| Some( normalized.hostname.clone()), |_| None))
+            let field_value = mux::mux2_lazy((rule.1 == "daemonHostId"), (), |_| Some( normalized.daemon_host_id.clone()), |_| None)
+                .or(mux::mux2_lazy((rule.1 == "deviceId"), (), |_| Some( normalized.device_id.clone()), |_| None))
+                .or(mux::mux2_lazy((rule.1 == "hostname"), (), |_| Some( normalized.hostname.clone()), |_| None))
                 .flatten();
             request
                 .local_hosts
                 .iter()
-                .position(|host| host_field_matches(rule.field, &field_value, host))
+                .position(|host| host_field_matches(rule.1, &field_value, host))
         })
 }
 

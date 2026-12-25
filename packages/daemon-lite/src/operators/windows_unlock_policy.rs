@@ -15,7 +15,7 @@ pub struct UnlockMessageRouteRule {
     pub response_type: &'static str,
 }
 
-// @table:decisions object=WindowsUnlockPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.unlock_message_route_rules object=WindowsUnlockPolicy module=daemon_lite
 pub const UNLOCK_MESSAGE_ROUTE_RULES: &[UnlockMessageRouteRule] = &[
     UnlockMessageRouteRule {
         wire_type: "remote-window-unlock-status-request",
@@ -51,7 +51,7 @@ pub struct AutoUnlockAttemptRule {
     pub decision: AutoUnlockDecision,
 }
 
-// @table:decisions object=WindowsUnlockPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.unlock_auto_attempt_rules object=WindowsUnlockPolicy module=daemon_lite
 pub const UNLOCK_AUTO_ATTEMPT_RULES: &[AutoUnlockAttemptRule] = &[
     AutoUnlockAttemptRule {
         is_windows: Some(false),
@@ -142,7 +142,7 @@ pub struct CredentialPersistRule {
     pub enable_autologon: bool,
 }
 
-// @table:decisions object=WindowsUnlockPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.unlock_credential_persist_rules object=WindowsUnlockPolicy module=daemon_lite
 pub const UNLOCK_CREDENTIAL_PERSIST_RULES: &[CredentialPersistRule] = &[
     CredentialPersistRule {
         remember: false,
@@ -188,7 +188,7 @@ pub struct UnlockRequestDecisionRule {
     pub action: UnlockRequestAction,
 }
 
-// @table:decisions object=WindowsUnlockPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.unlock_request_decision_rules object=WindowsUnlockPolicy module=daemon_lite
 pub const UNLOCK_REQUEST_DECISION_RULES: &[UnlockRequestDecisionRule] = &[
     UnlockRequestDecisionRule {
         clear_saved: Some(true),
@@ -272,7 +272,7 @@ pub struct UnlockOutcomeMessageRule {
     pub message: &'static str,
 }
 
-// @table:decisions object=WindowsUnlockPolicy module=daemon_lite
+// @table:decisions id=daemon_lite.unlock_outcome_message_rules object=WindowsUnlockPolicy module=daemon_lite
 pub const UNLOCK_OUTCOME_MESSAGE_RULES: &[UnlockOutcomeMessageRule] = &[
     UnlockOutcomeMessageRule {
         outcome: UnlockOutcomeKind::AlreadyUnlocked,

@@ -51,7 +51,7 @@ interface HostStreamControlSourceRule {
   readonly source: HostStreamControlResolution['source'];
 }
 
-// @table:decisions object=HostStreamControl module=host_stream_control
+// @table:decisions id=host_stream_control.host_stream_control_source_table object=HostStreamControl module=host_stream_control
 export const HOST_STREAM_CONTROL_SOURCE_TABLE: readonly HostStreamControlSourceRule[] = Object.freeze([
   { hasLiveControl: true, hasRelayControl: true, status: 'host-authoritative', source: 'live-stream' },
   { hasLiveControl: true, hasRelayControl: false, status: 'host-authoritative', source: 'live-stream' },

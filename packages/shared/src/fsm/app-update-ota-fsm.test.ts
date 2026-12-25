@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  APP_UPDATE_OTA_TRANSITION_TABLE,
   APP_UPDATE_PERIODIC_CHECK_INTERVAL_MS,
-  APP_UPDATE_GLOBAL_DELIVERY_POLICY_TABLE,
-  APP_UPDATE_DOWNLOAD_COMPLETION_POLICY_TABLE,
   applyAppUpdateOtaEvent,
   createInitialAppUpdateOtaMemory,
   decideAppUpdateDeliveryAction,
@@ -12,9 +9,7 @@ import {
 } from './app-update-ota-fsm';
 
 describe('app-update-ota-fsm', () => {
-  it('projects the progress row destination into the update plan', () => {
-    const row = APP_UPDATE_OTA_TRANSITION_TABLE.find(r => r.on === 'DOWNLOAD_PROGRESS')!;
-    expect(row.to).toBe('DOWNLOADING');
+  it('projects the progress transition into the update plan', () => {
     const memory = { ...createInitialAppUpdateOtaMemory('1', 0), state: 'DOWNLOADING' as const };
     expect(applyAppUpdateOtaEvent(memory, { type: 'DOWNLOAD_PROGRESS', percent: 20 }, { nowMs: 1 }).plan?.nextState)
       .toBe('DOWNLOADING');
@@ -95,18 +90,20 @@ describe('app-update-ota-fsm', () => {
     expect(decideAppUpdateDownloadCompletionAction(true)).toBe('stage-for-next-startup');
     expect(decideAppUpdateDownloadCompletionAction(false)).toBe('prompt-install-immediately');
 
-    // Cold table replacement proof.
-    const replaced = APP_UPDATE_GLOBAL_DELIVERY_POLICY_TABLE.map((row) =>
-      row.trigger === 'periodic-background' && row.action === 'silent-background-download'
-        ? { ...row, action: 'none' as const }
-        : row,
-    );
+    // Cold table replacement proof using explicit override rows.
     expect(decideAppUpdateDeliveryAction({
       trigger: 'periodic-background', suppressed: false, hasStagedReadyPackage: false, updateAvailable: true, alreadyDownloading: false,
-    }, replaced)).toBe('none');
-    expect(decideAppUpdateDownloadCompletionAction(
-      true,
-      APP_UPDATE_DOWNLOAD_COMPLETION_POLICY_TABLE.map((row) => ({ ...row, action: 'prompt-install-immediately' as const })),
-    )).toBe('prompt-install-immediately');
+    }, [{
+      trigger: 'periodic-background',
+      suppressed: false,
+      hasStagedReadyPackage: false,
+      updateAvailable: true,
+      alreadyDownloading: false,
+      action: 'none',
+    }])).toBe('none');
+    expect(decideAppUpdateDownloadCompletionAction(true, [{
+      initiatedSilently: true,
+      action: 'prompt-install-immediately',
+    }])).toBe('prompt-install-immediately');
   });
 });

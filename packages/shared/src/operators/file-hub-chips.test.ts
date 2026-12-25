@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   FILE_HUB_BEST_ROUTE_CHIP,
-  FILE_HUB_BEST_ROUTE_TABLE,
   FILE_HUB_STORAGE_APP_ID,
   FILE_HUB_STORAGE_CAPABILITY,
   FILE_HUB_STORAGE_SELECTION_CHIP,
-  FILE_HUB_STORAGE_SELECTION_TABLE,
   buildFileHubShareRelPath,
   extractStorageDeviceFromRelayDevice,
   mergeFileHubManifestWithShareEntries,
@@ -22,7 +20,7 @@ import type { RelayDirectoryDevice } from '../connection/relay-directory.js';
 describe('file-hub best-route and manifest chips', () => {
   it('selects LAN P2P for single online LAN peer and T2S hub for multi-device or offline', () => {
     expect(
-      FILE_HUB_BEST_ROUTE_CHIP.run(FILE_HUB_BEST_ROUTE_TABLE, {
+      FILE_HUB_BEST_ROUTE_CHIP.run({
         preference: 'auto',
         targetScope: 'single-online',
         t2sAvailable: true,
@@ -31,7 +29,7 @@ describe('file-hub best-route and manifest chips', () => {
     ).toBe('direct-lan-p2p');
 
     expect(
-      FILE_HUB_BEST_ROUTE_CHIP.run(FILE_HUB_BEST_ROUTE_TABLE, {
+      FILE_HUB_BEST_ROUTE_CHIP.run({
         preference: 'auto',
         targetScope: 'multi-or-offline',
         t2sAvailable: true,
@@ -40,7 +38,7 @@ describe('file-hub best-route and manifest chips', () => {
     ).toBe('t2s-shared-hub');
 
     expect(
-      FILE_HUB_BEST_ROUTE_CHIP.run(FILE_HUB_BEST_ROUTE_TABLE, {
+      FILE_HUB_BEST_ROUTE_CHIP.run({
         preference: 'auto',
         targetScope: 'single-online',
         t2sAvailable: true,
@@ -49,7 +47,7 @@ describe('file-hub best-route and manifest chips', () => {
     ).toBe('direct-tailscale-p2p');
 
     expect(
-      FILE_HUB_BEST_ROUTE_CHIP.run(FILE_HUB_BEST_ROUTE_TABLE, {
+      FILE_HUB_BEST_ROUTE_CHIP.run({
         preference: 'direct',
         targetScope: 'multi-or-offline',
         t2sAvailable: true,
@@ -176,7 +174,7 @@ describe('file-hub best-route and manifest chips', () => {
     expect(buildFileHubShareRelPath('report.pdf', existing, 'hub-abc123', 'share')).toBe('share/report-abc123.pdf');
 
     expect(
-      FILE_HUB_BEST_ROUTE_CHIP.run(FILE_HUB_BEST_ROUTE_TABLE, {
+      FILE_HUB_BEST_ROUTE_CHIP.run({
         preference: 'hub',
         targetScope: 'single-online',
         t2sAvailable: true,
@@ -185,7 +183,7 @@ describe('file-hub best-route and manifest chips', () => {
     ).toBe('t2s-shared-hub');
 
     expect(
-      FILE_HUB_STORAGE_SELECTION_CHIP.run(FILE_HUB_STORAGE_SELECTION_TABLE, {
+      FILE_HUB_STORAGE_SELECTION_CHIP.run({
         hasExplicitMountOverride: false,
         hasAccountDefaultDevice: true,
         hasRegisteredStorageDevice: true,

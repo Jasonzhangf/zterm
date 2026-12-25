@@ -9,11 +9,9 @@ import { promisify } from 'node:util';
 import {
   DEFAULT_FILE_HUB_TTL_MS,
   FILE_HUB_BEST_ROUTE_CHIP,
-  FILE_HUB_BEST_ROUTE_TABLE,
   FILE_HUB_MANIFEST_NAME,
   FILE_HUB_SHARE_DIR_NAME,
   FILE_HUB_STORAGE_SELECTION_CHIP,
-  FILE_HUB_STORAGE_SELECTION_TABLE,
   FILE_HUB_T2S_DIR_NAME,
   buildFileHubShareRelPath,
   createDefaultAccountFileHubConfig,
@@ -363,7 +361,7 @@ async function resolveHubStorageBackend(
     }
   }
 
-  const selection = FILE_HUB_STORAGE_SELECTION_CHIP.run(FILE_HUB_STORAGE_SELECTION_TABLE, {
+  const selection = FILE_HUB_STORAGE_SELECTION_CHIP.run({
     hasExplicitMountOverride: Boolean(explicitOverride),
     hasAccountDefaultDevice: Boolean(
       !options.requestedDeviceId
@@ -786,7 +784,7 @@ async function runHubPut(args: string[], context: MainContext): Promise<number> 
     ? inferDirectPath(singlePeerChoice)
     : 'none';
 
-  const routePlan: FileHubRoutePlan = FILE_HUB_BEST_ROUTE_CHIP.run(FILE_HUB_BEST_ROUTE_TABLE, {
+  const routePlan: FileHubRoutePlan = FILE_HUB_BEST_ROUTE_CHIP.run({
     preference: routePref,
     targetScope,
     t2sAvailable,

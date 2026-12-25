@@ -24,32 +24,17 @@ pub struct PacerPolicy {
     pub min_sleep_ms: u64,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct PacerPolicyRule {
-    pub path_class: NetworkPathClass,
-    pub bypass: bool,
-}
-
 // @table:decisions object=NetworkPacerPolicy module=zterm_network
-pub const PACER_POLICY_RULES: &[PacerPolicyRule] = &[
-    PacerPolicyRule {
-        path_class: NetworkPathClass::Relay,
-        bypass: false,
-    },
-    PacerPolicyRule {
-        path_class: NetworkPathClass::WanDirect,
-        bypass: false,
-    },
-    PacerPolicyRule {
-        path_class: NetworkPathClass::LanDirect,
-        bypass: true,
-    },
+pub const PACER_POLICY_RULES: &[(NetworkPathClass, bool)] = &[
+    (NetworkPathClass::Relay, false),
+    (NetworkPathClass::WanDirect, false),
+    (NetworkPathClass::LanDirect, true),
 ];
 
 #[derive(Debug, Clone, Copy)]
 pub struct PacerColdPolicy {
     pub path: NetworkPathColdPolicy,
-    pub rules: &'static [PacerPolicyRule],
+    pub rules: &'static [(NetworkPathClass, bool)],
     pub config: PacerPolicyConfig,
 }
 
@@ -99,18 +84,18 @@ fn chip_select_pacer_policy(
     cold: &PacerColdPolicy,
     classified: PathClassified<PacerHotInput>,
 ) -> Result<SelectedPacerPolicy, String> {
-    let row = table_engine::find_rule(cold.rules, |r| r.path_class == classified.class)
+    let row = table_engine::find_rule(cold.rules, |r| r.0 == classified.class)
         .map_err(str::to_string)?
         .ok_or_else(|| "PACER_POLICY_NO_MATCH".to_string())?;
     let c = cold.config;
-    let is_relay = cmp::eq(row.path_class, NetworkPathClass::Relay);
-    let is_wan = cmp::eq(row.path_class, NetworkPathClass::WanDirect);
+    let is_relay = cmp::eq(row.0, NetworkPathClass::Relay);
+    let is_wan = cmp::eq(row.0, NetworkPathClass::WanDirect);
     let policy = mux::priority_mux(
         [
             (
                 is_relay,
                 PacerPolicy {
-                    bypass: row.bypass,
+                    bypass: row.1,
                     burst_bytes: c.relay_burst_bytes as f64,
                     multiplier: c.relay_multiplier_pct as f64 / 100.0,
                     floor_bps: c.relay_floor_bps,
@@ -122,7 +107,7 @@ fn chip_select_pacer_policy(
             (
                 is_wan,
                 PacerPolicy {
-                    bypass: row.bypass,
+                    bypass: row.1,
                     burst_bytes: c.wan_direct_burst_bytes as f64,
                     multiplier: c.wan_direct_multiplier_pct as f64 / 100.0,
                     floor_bps: c.wan_direct_floor_bps,
@@ -133,7 +118,7 @@ fn chip_select_pacer_policy(
             ),
         ],
         PacerPolicy {
-            bypass: row.bypass,
+            bypass: row.1,
             burst_bytes: c.lan_direct_burst_bytes as f64,
             multiplier: c.lan_direct_multiplier_pct as f64 / 100.0,
             floor_bps: c.lan_direct_floor_bps,

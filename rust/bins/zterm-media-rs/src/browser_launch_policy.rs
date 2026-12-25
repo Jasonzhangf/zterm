@@ -3,7 +3,7 @@
 use crate::browser_launch::BrowserKind;
 
 // (has_ego, has_chrome, has_chromium, has_edge) -> winning BrowserKind
-// @table:decisions object=DesktopStage module=browser_launch
+// @table:decisions id=browser_launch.browser_priority_rules object=DesktopStage module=browser_launch
 pub(crate) const BROWSER_PRIORITY_RULES: &[(bool, Option<bool>, Option<bool>, Option<bool>, BrowserKind)] = &[
     (true, None, None, None, BrowserKind::EgoLite),
     (false, Some(true), None, None, BrowserKind::GoogleChrome),
@@ -19,7 +19,7 @@ pub enum RemoteAppLaunchAction {
     RejectInvalid,
 }
 
-// @table:decisions object=DesktopStage module=browser_launch
+// @table:decisions id=browser_launch.remote_app_launch_policy_rules object=DesktopStage module=browser_launch
 const REMOTE_APP_LAUNCH_POLICY_RULES: &[(bool, bool, bool, bool, RemoteAppLaunchAction)] = &[
     // (valid_kind, is_browser, has_valid_bundle, has_valid_name, action)
     (true, true, false, false, RemoteAppLaunchAction::LaunchBrowser),
