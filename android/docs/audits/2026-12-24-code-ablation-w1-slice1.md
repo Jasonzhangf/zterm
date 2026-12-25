@@ -323,3 +323,9 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - `android/src/contexts/session-context-buffer-runtime.test.ts`：新增 `makeSessionPair`（替换 69 处 sessionId/session 两行样板）、`makeRuntimeObservers`（合并 32 组 schedule/request/runtimeDebug/sendSocketPayload mock）、`makeCommittedBufferMock`（统一 committedBuffers + commit mock，支持 onCommit 回调，替换 13 组）、`makeOpenSocketHarness`（13 组 open ws + sendSocketPayload）、`makeOldGenerationSession`（13 组旧 generation buffer 会话装配）与 `bindApplyBufferSyncTestRuntime`（6 个长测试的 apply 包装收敛为单行绑定）；同步移除 5 处与 `applyBufferSyncTestRuntime` 默认实现完全一致的 `summarizeBufferPayload` 回调。测试数保持 85 个，全部通过。
 - `android/native/android/app/src/test/java/com/zterm/android/AndroidConnectionServiceTransportTest.java`：补充 JUnit `@Before`/`@After` 统一 `resetForTests()`（移除 28 处方法首部 reset 与 44 处 sole-statement finally 包装，保留块作用域），新增 `configureTransportGeneration` 替换 22 处 generation/transportNetworkGeneration/networkGeneration 三连 `setField` 样板，`configureReadyTransport` 复用该 helper。90 个 JUnit 用例全部通过。
 - 合计 2 文件 `+277 / -652`（净减 **375 行**）。验证：`pnpm --dir android exec tsc --noEmit -p tsconfig.json` 通过；`session-context-buffer-runtime.test.ts` 85 passed；`./gradlew :app:testDebugUnitTest --tests com.zterm.android.AndroidConnectionServiceTransportTest` BUILD SUCCESSFUL。
+
+## T31：设置面板字段 owner 收口（2026-12-25）
+
+- `android/src/components/terminal/RemoteWindowMorePanel.tsx`：抽出模块级 `PanelSection`、`PanelSelectField`、`PanelToggleField` 与样式常量，消除面板内重复的 section/select/toggle JSX 与组件内样式对象；保留原有 testid、ARIA、展示顺序与回调语义。
+- 文件 `+95 / -147`（净减 52 行），`tsc --noEmit` 与 `RemoteWindowMorePanel.test.tsx` 10 个用例通过。
+- 该切片仅作为字段 owner 收口的基础，不再作为独立“行数消融”成果；后续宏观目标见 `2026-12-25-production-deletion-ledger.md`。

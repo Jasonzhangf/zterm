@@ -185,6 +185,64 @@ const RESIZE_POLICY_OPTIONS = [
   { value: 'preserve-remote', label: '保持原窗口尺寸' },
 ];
 
+const DETAILS_BOX_STYLE = { fontSize: 11, lineHeight: 1.5, padding: '8px 10px', borderRadius: 8, background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)', border: '1px solid color-mix(in srgb, var(--zterm-panel-border) 60%, transparent)', color: 'var(--zterm-panel-text)' };
+const DETAILS_SUMMARY_STYLE = { fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', cursor: 'pointer' as const, listStylePosition: 'inside' as const };
+const DETAILS_BODY_STYLE = { display: 'flex', flexDirection: 'column' as const, gap: 10, paddingTop: 8 };
+const SECTION_BOX_STYLE = { display: 'flex', flexDirection: 'column' as const, gap: 10, padding: 12, marginTop: 12, borderRadius: 12, border: '1px solid var(--zterm-panel-border)', background: 'color-mix(in srgb, var(--zterm-panel-surface) 88%, transparent)' };
+const SECTION_TITLE_STYLE = { fontSize: 12, fontWeight: 700, letterSpacing: '0.01em', color: 'var(--zterm-panel-text)', paddingBottom: 6, borderBottom: '1px solid color-mix(in srgb, var(--zterm-panel-border) 60%, transparent)' };
+
+function PanelSection({ testId, title, children }: { testId?: string; title: string; children: ReactNode }) {
+  return (
+    <section data-testid={testId} style={SECTION_BOX_STYLE}>
+      <div style={SECTION_TITLE_STYLE}>{title}</div>
+      {children}
+    </section>
+  );
+}
+
+function PanelSelectField<T extends string | number>({
+  label, ariaLabel, testId, value, options, onChange, disabled, children,
+}: {
+  label: string;
+  ariaLabel: string;
+  testId: string;
+  value: T;
+  options?: ReadonlyArray<{ value: string; label: string }>;
+  onChange: (value: T, raw: string) => void;
+  disabled?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <label style={styles.moreField}>
+      <span>{label}</span>
+      <AmbientSelect aria-label={ariaLabel} data-testid={testId} value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value as T, event.currentTarget.value)} style={styles.bitrateSelect}>
+        {children ?? (options ? <PanelOptions options={options} /> : null)}
+      </AmbientSelect>
+    </label>
+  );
+}
+
+function PanelToggleField({
+  label, testId, active, onClick, activeLabel, inactiveLabel, ariaLabel, hint,
+}: {
+  label: string;
+  testId: string;
+  active: boolean;
+  onClick: () => void;
+  activeLabel?: string;
+  inactiveLabel?: string;
+  ariaLabel?: string;
+  hint?: string;
+}) {
+  return (
+    <div style={styles.moreField}>
+      <span>{label}</span>
+      <MenuToggleButton testId={testId} active={active} onClick={onClick} activeLabel={activeLabel} inactiveLabel={inactiveLabel} ariaLabel={ariaLabel} />
+      {hint ? <span style={{ fontSize: 11, color: 'var(--zterm-panel-muted)' }}>{hint}</span> : null}
+    </div>
+  );
+}
+
 function PanelOptions({ options }: { options: ReadonlyArray<{ value: string; label: string }> }) {
   return (
     <>
@@ -315,46 +373,6 @@ export function RemoteWindowMorePanel({
   const showSection = (category: Exclude<MorePanelSettingsCategory, 'quick' | 'all'>) => (
     activeCategory === 'all' || activeCategory === category
   );
-  const detailsBoxStyle = {
-    fontSize: 11,
-    lineHeight: 1.5,
-    padding: '8px 10px',
-    borderRadius: 8,
-    background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)',
-    border: '1px solid color-mix(in srgb, var(--zterm-panel-border) 60%, transparent)',
-    color: 'var(--zterm-panel-text)',
-  };
-  const detailsSummaryStyle = {
-    fontSize: 11,
-    fontWeight: 700,
-    color: 'var(--zterm-panel-muted)',
-    cursor: 'pointer' as const,
-    listStylePosition: 'inside' as const,
-  };
-  const detailsBodyStyle = {
-    display: 'flex',
-    flexDirection: 'column' as const,
-    gap: 10,
-    paddingTop: 8,
-  };
-  const sectionBoxStyle = {
-    display: 'flex',
-    flexDirection: 'column' as const,
-    gap: 10,
-    padding: 12,
-    marginTop: 12,
-    borderRadius: 12,
-    border: '1px solid var(--zterm-panel-border)',
-    background: 'color-mix(in srgb, var(--zterm-panel-surface) 88%, transparent)',
-  };
-  const sectionTitleStyle = {
-    fontSize: 12,
-    fontWeight: 700,
-    letterSpacing: '0.01em',
-    color: 'var(--zterm-panel-text)',
-    paddingBottom: 6,
-    borderBottom: '1px solid color-mix(in srgb, var(--zterm-panel-border) 60%, transparent)',
-  };
   const hasNetworkRouteActions = Boolean(
     networkRouteControls?.onUseAuto
     || networkRouteControls?.onForceRelay
@@ -467,92 +485,29 @@ export function RemoteWindowMorePanel({
 
   const renderDisplayOrientationFields = () => (
     <>
-      <label style={styles.moreField}>
-        <span>显示方向</span>
-        <AmbientSelect
-          aria-label="远程窗口显示方向"
-          data-testid="remote-window-display-orientation-select"
-          value={displayOrientation}
-          onChange={(event) => {
-            onDisplayOrientationChange?.(event.currentTarget.value as RemoteWindowOrientationPolicy);
-            onDismiss();
-          }}
-          style={styles.bitrateSelect}
-        >
-          <PanelOptions options={DISPLAY_ORIENTATION_OPTIONS} />
-        </AmbientSelect>
-      </label>
-      <label style={styles.moreField}>
-        <span>显示比例</span>
-        <AmbientSelect
-          aria-label="远程窗口显示比例"
-          data-testid="remote-window-display-mode-select"
-          value={fullscreenDisplayMode}
-          onChange={(event) => {
-            onFullscreenDisplayModeChange?.(event.currentTarget.value as 'fit' | 'fill');
-            onDismiss();
-          }}
-          style={styles.bitrateSelect}
-        >
-          <PanelOptions options={DISPLAY_MODE_OPTIONS} />
-        </AmbientSelect>
-      </label>
+      <PanelSelectField label="显示方向" ariaLabel="远程窗口显示方向" testId="remote-window-display-orientation-select" value={displayOrientation} options={DISPLAY_ORIENTATION_OPTIONS} onChange={(value) => { onDisplayOrientationChange?.(value as RemoteWindowOrientationPolicy); onDismiss(); }} />
+      <PanelSelectField label="显示比例" ariaLabel="远程窗口显示比例" testId="remote-window-display-mode-select" value={fullscreenDisplayMode} options={DISPLAY_MODE_OPTIONS} onChange={(value) => { onFullscreenDisplayModeChange?.(value as 'fit' | 'fill'); onDismiss(); }} />
     </>
   );
 
   const renderBrowserUserAgentField = () => (
     browserMode && onBrowserUserAgentChange ? (
-      <label style={styles.moreField}>
-        <span>浏览器排版</span>
-        <AmbientSelect
-          aria-label="浏览器移动 UA"
-          data-testid="remote-window-browser-user-agent-select"
-          value={browserUserAgent}
-          disabled={browserUserAgentStatus === 'pending'}
-          onChange={(event) => {
-            onBrowserUserAgentChange(event.currentTarget.value as RemoteWindowBrowserUserAgent);
-            onDismiss();
-          }}
-          style={styles.bitrateSelect}
-        >
-          <PanelOptions options={BROWSER_UA_OPTIONS} />
-        </AmbientSelect>
+      <>
+        <PanelSelectField label="浏览器排版" ariaLabel="浏览器移动 UA" testId="remote-window-browser-user-agent-select" value={browserUserAgent} options={BROWSER_UA_OPTIONS} disabled={browserUserAgentStatus === 'pending'} onChange={(value) => { onBrowserUserAgentChange(value as RemoteWindowBrowserUserAgent); onDismiss(); }} />
         <span data-testid="remote-window-browser-user-agent-status">
           {browserUserAgentStatus === 'pending' ? '正在切换…' : browserUserAgentStatus === 'rejected' ? `失败：${browserUserAgentError || 'CDP 未接受'}` : browserUserAgentStatus === 'applied' ? '已应用' : ''}
         </span>
-      </label>
+      </>
     ) : null
   );
 
   const renderAudioPrivacyBrowserFields = (showBrowser = true) => (
     <>
-      <div style={styles.moreField}>
-        <span>串流声音</span>
-        <MenuToggleButton
-          testId="remote-window-audio-enabled-toggle"
-          ariaLabel="远程窗口串流声音"
-          active={audioEnabled}
-          onClick={handleAudioEnabledToggle}
-        />
-      </div>
+      <PanelToggleField label="串流声音" testId="remote-window-audio-enabled-toggle" ariaLabel="远程窗口串流声音" active={audioEnabled} onClick={handleAudioEnabledToggle} />
       {onHostPrivacyChange ? (
         <>
-          <div style={styles.moreField}>
-            <span>主机隐私屏</span>
-            <MenuToggleButton
-              testId="android-host-privacy-screen-toggle"
-              active={hostPrivacyScreen}
-              onClick={handlePrivacyScreenToggle}
-            />
-          </div>
-          <div style={styles.moreField}>
-            <span>静音主机外放</span>
-            <MenuToggleButton
-              testId="android-host-mute-local-audio-toggle"
-              active={hostMuteLocalAudio}
-              onClick={handleMuteLocalAudioToggle}
-            />
-          </div>
+          <PanelToggleField label="主机隐私屏" testId="android-host-privacy-screen-toggle" active={hostPrivacyScreen} onClick={handlePrivacyScreenToggle} />
+          <PanelToggleField label="静音主机外放" testId="android-host-mute-local-audio-toggle" active={hostMuteLocalAudio} onClick={handleMuteLocalAudioToggle} />
         </>
       ) : null}
       {showBrowser ? renderBrowserUserAgentField() : null}
@@ -662,8 +617,7 @@ export function RemoteWindowMorePanel({
         })}
       </div>
       {activeCategory === 'quick' ? (
-        <section data-testid="remote-window-section-quick" style={sectionBoxStyle}>
-          <div style={sectionTitleStyle}>常用设置</div>
+        <PanelSection testId="remote-window-section-quick" title="常用设置">
           {renderAudioPrivacyBrowserFields(false)}
           <div style={styles.moreField}>
             <span>游戏模式（自适应 ≤144Hz）</span>
@@ -703,19 +657,17 @@ export function RemoteWindowMorePanel({
           >
             查看全部设置
           </AmbientButton>
-        </section>
+        </PanelSection>
       ) : null}
       {activeCategory !== 'quick' && quickTools && (
-        <section style={sectionBoxStyle}>
-          <div style={sectionTitleStyle}>画面与操作</div>
+        <PanelSection title="画面与操作">
           <div role="group" aria-label="串流快捷操作" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {quickTools}
           </div>
-        </section>
+        </PanelSection>
       )}
       {showSection('performance') ? (
-        <section data-testid="remote-window-section-performance" style={sectionBoxStyle}>
-          <div style={sectionTitleStyle}>性能与画质</div>
+        <PanelSection testId="remote-window-section-performance" title="性能与画质">
           <div style={styles.moreField}>
             <span>游戏模式（自适应 ≤144Hz）</span>
             <MenuToggleButton
@@ -755,9 +707,9 @@ export function RemoteWindowMorePanel({
               <PanelOptions options={BITRATE_TIER_OPTIONS} />
             </AmbientSelect>
           </label>
-          <details data-testid={perfAdvancedSpec.testId} open={perfAdvancedSpec.defaultOpen || undefined} style={detailsBoxStyle}>
-            <summary style={detailsSummaryStyle}>{perfAdvancedSpec.summaryLabel}</summary>
-            <div style={detailsBodyStyle}>
+          <details data-testid={perfAdvancedSpec.testId} open={perfAdvancedSpec.defaultOpen || undefined} style={DETAILS_BOX_STYLE}>
+            <summary style={DETAILS_SUMMARY_STYLE}>{perfAdvancedSpec.summaryLabel}</summary>
+            <div style={DETAILS_BODY_STYLE}>
               <label style={styles.moreField}>
                 <span>帧率上限</span>
                 <AmbientSelect
@@ -847,11 +799,10 @@ export function RemoteWindowMorePanel({
               </div>
             </div>
           </details>
-        </section>
+        </PanelSection>
       ) : null}
       {showSection('network') ? (
-        <section data-testid="remote-window-section-network" style={sectionBoxStyle}>
-          <div style={sectionTitleStyle}>网络与连接</div>
+        <PanelSection testId="remote-window-section-network" title="网络与连接">
           <div data-testid="remote-window-user-stream-status">{streamStatusText}</div>
           <div data-testid="remote-window-user-network-status">{networkStatusText}</div>
           {hasNetworkRouteActions ? (
@@ -884,9 +835,9 @@ export function RemoteWindowMorePanel({
                 >
                   打开网络监控与选路面板
                 </AmbientButton>
-                <details data-testid={networkAdvancedSpec.testId} open={networkAdvancedSpec.defaultOpen || undefined} style={detailsBoxStyle}>
-                  <summary style={detailsSummaryStyle}>{networkAdvancedSpec.summaryLabel}</summary>
-                  <div style={detailsBodyStyle}>
+                <details data-testid={networkAdvancedSpec.testId} open={networkAdvancedSpec.defaultOpen || undefined} style={DETAILS_BOX_STYLE}>
+                  <summary style={DETAILS_SUMMARY_STYLE}>{networkAdvancedSpec.summaryLabel}</summary>
+                  <div style={DETAILS_BODY_STYLE}>
                     {renderNetworkRouteButtons()}
                   </div>
                 </details>
@@ -909,11 +860,10 @@ export function RemoteWindowMorePanel({
               </AmbientSelect>
             </label>
           ) : null}
-        </section>
+        </PanelSection>
       ) : null}
       {showSection('input') ? (
-        <section data-testid="remote-window-section-input" style={sectionBoxStyle}>
-          <div style={sectionTitleStyle}>输入与外设</div>
+        <PanelSection testId="remote-window-section-input" title="输入与外设">
           <div style={styles.moreField} data-testid="remote-window-virtual-controls-menu-row">
             <span>虚拟键鼠与编辑</span>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
@@ -942,9 +892,9 @@ export function RemoteWindowMorePanel({
               </AmbientButton>
             </div>
           </div>
-          <details data-testid={inputAdvancedSpec.testId} open={inputAdvancedSpec.defaultOpen || undefined} style={detailsBoxStyle}>
-            <summary style={detailsSummaryStyle}>{inputAdvancedSpec.summaryLabel}</summary>
-            <div style={detailsBodyStyle}>
+          <details data-testid={inputAdvancedSpec.testId} open={inputAdvancedSpec.defaultOpen || undefined} style={DETAILS_BOX_STYLE}>
+            <summary style={DETAILS_SUMMARY_STYLE}>{inputAdvancedSpec.summaryLabel}</summary>
+            <div style={DETAILS_BODY_STYLE}>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 <AmbientButton
                   type="button"
@@ -1041,16 +991,15 @@ export function RemoteWindowMorePanel({
               </details>
             </div>
           </details>
-        </section>
+        </PanelSection>
       ) : null}
       {showSection('display') ? (
-        <section data-testid="remote-window-section-display" style={sectionBoxStyle}>
-          <div style={sectionTitleStyle}>显示与声音</div>
+        <PanelSection testId="remote-window-section-display" title="显示与声音">
           {renderDisplayOrientationFields()}
           {renderAudioPrivacyBrowserFields()}
-          <details data-testid={displayAdvancedSpec.testId} open={displayAdvancedSpec.defaultOpen || undefined} style={detailsBoxStyle}>
-            <summary style={detailsSummaryStyle}>{displayAdvancedSpec.summaryLabel}</summary>
-            <div style={detailsBodyStyle}>
+          <details data-testid={displayAdvancedSpec.testId} open={displayAdvancedSpec.defaultOpen || undefined} style={DETAILS_BOX_STYLE}>
+            <summary style={DETAILS_SUMMARY_STYLE}>{displayAdvancedSpec.summaryLabel}</summary>
+            <div style={DETAILS_BODY_STYLE}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div style={styles.moreField}>
                   <span>双指捏合全屏模式</span>
@@ -1223,11 +1172,10 @@ export function RemoteWindowMorePanel({
               ) : null}
             </div>
           </details>
-        </section>
+        </PanelSection>
       ) : null}
       {showSection('system') ? (
-        <section data-testid="remote-window-section-system" style={sectionBoxStyle}>
-          <div style={sectionTitleStyle}>系统与会话</div>
+        <PanelSection testId="remote-window-section-system" title="系统与会话">
           {workspaceMenuActions ? (
             <div
               data-testid="remote-window-workspace-system-actions"
@@ -1239,9 +1187,9 @@ export function RemoteWindowMorePanel({
               {workspaceMenuActions}
             </div>
           ) : null}
-          <details data-testid={systemAdvancedSpec.testId} open={systemAdvancedSpec.defaultOpen || undefined} style={detailsBoxStyle}>
-            <summary style={detailsSummaryStyle}>{systemAdvancedSpec.summaryLabel}</summary>
-            <div style={detailsBodyStyle}>
+          <details data-testid={systemAdvancedSpec.testId} open={systemAdvancedSpec.defaultOpen || undefined} style={DETAILS_BOX_STYLE}>
+            <summary style={DETAILS_SUMMARY_STYLE}>{systemAdvancedSpec.summaryLabel}</summary>
+            <div style={DETAILS_BODY_STYLE}>
               {onRemoteClose ? (
                 <div style={styles.moreDangerRow}>
                   <div style={styles.moreDangerCopy}>
@@ -1263,7 +1211,7 @@ export function RemoteWindowMorePanel({
               {developerDiagnostics}
             </div>
           </details>
-        </section>
+        </PanelSection>
       ) : null}
     </div>
   );
