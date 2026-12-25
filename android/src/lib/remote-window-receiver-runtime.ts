@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { setConnectionTaskRequired } from './connection-task';
 import { reconcileReceiverMediaPlanChip } from './remote-window-receiver-plan-chips';
 import type {
@@ -129,9 +129,10 @@ interface LaneStatsState {
 }
 
 function formatPeerLostReason(event: ReceiverPeerLostEvent): string {
-return (event.cause === 'grace-expired') ? (() => { return 'WebRTC connection disconnected'; })() : (() => event.source === 'ice'
+if ((event.cause === 'grace-expired')) return 'WebRTC connection disconnected';
+return event.source === 'ice'
     ? `WebRTC ICE connection ${event.iceConnectionState}`
-    : `WebRTC connection ${event.connectionState}`)();
+    : `WebRTC connection ${event.connectionState}`;
 }
 
 const isPeerUnhealthy = (peer: { readonly connectionState?: string | null; readonly iceConnectionState?: string | null }) => {
@@ -208,9 +209,7 @@ export const RECEIVER_TRACK_LANE_ADAPTER_TABLE: Readonly<Record<RemoteWindowVide
     getFallbackStream: (e) => e.mediaStream,
     bindEventStream: (e, stream) => { e.overviewMediaStream = stream; },
     appendTrack: (e, track) => {
-      ((e.overviewMediaStream && typeof e.overviewMediaStream.addTrack === 'function') ? (() => {
-        e.overviewMediaStream.addTrack(track);
-      })() : undefined);
+            if ((e.overviewMediaStream && typeof e.overviewMediaStream.addTrack === 'function')) e.overviewMediaStream.addTrack(track);
     },
     markAttached: (e, nowMs) => {
       e.overviewTrackAttached = true;
@@ -222,12 +221,10 @@ export const RECEIVER_TRACK_LANE_ADAPTER_TABLE: Readonly<Record<RemoteWindowVide
     getFallbackStream: (e) => e.overviewMediaStream,
     bindEventStream: (e, stream) => { e.mediaStream = stream; },
     appendTrack: (e, track) => {
-      ((typeof e.mediaStream.addTrack === 'function') ? (() => {
-        const existingTracks = new Set(e.mediaStream.getTracks());
-        ((!existingTracks.has(track)) ? (() => {
-          e.mediaStream.addTrack(track);
-        })() : undefined);
-      })() : undefined);
+            if ((typeof e.mediaStream.addTrack === 'function')) {
+      const existingTracks = new Set(e.mediaStream.getTracks());
+            if ((!existingTracks.has(track))) e.mediaStream.addTrack(track);
+      }
     },
     markAttached: (e, nowMs) => {
       e.trackAttached = true;
@@ -252,26 +249,25 @@ function normalizeRtcDescription(
   description: RTCSessionDescriptionInit | RTCSessionDescription | null,
   expectedType: RemoteWindowStreamRtcDescription['type'],
 ): RemoteWindowStreamRtcDescription {
-return (!description || description.type !== expectedType || typeof description.sdp !== 'string') ? (() => {
-    throw new Error(`Remote window receiver expected ${expectedType} description`);
-  })() : (() => ({
+if ((!description || description.type !== expectedType || typeof description.sdp !== 'string')) throw new Error(`Remote window receiver expected ${expectedType} description`);
+return ({
     type: expectedType,
     sdp: description.sdp,
-  }))();
+  });
 }
 
 function resolvePeerConnectionFactory(
   factory?: (configuration: RTCConfiguration) => RTCPeerConnection,
 ) {
-return (factory) ? (() => factory)() : (typeof globalThis.RTCPeerConnection !== 'function') ? (() => {
-    throw new Error('Remote window receiver requires RTCPeerConnection');
-  })() : (() => (configuration: RTCConfiguration) => new globalThis.RTCPeerConnection(configuration))();
+if ((factory)) return factory;
+if ((typeof globalThis.RTCPeerConnection !== 'function')) throw new Error('Remote window receiver requires RTCPeerConnection');
+return (configuration: RTCConfiguration) => new globalThis.RTCPeerConnection(configuration);
 }
 
 function resolveMediaStreamFactory(factory?: () => MediaStream) {
-return (factory) ? (() => factory)() : (typeof globalThis.MediaStream !== 'function') ? (() => {
-    throw new Error('Remote window receiver requires MediaStream');
-  })() : (() => () => new globalThis.MediaStream())();
+if ((factory)) return factory;
+if ((typeof globalThis.MediaStream !== 'function')) throw new Error('Remote window receiver requires MediaStream');
+return () => new globalThis.MediaStream();
 }
 
 export function createRemoteWindowReceiverRuntime(input?: {
@@ -307,19 +303,19 @@ export function createRemoteWindowReceiverRuntime(input?: {
     item: RTCStats & Record<string, unknown>,
   ): boolean => {
 const binding = entry.playbackBindings.get(lane);
-return (!binding) ? (() => false)() : (() => {
-__policyT1: for (const otherLane of ['focus', 'overview'] as const) {
-      for (let __policyOnce4 = (otherLane === lane) ? 1 : 0; __policyOnce4-- > 0;) continue __policyT1;
+if ((!binding)) return false;
+flowLabel1: for (const otherLane of ['focus', 'overview'] as const) {
+      for (let __policyOnce4 = (otherLane === lane) ? 1 : 0; __policyOnce4-- > 0;) continue flowLabel1;
       const otherBinding = entry.playbackBindings.get(otherLane);
       for (let __policyOnce5 = (otherBinding && typeof item.trackIdentifier === 'string' && item.trackIdentifier === otherBinding.trackId) ? 1 : 0; __policyOnce5-- > 0;) return false;
       const otherMid = resolveLaneTransceiverMid(entry, otherLane);
       for (let __policyOnce6 = (otherMid !== null && typeof item.mid === 'string' && item.mid === otherMid) ? 1 : 0; __policyOnce6-- > 0;) return false;
     }
-return (typeof item.trackIdentifier === 'string' && item.trackIdentifier === binding.trackId) ? (() => true)() : (() => {
-const laneMid = resolveLaneTransceiverMid(entry, lane);
-return laneMid !== null && typeof item.mid === 'string' && item.mid === laneMid;
-})();
-})();
+if ((typeof item.trackIdentifier === 'string' && item.trackIdentifier === binding.trackId)) return true;
+{
+  const laneMid = resolveLaneTransceiverMid(entry, lane);
+  return laneMid !== null && typeof item.mid === 'string' && item.mid === laneMid;
+}
 };
 
   const resolveInboundIdentity = (
@@ -328,12 +324,13 @@ return laneMid !== null && typeof item.mid === 'string' && item.mid === laneMid;
     item: RTCStats & Record<string, unknown>,
   ) => {
 const binding = entry.playbackBindings.get(lane);
-return (!binding) ? (() => null)() : (() => ({
+if ((!binding)) return null;
+return ({
       mediaEpoch: binding.mediaEpoch,
       trackId: binding.trackId,
       ssrc: typeof item.ssrc === 'number' && Number.isFinite(item.ssrc) ? item.ssrc : null,
       mid: typeof item.mid === 'string' ? item.mid : resolveLaneTransceiverMid(entry, lane),
-    }))();
+    });
 };
 
   const sameStatsIdentity = (
@@ -351,122 +348,116 @@ return (!binding) ? (() => null)() : (() => ({
   );
 
   const cleanupEntry = (entry: ActiveRemoteWindowReceiverStream, reason: string) => {
-return (entry.cleanupDone) ? (() => false)() : (() => {
-entry.cleanupDone = true;
-entry.cancelNegotiation?.(new Error(reason));
-entry.cancelSetup?.(new Error(reason));
-entry.cancelSetup = undefined;
-((entry.stopPendingRemote) ? (() => {
-      void entry.stopPendingRemote(entry.streamId).catch(cleanupError => {
-        console.warn('Remote window failed startup cleanup', entry.streamId, cleanupError);
-      });
-      entry.stopPendingRemote = undefined;
-    })() : undefined);
-activeStreams.delete(entry.streamId);
-setConnectionTaskRequired(entry, false);
-for (const timeoutId of entry.trackTimeoutIds.values()) clearTimeoutFn(timeoutId);
-entry.trackTimeoutIds.clear();
-entry.iceTrickle.clear();
-entry.peerLifecycle.dispose();
-const pendingReject = entry.rejectTrack;
-entry.resolveTrack = null;
-entry.rejectTrack = null;
-((pendingReject) ? (() => {
-      pendingReject(new Error(reason));
-    })() : undefined);
-entry.peerConnection.onicecandidate = null;
-entry.peerConnection.ontrack = null;
-entry.peerConnection.ondatachannel = null;
-entry.peerConnection.onconnectionstatechange = null;
-entry.peerConnection.oniceconnectionstatechange = null;
-((entry.inputChannel) ? (() => {
-      try {
-        entry.inputChannel.close();
-      } catch {
-        // Ignore DataChannel close errors during teardown.
-      }
-      entry.inputChannel = null;
-    })() : undefined);
-((entry.fastInputChannel) ? (() => {
-      try {
-        entry.fastInputChannel.close();
-      } catch {
-        // Ignore DataChannel close errors during teardown.
-      }
-      entry.fastInputChannel = null;
-    })() : undefined);
-((entry.detachAudioChannel) ? (() => {
-      entry.detachAudioChannel();
-      entry.detachAudioChannel = null;
-    })() : undefined);
-((entry.sendVmicGlobal && typeof window !== 'undefined') ? (() => {
-      const win = window as unknown as { __ztermRemoteAudioSendVmic?: RemoteAudioSendVmicFn };
-      ((win.__ztermRemoteAudioSendVmic === entry.sendVmicGlobal) ? (() => {
-        win.__ztermRemoteAudioSendVmic = undefined;
-      })() : undefined);
-      entry.sendVmicGlobal = null;
-    })() : undefined);
-((entry.audioChannel) ? (() => {
-      try {
-        entry.audioChannel.close();
-      } catch {
-        // Ignore DataChannel close errors during teardown.
-      }
-      entry.audioChannel = null;
-    })() : undefined);
-entry.mediaTracks.clear();
-__policyT2: for (const track of entry.mediaStream.getTracks()) {
-      for (let __policyOnce14 = (entry.retiredMediaTracks.has(track)) ? 1 : 0; __policyOnce14-- > 0;) continue __policyT2;
-      try {
-        track.stop();
-      } catch {
-        // Track cleanup must not mask the stream cleanup path.
-      }
-    }
-for (let __policyOnce3 = (entry.overviewMediaStream) ? 1 : 0; __policyOnce3-- > 0;) {
-      __policyT3: for (const track of entry.overviewMediaStream!.getTracks()) {
-        for (let __policyOnce15 = (entry.retiredMediaTracks.has(track)) ? 1 : 0; __policyOnce15-- > 0;) continue __policyT3;
+if ((entry.cleanupDone)) return false;
+{
+  entry.cleanupDone = true;
+  entry.cancelNegotiation?.(new Error(reason));
+  entry.cancelSetup?.(new Error(reason));
+  entry.cancelSetup = undefined;
+    if ((entry.stopPendingRemote)) {
+  void entry.stopPendingRemote(entry.streamId).catch(cleanupError => {
+    console.warn('Remote window failed startup cleanup', entry.streamId, cleanupError);
+  });
+  entry.stopPendingRemote = undefined;
+  }
+  activeStreams.delete(entry.streamId);
+  setConnectionTaskRequired(entry, false);
+  for (const timeoutId of entry.trackTimeoutIds.values()) clearTimeoutFn(timeoutId);
+  entry.trackTimeoutIds.clear();
+  entry.iceTrickle.clear();
+  entry.peerLifecycle.dispose();
+  const pendingReject = entry.rejectTrack;
+  entry.resolveTrack = null;
+  entry.rejectTrack = null;
+    if ((pendingReject)) pendingReject(new Error(reason));
+  entry.peerConnection.onicecandidate = null;
+  entry.peerConnection.ontrack = null;
+  entry.peerConnection.ondatachannel = null;
+  entry.peerConnection.onconnectionstatechange = null;
+  entry.peerConnection.oniceconnectionstatechange = null;
+    if ((entry.inputChannel)) {
+  try {
+    entry.inputChannel.close();
+  } catch {
+    // Ignore DataChannel close errors during teardown.
+  }
+  entry.inputChannel = null;
+  }
+    if ((entry.fastInputChannel)) {
+  try {
+    entry.fastInputChannel.close();
+  } catch {
+    // Ignore DataChannel close errors during teardown.
+  }
+  entry.fastInputChannel = null;
+  }
+    if ((entry.detachAudioChannel)) {
+  entry.detachAudioChannel();
+  entry.detachAudioChannel = null;
+  }
+    if ((entry.sendVmicGlobal && typeof window !== 'undefined')) {
+  const win = window as unknown as { __ztermRemoteAudioSendVmic?: RemoteAudioSendVmicFn };
+    if ((win.__ztermRemoteAudioSendVmic === entry.sendVmicGlobal)) win.__ztermRemoteAudioSendVmic = undefined;
+  entry.sendVmicGlobal = null;
+  }
+    if ((entry.audioChannel)) {
+  try {
+    entry.audioChannel.close();
+  } catch {
+    // Ignore DataChannel close errors during teardown.
+  }
+  entry.audioChannel = null;
+  }
+  entry.mediaTracks.clear();
+  flowLabel2: for (const track of entry.mediaStream.getTracks()) {
+        for (let __policyOnce14 = (entry.retiredMediaTracks.has(track)) ? 1 : 0; __policyOnce14-- > 0;) continue flowLabel2;
         try {
           track.stop();
         } catch {
-          // Overview track cleanup must not mask the stream cleanup path.
+          // Track cleanup must not mask the stream cleanup path.
         }
       }
+    if ((entry.overviewMediaStream)) {
+    flowLabel3: for (const track of entry.overviewMediaStream!.getTracks()) {
+      for (let __policyOnce15 = (entry.retiredMediaTracks.has(track)) ? 1 : 0; __policyOnce15-- > 0;) continue flowLabel3;
+      try {
+        track.stop();
+      } catch {
+        // Overview track cleanup must not mask the stream cleanup path.
+      }
     }
-entry.retiredMediaTracks.clear();
-entry.peerConnection.close();
-return true;
-})();
+  }
+  entry.retiredMediaTracks.clear();
+  entry.peerConnection.close();
+  return true;
+}
 };
 
   const waitForRequiredTracks = (entry: ActiveRemoteWindowReceiverStream) => new Promise<{ mediaStream: MediaStream; overviewMediaStream: MediaStream | null }>((resolve, reject) => {
 const tryResolve = () => {
-      ((entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached)) ? (() => {
-        entry.resolveTrack = null;
-        entry.rejectTrack = null;
-        resolve({
-          mediaStream: entry.mediaStream,
-          overviewMediaStream: entry.needsOverview ? entry.overviewMediaStream : null,
-        });
-      })() : undefined);
+            if ((entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached))) {
+      entry.resolveTrack = null;
+      entry.rejectTrack = null;
+      resolve({
+        mediaStream: entry.mediaStream,
+        overviewMediaStream: entry.needsOverview ? entry.overviewMediaStream : null,
+      });
+      }
     };
-return (entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached)) ? (() => {
-      tryResolve();
-      return;
-    })() : (() => {
+if ((entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached))) {
+  tryResolve();
+  return;
+}
 entry.resolveTrack = tryResolve;
 entry.rejectTrack = reject;
-})();
 });
 
   const armTrackTimeouts = (entry: ActiveRemoteWindowReceiverStream) => {
     entry.trackWaitStartedAt ??= nowMs();
-    __policyT4: for (const role of entry.requiredLaneRoles) {
+    flowLabel4: for (const role of entry.requiredLaneRoles) {
       const attached = role === 'focus' ? entry.trackAttached : entry.overviewTrackAttached;
-      for (let __policyOnce17 = (!isCurrent(entry) || attached || entry.trackTimeoutIds.has(role)) ? 1 : 0; __policyOnce17-- > 0;) continue __policyT4;
-      const timeoutId = setTimeoutFn(() => (!isCurrent(entry) || (role === 'focus' ? entry.trackAttached : entry.overviewTrackAttached)) ? (() => {
-          return;
-        })() : (() => {
+      for (let __policyOnce17 = (!isCurrent(entry) || attached || entry.trackTimeoutIds.has(role)) ? 1 : 0; __policyOnce17-- > 0;) continue flowLabel4;
+      const timeoutId = setTimeoutFn(() => (!isCurrent(entry) || (role === 'focus' ? entry.trackAttached : entry.overviewTrackAttached)) ? undefined : (() => {
 entry.trackTimeoutIds.delete(role);
 const error = new Error(`Remote window receiver timed out waiting for required lane: ${role}`) as Error & {
           failureStage: 'track-attach';
@@ -487,108 +478,101 @@ entry.rejectTrack?.(error);
   const attachTrack = (
     entry: ActiveRemoteWindowReceiverStream,
     event: RTCTrackEvent,
-  ) => (!isCurrent(entry) || event.track?.kind !== 'video') ? (() => {
-      return;
-    })() : (() => {
+  ) => (!isCurrent(entry) || event.track?.kind !== 'video') ? undefined : (() => {
 entry.playout.applyToReceiver(event.receiver);
 const eventStream = Array.isArray(event.streams) ? event.streams[0] : undefined;
 let binding: RemoteWindowStreamMediaBinding | undefined;
-for (let __policyOnce1 = (entry.protocolVersion === 2) ? 1 : 0; __policyOnce1-- > 0;) {
-      let lane = event.transceiver ? entry.laneTransceivers.get(event.transceiver) : undefined;
-      for (let __policyOnce4 = (!lane && event.transceiver?.mid !== null && event.transceiver?.mid !== undefined) ? 1 : 0; __policyOnce4-- > 0;) __policyT5: for (const [registeredTransceiver, registeredLane] of entry.laneTransceivers) for (let __policyOnce18 = (registeredTransceiver.mid === event.transceiver.mid) ? 1 : 0; __policyOnce18-- > 0;) {
-            lane = registeredLane;
-            break __policyT5;
-          }
-      ((!lane && event.transceiver) ? (() => {
-        const negotiatedTransceivers = entry.peerConnection.getTransceivers?.() ?? [];
-        const transceiverIndex = negotiatedTransceivers.findIndex((transceiver) => (
-          transceiver === event.transceiver
-          || (
-            event.transceiver?.mid !== null
-            && event.transceiver?.mid !== undefined
-            && transceiver.mid === event.transceiver.mid
-          )
-        ));
-        lane = transceiverIndex >= 0 ? entry.requiredLaneRoles[transceiverIndex] : undefined;
-        ((!lane && typeof event.transceiver.mid === 'string' && /^\d+$/.test(event.transceiver.mid)) ? (() => {
-          const mLineIndex = Number(event.transceiver.mid);
-          ((Number.isSafeInteger(mLineIndex) && mLineIndex >= 0) ? (() => {
-            lane = entry.requiredLaneRoles[mLineIndex];
-          })() : undefined);
-        })() : undefined);
-      })() : undefined);
-      binding = lane ? entry.mediaBindings.find((item) => item.role === lane) : undefined;
-      for (let __policyOnce20 = (!binding) ? 1 : 0; __policyOnce20-- > 0;) {
-        let message = 'Remote window receiver received media track without registered transceiver lane';
-        try {
-          event.track.stop();
-        } catch (error) {
-          message += `; track cleanup failed: ${error instanceof Error ? error.message : String(error)}`;
-        }
-        cleanupEntry(entry, message);
-        return;
-      }
+if ((entry.protocolVersion === 2)) {
+  let lane = event.transceiver ? entry.laneTransceivers.get(event.transceiver) : undefined;
+  for (let __policyOnce4 = (!lane && event.transceiver?.mid !== null && event.transceiver?.mid !== undefined) ? 1 : 0; __policyOnce4-- > 0;) flowLabel5: for (const [registeredTransceiver, registeredLane] of entry.laneTransceivers)   if ((registeredTransceiver.mid === event.transceiver.mid)) {
+    lane = registeredLane;
+    break flowLabel5;
+  }
+    if ((!lane && event.transceiver)) {
+  const negotiatedTransceivers = entry.peerConnection.getTransceivers?.() ?? [];
+  const transceiverIndex = negotiatedTransceivers.findIndex((transceiver) => (
+    transceiver === event.transceiver
+    || (
+      event.transceiver?.mid !== null
+      && event.transceiver?.mid !== undefined
+      && transceiver.mid === event.transceiver.mid
+    )
+  ));
+  lane = transceiverIndex >= 0 ? entry.requiredLaneRoles[transceiverIndex] : undefined;
+    if ((!lane && typeof event.transceiver.mid === 'string' && /^\d+$/.test(event.transceiver.mid))) {
+  const mLineIndex = Number(event.transceiver.mid);
+    if ((Number.isSafeInteger(mLineIndex) && mLineIndex >= 0)) lane = entry.requiredLaneRoles[mLineIndex];
+  }
+  }
+  binding = lane ? entry.mediaBindings.find((item) => item.role === lane) : undefined;
+    if ((!binding)) {
+    let message = 'Remote window receiver received media track without registered transceiver lane';
+    try {
+      event.track.stop();
+    } catch (error) {
+      message += `; track cleanup failed: ${error instanceof Error ? error.message : String(error)}`;
     }
+    cleanupEntry(entry, message);
+    return;
+  }
+}
 const isOverview = entry.protocolVersion === 2
       ? binding!.role === 'overview'
       : Boolean(eventStream && eventStream.id === 'overview');
-return ((isOverview ? entry.overviewTrackAttached : entry.trackAttached)) ? (() => {
-      cleanupEntry(entry, `Remote window receiver received duplicate ${isOverview ? 'overview' : 'focus'} track`);
-      return;
-    })() : (() => {
-const laneKey: RemoteWindowVideoLane = isOverview ? 'overview' : 'focus';
-const laneAdapter = RECEIVER_TRACK_LANE_ADAPTER_TABLE[laneKey];
-const mediaStream = eventStream ?? laneAdapter.getPrimaryStream(entry) ?? laneAdapter.getFallbackStream(entry);
-return (!mediaStream) ? (() => {
-      cleanupEntry(entry, `Remote window receiver received ${laneKey} track without media stream`);
-      return;
-    })() : (() => {
-((eventStream) ? (() => {
-      laneAdapter.bindEventStream(entry, eventStream);
-    })() : (() => {
-      laneAdapter.appendTrack(entry, event.track);
-    })());
-laneAdapter.markAttached(entry, Date.now());
-const lane = isOverview ? 'overview' : 'focus';
-const mediaPlanVersion = entry.protocolVersion;
-const declaredBinding = binding ?? {
-      role: lane,
-      epoch: 0,
-      mediaStreamId: mediaStream.id,
-      trackId: event.track.id,
-    };
-entry.playbackBindings.set(lane, {
-      streamId: entry.streamId,
-      mediaPlanVersion,
-      lane,
-      mediaEpoch: declaredBinding.epoch,
-      mediaStream,
-      trackId: event.track.id,
+if (((isOverview ? entry.overviewTrackAttached : entry.trackAttached))) {
+  cleanupEntry(entry, `Remote window receiver received duplicate ${isOverview ? 'overview' : 'focus'} track`);
+  return;
+}
+{
+  const laneKey: RemoteWindowVideoLane = isOverview ? 'overview' : 'focus';
+  const laneAdapter = RECEIVER_TRACK_LANE_ADAPTER_TABLE[laneKey];
+  const mediaStream = eventStream ?? laneAdapter.getPrimaryStream(entry) ?? laneAdapter.getFallbackStream(entry);
+    if ((!mediaStream)) {
+    cleanupEntry(entry, `Remote window receiver received ${laneKey} track without media stream`);
+    return;
+  }
+  {
+        if ((eventStream)) laneAdapter.bindEventStream(entry, eventStream); else laneAdapter.appendTrack(entry, event.track);
+    laneAdapter.markAttached(entry, Date.now());
+    const lane = isOverview ? 'overview' : 'focus';
+    const mediaPlanVersion = entry.protocolVersion;
+    const declaredBinding = binding ?? {
+          role: lane,
+          epoch: 0,
+          mediaStreamId: mediaStream.id,
+          trackId: event.track.id,
+        };
+    entry.playbackBindings.set(lane, {
+          streamId: entry.streamId,
+          mediaPlanVersion,
+          lane,
+          mediaEpoch: declaredBinding.epoch,
+          mediaStream,
+          trackId: event.track.id,
+        });
+    entry.mediaTracks.set(lane, event.track);
+    const attachedRole = lane;
+    const timeoutId = entry.trackTimeoutIds.get(attachedRole);
+        if ((timeoutId !== undefined)) {
+    clearTimeoutFn(timeoutId);
+    entry.trackTimeoutIds.delete(attachedRole);
+    }
+        if ((entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached))) {
+    const resolveTrack = entry.resolveTrack;
+    entry.resolveTrack = null;
+    entry.rejectTrack = null;
+    resolveTrack?.({
+      mediaStream: entry.mediaStream,
+      overviewMediaStream: entry.needsOverview ? entry.overviewMediaStream : null,
     });
-entry.mediaTracks.set(lane, event.track);
-const attachedRole = lane;
-const timeoutId = entry.trackTimeoutIds.get(attachedRole);
-((timeoutId !== undefined) ? (() => {
-      clearTimeoutFn(timeoutId);
-      entry.trackTimeoutIds.delete(attachedRole);
-    })() : undefined);
-((entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached)) ? (() => {
-      const resolveTrack = entry.resolveTrack;
-      entry.resolveTrack = null;
-      entry.rejectTrack = null;
-      resolveTrack?.({
-        mediaStream: entry.mediaStream,
-        overviewMediaStream: entry.needsOverview ? entry.overviewMediaStream : null,
-      });
-    })() : undefined);
-})();
-})();
+    }
+  }
+}
 })();
 
   const assertCurrent = (entry: ActiveRemoteWindowReceiverStream) => (!isCurrent(entry)) ? (() => {
       throw new Error('Remote window stream was closed before receiver setup completed');
-    })() : (() => {
-})();
+    })() : undefined;
 
   // Native RTC promises can remain pending after ArkWeb suspends the peer.
   // Bound only local setup operations. Signalling and track arrival own their
@@ -617,7 +601,7 @@ const timeoutId = entry.trackTimeoutIds.get(attachedRole);
   // The peer advertises support on its own reliable data channel. Older
   // senders must never receive a media request as a keyboard event.
   function requestMediaActivity(entry: ActiveRemoteWindowReceiverStream, operation: 'sample' | 'keyframe') {
-return (entry.framesSent === undefined) ? (() => { return false; })() : (() => sendReceiverMediaControl(entry.inputChannel, operation))();
+if ((entry.framesSent === undefined)) return false; return sendReceiverMediaControl(entry.inputChannel, operation);
 }
 
   const runtime = {
@@ -635,11 +619,9 @@ return (entry.framesSent === undefined) ? (() => { return false; })() : (() => s
       stopRemote?: (streamId: string) => Promise<void>;
     }): Promise<RemoteWindowReceiverStartResult> {
 const streamId = options.streamId.trim();
-return (!streamId) ? (() => {
-        throw new Error('Remote window receiver requires streamId');
-      })() : (activeStreams.has(streamId)) ? (() => {
-        throw new Error(`Remote window stream already exists: ${streamId}`);
-      })() : (async () => {
+if ((!streamId)) throw new Error('Remote window receiver requires streamId');
+if ((activeStreams.has(streamId))) throw new Error(`Remote window stream already exists: ${streamId}`);
+return (async () => {
 const peerConnection = createPeerConnection()({
         iceServers: options.iceServers ?? [],
         ...(options.iceTransportPolicy ? { iceTransportPolicy: options.iceTransportPolicy } : {}),
@@ -683,7 +665,7 @@ const entry: ActiveRemoteWindowReceiverStream = {
           graceMs: WEBRTC_DISCONNECTED_GRACE_MS,
           setTimeoutFn,
           clearTimeoutFn,
-          onLost: (event) => (!isCurrent(entry)) ? (() => { return; })() : (() => {
+          onLost: (event) => (!isCurrent(entry)) ? undefined : (() => {
 const reason = formatPeerLostReason(event);
 cleanupEntry(entry, reason);
 input?.onConnectionLost?.({ streamId, reason });
@@ -719,9 +701,7 @@ activeStreams.set(streamId, entry);
 setConnectionTaskRequired(entry, true);
 return new Promise<RemoteWindowReceiverStartResult>((resolveSetup, rejectSetup) => {
         entry.cancelSetup = (reason: Error) => {
-          ((entry.cancelSetup) ? (() => {
-            entry.cancelSetup = undefined;
-          })() : undefined);
+                    if ((entry.cancelSetup)) entry.cancelSetup = undefined;
           rejectSetup(reason);
         };
         const runSetup = async (): Promise<RemoteWindowReceiverStartResult> => {
@@ -730,35 +710,30 @@ return new Promise<RemoteWindowReceiverStartResult>((resolveSetup, rejectSetup) 
         for (const lane of mediaPlanContract.lanes) {
           const transceiver = peerConnection.addTransceiver('video', { direction: 'recvonly' });
           entry.laneTransceivers.set(transceiver, lane.role);
-          ((!lane.requiredForStart) ? (() => {
-            throw new Error(`Remote window media lane is not start-gated: ${lane.role}`);
-          })() : undefined);
+                    if ((!lane.requiredForStart)) throw new Error(`Remote window media lane is not start-gated: ${lane.role}`);
         }
         peerConnection.onicecandidate = (event) => {
-return (!isCurrent(entry) || !event.candidate) ? (() => {
-            return;
-          })() : (() => {
-const candidate = normalizeLocalCandidate(event.candidate);
-const emitLocalCandidate = () => {
-return (!isCurrent(entry)) ? (() => {
-              return;
-            })() : (!entry.remoteStartDispatched || !entry.remoteRequestId) ? (() => {
-              entry.pendingLocalIceCandidates.push(candidate);
-              return;
-            })() : (() => {
-try {
-              options.sendIceCandidate(candidate, entry.remoteRequestId);
-            } catch {
-              // Transport may close while trickling ICE; stream lifecycle handles teardown.
-            }
-})();
-};
-const rawCandidate = typeof event.candidate.candidate === 'string' ? event.candidate.candidate : '';
-entry.iceTrickle.submit(rawCandidate, emitLocalCandidate, { staggered: !entry.relayOnly });
-})();
+if ((!isCurrent(entry) || !event.candidate)) return;
+{
+  const candidate = normalizeLocalCandidate(event.candidate);
+  const emitLocalCandidate = () => {
+    if ((!isCurrent(entry))) return;
+  if ((!entry.remoteStartDispatched || !entry.remoteRequestId)) {
+    entry.pendingLocalIceCandidates.push(candidate);
+    return;
+  }
+  try {
+                options.sendIceCandidate(candidate, entry.remoteRequestId);
+              } catch {
+                // Transport may close while trickling ICE; stream lifecycle handles teardown.
+              }
+  };
+  const rawCandidate = typeof event.candidate.candidate === 'string' ? event.candidate.candidate : '';
+  entry.iceTrickle.submit(rawCandidate, emitLocalCandidate, { staggered: !entry.relayOnly });
+}
 };
         peerConnection.ontrack = (event) => attachTrack(entry, event);
-        peerConnection.ondatachannel = (event) => (!isCurrent(entry)) ? (() => { return; })() : (() => {
+        peerConnection.ondatachannel = (event) => (!isCurrent(entry)) ? undefined : (() => {
 const detachAudio = attachRemoteAudioBinaryChannel(
             event.channel,
             (frame) => (input?.onAudioBinaryFrame) ? (() => {
@@ -772,67 +747,64 @@ player?.pushPcm16Binary(frame);
 })(),
             () => isCurrent(entry) && event.channel === entry.audioChannel,
           );
-return (detachAudio) ? (() => {
-            entry.detachAudioChannel?.();
-            entry.audioChannel = event.channel;
-            entry.detachAudioChannel = detachAudio;
-            ((typeof window !== 'undefined') ? (() => {
-              const sendVmic: RemoteAudioSendVmicFn = (pcm16, sampleRate) => (
-                isCurrent(entry) && entry.audioChannel === event.channel
-                  ? sendVirtualMicBinaryFrame(entry.audioChannel, pcm16, sampleRate)
-                  : false
-              );
-              entry.sendVmicGlobal = sendVmic;
-              (window as unknown as { __ztermRemoteAudioSendVmic?: RemoteAudioSendVmicFn }).__ztermRemoteAudioSendVmic = sendVmic;
-            })() : undefined);
-            return;
-          })() : (() => {
-const role = resolveWebRtcDataChannelRole(event.channel?.label);
-((role?.slot === 'reliableInput') ? (() => {
-            const channel = event.channel;
-            entry.inputChannel = channel;
-            entry.framesSent = undefined;
-            channel.onmessage = ({ data }) => (!isCurrent(entry) || channel !== entry.inputChannel || typeof data !== 'string') ? (() => { return; })() : (() => {
-const match = /^zterm-media-v1:(\d+)$/.exec(data);
-((match && Number.isSafeInteger(Number(match[1]))) ? (() => {
-                entry.framesSent = Number(match[1]);
-                entry.mediaProbeSupported = true;
-                entry.mediaProbeReplies += 1;
-              })() : undefined);
-})();
-          })() : undefined);
-((role?.slot === 'fastInput') ? (() => { entry.fastInputChannel = event.channel; })() : undefined);
-})();
+if ((detachAudio)) {
+  entry.detachAudioChannel?.();
+  entry.audioChannel = event.channel;
+  entry.detachAudioChannel = detachAudio;
+    if ((typeof window !== 'undefined')) {
+  const sendVmic: RemoteAudioSendVmicFn = (pcm16, sampleRate) => (
+    isCurrent(entry) && entry.audioChannel === event.channel
+      ? sendVirtualMicBinaryFrame(entry.audioChannel, pcm16, sampleRate)
+      : false
+  );
+  entry.sendVmicGlobal = sendVmic;
+  (window as unknown as { __ztermRemoteAudioSendVmic?: RemoteAudioSendVmicFn }).__ztermRemoteAudioSendVmic = sendVmic;
+  }
+  return;
+}
+{
+  const role = resolveWebRtcDataChannelRole(event.channel?.label);
+    if ((role?.slot === 'reliableInput')) {
+  const channel = event.channel;
+  entry.inputChannel = channel;
+  entry.framesSent = undefined;
+              channel.onmessage = ({ data }) => (!isCurrent(entry) || channel !== entry.inputChannel || typeof data !== 'string') ? undefined : (() => {
+  const match = /^zterm-media-v1:(\d+)$/.exec(data);
+    if ((match && Number.isSafeInteger(Number(match[1])))) {
+  entry.framesSent = Number(match[1]);
+  entry.mediaProbeSupported = true;
+  entry.mediaProbeReplies += 1;
+  }
+  })();
+  }
+  if ((role?.slot === 'fastInput')) { entry.fastInputChannel = event.channel; }
+}
 })();
         peerConnection.oniceconnectionstatechange = () => {
-          ((isCurrent(entry)) ? (() => { entry.peerLifecycle.observe('ice'); })() : undefined);
+          if ((isCurrent(entry))) { entry.peerLifecycle.observe('ice'); }
         };
         peerConnection.onconnectionstatechange = () => {
-          ((isCurrent(entry)) ? (() => { entry.peerLifecycle.observe('connection'); })() : undefined);
+          if ((isCurrent(entry))) { entry.peerLifecycle.observe('connection'); }
         };
         const trackPromise = waitForRequiredTracks(entry);
         trackPromise.catch(() => undefined);
         let startedPromise!: Promise<RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload>;
-        for (const __policyCond31 of [(options.protocolVersion === 2)]) { for (let __policyOnce31 = __policyCond31 ? 1 : 0; __policyOnce31-- > 0;) startedPromise = options.startRemote(undefined as unknown as RemoteWindowStreamRtcDescription); for (let __policyElse31 = __policyCond31 ? 0 : 1; __policyElse31-- > 0;) {
+                if ((options.protocolVersion === 2)) startedPromise = options.startRemote(undefined as unknown as RemoteWindowStreamRtcDescription); else {
           const offer = await awaitNegotiation(entry, peerConnection.createOffer());
           assertCurrent(entry);
           await awaitNegotiation(entry, peerConnection.setLocalDescription(offer));
           assertCurrent(entry);
           const localOffer = normalizeRtcDescription(peerConnection.localDescription || offer, 'offer');
           startedPromise = options.startRemote(localOffer);
-        } }
+        }
         entry.remoteStartDispatched = true;
         const started = await startedPromise;
         assertCurrent(entry);
         entry.captureStartedAt = Date.now();
-        ((started.streamId !== streamId) ? (() => {
-          throw new Error(`Remote window stream id mismatch: expected ${streamId}, got ${started.streamId}`);
-        })() : undefined);
+                if ((started.streamId !== streamId)) throw new Error(`Remote window stream id mismatch: expected ${streamId}, got ${started.streamId}`);
         entry.remoteRequestId = started.requestId;
         entry.stopPendingRemote = options.stopRemote;
-        ((started.targetId !== options.target.streamTargetId) ? (() => {
-          throw new Error(`Remote window target mismatch: expected ${options.target.streamTargetId}, got ${started.targetId}`);
-        })() : undefined);
+                if ((started.targetId !== options.target.streamTargetId)) throw new Error(`Remote window target mismatch: expected ${options.target.streamTargetId}, got ${started.targetId}`);
         for (const candidate of entry.pendingLocalIceCandidates.splice(0)) options.sendIceCandidate(candidate, started.requestId);
         const serverDowngradedToSingleFocus = options.protocolVersion === 2
           && mediaPlan === 'overview-plus-focus'
@@ -842,32 +814,24 @@ const match = /^zterm-media-v1:(\d+)$/.exec(data);
           startedPlan: String(started.mediaPlan),
           expectedPlan: String(mediaPlan),
         };
-        ((started.mediaPlanVersion !== mediaPlanContract.version) ? (() => {
-          throw new Error(`Remote window media plan version mismatch: expected ${mediaPlanContract.version}, got ${String(started.mediaPlanVersion)}`);
-        })() : undefined);
+                if ((started.mediaPlanVersion !== mediaPlanContract.version)) throw new Error(`Remote window media plan version mismatch: expected ${mediaPlanContract.version}, got ${String(started.mediaPlanVersion)}`);
         const reconcile = reconcileReceiverMediaPlanChip(planCtx);
-        ((!reconcile.matched) ? (() => {
-          throw new Error(`Remote window media plan mismatch: expected ${mediaPlan}, got ${started.mediaPlan}`);
-        })() : undefined);
-        ((reconcile.ruleId === 'serverDowngradedToSingleFocus') ? (() => {
-          entry.needsOverview = false;
-          entry.requiredLaneRoles = ['focus'];
-        })() : undefined);
-        for (const __policyCond7 of [(options.protocolVersion === 2)]) { for (let __policyOnce7 = __policyCond7 ? 1 : 0; __policyOnce7-- > 0;) {
-          ((!('offer' in started) || !Array.isArray(started.mediaBindings)
-            || started.mediaBindings.length !== entry.requiredLaneRoles.length) ? (() => {
-            throw new Error('Remote window media bindings do not cover the required lanes');
-          })() : undefined);
+                if ((!reconcile.matched)) throw new Error(`Remote window media plan mismatch: expected ${mediaPlan}, got ${started.mediaPlan}`);
+                if ((reconcile.ruleId === 'serverDowngradedToSingleFocus')) {
+        entry.needsOverview = false;
+        entry.requiredLaneRoles = ['focus'];
+        }
+                if ((options.protocolVersion === 2)) {
+                    if ((!('offer' in started) || !Array.isArray(started.mediaBindings)
+            || started.mediaBindings.length !== entry.requiredLaneRoles.length)) throw new Error('Remote window media bindings do not cover the required lanes');
           const roles = new Set<string>();
           const streamIds = new Set<string>();
           const trackIds = new Set<string>();
           for (const binding of started.mediaBindings) {
-            ((!binding || !entry.requiredLaneRoles.includes(binding.role) || roles.has(binding.role)
+                        if ((!binding || !entry.requiredLaneRoles.includes(binding.role) || roles.has(binding.role)
               || binding.epoch !== 0
               || typeof binding.mediaStreamId !== 'string' || !binding.mediaStreamId.trim() || streamIds.has(binding.mediaStreamId)
-              || typeof binding.trackId !== 'string' || !binding.trackId.trim() || trackIds.has(binding.trackId)) ? (() => {
-              throw new Error('Remote window media bindings contain invalid or duplicate identities');
-            })() : undefined);
+              || typeof binding.trackId !== 'string' || !binding.trackId.trim() || trackIds.has(binding.trackId))) throw new Error('Remote window media bindings contain invalid or duplicate identities');
             roles.add(binding.role);
             streamIds.add(binding.mediaStreamId);
             trackIds.add(binding.trackId);
@@ -880,24 +844,22 @@ const match = /^zterm-media-v1:(\d+)$/.exec(data);
           }));
           assertCurrent(entry);
           const normalizedAnswer = normalizeRtcDescription(localAnswer, 'answer');
-          ((!options.sendAnswer) ? (() => {
-            throw new Error('Remote window v2 receiver requires an answer sender');
-          })() : undefined);
+                    if ((!options.sendAnswer)) throw new Error('Remote window v2 receiver requires an answer sender');
           await options.sendAnswer({
             requestId: started.requestId,
             streamId: started.streamId,
             mediaPlanVersion: 2,
             answer: normalizedAnswer,
           });
-        } for (let __policyElse7 = __policyCond7 ? 0 : 1; __policyElse7-- > 0;) {
+        } else {
           const answer = normalizeRtcDescription((started as RemoteWindowStreamStartedPayload).answer, 'answer');
           await awaitNegotiation(entry, peerConnection.setRemoteDescription(answer));
-        } }
+        }
         assertCurrent(entry);
         entry.answerAppliedAt = Date.now();
         entry.remoteDescriptionApplied = true;
         const queuedIce = entry.pendingIceCandidates.splice(0);
-        for (let __policyOnce40 = (queuedIce.length) ? 1 : 0; __policyOnce40-- > 0;) {
+                if ((queuedIce.length)) {
           // Individual mDNS/IPv6 candidates may be incompatible. Bound the
           // entire queue so a blocked native call cannot hold up track setup.
           await awaitNegotiation(entry, Promise.allSettled(
@@ -908,12 +870,10 @@ const match = /^zterm-media-v1:(\d+)$/.exec(data);
         armTrackTimeouts(entry);
         const attachedTracks = await trackPromise;
         assertCurrent(entry);
-        ((entry.captureStartedAt === null
+                if ((entry.captureStartedAt === null
           || entry.answerAppliedAt === null
           || entry.focusTrackAttachedAt === null
-          || (entry.needsOverview && entry.overviewTrackAttachedAt === null)) ? (() => {
-          throw new Error('Remote window receiver startup telemetry is incomplete');
-        })() : undefined);
+          || (entry.needsOverview && entry.overviewTrackAttachedAt === null))) throw new Error('Remote window receiver startup telemetry is incomplete');
         const bindings = Object.freeze(
           [...entry.playbackBindings.values()].map((binding) => Object.freeze({ ...binding })),
         );
@@ -925,55 +885,58 @@ const match = /^zterm-media-v1:(\d+)$/.exec(data);
             || !Number.isFinite(commit.height)
             || commit.height <= 0
             || commit.streamId !== entry.streamId
-            || commit.mediaPlanVersion !== entry.protocolVersion) ? (() => false)() : (() => {
+            || commit.mediaPlanVersion !== entry.protocolVersion) ? (false) : (() => {
 const binding = entry.playbackBindings.get(commit.lane);
-return (!binding
+if ((!binding
             || binding.mediaEpoch !== commit.mediaEpoch
-            || binding.trackId !== commit.trackId) ? (() => false)() : (() => {
-const previousFrameId = entry.committedFrameIds.get(commit.lane);
-return (previousFrameId !== undefined && commit.frameId <= previousFrameId) ? (() => false)() : (() => {
-entry.committedFrameIds.set(commit.lane, commit.frameId);
-input?.onDecodedFrameCommit?.(Object.freeze({ ...commit }));
-return true;
-})();
-})();
+            || binding.trackId !== commit.trackId)) return false;
+{
+  const previousFrameId = entry.committedFrameIds.get(commit.lane);
+    if ((previousFrameId !== undefined && commit.frameId <= previousFrameId)) return false;
+  entry.committedFrameIds.set(commit.lane, commit.frameId);
+  input?.onDecodedFrameCommit?.(Object.freeze({ ...commit }));
+  return true;
+}
 })();
         const replaceLaneBinding = async (
           replacement: RemoteWindowStreamMediaBinding,
           replacementOffer: RemoteWindowStreamRtcDescription,
           sendAnswer: (answer: RemoteWindowStreamAnswerV2Payload) => void | Promise<void>,
         ) => {
-return (options.protocolVersion !== 2
+if ((options.protocolVersion !== 2
             || !entry.requiredLaneRoles.includes(replacement.role)
             || !Number.isInteger(replacement.epoch)
             || replacement.epoch < 0
             || !replacement.mediaStreamId.trim()
-            || !replacement.trackId.trim()) ? (() => false)() : (async () => {
+            || !replacement.trackId.trim())) return false;
+return (async () => {
 const current = entry.mediaBindings.find((binding) => binding.role === replacement.role);
-return (!current || replacement.epoch <= current.epoch) ? (() => false)() : (async () => {
+if ((!current || replacement.epoch <= current.epoch)) return false;
+return (async () => {
 const duplicateIdentity = entry.mediaBindings.some((binding) => binding.role !== replacement.role
             && (binding.mediaStreamId === replacement.mediaStreamId || binding.trackId === replacement.trackId));
-return (duplicateIdentity) ? (() => false)() : (async () => {
+if ((duplicateIdentity)) return false;
+return (async () => {
 const oldTrack = entry.mediaTracks.get(replacement.role);
-((oldTrack) ? (() => {
-            try {
-              oldTrack.stop();
-            } catch {
-              // Retirement is exact-once even when track cleanup throws.
-            }
-            entry.retiredMediaTracks.add(oldTrack);
-            entry.mediaTracks.delete(replacement.role);
-          })() : undefined);
+if ((oldTrack)) {
+  try {
+    oldTrack.stop();
+  } catch {
+    // Retirement is exact-once even when track cleanup throws.
+  }
+  entry.retiredMediaTracks.add(oldTrack);
+  entry.mediaTracks.delete(replacement.role);
+}
 entry.playbackBindings.delete(replacement.role);
 entry.laneStats.delete(replacement.role);
 entry.committedFrameIds.delete(replacement.role);
-((replacement.role === 'focus') ? (() => {
-            entry.trackAttached = false;
-            entry.focusTrackAttachedAt = null;
-          })() : (() => {
-            entry.overviewTrackAttached = false;
-            entry.overviewTrackAttachedAt = null;
-          })());
+if ((replacement.role === 'focus')) {
+  entry.trackAttached = false;
+  entry.focusTrackAttachedAt = null;
+} else {
+  entry.overviewTrackAttached = false;
+  entry.overviewTrackAttachedAt = null;
+}
 entry.mediaBindings = entry.mediaBindings.map((binding) => (
             binding.role === replacement.role ? Object.freeze({ ...replacement }) : binding
           ));
@@ -1024,7 +987,7 @@ return true;
           sendDataChannelInput: (payload: unknown, lane: 'reliable' | 'continuous' = 'reliable') => (
             runtime.sendStreamInput(streamId, payload, lane)
           ),
-          setPlayoutPreset: (preset: RemoteWindowQualityPreset) => (!isCurrent(entry)) ? (() => { return; })() : (() => {
+          setPlayoutPreset: (preset: RemoteWindowQualityPreset) => (!isCurrent(entry)) ? undefined : (() => {
 entry.playoutPreset = preset;
 entry.playout.reapply();
 })(),
@@ -1051,17 +1014,19 @@ entry.playout.reapply();
 
     async addIceCandidate(payload: RemoteWindowStreamIceCandidatePayload) {
 const entry = activeStreams.get(payload.streamId);
-return (!entry || entry.cleanupDone) ? (() => false)() : (async () => {
+if ((!entry || entry.cleanupDone)) return false;
+return (async () => {
 const candidate = {
         candidate: payload.candidate.candidate,
         sdpMid: payload.candidate.sdpMid ?? null,
         sdpMLineIndex: payload.candidate.sdpMLineIndex ?? null,
         usernameFragment: payload.candidate.usernameFragment ?? null,
       };
-return (!entry.remoteDescriptionApplied) ? (() => {
-        entry.pendingIceCandidates.push(candidate);
-        return true;
-      })() : (async () => {
+if ((!entry.remoteDescriptionApplied)) {
+  entry.pendingIceCandidates.push(candidate);
+  return true;
+}
+return (async () => {
 try {
         await entry.peerConnection.addIceCandidate(candidate);
         return true;
@@ -1074,43 +1039,40 @@ try {
 
     stopStream(streamId: string) {
 const entry = activeStreams.get(streamId.trim());
-return (!entry) ? (() => false)() : (() => {
+if ((!entry)) return false;
 entry.stopPendingRemote = undefined;
 return cleanupEntry(entry, 'Remote window stream stopped');
-})();
 },
 
     abortPendingSetups(reason = 'Remote window setup aborted by network/transport change', sessionId?: string) {
       const normalizedSessionId = sessionId?.trim() || undefined;
       let aborted = 0;
-      __policyT6: for (const entry of Array.from(activeStreams.values())) {
+      flowLabel6: for (const entry of Array.from(activeStreams.values())) {
         const tracksReady = entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached);
-        for (let __policyOnce44 = (tracksReady) ? 1 : 0; __policyOnce44-- > 0;) continue __policyT6;
-        for (let __policyOnce45 = (normalizedSessionId && entry.sessionId && entry.sessionId !== normalizedSessionId) ? 1 : 0; __policyOnce45-- > 0;) continue __policyT6;
-        ((cleanupEntry(entry, reason)) ? (() => {
-          aborted += 1;
-        })() : undefined);
+        for (let __policyOnce44 = (tracksReady) ? 1 : 0; __policyOnce44-- > 0;) continue flowLabel6;
+        for (let __policyOnce45 = (normalizedSessionId && entry.sessionId && entry.sessionId !== normalizedSessionId) ? 1 : 0; __policyOnce45-- > 0;) continue flowLabel6;
+                if ((cleanupEntry(entry, reason))) aborted += 1;
       }
       return aborted;
     },
 
     probeAndEvictDisconnected(reason = 'Client network changed with disconnected WebRTC peer') {
       let evicted = 0;
-      __policyT7: for (const entry of Array.from(activeStreams.values())) {
+      flowLabel7: for (const entry of Array.from(activeStreams.values())) {
         const tracksReady = entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached);
-        for (let __policyOnce47 = (!tracksReady) ? 1 : 0; __policyOnce47-- > 0;) continue __policyT7;
+        for (let __policyOnce47 = (!tracksReady) ? 1 : 0; __policyOnce47-- > 0;) continue flowLabel7;
         const deadPeer = isPeerUnhealthy(entry.peerConnection);
         const channelState = entry.inputChannel?.readyState;
         const channelExplicitlyClosed = entry.inputChannel !== null
           && (channelState === 'closing' || channelState === 'closed');
         const deadChannel = channelExplicitlyClosed
           || (entry.mediaProbeSupported && channelState !== 'open');
-        for (let __policyOnce48 = (!deadPeer && !deadChannel) ? 1 : 0; __policyOnce48-- > 0;) continue __policyT7;
+        for (let __policyOnce48 = (!deadPeer && !deadChannel) ? 1 : 0; __policyOnce48-- > 0;) continue flowLabel7;
         const detail = deadPeer ? reason : 'Client network changed with closed data channel';
-        ((cleanupEntry(entry, detail)) ? (() => {
-          evicted += 1;
-          input?.onConnectionLost?.({ streamId: entry.streamId, reason: detail });
-        })() : undefined);
+                if ((cleanupEntry(entry, detail))) {
+        evicted += 1;
+        input?.onConnectionLost?.({ streamId: entry.streamId, reason: detail });
+        }
       }
       return evicted;
     },
@@ -1120,14 +1082,17 @@ return cleanupEntry(entry, 'Remote window stream stopped');
       lane: RemoteWindowVideoLane = 'focus',
     ): Promise<RemoteWindowVideoStatsSample | null> {
 const entry = activeStreams.get(streamId.trim());
-return (!entry
+if ((!entry
         || entry.cleanupDone
         || (lane !== 'focus' && lane !== 'overview')
-        || typeof entry.peerConnection.getStats !== 'function') ? (() => null)() : (async () => {
+        || typeof entry.peerConnection.getStats !== 'function')) return null;
+return (async () => {
 const binding = entry.playbackBindings.get(lane);
-return (!binding) ? (() => null)() : (async () => {
+if ((!binding)) return null;
+return (async () => {
 const report = await entry.peerConnection.getStats();
-return (!isCurrent(entry) || binding !== entry.playbackBindings.get(lane)) ? (() => { return null; })() : (async () => {
+if ((!isCurrent(entry) || binding !== entry.playbackBindings.get(lane))) return null;
+return (async () => {
 const items: Array<RTCStats & Record<string, unknown>> = [];
 report.forEach((item: RTCStats & Record<string, unknown>) => items.push(item));
 const extracted = extractWebRtcStatsSnapshot(
@@ -1142,83 +1107,75 @@ const sample: RemoteWindowVideoStatsSample = {
 const inbound = extracted.inboundVideoReports.find((item) =>
         isInboundRtpForLane(entry, lane, item as RTCStats & Record<string, unknown>),
       ) as (RTCStats & Record<string, unknown>) | undefined;
-return (!inbound) ? (() => sample)() : (() => {
-const identity = resolveInboundIdentity(entry, lane, inbound);
-return (!identity) ? (() => sample)() : (() => {
-sample.ssrc = identity.ssrc;
-sample.mid = identity.mid;
-sample.transportId = typeof inbound.transportId === 'string' ? inbound.transportId : null;
-((typeof inbound.framesPerSecond === 'number' && Number.isFinite(inbound.framesPerSecond)) ? (() => {
-        sample.framesPerSecond = inbound.framesPerSecond;
-      })() : undefined);
-const transport = typeof inbound.transportId === 'string'
-        ? items.find((item) => item.type === 'transport' && item.id === inbound.transportId)
-        : undefined;
-const selectedCandidatePairId = typeof transport?.selectedCandidatePairId === 'string'
-        ? transport.selectedCandidatePairId
-        : null;
-sample.selectedCandidatePairId = selectedCandidatePairId;
-sample.peerConnectionState = entry.peerConnection.connectionState ?? null;
-sample.iceConnectionState = entry.peerConnection.iceConnectionState ?? null;
-const selectedPair = selectedCandidatePairId === null
-        ? undefined
-        : resolveActiveWebRtcCandidatePair({ selectedCandidatePairId, candidatePairs: extracted.candidatePairs }, selectedCandidatePairId);
-((selectedPair) ? (() => {
-        const lCand = selectedPair.localCandidateId ? extracted.candidates.get(selectedPair.localCandidateId) : undefined;
-        const rCand = selectedPair.remoteCandidateId ? extracted.candidates.get(selectedPair.remoteCandidateId) : undefined;
-        const nextKind = classifyReceiverCandidatePathKind(lCand, rCand);
-        sample.icePathKind = nextKind;
-        sample.localCandidateType = lCand?.candidateType ?? null;
-        sample.remoteCandidateType = rCand?.candidateType ?? null;
-        sample.localCandidateIp = lCand?.ip ?? null;
-        sample.remoteCandidateIp = rCand?.ip ?? null;
-        entry.playout.observePathKind(nextKind);
-      })() : (() => {
-        sample.icePathKind = entry.playout.pathKind ?? null;
-      })());
-sample.rttMs = typeof selectedPair?.currentRoundTripTime === 'number'
-        ? selectedPair.currentRoundTripTime * 1000
-        : null;
-sample.availableIncomingBitrateBps = typeof selectedPair?.availableIncomingBitrate === 'number'
-        ? selectedPair.availableIncomingBitrate
-        : null;
-let laneState = entry.laneStats.get(lane);
-((!laneState || !sameStatsIdentity(laneState, identity)) ? (() => {
-        laneState = { tracker: createReceiverStatsTracker(), identity };
-        entry.laneStats.set(lane, laneState);
-      })() : (() => {
-        laneState.identity = identity;
-      })());
-const tick = laneState.tracker.sample({
-        counters: readReceiverInboundCounters(inbound),
-        nowMs: sample.sampledAtMs,
-        armed: true,
-        trackEnded: entry.mediaTracks.get(lane)?.readyState === 'ended',
-      });
-sample.receivedBitrateBps = tick.deltas.receivedBitrateBps;
-sample.receivedPacketLossRatio = tick.deltas.packetLossRatio;
-sample.framesDropped = tick.deltas.framesDroppedDelta;
-sample.freezeCount = tick.deltas.freezeDelta;
-sample.jitterBufferDelayMs = tick.deltas.jitterBufferDelayMs;
-entry.playout.observeNetworkSample({
-        jitterMs: tick.deltas.jitterBufferDelayMs,
-        lossPct: tick.deltas.packetLossRatio === null ? 0 : tick.deltas.packetLossRatio * 100,
-        freezeDelta: tick.deltas.freezeDelta,
-        pliDelta: tick.deltas.pliDelta,
-        framesDroppedDelta: tick.deltas.framesDroppedDelta,
-        isMobileClient: true,
-      });
-((tick.action === 'request-keyframe') ? (() => {
-        requestMediaActivity(entry, 'keyframe');
-      })() : (() => { ((tick.action === 'escalate') ? (() => {
-        input?.onConnectionLost?.({
-          streamId: entry.streamId,
-          reason: 'Remote window video receive advanced without decoded frame progress',
-        });
-      })() : undefined); })());
-return sample;
-})();
-})();
+if ((!inbound)) return sample;
+{
+  const identity = resolveInboundIdentity(entry, lane, inbound);
+    if ((!identity)) return sample;
+  {
+    sample.ssrc = identity.ssrc;
+    sample.mid = identity.mid;
+    sample.transportId = typeof inbound.transportId === 'string' ? inbound.transportId : null;
+        if ((typeof inbound.framesPerSecond === 'number' && Number.isFinite(inbound.framesPerSecond))) sample.framesPerSecond = inbound.framesPerSecond;
+    const transport = typeof inbound.transportId === 'string'
+            ? items.find((item) => item.type === 'transport' && item.id === inbound.transportId)
+            : undefined;
+    const selectedCandidatePairId = typeof transport?.selectedCandidatePairId === 'string'
+            ? transport.selectedCandidatePairId
+            : null;
+    sample.selectedCandidatePairId = selectedCandidatePairId;
+    sample.peerConnectionState = entry.peerConnection.connectionState ?? null;
+    sample.iceConnectionState = entry.peerConnection.iceConnectionState ?? null;
+    const selectedPair = selectedCandidatePairId === null
+            ? undefined
+            : resolveActiveWebRtcCandidatePair({ selectedCandidatePairId, candidatePairs: extracted.candidatePairs }, selectedCandidatePairId);
+        if ((selectedPair)) {
+    const lCand = selectedPair.localCandidateId ? extracted.candidates.get(selectedPair.localCandidateId) : undefined;
+    const rCand = selectedPair.remoteCandidateId ? extracted.candidates.get(selectedPair.remoteCandidateId) : undefined;
+    const nextKind = classifyReceiverCandidatePathKind(lCand, rCand);
+    sample.icePathKind = nextKind;
+    sample.localCandidateType = lCand?.candidateType ?? null;
+    sample.remoteCandidateType = rCand?.candidateType ?? null;
+    sample.localCandidateIp = lCand?.ip ?? null;
+    sample.remoteCandidateIp = rCand?.ip ?? null;
+    entry.playout.observePathKind(nextKind);
+    } else sample.icePathKind = entry.playout.pathKind ?? null;
+    sample.rttMs = typeof selectedPair?.currentRoundTripTime === 'number'
+            ? selectedPair.currentRoundTripTime * 1000
+            : null;
+    sample.availableIncomingBitrateBps = typeof selectedPair?.availableIncomingBitrate === 'number'
+            ? selectedPair.availableIncomingBitrate
+            : null;
+    let laneState = entry.laneStats.get(lane);
+        if ((!laneState || !sameStatsIdentity(laneState, identity))) {
+    laneState = { tracker: createReceiverStatsTracker(), identity };
+    entry.laneStats.set(lane, laneState);
+    } else laneState.identity = identity;
+    const tick = laneState.tracker.sample({
+            counters: readReceiverInboundCounters(inbound),
+            nowMs: sample.sampledAtMs,
+            armed: true,
+            trackEnded: entry.mediaTracks.get(lane)?.readyState === 'ended',
+          });
+    sample.receivedBitrateBps = tick.deltas.receivedBitrateBps;
+    sample.receivedPacketLossRatio = tick.deltas.packetLossRatio;
+    sample.framesDropped = tick.deltas.framesDroppedDelta;
+    sample.freezeCount = tick.deltas.freezeDelta;
+    sample.jitterBufferDelayMs = tick.deltas.jitterBufferDelayMs;
+    entry.playout.observeNetworkSample({
+            jitterMs: tick.deltas.jitterBufferDelayMs,
+            lossPct: tick.deltas.packetLossRatio === null ? 0 : tick.deltas.packetLossRatio * 100,
+            freezeDelta: tick.deltas.freezeDelta,
+            pliDelta: tick.deltas.pliDelta,
+            framesDroppedDelta: tick.deltas.framesDroppedDelta,
+            isMobileClient: true,
+          });
+        if ((tick.action === 'request-keyframe')) requestMediaActivity(entry, 'keyframe'); else if ((tick.action === 'escalate')) input?.onConnectionLost?.({
+      streamId: entry.streamId,
+      reason: 'Remote window video receive advanced without decoded frame progress',
+    });
+    return sample;
+  }
+}
 })();
 })();
 })();
@@ -1227,9 +1184,11 @@ return sample;
     async getMediaActivitySample(streamId: string): Promise<RemoteWindowMediaActivitySample | null> {
 const entry = activeStreams.get(streamId.trim());
 const binding = entry?.playbackBindings.get('focus');
-return (!entry || entry.cleanupDone || !binding || typeof entry.peerConnection.getStats !== 'function') ? (() => { return null; })() : (async () => {
+if ((!entry || entry.cleanupDone || !binding || typeof entry.peerConnection.getStats !== 'function')) return null;
+return (async () => {
 const report = await entry.peerConnection.getStats();
-return (!isCurrent(entry) || binding !== entry.playbackBindings.get('focus')) ? (() => { return null; })() : (async () => {
+if ((!isCurrent(entry) || binding !== entry.playbackBindings.get('focus'))) return null;
+return (async () => {
 const extracted = extractWebRtcStatsSnapshot(
         report as unknown as { forEach: (cb: (r: Record<string, unknown>) => void) => void },
       );
@@ -1244,40 +1203,37 @@ const channelExplicitlyClosed = entry.inputChannel !== null
   && (channelState === 'closing' || channelState === 'closed');
 const peerChannelClosed = channelExplicitlyClosed
   || (entry.mediaProbeSupported && channelState !== 'open');
-return (bytesReceived === null && entry.framesSent === undefined && !peerDisconnected && !peerChannelClosed) ? (() => { return null; })() : (() => {
-let packetsSent: number | undefined;
-((entry.framesSent === undefined && typeof inbound?.ssrc === 'number') ? (() => {
-        report.forEach(item => {
-          const remote = item as RTCStats & Record<string, unknown>;
-          ((remote.type === 'remote-outbound-rtp' && remote.ssrc === inbound.ssrc
-            && (remote.kind === undefined || remote.kind === 'video')
-            && typeof remote.packetsSent === 'number' && Number.isSafeInteger(remote.packetsSent)) ? (() => {
-            packetsSent = remote.packetsSent;
-          })() : undefined);
-        });
-      })() : undefined);
-requestMediaActivity(entry, 'sample');
-return {
-        streamId: entry.streamId,
-        lane: 'focus',
-        mediaEpoch: binding.mediaEpoch,
-        trackId: binding.trackId,
-        bytesReceived,
-        framesDecoded: typeof inbound?.framesDecoded === 'number' && Number.isFinite(inbound.framesDecoded)
-          ? inbound.framesDecoded : undefined,
-        framesSent: entry.framesSent,
-        packetsSent,
-        ...(entry.mediaProbeSupported ? { peerProbeReplies: entry.mediaProbeReplies } : {}),
-        ...(peerChannelClosed ? { peerChannelClosed: true } : {}),
-        ...(peerDisconnected ? { peerDisconnected: true } : {}),
-        peerConnectionState: entry.peerConnection.connectionState ?? null,
-        iceConnectionState: entry.peerConnection.iceConnectionState ?? null,
-        requestKeyframe: () => isCurrent(entry)
-          && binding === entry.playbackBindings.get('focus')
-          && requestMediaActivity(entry, 'keyframe'),
-        sampledAtMs: nowMs(),
-      };
-})();
+if ((bytesReceived === null && entry.framesSent === undefined && !peerDisconnected && !peerChannelClosed)) return null;
+{
+  let packetsSent: number | undefined;
+    if ((entry.framesSent === undefined && typeof inbound?.ssrc === 'number')) report.forEach(item => {
+    const remote = item as RTCStats & Record<string, unknown>;
+        if ((remote.type === 'remote-outbound-rtp' && remote.ssrc === inbound.ssrc
+      && (remote.kind === undefined || remote.kind === 'video')
+      && typeof remote.packetsSent === 'number' && Number.isSafeInteger(remote.packetsSent))) packetsSent = remote.packetsSent;
+  });
+  requestMediaActivity(entry, 'sample');
+  return {
+          streamId: entry.streamId,
+          lane: 'focus',
+          mediaEpoch: binding.mediaEpoch,
+          trackId: binding.trackId,
+          bytesReceived,
+          framesDecoded: typeof inbound?.framesDecoded === 'number' && Number.isFinite(inbound.framesDecoded)
+            ? inbound.framesDecoded : undefined,
+          framesSent: entry.framesSent,
+          packetsSent,
+          ...(entry.mediaProbeSupported ? { peerProbeReplies: entry.mediaProbeReplies } : {}),
+          ...(peerChannelClosed ? { peerChannelClosed: true } : {}),
+          ...(peerDisconnected ? { peerDisconnected: true } : {}),
+          peerConnectionState: entry.peerConnection.connectionState ?? null,
+          iceConnectionState: entry.peerConnection.iceConnectionState ?? null,
+          requestKeyframe: () => isCurrent(entry)
+            && binding === entry.playbackBindings.get('focus')
+            && requestMediaActivity(entry, 'keyframe'),
+          sampledAtMs: nowMs(),
+        };
+}
 })();
 })();
 },
@@ -1288,27 +1244,27 @@ return {
       lane: 'reliable' | 'continuous' = 'reliable',
     ): boolean {
 const entry = activeStreams.get(streamId);
-return (!entry || !isCurrent(entry)) ? (() => false)() : (() => {
-const preferredChannel = lane === 'continuous'
-        ? (entry.fastInputChannel && entry.fastInputChannel.readyState === 'open'
-            ? entry.fastInputChannel
-            : entry.inputChannel)
-        : entry.inputChannel;
-return (!preferredChannel
-        || preferredChannel.readyState !== 'open'
-        || (typeof preferredChannel.bufferedAmount === 'number' && preferredChannel.bufferedAmount >= DATA_CHANNEL_BUFFERED_LIMIT_BYTES)) ? (() => false)() : (() => {
-try {
-        preferredChannel.send(JSON.stringify(envelope));
-        return true;
-      } catch {
-        return false;
-      }
-})();
-})();
+if ((!entry || !isCurrent(entry))) return false;
+{
+  const preferredChannel = lane === 'continuous'
+          ? (entry.fastInputChannel && entry.fastInputChannel.readyState === 'open'
+              ? entry.fastInputChannel
+              : entry.inputChannel)
+          : entry.inputChannel;
+    if ((!preferredChannel
+          || preferredChannel.readyState !== 'open'
+          || (typeof preferredChannel.bufferedAmount === 'number' && preferredChannel.bufferedAmount >= DATA_CHANNEL_BUFFERED_LIMIT_BYTES))) return false;
+  try {
+          preferredChannel.send(JSON.stringify(envelope));
+          return true;
+        } catch {
+          return false;
+        }
+}
 },
 
     handleStatus(payload: { streamId: string; phase: 'starting' | 'streaming' | 'stopped' }) {
-return (payload.phase !== 'stopped') ? (() => activeStreams.has(payload.streamId))() : (() => runtime.stopStream(payload.streamId))();
+if ((payload.phase !== 'stopped')) return activeStreams.has(payload.streamId); return runtime.stopStream(payload.streamId);
 },
 
     dispose(reason = 'Remote window receiver disposed') {

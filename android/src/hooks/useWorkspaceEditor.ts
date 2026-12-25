@@ -1,5 +1,5 @@
 import { CANDIDATE_GROUP_POLICY, FLOW, TERMINAL_TARGET, COMMIT, BIND_TARGET } from './useWorkspaceEditor.tables.generated';
-// @policy-table
+// @policy-pep
 import { decideWorkspaceExact, decideWorkspaceRange } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { generateWorkspaceId } from '@zterm/shared';
@@ -40,7 +40,7 @@ type Editor = Draft & { attempt?: Attempt; notice?: string };
 
 export function workspaceBackAction(phase: Attempt['phase']) {
 const action = decideWorkspaceExact(FLOW, { from: phase, event: 'back' });
-return (!('message' in action)) ? (() => { throw new Error('布局阶段缺少返回提示'); })() : (action);
+if ((!('message' in action))) throw new Error('布局阶段缺少返回提示'); return action;
 }
 
 const PRIMARY: readonly { readonly occupied: boolean; readonly focused: boolean; readonly allow: boolean }[] = [
@@ -68,21 +68,22 @@ const DISPLAY = [
 type StreamContent = Exclude<WorkspaceContent, { kind: 'tui' }>;
 
 function boundPane(layout: AndroidWorkspaceState, selected: WorkspaceContent, available?: readonly StreamContent[]) {
-return (selected.kind === 'tui') ? ({ layout, existing: undefined }) : (() => {
-const candidates = layout.panes.flatMap(pane => {
-    const saved = pane.tabs.find(tab => tab.id === pane.activeTabId)?.content;
-    return saved && saved.kind !== 'tui' && saved.connectionRef === selected.connectionRef ? [{ pane, saved }] : [];
-  });
-const sameWindow = (saved: StreamContent, live: StreamContent) => saved.connectionRef === live.connectionRef
-    && saved.targetRef === live.targetRef && sameApplication(saved, live) !== false;
-const exact = candidates.find(({ saved }) => sameWindow(saved, selected));
-const catalog = available?.some(item => sameWindow(selected, item)) ? available : undefined;
-const missing = candidates.filter(({ saved }) => catalog && !catalog.some(item => sameWindow(saved, item))
-    && sameApplication(saved, selected) === true);
-layout = releaseRecycledWindow(layout, selected);
-const plan = decideWorkspaceExact(BIND_TARGET, { exact: Boolean(exact), uniqueMissing: missing.length === 1 });
-return plan.op === 'refresh' ? { layout, existing: exact!.pane } : plan.op === 'reopen' ? { layout, existing: missing[0]!.pane } : { layout, existing: undefined };
-})();
+if ((selected.kind === 'tui')) return { layout, existing: undefined };
+{
+  const candidates = layout.panes.flatMap(pane => {
+      const saved = pane.tabs.find(tab => tab.id === pane.activeTabId)?.content;
+      return saved && saved.kind !== 'tui' && saved.connectionRef === selected.connectionRef ? [{ pane, saved }] : [];
+    });
+  const sameWindow = (saved: StreamContent, live: StreamContent) => saved.connectionRef === live.connectionRef
+      && saved.targetRef === live.targetRef && sameApplication(saved, live) !== false;
+  const exact = candidates.find(({ saved }) => sameWindow(saved, selected));
+  const catalog = available?.some(item => sameWindow(selected, item)) ? available : undefined;
+  const missing = candidates.filter(({ saved }) => catalog && !catalog.some(item => sameWindow(saved, item))
+      && sameApplication(saved, selected) === true);
+  layout = releaseRecycledWindow(layout, selected);
+  const plan = decideWorkspaceExact(BIND_TARGET, { exact: Boolean(exact), uniqueMissing: missing.length === 1 });
+  return plan.op === 'refresh' ? { layout, existing: exact!.pane } : plan.op === 'reopen' ? { layout, existing: missing[0]!.pane } : { layout, existing: undefined };
+}
 }
 
 // @table:decisions object=WorkspaceMutation module=workspace_editor
@@ -98,29 +99,31 @@ export const APPEND_WORKSPACE_PANE_ID = '__append__';
 
 function draftLayout(layout: AndroidWorkspaceState) {
 const occupied = layout.panes.filter((pane) => pane.tabs.length > 0);
-return (occupied.length === 0) ? (() => {
-    const first = layout.panes[0]!;
-    return { ...layout, panes: [{ ...first, size: 1 }], activePaneId: first.id };
-  })() : (() => {
-const activePaneId = occupied.some((pane) => pane.id === layout.activePaneId)
-    ? layout.activePaneId
-    : occupied[0]!.id;
-const normalized = occupied.map((pane) => ({ ...pane, size: 1 / occupied.length }));
-return {
-    ...layout,
-    panes: normalized,
-    activePaneId,
-    ...(occupied.length >= 2 ? { quadLayout: layout.quadLayout ?? 'bottom' } : {}),
-  };
-})();
+if ((occupied.length === 0)) {
+  const first = layout.panes[0]!;
+  return { ...layout, panes: [{ ...first, size: 1 }], activePaneId: first.id };
+}
+{
+  const activePaneId = occupied.some((pane) => pane.id === layout.activePaneId)
+      ? layout.activePaneId
+      : occupied[0]!.id;
+  const normalized = occupied.map((pane) => ({ ...pane, size: 1 / occupied.length }));
+  return {
+      ...layout,
+      panes: normalized,
+      activePaneId,
+      ...(occupied.length >= 2 ? { quadLayout: layout.quadLayout ?? 'bottom' } : {}),
+    };
+}
 }
 
 function appliedLayout(layout: AndroidWorkspaceState) {
 const enoughPanes = layout.panes.length >= MIN_QUAD_PANES;
 const display = decideWorkspaceExact(DISPLAY, { mode: layout.quadLayout ?? 'none', enoughPanes });
 const main = layout.panes.find(pane => pane.id === layout.activePaneId);
-return (!main) ? (() => { throw new Error('主位已不存在'); })() : (reconcileWorkspaceSplitTree(display.op === 'single'
-    ? { activePaneId: main.id, panes: [{ ...main, size: 1 }] } : layout));
+if ((!main)) throw new Error('主位已不存在');
+return reconcileWorkspaceSplitTree(display.op === 'single'
+    ? { activePaneId: main.id, panes: [{ ...main, size: 1 }] } : layout);
 }
 
 export function useWorkspaceEditor(
@@ -165,351 +168,336 @@ export function useWorkspaceEditor(
   } = {}) {
 const prev = current.current;
 const origin = data.page ?? page;
-return (data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.id)) ? undefined : (() => {
-const state = !prev ? 'live' : prev.attempt?.phase ?? (prev.pane ? 'picker' : 'overview');
-const plan = decideWorkspaceExact(FLOW, { from: state, event });
-__policyT1: __policySw1001: {
-const __policyDisc1001 = (plan.op);
-let __policyActive1001 = false;
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('copy');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-}
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('copy-select');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-        update({ page: page.id, newTab: data.page && data.page.id !== page.id ? data.page.id : undefined, pane: data.pane,
-          layout: draftLayout(origin.layout) });
-        break __policyT1;
-      }
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('select');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-update({ ...prev!, pane: data.pane, error: undefined, conflict: undefined });
-break __policyT1;
-}
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('replace');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-update({ ...prev!, layout: data.layout!, error: undefined, conflict: undefined });
-break __policyT1;
-}
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('load-apply');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-        const nextLayout = { ...draftLayout(data.layout!), quadLayout: data.layout!.quadLayout };
-        ((!prev) ? (() => {
-          update({
+if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.id))) return undefined;
+{
+  const state = !prev ? 'live' : prev.attempt?.phase ?? (prev.pane ? 'picker' : 'overview');
+  const plan = decideWorkspaceExact(FLOW, { from: state, event });
+  flowLabel1: __policySw1001: {
+  const __policyDisc1001 = (plan.op);
+  let __policyActive1001 = false;
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('copy');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+  }
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('copy-select');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+          update({ page: page.id, newTab: data.page && data.page.id !== page.id ? data.page.id : undefined, pane: data.pane,
+            layout: draftLayout(origin.layout) });
+          break flowLabel1;
+        }
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('select');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+  update({ ...prev!, pane: data.pane, error: undefined, conflict: undefined });
+  break flowLabel1;
+  }
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('replace');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+  update({ ...prev!, layout: data.layout!, error: undefined, conflict: undefined });
+  break flowLabel1;
+  }
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('load-apply');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+          const nextLayout = { ...draftLayout(data.layout!), quadLayout: data.layout!.quadLayout };
+                    if ((!prev)) update({
             page: page.id,
             newTab: data.page && data.page.id !== page.id ? data.page.id : undefined,
             layout: nextLayout,
-          });
-        })() : (() => {
-          send('change', { layout: nextLayout });
-        })());
-        send('apply');
-        break __policyT1;
-      }
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('overview');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-update({ ...prev!, pane: undefined });
-break __policyT1;
-}
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('discard');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-update();
-break __policyT1;
-}
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('wait');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) break __policyT1;
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('inform');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-update({ ...prev!, notice: (plan as { message: string }).message });
-break __policyT1;
-}
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('register');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-        const attempt = prev!.attempt!;
-        ((attempt.pending.has(data.group!)) ? (() => { attempt.controls.set(data.group!, data.control!); })() : undefined);
-        break __policyT1;
-      }
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('cancelLate');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-        void data.control!.cancel().catch(error => console.error('取消延迟的布局请求失败', error));
-        break __policyT1;
-      }
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('withdraw');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-        const attempt = prev!.attempt!;
-        const cancelling = { ...attempt, phase: 'withdrawing' as const };
-        update({ ...prev!, notice: undefined, attempt: cancelling });
-        void Promise.allSettled(Array.from(attempt.controls.values(), control => control.cancel())).then(results => (current.current?.attempt !== cancelling) ? undefined : (() => {
-const failed = results.find(r => r.status === 'rejected');
-((failed) ? (() => {
-            console.warn('布局撤销通知未确认', failed.reason);
-          })() : undefined);
-update({ ...prev!, notice: undefined, attempt: undefined, error: data.error, conflict: data.conflict });
-})());
-        break __policyT1;
-      }
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('bind');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-        const { pane } = prev!;
-        const content = data.content!;
-        const { layout, existing } = boundPane(prev!.layout, content, data.catalog);
-        for (let __policyOnce4 = (existing) ? 1 : 0; __policyOnce4-- > 0;) {
-          const tabs = existing!.tabs.map(tab => tab.id === existing!.activeTabId ? { ...tab, content } : tab);
-          const panes = layout.panes.map(p => p === existing ? { ...p, tabs } : p);
-          update({ page: prev!.page, newTab: prev!.newTab, conflict: undefined, layout: { ...layout, panes, activePaneId: existing!.id } });
-          break __policyT1;
+          }); else send('change', { layout: nextLayout });
+          send('apply');
+          break flowLabel1;
         }
-        const id = content.kind === 'tui' ? 'tab-' + content.sessionId : generateWorkspaceId('stream');
-        const tab = { id, sessionId: content.kind === 'tui' ? content.sessionId : id, content };
-        let panes = layout.panes;
-        let boundPaneId = pane!;
-        for (const __policyCond1 of [(pane === APPEND_WORKSPACE_PANE_ID)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
-          const emptyIdx = panes.findIndex(p => p.tabs.length === 0);
-          for (const __policyCond1 of [(emptyIdx >= 0)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
-            boundPaneId = panes[emptyIdx]!.id;
-            panes = panes.map((p, idx) => idx === emptyIdx ? { ...p, activeTabId: id, tabs: [tab] } : p);
-          } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) for (const __policyCond5 of [(panes.length < MAX_QUAD_PANES)]) { for (let __policyOnce5 = __policyCond5 ? 1 : 0; __policyOnce5-- > 0;) {
-            boundPaneId = generateWorkspaceId('pane');
-            panes = [...panes, { id: boundPaneId, size: 1, activeTabId: id, tabs: [tab] }];
-          } for (let __policyElse5 = __policyCond5 ? 0 : 1; __policyElse5-- > 0;) {
-            update({ ...prev!, pane: undefined, error: `最多支持 ${MAX_QUAD_PANES} 个槽位` });
-            break __policyT1;
-          } } }
-        } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) panes = layout.panes.map(p => p.id === pane ? { ...p, activeTabId: id, tabs: [tab] } : p); }
-        const occupied = panes.filter(p => p.tabs.length);
-        const binding = decideWorkspaceRange(BIND, { mode: layout.quadLayout ?? 'none' }, occupied.length, 'minCount', 'maxCount');
-        const normalizedPanes = panes.map(p => ({ ...p, size: 1 / panes.length }));
-        update({ page: prev!.page, newTab: prev!.newTab, conflict: undefined, layout: { ...layout, panes: normalizedPanes,
-          activePaneId: binding.focus === 'selected' ? boundPaneId : layout.activePaneId,
-          quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout } });
-        break __policyT1;
-      }
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('bind-batch');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-{
-        const items = data.contents ?? [];
-        for (let __policyOnce6 = (items.length === 0) ? 1 : 0; __policyOnce6-- > 0;) {
-          update({ ...prev!, pane: undefined });
-          break __policyT1;
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('overview');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+  update({ ...prev!, pane: undefined });
+  break flowLabel1;
+  }
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('discard');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+  update();
+  break flowLabel1;
+  }
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('wait');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) break flowLabel1;
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('inform');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+  update({ ...prev!, notice: (plan as { message: string }).message });
+  break flowLabel1;
+  }
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('register');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+          const attempt = prev!.attempt!;
+          if ((attempt.pending.has(data.group!))) { attempt.controls.set(data.group!, data.control!); }
+          break flowLabel1;
         }
-        let layout = prev!.layout;
-        let panes = layout.panes.map(p => ({ ...p, tabs: [...p.tabs] }));
-        let activePaneId = layout.activePaneId;
-        let firstFilledPaneId: string | undefined;
-        let startPaneConsumed = false;
-
-        __policyT2: for (const content of items) {
-          const { layout: dedupedLayout, existing } = boundPane({ ...layout, panes, activePaneId }, content, data.catalog);
-          layout = dedupedLayout;
-          panes = layout.panes.map(p => ({ ...p, tabs: [...p.tabs] }));
-          for (let __policyOnce2 = (existing) ? 1 : 0; __policyOnce2-- > 0;) {
-            const idx = panes.findIndex(p => p.id === existing!.id);
-            ((idx >= 0) ? (() => {
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('cancelLate');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+          void data.control!.cancel().catch(error => console.error('取消延迟的布局请求失败', error));
+          break flowLabel1;
+        }
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('withdraw');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+          const attempt = prev!.attempt!;
+          const cancelling = { ...attempt, phase: 'withdrawing' as const };
+          update({ ...prev!, notice: undefined, attempt: cancelling });
+          void Promise.allSettled(Array.from(attempt.controls.values(), control => control.cancel())).then(results => (current.current?.attempt !== cancelling) ? undefined : (() => {
+  const failed = results.find(r => r.status === 'rejected');
+    if ((failed)) console.warn('布局撤销通知未确认', failed.reason);
+  update({ ...prev!, notice: undefined, attempt: undefined, error: data.error, conflict: data.conflict });
+  })());
+          break flowLabel1;
+        }
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('bind');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+          const { pane } = prev!;
+          const content = data.content!;
+          const { layout, existing } = boundPane(prev!.layout, content, data.catalog);
+                    if ((existing)) {
+            const tabs = existing!.tabs.map(tab => tab.id === existing!.activeTabId ? { ...tab, content } : tab);
+            const panes = layout.panes.map(p => p === existing ? { ...p, tabs } : p);
+            update({ page: prev!.page, newTab: prev!.newTab, conflict: undefined, layout: { ...layout, panes, activePaneId: existing!.id } });
+            break flowLabel1;
+          }
+          const id = content.kind === 'tui' ? 'tab-' + content.sessionId : generateWorkspaceId('stream');
+          const tab = { id, sessionId: content.kind === 'tui' ? content.sessionId : id, content };
+          let panes = layout.panes;
+          let boundPaneId = pane!;
+                    if ((pane === APPEND_WORKSPACE_PANE_ID)) {
+            const emptyIdx = panes.findIndex(p => p.tabs.length === 0);
+                        if ((emptyIdx >= 0)) {
+              boundPaneId = panes[emptyIdx]!.id;
+              panes = panes.map((p, idx) => idx === emptyIdx ? { ...p, activeTabId: id, tabs: [tab] } : p);
+            } else if ((panes.length < MAX_QUAD_PANES)) {
+                boundPaneId = generateWorkspaceId('pane');
+                panes = [...panes, { id: boundPaneId, size: 1, activeTabId: id, tabs: [tab] }];
+              } else {
+                update({ ...prev!, pane: undefined, error: `最多支持 ${MAX_QUAD_PANES} 个槽位` });
+                break flowLabel1;
+              }
+          } else panes = layout.panes.map(p => p.id === pane ? { ...p, activeTabId: id, tabs: [tab] } : p);
+          const occupied = panes.filter(p => p.tabs.length);
+          const binding = decideWorkspaceRange(BIND, { mode: layout.quadLayout ?? 'none' }, occupied.length, 'minCount', 'maxCount');
+          const normalizedPanes = panes.map(p => ({ ...p, size: 1 / panes.length }));
+          update({ page: prev!.page, newTab: prev!.newTab, conflict: undefined, layout: { ...layout, panes: normalizedPanes,
+            activePaneId: binding.focus === 'selected' ? boundPaneId : layout.activePaneId,
+            quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout } });
+          break flowLabel1;
+        }
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('bind-batch');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+  {
+          const items = data.contents ?? [];
+                    if ((items.length === 0)) {
+            update({ ...prev!, pane: undefined });
+            break flowLabel1;
+          }
+          let layout = prev!.layout;
+          let panes = layout.panes.map(p => ({ ...p, tabs: [...p.tabs] }));
+          let activePaneId = layout.activePaneId;
+          let firstFilledPaneId: string | undefined;
+          let startPaneConsumed = false;
+  
+          flowLabel2: for (const content of items) {
+            const { layout: dedupedLayout, existing } = boundPane({ ...layout, panes, activePaneId }, content, data.catalog);
+            layout = dedupedLayout;
+            panes = layout.panes.map(p => ({ ...p, tabs: [...p.tabs] }));
+                        if ((existing)) {
+              const idx = panes.findIndex(p => p.id === existing!.id);
+                            if ((idx >= 0)) {
               panes[idx] = {
                 ...panes[idx]!,
                 tabs: panes[idx]!.tabs.map(tab => tab.id === panes[idx]!.activeTabId ? { ...tab, content } : tab),
               };
-              ((!firstFilledPaneId) ? (() => { firstFilledPaneId = panes[idx]!.id; })() : undefined);
-            })() : undefined);
-            continue __policyT2;
-          }
-          // Prefer requested empty pane first, then next empty pane, else append up to MAX_QUAD_PANES.
-          let targetIdx = -1;
-          ((!startPaneConsumed && prev!.pane && prev!.pane !== APPEND_WORKSPACE_PANE_ID) ? (() => {
+              if ((!firstFilledPaneId)) { firstFilledPaneId = panes[idx]!.id; }
+              }
+              continue flowLabel2;
+            }
+            // Prefer requested empty pane first, then next empty pane, else append up to MAX_QUAD_PANES.
+            let targetIdx = -1;
+                        if ((!startPaneConsumed && prev!.pane && prev!.pane !== APPEND_WORKSPACE_PANE_ID)) {
             const requestedIdx = panes.findIndex(p => p.id === prev!.pane);
-            ((requestedIdx >= 0 && panes[requestedIdx]!.tabs.length === 0) ? (() => {
-              targetIdx = requestedIdx;
-              startPaneConsumed = true;
-            })() : undefined);
-          })() : undefined);
-          ((targetIdx < 0) ? (() => {
-            targetIdx = panes.findIndex(p => p.tabs.length === 0);
-          })() : undefined);
-          ((targetIdx < 0 && panes.length < MAX_QUAD_PANES) ? (() => {
+                        if ((requestedIdx >= 0 && panes[requestedIdx]!.tabs.length === 0)) {
+            targetIdx = requestedIdx;
+            startPaneConsumed = true;
+            }
+            }
+                        if ((targetIdx < 0)) targetIdx = panes.findIndex(p => p.tabs.length === 0);
+                        if ((targetIdx < 0 && panes.length < MAX_QUAD_PANES)) {
             const newPane = { id: generateWorkspaceId('pane'), size: 1, tabs: [], activeTabId: '' };
             panes.push(newPane);
             targetIdx = panes.length - 1;
-          })() : undefined);
-          ((targetIdx < 0 && !startPaneConsumed && prev!.pane && prev!.pane !== APPEND_WORKSPACE_PANE_ID) ? (() => {
+            }
+                        if ((targetIdx < 0 && !startPaneConsumed && prev!.pane && prev!.pane !== APPEND_WORKSPACE_PANE_ID)) {
             targetIdx = panes.findIndex(p => p.id === prev!.pane);
             startPaneConsumed = true;
-          })() : undefined);
-          for (let __policyOnce12 = (targetIdx < 0) ? 1 : 0; __policyOnce12-- > 0;) { break __policyT2; }
-          const id = content.kind === 'tui' ? 'tab-' + content.sessionId : generateWorkspaceId('stream');
-          const tab = { id, sessionId: content.kind === 'tui' ? content.sessionId : id, content };
-          panes[targetIdx] = { ...panes[targetIdx]!, activeTabId: id, tabs: [tab] };
-          ((!firstFilledPaneId) ? (() => { firstFilledPaneId = panes[targetIdx]!.id; })() : undefined);
-        }
-
-        const occupied = panes.filter(p => p.tabs.length);
-        const activeIsOccupied = occupied.some(p => p.id === activePaneId);
-        const nextActivePaneId = activeIsOccupied ? activePaneId : (firstFilledPaneId ?? occupied[0]?.id ?? activePaneId);
-        const binding = decideWorkspaceRange(BIND, { mode: layout.quadLayout ?? 'none' }, occupied.length, 'minCount', 'maxCount');
-        const normalizedPanes = panes.map(p => ({ ...p, size: 1 / panes.length }));
-        update({
-          page: prev!.page,
-          newTab: prev!.newTab,
-          conflict: undefined,
-          layout: {
-            ...layout,
-            panes: normalizedPanes,
-            activePaneId: binding.focus === 'selected' && firstFilledPaneId ? firstFilledPaneId : nextActivePaneId,
-            quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout,
-          },
-        });
-        ((data.autoApply) ? (() => {
-          send('apply');
-        })() : undefined);
-        break __policyT1;
-      }
-}
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('prepare');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-        const draft = prev!.layout;
-        for (let __policyOnce15 = (!workspacePrimaryAllowed(draft)) ? 1 : 0; __policyOnce15-- > 0;) {
-          update({ ...prev!, error: '请选择新的主位' });
-          break __policyT1;
-        }
-        const layout = appliedLayout(prev!.layout);
-        const next = workspaceComposition(layout, hosts);
-        const old = workspaceComposition(page.layout, hosts);
-        const plan = decideWorkspaceExact(COMMIT, {
-          error: Boolean(next.error),
-          direct: Boolean(options?.directCommit),
-          groups: next.groups.length > 0 ? 'some' : 0,
-          changed: Boolean(prev!.newTab) || old.signature !== next.signature,
-        });
-        __policyT3: __policySw2: {
-const __policyDisc2 = (plan.op);
-let __policyActive2 = false;
-__policyActive2 = __policyActive2 || __policyDisc2 === ('reject');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-update({ ...prev!, error: next.error });
-break __policyT3;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('commit');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-update();
-commit(layout, prev!.newTab);
-break __policyT3;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('prepare');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-            const oldSignatures = new Set(Object.values(old.groupSignatures));
-            const isNewTab = Boolean(prev!.newTab);
-            const groupsToPrepare = next.groups.filter((group) => {
-              const unchangedInLive = oldSignatures.has(next.groupSignatures[group.id] ?? '');
-              return decideWorkspaceExact(CANDIDATE_GROUP_POLICY, {
-                newTab: isNewTab,
-                unchangedInLive,
-              }).op === 'prepare';
-            });
-            for (let __policyOnce16 = (groupsToPrepare.length === 0) ? 1 : 0; __policyOnce16-- > 0;) {
-              update();
-              commit(layout, prev!.newTab);
-              break __policyT3;
             }
-            const candidateIds = new Set(groupsToPrepare.map(group => group.id));
-            update({ ...prev!, error: undefined, conflict: undefined, attempt: {
-              id: generateWorkspaceId('apply'),
-              layout,
-              pending: new Set(candidateIds),
-              candidateGroupIds: candidateIds,
-              unchangedGroupCount: next.groups.length - groupsToPrepare.length,
-              phase: 'pending',
-              controls: new Map(),
-            } });
-            break __policyT3;
+                        if ((targetIdx < 0)) break flowLabel2;
+            const id = content.kind === 'tui' ? 'tab-' + content.sessionId : generateWorkspaceId('stream');
+            const tab = { id, sessionId: content.kind === 'tui' ? content.sessionId : id, content };
+            panes[targetIdx] = { ...panes[targetIdx]!, activeTabId: id, tabs: [tab] };
+            if ((!firstFilledPaneId)) { firstFilledPaneId = panes[targetIdx]!.id; }
           }
-}
-        break __policyT1;
-      }
-__policyActive1001 = __policyActive1001 || __policyDisc1001 === ('ack');
-for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
-        const attempt = prev!.attempt!;
-        const pending = new Set(attempt.pending);
-        for (let __policyOnce17 = (!pending.delete(data.group!)) ? 1 : 0; __policyOnce17-- > 0;) { return; }
-        for (let __policyOnce18 = (!attempt.controls.has(data.group!)) ? 1 : 0; __policyOnce18-- > 0;) {
-          send('failed', { attempt: attempt.id, error: '主机未提供布局确认通道' });
-          return;
+  
+          const occupied = panes.filter(p => p.tabs.length);
+          const activeIsOccupied = occupied.some(p => p.id === activePaneId);
+          const nextActivePaneId = activeIsOccupied ? activePaneId : (firstFilledPaneId ?? occupied[0]?.id ?? activePaneId);
+          const binding = decideWorkspaceRange(BIND, { mode: layout.quadLayout ?? 'none' }, occupied.length, 'minCount', 'maxCount');
+          const normalizedPanes = panes.map(p => ({ ...p, size: 1 / panes.length }));
+          update({
+            page: prev!.page,
+            newTab: prev!.newTab,
+            conflict: undefined,
+            layout: {
+              ...layout,
+              panes: normalizedPanes,
+              activePaneId: binding.focus === 'selected' && firstFilledPaneId ? firstFilledPaneId : nextActivePaneId,
+              quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout,
+            },
+          });
+                    if ((data.autoApply)) send('apply');
+          break flowLabel1;
         }
-        for (let __policyOnce19 = (pending.size) ? 1 : 0; __policyOnce19-- > 0;) { update({ ...prev!, attempt: { ...attempt, pending } }); return; }
-        const committing = { ...attempt, phase: 'committing' as const, pending };
-        update({ ...prev!, attempt: committing });
-        void Promise.allSettled(Array.from(attempt.controls.values(), control => control.commit())).then(results => (current.current?.attempt !== committing) ? undefined : (() => {
-const failed = results.find(r => r.status === 'rejected');
-return (failed) ? (() => {
-            const partial = results.some(r => r.status === 'fulfilled');
-            send('failed', { attempt: attempt.id, error:
-              (partial ? '部分主机已提交，请核对远端布局 · ' : '布局未确认 · ') + String(failed.reason) });
+  }
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('prepare');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+          const draft = prev!.layout;
+                    if ((!workspacePrimaryAllowed(draft))) {
+            update({ ...prev!, error: '请选择新的主位' });
+            break flowLabel1;
+          }
+          const layout = appliedLayout(prev!.layout);
+          const next = workspaceComposition(layout, hosts);
+          const old = workspaceComposition(page.layout, hosts);
+          const plan = decideWorkspaceExact(COMMIT, {
+            error: Boolean(next.error),
+            direct: Boolean(options?.directCommit),
+            groups: next.groups.length > 0 ? 'some' : 0,
+            changed: Boolean(prev!.newTab) || old.signature !== next.signature,
+          });
+                    flowLabel3: switch ((plan.op)) {
+            case ('reject'):
+              {
+                update({ ...prev!, error: next.error });
+                  break flowLabel3;
+              }
+            case ('commit'):
+              {
+                update();
+                  commit(layout, prev!.newTab);
+                  break flowLabel3;
+              }
+            case ('prepare'):
+              {
+                const oldSignatures = new Set(Object.values(old.groupSignatures));
+                              const isNewTab = Boolean(prev!.newTab);
+                              const groupsToPrepare = next.groups.filter((group) => {
+                                const unchangedInLive = oldSignatures.has(next.groupSignatures[group.id] ?? '');
+                                return decideWorkspaceExact(CANDIDATE_GROUP_POLICY, {
+                                  newTab: isNewTab,
+                                  unchangedInLive,
+                                }).op === 'prepare';
+                              });
+                                                            if ((groupsToPrepare.length === 0)) {
+                                update();
+                                commit(layout, prev!.newTab);
+                                break flowLabel3;
+                              }
+                              const candidateIds = new Set(groupsToPrepare.map(group => group.id));
+                              update({ ...prev!, error: undefined, conflict: undefined, attempt: {
+                                id: generateWorkspaceId('apply'),
+                                layout,
+                                pending: new Set(candidateIds),
+                                candidateGroupIds: candidateIds,
+                                unchangedGroupCount: next.groups.length - groupsToPrepare.length,
+                                phase: 'pending',
+                                controls: new Map(),
+                              } });
+                              break flowLabel3;
+              }
+          }
+          break flowLabel1;
+        }
+  __policyActive1001 = __policyActive1001 || __policyDisc1001 === ('ack');
+  for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
+          const attempt = prev!.attempt!;
+          const pending = new Set(attempt.pending);
+                    if ((!pending.delete(data.group!))) return;
+                    if ((!attempt.controls.has(data.group!))) {
+            send('failed', { attempt: attempt.id, error: '主机未提供布局确认通道' });
             return;
-          })() : (() => {
-update();
-((attempt.unchangedGroupCount === 0) ? (() => {
-            setLiveKey(attempt.id);
-          })() : (() => {
-            setGroupRevisions((prevRevisions) => {
-              const nextRevisions = { ...prevRevisions };
-              for (const gid of attempt.candidateGroupIds) nextRevisions[gid] = attempt.id;
-              return nextRevisions;
-            });
-          })());
-commit(attempt.layout, prev!.newTab);
-})();
-})());
-        break __policyT1;
-      }
+          }
+                    if ((pending.size)) {
+            update({ ...prev!, attempt: { ...attempt, pending } }); return; 
+          }
+          const committing = { ...attempt, phase: 'committing' as const, pending };
+          update({ ...prev!, attempt: committing });
+          void Promise.allSettled(Array.from(attempt.controls.values(), control => control.commit())).then(results => (current.current?.attempt !== committing) ? undefined : (() => {
+  const failed = results.find(r => r.status === 'rejected');
+    if ((failed)) {
+    const partial = results.some(r => r.status === 'fulfilled');
+    send('failed', { attempt: attempt.id, error:
+      (partial ? '部分主机已提交，请核对远端布局 · ' : '布局未确认 · ') + String(failed.reason) });
+    return;
+  }
+  update();
+    if ((attempt.unchangedGroupCount === 0)) setLiveKey(attempt.id); else setGroupRevisions((prevRevisions) => {
+    const nextRevisions = { ...prevRevisions };
+    for (const gid of attempt.candidateGroupIds) nextRevisions[gid] = attempt.id;
+    return nextRevisions;
+  });
+  commit(attempt.layout, prev!.newTab);
+  })());
+          break flowLabel1;
+        }
+  }
 }
-})();
 }
   function changeLayout(layout: AndroidWorkspaceState) {
-return (current.current) ? undefined : (() => {
-const old = workspaceComposition(page.layout, hosts);
-const next = workspaceComposition(layout, hosts);
-const remaining = layout.panes.filter(pane => pane.tabs.length);
-const focused = page.layout.activePaneId;
-const lostPrimary = page.layout.panes.some(p => p.id === focused && p.tabs.length)
-      && !remaining.some(pane => pane.id === focused);
-const nextPrimaryAlreadyResolved = lostPrimary
-      && layout.activePaneId !== focused
-      && remaining.some(pane => pane.id === layout.activePaneId);
-const plan = decideWorkspaceRange(
-      MUTATIONS,
+if ((current.current)) return undefined;
+{
+  const old = workspaceComposition(page.layout, hosts);
+  const next = workspaceComposition(layout, hosts);
+  const remaining = layout.panes.filter(pane => pane.tabs.length);
+  const focused = page.layout.activePaneId;
+  const lostPrimary = page.layout.panes.some(p => p.id === focused && p.tabs.length)
+        && !remaining.some(pane => pane.id === focused);
+  const nextPrimaryAlreadyResolved = lostPrimary
+        && layout.activePaneId !== focused
+        && remaining.some(pane => pane.id === layout.activePaneId);
+  const plan = decideWorkspaceRange(
+        MUTATIONS,
+        {
+          changed: old.signature !== next.signature,
+          lostPrimary: lostPrimary && !nextPrimaryAlreadyResolved,
+        },
+        remaining.length,
+        'minCount',
+        'maxCount',
+      );
+    flowLabel4: switch ((plan.op)) {
+    case ('project'):
       {
-        changed: old.signature !== next.signature,
-        lostPrimary: lostPrimary && !nextPrimaryAlreadyResolved,
-      },
-      remaining.length,
-      'minCount',
-      'maxCount',
-    );
-__policyT4: __policySw3: {
-const __policyDisc3 = (plan.op);
-let __policyActive3 = false;
-__policyActive3 = __policyActive3 || __policyDisc3 === ('project');
-for (let __policyRun3 = __policyActive3 ? 1 : 0; __policyRun3-- > 0;) {
-commit(layout);
-break __policyT4;
+        commit(layout);
+          break flowLabel4;
+      }
+    case ('confirm-only'):
+      {
+        update({ page: page.id, layout: draftLayout(layout) });
+          break flowLabel4;
+      }
+    case ('choose-focus'):
+      {
+        update({ page: page.id, layout: { ...layout, activePaneId: page.layout.activePaneId },
+                    error: '主位已移除，请选择新的主位' });
+          break flowLabel4;
+      }
+    case ('apply'):
+      {
+        send('edit');
+          send('change', { layout: draftLayout(layout) });
+          send('apply');
+          break flowLabel4;
+      }
+  }
 }
-__policyActive3 = __policyActive3 || __policyDisc3 === ('confirm-only');
-for (let __policyRun3 = __policyActive3 ? 1 : 0; __policyRun3-- > 0;) {
-update({ page: page.id, layout: draftLayout(layout) });
-break __policyT4;
-}
-__policyActive3 = __policyActive3 || __policyDisc3 === ('choose-focus');
-for (let __policyRun3 = __policyActive3 ? 1 : 0; __policyRun3-- > 0;) {
-update({ page: page.id, layout: { ...layout, activePaneId: page.layout.activePaneId },
-          error: '主位已移除，请选择新的主位' });
-break __policyT4;
-}
-__policyActive3 = __policyActive3 || __policyDisc3 === ('apply');
-for (let __policyRun3 = __policyActive3 ? 1 : 0; __policyRun3-- > 0;) {
-send('edit');
-send('change', { layout: draftLayout(layout) });
-send('apply');
-break __policyT4;
-}
-}
-})();
 }
   return { editor, liveKey, groupRevisions, send, changeLayout, terminalTarget, discard: () => update() };
 }

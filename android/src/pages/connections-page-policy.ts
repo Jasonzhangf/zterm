@@ -1,5 +1,5 @@
 import { WORKSPACE_PICKER_BACK_TABLE, WORKSPACE_CONTENT_TABLE, WORKSPACE_PICKER_SELECTION_MODE_TABLE, STREAM_CATALOG_LAUNCH_RESOLUTION_TABLE, WORKSPACE_VIRTUAL_DISPLAY_ADMISSION_TABLE } from './connections-page-policy.tables.generated';
-// @policy-table
+// @policy-pep
 import { decideWorkspaceExact, decideWorkspaceRange } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   isDesktopDisplayTarget,
@@ -192,60 +192,57 @@ export function decideConnectionsStreamCatalogPostLoad(
       })(input);
   const stage1: CatalogCandidateStage = ((gated: CatalogGatedStage): CatalogCandidateStage => {
         const { input, launchMode } = gated;
-        return launchMode === 'open-active-target' && input.pendingActiveTarget
-          ? (() => {
-              const matchedTarget = resolveActiveStreamTarget(
-                input.targets,
-                input.pendingActiveTarget.targetId,
-              );
-              const ownerMatches = Boolean(
-                input.machineHost
-                && sessionSemanticOwnersMatch(input.pendingActiveTarget.host, input.machineHost),
-              );
-              return {
-                gated,
-                matchedTarget: matchedTarget ?? null,
-                ownerMatches,
-                hasTargetId: Boolean(input.pendingActiveTarget.targetId?.trim()),
-                isDesktopTarget: false,
-              };
-            })()
-          : launchMode === 'resume-saved' && input.pendingResumeRecord
-            ? (() => {
-                const matchedTarget = resolveHomeStreamTarget(
-                  input.targets,
-                  input.successfulApp,
-                  input.pendingResumeRecord,
-                  () => null,
-                );
-                return {
-                  gated,
-                  matchedTarget: matchedTarget ?? null,
-                  ownerMatches: true,
-                  hasTargetId: false,
-                  isDesktopTarget: false,
-                };
-              })()
-            : launchMode === 'auto-enter-default'
-              ? (() => {
-                  const defaultTarget = resolveHomeStreamTarget(
-                    input.targets,
-                    input.successfulApp,
-                    null,
-                    () => resolveStreamTargetSelectionDecision({
-                      targets: input.targets,
-                      remembered: readRememberedStreamTarget(input.hostKey),
-                    }),
-                  );
-                  return {
-                    gated,
-                    matchedTarget: defaultTarget ?? null,
-                    ownerMatches: true,
-                    hasTargetId: false,
-                    isDesktopTarget: defaultTarget ? isDesktopDisplayTarget(defaultTarget) : false,
-                  };
-                })()
-              : {
+                if (launchMode === 'open-active-target' && input.pendingActiveTarget) {
+          const matchedTarget = resolveActiveStreamTarget(
+            input.targets,
+            input.pendingActiveTarget.targetId,
+          );
+          const ownerMatches = Boolean(
+            input.machineHost
+            && sessionSemanticOwnersMatch(input.pendingActiveTarget.host, input.machineHost),
+          );
+          return {
+            gated,
+            matchedTarget: matchedTarget ?? null,
+            ownerMatches,
+            hasTargetId: Boolean(input.pendingActiveTarget.targetId?.trim()),
+            isDesktopTarget: false,
+          };
+        }
+        if (launchMode === 'resume-saved' && input.pendingResumeRecord) {
+          const matchedTarget = resolveHomeStreamTarget(
+            input.targets,
+            input.successfulApp,
+            input.pendingResumeRecord,
+            () => null,
+          );
+          return {
+            gated,
+            matchedTarget: matchedTarget ?? null,
+            ownerMatches: true,
+            hasTargetId: false,
+            isDesktopTarget: false,
+          };
+        }
+        if (launchMode === 'auto-enter-default') {
+          const defaultTarget = resolveHomeStreamTarget(
+            input.targets,
+            input.successfulApp,
+            null,
+            () => resolveStreamTargetSelectionDecision({
+              targets: input.targets,
+              remembered: readRememberedStreamTarget(input.hostKey),
+            }),
+          );
+          return {
+            gated,
+            matchedTarget: defaultTarget ?? null,
+            ownerMatches: true,
+            hasTargetId: false,
+            isDesktopTarget: defaultTarget ? isDesktopDisplayTarget(defaultTarget) : false,
+          };
+        }
+        return {
                   gated,
                   matchedTarget: null,
                   ownerMatches: true,

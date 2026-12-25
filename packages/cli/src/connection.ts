@@ -730,44 +730,42 @@ return undefined;
         message,
       });
       this.settlePendingRequest(requestId, livePending);
-      __policyT1: __policySw1: {
-const __policyDisc1 = (settlementAction);
-let __policyActive1 = false;
-__policyActive1 = __policyActive1 || __policyDisc1 === ('reject-server-error');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-                    if ((message.type === 'error')) livePending.reject(new SessionConnectionError(
-              message.payload.message || 'target request failed',
-              { stage: livePending.stage, code: 'server_error', requestId },
-            ));
-          break __policyT1;
-        }
-__policyActive1 = __policyActive1 || __policyDisc1 === ('resolve-catalog-sessions');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-                    if ((message.type === 'sessions')) livePending.resolve(message.payload);
-          break __policyT1;
-        }
-__policyActive1 = __policyActive1 || __policyDisc1 === ('reject-snapshot-identity-mismatch');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-          livePending.reject(new SessionConnectionError(
-            'snapshot identity differs from the request',
-            { stage: livePending.stage, code: 'identity_mismatch', requestId },
-          ));
-          break __policyT1;
-        }
-__policyActive1 = __policyActive1 || __policyDisc1 === ('resolve-snapshot-result');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-                    if ((message.type === 'terminal-snapshot-result')) livePending.resolve(message.payload);
-          break __policyT1;
-        }
-__policyActive1 = __policyActive1 || __policyDisc1 === ('reject-protocol-mismatch');
-for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-          livePending.reject(new SessionConnectionError(
-            'target response type does not match the request',
-            { stage: livePending.stage, code: 'protocol_error', requestId },
-          ));
-          break __policyT1;
-        }
-}
+            flowLabel1: switch ((settlementAction)) {
+        case ('reject-server-error'):
+          {
+            if ((message.type === 'error')) livePending.reject(new SessionConnectionError(
+                          message.payload.message || 'target request failed',
+                          { stage: livePending.stage, code: 'server_error', requestId },
+                        ));
+                      break flowLabel1;
+          }
+        case ('resolve-catalog-sessions'):
+          {
+            if ((message.type === 'sessions')) livePending.resolve(message.payload);
+                      break flowLabel1;
+          }
+        case ('reject-snapshot-identity-mismatch'):
+          {
+            livePending.reject(new SessionConnectionError(
+                        'snapshot identity differs from the request',
+                        { stage: livePending.stage, code: 'identity_mismatch', requestId },
+                      ));
+                      break flowLabel1;
+          }
+        case ('resolve-snapshot-result'):
+          {
+            if ((message.type === 'terminal-snapshot-result')) livePending.resolve(message.payload);
+                      break flowLabel1;
+          }
+        case ('reject-protocol-mismatch'):
+          {
+            livePending.reject(new SessionConnectionError(
+                        'target response type does not match the request',
+                        { stage: livePending.stage, code: 'protocol_error', requestId },
+                      ));
+                      break flowLabel1;
+          }
+      }
     }
     this.emit({
       type: 'target-message',
@@ -870,42 +868,40 @@ return undefined;
       state: this._state,
     });
 
-    __policySw2: {
-const __policyDisc2 = (disposition);
-let __policyActive2 = false;
-__policyActive2 = __policyActive2 || __policyDisc2 === ('reject-pending-channel-open');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-                if ((channelId && pending)) {
-          this.cleanupPendingChannelOpen(channelId, pending);
-          pending.reject(new SessionConnectionError(frame.payload.message, {
-            stage: 'channel-open',
-            code: 'server_error',
-            channelId,
-          }));
+        switchBlock2: switch ((disposition)) {
+      case ('reject-pending-channel-open'):
+        {
+          if ((channelId && pending)) {
+                    this.cleanupPendingChannelOpen(channelId, pending);
+                    pending.reject(new SessionConnectionError(frame.payload.message, {
+                      stage: 'channel-open',
+                      code: 'server_error',
+                      channelId,
+                    }));
+                  }
+                  return;
         }
-        return;
-      }
-__policyActive2 = __policyActive2 || __policyDisc2 === ('fail-initial-mux-attempt');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-        this.handleAttemptFailure(attemptId, {
-          stage: 'mux',
-          kind: 'mux-rejection',
-          code: asNonEmptyString(frame.payload.code) || undefined,
-          cause: frame,
-        });
-        return;
-      }
-__policyActive2 = __policyActive2 || __policyDisc2 === ('fail-ready-connection');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-        this.failConnection(new SessionConnectionError(frame.payload.message, {
-          stage: this.stageForCurrentState(),
-          code: 'server_error',
-          serverCode: frame.payload.code,
-          channelId: channelId || undefined,
-        }), true);
-        return;
-      }
-}
+      case ('fail-initial-mux-attempt'):
+        {
+          this.handleAttemptFailure(attemptId, {
+                    stage: 'mux',
+                    kind: 'mux-rejection',
+                    code: asNonEmptyString(frame.payload.code) || undefined,
+                    cause: frame,
+                  });
+                  return;
+        }
+      case ('fail-ready-connection'):
+        {
+          this.failConnection(new SessionConnectionError(frame.payload.message, {
+                    stage: this.stageForCurrentState(),
+                    code: 'server_error',
+                    serverCode: frame.payload.code,
+                    channelId: channelId || undefined,
+                  }), true);
+                  return;
+        }
+    }
   }
 
   sendTargetMessage(message: TerminalMuxTargetClientMessage, requestId?: string): void {

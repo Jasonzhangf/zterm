@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 export type ChipEffect = 'Pure' | 'Read' | 'Write' | 'External';
 
 export interface ChipNode<C, I = unknown, O = unknown> {
@@ -59,92 +59,71 @@ function compileChipTopology<
 const graphId = id.trim();
 const entry = inputPort.trim();
 const exit = outputPort.trim();
-return (!graphId) ? (() => {
-    throw new Error('CHIP_EMPTY_GRAPH_ID');
-  })() : (!entry || !exit) ? (() => {
-    throw new Error(`CHIP_EMPTY_PORT:${graphId}`);
-  })() : (entry === exit) ? (() => {
-    throw new Error(`CHIP_DEGENERATE_BOUNDARY:${graphId}`);
-  })() : (chips.length === 0) ? (() => {
-    throw new Error(`CHIP_EMPTY_CIRCUIT:${graphId}`);
-  })() : (() => {
-const byName = new Map<string, N>();
-const byInput = new Map<string, N>();
-const byOutput = new Map<string, N>();
-for (const chip of chips) {
-    const name = chip.name.trim();
-    const inp = chip.input.trim();
-    const out = chip.output.trim();
-    ((!name || !inp || !out) ? (() => {
-      throw new Error(`CHIP_EMPTY_PORT:${graphId}`);
-    })() : undefined);
-    ((inp === out) ? (() => {
-      throw new Error(`CHIP_SELF_LOOP:${graphId}:${name}`);
-    })() : undefined);
-    ((byName.has(name)) ? (() => {
-      throw new Error(`CHIP_DUPLICATE_NAME:${graphId}:${name}`);
-    })() : undefined);
-    ((byInput.has(inp)) ? (() => {
-      throw new Error(`CHIP_AMBIGUOUS_INPUT_PORT:${graphId}:${inp}`);
-    })() : undefined);
-    ((byOutput.has(out)) ? (() => {
-      throw new Error(`CHIP_DUPLICATE_OUTPUT_PORT:${graphId}:${out}`);
-    })() : undefined);
-    byName.set(name, chip);
-    byInput.set(inp, chip);
-    byOutput.set(out, chip);
+if ((!graphId)) throw new Error('CHIP_EMPTY_GRAPH_ID');
+if ((!entry || !exit)) throw new Error(`CHIP_EMPTY_PORT:${graphId}`);
+if ((entry === exit)) throw new Error(`CHIP_DEGENERATE_BOUNDARY:${graphId}`);
+if ((chips.length === 0)) throw new Error(`CHIP_EMPTY_CIRCUIT:${graphId}`);
+{
+  const byName = new Map<string, N>();
+  const byInput = new Map<string, N>();
+  const byOutput = new Map<string, N>();
+  for (const chip of chips) {
+      const name = chip.name.trim();
+      const inp = chip.input.trim();
+      const out = chip.output.trim();
+            if ((!name || !inp || !out)) throw new Error(`CHIP_EMPTY_PORT:${graphId}`);
+            if ((inp === out)) throw new Error(`CHIP_SELF_LOOP:${graphId}:${name}`);
+            if ((byName.has(name))) throw new Error(`CHIP_DUPLICATE_NAME:${graphId}:${name}`);
+            if ((byInput.has(inp))) throw new Error(`CHIP_AMBIGUOUS_INPUT_PORT:${graphId}:${inp}`);
+            if ((byOutput.has(out))) throw new Error(`CHIP_DUPLICATE_OUTPUT_PORT:${graphId}:${out}`);
+      byName.set(name, chip);
+      byInput.set(inp, chip);
+      byOutput.set(out, chip);
+    }
+    if ((!byInput.has(entry))) throw new Error(`CHIP_MISSING_INPUT_PORT:${graphId}:${entry}`);
+  if ((!byOutput.has(exit))) throw new Error(`CHIP_MISSING_OUTPUT_PORT:${graphId}:${exit}`);
+  {
+    const ordered: N[] = [];
+    const edges: Array<{ readonly from: string; readonly to: string; readonly port: string }> = [];
+    const visited = new Set<string>();
+    let cursor = entry;
+    while (cursor !== exit) {
+        const next = byInput.get(cursor);
+                if ((!next)) throw new Error(`CHIP_BROKEN_WIRE:${graphId}:${cursor}`);
+                if ((visited.has(next.name))) throw new Error(`CHIP_CYCLE_DETECTED:${graphId}:${next.name}`);
+        visited.add(next.name);
+                if ((ordered.length > 0)) {
+        const prev = ordered[ordered.length - 1]!;
+        edges.push(Object.freeze({ from: prev.name, to: next.name, port: cursor }));
+        }
+        ordered.push(next);
+        cursor = next.output.trim();
+      }
+        if ((ordered.length !== chips.length)) throw new Error(`CHIP_DISCONNECTED_TOPOLOGY:${graphId}`);
+    {
+      const execution: ChipExecutionStep[] = ordered.map((c, idx) =>
+          Object.freeze({
+            order: idx,
+            chip: c.name,
+            input: c.input,
+            output: c.output,
+            effect: c.effect,
+          }),
+        );
+      const inspection: ChipInspection = Object.freeze({
+          graph: Object.freeze({
+            id: graphId,
+            entry,
+            exit,
+            nodes: Object.freeze(ordered.map((c) => c.name)),
+            edges: Object.freeze(edges),
+          }),
+          execution: Object.freeze(execution),
+        });
+      return { ordered: Object.freeze(ordered), inspection };
+    }
   }
-return (!byInput.has(entry)) ? (() => {
-    throw new Error(`CHIP_MISSING_INPUT_PORT:${graphId}:${entry}`);
-  })() : (!byOutput.has(exit)) ? (() => {
-    throw new Error(`CHIP_MISSING_OUTPUT_PORT:${graphId}:${exit}`);
-  })() : (() => {
-const ordered: N[] = [];
-const edges: Array<{ readonly from: string; readonly to: string; readonly port: string }> = [];
-const visited = new Set<string>();
-let cursor = entry;
-while (cursor !== exit) {
-    const next = byInput.get(cursor);
-    ((!next) ? (() => {
-      throw new Error(`CHIP_BROKEN_WIRE:${graphId}:${cursor}`);
-    })() : undefined);
-    ((visited.has(next.name)) ? (() => {
-      throw new Error(`CHIP_CYCLE_DETECTED:${graphId}:${next.name}`);
-    })() : undefined);
-    visited.add(next.name);
-    ((ordered.length > 0) ? (() => {
-      const prev = ordered[ordered.length - 1]!;
-      edges.push(Object.freeze({ from: prev.name, to: next.name, port: cursor }));
-    })() : undefined);
-    ordered.push(next);
-    cursor = next.output.trim();
-  }
-return (ordered.length !== chips.length) ? (() => {
-    throw new Error(`CHIP_DISCONNECTED_TOPOLOGY:${graphId}`);
-  })() : (() => {
-const execution: ChipExecutionStep[] = ordered.map((c, idx) =>
-    Object.freeze({
-      order: idx,
-      chip: c.name,
-      input: c.input,
-      output: c.output,
-      effect: c.effect,
-    }),
-  );
-const inspection: ChipInspection = Object.freeze({
-    graph: Object.freeze({
-      id: graphId,
-      entry,
-      exit,
-      nodes: Object.freeze(ordered.map((c) => c.name)),
-      edges: Object.freeze(edges),
-    }),
-    execution: Object.freeze(execution),
-  });
-return { ordered: Object.freeze(ordered), inspection };
-})();
-})();
-})();
+}
 }
 
 export function chip<C, I, O>(

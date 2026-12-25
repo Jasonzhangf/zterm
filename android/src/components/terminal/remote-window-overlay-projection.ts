@@ -640,59 +640,57 @@ export function resolveRemoteWindowRenderProjection(options: {
   );
 
   let overlayContainerStyle: CSSProperties;
-  __policyT1: __policySw2: {
-const __policyDisc2 = (plan.containerStyleKind);
-let __policyActive2 = false;
-__policyActive2 = __policyActive2 || __policyDisc2 === ('pip-fixed-black');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = {
-        ...options.baseFullscreenOverlayStyle,
-        position: 'fixed',
-        inset: 0,
-        width: '100vw',
-        height: '100vh',
-        maxWidth: 'none',
-        maxHeight: 'none',
-        paddingTop: 0,
-        paddingRight: 0,
-        paddingBottom: 0,
-        paddingLeft: 0,
-        margin: 0,
-        border: 0,
-        borderRadius: 0,
-        transform: 'none',
-        zIndex: 2147483640,
-        background: '#000',
-      };
-break __policyT1;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('fullscreen-zero-padding');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = {
-        ...options.fullscreenOverlayStyle,
-        paddingTop: 0,
-        paddingLeft: 0,
-        paddingRight: 0,
-        paddingBottom: 0,
-      };
-break __policyT1;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('fullscreen-standard');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = options.fullscreenOverlayStyle;
-break __policyT1;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('embedded-floating');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = options.embeddedOverlayStyle;
-break __policyT1;
-}
-__policyActive2 = __policyActive2 || __policyDisc2 === ('standalone-floating');
-for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
-overlayContainerStyle = options.floatingOverlayStyle;
-break __policyT1;
-}
-}
+    flowLabel1: switch ((plan.containerStyleKind)) {
+    case ('pip-fixed-black'):
+      {
+        overlayContainerStyle = {
+                ...options.baseFullscreenOverlayStyle,
+                position: 'fixed',
+                inset: 0,
+                width: '100vw',
+                height: '100vh',
+                maxWidth: 'none',
+                maxHeight: 'none',
+                paddingTop: 0,
+                paddingRight: 0,
+                paddingBottom: 0,
+                paddingLeft: 0,
+                margin: 0,
+                border: 0,
+                borderRadius: 0,
+                transform: 'none',
+                zIndex: 2147483640,
+                background: '#000',
+              };
+        break flowLabel1;
+      }
+    case ('fullscreen-zero-padding'):
+      {
+        overlayContainerStyle = {
+                ...options.fullscreenOverlayStyle,
+                paddingTop: 0,
+                paddingLeft: 0,
+                paddingRight: 0,
+                paddingBottom: 0,
+              };
+        break flowLabel1;
+      }
+    case ('fullscreen-standard'):
+      {
+        overlayContainerStyle = options.fullscreenOverlayStyle;
+        break flowLabel1;
+      }
+    case ('embedded-floating'):
+      {
+        overlayContainerStyle = options.embeddedOverlayStyle;
+        break flowLabel1;
+      }
+    case ('standalone-floating'):
+      {
+        overlayContainerStyle = options.floatingOverlayStyle;
+        break flowLabel1;
+      }
+  }
 
   return {
     surfaceMode: plan.surfaceMode,

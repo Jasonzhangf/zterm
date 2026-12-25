@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MacRemoteWindowTransportPort } from './MacRemoteWindowClient';
 import type { ClipboardHistoryItem } from './MacFloatingQuickBar';
@@ -56,9 +56,7 @@ export function useMacRemoteClipboardSync({
 
   const showFeedback = useCallback((message: string) => {
     setClipboardFeedback(message);
-    ((feedbackTimerRef.current !== null) ? (() => {
-      window.clearTimeout(feedbackTimerRef.current);
-    })() : undefined);
+        if ((feedbackTimerRef.current !== null)) window.clearTimeout(feedbackTimerRef.current);
     feedbackTimerRef.current = window.setTimeout(() => {
       feedbackTimerRef.current = null;
       setClipboardFeedback('');
@@ -66,14 +64,14 @@ export function useMacRemoteClipboardSync({
   }, []);
 
   useEffect(() => () => {
-    ((feedbackTimerRef.current !== null) ? (() => {
-      window.clearTimeout(feedbackTimerRef.current);
-      feedbackTimerRef.current = null;
-    })() : undefined);
+        if ((feedbackTimerRef.current !== null)) {
+    window.clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = null;
+    }
   }, []);
 
   const recordClipboardHistory = useCallback((item: Omit<ClipboardHistoryItem, 'id' | 'createdAt'>) => {
-    setClipboardHistory((prev) => (prev[0]?.signature === item.signature) ? (() => prev)() : (() => {
+    setClipboardHistory((prev) => (prev[0]?.signature === item.signature) ? (prev) : (() => {
 const filtered = prev.filter((x) => x.signature !== item.signature);
 return [
         { ...item, id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, createdAt: Date.now() },
@@ -82,24 +80,21 @@ return [
 })());
   }, []);
 
-  const syncLocalClipboardOnce = useCallback(async (force = false) => (!hasClientRef.current() || !transport || !streaming || syncInFlightRef.current) ? (() => {
-      return;
-    })() : (async () => {
+  const syncLocalClipboardOnce = useCallback(async (force = false) => (!hasClientRef.current() || !transport || !streaming || syncInFlightRef.current) ? undefined : (async () => {
 const now = Date.now();
-return (!force && now - lastSyncAttemptAtRef.current < 1200) ? (() => {
-      return;
-    })() : (async () => {
+if ((!force && now - lastSyncAttemptAtRef.current < 1200)) return;
+return (async () => {
 lastSyncAttemptAtRef.current = now;
 syncInFlightRef.current = true;
 try {
       const macClip = getMacNativeClipboard();
 
-      for (let __policyOnce1 = (macClip?.readImagePngBase64) ? 1 : 0; __policyOnce1-- > 0;) {
+            if ((macClip?.readImagePngBase64)) {
         const pngBase64 = await macClip!.readImagePngBase64!();
-        for (let __policyOnce1 = (pngBase64 && pngBase64.length > 0) ? 1 : 0; __policyOnce1-- > 0;) {
+                if ((pngBase64 && pngBase64.length > 0)) {
           const livePngBase64 = pngBase64!;
           const sig = buildClipboardImageSignature(livePngBase64);
-          for (let __policyOnce3 = (!force && lastSyncedClipboardSigRef.current === sig) ? 1 : 0; __policyOnce3-- > 0;) { return; }
+                    if ((!force && lastSyncedClipboardSigRef.current === sig)) return;
           lastSyncedClipboardSigRef.current = sig;
           onClipboardSignatureUpdatedRef.current?.(sig, 'local');
           suppressRemotePullUntilRef.current = Date.now() + 4000;
@@ -112,9 +107,9 @@ try {
       const text = macClip?.readText
         ? await macClip.readText()
         : (await navigator.clipboard?.readText?.()) || '';
-      for (let __policyOnce2 = (text) ? 1 : 0; __policyOnce2-- > 0;) {
+            if ((text)) {
         const sig = buildClipboardTextSignature(text);
-        for (let __policyOnce4 = (!force && lastSyncedClipboardSigRef.current === sig) ? 1 : 0; __policyOnce4-- > 0;) { return; }
+                if ((!force && lastSyncedClipboardSigRef.current === sig)) return;
         lastSyncedClipboardSigRef.current = sig;
         onClipboardSignatureUpdatedRef.current?.(sig, 'local');
         suppressRemotePullUntilRef.current = Date.now() + 4000;
@@ -135,7 +130,7 @@ try {
 })();
 })(), [recordClipboardHistory, showFeedback, streaming, transport]);
 
-  const pullRemoteClipboardOnce = useCallback(() => (!transport || !streaming) ? (() => { return; })() : (Date.now() < suppressRemotePullUntilRef.current) ? (() => { return; })() : (() => {
+  const pullRemoteClipboardOnce = useCallback(() => (!transport || !streaming) ? undefined : (Date.now() < suppressRemotePullUntilRef.current) ? undefined : (() => {
 dispatchClipboardGetOp(
       transport,
       `mac-clip-get-${Date.now()}`,
@@ -143,66 +138,55 @@ dispatchClipboardGetOp(
     );
 })(), [streaming, transport]);
 
-  useEffect(() => (!open || !transport || !autoSyncClipboard) ? (() => { return; })() : (() => {
+  useEffect(() => (!open || !transport || !autoSyncClipboard) ? undefined : (() => {
 const unsub = transport.onServerMessage?.((msg) => {
 const typed = msg as {
         type: string;
         payload?: { signature?: string; text?: string; imagePngBase64?: string; unchanged?: boolean };
       };
-return (typed.type !== 'remote-clipboard-data' || !typed.payload || typed.payload.unchanged) ? (() => {
-        return;
-      })() : (Date.now() < suppressRemotePullUntilRef.current) ? (() => {
-        return;
-      })() : (() => {
-const { signature, text, imagePngBase64 } = typed.payload;
-return (!signature || signature === lastSyncedClipboardSigRef.current) ? (() => {
-        return;
-      })() : (() => {
-const macClip = getMacNativeClipboard();
-return (imagePngBase64) ? (() => {
-        lastSyncedClipboardSigRef.current = signature;
-        onClipboardSignatureUpdatedRef.current?.(signature, 'remote');
-        ((macClip?.writeImagePngBase64) ? (() => {
-          void macClip.writeImagePngBase64(imagePngBase64);
-        })() : undefined);
-        recordClipboardHistory({ signature, kind: 'image', source: 'remote', imagePngBase64 });
-        showFeedback('已从远端同步图片剪贴板');
-        return;
-      })() : (!text) ? (() => { return; })() : (() => {
-lastSyncedClipboardSigRef.current = signature;
-onClipboardSignatureUpdatedRef.current?.(signature, 'remote');
-((macClip?.writeText) ? (() => {
-        void macClip.writeText(text);
-      })() : (() => {
-        void navigator.clipboard?.writeText?.(text).catch(() => {});
-      })());
-recordClipboardHistory({
-        signature,
-        kind: isUrlLikeText(text) ? 'link' : 'text',
-        source: 'remote',
-        text,
-      });
-showFeedback(`已从远端同步剪贴板 (${text.length} 字)`);
-})();
-})();
-})();
+if ((typed.type !== 'remote-clipboard-data' || !typed.payload || typed.payload.unchanged)) return;
+if ((Date.now() < suppressRemotePullUntilRef.current)) return;
+{
+  const { signature, text, imagePngBase64 } = typed.payload;
+    if ((!signature || signature === lastSyncedClipboardSigRef.current)) return;
+  {
+    const macClip = getMacNativeClipboard();
+        if ((imagePngBase64)) {
+      lastSyncedClipboardSigRef.current = signature;
+      onClipboardSignatureUpdatedRef.current?.(signature, 'remote');
+            if ((macClip?.writeImagePngBase64)) void macClip.writeImagePngBase64(imagePngBase64);
+      recordClipboardHistory({ signature, kind: 'image', source: 'remote', imagePngBase64 });
+      showFeedback('已从远端同步图片剪贴板');
+      return;
+    }
+    if ((!text)) return;
+    lastSyncedClipboardSigRef.current = signature;
+    onClipboardSignatureUpdatedRef.current?.(signature, 'remote');
+        if ((macClip?.writeText)) void macClip.writeText(text); else void navigator.clipboard?.writeText?.(text).catch(() => {});
+    recordClipboardHistory({
+            signature,
+            kind: isUrlLikeText(text) ? 'link' : 'text',
+            source: 'remote',
+            text,
+          });
+    showFeedback(`已从远端同步剪贴板 (${text.length} 字)`);
+  }
+}
 });
 return () => { unsub?.(); };
 })(), [autoSyncClipboard, open, recordClipboardHistory, showFeedback, transport]);
 
-  useEffect(() => (!open || !autoSyncClipboard || !streaming) ? (() => {
-      return;
-    })() : (() => {
+  useEffect(() => (!open || !autoSyncClipboard || !streaming) ? undefined : (() => {
 const onFocus = () => {
       void syncLocalClipboardOnce(false);
     };
 window.addEventListener('focus', onFocus);
 void syncLocalClipboardOnce(false);
 const timer = window.setInterval(() => {
-      ((document.hasFocus()) ? (() => {
-        void syncLocalClipboardOnce(false);
-        pullRemoteClipboardOnce();
-      })() : undefined);
+            if ((document.hasFocus())) {
+      void syncLocalClipboardOnce(false);
+      pullRemoteClipboardOnce();
+      }
     }, 2500);
 return () => {
       window.removeEventListener('focus', onFocus);

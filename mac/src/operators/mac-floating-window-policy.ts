@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { evalNetworkWasm } from '@zterm/shared';
 import type { MacWorkbenchTab } from '../app/workbench';
 
@@ -61,19 +61,15 @@ export function prepareTabForFloatingWindow(tab: MacWorkbenchTab): MacWorkbenchT
     ...(tab.remoteStreamSelectedTargetIds ? { remoteStreamSelectedTargetIds: [...tab.remoteStreamSelectedTargetIds] } : {}),
     ...(tab.remoteStreamSelectedApps ? { remoteStreamSelectedApps: tab.remoteStreamSelectedApps.map((a) => ({ ...a })) } : {}),
   };
-  ((cloned.kind === 'remote-stream') ? (() => {
-    const targetId = cloned.remoteStreamSlot?.targetId ?? cloned.remoteStreamTargetId;
-    ((cloned.remoteStreamSourceKey) ? (() => {
-      cloned.remoteStreamSourceKey = undefined;
-      cloned.remoteStreamIsolation = 'standalone';
-    })() : undefined);
-    cloned.remoteStreamSlot = undefined;
-    ((targetId) ? (() => {
-      cloned.remoteStreamTargetId = targetId;
-    })() : undefined);
-    ((cloned.remoteStreamMode === 'fullscreen-app') ? (() => {
-      cloned.remoteStreamMode = undefined;
-    })() : undefined);
-  })() : undefined);
+    if ((cloned.kind === 'remote-stream')) {
+  const targetId = cloned.remoteStreamSlot?.targetId ?? cloned.remoteStreamTargetId;
+    if ((cloned.remoteStreamSourceKey)) {
+  cloned.remoteStreamSourceKey = undefined;
+  cloned.remoteStreamIsolation = 'standalone';
+  }
+  cloned.remoteStreamSlot = undefined;
+    if ((targetId)) cloned.remoteStreamTargetId = targetId;
+    if ((cloned.remoteStreamMode === 'fullscreen-app')) cloned.remoteStreamMode = undefined;
+  }
   return cloned;
 }
