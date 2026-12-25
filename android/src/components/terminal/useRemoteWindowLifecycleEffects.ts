@@ -59,6 +59,7 @@ export interface UseRemoteWindowLifecycleEffectsParams<TInputContext = unknown> 
   fontScalePresetRef: MutableRefObject<RemoteWindowFontScalePreset>;
   baseSurfaceSize: { width: number; height: number } | null;
   imeOpenForAspectResize: boolean;
+  bottomOcclusionActive?: boolean;
   bottomInsetPx: number;
   resizePolicy: 'resize-remote' | 'resize-remote-ppi' | 'preserve-remote';
   fullscreenDisplayMode: 'fit' | 'fill';
@@ -127,6 +128,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     fontScalePresetRef,
     baseSurfaceSize,
     imeOpenForAspectResize,
+    bottomOcclusionActive = false,
     bottomInsetPx,
     resizePolicy,
     fullscreenDisplayMode,
@@ -301,7 +303,7 @@ settleStreamOnce(
 
   const previousSurfaceRef = useRef<{ key: string; width: number; height: number } | null>(null);
   useEffect(() => {
-return (pipActive || !aspectResizeKey || !baseSurfaceSize || imeOpenForAspectResize || resizePolicy === 'preserve-remote') ? (() => {
+return (pipActive || !aspectResizeKey || !baseSurfaceSize || imeOpenForAspectResize || bottomOcclusionActive || resizePolicy === 'preserve-remote') ? (() => {
       return undefined;
     })() : (state.phase !== 'targetLocked' || !state.streamId || !activeSessionId || !resizeTargetWindow) ? (() => {
       return undefined;
@@ -336,6 +338,7 @@ return () => window.clearTimeout(t);
     fontScalePreset,
     fontScalePresetRef,
     imeOpenForAspectResize,
+    bottomOcclusionActive,
     lastAutoResizedKeyRef,
     pipActive,
     resizePolicy,
@@ -430,6 +433,7 @@ resetPageScroll();
 const t1 = window.setTimeout(resetPageScroll, 120);
 const t2 = window.setTimeout(resetPageScroll, 320);
 ((!imeOpenForAspectResize
+      && !bottomOcclusionActive
       && fullscreenViewportRef.current.scale <= 1.01
       && (Math.abs(fullscreenViewportRef.current.panY) > 1 || Math.abs(fullscreenViewportRef.current.panX) > 1)) ? (() => {
       resetFullscreenViewport();
@@ -439,7 +443,7 @@ return () => {
       window.clearTimeout(t2);
     };
 })();
-}, [bottomInsetPx, fullscreenViewportRef, imeOpenForAspectResize, resetFullscreenViewport]);
+}, [bottomInsetPx, bottomOcclusionActive, fullscreenViewportRef, imeOpenForAspectResize, resetFullscreenViewport]);
 
   const handleCanvasProjectionError = useCallback((message: string) => {
 const streamId = activeStreamIdRef.current;
