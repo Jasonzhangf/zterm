@@ -560,7 +560,7 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
       for (const relUnit of ALL_GOVERNED_APPSDK_UNITS) {
         const unitDir = relUnit === "." ? root : join(root, relUnit);
         for (const subcmd of [["verify", unitDir], ["requirements", "verify", unitDir]]) {
-          const res = spawnSync(appsdkBin, subcmd, { encoding: "utf8" });
+          const res = spawnSync(appsdkBin, subcmd, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
           if (res.status !== 0) {
             errors.push(`appsdk ${subcmd[0]} failed for ${relUnit}: ${(res.stderr || res.stdout || "").trim()}`);
           }

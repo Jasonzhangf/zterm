@@ -13,6 +13,7 @@ import type { WorkspacePreparation } from '../lib/remote-window-message-runtime'
 import type { RemoteWindowStreamTargetManifest, WorkspaceContent } from '../lib/types';
 import { resolveWorkspaceHostByConnectionRef } from '../lib/workspace-persistence';
 import { resolveCanonicalMachineGroupKey } from '../lib/workspace-composition';
+import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
 import type { TerminalPageProps } from './terminal-page-types';
 import {
   computePhoneVirtualDisplaySize,
@@ -210,8 +211,11 @@ return () => reportMode.current?.(false);
 const [pendingId, setPendingId] = useState<string | null>(null);
 const [registrationExpired, setRegistrationExpired] = useState(false);
 const [error, setError] = useState('');
-const session = controls.find(item => item.id === (launch?.sessionId ?? pendingId))
-    ?? (!pendingId && !launch ? controls.find(item => item.state === 'connected') : undefined);
+const boundSession = controls.find(item => item.id === (launch?.sessionId ?? pendingId));
+const fallbackConnectedControl = !workspaceCandidate ? controls.find(item => item.state === 'connected') : undefined;
+const session = boundSession
+    ?? (!pendingId && !launch ? controls.find(item => item.state === 'connected') : undefined)
+    ?? fallbackConnectedControl;
 const connectedId = session?.state === 'connected' ? session.id : null;
 const pendingError = !launch && (session?.state === 'error' || session?.state === 'disconnected' || session?.state === 'closed')
     && (session.lastError?.trim() || '主机连接已中断');
@@ -332,6 +336,108 @@ useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+const controlRecoverAttemptRef = useRef(0);
+const controlRecoverTimerRef = useRef<number | null>(null);
+const escalatingRef = useRef(false);
+const latestRecoveryRef = useRef({ host, launch, session, connectedId, onPrepareStreamHost });
+latestRecoveryRef.current = { host, launch, session, connectedId, onPrepareStreamHost };
+const clearControlRecoverTimer = () => {
+  const timerId = controlRecoverTimerRef.current;
+  timerId !== null && (window.clearTimeout(timerId), controlRecoverTimerRef.current = null);
+};
+const triggerControlRecover = (forceReconnect = false) => {
+  const { host: h, launch: l, session: s, onPrepareStreamHost: prepare } = latestRecoveryRef.current;
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const busyOrReady = !forceReconnect && (s?.state === 'connected' || s?.state === 'connecting' || s?.state === 'reconnecting');
+  const blocked = !h || !l || !prepare || workspaceCandidate || offline || busyOrReady;
+  const nextId = blocked ? undefined : prepare(h, forceReconnect ? { forceReconnect: true } : undefined);
+  const shouldRebind = Boolean(l && typeof nextId === 'string' && nextId && nextId !== l.sessionId);
+  shouldRebind && (setPendingId(nextId!), setLaunch((prev) => prev ? { ...prev, sessionId: nextId! } : prev));
+};
+useEffect(() => {
+  const shouldRebindFallback = Boolean(
+    launch && !workspaceCandidate && (!boundSession || boundSession.state !== 'connected') && fallbackConnectedControl,
+  );
+  shouldRebindFallback && (
+    setPendingId(fallbackConnectedControl!.id),
+    setLaunch((prev) => prev && prev.sessionId !== fallbackConnectedControl!.id
+      ? { ...prev, sessionId: fallbackConnectedControl!.id }
+      : prev)
+  );
+}, [boundSession, fallbackConnectedControl, launch, workspaceCandidate]);
+const CONTROL_RECOVER_DELAYS_MS = [0, 1500, 3000, 5000] as const;
+const setupControlRecoverEffect = () => {
+  const isConnecting = session?.state === 'connecting' || session?.state === 'reconnecting';
+  const attempt = controlRecoverAttemptRef.current;
+  const delay = !isConnecting && attempt < CONTROL_RECOVER_DELAYS_MS.length
+    ? CONTROL_RECOVER_DELAYS_MS[attempt]!
+    : null;
+  clearControlRecoverTimer();
+  delay !== null && (controlRecoverTimerRef.current = window.setTimeout(() => {
+    controlRecoverTimerRef.current = null;
+    controlRecoverAttemptRef.current += 1;
+    triggerControlRecover(false);
+  }, delay));
+  const onWake = () => {
+    !latestRecoveryRef.current.connectedId && (
+      controlRecoverAttemptRef.current = 0,
+      clearControlRecoverTimer(),
+      triggerControlRecover(false)
+    );
+  };
+  window.addEventListener('online', onWake);
+  const unsubNet = subscribeNativeNetworkChange(onWake);
+  const unsubFg = subscribeNativeForegroundResume(onWake);
+  return () => {
+    clearControlRecoverTimer();
+    window.removeEventListener('online', onWake);
+    unsubNet();
+    unsubFg();
+  };
+};
+const resetControlRecoverEffect = () => {
+  connectedId && (controlRecoverAttemptRef.current = 0);
+  clearControlRecoverTimer();
+  return undefined;
+};
+useEffect(() => {
+  const canRecover = Boolean(launch && !workspaceCandidate && host && onPrepareStreamHost);
+  return !canRecover || connectedId ? resetControlRecoverEffect() : setupControlRecoverEffect();
+}, [connectedId, host, launch, onPrepareStreamHost, session?.state, workspaceCandidate]);
+const applyEscalatedTargets = (sessionId: string, targets: RemoteWindowStreamTargetManifest[]) => {
+  catalogTargetsRef.current = targets;
+  const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
+  const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
+    : resolveWorkspaceStreamTarget(targets, primary, kinds[0], bindings[0]);
+  const target = adaptPhoneBrowserTargetIfNeeded(targets, baseTarget, kinds[0], grouped);
+  return target
+    ? (setGroup(selection), setLaunch({ nonce: Date.now(), sessionId, target }))
+    : triggerControlRecover(true);
+};
+const startEscalatedTargetRefresh = (sessionId: string): boolean => {
+  escalatingRef.current = true;
+  let timeoutId: number | null = null;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timeoutId = window.setTimeout(() => reject(new Error('targets-timeout')), 4000);
+  });
+  void Promise.race([requestTargets!(sessionId), timeoutPromise])
+    .then(({ targets }) => { mounted.current && applyEscalatedTargets(sessionId, targets); })
+    .catch(() => { mounted.current && triggerControlRecover(true); })
+    .finally(() => {
+      timeoutId !== null && (window.clearTimeout(timeoutId), timeoutId = null);
+      escalatingRef.current = false;
+    });
+  return true;
+};
+const forceEscalatedReconnect = (): boolean => {
+  triggerControlRecover(true);
+  return true;
+};
+const escalateRecovery = (attempt: number): boolean => {
+  const skip = workspaceCandidate || escalatingRef.current;
+  const forceNow = attempt >= 4 || !connectedId || !requestTargets;
+  return skip ? false : forceNow ? forceEscalatedReconnect() : startEscalatedTargetRefresh(connectedId!);
+};
 function failure(reason: string) {
 return (currentIntent.current !== intent || phase.current === 'failed' || phase.current === 'cancelled' || !mounted.current || !onWorkspaceFailure) ? (() => { return; })() : (() => {
 phase.current = 'failed';
@@ -393,6 +499,7 @@ return <Fragment key={intent.target.streamTargetId}>{renderRemoteWindow({
           };
         },
     onWorkspaceRetry: workspaceCandidate ? undefined : retry,
+    onWorkspaceEscalateRecovery: workspaceCandidate ? undefined : escalateRecovery,
     onStreamPlaying: (id, target) => {
 return (!matchesReceiver(id, target)) ? (() => { return; })() : (() => {
 failedSelection.current = null;

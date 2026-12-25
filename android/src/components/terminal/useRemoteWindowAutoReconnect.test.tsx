@@ -419,3 +419,54 @@ it('does not restart a live stream when 800ms foreground resume liveness probe p
   expect(probeLiveness).toHaveBeenCalledTimes(1);
   expect(retry).not.toHaveBeenCalled();
 });
+
+it('shows distinct status copy when waiting for host control transport versus browser offline', () => {
+  const originalOnLine = navigator.onLine;
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'error', streamId: 'failed-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  try {
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+    const hostWait = renderHook(() => useRemoteWindowAutoReconnect({
+      state, activeSessionId: 'session', sessionTransportReady: false,
+      receiverAttached: false, videoHasPlayed: false, onRetryTarget: vi.fn(),
+    }));
+    expect(hostWait.result.current.reconnectStatusText).toBe('正在恢复主机连接...');
+    hostWait.unmount();
+
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const offline = renderHook(() => useRemoteWindowAutoReconnect({
+      state, activeSessionId: 'session', sessionTransportReady: false,
+      receiverAttached: false, videoHasPlayed: false, onRetryTarget: vi.fn(),
+    }));
+    expect(offline.result.current.reconnectStatusText).toBe('网络已断开，等待网络恢复后自动重连...');
+  } finally {
+    Object.defineProperty(navigator, 'onLine', { value: originalOnLine, configurable: true });
+  }
+});
+
+it('escalates recovery on attempt 3 via onEscalateRecovery instead of firing a duplicate stale retry', () => {
+  vi.useFakeTimers();
+  const retry = vi.fn();
+  const escalate = vi.fn(() => true);
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'error', streamId: 'failed-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  renderHook(() => useRemoteWindowAutoReconnect({
+    state, activeSessionId: 'session', sessionTransportReady: true,
+    receiverAttached: false, videoHasPlayed: false,
+    onEscalateRecovery: escalate, onRetryTarget: retry,
+  }));
+
+  act(() => vi.advanceTimersByTime(80));
+  act(() => vi.advanceTimersByTime(200));
+  expect(retry).toHaveBeenCalledTimes(2);
+  expect(escalate).not.toHaveBeenCalled();
+
+  act(() => vi.advanceTimersByTime(400));
+  expect(escalate).toHaveBeenCalledTimes(1);
+  expect(escalate).toHaveBeenCalledWith(2);
+  expect(retry).toHaveBeenCalledTimes(2);
+});

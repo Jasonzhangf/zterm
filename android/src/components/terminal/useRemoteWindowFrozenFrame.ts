@@ -19,18 +19,27 @@ export interface FrozenFrameAtlasLayout {
   readonly canvasHeight: number;
 }
 
+function buildClampedAtlasCrop(
+  layout: FrozenFrameAtlasLayout,
+  slot: FrozenFrameAtlasSlot,
+  videoSize: SurfaceSize,
+): FrozenFrameSourceRect {
+  const scaleX = videoSize.width / Math.max(1, layout.canvasWidth);
+  const scaleY = videoSize.height / Math.max(1, layout.canvasHeight);
+  const sx = Math.max(0, Math.min(videoSize.width - 1, slot.offsetX * scaleX));
+  const sy = Math.max(0, Math.min(videoSize.height - 1, slot.offsetY * scaleY));
+  const sw = Math.max(1, Math.min(videoSize.width - sx, slot.width * scaleX));
+  const sh = Math.max(1, Math.min(videoSize.height - sy, slot.height * scaleY));
+  return { sx, sy, sw, sh };
+}
+
 function resolveAtlasFrozenFrameSourceCrop(
   layout: FrozenFrameAtlasLayout | null | undefined,
   slot: FrozenFrameAtlasSlot | null | undefined,
-  frameSize: SurfaceSize | null,
+  videoSize: SurfaceSize | null,
 ): FrozenFrameSourceRect | null {
-  return (layout && slot && frameSize)
-    ? {
-        sx: slot.offsetX * (frameSize.width / Math.max(1, layout.canvasWidth)),
-        sy: slot.offsetY * (frameSize.height / Math.max(1, layout.canvasHeight)),
-        sw: slot.width * (frameSize.width / Math.max(1, layout.canvasWidth)),
-        sh: slot.height * (frameSize.height / Math.max(1, layout.canvasHeight)),
-      }
+  return (layout && slot && videoSize && videoSize.width > 0 && videoSize.height > 0)
+    ? buildClampedAtlasCrop(layout, slot, videoSize)
     : null;
 }
 
@@ -92,15 +101,18 @@ export function useRemoteWindowFrozenFrame({
   const available = hasStoredFrame && paintFailedKey !== targetKey;
   const prevForegroundRef = useRef(appForegroundActive);
   const prevStreamingRef = useRef(streaming);
-  const frameSizeRef = useRef<SurfaceSize | null>(frameSize);
-  frameSizeRef.current = frameSize;
-  const resolvedSourceCropRef = useRef<FrozenFrameSourceRect | null>(resolvedSourceCrop);
-  resolvedSourceCropRef.current = resolvedSourceCrop;
+  const sourceCropRef = useRef<FrozenFrameSourceRect | null>(sourceCrop ?? null);
+  sourceCropRef.current = sourceCrop ?? null;
+  const atlasLayoutRef = useRef<FrozenFrameAtlasLayout | null>(atlasLayout ?? null);
+  atlasLayoutRef.current = atlasLayout ?? null;
+  const focusedSlotRef = useRef<FrozenFrameAtlasSlot | null>(focusedSlot ?? null);
+  focusedSlotRef.current = focusedSlot ?? null;
   const croppedRef = useRef(cropped);
   croppedRef.current = cropped;
   const decodedRef = useRef(decoded);
   decodedRef.current = decoded;
 
+  void resolvedSourceCrop;
   const frameWidth = frameSize?.width ?? 0;
   const frameHeight = frameSize?.height ?? 0;
 
@@ -116,13 +128,26 @@ export function useRemoteWindowFrozenFrame({
           const video = videoRef?.current ?? null;
           const liveCanvas = sourceCanvasRefHolder.current?.current ?? null;
           const previewCanvas = previewCanvasMapRef.current?.get(targetKey) ?? null;
-          const currentFrameSize = frameSizeRef.current;
-          const currentCrop = resolvedSourceCropRef.current;
+          const explicitSourceCrop = sourceCropRef.current;
+          const currentAtlasLayout = atlasLayoutRef.current;
+          const currentFocusedSlot = focusedSlotRef.current;
           const isCropped = croppedRef.current;
           const isDecoded = decodedRef.current;
           const existingSize = buffer.getFrameSize(targetKey);
           const allowUnverifiedInitial = !existingSize;
           const usableVideo = Boolean(video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0);
+          const videoSize = usableVideo ? { width: video!.videoWidth, height: video!.videoHeight } : null;
+          const videoAspect = videoSize ? videoSize.width / Math.max(1, videoSize.height) : 0;
+          const layoutAspect = currentAtlasLayout ? currentAtlasLayout.canvasWidth / Math.max(1, currentAtlasLayout.canvasHeight) : 0;
+          const atlasAspectAligned = Boolean(
+            currentAtlasLayout
+            && videoSize
+            && Math.abs(videoAspect - layoutAspect) / Math.max(0.01, layoutAspect) <= 0.15,
+          );
+          const videoCrop = explicitSourceCrop
+            ?? (isCropped && atlasAspectAligned
+              ? resolveAtlasFrozenFrameSourceCrop(currentAtlasLayout, currentFocusedSlot, videoSize)
+              : null);
           const usablePreview = Boolean(
             previewCanvas
             && previewCanvas.width > 0
@@ -131,7 +156,7 @@ export function useRemoteWindowFrozenFrame({
           );
           const usableLiveCanvas = Boolean(liveCanvas && liveCanvas.width > 0 && liveCanvas.height > 0);
           const canCaptureLive = isDecoded || allowUnverifiedInitial;
-          const captureFromVideo = usableVideo && canCaptureLive && (!isCropped || Boolean(currentCrop && currentCrop.sw > 0 && currentCrop.sh > 0));
+          const captureFromVideo = usableVideo && canCaptureLive && (!isCropped || Boolean(videoCrop && videoCrop.sw > 0 && videoCrop.sh > 0));
           const captureFromLiveCanvas = !captureFromVideo && usableLiveCanvas && canCaptureLive;
           const captureFromPreview = !captureFromVideo && !captureFromLiveCanvas && usablePreview && !existingSize;
           const mediaSource = captureFromVideo
@@ -144,30 +169,26 @@ export function useRemoteWindowFrozenFrame({
           const previewCrop = captureFromPreview && previewCanvas
             ? parsePreviewContentRect(previewCanvas)
             : null;
-          const activeCrop = captureFromVideo ? currentCrop : previewCrop;
+          const activeCrop = captureFromVideo ? videoCrop : previewCrop;
           return (!mediaSource)
             ? false
             : (() => {
                 const sourceWidth = captureFromVideo
-                  ? video!.videoWidth
+                  ? videoSize!.width
                   : captureFromLiveCanvas
                     ? liveCanvas!.width
                     : (previewCanvas?.width ?? 0);
                 const sourceHeight = captureFromVideo
-                  ? video!.videoHeight
+                  ? videoSize!.height
                   : captureFromLiveCanvas
                     ? liveCanvas!.height
                     : (previewCanvas?.height ?? 0);
                 const destWidth = activeCrop && activeCrop.sw > 0
                   ? Math.max(1, Math.round(activeCrop.sw))
-                  : !captureFromVideo
-                    ? sourceWidth
-                    : (currentFrameSize?.width ?? sourceWidth);
+                  : sourceWidth;
                 const destHeight = activeCrop && activeCrop.sh > 0
                   ? Math.max(1, Math.round(activeCrop.sh))
-                  : !captureFromVideo
-                    ? sourceHeight
-                    : (currentFrameSize?.height ?? sourceHeight);
+                  : sourceHeight;
                 const existingIsCrisp = Boolean(existingSize && Math.max(existingSize.width, existingSize.height) >= 480);
                 const incomingIsTiny = Math.max(destWidth, destHeight) < 360;
                 const downgradeBlocked = existingIsCrisp && incomingIsTiny;

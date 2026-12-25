@@ -756,3 +756,146 @@ it('forwards structured conflict activeGroups and connectionRef when a candidate
     message: conflictMessage,
   });
 });
+
+it('recovers a parked or errored bound control session automatically and rebinds the returned session id', async () => {
+  vi.useFakeTimers();
+  const host = { id: 'host', daemonHostId: 'studio' };
+  const target = {
+    streamTargetId: 'app-1',
+    videoTarget: { kind: 'app-window', pid: 1, windowId: '101', title: 'App' },
+    inputTarget: { kind: 'app-window' },
+  };
+  const requestTargets = vi.fn(async () => ({ targets: [target] }));
+  const onPrepareStreamHost = vi.fn(() => 'ctl-new');
+  const seenProps: Array<{ activeSessionId?: string | null; sessionTransportReady?: boolean }> = [];
+  const makePane = (controls: Array<Record<string, unknown>>) => (
+    <WorkspaceStreamPane
+      {...({
+        slot: 'book/live',
+        content: { kind: 'stream', connectionRef: 'host', targetRef: 'app-1' },
+        workspaceHosts: [host],
+        workspaceControls: controls,
+        workspaceCandidate: false,
+        onPrepareStreamHost,
+        overlay: { requestTargets },
+        onRequestRemoteWindowStreamStart: vi.fn(),
+        select: vi.fn(),
+        renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => {
+          seenProps.push({
+            activeSessionId: props.activeSessionId,
+            sessionTransportReady: props.sessionTransportReady,
+          });
+          return <div data-testid="live-pane" data-session={props.activeSessionId} data-ready={String(props.sessionTransportReady)} />;
+        },
+      } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+    />
+  );
+
+  const view = render(makePane([{ ...host, id: 'ctl-old', state: 'connected' }]));
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByTestId('live-pane').dataset.session).toBe('ctl-old');
+  expect(screen.getByTestId('live-pane').dataset.ready).toBe('true');
+
+  view.rerender(makePane([{ ...host, id: 'ctl-old', state: 'idle' }]));
+  await act(async () => { vi.advanceTimersByTime(10); });
+  expect(onPrepareStreamHost).toHaveBeenCalledWith(host, undefined);
+  expect(screen.getByTestId('live-pane').dataset.session).toBe('ctl-new');
+
+  view.rerender(makePane([{ ...host, id: 'ctl-new', state: 'connected' }]));
+  expect(screen.getByTestId('live-pane').dataset.ready).toBe('true');
+});
+
+it('rebinds immediately when another connected control session replaces the bound one', async () => {
+  const host = { id: 'host', daemonHostId: 'studio' };
+  const target = {
+    streamTargetId: 'app-1',
+    videoTarget: { kind: 'app-window', pid: 1, windowId: '101', title: 'App' },
+    inputTarget: { kind: 'app-window' },
+  };
+  const makePane = (controls: Array<Record<string, unknown>>) => (
+    <WorkspaceStreamPane
+      {...({
+        slot: 'book/rebind',
+        content: { kind: 'stream', connectionRef: 'host', targetRef: 'app-1' },
+        workspaceHosts: [host],
+        workspaceControls: controls,
+        workspaceCandidate: false,
+        onPrepareStreamHost: vi.fn(),
+        overlay: { requestTargets: vi.fn(async () => ({ targets: [target] })) },
+        onRequestRemoteWindowStreamStart: vi.fn(),
+        select: vi.fn(),
+        renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => (
+          <div data-testid="rebind-pane" data-session={props.activeSessionId} data-ready={String(props.sessionTransportReady)} />
+        ),
+      } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+    />
+  );
+
+  const view = render(makePane([{ ...host, id: 'ctl-1', state: 'connected' }]));
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByTestId('rebind-pane').dataset.session).toBe('ctl-1');
+
+  view.rerender(makePane([
+    { ...host, id: 'ctl-1', state: 'closed' },
+    { ...host, id: 'ctl-2', state: 'connected' },
+  ]));
+  expect(screen.getByTestId('rebind-pane').dataset.session).toBe('ctl-2');
+  expect(screen.getByTestId('rebind-pane').dataset.ready).toBe('true');
+});
+
+it('escalates stale targets via requestTargets and falls back to forced control reconnect on failure', async () => {
+  const host = { id: 'host', daemonHostId: 'studio' };
+  const initialTarget = {
+    streamTargetId: 'app-1',
+    videoTarget: { kind: 'app-window', pid: 1, windowId: '101', title: 'App' },
+    inputTarget: { kind: 'app-window' },
+  };
+  const refreshedTarget = {
+    streamTargetId: 'app-1',
+    videoTarget: { kind: 'app-window', pid: 1, windowId: '202', title: 'App' },
+    inputTarget: { kind: 'app-window' },
+  };
+  const requestTargets = vi.fn()
+    .mockResolvedValueOnce({ targets: [initialTarget] })
+    .mockResolvedValueOnce({ targets: [refreshedTarget] })
+    .mockRejectedValueOnce(new Error('zombie socket'));
+  const onPrepareStreamHost = vi.fn(() => 'ctl-rebuilt');
+  let latestEscalate: ((attempt: number) => boolean | void) | undefined;
+  let latestWindowId = '';
+
+  render(
+    <WorkspaceStreamPane
+      {...({
+        slot: 'book/escalate',
+        content: { kind: 'stream', connectionRef: 'host', targetRef: 'app-1' },
+        workspaceHosts: [host],
+        workspaceControls: [{ ...host, id: 'ctl-1', state: 'connected' }],
+        workspaceCandidate: false,
+        onPrepareStreamHost,
+        overlay: { requestTargets },
+        onRequestRemoteWindowStreamStart: vi.fn(),
+        select: vi.fn(),
+        renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => {
+          latestEscalate = props.onWorkspaceEscalateRecovery;
+          latestWindowId = props.pendingStreamLaunchIntent?.target.videoTarget.windowId ?? '';
+          return <div data-testid="escalate-pane" data-window={latestWindowId} />;
+        },
+      } as unknown as ComponentProps<typeof WorkspaceStreamPane>)}
+    />,
+  );
+
+  await waitFor(() => expect(screen.getByTestId('escalate-pane').dataset.window).toBe('101'));
+
+  await act(async () => {
+    expect(latestEscalate?.(2)).toBe(true);
+    await Promise.resolve();
+  });
+  await waitFor(() => expect(screen.getByTestId('escalate-pane').dataset.window).toBe('202'));
+  expect(onPrepareStreamHost).not.toHaveBeenCalled();
+
+  await act(async () => {
+    expect(latestEscalate?.(2)).toBe(true);
+    await Promise.resolve();
+  });
+  await waitFor(() => expect(onPrepareStreamHost).toHaveBeenCalledWith(host, { forceReconnect: true }));
+});
