@@ -434,14 +434,29 @@ const PROFILE_SPECS: Record<string, PaneProfileSpec> = {
   },
 };
 
+function formatPaneOuterPadding(outerPadding: { top: number; sides: string; clamp: boolean }, topInsetPx: number): string {
+  return `${(outerPadding.clamp ? Math.max(0, topInsetPx) : topInsetPx) + outerPadding.top}px ${outerPadding.sides}`;
+}
+
+function buildPaneHeaderTokens(specHeader: PaneProfileSpec['header'], topInsetPx: number): PaneHeaderTokens {
+  const { outerPadding, ...header } = specHeader;
+  return { ...header, outerPadding: formatPaneOuterPadding(outerPadding, topInsetPx) };
+}
+
+export function resolvePaneProfileHeader(
+  key: 'phoneSingle' | 'phoneSplitDefault' | 'phoneSplitLandscape',
+  topInsetPx: number,
+): PaneHeaderTokens {
+  return buildPaneHeaderTokens(PROFILE_SPECS[key].header, topInsetPx);
+}
+
 function buildProfile(spec: PaneProfileSpec): PanePlatformProfile {
   const { outerPadding, ...header } = spec.header;
   return {
     platform: spec.platform,
     header: {
       ...header,
-      outerPadding: (topInsetPx: number) =>
-        `${(outerPadding.clamp ? Math.max(0, topInsetPx) : topInsetPx) + outerPadding.top}px ${outerPadding.sides}`,
+      outerPadding: (topInsetPx: number) => formatPaneOuterPadding(outerPadding, topInsetPx),
     },
     stage: { ...spec.stage },
     gesture: { ...spec.gesture },
