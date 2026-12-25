@@ -2,7 +2,7 @@
 //! remote-window stream admission, overlay projection, and touch injection.
 //! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use appsdk_chip_compiler::compile_chips;
+use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
@@ -138,12 +138,13 @@ fn chip_project_overlay_and_inject_touch(
     })
 }
 
-#[compile_chips(typed)]
-pub fn remote_window_overlay_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub remote_window_overlay_chips,
+    CompositeChip<
     RemoteWindowOverlayColdPolicy,
     RemoteWindowOverlayHotInput,
     RemoteWindowOverlayReceipt,
-> {
+>,
     StaticChain::bind_chips(
         "remote.window_stream_overlay.chips",
         "overlay_request",
@@ -172,7 +173,7 @@ pub fn remote_window_overlay_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 pub fn inspect_phase4_chips() -> [Inspection; 1] {
     [remote_window_overlay_chips().inspect()]

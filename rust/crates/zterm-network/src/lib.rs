@@ -7,6 +7,7 @@
 //! `ice_policy`, `pacer_policy`, `qos_tables`, `qos_fsm`, `qos_circuit`,
 //! `client_route`, `client_abr`, `path_prober`, `relay_directory`).
 
+mod chip_decide;
 pub mod client_abr;
 pub mod client_route;
 pub mod config;

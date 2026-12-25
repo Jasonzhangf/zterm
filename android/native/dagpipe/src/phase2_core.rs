@@ -1,7 +1,7 @@
 //! DAGpipe Phase 2 compile-time 4-slot `#[compile_chips(typed)]` circuits for
 //! Relay account peer routing, daemon connection catalog, and Android connection policies.
 
-use appsdk_chip_compiler::compile_chips;
+use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
@@ -142,9 +142,9 @@ fn chip_validate_and_bind_resume_target(
     })
 }
 
-#[compile_chips(typed)]
-pub fn relay_peer_route_chips(
-) -> impl CompositeChip<RelayPeerRouteColdPolicy, RelayPeerRouteHotInput, RelayPeerRouteReceipt> {
+zterm_chips_typed!(
+    pub relay_peer_route_chips,
+    CompositeChip<RelayPeerRouteColdPolicy, RelayPeerRouteHotInput, RelayPeerRouteReceipt>,
     StaticChain::bind_chips(
         "relay.account_peer_route.chips",
         "relay_request",
@@ -173,7 +173,7 @@ pub fn relay_peer_route_chips(
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone, Copy)]
 pub struct DaemonConnectionColdPolicy {
@@ -345,12 +345,13 @@ fn chip_settle_physical_subscriber_and_catalog(
     })
 }
 
-#[compile_chips(typed)]
-pub fn daemon_connection_catalog_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub daemon_connection_catalog_chips,
+    CompositeChip<
     DaemonConnectionColdPolicy,
     DaemonConnectionHotInput,
     DaemonConnectionCatalogReceipt,
-> {
+>,
     StaticChain::bind_chips(
         "daemon.connection_channel_catalog.chips",
         "daemon_connection_request",
@@ -379,7 +380,7 @@ pub fn daemon_connection_catalog_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 pub fn inspect_phase2_chips() -> [Inspection; 13] {
     [
@@ -699,12 +700,13 @@ fn chip_decide_android_network_retire(
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_network_retire_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub android_network_retire_chips,
+    CompositeChip<
     AndroidNetworkRetireColdPolicy,
     AndroidNetworkRetireHotInput,
     AndroidNetworkRetireAction,
-> {
+>,
     StaticChain::bind_chips(
         "android.connection_service.network_retire.chips",
         "network_retire_facts",
@@ -726,7 +728,7 @@ pub fn android_network_retire_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AndroidSendAdmissionAction {
@@ -861,12 +863,13 @@ fn chip_decide_android_send_admission(
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_send_admission_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub android_send_admission_chips,
+    CompositeChip<
     AndroidSendAdmissionColdPolicy,
     AndroidSendAdmissionHotInput,
     AndroidSendAdmissionAction,
-> {
+>,
     StaticChain::bind_chips(
         "android.connection_service.send_admission.chips",
         "send_admission_facts",
@@ -888,7 +891,7 @@ pub fn android_send_admission_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AndroidSendRetryPrecheckAction {
@@ -1013,12 +1016,13 @@ fn chip_decide_android_send_retry(
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_send_retry_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub android_send_retry_chips,
+    CompositeChip<
     AndroidSendRetryColdPolicy,
     AndroidSendRetryHotInput,
     AndroidSendRetryPrecheckAction,
-> {
+>,
     StaticChain::bind_chips(
         "android.connection_service.send_retry.chips",
         "send_retry_facts",
@@ -1040,7 +1044,7 @@ pub fn android_send_retry_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AndroidRtcFlowDrainAction {
@@ -1137,12 +1141,13 @@ fn chip_decide_android_rtc_flow_drain(
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_rtc_flow_drain_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub android_rtc_flow_drain_chips,
+    CompositeChip<
     AndroidRtcFlowDrainColdPolicy,
     AndroidRtcFlowDrainHotInput,
     AndroidRtcFlowDrainAction,
-> {
+>,
     StaticChain::bind_chips(
         "android.connection_service.rtc_flow_drain.chips",
         "rtc_flow_drain_facts",
@@ -1164,7 +1169,7 @@ pub fn android_rtc_flow_drain_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AndroidForegroundResumeAction {
@@ -1296,12 +1301,13 @@ fn chip_decide_android_foreground_resume(
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_foreground_resume_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub android_foreground_resume_chips,
+    CompositeChip<
     AndroidForegroundResumeColdPolicy,
     AndroidForegroundResumeHotInput,
     AndroidForegroundResumeAction,
-> {
+>,
     StaticChain::bind_chips(
         "android.connection_service.foreground_resume.chips",
         "foreground_resume_facts",
@@ -1323,7 +1329,7 @@ pub fn android_foreground_resume_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AndroidMuxErrorDisposition {
@@ -1407,10 +1413,9 @@ fn chip_decide_android_mux_error(
     Ok(matched.unwrap_or(cold.default_disposition))
 }
 
-#[compile_chips(typed)]
-pub fn android_mux_error_disposition_chips(
-) -> impl CompositeChip<AndroidMuxErrorColdPolicy, AndroidMuxErrorHotInput, AndroidMuxErrorDisposition>
-{
+zterm_chips_typed!(
+    pub android_mux_error_disposition_chips,
+    CompositeChip<AndroidMuxErrorColdPolicy, AndroidMuxErrorHotInput, AndroidMuxErrorDisposition>,
     StaticChain::bind_chips(
         "android.connection_service.mux_error_disposition.chips",
         "mux_error_facts",
@@ -1432,7 +1437,7 @@ pub fn android_mux_error_disposition_chips(
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone, Copy)]
 pub struct AndroidRouteRankRow {
@@ -1567,9 +1572,9 @@ fn chip_decide_android_route_rank(
     Ok(route_rank(cold.ranks, path.as_deref()))
 }
 
-#[compile_chips(typed)]
-pub fn android_route_bandwidth_rank_chips(
-) -> impl CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteRankHotInput, i32> {
+zterm_chips_typed!(
+    pub android_route_bandwidth_rank_chips,
+    CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteRankHotInput, i32>,
     StaticChain::bind_chips(
         "android.route.bandwidth_rank.chips",
         "route_rank_facts",
@@ -1591,7 +1596,7 @@ pub fn android_route_bandwidth_rank_chips(
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone)]
 pub struct AndroidRouteProbeHotInput {
@@ -1637,9 +1642,9 @@ fn chip_decide_android_route_probe(
         && f.candidate_rank >= f.current_rank)
 }
 
-#[compile_chips(typed)]
-pub fn android_route_probe_upgrade_chips(
-) -> impl CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteProbeHotInput, bool> {
+zterm_chips_typed!(
+    pub android_route_probe_upgrade_chips,
+    CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteProbeHotInput, bool>,
     StaticChain::bind_chips(
         "android.route.probe_upgrade.chips",
         "route_probe_facts",
@@ -1661,7 +1666,7 @@ pub fn android_route_probe_upgrade_chips(
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone)]
 pub struct AndroidRouteFastPathRelayHotInput {
@@ -1693,9 +1698,9 @@ fn chip_decide_android_route_fast_relay(
     Ok(f.0 && f.1)
 }
 
-#[compile_chips(typed)]
-pub fn android_route_fast_path_relay_chips(
-) -> impl CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteFastPathRelayHotInput, bool> {
+zterm_chips_typed!(
+    pub android_route_fast_path_relay_chips,
+    CompositeChip<AndroidRouteRankColdPolicy, AndroidRouteFastPathRelayHotInput, bool>,
     StaticChain::bind_chips(
         "android.route.fast_path_relay.chips",
         "route_fast_relay_facts",
@@ -1717,7 +1722,7 @@ pub fn android_route_fast_path_relay_chips(
             ),
         ],
     )
-}
+);
 
 fn non_empty(value: &str) -> bool {
     !value.trim().is_empty()
@@ -1942,9 +1947,9 @@ fn chip_decide_android_host_resolve_final(
     Ok(f.resolver_kind.and(f.host))
 }
 
-#[compile_chips(typed)]
-pub fn android_route_host_resolve_chips(
-) -> impl CompositeChip<AndroidRouteRankColdPolicy, AndroidHostResolveHotInput, Option<String>> {
+zterm_chips_typed!(
+    pub android_route_host_resolve_chips,
+    CompositeChip<AndroidRouteRankColdPolicy, AndroidHostResolveHotInput, Option<String>>,
     StaticChain::bind_chips(
         "android.route.host_resolve.chips",
         "route_host_request",
@@ -1966,7 +1971,7 @@ pub fn android_route_host_resolve_chips(
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AndroidConnectionEventType {
@@ -2283,12 +2288,13 @@ pub struct AndroidStateTransitionDecision {
     pub active_generation: bool,
 }
 
-#[compile_chips(typed)]
-pub fn android_connection_state_transition_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub android_connection_state_transition_chips,
+    CompositeChip<
     AndroidStateTransitionColdPolicy,
     AndroidStateTransitionHotInput,
     AndroidStateTransitionDecision,
-> {
+>,
     StaticChain::bind_chips(
         "android.connection_service.state_transition.chips",
         "state_transition_facts",
@@ -2310,7 +2316,7 @@ pub fn android_connection_state_transition_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod chip_tests {

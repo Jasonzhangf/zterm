@@ -7,6 +7,7 @@
 //! zero handwritten conditional branching.
 
 use zterm_chip_wrapper::zterm_chips_typed;
+use crate::chip_decide::decide_fact_row;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{cmp, logic, lut};
 use pipeline_runtime::operators::mux;
@@ -81,22 +82,20 @@ fn classify_file_hub_view(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value
     let bucket = (count == 0).then_some("zero").or((count == 1).then_some("one")).unwrap_or("multi");
     Ok(json!({"table": r.table, "storageCountBucket": bucket, "hasRegisterableHosts": ji(&i, "registerableHostCount") > 0, "registerOpen": jb(&i, "registerOpen")}))
 }
-fn decide_file_hub_view(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"storageCountBucket": f["storageCountBucket"], "hasRegisterableHosts": f["hasRegisterableHosts"], "registerOpen": f["registerOpen"]}))?;
-    Ok(json!({"mode": row["mode"], "showRegisterToggle": row["showRegisterToggle"], "showRegisterForm": row["showRegisterForm"], "registerToggleLabel": row["registerToggleLabel"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_file_hub_view, table_of, ["storageCountBucket", "hasRegisterableHosts", "registerOpen"], |row, f| {
+            Ok(json!({"mode": row["mode"], "showRegisterToggle": row["showRegisterToggle"], "showRegisterForm": row["showRegisterForm"], "registerToggleLabel": row["registerToggleLabel"]}))
+    });
 fn classify_profile_sync_view(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let uname = os(&i, "relayUsername").filter(|s| nonempty(s));
     let signed = uname.is_some();
     Ok(json!({"table": r.table, "signedIn": signed, "hasCloudLayouts": ji(&i, "cloudLayoutCount") > 0, "relayUsername": uname}))
 }
-fn decide_profile_sync_view(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"signedIn": f["signedIn"], "hasCloudLayouts": f["hasCloudLayouts"]}))?;
-    let uname = f.get("relayUsername").and_then(Value::as_str).filter(|s| nonempty(s));
-    let subtitle = uname.map(|n| format!("已登录：{}", n)).unwrap_or("未登录，登录后自动同步全部设备".to_string());
-    Ok(json!({"signedIn": f["signedIn"], "accountSubtitle": subtitle, "accountButtonClass": row["accountButtonClass"], "accountButtonLabel": row["accountButtonLabel"], "cloudListState": row["listState"], "cloudEmptyMessage": row["emptyMessage"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_profile_sync_view, table_of, ["signedIn", "hasCloudLayouts"], |row, f| {
+            let uname = f.get("relayUsername").and_then(Value::as_str).filter(|s| nonempty(s));
+            let subtitle = uname.map(|n| format!("已登录：{}", n)).unwrap_or("未登录，登录后自动同步全部设备".to_string());
+            Ok(json!({"signedIn": f["signedIn"], "accountSubtitle": subtitle, "accountButtonClass": row["accountButtonClass"], "accountButtonLabel": row["accountButtonLabel"], "cloudListState": row["listState"], "cloudEmptyMessage": row["emptyMessage"]}))
+    });
 
 // --- quickbar ---
 fn classify_shortcut_route(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
@@ -105,10 +104,9 @@ fn classify_shortcut_route(_: &MacColdPolicy, r: MacValueRequest) -> Result<Valu
     let has_mod = jb(&i, "ctrlKey") || jb(&i, "metaKey") || jb(&i, "altKey") || jb(&i, "shiftKey");
     Ok(json!({"table": r.table, "hasSequence": has_seq, "hasModifier": has_mod}))
 }
-fn decide_shortcut_route(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"hasSequence": f["hasSequence"], "hasModifier": f["hasModifier"]}))?;
-    Ok(json!({"shortcutKind": row["shortcutKind"], "rowBucket": row["rowBucket"], "dispatchKind": row["dispatchKind"], "repeatIntervalMs": row["repeatIntervalMs"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_shortcut_route, table_of, ["hasSequence", "hasModifier"], |row, f| {
+            Ok(json!({"shortcutKind": row["shortcutKind"], "rowBucket": row["rowBucket"], "dispatchKind": row["dispatchKind"], "repeatIntervalMs": row["repeatIntervalMs"]}))
+    });
 fn decide_button_action_row(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let rows = r.table.as_array().cloned().unwrap_or_default();
@@ -131,12 +129,11 @@ fn classify_drag(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String>
     let ny = js_round(jf(&i, "originY") + dy);
     Ok(json!({"rules": r.table["rules"], "phase": phase, "pointerMatches": jb(&i, "pointerMatches"), "movedAfterEval": moved_after, "nextOffset": {"x": nx, "y": ny}}))
 }
-fn decide_drag_outcome(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&rules_of(&f), &json!({"phase": f["phase"], "pointerMatches": f["pointerMatches"], "movedAfterEval": f["movedAfterEval"]}))?;
-    let outcome = row.get("outcome").cloned().unwrap_or(Value::Null);
-    let emits = outcome.as_str() == Some("update-offset") || outcome.as_str() == Some("commit-offset-and-suppress-click");
-    Ok(json!({"outcome": outcome, "moved": f["movedAfterEval"], "nextOffset": mux::mux2_lazy(emits, (), |_| f["nextOffset"].clone(), |_| Value::Null)}))
-}
+decide_fact_row!(MacColdPolicy, decide_drag_outcome, rules_of, ["phase", "pointerMatches", "movedAfterEval"], |row, f| {
+            let outcome = row.get("outcome").cloned().unwrap_or(Value::Null);
+            let emits = outcome.as_str() == Some("update-offset") || outcome.as_str() == Some("commit-offset-and-suppress-click");
+            Ok(json!({"outcome": outcome, "moved": f["movedAfterEval"], "nextOffset": mux::mux2_lazy(emits, (), |_| f["nextOffset"].clone(), |_| Value::Null)}))
+    });
 
 // --- app shell ---
 fn classify_ota_progress(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
@@ -148,33 +145,30 @@ fn classify_ota_progress(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value,
     let mb = mux::mux2_lazy(has_bytes, (), |_| format!("{:.1}", recv / 1_048_576.0), |_| "0.0".to_string());
     Ok(json!({"table": r.table, "phase": i["phase"], "hasNumericPercent": has_pct, "hasPositiveBytes": has_bytes, "percentValue": pct, "receivedMegabytesText": mb}))
 }
-fn decide_ota_progress(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"phase": f["phase"], "hasNumericPercent": f["hasNumericPercent"], "hasPositiveBytes": f["hasPositiveBytes"]}))?;
-    let label = row["labelFormat"].as_str().unwrap_or("");
-    let pv = f.get("percentValue").and_then(Value::as_f64);
-    let label_text = mux::mux2_lazy((label == "downloading-percent"), (), |_| Some( format!("下载中 {}%", pv.map(js_num).unwrap_or("null".to_string()))), |_| None)
-        .or(mux::mux2_lazy((label == "downloading-megabytes"), (), |_| Some( format!("下载中 {}MB", js(&f, "receivedMegabytesText"))), |_| None))
-        .unwrap_or(js(&row, "staticLabel"));
-    let percent = mux::mux2_lazy((row["fsmEventKind"].as_str() == Some("DOWNLOAD_PROGRESS")), (), |_| f["percentValue"].clone(), |_| Value::Null);
-    Ok(json!({"label": label_text, "fsmEventKind": row["fsmEventKind"], "percent": percent}))
-}
+decide_fact_row!(MacColdPolicy, decide_ota_progress, table_of, ["phase", "hasNumericPercent", "hasPositiveBytes"], |row, f| {
+            let label = row["labelFormat"].as_str().unwrap_or("");
+            let pv = f.get("percentValue").and_then(Value::as_f64);
+            let label_text = mux::mux2_lazy((label == "downloading-percent"), (), |_| Some( format!("下载中 {}%", pv.map(js_num).unwrap_or("null".to_string()))), |_| None)
+                .or(mux::mux2_lazy((label == "downloading-megabytes"), (), |_| Some( format!("下载中 {}MB", js(&f, "receivedMegabytesText"))), |_| None))
+                .unwrap_or(js(&row, "staticLabel"));
+            let percent = mux::mux2_lazy((row["fsmEventKind"].as_str() == Some("DOWNLOAD_PROGRESS")), (), |_| f["percentValue"].clone(), |_| Value::Null);
+            Ok(json!({"label": label_text, "fsmEventKind": row["fsmEventKind"], "percent": percent}))
+    });
 fn classify_ota_check(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let status = js(&i, "status");
     Ok(json!({"table": r.table, "isUpdateAvailableWithPackage": status == "update-available" && jb(&i, "hasLatestPackage"), "manual": jb(&i, "manual"), "isErrorStatus": status == "error"}))
 }
-fn decide_ota_check(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"isUpdateAvailableWithPackage": f["isUpdateAvailableWithPackage"], "manual": f["manual"], "isErrorStatus": f["isErrorStatus"]}))?;
-    Ok(row["action"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_ota_check, table_of, ["isUpdateAvailableWithPackage", "manual", "isErrorStatus"], |row, f| {
+            Ok(row["action"].clone())
+    });
 fn classify_restore(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     Ok(json!({"table": r.table, "hasRestorableItems": ji(&i, "restorableCount") > 0, "shouldPrompt": jb(&i, "shouldPrompt"), "isManualRestoreMode": os(&i, "startupRestoreMode").as_deref() == Some("manual")}))
 }
-fn decide_restore(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"hasRestorableItems": f["hasRestorableItems"], "shouldPrompt": f["shouldPrompt"], "isManualRestoreMode": f["isManualRestoreMode"]}))?;
-    Ok(row["disposition"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_restore, table_of, ["hasRestorableItems", "shouldPrompt", "isManualRestoreMode"], |row, f| {
+            Ok(row["disposition"].clone())
+    });
 fn classify_draft_save(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let host = js(&i, "bridgeHost").trim().to_string();
@@ -182,10 +176,9 @@ fn classify_draft_save(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, S
     let editing = os(&i, "editingHostId").map(|s| nonempty(s.trim())).unwrap_or(false);
     Ok(json!({"table": r.table, "hasRequiredEndpointAndSession": nonempty(&host) && nonempty(&sess), "isEditingExistingHost": editing, "connectAfterSave": jb(&i, "connectAfterSave")}))
 }
-fn decide_draft_save(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"hasRequiredEndpointAndSession": f["hasRequiredEndpointAndSession"], "isEditingExistingHost": f["isEditingExistingHost"], "connectAfterSave": f["connectAfterSave"]}))?;
-    Ok(row["action"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_draft_save, table_of, ["hasRequiredEndpointAndSession", "isEditingExistingHost", "connectAfterSave"], |row, f| {
+            Ok(row["action"].clone())
+    });
 fn classify_tab_runtime_ensure(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let kind = js(&i, "tabKind");
@@ -194,18 +187,16 @@ fn classify_tab_runtime_ensure(_: &MacColdPolicy, r: MacValueRequest) -> Result<
     let should_connect = (!jb(&i, "activeTabPaused") && jb(&i, "isActiveTarget")) || jb(&i, "isVisibleStream");
     Ok(json!({"table": r.table, "hasRuntimeKey": jb(&i, "hasRuntimeKey"), "tabKindCategory": cat, "hasTargetPayload": payload, "shouldConnect": should_connect}))
 }
-fn decide_tab_runtime_ensure(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"hasRuntimeKey": f["hasRuntimeKey"], "tabKindCategory": f["tabKindCategory"], "hasTargetPayload": f["hasTargetPayload"]}))?;
-    Ok(json!({"action": row["action"], "connectionPlane": row["connectionPlane"], "shouldConnect": f["shouldConnect"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_tab_runtime_ensure, table_of, ["hasRuntimeKey", "tabKindCategory", "hasTargetPayload"], |row, f| {
+            Ok(json!({"action": row["action"], "connectionPlane": row["connectionPlane"], "shouldConnect": f["shouldConnect"]}))
+    });
 fn classify_shared_workspace(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     Ok(json!({"table": r.table, "hasStorage": jb(&i, "hasStorage"), "isSaveAction": js(&i, "action") == "save", "hasSavedProfile": jb(&i, "hasSavedProfile")}))
 }
-fn decide_shared_workspace(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"hasStorage": f["hasStorage"], "isSaveAction": f["isSaveAction"], "hasSavedProfile": f["hasSavedProfile"]}))?;
-    Ok(json!({"routeAction": row["routeAction"], "statusMessage": row["statusMessage"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_shared_workspace, table_of, ["hasStorage", "isSaveAction", "hasSavedProfile"], |row, f| {
+            Ok(json!({"routeAction": row["routeAction"], "statusMessage": row["statusMessage"]}))
+    });
 
 // --- remote window client ---
 fn is_tailscale_ipv4(ip: &str) -> bool { is_tailscale_cgnat_ipv4(ip) }
@@ -231,15 +222,9 @@ fn classify_ice_candidate(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value
     let v6 = !empty && is_ipv6;
     Ok(json!({"table": r.table, "isEmpty": empty, "routePolicy": policy, "isPlainUdpIpv4NonTailscale": plain_v4, "isDirectUdpIpv6": direct_v6, "isDirectIpv4": direct_v4, "isRelay": relay, "isIpv6": v6}))
 }
-fn decide_ice_candidate(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "isEmpty": f["isEmpty"], "routePolicy": f["routePolicy"],
-        "isPlainUdpIpv4NonTailscale": f["isPlainUdpIpv4NonTailscale"],
-        "isDirectUdpIpv6": f["isDirectUdpIpv6"], "isDirectIpv4": f["isDirectIpv4"],
-        "isRelay": f["isRelay"], "isIpv6": f["isIpv6"]
-    }))?;
-    Ok(row["allowed"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_ice_candidate, table_of, ["isEmpty", "routePolicy", "isPlainUdpIpv4NonTailscale", "isDirectUdpIpv6", "isDirectIpv4", "isRelay", "isIpv6"], |row, f| {
+            Ok(row["allowed"].clone())
+    });
 fn classify_ice_path(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let ctype = os(&i, "candidateType");
@@ -258,11 +243,10 @@ fn classify_ice_path(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, Str
     let fallback = ctype.filter(|s| nonempty(s));
     Ok(json!({"table": r.table, "isRelayCandidate": relay, "hasIpAddress": has_ip, "ipClass": class, "fallbackCandidateType": fallback}))
 }
-fn decide_ice_path(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"isRelayCandidate": f["isRelayCandidate"], "hasIpAddress": f["hasIpAddress"], "ipClass": f["ipClass"]}))?;
-    let use_fb = jb(&row, "useFallbackCandidateType");
-    Ok(mux::mux2_lazy(use_fb, (), |_| f["fallbackCandidateType"].clone(), |_| row["staticLabel"].clone()))
-}
+decide_fact_row!(MacColdPolicy, decide_ice_path, table_of, ["isRelayCandidate", "hasIpAddress", "ipClass"], |row, f| {
+            let use_fb = jb(&row, "useFallbackCandidateType");
+            Ok(mux::mux2_lazy(use_fb, (), |_| f["fallbackCandidateType"].clone(), |_| row["staticLabel"].clone()))
+    });
 fn classify_transport_recovery(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let next = os(&i, "nextStatus");
@@ -283,10 +267,9 @@ fn classify_transport_recovery(_: &MacColdPolicy, r: MacValueRequest) -> Result<
     let reset_eligible = ["IDLE", "FAILED_EXHAUSTED", "FALLBACK_RELAY"].contains(&route_state.as_str());
     Ok(json!({"table": r.table, "statusClass": status, "userStopped": jb(&i, "userStopped"), "needsTargetCatalogReload": reload, "needsDeadStreamRestart": dead_restart, "canSurfaceTransportError": surface, "routeMemoryResetEligible": reset_eligible}))
 }
-fn decide_transport_recovery(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"statusClass": f["statusClass"], "userStopped": f["userStopped"], "needsTargetCatalogReload": f["needsTargetCatalogReload"], "needsDeadStreamRestart": f["needsDeadStreamRestart"], "canSurfaceTransportError": f["canSurfaceTransportError"]}))?;
-    Ok(json!({"action": row["action"], "resetRouteMemory": jb(&row, "allowRouteMemoryReset") && jb(&f, "routeMemoryResetEligible")}))
-}
+decide_fact_row!(MacColdPolicy, decide_transport_recovery, table_of, ["statusClass", "userStopped", "needsTargetCatalogReload", "needsDeadStreamRestart", "canSurfaceTransportError"], |row, f| {
+            Ok(json!({"action": row["action"], "resetRouteMemory": jb(&row, "allowRouteMemoryReset") && jb(&f, "routeMemoryResetEligible")}))
+    });
 fn classify_stream_start_mode(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let live = !jb(&i, "takeover") && js(&i, "phase") == "streaming" && jb(&i, "hasStreamId") && jb(&i, "hasPeerConnection");
@@ -296,10 +279,9 @@ fn classify_stream_start_mode(_: &MacColdPolicy, r: MacValueRequest) -> Result<V
         && jb(&i, "targetIsDesktopDisplay") && !jb(&i, "targetWindowIsDisplayPrefix") && !jb(&i, "prevWindowIsDisplayPrefix");
     Ok(json!({"table": r.table, "opPermitted": jb(&i, "opPermitted"), "canLocalAtlasCropSwitch": local, "canHotSwitchDesktop": hot}))
 }
-fn decide_stream_start_mode(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"opPermitted": f["opPermitted"], "canLocalAtlasCropSwitch": f["canLocalAtlasCropSwitch"], "canHotSwitchDesktop": f["canHotSwitchDesktop"]}))?;
-    Ok(row["mode"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_stream_start_mode, table_of, ["opPermitted", "canLocalAtlasCropSwitch", "canHotSwitchDesktop"], |row, f| {
+            Ok(row["mode"].clone())
+    });
 fn classify_silent_recovery(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let conn = os(&i, "connStatus");
@@ -310,33 +292,30 @@ fn classify_silent_recovery(_: &MacColdPolicy, r: MacValueRequest) -> Result<Val
     let reconnect = (jb(&i, "forceTransportReconnect") || jb(&i, "routeReconnectControl")) && jb(&i, "hasReconnectFn");
     Ok(json!({"rules": r.table["rules"], "minTransportReconnectDelayMs": r.table["minTransportReconnectDelayMs"], "userStopped": jb(&i, "userStopped"), "controlDisconnected": control_disc, "connIsConnecting": connecting, "canRestartRoute": can_restart, "shouldReconnectTransport": reconnect, "rawRetryDelayMs": jf(&i, "routeRetryDelayMs"), "hasReconnectFn": jb(&i, "hasReconnectFn")}))
 }
-fn decide_silent_recovery(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&rules_of(&f), &json!({"userStopped": f["userStopped"], "controlDisconnected": f["controlDisconnected"], "canRestartRoute": f["canRestartRoute"], "shouldReconnectTransport": f["shouldReconnectTransport"]}))?;
-    let action = js(&row, "action");
-    let raw = jf(&f, "rawRetryDelayMs");
-    let min_delay = jf(&f, "minTransportReconnectDelayMs");
-    let delay = mux::mux2_lazy((action == "reconnect-transport-and-retry"), (), |_| min_delay.max(raw), |_| raw);
-    let trigger = action == "reconnect-transport-and-retry" || (action == "await-control-reconnect" && !jb(&f, "connIsConnecting") && jb(&f, "hasReconnectFn"));
-    Ok(json!({"action": action, "retryDelayMs": delay, "triggerTransportReconnect": trigger}))
-}
+decide_fact_row!(MacColdPolicy, decide_silent_recovery, rules_of, ["userStopped", "controlDisconnected", "canRestartRoute", "shouldReconnectTransport"], |row, f| {
+            let action = js(&row, "action");
+            let raw = jf(&f, "rawRetryDelayMs");
+            let min_delay = jf(&f, "minTransportReconnectDelayMs");
+            let delay = mux::mux2_lazy((action == "reconnect-transport-and-retry"), (), |_| min_delay.max(raw), |_| raw);
+            let trigger = action == "reconnect-transport-and-retry" || (action == "await-control-reconnect" && !jb(&f, "connIsConnecting") && jb(&f, "hasReconnectFn"));
+            Ok(json!({"action": action, "retryDelayMs": delay, "triggerTransportReconnect": trigger}))
+    });
 fn classify_targets_catalog(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     Ok(json!({"table": r.table, "isEmptyCatalog": ji(&i, "targetCount") == 0, "hasLiveStream": jb(&i, "hasStreamId"), "explicitlyStopped": js(&i, "phase") == "stopped", "hasResolvedTarget": jb(&i, "hasResolvedTarget")}))
 }
-fn decide_targets_catalog(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"isEmptyCatalog": f["isEmptyCatalog"], "hasLiveStream": f["hasLiveStream"], "explicitlyStopped": f["explicitlyStopped"], "hasResolvedTarget": f["hasResolvedTarget"]}))?;
-    Ok(row["disposition"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_targets_catalog, table_of, ["isEmptyCatalog", "hasLiveStream", "explicitlyStopped", "hasResolvedTarget"], |row, f| {
+            Ok(row["disposition"].clone())
+    });
 fn classify_stop_settlement(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let status = js(&i, "status");
     let terminal = ["stopping", "cleanup-pending", "released", "absent", "stopped"].contains(&status.as_str());
     Ok(json!({"table": r.table, "isTerminalStopStatus": terminal, "localStopPending": jb(&i, "localStopPending"), "canSilentRecover": jb(&i, "hasActiveTarget") && !jb(&i, "disposed")}))
 }
-fn decide_stop_settlement(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"isTerminalStopStatus": f["isTerminalStopStatus"], "localStopPending": f["localStopPending"], "canSilentRecover": f["canSilentRecover"]}))?;
-    Ok(json!({"action": row["action"], "isTerminalStopStatus": f["isTerminalStopStatus"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_stop_settlement, table_of, ["isTerminalStopStatus", "localStopPending", "canSilentRecover"], |row, f| {
+            Ok(json!({"action": row["action"], "isTerminalStopStatus": f["isTerminalStopStatus"]}))
+    });
 
 // --- remote window stage ---
 fn non_null(v: &Value, k: &str) -> bool { v.get(k).map_or(false, |x| !x.is_null()) }
@@ -437,10 +416,9 @@ fn classify_intercepted_key(_: &MacColdPolicy, r: MacValueRequest) -> Result<Val
     let copy_cut = phase == "up" && jb(&i, "metaKey") && (lower == "c" || lower == "x");
     Ok(json!({"table": r.table, "isCmdV": cmd_v, "phase": phase, "canPasteChangedClipboard": can_paste, "suppressedCmdVUp": jb(&i, "suppressedCmdVUp"), "isCmdCopyOrCutUp": copy_cut}))
 }
-fn decide_intercepted_key(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"isCmdV": f["isCmdV"], "phase": f["phase"], "canPasteChangedClipboard": f["canPasteChangedClipboard"], "suppressedCmdVUp": f["suppressedCmdVUp"], "isCmdCopyOrCutUp": f["isCmdCopyOrCutUp"]}))?;
-    Ok(row["action"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_intercepted_key, table_of, ["isCmdV", "phase", "canPasteChangedClipboard", "suppressedCmdVUp", "isCmdCopyOrCutUp"], |row, f| {
+            Ok(row["action"].clone())
+    });
 fn resolve_menu_anchor_mode(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let has_rail = non_null(&i, "railAnchorRect");
@@ -494,10 +472,9 @@ fn classify_slot_crop(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, St
     let is_full = raw.as_ref().map_or(false, |c| jf(c, "nw") >= thr && jf(c, "nh") >= thr);
     Ok(json!({"rules": r.table["rules"], "raw": raw, "isFullFrame": is_full, "hasPropCrop": non_null(&i, "propCrop"), "hasLiveCrop": non_null(&i, "liveCrop"), "hasTargetCrop": non_null(&i, "targetCrop")}))
 }
-fn decide_slot_crop(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&rules_of(&f), &json!({"hasPropCrop": f["hasPropCrop"], "hasLiveCrop": f["hasLiveCrop"], "hasTargetCrop": f["hasTargetCrop"], "isFullFrame": f["isFullFrame"]}))?;
-    Ok(json!({"activeCrop": mux::mux2_lazy((js(&row, "source") != "none"), (), |_| f["raw"].clone(), |_| Value::Null), "source": row["source"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_slot_crop, rules_of, ["hasPropCrop", "hasLiveCrop", "hasTargetCrop", "isFullFrame"], |row, f| {
+            Ok(json!({"activeCrop": mux::mux2_lazy((js(&row, "source") != "none"), (), |_| f["raw"].clone(), |_| Value::Null), "source": row["source"]}))
+    });
 
 // --- ui hierarchy ---
 fn clip_text(raw: &str, max_chars: usize) -> String {
@@ -562,25 +539,23 @@ fn classify_pane_micro_header(_: &MacColdPolicy, r: MacValueRequest) -> Result<V
         "targetLabel": clip_text(&target_final, max_seg),
     }))
 }
-fn decide_pane_micro_header(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&rules_of(&f), &json!({"kind": f["kind"], "isPaused": f["isPaused"], "connClass": f["connClass"], "hasMultipleTabs": f["hasMultipleTabs"]}))?;
-    Ok(json!({
-        "statusTone": row["statusTone"], "modeBadge": row["modeBadge"],
-        "serverLabel": f["serverLabel"], "targetLabel": f["targetLabel"],
-        "extraTabCount": f["extraTabCount"],
-        "collapseInnerTabStrip": row["collapseInnerTabStrip"],
-        "canOpenDualSwitcher": row["canOpenDualSwitcher"],
-    }))
-}
+decide_fact_row!(MacColdPolicy, decide_pane_micro_header, rules_of, ["kind", "isPaused", "connClass", "hasMultipleTabs"], |row, f| {
+            Ok(json!({
+                "statusTone": row["statusTone"], "modeBadge": row["modeBadge"],
+                "serverLabel": f["serverLabel"], "targetLabel": f["targetLabel"],
+                "extraTabCount": f["extraTabCount"],
+                "collapseInnerTabStrip": row["collapseInnerTabStrip"],
+                "canOpenDualSwitcher": row["canOpenDualSwitcher"],
+            }))
+    });
 fn classify_dual_switcher(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let can = jb(&i, "sameServerAsActivePane") && jb(&i, "activePaneIsRemoteStream") && jb(&i, "hasLiveTargetMenuController");
     Ok(json!({"table": r.table, "placement": i["placement"], "itemKind": i["itemKind"], "canUseLiveStreamMenu": can, "mergeAppIntoGroup": jb(&i, "mergeAppIntoGroup")}))
 }
-fn decide_dual_switcher(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"placement": f["placement"], "itemKind": f["itemKind"], "canUseLiveStreamMenu": f["canUseLiveStreamMenu"], "mergeAppIntoGroup": f["mergeAppIntoGroup"]}))?;
-    Ok(row["action"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_dual_switcher, table_of, ["placement", "itemKind", "canUseLiveStreamMenu", "mergeAppIntoGroup"], |row, f| {
+            Ok(row["action"].clone())
+    });
 fn resolve_active_stage_corner(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let current = i.get("currentOpenCorner").cloned().unwrap_or(Value::Null);
@@ -627,28 +602,25 @@ fn normalize_input_corner_tab(_: &MacColdPolicy, r: MacValueRequest) -> Result<V
     let i = r.input;
     Ok(json!({"table": r.table, "requestedTab": i["requestedTab"], "hasTransport": jb(&i, "hasTransport")}))
 }
-fn decide_input_corner_tab(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"requestedTab": f["requestedTab"], "hasTransport": f["hasTransport"]}))?;
-    Ok(json!({"activeTab": row["activeTab"], "allowRemotePasteAndUpload": row["allowRemotePasteAndUpload"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_input_corner_tab, table_of, ["requestedTab", "hasTransport"], |row, f| {
+            Ok(json!({"activeTab": row["activeTab"], "allowRemotePasteAndUpload": row["allowRemotePasteAndUpload"]}))
+    });
 
 // --- workbench model ---
 fn classify_workbench_tab_close(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     Ok(json!({"table": r.table, "paneFound": jb(&i, "paneFound"), "isOnlyTabInPane": ji(&i, "paneTabCount") == 1, "isOnlyPaneInWorkspace": ji(&i, "workspacePaneCount") == 1, "hasPaneTreeRoot": jb(&i, "hasPaneTreeRoot"), "closingActiveTab": jb(&i, "closingActiveTab")}))
 }
-fn decide_workbench_tab_close(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"paneFound": f["paneFound"], "isOnlyTabInPane": f["isOnlyTabInPane"], "isOnlyPaneInWorkspace": f["isOnlyPaneInWorkspace"], "hasPaneTreeRoot": f["hasPaneTreeRoot"], "closingActiveTab": f["closingActiveTab"]}))?;
-    Ok(row["action"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_workbench_tab_close, table_of, ["paneFound", "isOnlyTabInPane", "isOnlyPaneInWorkspace", "hasPaneTreeRoot", "closingActiveTab"], |row, f| {
+            Ok(row["action"].clone())
+    });
 fn classify_workbench_conn_open(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     Ok(json!({"table": r.table, "forceAppend": jb(&i, "forceAppend"), "hasExistingMatchingConnectionTab": jb(&i, "hasExistingMatchingConnectionTab"), "hasPendingReplacement": jb(&i, "hasPendingReplacement"), "pendingReplacementValid": jb(&i, "pendingReplacementValid"), "hasTargetPane": jb(&i, "hasTargetPane"), "activeTabIsEmpty": js(&i, "activeTabKind") == "empty"}))
 }
-fn decide_workbench_conn_open(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"forceAppend": f["forceAppend"], "hasExistingMatchingConnectionTab": f["hasExistingMatchingConnectionTab"], "hasPendingReplacement": f["hasPendingReplacement"], "pendingReplacementValid": f["pendingReplacementValid"], "hasTargetPane": f["hasTargetPane"], "activeTabIsEmpty": f["activeTabIsEmpty"]}))?;
-    Ok(row["action"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_workbench_conn_open, table_of, ["forceAppend", "hasExistingMatchingConnectionTab", "hasPendingReplacement", "pendingReplacementValid", "hasTargetPane", "activeTabIsEmpty"], |row, f| {
+            Ok(row["action"].clone())
+    });
 fn classify_workbench_tiled_sync(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     Ok(json!({
@@ -678,10 +650,9 @@ fn classify_workbench_target_resolve(_: &MacColdPolicy, r: MacValueRequest) -> R
     let kind = js(&i, "tabKind");
     Ok(json!({"table": r.table, "isRemoteTargetTabKind": kind == "connection" || kind == "remote-stream", "canResolvePersistedHost": jb(&i, "hasPersistedHostId") && jb(&i, "persistedHostFound"), "hasDraftTarget": jb(&i, "hasDraftTarget")}))
 }
-fn decide_workbench_target_resolve(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"isRemoteTargetTabKind": f["isRemoteTargetTabKind"], "canResolvePersistedHost": f["canResolvePersistedHost"], "hasDraftTarget": f["hasDraftTarget"]}))?;
-    Ok(row["source"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_workbench_target_resolve, table_of, ["isRemoteTargetTabKind", "canResolvePersistedHost", "hasDraftTarget"], |row, f| {
+            Ok(row["source"].clone())
+    });
 fn classify_app_tab_lifecycle(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let tidx = ji(&i, "targetIndex");
@@ -689,18 +660,16 @@ fn classify_app_tab_lifecycle(_: &MacColdPolicy, r: MacValueRequest) -> Result<V
     let neighbor = tidx.min((cnt - 2).max(0)).max(0);
     Ok(json!({"table": r.table, "op": i["op"], "targetFound": tidx >= 0, "isAlreadyActive": jb(&i, "isAlreadyActive"), "isSingleAppTab": cnt <= 1, "neighborIndex": neighbor}))
 }
-fn decide_app_tab_lifecycle(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"op": f["op"], "targetFound": f["targetFound"], "isAlreadyActive": f["isAlreadyActive"], "isSingleAppTab": f["isSingleAppTab"]}))?;
-    Ok(json!({"action": row["action"], "neighborIndex": f["neighborIndex"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_app_tab_lifecycle, table_of, ["op", "targetFound", "isAlreadyActive", "isSingleAppTab"], |row, f| {
+            Ok(json!({"action": row["action"], "neighborIndex": f["neighborIndex"]}))
+    });
 fn classify_pane_mutation(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     Ok(json!({"table": r.table, "op": i["op"], "paneFound": jb(&i, "paneFound"), "activeTabIsEmpty": js(&i, "activeTabKind") == "empty", "isOnlyPane": ji(&i, "workspacePaneCount") <= 1, "hasPaneTreeRoot": jb(&i, "hasPaneTreeRoot")}))
 }
-fn decide_pane_mutation(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"paneFound": f["paneFound"], "op": f["op"], "activeTabIsEmpty": f["activeTabIsEmpty"], "isOnlyPane": f["isOnlyPane"], "hasPaneTreeRoot": f["hasPaneTreeRoot"]}))?;
-    Ok(row["action"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_pane_mutation, table_of, ["paneFound", "op", "activeTabIsEmpty", "isOnlyPane", "hasPaneTreeRoot"], |row, f| {
+            Ok(row["action"].clone())
+    });
 fn classify_pane_split(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let dir = js(&i, "direction");
@@ -708,20 +677,18 @@ fn classify_pane_split(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, S
     let max_panes = jf(&r.table, "maxWorkspacePanes") as i64;
     Ok(json!({"rules": r.table["rules"], "targetFound": jb(&i, "targetFound"), "exceedsLimit": !jb(&i, "allowExceedMaxPanes") && ji(&i, "paneCount") >= max_panes, "prependInSplitNode": dir == "left" || dir == "up", "baseDirection": right.then_some("right").unwrap_or("down")}))
 }
-fn decide_pane_split(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&rules_of(&f), &json!({"targetFound": f["targetFound"], "exceedsLimit": f["exceedsLimit"], "prependInSplitNode": f["prependInSplitNode"]}))?;
-    Ok(json!({"action": row["action"], "baseDirection": f["baseDirection"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_pane_split, rules_of, ["targetFound", "exceedsLimit", "prependInSplitNode"], |row, f| {
+            Ok(json!({"action": row["action"], "baseDirection": f["baseDirection"]}))
+    });
 fn classify_tab_move(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let kind_ok = i.get("tabKind").map_or(true, |v| !v.is_null()) && js(&i, "tabKind") != "empty";
     let valid = !jb(&i, "samePane") && jb(&i, "hasSourceAndTargetPane") && kind_ok;
     Ok(json!({"table": r.table, "validMove": valid, "sourceBecomesEmpty": ji(&i, "sourceTabCount") <= 1, "targetHasSingleEmptyTab": jb(&i, "targetHasSingleEmptyTab")}))
 }
-fn decide_tab_move(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"validMove": f["validMove"], "sourceBecomesEmpty": f["sourceBecomesEmpty"], "targetHasSingleEmptyTab": f["targetHasSingleEmptyTab"]}))?;
-    Ok(json!({"action": row["action"], "refillSourceWithEmpty": row["refillSourceWithEmpty"], "replaceTargetEmpty": row["replaceTargetEmpty"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_tab_move, table_of, ["validMove", "sourceBecomesEmpty", "targetHasSingleEmptyTab"], |row, f| {
+            Ok(json!({"action": row["action"], "refillSourceWithEmpty": row["refillSourceWithEmpty"], "replaceTargetEmpty": row["replaceTargetEmpty"]}))
+    });
 
 // --- workspace store ---
 fn classify_workspace_tree_upgrade(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
@@ -731,49 +698,44 @@ fn classify_workspace_tree_upgrade(_: &MacColdPolicy, r: MacValueRequest) -> Res
         .unwrap_or("first-pane-fallback");
     Ok(json!({"table": r.table, "hasPanes": ji(&i, "paneCount") > 0, "canReusePreviousTree": jb(&i, "hasPreviousTree") && jb(&i, "previousTreeLeafIdsMatchPanes"), "retainLastSplitBreadcrumb": jb(&i, "hasPreviousLastSplit") && jb(&i, "previousLastSplitNewPanePresent"), "activePaneSource": active}))
 }
-fn decide_workspace_tree_upgrade(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"hasPanes": f["hasPanes"], "canReusePreviousTree": f["canReusePreviousTree"]}))?;
-    Ok(json!({"treeResolution": row["treeResolution"], "retainLastSplitBreadcrumb": f["retainLastSplitBreadcrumb"], "activePaneSource": f["activePaneSource"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_workspace_tree_upgrade, table_of, ["hasPanes", "canReusePreviousTree"], |row, f| {
+            Ok(json!({"treeResolution": row["treeResolution"], "retainLastSplitBreadcrumb": f["retainLastSplitBreadcrumb"], "activePaneSource": f["activePaneSource"]}))
+    });
 fn classify_workspace_tab_creation(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let mode = js(&i, "mode");
     let stream = mode == "remote" && js(&i, "requestedRemoteKind") == "remote-stream";
     Ok(json!({"table": r.table, "mode": mode, "isRemoteStreamKind": stream, "hasExplicitTitle": ji(&i, "trimmedTitleLength") > 0, "hasSessionName": ji(&i, "trimmedSessionNameLength") > 0, "hasServerId": ji(&i, "trimmedServerIdLength") > 0}))
 }
-fn decide_workspace_tab_creation(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"mode": f["mode"], "hasExplicitTitle": f["hasExplicitTitle"], "hasSessionName": f["hasSessionName"], "hasServerId": f["hasServerId"]}))?;
-    let mode = js(&f, "mode");
-    let kind = (mode == "local-tmux").then_some("local-tmux")
-        .or(jb(&f, "isRemoteStreamKind").then_some("remote-stream")).unwrap_or("remote");
-    Ok(json!({"resolvedKind": kind, "titleSource": row["titleSource"], "defaultFallbackTitle": row["defaultFallbackTitle"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_workspace_tab_creation, table_of, ["mode", "hasExplicitTitle", "hasSessionName", "hasServerId"], |row, f| {
+            let mode = js(&f, "mode");
+            let kind = (mode == "local-tmux").then_some("local-tmux")
+                .or(jb(&f, "isRemoteStreamKind").then_some("remote-stream")).unwrap_or("remote");
+            Ok(json!({"resolvedKind": kind, "titleSource": row["titleSource"], "defaultFallbackTitle": row["defaultFallbackTitle"]}))
+    });
 fn classify_workspace_tab_open(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     Ok(json!({"table": r.table, "requestedPaneFound": jb(&i, "requestedPaneFound"), "hasFallbackFirstPane": ji(&i, "workspacePaneCount") > 0, "canReplaceSingleEmptyTab": !jb(&i, "appendRequested") && ji(&i, "targetPaneTabCount") == 1 && os(&i, "firstTabKind").as_deref() == Some("empty")}))
 }
-fn decide_workspace_tab_open(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"requestedPaneFound": f["requestedPaneFound"], "hasFallbackFirstPane": f["hasFallbackFirstPane"], "canReplaceSingleEmptyTab": f["canReplaceSingleEmptyTab"]}))?;
-    Ok(json!({"paneSource": row["paneSource"], "openAction": row["openAction"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_workspace_tab_open, table_of, ["requestedPaneFound", "hasFallbackFirstPane", "canReplaceSingleEmptyTab"], |row, f| {
+            Ok(json!({"paneSource": row["paneSource"], "openAction": row["openAction"]}))
+    });
 fn classify_workspace_tab_close(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     Ok(json!({"table": r.table, "paneFound": jb(&i, "paneFound"), "isLastTabInPane": ji(&i, "paneTabCount") == 1, "isLastPaneInWorkspace": ji(&i, "workspacePaneCount") == 1, "closingActiveTab": jb(&i, "closingActiveTab")}))
 }
-fn decide_workspace_tab_close(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"paneFound": f["paneFound"], "isLastTabInPane": f["isLastTabInPane"], "isLastPaneInWorkspace": f["isLastPaneInWorkspace"], "closingActiveTab": f["closingActiveTab"]}))?;
-    Ok(row["closeAction"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_workspace_tab_close, table_of, ["paneFound", "isLastTabInPane", "isLastPaneInWorkspace", "closingActiveTab"], |row, f| {
+            Ok(row["closeAction"].clone())
+    });
 
 // --- network diagnostics ---
 fn classify_diag_self_test(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     Ok(json!({"table": r.table, "probeKind": i["probeKind"], "hasPrerequisiteConfig": jb(&i, "hasPrerequisiteConfig"), "hasRuntimeError": jb(&i, "hasRuntimeError"), "targetConfirmed": jb(&i, "targetConfirmed")}))
 }
-fn decide_diag_self_test(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"probeKind": f["probeKind"], "hasPrerequisiteConfig": f["hasPrerequisiteConfig"], "hasRuntimeError": f["hasRuntimeError"], "targetConfirmed": f["targetConfirmed"]}))?;
-    Ok(json!({"ok": row["ok"], "includeRtt": row["includeRtt"], "detailMode": row["detailMode"]}))
-}
+decide_fact_row!(MacColdPolicy, decide_diag_self_test, table_of, ["probeKind", "hasPrerequisiteConfig", "hasRuntimeError", "targetConfirmed"], |row, f| {
+            Ok(json!({"ok": row["ok"], "includeRtt": row["includeRtt"], "detailMode": row["detailMode"]}))
+    });
 fn classify_diag_target_identity(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     Ok(json!({"table": r.table, "input": i}))
@@ -827,16 +789,9 @@ fn classify_diag_store_policy(_: &MacColdPolicy, r: MacValueRequest) -> Result<V
         "shouldUpsertHostReachability": upsert,
     }))
 }
-fn decide_diag_store_policy(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({
-        "mode": f["mode"], "shouldFlushImmediately": f["shouldFlushImmediately"],
-        "hasPendingFlushTimer": f["hasPendingFlushTimer"],
-        "reportFreshWithin5Min": f["reportFreshWithin5Min"],
-        "isValidDaemonHostCheck": f["isValidDaemonHostCheck"],
-        "shouldUpsertHostReachability": f["shouldUpsertHostReachability"],
-    }))?;
-    Ok(row["action"].clone())
-}
+decide_fact_row!(MacColdPolicy, decide_diag_store_policy, table_of, ["mode", "shouldFlushImmediately", "hasPendingFlushTimer", "reportFreshWithin5Min", "isValidDaemonHostCheck", "shouldUpsertHostReachability"], |row, f| {
+            Ok(row["action"].clone())
+    });
 
 // --- remote rail ---
 fn classify_rail_source(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
