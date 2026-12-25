@@ -4,6 +4,7 @@
 //! binding over the shared WASM chips and no longer owns or passes these rows.
 
 use pipeline_runtime::operators::flag_lut::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
+use pipeline_runtime::operators::logic;
 use serde::Serialize;
 
 fn decide<O: Copy, const N: usize>(
@@ -123,16 +124,10 @@ pub fn resolve_focus_canvas_backend(facts: [bool; 3]) -> Result<FocusCanvasBacke
     decide(FOCUS_CANVAS_BACKEND_RULES, facts)
 }
 
-// Facts: [hasValidVideo, hasValidCrop]
-// @table:decisions id=zterm_network.atlas_focus_uv_crop_rules object=AtlasFocusUvCrop module=zterm_shared hit=unique
-pub const ATLAS_FOCUS_UV_CROP_RULES: &[FlagRow<bool, 2>] = &[
-    FlagRow { when: [IS, IS], out: true },
-    FlagRow { when: [IS, NOT], out: false },
-    FlagRow { when: [NOT, ANY], out: false },
-];
-
+// Pure 2-input conjunction: reuse the standard L0 operator instead of a table
+// that is structurally identical to other boolean AND policies.
 pub fn atlas_focus_uv_crop_enabled(facts: [bool; 2]) -> Result<bool, String> {
-    decide(ATLAS_FOCUS_UV_CROP_RULES, facts)
+    Ok(logic::and(facts[0], facts[1]))
 }
 
 // --- virtual display size validation ---
@@ -256,16 +251,9 @@ pub fn source_picker_visible_kinds(facts: [bool; 2]) -> Result<&'static [&'stati
     decide(SOURCE_PICKER_VISIBLE_KINDS_RULES, facts)
 }
 
-// Facts: [supportsStream, groupStatusLiveOrSaved]
-// @table:decisions id=zterm_network.source_picker_shared_group_rules object=SourcePickerPolicy module=zterm_shared hit=unique
-pub const SOURCE_PICKER_SHARED_GROUP_RULES: &[FlagRow<bool, 2>] = &[
-    FlagRow { when: [NOT, ANY], out: false },
-    FlagRow { when: [IS, NOT], out: false },
-    FlagRow { when: [IS, IS], out: true },
-];
-
+// Pure 2-input conjunction: reuse the standard L0 operator (same semantics as above).
 pub fn source_picker_show_shared_group(facts: [bool; 2]) -> Result<bool, String> {
-    decide(SOURCE_PICKER_SHARED_GROUP_RULES, facts)
+    Ok(logic::and(facts[0], facts[1]))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -625,5 +613,7 @@ mod tests {
         assert!(!resolve_game_mode_capture_policy([false]).unwrap().cap_to_target_display);
         assert_eq!(resolve_virtual_control_tap_action([false, true, false, false]).unwrap(), VirtualControlTapAction::KeySequence);
         assert_eq!(resolve_virtual_control_drag_mode([false, false, true, false]).unwrap(), VirtualControlDragMode::WidgetLocal);
+        assert!(atlas_focus_uv_crop_enabled([true, false]).unwrap() == false);
+        assert!(source_picker_show_shared_group([true, true]).unwrap());
     }
 }

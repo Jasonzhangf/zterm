@@ -128376,11 +128376,6 @@
       "location": "bins/zterm-media-rs/src/media_chips.rs:934"
     },
     {
-      "code": "REUSE_TABLE_OVERLAP",
-      "fingerprint": "869a9481bc302663",
-      "location": "crates/zterm-network/src/shared_remote_window_tables.rs:127"
-    },
-    {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "869ab9cc7cb9cda3",
       "location": "crates/zterm-network/src/endpoint_host.rs:248"

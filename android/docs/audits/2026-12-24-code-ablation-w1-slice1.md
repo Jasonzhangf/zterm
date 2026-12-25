@@ -141,3 +141,9 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - Updated `shared_remote_window_chips.rs` to evaluate Rust tables directly for game mode profile/capture bounds/gamepad projection/virtual-control tap & drag; removed TS-supplied table lookup helpers.
 - Deleted all TS `@table` declarations/tables from `packages/shared/src/remote-window/game-mode-policy.ts` and `virtual-controls.ts`; added `VirtualControlTapAction`/`VirtualControlDragPolicy` objects and relations to `packages/shared/src/config/ontology.ts`.
 - Gates: `check-standard --strict` 0 findings; `extract --strict` 0 parseErrors; `cargo test -p zterm-network` 165 passed; shared remote-window vitest 23 files / 127 tests passed; `verify:local`, shared `tsc`, Mac/Android `type-check` passed.
+
+## Wave T7 — AppSDK v0.1.0045 baseline burn-down (table overlap)
+
+- Removed `ATLAS_FOCUS_UV_CROP_RULES` and `SOURCE_PICKER_SHARED_GROUP_RULES` from `shared_remote_window_tables.rs`; both were pure 2-input boolean AND tables and now reuse the standard L0 operator `logic::and`, preserving WASM output contracts.
+- Eliminated the only `REUSE_TABLE_OVERLAP` finding in root/rust baselines; regenerated shrink-only `.appsdk/reuse-baseline.json` (root 56018→56017, rust 48910→48909).
+- Gates: table_tool `check-standard --strict` 0 findings / `extract --strict` 0 parseErrors; `cargo test -p zterm-network shared_remote_window_tables` 2 passed; shared remote-window vitest 23 files / 127 passed; `appsdk verify .` and `appsdk verify rust` both clean.

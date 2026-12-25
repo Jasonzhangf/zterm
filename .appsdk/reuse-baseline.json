@@ -106656,11 +106656,6 @@
       "location": "rust/bins/zterm-media-rs/src/media_chips.rs:550"
     },
     {
-      "code": "REUSE_TABLE_OVERLAP",
-      "fingerprint": "6167eec1aa102870",
-      "location": "rust/crates/zterm-network/src/shared_remote_window_tables.rs:127"
-    },
-    {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "61682762e1c6e05d",
       "location": "rust/crates/zterm-network/src/android_terminal_chips.rs:1973"
@@ -157658,7 +157653,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "90bebe69de98eab6",
-      "location": "scripts/check-repo-appsdk-governance.mjs:622"
+      "location": "scripts/check-repo-appsdk-governance.mjs:623"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -208068,7 +208063,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "bf265fa1b3b4957a",
-      "location": "scripts/check-repo-appsdk-governance.mjs:622"
+      "location": "scripts/check-repo-appsdk-governance.mjs:623"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -221478,7 +221473,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "cb509698800b7e92",
-      "location": "scripts/check-repo-appsdk-governance.mjs:363"
+      "location": "scripts/check-repo-appsdk-governance.mjs:364"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
