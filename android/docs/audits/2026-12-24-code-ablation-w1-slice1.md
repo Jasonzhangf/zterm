@@ -175,3 +175,11 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - `android_terminal_chips.rs` 47 个、`android_session_chips.rs` 31 个、`mac_chips.rs` 41 个、`android_traversal_relay.rs` 15 个 classify 函数统一改用 `classify_value!` 适配器；media_chips 5 个 typed `table_engine::find_rule` 决策改为 `media_decide!`。
 - 基线继续只降不升：root `963 → 736`（-227），rust `466 → 239`（-227）；与上一提交 baseline 做 fingerprint 差集，新增 finding 为 0。
 - 验证：`cargo check --workspace`、`zterm-network` 165 tests、`zterm-media-rs --bins ontology` 4 tests、`pnpm run verify:local`、V1/Repo AppSDK governance gate、`appsdk verify .` / `appsdk verify rust` 全部通过。
+
+## Wave T12 — daemon-lite typed wrapper/auth guard + pane profile spec table
+
+- `packages/daemon-lite` 的 15 个手写 `#[appsdk_chip_compiler::compile_chips(typed)]` wrapper 统一改用共享 `zterm_chips_typed!` 宏（新增 `zterm-chip-wrapper` path 依赖）；未改变 circuit graph、port 或 chip 顺序。
+- `packages/daemon-lite/src/skeleton/ws.rs` 9 个 HTTP handler 的重复 WebSocket 鉴权 401 守卫统一改为 `require_ws_authorized!` 宏。
+- `packages/shared/src/react/pane-profile.ts` 7 个重复 profile builder 合并为单一 `PROFILE_SPECS` 声明表 + `buildProfile` + `resolvePlatformProfile` 选择器，保留原有 platform/gesture/quickBar/outerPadding 语义与 topInset 行为。
+- 基线：root `736 → 609`（-127），rust 保持 `239`；与上一提交 baseline 做 fingerprint 差集，新增 finding 为 0。
+- 验证：daemon-lite `cargo test`（62 passed）、pane-profile vitest（9 passed）、`pnpm run verify:local`、V1/Repo AppSDK governance gate、`appsdk verify .` / `appsdk verify rust` 全部通过。

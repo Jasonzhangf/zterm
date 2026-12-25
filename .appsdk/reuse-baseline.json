@@ -12,28 +12,13 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "00bb5fb87a3f00a9",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:894"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "012db3b40bfd8cbe",
       "location": "android/src/lib/session-render-gate.ts:36"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0141db03b5acbf15",
-      "location": "packages/shared/src/react/pane-profile.ts:103"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "01e8660225ee6cab",
       "location": "android/src/traversal-relay/slot-config-store.ts:103"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "020d1aeaff7100df",
-      "location": "packages/shared/src/react/pane-profile.ts:103"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -77,18 +62,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "03ec48b06d915175",
-      "location": "packages/daemon-lite/src/operators/public_v1.rs:1115"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "040c4179f758252c",
       "location": "scripts/check-repo-layout.mjs:106"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "04727fe12700e438",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:1041"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -154,11 +129,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "080cad190be0303c",
       "location": "android/src/contexts/session-context-remote-window-runtime.ts:769"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "085d34633946350b",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:246"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -277,16 +247,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0e7290fcfe92319f",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:1041"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0e92b4c76fabaf6c",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:344"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "0f13b7fbd47e74fb",
       "location": "android/native/dagpipe/src/phase7_core.rs:377"
     },
@@ -317,11 +277,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0fbf8d03a48e8e4f",
-      "location": "packages/daemon-lite/src/operators/file_hub.rs:389"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "0fd5c35c51bfbea8",
       "location": "android/src/pages/terminal-page-helpers.ts:103"
     },
@@ -337,18 +292,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "113ed8f763f8aaa3",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:344"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "120cb49f81e6cd5a",
       "location": "android/scripts/prepare-daemon-platform-release.mjs:36"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "12171dd9bd0e226f",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:894"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -387,11 +332,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "16cb2b2e0ae42572",
-      "location": "packages/daemon-lite/src/operators/public_v1.rs:1115"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "176c06ef1ec2dd85",
       "location": "android/native/dagpipe/src/lib.rs:78"
     },
@@ -407,11 +347,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "190c11c1696202a4",
-      "location": "packages/shared/src/react/pane-profile.ts:154"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "1918972e54029973",
       "location": "android/src/contexts/session-context-remote-window-runtime.ts:649"
     },
@@ -419,21 +354,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "19357b2327e79c16",
       "location": "rust/crates/zterm-network/src/cli_hub.rs:356"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "194f97909e24f366",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:1041"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "19794ac9d979a015",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:722"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "1a701e989c933e6d",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:171"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -472,11 +392,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "1d8fadd5d741ef66",
-      "location": "packages/shared/src/react/pane-profile.ts:154"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "1d90907d03b4eba0",
       "location": "rust/crates/zterm-network/src/client_route.rs:579"
     },
@@ -484,16 +399,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "1d9e7c56101be2f4",
       "location": "android/src/traversal-relay/http-api-helpers.ts:96"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "1de1e20d3b0d2ba3",
-      "location": "packages/daemon-lite/src/operators/file_hub.rs:389"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "1e632c89029a78c7",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:246"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -517,18 +422,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "22fea6213c9319b5",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:894"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "238ebb8bbee20cd4",
       "location": "rust/crates/zterm-network/src/shared_remote_window_chips.rs:231"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "23b817324b578893",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:694"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -542,18 +437,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "245c54bf6ac04e44",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:1041"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "24a5d1ac82455338",
       "location": "packages/shared/src/connection/app-protocol.ts:872"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "24c183053ba9cd5f",
-      "location": "packages/daemon-lite/src/operators/public_v1.rs:1115"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -572,11 +457,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "264a06a020101eb6",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:1041"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "2671fca221fe0ed7",
       "location": "android/src/lib/session-render-buffer-store.ts:121"
     },
@@ -589,16 +469,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "27b772aca6e74b5d",
       "location": "rust/crates/zterm-network/src/network_transport_plane.rs:291"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2806557ed03d44f0",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:284"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "28714b964e7f721b",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:894"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -627,11 +497,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "29fec036cf556089",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:284"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "2a8517e6c49fb90d",
       "location": "android/src/contexts/session-context-public-facade-runtime.ts:370"
     },
@@ -639,11 +504,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "2ac4d4551d7a6a41",
       "location": "android/native/dagpipe/src/lib.rs:150"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2b02c05a33847cf3",
-      "location": "packages/shared/src/react/pane-profile.ts:103"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -689,11 +549,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "2d36f6f94d6a5c3d",
       "location": "rust/crates/zterm-network/src/app_update.rs:420"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2d44958db06610c6",
-      "location": "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs:398"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -752,11 +607,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "338c78b00c2068af",
-      "location": "packages/daemon-lite/src/operators/file_hub.rs:389"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "33ab336a9243b5cb",
       "location": "packages/cli/scripts/rtc-fixture.mjs:188"
     },
@@ -807,11 +657,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "362e9b27615c270f",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:1041"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "366aa83d36bf7e54",
       "location": "packages/daemon-lite/src/config/ontology.rs:550"
     },
@@ -819,11 +664,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "36d4b77e69fa8244",
       "location": "packages/shared/src/terminal/renderer/follow.ts:79"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "36df3304d0bbfe12",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:694"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -839,11 +679,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "375d1897b25e149c",
       "location": "rust/bins/zterm-media-rs/src/main_policy.rs:75"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "37b637111057489a",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:708"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -887,11 +722,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "3b00040dc312f083",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:284"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "3d54cedd94eb8c71",
       "location": "android/src/contexts/session-context-remote-window-runtime.ts:649"
     },
@@ -899,11 +729,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "3dab2c28621b2dfe",
       "location": "android/src/contexts/session-context-public-runtime.ts:48"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "3e19a84b607cdbe6",
-      "location": "packages/shared/src/react/pane-profile.ts:205"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -953,7 +778,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "408e9b9ff8189fbb",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:400"
+      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:406"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -962,18 +787,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "40f512e73902c8d3",
-      "location": "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs:310"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "412bb2f46589d637",
       "location": "rust/crates/zterm-network/src/client_route.rs:600"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4134a02799ebe0a8",
-      "location": "packages/shared/src/react/pane-profile.ts:256"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -989,16 +804,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "41781f5fe2288ee2",
       "location": "android/src/hooks/useSessionHistoryStorage.ts:93"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "41ecc28605560b85",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:894"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "421a7ebe32a5c38b",
-      "location": "packages/daemon-lite/src/operators/file_hub.rs:389"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1037,11 +842,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4501378e22453702",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:171"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "45a634fbf6369705",
       "location": "android/src/contexts/SessionContext.tsx:493"
     },
@@ -1064,16 +864,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "46c2fa7269974067",
       "location": "rust/crates/zterm-network/src/cli_mirror_consumer.rs:431"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "47d0f9f6645d222f",
-      "location": "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs:310"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4836b1cfa871c3da",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:171"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1127,11 +917,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "513a320c2eb5d129",
-      "location": "packages/shared/src/react/pane-profile.ts:256"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "519d7352760e6f4f",
       "location": "android/src/lib/terminal-quickbar-logic.ts:262"
     },
@@ -1148,7 +933,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "532e5dc4c8a6e81d",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:54"
+      "location": "packages/daemon-lite/src/operators/delivery.rs:56"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1209,11 +994,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "571d0efb44948aff",
       "location": "rust/crates/zterm-network/src/cli_slot_cli.rs:104"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "574b1e77b4775de7",
-      "location": "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs:398"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1283,7 +1063,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "5b7e6f4b7069dacb",
-      "location": "packages/daemon-lite/src/operators/windows_unlock_policy.rs:106"
+      "location": "packages/daemon-lite/src/operators/windows_unlock_policy.rs:108"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1337,11 +1117,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "60eab7010bf02e4a",
-      "location": "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs:310"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "6128aaf889b19601",
       "location": "android/native/dagpipe/src/phase5_core.rs:221"
     },
@@ -1349,11 +1124,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "6150fd1e7efdaf96",
       "location": "android/src/lib/terminal-layout-profile.ts:15"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "61a6daf033c154a4",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:708"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1369,11 +1139,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "61ff79390bba9c5c",
       "location": "android/src/contexts/session-context-socket-runtime.ts:166"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "629eb16a1835ae46",
-      "location": "packages/daemon-lite/src/operators/windows_unlock_policy.rs:440"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1422,16 +1187,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "64d98b87108097fd",
-      "location": "packages/shared/src/react/pane-profile.ts:103"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "6574649fafe7582e",
-      "location": "packages/shared/src/react/pane-profile.ts:154"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "65bc08a59137fa83",
       "location": "android/src/components/settings/SettingsSection.tsx:13"
     },
@@ -1454,11 +1209,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "6852c29b0d030444",
       "location": "android/native/dagpipe/src/ontology.rs:543"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "689b88cbe12a1efe",
-      "location": "packages/shared/src/react/pane-profile.ts:307"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1497,16 +1247,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "6bf2881f41953412",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:1041"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "6cce05ad39996b32",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:1041"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "6e5bb4a87f0d24c1",
       "location": "mac/src/lib/bridge-transport.ts:132"
     },
@@ -1534,11 +1274,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "7151c9d4470c27c7",
       "location": "packages/daemon-lite/src/config/ontology.rs:584"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "717a7dfb046f6969",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:1041"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1572,16 +1307,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7435b4d16d4e633e",
-      "location": "packages/shared/src/react/pane-profile.ts:205"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "744fba25d0c9710a",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:694"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "755737e22f9ec088",
       "location": "android/native/dagpipe/src/phase2_core.rs:684"
     },
@@ -1612,11 +1337,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7665527770602ee6",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:734"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "76681e0a3647dfd8",
       "location": "android/native/dagpipe/src/phase4_core.rs:123"
     },
@@ -1642,11 +1362,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "78c1f027a5e606c2",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:894"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "7914de25ea6b72e7",
       "location": "rust/crates/zterm-input/src/lib.rs:115"
     },
@@ -1659,11 +1374,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "79e4fe23a0c93c33",
       "location": "android/native/dagpipe/src/phase5_core.rs:324"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "79eb2df80a01f3e9",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:344"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1703,7 +1413,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "7be62df1f36d7669",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:321"
+      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:325"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1747,28 +1457,13 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7e0db2717fdf6ec4",
-      "location": "packages/daemon-lite/src/operators/file_hub.rs:389"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "7e2afe7fa4d201de",
       "location": "rust/crates/zterm-capture-vt/src/lib.rs:1477"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7e30f8af78d7fc54",
-      "location": "packages/daemon-lite/src/operators/file_hub.rs:389"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "7faf5ec499d0ddbf",
       "location": "packages/shared/src/connection/app-protocol.ts:618"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7fe2b8910acfbf73",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:708"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1832,11 +1527,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "83e4248e9fb35fac",
-      "location": "packages/daemon-lite/src/operators/file_hub.rs:389"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "85059b09437d5400",
       "location": "android/src/components/terminal/terminal-view-helpers.ts:5"
     },
@@ -1854,21 +1544,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "860c546c13da00c1",
       "location": "android/src/contexts/session-context-transfer-runtime.ts:131"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "87a0daaf5d011ab6",
-      "location": "packages/shared/src/react/pane-profile.ts:307"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "882df96281a508e6",
-      "location": "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs:398"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8892df7f9a4c57ac",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:284"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1892,16 +1567,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8a401dbb1d669f23",
-      "location": "packages/daemon-lite/src/operators/public_v1.rs:1115"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8a4d1d39f7389c1e",
-      "location": "packages/daemon-lite/src/operators/windows_unlock_policy.rs:440"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "8a56e298edc3def3",
       "location": "mac/scripts/alpha-p0-packaged-smoke.mjs:1099"
     },
@@ -1919,11 +1584,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "8b2b3c7d9d309882",
       "location": "rust/crates/zterm-network/src/terminal_follow_scroll.rs:310"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8b88a231c0bab786",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:246"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1947,11 +1607,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8da84b724602ad98",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:894"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "8db81f049452198c",
       "location": "mac/src/app/MacAppShell.tsx:227"
     },
@@ -1972,18 +1627,13 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8f894942df9bff13",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:246"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "8fa5dccc289fffa7",
       "location": "rust/crates/zterm-webrtc/src/session.rs:1798"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "8ffeda04f9efbac6",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:417"
+      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:423"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2009,16 +1659,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "91e8ee5072b98746",
       "location": "rust/bins/zterm-media-rs/src/workspace_attempt_policy.rs:46"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "923e9e425d779319",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:284"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "949463108859b086",
-      "location": "packages/shared/src/react/pane-profile.ts:103"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2092,11 +1732,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "9c8eafe9ac2ea5b1",
-      "location": "packages/shared/src/react/pane-profile.ts:358"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "9c90fc1f69c8fc17",
       "location": "rust/crates/zterm-network/src/cli_slots.rs:105"
     },
@@ -2147,18 +1782,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "9f4f9f8a3414b111",
-      "location": "packages/daemon-lite/src/skeleton/public_v1_http_policy.rs:180"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "a0128d3ac9ed43aa",
       "location": "android/native/dagpipe/src/phase4_core.rs:123"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a0832298c2b07522",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:171"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2187,11 +1812,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a2c4b9aafa555450",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:722"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "a3165a64be35a6e3",
       "location": "packages/shared/src/connection/cli-slot-config.ts:69"
     },
@@ -2212,11 +1832,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a4d221269260a396",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:662"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "a4d4cbc25fd2b85f",
       "location": "android/src/lib/plugin-session-drawer/session-drawer-visibility.ts:39"
     },
@@ -2228,7 +1843,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "a5639d77d1b25666",
-      "location": "packages/daemon-lite/src/operators/windows_unlock_policy.rs:106"
+      "location": "packages/daemon-lite/src/operators/windows_unlock_policy.rs:108"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2262,18 +1877,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a7c9abbe03bb1355",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:284"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "a7e21713c081057e",
       "location": "rust/crates/zterm-network/src/terminal_follow_scroll.rs:310"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a88ceae1215af948",
-      "location": "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs:310"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2322,16 +1927,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "abd7ec1d825102a4",
-      "location": "packages/daemon-lite/src/operators/file_hub.rs:389"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "abdcbfb89355fc1c",
-      "location": "packages/daemon-lite/src/operators/windows_unlock_policy.rs:440"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "abfaedeacb85a100",
       "location": "mac/src/lib/local-tmux-transport.ts:78"
     },
@@ -2342,18 +1937,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ad0f3c34d84cc97a",
-      "location": "packages/shared/src/react/pane-profile.ts:256"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "ae13aa51cf62b47c",
       "location": "rust/crates/zterm-input/src/linux.rs:257"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ae509074564e31a3",
-      "location": "packages/shared/src/react/pane-profile.ts:154"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2369,11 +1954,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "af10c0890393fd68",
       "location": "rust/crates/zterm-network/src/qos_tables.rs:894"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "b00268091a465a42",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:894"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2397,11 +1977,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "b1091e3258370fb7",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:894"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "b146493b5d8ebfce",
       "location": "android/src/lib/plugin-debug-console/debug-console-contract.ts:25"
     },
@@ -2414,11 +1989,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "b212552fe5b75a17",
       "location": "rust/bins/zterm-media-rs/src/main_policy.rs:134"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "b216a24fe3f6b7e6",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:1041"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2492,11 +2062,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "b59cf3bba1db5497",
-      "location": "packages/daemon-lite/src/skeleton/public_v1_http_policy.rs:180"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "b5b1d3d2a3a0bd99",
       "location": "packages/shared/src/remote-window/zterm-network-wasm.ts:50"
     },
@@ -2527,23 +2092,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "b8e39b67745c4ef3",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:171"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "b919bc990097d96a",
       "location": "android/src/pages/terminal-page-render-keys.ts:99"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "b990b944fddec5b3",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:662"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ba4268a240da318e",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:894"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2559,11 +2109,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "baf240c4361e3406",
       "location": "packages/shared/src/fsm/ui-projection-tables.ts:108"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "bc03e690ff65d158",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:344"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2594,11 +2139,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "bdff44b45481ce8d",
       "location": "rust/crates/zterm-network/src/cli_app_messaging.rs:94"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "beb30e122a4ca46c",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:662"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2634,16 +2174,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "bfaef758c5d8a82a",
       "location": "mac/src/app/server-directory/MacServerDirectory.ts:446"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "bfd1fd1d1b2ce24d",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:344"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c0f973469134e30a",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:894"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2697,11 +2227,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c3e8daad639ac8fe",
-      "location": "packages/shared/src/react/pane-profile.ts:205"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "c42f9dc81a55f9b8",
       "location": "android/src/lib/session-pull-state-helpers.ts:32"
     },
@@ -2722,11 +2247,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c548322e76cb2169",
-      "location": "packages/daemon-lite/src/operators/public_v1.rs:1115"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "c61e216e85573575",
       "location": "packages/cli/scripts/rtc-fixture.mjs:188"
     },
@@ -2739,11 +2259,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "c69e9f505d84f10b",
       "location": "android/native/dagpipe/src/phase3_core.rs:570"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c6d1ddd9c92631b1",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:894"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2777,23 +2292,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c86235ce44eb7f6a",
-      "location": "packages/daemon-lite/src/operators/public_v1.rs:1115"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c867615339c08eb0",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:284"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "c8d4ae716d723d92",
       "location": "packages/shared/src/terminal/plugin-capability-registry.ts:33"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c8fee68e5a2cec32",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:284"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2852,18 +2352,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "cda784c9dba44775",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:662"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "cdce1d331af29e4e",
       "location": "packages/shared/src/workspace/split-tree-workspace.ts:92"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "cdd236f7271d6aa4",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:171"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2897,16 +2387,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d0726da6eb413090",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:171"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d09c45cd0180648a",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:344"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d0b3a384468d2f3f",
       "location": "rust/crates/zterm-network/src/client_abr.rs:1269"
     },
@@ -2914,11 +2394,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d0c0dd349915ae47",
       "location": "android/native/dagpipe/src/ontology.rs:878"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d22f05bfa865f701",
-      "location": "packages/daemon-lite/src/skeleton/ws_policy.rs:166"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2952,11 +2427,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d473cd3650c4b405",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:694"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d47ea2eab731750b",
       "location": "packages/daemon-lite/src/config/ontology.rs:604"
     },
@@ -2987,18 +2457,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d58e7370a2559882",
-      "location": "packages/daemon-lite/src/operators/file_hub.rs:389"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d59e02387fcfa419",
       "location": "android/native/dagpipe/src/ontology.rs:543"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d5d37aeae28ac6d7",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:894"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -3017,18 +2477,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d6850a6aadd6e63e",
-      "location": "packages/daemon-lite/src/operators/file_hub.rs:389"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d6938c3e36b66889",
       "location": "packages/daemon-lite/src/config/ontology.rs:564"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d6c94f76732ba3b9",
-      "location": "packages/daemon-lite/src/operators/public_v1.rs:1115"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -3087,11 +2537,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "dae232db31f21afc",
-      "location": "packages/daemon-lite/src/operators/public_v1.rs:1115"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "daf63a6cecc7f4d8",
       "location": "rust/bins/zterm-media-rs/src/ontology.rs:695"
     },
@@ -3104,11 +2549,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "db94aebaa98c14b3",
       "location": "mac/scripts/alpha-p0-packaged-smoke.mjs:703"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "dbf0c4bd2c47f700",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:1041"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -3174,11 +2614,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "e074e610371289ed",
       "location": "rust/crates/zterm-network/src/policy_table.rs:390"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "e0781cb08c6436ce",
-      "location": "packages/daemon-lite/src/operators/file_hub.rs:389"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -3282,11 +2717,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "e9dc580a8e8408de",
-      "location": "packages/shared/src/react/pane-profile.ts:103"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "ea5a970a7d6c06cb",
       "location": "mac/scripts/alpha-p0-packaged-smoke.mjs:716"
     },
@@ -3307,11 +2737,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ea8d95b20f0c8088",
-      "location": "packages/daemon-lite/src/operators/windows_unlock_policy.rs:440"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "eab2708498cde2d6",
       "location": "packages/shared/src/terminal/renderer.ts:221"
     },
@@ -3319,11 +2744,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "eb4d10869f57da0c",
       "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:717"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ebbaba122dd99b5b",
-      "location": "packages/shared/src/react/pane-profile.ts:205"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -3339,11 +2759,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "ec6e687ccfa095d5",
       "location": "android/src/pages/FileHubDrawer.tsx:212"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ed6d60d46bb72560",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:246"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -3374,11 +2789,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "eeb073f2545aa002",
       "location": "packages/shared/src/terminal/buffer-frame-assembly/session-buffer-frame-assembly.ts:151"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ef07a76c8487cd13",
-      "location": "packages/daemon-lite/src/operators/public_v1.rs:1115"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -3452,11 +2862,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "f34143296a0fa187",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:246"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "f3526d53a24a5a94",
       "location": "rust/crates/zterm-network/src/recovery_gate.rs:173"
     },
@@ -3467,11 +2872,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "f4e0057e68986631",
-      "location": "packages/daemon-lite/src/operators/delivery.rs:1041"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "f50822230b64d3f4",
       "location": "android/src/pages/FileHubDrawer.tsx:203"
     },
@@ -3479,11 +2879,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "f5530477195ae5a5",
       "location": "android/src/lib/terminal-quickbar-logic.ts:337"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "f5ad690e204c459e",
-      "location": "packages/daemon-lite/src/operators/windows_unlock_policy.rs:440"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -3522,11 +2917,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "f7e5aea3f271b517",
-      "location": "packages/daemon-lite/src/operators/public_v1.rs:1115"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "f7f5137d97eccd92",
       "location": "packages/shared/src/workspace/terminal-layout-profile.ts:73"
     },
@@ -3559,11 +2949,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "fa3d081f07ed8c47",
       "location": "android/src/lib/session-render-buffer-store.ts:121"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "fa3fade194eaef39",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:171"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -3602,11 +2987,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "fd09a55fe54aef23",
-      "location": "packages/shared/src/react/pane-profile.ts:154"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "fd112a6c7bbb5fc2",
       "location": "rust/crates/zterm-network/src/app_page_navigation.rs:359"
     },
@@ -3614,11 +2994,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "fd212161f7bd5cc5",
       "location": "rust/crates/zterm-network/src/cli_client.rs:183"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "fd3df3f4b1c85f04",
-      "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:246"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -3657,11 +3032,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "fe75eec99040de9a",
-      "location": "packages/daemon-lite/src/operators/transfer/mod.rs:171"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "fe9e3b2ba2627d41",
       "location": "rust/crates/zterm-capture-vt/src/windows.rs:1030"
     },
@@ -3674,11 +3044,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "fefd17382f510c47",
       "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:782"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ffc29fd67dededc0",
-      "location": "packages/daemon-lite/src/skeleton/ws.rs:662"
     }
   ],
   "version": 1

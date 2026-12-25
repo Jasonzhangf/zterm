@@ -1,3 +1,5 @@
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::DaemonConfig;
 pub use crate::skeleton::public_v1_http::v1_router;
 use axum::http::{HeaderMap, StatusCode};
@@ -1111,10 +1113,12 @@ fn chip_commit_app_lease(
     Ok((result_app, effective_ttl))
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-fn app_lease_pipeline<'a>(
-) -> impl CompositeChip<AppLeaseColdCtx<'a>, AppLeaseRequest, (RegisteredApp, u64)> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    app_lease_pipeline<'a>,
+    CompositeChip<AppLeaseColdCtx<'a>, AppLeaseRequest, (RegisteredApp, u64)>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.public_v1.app_lease",
         "request",
@@ -1143,7 +1147,7 @@ fn app_lease_pipeline<'a>(
             ),
         ],
     )
-}
+);
 
 pub(crate) fn app_lease_inspection() -> pipeline_runtime::ontology::Inspection {
     app_lease_pipeline().inspect()

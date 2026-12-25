@@ -1,3 +1,5 @@
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
+use zterm_chip_wrapper::zterm_chips_typed;
 use pipeline_runtime::ontology::CompositeChip;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,10 +244,12 @@ fn chip_plan_ws_transfer_mode(
     })
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-pub fn ws_transfer_dispatch_pipeline<'a>(
-) -> impl CompositeChip<WsTransferPolicyTable, WsTransferDispatchInput<'a>, WsTransferDispatchPlan> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    pub ws_transfer_dispatch_pipeline<'a>,
+    CompositeChip<WsTransferPolicyTable, WsTransferDispatchInput<'a>, WsTransferDispatchPlan>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.transfer.ws_dispatch",
         "transfer_request",
@@ -267,7 +271,7 @@ pub fn ws_transfer_dispatch_pipeline<'a>(
             ),
         ],
     )
-}
+);
 
 pub(crate) fn ws_dispatch_inspection() -> pipeline_runtime::ontology::Inspection {
     ws_transfer_dispatch_pipeline().inspect()
@@ -340,10 +344,12 @@ fn chip_decide_download_admission(
     })
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-pub fn download_admission_pipeline<'a>(
-) -> impl CompositeChip<WsTransferPolicyTable, DownloadAdmissionInput<'a>, DownloadAdmissionPlan> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    pub download_admission_pipeline<'a>,
+    CompositeChip<WsTransferPolicyTable, DownloadAdmissionInput<'a>, DownloadAdmissionPlan>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.transfer.download_admission",
         "download_facts",
@@ -365,7 +371,7 @@ pub fn download_admission_pipeline<'a>(
             ),
         ],
     )
-}
+);
 
 pub(crate) fn download_admission_inspection() -> pipeline_runtime::ontology::Inspection {
     download_admission_pipeline().inspect()

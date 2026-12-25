@@ -1,3 +1,5 @@
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::operators::delivery::DeliveryManager;
 use crate::operators::media_bridge::is_media_message;
 use crate::operators::transfer::TransferManager;
@@ -162,10 +164,12 @@ fn chip_authorize_ws_request(
     Ok(decision)
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-pub fn ws_auth_pipeline<'a>(
-) -> impl CompositeChip<WsTransportPolicyTable, WsAuthInput<'a>, WsAuthDecision> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    pub ws_auth_pipeline<'a>,
+    CompositeChip<WsTransportPolicyTable, WsAuthInput<'a>, WsAuthDecision>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.ws.auth_and_route",
         "auth_request",
@@ -187,7 +191,7 @@ pub fn ws_auth_pipeline<'a>(
             ),
         ],
     )
-}
+);
 
 pub fn ws_auth_inspection() -> pipeline_runtime::ontology::Inspection {
     ws_auth_pipeline().inspect()
@@ -233,10 +237,12 @@ fn chip_decide_inbound_route(
     Ok(rule.map_or(WsInnerDispatchRoute::MuxCore, |r| r.1))
 }
 
-#[appsdk_chip_compiler::compile_chips(typed)]
-pub fn ws_dispatch_inbound_pipeline<'a>(
-) -> impl CompositeChip<WsTransportPolicyTable, WsInboundInput<'a>, WsInnerDispatchRoute> {
-    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+zterm_chips_typed!(
+    pub ws_dispatch_inbound_pipeline<'a>,
+    CompositeChip<WsTransportPolicyTable, WsInboundInput<'a>, WsInnerDispatchRoute>,
+    pre {
+use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    },
     StaticChain::bind_chips(
         "daemon.ws.dispatch_inbound",
         "inbound_frame",
@@ -258,7 +264,7 @@ pub fn ws_dispatch_inbound_pipeline<'a>(
             ),
         ],
     )
-}
+);
 
 pub fn ws_dispatch_inbound_inspection() -> pipeline_runtime::ontology::Inspection {
     ws_dispatch_inbound_pipeline().inspect()
