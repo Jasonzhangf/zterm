@@ -1,7 +1,15 @@
 import type { CSSProperties } from 'react';
-import { MINIMAL_ICON_SPECS, type MinimalIconName } from '@zterm/shared/ui/minimal-icons';
+import { MINIMAL_ICON_SPECS, type MinimalIconName } from '../ui/minimal-icons';
 
 export type { MinimalIconName };
+
+export type MinimalIconProps = {
+  name: MinimalIconName;
+  size?: number;
+  strokeWidth?: number;
+  className?: string;
+  style?: CSSProperties;
+};
 
 export function MinimalIcon({
   name,
@@ -9,13 +17,7 @@ export function MinimalIcon({
   strokeWidth = 1.6,
   className,
   style,
-}: {
-  name: MinimalIconName;
-  size?: number;
-  strokeWidth?: number;
-  className?: string;
-  style?: CSSProperties;
-}) {
+}: MinimalIconProps) {
   const spec = MINIMAL_ICON_SPECS[name] ?? MINIMAL_ICON_SPECS.more;
   return (
     <svg

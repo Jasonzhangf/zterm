@@ -96,3 +96,9 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 
 - Structural audit follow-up: MacAppShell still imported and rendered `FileHubDrawer` and `ClipboardDrawer`, but their open-state flags were never set true (only set false) after `UnifiedTransferHubDrawer` took over file/text/image hub flows. Removed both dead drawer components (482 + 377 = 859 prod lines), their tests, and dead shell state/imports/JSX branches.
 - This is a real owner/path deletion rather than dead helper cleanup; `mac/src` tests pass (480/480), `tsc --noEmit` passes, policy baseline updated.
+
+## Slice 11 (Structural S4) — Single shared MinimalIcon owner + audit correction
+
+- Moved the duplicated `MinimalIcon` React implementation into `packages/shared/src/react/minimal-icon.tsx` and exported it from `@zterm/shared`; Android ambient barrel and `remote-window-icons` now consume the shared component directly (Android implementation file deleted), Mac keeps a thin 14px default wrapper while sharing the renderer implementation.
+- Corrected the structural audit CLI reuse claim: `packages/cli/src` is not 0-reuse; 39 production files import shared through relative paths / `@zterm/shared` (40 distinct specifiers), while core connection/session/routing logic still has duplicate owners.
+- Verification: Mac 79 files / 480 tests pass; shared 110 files / 744 tests pass; Android MinimalIcon test passes; Mac/Android `tsc --noEmit` pass.

@@ -1,5 +1,6 @@
 export * from './layout/profile';
 export * from './react/pane-profile';
+export * from './react/minimal-icon';
 export * from './react/pane-stage';
 export * from './react/pane-tabs';
 export * from './connection/mobile-config';

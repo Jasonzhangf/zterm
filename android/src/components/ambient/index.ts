@@ -6,5 +6,5 @@ export { AmbientSelect } from './AmbientSelect';
 export type { AmbientSelectProps, AmbientSelectVariant } from './AmbientSelect';
 export { AmbientTextarea } from './AmbientTextarea';
 export type { AmbientTextareaProps, AmbientTextareaVariant } from './AmbientTextarea';
-export { MinimalIcon } from './MinimalIcon';
-export type { MinimalIconName } from './MinimalIcon';
+export { MinimalIcon } from '@zterm/shared';
+export type { MinimalIconName } from '@zterm/shared';

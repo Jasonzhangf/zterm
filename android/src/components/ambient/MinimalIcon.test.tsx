@@ -2,7 +2,7 @@
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { MINIMAL_ICON_SPECS } from '@zterm/shared/ui/minimal-icons';
-import { MinimalIcon } from './MinimalIcon';
+import { MinimalIcon } from '@zterm/shared';
 
 describe('MinimalIcon', () => {
 

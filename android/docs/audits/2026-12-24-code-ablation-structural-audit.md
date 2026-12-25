@@ -7,7 +7,7 @@
 3. 最大的结构性存量是 **策略/表/芯片标记代码共 211,948 行，占 52.0%**：其中 TS 147,343 行、Rust crates+bins 62,205 行、daemon-lite 2,400 行。TS 侧仍有 **6,193 处**机械三元 IIFE / 一次性循环（490 个文件），Rust 侧 98 个文件标记为 chip/table。这些不是“表驱动”，而是把手写决策包了一层表格/IIFE 语法。
 4. 第二大存量是 **跨平台重复实现**：
    - Remote-window：Android 90 文件 41,493 行 + Mac 21 文件 15,412 行 + shared 32 文件 8,646 行 = **65,551 行**；
-   - CLI 独立实现 24,832 行，**0 个文件 import `@zterm/shared`**，重复实现连接、终端会话、路由、槽位、账号、mirror 消费；
+   - CLI 独立实现 24,832 行，虽有约 39 个文件通过相对路径或 `@zterm/shared` 复用部分 shared 模块（40 条不同 import 路径），但仍独立保留大量连接、终端会话、路由、槽位、账号、mirror 消费实现；
    - Android/Mac 存在成对重复 UI 组件与运行时（FileTransferSheet、FileHubDrawer、MinimalIcon、Pane workbench 等）。
 5. 只靠“等价去重 + 单 owner 收口”预计可稳定删除 **13–18 万行（32%–44%）**；要达到 50% 必须再批准两项更深改造：**单一数据表源生成/执行（删除 TS 侧平行决策实现）** 和 **跨端共享 UI/控制器壳**。若这两项不做，任何切片都到不了 50%。
 
@@ -111,10 +111,10 @@
 - `MinimalIcon` 只保留 shared 一份 React 实现；`FileTransferSheet` / `FileHubDrawer` 共享同一 UI + 状态机，Android/Mac 各留平台文件选择器/路径适配。
 - 预计删除：**12,000–18,000 行**（跨端 UI/控制器重复，含 session store/facade 合并）。
 
-### P1-2 CLI 独立实现与 shared 断链：24.8k 行，0 复用
+### P1-2 CLI 独立实现与 shared 半复用：24.8k 行，局部复用
 
 证据：
-- `packages/cli/src` 58 文件 24,832 行，**没有任何文件 import `@zterm/shared`**。
+- `packages/cli/src` 58 文件 24,832 行，约 39 个生产文件通过相对路径 `../../shared/src/...` 或 `@zterm/shared` 导入 shared（40 条不同 import 路径），但协议、连接、会话、路由等核心逻辑仍与 Android/Mac 各自实现，属于局部复用而非完全断链。
 - 重复实现连接/终端/路由/槽位/账号/传输：
   - `connection.ts` 1,358、`mirror-consumer.ts` 1,182、`terminal-session.ts` 980、`daemon-management.ts` 1,025、`account-client.ts` 919、`slot-store.ts` 459、`remote-transfer.ts` 438、`commands/slots.ts` 1,035、`commands/sync.ts` 1,075 等。
 - shared 已有 40.5k 行协议/连接/终端/reliable input/traversal/workspace 真源。
