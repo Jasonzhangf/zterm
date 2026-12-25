@@ -7,6 +7,7 @@
 //! Zero IO: all decisions evaluate through `pipeline_runtime` cold tables and
 //! chips exported via `network_wasm`.
 
+include!("generated/app_update_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
@@ -25,29 +26,8 @@ pub struct AppUpdateDeliveryRule {
     pub action: &'static str,
 }
 
-// @table:decisions object=AppUpdateDeliveryPolicy module=zterm_network
-pub const APP_UPDATE_DELIVERY_RULES: &[AppUpdateDeliveryRule] = &[
-    AppUpdateDeliveryRule { trigger: "manual", suppressed: None, has_staged_ready_package: Some(true), update_available: Some(true), already_downloading: None, action: "prompt-staged-upgrade" },
-    AppUpdateDeliveryRule { trigger: "manual", suppressed: None, has_staged_ready_package: Some(false), update_available: Some(true), already_downloading: None, action: "prompt-manual-update" },
-    AppUpdateDeliveryRule { trigger: "manual", suppressed: None, has_staged_ready_package: None, update_available: Some(false), already_downloading: None, action: "none" },
-    AppUpdateDeliveryRule { trigger: "startup", suppressed: Some(true), has_staged_ready_package: None, update_available: None, already_downloading: None, action: "none" },
-    AppUpdateDeliveryRule { trigger: "startup", suppressed: Some(false), has_staged_ready_package: Some(true), update_available: None, already_downloading: None, action: "prompt-staged-upgrade" },
-    AppUpdateDeliveryRule { trigger: "startup", suppressed: Some(false), has_staged_ready_package: Some(false), update_available: Some(true), already_downloading: Some(false), action: "silent-background-download" },
-    AppUpdateDeliveryRule { trigger: "startup", suppressed: Some(false), has_staged_ready_package: Some(false), update_available: Some(true), already_downloading: Some(true), action: "none" },
-    AppUpdateDeliveryRule { trigger: "startup", suppressed: Some(false), has_staged_ready_package: Some(false), update_available: Some(false), already_downloading: None, action: "none" },
-    AppUpdateDeliveryRule { trigger: "periodic-background", suppressed: Some(true), has_staged_ready_package: None, update_available: None, already_downloading: None, action: "none" },
-    AppUpdateDeliveryRule { trigger: "periodic-background", suppressed: Some(false), has_staged_ready_package: Some(true), update_available: None, already_downloading: None, action: "none" },
-    AppUpdateDeliveryRule { trigger: "periodic-background", suppressed: Some(false), has_staged_ready_package: Some(false), update_available: Some(true), already_downloading: Some(false), action: "silent-background-download" },
-    AppUpdateDeliveryRule { trigger: "periodic-background", suppressed: Some(false), has_staged_ready_package: Some(false), update_available: Some(true), already_downloading: Some(true), action: "none" },
-    AppUpdateDeliveryRule { trigger: "periodic-background", suppressed: Some(false), has_staged_ready_package: Some(false), update_available: Some(false), already_downloading: None, action: "none" },
-];
 
 
-// @table:decisions object=AppUpdateDownloadCompletionPolicy module=zterm_network
-pub const APP_UPDATE_DOWNLOAD_COMPLETION_RULES: &[(bool, &'static str)] = &[
-    (true, "stage-for-next-startup"),
-    (false, "prompt-install-immediately"),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppUpdateEnabledOpRule {
@@ -63,13 +43,6 @@ impl AppUpdateEnabledOpRule {
     }
 }
 
-// @table:transitions object=AppUpdateOtaEnabledOps module=zterm_network
-pub const APP_UPDATE_ENABLED_OP_RULES: &[AppUpdateEnabledOpRule] = &[
-    AppUpdateEnabledOpRule::new("check", &["IDLE", "UP_TO_DATE", "UPDATE_AVAILABLE", "ERROR"], false, 0),
-    AppUpdateEnabledOpRule::new("downloadAndInstall", &["UPDATE_AVAILABLE"], true, 1),
-    AppUpdateEnabledOpRule::new("cancel", &["CHECKING", "DOWNLOADING"], false, 2),
-    AppUpdateEnabledOpRule::new("retry", &["ERROR"], false, 3),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppUpdateTransitionRule {
@@ -97,31 +70,6 @@ const GUARD_NO_VERSION: u8 = 3;
 // Effects: 0 CHECK_START, 1 CHECK_UP_TO_DATE, 2 CHECK_AVAILABLE,
 // 3 DOWNLOAD_START, 4 DOWNLOAD_PROGRESS, 5 DOWNLOAD_COMPLETE,
 // 6 EXTRACT_COMPLETE, 7 INSTALL_COMPLETE, 8 CANCEL, 9 FAIL.
-// @table:transitions object=AppUpdateOta module=zterm_network initial=IDLE terminal=RESTARTING
-pub const APP_UPDATE_TRANSITION_RULES: &[AppUpdateTransitionRule] = &[
-    AppUpdateTransitionRule::new("IDLE", "CHECK_START", "CHECKING", 0, GUARD_NONE, "检查最新版本中", false, false),
-    AppUpdateTransitionRule::new("UP_TO_DATE", "CHECK_START", "CHECKING", 0, GUARD_NONE, "检查最新版本中", false, false),
-    AppUpdateTransitionRule::new("UPDATE_AVAILABLE", "CHECK_START", "CHECKING", 0, GUARD_NONE, "检查最新版本中", false, false),
-    AppUpdateTransitionRule::new("ERROR", "CHECK_START", "CHECKING", 0, GUARD_NONE, "检查最新版本中", false, false),
-    AppUpdateTransitionRule::new("CHECKING", "CHECK_UP_TO_DATE", "UP_TO_DATE", 1, GUARD_NONE, "当前已是最新版本", true, false),
-    AppUpdateTransitionRule::new("CHECKING", "CHECK_AVAILABLE", "UPDATE_AVAILABLE", 2, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("UPDATE_AVAILABLE", "DOWNLOAD_START", "DOWNLOADING", 3, GUARD_PACKAGE_URL, "", false, false),
-    AppUpdateTransitionRule::new("DOWNLOADING", "DOWNLOAD_PROGRESS", "DOWNLOADING", 4, GUARD_NONE, "", false, false),
-    AppUpdateTransitionRule::new("DOWNLOADING", "DOWNLOAD_COMPLETE", "VERIFYING_AND_EXTRACTING", 5, GUARD_NONE, "校验并解压安装包", false, false),
-    AppUpdateTransitionRule::new("VERIFYING_AND_EXTRACTING", "EXTRACT_COMPLETE", "INSTALLING", 6, GUARD_NONE, "安装新版本应用中", false, false),
-    AppUpdateTransitionRule::new("INSTALLING", "INSTALL_COMPLETE", "RESTARTING", 7, GUARD_NONE, "安装完成，强制重启到新版本", true, true),
-    AppUpdateTransitionRule::new("CHECKING", "CANCEL", "UPDATE_AVAILABLE", 8, GUARD_HAS_VERSION, "已取消更新操作", true, false),
-    AppUpdateTransitionRule::new("CHECKING", "CANCEL", "IDLE", 8, GUARD_NO_VERSION, "已取消更新操作", true, false),
-    AppUpdateTransitionRule::new("DOWNLOADING", "CANCEL", "UPDATE_AVAILABLE", 8, GUARD_HAS_VERSION, "已取消更新操作", true, false),
-    AppUpdateTransitionRule::new("DOWNLOADING", "CANCEL", "IDLE", 8, GUARD_NO_VERSION, "已取消更新操作", true, false),
-    AppUpdateTransitionRule::new("CHECKING", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("UP_TO_DATE", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("UPDATE_AVAILABLE", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("DOWNLOADING", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("VERIFYING_AND_EXTRACTING", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("INSTALLING", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-    AppUpdateTransitionRule::new("ERROR", "FAIL", "ERROR", 9, GUARD_NONE, "", true, false),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct AppUpdateColdPolicy {

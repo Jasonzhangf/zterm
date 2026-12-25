@@ -1,3 +1,4 @@
+import { FULLSCREEN_MANUAL_LIFT_POLICY_TABLE, REMOTE_WINDOW_GEOMETRY_LATCH_RULES } from './remote-window-overlay-geometry.tables.generated';
 // @policy-pep
 import type { CSSProperties } from 'react';
 import {
@@ -231,13 +232,6 @@ function resolveVisibleFullscreenViewportRect(
   return resolveFullscreenViewportRect(surface, source, displayMode, verticalAlign);
 }
 
-// @table:decisions module=remote_window_overlay_geometry object=RemoteWindowStream
-export const FULLSCREEN_MANUAL_LIFT_POLICY_TABLE = Object.freeze([
-  { hasSurface: false, widthFit: undefined, lockFullscreenViewport: undefined, allowLift: false },
-  { hasSurface: true, widthFit: true, lockFullscreenViewport: undefined, allowLift: false },
-  { hasSurface: true, widthFit: false, lockFullscreenViewport: true, allowLift: false },
-  { hasSurface: true, widthFit: false, lockFullscreenViewport: false, allowLift: true },
-]);
 
 export function resolveFullscreenManualUpwardLiftAllowancePx(
   surface: SurfaceSize | null,
@@ -542,15 +536,6 @@ export interface RemoteWindowGeometryLatchRow {
   readonly source: 'focused-slot' | 'hold-last' | 'target-bounds' | 'receiver-frame';
 }
 
-// @table:decisions object=ViewportZoomPan module=remote_window_overlay_geometry
-export const REMOTE_WINDOW_GEOMETRY_LATCH_RULES: readonly RemoteWindowGeometryLatchRow[] = Object.freeze([
-  { hasCompositeExpectation: true, hasFocusedSlot: true, hasDecodedFrame: undefined, hasLastCommitted: undefined, source: 'focused-slot' },
-  { hasCompositeExpectation: true, hasFocusedSlot: false, hasDecodedFrame: undefined, hasLastCommitted: true, source: 'hold-last' },
-  { hasCompositeExpectation: true, hasFocusedSlot: false, hasDecodedFrame: undefined, hasLastCommitted: false, source: 'target-bounds' },
-  { hasCompositeExpectation: false, hasFocusedSlot: undefined, hasDecodedFrame: false, hasLastCommitted: true, source: 'hold-last' },
-  { hasCompositeExpectation: false, hasFocusedSlot: undefined, hasDecodedFrame: false, hasLastCommitted: false, source: 'receiver-frame' },
-  { hasCompositeExpectation: false, hasFocusedSlot: undefined, hasDecodedFrame: true, hasLastCommitted: undefined, source: 'receiver-frame' },
-]);
 
 export function resolveSettledDisplaySourceSize(params: {
   readonly target: RemoteWindowStreamTargetManifest;
@@ -621,3 +606,5 @@ export function resolveRemoteWindowFocusedVideoStyle(params: {
     };
   }
 }
+
+export { FULLSCREEN_MANUAL_LIFT_POLICY_TABLE, REMOTE_WINDOW_GEOMETRY_LATCH_RULES };

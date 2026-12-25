@@ -7,6 +7,7 @@
 //! the TS platform shell; timeout floor, endpoint filtering and winner/fallback
 //! classification evaluate through `pipeline_runtime::operators` chips.
 
+include!("generated/recovery_policy_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
@@ -31,13 +32,6 @@ pub struct RecoveryEndpointFilterRule {
     pub keep: bool,
 }
 
-// @table:decisions object=RecoveryEndpointFilter module=zterm_network
-pub const RECOVERY_ENDPOINT_FILTER_RULES: &[RecoveryEndpointFilterRule] = &[
-    RecoveryEndpointFilterRule {id:"cellular-lan", cellular:Some(true), path_lan:Some(true), private_lan_url:None, nonempty_url:None, keep:false,},
-    RecoveryEndpointFilterRule {id:"cellular-private-or-loopback", cellular:Some(true), path_lan:None, private_lan_url:Some(true), nonempty_url:None, keep:false,},
-    RecoveryEndpointFilterRule {id:"empty-url", cellular:None, path_lan:None, private_lan_url:None, nonempty_url:Some(false), keep:false,},
-    RecoveryEndpointFilterRule {id:"keep", cellular:None, path_lan:None, private_lan_url:None, nonempty_url:Some(true), keep:true,},
-];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RecoveryPreflightDefaults {

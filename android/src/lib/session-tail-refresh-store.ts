@@ -1,3 +1,4 @@
+import { VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC, VISIBLE_NON_GAP_REPAIR_DECISION_TABLE } from './session-tail-refresh-store.tables.generated';
 // @policy-table
 /**
  * Session tail-refresh store (T2b refs 收敛).
@@ -73,25 +74,6 @@ export interface VisibleNonGapRepairLedgerKey {
 
 // Pending and dispatched refer to one exact window key. A later request may
 // reopen a settled key, and authoritative lines may cover a superseded window.
-// @table:transitions object=VisibleNonGapRepairLedger module=session-tail-refresh-store initial=pending
-export const VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC = [
-  { from: 'pending', op: 'recordDispatch', to: 'dispatched' },
-  { from: 'dispatched', op: 'recordDispatch', to: 'dispatched' },
-  { from: 'superseded', op: 'recordDispatch', to: 'dispatched' },
-  { from: 'fulfilled', op: 'recordDispatch', to: 'dispatched' },
-  { from: 'pending', op: 'markPending', to: 'pending' },
-  { from: 'dispatched', op: 'markPending', to: 'pending' },
-  { from: 'superseded', op: 'markPending', to: 'pending' },
-  { from: 'fulfilled', op: 'markPending', to: 'pending' },
-  { from: 'pending', op: 'markFulfilled', to: 'fulfilled' },
-  { from: 'dispatched', op: 'markFulfilled', to: 'fulfilled' },
-  { from: 'superseded', op: 'markFulfilled', to: 'fulfilled' },
-  { from: 'fulfilled', op: 'markFulfilled', to: 'fulfilled' },
-  { from: 'pending', op: 'supersede', to: 'superseded' },
-  { from: 'dispatched', op: 'supersede', to: 'superseded' },
-  { from: 'fulfilled', op: 'supersede', to: 'fulfilled' },
-  { from: 'superseded', op: 'supersede', to: 'superseded' },
-] as const;
 
 type LedgerOp = typeof VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC[number]['op'];
 function transition(status: VisibleNonGapRepairStatus, op: LedgerOp) {
@@ -101,11 +83,6 @@ function transition(status: VisibleNonGapRepairStatus, op: LedgerOp) {
   }).to;
 }
 
-// @table:decisions object=VisibleNonGapRepairPolicy module=session-tail-refresh-store
-export const VISIBLE_NON_GAP_REPAIR_DECISION_TABLE = [
-  { state: 'dispatched', fact: 'withinFreshDispatchWindow', op: 'suppress_duplicate_dispatch' },
-  { state: 'any', fact: 'default', op: 'allow_dispatch' },
-] as const;
 
 export function isVisibleNonGapRepairInFlight(
   entry: VisibleNonGapRepairLedgerState | null | undefined,
@@ -342,3 +319,5 @@ export function createSessionTailRefreshStore(): SessionTailRefreshStore {
     },
   };
 }
+
+export { VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC, VISIBLE_NON_GAP_REPAIR_DECISION_TABLE };

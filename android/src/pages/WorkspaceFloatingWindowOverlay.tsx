@@ -1,3 +1,4 @@
+import { BUSINESS_FLOATING_WINDOW_TRANSITIONS } from './WorkspaceFloatingWindowOverlay.tables.generated';
 // @policy-table
 import { createStorageSchemaTable, resolveUiSurfaceLayout } from '@zterm/shared';
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -226,26 +227,6 @@ export interface BusinessFloatingTransitionRow {
   readonly clearTarget: boolean;
 }
 
-// @table:decisions module=workspace_floating_window object=BusinessFloatingWindowFsm
-export const BUSINESS_FLOATING_WINDOW_TRANSITIONS: readonly BusinessFloatingTransitionRow[] = Object.freeze([
-  { mode: 'closed', event: 'detach', lastOpenMode: null, nextMode: 'window', nextLastOpenMode: 'window', clearTarget: false },
-  { mode: 'closed', event: 'detach-orb', lastOpenMode: null, nextMode: 'orb', nextLastOpenMode: 'window', clearTarget: false },
-  { mode: 'window', event: 'expand', lastOpenMode: null, nextMode: 'expanded', nextLastOpenMode: 'expanded', clearTarget: false },
-  { mode: 'window', event: 'minimize-orb', lastOpenMode: null, nextMode: 'orb', nextLastOpenMode: 'window', clearTarget: false },
-  { mode: 'window', event: 'switch-source', lastOpenMode: null, nextMode: 'window', nextLastOpenMode: 'window', clearTarget: false },
-  { mode: 'window', event: 'close', lastOpenMode: null, nextMode: 'closed', nextLastOpenMode: 'window', clearTarget: true },
-  { mode: 'expanded', event: 'shrink-window', lastOpenMode: null, nextMode: 'window', nextLastOpenMode: 'window', clearTarget: false },
-  { mode: 'expanded', event: 'minimize-orb', lastOpenMode: null, nextMode: 'orb', nextLastOpenMode: 'expanded', clearTarget: false },
-  { mode: 'expanded', event: 'switch-source', lastOpenMode: null, nextMode: 'expanded', nextLastOpenMode: 'expanded', clearTarget: false },
-  { mode: 'expanded', event: 'close', lastOpenMode: null, nextMode: 'closed', nextLastOpenMode: 'window', clearTarget: true },
-  { mode: 'orb', event: 'tap-orb', lastOpenMode: 'expanded', nextMode: 'expanded', nextLastOpenMode: 'expanded', clearTarget: false },
-  { mode: 'orb', event: 'tap-orb', lastOpenMode: 'window', nextMode: 'window', nextLastOpenMode: 'window', clearTarget: false },
-  { mode: 'orb', event: 'expand', lastOpenMode: null, nextMode: 'expanded', nextLastOpenMode: 'expanded', clearTarget: false },
-  { mode: 'orb', event: 'shrink-window', lastOpenMode: null, nextMode: 'window', nextLastOpenMode: 'window', clearTarget: false },
-  { mode: 'orb', event: 'switch-source', lastOpenMode: null, nextMode: 'orb', nextLastOpenMode: 'keep', clearTarget: false },
-  { mode: 'orb', event: 'close', lastOpenMode: null, nextMode: 'closed', nextLastOpenMode: 'window', clearTarget: true },
-  { mode: null, event: null, lastOpenMode: null, nextMode: 'keep', nextLastOpenMode: 'keep', clearTarget: false },
-]);
 
 export interface BusinessFloatingWindowFsmState {
   readonly mode: BusinessFloatingMode;
@@ -775,3 +756,5 @@ export function WorkspaceFloatingWindowOverlay({
     </>
   );
 }
+
+export { BUSINESS_FLOATING_WINDOW_TRANSITIONS };

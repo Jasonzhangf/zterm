@@ -1,3 +1,4 @@
+import { FOREGROUND_MEDIA_HEALTH_ROWS } from './useRemoteWindowPlayback.tables.generated';
 // @policy-pep
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -71,19 +72,6 @@ export interface UseRemoteWindowPlaybackOptions {
   readMediaActivityRef?: RefObject<(() => Promise<RemoteWindowMediaActivitySample | null>) | null>;
 }
 
-// @table:decisions object=ForegroundMediaHealth module=remote_window_playback
-const FOREGROUND_MEDIA_HEALTH_ROWS = Object.freeze([
-  { state: 'observing', fact: 'peer-disconnected', op: 'dead-peer', probe: 1, restart: 1, rearm: false },
-  { state: 'observing', fact: 'peer-unresponsive', op: 'unresponsive', probe: 1, restart: 3, rearm: false },
-  { state: 'observing', fact: 'resumed-surface-blank', op: 'resumed-surface', probe: 1, restart: 2, rearm: true },
-  { state: 'observing', fact: 'resumed-muted-without-progress', op: 'resumed-muted', probe: 1, restart: 2, rearm: true },
-  { state: 'observing', fact: 'resumed-decoded-without-presentation', op: 'resumed-present', probe: 1, restart: 2, rearm: true },
-  { state: 'observing', fact: 'muted-without-progress', op: 'probe', probe: 1, restart: null, rearm: true },
-  { state: 'observing', fact: 'unknown-or-quiet', op: 'hold', probe: null, restart: null, rearm: false },
-  { state: 'observing', fact: 'sent-without-receive', op: 'receive', probe: 1, restart: 3, rearm: false },
-  { state: 'observing', fact: 'rtcp-progress', op: 'legacy', probe: 1, restart: 2, rearm: true },
-  { state: 'observing', fact: 'decoded-without-presentation', op: 'present', probe: 1, restart: 5, rearm: true },
-] as const);
 
 function observePlayback(frames: number, resumed: boolean) {
   return {
@@ -933,3 +921,5 @@ return () => {
     videoHasPlayedRef,
   };
 }
+
+export { FOREGROUND_MEDIA_HEALTH_ROWS };

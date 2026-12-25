@@ -1,3 +1,4 @@
+import { OFFLINE_INPUT_DISPATCH_RULES } from './RemoteWindowBottomDocks.tables.generated';
 // @policy-pep
 import { createStorageSchemaTable } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -230,11 +231,6 @@ interface QueuedOfflineSendItem {
   readonly appendEnter?: boolean;
 }
 
-// @table:decisions object=RemoteWindowStream module=remote_window_bottom_docks
-const OFFLINE_INPUT_DISPATCH_RULES = Object.freeze([
-  { transportReady: true, action: 'send-now' as const },
-  { transportReady: false, action: 'enqueue-fifo' as const },
-]);
 
 function decideOfflineInputDispatch(transportReady: boolean): 'send-now' | 'enqueue-fifo' {
   return decideWorkspaceExact(
@@ -2483,3 +2479,5 @@ if ((!plan.shouldDispatch || !activeSessionId || !streamId || !sendInput)) retur
     </>
   );
 }
+
+export { OFFLINE_INPUT_DISPATCH_RULES };

@@ -7,6 +7,7 @@
 //! quarter-scale secondary strip layout, uniform candidate-grid scoring and 4K
 //! envelope downscaling evaluate through `pipeline_runtime` chips with cold tables.
 
+include!("generated/workspace_atlas_chips_tables.rs");
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::mux;
@@ -23,17 +24,6 @@ pub struct AtlasSecondaryGridRule {
     pub sec_rows: u32,
 }
 
-// @table:decisions id=workspace_atlas_chips.atlas_secondary_grid_rules object=AtlasGeometryPolicy module=workspace_atlas_chips
-pub const ATLAS_SECONDARY_GRID_RULES: &[AtlasSecondaryGridRule] = &[
-    AtlasSecondaryGridRule { secondary_count: 1, sec_cols: 1, sec_rows: 1 },
-    AtlasSecondaryGridRule { secondary_count: 2, sec_cols: 1, sec_rows: 2 },
-    AtlasSecondaryGridRule { secondary_count: 3, sec_cols: 2, sec_rows: 2 },
-    AtlasSecondaryGridRule { secondary_count: 4, sec_cols: 2, sec_rows: 2 },
-    AtlasSecondaryGridRule { secondary_count: 5, sec_cols: 3, sec_rows: 2 },
-    AtlasSecondaryGridRule { secondary_count: 6, sec_cols: 3, sec_rows: 2 },
-    AtlasSecondaryGridRule { secondary_count: 7, sec_cols: 4, sec_rows: 2 },
-    AtlasSecondaryGridRule { secondary_count: 8, sec_cols: 4, sec_rows: 2 },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtlasUniformGridRule {
@@ -41,17 +31,6 @@ pub struct AtlasUniformGridRule {
     pub candidates: &'static [(u32, u32)],
 }
 
-// @table:decisions id=workspace_atlas_chips.atlas_uniform_grid_rules object=AtlasGeometryPolicy module=workspace_atlas_chips
-pub const ATLAS_UNIFORM_GRID_RULES: &[AtlasUniformGridRule] = &[
-    AtlasUniformGridRule { member_count: 2, candidates: &[(2, 1), (1, 2)] },
-    AtlasUniformGridRule { member_count: 3, candidates: &[(3, 1), (2, 2), (1, 3)] },
-    AtlasUniformGridRule { member_count: 4, candidates: &[(2, 2), (4, 1)] },
-    AtlasUniformGridRule { member_count: 5, candidates: &[(3, 2), (2, 3)] },
-    AtlasUniformGridRule { member_count: 6, candidates: &[(3, 2), (2, 3)] },
-    AtlasUniformGridRule { member_count: 7, candidates: &[(4, 2), (3, 3)] },
-    AtlasUniformGridRule { member_count: 8, candidates: &[(4, 2), (3, 3)] },
-    AtlasUniformGridRule { member_count: 9, candidates: &[(3, 3)] },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtlasEnvelopeRule {
@@ -60,10 +39,6 @@ pub struct AtlasEnvelopeRule {
     pub max_native_source_axis: u32,
 }
 
-// @table:decisions id=workspace_atlas_chips.atlas_envelope_rules object=AtlasGeometryPolicy module=workspace_atlas_chips
-pub const ATLAS_ENVELOPE_RULES: &[AtlasEnvelopeRule] = &[
-    AtlasEnvelopeRule {max_axis:MAX_ATLAS_AXIS, max_pixels:MAX_ATLAS_PIXELS, max_native_source_axis:MAX_NATIVE_SOURCE_AXIS,},
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct AtlasGeometryColdPolicy {

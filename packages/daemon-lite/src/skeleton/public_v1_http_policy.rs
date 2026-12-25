@@ -1,4 +1,5 @@
 // Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
+include!("generated/public_v1_http_policy_tables.rs");
 use zterm_chip_wrapper::zterm_chips_typed;
 use crate::operators::file_hub::FILE_HUB_ITEM_TOPIC;
 use axum::http::StatusCode;
@@ -26,39 +27,6 @@ pub struct PeerDeliverDecisionRule {
     pub persist: bool,
 }
 
-// @table:decisions id=daemon_lite.peer_deliver_decision_rules object=PublicV1HttpPolicy module=daemon_lite
-pub const PEER_DELIVER_DECISION_RULES: &[PeerDeliverDecisionRule] = &[
-    PeerDeliverDecisionRule {
-        app_online: true,
-        is_durable_queue: None,
-        outcome: PeerDeliverOutcome::DeliverNow,
-        ok: true,
-        status: "delivered",
-        stage: "delivered_to_app",
-        queued: false,
-        persist: true,
-    },
-    PeerDeliverDecisionRule {
-        app_online: false,
-        is_durable_queue: Some(true),
-        outcome: PeerDeliverOutcome::QueueOffline,
-        ok: true,
-        status: "target_app_offline",
-        stage: "queued_peer_inbox",
-        queued: true,
-        persist: true,
-    },
-    PeerDeliverDecisionRule {
-        app_online: false,
-        is_durable_queue: Some(false),
-        outcome: PeerDeliverOutcome::RejectFailFast,
-        ok: false,
-        status: "target_app_offline",
-        stage: "rejected_fail_fast",
-        queued: false,
-        persist: false,
-    },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct SseEventDeliveryRule {
@@ -68,12 +36,6 @@ pub struct SseEventDeliveryRule {
     pub emit_file_hub_item: bool,
 }
 
-// @table:decisions id=daemon_lite.sse_event_delivery_rules object=PublicV1HttpPolicy module=daemon_lite
-pub const SSE_EVENT_DELIVERY_RULES: &[SseEventDeliveryRule] = &[
-    SseEventDeliveryRule { delivered_online: false, is_file_hub_topic: None, emit_message: false, emit_file_hub_item: false },
-    SseEventDeliveryRule { delivered_online: true, is_file_hub_topic: Some(false), emit_message: true, emit_file_hub_item: false },
-    SseEventDeliveryRule { delivered_online: true, is_file_hub_topic: Some(true), emit_message: true, emit_file_hub_item: true },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct PublicV1AppErrorRule {
@@ -82,12 +44,6 @@ pub struct PublicV1AppErrorRule {
     pub code: &'static str,
 }
 
-// @table:decisions id=daemon_lite.public_v1_app_error_rules object=PublicV1HttpPolicy module=daemon_lite
-pub const PUBLIC_V1_APP_ERROR_RULES: &[PublicV1AppErrorRule] = &[
-    PublicV1AppErrorRule { prefix: Some("NOT_FOUND:"), status_code: 404, code: "not_found" },
-    PublicV1AppErrorRule { prefix: Some("INVALID_REQUEST:"), status_code: 400, code: "invalid_request" },
-    PublicV1AppErrorRule { prefix: None, status_code: 400, code: "invalid_request" },
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct PublicV1HttpPolicyTable {

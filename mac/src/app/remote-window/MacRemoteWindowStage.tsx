@@ -1,3 +1,4 @@
+import { MAC_STAGE_FOCUS_CLAIM_RULES, MAC_TARGET_ACTIVE_STATUS_RULES } from './MacRemoteWindowStage.tables.generated';
 // @policy-pep
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
@@ -177,20 +178,6 @@ if ((el.dataset?.remoteImeInput === 'true')) return 'other-remote-ime' as MacSta
 }
 }
 
-// @table:decisions id=mac_remote_window_stage.mac_stage_focus_claim_rules module=mac_remote_window_stage object=MacRemoteWindowStage
-export const MAC_STAGE_FOCUS_CLAIM_RULES: readonly {
-  readonly isActiveStage: boolean | null;
-  readonly activeElementKind: MacStageActiveElementKind;
-  readonly localEditableFocused: boolean;
-  readonly shouldClaimImeFocus: boolean;
-}[] = Object.freeze([
-  { isActiveStage: null, activeElementKind: 'local-editable', localEditableFocused: true, shouldClaimImeFocus: false },
-  { isActiveStage: null, activeElementKind: 'self-ime', localEditableFocused: false, shouldClaimImeFocus: false },
-  { isActiveStage: true, activeElementKind: 'other-remote-ime', localEditableFocused: false, shouldClaimImeFocus: true },
-  { isActiveStage: false, activeElementKind: 'other-remote-ime', localEditableFocused: false, shouldClaimImeFocus: false },
-  { isActiveStage: true, activeElementKind: 'other', localEditableFocused: false, shouldClaimImeFocus: true },
-  { isActiveStage: false, activeElementKind: 'other', localEditableFocused: false, shouldClaimImeFocus: false },
-]);
 
 export function decideMacStageFocusClaim(
   isActiveStage: boolean,
@@ -230,17 +217,6 @@ export interface MacPanelTargetMenuState {
   refreshTargets: () => void;
 }
 
-// @table:decisions id=mac_remote_window_stage.mac_target_active_status_rules module=mac_remote_window_stage object=MacRemoteWindowStage
-export const MAC_TARGET_ACTIVE_STATUS_RULES: readonly {
-  readonly groupKind: RemoteWindowActiveEncoderGroup['kind'] | null;
-  readonly statusKind: 'app-group' | 'standalone-app' | 'display' | 'idle';
-  readonly label: string;
-}[] = Object.freeze([
-  { groupKind: 'app-group', statusKind: 'app-group', label: '组合中' },
-  { groupKind: 'standalone-app', statusKind: 'standalone-app', label: '独立流' },
-  { groupKind: 'display', statusKind: 'display', label: '全屏中' },
-  { groupKind: null, statusKind: 'idle', label: '' },
-]);
 
 export function resolveTargetActiveGroupStatus(
   targetId: string,
@@ -5171,3 +5147,5 @@ return (
   );
 }
 }
+
+export { MAC_STAGE_FOCUS_CLAIM_RULES, MAC_TARGET_ACTIVE_STATUS_RULES };

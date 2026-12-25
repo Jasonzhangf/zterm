@@ -2,6 +2,7 @@
 //! Pure policy circuit for default privacy screen curtain and host local speaker mute
 //! while any remote stream is active.
 
+include!("generated/stream_privacy_policy_tables.rs");
 use pipeline_runtime::operators::{cmp, mux};
 
 pub const DEFAULT_PRIVACY_SCREEN_ENABLED: bool = true;
@@ -14,35 +15,6 @@ pub struct StreamPrivacyControlWord {
     pub local_audio_muted: bool,
 }
 
-// @table:decisions object=HostPrivacyAudioPolicy module=stream_privacy_policy
-// Indexed by `(has_manual_active_stream << 3) | (privacy_pref << 2) | (mute_local_audio_pref << 1) | has_physical_display`.
-pub const STREAM_PRIVACY_CONTROL_TABLE: [StreamPrivacyControlWord; 16] = [
-    // 0b0000..0b0111: no active stream -> curtain off, speakers restored
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: false },
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: false },
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: false },
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: false },
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: false },
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: false },
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: false },
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: false },
-    // 0b1000: stream active, privacy=0, mute=0, physical=0
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: false },
-    // 0b1001: stream active, privacy=0, mute=0, physical=1
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: false },
-    // 0b1010: stream active, privacy=0, mute=1, physical=0
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: true },
-    // 0b1011: stream active, privacy=0, mute=1, physical=1
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: true },
-    // 0b1100: stream active, privacy=1, mute=0, physical=0 (headless host -> no curtain)
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: false },
-    // 0b1101: stream active, privacy=1, mute=0, physical=1
-    StreamPrivacyControlWord { privacy_curtain_active: true, local_audio_muted: false },
-    // 0b1110: stream active, privacy=1, mute=1, physical=0
-    StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: true },
-    // 0b1111: stream active, privacy=1, mute=1, physical=1
-    StreamPrivacyControlWord { privacy_curtain_active: true, local_audio_muted: true },
-];
 
 /// Pure decision function indexed by manual active stream count.
 /// Only explicit manual user-initiated streams may engage privacy curtain or host local audio mute.

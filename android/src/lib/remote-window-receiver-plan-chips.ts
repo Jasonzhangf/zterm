@@ -1,3 +1,4 @@
+import { RECEIVER_MEDIA_PLAN_RECONCILE_RULES } from './remote-window-receiver-plan-chips.tables.generated';
 // @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 
@@ -13,12 +14,6 @@ export interface ReceiverMediaPlanReconcileOutput {
   downgraded: boolean;
 }
 
-// @table:decisions object=ReceiverMediaPlan module=android.remote_window
-export const RECEIVER_MEDIA_PLAN_RECONCILE_RULES = Object.freeze([
-  { when: { $get: 'downgraded' }, result: { matched: true, ruleId: 'serverDowngradedToSingleFocus', downgraded: { $get: 'downgraded' }, } },
-  { when: { $eq: [{ $get: 'startedPlan' }, { $get: 'expectedPlan' }] }, result: { matched: true, ruleId: 'exactMatch', downgraded: { $get: 'downgraded' }, } },
-  { result: { matched: false, ruleId: null, downgraded: { $get: 'downgraded' }, } },
-] as const);
 
 export function reconcileReceiverMediaPlanChip(
   input: ReceiverMediaPlanReconcileInput,
@@ -31,3 +26,5 @@ export function reconcileReceiverMediaPlanChip(
     rules: RECEIVER_MEDIA_PLAN_RECONCILE_RULES,
   });
 }
+
+export { RECEIVER_MEDIA_PLAN_RECONCILE_RULES };

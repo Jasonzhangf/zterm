@@ -1,3 +1,4 @@
+import { MAC_STREAM_SOURCE_BEHAVIOR_RULES, MAC_LEGACY_STREAM_SOURCE_RULES, MAC_TARGET_SOURCE_KIND_RULES, MAC_STAGE_EFFECTIVE_SOURCE_KIND_RULES } from './mac-source-policy.tables.generated';
 // @policy-table
 import { isDesktopDisplayTargetId } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -41,61 +42,6 @@ export interface MacStreamSourceBehaviorRow {
   readonly defaultMode: 'desktop' | undefined;
 }
 
-// @table:decisions id=mac_source_policy.mac_stream_source_behavior_rules object=MacWorkbench module=mac_source_policy
-export const MAC_STREAM_SOURCE_BEHAVIOR_RULES: readonly MacStreamSourceBehaviorRow[] = Object.freeze([
-  {
-    sourceKind: 'group',
-    allowAutoJoinSharedGroup: true,
-    allowAutoJoinSavedServerGroup: false,
-    allowAutoFallbackToApp: false,
-    requireExplicitTargetWhenEmbedded: false,
-    allowTiledFollowerSync: true,
-    persistSharedGroupLayout: true,
-    preferDisplayTarget: false,
-    preferBrowserTarget: false,
-    isolation: 'merged',
-    defaultMode: undefined,
-  },
-  {
-    sourceKind: 'standalone',
-    allowAutoJoinSharedGroup: false,
-    allowAutoJoinSavedServerGroup: false,
-    allowAutoFallbackToApp: false,
-    requireExplicitTargetWhenEmbedded: true,
-    allowTiledFollowerSync: false,
-    persistSharedGroupLayout: false,
-    preferDisplayTarget: false,
-    preferBrowserTarget: false,
-    isolation: 'standalone',
-    defaultMode: undefined,
-  },
-  {
-    sourceKind: 'fullscreen',
-    allowAutoJoinSharedGroup: false,
-    allowAutoJoinSavedServerGroup: false,
-    allowAutoFallbackToApp: false,
-    requireExplicitTargetWhenEmbedded: false,
-    allowTiledFollowerSync: false,
-    persistSharedGroupLayout: false,
-    preferDisplayTarget: true,
-    preferBrowserTarget: false,
-    isolation: 'standalone',
-    defaultMode: 'desktop',
-  },
-  {
-    sourceKind: 'browser',
-    allowAutoJoinSharedGroup: false,
-    allowAutoJoinSavedServerGroup: false,
-    allowAutoFallbackToApp: false,
-    requireExplicitTargetWhenEmbedded: false,
-    allowTiledFollowerSync: false,
-    persistSharedGroupLayout: false,
-    preferDisplayTarget: false,
-    preferBrowserTarget: true,
-    isolation: 'standalone',
-    defaultMode: undefined,
-  },
-]);
 
 export function resolveMacStreamSourceBehavior(sourceKind: MacRemoteStreamSourceKind): MacStreamSourceBehaviorRow {
   return decideWorkspaceExact(MAC_STREAM_SOURCE_BEHAVIOR_RULES, { sourceKind });
@@ -121,7 +67,7 @@ export interface MacLegacyStreamSourceTabLike {
   readonly remoteStreamSourceKey?: string;
 }
 
-interface MacLegacyStreamSourceRule {
+export interface MacLegacyStreamSourceRule {
   readonly hasExplicitSourceKind: boolean | undefined;
   readonly isBrowser: boolean | undefined;
   readonly isDesktopDisplay: boolean | undefined;
@@ -129,13 +75,6 @@ interface MacLegacyStreamSourceRule {
   readonly resolved: MacRemoteStreamSourceKind;
 }
 
-// @table:decisions id=mac_source_policy.mac_legacy_stream_source_rules object=MacWorkbench module=mac_source_policy
-const MAC_LEGACY_STREAM_SOURCE_RULES: readonly MacLegacyStreamSourceRule[] = Object.freeze([
-  { hasExplicitSourceKind: false, isBrowser: true, isDesktopDisplay: undefined, isStandalone: undefined, resolved: 'browser' },
-  { hasExplicitSourceKind: false, isBrowser: false, isDesktopDisplay: true, isStandalone: undefined, resolved: 'fullscreen' },
-  { hasExplicitSourceKind: false, isBrowser: false, isDesktopDisplay: false, isStandalone: true, resolved: 'standalone' },
-  { hasExplicitSourceKind: false, isBrowser: false, isDesktopDisplay: false, isStandalone: false, resolved: 'group' },
-]);
 
 /**
  * Pure resolver converting explicit or legacy persisted tab fields into a
@@ -173,7 +112,7 @@ export interface MacTargetSourceKindFacts {
   readonly isStandalone: boolean;
 }
 
-interface MacTargetSourceKindRule {
+export interface MacTargetSourceKindRule {
   readonly isDisplay?: boolean;
   readonly currentGroupMerged?: boolean;
   readonly isBrowser?: boolean;
@@ -182,15 +121,6 @@ interface MacTargetSourceKindRule {
   readonly resolved: MacRemoteStreamSourceKind;
 }
 
-// @table:decisions id=mac_source_policy.mac_target_source_kind_rules object=MacWorkbench module=mac_source_policy
-export const MAC_TARGET_SOURCE_KIND_RULES: readonly MacTargetSourceKindRule[] = Object.freeze([
-  { isDisplay: true, currentGroupMerged: undefined, isBrowser: undefined, multiOrMerged: undefined, isStandalone: undefined, resolved: 'fullscreen' },
-  { isDisplay: false, currentGroupMerged: true, isBrowser: undefined, multiOrMerged: undefined, isStandalone: undefined, resolved: 'group' },
-  { isDisplay: false, currentGroupMerged: false, isBrowser: true, multiOrMerged: undefined, isStandalone: undefined, resolved: 'browser' },
-  { isDisplay: false, currentGroupMerged: false, isBrowser: false, multiOrMerged: true, isStandalone: undefined, resolved: 'group' },
-  { isDisplay: false, currentGroupMerged: false, isBrowser: false, multiOrMerged: false, isStandalone: true, resolved: 'standalone' },
-  { isDisplay: false, currentGroupMerged: false, isBrowser: false, multiOrMerged: false, isStandalone: false, resolved: 'group' },
-]);
 
 export function resolveMacTargetSourceKind(facts: MacTargetSourceKindFacts): MacRemoteStreamSourceKind {
   return decideWorkspaceExact(MAC_TARGET_SOURCE_KIND_RULES, { ...facts }).resolved;
@@ -204,22 +134,13 @@ export interface MacStageEffectiveSourceKindInput {
   readonly hasSourcePersistKey?: boolean;
 }
 
-interface MacStageEffectiveSourceKindRule {
+export interface MacStageEffectiveSourceKindRule {
   readonly preferBrowserTarget: boolean;
   readonly dedicatedMode: 'none' | 'desktop' | 'other' | 'fullscreen-app';
   readonly wantsSharedGroupRestore?: boolean;
   readonly resolved: MacRemoteStreamSourceKind;
 }
 
-// @table:decisions id=mac_source_policy.mac_stage_effective_source_kind_rules object=MacWorkbench module=mac_source_policy
-export const MAC_STAGE_EFFECTIVE_SOURCE_KIND_RULES: readonly MacStageEffectiveSourceKindRule[] = Object.freeze([
-  { preferBrowserTarget: true, dedicatedMode: 'none', wantsSharedGroupRestore: undefined, resolved: 'browser' },
-  { preferBrowserTarget: false, dedicatedMode: 'desktop', wantsSharedGroupRestore: undefined, resolved: 'fullscreen' },
-  { preferBrowserTarget: false, dedicatedMode: 'fullscreen-app', wantsSharedGroupRestore: undefined, resolved: 'standalone' },
-  { preferBrowserTarget: false, dedicatedMode: 'other', wantsSharedGroupRestore: undefined, resolved: 'standalone' },
-  { preferBrowserTarget: false, dedicatedMode: 'none', wantsSharedGroupRestore: true, resolved: 'group' },
-  { preferBrowserTarget: false, dedicatedMode: 'none', wantsSharedGroupRestore: false, resolved: 'standalone' },
-]);
 
 export function resolveMacStageEffectiveSourceKind(
   input: MacStageEffectiveSourceKindInput,
@@ -250,3 +171,5 @@ export function normalizeBindPaneHostMode(
           ? 'browser'
           : 'fullscreen';
 }
+
+export { MAC_STREAM_SOURCE_BEHAVIOR_RULES, MAC_LEGACY_STREAM_SOURCE_RULES, MAC_TARGET_SOURCE_KIND_RULES, MAC_STAGE_EFFECTIVE_SOURCE_KIND_RULES };

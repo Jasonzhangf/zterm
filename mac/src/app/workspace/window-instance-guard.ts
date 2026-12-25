@@ -1,3 +1,4 @@
+import { MAC_WINDOW_INITIAL_RESTORE_POLICY_RULES } from './window-instance-guard.tables.generated';
 // @policy-pep
 import { resolveDefaultBrowserStorage, type Host } from '@zterm/shared';
 import { resolveMacRemoteStreamSourceKind } from '../../operators/mac-source-policy';
@@ -25,14 +26,6 @@ export interface MacWindowInitialRestoreInput {
   hasOtherLiveWindow: boolean;
 }
 
-// @table:decisions object=MacWorkbench module=window_instance_guard
-export const MAC_WINDOW_INITIAL_RESTORE_POLICY_RULES = Object.freeze([
-  { id: 'restore-own-tabs' as const, hasOwnSavedTabs: true },
-  { id: 'restore-last-session' as const, hasOwnSavedTabs: false, hasInitialDisplayLayout: false, hasOtherLiveWindow: false, hasLastSessionTabs: true },
-  { id: 'fresh-empty-window' as const, hasOwnSavedTabs: false, hasInitialDisplayLayout: true },
-  { id: 'fresh-empty-window' as const, hasOwnSavedTabs: false, hasInitialDisplayLayout: false, hasOtherLiveWindow: true },
-  { id: 'apply-default-profile' as const, hasOwnSavedTabs: false, hasInitialDisplayLayout: false, hasOtherLiveWindow: false, hasLastSessionTabs: false },
-]);
 
 export function resolveMacWindowInitialRestorePolicy(
   input: MacWindowInitialRestoreInput,
@@ -228,3 +221,5 @@ export function unregisterActiveWindowTargets(
     writeRegistrySnapshot(storage, snapshot);
   }
 }
+
+export { MAC_WINDOW_INITIAL_RESTORE_POLICY_RULES };

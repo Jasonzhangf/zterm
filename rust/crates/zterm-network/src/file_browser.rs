@@ -8,6 +8,7 @@
 //! parent resolution, extension extraction and preview classification evaluate
 //! through `pipeline_runtime::operators` chips exported via `network_wasm`.
 
+include!("generated/file_browser_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
@@ -98,14 +99,6 @@ pub struct FileBrowserPreviewRule {
     pub reason: &'static str,
 }
 
-// @table:decisions object=FileBrowserPreview module=zterm_network
-pub const FILE_BROWSER_PREVIEW_RULES: &[FileBrowserPreviewRule] = &[
-    FileBrowserPreviewRule {id:"directory", entry_directory:Some(true), known_binary:None, known_text:None, over_threshold:None, confirmed_text:None, kind:"directory", reason:"Directories are opened through directory listing",},
-    FileBrowserPreviewRule {id:"known-binary", entry_directory:Some(false), known_binary:Some(true), known_text:Some(false), over_threshold:None, confirmed_text:None, kind:"binary-disabled", reason:"Binary preview is not implemented",},
-    FileBrowserPreviewRule {id:"unknown-type", entry_directory:Some(false), known_binary:None, known_text:Some(false), over_threshold:None, confirmed_text:None, kind:"binary-disabled", reason:"File type is not a text preview candidate",},
-    FileBrowserPreviewRule {id:"confirm-large-text", entry_directory:Some(false), known_binary:None, known_text:Some(true), over_threshold:Some(true), confirmed_text:Some(false), kind:"confirm-large-text", reason:"Large text preview requires explicit confirmation",},
-    FileBrowserPreviewRule {id:"text", entry_directory:Some(false), known_binary:None, known_text:None, over_threshold:None, confirmed_text:None, kind:"text", reason:"Text preview candidate",},
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct FileBrowserColdPolicy {

@@ -1,3 +1,4 @@
+import { MAC_LOCAL_PROFILE_RESTORE_RULES } from './layout-profile-operator.tables.generated';
 // @policy-pep
 import {
   createStorageSchemaTable,
@@ -165,11 +166,6 @@ export interface MacLocalProfileRestoreRule {
   readonly unpauseAllTabs: boolean;
 }
 
-// @table:decisions object=MacWorkspaceLayoutProfilePolicy module=mac_layout_profile_policy
-export const MAC_LOCAL_PROFILE_RESTORE_RULES: readonly MacLocalProfileRestoreRule[] = Object.freeze([
-  { explicitLocalRestore: true, unpauseAllTabs: true },
-  { explicitLocalRestore: false, unpauseAllTabs: false },
-]);
 
 export function shouldUnpauseAllOnLocalProfileRestore(explicitLocalRestore: boolean): boolean {
   return decideWorkspaceExact(MAC_LOCAL_PROFILE_RESTORE_RULES, { explicitLocalRestore }).unpauseAllTabs;
@@ -534,3 +530,5 @@ export function resolvePausedTabIds(
   }
   return paused;
 }
+
+export { MAC_LOCAL_PROFILE_RESTORE_RULES };

@@ -1,3 +1,4 @@
+import { MAC_HOST_ONLINE_RULES, MAC_HOST_STREAM_CAPABILITY_RULES, MAC_HOST_LISTING_VISIBILITY_RULES } from './mac-host-visibility-policy.tables.generated';
 // @policy-table
 import {
   isLoopbackEndpointHost,
@@ -55,20 +56,6 @@ export interface MacHostOnlineRule {
   readonly isOnline: boolean;
 }
 
-// @table:decisions object=MacHostOnlinePolicy module=mac_host_visibility_policy
-export const MAC_HOST_ONLINE_RULES: readonly MacHostOnlineRule[] = Object.freeze([
-  { refreshStatus: 'ready', isOnline: true },
-  { hasRelayPresence: true, relayConnected: true, isOnline: true },
-  { hasRelayPresence: true, relayConnected: false, isOnline: false },
-  { refreshStatus: 'error', isOnline: false },
-  { isLoopback: true, isOnline: true },
-  { hasDirectoryOnline: true, directoryIsOnline: true, isOnline: true },
-  { hasDirectoryOnline: true, directoryIsOnline: false, isOnline: false },
-  { hasOfflineTag: true, isOnline: false },
-  { hasOnlineTag: true, isOnline: true },
-  { hasLiveSessions: true, isOnline: true },
-  { isOnline: false },
-]);
 
 export function resolveMacHostOnlineStatus(input: {
   readonly refreshStatus?: MacHostRefreshStatus;
@@ -106,18 +93,6 @@ export interface MacHostStreamCapabilityRule {
   readonly supportsStream: boolean;
 }
 
-// @table:decisions object=MacHostStreamCapabilityPolicy module=mac_host_visibility_policy
-export const MAC_HOST_STREAM_CAPABILITY_RULES: readonly MacHostStreamCapabilityRule[] = Object.freeze([
-  { isSelfOrLoopback: true, supportsStream: false },
-  { isLiteOrRouter: true, supportsStream: false },
-  { hasHealthMedia: true, healthMediaAvailable: false, supportsStream: false },
-  { hasHealthMedia: true, healthMediaAvailable: true, supportsStream: true },
-  { hasExplicitMediaCap: true, supportsStream: true },
-  { isDesktopPlatform: true, supportsStream: true },
-  { isHeadlessOrMobilePlatform: true, supportsStream: false },
-  { hasEmptyPlatformNonLite: true, supportsStream: true },
-  { supportsStream: false },
-]);
 
 const DESKTOP_PLATFORM_PREFIXES = ['darwin', 'macos', 'mac ', 'win32', 'windows'] as const;
 const DESKTOP_PLATFORM_EXACT = new Set(['mac', 'win']);
@@ -156,11 +131,6 @@ export interface MacHostListingVisibilityRule {
   readonly visible: boolean;
 }
 
-// @table:decisions object=MacHostListingVisibilityPolicy module=mac_host_visibility_policy
-export const MAC_HOST_LISTING_VISIBILITY_RULES: readonly MacHostListingVisibilityRule[] = Object.freeze([
-  { isOnline: true, supportsStream: true, visible: true },
-  { visible: false },
-]);
 
 export function resolveMacHostListingVisibility(input: {
   readonly isOnline: boolean;
@@ -344,3 +314,5 @@ export function filterOnlineStreamableHosts(
     })();
   });
 }
+
+export { MAC_HOST_ONLINE_RULES, MAC_HOST_STREAM_CAPABILITY_RULES, MAC_HOST_LISTING_VISIBILITY_RULES };

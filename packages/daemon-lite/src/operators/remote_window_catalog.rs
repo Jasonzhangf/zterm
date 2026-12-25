@@ -1,3 +1,4 @@
+include!("generated/remote_window_catalog_tables.rs");
 use futures_util::{future::BoxFuture, stream::FuturesOrdered, StreamExt};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -219,8 +220,6 @@ pub struct CatalogRequests(FuturesOrdered<BoxFuture<'static, Value>>);
 // Admitted transport identity, completed mux hello and (on the channel
 // lane only) membership in this connection's current channel map.
 type CatalogScope = (bool, bool, Option<bool>);
-// @table:decisions object=CatalogRead module=remote_window_catalog
-const CATALOG_READ: &[CatalogScope] = &[(true, true, None), (true, true, Some(true))];
 
 impl CatalogRequests {
     pub fn submit(

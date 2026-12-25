@@ -1,3 +1,4 @@
+import { HTTP_TRANSFER_TIMEOUT_POLICY } from './session-context-transfer-runtime.tables.generated';
 // @policy-pep
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
@@ -467,23 +468,6 @@ const HTTP_RESUMABLE_CHUNK_BYTES = 512 * 1024;
 const HTTP_RESUMABLE_MAX_RETRIES = 6;
 const HTTP_STATUS_QUERY_TIMEOUT_MS = 3_000;
 
-// @table:decisions object=FileTransferSession module=android-session-transfer
-const HTTP_TRANSFER_TIMEOUT_POLICY = [
-  {
-    state: 'final-chunk',
-    isFinal: true,
-    timeoutMs: 25_000,
-  },
-  {
-    state: 'initial-chunk',
-    isInitialAttempt: true,
-    timeoutMs: 10_000,
-  },
-  {
-    state: 'resume-chunk',
-    timeoutMs: 20_000,
-  },
-] as const;
 
 function resolveHttpTransferTimeoutMs(facts: { isInitialAttempt: boolean; isFinal: boolean }): number {
   return decideWorkspaceOrdered(HTTP_TRANSFER_TIMEOUT_POLICY, facts).timeoutMs;
@@ -1010,3 +994,5 @@ return options.remoteScreenshotRuntime.request(targetSessionId, {
   });
 })();
 }
+
+export { HTTP_TRANSFER_TIMEOUT_POLICY };

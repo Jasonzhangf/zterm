@@ -1,3 +1,4 @@
+import { DISPLAY_OPTIONS, SLOT_ROWS, APPLY_ROWS, SLOT_MERGE_TOGGLE_ROWS, VISIBLE_SLOTS_POLICY, CONFLICT_UI_ROWS } from './WorkspaceLayoutEditor.tables.generated';
 // @policy-pep
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { ReactNode } from 'react';
@@ -42,47 +43,11 @@ interface Props {
   relayAccessToken?: string;
 }
 
-// @table:protocols object=WorkspaceLayoutEditor kind=display_options module=WorkspaceLayoutEditor
-const DISPLAY_OPTIONS = [
-  { mode: 'left', label: '左主右缩', lines: 'M15 2v16M15 7h8M15 13h8' },
-  { mode: 'bottom', label: '上缩下主', lines: 'M1 8h22M8 2v6M16 2v6' },
-  { mode: undefined, label: '单屏', lines: '' },
-] as const;
 
-// @table:decisions id=workspace_layout_editor.slot_rows object=WorkspaceLayoutEditor module=workspace_layout_editor
-const SLOT_ROWS = [
-  { content: 'empty', main: null, label: '添加', promote: false, remove: false },
-  { content: 'assigned', main: true, label: '替换', promote: false, remove: true },
-  { content: 'assigned', main: false, label: '替换', promote: true, remove: true },
-] as const;
 
-// @table:decisions object=WorkspaceLayoutApply module=workspace_layout_editor
-const APPLY_ROWS = [
-  { quad: true, multiple: null, note: '选择主位和其他窗口，应用后生效。', label: '应用' },
-  { quad: false, multiple: false, note: '单屏仅保留第 {slot} 格，不会关闭其他远程应用。', label: '应用' },
-  { quad: false, multiple: true, note: '已选择 {count} 项。要同时显示，请选择“左主右缩”或“上缩下主”。', label: '仅应用第 {slot} 格' },
-] as const;
 
-// @table:decisions id=workspace_layout_editor.slot_merge_toggle_rows object=SyncedWindowGroupSync module=workspace_layout_editor
-const SLOT_MERGE_TOGGLE_ROWS = [
-  { eligible: false, sameHostMultiple: null, showToggle: false },
-  { eligible: true, sameHostMultiple: false, showToggle: false },
-  { eligible: true, sameHostMultiple: true, showToggle: true },
-] as const;
 
-// @table:decisions id=workspace_layout_editor.visible_slots_policy object=SyncedWindowGroupSync module=workspace_layout_editor
-const VISIBLE_SLOTS_POLICY = [
-  { quad: true, mode: 'all' as const },
-  { quad: false, mode: 'single' as const },
-] as const;
 
-// @table:decisions id=workspace_layout_editor.conflict_ui_rows object=WorkspaceLayoutEditor module=workspace_layout_editor
-const CONFLICT_UI_ROWS = [
-  { hasError: false, hasSupportedGroups: false, showConflictOptions: false, footerMode: 'apply' as const },
-  { hasError: false, hasSupportedGroups: true, showConflictOptions: true, footerMode: 'accept-supported' as const },
-  { hasError: true, hasSupportedGroups: false, showConflictOptions: false, footerMode: 'reapply' as const },
-  { hasError: true, hasSupportedGroups: true, showConflictOptions: true, footerMode: 'accept-supported' as const },
-] as const;
 
 function getMergeEligibleStreamContent(pane: AndroidWorkspacePane) {
   const content = pane.tabs.find(item => item.id === pane.activeTabId)?.content;
@@ -326,3 +291,5 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
     </>}
   </section>;
 }
+
+export { DISPLAY_OPTIONS, SLOT_ROWS, APPLY_ROWS, SLOT_MERGE_TOGGLE_ROWS, VISIBLE_SLOTS_POLICY, CONFLICT_UI_ROWS };

@@ -1,3 +1,4 @@
+import { RELAY_HTTP_AUTH_GATE_TABLE, RELAY_HOST_REGISTRATION_TABLE, RELAY_CLIENT_PEER_ADMIT_TABLE, RELAY_HOST_ENVELOPE_ROUTE_TABLE, RELAY_SERVER_WAVE3_OBJECTS, RELAY_SERVER_WAVE3_RELATIONS, RELAY_UPDATE_STATIC_SERVE_TABLE, RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE, RELAY_CLIENT_SIGNAL_FORWARD_TABLE } from './relay-server-chips.tables.generated';
 // @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 
@@ -30,14 +31,6 @@ export type RelayHttpAuthGateRow = {
   readonly action: RelayHttpAuthGateAction;
 };
 
-// @table:decisions module=relay_server_chips object=RelayHttpRouteAdmission
-export const RELAY_HTTP_AUTH_GATE_TABLE: readonly RelayHttpAuthGateRow[] = Object.freeze([
-  { isOptionsPreflight: true, hasMatchedRoute: undefined, authMode: undefined, requiresBodySchema: undefined, action: 'respond-options-204' },
-  { isOptionsPreflight: false, hasMatchedRoute: false, authMode: undefined, requiresBodySchema: undefined, action: 'respond-not-found-404' },
-  { isOptionsPreflight: false, hasMatchedRoute: true, authMode: 'public', requiresBodySchema: undefined, action: 'dispatch-public' },
-  { isOptionsPreflight: false, hasMatchedRoute: true, authMode: 'token-or-query', requiresBodySchema: undefined, action: 'authenticate-token-or-query' },
-  { isOptionsPreflight: false, hasMatchedRoute: true, authMode: 'bearer-strict', requiresBodySchema: true, action: 'authenticate-bearer-and-validate-body' },
-  { isOptionsPreflight: false, hasMatchedRoute: true, authMode: 'bearer-strict', requiresBodySchema: false, action: 'authenticate-bearer-only', },]);
 
 export interface RelayHttpAuthGateInput {
   readonly method: string;
@@ -69,11 +62,6 @@ export type RelayHostRegistrationRow = {
   readonly action: RelayHostRegistrationAction;
 };
 
-// @table:decisions module=relay_server_chips object=RelayHostRegistrationAdmission
-export const RELAY_HOST_REGISTRATION_TABLE: readonly RelayHostRegistrationRow[] = Object.freeze([
-  { validRegistration: false, hasExistingHost: undefined, action: 'reject-unauthorized-host' },
-  { validRegistration: true, hasExistingHost: true, action: 'replace-existing-host-and-register' },
-  { validRegistration: true, hasExistingHost: false, action: 'register-fresh-host', },]);
 
 export interface RelayHostRegistrationChipInput {
   readonly isAuthenticated: boolean;
@@ -115,15 +103,6 @@ export type RelayClientPeerAdmitRow = {
   readonly rejectCloseCode: 4001 | 4000 | 4404 | null;
 };
 
-// @table:decisions module=relay_server_chips object=RelayClientPeerLeaseResolution
-export const RELAY_CLIENT_PEER_ADMIT_TABLE: readonly RelayClientPeerAdmitRow[] = Object.freeze([
-  { isAuthenticated: false, hasHostId: undefined, hasDeviceId: undefined, isTargetHostOnline: undefined, hasActiveLeasePeer: undefined, hasResumableIdlePeer: undefined, action: 'reject-unauthorized-client', rejectCloseCode: 4001 },
-  { isAuthenticated: true, hasHostId: false, hasDeviceId: undefined, isTargetHostOnline: undefined, hasActiveLeasePeer: undefined, hasResumableIdlePeer: undefined, action: 'reject-missing-host-id', rejectCloseCode: 4000 },
-  { isAuthenticated: true, hasHostId: true, hasDeviceId: false, isTargetHostOnline: undefined, hasActiveLeasePeer: undefined, hasResumableIdlePeer: undefined, action: 'reject-missing-device-id', rejectCloseCode: 4000 },
-  { isAuthenticated: true, hasHostId: true, hasDeviceId: true, isTargetHostOnline: false, hasActiveLeasePeer: undefined, hasResumableIdlePeer: undefined, action: 'reject-host-offline', rejectCloseCode: 4404 },
-  { isAuthenticated: true, hasHostId: true, hasDeviceId: true, isTargetHostOnline: true, hasActiveLeasePeer: true, hasResumableIdlePeer: undefined, action: 'rebind-active-lease', rejectCloseCode: null },
-  { isAuthenticated: true, hasHostId: true, hasDeviceId: true, isTargetHostOnline: true, hasActiveLeasePeer: false, hasResumableIdlePeer: true, action: 'resume-idle-lease', rejectCloseCode: null },
-  { isAuthenticated: true, hasHostId: true, hasDeviceId: true, isTargetHostOnline: true, hasActiveLeasePeer: false, hasResumableIdlePeer: false, action: 'allocate-new-peer', rejectCloseCode: null, },]);
 
 export interface RelayClientPeerAdmitInput {
   readonly isAuthenticated: boolean;
@@ -171,14 +150,6 @@ export type RelayHostEnvelopeRouteRow = {
   readonly action: RelayHostEnvelopeRouteAction;
 };
 
-// @table:decisions module=relay_server_chips object=RelayHostEnvelopeRoute
-export const RELAY_HOST_ENVELOPE_ROUTE_TABLE: readonly RelayHostEnvelopeRouteRow[] = Object.freeze([
-  { isCurrentHostSocket: false, isDirectoryUpdate: undefined, hasTargetPeerClient: undefined, isPeerClose: undefined, isForwardableOpenSignal: undefined, action: 'drop-stale-host' },
-  { isCurrentHostSocket: true, isDirectoryUpdate: true, hasTargetPeerClient: undefined, isPeerClose: undefined, isForwardableOpenSignal: undefined, action: 'apply-directory-update' },
-  { isCurrentHostSocket: true, isDirectoryUpdate: false, hasTargetPeerClient: false, isPeerClose: undefined, isForwardableOpenSignal: undefined, action: 'drop-missing-peer' },
-  { isCurrentHostSocket: true, isDirectoryUpdate: false, hasTargetPeerClient: true, isPeerClose: true, isForwardableOpenSignal: undefined, action: 'close-target-peer' },
-  { isCurrentHostSocket: true, isDirectoryUpdate: false, hasTargetPeerClient: true, isPeerClose: false, isForwardableOpenSignal: true, action: 'forward-signal-to-open-peer' },
-  { isCurrentHostSocket: true, isDirectoryUpdate: false, hasTargetPeerClient: true, isPeerClose: false, isForwardableOpenSignal: false, action: 'drop-unhandled-envelope', },]);
 
 export interface RelayHostEnvelopeRouteInput {
   readonly isCurrentHostSocket: boolean;
@@ -202,20 +173,7 @@ export const RELAY_HOST_ENVELOPE_ROUTE_CHIPS: WasmRelayChip<typeof RELAY_HOST_EN
 // Wave 3 Ontology declarations (new server policy objects only)
 // ---------------------------------------------------------------------------
 
-// @table:objects module=relay_server_chips
-export const RELAY_SERVER_WAVE3_OBJECTS = Object.freeze([
-  { object: 'TraversalRelayService', idField: 'relayId', authorityStore: 'TraversalRelayServer', derivedViews: 'TraversalRelayStatus', owner: 'traversal_relay', stateful: true },
-  { object: 'RelayUpdateStaticServePolicy', idField: 'requestId', authorityStore: 'relay-server-chips', derivedViews: 'TraversalRelayServer', owner: 'relay_server_chips', stateful: false },
-  { object: 'RelayDeviceStreamFramePolicy', idField: 'connectionId', authorityStore: 'relay-server-chips', derivedViews: 'TraversalRelayServer', owner: 'relay_server_chips', stateful: false },
-  { object: 'RelayClientSignalForwardPolicy', idField: 'peerId', authorityStore: 'relay-server-chips', derivedViews: 'TraversalRelayServer', owner: 'relay_server_chips', stateful: false },
-]);
 
-// @table:relations module=relay_server_chips
-export const RELAY_SERVER_WAVE3_RELATIONS = Object.freeze([
-  { from: 'TraversalRelayService', relation: 'serves_update_static_via', to: 'RelayUpdateStaticServePolicy', cardinality: '0..32', direction: 'downward' },
-  { from: 'TraversalRelayService', relation: 'governs_device_stream_frame_via', to: 'RelayDeviceStreamFramePolicy', cardinality: '0..64', direction: 'downward' },
-  { from: 'TraversalRelayService', relation: 'forwards_client_signal_via', to: 'RelayClientSignalForwardPolicy', cardinality: '0..64', direction: 'downward' },
-]);
 
 // ---------------------------------------------------------------------------
 // 5. Update Static Asset Serve Policy (@table:decisions + CompositeChip)
@@ -235,13 +193,6 @@ export type RelayUpdateStaticServeRow = {
   readonly statusCode: 404 | 416 | 206 | 200;
 };
 
-// @table:decisions module=relay_server_chips object=RelayUpdateStaticServePolicy
-export const RELAY_UPDATE_STATIC_SERVE_TABLE: readonly RelayUpdateStaticServeRow[] = Object.freeze([
-  { fileExists: false, hasApplicableRange: undefined, rangeValid: undefined, action: 'respond-not-found-404', statusCode: 404 },
-  { fileExists: true, hasApplicableRange: true, rangeValid: false, action: 'respond-range-not-satisfiable-416', statusCode: 416 },
-  { fileExists: true, hasApplicableRange: true, rangeValid: true, action: 'serve-partial-206', statusCode: 206 },
-  { fileExists: true, hasApplicableRange: false, rangeValid: undefined, action: 'serve-full-200', statusCode: 200 },
-]);
 
 export interface RelayUpdateStaticServeInput {
   readonly method: string | undefined;
@@ -302,20 +253,6 @@ export type RelayDeviceStreamFramePolicyRow = {
   readonly errorKind: RelayDeviceStreamFrameErrorKind;
 };
 
-// @table:decisions module=relay_server_chips object=RelayDeviceStreamFramePolicy
-export const RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE: readonly RelayDeviceStreamFramePolicyRow[] = Object.freeze([
-  { frameType: 'devices-request', hasEffectiveDeviceId: true, payloadMatchesConnection: undefined, action: 'update-presence-and-broadcast', errorKind: null },
-  { frameType: 'devices-request', hasEffectiveDeviceId: false, payloadMatchesConnection: undefined, action: 'send-snapshots-only', errorKind: null },
-  { frameType: 'device-meta', hasEffectiveDeviceId: false, payloadMatchesConnection: undefined, action: 'reject-missing-device-id', errorKind: 'missing-device-id' },
-  { frameType: 'device-meta', hasEffectiveDeviceId: true, payloadMatchesConnection: undefined, action: 'accept-device-meta', errorKind: null },
-  { frameType: 'control-ping', hasEffectiveDeviceId: undefined, payloadMatchesConnection: undefined, action: 'reply-control-pong', errorKind: null },
-  { frameType: 'client-debug-log', hasEffectiveDeviceId: false, payloadMatchesConnection: undefined, action: 'reject-missing-device-id', errorKind: 'missing-device-id' },
-  { frameType: 'client-debug-log', hasEffectiveDeviceId: true, payloadMatchesConnection: false, action: 'reject-device-mismatch', errorKind: 'device-id-mismatch' },
-  { frameType: 'client-debug-log', hasEffectiveDeviceId: true, payloadMatchesConnection: true, action: 'append-debug-logs', errorKind: null },
-  { frameType: 'client-debug-snapshot', hasEffectiveDeviceId: false, payloadMatchesConnection: undefined, action: 'reject-missing-device-id', errorKind: 'missing-device-id' },
-  { frameType: 'client-debug-snapshot', hasEffectiveDeviceId: true, payloadMatchesConnection: false, action: 'reject-device-mismatch', errorKind: 'device-id-mismatch' },
-  { frameType: 'client-debug-snapshot', hasEffectiveDeviceId: true, payloadMatchesConnection: true, action: 'set-debug-snapshot', errorKind: null },
-]);
 
 export interface RelayDeviceStreamFrameInput {
   readonly frameType: RelayDeviceStreamFrameType;
@@ -358,13 +295,6 @@ export type RelayClientSignalForwardRow = {
   readonly closePeerAfterForward: boolean;
 };
 
-// @table:decisions module=relay_server_chips object=RelayClientSignalForwardPolicy
-export const RELAY_CLIENT_SIGNAL_FORWARD_TABLE: readonly RelayClientSignalForwardRow[] = Object.freeze([
-  { isCloseSignal: true, isHostSocketOpen: true, action: 'forward-and-close-peer', forwardToHost: true, closePeerAfterForward: true },
-  { isCloseSignal: true, isHostSocketOpen: false, action: 'close-peer-without-forward', forwardToHost: false, closePeerAfterForward: true },
-  { isCloseSignal: false, isHostSocketOpen: true, action: 'forward-only', forwardToHost: true, closePeerAfterForward: false },
-  { isCloseSignal: false, isHostSocketOpen: false, action: 'drop-host-not-open', forwardToHost: false, closePeerAfterForward: false },
-]);
 
 export interface RelayClientSignalForwardInput {
   readonly messageType: string;
@@ -439,3 +369,5 @@ export function serveRelayUpdateStaticFile(options: {
     });
   })();
 }
+
+export { RELAY_HTTP_AUTH_GATE_TABLE, RELAY_HOST_REGISTRATION_TABLE, RELAY_CLIENT_PEER_ADMIT_TABLE, RELAY_HOST_ENVELOPE_ROUTE_TABLE, RELAY_SERVER_WAVE3_OBJECTS, RELAY_SERVER_WAVE3_RELATIONS, RELAY_UPDATE_STATIC_SERVE_TABLE, RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE, RELAY_CLIENT_SIGNAL_FORWARD_TABLE };

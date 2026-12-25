@@ -1,3 +1,4 @@
+import { DIRECT_ENDPOINT_ROUTE_RULE_TABLE, ROUTE_KIND_TRAVERSAL_PROTOCOL_SPEC } from './bridge-route-auth-table.tables.generated';
 // @policy-table
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 
@@ -62,19 +63,7 @@ export function isLoopbackEndpointHost(raw: string | null | undefined): boolean 
 export type DirectEndpointRouteKind = 'tailscale' | 'lan' | 'public';
 export type DirectTraversalHostPath = 'tailscale' | 'lan' | 'ipv4';
 
-// @table:decisions object=DirectEndpointRoutePolicy module=bridge-route-auth-table
-export const DIRECT_ENDPOINT_ROUTE_RULE_TABLE = [
-  { state: 'host_classified', fact: 'isTailscaleHost', op: 'tailscale' },
-  { state: 'host_classified', fact: 'isPrivateLan', op: 'lan' },
-  { state: 'host_classified', fact: 'defaultHost', op: 'public' },
-] as const;
 
-// @table:protocols dir=route protocol=direct_traversal_path module=bridge-route-auth-table
-export const ROUTE_KIND_TRAVERSAL_PROTOCOL_SPEC = [
-  { wireKey: 'tailscale', canonical: 'direct-tailscale', targetOp: 'select_tailscale_path' },
-  { wireKey: 'lan', canonical: 'direct-lan', targetOp: 'select_lan_path' },
-  { wireKey: 'public', canonical: 'direct-ipv6', targetOp: 'select_public_path' },
-] as const;
 
 function classifyDirectRoute(rawHost: string | null | undefined): {
   routeKind: DirectEndpointRouteKind;
@@ -97,3 +86,5 @@ export function classifyDirectTraversalHostPath(
 ): DirectTraversalHostPath {
   return classifyDirectRoute(rawHost).traversalPath;
 }
+
+export { DIRECT_ENDPOINT_ROUTE_RULE_TABLE, ROUTE_KIND_TRAVERSAL_PROTOCOL_SPEC };

@@ -3,6 +3,7 @@
 //! Pure zero-IO table-driven FSM operator for hardware VideoToolbox encoder lifecycle,
 //! budget admission, ROI focus priority, and zero-subscriber teardown.
 
+include!("generated/encoder_fsm_tables.rs");
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -240,19 +241,6 @@ fn apply_release_confirmed(
     ))
 }
 
-// @table:transitions object=EncoderLifecycle module=encoder_fsm
-pub(crate) const ENCODER_TRANSITIONS: &[EncoderTransitionRule] = &[
-    EncoderTransitionRule::new(is_releasing, guard_subscriber_attached, refuse_attach_while_releasing),
-    EncoderTransitionRule::new(is_attachable_state, attach_focused, apply_focused),
-    EncoderTransitionRule::new(is_attachable_state, attach_background, apply_background),
-    EncoderTransitionRule::new(any_state, guard_detach_zero, refuse_detach_zero),
-    EncoderTransitionRule::new(any_state, guard_detach_last, apply_detach_last),
-    EncoderTransitionRule::new(any_state, guard_detach_remaining, apply_detach_remaining),
-    EncoderTransitionRule::new(is_active_state, focus_on, apply_focused),
-    EncoderTransitionRule::new(is_active_state, focus_off, apply_background),
-    EncoderTransitionRule::new(any_state, guard_focus_changed_inactive, refuse_focus_when_inactive),
-    EncoderTransitionRule::new(any_state, guard_release_confirmed, apply_release_confirmed),
-];
 
 fn evaluate_encoder_transition(
     rules: &[EncoderTransitionRule],

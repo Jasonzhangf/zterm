@@ -1,15 +1,6 @@
 //! Pure remote input policy tables, grants, and key mapping (no IO).
 
-// @table:decisions id=remote_window_input.ptt_key_rows object=RemoteInput module=remote_window_input
-const PTT_KEY_ROWS: &[(&str, &str, &str)] = &[
-    ("right-command", "Meta", "MetaRight"),
-    ("left-command", "Meta", "MetaLeft"),
-    ("right-control", "Control", "ControlRight"),
-    ("left-control", "Control", "ControlLeft"),
-    ("left-option", "Alt", "AltLeft"),
-    ("f18", "F18", "F18"),
-    ("fn", "Fn", "Fn"),
-];
+include!("generated/input_dispatch_policy_tables.rs");
 const PTT_KEY_DEFAULT: (&str, &str) = ("Alt", "AltRight");
 
 pub(crate) fn map_ptt_key(ptt_key: &str) -> (String, String) {
@@ -21,8 +12,6 @@ pub(crate) fn map_ptt_key(ptt_key: &str) -> (String, String) {
     (key.to_string(), code.to_string())
 }
 
-// @table:decisions id=remote_window_input.transfer_grants object=StageTransfer module=remote_window_input
-const TRANSFER_GRANTS: &[(bool, bool, bool)] = &[(true, true, true)];
 
 pub(crate) fn transfer_allowed(adapt: bool, exact: bool, exclusive: bool) -> bool {
     matches!(appsdk_table_engine::find_rule(TRANSFER_GRANTS, |row| {
@@ -44,11 +33,6 @@ pub(crate) enum RegisteredWindowResizeDecision {
     ApplyResize,
 }
 
-// @table:decisions id=remote_window_input.registered_window_resize_policy_rules object=StageTransfer module=remote_window_input
-const REGISTERED_WINDOW_RESIZE_POLICY_RULES: &[(bool, RegisteredWindowResizeDecision)] = &[
-    (true, RegisteredWindowResizeDecision::RefusePreserveStageCell),
-    (false, RegisteredWindowResizeDecision::ApplyResize),
-];
 
 pub(crate) fn decide_registered_window_resize(
     is_registered_desktop_stage: bool,
@@ -83,11 +67,6 @@ pub(crate) struct InputFacts {
     pub(crate) atlas_focus: Option<bool>,
 }
 
-// @table:decisions id=remote_window_input.input_grants object=RemoteInput module=remote_window_input
-pub(crate) const INPUT_GRANTS: &[InputFacts] = &[
-    InputFacts { owner: true, epoch: true, target: true, atlas_focus: None },
-    InputFacts { owner: true, epoch: true, target: true, atlas_focus: Some(true) },
-];
 
 pub(crate) fn authorize_input(grants: &[InputFacts], facts: InputFacts) -> Result<(), &'static str> {
     appsdk_table_engine::authorize(grants, |row| *row == facts, |_| true,
@@ -109,17 +88,6 @@ pub(crate) struct DesktopClickFocusRule {
     pub(crate) action: DesktopClickFocusAction,
 }
 
-// @table:decisions id=remote_window_input.desktop_click_focus_rules object=RemoteInput module=remote_window_input
-const DESKTOP_CLICK_FOCUS_RULES: &[DesktopClickFocusRule] = &[
-    DesktopClickFocusRule { is_desktop_stream: false, is_primary_down_or_click: false, hit_differs_from_frontmost: false, action: DesktopClickFocusAction::KeepCurrent },
-    DesktopClickFocusRule { is_desktop_stream: false, is_primary_down_or_click: false, hit_differs_from_frontmost: true, action: DesktopClickFocusAction::KeepCurrent },
-    DesktopClickFocusRule { is_desktop_stream: false, is_primary_down_or_click: true, hit_differs_from_frontmost: false, action: DesktopClickFocusAction::KeepCurrent },
-    DesktopClickFocusRule { is_desktop_stream: false, is_primary_down_or_click: true, hit_differs_from_frontmost: true, action: DesktopClickFocusAction::KeepCurrent },
-    DesktopClickFocusRule { is_desktop_stream: true, is_primary_down_or_click: false, hit_differs_from_frontmost: false, action: DesktopClickFocusAction::KeepCurrent },
-    DesktopClickFocusRule { is_desktop_stream: true, is_primary_down_or_click: false, hit_differs_from_frontmost: true, action: DesktopClickFocusAction::KeepCurrent },
-    DesktopClickFocusRule { is_desktop_stream: true, is_primary_down_or_click: true, hit_differs_from_frontmost: false, action: DesktopClickFocusAction::ClearCacheAndFocusDesktopOnly },
-    DesktopClickFocusRule { is_desktop_stream: true, is_primary_down_or_click: true, hit_differs_from_frontmost: true, action: DesktopClickFocusAction::ActivateHitWindow },
-];
 
 pub(crate) fn decide_desktop_click_focus(
     is_desktop_stream: bool,
@@ -153,14 +121,6 @@ pub(crate) struct KeyInputBoxFocusRule {
     pub(crate) action: KeyInputBoxFocusAction,
 }
 
-// @table:decisions id=remote_window_input.key_input_box_focus_rules object=RemoteInput module=remote_window_input
-pub(crate) const KEY_INPUT_BOX_FOCUS_RULES: &[KeyInputBoxFocusRule] = &[
-    KeyInputBoxFocusRule {is_hardware_vm:true, is_paste_shortcut:None, is_multi_char_text:None, is_single_char_text:None, action:KeyInputBoxFocusAction::WindowFocusOnly,},
-    KeyInputBoxFocusRule {is_hardware_vm:false, is_paste_shortcut:Some(true), is_multi_char_text:None, is_single_char_text:None, action:KeyInputBoxFocusAction::EnsureInputBoxWithAxDiscovery,},
-    KeyInputBoxFocusRule {is_hardware_vm:false, is_paste_shortcut:Some(false), is_multi_char_text:Some(true), is_single_char_text:None, action:KeyInputBoxFocusAction::EnsureInputBoxWithAxDiscovery,},
-    KeyInputBoxFocusRule {is_hardware_vm:false, is_paste_shortcut:Some(false), is_multi_char_text:Some(false), is_single_char_text:Some(true), action:KeyInputBoxFocusAction::EnsureInputBoxFast,},
-    KeyInputBoxFocusRule {is_hardware_vm:false, is_paste_shortcut:Some(false), is_multi_char_text:Some(false), is_single_char_text:Some(false), action:KeyInputBoxFocusAction::WindowFocusOnly,},
-];
 
 pub(crate) fn decide_key_input_box_focus_with_rules(
     rules: &[KeyInputBoxFocusRule],

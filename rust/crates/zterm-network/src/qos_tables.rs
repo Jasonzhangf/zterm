@@ -5,6 +5,7 @@
 //! `pipeline_runtime::operators` base operator library (`lut`, `logic`,
 //! `mux`, `cmp`, `arith`).
 
+include!("generated/qos_tables_tables.rs");
 use crate::config::active_network_policy;
 use crate::scenario::NetworkPathClass;
 use pipeline_runtime::operators::{arith, cmp, logic, lut, mux};
@@ -29,24 +30,6 @@ pub struct WanInitialEncodeCapRule {
 
 // (path_class, high_res_4k, high_fps, preference) -> conservative non-LAN initial (bitrate_bps, fps, sampling_scale_pct)
 // All non-LAN paths start readable at full resolution (100%) and low bitrate, then climb only when link stays clean.
-// @table:decisions id=zterm_network.wan_initial_encode_cap_rules object=VideoQos module=zterm_network
-pub const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::Relay, high_res_4k:Some(true), high_fps:None, preference:Some(VideoQualityPreference::Smooth), cap:Some((1_000_000, 20, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::Relay, high_res_4k:Some(false), high_fps:None, preference:Some(VideoQualityPreference::Smooth), cap:Some((1_000_000, 20, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::Relay, high_res_4k:Some(true), high_fps:None, preference:Some(VideoQualityPreference::Balanced), cap:Some((1_500_000, 24, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::Relay, high_res_4k:Some(false), high_fps:None, preference:Some(VideoQualityPreference::Balanced), cap:Some((1_500_000, 24, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::Relay, high_res_4k:None, high_fps:None, preference:Some(VideoQualityPreference::Quality), cap:Some((1_500_000, 24, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::WanDirect, high_res_4k:None, high_fps:Some(true), preference:Some(VideoQualityPreference::Smooth), cap:Some((2_000_000, 60, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::WanDirect, high_res_4k:None, high_fps:Some(true), preference:Some(VideoQualityPreference::Balanced), cap:Some((2_500_000, 60, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::WanDirect, high_res_4k:None, high_fps:Some(true), preference:Some(VideoQualityPreference::Quality), cap:Some((2_500_000, 60, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::WanDirect, high_res_4k:Some(true), high_fps:Some(false), preference:Some(VideoQualityPreference::Smooth), cap:Some((2_000_000, 30, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::WanDirect, high_res_4k:Some(false), high_fps:Some(false), preference:Some(VideoQualityPreference::Smooth), cap:Some((2_000_000, 30, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::WanDirect, high_res_4k:Some(true), high_fps:Some(false), preference:Some(VideoQualityPreference::Balanced), cap:Some((2_500_000, 30, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::WanDirect, high_res_4k:Some(false), high_fps:Some(false), preference:Some(VideoQualityPreference::Balanced), cap:Some((2_500_000, 30, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::WanDirect, high_res_4k:Some(true), high_fps:Some(false), preference:Some(VideoQualityPreference::Quality), cap:Some((2_500_000, 30, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::WanDirect, high_res_4k:Some(false), high_fps:Some(false), preference:Some(VideoQualityPreference::Quality), cap:Some((2_500_000, 30, 100)),},
-    WanInitialEncodeCapRule {path_class:NetworkPathClass::LanDirect, high_res_4k:None, high_fps:None, preference:None, cap:None,},
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PliRecoveryAction {
@@ -103,15 +86,6 @@ fn pli_always(_f: &PliRecoveryFacts) -> bool {
 
 // (lan_direct, consecutive_plis, cached_idr_bytes) -> cooldown & keyframe recovery action
 // On non-LAN links, never replay an oversized cached IDR; escalate directly to compact recovery IDRs.
-// @table:decisions object=PliRecoveryPolicy module=zterm_network
-pub const PLI_RECOVERY_ESCALATION_RULES: &[PliRecoveryRule] = &[
-    PliRecoveryRule {when:pli_lan_first, cooldown_ms:900, action:PliRecoveryAction::ReplayCachedIdr,},
-    PliRecoveryRule {when:pli_lan_subsequent, cooldown_ms:900, action:PliRecoveryAction::ForceNormalKeyframe,},
-    PliRecoveryRule {when:pli_wan_replay_small, cooldown_ms:900, action:PliRecoveryAction::ReplayCachedIdr,},
-    PliRecoveryRule {when:pli_wan_compact_75, cooldown_ms:1200, action:PliRecoveryAction::ForceCompactRecoveryKeyframe{bitrate_pct:75},},
-    PliRecoveryRule {when:pli_wan_compact_50, cooldown_ms:2000, action:PliRecoveryAction::ForceCompactRecoveryKeyframe{bitrate_pct:50},},
-    PliRecoveryRule {when:pli_always, cooldown_ms:2500, action:PliRecoveryAction::ForceCompactRecoveryKeyframe{bitrate_pct:30},},
-];
 
 pub fn resolve_pli_recovery_plan(
     consecutive_plis: u32,
@@ -144,12 +118,6 @@ pub struct PliRecoveryBitrateCapRule {
 }
 
 // (lan_direct, relay_only) -> max bitrate cap for compact PLI recovery IDR (None = keyframe only, never crush LAN bitrate)
-// @table:decisions id=zterm_network.pli_recovery_bitrate_cap_rules object=VideoQos module=zterm_network
-pub const PLI_RECOVERY_BITRATE_CAP_RULES: &[PliRecoveryBitrateCapRule] = &[
-    PliRecoveryBitrateCapRule {lan_direct:Some(true), relay_only:None, cap_bps:None,},
-    PliRecoveryBitrateCapRule {lan_direct:Some(false), relay_only:Some(true), cap_bps:Some(2_500_000),},
-    PliRecoveryBitrateCapRule {lan_direct:Some(false), relay_only:Some(false), cap_bps:Some(3_500_000),},
-];
 
 pub fn resolve_pli_recovery_cap_bps(lan_direct: bool, relay_only: bool) -> Option<u32> {
     lut::pla_unique(
@@ -185,15 +153,6 @@ pub struct QosAdaptiveCeilingProbeRule {
 }
 
 // (path_class, is_atlas, high_res_4k) -> adaptive upward bandwidth & FPS ceiling probing policy ("拓上限")
-// @table:decisions id=zterm_network.qos_adaptive_ceiling_probe_rules object=VideoQos module=zterm_network
-pub const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
-    QosAdaptiveCeilingProbeRule {path_class:NetworkPathClass::LanDirect, is_atlas:Some(true), high_res_4k:None, policy:QosAdaptiveCeilingProbePolicy{max_probe_bps:80_000_000, max_probe_fps:60, max_probe_jitter_ms:200, clean_ticks_required:2, step_num:135, step_add_bps:4_000_000, lan_game_floor_bps:12_000_000,},},
-    QosAdaptiveCeilingProbeRule {path_class:NetworkPathClass::LanDirect, is_atlas:Some(false), high_res_4k:Some(false), policy:QosAdaptiveCeilingProbePolicy{max_probe_bps:80_000_000, max_probe_fps:120, max_probe_jitter_ms:200, clean_ticks_required:2, step_num:135, step_add_bps:4_000_000, lan_game_floor_bps:12_000_000,},},
-    QosAdaptiveCeilingProbeRule {path_class:NetworkPathClass::LanDirect, is_atlas:Some(false), high_res_4k:Some(true), policy:QosAdaptiveCeilingProbePolicy{max_probe_bps:80_000_000, max_probe_fps:90, max_probe_jitter_ms:200, clean_ticks_required:2, step_num:135, step_add_bps:4_000_000, lan_game_floor_bps:12_000_000,},},
-    QosAdaptiveCeilingProbeRule {path_class:NetworkPathClass::WanDirect, is_atlas:Some(true), high_res_4k:None, policy:QosAdaptiveCeilingProbePolicy{max_probe_bps:25_000_000, max_probe_fps:60, max_probe_jitter_ms:50, clean_ticks_required:4, step_num:120, step_add_bps:1_000_000, lan_game_floor_bps:2_000_000,},},
-    QosAdaptiveCeilingProbeRule {path_class:NetworkPathClass::WanDirect, is_atlas:Some(false), high_res_4k:None, policy:QosAdaptiveCeilingProbePolicy{max_probe_bps:25_000_000, max_probe_fps:60, max_probe_jitter_ms:50, clean_ticks_required:4, step_num:120, step_add_bps:1_000_000, lan_game_floor_bps:2_000_000,},},
-    QosAdaptiveCeilingProbeRule {path_class:NetworkPathClass::Relay, is_atlas:None, high_res_4k:None, policy:QosAdaptiveCeilingProbePolicy{max_probe_bps:8_000_000, max_probe_fps:60, max_probe_jitter_ms:50, clean_ticks_required:10, step_num:108, step_add_bps:150_000, lan_game_floor_bps:1_000_000,},},
-];
 
 pub fn apply_locked_probe_config(
     path_class: NetworkPathClass,
@@ -263,12 +222,6 @@ pub struct QosPreferencePriorityPolicy {
     pub fps_probe_min_bps: u32,
     pub bps_probe_min_fps: u32,
 }// preference -> ordering priority across resolution / FPS / bitrate during probing & congestion
-// @table:decisions id=zterm_network.qos_preference_priority_rules object=VideoQosPreferencePolicy module=zterm_network
-pub const QOS_PREFERENCE_PRIORITY_RULES: &[(VideoQualityPreference, QosPreferencePriorityPolicy)] = &[
-    (VideoQualityPreference::Quality, QosPreferencePriorityPolicy {probe_fps_first:false, congestion_shed_bitrate_before_fps:false, fps_probe_min_bps:4_000_000, bps_probe_min_fps:0,}),
-    (VideoQualityPreference::Balanced, QosPreferencePriorityPolicy {probe_fps_first:false, congestion_shed_bitrate_before_fps:false, fps_probe_min_bps:2_500_000, bps_probe_min_fps:0,}),
-    (VideoQualityPreference::Smooth, QosPreferencePriorityPolicy {probe_fps_first:true, congestion_shed_bitrate_before_fps:true, fps_probe_min_bps:0, bps_probe_min_fps:60,}),
-];
 
 pub fn resolve_qos_preference_priority_policy(
     preference: VideoQualityPreference,
@@ -299,16 +252,6 @@ pub struct SubscriberQosApplyRule {
 
 // (exclusive_encoder, is_lan_direct, has_lan_subscriber, has_wan_subscriber, explicit_lan_primary) -> whether QoS adjusts capture or matches pacer only
 // When WAN and LAN share an encoder without explicit LAN primary, WAN ALWAYS leads and LAN yields peacefully.
-// @table:decisions id=zterm_network.subscriber_qos_apply_rules object=VideoQos module=zterm_network
-pub const SUBSCRIBER_QOS_APPLY_RULES: &[SubscriberQosApplyRule] = &[
-    SubscriberQosApplyRule {exclusive_encoder:Some(true), is_lan_direct:None, has_lan_subscriber:None, has_wan_subscriber:None, explicit_lan_primary:None, mode:SubscriberQosApplyMode::AdjustEncoderAndPacer,},
-    SubscriberQosApplyRule {exclusive_encoder:Some(false), is_lan_direct:Some(true), has_lan_subscriber:None, has_wan_subscriber:Some(false), explicit_lan_primary:None, mode:SubscriberQosApplyMode::AdjustEncoderAndPacer,},
-    SubscriberQosApplyRule {exclusive_encoder:Some(false), is_lan_direct:Some(true), has_lan_subscriber:None, has_wan_subscriber:Some(true), explicit_lan_primary:Some(true), mode:SubscriberQosApplyMode::AdjustEncoderAndPacer,},
-    SubscriberQosApplyRule {exclusive_encoder:Some(false), is_lan_direct:Some(true), has_lan_subscriber:None, has_wan_subscriber:Some(true), explicit_lan_primary:Some(false), mode:SubscriberQosApplyMode::MatchSharedEncoderPacerOnly,},
-    SubscriberQosApplyRule {exclusive_encoder:Some(false), is_lan_direct:Some(false), has_lan_subscriber:Some(true), has_wan_subscriber:None, explicit_lan_primary:Some(true), mode:SubscriberQosApplyMode::MatchSharedEncoderPacerOnly,},
-    SubscriberQosApplyRule {exclusive_encoder:Some(false), is_lan_direct:Some(false), has_lan_subscriber:Some(true), has_wan_subscriber:None, explicit_lan_primary:Some(false), mode:SubscriberQosApplyMode::AdjustEncoderAndPacer,},
-    SubscriberQosApplyRule {exclusive_encoder:Some(false), is_lan_direct:Some(false), has_lan_subscriber:Some(false), has_wan_subscriber:None, explicit_lan_primary:None, mode:SubscriberQosApplyMode::AdjustEncoderAndPacer,},
-];
 
 pub fn resolve_subscriber_qos_apply_mode(
     exclusive_encoder: bool,
@@ -348,13 +291,6 @@ pub struct ResolutionLockRule {
 }
 
 // (is_fullscreen_display, shared_multi_subscriber, compact_window <= 1.2MP) -> lock full 100% sampling resolution
-// @table:decisions id=zterm_network.resolution_lock_rules object=VideoQos module=zterm_network
-pub const RESOLUTION_LOCK_RULES: &[ResolutionLockRule] = &[
-    ResolutionLockRule {is_fullscreen_display:true, shared_multi_subscriber:None, compact_window:None, lock_full_resolution:true,},
-    ResolutionLockRule {is_fullscreen_display:false, shared_multi_subscriber:Some(true), compact_window:None, lock_full_resolution:true,},
-    ResolutionLockRule {is_fullscreen_display:false, shared_multi_subscriber:Some(false), compact_window:Some(true), lock_full_resolution:true,},
-    ResolutionLockRule {is_fullscreen_display:false, shared_multi_subscriber:Some(false), compact_window:Some(false), lock_full_resolution:false,},
-];
 
 pub fn should_lock_full_resolution(
     is_fullscreen_display: bool,
@@ -390,20 +326,6 @@ pub struct StreamStartupRateRule {
 }
 
 // Single authoritative startup rate table for VideoQoS controllers and ICE-connected transitions.
-// @table:decisions id=zterm_network.stream_startup_rate_rules object=VideoQos module=zterm_network
-pub const STREAM_STARTUP_RATE_RULES: &[StreamStartupRateRule] = &[
-    StreamStartupRateRule {path_class:NetworkPathClass::Relay, preference:Some(VideoQualityPreference::Smooth), high_fps:None, bitrate_bps:1_000_000, fps:20,},
-    StreamStartupRateRule {path_class:NetworkPathClass::Relay, preference:Some(VideoQualityPreference::Balanced), high_fps:None, bitrate_bps:1_500_000, fps:24,},
-    StreamStartupRateRule {path_class:NetworkPathClass::Relay, preference:Some(VideoQualityPreference::Quality), high_fps:None, bitrate_bps:1_500_000, fps:24,},
-    StreamStartupRateRule {path_class:NetworkPathClass::WanDirect, preference:Some(VideoQualityPreference::Smooth), high_fps:Some(false), bitrate_bps:2_000_000, fps:30,},
-    StreamStartupRateRule {path_class:NetworkPathClass::WanDirect, preference:Some(VideoQualityPreference::Smooth), high_fps:Some(true), bitrate_bps:2_000_000, fps:60,},
-    StreamStartupRateRule {path_class:NetworkPathClass::WanDirect, preference:Some(VideoQualityPreference::Balanced), high_fps:Some(false), bitrate_bps:2_500_000, fps:30,},
-    StreamStartupRateRule {path_class:NetworkPathClass::WanDirect, preference:Some(VideoQualityPreference::Balanced), high_fps:Some(true), bitrate_bps:2_500_000, fps:60,},
-    StreamStartupRateRule {path_class:NetworkPathClass::WanDirect, preference:Some(VideoQualityPreference::Quality), high_fps:Some(false), bitrate_bps:2_500_000, fps:30,},
-    StreamStartupRateRule {path_class:NetworkPathClass::WanDirect, preference:Some(VideoQualityPreference::Quality), high_fps:Some(true), bitrate_bps:2_500_000, fps:60,},
-    StreamStartupRateRule {path_class:NetworkPathClass::LanDirect, preference:None, high_fps:Some(false), bitrate_bps:12_000_000, fps:60,},
-    StreamStartupRateRule {path_class:NetworkPathClass::LanDirect, preference:None, high_fps:Some(true), bitrate_bps:16_000_000, fps:60,},
-];
 
 pub fn resolve_stream_startup_rate(
     path_class: NetworkPathClass,
@@ -435,13 +357,6 @@ pub struct SevereCutFactorRule {
 }
 
 // (loss_pct, high_fps) -> multiplicative cut & FPS step-down
-// @table:decisions id=zterm_network.severe_cut_factor_rules object=VideoQos module=zterm_network
-pub const SEVERE_CUT_FACTOR_RULES: &[SevereCutFactorRule] = &[
-    SevereCutFactorRule {min_loss_pct:50, max_loss_pct_excl:u8::MAX, high_fps:None, bitrate_num:35, bitrate_den:100, fps_steps:2,},
-    SevereCutFactorRule {min_loss_pct:20, max_loss_pct_excl:50, high_fps:None, bitrate_num:50, bitrate_den:100, fps_steps:2,},
-    SevereCutFactorRule {min_loss_pct:0, max_loss_pct_excl:20, high_fps:Some(true), bitrate_num:70, bitrate_den:100, fps_steps:2,},
-    SevereCutFactorRule {min_loss_pct:0, max_loss_pct_excl:20, high_fps:Some(false), bitrate_num:65, bitrate_den:100, fps_steps:1,},
-];
 
 pub fn resolve_severe_cut_factor(high_fps: bool, loss_pct: u8) -> SevereCutFactorRule {
     lut::pla_unique(
@@ -523,16 +438,6 @@ pub struct ResolutionDegradePolicyRule {
 // Strict resolution preservation table:
 // - Never auto-downscale on LAN, locked (fullscreen / shared / compact), Quality, or Balanced.
 // - Smooth mode ONLY steps down one gradient notch at the final stage (FPS and bitrate both at floor).
-// @table:decisions object=VideoQosResolutionDegradePolicy module=zterm_network
-pub const RESOLUTION_DEGRADE_POLICY_RULES: &[ResolutionDegradePolicyRule] = &[
-    ResolutionDegradePolicyRule {is_lan_direct:true, resolution_locked:None, preference:None, at_final_stage:None, sampling_above_floor:None, action:ResolutionDegradeAction::KeepFull100,},
-    ResolutionDegradePolicyRule {is_lan_direct:false, resolution_locked:Some(true), preference:None, at_final_stage:None, sampling_above_floor:None, action:ResolutionDegradeAction::KeepFull100,},
-    ResolutionDegradePolicyRule {is_lan_direct:false, resolution_locked:Some(false), preference:Some(VideoQualityPreference::Quality), at_final_stage:None, sampling_above_floor:None, action:ResolutionDegradeAction::KeepFull100,},
-    ResolutionDegradePolicyRule {is_lan_direct:false, resolution_locked:Some(false), preference:Some(VideoQualityPreference::Balanced), at_final_stage:None, sampling_above_floor:None, action:ResolutionDegradeAction::KeepFull100,},
-    ResolutionDegradePolicyRule {is_lan_direct:false, resolution_locked:Some(false), preference:Some(VideoQualityPreference::Smooth), at_final_stage:Some(false), sampling_above_floor:None, action:ResolutionDegradeAction::HoldCurrent,},
-    ResolutionDegradePolicyRule {is_lan_direct:false, resolution_locked:Some(false), preference:Some(VideoQualityPreference::Smooth), at_final_stage:Some(true), sampling_above_floor:Some(true), action:ResolutionDegradeAction::StepDownOneGradient,},
-    ResolutionDegradePolicyRule {is_lan_direct:false, resolution_locked:Some(false), preference:Some(VideoQualityPreference::Smooth), at_final_stage:Some(true), sampling_above_floor:Some(false), action:ResolutionDegradeAction::HoldCurrent,},
-];
 
 pub fn resolve_resolution_degrade_action(
     is_lan_direct: bool,
@@ -575,19 +480,6 @@ pub struct SamplingGradientStepRule {
 }
 
 // Gentle 10% sampling gradient ladder: 100 <-> 90 <-> 80 <-> 70 <-> 60 <-> 50.
-// @table:decisions id=zterm_network.sampling_gradient_step_rules object=VideoQos module=zterm_network
-pub const SAMPLING_GRADIENT_STEP_RULES: &[SamplingGradientStepRule] = &[
-    SamplingGradientStepRule {direction:SamplingGradientDirection::StepDown, min_pct:91, max_pct_incl:u32::MAX, next_pct:90,},
-    SamplingGradientStepRule {direction:SamplingGradientDirection::StepDown, min_pct:81, max_pct_incl:90, next_pct:80,},
-    SamplingGradientStepRule {direction:SamplingGradientDirection::StepDown, min_pct:71, max_pct_incl:80, next_pct:70,},
-    SamplingGradientStepRule {direction:SamplingGradientDirection::StepDown, min_pct:61, max_pct_incl:70, next_pct:60,},
-    SamplingGradientStepRule {direction:SamplingGradientDirection::StepDown, min_pct:0, max_pct_incl:60, next_pct:50,},
-    SamplingGradientStepRule {direction:SamplingGradientDirection::StepUp, min_pct:0, max_pct_incl:59, next_pct:60,},
-    SamplingGradientStepRule {direction:SamplingGradientDirection::StepUp, min_pct:60, max_pct_incl:69, next_pct:70,},
-    SamplingGradientStepRule {direction:SamplingGradientDirection::StepUp, min_pct:70, max_pct_incl:79, next_pct:80,},
-    SamplingGradientStepRule {direction:SamplingGradientDirection::StepUp, min_pct:80, max_pct_incl:89, next_pct:90,},
-    SamplingGradientStepRule {direction:SamplingGradientDirection::StepUp, min_pct:90, max_pct_incl:u32::MAX, next_pct:100,},
-];
 
 pub fn resolve_sampling_gradient_step(
     current_scale_pct: u32,
@@ -623,13 +515,6 @@ pub struct QosRecoveryStageRule {
     pub op: QosRecoverOp,
 }
 
-// @table:decisions object=VideoQosRecoveryStagePolicy module=zterm_network
-pub const QOS_RECOVERY_STAGE_RULES: &[QosRecoveryStageRule] = &[
-    QosRecoveryStageRule {lan_direct:Some(true), sampling_below_full:None, bitrate_at_floor:None, op:QosRecoverOp::StepUpFpsAndRampBitrate,},
-    QosRecoveryStageRule {lan_direct:Some(false), sampling_below_full:Some(true), bitrate_at_floor:Some(true), op:QosRecoverOp::RampBitrateOnly,},
-    QosRecoveryStageRule {lan_direct:Some(false), sampling_below_full:Some(true), bitrate_at_floor:Some(false), op:QosRecoverOp::StepUpSamplingAndRampBitrate,},
-    QosRecoveryStageRule {lan_direct:Some(false), sampling_below_full:Some(false), bitrate_at_floor:None, op:QosRecoverOp::StepUpFpsAndRampBitrate,},
-];
 
 pub fn resolve_qos_recovery_stage(
     lan_direct: bool,
@@ -676,180 +561,6 @@ pub struct QosRoutePreferenceRule {
     pub policy: QosRoutePreferencePolicy,
 }
 
-// @table:decisions id=zterm_network.qos_route_preference_rules object=VideoQos module=zterm_network
-pub const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
-    QosRoutePreferenceRule {
-        path_class: NetworkPathClass::LanDirect,
-        preference: VideoQualityPreference::Quality,
-        policy: QosRoutePreferencePolicy {
-            sampling_floor: 100,
-            learned_ceiling_hold_secs: 4,
-            learned_ceiling_relax_num: 115,
-            learned_ceiling_relax_add_bps: 0,
-            post_cut_clean_secs: 3,
-            ramp_interval_secs: 3,
-            ramp_max_jitter_ms: 250,
-            ramp_num: 145,
-            ramp_add_bps: 1_500_000,
-            post_cut_clean_required: 1,
-            ramp_clean_interval: 1,
-            min_bitrate_pct_of_ceiling: 40,
-            min_bitrate_bps: 2_000_000,
-        },
-    },
-    QosRoutePreferenceRule {
-        path_class: NetworkPathClass::LanDirect,
-        preference: VideoQualityPreference::Balanced,
-        policy: QosRoutePreferencePolicy {
-            sampling_floor: 100,
-            learned_ceiling_hold_secs: 4,
-            learned_ceiling_relax_num: 115,
-            learned_ceiling_relax_add_bps: 0,
-            post_cut_clean_secs: 3,
-            ramp_interval_secs: 3,
-            ramp_max_jitter_ms: 250,
-            ramp_num: 140,
-            ramp_add_bps: 1_200_000,
-            post_cut_clean_required: 1,
-            ramp_clean_interval: 1,
-            min_bitrate_pct_of_ceiling: 0,
-            min_bitrate_bps: 2_000_000,
-        },
-    },
-    QosRoutePreferenceRule {
-        path_class: NetworkPathClass::LanDirect,
-        preference: VideoQualityPreference::Smooth,
-        policy: QosRoutePreferencePolicy {
-            sampling_floor: 100,
-            learned_ceiling_hold_secs: 6,
-            learned_ceiling_relax_num: 115,
-            learned_ceiling_relax_add_bps: 0,
-            post_cut_clean_secs: 3,
-            ramp_interval_secs: 3,
-            ramp_max_jitter_ms: 250,
-            ramp_num: 130,
-            ramp_add_bps: 500_000,
-            post_cut_clean_required: 1,
-            ramp_clean_interval: 1,
-            min_bitrate_pct_of_ceiling: 0,
-            min_bitrate_bps: 1_200_000,
-        },
-    },
-    QosRoutePreferenceRule {
-        path_class: NetworkPathClass::WanDirect,
-        preference: VideoQualityPreference::Quality,
-        policy: QosRoutePreferencePolicy {
-            sampling_floor: 100,
-            learned_ceiling_hold_secs: 45,
-            learned_ceiling_relax_num: 112,
-            learned_ceiling_relax_add_bps: 250_000,
-            post_cut_clean_secs: 15,
-            ramp_interval_secs: 8,
-            ramp_max_jitter_ms: 50,
-            ramp_num: 115,
-            ramp_add_bps: 300_000,
-            post_cut_clean_required: 4,
-            ramp_clean_interval: 3,
-            min_bitrate_pct_of_ceiling: 0,
-            min_bitrate_bps: 1_200_000,
-        },
-    },
-    QosRoutePreferenceRule {
-        path_class: NetworkPathClass::WanDirect,
-        preference: VideoQualityPreference::Balanced,
-        policy: QosRoutePreferencePolicy {
-            sampling_floor: 100,
-            learned_ceiling_hold_secs: 45,
-            learned_ceiling_relax_num: 112,
-            learned_ceiling_relax_add_bps: 250_000,
-            post_cut_clean_secs: 15,
-            ramp_interval_secs: 8,
-            ramp_max_jitter_ms: 50,
-            ramp_num: 115,
-            ramp_add_bps: 300_000,
-            post_cut_clean_required: 4,
-            ramp_clean_interval: 3,
-            min_bitrate_pct_of_ceiling: 0,
-            min_bitrate_bps: 800_000,
-        },
-    },
-    QosRoutePreferenceRule {
-        path_class: NetworkPathClass::WanDirect,
-        preference: VideoQualityPreference::Smooth,
-        policy: QosRoutePreferencePolicy {
-            sampling_floor: 50,
-            learned_ceiling_hold_secs: 45,
-            learned_ceiling_relax_num: 112,
-            learned_ceiling_relax_add_bps: 250_000,
-            post_cut_clean_secs: 15,
-            ramp_interval_secs: 8,
-            ramp_max_jitter_ms: 50,
-            ramp_num: 115,
-            ramp_add_bps: 300_000,
-            post_cut_clean_required: 4,
-            ramp_clean_interval: 3,
-            min_bitrate_pct_of_ceiling: 0,
-            min_bitrate_bps: 500_000,
-        },
-    },
-    QosRoutePreferenceRule {
-        path_class: NetworkPathClass::Relay,
-        preference: VideoQualityPreference::Quality,
-        policy: QosRoutePreferencePolicy {
-            sampling_floor: 100,
-            learned_ceiling_hold_secs: 120,
-            learned_ceiling_relax_num: 105,
-            learned_ceiling_relax_add_bps: 50_000,
-            post_cut_clean_secs: 45,
-            ramp_interval_secs: 30,
-            ramp_max_jitter_ms: 50,
-            ramp_num: 105,
-            ramp_add_bps: 50_000,
-            post_cut_clean_required: 8,
-            ramp_clean_interval: 6,
-            min_bitrate_pct_of_ceiling: 0,
-            min_bitrate_bps: 1_000_000,
-        },
-    },
-    QosRoutePreferenceRule {
-        path_class: NetworkPathClass::Relay,
-        preference: VideoQualityPreference::Balanced,
-        policy: QosRoutePreferencePolicy {
-            sampling_floor: 100,
-            learned_ceiling_hold_secs: 120,
-            learned_ceiling_relax_num: 105,
-            learned_ceiling_relax_add_bps: 50_000,
-            post_cut_clean_secs: 45,
-            ramp_interval_secs: 30,
-            ramp_max_jitter_ms: 50,
-            ramp_num: 105,
-            ramp_add_bps: 50_000,
-            post_cut_clean_required: 8,
-            ramp_clean_interval: 6,
-            min_bitrate_pct_of_ceiling: 0,
-            min_bitrate_bps: 800_000,
-        },
-    },
-    QosRoutePreferenceRule {
-        path_class: NetworkPathClass::Relay,
-        preference: VideoQualityPreference::Smooth,
-        policy: QosRoutePreferencePolicy {
-            sampling_floor: 50,
-            learned_ceiling_hold_secs: 120,
-            learned_ceiling_relax_num: 105,
-            learned_ceiling_relax_add_bps: 50_000,
-            post_cut_clean_secs: 45,
-            ramp_interval_secs: 30,
-            ramp_max_jitter_ms: 50,
-            ramp_num: 105,
-            ramp_add_bps: 50_000,
-            post_cut_clean_required: 8,
-            ramp_clean_interval: 6,
-            min_bitrate_pct_of_ceiling: 0,
-            min_bitrate_bps: 500_000,
-        },
-    },
-];
 
 pub fn resolve_qos_route_preference_policy(
     path_class: NetworkPathClass,
@@ -877,19 +588,6 @@ pub struct QueueOverflowAttributionRule {
 // - WanDirect & LanDirect only count overflow as network congestion when accompanied by
 //   actual packet loss (>0%) or elevated jitter (>=50ms WAN / >=80ms LAN), preventing
 //   local 4K IDR pacer backpressure from permanently locking bitrate discovery at 2.5 Mbps.
-// @table:decisions id=zterm_network.queue_overflow_attribution_rules object=VideoQos module=zterm_network
-pub const QUEUE_OVERFLOW_ATTRIBUTION_RULES: &[QueueOverflowAttributionRule] = &[
-    QueueOverflowAttributionRule {path_class:NetworkPathClass::Relay, overflow_recent_raw:false, has_loss:None, high_jitter:None, treat_as_congestion:false,},
-    QueueOverflowAttributionRule {path_class:NetworkPathClass::Relay, overflow_recent_raw:true, has_loss:None, high_jitter:None, treat_as_congestion:true,},
-    QueueOverflowAttributionRule {path_class:NetworkPathClass::WanDirect, overflow_recent_raw:false, has_loss:None, high_jitter:None, treat_as_congestion:false,},
-    QueueOverflowAttributionRule {path_class:NetworkPathClass::WanDirect, overflow_recent_raw:true, has_loss:Some(true), high_jitter:None, treat_as_congestion:true,},
-    QueueOverflowAttributionRule {path_class:NetworkPathClass::WanDirect, overflow_recent_raw:true, has_loss:Some(false), high_jitter:Some(true), treat_as_congestion:true,},
-    QueueOverflowAttributionRule {path_class:NetworkPathClass::WanDirect, overflow_recent_raw:true, has_loss:Some(false), high_jitter:Some(false), treat_as_congestion:false,},
-    QueueOverflowAttributionRule {path_class:NetworkPathClass::LanDirect, overflow_recent_raw:false, has_loss:None, high_jitter:None, treat_as_congestion:false,},
-    QueueOverflowAttributionRule {path_class:NetworkPathClass::LanDirect, overflow_recent_raw:true, has_loss:Some(true), high_jitter:None, treat_as_congestion:true,},
-    QueueOverflowAttributionRule {path_class:NetworkPathClass::LanDirect, overflow_recent_raw:true, has_loss:Some(false), high_jitter:Some(true), treat_as_congestion:true,},
-    QueueOverflowAttributionRule {path_class:NetworkPathClass::LanDirect, overflow_recent_raw:true, has_loss:Some(false), high_jitter:Some(false), treat_as_congestion:false,},
-];
 
 pub fn resolve_queue_overflow_congestion(
     path_class: NetworkPathClass,
@@ -934,13 +632,6 @@ pub struct QosRampPhaseRule {
 // Before the first loss cut or learned ceiling on WanDirect, probe bandwidth aggressively
 // (+45% or +1 Mbps every 3s) so clean P2P links discover real capacity quickly, then latch
 // immediately on the first early brake / loss signal and switch to cautious steady climbing.
-// @table:decisions id=zterm_network.qos_ramp_phase_rules object=VideoQos module=zterm_network
-pub const QOS_RAMP_PHASE_RULES: &[QosRampPhaseRule] = &[
-    QosRampPhaseRule {path_class:NetworkPathClass::WanDirect, discovery_phase:Some(true), override_policy:Some(QosRampPhasePolicy{ramp_interval_secs:3, ramp_clean_interval:2, ramp_num:145, ramp_add_bps:1_000_000,}),},
-    QosRampPhaseRule {path_class:NetworkPathClass::WanDirect, discovery_phase:Some(false), override_policy:None,},
-    QosRampPhaseRule {path_class:NetworkPathClass::LanDirect, discovery_phase:None, override_policy:None,},
-    QosRampPhaseRule {path_class:NetworkPathClass::Relay, discovery_phase:None, override_policy:None,},
-];
 
 pub fn resolve_qos_ramp_phase_override(
     path_class: NetworkPathClass,
@@ -974,13 +665,6 @@ pub struct WanEarlyBrakeRule {
     pub action: WanEarlyBrakeAction,
 }
 
-// @table:decisions object=VideoQosWanEarlyBrakePolicy module=zterm_network
-pub const WAN_EARLY_BRAKE_RULES: &[WanEarlyBrakeRule] = &[
-    WanEarlyBrakeRule {is_lan_direct:true, low_loss_brake:None, early_jitter_brake:None, action:WanEarlyBrakeAction::None,},
-    WanEarlyBrakeRule {is_lan_direct:false, low_loss_brake:Some(true), early_jitter_brake:None, action:WanEarlyBrakeAction::HoldBrake,},
-    WanEarlyBrakeRule {is_lan_direct:false, low_loss_brake:Some(false), early_jitter_brake:Some(true), action:WanEarlyBrakeAction::HoldBrake,},
-    WanEarlyBrakeRule {is_lan_direct:false, low_loss_brake:Some(false), early_jitter_brake:Some(false), action:WanEarlyBrakeAction::None,},
-];
 
 pub fn resolve_wan_early_brake_action(
     is_lan_direct: bool,
@@ -1014,16 +698,6 @@ pub struct WanFpsPlusGateRule {
     pub fps_plus_max_jitter_ms: u32,
 }
 
-// @table:decisions id=zterm_network.wan_fps_plus_gate_rules object=VideoQosPreferencePolicy module=zterm_network
-pub const WAN_FPS_PLUS_GATE_RULES: &[WanFpsPlusGateRule] = &[
-    WanFpsPlusGateRule {is_lan_direct:true, preference:None, high_res_4k:None, fps_plus_min_bps:0, fps_plus_max_jitter_ms:200,},
-    WanFpsPlusGateRule {is_lan_direct:false, preference:Some(VideoQualityPreference::Quality), high_res_4k:Some(true), fps_plus_min_bps:14_000_000, fps_plus_max_jitter_ms:20,},
-    WanFpsPlusGateRule {is_lan_direct:false, preference:Some(VideoQualityPreference::Quality), high_res_4k:Some(false), fps_plus_min_bps:8_000_000, fps_plus_max_jitter_ms:20,},
-    WanFpsPlusGateRule {is_lan_direct:false, preference:Some(VideoQualityPreference::Balanced), high_res_4k:Some(true), fps_plus_min_bps:10_000_000, fps_plus_max_jitter_ms:20,},
-    WanFpsPlusGateRule {is_lan_direct:false, preference:Some(VideoQualityPreference::Balanced), high_res_4k:Some(false), fps_plus_min_bps:6_000_000, fps_plus_max_jitter_ms:20,},
-    WanFpsPlusGateRule {is_lan_direct:false, preference:Some(VideoQualityPreference::Smooth), high_res_4k:Some(true), fps_plus_min_bps:6_000_000, fps_plus_max_jitter_ms:20,},
-    WanFpsPlusGateRule {is_lan_direct:false, preference:Some(VideoQualityPreference::Smooth), high_res_4k:Some(false), fps_plus_min_bps:4_000_000, fps_plus_max_jitter_ms:20,},
-];
 
 pub fn resolve_wan_fps_plus_gate(
     is_lan_direct: bool,
@@ -1061,13 +735,6 @@ pub struct QosProbeStreakRule {
     pub probe_window: bool,
 }
 
-// @table:decisions id=zterm_network.qos_probe_streak_rules object=VideoQos module=zterm_network
-pub const QOS_PROBE_STREAK_RULES: &[QosProbeStreakRule] = &[
-    QosProbeStreakRule {link_clean:Some(false), eligible:None, streak_reached:None, streak_action:QosProbeStreakOp::Reset, probe_window:false,},
-    QosProbeStreakRule {link_clean:Some(true), eligible:Some(false), streak_reached:None, streak_action:QosProbeStreakOp::Hold, probe_window:false,},
-    QosProbeStreakRule {link_clean:Some(true), eligible:Some(true), streak_reached:Some(false), streak_action:QosProbeStreakOp::Increment, probe_window:false,},
-    QosProbeStreakRule {link_clean:Some(true), eligible:Some(true), streak_reached:Some(true), streak_action:QosProbeStreakOp::ResetAfterProbe, probe_window:true,},
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct QosProbeAxisRule {
@@ -1102,21 +769,6 @@ const fn axis(
     }
 }
 
-// @table:decisions id=zterm_network.qos_probe_axis_rules object=VideoQosPreferencePolicy module=zterm_network
-pub const QOS_PROBE_AXIS_RULES: &[QosProbeAxisRule] = &[
-    QosProbeAxisRule {probe_window:Some(false), fps_first:None, bps_headroom:None, fps_headroom:None, fps_gate_met:None, bps_gate_met:None, probe_bps:false, probe_fps:false,},
-    axis(true, true, true, Some(true), None, true, true),
-    axis(true, true, false, Some(true), None, true, false),
-    axis(true, true, true, Some(false), None, false, true),
-    axis(true, true, false, Some(false), None, false, false),
-    axis(true, false, true, None, None, false, true),
-    axis(true, false, false, None, None, false, false),
-    axis(false, true, true, None, Some(true), true, true),
-    axis(false, true, true, None, Some(false), true, false),
-    axis(false, true, false, None, None, true, false),
-    axis(false, false, true, None, None, false, true),
-    axis(false, false, false, None, None, false, false),
-];
 
 pub const QOS_FPS_LADDER: [u32; 13] = [5, 8, 10, 15, 20, 24, 30, 45, 60, 75, 90, 120, 144];
 pub const QOS_SAMPLING_LADDER: [u32; 6] = [50, 60, 70, 80, 90, 100];
@@ -1149,15 +801,6 @@ pub struct ResolvedSteadyGopRate {
 
 // Declarative steady-state GOP, rate-ceiling headroom and IDR byte-budget table.
 // Non-mobile fixed links prefer long GOP (8-10s) and conservative headroom below ISP policer cliffs.
-// @table:decisions id=zterm_network.stream_steady_gop_rate_rules object=VideoQos module=zterm_network
-pub const STREAM_STEADY_GOP_RATE_RULES: &[SteadyGopRateRule] = &[
-    SteadyGopRateRule {path_class:NetworkPathClass::LanDirect, is_mobile_client:None, game_mode:Some(false), policy:SteadyGopRatePolicy{gop_sec:10, headroom_pct:95, steady_ceiling_bps:80_000_000, idr_budget_window_ms:80, idr_min_bytes:60_000, idr_max_bytes:240_000,},},
-    SteadyGopRateRule {path_class:NetworkPathClass::LanDirect, is_mobile_client:None, game_mode:Some(true), policy:SteadyGopRatePolicy{gop_sec:8, headroom_pct:95, steady_ceiling_bps:80_000_000, idr_budget_window_ms:80, idr_min_bytes:60_000, idr_max_bytes:240_000,},},
-    SteadyGopRateRule {path_class:NetworkPathClass::WanDirect, is_mobile_client:Some(false), game_mode:None, policy:SteadyGopRatePolicy{gop_sec:10, headroom_pct:80, steady_ceiling_bps:25_000_000, idr_budget_window_ms:80, idr_min_bytes:32_000, idr_max_bytes:85_000,},},
-    SteadyGopRateRule {path_class:NetworkPathClass::WanDirect, is_mobile_client:Some(true), game_mode:None, policy:SteadyGopRatePolicy{gop_sec:6, headroom_pct:75, steady_ceiling_bps:12_000_000, idr_budget_window_ms:60, idr_min_bytes:28_000, idr_max_bytes:65_000,},},
-    SteadyGopRateRule {path_class:NetworkPathClass::Relay, is_mobile_client:Some(false), game_mode:None, policy:SteadyGopRatePolicy{gop_sec:10, headroom_pct:80, steady_ceiling_bps:8_000_000, idr_budget_window_ms:80, idr_min_bytes:30_000, idr_max_bytes:75_000,},},
-    SteadyGopRateRule {path_class:NetworkPathClass::Relay, is_mobile_client:Some(true), game_mode:None, policy:SteadyGopRatePolicy{gop_sec:6, headroom_pct:75, steady_ceiling_bps:4_000_000, idr_budget_window_ms:60, idr_min_bytes:28_000, idr_max_bytes:55_000,},},
-];
 
 pub fn resolve_steady_gop_rate_policy_with(
     rules: &[SteadyGopRateRule],

@@ -1,3 +1,4 @@
+import { SCROLLABLE_TILE_CLIP_RULES } from './pane-stage-tree.tables.generated';
 // @policy-pep
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
@@ -11,20 +12,8 @@ import {
 } from './preview-rail-gesture';
 import { projectProportionalPreviewRail } from './preview-rail-layout';
 
-type ScrollableTileClipMode = 'reorder' | 'offscreen' | 'partial' | 'visible';
+export type ScrollableTileClipMode = 'reorder' | 'offscreen' | 'partial' | 'visible';
 
-// @table:decisions id=zterm_shared.scrollable_tile_clip_rules object=PreviewRailGesture module=zterm_shared
-const SCROLLABLE_TILE_CLIP_RULES: ReadonlyArray<{
-  readonly reordering: boolean | undefined;
-  readonly fullyOutside: boolean | undefined;
-  readonly partiallyClipped: boolean | undefined;
-  readonly mode: ScrollableTileClipMode;
-}> = [
-  { reordering: true, fullyOutside: undefined, partiallyClipped: undefined, mode: 'reorder' },
-  { reordering: false, fullyOutside: true, partiallyClipped: undefined, mode: 'offscreen' },
-  { reordering: false, fullyOutside: false, partiallyClipped: true, mode: 'partial' },
-  { reordering: false, fullyOutside: false, partiallyClipped: false, mode: 'visible' },
-];
 
 type Size = { width: number; height: number };
 type Rect = Size & { left: number; top: number };
@@ -885,3 +874,5 @@ setRailScrollOffset(nextScroll);
     </main>
   );
 }
+
+export { SCROLLABLE_TILE_CLIP_RULES };

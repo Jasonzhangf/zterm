@@ -7,6 +7,7 @@
 //! direct traversal route classification evaluate through
 //! `pipeline_runtime::operators` chips exported via `network_wasm`.
 
+include!("generated/route_auth_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
@@ -39,12 +40,6 @@ pub struct RouteAuthDirectRouteRule {
     pub is_private_lan: Option<bool>,
 }
 
-// @table:decisions object=RouteAuthDirectRoute module=zterm_network
-pub const ROUTE_AUTH_DIRECT_ROUTE_RULES: &[RouteAuthDirectRouteRule] = &[
-    RouteAuthDirectRouteRule {id:"tailscale", fact:"isTailscaleHost", op:"tailscale", traversal_path:"tailscale", is_tailscale:Some(true), is_private_lan:None,},
-    RouteAuthDirectRouteRule {id:"lan", fact:"isPrivateLan", op:"lan", traversal_path:"lan", is_tailscale:Some(false), is_private_lan:Some(true),},
-    RouteAuthDirectRouteRule {id:"public", fact:"defaultHost", op:"public", traversal_path:"ipv4", is_tailscale:Some(false), is_private_lan:Some(false),},
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct RouteAuthColdPolicy {

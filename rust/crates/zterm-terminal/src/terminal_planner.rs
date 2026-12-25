@@ -9,6 +9,7 @@
 //! foreground resume decisions evaluate through `pipeline_runtime::operators`
 //! tables and chips exported via `terminal_wasm`.
 
+include!("generated/terminal_planner_tables.rs");
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::flag_lut::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
@@ -30,12 +31,6 @@ pub enum AvailableEndSource {
     BufferEnd = 2,
 }
 
-// @table:decisions object=TerminalAvailableEndSourceRule module=zterm_terminal
-pub const AVAILABLE_END_SOURCE_RULES: &[(&'static str, AvailableEndSource)] = &[
-    ("headAvailableEnd", AvailableEndSource::HeadAvailableEnd),
-    ("headLatestEnd", AvailableEndSource::HeadLatestEnd),
-    ("bufferEnd", AvailableEndSource::BufferEnd),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthoritativeEndSource {
@@ -46,14 +41,6 @@ pub enum AuthoritativeEndSource {
     BufferEnd = 4,
 }
 
-// @table:decisions object=TerminalAuthoritativeEndSourceRule module=zterm_terminal
-pub const AUTHORITATIVE_END_SOURCE_RULES: &[(&'static str, AuthoritativeEndSource)] = &[
-    ("headAvailableEnd", AuthoritativeEndSource::HeadAvailableEnd),
-    ("headLatestEnd", AuthoritativeEndSource::HeadLatestEnd),
-    ("daemonHead", AuthoritativeEndSource::DaemonHead),
-    ("bufferTailEnd", AuthoritativeEndSource::BufferTailEnd),
-    ("bufferEnd", AuthoritativeEndSource::BufferEnd),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForegroundResumeOutcome {
@@ -64,14 +51,6 @@ pub enum ForegroundResumeOutcome {
     Allow = 4,
 }
 
-// @table:decisions object=ForegroundResumeRule module=zterm_terminal
-pub const FOREGROUND_RESUME_RULES: &[FlagRow<ForegroundResumeOutcome, 4>] = &[
-    FlagRow { when: [NOT, ANY, ANY, ANY], out: ForegroundResumeOutcome::NoSessions },
-    FlagRow { when: [IS, IS, ANY, ANY], out: ForegroundResumeOutcome::Debounced },
-    FlagRow { when: [IS, NOT, NOT, ANY], out: ForegroundResumeOutcome::NoActiveSession },
-    FlagRow { when: [IS, NOT, IS, NOT], out: ForegroundResumeOutcome::NotHidden },
-    FlagRow { when: [IS, NOT, IS, IS], out: ForegroundResumeOutcome::Allow },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TailRefreshBranch {
@@ -82,14 +61,6 @@ pub enum TailRefreshBranch {
     DefaultIncremental = 4,
 }
 
-// @table:decisions object=TailRefreshBranchRule module=zterm_terminal
-pub const TAIL_REFRESH_BRANCH_RULES: &[FlagRow<TailRefreshBranch, 4>] = &[
-    FlagRow { when: [IS, ANY, ANY, ANY], out: TailRefreshBranch::Override },
-    FlagRow { when: [NOT, IS, ANY, ANY], out: TailRefreshBranch::FullCache },
-    FlagRow { when: [NOT, NOT, IS, ANY], out: TailRefreshBranch::IncrementalBehind },
-    FlagRow { when: [NOT, NOT, NOT, IS], out: TailRefreshBranch::VisibleSameEnd },
-    FlagRow { when: [NOT, NOT, NOT, NOT], out: TailRefreshBranch::DefaultIncremental },
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForegroundStateAction {
@@ -98,12 +69,6 @@ pub enum ForegroundStateAction {
     Visible = 2,
 }
 
-// @table:decisions object=ForegroundStateActionRule module=zterm_terminal
-pub const FOREGROUND_STATE_ACTION_RULES: &[(&'static str, ForegroundStateAction)] = &[
-    ("create", ForegroundStateAction::Create),
-    ("hidden", ForegroundStateAction::Hidden),
-    ("visible", ForegroundStateAction::Visible),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct TerminalColdPolicy {

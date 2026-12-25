@@ -1,3 +1,4 @@
+import { PANEL_DROP_ACTION_META, PANEL_DROP_PAYLOAD_RULES } from './panel-drop-policy.tables.generated';
 // @policy-table
 import { decideMacExactStrictNull, decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
@@ -49,29 +50,7 @@ export interface PanelDropActionMeta {
   readonly labelTemplate: string;
 }
 
-// @table:decisions id=panel_drop_policy.panel_drop_action_meta object=PanelDropPolicy module=panel_drop_policy
-export const PANEL_DROP_ACTION_META: readonly PanelDropActionMeta[] = Object.freeze([
-  { action: 'pane-reorder', showOverlay: false, labelTemplate: '' },
-  { action: 'paste-image', showOverlay: true, labelTemplate: '松开粘贴图片到 {target}' },
-  { action: 'paste-text', showOverlay: true, labelTemplate: '松开粘贴文字到 {target}' },
-  { action: 'download-and-paste-path', showOverlay: true, labelTemplate: '松开下载并贴入文件路径到 {target}' },
-  { action: 'ignore', showOverlay: false, labelTemplate: '' },
-]);
 
-// @table:decisions id=panel_drop_policy.panel_drop_payload_rules object=PanelDropPolicy module=panel_drop_policy
-export const PANEL_DROP_PAYLOAD_RULES: readonly PanelDropPayloadRule[] = Object.freeze([
-  { ruleId: 'pane-tab-reorder', hasPaneTab: true, action: 'pane-reorder', showOverlay: false, labelTemplate: '' },
-  { ruleId: 'transfer-item-image', hasPaneTab: false, hasTransferItem: true, transferKind: 'image', action: 'paste-image', showOverlay: true, labelTemplate: '松开粘贴图片到 {target}' },
-  { ruleId: 'transfer-item-file', hasPaneTab: false, hasTransferItem: true, transferKind: 'file', action: 'download-and-paste-path', showOverlay: true, labelTemplate: '松开下载并贴入文件路径到 {target}' },
-  { ruleId: 'transfer-item-text', hasPaneTab: false, hasTransferItem: true, transferKind: 'text', action: 'paste-text', showOverlay: true, labelTemplate: '松开粘贴文字到 {target}' },
-  { ruleId: 'transfer-item-with-image-type', hasPaneTab: false, hasTransferItem: true, transferKind: null, hasImageFile: true, action: 'paste-image', showOverlay: true, labelTemplate: '松开粘贴图片到 {target}' },
-  { ruleId: 'transfer-item-unknown-default', hasPaneTab: false, hasTransferItem: true, transferKind: null, hasImageFile: false, action: 'paste-text', showOverlay: true, labelTemplate: '松开粘贴文字到 {target}' },
-  { ruleId: 'external-image-file', hasPaneTab: false, hasTransferItem: false, hasImageFile: true, action: 'paste-image', showOverlay: true, labelTemplate: '松开粘贴图片到 {target}' },
-  { ruleId: 'external-non-image-file', hasPaneTab: false, hasTransferItem: false, hasImageFile: false, hasNonImageFile: true, action: 'download-and-paste-path', showOverlay: true, labelTemplate: '松开下载并贴入文件路径到 {target}' },
-  { ruleId: 'external-files-untyped', hasPaneTab: false, hasTransferItem: false, hasImageFile: false, hasNonImageFile: false, hasFilesType: true, action: 'download-and-paste-path', showOverlay: true, labelTemplate: '松开下载并贴入文件路径到 {target}' },
-  { ruleId: 'external-plain-text', hasPaneTab: false, hasTransferItem: false, hasImageFile: false, hasNonImageFile: false, hasFilesType: false, hasPlainText: true, action: 'paste-text', showOverlay: true, labelTemplate: '松开粘贴文字到 {target}' },
-  { ruleId: 'fallback-ignore', hasPaneTab: false, hasTransferItem: false, hasImageFile: false, hasNonImageFile: false, hasFilesType: false, hasPlainText: false, action: 'ignore', showOverlay: false, labelTemplate: '' },
-]);
 
 interface NormalizedDragFacts {
   readonly hasPaneTab: boolean;
@@ -202,3 +181,5 @@ export function parseTransferDropPayload(rawJson: string | null | undefined): Tr
           }
           : null;
 }
+
+export { PANEL_DROP_ACTION_META, PANEL_DROP_PAYLOAD_RULES };

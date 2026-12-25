@@ -1,3 +1,4 @@
+import { NEW_TAB_LAYOUT_MODE_RULES, MULTI_PANE_BATCH_LAYOUT_RULES } from './mac-new-tab-home-policy.tables.generated';
 // @policy-table
 import type { EditableHost, Host, SplitTreeNode, WorkspacePane } from '@zterm/shared';
 import { decideMacRangeRow, decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -67,17 +68,11 @@ export type MacNewTabBatchItem =
       readonly url?: string;
     };
 
-interface NewTabLayoutModeRule extends MacNewTabLayoutConfig {
+export interface NewTabLayoutModeRule extends MacNewTabLayoutConfig {
   readonly minInclusive?: number;
   readonly maxExclusive?: number;
 }
 
-// @table:decisions id=mac_new_tab_home_policy.new_tab_layout_mode_rules object=MacWorkbench module=mac_new_tab_home_policy
-export const NEW_TAB_LAYOUT_MODE_RULES: readonly NewTabLayoutModeRule[] = Object.freeze([
-  { mode: 'wide', hostColumns: 2, cloudColumns: 1, splitTwoColumn: true, minInclusive: 920 },
-  { mode: 'medium', hostColumns: 2, cloudColumns: 2, splitTwoColumn: false, minInclusive: 600, maxExclusive: 920 },
-  { mode: 'narrow', hostColumns: 1, cloudColumns: 1, splitTwoColumn: false, maxExclusive: 600 },
-]);
 
 export function resolveMacNewTabLayout(width: number): MacNewTabLayoutConfig {
   const safeWidth = Number.isFinite(width) && width > 0 ? width : 1024;
@@ -92,7 +87,7 @@ export function resolveMacNewTabLayout(width: number): MacNewTabLayoutConfig {
 
 type BatchLayoutShape = 'single' | 'linear-row' | 'linear-column' | 'grid-2d';
 
-interface BatchLayoutRule {
+export interface BatchLayoutRule {
   readonly shape: BatchLayoutShape;
   readonly countLe1?: boolean;
   readonly countGt1?: boolean;
@@ -105,18 +100,6 @@ interface BatchLayoutRule {
   readonly portrait?: boolean;
 }
 
-// @table:decisions id=mac_new_tab_home_policy.multi_pane_batch_layout_rules object=MacWorkbench module=mac_new_tab_home_policy
-export const MULTI_PANE_BATCH_LAYOUT_RULES: readonly BatchLayoutRule[] = Object.freeze([
-  { shape: 'single', countLe1: true },
-  { shape: 'linear-row', countGt1: true, presetHorizontal: true },
-  { shape: 'linear-column', countGt1: true, presetVertical: true },
-  { shape: 'grid-2d', countGe3: true, presetGrid: true },
-  { shape: 'linear-row', countEq2: true, presetGrid: true, portrait: false },
-  { shape: 'linear-column', countEq2: true, presetGrid: true, portrait: true },
-  { shape: 'linear-column', countEq2: true, presetAuto: true, portrait: true },
-  { shape: 'linear-row', countEq2: true, presetAuto: true, portrait: false },
-  { shape: 'grid-2d', countGe3: true, presetAuto: true },
-]);
 
 function createBatchId(prefix: string, index: number): string {
   const rand = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -281,3 +264,5 @@ export function materializeMultiPaneBatchInWorkbench(
     };
   })();
 }
+
+export { NEW_TAB_LAYOUT_MODE_RULES, MULTI_PANE_BATCH_LAYOUT_RULES };

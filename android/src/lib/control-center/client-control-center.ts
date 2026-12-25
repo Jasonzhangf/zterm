@@ -1,3 +1,4 @@
+import { CONTROL_PERMISSION_ROWS, CONTROL_COMMAND_ADMISSION_ROWS } from './client-control-center.tables.generated';
 // @policy-table
 import { decideWorkspaceExact, decideWorkspaceStateFactUnique } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
@@ -54,30 +55,6 @@ export interface ControlPermissionRow {
   readonly guard: PermissionGuardId;
 }
 
-// @table:permissions module=client_control_center
-export const CONTROL_PERMISSION_ROWS = Object.freeze([
-  {
-    actor: 'client_subject',
-    channel: 'control_center',
-    target: 'unrestricted_command',
-    effect: 'allow',
-    guard: 'no_capability_required',
-  },
-  {
-    actor: 'client_subject',
-    channel: 'control_center',
-    target: 'capability_gated_command_authorized',
-    effect: 'allow',
-    guard: 'subject_holds_required_capability',
-  },
-  {
-    actor: 'client_subject',
-    channel: 'control_center',
-    target: 'capability_gated_command_missing_cap',
-    effect: 'deny',
-    guard: 'subject_missing_required_capability',
-  },
-] as const satisfies readonly ControlPermissionRow[]);
 
 type ControlAdmissionFact =
   | 'missing_identity'
@@ -103,16 +80,6 @@ export interface ControlAdmissionDecisionRow {
   readonly op: ControlAdmissionOp;
 }
 
-// @table:decisions object=ControlCommandAdmission module=client_control_center
-export const CONTROL_COMMAND_ADMISSION_ROWS = Object.freeze([
-  { state: 'ingress', fact: 'missing_identity', op: 'reject_invalid_command' },
-  { state: 'ingress', fact: 'unregistered_owner', op: 'reject_unknown_command' },
-  { state: 'ingress', fact: 'dagpipe_denied', op: 'deny_dagpipe_gate' },
-  { state: 'ingress', fact: 'capability_denied', op: 'deny_capability' },
-  { state: 'ingress', fact: 'duplicate_idempotency_key', op: 'return_idempotent' },
-  { state: 'ingress', fact: 'invalid_deadline', op: 'reject_invalid_deadline' },
-  { state: 'ingress', fact: 'admitted', op: 'allow_execute' },
-] as const satisfies readonly ControlAdmissionDecisionRow[]);
 
 interface ControlAdmissionFacts {
   readonly identityValid: boolean;
@@ -457,3 +424,5 @@ export class ClientControlCenter {
 function isNonEmpty(value: string): boolean {
   return value.trim().length > 0;
 }
+
+export { CONTROL_PERMISSION_ROWS, CONTROL_COMMAND_ADMISSION_ROWS };

@@ -1,3 +1,4 @@
+import { MAC_STAGE_CONTEXT_MENU_RULES } from './mac-stage-context-menu-policy.tables.generated';
 // @policy-table
 import { resolveRenderedMediaContentRect } from '@zterm/shared';
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -15,14 +16,6 @@ export interface MacStageContextMenuRule {
   readonly action: MacStageContextMenuAction;
 }
 
-// @table:decisions object=MacStageContextMenuPolicy module=mac_stage_context_menu_policy
-export const MAC_STAGE_CONTEXT_MENU_RULES: readonly MacStageContextMenuRule[] = Object.freeze([
-  { isOverlayTarget: true, action: 'ignore' },
-  { isShiftKey: true, action: 'ignore' },
-  { hasRenderedMediaRect: true, isInsideRenderedMedia: true, action: 'remote-passthrough' },
-  { hasRenderedMediaRect: true, isInsideRenderedMedia: false, action: 'open-local-split-menu' },
-  { hasRenderedMediaRect: false, action: 'open-local-split-menu' },
-]);
 
 export function resolveMacStageContextMenuAction(input: {
   readonly isOverlayTarget: boolean;
@@ -99,3 +92,5 @@ export function resolveStageRenderedMediaRect(input: {
     : null;
   return croppedRect ?? renderedRect ?? null;
 }
+
+export { MAC_STAGE_CONTEXT_MENU_RULES };

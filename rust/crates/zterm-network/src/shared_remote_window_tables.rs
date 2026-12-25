@@ -3,6 +3,7 @@
 //! All shared window/routing/visibility tables live here; TypeScript is a thin
 //! binding over the shared WASM chips and no longer owns or passes these rows.
 
+include!("generated/shared_remote_window_tables_tables.rs");
 use pipeline_runtime::operators::flag_lut::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
 use pipeline_runtime::operators::logic;
 use serde::Serialize;
@@ -16,14 +17,6 @@ fn decide<O: Copy, const N: usize>(
 
 // --- thumbnail canvas projection ---
 // Facts: [hasValidSource, hasValidContainer, slotWithinLayout, isAtlas]
-// @table:decisions id=zterm_network.thumbnail_projection_skip_rules object=ThumbnailCanvasProjection module=zterm_shared hit=unique
-pub const THUMBNAIL_PROJECTION_SKIP_RULES: &[FlagRow<bool, 4>] = &[
-    FlagRow { when: [NOT, ANY, ANY, ANY], out: true },
-    FlagRow { when: [IS, NOT, ANY, ANY], out: true },
-    FlagRow { when: [IS, IS, NOT, IS], out: true },
-    FlagRow { when: [IS, IS, NOT, NOT], out: false },
-    FlagRow { when: [IS, IS, IS, ANY], out: false },
-];
 
 pub fn thumbnail_projection_should_skip(facts: [bool; 4]) -> Result<bool, String> {
     decide(THUMBNAIL_PROJECTION_SKIP_RULES, facts)
@@ -31,12 +24,6 @@ pub fn thumbnail_projection_should_skip(facts: [bool; 4]) -> Result<bool, String
 
 // --- stage side gutter ---
 // Facts: [blocked, hasSideRoom]
-// @table:decisions id=zterm_network.stage_side_gutter_rails_rules object=ViewportZoomPan module=zterm_shared hit=unique
-pub const STAGE_SIDE_GUTTER_RAILS_RULES: &[FlagRow<bool, 2>] = &[
-    FlagRow { when: [IS, ANY], out: false },
-    FlagRow { when: [NOT, NOT], out: false },
-    FlagRow { when: [NOT, IS], out: true },
-];
 
 pub fn stage_side_gutter_side_rails(facts: [bool; 2]) -> Result<bool, String> {
     decide(STAGE_SIDE_GUTTER_RAILS_RULES, facts)
@@ -81,14 +68,6 @@ const STREAM_VISIBILITY_BACKGROUND_DECISION: StreamVisibilityPolicyDecision = St
 };
 
 // Facts: [appForeground, isFocused, isVisibleInPreview, isAtlas]
-// @table:decisions id=zterm_network.stream_visibility_rules object=StreamVisibilityPolicy module=zterm_shared hit=unique
-pub const STREAM_VISIBILITY_RULES: &[FlagRow<StreamVisibilityPolicyDecision, 4>] = &[
-    FlagRow { when: [NOT, ANY, ANY, ANY], out: STREAM_VISIBILITY_BACKGROUND_DECISION },
-    FlagRow { when: [IS, IS, ANY, ANY], out: STREAM_VISIBILITY_ACTIVE_DECISION },
-    FlagRow { when: [IS, NOT, ANY, IS], out: STREAM_VISIBILITY_ACTIVE_DECISION },
-    FlagRow { when: [IS, NOT, IS, NOT], out: STREAM_VISIBILITY_PREVIEW_DECISION },
-    FlagRow { when: [IS, NOT, NOT, NOT], out: STREAM_VISIBILITY_BACKGROUND_DECISION },
-];
 
 pub fn resolve_stream_visibility(
     facts: [bool; 4],
@@ -112,13 +91,6 @@ impl FocusCanvasBackend {
 }
 
 // Facts: [contextLost, webgl2Available, webgl1Available]
-// @table:decisions id=zterm_network.focus_canvas_backend_rules object=FocusCanvasBackend module=zterm_shared hit=unique
-pub const FOCUS_CANVAS_BACKEND_RULES: &[FlagRow<FocusCanvasBackend, 3>] = &[
-    FlagRow { when: [IS, ANY, ANY], out: FocusCanvasBackend::TwoD },
-    FlagRow { when: [NOT, IS, ANY], out: FocusCanvasBackend::WebGl2 },
-    FlagRow { when: [NOT, NOT, IS], out: FocusCanvasBackend::WebGl1 },
-    FlagRow { when: [NOT, NOT, NOT], out: FocusCanvasBackend::TwoD },
-];
 
 pub fn resolve_focus_canvas_backend(facts: [bool; 3]) -> Result<FocusCanvasBackend, String> {
     decide(FOCUS_CANVAS_BACKEND_RULES, facts)
@@ -135,12 +107,6 @@ pub const VIRTUAL_DISPLAY_SIZE_RANGE_ERROR: &str = "虚拟扩展屏宽高必须�
 pub const VIRTUAL_DISPLAY_SIZE_AREA_ERROR: &str = "虚拟扩展屏面积不能超过 8388608 像素";
 
 // Facts: [evenInRange, withinArea]
-// @table:decisions id=zterm_network.virtual_display_size_rules object=VirtualDisplaySizeValidation module=zterm_shared hit=unique
-pub const VIRTUAL_DISPLAY_SIZE_RULES: &[FlagRow<Option<&'static str>, 2>] = &[
-    FlagRow { when: [NOT, ANY], out: Some(VIRTUAL_DISPLAY_SIZE_RANGE_ERROR) },
-    FlagRow { when: [IS, NOT], out: Some(VIRTUAL_DISPLAY_SIZE_AREA_ERROR) },
-    FlagRow { when: [IS, IS], out: None },
-];
 
 pub fn validate_virtual_display_size(facts: [bool; 2]) -> Result<Option<&'static str>, String> {
     decide(VIRTUAL_DISPLAY_SIZE_RULES, facts)
@@ -170,15 +136,6 @@ impl AppStreamRoutingAction {
 }
 
 // Facts: [targetDisplay, targetVirtualDisplay, targetHostBrowser, choiceMerge, standaloneReady]
-// @table:decisions id=zterm_network.app_stream_routing_rules object=AppStreamRoutingPolicy module=zterm_shared hit=unique
-pub const APP_STREAM_ROUTING_RULES: &[FlagRow<AppStreamRoutingAction, 5>] = &[
-    FlagRow { when: [IS, ANY, ANY, ANY, ANY], out: AppStreamRoutingAction::DirectSolo },
-    FlagRow { when: [NOT, IS, ANY, ANY, ANY], out: AppStreamRoutingAction::OpenVirtualSizer },
-    FlagRow { when: [NOT, NOT, ANY, IS, ANY], out: AppStreamRoutingAction::MergeMultiApp },
-    FlagRow { when: [NOT, NOT, IS, NOT, IS], out: AppStreamRoutingAction::StandaloneVirtualDisplay },
-    FlagRow { when: [NOT, NOT, ANY, NOT, NOT], out: AppStreamRoutingAction::DirectSoloApp },
-    FlagRow { when: [NOT, NOT, NOT, NOT, IS], out: AppStreamRoutingAction::DirectSoloApp },
-];
 
 pub fn resolve_app_stream_routing(facts: [bool; 5]) -> Result<AppStreamRoutingAction, String> {
     decide(APP_STREAM_ROUTING_RULES, facts)
@@ -197,12 +154,6 @@ pub struct DisplayAppMoverMode {
 }
 
 // Facts: [isDisplay, isVirtual]
-// @table:decisions id=zterm_network.display_app_mover_rules object=RemoteWindowStream module=zterm_shared hit=unique
-pub const DISPLAY_APP_MOVER_MODE_RULES: &[FlagRow<DisplayAppMoverMode, 2>] = &[
-    FlagRow {when:[NOT, ANY], out:DisplayAppMoverMode{visible:false, mode:"hidden", default_fullscreen:false, button_label:"", panel_title:"", item_action_label:"",},},
-    FlagRow {when:[IS, IS], out:DisplayAppMoverMode{visible:true, mode:"virtual-display", default_fullscreen:true, button_label:"移入全屏", panel_title:"选择 APP 移入虚拟屏并全屏", item_action_label:"移入并全屏",},},
-    FlagRow {when:[IS, NOT], out:DisplayAppMoverMode{visible:true, mode:"physical-display", default_fullscreen:false, button_label:"移入应用", panel_title:"选择 APP 移到此屏幕", item_action_label:"移到此屏",},},
-];
 
 pub fn resolve_display_app_mover(facts: [bool; 2]) -> Result<DisplayAppMoverMode, String> {
     decide(DISPLAY_APP_MOVER_MODE_RULES, facts)
@@ -210,12 +161,6 @@ pub fn resolve_display_app_mover(facts: [bool; 2]) -> Result<DisplayAppMoverMode
 
 // --- source picker ---
 // Facts: [supportsStream, hasBrowserCapability]
-// @table:decisions id=zterm_network.source_picker_visible_kinds_rules object=SourcePickerPolicy module=zterm_shared hit=unique
-pub const SOURCE_PICKER_VISIBLE_KINDS_RULES: &[FlagRow<&'static [&'static str], 2>] = &[
-    FlagRow { when: [NOT, ANY], out: &["tui"] },
-    FlagRow { when: [IS, NOT], out: &["tui", "stream"] },
-    FlagRow { when: [IS, IS], out: &["tui", "stream", "host-browser"] },
-];
 
 pub fn source_picker_visible_kinds(facts: [bool; 2]) -> Result<&'static [&'static str], String> {
     decide(SOURCE_PICKER_VISIBLE_KINDS_RULES, facts)
@@ -271,14 +216,6 @@ const LAUNCHER_STREAM_GROUP_BROWSER: HostLauncherActions = HostLauncherActions {
 };
 
 // Facts: [supportsStream, hasLiveOrSavedGroup, hasBrowserCapability]
-// @table:decisions id=zterm_network.source_picker_launcher_rules object=SourcePickerPolicy module=zterm_shared hit=unique
-pub const SOURCE_PICKER_LAUNCHER_RULES: &[FlagRow<HostLauncherActions, 3>] = &[
-    FlagRow { when: [NOT, ANY, ANY], out: LAUNCHER_TUI_ONLY },
-    FlagRow { when: [IS, NOT, NOT], out: LAUNCHER_STREAM_NO_GROUP },
-    FlagRow { when: [IS, NOT, IS], out: LAUNCHER_STREAM_NO_GROUP_BROWSER },
-    FlagRow { when: [IS, IS, NOT], out: LAUNCHER_STREAM_GROUP },
-    FlagRow { when: [IS, IS, IS], out: LAUNCHER_STREAM_GROUP_BROWSER },
-];
 
 pub fn resolve_source_picker_launcher(facts: [bool; 3]) -> Result<HostLauncherActions, String> {
     decide(SOURCE_PICKER_LAUNCHER_RULES, facts)
@@ -300,14 +237,6 @@ impl RemoteAudioCommand {
 }
 
 // Facts: [streaming, desiredEnabled, active]
-// @table:decisions id=zterm_network.remote_audio_command_rules object=RemoteAudioStreamPolicy module=zterm_shared hit=unique
-pub const REMOTE_AUDIO_COMMAND_RULES: &[FlagRow<RemoteAudioCommand, 3>] = &[
-    FlagRow { when: [NOT, ANY, ANY], out: RemoteAudioCommand::None },
-    FlagRow { when: [IS, IS, NOT], out: RemoteAudioCommand::Start },
-    FlagRow { when: [IS, IS, IS], out: RemoteAudioCommand::None },
-    FlagRow { when: [IS, NOT, IS], out: RemoteAudioCommand::Stop },
-    FlagRow { when: [IS, NOT, NOT], out: RemoteAudioCommand::None },
-];
 
 pub fn resolve_remote_audio_command(facts: [bool; 3]) -> Result<RemoteAudioCommand, String> {
     decide(REMOTE_AUDIO_COMMAND_RULES, facts)
@@ -387,15 +316,6 @@ const GAME_MODE_OFF: GameModePolicyDecision = GameModePolicyDecision {
 };
 
 // Facts: [gameMode, pathLan, pathTailscale, pathP2p, pathRelay, pathUnknown]
-// @table:decisions id=zterm_network.game_mode_profile_rules object=GameModeProfilePolicy module=zterm_shared hit=unique
-pub const GAME_MODE_PROFILE_RULES: &[FlagRow<GameModePolicyDecision, 6>] = &[
-    FlagRow { when: [NOT, ANY, ANY, ANY, ANY, ANY], out: GAME_MODE_OFF },
-    FlagRow { when: [IS, IS, NOT, NOT, NOT, NOT], out: GAME_MODE_LAN },
-    FlagRow { when: [IS, NOT, IS, NOT, NOT, NOT], out: GAME_MODE_TAILSCALE },
-    FlagRow { when: [IS, NOT, NOT, IS, NOT, NOT], out: GAME_MODE_P2P },
-    FlagRow { when: [IS, NOT, NOT, NOT, IS, NOT], out: GAME_MODE_RELAY },
-    FlagRow { when: [IS, NOT, NOT, NOT, NOT, IS], out: GAME_MODE_UNKNOWN },
-];
 
 pub fn resolve_game_mode_profile(facts: [bool; 6]) -> Result<GameModePolicyDecision, String> {
     decide(GAME_MODE_PROFILE_RULES, facts)
@@ -410,11 +330,6 @@ pub struct GameModeCapturePolicy {
 }
 
 // Facts: [gameMode]
-// @table:decisions id=zterm_network.game_mode_capture_policy_rules object=GameModeProfilePolicy module=zterm_shared hit=unique
-pub const GAME_MODE_CAPTURE_POLICY_RULES: &[FlagRow<GameModeCapturePolicy, 1>] = &[
-    FlagRow {when:[IS], out:GameModeCapturePolicy{cap_to_target_display:true, allow_zoom_amplification:false, lock_fullscreen_viewport:true,},},
-    FlagRow {when:[NOT], out:GameModeCapturePolicy{cap_to_target_display:false, allow_zoom_amplification:true, lock_fullscreen_viewport:false,},},
-];
 
 pub fn resolve_game_mode_capture_policy(facts: [bool; 1]) -> Result<GameModeCapturePolicy, String> {
     decide(GAME_MODE_CAPTURE_POLICY_RULES, facts)
@@ -458,14 +373,6 @@ impl VirtualControlTapAction {
 
 // Facts (mutually exclusive, normalized in classifier):
 // [isLatchedModifier, hasKeySequence, hasTextSequence, isSingleKey]
-// @table:decisions id=zterm_network.virtual_control_tap_action_rules object=VirtualControlTapAction module=zterm_shared hit=unique
-pub const VIRTUAL_CONTROL_TAP_ACTION_RULES: &[FlagRow<VirtualControlTapAction, 4>] = &[
-    FlagRow { when: [IS, ANY, ANY, ANY], out: VirtualControlTapAction::LatchedModifier },
-    FlagRow { when: [NOT, IS, ANY, ANY], out: VirtualControlTapAction::KeySequence },
-    FlagRow { when: [NOT, NOT, IS, ANY], out: VirtualControlTapAction::TextSequence },
-    FlagRow { when: [NOT, NOT, NOT, IS], out: VirtualControlTapAction::SingleKey },
-    FlagRow { when: [NOT, NOT, NOT, NOT], out: VirtualControlTapAction::None },
-];
 
 pub fn resolve_virtual_control_tap_action(facts: [bool; 4]) -> Result<VirtualControlTapAction, String> {
     decide(VIRTUAL_CONTROL_TAP_ACTION_RULES, facts)
@@ -487,14 +394,6 @@ impl VirtualControlDragMode {
 
 // Facts (mutually exclusive, normalized in classifier):
 // [editing, collapsedVirtualMouse, expandedMouseWheel, expandedMouseBody]
-// @table:decisions id=zterm_network.virtual_control_drag_mode_rules object=VirtualControlDragPolicy module=zterm_shared hit=unique
-pub const VIRTUAL_CONTROL_DRAG_MODE_RULES: &[FlagRow<VirtualControlDragMode, 4>] = &[
-    FlagRow { when: [IS, ANY, ANY, ANY], out: VirtualControlDragMode::ImmediateDrag },
-    FlagRow { when: [NOT, IS, ANY, ANY], out: VirtualControlDragMode::ImmediateDrag },
-    FlagRow { when: [NOT, NOT, IS, ANY], out: VirtualControlDragMode::WidgetLocal },
-    FlagRow { when: [NOT, NOT, NOT, IS], out: VirtualControlDragMode::ImmediateDrag },
-    FlagRow { when: [NOT, NOT, NOT, NOT], out: VirtualControlDragMode::LongPressDrag },
-];
 
 pub fn resolve_virtual_control_drag_mode(facts: [bool; 4]) -> Result<VirtualControlDragMode, String> {
     decide(VIRTUAL_CONTROL_DRAG_MODE_RULES, facts)

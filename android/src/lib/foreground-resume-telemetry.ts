@@ -1,3 +1,4 @@
+import { FOREGROUND_RESUME_PHASE_LABELS } from './foreground-resume-telemetry.tables.generated';
 // @policy-table
 import { useSyncExternalStore } from 'react';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -17,17 +18,6 @@ export interface ForegroundResumePhaseLabelRow {
   readonly label: string;
 }
 
-// @table:decisions object=ForegroundMediaHealth module=foreground_resume_telemetry
-export const FOREGROUND_RESUME_PHASE_LABELS: readonly ForegroundResumePhaseLabelRow[] = Object.freeze([
-  { phase: 'idle', label: '空闲' },
-  { phase: 'probing-ws', label: '控制链路探测(WS)' },
-  { phase: 'reconnecting-ws', label: '控制链路重连' },
-  { phase: 'probing-media', label: '媒体连接检测(WebRTC)' },
-  { phase: 'renegotiating-webrtc', label: 'WebRTC 重协商' },
-  { phase: 'awaiting-first-frame', label: '等待首帧解码' },
-  { phase: 'ready', label: '已恢复' },
-  { phase: 'failed', label: '恢复失败' },
-]);
 
 export function resolveForegroundResumePhaseLabel(phase: ForegroundResumePhase): string {
   return decideWorkspaceExact(FOREGROUND_RESUME_PHASE_LABELS, { phase }).label;
@@ -318,3 +308,5 @@ export function formatForegroundResumeDiagnosticsLine(snapshot: ForegroundResume
     return `resume: ${parts.join(' ')}`;
   })();
 }
+
+export { FOREGROUND_RESUME_PHASE_LABELS };

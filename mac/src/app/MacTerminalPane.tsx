@@ -1,3 +1,4 @@
+import { MAC_PANE_TAB_BAR_VISIBILITY_RULES } from './MacTerminalPane.tables.generated';
 // @policy-pep
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TerminalTabWizardAction as TabAction, TerminalTabWizardStep as TabStep, stepWorkspaceNewTab } from '@zterm/shared/workspace/terminal-tab-wizard';
@@ -80,16 +81,6 @@ import {
   type MacDualSwitcherPlacementIntent,
 } from '../operators/mac-ui-hierarchy-chips';
 
-// @table:decisions module=MacTerminalPane object=MacWorkbench
-export const MAC_PANE_TAB_BAR_VISIBILITY_RULES: readonly {
-  readonly splitVisible: boolean | null;
-  readonly isSoloRemoteStream: boolean | null;
-  readonly showInnerTabBar: boolean;
-}[] = Object.freeze([
-  { splitVisible: true, isSoloRemoteStream: null, showInnerTabBar: false },
-  { splitVisible: false, isSoloRemoteStream: true, showInnerTabBar: false },
-  { splitVisible: false, isSoloRemoteStream: false, showInnerTabBar: true },
-]);
 
 export function resolveMacPaneInnerTabBarVisible(
   splitVisible: boolean,
@@ -2590,3 +2581,5 @@ try {
     </div>
   );
 }
+
+export { MAC_PANE_TAB_BAR_VISIBILITY_RULES };

@@ -1,3 +1,4 @@
+import { APPLICATION_BINDINGS } from './workspace-stream-target.tables.generated';
 // @policy-pep
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 /// <reference path="../../../packages/shared/src/workspace/workspace-core-wasm.d.ts" />
@@ -88,15 +89,6 @@ export type SavedApplication = {
   adaptedAppTitle?: string;
 };
 
-// @table:decisions object=WorkspaceStreamSelection module=workspace_stream_target
-const APPLICATION_BINDINGS = [
-  { exact: 1, exactOffScreen: false, available: null, action: 'keep' },
-  { exact: 1, exactOffScreen: true, available: true, action: 'rebind' },
-  { exact: 1, exactOffScreen: true, available: false, action: 'keep' },
-  { exact: 0, exactOffScreen: null, available: true, action: 'rebind' },
-  { exact: 0, exactOffScreen: null, available: false, action: 'missing' },
-  { exact: 2, exactOffScreen: null, available: null, action: 'missing' },
-] as const;
 
 export function resolveWorkspaceStreamTarget(
   targets: readonly RemoteWindowStreamTargetManifest[],
@@ -275,3 +267,5 @@ export function resolveWorkspaceVirtualDisplaySize(
     };
   }
 }
+
+export { APPLICATION_BINDINGS };

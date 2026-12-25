@@ -1,17 +1,8 @@
+import { WORKSPACE_TAB_LABEL_RULES } from './workspace-tab-label.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { WorkspaceContent } from '../lib/types';
 
-// @table:decisions object=WorkspaceTabLabel module=workspace_tab_label
-const WORKSPACE_TAB_LABEL_RULES: readonly {
-  readonly kind: 'non-tui' | 'tui';
-  readonly hasOwner: boolean;
-  readonly source: 'owner' | 'content-title' | 'page-title';
-}[] = [
-  { kind: 'non-tui', hasOwner: true, source: 'owner' },
-  { kind: 'non-tui', hasOwner: false, source: 'content-title' },
-  { kind: 'tui', hasOwner: false, source: 'page-title' },
-];
 
 const VIRTUAL_DISPLAY_PREFIXES = [
   '触控扩展屏 · ',
@@ -48,3 +39,5 @@ export function formatCompactWorkspaceTabLabel(
     ? (stripToAppName(owner) || owner)
     : appTitle || stripToAppName(fallbackTitle) || fallbackTitle.trim();
 }
+
+export { WORKSPACE_TAB_LABEL_RULES };

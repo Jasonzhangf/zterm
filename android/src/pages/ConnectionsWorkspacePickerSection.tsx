@@ -1,3 +1,4 @@
+import { WORKSPACE_PICKER_ITEM_ACTION_RULES } from './ConnectionsWorkspacePickerSection.tables.generated';
 // @policy-pep
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useState } from 'react';
@@ -106,14 +107,6 @@ export interface WorkspacePickerItemActionRow {
   readonly canClose: boolean;
 }
 
-// @table:decisions object=VirtualDisplaySizeValidation module=connections_workspace_picker
-export const WORKSPACE_PICKER_ITEM_ACTION_RULES: readonly WorkspacePickerItemActionRow[] = Object.freeze([
-  { itemKind: 'tui-tmux', canClose: true },
-  { itemKind: 'tui-window', canClose: true },
-  { itemKind: 'browser-window', canClose: true },
-  { itemKind: 'app-window', canClose: true },
-  { itemKind: 'virtual-display', canClose: false },
-]);
 
 const PICKER_CLOSE_BUTTON_STYLE = {
   position: 'absolute' as const,
@@ -1167,3 +1160,5 @@ export function ConnectionsWorkspacePickerSection({
     </main>
   );
 }
+
+export { WORKSPACE_PICKER_ITEM_ACTION_RULES };

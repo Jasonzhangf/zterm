@@ -1,5 +1,6 @@
 //! Pure virtual display topology/plan/mode policy tables.
 
+include!("generated/virtual_display_policy_tables.rs");
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowsDisplayTopologyAction {
     KeepCurrentPrimary4k,
@@ -18,15 +19,6 @@ pub struct WindowsDisplayTopologyRule {
 }
 
 // (primary_is_4k, primary_is_vdd, primary_supports_4k, vdd_available) -> display topology action
-// @table:decisions id=virtual_display.windows_display_topology_rules object=VirtualDisplay module=virtual_display
-pub(crate) const WINDOWS_DISPLAY_TOPOLOGY_RULES: &[WindowsDisplayTopologyRule] = &[
-    WindowsDisplayTopologyRule {primary_is_4k:true, primary_is_vdd:None, primary_supports_4k:None, vdd_available:None, action:WindowsDisplayTopologyAction::KeepCurrentPrimary4k,},
-    WindowsDisplayTopologyRule {primary_is_4k:false, primary_is_vdd:Some(false), primary_supports_4k:Some(true), vdd_available:None, action:WindowsDisplayTopologyAction::SwitchPhysicalTo4k,},
-    WindowsDisplayTopologyRule {primary_is_4k:false, primary_is_vdd:Some(false), primary_supports_4k:Some(false), vdd_available:Some(true), action:WindowsDisplayTopologyAction::PromoteVddPrimary4k,},
-    WindowsDisplayTopologyRule {primary_is_4k:false, primary_is_vdd:Some(true), primary_supports_4k:None, vdd_available:Some(true), action:WindowsDisplayTopologyAction::PromoteVddPrimary4k,},
-    WindowsDisplayTopologyRule {primary_is_4k:false, primary_is_vdd:Some(false), primary_supports_4k:Some(false), vdd_available:Some(false), action:WindowsDisplayTopologyAction::KeepAsIs,},
-    WindowsDisplayTopologyRule {primary_is_4k:false, primary_is_vdd:Some(true), primary_supports_4k:None, vdd_available:Some(false), action:WindowsDisplayTopologyAction::KeepAsIs,},
-];
 
 pub fn decide_windows_display_topology(
     primary_is_4k: bool,
@@ -67,14 +59,6 @@ pub struct WindowsSingleVddPlanRule {
 
 // Single virtual display invariant: reuse existing display when present,
 // resize in place when resolution changes, and only ever maintain count=1.
-// @table:decisions id=virtual_display.windows_single_vdd_plan_table object=VirtualDisplay module=virtual_display
-pub(crate) const WINDOWS_SINGLE_VDD_PLAN_TABLE: &[WindowsSingleVddPlanRule] = &[
-    WindowsSingleVddPlanRule {vdd_exists:true, vdd_attached:Some(true), size_matches:Some(true), mode_supported:None, plan:WindowsSingleVddPlan::ReuseDirectly,},
-    WindowsSingleVddPlanRule {vdd_exists:true, vdd_attached:Some(true), size_matches:Some(false), mode_supported:Some(true), plan:WindowsSingleVddPlan::ResizeOrAttachInPlace,},
-    WindowsSingleVddPlanRule {vdd_exists:true, vdd_attached:Some(false), size_matches:None, mode_supported:Some(true), plan:WindowsSingleVddPlan::ResizeOrAttachInPlace,},
-    WindowsSingleVddPlanRule {vdd_exists:true, vdd_attached:None, size_matches:None, mode_supported:Some(false), plan:WindowsSingleVddPlan::RegisterModeAndResizeInPlace,},
-    WindowsSingleVddPlanRule {vdd_exists:false, vdd_attached:None, size_matches:None, mode_supported:None, plan:WindowsSingleVddPlan::CreateSingleVdd,},
-];
 
 pub fn decide_windows_single_vdd_plan(
     vdd_exists: bool,
@@ -110,14 +94,6 @@ pub struct WindowsVddModeAttemptRule {
 
 // Declarative ordered attempt table for applying a Windows MttVDD display mode.
 // Landscape tries native DMDO_DEFAULT first; portrait also tries DMDO_90 fallback.
-// @table:decisions id=virtual_display.windows_vdd_mode_attempt_table object=VirtualDisplay module=virtual_display
-pub(crate) const WINDOWS_VDD_MODE_ATTEMPT_TABLE: &[WindowsVddModeAttemptRule] = &[
-    WindowsVddModeAttemptRule {is_portrait:None, attempt:WindowsVddModeAttempt{use_display_frequency:true, use_no_reset:true, set_primary_if_needed:true, orientation_dmdo:0,},},
-    WindowsVddModeAttemptRule {is_portrait:None, attempt:WindowsVddModeAttempt{use_display_frequency:false, use_no_reset:true, set_primary_if_needed:true, orientation_dmdo:0,},},
-    WindowsVddModeAttemptRule {is_portrait:None, attempt:WindowsVddModeAttempt{use_display_frequency:false, use_no_reset:false, set_primary_if_needed:false, orientation_dmdo:0,},},
-    WindowsVddModeAttemptRule {is_portrait:Some(true), attempt:WindowsVddModeAttempt{use_display_frequency:false, use_no_reset:true, set_primary_if_needed:false, orientation_dmdo:1,},},
-    WindowsVddModeAttemptRule {is_portrait:Some(true), attempt:WindowsVddModeAttempt{use_display_frequency:false, use_no_reset:false, set_primary_if_needed:false, orientation_dmdo:1,},},
-];
 
 pub fn select_windows_vdd_mode_attempts(width_px: u32, height_px: u32) -> Vec<WindowsVddModeAttempt> {
     let is_portrait = width_px < height_px;

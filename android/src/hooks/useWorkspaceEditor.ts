@@ -1,3 +1,4 @@
+import { CANDIDATE_GROUP_POLICY, FLOW, TERMINAL_TARGET, COMMIT, BIND_TARGET } from './useWorkspaceEditor.tables.generated';
 // @policy-pep
 import { decideWorkspaceExact, decideWorkspaceRange } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
@@ -35,39 +36,7 @@ type Attempt = {
 };
 type Editor = Draft & { attempt?: Attempt; notice?: string };
 
-// @table:decisions id=workspace_editor.candidate_group_policy object=WorkspaceCommit module=workspace_editor
-const CANDIDATE_GROUP_POLICY = [
-  { newTab: true, unchangedInLive: null, op: 'prepare' },
-  { newTab: false, unchangedInLive: true, op: 'reuse-live' },
-  { newTab: false, unchangedInLive: false, op: 'prepare' },
-] as const;
 
-// @table:decisions object=WorkspaceFlow module=workspace_editor
-const FLOW = [
-  { from: 'live', event: 'edit', op: 'copy' },
-  { from: 'live', event: 'choose', op: 'copy-select' },
-  { from: 'live', event: 'load', op: 'load-apply' },
-  { from: 'overview', event: 'choose', op: 'select' },
-  { from: 'overview', event: 'change', op: 'replace' },
-  { from: 'overview', event: 'load', op: 'load-apply' },
-  { from: 'overview', event: 'apply', op: 'prepare' },
-  { from: 'picker', event: 'bind', op: 'bind' },
-  { from: 'picker', event: 'bind-batch', op: 'bind-batch' },
-  { from: 'picker', event: 'back', op: 'overview' },
-  { from: 'overview', event: 'back', op: 'discard' },
-  { from: 'pending', event: 'back', op: 'withdraw', message: '正在准备窗口，可以取消。' },
-  { from: 'pending', event: 'failed', op: 'withdraw' },
-  { from: 'pending', event: 'ready', op: 'ack' },
-  { from: 'pending', event: 'prepared', op: 'register' },
-  { from: 'committing', event: 'failed', op: 'withdraw' },
-  { from: 'committing', event: 'back', op: 'inform', message: '已发送提交，正在等待主机确认，当前无法撤销。' },
-  { from: 'committing', event: 'ready', op: 'wait' },
-  { from: 'committing', event: 'prepared', op: 'wait' },
-  { from: 'withdrawing', event: 'ready', op: 'wait' },
-  { from: 'withdrawing', event: 'prepared', op: 'cancelLate' },
-  { from: 'withdrawing', event: 'back', op: 'inform', message: '正在撤销，请等待主机确认。' },
-  { from: 'withdrawing', event: 'failed', op: 'wait' },
-] as const;
 
 export function workspaceBackAction(phase: Attempt['phase']) {
 const action = decideWorkspaceExact(FLOW, { from: phase, event: 'back' });
@@ -81,13 +50,6 @@ const PRIMARY: readonly { readonly occupied: boolean; readonly focused: boolean;
   { occupied: true, focused: true, allow: true },
 ];
 
-// @table:decisions object=WorkspaceTerminalTarget module=workspace_editor
-const TERMINAL_TARGET = [
-  { editing: true, terminal: null, matches: null, allow: false },
-  { editing: false, terminal: false, matches: null, allow: false },
-  { editing: false, terminal: true, matches: false, allow: false },
-  { editing: false, terminal: true, matches: true, allow: true },
-] as const;
 
 export function workspacePrimaryAllowed(layout: AndroidWorkspaceState) {
   const occupied = layout.panes.filter(p => p.tabs.length);
@@ -95,14 +57,6 @@ export function workspacePrimaryAllowed(layout: AndroidWorkspaceState) {
   return decideWorkspaceExact(PRIMARY, { occupied: Boolean(occupied.length), focused }).allow;
 }
 
-// @table:decisions id=workspace_editor.commit object=WorkspaceCommit module=workspace_editor
-const COMMIT = [
-  { error: true, direct: null, groups: null, changed: null, op: 'reject' },
-  { error: false, direct: true, groups: null, changed: null, op: 'commit' },
-  { error: false, direct: false, groups: 0, changed: null, op: 'commit' },
-  { error: false, direct: false, groups: 'some', changed: false, op: 'commit' },
-  { error: false, direct: false, groups: 'some', changed: true, op: 'prepare' },
-] as const;
 const DISPLAY = [
   { mode: 'left', enoughPanes: true, op: 'grid' },
   { mode: 'left', enoughPanes: false, op: 'single' },
@@ -111,12 +65,6 @@ const DISPLAY = [
   { mode: 'none', enoughPanes: null, op: 'single' },
 ] as const;
 
-// @table:decisions id=workspace_editor.bind_target object=WorkspaceBinding module=workspace_editor
-const BIND_TARGET = [
-  { exact: true, uniqueMissing: null, op: 'refresh' },
-  { exact: false, uniqueMissing: true, op: 'reopen' },
-  { exact: false, uniqueMissing: false, op: 'assign' },
-] as const;
 
 type StreamContent = Exclude<WorkspaceContent, { kind: 'tui' }>;
 
@@ -567,3 +515,5 @@ const BIND = [
   { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'left', focus: 'retain', orientation: 'retain' },
   { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'bottom', focus: 'retain', orientation: 'retain' },
 ] as const;
+
+export { CANDIDATE_GROUP_POLICY, FLOW, TERMINAL_TARGET, COMMIT, BIND_TARGET };

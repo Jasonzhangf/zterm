@@ -1,3 +1,4 @@
+import { GROUP_ROWS } from './workspace-composition.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
@@ -23,18 +24,6 @@ interface Group {
   members: Array<{ paneId: string; targetRef: string; slot: number; kind: 'stream' | 'host-browser' }>;
 }
 
-// @table:decisions object=WorkspaceComposition module=workspace_composition
-const GROUP_ROWS = [
-  { kind: 'tui', duplicate: null, display: null, isolated: null, action: 'omit' },
-  { kind: 'stream', duplicate: true, display: null, isolated: null, action: 'reject' },
-  { kind: 'host-browser', duplicate: true, display: null, isolated: null, action: 'reject' },
-  { kind: 'host-browser', duplicate: false, display: true, isolated: null, action: 'solo' },
-  { kind: 'stream', duplicate: false, display: true, isolated: null, action: 'solo' },
-  { kind: 'host-browser', duplicate: false, display: false, isolated: true, action: 'solo' },
-  { kind: 'stream', duplicate: false, display: false, isolated: true, action: 'solo' },
-  { kind: 'host-browser', duplicate: false, display: false, isolated: false, action: 'by-host' },
-  { kind: 'stream', duplicate: false, display: false, isolated: false, action: 'by-host' },
-] as const;
 
 function isDisplayTargetRef(targetRef: string): boolean {
   return /^(?:app-window:0:display:|display:)/.test(targetRef);
@@ -385,3 +374,5 @@ export function syncHostGroupRemovalInWorkspaceLayout(
     })();
   })();
 }
+
+export { GROUP_ROWS };

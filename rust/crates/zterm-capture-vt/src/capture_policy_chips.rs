@@ -15,6 +15,7 @@
 //! - Rules are evaluated only through `appsdk_table_engine::{decide, find_rule}`.
 //! - IO stays outside in `lib.rs`, `linux.rs`, and `virtual_display.rs`.
 
+include!("generated/capture_policy_chips_tables.rs");
 use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use crate::virtual_display::{
@@ -297,13 +298,6 @@ const { assert!(std::mem::size_of::<MacWindowCaptureFilterFacts>() <= 128); }
 // =============================================================================================
 
 // Only an exclusive subscriber can decide which region may lose detail.
-// @table:decisions object=AtlasBudget module=zterm-capture-vt
-pub const ATLAS_ROI_RULES: &[(bool, bool, bool)] = &[
-    (false, false, false),
-    (false, true, false),
-    (true, false, false),
-    (true, true, true),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct AtlasBudgetColdPolicy {
@@ -400,13 +394,6 @@ const { assert!(std::mem::size_of::<AtlasBudgetHotInput>() <= 128); }
 // Secondary small preview panes stay smooth on LAN (15 fps full-res) and lightweight on WAN (2 fps, 2x downscale)
 // while the focused primary pane always runs at full FPS and full resolution (ROI).
 pub type AtlasQualityRule = (bool, bool, [u32; 2]);
-// @table:decisions object=AtlasQuality module=zterm-capture-vt
-pub const ATLAS_QUALITY_RULES: &[AtlasQualityRule] = &[
-    (false, false, [15, 1]),
-    (false, true, [u32::MAX, 1]),
-    (true, false, [2, 1]),
-    (true, true, [u32::MAX, 1]),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct AtlasQualityColdPolicy {
@@ -484,13 +471,6 @@ const { assert!(std::mem::size_of::<AtlasQualityHotInput>() <= 128); }
 // =============================================================================================
 
 // (cooldown_ready, significant_fps_delta, significant_bitrate_delta) -> respawn ffmpeg
-// @table:decisions object=HardwareEncoder module=linux_capture_plan
-pub const LINUX_FFMPEG_ABR_RESPAWN_RULES: &[(bool, Option<bool>, Option<bool>, bool)] = &[
-    (false, None, None, false),
-    (true, Some(true), None, true),
-    (true, Some(false), Some(true), true),
-    (true, Some(false), Some(false), false),
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct LinuxAbrRespawnColdPolicy {

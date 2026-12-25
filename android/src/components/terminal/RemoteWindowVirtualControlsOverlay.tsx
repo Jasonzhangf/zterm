@@ -1,3 +1,4 @@
+import { VIRTUAL_CONTROLS_COMMAND_OBJECTS, VIRTUAL_CONTROLS_COMMAND_TABLE, VIRTUAL_MOUSE_EDGE_LIFT_TABLE } from './RemoteWindowVirtualControlsOverlay.tables.generated';
 // @policy-pep
 import {
   useCallback,
@@ -101,7 +102,7 @@ export type VirtualControlsCommandAction =
   | 'open-picker'
   | 'toggle-opacity';
 
-interface VirtualControlsCommandRow {
+export interface VirtualControlsCommandRow {
   readonly command: VirtualControlsMenuCommand;
   readonly currentlyVisible: boolean | undefined;
   readonly action: VirtualControlsCommandAction;
@@ -111,21 +112,7 @@ interface VirtualControlsCommandRow {
   readonly clearEditingWidgetId: boolean;
 }
 
-// @table:objects module=remote_window_virtual_controls_overlay
-export const VIRTUAL_CONTROLS_COMMAND_OBJECTS = Object.freeze([
-  { object: 'VirtualControlsCommandPolicy', idField: 'command', authorityStore: 'RemoteWindowVirtualControlsOverlay', derivedViews: 'virtualControlsState', owner: 'remote_window_virtual_controls_overlay', stateful: false },
-]);
 
-// @table:decisions id=remote_window_virtual_controls_overlay.virtual_controls_command_table module=remote_window_virtual_controls_overlay object=VirtualControlsCommandPolicy
-export const VIRTUAL_CONTROLS_COMMAND_TABLE: readonly VirtualControlsCommandRow[] = Object.freeze([
-  { command: 'toggle-visible', currentlyVisible: true, action: 'hide-overlay', ensureVisible: false, forceEdit: false, forcePicker: false, clearEditingWidgetId: false },
-  { command: 'toggle-visible', currentlyVisible: false, action: 'show-overlay', ensureVisible: true, forceEdit: undefined, forcePicker: undefined, clearEditingWidgetId: false },
-  { command: 'toggle-edit', currentlyVisible: false, action: 'show-and-enter-edit', ensureVisible: true, forceEdit: true, forcePicker: undefined, clearEditingWidgetId: false },
-  { command: 'toggle-edit', currentlyVisible: true, action: 'toggle-edit', ensureVisible: false, forceEdit: undefined, forcePicker: undefined, clearEditingWidgetId: false },
-  { command: 'open-picker', currentlyVisible: false, action: 'open-picker', ensureVisible: true, forceEdit: true, forcePicker: true, clearEditingWidgetId: true },
-  { command: 'open-picker', currentlyVisible: true, action: 'open-picker', ensureVisible: false, forceEdit: true, forcePicker: true, clearEditingWidgetId: true },
-  { command: 'toggle-opacity', currentlyVisible: undefined, action: 'toggle-opacity', ensureVisible: false, forceEdit: undefined, forcePicker: undefined, clearEditingWidgetId: false },
-]);
 
 export function decideVirtualControlsCommand(input: {
   readonly command: VirtualControlsMenuCommand;
@@ -207,7 +194,7 @@ export function useVirtualControlsNeedsCursor(): boolean {
 
 export type VirtualMouseEdgeLiftAction = 'lift-canvas-up' | 'lower-canvas-down' | 'none';
 
-interface VirtualMouseEdgeLiftRow {
+export interface VirtualMouseEdgeLiftRow {
   readonly atBottomEdge: boolean;
   readonly atTopEdge: boolean;
   readonly stepDirection: 'down' | 'up' | 'idle';
@@ -215,19 +202,6 @@ interface VirtualMouseEdgeLiftRow {
   readonly action: VirtualMouseEdgeLiftAction;
 }
 
-// @table:decisions id=remote_window_virtual_controls_overlay.virtual_mouse_edge_lift_table module=remote_window_virtual_controls_overlay object=VirtualControlsCommandPolicy
-export const VIRTUAL_MOUSE_EDGE_LIFT_TABLE: readonly VirtualMouseEdgeLiftRow[] = Object.freeze([
-  { atBottomEdge: true, atTopEdge: false, stepDirection: 'down', isCanvasLifted: undefined, action: 'lift-canvas-up' },
-  { atBottomEdge: false, atTopEdge: true, stepDirection: 'up', isCanvasLifted: true, action: 'lower-canvas-down' },
-  { atBottomEdge: false, atTopEdge: true, stepDirection: 'up', isCanvasLifted: false, action: 'none' },
-  { atBottomEdge: true, atTopEdge: false, stepDirection: 'up', isCanvasLifted: undefined, action: 'none' },
-  { atBottomEdge: true, atTopEdge: false, stepDirection: 'idle', isCanvasLifted: undefined, action: 'none' },
-  { atBottomEdge: false, atTopEdge: true, stepDirection: 'down', isCanvasLifted: undefined, action: 'none' },
-  { atBottomEdge: false, atTopEdge: true, stepDirection: 'idle', isCanvasLifted: undefined, action: 'none' },
-  { atBottomEdge: false, atTopEdge: false, stepDirection: 'down', isCanvasLifted: undefined, action: 'none' },
-  { atBottomEdge: false, atTopEdge: false, stepDirection: 'up', isCanvasLifted: undefined, action: 'none' },
-  { atBottomEdge: false, atTopEdge: false, stepDirection: 'idle', isCanvasLifted: undefined, action: 'none' },
-]);
 
 export function decideVirtualMouseEdgeLift(input: {
   readonly atBottomEdge: boolean;
@@ -1413,3 +1387,5 @@ const editBarBtnAccentStyle: CSSProperties = {
   fontWeight: 600,
   cursor: 'pointer',
 };
+
+export { VIRTUAL_CONTROLS_COMMAND_OBJECTS, VIRTUAL_CONTROLS_COMMAND_TABLE, VIRTUAL_MOUSE_EDGE_LIFT_TABLE };

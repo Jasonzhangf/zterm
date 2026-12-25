@@ -1,3 +1,4 @@
+import { REMOTE_WINDOW_TWO_FINGER_TAP_RIGHT_CLICK_TABLE } from './remote-window-touch-pair-runtime.tables.generated';
 // @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type {
@@ -19,16 +20,6 @@ export interface RemoteWindowTwoFingerTapRow {
   readonly action: RemoteWindowTwoFingerTapAction;
 }
 
-// @table:decisions module=remote_window_touch_pair_runtime object=RemoteWindowStream
-export const REMOTE_WINDOW_TWO_FINGER_TAP_RIGHT_CLICK_TABLE: readonly RemoteWindowTwoFingerTapRow[] =
-  Object.freeze([
-    { isCandidateMode: false, upgradedFromLocalPan: undefined, rightClickEnabled: undefined, withinDuration: undefined, withinDrift: undefined, action: 'none' },
-    { isCandidateMode: true, upgradedFromLocalPan: true, rightClickEnabled: undefined, withinDuration: undefined, withinDrift: undefined, action: 'none' },
-    { isCandidateMode: true, upgradedFromLocalPan: false, rightClickEnabled: false, withinDuration: undefined, withinDrift: undefined, action: 'none' },
-    { isCandidateMode: true, upgradedFromLocalPan: false, rightClickEnabled: true, withinDuration: false, withinDrift: undefined, action: 'none' },
-    { isCandidateMode: true, upgradedFromLocalPan: false, rightClickEnabled: true, withinDuration: true, withinDrift: false, action: 'none' },
-    { isCandidateMode: true, upgradedFromLocalPan: false, rightClickEnabled: true, withinDuration: true, withinDrift: true, action: 'emit-right-click' },
-  ]);
 
 export function decideRemoteWindowTwoFingerTapAction(facts: {
   readonly isCandidateMode: boolean;
@@ -771,3 +762,5 @@ return {
 })();
 }
 
+
+export { REMOTE_WINDOW_TWO_FINGER_TAP_RIGHT_CLICK_TABLE };

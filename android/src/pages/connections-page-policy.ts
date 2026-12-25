@@ -1,3 +1,4 @@
+import { WORKSPACE_PICKER_BACK_TABLE, WORKSPACE_CONTENT_TABLE, WORKSPACE_PICKER_SELECTION_MODE_TABLE, STREAM_CATALOG_LAUNCH_RESOLUTION_TABLE, WORKSPACE_VIRTUAL_DISPLAY_ADMISSION_TABLE } from './connections-page-policy.tables.generated';
 // @policy-pep
 import { decideWorkspaceExact, decideWorkspaceRange } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
@@ -27,22 +28,16 @@ import type { RemoteWindowHostAppRecord } from '../components/terminal/remote-wi
 
 export type WorkspacePickerBackDestination = 'overview' | 'sources' | 'targets';
 
-type WorkspacePickerBackRow = {
+export type WorkspacePickerBackRow = {
   readonly source: boolean;
   readonly size: boolean | undefined;
   readonly to: WorkspacePickerBackDestination;
 };
 
-// @table:decisions module=connections_page_policy object=WorkspacePickerNavigation
-export const WORKSPACE_PICKER_BACK_TABLE: readonly WorkspacePickerBackRow[] = [
-  { source: false, size: undefined, to: 'overview' },
-  { source: true, size: false, to: 'sources' },
-  { source: true, size: true, to: 'targets' },
-];
 
 export type WorkspacePickerContentAction = 'list' | 'open' | 'resume' | 'choose' | 'catalog';
 
-type WorkspacePickerContentRow = {
+export type WorkspacePickerContentRow = {
   readonly kind: 'tui' | WorkspaceStreamTargetKind;
   readonly list: boolean | undefined;
   readonly min: number;
@@ -50,26 +45,9 @@ type WorkspacePickerContentRow = {
   readonly action: WorkspacePickerContentAction;
 };
 
-// @table:decisions id=connections_page_policy.workspace_content_table module=connections_page_policy object=WorkspacePickerContentPlan
-export const WORKSPACE_CONTENT_TABLE: readonly WorkspacePickerContentRow[] = [
-  { kind: 'tui', list: true, min: 0, max: 1_000_000, action: 'list' },
-  { kind: 'tui', list: false, min: 0, max: 0, action: 'open' },
-  { kind: 'tui', list: false, min: 1, max: 1, action: 'resume' },
-  { kind: 'tui', list: false, min: 2, max: 1_000_000, action: 'choose' },
-  { kind: 'stream', list: undefined, min: 0, max: 1_000_000, action: 'catalog' },
-  { kind: 'host-browser', list: undefined, min: 0, max: 1_000_000, action: 'catalog' },
-];
 
 export type WorkspacePickerSelectionMode = 'single-replace' | 'multi-fill';
 
-// @table:decisions id=connections_page_policy.workspace_picker_selection_mode_table module=connections_page_policy object=WorkspacePickerContentPlan
-export const WORKSPACE_PICKER_SELECTION_MODE_TABLE: readonly {
-  readonly multiSelectEnabled: boolean;
-  readonly mode: WorkspacePickerSelectionMode;
-}[] = [
-  { multiSelectEnabled: false, mode: 'single-replace' },
-  { multiSelectEnabled: true, mode: 'multi-fill' },
-];
 
 export function decideConnectionsWorkspacePickerSelectionMode(params: {
   readonly multiSelectEnabled: boolean;
@@ -87,7 +65,7 @@ export type StreamCatalogLaunchOutcomeKind =
   | 'saved-app-disappeared-error'
   | 'noop';
 
-type StreamCatalogLaunchResolutionRow = {
+export type StreamCatalogLaunchResolutionRow = {
   readonly mode: StreamCatalogPostLoadLaunchMode;
   readonly ownerMatches: boolean | undefined;
   readonly hasMatchedTarget: boolean | undefined;
@@ -98,21 +76,6 @@ type StreamCatalogLaunchResolutionRow = {
   readonly errorMessage: string | null;
 };
 
-// @table:decisions module=connections_page_policy object=StreamCatalogLaunchResolution
-export const STREAM_CATALOG_LAUNCH_RESOLUTION_TABLE: readonly StreamCatalogLaunchResolutionRow[] = [
-  { mode: 'none', ownerMatches: undefined, hasMatchedTarget: undefined, hasTargetId: undefined, hasSuccessfulApp: undefined, isDesktopTarget: undefined, outcome: 'noop', errorMessage: null },
-  { mode: 'open-active-target', ownerMatches: false, hasMatchedTarget: undefined, hasTargetId: undefined, hasSuccessfulApp: undefined, isDesktopTarget: undefined, outcome: 'owner-mismatch-error', errorMessage: '活跃串流目标所属主机已变化，请重新选择' },
-  { mode: 'open-active-target', ownerMatches: true, hasMatchedTarget: false, hasTargetId: true, hasSuccessfulApp: undefined, isDesktopTarget: undefined, outcome: 'active-disappeared-error', errorMessage: '活跃串流目标已消失或身份不唯一，请从目录重新选择' },
-  { mode: 'open-active-target', ownerMatches: true, hasMatchedTarget: false, hasTargetId: false, hasSuccessfulApp: undefined, isDesktopTarget: undefined, outcome: 'active-missing-id-error', errorMessage: '活跃串流目标缺少身份，请从目录手动选择' },
-  { mode: 'open-active-target', ownerMatches: true, hasMatchedTarget: true, hasTargetId: undefined, hasSuccessfulApp: undefined, isDesktopTarget: undefined, outcome: 'launch', errorMessage: null },
-  { mode: 'resume-saved', ownerMatches: undefined, hasMatchedTarget: true, hasTargetId: undefined, hasSuccessfulApp: undefined, isDesktopTarget: undefined, outcome: 'launch', errorMessage: null },
-  { mode: 'resume-saved', ownerMatches: undefined, hasMatchedTarget: false, hasTargetId: undefined, hasSuccessfulApp: true, isDesktopTarget: undefined, outcome: 'saved-app-disappeared-error', errorMessage: '上次成功串流的 App 已消失或窗口不唯一，请从目录重新选择' },
-  { mode: 'resume-saved', ownerMatches: undefined, hasMatchedTarget: false, hasTargetId: undefined, hasSuccessfulApp: false, isDesktopTarget: undefined, outcome: 'noop', errorMessage: null },
-  { mode: 'auto-enter-default', ownerMatches: undefined, hasMatchedTarget: true, hasTargetId: undefined, hasSuccessfulApp: undefined, isDesktopTarget: false, outcome: 'launch', errorMessage: null },
-  { mode: 'auto-enter-default', ownerMatches: undefined, hasMatchedTarget: true, hasTargetId: undefined, hasSuccessfulApp: undefined, isDesktopTarget: true, outcome: 'noop', errorMessage: null },
-  { mode: 'auto-enter-default', ownerMatches: undefined, hasMatchedTarget: false, hasTargetId: undefined, hasSuccessfulApp: true, isDesktopTarget: undefined, outcome: 'saved-app-disappeared-error', errorMessage: '上次成功串流的 App 已消失或窗口不唯一，请从目录重新选择' },
-  { mode: 'auto-enter-default', ownerMatches: undefined, hasMatchedTarget: false, hasTargetId: undefined, hasSuccessfulApp: false, isDesktopTarget: undefined, outcome: 'noop', errorMessage: null },
-];
 
 export type WorkspaceTargetAdmissionAction =
   | 'reject-no-session'
@@ -121,7 +84,7 @@ export type WorkspaceTargetAdmissionAction =
   | 'open-virtual-sizer'
   | 'connect-target';
 
-type WorkspaceVirtualDisplayAdmissionRow = {
+export type WorkspaceVirtualDisplayAdmissionRow = {
   readonly hasSession: boolean;
   readonly hasVirtualSizeError: boolean | undefined;
   readonly hasResolvedTarget: boolean | undefined;
@@ -129,14 +92,6 @@ type WorkspaceVirtualDisplayAdmissionRow = {
   readonly action: WorkspaceTargetAdmissionAction;
 };
 
-// @table:decisions module=connections_page_policy object=WorkspaceVirtualDisplayAdmission
-export const WORKSPACE_VIRTUAL_DISPLAY_ADMISSION_TABLE: readonly WorkspaceVirtualDisplayAdmissionRow[] = [
-  { hasSession: false, hasVirtualSizeError: undefined, hasResolvedTarget: undefined, resolvedIsVirtual: undefined, action: 'reject-no-session' },
-  { hasSession: true, hasVirtualSizeError: true, hasResolvedTarget: undefined, resolvedIsVirtual: undefined, action: 'reject-virtual-size' },
-  { hasSession: true, hasVirtualSizeError: false, hasResolvedTarget: false, resolvedIsVirtual: undefined, action: 'reject-missing-target' },
-  { hasSession: true, hasVirtualSizeError: false, hasResolvedTarget: true, resolvedIsVirtual: true, action: 'open-virtual-sizer' },
-  { hasSession: true, hasVirtualSizeError: false, hasResolvedTarget: true, resolvedIsVirtual: false, action: 'connect-target' },
-];
 
 // ---------------------------------------------------------------------------
 // 1. Stream Machine Activation Policy
@@ -437,3 +392,5 @@ export function decideConnectionsWorkspaceTargetAdmission(
                 };
       })(stage0);
 }
+
+export { WORKSPACE_PICKER_BACK_TABLE, WORKSPACE_CONTENT_TABLE, WORKSPACE_PICKER_SELECTION_MODE_TABLE, STREAM_CATALOG_LAUNCH_RESOLUTION_TABLE, WORKSPACE_VIRTUAL_DISPLAY_ADMISSION_TABLE };
