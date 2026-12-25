@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -284,6 +285,21 @@ function loadNodePty(ptyPackageRoot, stageRoot = undefined) {
       recursive: true,
       dereference: true,
     });
+    const stagedNative = join(packageRoot, installation.ptyNativeRelativePath);
+    if (!existsSync(stagedNative)) {
+      mkdirSync(dirname(stagedNative), { recursive: true });
+      copyFileSync(installation.ptyNativePath, stagedNative);
+    }
+    if (installation.conPtyNativePath) {
+      const stagedConPty = join(
+        packageRoot,
+        installation.conPtyNativePath.slice(installation.packageRoot.length + 1),
+      );
+      if (!existsSync(stagedConPty)) {
+        mkdirSync(dirname(stagedConPty), { recursive: true });
+        copyFileSync(installation.conPtyNativePath, stagedConPty);
+      }
+    }
     const spawnHelper = join(
       packageRoot,
       installation.spawnHelperRelativePath,

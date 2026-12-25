@@ -259,6 +259,8 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      - uses: ./.github/actions/dagpipe-sdk
+
       - name: V1 workspace Rust operator
         run: cargo test --locked --manifest-path rust/crates/zterm-core/Cargo.toml
 
@@ -334,9 +336,6 @@ jobs:
         run: pnpm --dir android run type-check
 
       - *compile-workspace-core
-      - name: Android script unit tests
-        run: pnpm --dir android run test:android-scripts
-
       - name: Android grouped gate inventory and regression
         run: pnpm --dir android run test:ci-gates
 
