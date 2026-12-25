@@ -820,7 +820,18 @@ return () => observer.disconnect();
 const report = () => {
       
       const quickH = showQuickBar ? (quickBarDockRef.current?.getBoundingClientRect().height ?? 0) : 0;
-      const pcH = pcKeyboardOpen ? (pcKeyboardPanelRef.current?.getBoundingClientRect().height ?? 0) : 0;
+      const pcRect = pcKeyboardOpen ? pcKeyboardPanelRef.current?.getBoundingClientRect() : null;
+      const pcViewportOcclusion = pcRect
+        && pcRect.height > 0
+        && typeof window !== 'undefined'
+        && window.innerHeight > 0
+        && pcRect.top > 0
+        && pcRect.bottom <= window.innerHeight + 2
+          ? Math.ceil(window.innerHeight - pcRect.top)
+          : 0;
+      const pcH = pcRect && pcRect.height > 0
+        ? Math.max(Math.ceil(pcRect.height), pcViewportOcclusion)
+        : 0;
       const baseOcclusion = resolveRemoteWindowBottomOcclusionPx({
         quickBarExpanded: openCorner === undefined && showQuickBar,
         inputDockExpanded,

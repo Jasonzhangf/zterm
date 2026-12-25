@@ -189,12 +189,19 @@ return { width: rect.width, height: rect.height };
             widthFit,
             lockFullscreenViewport: lockFullscreenViewportRef.current,
           });
+          const effectiveKeyboardPanAllowancePx = Math.max(
+            0,
+            Math.round(bottomInsetPx),
+            Math.round(extraBottomDockHeightPx),
+          );
           return clampFullscreenViewport(
             raw,
             effectiveSurface,
             displaySourceSize,
             displayMode,
-            widthFit ? 0 : bottomInsetPx,
+            effectiveKeyboardPanAllowancePx > 0
+              ? effectiveKeyboardPanAllowancePx
+              : (widthFit ? 0 : bottomInsetPx),
             verticalAlignRef.current,
             upwardLiftAllowancePx,
           );
@@ -211,7 +218,7 @@ return { width: rect.width, height: rect.height };
         })() : undefined);
       });
     })() : undefined);
-  }, [bottomInsetPx, focusedWindowSlotRef, readSurfaceSize, receiverFrameSize, state, widthFit]);
+  }, [bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, readSurfaceSize, receiverFrameSize, state, widthFit]);
 
   const commitFullscreenViewport = useCallback(() => {
     ((pendingViewportFrameRef.current !== null) ? (() => {
@@ -532,11 +539,7 @@ return undefined;
 }, [quickBarDockRef, state.phase, state.phase === 'targetLocked' ? state.mode : null]);
 
   useEffect(() => {
-const effectiveSurfaceSize = baseSurfaceSize ?? surfaceSize;
-return (widthFit || state.phase !== 'targetLocked' || state.mode !== 'fullscreen' || !effectiveSurfaceSize) ? (() => {
-      lastAutoImePanRef.current = null;
-      return;
-    })() : (() => {
+const effectiveSurfaceSize = widthFit ? projectionSurface : (baseSurfaceSize ?? surfaceSize);
 const safeBottomInsetPx = Math.max(0, Math.round(bottomInsetPx));
 const safeChromeInsetPx = Math.max(0, Math.min(safeBottomInsetPx, Math.round(bottomChromeInsetPx)));
 const keyboardLiftPx = safeBottomInsetPx > safeChromeInsetPx
@@ -548,6 +551,11 @@ const safeQuickBarHeightPx = Math.max(
       Math.round(extraBottomDockHeightPx),
     );
 const totalLiftPx = keyboardLiftPx + safeQuickBarHeightPx;
+const skipForWidthFit = widthFit && totalLiftPx <= 0 && lastAutoImePanRef.current === null;
+return (skipForWidthFit || state.phase !== 'targetLocked' || state.mode !== 'fullscreen' || !effectiveSurfaceSize) ? (() => {
+      lastAutoImePanRef.current = null;
+      return;
+    })() : (() => {
 return (totalLiftPx <= 0) ? (() => {
       const prevAutoPan = lastAutoImePanRef.current;
       lastAutoImePanRef.current = null;
@@ -602,9 +610,10 @@ const autoKey = [
       safeQuickBarHeightPx,
     ].join('|');
 const baseRect = resolveAspectRect(effectiveSurfaceSize, displaySourceSize, fullscreenDisplayMode, verticalAlign);
-const visibleBottomPx = effectiveSurfaceSize.height - totalLiftPx;
+const viewportHeight = effectiveSurfaceSize.clipHeight ?? effectiveSurfaceSize.height;
+const visibleBottomPx = Math.max(0, viewportHeight - totalLiftPx);
 const overlapPx = Math.max(0, Math.round(baseRect.top + baseRect.height - visibleBottomPx));
-const effectiveLiftAllowancePx = totalLiftPx;
+const effectiveLiftAllowancePx = totalLiftPx + Math.max(0, effectiveSurfaceSize.height - viewportHeight);
 const requestedPanY = overlapPx > 0 ? -Math.min(overlapPx, effectiveLiftAllowancePx) : 0;
 const current = fullscreenViewportRef.current;
 const lastAutoPan = lastAutoImePanRef.current;
@@ -632,7 +641,7 @@ setFullscreenViewportState(clamped);
 })();
 })();
 })();
-}, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, landscapeFullscreen, quickBarHeightPx, receiverFrameSize, state, surfaceSize, verticalAlign, widthFit]);
+}, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, landscapeFullscreen, projectionSurface, quickBarHeightPx, receiverFrameSize, state, surfaceSize, verticalAlign, widthFit]);
 
   const isAutoImePan = lastAutoImePanRef.current !== null
     && Math.abs(fullscreenViewport.panY - lastAutoImePanRef.current.panY) <= 1;

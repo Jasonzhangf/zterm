@@ -450,4 +450,79 @@ describe('useRemoteWindowViewport geometry owner', () => {
     expect(result.current.fullscreenViewport).toEqual({ scale: 1, panX: 0, panY: 0 });
     expect(result.current.manualLiftPx).toBe(0);
   });
+
+  it('lifts panY for built-in PC keyboard occlusion in quad (上多下大) layout, keeps lift under pan clamping, and restores on close', async () => {
+    vi.stubGlobal('innerWidth', 412);
+    vi.stubGlobal('innerHeight', 915);
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => new DOMRect(0, 0, 412, 620);
+    const source = { width: 900, height: 1000 };
+    const options = {
+      state: lockedState(true),
+      receiverFrameSize: source,
+      workspaceSplit: true,
+      workspaceQuad: true,
+      workspacePaneZoomed: false,
+      focusedWindowSlotRef: { current: null },
+      videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null },
+      bottomChromeInsetPx: 0,
+      bottomInsetPx: 0,
+      onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook(
+      (height: number) => useRemoteWindowViewport({ ...options, extraBottomDockHeightPx: height }),
+      { initialProps: 0 },
+    );
+    await waitFor(() => expect(result.current.verticalAlign).toBe('top'));
+    expect(result.current.fullscreenViewport.panY).toBe(0);
+
+    // baseRect height = 412 * (1000/900) = 457.78, visibleBottom = 620 - 340 = 280 -> overlap = 178
+    rerender(340);
+    expect(result.current.fullscreenViewport.panY).toBe(-178);
+
+    // Clamping manual pan keeps the upward lift allowance while PC keyboard is open.
+    act(() => {
+      result.current.setFullscreenViewport({ scale: 1, panX: 0, panY: -178 });
+      result.current.commitFullscreenViewport();
+    });
+    expect(result.current.fullscreenViewport.panY).toBe(-178);
+
+    rerender(0);
+    expect(result.current.fullscreenViewport.panY).toBe(0);
+  });
+
+  it('lifts panY for PC keyboard occlusion in 2-pane widthFit split and restores cleanly when closed', async () => {
+    vi.stubGlobal('innerWidth', 400);
+    vi.stubGlobal('innerHeight', 800);
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300);
+    const source = { width: 400, height: 350 };
+    const options = {
+      state: lockedState(true),
+      receiverFrameSize: source,
+      workspaceSplit: true,
+      workspaceQuad: false,
+      workspacePaneZoomed: false,
+      focusedWindowSlotRef: { current: null },
+      videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null },
+      bottomChromeInsetPx: 0,
+      bottomInsetPx: 0,
+      onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook(
+      (height: number) => useRemoteWindowViewport({ ...options, extraBottomDockHeightPx: height }),
+      { initialProps: 0 },
+    );
+    await waitFor(() => expect(result.current.baseSurfaceSize?.height).toBe(350));
+    expect(result.current.fullscreenViewport.panY).toBe(0);
+
+    // clipHeight=300, totalLiftPx=180 -> visibleBottom=120, baseRect.height=350 -> overlap=230
+    rerender(180);
+    expect(result.current.fullscreenViewport.panY).toBe(-230);
+
+    rerender(0);
+    expect(result.current.fullscreenViewport.panY).toBe(0);
+  });
 });
