@@ -152,7 +152,7 @@ export function writePrivateReceipt(path, receipt) {
   ensurePrivateDirectory(dirname(path));
   writeJsonAtomically(path, receipt, 0o600);
   chmodSync(path, 0o600);
-  if ((statSync(path).mode & 0o777) !== 0o600) {
+  if (process.platform !== 'win32' && (statSync(path).mode & 0o777) !== 0o600) {
     throw new Error(`private receipt mode is not 0600: ${path}`);
   }
   return path;
@@ -180,7 +180,10 @@ export function readPrivateReceipt(path) {
   if (!existsSync(absolutePath)) {
     throw new Error(`private receipt missing: ${absolutePath}`);
   }
-  if ((statSync(absolutePath).mode & 0o777) !== 0o600) {
+  if (
+    process.platform !== 'win32'
+    && (statSync(absolutePath).mode & 0o777) !== 0o600
+  ) {
     throw new Error(`private receipt must have mode 0600: ${absolutePath}`);
   }
   let parsed;

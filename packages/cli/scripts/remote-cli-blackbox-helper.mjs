@@ -203,20 +203,29 @@ export function windowsReceiptAclIsPrivate(value) {
   return allowEntries.some((entry) => entry.sid === currentUserSid);
 }
 
+function windowsPowerShellExecutable() {
+  const root = process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows';
+  const candidate = join(
+    root,
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+  return existsSync(candidate) ? candidate : 'powershell.exe';
+}
+
 export function readWindowsReceiptAcl(path) {
   const script = `
 $ErrorActionPreference = 'Stop'
 $path = $env:REMOTE_CLI_RECEIPT_PATH
 $acl = Get-Acl -LiteralPath $path
-$current = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$owner = ([Security.Principal.NTAccount]$acl.Owner).Translate(
-  [Security.Principal.SecurityIdentifier]
-).Value
-$entries = @($acl.Access | ForEach-Object {
+$sidType = [System.Security.Principal.SecurityIdentifier]
+$current = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$owner = $acl.GetOwner($sidType).Value
+$entries = @($acl.GetAccessRules($true, $true, $sidType) | ForEach-Object {
   [pscustomobject]@{
-    sid = $_.IdentityReference.Translate(
-      [Security.Principal.SecurityIdentifier]
-    ).Value
+    sid = $_.IdentityReference.Value
     accessType = $_.AccessControlType.ToString()
     rights = $_.FileSystemRights.ToString()
   }
@@ -228,7 +237,7 @@ $entries = @($acl.Access | ForEach-Object {
 } | ConvertTo-Json -Depth 5 -Compress
 `;
   const result = spawnSync(
-    'powershell.exe',
+    windowsPowerShellExecutable(),
     ['-NoProfile', '-NonInteractive', '-Command', script],
     {
       encoding: 'utf8',
@@ -242,9 +251,15 @@ $entries = @($acl.Access | ForEach-Object {
     },
   );
   if (result.error || result.status !== 0) {
+    const detail = [result.error?.message, result.stderr, result.stdout]
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+/gu, ' ')
+      .trim()
+      .slice(0, 300);
     throw new RemoteCliContractError(
       'receipt_acl_unreadable',
-      'unable to read private receipt Windows ACL',
+      `unable to read private receipt Windows ACL${detail ? `: ${detail}` : ''}`,
     );
   }
   try {
