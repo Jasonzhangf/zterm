@@ -13,6 +13,7 @@
  * mac-2 接入 shared 后会转绿。
  */
 
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MacAppShell, sanitizeRestoredAppTabs } from './MacAppShell';
@@ -55,6 +56,7 @@ vi.mock('./runtime/MacRuntimeRegistry', () => ({
     subscribeActiveRuntimeKey: vi.fn(() => () => {}),
     setActiveRuntimeKey: setActiveRuntimeKeyMock,
     reconnectRuntime: vi.fn(() => true),
+    recoverOnlineHosts: vi.fn(() => 0),
     disconnectRuntime: vi.fn(() => true),
     sendInput: vi.fn(() => true),
     updateViewport: vi.fn(() => true),
@@ -1042,9 +1044,14 @@ describe('MacAppShell layout (red baseline)', () => {
 
     window.localStorage.removeItem(`zterm:mac-app-tabs-layout:v1:${winId}`);
     // Trigger synchronous unload flush
+    const prevVisibility = document.visibilityState;
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-    document.dispatchEvent(new Event('visibilitychange'));
-    window.dispatchEvent(new Event('pagehide'));
+    try {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('pagehide'));
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: prevVisibility || 'visible' });
+    }
 
     const saved = JSON.parse(window.localStorage.getItem(`zterm:mac-app-tabs-layout:v1:${winId}`) || '{}');
     expect(saved.layout.appTabs.map((t: { id: string }) => t.id)).toEqual(['tab-a', 'tab-b']);
@@ -1433,6 +1440,113 @@ describe('MacAppShell layout (red baseline)', () => {
       second.unmount();
     } finally {
       openSpy.mockRestore();
+    }
+  });
+
+  it('auto-refreshes Relay directory on window focus and shows newly online OnePlus PLZ110 without remounting', async () => {
+    const winId = 'mac-relay-focus-refresh-win';
+    window.localStorage.setItem(
+      'zterm:mac:relay-account:v1',
+      JSON.stringify({
+        relayBaseUrl: 'https://relay.example.test/relay/',
+        username: 'jason',
+        accessToken: 'tok-test',
+        directory: { devices: [] },
+        updatedAt: Date.now(),
+      }),
+    );
+    const plzDevice = {
+      deviceId: 'android-host-oneplus-plz110',
+      deviceName: 'OnePlus PLZ110',
+      platform: 'android',
+      appVersion: '0.1.6',
+      daemon: {
+        hostId: 'android-host-oneplus-plz110',
+        version: '0.1.6',
+        presence: { connected: true, lastSeenAt: new Date().toISOString() },
+        sessions: [],
+        endpoints: [
+          { id: 'lan:192.168.0.56:3333', kind: 'lan', host: '192.168.0.56', port: 3333 },
+          { id: 'rtc-direct:android-host-oneplus-plz110', kind: 'rtc-direct', relayHostId: 'android-host-oneplus-plz110' },
+          { id: 'relay-rtc:android-host-oneplus-plz110', kind: 'relay-rtc', relayHostId: 'android-host-oneplus-plz110' },
+        ],
+        apps: [
+          { appId: 'zterm-android-host', status: 'online', capabilities: ['remote-window-stream', 'android-host'] },
+          { appId: 'zterm-media', status: 'online', capabilities: ['remote-window-stream', 'codec:h264'] },
+        ],
+      },
+    };
+    let meCalls = 0;
+    let policyCalls = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('api/auth/me')) {
+        meCalls += 1;
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            user: { id: 'u1', username: 'jason' },
+            directory: { devices: meCalls >= 2 ? [plzDevice] : [] },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('api/network/policy')) {
+        policyCalls += 1;
+        return new Response(JSON.stringify({ ok: true, policy: null }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: false }), { status: 404 });
+    }) as typeof fetch;
+
+    const addedHosts: any[] = [];
+    const Harness = () => {
+      const [hosts, setHosts] = useState<any[]>([]);
+      const addHost = (entry: any) => {
+        const created = { ...entry, id: `h-${addedHosts.length + 1}`, createdAt: Date.now() };
+        addedHosts.push(created);
+        setHosts((prev) => [...prev, created]);
+        return created;
+      };
+      const updateHost = (id: string, patch: any) => {
+        setHosts((prev) => prev.map((h) => (h.id === id ? { ...h, ...patch } : h)));
+      };
+      return (
+        <MacAppShell
+          windowId={winId}
+          hosts={hosts}
+          isLoaded={true}
+          bridgeSettings={makeBridgeSettings()}
+          setBridgeSettings={vi.fn() as any}
+          addHost={addHost}
+          updateHost={updateHost}
+        />
+      );
+    };
+
+    try {
+      render(<Harness />);
+      await waitFor(() => expect(meCalls).toBe(1));
+      await waitFor(() => expect(policyCalls).toBe(1));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      expect(addedHosts).toHaveLength(0);
+
+      act(() => {
+        window.dispatchEvent(new Event('focus'));
+      });
+
+      await waitFor(() => expect(meCalls).toBeGreaterThanOrEqual(2));
+      await waitFor(() => expect(addedHosts.some((h) => h.name === 'OnePlus PLZ110')).toBe(true));
+      expect(addedHosts[0].daemonHostId).toBe('android-host-oneplus-plz110');
+      expect(addedHosts[0].hostCapabilities).toContain('android-host');
+    } finally {
+      globalThis.fetch = origFetch;
+      window.localStorage.removeItem('zterm:mac:relay-account:v1');
     }
   });
 });

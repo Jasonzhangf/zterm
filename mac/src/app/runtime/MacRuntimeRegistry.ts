@@ -41,6 +41,7 @@ export interface MacRuntimeRegistry {
   subscribeActiveRuntimeKey(listener: () => void): () => void;
   setActiveRuntimeKey(runtimeKey: MacRuntimeKey | string | null | undefined): void;
   reconnectRuntime(runtimeKey: MacRuntimeKey | string | null | undefined): boolean;
+  recoverOnlineHosts(onlineDaemonIds: ReadonlySet<string>, nowMs?: number): number;
   disconnectRuntime(runtimeKey: MacRuntimeKey | string | null | undefined): boolean;
   sendInput(runtimeKey: MacRuntimeKey | string | null | undefined, data: string): boolean;
   updateViewport(runtimeKey: MacRuntimeKey | string | null | undefined, viewState: TerminalRuntimeViewState): boolean;
@@ -62,6 +63,7 @@ type RuntimeEntry = {
   target: MacRuntimeEnsureTarget | null;
   targetSignature: string;
   connectedSignature: string;
+  lastAutoRecoverAt?: number;
   unsubscribe: () => void;
 };
 
@@ -101,6 +103,9 @@ function buildRemoteTargetSignature(
   target: EditableHost | Host,
   connectionPlane: 'terminal' | 'control-only' = 'terminal',
 ) {
+  const relayEndpoints = (target.relayEndpointCandidates ?? [])
+    .map((ep) => `${ep.id ?? ''}:${ep.kind ?? ''}:${ep.host ?? ''}:${ep.port ?? ''}:${ep.authToken ?? ''}`)
+    .join('|');
   return JSON.stringify({
     kind: 'remote',
     connectionPlane,
@@ -109,6 +114,10 @@ function buildRemoteTargetSignature(
     bridgePort: target.bridgePort,
     sessionName: target.sessionName,
     authToken: target.authToken || '',
+    daemonHostId: target.daemonHostId || '',
+    relayHostId: target.relayHostId || '',
+    tailscaleHost: target.tailscaleHost || '',
+    relayEndpoints,
     authType: target.authType,
     password: target.password || '',
     privateKey: target.privateKey || '',
@@ -338,6 +347,28 @@ return true;
 })();
 })();
 },
+    recoverOnlineHosts(onlineDaemonIds, nowMs = Date.now()) {
+      const eligible = Array.from(entries.entries()).filter(([, entry]) => {
+        const target = entry.target;
+        const isErrored = entry.runtime.getState().connection.status === 'error';
+        const matchIds = target?.kind === 'remote'
+          ? [target.target.daemonHostId, target.target.relayHostId, target.target.relayDeviceId]
+              .map((id) => (id ?? '').trim())
+              .filter(Boolean)
+          : [];
+        const isOnlineMatch = matchIds.some((id) => onlineDaemonIds.has(id));
+        const cooldownElapsed = entry.lastAutoRecoverAt === undefined || (nowMs - entry.lastAutoRecoverAt >= 12_000);
+        return target?.kind === 'remote' && isErrored && isOnlineMatch && cooldownElapsed;
+      });
+      eligible.forEach(([runtimeKey, entry]) => {
+        entry.lastAutoRecoverAt = nowMs;
+        entry.connectedSignature = '';
+        connectEntry(runtimeKey, entry, entry.target!, { force: true });
+        entry.runtime.setActivityMode(runtimeKey === activeRuntimeKey ? 'active' : 'idle');
+        emitRuntime(runtimeKey);
+      });
+      return eligible.length;
+    },
     disconnectRuntime(runtimeKeyInput) {
 const runtimeKey = normalizeRuntimeKey(runtimeKeyInput);
 return (!runtimeKey) ? (() => {

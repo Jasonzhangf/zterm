@@ -104,7 +104,11 @@
             android:name=".AndroidDaemonHostService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="persistent remote host daemon and relay session" />
+        </service>
 
         <service
             android:name=".AndroidMediaProjectionService"
@@ -130,6 +134,8 @@
     <!-- Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 通知权限 - Android 13+ 需要运行时授权才能显示通知 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 

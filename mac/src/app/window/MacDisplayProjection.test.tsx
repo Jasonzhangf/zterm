@@ -34,6 +34,7 @@ vi.mock('../runtime/MacRuntimeRegistry', () => ({
     subscribeActiveRuntimeKey: vi.fn(() => () => {}),
     setActiveRuntimeKey: vi.fn(),
     reconnectRuntime: vi.fn(() => true),
+    recoverOnlineHosts: vi.fn(() => 0),
     disconnectRuntime: vi.fn(() => true),
     sendInput: vi.fn(() => true),
     updateViewport: vi.fn(() => true),

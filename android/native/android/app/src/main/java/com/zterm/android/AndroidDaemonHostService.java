@@ -8,9 +8,11 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Environment;
 import android.os.IBinder;
+import android.os.PowerManager;
 import android.system.Os;
 import android.util.Log;
 import androidx.annotation.Nullable;
@@ -147,6 +149,8 @@ public class AndroidDaemonHostService extends Service {
     private AndroidMediaIpcServer mediaIpcServer = null;
     private String mediaIpcToken = "";
     private int mediaIpcPort = 0;
+    private PowerManager.WakeLock hostWakeLock = null;
+    private WifiManager.WifiLock hostWifiLock = null;
 
     static final class HostLaunchOptions {
         final int port;
@@ -913,7 +917,21 @@ public class AndroidDaemonHostService extends Service {
             return START_NOT_STICKY;
         }
 
-        HostLaunchOptions opts = HostLaunchOptions.fromIntent(intent);
+        HostLaunchOptions opts = intent != null
+            ? HostLaunchOptions.fromIntent(intent)
+            : new HostLaunchOptions(
+                DEFAULT_PORT,
+                readSavedHostId(getDaemonZtermDir(this)),
+                "",
+                "",
+                "",
+                "",
+                "",
+                false,
+                DEFAULT_TIER,
+                "",
+                false
+            );
         activeOptions = opts;
         startAsForeground(buildNotification("Starting on port " + opts.port + " (" + opts.tier + ")"));
 
@@ -942,9 +960,10 @@ public class AndroidDaemonHostService extends Service {
             return START_NOT_STICKY;
         }
 
+        acquireKeepAliveLocks();
         ensureMediaIpcServerStarted();
         startSupervisor(binary, opts);
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
 
     @Nullable
@@ -965,6 +984,7 @@ public class AndroidDaemonHostService extends Service {
         }
         destroyProcessCleanly(proc, STOP_WAIT_TIMEOUT_MS);
         stopMediaIpcServer();
+        releaseKeepAliveLocks();
         if (sup != null) {
             try {
                 sup.join(1_500L);
@@ -1032,6 +1052,7 @@ public class AndroidDaemonHostService extends Service {
         daemonProcess = null;
         destroyProcessCleanly(proc, STOP_WAIT_TIMEOUT_MS);
         stopMediaIpcServer();
+        releaseKeepAliveLocks();
         recordStoppedState();
         stopForegroundSafely();
         stopSelf();
@@ -1183,9 +1204,62 @@ public class AndroidDaemonHostService extends Service {
         }
     }
 
+    private synchronized void acquireKeepAliveLocks() {
+        try {
+            if (hostWakeLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    hostWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zterm:android-daemon-host");
+                    hostWakeLock.setReferenceCounted(false);
+                }
+            }
+            if (hostWakeLock != null && !hostWakeLock.isHeld()) {
+                hostWakeLock.acquire();
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Failed to acquire host WakeLock: " + error.getMessage());
+        }
+        try {
+            if (hostWifiLock == null) {
+                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) {
+                    int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                        : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                    hostWifiLock = wm.createWifiLock(mode, "zterm:android-daemon-host-wifi");
+                    hostWifiLock.setReferenceCounted(false);
+                }
+            }
+            if (hostWifiLock != null && !hostWifiLock.isHeld()) {
+                hostWifiLock.acquire();
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Failed to acquire host WifiLock: " + error.getMessage());
+        }
+    }
+
+    private synchronized void releaseKeepAliveLocks() {
+        try {
+            if (hostWakeLock != null && hostWakeLock.isHeld()) {
+                hostWakeLock.release();
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            hostWakeLock = null;
+        }
+        try {
+            if (hostWifiLock != null && hostWifiLock.isHeld()) {
+                hostWifiLock.release();
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            hostWifiLock = null;
+        }
+    }
+
     private void startAsForeground(Notification notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } else {
             startForeground(NOTIFICATION_ID, notification);
         }

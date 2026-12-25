@@ -356,4 +356,70 @@ describe('MacRuntimeRegistry', () => {
       delete (globalThis as any).__ztermAlphaSmoke;
     }
   });
+
+  it('recoverOnlineHosts force-reconnects errored matching runtimes, respects 12s cooldown, and leaves healthy runtimes untouched', () => {
+    const { runtimes, factory } = createRuntimeFactory();
+    const registry = createMacRuntimeRegistry(factory);
+
+    const erroredTarget = {
+      kind: 'remote' as const,
+      runtimeKey: 'remote:daemon-1:main',
+      target: {
+        id: 'h1',
+        createdAt: 1,
+        name: 'Box 1',
+        bridgeHost: '192.168.0.50',
+        bridgePort: 3333,
+        sessionName: 'main',
+        authType: 'password' as const,
+        authToken: 'tok-v1',
+        daemonHostId: 'daemon-1',
+        relayHostId: 'daemon-1',
+        tags: [],
+        pinned: false,
+      },
+    };
+    const healthyTarget = {
+      kind: 'remote' as const,
+      runtimeKey: 'remote:daemon-2:main',
+      target: {
+        id: 'h2',
+        createdAt: 1,
+        name: 'Box 2',
+        bridgeHost: '192.168.0.51',
+        bridgePort: 3333,
+        sessionName: 'main',
+        authType: 'password' as const,
+        authToken: 'tok-2',
+        daemonHostId: 'daemon-2',
+        relayHostId: 'daemon-2',
+        tags: [],
+        pinned: false,
+      },
+    };
+
+    registry.ensureRuntime(erroredTarget);
+    registry.ensureRuntime(healthyTarget);
+    runtimes[0].getState.mockReturnValue(makeRuntimeState('error'));
+    runtimes[1].getState.mockReturnValue(makeRuntimeState('connected'));
+
+    runtimes[0].connectRemote.mockClear();
+    runtimes[1].connectRemote.mockClear();
+
+    expect(registry.recoverOnlineHosts(new Set(['daemon-1', 'daemon-2']), 10_000)).toBe(1);
+    expect(runtimes[0].connectRemote).toHaveBeenCalledTimes(1);
+    expect(runtimes[0].connectRemote).toHaveBeenCalledWith(
+      expect.objectContaining({ daemonHostId: 'daemon-1' }),
+      expect.objectContaining({ force: true }),
+    );
+    expect(runtimes[1].connectRemote).not.toHaveBeenCalled();
+
+    // Respects 12s cooldown
+    expect(registry.recoverOnlineHosts(new Set(['daemon-1']), 15_000)).toBe(0);
+    expect(runtimes[0].connectRemote).toHaveBeenCalledTimes(1);
+
+    // Recovers again after cooldown
+    expect(registry.recoverOnlineHosts(new Set(['daemon-1']), 25_000)).toBe(1);
+    expect(runtimes[0].connectRemote).toHaveBeenCalledTimes(2);
+  });
 });

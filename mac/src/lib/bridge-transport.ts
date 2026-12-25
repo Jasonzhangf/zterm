@@ -26,6 +26,7 @@ import type {
 } from '@zterm/shared/connection/traversal';
 import {
   buildMacTraversalSettingsFromRelayAccount,
+  projectRelayDirectoryToHosts,
   readMacRelayAccount,
 } from '../app/server-directory/MacRelayAccount';
 import { macDiagnosticsStore } from '../app/remote-window/MacNetworkDiagnostics';
@@ -362,8 +363,36 @@ return true;
 })();
 })();
 };
-const hostConfig = buildHostConfig(host, viewport.cols, viewport.rows);
 const relayAccount = readMacRelayAccount();
+const projectedRelayHosts = projectRelayDirectoryToHosts(relayAccount?.directory);
+const targetIdentityIds = new Set(
+  [host.daemonHostId, host.relayHostId, host.relayDeviceId]
+    .map((id) => (id ?? '').trim())
+    .filter(Boolean),
+);
+const matchedRelayHost = targetIdentityIds.size > 0
+  ? projectedRelayHosts.find((candidate) =>
+      Boolean(candidate.relayHostId && targetIdentityIds.has(candidate.relayHostId.trim()))
+      || Boolean(candidate.daemonHostId && targetIdentityIds.has(candidate.daemonHostId.trim()))
+      || Boolean(candidate.relayDeviceId && targetIdentityIds.has(candidate.relayDeviceId.trim())),
+    )
+  : undefined;
+const effectiveBridgeHost = matchedRelayHost?.bridgeHost?.trim() || normalizedTarget.bridgeHost;
+const effectiveBridgePort = matchedRelayHost?.bridgePort || normalizedTarget.bridgePort;
+const effectiveAuthToken = matchedRelayHost?.authToken?.trim() || normalizedTarget.authToken;
+const effectiveRelayCandidates = matchedRelayHost?.relayEndpointCandidates?.length
+  ? matchedRelayHost.relayEndpointCandidates
+  : host.relayEndpointCandidates;
+const hostConfig = buildHostConfig(
+  {
+    ...host,
+    bridgeHost: effectiveBridgeHost,
+    bridgePort: effectiveBridgePort,
+    authToken: effectiveAuthToken,
+  },
+  viewport.cols,
+  viewport.rows,
+);
 const traversalSettings = buildMacTraversalSettingsFromRelayAccount(relayAccount);
 const reachability = macDiagnosticsStore.getReachabilityByHost();
 const topology = macDiagnosticsStore.getLastFourLayerTopology();
@@ -383,7 +412,7 @@ const hostNameLower = (host.name ?? '').trim().toLowerCase();
 const siblingServer = findMatchingSiblingBridgeServer(savedServers, {
         daemonHostId: host.daemonHostId,
         relayHostId: host.relayHostId,
-        bridgeHost: normalizedTarget.bridgeHost,
+        bridgeHost: effectiveBridgeHost,
         hostNameLower,
       });
 const siblingTailscaleServer = !host.tailscaleHost && hostNameLower
@@ -393,16 +422,19 @@ const siblingTailscaleServer = !host.tailscaleHost && hostNameLower
           )
         : undefined;
 const effectiveTailscaleHost =
-        host.tailscaleHost
+        matchedRelayHost?.tailscaleHost
+        || host.tailscaleHost
         || siblingTailscaleServer?.targetHost
         || diagTailscaleHost;
 const effectiveRelayHostId =
-        host.relayHostId
+        matchedRelayHost?.relayHostId
+        || host.relayHostId
         || host.daemonHostId
         || siblingServer?.relayHostId
         || diagDaemonHostId;
 const effectiveDaemonHostId =
-        host.daemonHostId
+        matchedRelayHost?.daemonHostId
+        || host.daemonHostId
         || host.relayHostId
         || siblingServer?.relayHostId
         || diagDaemonHostId;
@@ -420,8 +452,8 @@ directPool.push({
         });
 })();
 };
-((normalizedTarget.bridgeHost) ? (() => {
-        pushPool(normalizedTarget.bridgeHost, classifyDirectTraversalHostPath(normalizedTarget.bridgeHost));
+((effectiveBridgeHost) ? (() => {
+        pushPool(effectiveBridgeHost, classifyDirectTraversalHostPath(effectiveBridgeHost));
       })() : undefined);
 ((effectiveTailscaleHost) ? (() => {
         pushPool(effectiveTailscaleHost, 'tailscale');
@@ -433,22 +465,22 @@ for (const ep of diagEndpoints) {
         })() : undefined);
       }
 const rankedDirect = rankTraversalCandidates(directPool);
-const bestDirectHost = rankedDirect[0]?.host || normalizedTarget.bridgeHost;
+const bestDirectHost = rankedDirect[0]?.host || effectiveBridgeHost;
 const bridgeTarget: BridgeTarget = {
         bridgeHost: bestDirectHost,
-        bridgePort: normalizedTarget.bridgePort,
-        authToken: normalizedTarget.authToken,
+        bridgePort: effectiveBridgePort,
+        authToken: effectiveAuthToken,
       };
 const traversalTarget: TraversalTargetSource = {
         bridgeHost: bestDirectHost,
-        bridgePort: normalizedTarget.bridgePort,
-        authToken: normalizedTarget.authToken,
+        bridgePort: effectiveBridgePort,
+        authToken: effectiveAuthToken,
         relayHostId: effectiveRelayHostId,
         daemonHostId: effectiveDaemonHostId,
         tailscaleHost: effectiveTailscaleHost,
         ipv6Host: host.ipv6Host,
         ipv4Host: host.ipv4Host,
-        relayEndpointCandidates: host.relayEndpointCandidates,
+        relayEndpointCandidates: effectiveRelayCandidates,
         signalUrl: host.signalUrl,
         transportMode: host.transportMode || 'auto',
       };

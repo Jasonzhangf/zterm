@@ -1101,6 +1101,9 @@ const workbenchRef = useRef(workbench);
 workbenchRef.current = workbench;
 const [relayLoginOpen, setRelayLoginOpen] = useState(false);
 const [relayAccount, setRelayAccount] = useState<MacRelayAccountState | null>(() => readMacRelayAccount());
+const relayAccountRef = useRef<MacRelayAccountState | null>(relayAccount);
+relayAccountRef.current = relayAccount;
+const relayRefreshInFlightRef = useRef(false);
 const [globalNetworkPriority, setGlobalNetworkPriority] = useState<{ primaryNetwork: 'lan' | 'wan'; updatedAtMs: number } | null>(null);
 const applyGlobalNetworkPriorityLww = useCallback((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => {
     setGlobalNetworkPriority((prev) => {
@@ -1490,6 +1493,22 @@ useEffect(() => {
       setRuntimeEnsureRevision((r) => r + 1);
     })() : undefined);
   }, [activeRuntimeEnsureTarget, activeTab, liveRuntimeKeys, pausedTabIds, runtimeEnsureTargets, runtimeRegistry, visibleStreamRuntimeKeys]);
+const relayOnlineDaemonIds = useMemo(() => {
+  const ids = new Set<string>();
+  (relayAccount?.directory?.devices ?? []).forEach((device) => {
+    const isOnline = device.daemon?.presence?.connected === true && (device.daemon?.endpoints?.length ?? 0) > 0;
+    ((isOnline) ? (() => {
+      ((device.daemon?.hostId?.trim()) ? (() => { ids.add(device.daemon!.hostId!.trim()); })() : undefined);
+      ((device.deviceId?.trim()) ? (() => { ids.add(device.deviceId!.trim()); })() : undefined);
+    })() : undefined);
+  });
+  return ids;
+}, [relayAccount?.directory?.devices]);
+useEffect(() => {
+  ((relayOnlineDaemonIds.size > 0) ? (() => {
+    runtimeRegistry.recoverOnlineHosts(relayOnlineDaemonIds);
+  })() : undefined);
+}, [relayAccount?.updatedAt, relayOnlineDaemonIds, runtimeEnsureTargets, runtimeRegistry]);
 useEffect(() => {
 return (activeRuntimeKey && !liveRuntimeKeys.has(activeRuntimeKey)) ? (() => {
       runtimeRegistry.setActiveRuntimeKey(null);
@@ -2442,15 +2461,16 @@ void fetchMacServerDirectoryLiveSessionSnapshot(server)
       });
 })();
 };
-const syncRelayHosts = (nextAccount: MacRelayAccountState) => {
+const syncRelayHosts = useCallback((nextAccount: MacRelayAccountState) => {
     const projected = projectRelayDirectoryToHosts(nextAccount.directory);
+    const knownHosts: Host[] = [...hostsRef.current];
     __policyT1: for (const item of projected) {
       const cs = item.streamControl?.currentState as { networkPriority?: unknown; networkPriorityUpdatedAtMs?: unknown } | undefined;
       ((cs && (cs.networkPriority === 'lan' || cs.networkPriority === 'wan')) ? (() => {
         const ts = typeof cs.networkPriorityUpdatedAtMs === 'number' ? cs.networkPriorityUpdatedAtMs : 0;
         ((ts > 0) ? (() => { applyGlobalNetworkPriorityLww(cs.networkPriority, ts); })() : undefined);
       })() : undefined);
-      const existing = hosts.find(
+      const existing = knownHosts.find(
         (h) =>
           (item.relayHostId && (h.relayHostId === item.relayHostId || h.daemonHostId === item.relayHostId))
           || (h.bridgeHost === item.bridgeHost && h.bridgePort === item.bridgePort)
@@ -2506,28 +2526,61 @@ const syncRelayHosts = (nextAccount: MacRelayAccountState) => {
           continue __policyT1;
         }
         updateHost(liveExisting.id, nextUpdates);
+        const existingIdx = knownHosts.findIndex((h) => h.id === liveExisting.id);
+        ((existingIdx >= 0) ? (() => { knownHosts[existingIdx] = { ...liveExisting, ...nextUpdates }; })() : undefined);
       } for (let __policyElse9 = __policyCond9 ? 0 : 1; __policyElse9-- > 0;) {
-        addHost(item);
+        const added = addHost(item);
+        ((added) ? (() => { knownHosts.push(added); })() : undefined);
       } }
     }
-  };
+  }, [addHost, applyGlobalNetworkPriorityLww, updateHost]);
+const hasRelaySession = Boolean(relayAccount?.accessToken);
 useEffect(() => {
-return (!isLoaded || !relayAccount) ? (() => { return; })() : (() => {
-syncRelayHosts(relayAccount);
-void refreshMacRelayAccount(relayAccount)
+return (!isLoaded || !hasRelaySession) ? (() => { return undefined; })() : (() => {
+const initialAccount = relayAccountRef.current;
+((initialAccount) ? (() => { syncRelayHosts(initialAccount); })() : undefined);
+let disposed = false;
+const refreshNow = (force: boolean) => {
+  const current = relayAccountRef.current;
+  const hidden = !force && typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  ((!current?.accessToken || hidden || relayRefreshInFlightRef.current) ? undefined : (() => {
+    relayRefreshInFlightRef.current = true;
+    void refreshMacRelayAccount(current)
       .then((fresh) => {
-        setRelayAccount(fresh);
-        syncRelayHosts(fresh);
+        ((disposed) ? undefined : (() => {
+          relayAccountRef.current = fresh;
+          setRelayAccount(fresh);
+          syncRelayHosts(fresh);
+        })());
         return fetchGlobalNetworkPolicy(fresh);
       })
       .then((policy: GlobalNetworkPriorityPolicy | null) => {
-        ((policy) ? (() => {
+        ((!disposed && policy) ? (() => {
           applyGlobalNetworkPriorityLww(policy.primaryNetwork, policy.updatedAtMs);
         })() : undefined);
       })
-      .catch((err) => { console.warn('[MacAppShell] relay account refresh failed:', err); });
+      .catch((err) => { console.warn('[MacAppShell] relay account refresh failed:', err); })
+      .finally(() => {
+        relayRefreshInFlightRef.current = false;
+      });
+  })());
+};
+refreshNow(true);
+const onFocus = () => refreshNow(false);
+const onVisibility = () => {
+  ((typeof document !== 'undefined' && document.visibilityState === 'visible') ? (() => { refreshNow(false); })() : undefined);
+};
+const timer = window.setInterval(() => refreshNow(false), 15_000);
+window.addEventListener('focus', onFocus);
+document.addEventListener('visibilitychange', onVisibility);
+return () => {
+  disposed = true;
+  window.clearInterval(timer);
+  window.removeEventListener('focus', onFocus);
+  document.removeEventListener('visibilitychange', onVisibility);
+};
 })();
-}, [isLoaded]);
+}, [applyGlobalNetworkPriorityLww, hasRelaySession, isLoaded, syncRelayHosts]);
 const handleCreateWindow = () => {
     void window.ztermMac?.windowManager?.createWindow();
   };

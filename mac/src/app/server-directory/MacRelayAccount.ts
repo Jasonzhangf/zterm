@@ -308,7 +308,7 @@ __policyT1: for (const device of directory.devices as RelayDirectoryDevice[]) {
       continue __policyT1;
     }
     const liveEndpoint = endpoint!;
-    const defaultSession = liveDaemon.sessions.find((s) => s.name)?.name || 'main';
+    const defaultSession = (liveDaemon.sessions ?? []).find((s) => s.name)?.name || 'main';
     const isOnline = liveDaemon.presence?.connected !== false;
     const isLite = (device.appVersion || '').trim().toLowerCase().startsWith('lite-')
       || (liveDaemon.version || '').trim().toLowerCase().startsWith('lite-')

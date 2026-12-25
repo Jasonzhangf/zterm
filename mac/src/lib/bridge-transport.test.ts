@@ -443,4 +443,68 @@ describe('Mac bridge transport connection', () => {
       error: '',
     });
   });
+
+  it('merges refreshed Relay endpoint and rotated authToken on reconnect after daemon reinstall', async () => {
+    window.localStorage.setItem(
+      'zterm:mac:relay-account:v1',
+      JSON.stringify({
+        relayBaseUrl: 'https://relay.example.test/relay/',
+        username: 'jason',
+        accessToken: 'tok-user',
+        directory: {
+          devices: [
+            {
+              deviceId: 'reinstall-box',
+              deviceName: 'Reinstall Box',
+              platform: 'linux',
+              daemon: {
+                hostId: 'reinstall-box',
+                version: '0.1.6',
+                presence: { connected: true },
+                sessions: [{ name: 'main' }],
+                endpoints: [
+                  {
+                    id: 'lan:192.168.0.99:3333',
+                    kind: 'lan',
+                    host: '192.168.0.99',
+                    port: 3333,
+                    authToken: 'rotated-token-v2',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        updatedAt: Date.now(),
+      }),
+    );
+    try {
+      const controller = createBridgeTransportController();
+      controller.connect(
+        makeHost({
+          name: 'Reinstall Box',
+          bridgeHost: '192.168.0.10',
+          bridgePort: 3333,
+          authToken: 'stale-token-v1',
+          daemonHostId: 'reinstall-box',
+          relayHostId: 'reinstall-box',
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(200);
+      const ws = MockWebSocket.instances.find((inst) => inst.url.includes('192.168.0.99:3333'));
+      expect(ws?.url).toContain('192.168.0.99:3333');
+      expect(MockWebSocket.instances.some((inst) => inst.url.includes('192.168.0.10:3333'))).toBe(false);
+      ws!.triggerOpen();
+      ws!.triggerMessage({
+        type: 'mux-ready',
+        payload: { version: 1, daemonHostId: 'reinstall-box' },
+      } as unknown as BridgeServerMessage);
+      const sentFrames = readSent(ws!);
+      expect(
+        ws!.url.includes('rotated-token-v2') || JSON.stringify(sentFrames).includes('rotated-token-v2'),
+      ).toBe(true);
+    } finally {
+      window.localStorage.removeItem('zterm:mac:relay-account:v1');
+    }
+  });
 });
