@@ -7,6 +7,7 @@
 //! the request; production code has zero handwritten `if` / `match`.
 
 use zterm_chip_wrapper::zterm_chips_typed;
+use crate::chip_decide::classify_value;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
@@ -78,20 +79,23 @@ macro_rules! relay_decide {
 // Relay server circuits (7)
 // ---------------------------------------------------------------------------
 
-fn classify_http_auth_gate(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    let matched = input.get("matchedAuthMode").and_then(Value::as_str).map(str::to_string);
-    Ok(json!({
-        "table": request.table,
-        "isOptionsPreflight": str_at(&input, "method") == "OPTIONS",
-        "hasMatchedRoute": matched.is_some(),
-        "authMode": matched,
-        "requiresBodySchema": bool_at(&input, "hasBodySchema"),
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_http_auth_gate,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        let matched = input.get("matchedAuthMode").and_then(Value::as_str).map(str::to_string);
+        Ok(json!({
+            "table": request.table,
+            "isOptionsPreflight": str_at(&input, "method") == "OPTIONS",
+            "hasMatchedRoute": matched.is_some(),
+            "authMode": matched,
+            "requiresBodySchema": bool_at(&input, "hasBodySchema"),
+        }))
+    },
+);
+
 
 fn decide_http_auth_gate(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
     let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -137,19 +141,22 @@ zterm_chips_typed!(
     )
 );
 
-fn classify_host_registration(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    Ok(json!({
-        "table": request.table,
-        "validRegistration": bool_at(&input, "isAuthenticated")
-            && !str_at(&input, "hostId").trim().is_empty()
-            && !str_at(&input, "deviceId").trim().is_empty(),
-        "hasExistingHost": bool_at(&input, "hasExistingHost"),
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_host_registration,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        Ok(json!({
+            "table": request.table,
+            "validRegistration": bool_at(&input, "isAuthenticated")
+                && !str_at(&input, "hostId").trim().is_empty()
+                && !str_at(&input, "deviceId").trim().is_empty(),
+            "hasExistingHost": bool_at(&input, "hasExistingHost"),
+        }))
+    },
+);
+
 
 relay_decide!(decide_host_registration, |facts| {
         let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -191,23 +198,26 @@ zterm_chips_typed!(
     )
 );
 
-fn classify_client_peer(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    let trimmed = str_at(&input, "hostId").trim().to_string();
-    Ok(json!({
-        "table": request.table,
-        "isAuthenticated": bool_at(&input, "isAuthenticated"),
-        "trimmedHostId": trimmed,
-        "hasHostId": !trimmed.is_empty(),
-        "hasDeviceId": !str_at(&input, "deviceId").trim().is_empty(),
-        "isTargetHostOnline": bool_at(&input, "isTargetHostOnline"),
-        "hasActiveLeasePeer": bool_at(&input, "hasActiveLeasePeer"),
-        "hasResumableIdlePeer": bool_at(&input, "hasResumableIdlePeer"),
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_client_peer,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        let trimmed = str_at(&input, "hostId").trim().to_string();
+        Ok(json!({
+            "table": request.table,
+            "isAuthenticated": bool_at(&input, "isAuthenticated"),
+            "trimmedHostId": trimmed,
+            "hasHostId": !trimmed.is_empty(),
+            "hasDeviceId": !str_at(&input, "deviceId").trim().is_empty(),
+            "isTargetHostOnline": bool_at(&input, "isTargetHostOnline"),
+            "hasActiveLeasePeer": bool_at(&input, "hasActiveLeasePeer"),
+            "hasResumableIdlePeer": bool_at(&input, "hasResumableIdlePeer"),
+        }))
+    },
+);
+
 
 fn decide_client_peer(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
     let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -274,23 +284,26 @@ zterm_chips_typed!(
     )
 );
 
-fn classify_host_envelope(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    let envelope_type = str_at(&input, "envelopeType");
-    Ok(json!({
-        "table": request.table,
-        "isCurrentHostSocket": bool_at(&input, "isCurrentHostSocket"),
-        "isDirectoryUpdate": envelope_type == "directory-update",
-        "hasTargetPeerClient": bool_at(&input, "hasPeerId") && bool_at(&input, "hasTargetPeerClient"),
-        "isPeerClose": envelope_type == "relay-peer-close",
-        "isForwardableOpenSignal": envelope_type == "relay-signal"
-            && bool_at(&input, "hasSignalMessage")
-            && bool_at(&input, "isTargetPeerSocketOpen"),
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_host_envelope,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        let envelope_type = str_at(&input, "envelopeType");
+        Ok(json!({
+            "table": request.table,
+            "isCurrentHostSocket": bool_at(&input, "isCurrentHostSocket"),
+            "isDirectoryUpdate": envelope_type == "directory-update",
+            "hasTargetPeerClient": bool_at(&input, "hasPeerId") && bool_at(&input, "hasTargetPeerClient"),
+            "isPeerClose": envelope_type == "relay-peer-close",
+            "isForwardableOpenSignal": envelope_type == "relay-signal"
+                && bool_at(&input, "hasSignalMessage")
+                && bool_at(&input, "isTargetPeerSocketOpen"),
+        }))
+    },
+);
+
 
 fn decide_host_envelope(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
     let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -349,38 +362,41 @@ fn parse_range_bounds(header: &str, total_size: i64) -> Option<(i64, i64)> {
     (start_ok && end_ok).then_some(()).and_then(|_| Some((start?, resolved_end?)))
 }
 
-fn classify_update_static(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    let file_exists = bool_at(&input, "fileExists");
-    let total = int_at(&input, "totalSize");
-    let method = str_at(&input, "method");
-    let range_header = str_at(&input, "rangeHeader");
-    let parsed = parse_range_bounds(&range_header, total);
-    let has_range = file_exists && parsed.is_some() && total > 0;
-    let (range_start, range_end, range_valid) = parsed
-        .filter(|_| has_range)
-        .map(|(start, end)| {
-            let bounded_end = end.min(total - 1);
-            (
-                start,
-                bounded_end,
-                start >= 0 && start <= bounded_end && start < total,
-            )
-        })
-        .unwrap_or((0, (total - 1).max(0), false));
-    Ok(json!({
-        "table": request.table,
-        "fileExists": file_exists,
-        "hasApplicableRange": has_range,
-        "rangeValid": range_valid,
-        "omitBody": method == "HEAD",
-        "rangeStart": range_start,
-        "rangeEnd": range_end,
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_update_static,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        let file_exists = bool_at(&input, "fileExists");
+        let total = int_at(&input, "totalSize");
+        let method = str_at(&input, "method");
+        let range_header = str_at(&input, "rangeHeader");
+        let parsed = parse_range_bounds(&range_header, total);
+        let has_range = file_exists && parsed.is_some() && total > 0;
+        let (range_start, range_end, range_valid) = parsed
+            .filter(|_| has_range)
+            .map(|(start, end)| {
+                let bounded_end = end.min(total - 1);
+                (
+                    start,
+                    bounded_end,
+                    start >= 0 && start <= bounded_end && start < total,
+                )
+            })
+            .unwrap_or((0, (total - 1).max(0), false));
+        Ok(json!({
+            "table": request.table,
+            "fileExists": file_exists,
+            "hasApplicableRange": has_range,
+            "rangeValid": range_valid,
+            "omitBody": method == "HEAD",
+            "rangeStart": range_start,
+            "rangeEnd": range_end,
+        }))
+    },
+);
+
 
 relay_decide!(decide_update_static, |facts| {
         let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -432,27 +448,30 @@ zterm_chips_typed!(
     )
 );
 
-fn classify_device_stream_frame(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    let frame_type = str_at(&input, "frameType");
-    let connection_id = str_at(&input, "connectionDeviceId").trim().to_string();
-    let payload_id = str_at(&input, "payloadDeviceId").trim().to_string();
-    let effective = mux::mux2_lazy((frame_type == "device-meta"), (), |_| mux::mux2_lazy((!payload_id.is_empty()), (), |_| payload_id.clone(), |_| connection_id.clone()), |_| connection_id.clone());
-    let payload_matches = payload_id.is_empty() || payload_id == connection_id;
-    Ok(json!({
-        "table": request.table,
-        "frameType": frame_type,
-        "hasEffectiveDeviceId": !effective.is_empty(),
-        "payloadMatchesConnection": payload_matches,
-        "effectiveDeviceId": effective,
-        "shouldBindConnectionDeviceId": frame_type == "device-meta"
-            && connection_id.is_empty()
-            && !effective.is_empty(),
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_device_stream_frame,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        let frame_type = str_at(&input, "frameType");
+        let connection_id = str_at(&input, "connectionDeviceId").trim().to_string();
+        let payload_id = str_at(&input, "payloadDeviceId").trim().to_string();
+        let effective = mux::mux2_lazy((frame_type == "device-meta"), (), |_| mux::mux2_lazy((!payload_id.is_empty()), (), |_| payload_id.clone(), |_| connection_id.clone()), |_| connection_id.clone());
+        let payload_matches = payload_id.is_empty() || payload_id == connection_id;
+        Ok(json!({
+            "table": request.table,
+            "frameType": frame_type,
+            "hasEffectiveDeviceId": !effective.is_empty(),
+            "payloadMatchesConnection": payload_matches,
+            "effectiveDeviceId": effective,
+            "shouldBindConnectionDeviceId": frame_type == "device-meta"
+                && connection_id.is_empty()
+                && !effective.is_empty(),
+        }))
+    },
+);
+
 
 relay_decide!(decide_device_stream_frame, |facts| {
         let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -503,17 +522,20 @@ zterm_chips_typed!(
     )
 );
 
-fn classify_client_signal_forward(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    Ok(json!({
-        "table": request.table,
-        "isCloseSignal": str_at(&input, "messageType") == "rtc-close",
-        "isHostSocketOpen": bool_at(&input, "isHostSocketOpen"),
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_client_signal_forward,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        Ok(json!({
+            "table": request.table,
+            "isCloseSignal": str_at(&input, "messageType") == "rtc-close",
+            "isHostSocketOpen": bool_at(&input, "isHostSocketOpen"),
+        }))
+    },
+);
+
 
 relay_decide!(decide_client_signal_forward, |facts| {
         let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -588,22 +610,25 @@ fn if_month_offset(month: i64) -> i64 {
     (month <= 2).then_some(9).unwrap_or(-3)
 }
 
-fn classify_challenge_consume(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    let stored = input.get("storedChallenge").filter(|v| !v.is_null());
-    let expires_at = stored.and_then(|v| v.get("expiresAt")).and_then(Value::as_str);
-    let challenge = stored.and_then(|v| v.get("challenge")).and_then(Value::as_str);
-    let now = int_at(&input, "nowMs");
-    Ok(json!({
-        "table": request.table,
-        "challengeExists": stored.is_some(),
-        "isExpired": expires_at.and_then(parse_iso_ms).map_or(false, |ms| ms <= now),
-        "proofMatches": challenge.map_or(false, |c| c == str_at(&input, "providedChallengeValue")),
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_challenge_consume,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        let stored = input.get("storedChallenge").filter(|v| !v.is_null());
+        let expires_at = stored.and_then(|v| v.get("expiresAt")).and_then(Value::as_str);
+        let challenge = stored.and_then(|v| v.get("challenge")).and_then(Value::as_str);
+        let now = int_at(&input, "nowMs");
+        Ok(json!({
+            "table": request.table,
+            "challengeExists": stored.is_some(),
+            "isExpired": expires_at.and_then(parse_iso_ms).map_or(false, |ms| ms <= now),
+            "proofMatches": challenge.map_or(false, |c| c == str_at(&input, "providedChallengeValue")),
+        }))
+    },
+);
+
 
 relay_decide!(decide_challenge_consume, |facts| {
         let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -658,33 +683,36 @@ zterm_chips_typed!(
     )
 );
 
-fn classify_offline_cleanup(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    let rows = input["ownedRows"].as_array().cloned().unwrap_or_default();
-    let has_owned = !rows.is_empty();
-    let stored_flag = has_owned
-        && rows
-            .iter()
-            .any(|r| bool_at(r, "clientConnected") || bool_at(r, "daemonConnected"));
-    let all_daemon = has_owned
-        && !stored_flag
-        && rows.iter().all(|r| !str_at(r, "daemonHostId").is_empty());
-    let physical = has_owned
-        && !stored_flag
-        && all_daemon
-        && bool_at(&input, "hasPhysicalSocketConnection");
-    Ok(json!({
-        "table": request.table,
-        "hasOwnedRows": has_owned,
-        "ownedByForeignAccount": bool_at(&input, "ownedByForeignAccount"),
-        "hasStoredConnectionFlag": stored_flag,
-        "allRowsHaveDaemonHostId": all_daemon,
-        "hasPhysicalSocketConnection": physical,
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_offline_cleanup,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        let rows = input["ownedRows"].as_array().cloned().unwrap_or_default();
+        let has_owned = !rows.is_empty();
+        let stored_flag = has_owned
+            && rows
+                .iter()
+                .any(|r| bool_at(r, "clientConnected") || bool_at(r, "daemonConnected"));
+        let all_daemon = has_owned
+            && !stored_flag
+            && rows.iter().all(|r| !str_at(r, "daemonHostId").is_empty());
+        let physical = has_owned
+            && !stored_flag
+            && all_daemon
+            && bool_at(&input, "hasPhysicalSocketConnection");
+        Ok(json!({
+            "table": request.table,
+            "hasOwnedRows": has_owned,
+            "ownedByForeignAccount": bool_at(&input, "ownedByForeignAccount"),
+            "hasStoredConnectionFlag": stored_flag,
+            "allRowsHaveDaemonHostId": all_daemon,
+            "hasPhysicalSocketConnection": physical,
+        }))
+    },
+);
+
 
 fn decide_offline_cleanup(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
     let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -732,21 +760,24 @@ zterm_chips_typed!(
     )
 );
 
-fn classify_machine_enroll(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    let proof = input.get("existingByProof").filter(|v| !v.is_null());
-    Ok(json!({
-        "table": request.table,
-        "hasExistingProofMatch": proof.is_some(),
-        "proofOwnedByCaller": proof.map_or(false, |p| str_at(p, "ownerAccountId") == str_at(&input, "callerUserId")),
-        "proofMachineActive": proof.map_or(false, |p| str_at(p, "status") == "active"),
-        "proofBoundToSameDevice": proof.map_or(false, |p| str_at(p, "deviceId") == str_at(&input, "targetDeviceId")),
-        "callerAlreadyHasDeviceEnrolled": bool_at(&input, "hasExistingAccountDeviceBinding"),
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_machine_enroll,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        let proof = input.get("existingByProof").filter(|v| !v.is_null());
+        Ok(json!({
+            "table": request.table,
+            "hasExistingProofMatch": proof.is_some(),
+            "proofOwnedByCaller": proof.map_or(false, |p| str_at(p, "ownerAccountId") == str_at(&input, "callerUserId")),
+            "proofMachineActive": proof.map_or(false, |p| str_at(p, "status") == "active"),
+            "proofBoundToSameDevice": proof.map_or(false, |p| str_at(p, "deviceId") == str_at(&input, "targetDeviceId")),
+            "callerAlreadyHasDeviceEnrolled": bool_at(&input, "hasExistingAccountDeviceBinding"),
+        }))
+    },
+);
+
 
 fn decide_machine_enroll(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
     let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -794,22 +825,25 @@ zterm_chips_typed!(
     )
 );
 
-fn classify_machine_access(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    let machine = input.get("machine").filter(|v| !v.is_null());
-    let provided = input.get("providedTokenHash").and_then(Value::as_str);
-    Ok(json!({
-        "table": request.table,
-        "machineExists": machine.is_some(),
-        "ownedByCaller": machine.map_or(false, |m| str_at(m, "ownerAccountId") == str_at(&input, "callerUserId")),
-        "operation": str_at(&input, "operation"),
-        "isActive": machine.map_or(false, |m| str_at(m, "status") == "active"),
-        "tokenHashMatches": machine.zip(provided).map_or(false, |(m, token)| str_at(m, "deviceTokenHash") == token),
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_machine_access,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        let machine = input.get("machine").filter(|v| !v.is_null());
+        let provided = input.get("providedTokenHash").and_then(Value::as_str);
+        Ok(json!({
+            "table": request.table,
+            "machineExists": machine.is_some(),
+            "ownedByCaller": machine.map_or(false, |m| str_at(m, "ownerAccountId") == str_at(&input, "callerUserId")),
+            "operation": str_at(&input, "operation"),
+            "isActive": machine.map_or(false, |m| str_at(m, "status") == "active"),
+            "tokenHashMatches": machine.zip(provided).map_or(false, |(m, token)| str_at(m, "deviceTokenHash") == token),
+        }))
+    },
+);
+
 
 fn decide_machine_access(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
     let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -857,20 +891,23 @@ zterm_chips_typed!(
     )
 );
 
-fn classify_account_auth(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    Ok(json!({
-        "table": request.table,
-        "operation": str_at(&input, "operation"),
-        "hasUsername": !str_at(&input, "username").trim().is_empty(),
-        "hasPassword": !str_at(&input, "password").trim().is_empty(),
-        "usernameExists": bool_at(&input, "usernameExists"),
-        "passwordMatches": bool_at(&input, "passwordMatches"),
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_account_auth,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        Ok(json!({
+            "table": request.table,
+            "operation": str_at(&input, "operation"),
+            "hasUsername": !str_at(&input, "username").trim().is_empty(),
+            "hasPassword": !str_at(&input, "password").trim().is_empty(),
+            "usernameExists": bool_at(&input, "usernameExists"),
+            "passwordMatches": bool_at(&input, "passwordMatches"),
+        }))
+    },
+);
+
 
 fn decide_account_auth(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
     let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -918,20 +955,23 @@ zterm_chips_typed!(
     )
 );
 
-fn classify_token_lifecycle(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    Ok(json!({
-        "table": request.table,
-        "operation": str_at(&input, "operation"),
-        "hasToken": !str_at(&input, "rawToken").trim().is_empty(),
-        "tokenExists": bool_at(&input, "tokenExists"),
-        "isRevoked": bool_at(&input, "isRevoked"),
-        "userExists": bool_at(&input, "userExists"),
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_token_lifecycle,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        Ok(json!({
+            "table": request.table,
+            "operation": str_at(&input, "operation"),
+            "hasToken": !str_at(&input, "rawToken").trim().is_empty(),
+            "tokenExists": bool_at(&input, "tokenExists"),
+            "isRevoked": bool_at(&input, "isRevoked"),
+            "userExists": bool_at(&input, "userExists"),
+        }))
+    },
+);
+
 
 fn decide_token_lifecycle(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
     let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -979,21 +1019,24 @@ zterm_chips_typed!(
     )
 );
 
-fn classify_token_retention(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    let bucket = int_at(&input, "bucketLength");
-    let max = int_at(&input, "maxPerUser");
-    Ok(json!({
-        "table": request.table,
-        "quotaPositive": max > 0,
-        "exceedsQuota": bucket > max,
-        "bucketLength": bucket,
-        "maxPerUser": max,
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_token_retention,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        let bucket = int_at(&input, "bucketLength");
+        let max = int_at(&input, "maxPerUser");
+        Ok(json!({
+            "table": request.table,
+            "quotaPositive": max > 0,
+            "exceedsQuota": bucket > max,
+            "bucketLength": bucket,
+            "maxPerUser": max,
+        }))
+    },
+);
+
 
 fn decide_token_retention(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
     let table = facts["table"].as_array().cloned().unwrap_or_default();
@@ -1041,18 +1084,21 @@ zterm_chips_typed!(
     )
 );
 
-fn classify_daemon_directory(
-    _: &AndroidTraversalRelayColdPolicy,
-    request: RelayValueRequest,
-) -> Result<Value, String> {
-    let input = request.input;
-    Ok(json!({
-        "table": request.table,
-        "hasDaemonHostId": !str_at(&input, "daemonHostId").trim().is_empty(),
-        "daemonConnected": bool_at(&input, "daemonConnected"),
-        "hasApps": int_at(&input, "appCount") > 0,
-    }))
-}
+classify_value!(
+    AndroidTraversalRelayColdPolicy,
+    classify_daemon_directory,
+    RelayValueRequest,
+    |request| {
+        let input = request.input;
+        Ok(json!({
+            "table": request.table,
+            "hasDaemonHostId": !str_at(&input, "daemonHostId").trim().is_empty(),
+            "daemonConnected": bool_at(&input, "daemonConnected"),
+            "hasApps": int_at(&input, "appCount") > 0,
+        }))
+    },
+);
+
 
 relay_decide!(decide_daemon_directory, |facts| {
         let table = facts["table"].as_array().cloned().unwrap_or_default();

@@ -7,7 +7,7 @@
 //! zero handwritten conditional branching.
 
 use zterm_chip_wrapper::zterm_chips_typed;
-use crate::chip_decide::decide_fact_row;
+use crate::chip_decide::{classify_value, decide_fact_row};
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{cmp, logic, lut};
 use pipeline_runtime::operators::mux;
@@ -59,13 +59,19 @@ fn pick_facts(table: &[Value], facts: &Value) -> Result<Value, String> {
 }
 
 // --- bridge envelope ---
-fn classify_bridge_envelope(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let raw_type = i.get("type").and_then(Value::as_str).unwrap_or("").trim();
-    let t = raw_type.trim();
-    nonempty(t).then_some(()).ok_or_else(|| js(&r.table, "emptyTypeErrorCode"))?;
-    Ok(json!({"table": r.table, "type": t, "rawPayload": i.get("payload").cloned().unwrap_or(Value::Null)}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_bridge_envelope,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let raw_type = i.get("type").and_then(Value::as_str).unwrap_or("").trim();
+        let t = raw_type.trim();
+        nonempty(t).then_some(()).ok_or_else(|| js(&r.table, "emptyTypeErrorCode"))?;
+        Ok(json!({"table": r.table, "type": t, "rawPayload": i.get("payload").cloned().unwrap_or(Value::Null)}))
+    },
+);
+
 fn decide_bridge_envelope(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let raw = f.get("rawPayload").cloned().unwrap_or(Value::Null);
     let is_plain = raw.is_object();
@@ -76,21 +82,33 @@ fn decide_bridge_envelope(_: &MacColdPolicy, f: Value) -> Result<Value, String> 
 }
 
 // --- settings menu ---
-fn classify_file_hub_view(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let count = ji(&i, "storageDeviceCount");
-    let bucket = (count == 0).then_some("zero").or((count == 1).then_some("one")).unwrap_or("multi");
-    Ok(json!({"table": r.table, "storageCountBucket": bucket, "hasRegisterableHosts": ji(&i, "registerableHostCount") > 0, "registerOpen": jb(&i, "registerOpen")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_file_hub_view,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let count = ji(&i, "storageDeviceCount");
+        let bucket = (count == 0).then_some("zero").or((count == 1).then_some("one")).unwrap_or("multi");
+        Ok(json!({"table": r.table, "storageCountBucket": bucket, "hasRegisterableHosts": ji(&i, "registerableHostCount") > 0, "registerOpen": jb(&i, "registerOpen")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_file_hub_view, table_of, ["storageCountBucket", "hasRegisterableHosts", "registerOpen"], |row, f| {
             Ok(json!({"mode": row["mode"], "showRegisterToggle": row["showRegisterToggle"], "showRegisterForm": row["showRegisterForm"], "registerToggleLabel": row["registerToggleLabel"]}))
     });
-fn classify_profile_sync_view(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let uname = os(&i, "relayUsername").filter(|s| nonempty(s));
-    let signed = uname.is_some();
-    Ok(json!({"table": r.table, "signedIn": signed, "hasCloudLayouts": ji(&i, "cloudLayoutCount") > 0, "relayUsername": uname}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_profile_sync_view,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let uname = os(&i, "relayUsername").filter(|s| nonempty(s));
+        let signed = uname.is_some();
+        Ok(json!({"table": r.table, "signedIn": signed, "hasCloudLayouts": ji(&i, "cloudLayoutCount") > 0, "relayUsername": uname}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_profile_sync_view, table_of, ["signedIn", "hasCloudLayouts"], |row, f| {
             let uname = f.get("relayUsername").and_then(Value::as_str).filter(|s| nonempty(s));
             let subtitle = uname.map(|n| format!("已登录：{}", n)).unwrap_or("未登录，登录后自动同步全部设备".to_string());
@@ -98,12 +116,18 @@ decide_fact_row!(MacColdPolicy, decide_profile_sync_view, table_of, ["signedIn",
     });
 
 // --- quickbar ---
-fn classify_shortcut_route(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let has_seq = os(&i, "sequence").map_or(false, |s| nonempty(&s));
-    let has_mod = jb(&i, "ctrlKey") || jb(&i, "metaKey") || jb(&i, "altKey") || jb(&i, "shiftKey");
-    Ok(json!({"table": r.table, "hasSequence": has_seq, "hasModifier": has_mod}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_shortcut_route,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let has_seq = os(&i, "sequence").map_or(false, |s| nonempty(&s));
+        let has_mod = jb(&i, "ctrlKey") || jb(&i, "metaKey") || jb(&i, "altKey") || jb(&i, "shiftKey");
+        Ok(json!({"table": r.table, "hasSequence": has_seq, "hasModifier": has_mod}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_shortcut_route, table_of, ["hasSequence", "hasModifier"], |row, f| {
             Ok(json!({"shortcutKind": row["shortcutKind"], "rowBucket": row["rowBucket"], "dispatchKind": row["dispatchKind"], "repeatIntervalMs": row["repeatIntervalMs"]}))
     });
@@ -117,18 +141,24 @@ fn project_button_action(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let clear = action.as_str() == Some("consume-long-press");
     Ok(json!({"action": action, "clearsLongPressFlag": clear}))
 }
-fn classify_drag(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let threshold = jf(&r.table, "dragThresholdPx");
-    let dx = jf(&i, "dx");
-    let dy = jf(&i, "dy");
-    let crossed = (dx * dx + dy * dy).sqrt() >= threshold;
-    let phase = js(&i, "phase");
-    let moved_after = mux::mux2_lazy((phase == "move"), (), |_| jb(&i, "alreadyMoved") || crossed, |_| jb(&i, "alreadyMoved"));
-    let nx = js_round(jf(&i, "originX") + dx);
-    let ny = js_round(jf(&i, "originY") + dy);
-    Ok(json!({"rules": r.table["rules"], "phase": phase, "pointerMatches": jb(&i, "pointerMatches"), "movedAfterEval": moved_after, "nextOffset": {"x": nx, "y": ny}}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_drag,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let threshold = jf(&r.table, "dragThresholdPx");
+        let dx = jf(&i, "dx");
+        let dy = jf(&i, "dy");
+        let crossed = (dx * dx + dy * dy).sqrt() >= threshold;
+        let phase = js(&i, "phase");
+        let moved_after = mux::mux2_lazy((phase == "move"), (), |_| jb(&i, "alreadyMoved") || crossed, |_| jb(&i, "alreadyMoved"));
+        let nx = js_round(jf(&i, "originX") + dx);
+        let ny = js_round(jf(&i, "originY") + dy);
+        Ok(json!({"rules": r.table["rules"], "phase": phase, "pointerMatches": jb(&i, "pointerMatches"), "movedAfterEval": moved_after, "nextOffset": {"x": nx, "y": ny}}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_drag_outcome, rules_of, ["phase", "pointerMatches", "movedAfterEval"], |row, f| {
             let outcome = row.get("outcome").cloned().unwrap_or(Value::Null);
             let emits = outcome.as_str() == Some("update-offset") || outcome.as_str() == Some("commit-offset-and-suppress-click");
@@ -136,15 +166,21 @@ decide_fact_row!(MacColdPolicy, decide_drag_outcome, rules_of, ["phase", "pointe
     });
 
 // --- app shell ---
-fn classify_ota_progress(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let pct = of(&i, "percent");
-    let has_pct = pct.is_some();
-    let recv = of(&i, "receivedBytes").unwrap_or(0.0);
-    let has_bytes = recv > 0.0;
-    let mb = mux::mux2_lazy(has_bytes, (), |_| format!("{:.1}", recv / 1_048_576.0), |_| "0.0".to_string());
-    Ok(json!({"table": r.table, "phase": i["phase"], "hasNumericPercent": has_pct, "hasPositiveBytes": has_bytes, "percentValue": pct, "receivedMegabytesText": mb}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_ota_progress,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let pct = of(&i, "percent");
+        let has_pct = pct.is_some();
+        let recv = of(&i, "receivedBytes").unwrap_or(0.0);
+        let has_bytes = recv > 0.0;
+        let mb = mux::mux2_lazy(has_bytes, (), |_| format!("{:.1}", recv / 1_048_576.0), |_| "0.0".to_string());
+        Ok(json!({"table": r.table, "phase": i["phase"], "hasNumericPercent": has_pct, "hasPositiveBytes": has_bytes, "percentValue": pct, "receivedMegabytesText": mb}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_ota_progress, table_of, ["phase", "hasNumericPercent", "hasPositiveBytes"], |row, f| {
             let label = row["labelFormat"].as_str().unwrap_or("");
             let pv = f.get("percentValue").and_then(Value::as_f64);
@@ -154,46 +190,76 @@ decide_fact_row!(MacColdPolicy, decide_ota_progress, table_of, ["phase", "hasNum
             let percent = mux::mux2_lazy((row["fsmEventKind"].as_str() == Some("DOWNLOAD_PROGRESS")), (), |_| f["percentValue"].clone(), |_| Value::Null);
             Ok(json!({"label": label_text, "fsmEventKind": row["fsmEventKind"], "percent": percent}))
     });
-fn classify_ota_check(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let status = js(&i, "status");
-    Ok(json!({"table": r.table, "isUpdateAvailableWithPackage": status == "update-available" && jb(&i, "hasLatestPackage"), "manual": jb(&i, "manual"), "isErrorStatus": status == "error"}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_ota_check,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let status = js(&i, "status");
+        Ok(json!({"table": r.table, "isUpdateAvailableWithPackage": status == "update-available" && jb(&i, "hasLatestPackage"), "manual": jb(&i, "manual"), "isErrorStatus": status == "error"}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_ota_check, table_of, ["isUpdateAvailableWithPackage", "manual", "isErrorStatus"], |row, f| {
             Ok(row["action"].clone())
     });
-fn classify_restore(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "hasRestorableItems": ji(&i, "restorableCount") > 0, "shouldPrompt": jb(&i, "shouldPrompt"), "isManualRestoreMode": os(&i, "startupRestoreMode").as_deref() == Some("manual")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_restore,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "hasRestorableItems": ji(&i, "restorableCount") > 0, "shouldPrompt": jb(&i, "shouldPrompt"), "isManualRestoreMode": os(&i, "startupRestoreMode").as_deref() == Some("manual")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_restore, table_of, ["hasRestorableItems", "shouldPrompt", "isManualRestoreMode"], |row, f| {
             Ok(row["disposition"].clone())
     });
-fn classify_draft_save(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let host = js(&i, "bridgeHost").trim().to_string();
-    let sess = js(&i, "sessionName").trim().to_string();
-    let editing = os(&i, "editingHostId").map(|s| nonempty(s.trim())).unwrap_or(false);
-    Ok(json!({"table": r.table, "hasRequiredEndpointAndSession": nonempty(&host) && nonempty(&sess), "isEditingExistingHost": editing, "connectAfterSave": jb(&i, "connectAfterSave")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_draft_save,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let host = js(&i, "bridgeHost").trim().to_string();
+        let sess = js(&i, "sessionName").trim().to_string();
+        let editing = os(&i, "editingHostId").map(|s| nonempty(s.trim())).unwrap_or(false);
+        Ok(json!({"table": r.table, "hasRequiredEndpointAndSession": nonempty(&host) && nonempty(&sess), "isEditingExistingHost": editing, "connectAfterSave": jb(&i, "connectAfterSave")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_draft_save, table_of, ["hasRequiredEndpointAndSession", "isEditingExistingHost", "connectAfterSave"], |row, f| {
             Ok(row["action"].clone())
     });
-fn classify_tab_runtime_ensure(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let kind = js(&i, "tabKind");
-    let cat = ["local-tmux", "remote-stream", "connection"].iter().find(|k| **k == kind).copied().unwrap_or("other");
-    let payload = mux::mux2_lazy((cat == "local-tmux"), (), |_| jb(&i, "hasLocalTmuxSession"), |_| jb(&i, "hasRemoteTarget"));
-    let should_connect = (!jb(&i, "activeTabPaused") && jb(&i, "isActiveTarget")) || jb(&i, "isVisibleStream");
-    Ok(json!({"table": r.table, "hasRuntimeKey": jb(&i, "hasRuntimeKey"), "tabKindCategory": cat, "hasTargetPayload": payload, "shouldConnect": should_connect}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_tab_runtime_ensure,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let kind = js(&i, "tabKind");
+        let cat = ["local-tmux", "remote-stream", "connection"].iter().find(|k| **k == kind).copied().unwrap_or("other");
+        let payload = mux::mux2_lazy((cat == "local-tmux"), (), |_| jb(&i, "hasLocalTmuxSession"), |_| jb(&i, "hasRemoteTarget"));
+        let should_connect = (!jb(&i, "activeTabPaused") && jb(&i, "isActiveTarget")) || jb(&i, "isVisibleStream");
+        Ok(json!({"table": r.table, "hasRuntimeKey": jb(&i, "hasRuntimeKey"), "tabKindCategory": cat, "hasTargetPayload": payload, "shouldConnect": should_connect}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_tab_runtime_ensure, table_of, ["hasRuntimeKey", "tabKindCategory", "hasTargetPayload"], |row, f| {
             Ok(json!({"action": row["action"], "connectionPlane": row["connectionPlane"], "shouldConnect": f["shouldConnect"]}))
     });
-fn classify_shared_workspace(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "hasStorage": jb(&i, "hasStorage"), "isSaveAction": js(&i, "action") == "save", "hasSavedProfile": jb(&i, "hasSavedProfile")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_shared_workspace,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "hasStorage": jb(&i, "hasStorage"), "isSaveAction": js(&i, "action") == "save", "hasSavedProfile": jb(&i, "hasSavedProfile")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_shared_workspace, table_of, ["hasStorage", "isSaveAction", "hasSavedProfile"], |row, f| {
             Ok(json!({"routeAction": row["routeAction"], "statusMessage": row["statusMessage"]}))
     });
@@ -201,97 +267,127 @@ decide_fact_row!(MacColdPolicy, decide_shared_workspace, table_of, ["hasStorage"
 // --- remote window client ---
 fn is_tailscale_ipv4(ip: &str) -> bool { is_tailscale_cgnat_ipv4(ip) }
 
-fn classify_ice_candidate(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let raw = js(&i, "candidateStr");
-    let trimmed = raw.trim();
-    let req_policy = js(&i, "routePolicy");
-    let known = ["auto", "webrtc-udp-ipv4", "webrtc-udp-ipv6", "direct-only", "relay-only"];
-    let policy = known.iter().find(|p| **p == req_policy).copied().unwrap_or("auto");
-    let empty = !nonempty(trimmed);
-    let parts: Vec<&str> = trimmed.split_whitespace().collect();
-    let proto = parts.get(2).copied().unwrap_or("").to_lowercase();
-    let ip = parts.get(4).copied().unwrap_or("");
-    let is_ipv6 = ip.contains(':');
-    let is_relay = trimmed.contains(" typ relay");
-    let is_ts = is_tailscale_ipv4(ip);
-    let plain_v4 = !empty && proto == "udp" && !is_ipv6 && !is_relay && !is_ts;
-    let direct_v6 = !empty && proto == "udp" && is_ipv6 && !is_relay;
-    let direct_v4 = !empty && !is_relay && !is_ipv6;
-    let relay = !empty && is_relay;
-    let v6 = !empty && is_ipv6;
-    Ok(json!({"table": r.table, "isEmpty": empty, "routePolicy": policy, "isPlainUdpIpv4NonTailscale": plain_v4, "isDirectUdpIpv6": direct_v6, "isDirectIpv4": direct_v4, "isRelay": relay, "isIpv6": v6}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_ice_candidate,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let raw = js(&i, "candidateStr");
+        let trimmed = raw.trim();
+        let req_policy = js(&i, "routePolicy");
+        let known = ["auto", "webrtc-udp-ipv4", "webrtc-udp-ipv6", "direct-only", "relay-only"];
+        let policy = known.iter().find(|p| **p == req_policy).copied().unwrap_or("auto");
+        let empty = !nonempty(trimmed);
+        let parts: Vec<&str> = trimmed.split_whitespace().collect();
+        let proto = parts.get(2).copied().unwrap_or("").to_lowercase();
+        let ip = parts.get(4).copied().unwrap_or("");
+        let is_ipv6 = ip.contains(':');
+        let is_relay = trimmed.contains(" typ relay");
+        let is_ts = is_tailscale_ipv4(ip);
+        let plain_v4 = !empty && proto == "udp" && !is_ipv6 && !is_relay && !is_ts;
+        let direct_v6 = !empty && proto == "udp" && is_ipv6 && !is_relay;
+        let direct_v4 = !empty && !is_relay && !is_ipv6;
+        let relay = !empty && is_relay;
+        let v6 = !empty && is_ipv6;
+        Ok(json!({"table": r.table, "isEmpty": empty, "routePolicy": policy, "isPlainUdpIpv4NonTailscale": plain_v4, "isDirectUdpIpv6": direct_v6, "isDirectIpv4": direct_v4, "isRelay": relay, "isIpv6": v6}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_ice_candidate, table_of, ["isEmpty", "routePolicy", "isPlainUdpIpv4NonTailscale", "isDirectUdpIpv6", "isDirectIpv4", "isRelay", "isIpv6"], |row, f| {
             Ok(row["allowed"].clone())
     });
-fn classify_ice_path(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ctype = os(&i, "candidateType");
-    let rtype = os(&i, "remoteCandidateType");
-    let relay = ctype.as_deref() == Some("relay") || rtype.as_deref() == Some("relay");
-    let ip = os(&i, "remoteIp").filter(|s| nonempty(s))
-        .or(os(&i, "localIp").filter(|s| nonempty(s)))
-        .unwrap_or_default().trim().to_lowercase();
-    let has_ip = nonempty(&ip);
-    let class = (!has_ip).then_some("public-ipv4")
-        .or((ip.starts_with("fd7a:115c:a1e0:") || ip.starts_with("fd7a:")).then_some("tailscale-ipv6"))
-        .or(is_tailscale_ipv4(&ip).then_some("tailscale-ipv4"))
-        .or(parse_rfc1918_ipv4(&ip).is_some().then_some("private-lan"))
-        .or(ip.contains(':').then_some("generic-ipv6"))
-        .unwrap_or("public-ipv4");
-    let fallback = ctype.filter(|s| nonempty(s));
-    Ok(json!({"table": r.table, "isRelayCandidate": relay, "hasIpAddress": has_ip, "ipClass": class, "fallbackCandidateType": fallback}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_ice_path,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let ctype = os(&i, "candidateType");
+        let rtype = os(&i, "remoteCandidateType");
+        let relay = ctype.as_deref() == Some("relay") || rtype.as_deref() == Some("relay");
+        let ip = os(&i, "remoteIp").filter(|s| nonempty(s))
+            .or(os(&i, "localIp").filter(|s| nonempty(s)))
+            .unwrap_or_default().trim().to_lowercase();
+        let has_ip = nonempty(&ip);
+        let class = (!has_ip).then_some("public-ipv4")
+            .or((ip.starts_with("fd7a:115c:a1e0:") || ip.starts_with("fd7a:")).then_some("tailscale-ipv6"))
+            .or(is_tailscale_ipv4(&ip).then_some("tailscale-ipv4"))
+            .or(parse_rfc1918_ipv4(&ip).is_some().then_some("private-lan"))
+            .or(ip.contains(':').then_some("generic-ipv6"))
+            .unwrap_or("public-ipv4");
+        let fallback = ctype.filter(|s| nonempty(s));
+        Ok(json!({"table": r.table, "isRelayCandidate": relay, "hasIpAddress": has_ip, "ipClass": class, "fallbackCandidateType": fallback}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_ice_path, table_of, ["isRelayCandidate", "hasIpAddress", "ipClass"], |row, f| {
             let use_fb = jb(&row, "useFallbackCandidateType");
             Ok(mux::mux2_lazy(use_fb, (), |_| f["fallbackCandidateType"].clone(), |_| row["staticLabel"].clone()))
     });
-fn classify_transport_recovery(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let next = os(&i, "nextStatus");
-    let status = (next.as_deref() == Some("connected")).then_some("connected")
-        .or((next.as_deref() == Some("error")).then_some("error")).unwrap_or("other");
-    let peer_state = os(&i, "peerConnectionState");
-    let ice_state = os(&i, "peerIceConnectionState");
-    let dead_states = ["failed", "closed"];
-    let peer_dead = !jb(&i, "hasPeerConnection")
-        || peer_state.as_deref().map_or(false, |s| dead_states.contains(&s))
-        || ice_state.as_deref().map_or(false, |s| dead_states.contains(&s));
-    let phase = js(&i, "phase");
-    let has_active = jb(&i, "hasActiveTarget");
-    let reload = phase == "loading-targets" || (phase == "error" && !has_active);
-    let dead_restart = has_active && ["error", "connecting", "streaming"].contains(&phase.as_str()) && peer_dead;
-    let surface = !jb(&i, "hasPeerConnection") && phase != "streaming";
-    let route_state = js(&i, "routeState");
-    let reset_eligible = ["IDLE", "FAILED_EXHAUSTED", "FALLBACK_RELAY"].contains(&route_state.as_str());
-    Ok(json!({"table": r.table, "statusClass": status, "userStopped": jb(&i, "userStopped"), "needsTargetCatalogReload": reload, "needsDeadStreamRestart": dead_restart, "canSurfaceTransportError": surface, "routeMemoryResetEligible": reset_eligible}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_transport_recovery,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let next = os(&i, "nextStatus");
+        let status = (next.as_deref() == Some("connected")).then_some("connected")
+            .or((next.as_deref() == Some("error")).then_some("error")).unwrap_or("other");
+        let peer_state = os(&i, "peerConnectionState");
+        let ice_state = os(&i, "peerIceConnectionState");
+        let dead_states = ["failed", "closed"];
+        let peer_dead = !jb(&i, "hasPeerConnection")
+            || peer_state.as_deref().map_or(false, |s| dead_states.contains(&s))
+            || ice_state.as_deref().map_or(false, |s| dead_states.contains(&s));
+        let phase = js(&i, "phase");
+        let has_active = jb(&i, "hasActiveTarget");
+        let reload = phase == "loading-targets" || (phase == "error" && !has_active);
+        let dead_restart = has_active && ["error", "connecting", "streaming"].contains(&phase.as_str()) && peer_dead;
+        let surface = !jb(&i, "hasPeerConnection") && phase != "streaming";
+        let route_state = js(&i, "routeState");
+        let reset_eligible = ["IDLE", "FAILED_EXHAUSTED", "FALLBACK_RELAY"].contains(&route_state.as_str());
+        Ok(json!({"table": r.table, "statusClass": status, "userStopped": jb(&i, "userStopped"), "needsTargetCatalogReload": reload, "needsDeadStreamRestart": dead_restart, "canSurfaceTransportError": surface, "routeMemoryResetEligible": reset_eligible}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_transport_recovery, table_of, ["statusClass", "userStopped", "needsTargetCatalogReload", "needsDeadStreamRestart", "canSurfaceTransportError"], |row, f| {
             Ok(json!({"action": row["action"], "resetRouteMemory": jb(&row, "allowRouteMemoryReset") && jb(&f, "routeMemoryResetEligible")}))
     });
-fn classify_stream_start_mode(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let live = !jb(&i, "takeover") && js(&i, "phase") == "streaming" && jb(&i, "hasStreamId") && jb(&i, "hasPeerConnection");
-    let local = live && !jb(&i, "targetIsDesktopDisplay") && ji(&i, "effectiveSelectedCount") <= 1 && jb(&i, "targetInTiledSlots");
-    let hot = live && !jb(&i, "isAppStream") && !jb(&i, "wantFullscreenApp")
-        && ji(&i, "snapshotSelectedCount") == 0 && jb(&i, "hasPrevTarget") && jb(&i, "targetChangedFromPrev")
-        && jb(&i, "targetIsDesktopDisplay") && !jb(&i, "targetWindowIsDisplayPrefix") && !jb(&i, "prevWindowIsDisplayPrefix");
-    Ok(json!({"table": r.table, "opPermitted": jb(&i, "opPermitted"), "canLocalAtlasCropSwitch": local, "canHotSwitchDesktop": hot}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_stream_start_mode,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let live = !jb(&i, "takeover") && js(&i, "phase") == "streaming" && jb(&i, "hasStreamId") && jb(&i, "hasPeerConnection");
+        let local = live && !jb(&i, "targetIsDesktopDisplay") && ji(&i, "effectiveSelectedCount") <= 1 && jb(&i, "targetInTiledSlots");
+        let hot = live && !jb(&i, "isAppStream") && !jb(&i, "wantFullscreenApp")
+            && ji(&i, "snapshotSelectedCount") == 0 && jb(&i, "hasPrevTarget") && jb(&i, "targetChangedFromPrev")
+            && jb(&i, "targetIsDesktopDisplay") && !jb(&i, "targetWindowIsDisplayPrefix") && !jb(&i, "prevWindowIsDisplayPrefix");
+        Ok(json!({"table": r.table, "opPermitted": jb(&i, "opPermitted"), "canLocalAtlasCropSwitch": local, "canHotSwitchDesktop": hot}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_stream_start_mode, table_of, ["opPermitted", "canLocalAtlasCropSwitch", "canHotSwitchDesktop"], |row, f| {
             Ok(row["mode"].clone())
     });
-fn classify_silent_recovery(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let conn = os(&i, "connStatus");
-    let control_disc = conn.as_deref().map_or(false, |s| nonempty(s) && s != "connected");
-    let connecting = conn.as_deref() == Some("connecting");
-    let route_next = os(&i, "routeNextState");
-    let can_restart = jb(&i, "hasActiveTarget") && route_next.as_deref().map_or(false, |s| nonempty(s) && s != "FAILED_EXHAUSTED" && jb(&i, "routeRestartStream"));
-    let reconnect = (jb(&i, "forceTransportReconnect") || jb(&i, "routeReconnectControl")) && jb(&i, "hasReconnectFn");
-    Ok(json!({"rules": r.table["rules"], "minTransportReconnectDelayMs": r.table["minTransportReconnectDelayMs"], "userStopped": jb(&i, "userStopped"), "controlDisconnected": control_disc, "connIsConnecting": connecting, "canRestartRoute": can_restart, "shouldReconnectTransport": reconnect, "rawRetryDelayMs": jf(&i, "routeRetryDelayMs"), "hasReconnectFn": jb(&i, "hasReconnectFn")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_silent_recovery,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let conn = os(&i, "connStatus");
+        let control_disc = conn.as_deref().map_or(false, |s| nonempty(s) && s != "connected");
+        let connecting = conn.as_deref() == Some("connecting");
+        let route_next = os(&i, "routeNextState");
+        let can_restart = jb(&i, "hasActiveTarget") && route_next.as_deref().map_or(false, |s| nonempty(s) && s != "FAILED_EXHAUSTED" && jb(&i, "routeRestartStream"));
+        let reconnect = (jb(&i, "forceTransportReconnect") || jb(&i, "routeReconnectControl")) && jb(&i, "hasReconnectFn");
+        Ok(json!({"rules": r.table["rules"], "minTransportReconnectDelayMs": r.table["minTransportReconnectDelayMs"], "userStopped": jb(&i, "userStopped"), "controlDisconnected": control_disc, "connIsConnecting": connecting, "canRestartRoute": can_restart, "shouldReconnectTransport": reconnect, "rawRetryDelayMs": jf(&i, "routeRetryDelayMs"), "hasReconnectFn": jb(&i, "hasReconnectFn")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_silent_recovery, rules_of, ["userStopped", "controlDisconnected", "canRestartRoute", "shouldReconnectTransport"], |row, f| {
             let action = js(&row, "action");
             let raw = jf(&f, "rawRetryDelayMs");
@@ -300,19 +396,31 @@ decide_fact_row!(MacColdPolicy, decide_silent_recovery, rules_of, ["userStopped"
             let trigger = action == "reconnect-transport-and-retry" || (action == "await-control-reconnect" && !jb(&f, "connIsConnecting") && jb(&f, "hasReconnectFn"));
             Ok(json!({"action": action, "retryDelayMs": delay, "triggerTransportReconnect": trigger}))
     });
-fn classify_targets_catalog(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "isEmptyCatalog": ji(&i, "targetCount") == 0, "hasLiveStream": jb(&i, "hasStreamId"), "explicitlyStopped": js(&i, "phase") == "stopped", "hasResolvedTarget": jb(&i, "hasResolvedTarget")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_targets_catalog,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "isEmptyCatalog": ji(&i, "targetCount") == 0, "hasLiveStream": jb(&i, "hasStreamId"), "explicitlyStopped": js(&i, "phase") == "stopped", "hasResolvedTarget": jb(&i, "hasResolvedTarget")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_targets_catalog, table_of, ["isEmptyCatalog", "hasLiveStream", "explicitlyStopped", "hasResolvedTarget"], |row, f| {
             Ok(row["disposition"].clone())
     });
-fn classify_stop_settlement(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let status = js(&i, "status");
-    let terminal = ["stopping", "cleanup-pending", "released", "absent", "stopped"].contains(&status.as_str());
-    Ok(json!({"table": r.table, "isTerminalStopStatus": terminal, "localStopPending": jb(&i, "localStopPending"), "canSilentRecover": jb(&i, "hasActiveTarget") && !jb(&i, "disposed")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_stop_settlement,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let status = js(&i, "status");
+        let terminal = ["stopping", "cleanup-pending", "released", "absent", "stopped"].contains(&status.as_str());
+        Ok(json!({"table": r.table, "isTerminalStopStatus": terminal, "localStopPending": jb(&i, "localStopPending"), "canSilentRecover": jb(&i, "hasActiveTarget") && !jb(&i, "disposed")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_stop_settlement, table_of, ["isTerminalStopStatus", "localStopPending", "canSilentRecover"], |row, f| {
             Ok(json!({"action": row["action"], "isTerminalStopStatus": f["isTerminalStopStatus"]}))
     });
@@ -406,16 +514,22 @@ fn compute_stage_viewport_metrics(_: &MacColdPolicy, f: Value) -> Result<Value, 
         "maskOverlayStyle": mask, "screenshotFit": fit,
     }))
 }
-fn classify_intercepted_key(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let lower = js(&i, "key").to_lowercase();
-    let phase = js(&i, "phase");
-    let cmd_v = jb(&i, "metaKey") && !jb(&i, "ctrlKey") && !jb(&i, "altKey") && !jb(&i, "shiftKey")
-        && (js(&i, "code") == "KeyV" || lower == "v");
-    let can_paste = jb(&i, "autoSyncClipboard") && jb(&i, "hasTransport") && jb(&i, "hasClipboardText") && jb(&i, "clipboardDiffersFromLastSig");
-    let copy_cut = phase == "up" && jb(&i, "metaKey") && (lower == "c" || lower == "x");
-    Ok(json!({"table": r.table, "isCmdV": cmd_v, "phase": phase, "canPasteChangedClipboard": can_paste, "suppressedCmdVUp": jb(&i, "suppressedCmdVUp"), "isCmdCopyOrCutUp": copy_cut}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_intercepted_key,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let lower = js(&i, "key").to_lowercase();
+        let phase = js(&i, "phase");
+        let cmd_v = jb(&i, "metaKey") && !jb(&i, "ctrlKey") && !jb(&i, "altKey") && !jb(&i, "shiftKey")
+            && (js(&i, "code") == "KeyV" || lower == "v");
+        let can_paste = jb(&i, "autoSyncClipboard") && jb(&i, "hasTransport") && jb(&i, "hasClipboardText") && jb(&i, "clipboardDiffersFromLastSig");
+        let copy_cut = phase == "up" && jb(&i, "metaKey") && (lower == "c" || lower == "x");
+        Ok(json!({"table": r.table, "isCmdV": cmd_v, "phase": phase, "canPasteChangedClipboard": can_paste, "suppressedCmdVUp": jb(&i, "suppressedCmdVUp"), "isCmdCopyOrCutUp": copy_cut}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_intercepted_key, table_of, ["isCmdV", "phase", "canPasteChangedClipboard", "suppressedCmdVUp", "isCmdCopyOrCutUp"], |row, f| {
             Ok(row["action"].clone())
     });
@@ -465,13 +579,19 @@ fn compute_clamped_menu_styles(_: &MacColdPolicy, f: Value) -> Result<Value, Str
         "appsMenuPositionStyle": apps,
     }))
 }
-fn classify_slot_crop(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let raw = ["propCrop", "liveCrop", "targetCrop"].iter().find_map(|k| i.get(*k).filter(|x| !x.is_null()).cloned());
-    let thr = jf(&r.table, "fullFrameThreshold");
-    let is_full = raw.as_ref().map_or(false, |c| jf(c, "nw") >= thr && jf(c, "nh") >= thr);
-    Ok(json!({"rules": r.table["rules"], "raw": raw, "isFullFrame": is_full, "hasPropCrop": non_null(&i, "propCrop"), "hasLiveCrop": non_null(&i, "liveCrop"), "hasTargetCrop": non_null(&i, "targetCrop")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_slot_crop,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let raw = ["propCrop", "liveCrop", "targetCrop"].iter().find_map(|k| i.get(*k).filter(|x| !x.is_null()).cloned());
+        let thr = jf(&r.table, "fullFrameThreshold");
+        let is_full = raw.as_ref().map_or(false, |c| jf(c, "nw") >= thr && jf(c, "nh") >= thr);
+        Ok(json!({"rules": r.table["rules"], "raw": raw, "isFullFrame": is_full, "hasPropCrop": non_null(&i, "propCrop"), "hasLiveCrop": non_null(&i, "liveCrop"), "hasTargetCrop": non_null(&i, "targetCrop")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_slot_crop, rules_of, ["hasPropCrop", "hasLiveCrop", "hasTargetCrop", "isFullFrame"], |row, f| {
             Ok(json!({"activeCrop": mux::mux2_lazy((js(&row, "source") != "none"), (), |_| f["raw"].clone(), |_| Value::Null), "source": row["source"]}))
     });
@@ -485,60 +605,66 @@ fn strip_title_prefix(raw: &str, server: &str) -> String {
     raw.strip_prefix(server).and_then(|rest| rest.trim_start().strip_prefix('·').map(|r| r.trim_start().to_string()))
         .unwrap_or(raw.to_string())
 }
-fn classify_pane_micro_header(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let cold = &r.table;
-    let kind = os(&i, "kind").unwrap_or("empty".to_string());
-    let raw_status = js(&i, "connectionStatus").to_lowercase();
-    let conn = ["connected", "ready"].contains(&raw_status.as_str()).then_some("connected")
-        .or(["connecting", "reconnecting"].contains(&raw_status.as_str()).then_some("connecting"))
-        .or(["error", "failed"].contains(&raw_status.as_str()).then_some("error"))
-        .unwrap_or("idle");
-    let raw_host = js(&i, "hostName").trim().to_string();
-    let raw_target = js(&i, "sessionOrTargetLabel").trim().to_string();
-    let raw_title = js(&i, "fallbackTitle").trim().to_string();
-    let pane_idx = ji(&i, "paneIndex");
-    let split = mux::mux2_lazy(raw_title.contains(" · "), (), |_| Some( {
-        let mut it = raw_title.splitn(2, " · ");
-        (it.next().unwrap_or("").trim().to_string(), it.next().unwrap_or("").trim().to_string())
-    }), |_| None);
-    let mut server = raw_host.clone();
-    let mut target = raw_target.clone();
-    let need_split_server = nonempty(&server) == false;
-    let apply_split = need_split_server && split.is_some();
-    let (s2, t2) = split.clone().unwrap_or((String::new(), String::new()));
-    server = mux::mux2_lazy(apply_split, (), |_| s2.clone(), |_| server);
-    target = mux::mux2_lazy((nonempty(&target) == false && apply_split), (), |_| t2.clone(), |_| target);
-    let kind_key = kind.as_str();
-    let kind_default_server = lut::lookup_value(&[("local-tmux", "本机"), ("web", "Web")], &kind_key)
+classify_value!(
+    MacColdPolicy,
+    classify_pane_micro_header,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let cold = &r.table;
+        let kind = os(&i, "kind").unwrap_or("empty".to_string());
+        let raw_status = js(&i, "connectionStatus").to_lowercase();
+        let conn = ["connected", "ready"].contains(&raw_status.as_str()).then_some("connected")
+            .or(["connecting", "reconnecting"].contains(&raw_status.as_str()).then_some("connecting"))
+            .or(["error", "failed"].contains(&raw_status.as_str()).then_some("error"))
+            .unwrap_or("idle");
+        let raw_host = js(&i, "hostName").trim().to_string();
+        let raw_target = js(&i, "sessionOrTargetLabel").trim().to_string();
+        let raw_title = js(&i, "fallbackTitle").trim().to_string();
+        let pane_idx = ji(&i, "paneIndex");
+        let split = mux::mux2_lazy(raw_title.contains(" · "), (), |_| Some( {
+            let mut it = raw_title.splitn(2, " · ");
+            (it.next().unwrap_or("").trim().to_string(), it.next().unwrap_or("").trim().to_string())
+        }), |_| None);
+        let mut server = raw_host.clone();
+        let mut target = raw_target.clone();
+        let need_split_server = nonempty(&server) == false;
+        let apply_split = need_split_server && split.is_some();
+        let (s2, t2) = split.clone().unwrap_or((String::new(), String::new()));
+        server = mux::mux2_lazy(apply_split, (), |_| s2.clone(), |_| server);
+        target = mux::mux2_lazy((nonempty(&target) == false && apply_split), (), |_| t2.clone(), |_| target);
+        let kind_key = kind.as_str();
+        let kind_default_server = lut::lookup_value(&[("local-tmux", "本机"), ("web", "Web")], &kind_key)
+            .ok()
+            .flatten()
+            .map(str::to_string)
+            .or(mux::mux2_lazy((kind == "empty"), (), |_| Some( format!("P{}", pane_idx)), |_| None))
+            .unwrap_or(mux::mux2_lazy(nonempty(&raw_title), (), |_| raw_title.clone(), |_| format!("P{}", pane_idx)));
+        let server_final = mux::mux2_lazy(nonempty(&server), (), |_| server.clone(), |_| kind_default_server);
+        let kind_default_target = lut::lookup_value(
+            &[("remote-stream", "桌面/窗口"), ("connection", "main"), ("local-tmux", "tmux"), ("web", "浏览器")],
+            &kind_key,
+        )
         .ok()
         .flatten()
         .map(str::to_string)
-        .or(mux::mux2_lazy((kind == "empty"), (), |_| Some( format!("P{}", pane_idx)), |_| None))
-        .unwrap_or(mux::mux2_lazy(nonempty(&raw_title), (), |_| raw_title.clone(), |_| format!("P{}", pane_idx)));
-    let server_final = mux::mux2_lazy(nonempty(&server), (), |_| server.clone(), |_| kind_default_server);
-    let kind_default_target = lut::lookup_value(
-        &[("remote-stream", "桌面/窗口"), ("connection", "main"), ("local-tmux", "tmux"), ("web", "浏览器")],
-        &kind_key,
-    )
-    .ok()
-    .flatten()
-    .map(str::to_string)
-    .unwrap_or("选择服务器或应用".to_string());
-    let target_from_title = strip_title_prefix(&raw_title, &server_final);
-    let target_final = mux::mux2_lazy(nonempty(&target), (), |_| Some( target.clone()), |_| None)
-        .or(mux::mux2_lazy((nonempty(&raw_title) && raw_title != server_final), (), |_| Some( target_from_title.clone()), |_| None))
-        .unwrap_or(kind_default_target);
-    let max_seg = ji(cold, "maxSegmentChars").max(0) as usize;
-    Ok(json!({
-        "rules": cold["rules"],
-        "kind": kind, "isPaused": jb(&i, "isPaused"), "connClass": conn,
-        "hasMultipleTabs": ji(&i, "tabCount") > 1,
-        "extraTabCount": (ji(&i, "tabCount") - 1).max(0),
-        "serverLabel": clip_text(&server_final, max_seg),
-        "targetLabel": clip_text(&target_final, max_seg),
-    }))
-}
+        .unwrap_or("选择服务器或应用".to_string());
+        let target_from_title = strip_title_prefix(&raw_title, &server_final);
+        let target_final = mux::mux2_lazy(nonempty(&target), (), |_| Some( target.clone()), |_| None)
+            .or(mux::mux2_lazy((nonempty(&raw_title) && raw_title != server_final), (), |_| Some( target_from_title.clone()), |_| None))
+            .unwrap_or(kind_default_target);
+        let max_seg = ji(cold, "maxSegmentChars").max(0) as usize;
+        Ok(json!({
+            "rules": cold["rules"],
+            "kind": kind, "isPaused": jb(&i, "isPaused"), "connClass": conn,
+            "hasMultipleTabs": ji(&i, "tabCount") > 1,
+            "extraTabCount": (ji(&i, "tabCount") - 1).max(0),
+            "serverLabel": clip_text(&server_final, max_seg),
+            "targetLabel": clip_text(&target_final, max_seg),
+        }))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_pane_micro_header, rules_of, ["kind", "isPaused", "connClass", "hasMultipleTabs"], |row, f| {
             Ok(json!({
                 "statusTone": row["statusTone"], "modeBadge": row["modeBadge"],
@@ -548,11 +674,17 @@ decide_fact_row!(MacColdPolicy, decide_pane_micro_header, rules_of, ["kind", "is
                 "canOpenDualSwitcher": row["canOpenDualSwitcher"],
             }))
     });
-fn classify_dual_switcher(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let can = jb(&i, "sameServerAsActivePane") && jb(&i, "activePaneIsRemoteStream") && jb(&i, "hasLiveTargetMenuController");
-    Ok(json!({"table": r.table, "placement": i["placement"], "itemKind": i["itemKind"], "canUseLiveStreamMenu": can, "mergeAppIntoGroup": jb(&i, "mergeAppIntoGroup")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_dual_switcher,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let can = jb(&i, "sameServerAsActivePane") && jb(&i, "activePaneIsRemoteStream") && jb(&i, "hasLiveTargetMenuController");
+        Ok(json!({"table": r.table, "placement": i["placement"], "itemKind": i["itemKind"], "canUseLiveStreamMenu": can, "mergeAppIntoGroup": jb(&i, "mergeAppIntoGroup")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_dual_switcher, table_of, ["placement", "itemKind", "canUseLiveStreamMenu", "mergeAppIntoGroup"], |row, f| {
             Ok(row["action"].clone())
     });
@@ -607,31 +739,49 @@ decide_fact_row!(MacColdPolicy, decide_input_corner_tab, table_of, ["requestedTa
     });
 
 // --- workbench model ---
-fn classify_workbench_tab_close(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "paneFound": jb(&i, "paneFound"), "isOnlyTabInPane": ji(&i, "paneTabCount") == 1, "isOnlyPaneInWorkspace": ji(&i, "workspacePaneCount") == 1, "hasPaneTreeRoot": jb(&i, "hasPaneTreeRoot"), "closingActiveTab": jb(&i, "closingActiveTab")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_workbench_tab_close,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "paneFound": jb(&i, "paneFound"), "isOnlyTabInPane": ji(&i, "paneTabCount") == 1, "isOnlyPaneInWorkspace": ji(&i, "workspacePaneCount") == 1, "hasPaneTreeRoot": jb(&i, "hasPaneTreeRoot"), "closingActiveTab": jb(&i, "closingActiveTab")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_workbench_tab_close, table_of, ["paneFound", "isOnlyTabInPane", "isOnlyPaneInWorkspace", "hasPaneTreeRoot", "closingActiveTab"], |row, f| {
             Ok(row["action"].clone())
     });
-fn classify_workbench_conn_open(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "forceAppend": jb(&i, "forceAppend"), "hasExistingMatchingConnectionTab": jb(&i, "hasExistingMatchingConnectionTab"), "hasPendingReplacement": jb(&i, "hasPendingReplacement"), "pendingReplacementValid": jb(&i, "pendingReplacementValid"), "hasTargetPane": jb(&i, "hasTargetPane"), "activeTabIsEmpty": js(&i, "activeTabKind") == "empty"}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_workbench_conn_open,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "forceAppend": jb(&i, "forceAppend"), "hasExistingMatchingConnectionTab": jb(&i, "hasExistingMatchingConnectionTab"), "hasPendingReplacement": jb(&i, "hasPendingReplacement"), "pendingReplacementValid": jb(&i, "pendingReplacementValid"), "hasTargetPane": jb(&i, "hasTargetPane"), "activeTabIsEmpty": js(&i, "activeTabKind") == "empty"}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_workbench_conn_open, table_of, ["forceAppend", "hasExistingMatchingConnectionTab", "hasPendingReplacement", "pendingReplacementValid", "hasTargetPane", "activeTabIsEmpty"], |row, f| {
             Ok(row["action"].clone())
     });
-fn classify_workbench_tiled_sync(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "hasSourcePaneAndTab": jb(&i, "hasSourcePaneAndTab"),
-        "isMultiSlotLayout": ji(&i, "slotCount") >= 2,
-        "hasAnySlotOrFollowersToClear": jb(&i, "sourceHasSlot") || ji(&i, "existingFollowerCount") > 0,
-        "allFollowerIdsMatch": jb(&i, "allFollowerIdsMatch"),
-        "hasExistingSplitLayout": jb(&i, "hasExistingSplitLayout")
-    }))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_workbench_tiled_sync,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "hasSourcePaneAndTab": jb(&i, "hasSourcePaneAndTab"),
+            "isMultiSlotLayout": ji(&i, "slotCount") >= 2,
+            "hasAnySlotOrFollowersToClear": jb(&i, "sourceHasSlot") || ji(&i, "existingFollowerCount") > 0,
+            "allFollowerIdsMatch": jb(&i, "allFollowerIdsMatch"),
+            "hasExistingSplitLayout": jb(&i, "hasExistingSplitLayout")
+        }))
+    },
+);
+
 fn decide_workbench_tiled_sync(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_facts(
         &table_of(&f),
@@ -645,101 +795,167 @@ fn decide_workbench_tiled_sync(_: &MacColdPolicy, f: Value) -> Result<Value, Str
     )?;
     Ok(row["action"].clone())
 }
-fn classify_workbench_target_resolve(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let kind = js(&i, "tabKind");
-    Ok(json!({"table": r.table, "isRemoteTargetTabKind": kind == "connection" || kind == "remote-stream", "canResolvePersistedHost": jb(&i, "hasPersistedHostId") && jb(&i, "persistedHostFound"), "hasDraftTarget": jb(&i, "hasDraftTarget")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_workbench_target_resolve,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let kind = js(&i, "tabKind");
+        Ok(json!({"table": r.table, "isRemoteTargetTabKind": kind == "connection" || kind == "remote-stream", "canResolvePersistedHost": jb(&i, "hasPersistedHostId") && jb(&i, "persistedHostFound"), "hasDraftTarget": jb(&i, "hasDraftTarget")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_workbench_target_resolve, table_of, ["isRemoteTargetTabKind", "canResolvePersistedHost", "hasDraftTarget"], |row, f| {
             Ok(row["source"].clone())
     });
-fn classify_app_tab_lifecycle(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let tidx = ji(&i, "targetIndex");
-    let cnt = ji(&i, "appTabCount");
-    let neighbor = tidx.min((cnt - 2).max(0)).max(0);
-    Ok(json!({"table": r.table, "op": i["op"], "targetFound": tidx >= 0, "isAlreadyActive": jb(&i, "isAlreadyActive"), "isSingleAppTab": cnt <= 1, "neighborIndex": neighbor}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_app_tab_lifecycle,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let tidx = ji(&i, "targetIndex");
+        let cnt = ji(&i, "appTabCount");
+        let neighbor = tidx.min((cnt - 2).max(0)).max(0);
+        Ok(json!({"table": r.table, "op": i["op"], "targetFound": tidx >= 0, "isAlreadyActive": jb(&i, "isAlreadyActive"), "isSingleAppTab": cnt <= 1, "neighborIndex": neighbor}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_app_tab_lifecycle, table_of, ["op", "targetFound", "isAlreadyActive", "isSingleAppTab"], |row, f| {
             Ok(json!({"action": row["action"], "neighborIndex": f["neighborIndex"]}))
     });
-fn classify_pane_mutation(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "op": i["op"], "paneFound": jb(&i, "paneFound"), "activeTabIsEmpty": js(&i, "activeTabKind") == "empty", "isOnlyPane": ji(&i, "workspacePaneCount") <= 1, "hasPaneTreeRoot": jb(&i, "hasPaneTreeRoot")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_pane_mutation,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "op": i["op"], "paneFound": jb(&i, "paneFound"), "activeTabIsEmpty": js(&i, "activeTabKind") == "empty", "isOnlyPane": ji(&i, "workspacePaneCount") <= 1, "hasPaneTreeRoot": jb(&i, "hasPaneTreeRoot")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_pane_mutation, table_of, ["paneFound", "op", "activeTabIsEmpty", "isOnlyPane", "hasPaneTreeRoot"], |row, f| {
             Ok(row["action"].clone())
     });
-fn classify_pane_split(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let dir = js(&i, "direction");
-    let right = dir == "left" || dir == "right";
-    let max_panes = jf(&r.table, "maxWorkspacePanes") as i64;
-    Ok(json!({"rules": r.table["rules"], "targetFound": jb(&i, "targetFound"), "exceedsLimit": !jb(&i, "allowExceedMaxPanes") && ji(&i, "paneCount") >= max_panes, "prependInSplitNode": dir == "left" || dir == "up", "baseDirection": right.then_some("right").unwrap_or("down")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_pane_split,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let dir = js(&i, "direction");
+        let right = dir == "left" || dir == "right";
+        let max_panes = jf(&r.table, "maxWorkspacePanes") as i64;
+        Ok(json!({"rules": r.table["rules"], "targetFound": jb(&i, "targetFound"), "exceedsLimit": !jb(&i, "allowExceedMaxPanes") && ji(&i, "paneCount") >= max_panes, "prependInSplitNode": dir == "left" || dir == "up", "baseDirection": right.then_some("right").unwrap_or("down")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_pane_split, rules_of, ["targetFound", "exceedsLimit", "prependInSplitNode"], |row, f| {
             Ok(json!({"action": row["action"], "baseDirection": f["baseDirection"]}))
     });
-fn classify_tab_move(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let kind_ok = i.get("tabKind").map_or(true, |v| !v.is_null()) && js(&i, "tabKind") != "empty";
-    let valid = !jb(&i, "samePane") && jb(&i, "hasSourceAndTargetPane") && kind_ok;
-    Ok(json!({"table": r.table, "validMove": valid, "sourceBecomesEmpty": ji(&i, "sourceTabCount") <= 1, "targetHasSingleEmptyTab": jb(&i, "targetHasSingleEmptyTab")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_tab_move,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let kind_ok = i.get("tabKind").map_or(true, |v| !v.is_null()) && js(&i, "tabKind") != "empty";
+        let valid = !jb(&i, "samePane") && jb(&i, "hasSourceAndTargetPane") && kind_ok;
+        Ok(json!({"table": r.table, "validMove": valid, "sourceBecomesEmpty": ji(&i, "sourceTabCount") <= 1, "targetHasSingleEmptyTab": jb(&i, "targetHasSingleEmptyTab")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_tab_move, table_of, ["validMove", "sourceBecomesEmpty", "targetHasSingleEmptyTab"], |row, f| {
             Ok(json!({"action": row["action"], "refillSourceWithEmpty": row["refillSourceWithEmpty"], "replaceTargetEmpty": row["replaceTargetEmpty"]}))
     });
 
 // --- workspace store ---
-fn classify_workspace_tree_upgrade(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let active = jb(&i, "hasActivePaneIdOverride").then_some("override")
-        .or(jb(&i, "workspaceActivePanePresent").then_some("workspace-active"))
-        .unwrap_or("first-pane-fallback");
-    Ok(json!({"table": r.table, "hasPanes": ji(&i, "paneCount") > 0, "canReusePreviousTree": jb(&i, "hasPreviousTree") && jb(&i, "previousTreeLeafIdsMatchPanes"), "retainLastSplitBreadcrumb": jb(&i, "hasPreviousLastSplit") && jb(&i, "previousLastSplitNewPanePresent"), "activePaneSource": active}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_workspace_tree_upgrade,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let active = jb(&i, "hasActivePaneIdOverride").then_some("override")
+            .or(jb(&i, "workspaceActivePanePresent").then_some("workspace-active"))
+            .unwrap_or("first-pane-fallback");
+        Ok(json!({"table": r.table, "hasPanes": ji(&i, "paneCount") > 0, "canReusePreviousTree": jb(&i, "hasPreviousTree") && jb(&i, "previousTreeLeafIdsMatchPanes"), "retainLastSplitBreadcrumb": jb(&i, "hasPreviousLastSplit") && jb(&i, "previousLastSplitNewPanePresent"), "activePaneSource": active}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_workspace_tree_upgrade, table_of, ["hasPanes", "canReusePreviousTree"], |row, f| {
             Ok(json!({"treeResolution": row["treeResolution"], "retainLastSplitBreadcrumb": f["retainLastSplitBreadcrumb"], "activePaneSource": f["activePaneSource"]}))
     });
-fn classify_workspace_tab_creation(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let mode = js(&i, "mode");
-    let stream = mode == "remote" && js(&i, "requestedRemoteKind") == "remote-stream";
-    Ok(json!({"table": r.table, "mode": mode, "isRemoteStreamKind": stream, "hasExplicitTitle": ji(&i, "trimmedTitleLength") > 0, "hasSessionName": ji(&i, "trimmedSessionNameLength") > 0, "hasServerId": ji(&i, "trimmedServerIdLength") > 0}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_workspace_tab_creation,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let mode = js(&i, "mode");
+        let stream = mode == "remote" && js(&i, "requestedRemoteKind") == "remote-stream";
+        Ok(json!({"table": r.table, "mode": mode, "isRemoteStreamKind": stream, "hasExplicitTitle": ji(&i, "trimmedTitleLength") > 0, "hasSessionName": ji(&i, "trimmedSessionNameLength") > 0, "hasServerId": ji(&i, "trimmedServerIdLength") > 0}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_workspace_tab_creation, table_of, ["mode", "hasExplicitTitle", "hasSessionName", "hasServerId"], |row, f| {
             let mode = js(&f, "mode");
             let kind = (mode == "local-tmux").then_some("local-tmux")
                 .or(jb(&f, "isRemoteStreamKind").then_some("remote-stream")).unwrap_or("remote");
             Ok(json!({"resolvedKind": kind, "titleSource": row["titleSource"], "defaultFallbackTitle": row["defaultFallbackTitle"]}))
     });
-fn classify_workspace_tab_open(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "requestedPaneFound": jb(&i, "requestedPaneFound"), "hasFallbackFirstPane": ji(&i, "workspacePaneCount") > 0, "canReplaceSingleEmptyTab": !jb(&i, "appendRequested") && ji(&i, "targetPaneTabCount") == 1 && os(&i, "firstTabKind").as_deref() == Some("empty")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_workspace_tab_open,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "requestedPaneFound": jb(&i, "requestedPaneFound"), "hasFallbackFirstPane": ji(&i, "workspacePaneCount") > 0, "canReplaceSingleEmptyTab": !jb(&i, "appendRequested") && ji(&i, "targetPaneTabCount") == 1 && os(&i, "firstTabKind").as_deref() == Some("empty")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_workspace_tab_open, table_of, ["requestedPaneFound", "hasFallbackFirstPane", "canReplaceSingleEmptyTab"], |row, f| {
             Ok(json!({"paneSource": row["paneSource"], "openAction": row["openAction"]}))
     });
-fn classify_workspace_tab_close(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "paneFound": jb(&i, "paneFound"), "isLastTabInPane": ji(&i, "paneTabCount") == 1, "isLastPaneInWorkspace": ji(&i, "workspacePaneCount") == 1, "closingActiveTab": jb(&i, "closingActiveTab")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_workspace_tab_close,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "paneFound": jb(&i, "paneFound"), "isLastTabInPane": ji(&i, "paneTabCount") == 1, "isLastPaneInWorkspace": ji(&i, "workspacePaneCount") == 1, "closingActiveTab": jb(&i, "closingActiveTab")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_workspace_tab_close, table_of, ["paneFound", "isLastTabInPane", "isLastPaneInWorkspace", "closingActiveTab"], |row, f| {
             Ok(row["closeAction"].clone())
     });
 
 // --- network diagnostics ---
-fn classify_diag_self_test(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "probeKind": i["probeKind"], "hasPrerequisiteConfig": jb(&i, "hasPrerequisiteConfig"), "hasRuntimeError": jb(&i, "hasRuntimeError"), "targetConfirmed": jb(&i, "targetConfirmed")}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_diag_self_test,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "probeKind": i["probeKind"], "hasPrerequisiteConfig": jb(&i, "hasPrerequisiteConfig"), "hasRuntimeError": jb(&i, "hasRuntimeError"), "targetConfirmed": jb(&i, "targetConfirmed")}))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_diag_self_test, table_of, ["probeKind", "hasPrerequisiteConfig", "hasRuntimeError", "targetConfirmed"], |row, f| {
             Ok(json!({"ok": row["ok"], "includeRtt": row["includeRtt"], "detailMode": row["detailMode"]}))
     });
-fn classify_diag_target_identity(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "input": i}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_diag_target_identity,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "input": i}))
+    },
+);
+
 fn decide_diag_target_identity(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let i = &f["input"];
     let daemon = js(i, "mode") == "daemon-host-id";
@@ -759,10 +975,16 @@ fn decide_diag_target_identity(_: &MacColdPolicy, f: Value) -> Result<Value, Str
     let row = pick_facts(&table_of(&f), &facts)?;
     Ok(row["source"].clone())
 }
-fn classify_diag_upload_route(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "input": i}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_diag_upload_route,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "input": i}))
+    },
+);
+
 fn decide_diag_upload_route(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let i = &f["input"];
     let row = pick_facts(&table_of(&f), &json!({
@@ -776,34 +998,46 @@ fn decide_diag_upload_route(_: &MacColdPolicy, f: Value) -> Result<Value, String
         "enableRelayWsFallback": jb(i, "hasRelayWsEndpoint") && jb(i, "hasRelayAccessToken"),
     }))
 }
-fn classify_diag_store_policy(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let fresh = of(&i, "reportAgeMs").map_or(false, |x| x <= 300_000.0);
-    let upsert = !jb(&i, "hasExistingHostEntry") || (!jb(&i, "existingHostOk") && jb(&i, "candidateCheckOk"));
-    Ok(json!({
-        "table": r.table, "mode": i["mode"],
-        "shouldFlushImmediately": jb(&i, "immediateFlushRequested") || jf(&i, "elapsedSinceLastFlushMs") >= 8000.0,
-        "hasPendingFlushTimer": jb(&i, "hasPendingFlushTimer"),
-        "reportFreshWithin5Min": fresh,
-        "isValidDaemonHostCheck": jb(&i, "isDaemonCheckId") && jb(&i, "hasParsedHost"),
-        "shouldUpsertHostReachability": upsert,
-    }))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_diag_store_policy,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let fresh = of(&i, "reportAgeMs").map_or(false, |x| x <= 300_000.0);
+        let upsert = !jb(&i, "hasExistingHostEntry") || (!jb(&i, "existingHostOk") && jb(&i, "candidateCheckOk"));
+        Ok(json!({
+            "table": r.table, "mode": i["mode"],
+            "shouldFlushImmediately": jb(&i, "immediateFlushRequested") || jf(&i, "elapsedSinceLastFlushMs") >= 8000.0,
+            "hasPendingFlushTimer": jb(&i, "hasPendingFlushTimer"),
+            "reportFreshWithin5Min": fresh,
+            "isValidDaemonHostCheck": jb(&i, "isDaemonCheckId") && jb(&i, "hasParsedHost"),
+            "shouldUpsertHostReachability": upsert,
+        }))
+    },
+);
+
 decide_fact_row!(MacColdPolicy, decide_diag_store_policy, table_of, ["mode", "shouldFlushImmediately", "hasPendingFlushTimer", "reportFreshWithin5Min", "isValidDaemonHostCheck", "shouldUpsertHostReachability"], |row, f| {
             Ok(row["action"].clone())
     });
 
 // --- remote rail ---
-fn classify_rail_source(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let label = js(&i, "activeSourceLabel").trim().to_string();
-    let count = ji(&i, "selectedAppCount");
-    let bucket = (count >= 2).then_some("multi").or((count == 1).then_some("one")).unwrap_or("zero");
-    let layout = js(&i, "layout");
-    let menu = jb(&i, "appsMenuOpen");
-    let active = mux::mux2_lazy((layout == "corner"), (), |_| menu, |_| menu || count > 0);
-    Ok(json!({"table": r.table, "hasExplicitLabel": nonempty(&label), "trimmedLabel": label, "selectedAppCount": count, "appCountBucket": bucket, "layout": layout, "active": active}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_rail_source,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let label = js(&i, "activeSourceLabel").trim().to_string();
+        let count = ji(&i, "selectedAppCount");
+        let bucket = (count >= 2).then_some("multi").or((count == 1).then_some("one")).unwrap_or("zero");
+        let layout = js(&i, "layout");
+        let menu = jb(&i, "appsMenuOpen");
+        let active = mux::mux2_lazy((layout == "corner"), (), |_| menu, |_| menu || count > 0);
+        Ok(json!({"table": r.table, "hasExplicitLabel": nonempty(&label), "trimmedLabel": label, "selectedAppCount": count, "appCountBucket": bucket, "layout": layout, "active": active}))
+    },
+);
+
 fn project_rail_source(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_facts(&table_of(&f), &json!({"hasExplicitLabel": f["hasExplicitLabel"], "appCountBucket": f["appCountBucket"], "layout": f["layout"]}))?;
     let kind = js(&row, "labelKind");
@@ -831,24 +1065,30 @@ fn materialize_rail_action_plan(_: &MacColdPolicy, f: Value) -> Result<Value, St
         "togglePanel": row["togglePanel"],
     }))
 }
-fn classify_rail_status(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let policy = &r.table;
-    let rtt = of(&i, "netStatsRttMs");
-    let good = jf(policy, "goodMaxRttMs");
-    let fair = jf(policy, "fairMaxRttMs");
-    let band = rtt.map_or("unknown", |x| (x <= good).then_some("good").or((x <= fair).then_some("fair")).unwrap_or("poor"));
-    let req_route = js(&i, "routePolicy");
-    let route_key = ["direct-only", "relay-only"].iter().find(|x| **x == req_route).copied().unwrap_or("auto");
-    Ok(json!({
-        "policy": policy, "rttBand": band,
-        "rttLabel": rtt.map(|x| format!("{}ms", js_num(x))).unwrap_or("网络".to_string()),
-        "routePolicy": route_key, "isNonAutoRoutePolicy": req_route != "auto",
-        "routeMenuOpen": jb(&i, "routeMenuOpen"),
-        "keyboardModeKey": (js(&i, "keyboardMode") == "hardware").then_some("hardware").unwrap_or("auto"),
-        "layout": i["layout"],
-    }))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_rail_status,
+    MacValueRequest,
+    |r| {
+        let i = r.input;
+        let policy = &r.table;
+        let rtt = of(&i, "netStatsRttMs");
+        let good = jf(policy, "goodMaxRttMs");
+        let fair = jf(policy, "fairMaxRttMs");
+        let band = rtt.map_or("unknown", |x| (x <= good).then_some("good").or((x <= fair).then_some("fair")).unwrap_or("poor"));
+        let req_route = js(&i, "routePolicy");
+        let route_key = ["direct-only", "relay-only"].iter().find(|x| **x == req_route).copied().unwrap_or("auto");
+        Ok(json!({
+            "policy": policy, "rttBand": band,
+            "rttLabel": rtt.map(|x| format!("{}ms", js_num(x))).unwrap_or("网络".to_string()),
+            "routePolicy": route_key, "isNonAutoRoutePolicy": req_route != "auto",
+            "routeMenuOpen": jb(&i, "routeMenuOpen"),
+            "keyboardModeKey": (js(&i, "keyboardMode") == "hardware").then_some("hardware").unwrap_or("auto"),
+            "layout": i["layout"],
+        }))
+    },
+);
+
 fn project_rail_status(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let p = &f["policy"];
     let rtt_row = pick_facts(p["rttTones"].as_array().map(Vec::as_slice).unwrap_or(&[]), &json!({"rttBand": f["rttBand"]}))?;
@@ -1158,12 +1398,18 @@ fn format_floating_label(width: f64, height: f64, ratio: f64) -> String {
     });
     format!("{} {}", prefix, normalized)
 }
-fn classify_floating_orientation_chip(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let input = f.get("input").cloned().unwrap_or(Value::Null);
-    let ratio = clamp_floating_ratio(jf(&input, "aspectRatio"));
-    let (orientation, prefix) = floating_orientation_prefix(ratio);
-    Ok(json!({"orientation": orientation, "labelPrefix": prefix}))
-}
+classify_value!(
+    MacColdPolicy,
+    classify_floating_orientation_chip,
+    Value,
+    |f| {
+        let input = f.get("input").cloned().unwrap_or(Value::Null);
+        let ratio = clamp_floating_ratio(jf(&input, "aspectRatio"));
+        let (orientation, prefix) = floating_orientation_prefix(ratio);
+        Ok(json!({"orientation": orientation, "labelPrefix": prefix}))
+    },
+);
+
 fn format_floating_label_chip(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let input = f.get("input").cloned().unwrap_or(Value::Null);
     Ok(json!(format_floating_label(jf(&input, "width"), jf(&input, "height"), jf(&input, "aspectRatio"))))

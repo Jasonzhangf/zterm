@@ -7,6 +7,7 @@
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
 use zterm_chip_wrapper::zterm_chips_typed;
+use crate::chip_decide::unique_decide;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -17,12 +18,6 @@ pub struct CliDaemonManagementColdPolicy;
 
 pub const DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY: CliDaemonManagementColdPolicy =
     CliDaemonManagementColdPolicy;
-
-fn decide_unique<F, O>(rows: &[F], pred: impl Fn(&F) -> bool, map: impl Fn(&F) -> O) -> Result<O, String> {
-    lut::lookup_unique(rows, pred)
-        .map(|row| map(row))
-        .map_err(|error| error.to_string())
-}
 
 // ---------------------------------------------------------------------------
 // 1. CLI daemon public manifest validation
@@ -110,13 +105,12 @@ fn classify_daemon_public_manifest_facts(
     })
 }
 
-fn decide_daemon_public_manifest_validation(
-    _: &CliDaemonManagementColdPolicy,
-    facts: DaemonPublicManifestFacts,
-) -> Result<CliDaemonPublicManifestOutput, String> {
-    decide_unique(
-        &facts.table,
-        |row| {
+unique_decide!(
+    CliDaemonManagementColdPolicy,
+    decide_daemon_public_manifest_validation,
+    DaemonPublicManifestFacts,
+    CliDaemonPublicManifestOutput,
+    |facts, row| {
             row.has_valid_package_identity_and_bins == facts.has_valid_package_identity_and_bins
                 && lut::cell_eq(row.matches_requested_version, facts.matches_requested_version)
                 && lut::cell_eq(
@@ -128,12 +122,12 @@ fn decide_daemon_public_manifest_validation(
                     facts.has_zero_runtime_dependencies,
                 )
         },
-        |row| CliDaemonPublicManifestOutput {
+    |facts, row| CliDaemonPublicManifestOutput {
             action: row.action.clone(),
             error_code: row.error_code.clone(),
         },
-    )
-}
+);
+
 
 zterm_chips_typed!(
     pub cli_daemon_management_public_manifest_chips,
@@ -254,13 +248,12 @@ fn classify_daemon_payload_compat_facts(
     })
 }
 
-fn decide_daemon_payload_compatibility(
-    _: &CliDaemonManagementColdPolicy,
-    facts: DaemonPayloadCompatFacts,
-) -> Result<CliDaemonPayloadCompatOutput, String> {
-    decide_unique(
-        &facts.table,
-        |row| {
+unique_decide!(
+    CliDaemonManagementColdPolicy,
+    decide_daemon_payload_compatibility,
+    DaemonPayloadCompatFacts,
+    CliDaemonPayloadCompatOutput,
+    |facts, row| {
             row.payload_identity_matches == facts.payload_identity_matches
                 && lut::cell_eq(row.has_payload_manifest, facts.has_payload_manifest)
                 && lut::cell_eq(
@@ -272,12 +265,12 @@ fn decide_daemon_payload_compatibility(
                 && lut::cell_eq(row.node_abi_matches, facts.node_abi_matches)
                 && lut::cell_eq(row.all_components_present, facts.all_components_present)
         },
-        |row| CliDaemonPayloadCompatOutput {
+    |facts, row| CliDaemonPayloadCompatOutput {
             action: row.action.clone(),
             error_code: row.error_code.clone(),
         },
-    )
-}
+);
+
 
 zterm_chips_typed!(
     pub cli_daemon_management_payload_compat_chips,
@@ -377,13 +370,12 @@ fn classify_daemon_native_probe_facts(
     })
 }
 
-fn decide_daemon_native_probe_outcome(
-    _: &CliDaemonManagementColdPolicy,
-    facts: DaemonNativeProbeFacts,
-) -> Result<CliDaemonNativeProbeOutput, String> {
-    decide_unique(
-        &facts.table,
-        |row| {
+unique_decide!(
+    CliDaemonManagementColdPolicy,
+    decide_daemon_native_probe_outcome,
+    DaemonNativeProbeFacts,
+    CliDaemonNativeProbeOutput,
+    |facts, row| {
             row.native_modules_loaded == facts.native_modules_loaded
                 && lut::cell_eq(row.is_darwin_platform, facts.is_darwin_platform)
                 && lut::cell_eq(row.helper_probe_succeeded, facts.helper_probe_succeeded)
@@ -392,12 +384,12 @@ fn decide_daemon_native_probe_outcome(
                     facts.is_screen_recording_permission_exit,
                 )
         },
-        |row| CliDaemonNativeProbeOutput {
+    |facts, row| CliDaemonNativeProbeOutput {
             action: row.action.clone(),
             error_code: row.error_code.clone(),
         },
-    )
-}
+);
+
 
 zterm_chips_typed!(
     pub cli_daemon_management_native_probe_chips,
@@ -498,25 +490,24 @@ fn classify_daemon_readonly_preflight_facts(
     })
 }
 
-fn decide_daemon_readonly_preflight_action(
-    _: &CliDaemonManagementColdPolicy,
-    facts: DaemonReadOnlyPreflightFacts,
-) -> Result<CliDaemonReadOnlyPreflightOutput, String> {
-    decide_unique(
-        &facts.table,
-        |row| {
+unique_decide!(
+    CliDaemonManagementColdPolicy,
+    decide_daemon_readonly_preflight_action,
+    DaemonReadOnlyPreflightFacts,
+    CliDaemonReadOnlyPreflightOutput,
+    |facts, row| {
             row.phase == facts.phase
                 && lut::cell_eq(row.has_zterm_home, facts.has_zterm_home)
                 && lut::cell_eq(row.has_legacy_wterm_home, facts.has_legacy_wterm_home)
                 && lut::cell_eq(row.has_entry_binary, facts.has_entry_binary)
         },
-        |row| CliDaemonReadOnlyPreflightOutput {
+    |facts, row| CliDaemonReadOnlyPreflightOutput {
             action: row.action.clone(),
             state: row.state.clone(),
             error_code: row.error_code.clone(),
         },
-    )
-}
+);
+
 
 zterm_chips_typed!(
     pub cli_daemon_management_readonly_preflight_chips,

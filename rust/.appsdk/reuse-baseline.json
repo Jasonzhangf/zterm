@@ -2,28 +2,13 @@
   "findings": [
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "003b027dd41fa1fe",
-      "location": "crates/zterm-network/src/android_session_chips.rs:533"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "005ed69141cabeb7",
       "location": "crates/zterm-capture-vt/src/lib.rs:1477"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0146660d8ede244b",
-      "location": "crates/zterm-network/src/mac_chips.rs:193"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "014bedd93601c268",
       "location": "crates/zterm-network/src/app_update.rs:270"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "015e42ec281f7b6d",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:380"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -37,28 +22,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "023019bebf3db8da",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:408"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "02907fe24166953c",
       "location": "crates/zterm-network/src/qos_tables.rs:894"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "02b91d74cb1ef607",
-      "location": "crates/zterm-network/src/cli_connection.rs:123"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "02db329512a0e3c2",
-      "location": "crates/zterm-network/src/cli_account_client.rs:307"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "02dd618c464c6952",
-      "location": "crates/zterm-network/src/cli_app_messaging.rs:494"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -69,46 +34,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "0313c2d84984729a",
       "location": "crates/zterm-network/src/cli_app_messaging.rs:331"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "031837b7df4869e6",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:113"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0385e5d343e0ffd6",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:969"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "043670ad5cde901c",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:257"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "06c6b4b0931746ee",
-      "location": "crates/zterm-network/src/android_session_chips.rs:306"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "07194c2e55ed491d",
-      "location": "crates/zterm-network/src/android_session_chips.rs:306"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "07e8af6e0072ebd1",
-      "location": "crates/zterm-network/src/android_session_chips.rs:315"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "083d9528620808bf",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:408"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "08d2d74217f0bbe5",
-      "location": "crates/zterm-network/src/android_session_chips.rs:533"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -132,33 +57,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0a648c910ee35600",
-      "location": "crates/zterm-network/src/android_session_chips.rs:306"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "0a6df9554795608d",
       "location": "patches/webrtc-dtls/src/content.rs:45"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0a8534daf03872e9",
-      "location": "crates/zterm-network/src/cli_client.rs:183"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0ae31710b4ac9800",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:113"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0afd74484118b2b3",
-      "location": "crates/zterm-network/src/socket_backends.rs:107"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0b2a20af13acae5b",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:257"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -172,21 +72,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0bc462f776dc3711",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:1322"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0c12cfcc71de0d6c",
-      "location": "crates/zterm-network/src/traversal_socket.rs:202"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0c81ffb1f1e5d953",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:256"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "0cad8bc0a0fdaf13",
       "location": "crates/zterm-network/src/shared_remote_window_chips.rs:231"
     },
@@ -197,23 +82,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0d7e73165b10882e",
-      "location": "crates/zterm-network/src/android_session_chips.rs:306"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0d914aeab76856b0",
-      "location": "crates/zterm-network/src/cli_account_client.rs:307"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "0da18858f003be94",
       "location": "crates/zterm-network/src/qos_tables.rs:443"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0dd5e3caedb4290a",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:501"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -227,18 +97,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0f7be82b466a4ec6",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:113"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "101032ceb961692d",
       "location": "crates/zterm-terminal/src/terminal_planner.rs:192"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "107a05b5dee1e9d3",
-      "location": "crates/zterm-network/src/cli_account_client.rs:422"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -247,18 +107,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "1090c42eec5d6d55",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:256"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "1257de44a1d61abc",
       "location": "bins/zterm-media-rs/src/stream_start_policy.rs:33"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "125b0bbe2de76ad5",
-      "location": "crates/zterm-network/src/mac_chips.rs:193"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -272,38 +122,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "13ca6aa6130dbdcc",
-      "location": "crates/zterm-network/src/cli_account_client.rs:422"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "14588240f3e6cde6",
-      "location": "crates/zterm-network/src/traversal_socket.rs:957"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "153d2bfff3bc9189",
-      "location": "crates/zterm-network/src/socket_backends.rs:107"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "158b3c5cc46865a9",
-      "location": "crates/zterm-network/src/traversal_socket.rs:316"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "166d23f163795c66",
       "location": "crates/zterm-capture-vt/src/linux.rs:811"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "16d107d454bf07b0",
-      "location": "crates/zterm-network/src/traversal_socket.rs:433"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "175bfbd663e19b7c",
-      "location": "crates/zterm-network/src/cli_account_client.rs:307"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -319,11 +139,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "1959d75ce3e639b8",
       "location": "crates/zterm-network/src/cli_mirror_consumer.rs:83"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "19e5bf805cec1d71",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:139"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -348,17 +163,12 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "1e309529ad5b535e",
-      "location": "crates/zterm-network/src/cli_account_client.rs:407"
+      "location": "crates/zterm-network/src/cli_account_client.rs:399"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "1e92c61b8bb9191e",
       "location": "crates/zterm-input/src/input_policy_chips.rs:65"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "1ee7555c1c8c8e43",
-      "location": "crates/zterm-network/src/cli_account_client.rs:422"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -369,16 +179,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "215c7ab7026ddf83",
       "location": "crates/zterm-input/src/input_policy_chips.rs:65"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2182b25db3fbeaaa",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:408"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "22bd9e189e697f9e",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:139"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -397,23 +197,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "26aed99e31caee7a",
-      "location": "crates/zterm-network/src/cli_account_client.rs:307"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "26ca9db07ca899b2",
       "location": "crates/zterm-network/src/app_page_navigation.rs:217"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "278b482080e5f9f9",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:276"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "27bca7e594218483",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:149"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -422,28 +207,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2830760eaa006d76",
-      "location": "crates/zterm-network/src/socket_backends.rs:508"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "28d99209e2a55cde",
-      "location": "crates/zterm-network/src/cli_app_messaging.rs:494"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "29f5ac8e7bfbb0cc",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:632"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "29fe1502aeabd44b",
       "location": "crates/zterm-capture-vt/src/lib.rs:1579"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2a034cfcabbf73db",
-      "location": "crates/zterm-network/src/cli_connection.rs:329"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -467,11 +232,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2ce52caa9636a144",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:551"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "2d28851b9170428b",
       "location": "crates/zterm-capture-vt/src/lib.rs:1601"
     },
@@ -482,53 +242,18 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2d6401d5b33a5f72",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:78"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2d6d5d24474000fa",
-      "location": "crates/zterm-network/src/cli_connection.rs:416"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2d7386cb634a7b44",
-      "location": "crates/zterm-network/src/android_session_chips.rs:306"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2dd9867626c722ab",
-      "location": "crates/zterm-network/src/android_session_chips.rs:433"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "2dfde2232de3f1b7",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:689"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "2e1375710015c24c",
-      "location": "crates/zterm-network/src/android_session_chips.rs:405"
+      "location": "crates/zterm-network/src/android_traversal_relay.rs:717"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "2e493226c0823adc",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:839"
+      "location": "crates/zterm-network/src/network_diagnostics.rs:825"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "314a9c346db25ef4",
       "location": "bins/zterm-media-rs/src/encoder_pool.rs:29"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "32131d57b4116992",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:139"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "327aca6ae7ee67bb",
-      "location": "crates/zterm-network/src/cli_connection.rs:416"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -542,11 +267,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "336fe7ba02ff751a",
-      "location": "crates/zterm-network/src/android_session_chips.rs:405"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "33ecd294c8b81e5c",
       "location": "crates/zterm-network/src/cli_mirror_consumer.rs:83"
     },
@@ -554,11 +274,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "34ead0f4e9d80db2",
       "location": "crates/zterm-network/src/client_abr.rs:1487"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "3659338d29680f02",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:78"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -572,11 +287,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "37f77ab3c7b79dbb",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:139"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "380f398d85a16fbb",
       "location": "patches/webrtc-dtls/src/content.rs:45"
     },
@@ -587,33 +297,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "39889c483b4bcc5b",
-      "location": "crates/zterm-network/src/cli_connection.rs:232"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "39acf1524f6b8a7f",
       "location": "crates/zterm-network/src/cli_hub.rs:356"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "39e99415c4199d1d",
-      "location": "crates/zterm-network/src/cli_client.rs:316"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "3a08515eb42dc6bf",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:78"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "3a169da93a3e6d48",
-      "location": "crates/zterm-network/src/android_session_chips.rs:533"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "3a9d0ebec2a82c6c",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:632"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -637,11 +322,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "40520a7e40c7e7fb",
-      "location": "crates/zterm-network/src/android_session_chips.rs:533"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "40fd8e005120a949",
       "location": "crates/zterm-clipboard/src/lib.rs:329"
     },
@@ -652,33 +332,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "42546f24d6482610",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:408"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "42896d832335a8b0",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:702"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4366bfc654b86a5f",
-      "location": "crates/zterm-network/src/cli_connection.rs:232"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "44fc8b20feff36d7",
       "location": "crates/zterm-capture-vt/src/capture_policy_chips.rs:839"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4559348a3baf8006",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:380"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "45b477fdb68f6abc",
-      "location": "crates/zterm-network/src/socket_backends.rs:508"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -687,18 +342,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "47a66695651253bb",
-      "location": "crates/zterm-network/src/socket_backends.rs:508"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "47b19ef35846164d",
       "location": "bins/zterm-media-rs/src/computer_use.rs:85"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4885d4f3e25534b1",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:501"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -707,23 +352,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "49e973e811f40ef2",
-      "location": "crates/zterm-network/src/android_session_chips.rs:325"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "4a7bb39d30b40b12",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:487"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4a8cadb22fda287f",
-      "location": "crates/zterm-network/src/cli_account_client.rs:107"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4ab2b6cd32c65b54",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:257"
+      "location": "crates/zterm-network/src/cli_daemon_management.rs:479"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -732,28 +362,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4bed84199c9a4edd",
-      "location": "crates/zterm-network/src/cli_client.rs:316"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "4bf78ff5e896e40d",
       "location": "bins/zterm-media-rs/src/ontology.rs:695"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4c203f702a1bf93c",
-      "location": "crates/zterm-network/src/cli_connection.rs:416"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4c37be1227a24ad1",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:380"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "4d315ee1d24d0357",
-      "location": "crates/zterm-network/src/mac_chips.rs:610"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -768,32 +378,12 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "509badf2169c1a57",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:689"
+      "location": "crates/zterm-network/src/android_traversal_relay.rs:717"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "509cebb09b412fc9",
       "location": "crates/zterm-network/src/app_page_navigation.rs:217"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "50c8c0e52a68b847",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:256"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "51df61c9326b9f62",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:551"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "5205ffa4431e46ec",
-      "location": "crates/zterm-network/src/cli_account_client.rs:422"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "52b2e76531ccb614",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:113"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -807,43 +397,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "5403839a025aa568",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:149"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "5415f1ff06d3ddcb",
-      "location": "crates/zterm-network/src/android_session_chips.rs:433"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "5432fc3687bafa25",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:380"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "54be4909f4f6a5b5",
-      "location": "crates/zterm-network/src/android_session_chips.rs:533"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "55184f4b7005c5a9",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:380"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "55323ebb938428f7",
       "location": "bins/zterm-media-rs/src/input_dispatch_policy.rs:53"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "5606cb3da609fc86",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:113"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "57c795aee5f0db09",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:113"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -852,23 +407,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "5a3cabdb7fec3d6f",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:160"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "5a646ccccf098815",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:113"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "5b1937acb6f7f3f9",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:139"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "5b45292f6d282b30",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:689"
+      "location": "crates/zterm-network/src/android_traversal_relay.rs:717"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -877,23 +417,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "5bc20d83676ed3dc",
-      "location": "crates/zterm-network/src/android_session_chips.rs:306"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "5be0738ec7be0152",
-      "location": "crates/zterm-network/src/mac_chips.rs:303"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "5c6877edc398d404",
       "location": "crates/zterm-capture-vt/src/lib.rs:1304"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "5e519ddfcdbbc0fd",
-      "location": "crates/zterm-network/src/cli_account_client.rs:422"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -912,48 +437,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "609741b4ca1fc9e3",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:256"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "61b023b9735b6267",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:117"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "62dc5b5f103b1761",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:96"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "631be73d526e0c43",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:408"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "64448caaf5f56de9",
-      "location": "crates/zterm-network/src/traversal_socket.rs:566"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "64793c22ec66f59e",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:113"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "64ae456e154b530d",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:408"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "64d9b7c7ffdce84d",
-      "location": "crates/zterm-network/src/cli_account_client.rs:422"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "6533cde5a37bbe2e",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:257"
+      "location": "crates/zterm-network/src/android_traversal_relay.rs:100"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -967,16 +452,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "66bcbcffcc83bb2b",
-      "location": "crates/zterm-network/src/cli_connection.rs:232"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "672dbe78883a47f1",
-      "location": "crates/zterm-network/src/cli_connection.rs:123"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "68c23d7be3d93a74",
       "location": "crates/zterm-terminal/src/reliable_input.rs:312"
     },
@@ -987,26 +462,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "698f305d2834c23b",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:551"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "6a1543c52e4f8dfd",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:256"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "6ae860eef13c633e",
-      "location": "crates/zterm-network/src/cli_connection.rs:232"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "6b07ee72bc44d356",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:680"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "6bf75c92cb915667",
       "location": "crates/zterm-network/src/app_page_navigation.rs:217"
     },
@@ -1014,11 +469,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "6c116647d7009ae6",
       "location": "crates/zterm-capture-vt/src/lib.rs:1579"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "6e00564e05347dcd",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:501"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1037,28 +487,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "71a56b058721974e",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:113"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "72eb14d502a0c581",
-      "location": "crates/zterm-network/src/android_session_chips.rs:533"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "734848fd4c567cdd",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:276"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "735b5201bea1d7af",
       "location": "patches/webrtc-dtls/src/cipher_suite/cipher_suite_aes_128_ccm.rs:61"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "736655a22e128eeb",
-      "location": "crates/zterm-network/src/traversal_socket.rs:316"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1067,28 +497,13 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7462d413e6d938a6",
-      "location": "crates/zterm-network/src/traversal_socket.rs:433"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "7488f8af42f91072",
       "location": "crates/zterm-network/src/client_route.rs:1431"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "74f5e61972a8f6f4",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:256"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "750cfe363ada072a",
       "location": "patches/webrtc-dtls/src/cipher_suite/cipher_suite_aes_128_gcm_sha256.rs:58"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7550da88f10e0fab",
-      "location": "crates/zterm-network/src/cli_account_client.rs:422"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1103,37 +518,12 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "773f82c4e61caf58",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:41"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "777abe9c3fef1b04",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:276"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "777b5ca7b449cb7d",
-      "location": "crates/zterm-network/src/cli_client.rs:183"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "778df40484845ca7",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:1734"
+      "location": "crates/zterm-network/src/android_terminal_chips.rs:42"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "781b2007dacf2a54",
       "location": "bins/zterm-media-rs/src/ontology.rs:695"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "78605a46a8dc8f19",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:501"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "78b412b339c180fc",
-      "location": "crates/zterm-network/src/traversal_socket.rs:433"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1143,7 +533,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "79719408e671077e",
-      "location": "crates/zterm-network/src/cli_account_client.rs:407"
+      "location": "crates/zterm-network/src/cli_account_client.rs:399"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1152,53 +542,13 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7a2cd6a4f6cfe845",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:276"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7a2eadb861111cdb",
-      "location": "crates/zterm-network/src/cli_account_client.rs:422"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7a509b654d55d682",
-      "location": "crates/zterm-network/src/cli_account_client.rs:107"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "7ae50a186b9aeeb1",
       "location": "crates/zterm-capture-vt/src/atlas_budget.rs:90"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7c0fea3687591fa2",
-      "location": "crates/zterm-network/src/cli_account_client.rs:422"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7c8865a045a33065",
-      "location": "crates/zterm-network/src/socket_backends.rs:107"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7c9ceac7ec32ca0f",
-      "location": "crates/zterm-network/src/socket_backends.rs:508"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "7cc22d03a9baab33",
       "location": "crates/zterm-network/src/ui_projection.rs:619"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7d307228561a2fd0",
-      "location": "crates/zterm-network/src/cli_app_messaging.rs:331"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "7ddb2436833f6933",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:680"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1223,17 +573,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "8027bd4a9bd8fe36",
-      "location": "crates/zterm-network/src/cli_account_client.rs:407"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "806a2fae357995c1",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:139"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "80bcc94be20eaa9c",
-      "location": "crates/zterm-network/src/traversal_socket.rs:566"
+      "location": "crates/zterm-network/src/cli_account_client.rs:399"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1247,38 +587,13 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8270d363a4c70959",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:551"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "82c678bbdc72452e",
       "location": "bins/zterm-media-rs/src/input_dispatch_policy.rs:53"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "83b89f9043aa03d8",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:551"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "83c2dfb95269d16b",
-      "location": "crates/zterm-network/src/android_session_chips.rs:306"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "83cb92971c17c12f",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:781"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "847cc65c81e89548",
       "location": "crates/zterm-network/src/relay_directory.rs:1136"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8783b3d30aa0da66",
-      "location": "crates/zterm-network/src/mac_chips.rs:303"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1302,28 +617,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8aa14b42ff3dbda6",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:256"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8abf0cd495f9bdf2",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:408"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "8af1eb4d5191aaff",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:751"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8ba312d9e9d30b2c",
-      "location": "crates/zterm-network/src/traversal_socket.rs:822"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8c6d369b58aa1d73",
-      "location": "crates/zterm-network/src/cli_account_client.rs:307"
+      "location": "crates/zterm-network/src/android_traversal_relay.rs:782"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1332,38 +627,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8dd00889fedf308a",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:680"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8ea90b1a94ae707b",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:501"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "8ec90d2b703666ac",
       "location": "crates/zterm-network/src/app_update.rs:444"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8fcfce6434a4cc9b",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:680"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8fd0cd8e2d352e06",
-      "location": "crates/zterm-network/src/android_session_chips.rs:405"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8fe34333d8b6df58",
-      "location": "crates/zterm-network/src/cli_connection.rs:123"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "901febf24cc2edf0",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:551"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1372,33 +637,13 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "91126b8d5d864762",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:551"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "914d3aa4dac73445",
       "location": "bins/zterm-media-rs/src/workspace_atlas.rs:148"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "91917089c42967f7",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:276"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "91d06e104f1972fb",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:276"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "921d26c03eaaec6d",
       "location": "patches/webrtc-dtls/src/flight/flight1.rs:119"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "92b4d127f49a8fdd",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:408"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1412,16 +657,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "965d07baddb073cf",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:276"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "96d43d2ff827def9",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:160"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "97259b8613043705",
       "location": "bins/zterm-media-rs/src/encoder_pool.rs:129"
     },
@@ -1432,33 +667,13 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "9b413c47bb26cbeb",
-      "location": "crates/zterm-network/src/traversal_socket.rs:202"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "9c192e593507f028",
       "location": "crates/zterm-network/src/ui_projection.rs:456"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "9d07b5011f69bc78",
-      "location": "crates/zterm-network/src/cli_connection.rs:329"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "9d8a4c06aca82c80",
-      "location": "crates/zterm-network/src/traversal_socket.rs:1090"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "9df5aaec34a13c1e",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:865"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "9f035a9ae0808e02",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:689"
+      "location": "crates/zterm-network/src/android_traversal_relay.rs:717"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1477,11 +692,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "9fb14dbf4d747acb",
-      "location": "crates/zterm-network/src/traversal_socket.rs:433"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "a07bb2f0b5da0156",
       "location": "patches/webrtc-dtls/src/content.rs:54"
     },
@@ -1492,28 +702,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a254fb7008e87f82",
-      "location": "crates/zterm-network/src/cli_account_client.rs:208"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a2c9d44ed687141e",
-      "location": "crates/zterm-network/src/cli_account_client.rs:422"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "a2ed4c40a768b98a",
       "location": "crates/zterm-network/src/client_transport_mux.rs:327"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a3395697fc082827",
-      "location": "crates/zterm-network/src/android_session_chips.rs:306"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a39310078c2e53c9",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:113"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1547,11 +737,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a5a56d14c6d7edc9",
-      "location": "crates/zterm-network/src/cli_connection.rs:329"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "a5f7b10ba3c65327",
       "location": "crates/zterm-network/src/app_page_navigation.rs:217"
     },
@@ -1562,43 +747,13 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a67408c93d33fab2",
-      "location": "crates/zterm-network/src/android_session_chips.rs:306"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a78740a266fc7571",
-      "location": "crates/zterm-network/src/mac_chips.rs:193"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "a7c9d37c5ebf7ced",
       "location": "crates/zterm-capture-vt/src/linux.rs:715"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a88840a48d8b457d",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:256"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a8e99ff64c4ae9c2",
-      "location": "crates/zterm-network/src/cli_account_client.rs:307"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a92dbdecc60913c7",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:969"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "a978bf8c74afc432",
       "location": "patches/webrtc-dtls/src/crypto/crypto_ccm.rs:145"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "a9e3a3a33de46268",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:257"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1627,18 +782,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ac3c51854058413b",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:78"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "ac6a8f40d9b46906",
       "location": "crates/zterm-capture-vt/src/linux.rs:907"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ae7c56ddd891b1ef",
-      "location": "crates/zterm-network/src/traversal_socket.rs:316"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1662,16 +807,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "b2466b3721b30d3b",
-      "location": "crates/zterm-network/src/cli_account_client.rs:422"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "b29b8a2b769516c1",
-      "location": "crates/zterm-network/src/traversal_socket.rs:202"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "b320e783c469f20c",
       "location": "crates/zterm-capture-vt/src/linux.rs:889"
     },
@@ -1679,11 +814,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "b36649350e15a2a9",
       "location": "crates/zterm-network/src/cli_sync.rs:87"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "b3710eab6cbd35cb",
-      "location": "crates/zterm-network/src/bridge_settings.rs:269"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1723,7 +853,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "b89a3a52aa9f1f6b",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:696"
+      "location": "crates/zterm-network/src/network_diagnostics.rs:682"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1737,28 +867,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "bba9f57140e8c73a",
-      "location": "crates/zterm-network/src/android_session_chips.rs:533"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "bbb67a111e0b46fa",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:277"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "bc62f03df90ec6b9",
-      "location": "crates/zterm-network/src/cli_app_messaging.rs:331"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "bccb0614f7c92a73",
       "location": "crates/zterm-network/src/client_route.rs:579"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "bda37da547c64dd0",
-      "location": "crates/zterm-network/src/cli_app_messaging.rs:331"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1772,23 +882,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "bf04a45a2cf9f79e",
-      "location": "crates/zterm-network/src/socket_backends.rs:508"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "bf283b0e6a80226b",
       "location": "crates/zterm-input/src/linux.rs:20"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "bfe80c092e12d84e",
-      "location": "crates/zterm-network/src/cli_account_client.rs:307"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c111b25441aa8b53",
-      "location": "crates/zterm-network/src/traversal_socket.rs:957"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1822,18 +917,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c698d9452f091a5b",
-      "location": "crates/zterm-network/src/cli_connection.rs:232"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "c6dd6c45a9a4e682",
       "location": "crates/zterm-network/src/cli_client.rs:183"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c6ee9e053c58641d",
-      "location": "crates/zterm-network/src/cli_connection.rs:123"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1862,16 +947,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c8eb9c602af530d4",
-      "location": "crates/zterm-network/src/bridge_settings.rs:269"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c9867a067d10ce63",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:257"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "c9b5cb93eed5da35",
       "location": "crates/zterm-network/src/route_selector.rs:113"
     },
@@ -1884,21 +959,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "cb0a7e8cc0cbf490",
       "location": "crates/zterm-capture-vt/src/linux_capture_plan.rs:154"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "cc804de75b77abaf",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:160"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "cc8095a016abf346",
-      "location": "crates/zterm-network/src/socket_backends.rs:107"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "cd4fa74909fa4d64",
-      "location": "crates/zterm-network/src/cli_client.rs:183"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1917,38 +977,13 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "cdf74af1ff0edfaa",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:921"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "cdfec79fb8e14735",
-      "location": "crates/zterm-network/src/cli_connection.rs:123"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "ce03ea48a89340e1",
       "location": "crates/zterm-network/src/shared_remote_window_chips.rs:251"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "ced48f5b7fe877d7",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:751"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "cfee9aeccc345dc5",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:256"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d015a7fd1526452f",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:860"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d037e6043f3d65bb",
-      "location": "crates/zterm-network/src/traversal_socket.rs:316"
+      "location": "crates/zterm-network/src/android_traversal_relay.rs:782"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1959,11 +994,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d0efc4167ed9cabb",
       "location": "bins/zterm-media-rs/src/ontology.rs:711"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d1393ce6248e7c3f",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:781"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1978,12 +1008,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d184439c1b164a5e",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:814"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d24ba0db1ffebc89",
-      "location": "crates/zterm-network/src/traversal_socket.rs:202"
+      "location": "crates/zterm-network/src/android_traversal_relay.rs:848"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2002,33 +1027,13 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d4122f06533b1765",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:551"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d4131206ec391f50",
       "location": "bins/zterm-media-rs/src/virtual_display.rs:4"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d4420dae303a2479",
-      "location": "crates/zterm-network/src/cli_account_client.rs:422"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d4c4f52841951077",
       "location": "crates/zterm-network/src/qos_tables.rs:762"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d4f7b8b25c76a468",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:256"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d630b8ae3a8a895d",
-      "location": "crates/zterm-network/src/android_session_chips.rs:306"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2042,33 +1047,13 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d7f89e32b784a59d",
-      "location": "crates/zterm-network/src/traversal_socket.rs:316"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d8024614873c0e64",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:257"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d82e19f76991fc30",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:751"
+      "location": "crates/zterm-network/src/android_traversal_relay.rs:782"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d8b51f093bf549b7",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:875"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d8fc05d182085213",
-      "location": "crates/zterm-network/src/cli_connection.rs:329"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ddd781baa8a42fa2",
-      "location": "crates/zterm-network/src/mac_chips.rs:666"
+      "location": "crates/zterm-network/src/android_traversal_relay.rs:912"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2077,48 +1062,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "df34f46adb557ea6",
-      "location": "crates/zterm-network/src/bridge_settings.rs:269"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "e11f4b2ab359e27e",
       "location": "crates/zterm-input/src/linux.rs:20"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "e15cfa87e3902fad",
-      "location": "crates/zterm-network/src/socket_backends.rs:508"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "e1ff2b4d50a81042",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:860"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "e2a3d33f4cf06611",
-      "location": "crates/zterm-network/src/cli_client.rs:183"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "e3eb3da30d2b7a4a",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:256"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "e4418c68c73cc989",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:113"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "e4918f366d17e99f",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:113"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "e6315e08e18e3242",
-      "location": "crates/zterm-network/src/socket_backends.rs:107"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2133,7 +1078,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "e6be7b838a74dea6",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:487"
+      "location": "crates/zterm-network/src/cli_daemon_management.rs:479"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2147,11 +1092,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "e9d82f59dbbdfa12",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:632"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "ea5a1b4b5680da35",
       "location": "bins/zterm-media-rs/src/encoder_fsm.rs:152"
     },
@@ -2162,23 +1102,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "eafe1352659c6284",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:680"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "eb6d9d71d41bac46",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:149"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "eb73a525ba373a56",
       "location": "patches/webrtc-dtls/src/crypto/mod.rs:257"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ebff679e9cfc1bc9",
-      "location": "crates/zterm-network/src/socket_backends.rs:107"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2197,11 +1122,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ed857f1c8cc307e5",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:113"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "ee32a7a2383bb846",
       "location": "crates/zterm-network/src/cli_hub.rs:356"
     },
@@ -2209,11 +1129,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "ee8a28d1f9cc92bc",
       "location": "crates/zterm-clipboard/src/lib.rs:54"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "f089c4d3d3617bb4",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:781"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2227,23 +1142,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "f317844ab996497b",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:149"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "f551a5934a158fde",
       "location": "crates/zterm-network/src/cli_client.rs:183"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "f571831a782c69ce",
-      "location": "crates/zterm-network/src/cli_account_client.rs:307"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "f6bb0a0127bed6fe",
-      "location": "crates/zterm-network/src/cli_daemon_management.rs:501"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2253,7 +1153,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "f7054fc0cd97b573",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:814"
+      "location": "crates/zterm-network/src/android_traversal_relay.rs:848"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2267,11 +1167,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "f96e2eec65ed8fa1",
-      "location": "crates/zterm-network/src/network_diagnostics.rs:551"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "fa25864935d6c7b4",
       "location": "crates/zterm-network/src/qos_tables.rs:647"
     },
@@ -2279,21 +1174,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "fa483590035997e7",
       "location": "crates/zterm-network/src/cli_app_messaging.rs:331"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "fb1227404626b594",
-      "location": "crates/zterm-network/src/android_session_chips.rs:533"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "fb85c1bc9f88c3c7",
-      "location": "bins/zterm-media-rs/src/media_chips.rs:78"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "fbf4b34d38367b32",
-      "location": "crates/zterm-network/src/android_traversal_relay.rs:506"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2312,23 +1192,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "fef16f449d6291d5",
-      "location": "crates/zterm-network/src/mac_chips.rs:193"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "ff3e44303e067092",
       "location": "crates/zterm-network/src/app_page_navigation.rs:359"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ff56cad379123cf1",
-      "location": "crates/zterm-network/src/cli_account_client.rs:422"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ffe4b4a0bdbe40c8",
-      "location": "crates/zterm-network/src/android_terminal_chips.rs:781"
     }
   ],
   "version": 1

@@ -13,6 +13,17 @@ use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use std::ops::RangeInclusive;
+macro_rules! media_decide {
+    ($policy:ty, $name:ident, $facts_ty:ty, $out_ty:ty, $err:literal, |$cold:ident, $pfacts:ident, $prow:ident| $pred:expr, |$ofacts:ident, $orow:ident| $out:expr $(,)?) => {
+        fn $name($cold: &$policy, $pfacts: $facts_ty) -> Result<$out_ty, String> {
+            let $orow = table_engine::find_rule($cold.rules, |$prow| $pred)
+                .map_err(str::to_string)?
+                .ok_or_else(|| $err.to_string())?;
+            $out
+        }
+    };
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CandidatePreflightVerdict {
     AdmitInteractive { use_stage: bool, candidate: bool },
@@ -75,20 +86,21 @@ fn chip_classify_candidate_preflight(
         desktop_stage_enabled: hot.desktop_stage_enabled,
     })
 }
-fn chip_decide_candidate_preflight(
-    cold: &CandidatePreflightColdPolicy,
-    facts: CandidatePreflightFacts,
-) -> Result<CandidatePreflightVerdict, String> {
-    let row = table_engine::find_rule(cold.rules, |r| {
+media_decide!(
+    CandidatePreflightColdPolicy,
+    chip_decide_candidate_preflight,
+    CandidatePreflightFacts,
+    CandidatePreflightVerdict,
+    "CANDIDATE_PREFLIGHT_NO_MATCH",
+    |cold, facts, r| {
         r.is_candidate == facts.is_candidate
             && r.candidate_valid.is_none_or(|v| v == facts.candidate_valid)
             && r.is_overview.is_none_or(|v| v == facts.is_overview)
             && r.desktop_stage_enabled.is_none_or(|v| v == facts.desktop_stage_enabled)
-    })
-    .map_err(str::to_string)?
-    .ok_or_else(|| "CANDIDATE_PREFLIGHT_NO_MATCH".to_string())?;
-    Ok(row.verdict)
-}
+    },
+    |facts, row| Ok(row.verdict),
+);
+
 zterm_chips_typed!(
     pub candidate_preflight_chips,
     CompositeChip< CandidatePreflightColdPolicy, CandidatePreflightHotInput, CandidatePreflightVerdict, >,
@@ -146,17 +158,18 @@ fn chip_classify_capture_source(
         has_extra_targets: hot.selected_target_count != 0,
     })
 }
-fn chip_decide_capture_source(
-    cold: &CaptureSourceAdmissionColdPolicy,
-    facts: CaptureSourceAdmissionFacts,
-) -> Result<Option<&'static str>, String> {
-    let row = table_engine::find_rule(cold.rules, |r| {
+media_decide!(
+    CaptureSourceAdmissionColdPolicy,
+    chip_decide_capture_source,
+    CaptureSourceAdmissionFacts,
+    Option<&'static str>,
+    "CAPTURE_SOURCE_ADMISSION_NO_MATCH",
+    |cold, facts, r| {
         r.kind == facts.kind && r.has_extra_targets.is_none_or(|v| v == facts.has_extra_targets)
-    })
-    .map_err(str::to_string)?
-    .ok_or_else(|| "CAPTURE_SOURCE_ADMISSION_NO_MATCH".to_string())?;
-    Ok(row.rejection)
-}
+    },
+    |facts, row| Ok(row.rejection),
+);
+
 zterm_chips_typed!(
     pub capture_source_admission_chips,
     CompositeChip< CaptureSourceAdmissionColdPolicy, CaptureSourceAdmissionHotInput, Option<&'static str>, >,
@@ -629,11 +642,13 @@ fn chip_classify_switch_target(
         is_full_desktop_target: hot.is_full_desktop_target,
     })
 }
-fn chip_decide_switch_target_plan(
-    cold: &SwitchTargetColdPolicy,
-    facts: SwitchTargetFacts,
-) -> Result<SwitchTargetPlan, String> {
-    let row = table_engine::find_rule(cold.rules, |r| {
+media_decide!(
+    SwitchTargetColdPolicy,
+    chip_decide_switch_target_plan,
+    SwitchTargetFacts,
+    SwitchTargetPlan,
+    "SWITCH_TARGET_PLAN_NO_MATCH",
+    |cold, facts, r| {
         r.pending_workspace.is_none_or(|v| v == facts.pending_workspace)
             && r.missing_window_capture.is_none_or(|v| v == facts.missing_window_capture)
             && r.display_boundary.is_none_or(|v| v == facts.display_boundary)
@@ -641,11 +656,10 @@ fn chip_decide_switch_target_plan(
             && r.old_is_workspace_or_attempt.is_none_or(|v| v == facts.old_is_workspace_or_attempt)
             && r.can_stage_rect.is_none_or(|v| v == facts.can_stage_rect)
             && r.is_full_desktop_target.is_none_or(|v| v == facts.is_full_desktop_target)
-    })
-    .map_err(str::to_string)?
-    .ok_or_else(|| "SWITCH_TARGET_PLAN_NO_MATCH".to_string())?;
-    Ok(row.plan)
-}
+    },
+    |facts, row| Ok(row.plan),
+);
+
 zterm_chips_typed!(
     pub stream_switch_target_chips,
     CompositeChip<SwitchTargetColdPolicy, SwitchTargetHotInput, SwitchTargetPlan>,
@@ -966,16 +980,21 @@ pub struct ClipboardReadEchoHotInput {
     pub sig_matches_known: bool,
 }
 fn chip_normalize_clipboard_echo(_c: &ClipboardReadEchoColdPolicy, hot: ClipboardReadEchoHotInput) -> Result<ClipboardReadEchoHotInput, String> { Ok(hot) }
-fn chip_decide_clipboard_echo(cold: &ClipboardReadEchoColdPolicy, f: ClipboardReadEchoHotInput) -> Result<ClipboardReadEchoDisposition, String> {
-    let row = table_engine::find_rule(cold.rules, |r| {
+media_decide!(
+    ClipboardReadEchoColdPolicy,
+    chip_decide_clipboard_echo,
+    ClipboardReadEchoHotInput,
+    ClipboardReadEchoDisposition,
+    "CLIPBOARD_READ_ECHO_NO_MATCH",
+    |cold, f, r| {
         r.is_transient_paste == f.is_transient_paste
             && r.explicit_text.is_none_or(|v| v == f.explicit_text)
             && r.same_written_change_count.is_none_or(|v| v == f.same_written_change_count)
             && r.has_payload.is_none_or(|v| v == f.has_payload)
             && r.sig_matches_known.is_none_or(|v| v == f.sig_matches_known)
-    }).map_err(str::to_string)?.ok_or_else(|| "CLIPBOARD_READ_ECHO_NO_MATCH".to_string())?;
-    Ok(row.disposition)
-}
+    },
+    |f, row| Ok(row.disposition),
+);
 zterm_chips_typed!(
     pub clipboard_read_echo_chips,
     CompositeChip<ClipboardReadEchoColdPolicy, ClipboardReadEchoHotInput, ClipboardReadEchoDisposition>,
@@ -1731,20 +1750,21 @@ fn chip_classify_codec_negotiation(
     })
 }
 
-fn chip_decide_codec_negotiation(
-    cold: &CodecNegotiationColdPolicy,
-    facts: CodecNegotiationFacts,
-) -> Result<CodecNegotiationAction, String> {
-    let row = table_engine::find_rule(cold.rules, |r| {
+media_decide!(
+    CodecNegotiationColdPolicy,
+    chip_decide_codec_negotiation,
+    CodecNegotiationFacts,
+    CodecNegotiationAction,
+    "CODEC_NEGOTIATION_NO_MATCH",
+    |cold, facts, r| {
         r.existing == facts.existing
             && r.host_supports_hevc.is_none_or(|v| v == facts.host_supports_hevc)
             && r.client_initiated_hevc.is_none_or(|v| v == facts.client_initiated_hevc)
             && r.client_supports_hevc.is_none_or(|v| v == facts.client_supports_hevc)
-    })
-    .map_err(str::to_string)?
-    .ok_or_else(|| "CODEC_NEGOTIATION_NO_MATCH".to_string())?;
-    Ok(row.action)
-}
+    },
+    |facts, row| Ok(row.action),
+);
+
 
 zterm_chips_typed!(
     pub codec_negotiation_chips,

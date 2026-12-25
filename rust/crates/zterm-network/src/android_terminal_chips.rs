@@ -7,6 +7,7 @@
 //! conditional branching.
 
 use zterm_chip_wrapper::zterm_chips_typed;
+use crate::chip_decide::classify_value;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
@@ -110,19 +111,25 @@ fn num_label(n: f64) -> String { num_css(n) }
 fn nonempty(s: &str) -> bool { !s.is_empty() }
 
 // --- terminal_keyboard_viewport_policy ---
-fn classify_shell_height(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "isAndroid": jb(&i, "isAndroid"),
-        "hasImeActivity": jb(&i, "terminalKeyboardRequested") || jf(&i, "keyboardInset") > 0.0,
-        "keyboardViewportAlreadyResized": jb(&i, "keyboardViewportAlreadyResized"),
-        "hasPositiveRawHeight": jf(&i, "rawShellHeight") > 0.0,
-        "rawShellHeight": jf(&i, "rawShellHeight"),
-        "stableLayoutViewportHeight": jf(&i, "stableLayoutViewportHeight"),
-        "currentLayoutViewportHeight": jf(&i, "currentLayoutViewportHeight"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_shell_height,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "isAndroid": jb(&i, "isAndroid"),
+            "hasImeActivity": jb(&i, "terminalKeyboardRequested") || jf(&i, "keyboardInset") > 0.0,
+            "keyboardViewportAlreadyResized": jb(&i, "keyboardViewportAlreadyResized"),
+            "hasPositiveRawHeight": jf(&i, "rawShellHeight") > 0.0,
+            "rawShellHeight": jf(&i, "rawShellHeight"),
+            "stableLayoutViewportHeight": jf(&i, "stableLayoutViewportHeight"),
+            "currentLayoutViewportHeight": jf(&i, "currentLayoutViewportHeight"),
+        }))
+    },
+);
+
 fn decide_shell_height(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_fields(&f, &["isAndroid", "hasImeActivity", "keyboardViewportAlreadyResized", "hasPositiveRawHeight"])?;
     let source = js(&row, "heightSource");
@@ -136,16 +143,22 @@ fn decide_shell_height(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value,
     }))
 }
 
-fn classify_keyboard_toggle(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "isAndroid": jb(&i, "isAndroid"),
-        "androidKeyboardVisible": jb(&i, "androidKeyboardVisible"),
-        "nonAndroidKeyboardActive": jb(&i, "terminalKeyboardRequested") || jf(&i, "keyboardInset") > 0.0,
-        "quickBarEditorFocused": jb(&i, "quickBarEditorFocused"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_keyboard_toggle,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "isAndroid": jb(&i, "isAndroid"),
+            "androidKeyboardVisible": jb(&i, "androidKeyboardVisible"),
+            "nonAndroidKeyboardActive": jb(&i, "terminalKeyboardRequested") || jf(&i, "keyboardInset") > 0.0,
+            "quickBarEditorFocused": jb(&i, "quickBarEditorFocused"),
+        }))
+    },
+);
+
 fn keyboard_toggle_output(row: &Value, f: &Value) -> Value {
     let focused = jb(f, "quickBarEditorFocused");
     json!({
@@ -157,46 +170,64 @@ fn keyboard_toggle_output(row: &Value, f: &Value) -> Value {
 }
 terminal_decide_with!(decide_keyboard_toggle, ["isAndroid", "androidKeyboardVisible", "nonAndroidKeyboardActive"], keyboard_toggle_output);
 
-fn classify_ime_emit(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "hasActiveSession": jb(&i, "hasActiveSession"),
-        "hasNonEmptyData": jf(&i, "payloadByteCount") > 0.0,
-        "quickBarEditorFocused": jb(&i, "quickBarEditorFocused"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_ime_emit,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "hasActiveSession": jb(&i, "hasActiveSession"),
+            "hasNonEmptyData": jf(&i, "payloadByteCount") > 0.0,
+            "quickBarEditorFocused": jb(&i, "quickBarEditorFocused"),
+        }))
+    },
+);
+
 terminal_decide_projection!(decide_ime_emit, ["hasActiveSession", "hasNonEmptyData", "quickBarEditorFocused"], ["shouldEmit", "dropReason"], []);
 
-fn classify_ime_key_route(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "sessionEligible": !jb(&i, "disposed") && !jb(&i, "quickBarEditorFocused") && (jb(&i, "hasActiveSession") || jb(&i, "hasRemoteWindowInputContext")),
-        "hasRemoteWindowInputContext": jb(&i, "hasRemoteWindowInputContext"),
-        "metaKey": jb(&i, "metaKey"),
-        "hasCtrlChord": jb(&i, "hasCtrlChord"),
-        "hasTerminalKeySequence": jb(&i, "hasTerminalKeySequence"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_ime_key_route,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "sessionEligible": !jb(&i, "disposed") && !jb(&i, "quickBarEditorFocused") && (jb(&i, "hasActiveSession") || jb(&i, "hasRemoteWindowInputContext")),
+            "hasRemoteWindowInputContext": jb(&i, "hasRemoteWindowInputContext"),
+            "metaKey": jb(&i, "metaKey"),
+            "hasCtrlChord": jb(&i, "hasCtrlChord"),
+            "hasTerminalKeySequence": jb(&i, "hasTerminalKeySequence"),
+        }))
+    },
+);
+
 terminal_decide_field!(decide_ime_key_route, "action", ["sessionEligible", "hasRemoteWindowInputContext", "metaKey", "hasCtrlChord", "hasTerminalKeySequence"]);
 
 
 // --- terminal_quickbar_policy ---
-fn classify_quickbar_surface(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let mode = js(&i, "shellMode");
-    let shell_collapsed = !jb(&i, "cornerDocked")
-        && (mode == "floating-collapsed" || jb(&i, "collapsed"))
-        && !jb(&i, "floatingMenuOpen") && !jb(&i, "editorOpen") && !jb(&i, "shortcutEditorOpen");
-    Ok(json!({
-        "table": r.table,
-        "remoteWindowMode": jb(&i, "remoteWindowMode"),
-        "isInlineMode": mode == "inline",
-        "shellCollapsed": shell_collapsed,
-        "floatingMenuOpen": jb(&i, "floatingMenuOpen"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_quickbar_surface,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let mode = js(&i, "shellMode");
+        let shell_collapsed = !jb(&i, "cornerDocked")
+            && (mode == "floating-collapsed" || jb(&i, "collapsed"))
+            && !jb(&i, "floatingMenuOpen") && !jb(&i, "editorOpen") && !jb(&i, "shortcutEditorOpen");
+        Ok(json!({
+            "table": r.table,
+            "remoteWindowMode": jb(&i, "remoteWindowMode"),
+            "isInlineMode": mode == "inline",
+            "shellCollapsed": shell_collapsed,
+            "floatingMenuOpen": jb(&i, "floatingMenuOpen"),
+        }))
+    },
+);
+
 fn decide_quickbar_surface(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_fields(&f, &["remoteWindowMode", "isInlineMode", "shellCollapsed", "floatingMenuOpen"])?;
     let collapsed = jb(&f, "shellCollapsed");
@@ -210,36 +241,48 @@ fn decide_quickbar_surface(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Va
     }))
 }
 
-fn classify_quickbar_draft(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let prev = i.get("previousSessionId").cloned().unwrap_or(Value::Null);
-    let next = i.get("nextSessionId").cloned().unwrap_or(Value::Null);
-    let persisted_eq = os(&i, "nextPersistedValue").unwrap_or_default() == os(&i, "currentRefValue").unwrap_or_default();
-    Ok(json!({
-        "table": r.table,
-        "sessionChanged": prev != next,
-        "preserveDirtyFocusedDraft": jb(&i, "quickInputFocused") && jb(&i, "quickInputDirty") && !persisted_eq,
-        "persistedEqualsCurrentRef": persisted_eq,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_quickbar_draft,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let prev = i.get("previousSessionId").cloned().unwrap_or(Value::Null);
+        let next = i.get("nextSessionId").cloned().unwrap_or(Value::Null);
+        let persisted_eq = os(&i, "nextPersistedValue").unwrap_or_default() == os(&i, "currentRefValue").unwrap_or_default();
+        Ok(json!({
+            "table": r.table,
+            "sessionChanged": prev != next,
+            "preserveDirtyFocusedDraft": jb(&i, "quickInputFocused") && jb(&i, "quickInputDirty") && !persisted_eq,
+            "persistedEqualsCurrentRef": persisted_eq,
+        }))
+    },
+);
+
 terminal_decide_field!(decide_quickbar_draft, "action", ["sessionChanged", "preserveDirtyFocusedDraft", "persistedEqualsCurrentRef"]);
 
-fn classify_quickbar_split(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let mut counts: Vec<f64> = Vec::new();
-    arr(&i, "splitCountOptions").iter().filter_map(Value::as_f64).for_each(|n| {
-        mux::mux2_lazy((n.is_finite() && n >= 1.0 && !counts.iter().any(|x| *x == n)), (), |_| Some( counts.push(n)), |_| None);
-    });
-    counts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    Ok(json!({
-        "table": r.table,
-        "cornerDocked": jb(&i, "cornerDocked"),
-        "splitAvailable": jb(&i, "splitAvailable"),
-        "splitVisible": jb(&i, "splitVisible"),
-        "currentSplitCount": jf(&i, "currentSplitCount"),
-        "normalizedCounts": counts,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_quickbar_split,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let mut counts: Vec<f64> = Vec::new();
+        arr(&i, "splitCountOptions").iter().filter_map(Value::as_f64).for_each(|n| {
+            mux::mux2_lazy((n.is_finite() && n >= 1.0 && !counts.iter().any(|x| *x == n)), (), |_| Some( counts.push(n)), |_| None);
+        });
+        counts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        Ok(json!({
+            "table": r.table,
+            "cornerDocked": jb(&i, "cornerDocked"),
+            "splitAvailable": jb(&i, "splitAvailable"),
+            "splitVisible": jb(&i, "splitVisible"),
+            "currentSplitCount": jf(&i, "currentSplitCount"),
+            "normalizedCounts": counts,
+        }))
+    },
+);
+
 fn decide_quickbar_split(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let counts = f["normalizedCounts"].as_array().cloned().unwrap_or_default();
     let row = pick_facts(&table_of(&f), &json!({
@@ -261,22 +304,34 @@ fn decide_quickbar_split(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Valu
     Ok(json!({"mode": row["mode"], "normalizedCounts": counts, "actions": actions}))
 }
 
-fn classify_quickbar_attach(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let sid = os(&i, "activeSessionId").unwrap_or_default();
-    Ok(json!({
-        "table": r.table,
-        "hasFile": jb(&i, "hasFile"),
-        "hasTargetSession": !sid.is_empty(),
-        "isDownloadsReveal": js(&i, "pendingMode") == "downloads-reveal",
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_quickbar_attach,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let sid = os(&i, "activeSessionId").unwrap_or_default();
+        Ok(json!({
+            "table": r.table,
+            "hasFile": jb(&i, "hasFile"),
+            "hasTargetSession": !sid.is_empty(),
+            "isDownloadsReveal": js(&i, "pendingMode") == "downloads-reveal",
+        }))
+    },
+);
+
 terminal_decide_field!(decide_quickbar_attach, "action", ["hasFile", "hasTargetSession", "isDownloadsReveal"]);
 
-fn classify_quickbar_orientation(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "landscape": jb(&i, "landscape"), "cornerDocked": jb(&i, "cornerDocked")}))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_quickbar_orientation,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "landscape": jb(&i, "landscape"), "cornerDocked": jb(&i, "cornerDocked")}))
+    },
+);
+
 terminal_decide_projection!(decide_quickbar_row_layout, ["landscape", "cornerDocked"], ["mode", "useMergedTopScroll", "showBothTopEditors", "embedToolsInSecondRow", "compactToolRow", "hideTopKeyboard"], []);
 
 
@@ -291,24 +346,30 @@ fn norm_session_ids(i: &Value) -> Vec<String> {
     });
     out
 }
-fn classify_pane_attach(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ids = norm_session_ids(&i);
-    let pane = i.get("intent").and_then(|x| x.get("paneId")).and_then(Value::as_str).unwrap_or("").trim().to_string();
-    let nonce = i.get("intent").and_then(|x| x.get("nonce")).and_then(Value::as_f64).map(|x| x as i64);
-    let applied = i.get("appliedNonce").and_then(Value::as_f64).map(|x| x as i64);
-    let known: Vec<String> = arr(&i, "knownSessionIds").iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
-    let panes: Vec<String> = arr(&i, "workspacePaneIds").iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
-    Ok(json!({
-        "table": r.table,
-        "alreadyApplied": applied.is_some() && applied == nonce,
-        "normalizedSessionIds": ids,
-        "normalizedPaneId": pane,
-        "validPayload": !ids.is_empty() && !pane.is_empty(),
-        "paneExists": panes.iter().any(|p| *p == pane),
-        "allSessionsPresent": ids.iter().all(|id| known.iter().any(|k| k == id)),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_pane_attach,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let ids = norm_session_ids(&i);
+        let pane = i.get("intent").and_then(|x| x.get("paneId")).and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let nonce = i.get("intent").and_then(|x| x.get("nonce")).and_then(Value::as_f64).map(|x| x as i64);
+        let applied = i.get("appliedNonce").and_then(Value::as_f64).map(|x| x as i64);
+        let known: Vec<String> = arr(&i, "knownSessionIds").iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+        let panes: Vec<String> = arr(&i, "workspacePaneIds").iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+        Ok(json!({
+            "table": r.table,
+            "alreadyApplied": applied.is_some() && applied == nonce,
+            "normalizedSessionIds": ids,
+            "normalizedPaneId": pane,
+            "validPayload": !ids.is_empty() && !pane.is_empty(),
+            "paneExists": panes.iter().any(|p| *p == pane),
+            "allSessionsPresent": ids.iter().all(|id| known.iter().any(|k| k == id)),
+        }))
+    },
+);
+
 fn pane_attach_output(row: &Value, f: &Value) -> Value {
     let disp = js(row, "disposition");
     json!({
@@ -320,25 +381,31 @@ fn pane_attach_output(row: &Value, f: &Value) -> Value {
 }
 terminal_decide_with!(decide_pane_attach, ["alreadyApplied", "validPayload", "paneExists", "allSessionsPresent"], pane_attach_output);
 
-fn classify_tab_swipe(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let direction = js(&i, "direction");
-    let open_drawer = jb(&i, "sessionDrawerGestureEnabled") && direction == "previous";
-    let all: Vec<Value> = arr(&i, "allSessions").to_vec();
-    let active_entries: Vec<Value> = arr(&i, "activePaneSessionIds").iter().filter_map(|idv| {
-        let id = idv.as_str()?;
-        all.iter().find(|s| s.get("id").and_then(Value::as_str) == Some(id)).cloned()
-    }).collect();
-    let scoped: Vec<Value> = sel(jb(&i, "splitActive"), active_entries, all);
-    let sid = js(&i, "sessionId");
-    let cur = scoped.iter().position(|s| s.get("id").and_then(Value::as_str) == Some(sid.as_str()));
-    let step = sel(direction == "previous", -1i64, 1i64);
-    let target: Option<String> = mux::mux2_lazy((!open_drawer), (), |_| Some( cur.and_then(|idx| {
-        let next = idx as i64 + step;
-        mux::mux2_lazy((next >= 0 && (next as usize) < scoped.len()), (), |_| Some( scoped[next as usize].get("id").and_then(Value::as_str).map(str::to_string)), |_| None).flatten()
-    }).filter(|id| *id != sid)), |_| None).flatten();
-    Ok(json!({"table": r.table, "openDrawerOnPrevious": open_drawer, "targetSessionId": target}))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_tab_swipe,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let direction = js(&i, "direction");
+        let open_drawer = jb(&i, "sessionDrawerGestureEnabled") && direction == "previous";
+        let all: Vec<Value> = arr(&i, "allSessions").to_vec();
+        let active_entries: Vec<Value> = arr(&i, "activePaneSessionIds").iter().filter_map(|idv| {
+            let id = idv.as_str()?;
+            all.iter().find(|s| s.get("id").and_then(Value::as_str) == Some(id)).cloned()
+        }).collect();
+        let scoped: Vec<Value> = sel(jb(&i, "splitActive"), active_entries, all);
+        let sid = js(&i, "sessionId");
+        let cur = scoped.iter().position(|s| s.get("id").and_then(Value::as_str) == Some(sid.as_str()));
+        let step = sel(direction == "previous", -1i64, 1i64);
+        let target: Option<String> = mux::mux2_lazy((!open_drawer), (), |_| Some( cur.and_then(|idx| {
+            let next = idx as i64 + step;
+            mux::mux2_lazy((next >= 0 && (next as usize) < scoped.len()), (), |_| Some( scoped[next as usize].get("id").and_then(Value::as_str).map(str::to_string)), |_| None).flatten()
+        }).filter(|id| *id != sid)), |_| None).flatten();
+        Ok(json!({"table": r.table, "openDrawerOnPrevious": open_drawer, "targetSessionId": target}))
+    },
+);
+
 fn decide_tab_swipe(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let target = f.get("targetSessionId").cloned().unwrap_or(Value::Null);
     let has_target = target.as_str().map_or(false, |s| !s.is_empty());
@@ -514,14 +581,20 @@ fn tab_switch_target(ws: &Value, active_session_id: &Value, sessions: &[Value]) 
         .and_then(|tab| tab.get("sessionId").cloned())
         .unwrap_or(Value::Null)
 }
-fn classify_pane_close(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ws = i.get("workspace").cloned().unwrap_or(json!({}));
-    let panes = ws["panes"].as_array().map_or(0, |a| a.len());
-    let has_quad = ws.get("quadLayout").map_or(false, |v| !v.is_null() && v != &Value::Bool(false));
-    let strategy = sel(has_quad, "quad-close", sel(panes == 1, "clear-single-pane", "prune-and-focus-retained"));
-    Ok(json!({"table": r.table, "input": i, "strategy": strategy}))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_pane_close,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let ws = i.get("workspace").cloned().unwrap_or(json!({}));
+        let panes = ws["panes"].as_array().map_or(0, |a| a.len());
+        let has_quad = ws.get("quadLayout").map_or(false, |v| !v.is_null() && v != &Value::Bool(false));
+        let strategy = sel(has_quad, "quad-close", sel(panes == 1, "clear-single-pane", "prune-and-focus-retained"));
+        Ok(json!({"table": r.table, "input": i, "strategy": strategy}))
+    },
+);
+
 fn decide_pane_close(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let input = f["input"].clone();
     let pane_id = js(&input, "paneId");
@@ -552,28 +625,34 @@ fn decide_pane_close(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, S
     Ok(json!({"strategy": strategy, "nextWorkspace": next_workspace, "switchToTuiSessionId": switch_id}))
 }
 
-fn classify_workspace_restore(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let wsid = os(&i, "workspaceId").unwrap_or_default();
-    let active_pane = i.get("activePaneSessionId").cloned().unwrap_or(Value::Null);
-    let interactive = i.get("interactiveSessionId").cloned().unwrap_or(Value::Null);
-    let active = i.get("activeSessionId").cloned().unwrap_or(Value::Null);
-    let editing = jb(&i, "workspaceEditing");
-    let snap = i.get("restoredSnapshot").filter(|v| !v.is_null());
-    let already = snap.map_or(false, |s| js(s, "workspaceId") == wsid && s.get("sessionId") == Some(&active_pane));
-    let waiting = str_truthy(&active_pane) && !str_truthy(&interactive);
-    let needs = str_truthy(&interactive) && active != interactive;
-    Ok(json!({
-        "table": r.table,
-        "workspaceId": wsid,
-        "activePaneSessionId": active_pane,
-        "interactiveSessionId": interactive,
-        "eligibleWorkspace": !wsid.is_empty() && !editing,
-        "alreadyRestored": already,
-        "waitingInteractive": waiting,
-        "needsActiveSwitch": needs,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_workspace_restore,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let wsid = os(&i, "workspaceId").unwrap_or_default();
+        let active_pane = i.get("activePaneSessionId").cloned().unwrap_or(Value::Null);
+        let interactive = i.get("interactiveSessionId").cloned().unwrap_or(Value::Null);
+        let active = i.get("activeSessionId").cloned().unwrap_or(Value::Null);
+        let editing = jb(&i, "workspaceEditing");
+        let snap = i.get("restoredSnapshot").filter(|v| !v.is_null());
+        let already = snap.map_or(false, |s| js(s, "workspaceId") == wsid && s.get("sessionId") == Some(&active_pane));
+        let waiting = str_truthy(&active_pane) && !str_truthy(&interactive);
+        let needs = str_truthy(&interactive) && active != interactive;
+        Ok(json!({
+            "table": r.table,
+            "workspaceId": wsid,
+            "activePaneSessionId": active_pane,
+            "interactiveSessionId": interactive,
+            "eligibleWorkspace": !wsid.is_empty() && !editing,
+            "alreadyRestored": already,
+            "waitingInteractive": waiting,
+            "needsActiveSwitch": needs,
+        }))
+    },
+);
+
 fn decide_workspace_restore(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_fields(&f, &["eligibleWorkspace", "alreadyRestored", "waitingInteractive", "needsActiveSwitch"])?;
     let action = js(&row, "action");
@@ -587,83 +666,113 @@ fn decide_workspace_restore(_: &AndroidTerminalColdPolicy, f: Value) -> Result<V
 
 
 // --- remote_window_overlay_chips ---
-fn classify_video_primary(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let is_err = js(&i, "streamStatus") == "error";
-    let frozen = jb(&i, "frozenFrameAvailable");
-    Ok(json!({
-        "table": r.table,
-        "isDetachedIdle": !jb(&i, "streamStarted") && !frozen && !is_err,
-        "isUnbufferedError": is_err && !frozen,
-        "overviewCropVisible": jb(&i, "overviewCropVisible"),
-        "hasDecodedFrame": jb(&i, "hasDecodedFrame"),
-        "frozenFrameAvailable": frozen,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_video_primary,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let is_err = js(&i, "streamStatus") == "error";
+        let frozen = jb(&i, "frozenFrameAvailable");
+        Ok(json!({
+            "table": r.table,
+            "isDetachedIdle": !jb(&i, "streamStarted") && !frozen && !is_err,
+            "isUnbufferedError": is_err && !frozen,
+            "overviewCropVisible": jb(&i, "overviewCropVisible"),
+            "hasDecodedFrame": jb(&i, "hasDecodedFrame"),
+            "frozenFrameAvailable": frozen,
+        }))
+    },
+);
+
 terminal_decide_projection!(decide_video_primary, ["isDetachedIdle", "isUnbufferedError", "overviewCropVisible", "hasDecodedFrame", "frozenFrameAvailable"], ["primaryMode", "activeStep"], []);
 
-fn classify_target_select(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let phase = js(&i, "phase");
-    let found = jb(&i, "targetFound");
-    let kind = js(&i, "targetKind");
-    let bundle = os(&i, "targetAppBundleId").unwrap_or_default().trim().to_string();
-    let non_composite = js(&i, "nonCompositeBundleId");
-    Ok(json!({
-        "table": r.table,
-        "isSelectablePhase": phase == "pickerOpen" || phase == "targetLocked",
-        "isLockedPhase": phase == "targetLocked",
-        "targetFound": found,
-        "shouldAutoComposite": found && (kind != "app-window" || bundle != non_composite),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_target_select,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let phase = js(&i, "phase");
+        let found = jb(&i, "targetFound");
+        let kind = js(&i, "targetKind");
+        let bundle = os(&i, "targetAppBundleId").unwrap_or_default().trim().to_string();
+        let non_composite = js(&i, "nonCompositeBundleId");
+        Ok(json!({
+            "table": r.table,
+            "isSelectablePhase": phase == "pickerOpen" || phase == "targetLocked",
+            "isLockedPhase": phase == "targetLocked",
+            "targetFound": found,
+            "shouldAutoComposite": found && (kind != "app-window" || bundle != non_composite),
+        }))
+    },
+);
+
 terminal_decide_projection!(decide_target_select, ["isSelectablePhase", "targetFound", "isLockedPhase"], ["disposition", "missingMessage"], ["shouldAutoComposite"]);
 
-fn classify_fresh_target(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let bundle = os(&i, "appBundleId").unwrap_or_default();
-    let pid_truthy = of(&i, "pid").map_or(false, |x| x != 0.0 && !x.is_nan());
-    Ok(json!({
-        "table": r.table,
-        "hasExactTargetIdMatch": jb(&i, "hasExactTargetIdMatch"),
-        "hasUniqueWindowMatch": jf(&i, "exactWindowMatchCount") == 1.0,
-        "eligibleForAppPidFallback": js(&i, "selectedKind") == "app-window" && !bundle.trim().is_empty() && pid_truthy,
-        "hasUniqueAppPidMatch": jf(&i, "appPidMatchCount") == 1.0,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_fresh_target,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let bundle = os(&i, "appBundleId").unwrap_or_default();
+        let pid_truthy = of(&i, "pid").map_or(false, |x| x != 0.0 && !x.is_nan());
+        Ok(json!({
+            "table": r.table,
+            "hasExactTargetIdMatch": jb(&i, "hasExactTargetIdMatch"),
+            "hasUniqueWindowMatch": jf(&i, "exactWindowMatchCount") == 1.0,
+            "eligibleForAppPidFallback": js(&i, "selectedKind") == "app-window" && !bundle.trim().is_empty() && pid_truthy,
+            "hasUniqueAppPidMatch": jf(&i, "appPidMatchCount") == 1.0,
+        }))
+    },
+);
+
 terminal_decide_field!(decide_fresh_target, "matchSource", ["hasExactTargetIdMatch", "hasUniqueWindowMatch", "eligibleForAppPidFallback", "hasUniqueAppPidMatch"]);
 
-fn classify_stream_setup(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let normalized = js(&i, "rawStreamId").trim().to_string();
-    let duplicate = !normalized.is_empty()
-        && os(&i, "currentStreamId").unwrap_or_default() == normalized
-        && os(&i, "currentStreamStatus").unwrap_or_default() != "error";
-    Ok(json!({
-        "table": r.table,
-        "isTargetLocked": js(&i, "phase") == "targetLocked",
-        "normalizedStreamId": normalized,
-        "hasStreamId": !normalized.is_empty(),
-        "isDuplicateActiveStream": duplicate,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_stream_setup,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let normalized = js(&i, "rawStreamId").trim().to_string();
+        let duplicate = !normalized.is_empty()
+            && os(&i, "currentStreamId").unwrap_or_default() == normalized
+            && os(&i, "currentStreamStatus").unwrap_or_default() != "error";
+        Ok(json!({
+            "table": r.table,
+            "isTargetLocked": js(&i, "phase") == "targetLocked",
+            "normalizedStreamId": normalized,
+            "hasStreamId": !normalized.is_empty(),
+            "isDuplicateActiveStream": duplicate,
+        }))
+    },
+);
+
 terminal_decide_projection!(decide_stream_setup, ["isTargetLocked", "hasStreamId", "isDuplicateActiveStream"], ["action", "errorMessage"], ["normalizedStreamId"]);
 
 
 // --- remote_window_stream_starter_chips ---
-fn classify_stream_start_admission(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let prev = jb(&i, "isTargetLocked") && jb(&i, "streamStarted") && jb(&i, "hasStreamId");
-    let switch_pending = jb(&i, "directLaunch") && jb(&i, "isTargetLocked") && jb(&i, "isConnectingFsm") && !jb(&i, "sameTargetId");
-    Ok(json!({
-        "table": r.table,
-        "useSwitchTargetEvent": (prev || switch_pending) && !jb(&i, "takeover"),
-        "previousHadStream": prev,
-        "sameTargetRetry": jb(&i, "isTargetLocked") && jb(&i, "sameTargetId"),
-        "canAutoCompositeSameApp": jb(&i, "canAutoCompositeSameApp"),
-        "useFloatingPresentation": jb(&i, "embedded") && !jb(&i, "embeddedFullscreen"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_stream_start_admission,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let prev = jb(&i, "isTargetLocked") && jb(&i, "streamStarted") && jb(&i, "hasStreamId");
+        let switch_pending = jb(&i, "directLaunch") && jb(&i, "isTargetLocked") && jb(&i, "isConnectingFsm") && !jb(&i, "sameTargetId");
+        Ok(json!({
+            "table": r.table,
+            "useSwitchTargetEvent": (prev || switch_pending) && !jb(&i, "takeover"),
+            "previousHadStream": prev,
+            "sameTargetRetry": jb(&i, "isTargetLocked") && jb(&i, "sameTargetId"),
+            "canAutoCompositeSameApp": jb(&i, "canAutoCompositeSameApp"),
+            "useFloatingPresentation": jb(&i, "embedded") && !jb(&i, "embeddedFullscreen"),
+        }))
+    },
+);
+
 fn decide_stream_start_admission(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_fields(&f, &["useSwitchTargetEvent", "previousHadStream", "sameTargetRetry"])?;
     Ok(json!({
@@ -677,16 +786,22 @@ fn decide_stream_start_admission(_: &AndroidTerminalColdPolicy, f: Value) -> Res
     }))
 }
 
-fn classify_stream_video_profile(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "hasWorkspaceAtlasTargets": jb(&i, "hasWorkspaceAtlasTargets"),
-        "resolutionScaleIsNative": jb(&i, "resolutionScaleIsNative"),
-        "hasMaxBitrateCap": jb(&i, "hasMaxBitrateCap"),
-        "ephemeralRecoverySmooth": jb(&i, "ephemeralRecoverySmooth"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_stream_video_profile,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "hasWorkspaceAtlasTargets": jb(&i, "hasWorkspaceAtlasTargets"),
+            "resolutionScaleIsNative": jb(&i, "resolutionScaleIsNative"),
+            "hasMaxBitrateCap": jb(&i, "hasMaxBitrateCap"),
+            "ephemeralRecoverySmooth": jb(&i, "ephemeralRecoverySmooth"),
+        }))
+    },
+);
+
 fn stream_video_profile_output(row: &Value, f: &Value) -> Value {
     let smooth = f.get("ephemeralRecoverySmooth").cloned().unwrap_or(Value::Null);
     let mut out = serde_json::Map::new();
@@ -699,46 +814,64 @@ fn stream_video_profile_output(row: &Value, f: &Value) -> Value {
 }
 terminal_decide_with!(decide_stream_video_profile, ["hasWorkspaceAtlasTargets", "resolutionScaleIsNative", "hasMaxBitrateCap"], stream_video_profile_output);
 
-fn classify_stream_launch(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "hasStartStreamCallback": jb(&i, "hasStartStreamCallback"),
-        "hasTargetSessionId": jf(&i, "trimmedTargetSessionIdLength") > 0.0,
-        "hasPreviousStreamId": jb(&i, "hasPreviousStreamId"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_stream_launch,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "hasStartStreamCallback": jb(&i, "hasStartStreamCallback"),
+            "hasTargetSessionId": jf(&i, "trimmedTargetSessionIdLength") > 0.0,
+            "hasPreviousStreamId": jb(&i, "hasPreviousStreamId"),
+        }))
+    },
+);
+
 terminal_decide_field!(decide_stream_launch, "dispatchAction", ["hasStartStreamCallback", "hasTargetSessionId", "hasPreviousStreamId"]);
 
-fn classify_stream_settlement(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "outcomeKind": js(&i, "outcomeKind"),
-        "requestStillOwned": jb(&i, "requestEpochMatches") && jb(&i, "pendingFocusStreamMatches"),
-        "hasHandoff": jb(&i, "hasHandoff"),
-        "activeHandoffMatches": jb(&i, "activeHandoffMatches"),
-        "downgradeHandoffFailureToDirect": jb(&i, "previousWasInvalidated") || jb(&i, "sameTargetRetry"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_stream_settlement,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "outcomeKind": js(&i, "outcomeKind"),
+            "requestStillOwned": jb(&i, "requestEpochMatches") && jb(&i, "pendingFocusStreamMatches"),
+            "hasHandoff": jb(&i, "hasHandoff"),
+            "activeHandoffMatches": jb(&i, "activeHandoffMatches"),
+            "downgradeHandoffFailureToDirect": jb(&i, "previousWasInvalidated") || jb(&i, "sameTargetRetry"),
+        }))
+    },
+);
+
 terminal_decide_field!(decide_stream_settlement, "settlementAction", ["outcomeKind", "requestStillOwned", "hasHandoff", "activeHandoffMatches", "downgradeHandoffFailureToDirect"]);
 
 
 // --- terminal_view_policy ---
-fn classify_mirror_bounds(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let vp = jf(&i, "viewportClientWidthPx");
-    let logical = jf(&i, "logicalWidthPx");
-    let positive = vp > 0.0 && logical > 0.0;
-    Ok(json!({
-        "table": r.table,
-        "isMirrorFixed": js(&i, "widthMode") == "mirror-fixed",
-        "hasPositiveGeometry": positive,
-        "ratio": sel(positive, vp / logical, 1.0),
-        "viewportClientWidthPx": vp,
-        "logicalWidthPx": logical,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_mirror_bounds,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let vp = jf(&i, "viewportClientWidthPx");
+        let logical = jf(&i, "logicalWidthPx");
+        let positive = vp > 0.0 && logical > 0.0;
+        Ok(json!({
+            "table": r.table,
+            "isMirrorFixed": js(&i, "widthMode") == "mirror-fixed",
+            "hasPositiveGeometry": positive,
+            "ratio": sel(positive, vp / logical, 1.0),
+            "viewportClientWidthPx": vp,
+            "logicalWidthPx": logical,
+        }))
+    },
+);
+
 fn decide_mirror_bounds(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let ratio = jf(&f, "ratio");
     let row = pick_facts(&table_of(&f), &json!({
@@ -753,41 +886,53 @@ fn decide_mirror_bounds(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value
     Ok(json!({"mode": row["mode"], "autoFitScale": auto_fit, "minScale": min_scale, "maxHorizontalOffsetPx": max_offset}))
 }
 
-fn classify_follow_guard(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let guard = jb(&i, "hasPendingDriftGuard");
-    let bottom_target = i.get("pendingBottomTarget").filter(|v| !v.is_null());
-    let drift_target = guard && bottom_target.is_some();
-    let early = jb(&i, "isReadingMode") || jb(&i, "hasRecentLayoutChange") || drift_target || jb(&i, "hasPendingViewportRealign") || guard;
-    let ignored = !early && jb(&i, "ignoredProgrammaticScroll");
-    let host = jf(&i, "hostScrollTop");
-    let settled = jf(&i, "lastSettledScrollTop");
-    let upward = host.max(0.0) < settled - 1.0;
-    Ok(json!({
-        "table": r.table,
-        "isReadingMode": jb(&i, "isReadingMode"),
-        "hasRecentLayoutChange": jb(&i, "hasRecentLayoutChange"),
-        "hasPendingDriftWithTarget": drift_target,
-        "hasPendingViewportRealign": jb(&i, "hasPendingViewportRealign"),
-        "hasPendingDriftGuard": guard,
-        "scrollTopUnchanged": (host - settled).abs() <= 1.0,
-        "ignoredProgrammaticScroll": ignored,
-        "shouldRealignOffBottomNonUpward": !upward && !jb(&i, "isStillAtBottom"),
-        "pendingBottomTarget": bottom_target.cloned().unwrap_or(Value::Null),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_follow_guard,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let guard = jb(&i, "hasPendingDriftGuard");
+        let bottom_target = i.get("pendingBottomTarget").filter(|v| !v.is_null());
+        let drift_target = guard && bottom_target.is_some();
+        let early = jb(&i, "isReadingMode") || jb(&i, "hasRecentLayoutChange") || drift_target || jb(&i, "hasPendingViewportRealign") || guard;
+        let ignored = !early && jb(&i, "ignoredProgrammaticScroll");
+        let host = jf(&i, "hostScrollTop");
+        let settled = jf(&i, "lastSettledScrollTop");
+        let upward = host.max(0.0) < settled - 1.0;
+        Ok(json!({
+            "table": r.table,
+            "isReadingMode": jb(&i, "isReadingMode"),
+            "hasRecentLayoutChange": jb(&i, "hasRecentLayoutChange"),
+            "hasPendingDriftWithTarget": drift_target,
+            "hasPendingViewportRealign": jb(&i, "hasPendingViewportRealign"),
+            "hasPendingDriftGuard": guard,
+            "scrollTopUnchanged": (host - settled).abs() <= 1.0,
+            "ignoredProgrammaticScroll": ignored,
+            "shouldRealignOffBottomNonUpward": !upward && !jb(&i, "isStillAtBottom"),
+            "pendingBottomTarget": bottom_target.cloned().unwrap_or(Value::Null),
+        }))
+    },
+);
+
 terminal_decide_projection!(decide_follow_guard, ["isReadingMode", "hasRecentLayoutChange", "hasPendingDriftWithTarget", "hasPendingViewportRealign", "hasPendingDriftGuard", "scrollTopUnchanged", "ignoredProgrammaticScroll", "shouldRealignOffBottomNonUpward"], ["action", "handled"], ["pendingBottomTarget"]);
 
-fn classify_surface_layer(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "isMirrorFixed": js(&i, "widthMode") == "mirror-fixed",
-        "copyModeActive": jb(&i, "copyModeActive"),
-        "visualScaleValue": jf(&i, "visualScaleValue"),
-        "horizontalShiftPx": jf(&i, "horizontalShiftPx"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_surface_layer,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "isMirrorFixed": js(&i, "widthMode") == "mirror-fixed",
+            "copyModeActive": jb(&i, "copyModeActive"),
+            "visualScaleValue": jf(&i, "visualScaleValue"),
+            "horizontalShiftPx": jf(&i, "horizontalShiftPx"),
+        }))
+    },
+);
+
 fn decide_surface_layer(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_fields(&f, &["isMirrorFixed", "copyModeActive"])?;
     let mirror = jb(&f, "isMirrorFixed");
@@ -805,18 +950,24 @@ fn decide_surface_layer(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value
     Ok(Value::Object(out))
 }
 
-fn classify_follow_target(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let table = r.table.as_array().cloned().unwrap_or_default();
-    let threshold = table.first().and_then(|row| row.get("zoomScaleThreshold")).and_then(Value::as_f64).unwrap_or(1.0);
-    Ok(json!({
-        "table": r.table,
-        "hasHost": jb(&i, "hasHost"),
-        "isMirrorFixedZoomed": js(&i, "widthMode") == "mirror-fixed" && jf(&i, "mirrorFixedVisualScale") > threshold,
-        "domBottomScrollTop": (jf(&i, "domScrollHeight") - jf(&i, "domClientHeight")).max(0.0),
-        "logicalScrollTop": jf(&i, "logicalScrollTop"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_follow_target,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let table = r.table.as_array().cloned().unwrap_or_default();
+        let threshold = table.first().and_then(|row| row.get("zoomScaleThreshold")).and_then(Value::as_f64).unwrap_or(1.0);
+        Ok(json!({
+            "table": r.table,
+            "hasHost": jb(&i, "hasHost"),
+            "isMirrorFixedZoomed": js(&i, "widthMode") == "mirror-fixed" && jf(&i, "mirrorFixedVisualScale") > threshold,
+            "domBottomScrollTop": (jf(&i, "domScrollHeight") - jf(&i, "domClientHeight")).max(0.0),
+            "logicalScrollTop": jf(&i, "logicalScrollTop"),
+        }))
+    },
+);
+
 fn decide_follow_target(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_fields(&f, &["hasHost", "isMirrorFixedZoomed"])?;
     let mode = js(&row, "targetMode");
@@ -826,16 +977,22 @@ fn decide_follow_target(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value
 
 
 // --- remote_window_overlay_projection_policy ---
-fn classify_close_dialog(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let raw = os(&i, "rawPhaseOrStatus").unwrap_or_default();
-    let known = ["closed", "idle", "confirming", "closing", "unsupported", "not_closed", "failed", "unverified"];
-    Ok(json!({
-        "table": r.table,
-        "phaseKind": sel(known.contains(&raw.as_str()), raw, "unverified".to_string()),
-        "stateOrPayloadMessage": i.get("stateOrPayloadMessage").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_close_dialog,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let raw = os(&i, "rawPhaseOrStatus").unwrap_or_default();
+        let known = ["closed", "idle", "confirming", "closing", "unsupported", "not_closed", "failed", "unverified"];
+        Ok(json!({
+            "table": r.table,
+            "phaseKind": sel(known.contains(&raw.as_str()), raw, "unverified".to_string()),
+            "stateOrPayloadMessage": i.get("stateOrPayloadMessage").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
+        }))
+    },
+);
+
 fn decide_close_dialog(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_fields(&f, &["phaseKind"])?;
     let mut out = serde_json::Map::new();
@@ -862,35 +1019,47 @@ fn decide_close_dialog(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value,
     Ok(Value::Object(out))
 }
 
-fn classify_aspect_resize(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let policy = js(&i, "resizePolicy");
-    Ok(json!({
-        "table": r.table,
-        "eligibleToResize": policy != "preserve-remote" && jb(&i, "targetEligibleForAdapt") && jb(&i, "hasValidSurfaceSize") && jb(&i, "aspectDeltaExceedsThresholdOrForced"),
-        "isPpiMode": policy == "resize-remote-ppi",
-        "isNarrowSurface": jf(&i, "surfaceWidthPx") < 520.0,
-        "isBrowserTarget": jb(&i, "isBrowserTarget"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_aspect_resize,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let policy = js(&i, "resizePolicy");
+        Ok(json!({
+            "table": r.table,
+            "eligibleToResize": policy != "preserve-remote" && jb(&i, "targetEligibleForAdapt") && jb(&i, "hasValidSurfaceSize") && jb(&i, "aspectDeltaExceedsThresholdOrForced"),
+            "isPpiMode": policy == "resize-remote-ppi",
+            "isNarrowSurface": jf(&i, "surfaceWidthPx") < 520.0,
+            "isBrowserTarget": jb(&i, "isBrowserTarget"),
+        }))
+    },
+);
+
 terminal_decide_projection!(decide_aspect_resize, ["eligibleToResize", "isPpiMode", "isNarrowSurface", "isBrowserTarget"], ["resizeMode", "ppiScale", "minWidthPx", "maxWidthPx"], []);
 
-fn classify_controller_disposition(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let mut ids: Vec<String> = Vec::new();
-    mux::mux2_lazy(jb(&i, "canStopStreams"), (), |_| Some( {
-        ["lockedStreamId", "canvasStreamId", "focusStreamId", "pendingFocusStreamId"].iter().for_each(|k| {
-            os(&i, k).filter(|s| !s.is_empty() && !ids.contains(s)).map(|s| ids.push(s));
-        });
-    }), |_| None);
-    Ok(json!({
-        "table": r.table,
-        "browserRestrictedReject": jb(&i, "browserOnly") && !jb(&i, "isBrowserTarget"),
-        "hasWorkspaceAtlas": jb(&i, "hasWorkspaceAtlas"),
-        "embeddedExplicitClose": jb(&i, "closeEmbedded") && jb(&i, "embedded"),
-        "streamIdsToStop": ids,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_controller_disposition,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let mut ids: Vec<String> = Vec::new();
+        mux::mux2_lazy(jb(&i, "canStopStreams"), (), |_| Some( {
+            ["lockedStreamId", "canvasStreamId", "focusStreamId", "pendingFocusStreamId"].iter().for_each(|k| {
+                os(&i, k).filter(|s| !s.is_empty() && !ids.contains(s)).map(|s| ids.push(s));
+            });
+        }), |_| None);
+        Ok(json!({
+            "table": r.table,
+            "browserRestrictedReject": jb(&i, "browserOnly") && !jb(&i, "isBrowserTarget"),
+            "hasWorkspaceAtlas": jb(&i, "hasWorkspaceAtlas"),
+            "embeddedExplicitClose": jb(&i, "closeEmbedded") && jb(&i, "embedded"),
+            "streamIdsToStop": ids,
+        }))
+    },
+);
+
 fn decide_controller_disposition(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_fields(&f, &["browserRestrictedReject", "hasWorkspaceAtlas"])?;
     Ok(json!({
@@ -915,52 +1084,58 @@ fn join_item(v: Option<&Value>) -> String {
     v.and_then(|x| x.as_str().map(str::to_string).or(x.as_f64().map(num_css)).or(x.as_bool().map(|b| b.to_string())))
         .unwrap_or_default()
 }
-fn classify_input_enqueue(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let payload = i.get("payload").cloned().unwrap_or(json!({}));
-    let event = payload.get("event").cloned().unwrap_or(json!({}));
-    let kind = js(&event, "kind");
-    let is_continuous = kind == "scroll" || (kind == "pointer" && js(&event, "phase") == "move") || (kind == "gamepad" && jb(&event, "connected"));
-    let now = jf(&i, "nowMs");
-    let sampled = opt_f(&payload, "sampledAtMs").unwrap_or(now);
-    let action_deadline = jf(&r.table, "actionDeadlineMs");
-    let mut base = payload.clone();
-    base["deliveryKind"] = json!(sel(is_continuous, "sample", "action"));
-    base["sampledAtMs"] = json!(sampled);
-    mux::mux2_lazy((!is_continuous), (), |_| Some( {
-        let deadline = opt_f(&payload, "deadlineMs").unwrap_or(sampled + action_deadline);
-        base["deadlineMs"] = json!(deadline);
-    }), |_| None);
-    let explicit = os(&payload, "requestId").unwrap_or_default().trim().to_string();
-    let seq = sel(!explicit.is_empty(), explicit, js(&i, "generatedSequence"));
-    let control = json!({
-        "version": 1,
-        "sequence": seq,
-        "lane": sel(is_continuous, "continuous", "reliable"),
-        "attempt": 1,
-        "sentAtMs": now,
-    });
-    let mut parts: Vec<String> = vec![
-        js(&i, "sessionId"),
-        js(&payload, "streamId"),
-        js(&payload, "targetId"),
-        join_item(payload.get("layoutGeneration")),
-        join_item(event.get("kind")),
-    ];
-    mux::mux2_lazy((kind == "gamepad"), (), |_| Some( parts.push(js_string(event.get("padIndex").unwrap_or(&Value::Null)))), |_| None);
-    let continuous_key = parts.join("|");
-    let existing_kind = i.get("existingContinuousPayload").and_then(|v| v.get("event")).map(|e| js(e, "kind")).unwrap_or_default();
-    let can_coalesce = is_continuous && kind == "scroll" && existing_kind == "scroll";
-    Ok(json!({
-        "table": r.table,
-        "isContinuous": is_continuous,
-        "canCoalesceScroll": can_coalesce,
-        "continuousKey": continuous_key,
-        "basePayload": base,
-        "existingContinuousPayload": i.get("existingContinuousPayload").cloned().unwrap_or(Value::Null),
-        "control": control,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_input_enqueue,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let payload = i.get("payload").cloned().unwrap_or(json!({}));
+        let event = payload.get("event").cloned().unwrap_or(json!({}));
+        let kind = js(&event, "kind");
+        let is_continuous = kind == "scroll" || (kind == "pointer" && js(&event, "phase") == "move") || (kind == "gamepad" && jb(&event, "connected"));
+        let now = jf(&i, "nowMs");
+        let sampled = opt_f(&payload, "sampledAtMs").unwrap_or(now);
+        let action_deadline = jf(&r.table, "actionDeadlineMs");
+        let mut base = payload.clone();
+        base["deliveryKind"] = json!(sel(is_continuous, "sample", "action"));
+        base["sampledAtMs"] = json!(sampled);
+        mux::mux2_lazy((!is_continuous), (), |_| Some( {
+            let deadline = opt_f(&payload, "deadlineMs").unwrap_or(sampled + action_deadline);
+            base["deadlineMs"] = json!(deadline);
+        }), |_| None);
+        let explicit = os(&payload, "requestId").unwrap_or_default().trim().to_string();
+        let seq = sel(!explicit.is_empty(), explicit, js(&i, "generatedSequence"));
+        let control = json!({
+            "version": 1,
+            "sequence": seq,
+            "lane": sel(is_continuous, "continuous", "reliable"),
+            "attempt": 1,
+            "sentAtMs": now,
+        });
+        let mut parts: Vec<String> = vec![
+            js(&i, "sessionId"),
+            js(&payload, "streamId"),
+            js(&payload, "targetId"),
+            join_item(payload.get("layoutGeneration")),
+            join_item(event.get("kind")),
+        ];
+        mux::mux2_lazy((kind == "gamepad"), (), |_| Some( parts.push(js_string(event.get("padIndex").unwrap_or(&Value::Null)))), |_| None);
+        let continuous_key = parts.join("|");
+        let existing_kind = i.get("existingContinuousPayload").and_then(|v| v.get("event")).map(|e| js(e, "kind")).unwrap_or_default();
+        let can_coalesce = is_continuous && kind == "scroll" && existing_kind == "scroll";
+        Ok(json!({
+            "table": r.table,
+            "isContinuous": is_continuous,
+            "canCoalesceScroll": can_coalesce,
+            "continuousKey": continuous_key,
+            "basePayload": base,
+            "existingContinuousPayload": i.get("existingContinuousPayload").cloned().unwrap_or(Value::Null),
+            "control": control,
+        }))
+    },
+);
+
 fn decide_input_enqueue(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_ctx_fields(&f, &["isContinuous", "canCoalesceScroll"])?;
     let action = js(&row, "action");
@@ -982,42 +1157,48 @@ fn decide_input_enqueue(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value
     Ok(json!({"action": row["action"], "continuousKey": f["continuousKey"], "normalizedPayload": normalized, "control": f["control"]}))
 }
 
-fn classify_input_ack(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ctx = r.table;
-    let in_flight = i.get("inFlight").filter(|v| !v.is_null());
-    let seq_match = in_flight.map_or(false, |fl| js(fl, "sequence") == js(&i, "ackSequence"));
-    let matched = seq_match.then_some(in_flight.cloned()).flatten();
-    matched.map_or_else(|| Ok(json!({
-        "table": ctx,
-        "sequenceMatchesInFlight": false,
-        "payloadValid": false,
-        "accepted": false,
-        "canRetry": false,
-        "notDispatchedNack": false,
-    })), |fl| {
-        let manifest = os(&i, "ackTargetManifestId").unwrap_or_default();
-        let valid = js(&i, "ackStreamId") == js(&fl, "streamId")
-            && js(&i, "ackTargetId") == js(&fl, "targetId")
-            && (!jb(&i, "carriesGeometry") || js(&fl, "eventKind") == "window-resize")
-            && (manifest.is_empty() || manifest == js(&fl, "targetId"));
-        let max_attempts = opt_f(&i, "maxAttempts").unwrap_or(jf(&ctx, "maxReliableAttempts"));
-        let attempt = jf(&fl, "attempt");
-        let accepted = jb(&i, "ackAccepted");
-        let can_retry = !accepted && jb(&i, "ackRetryable") && attempt < max_attempts;
-        let code = os(&i, "ackErrorCode").unwrap_or_default();
-        let code_known = arr(&ctx, "notDispatchedNackCodes").iter().filter_map(Value::as_str).any(|c| c == code);
-        let nack = !accepted && !code.is_empty() && code_known;
-        Ok(json!({
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_input_ack,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let ctx = r.table;
+        let in_flight = i.get("inFlight").filter(|v| !v.is_null());
+        let seq_match = in_flight.map_or(false, |fl| js(fl, "sequence") == js(&i, "ackSequence"));
+        let matched = seq_match.then_some(in_flight.cloned()).flatten();
+        matched.map_or_else(|| Ok(json!({
             "table": ctx,
-            "sequenceMatchesInFlight": true,
-            "payloadValid": valid,
-            "accepted": accepted,
-            "canRetry": can_retry,
-            "notDispatchedNack": nack,
-        }))
-    })
-}
+            "sequenceMatchesInFlight": false,
+            "payloadValid": false,
+            "accepted": false,
+            "canRetry": false,
+            "notDispatchedNack": false,
+        })), |fl| {
+            let manifest = os(&i, "ackTargetManifestId").unwrap_or_default();
+            let valid = js(&i, "ackStreamId") == js(&fl, "streamId")
+                && js(&i, "ackTargetId") == js(&fl, "targetId")
+                && (!jb(&i, "carriesGeometry") || js(&fl, "eventKind") == "window-resize")
+                && (manifest.is_empty() || manifest == js(&fl, "targetId"));
+            let max_attempts = opt_f(&i, "maxAttempts").unwrap_or(jf(&ctx, "maxReliableAttempts"));
+            let attempt = jf(&fl, "attempt");
+            let accepted = jb(&i, "ackAccepted");
+            let can_retry = !accepted && jb(&i, "ackRetryable") && attempt < max_attempts;
+            let code = os(&i, "ackErrorCode").unwrap_or_default();
+            let code_known = arr(&ctx, "notDispatchedNackCodes").iter().filter_map(Value::as_str).any(|c| c == code);
+            let nack = !accepted && !code.is_empty() && code_known;
+            Ok(json!({
+                "table": ctx,
+                "sequenceMatchesInFlight": true,
+                "payloadValid": valid,
+                "accepted": accepted,
+                "canRetry": can_retry,
+                "notDispatchedNack": nack,
+            }))
+        })
+    },
+);
+
 
 terminal_decide_ctx_field!(decide_input_ack, "action", ["sequenceMatchesInFlight", "payloadValid", "accepted", "canRetry", "notDispatchedNack"]);
 
@@ -1036,71 +1217,77 @@ fn atlas_grid_for_max(max_slot: f64) -> Option<(f64, f64)> {
         .or(((max_slot - 5.0).abs() < f64::EPSILON).then_some((3.0, 2.0)))
 }
 
-fn classify_atlas_verify(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let reply = i.get("reply").cloned().unwrap_or(json!({}));
-    let stream_id = js(&i, "streamId");
-    let raw_epoch = reply.get("workspaceEpoch").and_then(Value::as_str).unwrap_or("");
-    let reply_epoch: Option<String> = mux::mux2_lazy((reply.get("workspaceAttemptId").and_then(Value::as_str) == Some(stream_id.as_str()) && !raw_epoch.trim().is_empty()), (), |_| Some( raw_epoch.to_string()), |_| None);
-    let requested = i.get("selectedTargets").and_then(Value::as_array);
-    let positions = i.get("workspaceAtlasSlots").and_then(Value::as_array);
-    let layout = reply.get("tiledLayout").filter(|v| v.is_object());
-    let confirmed = reply.get("workspaceAtlasSlots").and_then(Value::as_array);
-    let expected_grid = positions.filter(|p| !p.is_empty()).and_then(|p| {
-        let max = p.iter().filter_map(Value::as_f64).fold(f64::NEG_INFINITY, f64::max);
-        mux::mux2_lazy(max.is_finite(), (), |_| Some( atlas_grid_for_max(max)), |_| None).flatten()
-    });
-    let workspace_atlas = jb(&i, "workspaceAtlas");
-    let topology = !workspace_atlas || {
-        let checks = requested.is_some() && positions.is_some() && layout.is_some() && expected_grid.is_some() && confirmed.is_some();
-        mux::mux2_lazy(checks, (), |_| {
-            let req = requested.unwrap();
-            let pos = positions.unwrap();
-            let lay = layout.unwrap();
-            let conf = confirmed.unwrap();
-            let grid = expected_grid.unwrap();
-            let cols = jf(lay, "cols"); let rows = jf(lay, "rows");
-            let slots = lay.get("slots").and_then(Value::as_array);
-            let unique = {
-                let mut seen: Vec<Value> = Vec::new();
-                conf.iter().for_each(|c| {
-                    let key = c.as_f64().map(|x| json!(x.to_bits())).unwrap_or(c.clone());
-                    mux::mux2_lazy((!seen.contains(&key)), (), |_| Some( seen.push(key)), |_| None);
-                });
-                seen.len() == req.len()
-            };
-            let base_ok = slots.is_some() && slots.map_or(false, |sl| sl.len() == req.len())
-                && conf.len() == req.len() && unique
-                && (cols - grid.0).abs() < f64::EPSILON && (rows - grid.1).abs() < f64::EPSILON;
-            mux::mux2_lazy(base_ok, (), |_| {
-                let slot_list = slots.unwrap();
-                !slot_list.iter().enumerate().any(|(index, tile)| {
-                    let confirmed_val = conf.get(index).cloned().unwrap_or(Value::Null);
-                    let pos_index = pos.iter().position(|p| {
-                        p.as_f64().zip(confirmed_val.as_f64()).map_or(p == &confirmed_val, |(a, b)| a == b)
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_atlas_verify,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let reply = i.get("reply").cloned().unwrap_or(json!({}));
+        let stream_id = js(&i, "streamId");
+        let raw_epoch = reply.get("workspaceEpoch").and_then(Value::as_str).unwrap_or("");
+        let reply_epoch: Option<String> = mux::mux2_lazy((reply.get("workspaceAttemptId").and_then(Value::as_str) == Some(stream_id.as_str()) && !raw_epoch.trim().is_empty()), (), |_| Some( raw_epoch.to_string()), |_| None);
+        let requested = i.get("selectedTargets").and_then(Value::as_array);
+        let positions = i.get("workspaceAtlasSlots").and_then(Value::as_array);
+        let layout = reply.get("tiledLayout").filter(|v| v.is_object());
+        let confirmed = reply.get("workspaceAtlasSlots").and_then(Value::as_array);
+        let expected_grid = positions.filter(|p| !p.is_empty()).and_then(|p| {
+            let max = p.iter().filter_map(Value::as_f64).fold(f64::NEG_INFINITY, f64::max);
+            mux::mux2_lazy(max.is_finite(), (), |_| Some( atlas_grid_for_max(max)), |_| None).flatten()
+        });
+        let workspace_atlas = jb(&i, "workspaceAtlas");
+        let topology = !workspace_atlas || {
+            let checks = requested.is_some() && positions.is_some() && layout.is_some() && expected_grid.is_some() && confirmed.is_some();
+            mux::mux2_lazy(checks, (), |_| {
+                let req = requested.unwrap();
+                let pos = positions.unwrap();
+                let lay = layout.unwrap();
+                let conf = confirmed.unwrap();
+                let grid = expected_grid.unwrap();
+                let cols = jf(lay, "cols"); let rows = jf(lay, "rows");
+                let slots = lay.get("slots").and_then(Value::as_array);
+                let unique = {
+                    let mut seen: Vec<Value> = Vec::new();
+                    conf.iter().for_each(|c| {
+                        let key = c.as_f64().map(|x| json!(x.to_bits())).unwrap_or(c.clone());
+                        mux::mux2_lazy((!seen.contains(&key)), (), |_| Some( seen.push(key)), |_| None);
                     });
-                    let member = pos_index.and_then(|pi| req.get(pi));
-                    let Some(member) = member else { return true; };
-                    let target_id = tile.get("targetId").and_then(Value::as_str);
-                    let member_target = member.get("streamTargetId").and_then(Value::as_str);
-                    let pid_ok = val_eq_num(tile.get("pid"), member.get("videoTarget").and_then(|vt| vt.get("pid")));
-                    let wid_ok = val_eq_num(tile.get("windowId"), member.get("videoTarget").and_then(|vt| vt.get("windowId")));
-                    target_id != member_target || !pid_ok || !wid_ok
-                })
+                    seen.len() == req.len()
+                };
+                let base_ok = slots.is_some() && slots.map_or(false, |sl| sl.len() == req.len())
+                    && conf.len() == req.len() && unique
+                    && (cols - grid.0).abs() < f64::EPSILON && (rows - grid.1).abs() < f64::EPSILON;
+                mux::mux2_lazy(base_ok, (), |_| {
+                    let slot_list = slots.unwrap();
+                    !slot_list.iter().enumerate().any(|(index, tile)| {
+                        let confirmed_val = conf.get(index).cloned().unwrap_or(Value::Null);
+                        let pos_index = pos.iter().position(|p| {
+                            p.as_f64().zip(confirmed_val.as_f64()).map_or(p == &confirmed_val, |(a, b)| a == b)
+                        });
+                        let member = pos_index.and_then(|pi| req.get(pi));
+                        let Some(member) = member else { return true; };
+                        let target_id = tile.get("targetId").and_then(Value::as_str);
+                        let member_target = member.get("streamTargetId").and_then(Value::as_str);
+                        let pid_ok = val_eq_num(tile.get("pid"), member.get("videoTarget").and_then(|vt| vt.get("pid")));
+                        let wid_ok = val_eq_num(tile.get("windowId"), member.get("videoTarget").and_then(|vt| vt.get("windowId")));
+                        target_id != member_target || !pid_ok || !wid_ok
+                    })
+                }, |_| false)
             }, |_| false)
-        }, |_| false)
-    };
-    let mut facts = json!({
-        "table": r.table,
-        "hasWorkspacePreparation": jb(&i, "hasWorkspacePreparation"),
-        "isCancelled": jb(&i, "isCancelled"),
-        "hasValidEpoch": reply_epoch.is_some(),
-        "requiresAtlasVerify": workspace_atlas,
-        "atlasTopologyMatches": topology,
-    });
-    reply_epoch.map(|ep| { facts["workspaceEpoch"] = json!(ep); });
-    Ok(facts)
-}
+        };
+        let mut facts = json!({
+            "table": r.table,
+            "hasWorkspacePreparation": jb(&i, "hasWorkspacePreparation"),
+            "isCancelled": jb(&i, "isCancelled"),
+            "hasValidEpoch": reply_epoch.is_some(),
+            "requiresAtlasVerify": workspace_atlas,
+            "atlasTopologyMatches": topology,
+        });
+        reply_epoch.map(|ep| { facts["workspaceEpoch"] = json!(ep); });
+        Ok(facts)
+    },
+);
+
 fn decide_atlas_verify(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_fields(&f, &["hasWorkspacePreparation", "isCancelled", "hasValidEpoch", "requiresAtlasVerify", "atlasTopologyMatches"])?;
     let outcome = js(&row, "outcome");
@@ -1114,11 +1301,17 @@ fn decide_atlas_verify(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value,
     Ok(Value::Object(out))
 }
 
-fn classify_quality_settle(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let status = js(&i, "status");
-    Ok(json!({"table": r.table, "isApplied": status == "applied", "isDegradedUnknownBitrate": status == "degraded-unknown-bitrate"}))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_quality_settle,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let status = js(&i, "status");
+        Ok(json!({"table": r.table, "isApplied": status == "applied", "isDegradedUnknownBitrate": status == "degraded-unknown-bitrate"}))
+    },
+);
+
 terminal_decide_field!(decide_quality_settle, "outcome", ["isApplied", "isDegradedUnknownBitrate"]);
 
 
@@ -1132,22 +1325,28 @@ fn truthy(v: &Value) -> bool {
         .or(v.as_array().map(|a| !a.is_empty()))
         .unwrap_or(v.is_object())
 }
-fn classify_zoom_capture(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let scale = finite_opt(&i, "zoomScale").unwrap_or(1.0);
-    let prev = finite_opt(&i, "previousFactor");
-    let engage = jf(&r.table, "engageScale");
-    let release = jf(&r.table, "releaseScale");
-    let min_sticky = jf(&r.table, "minStickyFactor");
-    Ok(json!({
-        "table": r.table,
-        "scale": scale,
-        "previousFactor": prev,
-        "crossesEngageThreshold": scale >= engage,
-        "belowReleaseThreshold": scale < release,
-        "hasStickyPrevious": prev.map_or(false, |p| p >= min_sticky),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_zoom_capture,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let scale = finite_opt(&i, "zoomScale").unwrap_or(1.0);
+        let prev = finite_opt(&i, "previousFactor");
+        let engage = jf(&r.table, "engageScale");
+        let release = jf(&r.table, "releaseScale");
+        let min_sticky = jf(&r.table, "minStickyFactor");
+        Ok(json!({
+            "table": r.table,
+            "scale": scale,
+            "previousFactor": prev,
+            "crossesEngageThreshold": scale >= engage,
+            "belowReleaseThreshold": scale < release,
+            "hasStickyPrevious": prev.map_or(false, |p| p >= min_sticky),
+        }))
+    },
+);
+
 fn decide_zoom_capture(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_ctx_fields(&f, &["crossesEngageThreshold", "belowReleaseThreshold", "hasStickyPrevious"])?;
     let mode = js(&row, "mode");
@@ -1159,102 +1358,126 @@ fn decide_zoom_capture(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value,
     Ok(json!({"mode": row["mode"], "factor": factor}))
 }
 
-fn classify_video_pressure(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let sample = i.get("sample").cloned().unwrap_or(json!({}));
-    let ctx = &r.table;
-    let loss = finite_opt(&sample, "receivedPacketLossRatio");
-    let dropped = finite_opt(&sample, "framesDropped");
-    let freeze = finite_opt(&sample, "freezeCount");
-    let jitter = finite_opt(&sample, "jitterBufferDelayMs");
-    let rtt = finite_opt(&sample, "rttMs");
-    let baseline = finite_opt(&i, "baselineRttMs");
-    let has_loss = loss.map_or(false, |x| x >= jf(ctx, "minLossRatio"));
-    let has_render = dropped.map_or(false, |x| x >= jf(ctx, "minDroppedFrames")) || freeze.map_or(false, |x| x > 0.0);
-    let severe = dropped.map_or(false, |x| x >= jf(ctx, "severeDroppedFrames")) || freeze.map_or(false, |x| x >= jf(ctx, "severeFreezeCount"));
-    let rtt_spike = crate::client_abr::is_baseline_relative_rtt_spike(rtt, baseline);
-    let has_latency = rtt_spike || jitter.map_or(false, |x| x >= jf(ctx, "maxJitterDelayMs"));
-    Ok(json!({
-        "table": r.table,
-        "hasPacketLossPressure": has_loss,
-        "hasRenderPressure": has_render,
-        "hasSevereRender": severe,
-        "hasLatencyPressure": has_latency,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_video_pressure,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let sample = i.get("sample").cloned().unwrap_or(json!({}));
+        let ctx = &r.table;
+        let loss = finite_opt(&sample, "receivedPacketLossRatio");
+        let dropped = finite_opt(&sample, "framesDropped");
+        let freeze = finite_opt(&sample, "freezeCount");
+        let jitter = finite_opt(&sample, "jitterBufferDelayMs");
+        let rtt = finite_opt(&sample, "rttMs");
+        let baseline = finite_opt(&i, "baselineRttMs");
+        let has_loss = loss.map_or(false, |x| x >= jf(ctx, "minLossRatio"));
+        let has_render = dropped.map_or(false, |x| x >= jf(ctx, "minDroppedFrames")) || freeze.map_or(false, |x| x > 0.0);
+        let severe = dropped.map_or(false, |x| x >= jf(ctx, "severeDroppedFrames")) || freeze.map_or(false, |x| x >= jf(ctx, "severeFreezeCount"));
+        let rtt_spike = crate::client_abr::is_baseline_relative_rtt_spike(rtt, baseline);
+        let has_latency = rtt_spike || jitter.map_or(false, |x| x >= jf(ctx, "maxJitterDelayMs"));
+        Ok(json!({
+            "table": r.table,
+            "hasPacketLossPressure": has_loss,
+            "hasRenderPressure": has_render,
+            "hasSevereRender": severe,
+            "hasLatencyPressure": has_latency,
+        }))
+    },
+);
+
 fn decide_video_pressure(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_ctx_fields(&f, &["hasPacketLossPressure", "hasRenderPressure", "hasLatencyPressure"])?;
     let forward = jb(&row, "forwardSevereRender");
     Ok(json!({"cause": row["cause"], "severe": forward && jb(&f, "hasSevereRender")}))
 }
 
-fn classify_adaptive_step(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "hasKnownCaps": jb(&i, "hasKnownCaps"),
-        "hasSample": jb(&i, "hasSample"),
-        "hasPressure": js(&i, "pressureCause") != "none",
-        "shouldDowngrade": jb(&i, "shouldDowngrade"),
-        "aboveBaselineLevel": jf(&i, "previousLevel") > 0.0,
-        "hasEstablishedMetrics": jb(&i, "hasEstablishedMetrics"),
-        "restoreWindowElapsed": jb(&i, "restoreWindowElapsed"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_adaptive_step,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "hasKnownCaps": jb(&i, "hasKnownCaps"),
+            "hasSample": jb(&i, "hasSample"),
+            "hasPressure": js(&i, "pressureCause") != "none",
+            "shouldDowngrade": jb(&i, "shouldDowngrade"),
+            "aboveBaselineLevel": jf(&i, "previousLevel") > 0.0,
+            "hasEstablishedMetrics": jb(&i, "hasEstablishedMetrics"),
+            "restoreWindowElapsed": jb(&i, "restoreWindowElapsed"),
+        }))
+    },
+);
+
 terminal_decide_field!(decide_adaptive_step, "outcome", ["hasKnownCaps", "hasSample", "hasPressure", "shouldDowngrade", "aboveBaselineLevel", "hasEstablishedMetrics", "restoreWindowElapsed"]);
 
-fn classify_initial_network(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let present = i.is_object();
-    let obj = sel(present, i.clone(), json!({}));
-    let raw_eff = obj.get("effectiveType").filter(|v| truthy(v)).map(js_string).unwrap_or_default();
-    let eff = raw_eff.to_lowercase();
-    let downlink = finite_pos(&obj, "downlinkMbps");
-    let has_net = present;
-    let severe = has_net && (truthy(obj.get("saveData").unwrap_or(&Value::Null))
-        || eff == "slow-2g" || eff == "2g" || downlink.map_or(false, |x| x < 2.0));
-    let moderate = has_net && (eff == "3g" || downlink.map_or(false, |x| x < 5.0));
-    let rtt = finite_opt(&obj, "rttMs").unwrap_or(0.0);
-    Ok(json!({
-        "table": r.table,
-        "hasNetwork": has_net,
-        "isSevereConstrained": severe,
-        "isModerateConstrained": moderate,
-        "isHighLatency": has_net && rtt >= 500.0,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_initial_network,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let present = i.is_object();
+        let obj = sel(present, i.clone(), json!({}));
+        let raw_eff = obj.get("effectiveType").filter(|v| truthy(v)).map(js_string).unwrap_or_default();
+        let eff = raw_eff.to_lowercase();
+        let downlink = finite_pos(&obj, "downlinkMbps");
+        let has_net = present;
+        let severe = has_net && (truthy(obj.get("saveData").unwrap_or(&Value::Null))
+            || eff == "slow-2g" || eff == "2g" || downlink.map_or(false, |x| x < 2.0));
+        let moderate = has_net && (eff == "3g" || downlink.map_or(false, |x| x < 5.0));
+        let rtt = finite_opt(&obj, "rttMs").unwrap_or(0.0);
+        Ok(json!({
+            "table": r.table,
+            "hasNetwork": has_net,
+            "isSevereConstrained": severe,
+            "isModerateConstrained": moderate,
+            "isHighLatency": has_net && rtt >= 500.0,
+        }))
+    },
+);
+
 terminal_decide_projection!(decide_initial_network, ["hasNetwork", "isSevereConstrained", "isModerateConstrained", "isHighLatency"], ["cause", "level"], []);
 
 
 // --- remote_window_surface_input_policy ---
 fn rect_obj(v: &Value) -> Value { json!({"x": jf(v, "x"), "y": jf(v, "y"), "width": jf(v, "width"), "height": jf(v, "height")}) }
-fn classify_surface_source(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let target = i.get("target").cloned().unwrap_or(json!({}));
-    let vt = target.get("videoTarget").cloned().unwrap_or(json!({}));
-    let crop = vt.get("cropRectTopLeftPx").filter(|v| truthy(v));
-    let base = rect_obj(crop.unwrap_or(vt.get("windowBoundsTopLeftPx").unwrap_or(&Value::Null)));
-    let layout = i.get("compositeLayout").filter(|v| !v.is_null());
-    let slot = i.get("focusedWindowSlot").filter(|v| !v.is_null());
-    let overview = jb(&i, "hasOverviewMediaStream");
-    let dual = mux::mux2_lazy((layout.is_some() && slot.is_some() && overview), (), |_| Some( {
-        let slot_id = js(slot.unwrap(), "windowId");
-        let cw = arr(&target, "compositeWindows").iter().find(|item| js(item, "windowId") == slot_id);
-        let wr_from_cw = cw.and_then(|c| c.get("windowBoundsTopLeftPx")).filter(|v| truthy(v));
-        let same = slot_id == js(&vt, "windowId");
-        let wr = wr_from_cw.or(mux::mux2_lazy(same, (), |_| Some( vt.get("windowBoundsTopLeftPx")), |_| None).flatten().filter(|v| truthy(v)));
-        wr.map(rect_obj)
-    }), |_| None).flatten();
-    Ok(json!({
-        "table": r.table,
-        "base": base,
-        "compositeLayout": i.get("compositeLayout").cloned().unwrap_or(Value::Null),
-        "focusedWindowSlot": i.get("focusedWindowSlot").cloned().unwrap_or(Value::Null),
-        "hasOverviewMediaStream": overview,
-        "dualStreamWindowRect": dual.unwrap_or(Value::Null),
-        "displaySourceSize": i.get("displaySourceSize").cloned().unwrap_or(Value::Null),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_surface_source,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let target = i.get("target").cloned().unwrap_or(json!({}));
+        let vt = target.get("videoTarget").cloned().unwrap_or(json!({}));
+        let crop = vt.get("cropRectTopLeftPx").filter(|v| truthy(v));
+        let base = rect_obj(crop.unwrap_or(vt.get("windowBoundsTopLeftPx").unwrap_or(&Value::Null)));
+        let layout = i.get("compositeLayout").filter(|v| !v.is_null());
+        let slot = i.get("focusedWindowSlot").filter(|v| !v.is_null());
+        let overview = jb(&i, "hasOverviewMediaStream");
+        let dual = mux::mux2_lazy((layout.is_some() && slot.is_some() && overview), (), |_| Some( {
+            let slot_id = js(slot.unwrap(), "windowId");
+            let cw = arr(&target, "compositeWindows").iter().find(|item| js(item, "windowId") == slot_id);
+            let wr_from_cw = cw.and_then(|c| c.get("windowBoundsTopLeftPx")).filter(|v| truthy(v));
+            let same = slot_id == js(&vt, "windowId");
+            let wr = wr_from_cw.or(mux::mux2_lazy(same, (), |_| Some( vt.get("windowBoundsTopLeftPx")), |_| None).flatten().filter(|v| truthy(v)));
+            wr.map(rect_obj)
+        }), |_| None).flatten();
+        Ok(json!({
+            "table": r.table,
+            "base": base,
+            "compositeLayout": i.get("compositeLayout").cloned().unwrap_or(Value::Null),
+            "focusedWindowSlot": i.get("focusedWindowSlot").cloned().unwrap_or(Value::Null),
+            "hasOverviewMediaStream": overview,
+            "dualStreamWindowRect": dual.unwrap_or(Value::Null),
+            "displaySourceSize": i.get("displaySourceSize").cloned().unwrap_or(Value::Null),
+        }))
+    },
+);
+
 fn decide_surface_source(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_facts(&table_of(&f), &json!({
         "hasCompositeLayout": !f["compositeLayout"].is_null(),
@@ -1276,140 +1499,194 @@ fn decide_surface_source(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Valu
     Ok(json!({"mode": row["mode"], "sourceRect": rect, "atlasNormCrop": crop.unwrap_or(Value::Null)}))
 }
 
-fn classify_pinch_move(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "hasTwoPointers": jf(&i, "activePointerCount") >= 2.0,
-        "canAnchorViewport": jb(&i, "isTargetLocked") && jb(&i, "remoteWindowInteractionEnabled") && jb(&i, "hasPositiveSurfaceRect"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_pinch_move,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "hasTwoPointers": jf(&i, "activePointerCount") >= 2.0,
+            "canAnchorViewport": jb(&i, "isTargetLocked") && jb(&i, "remoteWindowInteractionEnabled") && jb(&i, "hasPositiveSurfaceRect"),
+        }))
+    },
+);
+
 terminal_decide_field!(decide_pinch_move, "disposition", ["hasTwoPointers", "canAnchorViewport"]);
 
-fn classify_double_tap(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let eligible = jb(&i, "isLeftClick") && jb(&i, "isTargetLocked") && js(&i, "touchMode") == "classic" && js(&i, "pointerType") == "touch";
-    let last = i.get("lastTap").filter(|v| !v.is_null());
-    let within = eligible && last.map_or(false, |tap| {
-        let dt = jf(&i, "nowMs") - jf(tap, "atMs");
-        let dx = jf(&i, "clientX") - jf(tap, "clientX");
-        let dy = jf(&i, "clientY") - jf(tap, "clientY");
-        dt <= jf(&r.table, "doubleTapMs") && (dx * dx + dy * dy).sqrt() <= jf(&r.table, "doubleTapSlopPx")
-    });
-    Ok(json!({"table": r.table, "eligibleClassicTouchClick": eligible, "withinDoubleTapWindow": within, "isFullscreenMode": jb(&i, "isFullscreenMode")}))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_double_tap,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let eligible = jb(&i, "isLeftClick") && jb(&i, "isTargetLocked") && js(&i, "touchMode") == "classic" && js(&i, "pointerType") == "touch";
+        let last = i.get("lastTap").filter(|v| !v.is_null());
+        let within = eligible && last.map_or(false, |tap| {
+            let dt = jf(&i, "nowMs") - jf(tap, "atMs");
+            let dx = jf(&i, "clientX") - jf(tap, "clientX");
+            let dy = jf(&i, "clientY") - jf(tap, "clientY");
+            dt <= jf(&r.table, "doubleTapMs") && (dx * dx + dy * dy).sqrt() <= jf(&r.table, "doubleTapSlopPx")
+        });
+        Ok(json!({"table": r.table, "eligibleClassicTouchClick": eligible, "withinDoubleTapWindow": within, "isFullscreenMode": jb(&i, "isFullscreenMode")}))
+    },
+);
+
 terminal_decide_rules_field!(decide_double_tap, "action", ["eligibleClassicTouchClick", "withinDoubleTapWindow", "isFullscreenMode"]);
 
-fn classify_surface_wheel(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let has_split = of(&i, "splitClipHeight").is_some();
-    let delta_mode = jf(&i, "deltaMode");
-    let unit = sel(delta_mode == 2.0 && has_split, jf(&i, "splitClipHeight"),
-        sel(delta_mode == 1.0, jf(&r.table, "lineDeltaUnitPx"), 1.0));
-    Ok(json!({
-        "table": r.table,
-        "activeForWheel": jb(&i, "remoteWindowInteractionEnabled") && !jb(&i, "adjusting"),
-        "isCtrlPinchWheel": jb(&i, "ctrlKey"),
-        "shouldPanSplitSurface": has_split && jf(&i, "deltaY") != 0.0 && !jb(&i, "ctrlKey"),
-        "splitPanDeltaY": jf(&i, "deltaY") * unit,
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_surface_wheel,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let has_split = of(&i, "splitClipHeight").is_some();
+        let delta_mode = jf(&i, "deltaMode");
+        let unit = sel(delta_mode == 2.0 && has_split, jf(&i, "splitClipHeight"),
+            sel(delta_mode == 1.0, jf(&r.table, "lineDeltaUnitPx"), 1.0));
+        Ok(json!({
+            "table": r.table,
+            "activeForWheel": jb(&i, "remoteWindowInteractionEnabled") && !jb(&i, "adjusting"),
+            "isCtrlPinchWheel": jb(&i, "ctrlKey"),
+            "shouldPanSplitSurface": has_split && jf(&i, "deltaY") != 0.0 && !jb(&i, "ctrlKey"),
+            "splitPanDeltaY": jf(&i, "deltaY") * unit,
+        }))
+    },
+);
+
 terminal_decide_projection!(decide_surface_wheel, ["activeForWheel", "isCtrlPinchWheel", "shouldPanSplitSurface"], ["action"], ["splitPanDeltaY"]);
 
 fn pinch_direction(ratio: f64) -> &'static str { sel(ratio > 1.0, "expand", sel(ratio < 1.0, "shrink", "neutral")) }
 fn pinch_crossed(dir: &str, ratio: f64) -> bool { (dir == "expand" && ratio >= 1.15) || (dir == "shrink" && ratio <= 0.85) }
 
-fn classify_workspace_pinch(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ratio = jf(&i, "scaleRatio");
-    let dir = pinch_direction(ratio);
-    Ok(json!({
-        "table": r.table,
-        "eligible": jb(&i, "eligible"),
-        "stageTransitionHandled": jb(&i, "stageTransitionHandled"),
-        "workspacePaneZoomed": jb(&i, "workspacePaneZoomed"),
-        "atBaseScale": jf(&i, "startScale") <= 1.02 && jf(&i, "currentScale") <= 1.02,
-        "direction": dir,
-        "crossedThreshold": pinch_crossed(dir, ratio),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_workspace_pinch,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let ratio = jf(&i, "scaleRatio");
+        let dir = pinch_direction(ratio);
+        Ok(json!({
+            "table": r.table,
+            "eligible": jb(&i, "eligible"),
+            "stageTransitionHandled": jb(&i, "stageTransitionHandled"),
+            "workspacePaneZoomed": jb(&i, "workspacePaneZoomed"),
+            "atBaseScale": jf(&i, "startScale") <= 1.02 && jf(&i, "currentScale") <= 1.02,
+            "direction": dir,
+            "crossedThreshold": pinch_crossed(dir, ratio),
+        }))
+    },
+);
+
 terminal_decide_field!(decide_workspace_pinch, "action", ["eligible", "stageTransitionHandled", "workspacePaneZoomed", "atBaseScale", "direction", "crossedThreshold"]);
 
-fn classify_pinch_fullscreen(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ratio = jf(&i, "scaleRatio");
-    let dir = pinch_direction(ratio);
-    Ok(json!({
-        "table": r.table,
-        "gameMode": jb(&i, "gameMode"),
-        "eligible": jb(&i, "eligible"),
-        "stageTransitionHandled": jb(&i, "stageTransitionHandled"),
-        "isFloating": jb(&i, "isFloating"),
-        "atBaseScale": jf(&i, "startScale") <= 1.02 && jf(&i, "currentScale") <= 1.02,
-        "immersiveFullscreen": jb(&i, "immersiveFullscreen"),
-        "direction": dir,
-        "crossedThreshold": pinch_crossed(dir, ratio),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_pinch_fullscreen,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let ratio = jf(&i, "scaleRatio");
+        let dir = pinch_direction(ratio);
+        Ok(json!({
+            "table": r.table,
+            "gameMode": jb(&i, "gameMode"),
+            "eligible": jb(&i, "eligible"),
+            "stageTransitionHandled": jb(&i, "stageTransitionHandled"),
+            "isFloating": jb(&i, "isFloating"),
+            "atBaseScale": jf(&i, "startScale") <= 1.02 && jf(&i, "currentScale") <= 1.02,
+            "immersiveFullscreen": jb(&i, "immersiveFullscreen"),
+            "direction": dir,
+            "crossedThreshold": pinch_crossed(dir, ratio),
+        }))
+    },
+);
+
 terminal_decide_field!(decide_pinch_fullscreen, "action", ["gameMode", "eligible", "stageTransitionHandled", "isFloating", "atBaseScale", "immersiveFullscreen", "direction", "crossedThreshold"]);
 
-fn classify_long_press(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({
-        "table": r.table,
-        "blocked": jb(&i, "adjusting") || jf(&i, "activePointerCount") > 1.0,
-        "inputMode": js(&i, "inputMode"),
-        "eligibleTouchPending": js(&i, "gestureMode") == "actionPending" && !jb(&i, "suppressTap"),
-        "eligibleTouchPan": js(&i, "gestureMode") == "pan" && !jb(&i, "panMoved"),
-        "eligibleVirtualMouse": jb(&i, "hasVirtualMouseGesture") && !jb(&i, "virtualMouseMoved") && !jb(&i, "virtualMouseDraggingSelection"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_long_press,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({
+            "table": r.table,
+            "blocked": jb(&i, "adjusting") || jf(&i, "activePointerCount") > 1.0,
+            "inputMode": js(&i, "inputMode"),
+            "eligibleTouchPending": js(&i, "gestureMode") == "actionPending" && !jb(&i, "suppressTap"),
+            "eligibleTouchPan": js(&i, "gestureMode") == "pan" && !jb(&i, "panMoved"),
+            "eligibleVirtualMouse": jb(&i, "hasVirtualMouseGesture") && !jb(&i, "virtualMouseMoved") && !jb(&i, "virtualMouseDraggingSelection"),
+        }))
+    },
+);
+
 terminal_decide_field!(decide_long_press, "action", ["blocked", "inputMode", "eligibleTouchPending", "eligibleTouchPan", "eligibleVirtualMouse"]);
 
 
 // --- remote_window_bottom_docks_policy ---
-fn classify_composer_ime(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "editable": !jb(&i, "readOnly"), "harmony": jb(&i, "hasHarmonyShowBridge")}))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_composer_ime,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "editable": !jb(&i, "readOnly"), "harmony": jb(&i, "hasHarmonyShowBridge")}))
+    },
+);
+
 terminal_decide_field!(decide_composer_ime, "action", ["editable", "harmony"]);
 
-fn classify_draft_ack(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let pending = i.get("pending").filter(|v| !v.is_null());
-    let ack_seq = os(&i, "ackSequence").unwrap_or_default();
-    let seq_matched = pending.map_or(false, |p| !ack_seq.is_empty() && ack_seq == js(p, "sequence"));
-    let workspace_ok = !jb(&i, "workspace") || {
-        let ack_stream = i.get("ackStreamId").cloned().unwrap_or(Value::Null);
-        let active_stream = i.get("activeStreamId").cloned().unwrap_or(Value::Null);
-        let ack_target = i.get("ackTargetId").cloned().unwrap_or(Value::Null);
-        let pending_target = pending.and_then(|p| p.get("targetId")).cloned().unwrap_or(Value::Null);
-        ack_stream == active_stream && ack_target == pending_target
-    };
-    let text = pending.and_then(|p| p.get("text")).and_then(Value::as_str).unwrap_or("");
-    Ok(json!({
-        "table": r.table,
-        "matchesPendingAck": pending.is_some() && seq_matched && workspace_ok,
-        "currentDraftMatchesPending": pending.map_or(false, |p| js(&i, "currentDraftText") == js(p, "text")),
-        "needsTrailingAutoEnter": pending.is_some() && !text.ends_with('\r') && !text.ends_with('\n'),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_draft_ack,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let pending = i.get("pending").filter(|v| !v.is_null());
+        let ack_seq = os(&i, "ackSequence").unwrap_or_default();
+        let seq_matched = pending.map_or(false, |p| !ack_seq.is_empty() && ack_seq == js(p, "sequence"));
+        let workspace_ok = !jb(&i, "workspace") || {
+            let ack_stream = i.get("ackStreamId").cloned().unwrap_or(Value::Null);
+            let active_stream = i.get("activeStreamId").cloned().unwrap_or(Value::Null);
+            let ack_target = i.get("ackTargetId").cloned().unwrap_or(Value::Null);
+            let pending_target = pending.and_then(|p| p.get("targetId")).cloned().unwrap_or(Value::Null);
+            ack_stream == active_stream && ack_target == pending_target
+        };
+        let text = pending.and_then(|p| p.get("text")).and_then(Value::as_str).unwrap_or("");
+        Ok(json!({
+            "table": r.table,
+            "matchesPendingAck": pending.is_some() && seq_matched && workspace_ok,
+            "currentDraftMatchesPending": pending.map_or(false, |p| js(&i, "currentDraftText") == js(p, "text")),
+            "needsTrailingAutoEnter": pending.is_some() && !text.ends_with('\r') && !text.ends_with('\n'),
+        }))
+    },
+);
+
 terminal_decide_projection!(decide_draft_ack, ["matchesPendingAck", "currentDraftMatchesPending", "needsTrailingAutoEnter"], ["action", "shouldClearDraft", "shouldScheduleAutoEnter"], []);
 
-fn classify_dock_occlusion(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let measured = jf(&i, "pcMeasuredHeightPx");
-    let has_measured = measured > 0.0;
-    Ok(json!({
-        "table": r.table,
-        "landscapeFloating": jb(&i, "landscapeFloating"),
-        "pcKeyboardOpen": jb(&i, "pcKeyboardOpen"),
-        "pcKeyboardFloating": jb(&i, "pcKeyboardFloating"),
-        "hasMeasuredPcHeight": has_measured,
-        "baseOcclusionPx": jf(&i, "baseOcclusionPx").max(0.0),
-        "ceilPcHeightPx": sel(has_measured, measured.ceil(), 0.0),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_dock_occlusion,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let measured = jf(&i, "pcMeasuredHeightPx");
+        let has_measured = measured > 0.0;
+        Ok(json!({
+            "table": r.table,
+            "landscapeFloating": jb(&i, "landscapeFloating"),
+            "pcKeyboardOpen": jb(&i, "pcKeyboardOpen"),
+            "pcKeyboardFloating": jb(&i, "pcKeyboardFloating"),
+            "hasMeasuredPcHeight": has_measured,
+            "baseOcclusionPx": jf(&i, "baseOcclusionPx").max(0.0),
+            "ceilPcHeightPx": sel(has_measured, measured.ceil(), 0.0),
+        }))
+    },
+);
+
 fn decide_dock_occlusion(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_rules_fields(&f, &["landscapeFloating", "pcKeyboardOpen", "pcKeyboardFloating", "hasMeasuredPcHeight"])?;
     let mode = js(&row, "mode");
@@ -1421,26 +1698,32 @@ fn decide_dock_occlusion(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Valu
     Ok(json!({"mode": row["mode"], "occlusionPx": occ}))
 }
 
-fn classify_pc_key(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ex = i.get("explicitMods").filter(|v| truthy(v));
-    let sticky = i.get("stickyMods").cloned().unwrap_or(json!({}));
-    let has_sticky = jb(&sticky, "ctrl") || jb(&sticky, "shift") || jb(&sticky, "alt") || jb(&sticky, "meta");
-    let pick_mod = |k: &str| -> bool {
-        ex.map_or_else(|| jb(&sticky, k), |e| jb(e, k))
-    };
-    let elapsed = jf(&i, "elapsedSinceSwipeMs");
-    Ok(json!({
-        "table": r.table,
-        "suppressedBySwipe": elapsed >= 0.0 && elapsed < jf(&r.table, "swipeSuppressWindowMs"),
-        "canSendInput": jb(&i, "canSendInput"),
-        "shouldClearStickyMods": ex.is_none() && !jb(&i, "pcComboMode") && has_sticky,
-        "ctrlKey": pick_mod("ctrl"),
-        "shiftKey": pick_mod("shift"),
-        "altKey": pick_mod("alt"),
-        "metaKey": pick_mod("meta"),
-    }))
-}
+classify_value!(
+    AndroidTerminalColdPolicy,
+    classify_pc_key,
+    TerminalValueRequest,
+    |r| {
+        let i = r.input;
+        let ex = i.get("explicitMods").filter(|v| truthy(v));
+        let sticky = i.get("stickyMods").cloned().unwrap_or(json!({}));
+        let has_sticky = jb(&sticky, "ctrl") || jb(&sticky, "shift") || jb(&sticky, "alt") || jb(&sticky, "meta");
+        let pick_mod = |k: &str| -> bool {
+            ex.map_or_else(|| jb(&sticky, k), |e| jb(e, k))
+        };
+        let elapsed = jf(&i, "elapsedSinceSwipeMs");
+        Ok(json!({
+            "table": r.table,
+            "suppressedBySwipe": elapsed >= 0.0 && elapsed < jf(&r.table, "swipeSuppressWindowMs"),
+            "canSendInput": jb(&i, "canSendInput"),
+            "shouldClearStickyMods": ex.is_none() && !jb(&i, "pcComboMode") && has_sticky,
+            "ctrlKey": pick_mod("ctrl"),
+            "shiftKey": pick_mod("shift"),
+            "altKey": pick_mod("alt"),
+            "metaKey": pick_mod("meta"),
+        }))
+    },
+);
+
 fn decide_pc_key(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_rules_fields(&f, &["suppressedBySwipe", "canSendInput", "shouldClearStickyMods"])?;
     let action = js(&row, "action");

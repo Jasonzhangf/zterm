@@ -7,7 +7,7 @@
 //! conditional branching.
 
 use zterm_chip_wrapper::zterm_chips_typed;
-use crate::chip_decide::{decide_bool_row, out};
+use crate::chip_decide::{classify_value, decide_bool_row, out};
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
@@ -45,70 +45,94 @@ fn null_or(v: Option<i64>) -> Value { v.map(Value::from).unwrap_or(Value::Null) 
 fn table_of(f: &Value) -> Vec<Value> { f["table"].as_array().cloned().unwrap_or_default() }
 
 // --- buffer helpers ---
-fn classify_frame_repair(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let pending = jb(&i, "hasResource") && jb(&i, "hasErrorTruth") && js(&i, "repairStatus") == "pending" && jb(&i, "hasRepairRange");
-    let revision = oi(&i, "errorRevision").or(oi(&i, "liveHeadRevision").filter(|x| *x > 0));
-    let resolved = revision.is_some();
-    let already = revision.map_or(false, |rev| arr(&i, "dispatchedRevisions").iter().any(|v| v.as_f64().map(|x| x as i64) == Some(rev)));
-    Ok(json!({"table": r.table, "pending": pending, "resolved": resolved, "already": already, "revision": null_or(revision)}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_frame_repair,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        let pending = jb(&i, "hasResource") && jb(&i, "hasErrorTruth") && js(&i, "repairStatus") == "pending" && jb(&i, "hasRepairRange");
+        let revision = oi(&i, "errorRevision").or(oi(&i, "liveHeadRevision").filter(|x| *x > 0));
+        let resolved = revision.is_some();
+        let already = revision.map_or(false, |rev| arr(&i, "dispatchedRevisions").iter().any(|v| v.as_f64().map(|x| x as i64) == Some(rev)));
+        Ok(json!({"table": r.table, "pending": pending, "resolved": resolved, "already": already, "revision": null_or(revision)}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_frame_repair, [("hasPendingRepairRange", "pending"), ("hasResolvedRepairRevision", "resolved"), ("alreadyDispatchedForRevision", "already")], |row, f| {
             Ok(json!({"action": row["action"], "repairRevision": f["revision"]}))
     });
 
-fn classify_frame_rejection(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let pending = oi(&i, "pendingRevision").unwrap_or(-1);
-    let preserved = jb(&i, "preservePending").then_some(-1).unwrap_or(pending);
-    let retained = preserved.max(oi(&i, "errorRevision").unwrap_or(-1));
-    let incoming = oi(&i, "incomingRevision");
-    let stale = incoming.map_or(false, |x| retained >= 0 && x < retained);
-    Ok(json!({"table": r.table, "stale": stale, "already": jb(&i, "repairAlreadyDispatched"), "staleError": js(&i, "rejectionError") == "stale-frame", "canSchedule": jb(&i, "repairEligible") && jb(&i, "hasRepairRange"), "retained": retained}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_frame_rejection,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        let pending = oi(&i, "pendingRevision").unwrap_or(-1);
+        let preserved = jb(&i, "preservePending").then_some(-1).unwrap_or(pending);
+        let retained = preserved.max(oi(&i, "errorRevision").unwrap_or(-1));
+        let incoming = oi(&i, "incomingRevision");
+        let stale = incoming.map_or(false, |x| retained >= 0 && x < retained);
+        Ok(json!({"table": r.table, "stale": stale, "already": jb(&i, "repairAlreadyDispatched"), "staleError": js(&i, "rejectionError") == "stale-frame", "canSchedule": jb(&i, "repairEligible") && jb(&i, "hasRepairRange"), "retained": retained}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_frame_rejection, [("isStaleIncomingRejection", "stale"), ("repairAlreadyDispatched", "already"), ("isStaleFrameError", "staleError"), ("canSchedulePendingRepair", "canSchedule")], |row, f| {
             Ok(json!({"status": row["status"], "retainedRevision": f["retained"], "triggerRepairDispatch": row["triggerRepairDispatch"]}))
     });
 
-fn classify_post_apply_visible(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ps = ji(&i, "previousStartIndex").max(0);
-    let pe = ji(&i, "previousEndIndex").max(0);
-    let pt = ji(&i, "previousTailEndIndex").max(0);
-    let nt = ji(&i, "nextTailEndIndex").max(0);
-    let ve = ji(&i, "visibleEndIndex").max(0);
-    let following = pe > ps && ve >= pt - 1;
-    let changed = jb(&i, "hasCurrentVisibleRange") && following && nt != pt;
-    Ok(json!({"table": r.table, "current": jb(&i, "hasCurrentVisibleRange"), "changed": changed}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_post_apply_visible,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        let ps = ji(&i, "previousStartIndex").max(0);
+        let pe = ji(&i, "previousEndIndex").max(0);
+        let pt = ji(&i, "previousTailEndIndex").max(0);
+        let nt = ji(&i, "nextTailEndIndex").max(0);
+        let ve = ji(&i, "visibleEndIndex").max(0);
+        let following = pe > ps && ve >= pt - 1;
+        let changed = jb(&i, "hasCurrentVisibleRange") && following && nt != pt;
+        Ok(json!({"table": r.table, "current": jb(&i, "hasCurrentVisibleRange"), "changed": changed}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_post_apply_visible, [("hasCurrentVisibleRange", "current"), ("wasFollowingAndTailChanged", "changed")], |row, f| {
             Ok(row["action"].clone())
     });
 
-fn classify_full_tail(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let ir = oi(&i, "incomingRevision"); let lr = oi(&i, "localRevision");
-    let start = oi(&i, "startIndex"); let end = oi(&i, "endIndex");
-    let valid_older = ir.map_or(false, |x| lr.map_or(false, |l| x > 0 && l > 0 && x < l)) && ji(&i, "rawLineCount") > 0;
-    let valid_window = start.map_or(false, |s| s >= 0) && end.map_or(false, |e| e > start.unwrap_or(0));
-    let chunk_count = oi(&i, "frameChunkCount");
-    let fs = oi(&i, "frameStartIndex"); let fe = oi(&i, "frameEndIndex"); let fc = oi(&i, "frameChunkIndex");
-    let has_meta = jb(&i, "hasFrameMetadata"); let has_win = jb(&i, "hasFrameWindowMetadata");
-    let avs = oi(&i, "availableStartIndex"); let ave = oi(&i, "availableEndIndex");
-    let single = chunk_count == Some(1) && (!has_win || (fs == start && fe == end && fc == Some(0)));
-    let multi = chunk_count.map_or(false, |c| c > 1) && fs.map_or(false, |x| x >= 0) && fe.map_or(false, |y| y > fs.unwrap_or(0)) && fc.map_or(false, |x| x >= 0 && x < chunk_count.unwrap_or(0)) && oi(&i, "generatedAt").map_or(false, |g| g > 0) && start.map_or(false, |s| s >= fs.unwrap_or(0)) && end.map_or(false, |e| e <= fe.unwrap_or(0)) && chunk_count.unwrap_or(0) <= fe.unwrap_or(0) - fs.unwrap_or(0);
-    let s = start.unwrap_or(0); let e = end.unwrap_or(0);
-    let multi_shape = chunk_count.map_or(false, |c| c >= 1) && (single || multi);
-    let shape = mux::mux2_lazy(valid_window, (), |_| {
-        mux::mux2_lazy((!has_meta), (), |_| Some( avs == Some(s) && ave == Some(e)), |_| None).or(mux::mux2_lazy(multi_shape, (), |_| Some( {
-            let ws = chunk_count.eq(&Some(1)).then_some(s).unwrap_or(fs.unwrap_or(0));
-            let we = chunk_count.eq(&Some(1)).then_some(e).unwrap_or(fe.unwrap_or(0));
-            avs == Some(ws) && ave == Some(we)
-        }), |_| None)).unwrap_or(false)
-    }, |_| false);
-    let contiguous = valid_window && ji(&i, "normalizedLineCount") == end.unwrap_or(0) - start.unwrap_or(0) && jb(&i, "normalizedLinesContiguous");
-    Ok(json!({"table": r.table, "older": valid_older, "window": valid_window, "shape": shape, "contiguous": contiguous}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_full_tail,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        let ir = oi(&i, "incomingRevision"); let lr = oi(&i, "localRevision");
+        let start = oi(&i, "startIndex"); let end = oi(&i, "endIndex");
+        let valid_older = ir.map_or(false, |x| lr.map_or(false, |l| x > 0 && l > 0 && x < l)) && ji(&i, "rawLineCount") > 0;
+        let valid_window = start.map_or(false, |s| s >= 0) && end.map_or(false, |e| e > start.unwrap_or(0));
+        let chunk_count = oi(&i, "frameChunkCount");
+        let fs = oi(&i, "frameStartIndex"); let fe = oi(&i, "frameEndIndex"); let fc = oi(&i, "frameChunkIndex");
+        let has_meta = jb(&i, "hasFrameMetadata"); let has_win = jb(&i, "hasFrameWindowMetadata");
+        let avs = oi(&i, "availableStartIndex"); let ave = oi(&i, "availableEndIndex");
+        let single = chunk_count == Some(1) && (!has_win || (fs == start && fe == end && fc == Some(0)));
+        let multi = chunk_count.map_or(false, |c| c > 1) && fs.map_or(false, |x| x >= 0) && fe.map_or(false, |y| y > fs.unwrap_or(0)) && fc.map_or(false, |x| x >= 0 && x < chunk_count.unwrap_or(0)) && oi(&i, "generatedAt").map_or(false, |g| g > 0) && start.map_or(false, |s| s >= fs.unwrap_or(0)) && end.map_or(false, |e| e <= fe.unwrap_or(0)) && chunk_count.unwrap_or(0) <= fe.unwrap_or(0) - fs.unwrap_or(0);
+        let s = start.unwrap_or(0); let e = end.unwrap_or(0);
+        let multi_shape = chunk_count.map_or(false, |c| c >= 1) && (single || multi);
+        let shape = mux::mux2_lazy(valid_window, (), |_| {
+            mux::mux2_lazy((!has_meta), (), |_| Some( avs == Some(s) && ave == Some(e)), |_| None).or(mux::mux2_lazy(multi_shape, (), |_| Some( {
+                let ws = chunk_count.eq(&Some(1)).then_some(s).unwrap_or(fs.unwrap_or(0));
+                let we = chunk_count.eq(&Some(1)).then_some(e).unwrap_or(fe.unwrap_or(0));
+                avs == Some(ws) && ave == Some(we)
+            }), |_| None)).unwrap_or(false)
+        }, |_| false);
+        let contiguous = valid_window && ji(&i, "normalizedLineCount") == end.unwrap_or(0) - start.unwrap_or(0) && jb(&i, "normalizedLinesContiguous");
+        Ok(json!({"table": r.table, "older": valid_older, "window": valid_window, "shape": shape, "contiguous": contiguous}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_full_tail, [("hasValidOlderRevisionAndLines", "older"), ("hasValidPayloadWindow", "window"), ("frameShapeAndAvailableBoundsValid", "shape"), ("linesAreContiguousOverPayloadWindow", "contiguous")], |row, f| {
             Ok(row["authoritative"].clone())
     });
@@ -184,65 +208,77 @@ fn needs_reading_repair(i: &Value) -> bool {
     }, |_| false);
     active
 }
-fn classify_head_pull(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let has_vr = i.get("visibleRange").map_or(false, |v| !v.is_null());
-    let active = jb(&i, "isActiveSession"); let live = jb(&i, "isLiveSession");
-    let eligible = !has_vr && (active || live) && i.get("liveHead").map_or(false, |v| !v.is_null());
-    let passive = live && !active;
-    let vp = head_buffer_rows(&i);
-    let bootstrap = passive.then_some(vp).unwrap_or(vp * 3);
-    let avail = i.get("liveHead").and_then(|h| oi(h, "availableStartIndex")).unwrap_or(0).max(0);
-    let req_end = {
-        let le = oi(&i, "latestEndIndex").unwrap_or(0);
-        let hle = i.get("liveHead").and_then(|h| oi(h, "latestEndIndex")).unwrap_or(0);
-        (le > 0).then_some(le).unwrap_or(hle).max(0)
-    };
-    let passive_tail = (req_end - vp).max(avail);
-    let req_start = (req_end - bootstrap).max(avail);
-    let tail_gap = passive && arr(&i["plannerBuffer"], "gapRanges").iter().any(|g| ji(g, "startIndex") < req_end && ji(g, "endIndex") > passive_tail);
-    let unchanged = eligible && passive && !jb(&i, "revisionResetDetected") && !jb(&i, "localWindowInvalid") && !tail_gap && ji(&i, "latestRevision") <= ji(&i, "localRevision") && ji(&i, "latestEndIndex") <= ji(&i, "localEndIndex");
-    let tail_refresh = has_vr && (jb(&i, "revisionResetDetected") || jb(&i, "localWindowInvalid") || jb(&i, "pendingResumeTailRefresh") || should_pull_follow(&i));
-    let reading = has_vr && !tail_refresh && needs_reading_repair(&i);
-    let reason = jb(&i, "revisionResetDetected").then_some("buffer-head-revision-reset")
-        .or(jb(&i, "localWindowInvalid").then_some("buffer-head-invalid-local-window"))
-        .or(jb(&i, "pendingResumeTailRefresh").then_some("buffer-head-resume-tail"))
-        .unwrap_or("buffer-head-update");
-    Ok(json!({"table": r.table, "hasVr": has_vr, "eligible": eligible, "passive": passive, "unchanged": unchanged, "tail": tail_refresh, "reading": reading, "vp": vp, "bootstrap": bootstrap, "reqStart": req_start, "reqEnd": req_end, "reason": reason}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_head_pull,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        let has_vr = i.get("visibleRange").map_or(false, |v| !v.is_null());
+        let active = jb(&i, "isActiveSession"); let live = jb(&i, "isLiveSession");
+        let eligible = !has_vr && (active || live) && i.get("liveHead").map_or(false, |v| !v.is_null());
+        let passive = live && !active;
+        let vp = head_buffer_rows(&i);
+        let bootstrap = passive.then_some(vp).unwrap_or(vp * 3);
+        let avail = i.get("liveHead").and_then(|h| oi(h, "availableStartIndex")).unwrap_or(0).max(0);
+        let req_end = {
+            let le = oi(&i, "latestEndIndex").unwrap_or(0);
+            let hle = i.get("liveHead").and_then(|h| oi(h, "latestEndIndex")).unwrap_or(0);
+            (le > 0).then_some(le).unwrap_or(hle).max(0)
+        };
+        let passive_tail = (req_end - vp).max(avail);
+        let req_start = (req_end - bootstrap).max(avail);
+        let tail_gap = passive && arr(&i["plannerBuffer"], "gapRanges").iter().any(|g| ji(g, "startIndex") < req_end && ji(g, "endIndex") > passive_tail);
+        let unchanged = eligible && passive && !jb(&i, "revisionResetDetected") && !jb(&i, "localWindowInvalid") && !tail_gap && ji(&i, "latestRevision") <= ji(&i, "localRevision") && ji(&i, "latestEndIndex") <= ji(&i, "localEndIndex");
+        let tail_refresh = has_vr && (jb(&i, "revisionResetDetected") || jb(&i, "localWindowInvalid") || jb(&i, "pendingResumeTailRefresh") || should_pull_follow(&i));
+        let reading = has_vr && !tail_refresh && needs_reading_repair(&i);
+        let reason = jb(&i, "revisionResetDetected").then_some("buffer-head-revision-reset")
+            .or(jb(&i, "localWindowInvalid").then_some("buffer-head-invalid-local-window"))
+            .or(jb(&i, "pendingResumeTailRefresh").then_some("buffer-head-resume-tail"))
+            .unwrap_or("buffer-head-update");
+        Ok(json!({"table": r.table, "hasVr": has_vr, "eligible": eligible, "passive": passive, "unchanged": unchanged, "tail": tail_refresh, "reading": reading, "vp": vp, "bootstrap": bootstrap, "reqStart": req_start, "reqEnd": req_end, "reason": reason}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_head_pull, [("hasVisibleRange", "hasVr"), ("eligibleBootstrap", "eligible"), ("isPassiveLiveSession", "passive"), ("passiveHeadUnchanged", "unchanged"), ("needsTailRefresh", "tail"), ("needsReadingRepair", "reading")], |row, f| {
             Ok(json!({"action": row["action"], "isPassiveLiveSession": f["passive"], "viewportRows": f["vp"], "bootstrapRows": f["bootstrap"], "requestStartIndex": f["reqStart"], "requestEndIndex": f["reqEnd"], "tailRefreshReason": f["reason"]}))
     });
 
-fn classify_pull_suppression(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let p = &i["payload"];
-    let prs = ji(p, "requestStartIndex").max(0); let pre = ji(p, "requestEndIndex").max(0);
-    let pls = ji(p, "localStartIndex").max(0); let ple = ji(p, "localEndIndex").max(0);
-    let pkr = ji(p, "knownRevision").max(0);
-    let phr = ji(&i["effectiveHead"], "daemonHeadRevision").max(0);
-    let phe = ji(&i["effectiveHead"], "daemonHeadEndIndex").max(0);
-    let empty = pre <= prs;
-    let head_not_advanced = !jb(&i, "revisionResetRequest") && (phr == pkr || phr == 0);
-    let covered = head_not_advanced && prs >= pls && pre <= ple;
-    let suppress = js(&i, "requestPurpose") == "tail-refresh" && !jb(&i, "hasExplicitOverride") && !jb(&i, "invalidLocalWindow") && js(&i, "sameEndRefreshMode") == "auto" && (empty || covered);
-    let pull = i.get("inFlightPull").filter(|v| !v.is_null());
-    let (has, expired, age, stale_covered, duplicate, suppress_after) = pull.map(|p| {
-        let age = (ji(&i, "nowMs") - ji(p, "startedAt").max(0)).max(0);
-        let expired = age >= ji(&i, "pullRequestStaleMs");
-        let target = ji(p, "targetEndIndex").max(0);
-        let beyond = target > ple;
-        let must_reissue = expired && (beyond || !head_not_advanced);
-        let covers = covers_request(p, &i["payload"]);
-        let stale_cov = expired && !must_reissue && covers;
-        let authoritative = jb(&i, "hasLiveHeadEndIndex") || phr > 0 || phe > 0;
-        let exact = match_exact(p, &i["payload"], phr);
-        let blind = js(&i, "requestPurpose") == "reading-repair" && !authoritative && ji(p, "requestKnownRevision") == pkr && ji(p, "requestLocalStartIndex") == pls && ji(p, "requestLocalEndIndex") == ple;
-        let dup = !expired && (exact || blind || (!jb(&i, "revisionResetRequest") && covers));
-        (true, expired, age, stale_cov, dup, suppress && !must_reissue)
-    }).unwrap_or((false, false, 0, false, false, suppress));
-    Ok(json!({"table": r.table, "hasPull": has, "expired": expired, "staleCovered": stale_covered, "duplicate": duplicate, "suppress": suppress_after, "age": age, "prs": prs, "pre": pre, "pls": pls, "ple": ple, "pkr": pkr, "phr": phr, "empty": empty, "covered": covered}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_pull_suppression,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        let p = &i["payload"];
+        let prs = ji(p, "requestStartIndex").max(0); let pre = ji(p, "requestEndIndex").max(0);
+        let pls = ji(p, "localStartIndex").max(0); let ple = ji(p, "localEndIndex").max(0);
+        let pkr = ji(p, "knownRevision").max(0);
+        let phr = ji(&i["effectiveHead"], "daemonHeadRevision").max(0);
+        let phe = ji(&i["effectiveHead"], "daemonHeadEndIndex").max(0);
+        let empty = pre <= prs;
+        let head_not_advanced = !jb(&i, "revisionResetRequest") && (phr == pkr || phr == 0);
+        let covered = head_not_advanced && prs >= pls && pre <= ple;
+        let suppress = js(&i, "requestPurpose") == "tail-refresh" && !jb(&i, "hasExplicitOverride") && !jb(&i, "invalidLocalWindow") && js(&i, "sameEndRefreshMode") == "auto" && (empty || covered);
+        let pull = i.get("inFlightPull").filter(|v| !v.is_null());
+        let (has, expired, age, stale_covered, duplicate, suppress_after) = pull.map(|p| {
+            let age = (ji(&i, "nowMs") - ji(p, "startedAt").max(0)).max(0);
+            let expired = age >= ji(&i, "pullRequestStaleMs");
+            let target = ji(p, "targetEndIndex").max(0);
+            let beyond = target > ple;
+            let must_reissue = expired && (beyond || !head_not_advanced);
+            let covers = covers_request(p, &i["payload"]);
+            let stale_cov = expired && !must_reissue && covers;
+            let authoritative = jb(&i, "hasLiveHeadEndIndex") || phr > 0 || phe > 0;
+            let exact = match_exact(p, &i["payload"], phr);
+            let blind = js(&i, "requestPurpose") == "reading-repair" && !authoritative && ji(p, "requestKnownRevision") == pkr && ji(p, "requestLocalStartIndex") == pls && ji(p, "requestLocalEndIndex") == ple;
+            let dup = !expired && (exact || blind || (!jb(&i, "revisionResetRequest") && covers));
+            (true, expired, age, stale_cov, dup, suppress && !must_reissue)
+        }).unwrap_or((false, false, 0, false, false, suppress));
+        Ok(json!({"table": r.table, "hasPull": has, "expired": expired, "staleCovered": stale_covered, "duplicate": duplicate, "suppress": suppress_after, "age": age, "prs": prs, "pre": pre, "pls": pls, "ple": ple, "pkr": pkr, "phr": phr, "empty": empty, "covered": covered}))
+    },
+);
+
 fn pull_sig(v: &Value) -> String { v.get("repairSignature").and_then(Value::as_str).unwrap_or("").to_string() }
 fn request_sig(payload: &Value) -> String {
     #[derive(Serialize)]
@@ -289,57 +325,87 @@ decide_bool_row!(AndroidSessionColdPolicy, decide_pull_suppression, [("hasInFlig
             Ok(json!({"decision": decision, "pullAgeMs": f["age"], "payloadRequestStart": f["prs"], "payloadRequestEnd": f["pre"], "payloadLocalStart": f["pls"], "payloadLocalEnd": f["ple"], "payloadKnownRevision": f["pkr"], "payloadHeadRevision": f["phr"], "payloadWindowEmpty": f["empty"], "payloadWindowCoveredByLocal": f["covered"], "expireStalePull": expire, "supersedeInFlightPull": supersede, "logSkipCoveredWindow": logskip, "shouldDispatch": dispatch}))
     });
 
-fn classify_epoch(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let wait = jb(&i, "hasRevisionResetExpectation") && jb(&i, "hasLowerRevisionPayload") && ji(&i, "localLineCount") > 0 && ji(&i, "incomingLineCount") == 0 && ji(&i, "incomingEndIndex") <= ji(&i, "incomingStartIndex");
-    let stale = !jb(&i, "hasRevisionResetExpectation") && ji(&i, "localRevision") > 0 && ji(&i, "incomingRevision") < ji(&i, "localRevision");
-    let has_pending_refresh = ob(&i, "pendingSameRevisionRefreshPurpose").unwrap_or(false)
-        || os(&i, "pendingSameRevisionRefreshPurpose").map_or(false, |s| !s.trim().is_empty());
-    let conflict = jb(&i, "hasSameRevisionOverwrite") && !has_pending_refresh;
-    let sparse = ji(&i, "localRevision") > 0 && ji(&i, "incomingRevision") > ji(&i, "localRevision") + 1 && jb(&i, "isSparseWindow");
-    let requested = jb(&i, "hasSameRevisionOverwrite") && has_pending_refresh;
-    Ok(json!({"table": r.table, "wait": wait, "stale": stale, "conflict": conflict, "sparse": sparse, "requested": requested}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_epoch,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        let wait = jb(&i, "hasRevisionResetExpectation") && jb(&i, "hasLowerRevisionPayload") && ji(&i, "localLineCount") > 0 && ji(&i, "incomingLineCount") == 0 && ji(&i, "incomingEndIndex") <= ji(&i, "incomingStartIndex");
+        let stale = !jb(&i, "hasRevisionResetExpectation") && ji(&i, "localRevision") > 0 && ji(&i, "incomingRevision") < ji(&i, "localRevision");
+        let has_pending_refresh = ob(&i, "pendingSameRevisionRefreshPurpose").unwrap_or(false)
+            || os(&i, "pendingSameRevisionRefreshPurpose").map_or(false, |s| !s.trim().is_empty());
+        let conflict = jb(&i, "hasSameRevisionOverwrite") && !has_pending_refresh;
+        let sparse = ji(&i, "localRevision") > 0 && ji(&i, "incomingRevision") > ji(&i, "localRevision") + 1 && jb(&i, "isSparseWindow");
+        let requested = jb(&i, "hasSameRevisionOverwrite") && has_pending_refresh;
+        Ok(json!({"table": r.table, "wait": wait, "stale": stale, "conflict": conflict, "sparse": sparse, "requested": requested}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_epoch, [("waitResetNonEmpty", "wait"), ("staleLowerRevision", "stale"), ("unrequestedSameRevisionConflict", "conflict"), ("revisionGapSparseWindow", "sparse"), ("requestedSameRevisionOverwrite", "requested")], |row, f| {
             Ok(row["gate"].clone())
     });
-fn classify_followup(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "follow": jb(&i, "needsFollowTailCatchup"), "dispatched": jb(&i, "dispatchedVisibleNonGapRepair"), "visible": jb(&i, "needsVisibleRangeRepair")}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_followup,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "follow": jb(&i, "needsFollowTailCatchup"), "dispatched": jb(&i, "dispatchedVisibleNonGapRepair"), "visible": jb(&i, "needsVisibleRangeRepair")}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_followup, [("needsFollowTailCatchup", "follow"), ("dispatchedVisibleNonGapRepair", "dispatched"), ("needsVisibleRangeRepair", "visible")], |row, f| {
             Ok(row["followup"].clone())
     });
 
 // --- lifecycle ---
-fn classify_reuse(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "source": js(&i, "source"), "action": js(&i, "planAction"), "reason": js(&i, "planReason"), "purge": jb(&i, "pendingTransportOpenStale") || js(&i, "planReason") == "orphaned-pending-open"}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_reuse,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "source": js(&i, "source"), "action": js(&i, "planAction"), "reason": js(&i, "planReason"), "purge": jb(&i, "pendingTransportOpenStale") || js(&i, "planReason") == "orphaned-pending-open"}))
+    },
+);
+
 fn decide_reuse(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick(&table_of(&f), |x| x.get("source").and_then(Value::as_str).map_or(true, |s| s == js(&f, "source")) && x.get("reuseAction").and_then(Value::as_str).map_or(true, |s| s == js(&f, "action")))?;
     let d = js(&row, "disposition");
     let wait = mux::mux2_lazy((d == "reconnect-wait-existing"), (), |_| Some( (js(&f, "reason") == "pending-open").then_some("Waiting for existing websocket open").unwrap_or("Waiting for existing websocket handshake")), |_| None);
     Ok(json!({"disposition": d, "waitMessage": wait, "purgeStaleOrOrphanedPendingIntent": d == "reconnect-schedule-new" && jb(&f, "purge")}))
 }
-fn classify_close(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "preserve": jb(&i, "preserveTargetTransport"), "canStop": jb(&i, "socketOpen") && jb(&i, "channelMessageOpen"), "last": ji(&i, "targetSessionCount") <= 1}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_close,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "preserve": jb(&i, "preserveTargetTransport"), "canStop": jb(&i, "socketOpen") && jb(&i, "channelMessageOpen"), "last": ji(&i, "targetSessionCount") <= 1}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_close, [("preserveTargetTransport", "preserve"), ("canSendStopFrame", "canStop"), ("isLastTargetSession", "last")], |row, f| {
             let kind = js(&row, "stopFrameKind");
             let payload = mux::mux2_lazy((kind == "unsubscribe-body"), (), |_| Some( r#"{"type":"body-subscription","payload":{"version":1,"subscribed":false}}"#.to_string()), |_| None)
                 .or(mux::mux2_lazy((kind == "close-session"), (), |_| Some( r#"{"type":"close"}"#.to_string()), |_| None));
             Ok(json!({"stopFramePayload": payload, "markManualClosed": row["markManualClosed"], "shouldCloseSocket": row["shouldCloseSocket"], "shouldCloseControlSocket": row["shouldCloseControlSocket"], "purgeSessionStores": row["purgeSessionStores"]}))
     });
-fn classify_reconnect(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let next = jb(&i, "resetAttempt").then_some(0).unwrap_or(ji(&i, "existingAttempt"));
-    let delay = jb(&i, "immediate").then_some(Some(0)).unwrap_or(oi(&i, "existingNextDelayMs"));
-    let ctx = r.table.get("maxReconnectAttempts").and_then(Value::as_f64).map(|x| x.floor() as i64).unwrap_or(0);
-    let max = oi(&i, "maxAttempts").unwrap_or(ctx);
-    Ok(json!({"table": r.table, "blocked": jb(&i, "isManualClosed") || !jb(&i, "hasTransportHost"), "retryable": jb(&i, "retryable"), "allowed": jb(&i, "autoReconnectAllowed"), "next": next, "delay": delay, "exceeded": next >= max}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_reconnect,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        let next = jb(&i, "resetAttempt").then_some(0).unwrap_or(ji(&i, "existingAttempt"));
+        let delay = jb(&i, "immediate").then_some(Some(0)).unwrap_or(oi(&i, "existingNextDelayMs"));
+        let ctx = r.table.get("maxReconnectAttempts").and_then(Value::as_f64).map(|x| x.floor() as i64).unwrap_or(0);
+        let max = oi(&i, "maxAttempts").unwrap_or(ctx);
+        Ok(json!({"table": r.table, "blocked": jb(&i, "isManualClosed") || !jb(&i, "hasTransportHost"), "retryable": jb(&i, "retryable"), "allowed": jb(&i, "autoReconnectAllowed"), "next": next, "delay": delay, "exceeded": next >= max}))
+    },
+);
+
 fn decide_reconnect(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, String> {
     let slot = f.get("table").cloned().unwrap_or(Value::Null);
     let table = slot.get("table").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -348,159 +414,255 @@ fn decide_reconnect(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, Str
 }
 
 // --- remote window ---
-fn classify_transport_poll(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let pending = ob(&i, "probePending") == Some(true);
-    let ready = mux::mux2_lazy(jb(&i, "hasTerminalSocket"), (), |_| ji(&i, "terminalSocketReadyState") == 0, |_| jb(&i, "hasTargetSocket") && ji(&i, "targetSocketReadyState") == 0);
-    let awaitable = pending || (jb(&i, "hasResource") && ready);
-    let remaining = ji(&i, "deadlineMs") - ji(&i, "currentMs");
-    let sleep = (remaining > 0).then_some(ji(&i, "pollIntervalMs").max(1).min(remaining.max(1))).unwrap_or(0);
-    Ok(json!({"table": r.table, "open": pending.then_some(false).unwrap_or(jb(&i, "hasOpenSocket")), "awaitable": awaitable, "expired": ji(&i, "currentMs") >= ji(&i, "deadlineMs"), "sleep": sleep}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_transport_poll,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let pending = ob(&i, "probePending") == Some(true);
+        let ready = mux::mux2_lazy(jb(&i, "hasTerminalSocket"), (), |_| ji(&i, "terminalSocketReadyState") == 0, |_| jb(&i, "hasTargetSocket") && ji(&i, "targetSocketReadyState") == 0);
+        let awaitable = pending || (jb(&i, "hasResource") && ready);
+        let remaining = ji(&i, "deadlineMs") - ji(&i, "currentMs");
+        let sleep = (remaining > 0).then_some(ji(&i, "pollIntervalMs").max(1).min(remaining.max(1))).unwrap_or(0);
+        Ok(json!({"table": r.table, "open": pending.then_some(false).unwrap_or(jb(&i, "hasOpenSocket")), "awaitable": awaitable, "expired": ji(&i, "currentMs") >= ji(&i, "deadlineMs"), "sleep": sleep}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_transport_poll, [("hasOpenSocket", "open"), ("isResourceAwaitable", "awaitable"), ("deadlineExpired", "expired")], |row, f| {
             let action = js(&row, "action");
             Ok(json!({"action": action, "sleepMs": (action == "sleep-and-retry").then_some(f["sleep"].clone()).unwrap_or(json!(0))}))
     });
-fn classify_ice(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let path = os(&i, "wsDiagnosticPath").filter(|x| !x.is_empty()).or(os(&i, "sessionResolvedPath")).unwrap_or_default();
-    Ok(json!({"table": r.table, "relayPolicy": os(&i, "requestedIcePolicy").as_deref() == Some("relay"), "directPath": path == "rtc-direct", "allPolicy": os(&i, "requestedIcePolicy").as_deref() == Some("all"), "relayPath": path == "rtc-relay"}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_ice,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let path = os(&i, "wsDiagnosticPath").filter(|x| !x.is_empty()).or(os(&i, "sessionResolvedPath")).unwrap_or_default();
+        Ok(json!({"table": r.table, "relayPolicy": os(&i, "requestedIcePolicy").as_deref() == Some("relay"), "directPath": path == "rtc-direct", "allPolicy": os(&i, "requestedIcePolicy").as_deref() == Some("all"), "relayPath": path == "rtc-relay"}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_ice, [("isExplicitRelayPolicy", "relayPolicy"), ("isRtcDirectPath", "directPath"), ("isExplicitAllPolicy", "allPolicy"), ("isRtcRelayPath", "relayPath")], |row, f| {
             Ok(row["routeKey"].clone())
     });
-fn classify_stream_start(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let sid = js(&i, "rawSessionId").trim().to_string(); let stream = js(&i, "rawStreamId").trim().to_string();
-    Ok(json!({"table": r.table, "ids": !sid.is_empty() && !stream.is_empty(), "missingTurn": js(&i, "effectiveIcePolicy") == "relay" && !jb(&i, "hasTurnServerUrl"), "composite": ji(&i, "compositeWindowCount") > 0, "sid": sid, "stream": stream}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_stream_start,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let sid = js(&i, "rawSessionId").trim().to_string(); let stream = js(&i, "rawStreamId").trim().to_string();
+        Ok(json!({"table": r.table, "ids": !sid.is_empty() && !stream.is_empty(), "missingTurn": js(&i, "effectiveIcePolicy") == "relay" && !jb(&i, "hasTurnServerUrl"), "composite": ji(&i, "compositeWindowCount") > 0, "sid": sid, "stream": stream}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_stream_start, [("hasRequiredIds", "ids"), ("missingRequiredTurnServer", "missingTurn"), ("hasCompositeWindows", "composite")], |row, f| {
             Ok(json!({"action": row["action"], "targetSessionId": f["sid"], "streamId": f["stream"], "mediaPlan": row["mediaPlan"], "errorMessage": row["errorMessage"]}))
     });
-fn classify_payload_env(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let typ = os(&i, "parsedJsonType"); let nonempty = typ.as_deref().map_or(false, |x| !x.is_empty());
-    Ok(json!({"table": r.table, "isString": jb(&i, "isStringPayload"), "nonEmptyType": nonempty, "mux": nonempty && typ.as_deref().unwrap_or("").starts_with("mux-")}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_payload_env,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let typ = os(&i, "parsedJsonType"); let nonempty = typ.as_deref().map_or(false, |x| !x.is_empty());
+        Ok(json!({"table": r.table, "isString": jb(&i, "isStringPayload"), "nonEmptyType": nonempty, "mux": nonempty && typ.as_deref().unwrap_or("").starts_with("mux-")}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_payload_env, [("isStringPayload", "isString"), ("hasNonEmptyType", "nonEmptyType"), ("isMuxPrefixedType", "mux")], |row, f| {
             Ok(row["action"].clone())
     });
 
 // --- transfer ---
-fn classify_image_lane(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let sid = js(&i, "rawSessionId").trim().to_string();
-    let nonterm = js(&i, "sessionName") == "__zterm_stream_control__" || js(&i, "pasteTargetKind") == "remote-window" || ob(&i, "clipboardOnly") == Some(true);
-    Ok(json!({"table": r.table, "hasTarget": !sid.is_empty(), "hasFile": ji(&i, "fileByteSize") > 0, "nonterm": nonterm, "hasSocket": jb(&i, "hasReadTargetSocket"), "sid": sid}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_image_lane,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let sid = js(&i, "rawSessionId").trim().to_string();
+        let nonterm = js(&i, "sessionName") == "__zterm_stream_control__" || js(&i, "pasteTargetKind") == "remote-window" || ob(&i, "clipboardOnly") == Some(true);
+        Ok(json!({"table": r.table, "hasTarget": !sid.is_empty(), "hasFile": ji(&i, "fileByteSize") > 0, "nonterm": nonterm, "hasSocket": jb(&i, "hasReadTargetSocket"), "sid": sid}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_image_lane, [("hasTargetSession", "hasTarget"), ("hasNonEmptyFile", "hasFile"), ("isNonTerminalLane", "nonterm"), ("hasReadTargetSocket", "hasSocket")], |row, f| {
             Ok(json!({"action": row["action"], "targetSessionId": f["sid"], "targetLane": row["targetLane"], "errorMessage": row["errorMessage"]}))
     });
-fn classify_paste_receipt(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let sent = jb(&i, "pasteSent"); let ft = js(&i, "frameType"); let pr = os(&i, "payloadRequestId"); let exp = js(&i, "expectedRequestId");
-    let pasted = sent && ft == "image-pasted" && pr.as_deref() == Some(exp.as_str());
-    let ec = js(&i, "errorCode");
-    let matching_err = sent && ft == "error" && ["paste_image_failed","paste_image_no_pending","herdr_file_transfer_unsupported"].contains(&ec.as_str()) && (pr.as_deref().map_or(true, |x| x.is_empty()) || pr.as_deref() == Some(exp.as_str()));
-    let resolved = os(&i, "errorMessage").filter(|x| !x.is_empty()).or(os(&i, "errorCode").filter(|x| !x.is_empty())).unwrap_or("paste_image_failed".to_string());
-    Ok(json!({"table": r.table, "sent": sent, "pasted": pasted, "error": matching_err, "resolved": resolved}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_paste_receipt,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let sent = jb(&i, "pasteSent"); let ft = js(&i, "frameType"); let pr = os(&i, "payloadRequestId"); let exp = js(&i, "expectedRequestId");
+        let pasted = sent && ft == "image-pasted" && pr.as_deref() == Some(exp.as_str());
+        let ec = js(&i, "errorCode");
+        let matching_err = sent && ft == "error" && ["paste_image_failed","paste_image_no_pending","herdr_file_transfer_unsupported"].contains(&ec.as_str()) && (pr.as_deref().map_or(true, |x| x.is_empty()) || pr.as_deref() == Some(exp.as_str()));
+        let resolved = os(&i, "errorMessage").filter(|x| !x.is_empty()).or(os(&i, "errorCode").filter(|x| !x.is_empty())).unwrap_or("paste_image_failed".to_string());
+        Ok(json!({"table": r.table, "sent": sent, "pasted": pasted, "error": matching_err, "resolved": resolved}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_paste_receipt, [("pasteSent", "sent"), ("isMatchingImagePasted", "pasted"), ("isMatchingPasteError", "error")], |row, f| {
             Ok(json!({"action": row["action"], "handled": row["handled"], "resolvedErrorMessage": f["resolved"]}))
     });
-fn classify_paste_recovery(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "session": jb(&i, "sessionExists"), "reopen": jb(&i, "physicalSocketOpen") && jb(&i, "hasRequestReopen"), "reconnect": jb(&i, "hasRequestReconnect")}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_paste_recovery,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "session": jb(&i, "sessionExists"), "reopen": jb(&i, "physicalSocketOpen") && jb(&i, "hasRequestReopen"), "reconnect": jb(&i, "hasRequestReconnect")}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_paste_recovery, [("sessionExists", "session"), ("canReopenOverOpenPhysicalSocket", "reopen"), ("hasRequestReconnect", "reconnect")], |row, f| {
             Ok(json!({"action": row["action"], "reasonMessage": row["reasonMessage"]}))
     });
-fn classify_http_eligibility(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let host = os(&i, "bridgeHost").unwrap_or_default(); let port = oi(&i, "bridgePort").unwrap_or(0); let valid_port = i.get("bridgePort").and_then(Value::as_f64).map_or(false, |x| x.is_finite() && x > 0.0);
-    let path = os(&i, "resolvedPath").unwrap_or_default();
-    let reachable = jb(&i, "hasSession") && !host.is_empty() && valid_port && path != "rtc-relay" && path != "rtc-direct" && jb(&i, "hasFetchFn");
-    let bracketed = host.contains(':') && !host.starts_with('[');
-    let rendered_host = mux::mux2_lazy(bracketed, (), |_| format!("[{host}]"), |_| host.clone());
-    let formatted = mux::mux2_lazy(reachable, (), |_| Some( format!("{rendered_host}:{port}")), |_| None).unwrap_or_default();
-    Ok(json!({"table": r.table, "reachable": reachable, "exceeds": ji(&i, "totalBytes") > ji(&i, "chunkThresholdBytes"), "formatted": formatted}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_http_eligibility,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let host = os(&i, "bridgeHost").unwrap_or_default(); let port = oi(&i, "bridgePort").unwrap_or(0); let valid_port = i.get("bridgePort").and_then(Value::as_f64).map_or(false, |x| x.is_finite() && x > 0.0);
+        let path = os(&i, "resolvedPath").unwrap_or_default();
+        let reachable = jb(&i, "hasSession") && !host.is_empty() && valid_port && path != "rtc-relay" && path != "rtc-direct" && jb(&i, "hasFetchFn");
+        let bracketed = host.contains(':') && !host.starts_with('[');
+        let rendered_host = mux::mux2_lazy(bracketed, (), |_| format!("[{host}]"), |_| host.clone());
+        let formatted = mux::mux2_lazy(reachable, (), |_| Some( format!("{rendered_host}:{port}")), |_| None).unwrap_or_default();
+        Ok(json!({"table": r.table, "reachable": reachable, "exceeds": ji(&i, "totalBytes") > ji(&i, "chunkThresholdBytes"), "formatted": formatted}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_http_eligibility, [("endpointReachableDirect", "reachable"), ("exceedsSingleShotThreshold", "exceeds")], |row, f| {
             Ok(json!({"mode": row["mode"], "allowed": row["allowed"], "initialChunked": row["initialChunked"], "formattedHostPort": f["formatted"]}))
     });
-fn classify_http_response(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let status = ji(&i, "statusCode"); let unsupported = [404,405,501].contains(&status);
-    Ok(json!({"table": r.table, "ok": jb(&i, "responseOk"), "final": jb(&i, "isFinalChunk"), "unsupported": unsupported, "retry": status == 409 && ji(&i, "currentRetries") < ji(&i, "maxRetries")}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_http_response,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let status = ji(&i, "statusCode"); let unsupported = [404,405,501].contains(&status);
+        Ok(json!({"table": r.table, "ok": jb(&i, "responseOk"), "final": jb(&i, "isFinalChunk"), "unsupported": unsupported, "retry": status == 409 && ji(&i, "currentRetries") < ji(&i, "maxRetries")}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_http_response, [("responseOk", "ok"), ("isFinalChunk", "final"), ("isUnsupportedEndpointStatus", "unsupported"), ("isRetryableOffsetConflict", "retry")], |row, f| {
             Ok(row["action"].clone())
     });
 
 // --- transport failure ---
-fn classify_mux_close(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let exp = js(&i, "expectedSessionIdentity").trim().to_string();
-    Ok(json!({"table": r.table, "channel": jb(&i, "channelCurrent"), "noBody": js(&i, "code") == "no_body_demand", "trimmed": exp, "hasId": !exp.is_empty(), "reconnect": jb(&i, "shouldReconnectNow")}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_mux_close,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let exp = js(&i, "expectedSessionIdentity").trim().to_string();
+        Ok(json!({"table": r.table, "channel": jb(&i, "channelCurrent"), "noBody": js(&i, "code") == "no_body_demand", "trimmed": exp, "hasId": !exp.is_empty(), "reconnect": jb(&i, "shouldReconnectNow")}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_mux_close, [("channelCurrent", "channel"), ("isNoBodyDemand", "noBody"), ("hasExpectedIdentity", "hasId"), ("shouldReconnectNow", "reconnect")], |row, f| {
             let action = js(&row, "action");
             Ok(json!({"action": action, "trimmedExpectedIdentity": f["trimmed"], "triggerTeardown": f["channel"], "markIdleBeforeControlQuery": action == "query-control-sessions" && !jb(&f, "reconnect")}))
     });
-fn classify_control_status(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let names = i.get("sessionNames").filter(|v| !v.is_null());
-    let missing = names.map_or(false, |v| v.as_array().map_or(true, |a| !a.iter().any(|x| x.as_str() == Some(js(&i, "currentSessionName").as_str()))));
-    Ok(json!({"table": r.table, "channel": jb(&i, "channelCurrent"), "unavailable": names.is_none(), "missing": missing, "reconnect": jb(&i, "shouldReconnectNow")}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_control_status,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let names = i.get("sessionNames").filter(|v| !v.is_null());
+        let missing = names.map_or(false, |v| v.as_array().map_or(true, |a| !a.iter().any(|x| x.as_str() == Some(js(&i, "currentSessionName").as_str()))));
+        Ok(json!({"table": r.table, "channel": jb(&i, "channelCurrent"), "unavailable": names.is_none(), "missing": missing, "reconnect": jb(&i, "shouldReconnectNow")}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_control_status, [("channelCurrent", "channel"), ("queryUnavailable", "unavailable"), ("sessionMissing", "missing"), ("shouldReconnectNow", "reconnect")], |row, f| {
             Ok(row["outcome"].clone())
     });
-fn classify_socket_failure(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    let rt = i.get("targetRuntime").filter(|v| !v.is_null());
-    let fs = i.get("failedSocket").cloned().unwrap_or(Value::Null);
-    let exact = ob(&i, "exactSocketMatch")
-        .unwrap_or(rt.map_or(false, |t| t.get("terminalTransport").map_or(false, |v| v == &fs)));
-    let session_ids = i.get("sessionIds").or(rt.and_then(|t| t.get("sessionIds")));
-    let anchor = mux::mux2_lazy(exact, (), |_| Some( {
-            session_ids
-                .and_then(Value::as_array)
-                .and_then(|a| a.iter().find(|v| v.as_str().map_or(false, |s| !s.trim().is_empty())))
-                .cloned()
-        }), |_| None)
-        .flatten();
-    Ok(json!({"table": r.table, "exact": exact, "hasAnchor": anchor.is_some(), "anchor": anchor.unwrap_or(Value::Null)}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_socket_failure,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        let rt = i.get("targetRuntime").filter(|v| !v.is_null());
+        let fs = i.get("failedSocket").cloned().unwrap_or(Value::Null);
+        let exact = ob(&i, "exactSocketMatch")
+            .unwrap_or(rt.map_or(false, |t| t.get("terminalTransport").map_or(false, |v| v == &fs)));
+        let session_ids = i.get("sessionIds").or(rt.and_then(|t| t.get("sessionIds")));
+        let anchor = mux::mux2_lazy(exact, (), |_| Some( {
+                session_ids
+                    .and_then(Value::as_array)
+                    .and_then(|a| a.iter().find(|v| v.as_str().map_or(false, |s| !s.trim().is_empty())))
+                    .cloned()
+            }), |_| None)
+            .flatten();
+        Ok(json!({"table": r.table, "exact": exact, "hasAnchor": anchor.is_some(), "anchor": anchor.unwrap_or(Value::Null)}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_socket_failure, [("exactSocketMatch", "exact"), ("hasAnchorSession", "hasAnchor")], |row, f| {
             let route = js(&row, "route");
             Ok(json!({"route": route, "anchorSessionId": (route == "anchored").then_some(f["anchor"].clone()).unwrap_or(Value::Null)}))
     });
-fn classify_mux_failure(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let state = os(&i, "channelState").unwrap_or_default();
-    Ok(json!({"table": r.table, "active": !state.is_empty() && state != "closed", "retryable": jb(&i, "retryable")}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_mux_failure,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let state = os(&i, "channelState").unwrap_or_default();
+        Ok(json!({"table": r.table, "active": !state.is_empty() && state != "closed", "retryable": jb(&i, "retryable")}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_mux_failure, [("channelActive", "active"), ("retryable", "retryable")], |row, f| {
             Ok(row["plan"].clone())
     });
 
 // --- mux ---
-fn classify_open_intent(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let ident = os(&i, "expectedSessionIdentity");
-    Ok(json!({"table": r.table, "rex": os(&i, "terminalBackend").as_deref() == Some("rex"), "defined": ident.is_some(), "nonBlank": ident.as_deref().map_or(false, |s| !s.trim().is_empty()), "backend": os(&i, "terminalBackend").map_or(false, |s| !s.is_empty())}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_open_intent,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let ident = os(&i, "expectedSessionIdentity");
+        Ok(json!({"table": r.table, "rex": os(&i, "terminalBackend").as_deref() == Some("rex"), "defined": ident.is_some(), "nonBlank": ident.as_deref().map_or(false, |s| !s.trim().is_empty()), "backend": os(&i, "terminalBackend").map_or(false, |s| !s.is_empty())}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_open_intent, [("isRexBackend", "rex"), ("hasIdentityDefined", "defined"), ("isIdentityNonBlank", "nonBlank"), ("hasBackendDefined", "backend")], |row, f| {
             let outcome = js(&row, "outcome");
             let reason = (outcome == "reject-rex-missing-identity").then_some("missing-identity").or((outcome == "reject-blank-identity").then_some("blank-identity")).or((outcome == "reject-missing-backend").then_some("missing-backend"));
             Ok(json!({"outcome": outcome, "failureReason": reason, "existingOnly": outcome == "admit-exact-existing"}))
     });
-fn classify_opened(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let resolved = os(&i, "sessionId").map_or(false, |s| !s.is_empty());
-    let req = os(&i, "expectedSessionIdentity").is_some() && os(&i, "terminalBackend").map_or(false, |s| !s.is_empty());
-    let active = req && os(&i, "currentChannelId").as_deref() == Some(js(&i, "frameChannelId").as_str()) && os(&i, "currentChannelState").as_deref() == Some("opening");
-    let matches = req && os(&i, "replyStableId").is_some() && os(&i, "replyStableId") == os(&i, "expectedSessionIdentity");
-    Ok(json!({"table": r.table, "resolved": resolved, "requires": req, "active": active, "matches": matches}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_opened,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let resolved = os(&i, "sessionId").map_or(false, |s| !s.is_empty());
+        let req = os(&i, "expectedSessionIdentity").is_some() && os(&i, "terminalBackend").map_or(false, |s| !s.is_empty());
+        let active = req && os(&i, "currentChannelId").as_deref() == Some(js(&i, "frameChannelId").as_str()) && os(&i, "currentChannelState").as_deref() == Some("opening");
+        let matches = req && os(&i, "replyStableId").is_some() && os(&i, "replyStableId") == os(&i, "expectedSessionIdentity");
+        Ok(json!({"table": r.table, "resolved": resolved, "requires": req, "active": active, "matches": matches}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_opened, [("hasResolvedSession", "resolved"), ("requiresExactIdentity", "requires"), ("hasActiveExactAttempt", "active"), ("exactIdentityMatches", "matches")], |row, f| {
             Ok(row["action"].clone())
     });
-fn classify_ready(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let pid = os(&i, "prioritySessionId").unwrap_or_default();
-    let trimmed = pid.trim().to_string(); let ids: Vec<String> = arr(&i, "openingChannelSessionIds").iter().filter_map(Value::as_str).map(str::to_string).collect();
-    let matched = (!trimmed.is_empty() && ids.iter().any(|x| x == &trimmed)).then_some(trimmed.clone());
-    let first = ids.first().cloned();
-    Ok(json!({"table": r.table, "hasPriority": !trimmed.is_empty(), "hasOpening": matched.is_some() || !ids.is_empty(), "first": first, "matched": matched}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_ready,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let pid = os(&i, "prioritySessionId").unwrap_or_default();
+        let trimmed = pid.trim().to_string(); let ids: Vec<String> = arr(&i, "openingChannelSessionIds").iter().filter_map(Value::as_str).map(str::to_string).collect();
+        let matched = (!trimmed.is_empty() && ids.iter().any(|x| x == &trimmed)).then_some(trimmed.clone());
+        let first = ids.first().cloned();
+        Ok(json!({"table": r.table, "hasPriority": !trimmed.is_empty(), "hasOpening": matched.is_some() || !ids.is_empty(), "first": first, "matched": matched}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_ready, [("hasPrioritySessionId", "hasPriority"), ("hasOpeningChannels", "hasOpening")], |row, f| {
             let action = js(&row, "action");
             let resolved = f.get("matched").filter(|v| !v.is_null()).or(f.get("first").filter(|v| !v.is_null())).cloned().unwrap_or(Value::Null);
@@ -509,31 +671,55 @@ decide_bool_row!(AndroidSessionColdPolicy, decide_ready, [("hasPrioritySessionId
     });
 
 // --- orchestration ---
-fn classify_signal_sweep(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let gen = i.get("networkGeneration").filter(|v| !v.is_null()).map(|v| v.as_str().map(str::to_string).unwrap_or(v.to_string())).unwrap_or("unknown".into());
-    Ok(json!({"table": r.table, "foreground": js(&i, "source") == "foreground-resume", "changed": ob(&i, "fingerprintChanged") == Some(true), "wake": ob(&i, "connected") == Some(true) || js(&i, "source") == "foreground-resume", "generationFailureMessage": format!("client network generation changed to {gen}")}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_signal_sweep,
+    SessionValueRequest,
+    |r| {
+        let i = r.input; let gen = i.get("networkGeneration").filter(|v| !v.is_null()).map(|v| v.as_str().map(str::to_string).unwrap_or(v.to_string())).unwrap_or("unknown".into());
+        Ok(json!({"table": r.table, "foreground": js(&i, "source") == "foreground-resume", "changed": ob(&i, "fingerprintChanged") == Some(true), "wake": ob(&i, "connected") == Some(true) || js(&i, "source") == "foreground-resume", "generationFailureMessage": format!("client network generation changed to {gen}")}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_signal_sweep, [("foreground", "foreground"), ("fingerprintChanged", "changed")], |row, f| {
             Ok(json!({"mode": row["mode"], "foreground": f["foreground"], "shouldWakeReconnects": f["wake"], "generationFailureMessage": f["generationFailureMessage"]}))
     });
-fn classify_probe_admission(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "eligible": jb(&i, "hasSocket") && !jb(&i, "isServiceOwned"), "foreground": jb(&i, "foreground"), "connecting": ji(&i, "readyState") == ji(&i, "connectingStateValue"), "stale": ob(&i, "isStaleConnecting") == Some(true), "open": ji(&i, "readyState") == ji(&i, "openStateValue")}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_probe_admission,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "eligible": jb(&i, "hasSocket") && !jb(&i, "isServiceOwned"), "foreground": jb(&i, "foreground"), "connecting": ji(&i, "readyState") == ji(&i, "connectingStateValue"), "stale": ob(&i, "isStaleConnecting") == Some(true), "open": ji(&i, "readyState") == ji(&i, "openStateValue")}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_probe_admission, [("eligibleClientSocket", "eligible"), ("foreground", "foreground"), ("isConnecting", "connecting"), ("isStaleConnecting", "stale"), ("isSocketOpen", "open")], |row, f| {
             Ok(row["action"].clone())
     });
-fn classify_probe_failure(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "bgTimeout": !jb(&i, "foreground") && js(&i, "failureType") == "TargetNetworkProbeError01GenerationTimeout", "native": js(&i, "failureType") == "TargetNetworkProbeError04NativeSnapshot"}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_probe_failure,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "bgTimeout": !jb(&i, "foreground") && js(&i, "failureType") == "TargetNetworkProbeError01GenerationTimeout", "native": js(&i, "failureType") == "TargetNetworkProbeError04NativeSnapshot"}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_probe_failure, [("isInconclusiveBackgroundTimeout", "bgTimeout"), ("isNativeSnapshotError", "native")], |row, f| {
             Ok(row["action"].clone())
     });
-fn classify_live_buffer(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input;
-    Ok(json!({"table": r.table, "activeOrLive": jb(&i, "isActiveOrLive"), "sessionExists": jb(&i, "sessionExists"), "hasLocalWindow": jb(&i, "hasLocalWindow")}))
-}
+classify_value!(
+    AndroidSessionColdPolicy,
+    classify_live_buffer,
+    SessionValueRequest,
+    |r| {
+        let i = r.input;
+        Ok(json!({"table": r.table, "activeOrLive": jb(&i, "isActiveOrLive"), "sessionExists": jb(&i, "sessionExists"), "hasLocalWindow": jb(&i, "hasLocalWindow")}))
+    },
+);
+
 decide_bool_row!(AndroidSessionColdPolicy, decide_live_buffer, [("isActiveOrLive", "activeOrLive"), ("sessionExists", "sessionExists"), ("hasLocalWindow", "hasLocalWindow")], |row, f| {
             Ok(json!({"action": row["action"], "accepted": row["accepted"]}))
     });

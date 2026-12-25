@@ -8,6 +8,7 @@
 //! and normalization stay in the TS host shell (same boundary as bridge endpoint).
 
 use zterm_chip_wrapper::zterm_chips_typed;
+use crate::chip_decide::unique_decide;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{lut, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -18,12 +19,6 @@ pub struct CliAccountClientColdPolicy;
 
 pub const DEFAULT_CLI_ACCOUNT_CLIENT_COLD_POLICY: CliAccountClientColdPolicy =
     CliAccountClientColdPolicy;
-
-fn decide_unique<F, O>(rows: &[F], pred: impl Fn(&F) -> bool, map: impl Fn(&F) -> O) -> Result<O, String> {
-    lut::lookup_unique(rows, pred)
-        .map(|row| map(row))
-        .map_err(|error| error.to_string())
-}
 
 // ---------------------------------------------------------------------------
 // 1. CLI account slot server error envelope and HTTP status match
@@ -104,22 +99,21 @@ fn classify_account_slot_server_error(
     })
 }
 
-fn decide_account_slot_server_error(
-    _: &CliAccountClientColdPolicy,
-    facts: AccountSlotServerErrorFacts,
-) -> Result<CliAccountSlotServerErrorOutput, String> {
-    decide_unique(
-        &facts.table,
-        |row| {
+unique_decide!(
+    CliAccountClientColdPolicy,
+    decide_account_slot_server_error,
+    AccountSlotServerErrorFacts,
+    CliAccountSlotServerErrorOutput,
+    |facts, row| {
             row.envelope_eligible == facts.envelope_eligible
                 && lut::cell_eq(row.matched_pair_key.as_deref(), facts.matched_pair_key.as_str())
         },
-        |row| CliAccountSlotServerErrorOutput {
+    |facts, row| CliAccountSlotServerErrorOutput {
             definitive_rejection: row.definitive_rejection,
             resolved_code: row.resolved_code.clone(),
         },
-    )
-}
+);
+
 
 zterm_chips_typed!(
     pub cli_account_client_slot_server_error_chips,
@@ -205,19 +199,18 @@ fn classify_account_slot_http_action(
     })
 }
 
-fn decide_account_slot_http_action(
-    _: &CliAccountClientColdPolicy,
-    facts: AccountSlotHttpActionFacts,
-) -> Result<String, String> {
-    decide_unique(
-        &facts.table,
-        |row| {
+unique_decide!(
+    CliAccountClientColdPolicy,
+    decide_account_slot_http_action,
+    AccountSlotHttpActionFacts,
+    String,
+    |facts, row| {
             row.is_uncertain_slot_write == facts.is_uncertain_slot_write
                 && lut::cell_eq(row.status_bucket.as_deref(), facts.status_bucket.as_str())
         },
-        |row| row.action_text.clone(),
-    )
-}
+    |facts, row| row.action_text.clone(),
+);
+
 
 zterm_chips_typed!(
     pub cli_account_client_slot_http_action_chips,
@@ -304,21 +297,20 @@ fn classify_account_http_response_gate(
     })
 }
 
-fn decide_account_http_response_gate(
-    _: &CliAccountClientColdPolicy,
-    facts: AccountHttpResponseGateFacts,
-) -> Result<String, String> {
-    decide_unique(
-        &facts.table,
-        |row| {
+unique_decide!(
+    CliAccountClientColdPolicy,
+    decide_account_http_response_gate,
+    AccountHttpResponseGateFacts,
+    String,
+    |facts, row| {
             row.is_non_slot_auth_status == facts.is_non_slot_auth_status
                 && lut::cell_eq(row.is_slot_not_found_status, facts.is_slot_not_found_status)
                 && lut::cell_eq(row.response_ok, facts.response_ok)
                 && lut::cell_eq(row.is_slot_stage, facts.is_slot_stage)
         },
-        |row| row.action.clone(),
-    )
-}
+    |facts, row| row.action.clone(),
+);
+
 
 zterm_chips_typed!(
     pub cli_account_client_http_response_gate_chips,
@@ -419,25 +411,24 @@ fn classify_account_relay_url_facts(
     })
 }
 
-fn decide_account_relay_url_validation(
-    _: &CliAccountClientColdPolicy,
-    facts: AccountRelayUrlFacts,
-) -> Result<CliAccountRelayUrlValidateOutput, String> {
-    decide_unique(
-        &facts.table,
-        |row| {
+unique_decide!(
+    CliAccountClientColdPolicy,
+    decide_account_relay_url_validation,
+    AccountRelayUrlFacts,
+    CliAccountRelayUrlValidateOutput,
+    |facts, row| {
             row.has_non_empty_string == facts.has_non_empty_string
                 && lut::cell_eq(row.is_parseable_url, facts.is_parseable_url)
                 && lut::cell_eq(row.is_http_or_https_protocol, facts.is_http_or_https_protocol)
                 && lut::cell_eq(row.has_no_query_or_hash, facts.has_no_query_or_hash)
         },
-        |row| CliAccountRelayUrlValidateOutput {
+    |facts, row| CliAccountRelayUrlValidateOutput {
             action: row.action.clone(),
             error_message: row.error_message.clone(),
             normalized_url: facts.normalized_url.clone(),
         },
-    )
-}
+);
+
 
 zterm_chips_typed!(
     pub cli_account_client_relay_url_validate_chips,

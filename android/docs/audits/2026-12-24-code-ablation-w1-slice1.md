@@ -168,3 +168,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - 在 `zterm-network` 新增 `chip_decide.rs` 共享声明式决策 helper 与 `decide_fact_row!` / `decide_bool_row!` 宏；mac_chips 35 个、android_session_chips 29 个 decide 函数改为声明式调用；删除重复的 `out`/`row_out`/`pick` 模板，统一到共享 `chip_decide::pick_row`/`out` 与 traversal 的 `relay_decide!` 适配器。
 - 基线：rust `780 → 466`（-314），root `1628 → 963`（-665）；与上一提交 baseline 做 fingerprint 差集，新增 finding 为 0。
 - 验证：`cargo check --workspace`、`cargo test -p zterm-network --lib`（165 passed）、dagpipe `cargo test --no-default-features`（10 passed）、`pnpm run verify:local`、V1/Repo AppSDK governance gate、`appsdk verify .` / `appsdk verify rust` 全部通过。
+
+## Wave T11 — typed table decide adapters + classify adapter consolidation
+
+- `zterm-network` 共享 `chip_decide.rs` 扩展为 typed table 决策适配器中心：新增 `decide_unique`/`unique_decide!`、`typed_find_decide!`、`classify_value!`；`network_diagnostics.rs` 3 个 typed bool 表决策改为共享 `FactMatch` + `all_facts_match!`，`cli_account_client.rs` / `cli_daemon_management.rs` / `cli_connection.rs` 各 4 个 decide 函数、`traversal_socket.rs` 9 个 decide 函数改为声明式调用。
+- `android_terminal_chips.rs` 47 个、`android_session_chips.rs` 31 个、`mac_chips.rs` 41 个、`android_traversal_relay.rs` 15 个 classify 函数统一改用 `classify_value!` 适配器；media_chips 5 个 typed `table_engine::find_rule` 决策改为 `media_decide!`。
+- 基线继续只降不升：root `963 → 736`（-227），rust `466 → 239`（-227）；与上一提交 baseline 做 fingerprint 差集，新增 finding 为 0。
+- 验证：`cargo check --workspace`、`zterm-network` 165 tests、`zterm-media-rs --bins ontology` 4 tests、`pnpm run verify:local`、V1/Repo AppSDK governance gate、`appsdk verify .` / `appsdk verify rust` 全部通过。

@@ -7,6 +7,7 @@
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
 use zterm_chip_wrapper::zterm_chips_typed;
+use crate::chip_decide::unique_decide;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -16,12 +17,6 @@ use serde::{Deserialize, Serialize};
 pub struct CliConnectionColdPolicy;
 
 pub const DEFAULT_CLI_CONNECTION_COLD_POLICY: CliConnectionColdPolicy = CliConnectionColdPolicy;
-
-fn decide_unique<F, O>(rows: &[F], pred: impl Fn(&F) -> bool, map: impl Fn(&F) -> O) -> Result<O, String> {
-    lut::lookup_unique(rows, pred)
-        .map(|row| map(row))
-        .map_err(|error| error.to_string())
-}
 
 // ---------------------------------------------------------------------------
 // 1. CLI target response settlement
@@ -120,13 +115,12 @@ fn classify_target_response(
     })
 }
 
-fn decide_target_response(
-    _: &CliConnectionColdPolicy,
-    facts: TargetResponseFacts,
-) -> Result<String, String> {
-    decide_unique(
-        &facts.table,
-        |row| {
+unique_decide!(
+    CliConnectionColdPolicy,
+    decide_target_response,
+    TargetResponseFacts,
+    String,
+    |facts, row| {
             row.is_server_error == facts.is_server_error
                 && lut::cell_eq(row.is_catalog_sessions, facts.is_catalog_sessions)
                 && lut::cell_eq(
@@ -138,9 +132,9 @@ fn decide_target_response(
                     facts.is_valid_snapshot_result,
                 )
         },
-        |row| row.action.clone(),
-    )
-}
+    |facts, row| row.action.clone(),
+);
+
 
 zterm_chips_typed!(
     pub cli_connection_target_response_settle_chips,
@@ -229,19 +223,18 @@ fn classify_mux_ready(
     })
 }
 
-fn decide_mux_ready(
-    _: &CliConnectionColdPolicy,
-    facts: MuxReadyFacts,
-) -> Result<String, String> {
-    decide_unique(
-        &facts.table,
-        |row| {
+unique_decide!(
+    CliConnectionColdPolicy,
+    decide_mux_ready,
+    MuxReadyFacts,
+    String,
+    |facts, row| {
             row.is_expected_attempt_state == facts.is_expected_attempt_state
                 && lut::cell_eq(row.is_host_identity_matched, facts.is_host_identity_matched)
         },
-        |row| row.action.clone(),
-    )
-}
+    |facts, row| row.action.clone(),
+);
+
 
 zterm_chips_typed!(
     pub cli_connection_mux_ready_admission_chips,
@@ -326,19 +319,18 @@ fn classify_channel_opened(
     })
 }
 
-fn decide_channel_opened(
-    _: &CliConnectionColdPolicy,
-    facts: ChannelOpenedFacts,
-) -> Result<String, String> {
-    decide_unique(
-        &facts.table,
-        |row| {
+unique_decide!(
+    CliConnectionColdPolicy,
+    decide_channel_opened,
+    ChannelOpenedFacts,
+    String,
+    |facts, row| {
             row.has_pending_open == facts.has_pending_open
                 && lut::cell_eq(row.identity_matches, facts.identity_matches)
         },
-        |row| row.action.clone(),
-    )
-}
+    |facts, row| row.action.clone(),
+);
+
 
 zterm_chips_typed!(
     pub cli_connection_channel_opened_admission_chips,
@@ -413,19 +405,18 @@ fn classify_mux_error(
     })
 }
 
-fn decide_mux_error(
-    _: &CliConnectionColdPolicy,
-    facts: MuxErrorFacts,
-) -> Result<String, String> {
-    decide_unique(
-        &facts.table,
-        |row| {
+unique_decide!(
+    CliConnectionColdPolicy,
+    decide_mux_error,
+    MuxErrorFacts,
+    String,
+    |facts, row| {
             row.has_pending_channel_open == facts.has_pending_channel_open
                 && lut::cell_eq(row.is_connection_ready, facts.is_connection_ready)
         },
-        |row| row.action.clone(),
-    )
-}
+    |facts, row| row.action.clone(),
+);
+
 
 zterm_chips_typed!(
     pub cli_connection_mux_error_disposition_chips,
