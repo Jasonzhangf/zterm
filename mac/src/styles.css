@@ -3165,6 +3165,11 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 
 .mac-shell-root[data-floating-orb="true"] {
   background: transparent;
+  padding: 0;
+  gap: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
 }
 
 .mac-floating-orb {

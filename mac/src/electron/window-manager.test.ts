@@ -56,6 +56,7 @@ class FakeWindow implements MacManagedWindow {
     this.emit('closed');
   });
   show = vi.fn();
+  hide = vi.fn();
   focus = vi.fn();
   destroyed = false;
 
@@ -476,7 +477,8 @@ describe('MacWindowManager', () => {
     expect(win.alwaysOnTop).toBe(false);
     expect(win.minimumSize).toEqual([640, 420]);
 
-    // Closing floating window cleans up bootstrap payload.
+    // Closing a floating window while another window stays open removes its record and memory payload.
+    manager.createWindow();
     win.close();
     expect(manager.getFloatingPayload(created.windowId)).toBeNull();
   });
@@ -721,7 +723,165 @@ describe('MacWindowManager', () => {
     expect(summary.get(fullscreen.windowId)?.fullScreen).toBe(true);
     expect(summary.get(collapsed.windowId)?.collapsed).toBe(true);
     expect(summary.get(orb.windowId)?.floating).toBe(true);
-    expect(summary.get(orb.windowId)?.floatingOrb).toBe(true);
+    expect(summary.get(orb.windowId)?.floatingOrb).toBe(false);
+    const restoredOrbWindow = restoredWindows.find((window) => !window.destroyed && window.bounds.width !== 56);
+    expect(restoredOrbWindow).toBeTruthy();
+  });
+
+  it('uses a frameless overlay orb that restores the exact window on click, independent of the source window', () => {
+    const sourceWindows: FakeWindow[] = [];
+    const orbRestoreCallbacks: Array<() => void> = [];
+    const orbHandles: Array<{ closed: boolean; close: ReturnType<typeof vi.fn>; isDestroyed: () => boolean }> = [];
+    const manager = createMacWindowManager({
+      createBrowserWindow: (options) => {
+        const window = new FakeWindow(options);
+        sourceWindows.push(window);
+        return window;
+      },
+      preloadPath: '/tmp/preload.cjs',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: createMemoryMacWindowRecordStore(),
+      logger: { error: vi.fn() },
+      createFloatingOrbWindow: (options) => {
+        orbRestoreCallbacks.push(options.onRestore);
+        const handle = {
+          closed: false,
+          close: vi.fn(() => {
+            handle.closed = true;
+            options.onClosed?.();
+          }),
+          isDestroyed: () => handle.closed,
+        };
+        orbHandles.push(handle);
+        return handle;
+      },
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: '内建显示器',
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    };
+    const source = manager.createWindow();
+    sourceWindows[0]!.emit('ready-to-show');
+    const floating = manager.createFloatingWindow({
+      title: 'Detached Phone',
+      tab: { id: 'tab-phone', kind: 'remote-stream', title: 'Phone' },
+      aspectRatio: 9 / 19.5,
+      chromeHeight: 32,
+      sourceWindowId: source.windowId,
+      displayContext: displayCtx,
+    });
+    const floatingWin = sourceWindows[1]!;
+    floatingWin.emit('ready-to-show');
+    const savedBounds = floatingWin.getBounds();
+
+    // Closing the original window must not take away the detached floating window or its content.
+    source.window.close();
+    expect(floatingWin.isDestroyed()).toBe(false);
+    expect(manager.getFloatingPayload(floating.windowId)?.title).toBe('Detached Phone');
+
+    const orbState = manager.setFloatingOrb(floating.windowId, { orb: true, displayContext: displayCtx });
+    expect(orbState?.floatingOrb).toBe(true);
+    expect(floatingWin.hide).toHaveBeenCalledTimes(1);
+    expect(orbHandles).toHaveLength(1);
+    expect(floatingWin.getBounds()).toEqual(savedBounds);
+
+    // Clicking the orb restores the same window at its saved bounds with content intact.
+    orbRestoreCallbacks[0]!();
+    expect(orbHandles[0]!.closed).toBe(true);
+    expect(manager.getWindowDisplayState(floating.windowId, displayCtx).floatingOrb).toBe(false);
+    expect(floatingWin.show).toHaveBeenCalled();
+    expect(floatingWin.focus).toHaveBeenCalled();
+    expect(floatingWin.getBounds()).toEqual(savedBounds);
+    expect(manager.getFloatingPayload(floating.windowId)?.title).toBe('Detached Phone');
+  });
+
+  it('never leaves an orphan orb when the owner window closes and restores persisted floating content expanded', () => {
+    const store = createMemoryMacWindowRecordStore();
+    const windows: FakeWindow[] = [];
+    const orbHandles: Array<{ close: ReturnType<typeof vi.fn>; isDestroyed: () => boolean }> = [];
+    const create = () => createMacWindowManager({
+      createBrowserWindow: (options) => {
+        const window = new FakeWindow(options);
+        windows.push(window);
+        return window;
+      },
+      preloadPath: '/tmp/preload.cjs',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: store,
+      logger: { error: vi.fn() },
+      createFloatingOrbWindow: () => {
+        let closed = false;
+        const handle = { close: vi.fn(() => { closed = true; }), isDestroyed: () => closed };
+        orbHandles.push(handle);
+        return handle;
+      },
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: '内建显示器',
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    };
+    const manager = create();
+    const source = manager.createWindow();
+    const floating = manager.createFloatingWindow({
+      title: 'Persisted Float',
+      tab: { id: 'tab-float', kind: 'remote-stream', title: 'Persisted Float' },
+      aspectRatio: 16 / 9,
+      chromeHeight: 32,
+      sourceWindowId: source.windowId,
+      displayContext: displayCtx,
+    });
+    windows[1]!.emit('ready-to-show');
+    manager.setFloatingOrb(floating.windowId, { orb: true, displayContext: displayCtx });
+    manager.prepareForQuit();
+    windows.forEach((window) => window.emit('closed'));
+    windows.length = 0;
+    orbHandles.length = 0;
+
+    const restarted = create();
+    restarted.restoreWindows();
+    windows.forEach((window) => window.emit('ready-to-show'));
+    const restored = windows.find((window) => !window.destroyed);
+    expect(restored).toBeTruthy();
+    expect(restored!.bounds.width).toBeGreaterThan(56);
+    expect(restored!.bounds.height).toBeGreaterThan(56);
+    expect(restarted.getWindowDisplayState(floating.windowId, displayCtx).floatingOrb).toBe(false);
+    expect(restarted.getFloatingPayload(floating.windowId)?.title).toBe('Persisted Float');
+  });
+
+  it('closes the owner orb overlay when the owner window closes', () => {
+    const windows: FakeWindow[] = [];
+    const orbHandles: Array<{ close: ReturnType<typeof vi.fn>; isDestroyed: () => boolean }> = [];
+    const manager = createMacWindowManager({
+      createBrowserWindow: (options) => {
+        const window = new FakeWindow(options);
+        windows.push(window);
+        return window;
+      },
+      preloadPath: '/tmp/preload.cjs',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      logger: { error: vi.fn() },
+      createFloatingOrbWindow: () => {
+        let closed = false;
+        const handle = { close: vi.fn(() => { closed = true; }), isDestroyed: () => closed };
+        orbHandles.push(handle);
+        return handle;
+      },
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: '内建显示器',
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    };
+    const { windowId } = manager.createWindow();
+    manager.setFloatingOrb(windowId, { orb: true, displayContext: displayCtx });
+    expect(orbHandles).toHaveLength(1);
+    windows[0]!.close();
+    expect(orbHandles[0]!.close).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the final closed window record so reopening restores the last window', () => {

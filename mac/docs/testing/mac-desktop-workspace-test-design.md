@@ -205,6 +205,8 @@ Slice 5 hard checks now active:
 - activate/focus reuses an existing managed window instead of creating duplicate windows.
 - closed windows are removed from manager records.
 - app quit preserves open window records and app restart restores them by the same `windowId`.
+- floating windows are independent OS windows: their bootstrap payload is persisted in the window record, so closing the source window does not remove content.
+- orb minimization is a transient native overlay (`createFloatingOrbWindow`) that hides the owner window; clicking the icon restores exact bounds/content, closing the owner closes the orb, and app restart restores the window expanded (never as an orphan orb).
 
 `mac.server_directory`:
 

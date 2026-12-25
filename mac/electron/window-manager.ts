@@ -123,6 +123,7 @@ export interface MacManagedWindow {
   setVisibleOnAllWorkspaces?(visible: boolean, options?: { visibleOnFullScreen?: boolean }): void;
   close?(): void;
   show(): void;
+  hide?(): void;
   focus(): void;
   isDestroyed(): boolean;
   getBounds(): Rectangle;
@@ -149,6 +150,7 @@ export interface MacWindowRecord {
   fullScreen?: boolean;
   floatingOrb?: boolean;
   alwaysOnTop?: boolean;
+  floatingPayload?: MacFloatingWindowBootstrapPayload;
 }
 
 export interface MacDisplayProjectionRequest {
@@ -191,6 +193,12 @@ export interface CreateMacWindowManagerOptions {
     displayLabel: string;
     bounds: Rectangle;
     onRestore: () => void;
+  }): MacRestorePillHandle;
+  createFloatingOrbWindow?(options: {
+    windowId: string;
+    bounds: Rectangle;
+    onRestore: () => void;
+    onClosed?: () => void;
   }): MacRestorePillHandle;
   resolveDisplayContextForWindow?(
     window: MacManagedWindow,
@@ -518,6 +526,7 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
   }>();
   const floatingPayloads = new Map<string, MacFloatingWindowBootstrapPayload>();
   const restorePills = new Map<string, MacRestorePillHandle>();
+  const floatingOrbWindows = new Map<string, MacRestorePillHandle>();
   let preserveRecordsOnClose = false;
   let lastFocusedWindowId: string | null = null;
 
@@ -577,6 +586,14 @@ restorePills.delete(windowId);
     })() : undefined);
 })();
 }
+
+  function destroyFloatingOrbWindow(windowId: string) {
+    const orb = floatingOrbWindows.get(windowId);
+    orb && (() => {
+      floatingOrbWindows.delete(windowId);
+      !orb.isDestroyed() && orb.close();
+    })();
+  }
 
   function isWindowFullScreen(windowId: string, win?: MacManagedWindow): boolean {
 return (win && typeof win.isFullScreen === 'function') ? (() => {
@@ -745,6 +762,8 @@ return (canonicalAction === 'enter-floating') ? (() => {
       return nextState;
     })() : (canonicalAction === 'exit-floating') ? (() => {
       const existingFloat = floatingWindowStates.get(windowId);
+      destroyFloatingOrbWindow(windowId);
+      orbWindowStates.delete(windowId);
       floatingWindowStates.delete(windowId);
       pinnedWindowIds.delete(windowId);
       win.setAspectRatio?.(0);
@@ -771,6 +790,8 @@ return (canonicalAction === 'enter-floating') ? (() => {
       return nextState;
     })() : (plan.nextCollapsed) ? (() => {
       destroyRestorePill(windowId);
+      destroyFloatingOrbWindow(windowId);
+      orbWindowStates.delete(windowId);
       ((currentlyFloating) ? (() => {
         floatingWindowStates.delete(windowId);
         win.setAspectRatio?.(0);
@@ -798,6 +819,8 @@ return (canonicalAction === 'enter-floating') ? (() => {
     })() : (() => {
 ((plan.fitToDisplay) ? (() => {
       destroyRestorePill(windowId);
+      destroyFloatingOrbWindow(windowId);
+      orbWindowStates.delete(windowId);
       ((currentlyFloating) ? (() => {
         floatingWindowStates.delete(windowId);
         win.setAspectRatio?.(0);
@@ -829,6 +852,8 @@ return (canonicalAction === 'enter-floating') ? (() => {
     })() : undefined);
 ((plan.nextFullScreen && !currentlyFullScreen) ? (() => {
       destroyRestorePill(windowId);
+      destroyFloatingOrbWindow(windowId);
+      orbWindowStates.delete(windowId);
       ((currentlyFloating) ? (() => {
         floatingWindowStates.delete(windowId);
         win.setAspectRatio?.(0);
@@ -959,14 +984,12 @@ void window.loadFile(target.filePath!, { query: target.query });
     windows.set(windowId, window);
     ((isFloating && floatingRatio) ? (() => {
       const restoredAlwaysOnTop = restoredRecord?.alwaysOnTop ?? true;
-      const restoredOrb = Boolean(restoredRecord?.floatingOrb);
       ((restoredAlwaysOnTop) ? (() => { pinnedWindowIds.add(windowId); })() : undefined);
       floatingWindowStates.set(windowId, {
         aspectRatio: floatingRatio,
         chromeHeight: floatingChromeHeight,
         alwaysOnTop: restoredAlwaysOnTop,
-        floatingOrb: restoredOrb,
-        ...(restoredOrb && explicitBounds ? { orbSavedBounds: { ...explicitBounds } } : {}),
+        floatingOrb: false,
       });
     })() : undefined);
     records.set(windowId, {
@@ -1004,46 +1027,42 @@ void window.loadFile(target.filePath!, { query: target.query });
           window.focus();
           updateRecord(windowId, { collapsed: false, fullScreen: true, lastFocusedAt: now() });
         })() : (() => {
-          ((isFloating && restoredRecord?.floatingOrb && explicitBounds) ? (() => {
-            const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
-              displayId: null,
-              displayLabel: '当前屏幕',
-              workArea: { x: 0, y: 0, width: 1440, height: 900 },
-            };
-            orbWindowStates.set(windowId, { savedBounds: { ...explicitBounds }, wasFullScreen: false });
-            window.setResizable?.(false);
-            window.setMinimumSize?.(56, 56);
-            window.setAlwaysOnTop?.(true, 'floating');
-            window.setBounds?.(computeFloatingOrbBounds(explicitBounds, ctx.workArea));
-            window.show();
-            window.focus();
-            updateRecord(windowId, { collapsed: false, fullScreen: false, floatingOrb: true, lastFocusedAt: now() });
-          })() : (() => {
-            ((explicitBounds && window.setBounds) ? (() => {
-              window.setBounds(explicitBounds);
-            })() : (() => { ((!isFloating) ? (() => {
-              window.maximize();
-            })() : undefined); })());
-            ((isFloating && floatingRatio) ? (() => {
-              ((floatingMin) ? (() => {
-                window.setMinimumSize?.(floatingMin.minWidth, floatingMin.minHeight);
-              })() : undefined);
-              applyWindowAlwaysOnTop(window, pinnedWindowIds.has(windowId));
-              window.setAspectRatio?.(0);
+          ((explicitBounds && window.setBounds) ? (() => {
+            const readyBounds = isFloating && restoredRecord?.floatingOrb
+              && (explicitBounds.width < 320 || explicitBounds.height < 220)
+              ? computeFloatingWindowBounds({
+                  workArea: (options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
+                    displayId: null,
+                    displayLabel: '当前屏幕',
+                    workArea: { x: 0, y: 0, width: 1440, height: 900 },
+                  }).workArea,
+                  aspectRatio: floatingRatio ?? DEFAULT_FLOATING_ASPECT,
+                  chromeHeight: floatingChromeHeight,
+                })
+              : explicitBounds;
+            window.setBounds(readyBounds);
+          })() : (() => { ((!isFloating) ? (() => {
+            window.maximize();
+          })() : undefined); })());
+          ((isFloating && floatingRatio) ? (() => {
+            ((floatingMin) ? (() => {
+              window.setMinimumSize?.(floatingMin.minWidth, floatingMin.minHeight);
             })() : undefined);
-            window.show();
-            window.focus();
-            updateRecord(windowId, {
-              bounds: window.getBounds(),
-              collapsed: false,
-              fullScreen: false,
-              floatingOrb: false,
-              lastFocusedAt: now(),
-            });
-            ((isFloating) ? (() => {
-              emitWindowDisplayState(windowId, window);
-            })() : undefined);
-          })());
+            applyWindowAlwaysOnTop(window, pinnedWindowIds.has(windowId));
+            window.setAspectRatio?.(0);
+          })() : undefined);
+          window.show();
+          window.focus();
+          updateRecord(windowId, {
+            bounds: window.getBounds(),
+            collapsed: false,
+            fullScreen: false,
+            floatingOrb: false,
+            lastFocusedAt: now(),
+          });
+          ((isFloating) ? (() => {
+            emitWindowDisplayState(windowId, window);
+          })() : undefined);
         })());
       })());
     });
@@ -1140,6 +1159,7 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
     window.on('closed', () => {
       clearGeometryPersistTimer(windowId);
       destroyRestorePill(windowId);
+      destroyFloatingOrbWindow(windowId);
       collapsedWindowIds.delete(windowId);
       fullScreenWindowIds.delete(windowId);
       pinnedWindowIds.delete(windowId);
@@ -1196,15 +1216,16 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
       preferredContentWidth: request.preferredContentWidth,
       preferredContentHeight: request.preferredContentHeight,
     });
-    floatingPayloads.set(newId, {
+    const payload: MacFloatingWindowBootstrapPayload = {
       tab: request.tab,
       title: request.title || 'ZTerm Float',
       aspectRatio: ratio,
       chromeHeight,
       ...(request.sourceWindowId ? { sourceWindowId: request.sourceWindowId } : {}),
       ...(request.layout ? { layout: request.layout } : {}),
-    });
-    return createWindowWithRecord({
+    };
+    floatingPayloads.set(newId, payload);
+    const created = createWindowWithRecord({
       windowId: newId,
       title: request.title || 'ZTerm Float',
       bounds,
@@ -1214,11 +1235,13 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
       floating: true,
       aspectRatio: ratio,
       chromeHeight,
+      floatingPayload: payload,
     });
+    return created;
   }
 
   function getFloatingPayload(windowId: string): MacFloatingWindowBootstrapPayload | null {
-    return floatingPayloads.get(windowId) ?? null;
+    return floatingPayloads.get(windowId) ?? records.get(windowId)?.floatingPayload ?? null;
   }
 
   function setFloatingAspectRatio(
@@ -1309,36 +1332,62 @@ return state;
     const win = windows.get(windowId);
     const existing = floatingWindowStates.get(windowId);
     return (!win || win.isDestroyed()) ? null : (opts.orb) ? (() => {
-      return (orbWindowStates.has(windowId) || Boolean(existing?.floatingOrb)) ? getWindowDisplayState(windowId, opts.displayContext) : (() => {
+      const alreadyOrb = orbWindowStates.has(windowId) || Boolean(existing?.floatingOrb);
+      return alreadyOrb ? getWindowDisplayState(windowId, opts.displayContext) : (() => {
         const wasCollapsed = collapsedWindowIds.has(windowId);
-        ((wasCollapsed) ? (() => {
+        wasCollapsed && (() => {
           destroyRestorePill(windowId);
           collapsedWindowIds.delete(windowId);
-        })() : undefined);
+        })();
         const wasFullScreen = isWindowFullScreen(windowId, win);
-        ((wasFullScreen) ? (() => {
+        wasFullScreen && (() => {
           fullScreenWindowIds.delete(windowId);
           win.setFullScreen?.(false);
-        })() : undefined);
+        })();
         const savedBounds = wasCollapsed
           ? { ...(records.get(windowId)?.bounds ?? win.getBounds()) }
           : { ...win.getBounds() };
         const orbBounds = computeFloatingOrbBounds(savedBounds, opts.displayContext.workArea);
         orbWindowStates.set(windowId, { savedBounds, wasFullScreen });
-        ((existing) ? (() => {
-          floatingWindowStates.set(windowId, {
-            ...existing,
-            floatingOrb: true,
-            orbSavedBounds: savedBounds,
-          });
-        })() : undefined);
+        existing && floatingWindowStates.set(windowId, {
+          ...existing,
+          floatingOrb: true,
+          orbSavedBounds: savedBounds,
+        });
         win.setAspectRatio?.(0);
-        win.setMinimumSize?.(56, 56);
-        win.setResizable?.(false);
-        applyWindowAlwaysOnTop(win, true);
-        win.setBounds?.(orbBounds);
-        win.show();
-        updateRecord(windowId, { floatingOrb: true });
+        const useOverlayOrb = Boolean(options.createFloatingOrbWindow && win.hide);
+        ((useOverlayOrb) ? (() => {
+          win.hide?.();
+          updateRecord(windowId, { floatingOrb: true, bounds: savedBounds });
+          const resolveLatestContext = () => {
+            const current = windows.get(windowId);
+            return current && !current.isDestroyed()
+              ? (options.resolveDisplayContextForWindow?.(current, records.get(windowId)) ?? opts.displayContext)
+              : opts.displayContext;
+          };
+          let orbHandle: MacRestorePillHandle;
+          orbHandle = options.createFloatingOrbWindow!({
+            windowId,
+            bounds: orbBounds,
+            onRestore: () => {
+              setFloatingOrb(windowId, { orb: false, displayContext: resolveLatestContext() });
+            },
+            onClosed: () => {
+              (floatingOrbWindows.get(windowId) === orbHandle) && (() => {
+                const current = windows.get(windowId);
+                (current && !current.isDestroyed()) && setFloatingOrb(windowId, { orb: false, displayContext: resolveLatestContext() });
+              })();
+            },
+          });
+          floatingOrbWindows.set(windowId, orbHandle);
+        })() : (() => {
+          win.setMinimumSize?.(56, 56);
+          win.setResizable?.(false);
+          applyWindowAlwaysOnTop(win, true);
+          win.setBounds?.(orbBounds);
+          win.show();
+          updateRecord(windowId, { floatingOrb: true });
+        })());
         const state = emitWindowDisplayState(windowId, win, opts.displayContext);
         broadcastWindowInstances();
         return state;
@@ -1346,6 +1395,7 @@ return state;
     })() : (() => {
       const orbState = orbWindowStates.get(windowId);
       return (!orbState && !existing?.floatingOrb) ? getWindowDisplayState(windowId, opts.displayContext) : (() => {
+        destroyFloatingOrbWindow(windowId);
         const minSize = existing ? { minWidth: 320, minHeight: 220 } : { minWidth: 640, minHeight: 420 };
         const fallbackBounds = existing
           ? computeFloatingWindowBounds({
@@ -1360,13 +1410,12 @@ return state;
             ? { ...existing.orbSavedBounds }
             : fallbackBounds;
         orbWindowStates.delete(windowId);
-        ((existing) ? (() => {
-          floatingWindowStates.set(windowId, {
-            ...existing,
-            floatingOrb: false,
-            orbSavedBounds: undefined,
-          });
-        })() : undefined);
+        existing && floatingWindowStates.set(windowId, {
+          ...existing,
+          floatingOrb: false,
+          orbSavedBounds: undefined,
+        });
+        win.isMinimized?.() && win.restore?.();
         win.setResizable?.(true);
         win.setMinimumSize?.(minSize.minWidth, minSize.minHeight);
         applyWindowAlwaysOnTop(win, pinnedWindowIds.has(windowId));
@@ -1374,10 +1423,10 @@ return state;
         win.setBounds?.(restoredBounds);
         win.show();
         win.focus();
-        ((orbState?.wasFullScreen) ? (() => {
+        orbState?.wasFullScreen && (() => {
           fullScreenWindowIds.add(windowId);
           win.setFullScreen?.(true);
-        })() : undefined);
+        })();
         updateRecord(windowId, {
           bounds: restoredBounds,
           floatingOrb: false,
@@ -1629,6 +1678,9 @@ return [...storedRecords]
       for (const windowId of Array.from(restorePills.keys())) {
         destroyRestorePill(windowId);
       }
+      for (const windowId of Array.from(floatingOrbWindows.keys())) {
+        destroyFloatingOrbWindow(windowId);
+      }
       for (const [windowId, win] of windows.entries()) {
         const current = records.get(windowId);
         const floatingState = floatingWindowStates.get(windowId);
@@ -1646,7 +1698,7 @@ return [...storedRecords]
           collapsed: collapsedWindowIds.has(windowId),
           fullScreen: fullScreenWindowIds.has(windowId),
           floating: Boolean(floatingState),
-          floatingOrb: orbWindowStates.has(windowId) || Boolean(floatingState?.floatingOrb),
+          floatingOrb: false,
           alwaysOnTop: pinnedWindowIds.has(windowId),
           ...(floatingState ? { aspectRatio: floatingState.aspectRatio, chromeHeight: floatingState.chromeHeight } : { aspectRatio: undefined, chromeHeight: undefined }),
         });
