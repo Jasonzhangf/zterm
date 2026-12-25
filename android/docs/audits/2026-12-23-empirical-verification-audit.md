@@ -31,6 +31,7 @@ Scope: repository verification loop, test execution, evidence schema, negative-p
 | `table_tool.py --strict` false positives on JSON-e chip tables and policy-object op mismatches | Full audit gate could not pass, or hid real violations behind false positives | Removed the incompatible `@table:transitions` tags from JSON-e `{ eventPath, statePath, rows }` chip tables, declared the four NetworkRoute objects in `ontology.ts`, separated VideoQos decision policy objects from FSM transition ops in `qos_tables.rs`, and reran strict audit to 0 errors / 0 warnings |
 | `packages/runtime-contracts`, `packages/ios-host`, `ios`, and `harmony` tests/type-checks were not referenced by CI, and neither were root `scripts/check-phase7-four-platform-parity.test.mjs` or `scripts/setup/ensure-tmux-session-path.test.mjs` | Platform contract regressions could merge without executing existing tests; CI only built runtime contracts without testing them | Added CI job `mobile` (runtime-contracts tests/type-check, ios-host tests/type-check, ios tests/type-check, harmony version-linkage tests), added `mobile` path filter/output and included it in `ci-gate`; added `test:phase7-parity` to `verify:local`/repo-governance |
 | Phase 7 four-platform parity baseline failed on real repo: `packages/shared/src/workspace/terminal-tab-wizard.tsx` imported React while owned by `shared.domain_core` | Existing parity gate was red and could not be enforced in CI; future red drift would stay hidden | Classified the React wizard as `ui.react_adapter` (added to `shared.domain_core` excluded/forbidden paths and `ui.react_adapter` owned paths), then verified the parity gate and its negative mutation suite pass |
+| `scripts/setup/ensure-tmux-session-path.test.mjs` assumed `.zshenv` on an empty home, failing on Ubuntu when `SHELL` is bash and the script correctly targets `.profile` | Wiring the test into CI would fail on Linux and hide a real shell-selection branch | Made the test deterministic with explicit `SHELL=/bin/zsh` default and added a bash-shell `.profile` branch assertion |
 
 ## Pending-Focus And Fixture Detail
 
@@ -49,7 +50,7 @@ Scope: repository verification loop, test execution, evidence schema, negative-p
 - `pnpm --dir android exec vitest run --reporter dot` -> 386 files passed / 4 skipped, 4178 tests passed / 14 skipped.
 - `python3 ~/.agents/skills/table-driven-architecture/scripts/table_tool.py audit --root <active-subroot> --live --check-code --strict` -> 0 errors / 0 warnings across shared/android/mac/win/cli/electron/rust.
 - `node scripts/check-phase7-four-platform-parity.mjs` -> passed.
-- `pnpm run test:phase7-parity` -> 8 tests passed (`check-phase7-four-platform-parity.test.mjs` + `ensure-tmux-session-path.test.mjs`).
+- `pnpm run test:phase7-parity` -> 9 tests passed (`check-phase7-four-platform-parity.test.mjs` + `ensure-tmux-session-path.test.mjs`).
 - `pnpm --dir packages/runtime-contracts run test && pnpm --dir packages/runtime-contracts run type-check` -> 3 tests passed / type-check passed.
 - `pnpm --dir packages/ios-host run test:all && pnpm --dir packages/ios-host run type-check` -> 22 tests passed / type-check passed.
 - `pnpm --dir ios run test && pnpm --dir ios run type-check` -> node 2 tests + vitest 2 tests passed / type-check passed.

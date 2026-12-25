@@ -30,9 +30,9 @@ function createHome(startupContent) {
   return home;
 }
 
-function run(home, args = []) {
+function run(home, args = [], env = {}) {
   const result = spawnSync("bash", [script, ...args], {
-    env: { ...process.env, HOME: home },
+    env: { ...process.env, HOME: home, SHELL: "/bin/zsh", ...env },
     encoding: "utf8",
   });
   return {
@@ -59,6 +59,13 @@ test("adds the standard TMUX_TMPDIR export to an empty home", () => {
   const check = run(home, ["--check"]);
   assert.equal(check.status, 0, check.stdout + check.stderr);
   assert.match(check.stdout, /config .* -> .*\.tmux\/run/);
+});
+
+test("uses .profile when SHELL is bash and no zsh startup file exists", () => {
+  const home = createHome();
+  const apply = run(home, [], { SHELL: "/bin/bash" });
+  assert.equal(apply.status, 0, apply.stderr);
+  assert.ok(readStartup(home, ".profile").includes(EXPORT_LINE));
 });
 
 test("repoints an existing export to the standard root and stays idempotent", () => {
