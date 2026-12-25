@@ -31,3 +31,16 @@
 1. 先做 A（能力所有权收敛、整段物理删除，不动产品行为），按 Mac/Android 共用协议客户端 → transport/receiver 状态机 → 平台 adapter 的顺序分 3–4 个 PR。
 2. 并行做 B 的 provider bundle 类型/装配收口，释放 SessionContext 行数。
 3. 若目标必须是 50%，必须由产品确认 D 或 E 的口径/范围；否则只能把 50% 目标修订为“生产手写逻辑削减 X%”（需先约定是否排除表数据与生成代码）。
+
+## 已完成切片：路径 D 第一刀（表数据构建期生成）
+
+提交：`8c4600574 refactor(tables): generate declared TS/Rust table data at build time`
+
+- 新增 `scripts/generate-declared-tables.mjs`，支持 `--extract`、`--check`、默认 compile。
+- 将 `109` 个 TS 文件的 `342` 张纯字面量 `@table:*` 表迁移到 `tables/declared/*.json`，生成单行紧凑 `*.tables.generated.ts`（合计 1,322 行）。
+- 将 `73` 个 Rust 文件的 `295` 张纯数据表迁移到 `tables/declared-rust/*.json`，生成单行 `generated/*_tables.rs`（合计 961 行），原文件只保留 `include!`。
+- 生成 TS 文件保留原类型约束，并让 `android/docs/module-registry.json` 将 63 个生成文件归属到原模块；V1 AppSDK 治理门禁改为跟随 `include!` / `*.tables.generated` 校验治理表标签。
+- 本提交 tracked diff：`549 files changed, 3334 insertions(+), 8722 deletions(-)`，净减少 `5,388` 行；其中 8,722 行手写表字面量替换为 2,283 行构建期生成数据 + 少量 import/类型导出。
+- 验证：`cargo check`（workspace + daemon-lite）、Android `tsc --noEmit`、`packages/shared` vitest 742 tests、`table_tool.py check-standard --strict`、`appsdk verify`、`pnpm run verify:local` 全通过。
+
+下一步仍按路径 A/B 做整层清理；D 路径当前 182 个 schema 已 `--check` 0 stale，剩余 53 个文件 157 行 `@table` 均为导入/非纯表引用，不再有可批量生成收益。
