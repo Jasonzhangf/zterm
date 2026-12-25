@@ -61,33 +61,13 @@ function makeSession(sessionId: string): TestSession {
     hasUnread: false,
     daemonHeadRevision: 0,
     daemonHeadEndIndex: 0,
-    buffer: createSessionBufferState({
-      lines: ['alpha'],
-      startIndex: 0,
-      endIndex: 1,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 1,
-      cols: 80,
-      rows: 24,
-      revision: 1,
-      cacheLines: 1000,
-    }),
+    buffer: makeLocalBuffer({ lines: ['alpha'], startIndex: 0, endIndex: 1, revision: 1 }),
     createdAt: 1,
   };
 }
 
 function makeOldGenerationBuffer() {
-  return createSessionBufferState({
-    lines: ['old-generation-a', 'old-generation-b'],
-    startIndex: 100,
-    endIndex: 102,
-    bufferHeadStartIndex: 100,
-    bufferTailEndIndex: 102,
-    cols: 80,
-    rows: 24,
-    revision: 2,
-    cacheLines: 1000,
-  });
+  return makeLocalBuffer({ lines: ['old-generation-a', 'old-generation-b'], startIndex: 100, endIndex: 102, revision: 2 });
 }
 
 function makePayload(revision: number): TerminalBufferPayload {
@@ -190,6 +170,49 @@ function makeBufferSyncRefs(sessionId: string, session: TestSession, overrides: 
     sessionVisibleRangeRef: { current: new Map() },
     ...overrides,
   };
+}
+
+function makeBufferSyncRefsWithHead(
+  sessionId: string,
+  session: TestSession,
+  head: Record<string, any> | null,
+  visible: Record<string, any> | null = null,
+  extraOverrides: Record<string, any> = {},
+): any {
+  const overrides: Record<string, any> = {
+    ...(head ? { sessionHeadStoreRef: makeLiveHeadStoreRef([[sessionId, head]]) } : {}),
+    ...extraOverrides,
+  };
+  if (visible) overrides.sessionVisibleRangeRef = { current: new Map([[sessionId, visible]]) };
+  return makeBufferSyncRefs(sessionId, session, overrides);
+}
+
+function makeLocalBuffer(input: {
+  lines: any[];
+  startIndex: number;
+  endIndex: number;
+  revision: number;
+  cols?: number;
+  rows?: number;
+  cacheLines?: number;
+  bufferHeadStartIndex?: number;
+  bufferTailEndIndex?: number;
+}): SessionBufferState {
+  return createSessionBufferState({
+    lines: input.lines,
+    startIndex: input.startIndex,
+    endIndex: input.endIndex,
+    bufferHeadStartIndex: input.bufferHeadStartIndex ?? input.startIndex,
+    bufferTailEndIndex: input.bufferTailEndIndex ?? input.endIndex,
+    cols: input.cols ?? 80,
+    rows: input.rows ?? 24,
+    revision: input.revision,
+    cacheLines: input.cacheLines ?? 1000,
+  });
+}
+
+function makeSyncPayload(input: Record<string, any>): any {
+  return { cols: 80, rows: 24, cursorKeysApp: false, ...input };
 }
 
 function makeHeadRuntimeRefs(options: {
@@ -320,14 +343,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     applyBufferSyncTestRuntime({
       sessionId,
       payload: makePayload(2),
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: 'other-session' } },
-        sessionRevisionResetRef: { current: new Map() },
-        sessionHeadStoreRef: makeLiveHeadStoreRef(),
-        tailRefreshStoreRef,
-        bufferFrameAssemblyRef,
-        sessionVisibleRangeRef: { current: new Map() },
-      },
+      refs: makeBufferSyncRefs(sessionId, session, { stateRef: { current: { sessions: [session], activeSessionId: 'other-session' } }, tailRefreshStoreRef, bufferFrameAssemblyRef }),
       readSessionBufferSnapshot: () => session.buffer,
       summarizeBufferPayload: (payload) => ({
         revision: payload.revision,
@@ -366,17 +382,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('starts a new frame-repair epoch when daemon head revision resets', () => {
     const sessionId = 'session-revision-reset';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: ['old'],
-      startIndex: 0,
-      endIndex: 1,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 1,
-      cols: 80,
-      rows: 24,
-      revision: 12,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: ['old'], startIndex: 0, endIndex: 1, revision: 12 });
     const refs = makeHeadRuntimeRefs({
       sessions: [session],
       activeSessionId: sessionId,
@@ -487,17 +493,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('dispatches a real recovery wire request after a daemon revision reset keeps the stale local window', () => {
     const sessionId = 'session-revision-reset-wire';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: Array.from({ length: 120 }, (_, index) => `row-${index}`),
-      startIndex: 0,
-      endIndex: 120,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 120,
-      cols: 80,
-      rows: 24,
-      revision: 12,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: Array.from({ length: 120 }, (_, index) => `row-${index}`), startIndex: 0, endIndex: 120, revision: 12 });
     // Review-1 counterexample: local buffer revision 12 over [0,120), renderer
     // demand [96,120), and the restarted daemon reports a lower head revision 1
     // over [0,120) with changed body. The whole visible window already lies inside
@@ -563,17 +559,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('does not apply sparse buffer-sync after a revision gap and requests an authoritative tail window', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    const localBuffer = createSessionBufferState({
-      lines: ['old-100', 'old-101', 'old-102', 'old-103', 'old-104'],
-      startIndex: 100,
-      endIndex: 105,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 105,
-      cols: 80,
-      rows: 24,
-      revision: 5,
-      cacheLines: 1000,
-    });
+    const localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103', 'old-104'], startIndex: 100, endIndex: 105, revision: 5 });
     const commitSessionBufferUpdate = vi.fn(() => true);
     const scheduleSessionRenderCommit = vi.fn();
     const requestSessionBufferSync = vi.fn(() => true);
@@ -581,34 +567,18 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 8,
-        startIndex: 103,
-        endIndex: 110,
-        availableStartIndex: 100,
-        availableEndIndex: 110,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 8,
+          startIndex: 103,
+          endIndex: 110,
+          availableStartIndex: 100,
+          availableEndIndex: 110,
+          lines: [
           { ...makeLine('new-103'), index: 103 },
           { ...makeLine('new-109'), index: 109 },
         ],
-      },
-      refs: makeBufferSyncRefs(sessionId, session, {
-        sessionHeadStoreRef: makeLiveHeadStoreRef([
-            [sessionId, {
-              revision: 8,
-              latestEndIndex: 110,
-              availableStartIndex: 100,
-              availableEndIndex: 110,
-              seenAt: 1,
-            }],
-          ]),
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 0, endIndex: 1, viewportRows: 24 }]]),
-        },
-      }),
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, { revision: 8, latestEndIndex: 110, availableStartIndex: 100, availableEndIndex: 110, seenAt: 1 }, { startIndex: 0, endIndex: 1, viewportRows: 24 }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug,
       commitSessionBufferUpdate,
@@ -649,51 +619,25 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('still applies consecutive sparse buffer-sync without forcing a tail refresh', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    const localBuffer = createSessionBufferState({
-      lines: ['old-100', 'old-101', 'old-102', 'old-103', 'old-104'],
-      startIndex: 100,
-      endIndex: 105,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 105,
-      cols: 80,
-      rows: 24,
-      revision: 7,
-      cacheLines: 1000,
-    });
+    const localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103', 'old-104'], startIndex: 100, endIndex: 105, revision: 7 });
     const commitSessionBufferUpdate = vi.fn(() => true);
     const scheduleSessionRenderCommit = vi.fn();
     const requestSessionBufferSync = vi.fn(() => true);
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 8,
-        startIndex: 103,
-        endIndex: 110,
-        availableStartIndex: 100,
-        availableEndIndex: 110,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 8,
+          startIndex: 103,
+          endIndex: 110,
+          availableStartIndex: 100,
+          availableEndIndex: 110,
+          lines: [
           { ...makeLine('new-103'), index: 103 },
           { ...makeLine('new-109'), index: 109 },
         ],
-      },
-      refs: makeBufferSyncRefs(sessionId, session, {
-        sessionHeadStoreRef: makeLiveHeadStoreRef([
-            [sessionId, {
-              revision: 8,
-              latestEndIndex: 110,
-              availableStartIndex: 100,
-              availableEndIndex: 110,
-              seenAt: 1,
-            }],
-          ]),
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 0, endIndex: 1, viewportRows: 24 }]]),
-        },
-      }),
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, { revision: 8, latestEndIndex: 110, availableStartIndex: 100, availableEndIndex: 110, seenAt: 1 }, { startIndex: 0, endIndex: 1, viewportRows: 24 }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate,
@@ -715,17 +659,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('applies many consecutive same-window body row updates and schedules a render commit', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    const localBuffer = createSessionBufferState({
-      lines: Array.from({ length: 100 }, (_, offset) => `old-${String(100 + offset).padStart(3, '0')}`),
-      startIndex: 100,
-      endIndex: 200,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 200,
-      cols: 80,
-      rows: 24,
-      revision: 20,
-      cacheLines: 1000,
-    });
+    const localBuffer = makeLocalBuffer({ lines: Array.from({ length: 100 }, (_, offset) => `old-${String(100 + offset).padStart(3, '0')}`), startIndex: 100, endIndex: 200, revision: 20 });
     const committedBuffers: SessionBufferState[] = [];
     const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
       committedBuffers.push(nextBuffer);
@@ -736,37 +670,21 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 21,
-        startIndex: 100,
-        endIndex: 200,
-        availableStartIndex: 100,
-        availableEndIndex: 200,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: Array.from({ length: 96 }, (_, offset) => {
+      payload: makeSyncPayload({
+          revision: 21,
+          startIndex: 100,
+          endIndex: 200,
+          availableStartIndex: 100,
+          availableEndIndex: 200,
+          lines: Array.from({ length: 96 }, (_, offset) => {
           const absoluteIndex = 104 + offset;
           return {
             ...makeLine(`new-${String(absoluteIndex).padStart(3, '0')}`),
             index: absoluteIndex,
           };
         }),
-      },
-      refs: makeBufferSyncRefs(sessionId, session, {
-        sessionHeadStoreRef: makeLiveHeadStoreRef([
-            [sessionId, {
-              revision: 21,
-              latestEndIndex: 200,
-              availableStartIndex: 100,
-              availableEndIndex: 200,
-              seenAt: 1,
-            }],
-          ]),
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 0, endIndex: 1, viewportRows: 24 }]]),
-        },
-      }),
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, { revision: 21, latestEndIndex: 200, availableStartIndex: 100, availableEndIndex: 200, seenAt: 1 }, { startIndex: 0, endIndex: 1, viewportRows: 24 }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate,
@@ -795,17 +713,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('drops stale same-revision buffer-sync that would overwrite existing non-gap rows', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    const localBuffer = createSessionBufferState({
-      lines: ['new-100', 'new-101', 'new-102', 'new-103'],
-      startIndex: 100,
-      endIndex: 104,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 104,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    const localBuffer = makeLocalBuffer({ lines: ['new-100', 'new-101', 'new-102', 'new-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const commitSessionBufferUpdate = vi.fn(() => true);
     const scheduleSessionRenderCommit = vi.fn();
     const requestSessionBufferSync = vi.fn(() => true);
@@ -813,22 +721,19 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 10,
-        startIndex: 100,
-        endIndex: 104,
-        availableStartIndex: 100,
-        availableEndIndex: 104,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 10,
+          startIndex: 100,
+          endIndex: 104,
+          availableStartIndex: 100,
+          availableEndIndex: 104,
+          lines: [
           { ...makeLine('old-100'), index: 100 },
           { ...makeLine('old-101'), index: 101 },
           { ...makeLine('old-102'), index: 102 },
           { ...makeLine('old-103'), index: 103 },
         ],
-      },
+        }),
       refs: makeBufferSyncRefs(sessionId, session, {
         tailRefreshStoreRef: makeTailRefreshStoreRef({
           syncRequests: [[sessionId, 'tail-refresh', {
@@ -889,14 +794,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     applyBufferSyncTestRuntime({
       sessionId,
       payload: makePayload(0),
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
-        sessionRevisionResetRef: { current: new Map() },
-        sessionHeadStoreRef: makeLiveHeadStoreRef(),
-        tailRefreshStoreRef: makeTailRefreshStoreRef(),
-        bufferFrameAssemblyRef,
-        sessionVisibleRangeRef: { current: new Map() },
-      },
+      refs: makeBufferSyncRefs(sessionId, session, { bufferFrameAssemblyRef }),
       readSessionBufferSnapshot: () => session.buffer,
       summarizeBufferPayload: () => ({}),
       runtimeDebug: vi.fn(),
@@ -936,14 +834,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const apply = () => applyBufferSyncTestRuntime({
       sessionId,
       payload: makePayload(2),
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
-        sessionRevisionResetRef: { current: new Map() },
-        sessionHeadStoreRef: makeLiveHeadStoreRef(),
-        tailRefreshStoreRef: makeTailRefreshStoreRef(),
-        bufferFrameAssemblyRef,
-        sessionVisibleRangeRef: { current: new Map() },
-      },
+      refs: makeBufferSyncRefs(sessionId, session, { bufferFrameAssemblyRef }),
       readSessionBufferSnapshot: () => session.buffer,
       summarizeBufferPayload: () => ({}),
       runtimeDebug: vi.fn(),
@@ -971,17 +862,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('applies same-revision overwrite when it is the requested visible refresh after reconnect', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    const localBuffer = createSessionBufferState({
-      lines: ['old-top-100', 'old-top-101', 'live-bottom-102', 'live-bottom-103'],
-      startIndex: 100,
-      endIndex: 104,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 104,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    const localBuffer = makeLocalBuffer({ lines: ['old-top-100', 'old-top-101', 'live-bottom-102', 'live-bottom-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const committedBuffers: SessionBufferState[] = [];
     const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
       committedBuffers.push(nextBuffer);
@@ -1004,38 +885,20 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 10,
-        startIndex: 100,
-        endIndex: 104,
-        availableStartIndex: 100,
-        availableEndIndex: 104,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 10,
+          startIndex: 100,
+          endIndex: 104,
+          availableStartIndex: 100,
+          availableEndIndex: 104,
+          lines: [
           { ...makeLine('fresh-top-100'), index: 100 },
           { ...makeLine('fresh-top-101'), index: 101 },
           { ...makeLine('live-bottom-102'), index: 102 },
           { ...makeLine('live-bottom-103'), index: 103 },
         ],
-      },
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
-        sessionRevisionResetRef: { current: new Map() },
-        sessionHeadStoreRef: makeLiveHeadStoreRef([[sessionId, {
-            revision: 10,
-            latestEndIndex: 104,
-            availableStartIndex: 100,
-            availableEndIndex: 104,
-            seenAt: 10,
-          }]]),
-        tailRefreshStoreRef,
-        bufferFrameAssemblyRef: { current: new Map() },
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 100, endIndex: 104, viewportRows: 4 }]]),
-        },
-      },
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, { revision: 10, latestEndIndex: 104, availableStartIndex: 100, availableEndIndex: 104, seenAt: 10 }, { startIndex: 100, endIndex: 104, viewportRows: 4 }, { tailRefreshStoreRef }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug,
       commitSessionBufferUpdate,
@@ -1064,17 +927,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('applies requested same-revision tail repaint when the daemon response is a larger stable superset', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    const localBuffer = createSessionBufferState({
-      lines: ['stable-096', 'stable-097', 'stable-098', 'stable-099', 'stale-input-100', 'stale-input-101', 'stable-tail-102', 'stable-tail-103'],
-      startIndex: 96,
-      endIndex: 104,
-      bufferHeadStartIndex: 96,
-      bufferTailEndIndex: 104,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    const localBuffer = makeLocalBuffer({ lines: ['stable-096', 'stable-097', 'stable-098', 'stable-099', 'stale-input-100', 'stale-input-101', 'stable-tail-102', 'stable-tail-103'], startIndex: 96, endIndex: 104, revision: 10 });
     const committedBuffers: SessionBufferState[] = [];
     const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
       committedBuffers.push(nextBuffer);
@@ -1097,16 +950,13 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 10,
-        startIndex: 96,
-        endIndex: 104,
-        availableStartIndex: 96,
-        availableEndIndex: 104,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 10,
+          startIndex: 96,
+          endIndex: 104,
+          availableStartIndex: 96,
+          availableEndIndex: 104,
+          lines: [
           { ...makeLine('stable-096'), index: 96 },
           { ...makeLine('stable-097'), index: 97 },
           { ...makeLine('stable-098'), index: 98 },
@@ -1116,23 +966,8 @@ describe('session-context-buffer-runtime inactive gating', () => {
           { ...makeLine('stable-tail-102'), index: 102 },
           { ...makeLine('stable-tail-103'), index: 103 },
         ],
-      },
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
-        sessionRevisionResetRef: { current: new Map() },
-        sessionHeadStoreRef: makeLiveHeadStoreRef([[sessionId, {
-            revision: 10,
-            latestEndIndex: 104,
-            availableStartIndex: 96,
-            availableEndIndex: 104,
-            seenAt: 10,
-          }]]),
-        tailRefreshStoreRef,
-        bufferFrameAssemblyRef: { current: new Map() },
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 96, endIndex: 104, viewportRows: 8 }]]),
-        },
-      },
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, { revision: 10, latestEndIndex: 104, availableStartIndex: 96, availableEndIndex: 104, seenAt: 10 }, { startIndex: 96, endIndex: 104, viewportRows: 8 }, { tailRefreshStoreRef }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug,
       commitSessionBufferUpdate,
@@ -1151,17 +986,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('requests an authoritative visible repaint when a sparse revision advance could mask stale non-gap rows', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    const localBuffer = createSessionBufferState({
-      lines: ['stable-100', 'stable-101', 'stale-input-102', 'stale-input-103', 'old-status-104'],
-      startIndex: 100,
-      endIndex: 105,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 105,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    const localBuffer = makeLocalBuffer({ lines: ['stable-100', 'stable-101', 'stale-input-102', 'stale-input-103', 'old-status-104'], startIndex: 100, endIndex: 105, revision: 10 });
     session.buffer = localBuffer;
     session.daemonHeadRevision = 11;
     session.daemonHeadEndIndex = 105;
@@ -1175,31 +1000,17 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 11,
-        startIndex: 104,
-        endIndex: 105,
-        availableStartIndex: 100,
-        availableEndIndex: 105,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 11,
+          startIndex: 104,
+          endIndex: 105,
+          availableStartIndex: 100,
+          availableEndIndex: 105,
+          lines: [
           { ...makeLine('new-status-104'), index: 104 },
         ],
-      },
-      refs: makeBufferSyncRefs(sessionId, session, {
-        sessionHeadStoreRef: makeLiveHeadStoreRef([[sessionId, {
-            revision: 11,
-            latestEndIndex: 105,
-            availableStartIndex: 100,
-            availableEndIndex: 105,
-            seenAt: 10,
-          }]]),
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 100, endIndex: 105, viewportRows: 5 }]]),
-        },
-      }),
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, { revision: 11, latestEndIndex: 105, availableStartIndex: 100, availableEndIndex: 105, seenAt: 10 }, { startIndex: 100, endIndex: 105, viewportRows: 5 }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate,
@@ -1227,17 +1038,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     try {
       const sessionId = 'session-1';
       const session = makeSession(sessionId);
-      let localBuffer = createSessionBufferState({
-        lines: ['stable-100', 'stable-101', 'stale-input-102', 'stale-input-103', 'old-status-104'],
-        startIndex: 100,
-        endIndex: 105,
-        bufferHeadStartIndex: 100,
-        bufferTailEndIndex: 105,
-        cols: 80,
-        rows: 24,
-        revision: 10,
-        cacheLines: 1000,
-      });
+      let localBuffer = makeLocalBuffer({ lines: ['stable-100', 'stable-101', 'stale-input-102', 'stale-input-103', 'old-status-104'], startIndex: 100, endIndex: 105, revision: 10 });
       session.buffer = localBuffer;
       session.daemonHeadRevision = 11;
       session.daemonHeadEndIndex = 105;
@@ -1289,19 +1090,16 @@ describe('session-context-buffer-runtime inactive gating', () => {
         });
         applyBufferSyncTestRuntime({
           sessionId,
-          payload: {
-            revision,
-            startIndex: 104,
-            endIndex: 105,
-            availableStartIndex: 100,
-            availableEndIndex: 105,
-            cols: 80,
-            rows: 24,
-            cursorKeysApp: false,
-            lines: [
+          payload: makeSyncPayload({
+          revision,
+          startIndex: 104,
+          endIndex: 105,
+          availableStartIndex: 100,
+          availableEndIndex: 105,
+          lines: [
               { ...makeLine(text), index: 104 },
             ],
-          },
+        }),
           refs,
           readSessionBufferSnapshot: () => localBuffer,
           runtimeDebug,
@@ -1345,17 +1143,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     try {
       const sessionId = 'session-1';
       const session = makeSession(sessionId);
-      let localBuffer = createSessionBufferState({
-        lines: ['stable-100', 'stable-101', 'stale-input-102', 'stale-input-103', 'old-status-104'],
-        startIndex: 100,
-        endIndex: 105,
-        bufferHeadStartIndex: 100,
-        bufferTailEndIndex: 105,
-        cols: 80,
-        rows: 24,
-        revision: 10,
-        cacheLines: 1000,
-      });
+      let localBuffer = makeLocalBuffer({ lines: ['stable-100', 'stable-101', 'stale-input-102', 'stale-input-103', 'old-status-104'], startIndex: 100, endIndex: 105, revision: 10 });
       session.buffer = localBuffer;
       session.daemonHeadRevision = 11;
       session.daemonHeadEndIndex = 105;
@@ -1488,17 +1276,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     try {
       const sessionId = 'session-1';
       const session = makeSession(sessionId);
-      let localBuffer = createSessionBufferState({
-        lines: ['stable-100', 'stable-101', 'stale-input-102', 'stale-input-103', 'old-status-104'],
-        startIndex: 100,
-        endIndex: 105,
-        bufferHeadStartIndex: 100,
-        bufferTailEndIndex: 105,
-        cols: 80,
-        rows: 24,
-        revision: 10,
-        cacheLines: 1000,
-      });
+      let localBuffer = makeLocalBuffer({ lines: ['stable-100', 'stable-101', 'stale-input-102', 'stale-input-103', 'old-status-104'], startIndex: 100, endIndex: 105, revision: 10 });
       session.buffer = localBuffer;
       session.daemonHeadRevision = 11;
       session.daemonHeadEndIndex = 105;
@@ -1622,17 +1400,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('publishes an out-of-order authoritative chunk frame atomically after complete coverage', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    let localBuffer = createSessionBufferState({
-      lines: ['old-100', 'old-101', 'old-102', 'old-103'],
-      startIndex: 100,
-      endIndex: 104,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 104,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    let localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const committedBuffers: SessionBufferState[] = [];
     const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
       localBuffer = nextBuffer;
@@ -1734,17 +1502,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('does not publish an incomplete chunk frame and lets a newer complete revision supersede it', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    let localBuffer = createSessionBufferState({
-      lines: ['old-100', 'old-101', 'old-102', 'old-103'],
-      startIndex: 100,
-      endIndex: 104,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 104,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    let localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
       localBuffer = nextBuffer;
       return true;
@@ -1883,17 +1641,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('keeps a dispatched repair ledger across a later successful revision', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    let localBuffer = createSessionBufferState({
-      lines: ['old-100', 'old-101', 'old-102', 'old-103'],
-      startIndex: 100,
-      endIndex: 104,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 104,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    let localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
       localBuffer = nextBuffer;
       return true;
@@ -2044,17 +1792,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('clears an undispatched older repair when a newer frame becomes pending', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    const localBuffer = createSessionBufferState({
-      lines: ['old-100', 'old-101', 'old-102', 'old-103'],
-      startIndex: 100,
-      endIndex: 104,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 104,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    const localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const refs = makeHeadRuntimeRefs({
       sessions: [session],
       activeSessionId: sessionId,
@@ -2157,17 +1895,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('applies a same-revision repair response after a prior frame repair dispatch', () => {
     const sessionId = 'session-same-revision-repair-response';
     const session = makeSession(sessionId);
-    const localBuffer = createSessionBufferState({
-      lines: ['old-100', 'old-101', 'old-102', 'old-103'],
-      startIndex: 100,
-      endIndex: 104,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 104,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    const localBuffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const committedBuffers: SessionBufferState[] = [];
     const commitSessionBufferUpdate = vi.fn((_sessionId: string, nextBuffer: SessionBufferState) => {
       committedBuffers.push(nextBuffer);
@@ -2202,38 +1930,20 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 11,
-        startIndex: 100,
-        endIndex: 104,
-        availableStartIndex: 100,
-        availableEndIndex: 104,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 11,
+          startIndex: 100,
+          endIndex: 104,
+          availableStartIndex: 100,
+          availableEndIndex: 104,
+          lines: [
           { ...makeLine('fresh-100'), index: 100 },
           { ...makeLine('fresh-101'), index: 101 },
           { ...makeLine('fresh-102'), index: 102 },
           { ...makeLine('fresh-103'), index: 103 },
         ],
-      },
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
-        sessionRevisionResetRef: { current: new Map() },
-        sessionHeadStoreRef: makeLiveHeadStoreRef([[sessionId, {
-          revision: 11,
-          latestEndIndex: 104,
-          availableStartIndex: 100,
-          availableEndIndex: 104,
-          seenAt: 10,
-        }]]),
-        tailRefreshStoreRef,
-        bufferFrameAssemblyRef,
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 100, endIndex: 104, viewportRows: 4 }]]),
-        },
-      },
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, { revision: 11, latestEndIndex: 104, availableStartIndex: 100, availableEndIndex: 104, seenAt: 10 }, { startIndex: 100, endIndex: 104, viewportRows: 4 }, { tailRefreshStoreRef, bufferFrameAssemblyRef }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug,
       commitSessionBufferUpdate,
@@ -2328,55 +2038,27 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('keeps a pending resume tail demand when an unchanged same-revision body apply reaches the current head', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    const localBuffer = createSessionBufferState({
-      lines: ['same-tail-100', 'same-tail-101', 'same-tail-102', 'same-tail-103'],
-      startIndex: 100,
-      endIndex: 104,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 104,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    const localBuffer = makeLocalBuffer({ lines: ['same-tail-100', 'same-tail-101', 'same-tail-102', 'same-tail-103'], startIndex: 100, endIndex: 104, revision: 10 });
     session.buffer = localBuffer;
     const tailRefreshStoreRef = makeTailRefreshStoreRef({ resume: [sessionId] });
     const commitSessionBufferUpdate = vi.fn(() => true);
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 10,
-        startIndex: 100,
-        endIndex: 104,
-        availableStartIndex: 100,
-        availableEndIndex: 104,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 10,
+          startIndex: 100,
+          endIndex: 104,
+          availableStartIndex: 100,
+          availableEndIndex: 104,
+          lines: [
           { ...makeLine('same-tail-100'), index: 100 },
           { ...makeLine('same-tail-101'), index: 101 },
           { ...makeLine('same-tail-102'), index: 102 },
           { ...makeLine('same-tail-103'), index: 103 },
         ],
-      },
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
-        sessionRevisionResetRef: { current: new Map() },
-        sessionHeadStoreRef: makeLiveHeadStoreRef([[sessionId, {
-          revision: 10,
-          latestEndIndex: 104,
-          availableStartIndex: 100,
-          availableEndIndex: 104,
-          seenAt: 10,
-        }]]),
-        tailRefreshStoreRef,
-        bufferFrameAssemblyRef: { current: new Map() },
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 100, endIndex: 104, viewportRows: 4 }]]),
-        },
-      },
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, { revision: 10, latestEndIndex: 104, availableStartIndex: 100, availableEndIndex: 104, seenAt: 10 }, { startIndex: 100, endIndex: 104, viewportRows: 4 }, { tailRefreshStoreRef }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug: vi.fn(),
       commitSessionBufferUpdate,
@@ -2458,22 +2140,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 11,
-        startIndex: 0,
-        endIndex: 1,
-        availableStartIndex: 0,
-        availableEndIndex: TERMINAL_BUFFER_SYNC_FRAME_MAX_SPAN_LINES + 1,
-        frameStartIndex: 0,
-        frameEndIndex: TERMINAL_BUFFER_SYNC_FRAME_MAX_SPAN_LINES + 1,
-        frameChunkIndex: 0,
-        frameChunkCount: 2,
-        generatedAt: 1000,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [{ ...makeLine('oversized'), index: 0 }],
-      },
+      payload: makeSyncPayload({ revision: 11, startIndex: 0, endIndex: 1, availableStartIndex: 0, availableEndIndex: TERMINAL_BUFFER_SYNC_FRAME_MAX_SPAN_LINES + 1, frameStartIndex: 0, frameEndIndex: TERMINAL_BUFFER_SYNC_FRAME_MAX_SPAN_LINES + 1, frameChunkIndex: 0, frameChunkCount: 2, generatedAt: 1000, lines: [{ ...makeLine('oversized'), index: 0 }] }),
       refs,
       readSessionBufferSnapshot: () => session.buffer,
       summarizeBufferPayload: () => ({}),
@@ -2505,17 +2172,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('does not let an incomplete chunk mutate an unsolicited same-revision buffer', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    const localBuffer = createSessionBufferState({
-      lines: ['new-100', 'new-101'],
-      startIndex: 100,
-      endIndex: 102,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 102,
-      cols: 80,
-      rows: 24,
-      revision: 11,
-      cacheLines: 1000,
-    });
+    const localBuffer = makeLocalBuffer({ lines: ['new-100', 'new-101'], startIndex: 100, endIndex: 102, revision: 11 });
     const commitSessionBufferUpdate = vi.fn(() => true);
     const scheduleSessionRenderCommit = vi.fn();
     const runtimeDebug = vi.fn();
@@ -2566,17 +2223,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('keeps pending tail-refresh authority when buffer-head arrives before the same-revision body response', () => {
     const sessionId = 'session-1';
     const baseSession = makeSession(sessionId);
-    const localBuffer = createSessionBufferState({
-      lines: ['stale-input-100', 'stale-input-101', 'stable-tail-102', 'stable-tail-103'],
-      startIndex: 100,
-      endIndex: 104,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 104,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    const localBuffer = makeLocalBuffer({ lines: ['stale-input-100', 'stale-input-101', 'stable-tail-102', 'stable-tail-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const session: TestSession = {
       ...baseSession,
       buffer: localBuffer,
@@ -2636,22 +2283,19 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 10,
-        startIndex: 100,
-        endIndex: 104,
-        availableStartIndex: 100,
-        availableEndIndex: 104,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 10,
+          startIndex: 100,
+          endIndex: 104,
+          availableStartIndex: 100,
+          availableEndIndex: 104,
+          lines: [
           { ...makeLine('fresh-input-100'), index: 100 },
           { ...makeLine('fresh-input-101'), index: 101 },
           { ...makeLine('stable-tail-102'), index: 102 },
           { ...makeLine('stable-tail-103'), index: 103 },
         ],
-      },
+        }),
       refs: {
         stateRef: headRefs.stateRef,
         sessionRevisionResetRef: headRefs.sessionRevisionResetRef,
@@ -2678,17 +2322,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('drops lower-revision buffer-sync instead of repainting older rows over newer rows', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    const localBuffer = createSessionBufferState({
-      lines: ['new-100', 'new-101', 'new-102', 'new-103'],
-      startIndex: 100,
-      endIndex: 104,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 104,
-      cols: 80,
-      rows: 24,
-      revision: 12,
-      cacheLines: 1000,
-    });
+    const localBuffer = makeLocalBuffer({ lines: ['new-100', 'new-101', 'new-102', 'new-103'], startIndex: 100, endIndex: 104, revision: 12 });
     const commitSessionBufferUpdate = vi.fn(() => true);
     const scheduleSessionRenderCommit = vi.fn();
     const requestSessionBufferSync = vi.fn(() => true);
@@ -2696,33 +2330,20 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 11,
-        startIndex: 100,
-        endIndex: 104,
-        availableStartIndex: 100,
-        availableEndIndex: 104,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 11,
+          startIndex: 100,
+          endIndex: 104,
+          availableStartIndex: 100,
+          availableEndIndex: 104,
+          lines: [
           { ...makeLine('old-100'), index: 100 },
           { ...makeLine('old-101'), index: 101 },
           { ...makeLine('old-102'), index: 102 },
           { ...makeLine('old-103'), index: 103 },
         ],
-      },
-      refs: makeBufferSyncRefs(sessionId, session, {
-        sessionHeadStoreRef: makeLiveHeadStoreRef([
-            [sessionId, {
-              revision: 12,
-              latestEndIndex: 104,
-              availableStartIndex: 100,
-              availableEndIndex: 104,
-              seenAt: 1,
-            }],
-          ]),
-      }),
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, { revision: 12, latestEndIndex: 104, availableStartIndex: 100, availableEndIndex: 104, seenAt: 1 }, null),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug,
       commitSessionBufferUpdate,
@@ -2779,30 +2400,18 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 1,
-        startIndex: 0,
-        endIndex: 2,
-        availableStartIndex: 0,
-        availableEndIndex: 2,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 0,
+          endIndex: 2,
+          availableStartIndex: 0,
+          availableEndIndex: 2,
+          lines: [
           { ...makeLine('new-generation-a'), index: 0 },
           { ...makeLine('new-generation-b'), index: 1 },
         ],
-      },
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
-        sessionRevisionResetRef,
-        sessionHeadStoreRef: makeLiveHeadStoreRef(),
-        tailRefreshStoreRef,
-        bufferFrameAssemblyRef,
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 100, endIndex: 102, viewportRows: 2 }]]),
-        },
-      },
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, null, { startIndex: 100, endIndex: 102, viewportRows: 2 }, { sessionRevisionResetRef, tailRefreshStoreRef, bufferFrameAssemblyRef }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug,
       commitSessionBufferUpdate,
@@ -2852,30 +2461,18 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 1,
-        startIndex: 0,
-        endIndex: 2,
-        availableStartIndex: 0,
-        availableEndIndex: 100,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 0,
+          endIndex: 2,
+          availableStartIndex: 0,
+          availableEndIndex: 100,
+          lines: [
           { ...makeLine('partial-a'), index: 0 },
           { ...makeLine('partial-b'), index: 1 },
         ],
-      },
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
-        sessionRevisionResetRef: { current: new Map() },
-        sessionHeadStoreRef: makeLiveHeadStoreRef(),
-        tailRefreshStoreRef,
-        bufferFrameAssemblyRef,
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 100, endIndex: 102, viewportRows: 2 }]]),
-        },
-      },
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, null, { startIndex: 100, endIndex: 102, viewportRows: 2 }, { tailRefreshStoreRef, bufferFrameAssemblyRef }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug,
       commitSessionBufferUpdate,
@@ -2916,28 +2513,16 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 1,
-        startIndex: 0,
-        endIndex: 2,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 0,
+          endIndex: 2,
+          lines: [
           { ...makeLine('missing-bounds-a'), index: 0 },
           { ...makeLine('missing-bounds-b'), index: 1 },
         ],
-      },
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
-        sessionRevisionResetRef: { current: new Map() },
-        sessionHeadStoreRef: makeLiveHeadStoreRef(),
-        tailRefreshStoreRef: makeTailRefreshStoreRef({ resume: [sessionId] }),
-        bufferFrameAssemblyRef,
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 100, endIndex: 102, viewportRows: 2 }]]),
-        },
-      },
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, null, { startIndex: 100, endIndex: 102, viewportRows: 2 }, { tailRefreshStoreRef: makeTailRefreshStoreRef({ resume: [sessionId] }), bufferFrameAssemblyRef }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug,
       commitSessionBufferUpdate,
@@ -2994,30 +2579,18 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 1,
-        startIndex: 0,
-        endIndex: 2,
-        availableStartIndex: 0,
-        availableEndIndex: 2,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 0,
+          endIndex: 2,
+          availableStartIndex: 0,
+          availableEndIndex: 2,
+          lines: [
           { ...makeLine('new-generation-a'), index: 0 },
           { ...makeLine('new-generation-b'), index: 1 },
         ],
-      },
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
-        sessionRevisionResetRef,
-        sessionHeadStoreRef: makeLiveHeadStoreRef(),
-        tailRefreshStoreRef,
-        bufferFrameAssemblyRef,
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 100, endIndex: 102, viewportRows: 2 }]]),
-        },
-      },
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, null, { startIndex: 100, endIndex: 102, viewportRows: 2 }, { sessionRevisionResetRef, tailRefreshStoreRef, bufferFrameAssemblyRef }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug,
       commitSessionBufferUpdate,
@@ -3106,25 +2679,22 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       ...baseOptions,
-      payload: {
-        revision: 1,
-        startIndex: 0,
-        endIndex: 2,
-        availableStartIndex: 0,
-        availableEndIndex: 4,
-        frameStartIndex: 0,
-        frameEndIndex: 4,
-        frameChunkIndex: 0,
-        frameChunkCount: 2,
-        generatedAt: 2000,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 0,
+          endIndex: 2,
+          availableStartIndex: 0,
+          availableEndIndex: 4,
+          frameStartIndex: 0,
+          frameEndIndex: 4,
+          frameChunkIndex: 0,
+          frameChunkCount: 2,
+          generatedAt: 2000,
+          lines: [
           { ...makeLine('new-generation-a'), index: 0 },
           { ...makeLine('new-generation-b'), index: 1 },
         ],
-      },
+        }),
     });
 
     expect(commitSessionBufferUpdate).not.toHaveBeenCalled();
@@ -3146,25 +2716,22 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       ...baseOptions,
-      payload: {
-        revision: 1,
-        startIndex: 2,
-        endIndex: 4,
-        availableStartIndex: 0,
-        availableEndIndex: 4,
-        frameStartIndex: 0,
-        frameEndIndex: 4,
-        frameChunkIndex: 1,
-        frameChunkCount: 2,
-        generatedAt: 2000,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 2,
+          endIndex: 4,
+          availableStartIndex: 0,
+          availableEndIndex: 4,
+          frameStartIndex: 0,
+          frameEndIndex: 4,
+          frameChunkIndex: 1,
+          frameChunkCount: 2,
+          generatedAt: 2000,
+          lines: [
           { ...makeLine('new-generation-c'), index: 2 },
           { ...makeLine('new-generation-d'), index: 3 },
         ],
-      },
+        }),
     });
 
     expect(commitSessionBufferUpdate).toHaveBeenCalledOnce();
@@ -3230,7 +2797,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
       applyBufferSyncTestRuntime({
         ...baseOptions,
-        payload: {
+        payload: makeSyncPayload({
           revision: 1,
           startIndex: 0,
           endIndex: 2,
@@ -3241,21 +2808,18 @@ describe('session-context-buffer-runtime inactive gating', () => {
           frameChunkIndex: 0,
           frameChunkCount: 2,
           generatedAt: 2000,
-          cols: 80,
-          rows: 24,
-          cursorKeysApp: false,
           lines: [
             { ...makeLine('new-generation-a'), index: 0 },
             { ...makeLine('new-generation-b'), index: 1 },
           ],
-        },
+        }),
       });
       expect(refs.bufferFrameAssemblyRef.current.get(sessionId)?.pendingBodyFirstFrame?.chunks.size).toBe(1);
 
       now += TERMINAL_BUFFER_SYNC_FRAME_MAX_AGE_MS + 1;
       applyBufferSyncTestRuntime({
         ...baseOptions,
-        payload: {
+        payload: makeSyncPayload({
           revision: 1,
           startIndex: 2,
           endIndex: 4,
@@ -3266,14 +2830,11 @@ describe('session-context-buffer-runtime inactive gating', () => {
           frameChunkIndex: 1,
           frameChunkCount: 2,
           generatedAt: 2000,
-          cols: 80,
-          rows: 24,
-          cursorKeysApp: false,
           lines: [
             { ...makeLine('new-generation-c'), index: 2 },
             { ...makeLine('new-generation-d'), index: 3 },
           ],
-        },
+        }),
       });
 
       expect(requestSessionBufferSync).toHaveBeenCalledTimes(1);
@@ -3349,25 +2910,22 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       ...baseOptions,
-      payload: {
-        revision: 1,
-        startIndex: 0,
-        endIndex: 2,
-        availableStartIndex: 0,
-        availableEndIndex: 4,
-        frameStartIndex: 0,
-        frameEndIndex: 4,
-        frameChunkIndex: 0,
-        frameChunkCount: 2,
-        generatedAt: 2000,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 0,
+          endIndex: 2,
+          availableStartIndex: 0,
+          availableEndIndex: 4,
+          frameStartIndex: 0,
+          frameEndIndex: 4,
+          frameChunkIndex: 0,
+          frameChunkCount: 2,
+          generatedAt: 2000,
+          lines: [
           { ...makeLine('new-generation-a'), index: 0 },
           { ...makeLine('new-generation-b'), index: 1 },
         ],
-      },
+        }),
     });
     const stagedFrame = refs.bufferFrameAssemblyRef.current.get(sessionId)?.pendingBodyFirstFrame || null;
     expect(stagedFrame?.chunks.size).toBe(1);
@@ -3396,25 +2954,22 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       ...baseOptions,
-      payload: {
-        revision: 1,
-        startIndex: 2,
-        endIndex: 4,
-        availableStartIndex: 0,
-        availableEndIndex: 4,
-        frameStartIndex: 0,
-        frameEndIndex: 4,
-        frameChunkIndex: 1,
-        frameChunkCount: 2,
-        generatedAt: 2000,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 2,
+          endIndex: 4,
+          availableStartIndex: 0,
+          availableEndIndex: 4,
+          frameStartIndex: 0,
+          frameEndIndex: 4,
+          frameChunkIndex: 1,
+          frameChunkCount: 2,
+          generatedAt: 2000,
+          lines: [
           { ...makeLine('new-generation-c'), index: 2 },
           { ...makeLine('new-generation-d'), index: 3 },
         ],
-      },
+        }),
     });
 
     expect(commitSessionBufferUpdate).toHaveBeenCalledOnce();
@@ -3499,25 +3054,22 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       ...baseOptions,
-      payload: {
-        revision: 1,
-        startIndex: 0,
-        endIndex: 2,
-        availableStartIndex: 0,
-        availableEndIndex: 4,
-        frameStartIndex: 0,
-        frameEndIndex: 4,
-        frameChunkIndex: 0,
-        frameChunkCount: 2,
-        generatedAt: 2000,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 0,
+          endIndex: 2,
+          availableStartIndex: 0,
+          availableEndIndex: 4,
+          frameStartIndex: 0,
+          frameEndIndex: 4,
+          frameChunkIndex: 0,
+          frameChunkCount: 2,
+          generatedAt: 2000,
+          lines: [
           { ...makeLine('new-generation-a'), index: 0 },
           { ...makeLine('new-generation-b'), index: 1 },
         ],
-      },
+        }),
     });
 
     const stagedFrame = refs.bufferFrameAssemblyRef.current.get(sessionId)?.pendingBodyFirstFrame || null;
@@ -3540,48 +3092,42 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       ...baseOptions,
-      payload: {
-        revision: 1,
-        startIndex: 2,
-        endIndex: 4,
-        availableStartIndex: 0,
-        availableEndIndex: 4,
-        frameStartIndex: 0,
-        frameEndIndex: 4,
-        frameChunkIndex: 1,
-        frameChunkCount: 0,
-        generatedAt: 2000,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 2,
+          endIndex: 4,
+          availableStartIndex: 0,
+          availableEndIndex: 4,
+          frameStartIndex: 0,
+          frameEndIndex: 4,
+          frameChunkIndex: 1,
+          frameChunkCount: 0,
+          generatedAt: 2000,
+          lines: [
           { ...makeLine('malformed-c'), index: 2 },
           { ...makeLine('malformed-d'), index: 3 },
         ],
-      },
+        }),
     });
     assertRejectionPreservedStagedTruth();
 
     applyBufferSyncTestRuntime({
       ...baseOptions,
-      payload: {
-        revision: 1,
-        startIndex: 2,
-        endIndex: 4,
-        availableStartIndex: 0,
-        availableEndIndex: 4,
-        frameStartIndex: 0,
-        frameEndIndex: 4,
-        frameChunkIndex: 1,
-        frameChunkCount: 2,
-        generatedAt: 2000,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 2,
+          endIndex: 4,
+          availableStartIndex: 0,
+          availableEndIndex: 4,
+          frameStartIndex: 0,
+          frameEndIndex: 4,
+          frameChunkIndex: 1,
+          frameChunkCount: 2,
+          generatedAt: 2000,
+          lines: [
           { ...makeLine('missing-line-d'), index: 3 },
         ],
-      },
+        }),
     });
     assertRejectionPreservedStagedTruth();
 
@@ -3591,25 +3137,22 @@ describe('session-context-buffer-runtime inactive gating', () => {
     stagedFrame.retainedBytes = TERMINAL_BUFFER_SYNC_FRAME_MAX_RETAINED_BYTES;
     applyBufferSyncTestRuntime({
       ...baseOptions,
-      payload: {
-        revision: 1,
-        startIndex: 2,
-        endIndex: 4,
-        availableStartIndex: 0,
-        availableEndIndex: 4,
-        frameStartIndex: 0,
-        frameEndIndex: 4,
-        frameChunkIndex: 1,
-        frameChunkCount: 2,
-        generatedAt: 2000,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 2,
+          endIndex: 4,
+          availableStartIndex: 0,
+          availableEndIndex: 4,
+          frameStartIndex: 0,
+          frameEndIndex: 4,
+          frameChunkIndex: 1,
+          frameChunkCount: 2,
+          generatedAt: 2000,
+          lines: [
           { ...makeLine('new-generation-c'), index: 2 },
           { ...makeLine('new-generation-d'), index: 3 },
         ],
-      },
+        }),
     });
     assertRejectionPreservedStagedTruth();
 
@@ -3698,43 +3241,37 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       ...baseOptions,
-      payload: {
-        revision: 1,
-        startIndex: 0,
-        endIndex: 2,
-        frameStartIndex: 0,
-        frameEndIndex: 4,
-        frameChunkIndex: 0,
-        frameChunkCount: 2,
-        generatedAt: 2000,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 0,
+          endIndex: 2,
+          frameStartIndex: 0,
+          frameEndIndex: 4,
+          frameChunkIndex: 0,
+          frameChunkCount: 2,
+          generatedAt: 2000,
+          lines: [
           { ...makeLine('missing-bounds-chunk-a'), index: 0 },
           { ...makeLine('missing-bounds-chunk-b'), index: 1 },
         ],
-      },
+        }),
     });
     applyBufferSyncTestRuntime({
       ...baseOptions,
-      payload: {
-        revision: 1,
-        startIndex: 2,
-        endIndex: 4,
-        frameStartIndex: 0,
-        frameEndIndex: 4,
-        frameChunkIndex: 1,
-        frameChunkCount: 2,
-        generatedAt: 2000,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 2,
+          endIndex: 4,
+          frameStartIndex: 0,
+          frameEndIndex: 4,
+          frameChunkIndex: 1,
+          frameChunkCount: 2,
+          generatedAt: 2000,
+          lines: [
           { ...makeLine('missing-bounds-chunk-c'), index: 2 },
           { ...makeLine('missing-bounds-chunk-d'), index: 3 },
         ],
-      },
+        }),
     });
 
     expect(commitSessionBufferUpdate).not.toHaveBeenCalled();
@@ -3762,19 +3299,16 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 1,
-        startIndex: 0,
-        endIndex: 2,
-        availableStartIndex: 0,
-        availableEndIndex: 2,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 0,
+          endIndex: 2,
+          availableStartIndex: 0,
+          availableEndIndex: 2,
+          lines: [
           { ...makeLine('new-generation-b'), index: 1 },
         ],
-      },
+        }),
       refs: makeBufferSyncRefs(sessionId, session, {
         tailRefreshStoreRef: makeTailRefreshStoreRef({ resume: [sessionId] }),
         sessionVisibleRangeRef: {
@@ -3867,16 +3401,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
           index,
         })),
       },
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
-        sessionRevisionResetRef: { current: new Map() },
-        sessionHeadStoreRef: makeLiveHeadStoreRef(),
-        tailRefreshStoreRef,
-        bufferFrameAssemblyRef,
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 100, endIndex: 102, viewportRows: 2 }]]),
-        },
-      },
+      refs: makeBufferSyncRefsWithHead(sessionId, session, null, { startIndex: 100, endIndex: 102, viewportRows: 2 }, { tailRefreshStoreRef, bufferFrameAssemblyRef }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug,
       commitSessionBufferUpdate,
@@ -3915,34 +3440,22 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 1,
-        startIndex: 0,
-        endIndex: 1,
-        availableStartIndex: 0,
-        availableEndIndex: TERMINAL_BUFFER_SYNC_FRAME_MAX_CHUNKS + 1,
-        frameStartIndex: 0,
-        frameEndIndex: TERMINAL_BUFFER_SYNC_FRAME_MAX_CHUNKS + 1,
-        frameChunkIndex: 0,
-        frameChunkCount: TERMINAL_BUFFER_SYNC_FRAME_MAX_CHUNKS + 1,
-        generatedAt: 2000,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 0,
+          endIndex: 1,
+          availableStartIndex: 0,
+          availableEndIndex: TERMINAL_BUFFER_SYNC_FRAME_MAX_CHUNKS + 1,
+          frameStartIndex: 0,
+          frameEndIndex: TERMINAL_BUFFER_SYNC_FRAME_MAX_CHUNKS + 1,
+          frameChunkIndex: 0,
+          frameChunkCount: TERMINAL_BUFFER_SYNC_FRAME_MAX_CHUNKS + 1,
+          generatedAt: 2000,
+          lines: [
           { ...makeLine('malformed-body-first'), index: 0 },
         ],
-      },
-      refs: {
-        stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
-        sessionRevisionResetRef: { current: new Map() },
-        sessionHeadStoreRef: makeLiveHeadStoreRef(),
-        tailRefreshStoreRef: makeTailRefreshStoreRef({ resume: [sessionId] }),
-        bufferFrameAssemblyRef,
-        sessionVisibleRangeRef: {
-          current: new Map([[sessionId, { startIndex: 100, endIndex: 102, viewportRows: 2 }]]),
-        },
-      },
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, null, { startIndex: 100, endIndex: 102, viewportRows: 2 }, { tailRefreshStoreRef: makeTailRefreshStoreRef({ resume: [sessionId] }), bufferFrameAssemblyRef }),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug,
       commitSessionBufferUpdate,
@@ -3980,20 +3493,17 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 1,
-        startIndex: 0,
-        endIndex: 2,
-        availableStartIndex: 0,
-        availableEndIndex: 2,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 1,
+          startIndex: 0,
+          endIndex: 2,
+          availableStartIndex: 0,
+          availableEndIndex: 2,
+          lines: [
           { ...makeLine('new-generation-a'), index: 0 },
           { ...makeLine('new-generation-b'), index: 1 },
         ],
-      },
+        }),
       refs: makeBufferSyncRefs(sessionId, session, {
         sessionVisibleRangeRef: {
           current: new Map([[sessionId, { startIndex: 100, endIndex: 102, viewportRows: 2 }]]),
@@ -4020,17 +3530,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('still applies same-revision buffer-sync when it fills a local gap', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    const baseBuffer = createSessionBufferState({
-      lines: ['new-100', '', 'new-102'],
-      startIndex: 100,
-      endIndex: 103,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 103,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    const baseBuffer = makeLocalBuffer({ lines: ['new-100', '', 'new-102'], startIndex: 100, endIndex: 103, revision: 10 });
     const localBuffer: SessionBufferState = {
       ...baseBuffer,
       gapRanges: [{ startIndex: 101, endIndex: 102 }],
@@ -4044,19 +3544,16 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 10,
-        startIndex: 101,
-        endIndex: 102,
-        availableStartIndex: 100,
-        availableEndIndex: 103,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [
+      payload: makeSyncPayload({
+          revision: 10,
+          startIndex: 101,
+          endIndex: 102,
+          availableStartIndex: 100,
+          availableEndIndex: 103,
+          lines: [
           { ...makeLine('new-101'), index: 101 },
         ],
-      },
+        }),
       refs: makeBufferSyncRefs(sessionId, session),
       readSessionBufferSnapshot: () => localBuffer,
       runtimeDebug: vi.fn(),
@@ -4116,17 +3613,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const baseSession = makeSession(sessionId);
     const session: TestSession = {
       ...baseSession,
-      buffer: createSessionBufferState({
-        lines: [],
-        startIndex: 0,
-        endIndex: 0,
-        bufferHeadStartIndex: 0,
-        bufferTailEndIndex: 0,
-        cols: 80,
-        rows: 24,
-        revision: 0,
-        cacheLines: 1000,
-      }),
+      buffer: makeLocalBuffer({ lines: [], startIndex: 0, endIndex: 0, revision: 0 }),
       daemonHeadRevision: 0,
       daemonHeadEndIndex: 0,
     };
@@ -4225,15 +3712,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 1,
-        startIndex: 0,
-        endIndex: 0,
-        cols: 80,
-        rows: 24,
-        cursorKeysApp: false,
-        lines: [],
-      },
+      payload: makeSyncPayload({ revision: 1, startIndex: 0, endIndex: 0, lines: [] }),
       refs: {
         stateRef: { current: { sessions: [session], activeSessionId: sessionId } },
         sessionRevisionResetRef,
@@ -4461,17 +3940,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     // The local sparse buffer stops at 48 while the renderer asks for [96,120).
     // That missing range is exactly the page-switch demand that used to reach
     // sendSocketPayload and throw TerminalMuxChannelNotOpenError.
-    session.buffer = createSessionBufferState({
-      lines: Array.from({ length: 48 }, (_, index) => `row-${index}`),
-      startIndex: 0,
-      endIndex: 48,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 48,
-      cols: 80,
-      rows: 24,
-      revision: 5,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: Array.from({ length: 48 }, (_, index) => `row-${index}`), startIndex: 0, endIndex: 48, revision: 5 });
     const targetSocket = { readyState: WebSocket.OPEN } as any;
     const closedChannelResource = {
       socket: targetSocket,
@@ -4527,17 +3996,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       ...makeSession(sessionId),
       daemonHeadRevision: 7,
       daemonHeadEndIndex: 120,
-      buffer: createSessionBufferState({
-        lines: Array.from({ length: 120 }, (_, index) => `row-${index}`),
-        startIndex: 0,
-        endIndex: 120,
-        bufferHeadStartIndex: 0,
-        bufferTailEndIndex: 120,
-        cols: 80,
-        rows: 24,
-        revision: 5,
-        cacheLines: 1000,
-      }),
+      buffer: makeLocalBuffer({ lines: Array.from({ length: 120 }, (_, index) => `row-${index}`), startIndex: 0, endIndex: 120, revision: 5 }),
     };
     const ws = { readyState: WebSocket.OPEN } as any;
     const sendSocketPayload = vi.fn();
@@ -4585,17 +4044,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('bootstraps active tail body sync when head arrives before renderer visible range', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: ['old-1', 'old-2'],
-      startIndex: 10,
-      endIndex: 12,
-      bufferHeadStartIndex: 10,
-      bufferTailEndIndex: 12,
-      cols: 80,
-      rows: 24,
-      revision: 2,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: ['old-1', 'old-2'], startIndex: 10, endIndex: 12, revision: 2 });
     const requestSessionBufferSync = vi.fn(() => true);
 
     handleBufferHeadRuntime({
@@ -4633,17 +4082,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('bootstraps a live passive preview tail when it has no interactive visible range', () => {
     const sessionId = 'session-passive-preview';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: ['old-1', 'old-2'],
-      startIndex: 10,
-      endIndex: 12,
-      bufferHeadStartIndex: 10,
-      bufferTailEndIndex: 12,
-      cols: 80,
-      rows: 24,
-      revision: 2,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: ['old-1', 'old-2'], startIndex: 10, endIndex: 12, revision: 2 });
     const requestSessionBufferSync = vi.fn(() => true);
 
     handleBufferHeadRuntime({
@@ -4711,17 +4150,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('does not re-pull an unchanged passive preview tail', () => {
     const sessionId = 'session-passive-unchanged';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: Array.from({ length: 24 }, (_, index) => `row-${index}`),
-      startIndex: 216,
-      endIndex: 240,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 240,
-      cols: 80,
-      rows: 24,
-      revision: 9,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: Array.from({ length: 24 }, (_, index) => `row-${index}`), startIndex: 216, endIndex: 240, revision: 9, bufferHeadStartIndex: 0 });
     const requestSessionBufferSync = vi.fn(() => true);
     const scheduleSessionRenderCommit = vi.fn();
 
@@ -4752,17 +4181,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('does not project or pull an unchanged empty passive preview buffer', () => {
     const sessionId = 'session-passive-empty';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: [],
-      startIndex: 0,
-      endIndex: 0,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 0,
-      cols: 80,
-      rows: 24,
-      revision: 0,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: [], startIndex: 0, endIndex: 0, revision: 0 });
     const requestSessionBufferSync = vi.fn(() => true);
     const scheduleSessionRenderCommit = vi.fn();
 
@@ -4793,17 +4212,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('re-pulls an unchanged passive preview tail when its visible tail contains a gap', () => {
     const sessionId = 'session-passive-tail-gap';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: Array.from({ length: 24 }, (_, index) => `row-${index}`),
-      startIndex: 216,
-      endIndex: 240,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 240,
-      cols: 80,
-      rows: 24,
-      revision: 9,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: Array.from({ length: 24 }, (_, index) => `row-${index}`), startIndex: 216, endIndex: 240, revision: 9, bufferHeadStartIndex: 0 });
     session.buffer.gapRanges = [{ startIndex: 228, endIndex: 229 }];
     const requestSessionBufferSync = vi.fn(() => true);
 
@@ -4843,17 +4252,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('re-pulls a passive preview after a daemon revision reset', () => {
     const sessionId = 'session-passive-revision-reset';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: Array.from({ length: 24 }, (_, index) => `old-row-${index}`),
-      startIndex: 216,
-      endIndex: 240,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 240,
-      cols: 80,
-      rows: 24,
-      revision: 9,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: Array.from({ length: 24 }, (_, index) => `old-row-${index}`), startIndex: 216, endIndex: 240, revision: 9, bufferHeadStartIndex: 0 });
     const requestSessionBufferSync = vi.fn(() => true);
 
     handleBufferHeadRuntime({
@@ -4893,17 +4292,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('keeps the active session on the three-screen bootstrap even when it remains in the live preview set', () => {
     const sessionId = 'session-active-secondary-preview';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: ['old-1', 'old-2'],
-      startIndex: 10,
-      endIndex: 12,
-      bufferHeadStartIndex: 10,
-      bufferTailEndIndex: 12,
-      cols: 80,
-      rows: 24,
-      revision: 2,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: ['old-1', 'old-2'], startIndex: 10, endIndex: 12, revision: 2 });
     const requestSessionBufferSync = vi.fn(() => true);
 
     handleBufferHeadRuntime({
@@ -4943,17 +4332,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('bootstraps from availableStart when the active daemon window is smaller than the three-screen tail', () => {
     const sessionId = 'session-rcc3';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: [],
-      startIndex: 0,
-      endIndex: 0,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 0,
-      cols: 58,
-      rows: 24,
-      revision: 0,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: [], startIndex: 0, endIndex: 0, revision: 0, cols: 58 });
     const requestSessionBufferSync = vi.fn(() => true);
 
     handleBufferHeadRuntime({
@@ -4999,17 +4378,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       ...makeSession(sessionId),
       daemonHeadRevision: 7,
       daemonHeadEndIndex: 120,
-      buffer: createSessionBufferState({
-        lines: Array.from({ length: 120 }, (_, index) => `row-${index}`),
-        startIndex: 0,
-        endIndex: 120,
-        bufferHeadStartIndex: 0,
-        bufferTailEndIndex: 120,
-        cols: 80,
-        rows: 24,
-        revision: 5,
-        cacheLines: 1000,
-      }),
+      buffer: makeLocalBuffer({ lines: Array.from({ length: 120 }, (_, index) => `row-${index}`), startIndex: 0, endIndex: 120, revision: 5 }),
     };
     const ws = { readyState: WebSocket.OPEN } as any;
     const sendSocketPayload = vi.fn();
@@ -5072,17 +4441,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
     const session = makeSession(sessionId);
     session.daemonHeadRevision = 8;
     session.daemonHeadEndIndex = 110;
-    session.buffer = createSessionBufferState({
-      lines: ['old-100', 'old-101', 'old-102', 'old-103', 'old-104'],
-      startIndex: 100,
-      endIndex: 105,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 105,
-      cols: 80,
-      rows: 24,
-      revision: 5,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: ['old-100', 'old-101', 'old-102', 'old-103', 'old-104'], startIndex: 100, endIndex: 105, revision: 5 });
     const ws = { readyState: WebSocket.OPEN } as any;
     const sendSocketPayload = vi.fn();
 
@@ -5133,17 +4492,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
         ...makeSession(sessionId),
         daemonHeadRevision: 2,
         daemonHeadEndIndex: 24,
-        buffer: createSessionBufferState({
-          lines: ['alpha'],
-          startIndex: 0,
-          endIndex: 1,
-          bufferHeadStartIndex: 0,
-          bufferTailEndIndex: 1,
-          cols: 80,
-          rows: 24,
-          revision: 1,
-          cacheLines: 1000,
-        }),
+        buffer: makeLocalBuffer({ lines: ['alpha'], startIndex: 0, endIndex: 1, revision: 1 }),
       };
       const ws = { readyState: WebSocket.OPEN } as any;
       const sendSocketPayload = vi.fn();
@@ -5203,17 +4552,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
       ...makeSession(sessionId),
       daemonHeadRevision: 6,
       daemonHeadEndIndex: 80,
-      buffer: createSessionBufferState({
-        lines: Array.from({ length: 72 }, (_, offset) => `row-${String(8 + offset).padStart(3, '0')}`),
-        startIndex: 8,
-        endIndex: 80,
-        bufferHeadStartIndex: 0,
-        bufferTailEndIndex: 80,
-        cols: 80,
-        rows: 24,
-        revision: 5,
-        cacheLines: 1000,
-      }),
+      buffer: makeLocalBuffer({ lines: Array.from({ length: 72 }, (_, offset) => `row-${String(8 + offset).padStart(3, '0')}`), startIndex: 8, endIndex: 80, revision: 5, bufferHeadStartIndex: 0 }),
     };
     session.buffer.gapRanges = [{ startIndex: 68, endIndex: 69 }];
     const ws = { readyState: WebSocket.OPEN } as any;
@@ -5251,17 +4590,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('does not suppress reading-repair when missingRanges changed inside the same visible window', () => {
     const sessionId = 'session-1';
     const lines = Array.from({ length: 120 }, (_, index) => `row-${String(index + 1).padStart(3, '0')}`);
-    const buffer = createSessionBufferState({
-      lines,
-      startIndex: 0,
-      endIndex: 120,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 120,
-      cols: 80,
-      rows: 24,
-      revision: 5,
-      cacheLines: 1000,
-    });
+    const buffer = makeLocalBuffer({ lines, startIndex: 0, endIndex: 120, revision: 5 });
     buffer.gapRanges = [{ startIndex: 60, endIndex: 61 }];
 
     const session: TestSession = {
@@ -5502,17 +4831,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('does not request body sync when buffer-head repeats the same revision and end without a pending resume demand', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: ['old-tail-100', 'old-tail-101', 'old-tail-102', 'old-tail-103'],
-      startIndex: 100,
-      endIndex: 104,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 104,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: ['old-tail-100', 'old-tail-101', 'old-tail-102', 'old-tail-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const requestSessionBufferSync = vi.fn(() => true);
     const refs = makeHeadRuntimeRefs({
       sessions: [session],
@@ -5542,17 +4861,7 @@ describe('session-context-buffer-runtime inactive gating', () => {
   it('requests an authoritative visible tail refresh when an explicit resume returns the same revision and end', () => {
     const sessionId = 'session-1';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: ['old-tail-100', 'old-tail-101', 'old-tail-102', 'old-tail-103'],
-      startIndex: 100,
-      endIndex: 104,
-      bufferHeadStartIndex: 100,
-      bufferTailEndIndex: 104,
-      cols: 80,
-      rows: 24,
-      revision: 10,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: ['old-tail-100', 'old-tail-101', 'old-tail-102', 'old-tail-103'], startIndex: 100, endIndex: 104, revision: 10 });
     const requestSessionBufferSync = vi.fn(() => true);
     const refs = makeHeadRuntimeRefs({
       sessions: [session],
@@ -5676,17 +4985,7 @@ describe('P5 post-apply catchup trimming', () => {
   it('does not request tail-refresh catchup when liveHead revision did not advance and local tail already caught up', () => {
     const sessionId = 'session-p5-1';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: ['alpha', 'beta'],
-      startIndex: 0,
-      endIndex: 2,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 2,
-      cols: 80,
-      rows: 24,
-      revision: 2,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: ['alpha', 'beta'], startIndex: 0, endIndex: 2, revision: 2 });
     session.daemonHeadRevision = 2;
     session.daemonHeadEndIndex = 2;
 
@@ -5696,16 +4995,7 @@ describe('P5 post-apply catchup trimming', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 2,
-        startIndex: 0,
-        endIndex: 2,
-        lines: [['alpha'], ['beta']] as any,
-        cols: 80,
-        rows: 24,
-        cursor: null,
-        cursorKeysApp: false,
-      },
+      payload: makeSyncPayload({ revision: 2, startIndex: 0, endIndex: 2, lines: [['alpha'], ['beta']] as any, cursor: null }),
       refs: makeBufferSyncRefs(sessionId, session, {
         sessionHeadStoreRef: makeLiveHeadStoreRef([[sessionId, {
           revision: 2,
@@ -5734,32 +5024,13 @@ describe('P5 post-apply catchup trimming', () => {
   it('does not request visible-range repair when current payload already covers visible range', () => {
     const sessionId = 'session-p5-2';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: ['alpha', 'beta', 'gamma'],
-      startIndex: 0,
-      endIndex: 3,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 3,
-      cols: 80,
-      rows: 24,
-      revision: 3,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: ['alpha', 'beta', 'gamma'], startIndex: 0, endIndex: 3, revision: 3 });
 
     const requestSessionBufferSync = vi.fn(() => true);
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 3,
-        startIndex: 0,
-        endIndex: 3,
-        lines: [['alpha'], ['beta'], ['gamma']] as any,
-        cols: 80,
-        rows: 24,
-        cursor: null,
-        cursorKeysApp: false,
-      },
+      payload: makeSyncPayload({ revision: 3, startIndex: 0, endIndex: 3, lines: [['alpha'], ['beta'], ['gamma']] as any, cursor: null }),
       refs: makeBufferSyncRefs(sessionId, session, {
         sessionHeadStoreRef: makeLiveHeadStoreRef([[sessionId, {
           revision: 3,
@@ -5798,29 +5069,19 @@ describe('P5 post-apply catchup trimming', () => {
     ['does not reinterpret a reading visible range as tail after a sparse tail jump', 'session-p5-reading-gap', 40, 64, false],
   ])('%s', (_label, sessionId, visibleStart, visibleEnd, expectedRequested) => {
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: Array.from({ length: 120 }, (_, index) => `old-${String(index + 1).padStart(3, '0')}`),
-      startIndex: 0,
-      endIndex: 120,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 120,
-      cols: 80,
-      rows: 24,
-      revision: 5,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: Array.from({ length: 120 }, (_, index) => `old-${String(index + 1).padStart(3, '0')}`), startIndex: 0, endIndex: 120, revision: 5 });
     session.daemonHeadRevision = 6;
     session.daemonHeadEndIndex = 240;
     const requestSessionBufferSync = vi.fn(() => true);
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 6,
-        startIndex: 168,
-        endIndex: 240,
-        availableStartIndex: 0,
-        availableEndIndex: 240,
-        lines: [{
+      payload: makeSyncPayload({
+          revision: 6,
+          startIndex: 168,
+          endIndex: 240,
+          availableStartIndex: 0,
+          availableEndIndex: 240,
+          lines: [{
           index: 239,
           cells: Array.from('new-tail').map((char) => ({
             char: char.codePointAt(0) || 32,
@@ -5830,25 +5091,9 @@ describe('P5 post-apply catchup trimming', () => {
             width: 1,
           })),
         }],
-        cols: 80,
-        rows: 24,
-        cursor: null,
-        cursorKeysApp: false,
-      },
-      refs: makeBufferSyncRefs(sessionId, session, {
-        sessionHeadStoreRef: makeLiveHeadStoreRef([[sessionId, {
-          revision: 6,
-          latestEndIndex: 240,
-          availableStartIndex: 0,
-          availableEndIndex: 240,
-          seenAt: 100,
-        }]]),
-        sessionVisibleRangeRef: { current: new Map([[sessionId, {
-          startIndex: visibleStart,
-          endIndex: visibleEnd,
-          viewportRows: 24,
-        }]]) },
-      }),
+          cursor: null,
+        }),
+      refs: makeBufferSyncRefsWithHead(sessionId, session, { revision: 6, latestEndIndex: 240, availableStartIndex: 0, availableEndIndex: 240, seenAt: 100 }, { startIndex: visibleStart, endIndex: visibleEnd, viewportRows: 24 }),
       readSessionBufferSnapshot: () => session.buffer,
       summarizeBufferPayload: (payload) => ({ revision: payload.revision, startIndex: payload.startIndex, endIndex: payload.endIndex }),
       runtimeDebug: vi.fn(),
@@ -5873,17 +5118,7 @@ describe('P5 post-apply catchup trimming', () => {
   it('still requests tail-refresh catchup when liveHead revision is ahead of local buffer', () => {
     const sessionId = 'session-p5-3';
     const session = makeSession(sessionId);
-    session.buffer = createSessionBufferState({
-      lines: ['alpha', 'beta'],
-      startIndex: 0,
-      endIndex: 2,
-      bufferHeadStartIndex: 0,
-      bufferTailEndIndex: 2,
-      cols: 80,
-      rows: 24,
-      revision: 2,
-      cacheLines: 1000,
-    });
+    session.buffer = makeLocalBuffer({ lines: ['alpha', 'beta'], startIndex: 0, endIndex: 2, revision: 2 });
     session.daemonHeadRevision = 5;
     session.daemonHeadEndIndex = 5;
 
@@ -5891,16 +5126,7 @@ describe('P5 post-apply catchup trimming', () => {
 
     applyBufferSyncTestRuntime({
       sessionId,
-      payload: {
-        revision: 2,
-        startIndex: 0,
-        endIndex: 2,
-        lines: [['alpha'], ['beta']] as any,
-        cols: 80,
-        rows: 24,
-        cursor: null,
-        cursorKeysApp: false,
-      },
+      payload: makeSyncPayload({ revision: 2, startIndex: 0, endIndex: 2, lines: [['alpha'], ['beta']] as any, cursor: null }),
       refs: makeBufferSyncRefs(sessionId, session, {
         sessionHeadStoreRef: makeLiveHeadStoreRef([[sessionId, {
           revision: 5,
@@ -5941,20 +5167,16 @@ describe('connection recovery visible-window planning (plan_and_dispatch_visible
   function makeRecoveredCommittedSession(sessionId: string): TestSession {
     return {
       ...makeSession(sessionId),
-      buffer: createSessionBufferState({
-        lines: Array.from(
+      buffer: makeLocalBuffer({
+      lines: Array.from(
           { length: COMMITTED_END_INDEX - COMMITTED_START_INDEX },
           (_, index) => `row-${COMMITTED_START_INDEX + index}`,
         ),
-        startIndex: COMMITTED_START_INDEX,
-        endIndex: COMMITTED_END_INDEX,
-        bufferHeadStartIndex: COMMITTED_START_INDEX,
-        bufferTailEndIndex: COMMITTED_END_INDEX,
-        cols: 80,
-        rows: VISIBLE_WINDOW_ROWS,
-        revision: COMMITTED_REVISION,
-        cacheLines: 1000,
-      }),
+      startIndex: COMMITTED_START_INDEX,
+      endIndex: COMMITTED_END_INDEX,
+      revision: COMMITTED_REVISION,
+      rows: VISIBLE_WINDOW_ROWS,
+    }),
       daemonHeadRevision: 0,
       daemonHeadEndIndex: 0,
     };

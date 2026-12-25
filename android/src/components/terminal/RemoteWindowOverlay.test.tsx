@@ -133,6 +133,15 @@ function renderRemoteWindowOverlay(
   return render(<RemoteWindowOverlay activeSessionId="session-1" {...props} />);
 }
 
+function renderOverlayWithSingleTarget(
+  activeSessionId: string,
+  options: { requestId: string; target: ReturnType<typeof makeTarget> },
+) {
+  const requestTargets = vi.fn(async () => ({ requestId: options.requestId, targets: [options.target] }));
+  render(<RemoteWindowOverlay activeSessionId={activeSessionId} requestTargets={requestTargets} />);
+  return requestTargets;
+}
+
 
 
 function mockSurfaceRect(surface: HTMLElement, width = 300, height = 200) {
@@ -672,12 +681,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('exposes stream lifecycle variables from the Tools corner panel', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-status-1',
-      targets: [makeTarget('app-status', 'TextEdit', 'app-window')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-status" requestTargets={requestTargets} />);
+    renderOverlayWithSingleTarget('session-status', { requestId: 'rw-status-1', target: makeTarget('app-status', 'TextEdit', 'app-window') });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await waitFor(() => {
@@ -700,12 +704,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('renders the More sheet outside the clipping floating overlay so every control stays reachable', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-more-portal-1',
-      targets: [makeTarget('app-more-portal', 'TextEdit', 'app-window')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-more-portal" requestTargets={requestTargets} />);
+    renderOverlayWithSingleTarget('session-more-portal', { requestId: 'rw-more-portal-1', target: makeTarget('app-more-portal', 'TextEdit', 'app-window') });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await waitFor(() => {
@@ -740,12 +739,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('dismisses the portalled More sheet on fullscreen, shrink, and close transitions', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-more-transition-1',
-      targets: [makeTarget('app-more-transition', 'TextEdit', 'app-window')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-more-transition" requestTargets={requestTargets} />);
+    renderOverlayWithSingleTarget('session-more-transition', { requestId: 'rw-more-transition-1', target: makeTarget('app-more-transition', 'TextEdit', 'app-window') });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await waitFor(() => {
@@ -1375,12 +1369,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('keeps the fullscreen overlay explicitly viewport-sized after a resize event', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-rotation-1',
-      targets: [makeTarget('app-rotation', 'TextEdit', 'app-window')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-rotation" requestTargets={requestTargets} />);
+    renderOverlayWithSingleTarget('session-rotation', { requestId: 'rw-rotation-1', target: makeTarget('app-rotation', 'TextEdit', 'app-window') });
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await waitFor(() => expect(screen.getByTestId('remote-window-target-app-rotation')).toBeTruthy());
     fireEvent.click(screen.getByTestId('remote-window-target-app-rotation'));
@@ -2135,12 +2124,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('reopens the remote-window picker from the cached catalog without a blank loading panel', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-1" requestTargets={requestTargets} />);
+    const requestTargets = renderOverlayWithSingleTarget('session-1', { requestId: 'rw-1', target: makeTarget('app-1', 'TextEdit', 'app-window') });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await screen.findByTestId('remote-window-target-app-1');
@@ -2187,12 +2171,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('selects a target, expands to fullscreen, shrinks on Back, and closes explicitly', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('pane-1', 'zterm pane', 'iterm2-pane')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-1" requestTargets={requestTargets} />);
+    renderOverlayWithSingleTarget('session-1', { requestId: 'rw-1', target: makeTarget('pane-1', 'zterm pane', 'iterm2-pane') });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
@@ -2813,12 +2792,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('lets the floating entry toggle the picker open and closed like the file button', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-1" requestTargets={requestTargets} />);
+    const requestTargets = renderOverlayWithSingleTarget('session-1', { requestId: 'rw-1', target: makeTarget('app-1', 'TextEdit', 'app-window') });
 
     const entry = screen.getByRole('button', { name: '打开远程窗口' });
     fireEvent.click(entry);
@@ -2871,12 +2845,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('moves the floating entry when dragged with mouse like the file bubble without opening the picker', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-1" requestTargets={requestTargets} />);
+    const requestTargets = renderOverlayWithSingleTarget('session-1', { requestId: 'rw-1', target: makeTarget('app-1', 'TextEdit', 'app-window') });
 
     const entry = screen.getByRole('button', { name: '打开远程窗口' });
     const setPointerCapture = vi.fn();
@@ -2911,12 +2880,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('moves the floating entry when dragged with touch like the file bubble without opening the picker', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-1" requestTargets={requestTargets} />);
+    const requestTargets = renderOverlayWithSingleTarget('session-1', { requestId: 'rw-1', target: makeTarget('app-1', 'TextEdit', 'app-window') });
 
     const entry = screen.getByRole('button', { name: '打开远程窗口' });
     Object.defineProperty(entry, 'getBoundingClientRect', {
@@ -2945,12 +2909,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('keeps the floating entry position stable across repeated drags without drift', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-1" requestTargets={requestTargets} />);
+    const requestTargets = renderOverlayWithSingleTarget('session-1', { requestId: 'rw-1', target: makeTarget('app-1', 'TextEdit', 'app-window') });
 
     const entry = screen.getByRole('button', { name: '打开远程窗口' });
     const baseRect = { x: 330, y: 720, left: 330, top: 720, right: 374, bottom: 764, width: 44, height: 44, toJSON: () => ({}) };
@@ -3228,12 +3187,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('moves the floating overlay from the toolbar without entering fullscreen', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('pane-1', 'zterm pane', 'iterm2-pane')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-1" requestTargets={requestTargets} />);
+    renderOverlayWithSingleTarget('session-1', { requestId: 'rw-1', target: makeTarget('pane-1', 'zterm pane', 'iterm2-pane') });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
@@ -3272,12 +3226,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('clamps floating overlay drag to visualViewport offsetLeft and the parent container', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-bounds',
-      targets: [makeTarget('pane-1', 'zterm pane', 'iterm2-pane')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-bounds" requestTargets={requestTargets} />);
+    renderOverlayWithSingleTarget('session-bounds', { requestId: 'rw-bounds', target: makeTarget('pane-1', 'zterm pane', 'iterm2-pane') });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
@@ -3459,12 +3408,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('groups stream controls under their corner and keeps one labelled local-exit control', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-control-groups',
-      targets: [makeTarget('app-groups', 'TextEdit', 'app-window')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-groups" requestTargets={requestTargets} />);
+    renderOverlayWithSingleTarget('session-groups', { requestId: 'rw-control-groups', target: makeTarget('app-groups', 'TextEdit', 'app-window') });
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-groups'));
 
@@ -3546,12 +3490,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('keeps fullscreen toolbar chrome inside one safe-area boundary ahead of the video surface', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-toolbar-layout',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-toolbar-layout" requestTargets={requestTargets} />);
+    renderOverlayWithSingleTarget('session-toolbar-layout', { requestId: 'rw-toolbar-layout', target: makeTarget('app-1', 'TextEdit', 'app-window') });
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
     await waitFor(() => {
@@ -3744,12 +3683,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('resizes the floating overlay from the edge while preserving the source aspect ratio', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('pane-1', 'zterm pane', 'iterm2-pane')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-1" requestTargets={requestTargets} />);
+    renderOverlayWithSingleTarget('session-1', { requestId: 'rw-1', target: makeTarget('pane-1', 'zterm pane', 'iterm2-pane') });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
@@ -3813,12 +3747,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('resizes the floating overlay from the right-bottom corner while keeping the left edge stable', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('pane-1', 'zterm pane', 'iterm2-pane')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-1" requestTargets={requestTargets} />);
+    renderOverlayWithSingleTarget('session-1', { requestId: 'rw-1', target: makeTarget('pane-1', 'zterm pane', 'iterm2-pane') });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
@@ -3860,12 +3789,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('caps floating resize so the toolbar remains reachable after enlargement', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('pane-1', 'zterm pane', 'iterm2-pane')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-1" requestTargets={requestTargets} />);
+    renderOverlayWithSingleTarget('session-1', { requestId: 'rw-1', target: makeTarget('pane-1', 'zterm pane', 'iterm2-pane') });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
@@ -3919,12 +3843,7 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('does not move the overlay from toolbar pointer gestures in fullscreen', async () => {
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-1',
-      targets: [makeTarget('pane-1', 'zterm pane', 'iterm2-pane')],
-    }));
-
-    render(<RemoteWindowOverlay activeSessionId="session-1" requestTargets={requestTargets} />);
+    renderOverlayWithSingleTarget('session-1', { requestId: 'rw-1', target: makeTarget('pane-1', 'zterm pane', 'iterm2-pane') });
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();

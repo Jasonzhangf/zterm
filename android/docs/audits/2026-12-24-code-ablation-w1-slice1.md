@@ -293,3 +293,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - 收敛后触发 AppSDK 复用检测新增 2 处近似重复，顺手抽取 `packages/cli/src/commands/cli-path-utils.ts`：统一 `resolveFirstExistingUrlPath`（api-doc / skill 的打包资源路径解析）与 `expandHomePath`（hub / sync 的主目录展开），使 `api-doc`、`skill`、`hub`、`sync` 共用同一路径解析实现。
 - T26 合计 333 文件 `+1,858 / -5,359`（净减 **3,501 行**）。
 - 验证：Android / shared / CLI / mac 生产 TypeScript 类型检查均无错误；Android 5 个相关测试文件 504 passed；CLI operators 47 passed、CLI commands hub/sync/app-messaging 20 passed；mac operators 55 passed；hidden-debt 无回归。
+
+## Wave T27 — 测试 harness 收敛与重复测试去重
+
+- `android/src/contexts/session-context-buffer-runtime.test.ts` 收敛 101 处重复测试样板：新增 `makeLocalBuffer`（统一 `createSessionBufferState` 默认视口/缓存参数）、`makeSyncPayload`（统一 buffer-sync 默认 cols/rows/cursorKeysApp）与 `makeBufferSyncRefsWithHead`（统一 live head map + visibleRange map 装配），把 48 处 buffer 构造、38 处 sync payload、15 处 head/visible refs 调用收为单行输入。
+- `android/src/components/terminal/RemoteWindowOverlay.test.tsx` 新增 `renderOverlayWithSingleTarget`，把 18 处重复的 `vi.fn(requestTargets) + render(<RemoteWindowOverlay .../>)` 声明压缩为单行调用；保留对 `requestTargets` 仍有后续断言的用例变量。
+- 删除完全重复的 `android/src/lib/shared-terminal-buffer.audit.test.ts`（2 个测试与 `terminal-buffer.test.ts` 同名同断言）；`android/src/lib/terminal-layout-profile.test.ts` 移除与 `packages/shared/src/workspace/terminal-layout-profile.test.ts` 完全重复的 8 个 profile 用例，只保留 Android 专属的 `getTerminalSessionGroupLayoutLabel` 测试。
+- 收益：4 文件 `+450 / -1,524`（净减 **1,074 行**）。验证：`pnpm --dir android exec tsc --noEmit -p tsconfig.json` 通过；Android 4 个相关测试文件 282 passed（`session-context-buffer-runtime` 85、`RemoteWindowOverlay` 175、`terminal-buffer` 21、`terminal-layout-profile` 1）；shared `terminal-layout-profile` 8 passed。
