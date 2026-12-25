@@ -39,6 +39,35 @@ import { createPendingSessionTransportOpenIntent } from './session-transport-ope
 import { getSessionIdForTerminalChannel, removeSessionTerminalChannel } from '../lib/terminal-channel-mux-runtime';
 import type { Host } from '../lib/types';
 
+
+function makeOpenSocket() {
+  return {
+    readyState: WebSocket.OPEN,
+    onopen: null,
+    onmessage: null,
+    onerror: null,
+    onclose: null,
+    getDiagnostics: () => ({ reason: '' }),
+  } as any;
+}
+
+function emitMuxReady(ws: any) {
+  ws.onmessage?.({
+    data: JSON.stringify({
+      type: 'mux-ready',
+      payload: {
+        version: 1,
+        capabilities: {
+          version: 1,
+          channelEnvelope: true,
+          targetMessages: true,
+          boundedBodyScheduler: true,
+        },
+      },
+    }),
+  });
+}
+
 function makeHost(): Host {
   return {
     id: 'host-1',
@@ -1224,14 +1253,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
   });
 
   it('sends mux-hello on target open and flushes opening channels only after mux-ready', () => {
-    const ws = {
-      readyState: WebSocket.OPEN,
-      onopen: null,
-      onmessage: null,
-      onerror: null,
-      onclose: null,
-      getDiagnostics: () => ({ reason: '' }),
-    } as any;
+    const ws = makeOpenSocket();
     const sendSocketPayload = vi.fn();
 
     bindTargetMuxTransportSocketLifecycleRuntime({
@@ -1292,20 +1314,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
       },
     });
 
-    ws.onmessage?.({
-      data: JSON.stringify({
-        type: 'mux-ready',
-        payload: {
-          version: 1,
-          capabilities: {
-            version: 1,
-            channelEnvelope: true,
-            targetMessages: true,
-            boundedBodyScheduler: true,
-          },
-        },
-      }),
-    });
+    emitMuxReady(ws);
 
     expect(sendSocketPayload).toHaveBeenCalledTimes(3);
     expect(JSON.parse(sendSocketPayload.mock.calls[1][2])).toEqual({
@@ -1340,14 +1349,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
 
   it('routes each opening channel to its own backend and open options after mux-ready', () => {
     const run = (seedHost: ReturnType<typeof makeHost>) => {
-      const ws = {
-        readyState: WebSocket.OPEN,
-        onopen: null,
-        onmessage: null,
-        onerror: null,
-        onclose: null,
-        getDiagnostics: () => ({ reason: '' }),
-      } as any;
+      const ws = makeOpenSocket();
       const sendSocketPayload = vi.fn();
       const hosts = new Map<string, ReturnType<typeof makeHost>>([
         ['session-1', {
@@ -1413,20 +1415,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
       bindTargetMuxTransportSocketLifecycleRuntime(bindOptions);
 
       ws.onopen?.();
-      ws.onmessage?.({
-        data: JSON.stringify({
-          type: 'mux-ready',
-          payload: {
-            version: 1,
-            capabilities: {
-              version: 1,
-              channelEnvelope: true,
-              targetMessages: true,
-              boundedBodyScheduler: true,
-            },
-          },
-        }),
-      });
+      emitMuxReady(ws);
 
       return sendSocketPayload.mock.calls.slice(1).map(([, , data]) => JSON.parse(data as string));
     };
@@ -1464,14 +1453,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
 
   it('preserves each exact identity on first open and a legacy same-label sibling', () => {
     const run = (prioritySessionId: string, openingChannelIds: string[]) => {
-      const ws = {
-        readyState: WebSocket.OPEN,
-        onopen: null,
-        onmessage: null,
-        onerror: null,
-        onclose: null,
-        getDiagnostics: () => ({ reason: '' }),
-      } as any;
+      const ws = makeOpenSocket();
       const sendSocketPayload = vi.fn();
       const hosts = new Map<string, ExactSessionTransportHost>([
         ['session-a', {
@@ -1529,20 +1511,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
       });
 
       ws.onopen?.();
-      ws.onmessage?.({
-        data: JSON.stringify({
-          type: 'mux-ready',
-          payload: {
-            version: 1,
-            capabilities: {
-              version: 1,
-              channelEnvelope: true,
-              targetMessages: true,
-              boundedBodyScheduler: true,
-            },
-          },
-        }),
-      });
+      emitMuxReady(ws);
 
       return Object.fromEntries(sendSocketPayload.mock.calls.slice(1).map(([, , data]) => {
         const frame = JSON.parse(data as string);
@@ -1583,14 +1552,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
   });
 
   it('skips an opening channel without a session Host instead of inheriting the seed Host', () => {
-    const ws = {
-      readyState: WebSocket.OPEN,
-      onopen: null,
-      onmessage: null,
-      onerror: null,
-      onclose: null,
-      getDiagnostics: () => ({ reason: '' }),
-    } as any;
+    const ws = makeOpenSocket();
     const sendSocketPayload = vi.fn();
     const finalizeFailure = vi.fn();
     const setTargetMuxReady = vi.fn();
@@ -1643,20 +1605,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
     });
 
     ws.onopen?.();
-    ws.onmessage?.({
-      data: JSON.stringify({
-        type: 'mux-ready',
-        payload: {
-          version: 1,
-          capabilities: {
-            version: 1,
-            channelEnvelope: true,
-            targetMessages: true,
-            boundedBodyScheduler: true,
-          },
-        },
-      }),
-    });
+    emitMuxReady(ws);
 
     expect(setTargetMuxReady).toHaveBeenCalledWith('mac-studio', true);
     expect(sendSocketPayload).toHaveBeenCalledTimes(2);
@@ -1733,14 +1682,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
       runtimeDebug: vi.fn(),
     });
 
-    const ws = {
-      readyState: WebSocket.OPEN,
-      onopen: null,
-      onmessage: null,
-      onerror: null,
-      onclose: null,
-      getDiagnostics: () => ({ reason: '' }),
-    } as any;
+    const ws = makeOpenSocket();
     setTargetTerminalTransport(store, targetKey, ws);
     const sendSocketPayload = vi.fn();
     bindTargetMuxTransportSocketLifecycleRuntime({
@@ -1774,20 +1716,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
     });
 
     ws.onopen?.();
-    ws.onmessage?.({
-      data: JSON.stringify({
-        type: 'mux-ready',
-        payload: {
-          version: 1,
-          capabilities: {
-            version: 1,
-            channelEnvelope: true,
-            targetMessages: true,
-            boundedBodyScheduler: true,
-          },
-        },
-      }),
-    });
+    emitMuxReady(ws);
 
     expect(sendSocketPayload.mock.calls.slice(1).map(([, , data]) => JSON.parse(data))).toEqual([
       {
@@ -1885,14 +1814,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
   });
 
   it('does not throw when confirmTransportReady is absent on mux-ready', () => {
-    const ws = {
-      readyState: WebSocket.OPEN,
-      onopen: null,
-      onmessage: null,
-      onerror: null,
-      onclose: null,
-      getDiagnostics: () => ({ reason: '' }),
-    } as any;
+    const ws = makeOpenSocket();
 
     bindTargetMuxTransportSocketLifecycleRuntime({
       sessionId: 'session-anchor',
@@ -1940,14 +1862,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
   });
 
   it('flushes the active opening channel first when mux-ready releases a shared target', () => {
-    const ws = {
-      readyState: WebSocket.OPEN,
-      onopen: null,
-      onmessage: null,
-      onerror: null,
-      onclose: null,
-      getDiagnostics: () => ({ reason: '' }),
-    } as any;
+    const ws = makeOpenSocket();
     const sendSocketPayload = vi.fn();
     const getOpeningTerminalChannelsForTarget = vi.fn((_targetKey: string, prioritySessionId?: string | null) => {
       const channels = [
@@ -1997,20 +1912,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
       finalizeFailure: vi.fn(),
     });
 
-    ws.onmessage?.({
-      data: JSON.stringify({
-        type: 'mux-ready',
-        payload: {
-          version: 1,
-          capabilities: {
-            version: 1,
-            channelEnvelope: true,
-            targetMessages: true,
-            boundedBodyScheduler: true,
-          },
-        },
-      }),
-    });
+    emitMuxReady(ws);
 
     expect(getOpeningTerminalChannelsForTarget).toHaveBeenCalledWith('mac-studio', 'session-2');
     expect(sendSocketPayload).toHaveBeenCalledTimes(2);
@@ -2019,14 +1921,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
   });
 
   it('fails mux-ready instead of flushing channels when active priority truth is missing', () => {
-    const ws = {
-      readyState: WebSocket.OPEN,
-      onopen: null,
-      onmessage: null,
-      onerror: null,
-      onclose: null,
-      getDiagnostics: () => ({ reason: '' }),
-    } as any;
+    const ws = makeOpenSocket();
     const sendSocketPayload = vi.fn();
     const finalizeFailure = vi.fn();
     const getOpeningTerminalChannelsForTarget = vi.fn(() => [
@@ -2064,20 +1959,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
       finalizeFailure,
     });
 
-    ws.onmessage?.({
-      data: JSON.stringify({
-        type: 'mux-ready',
-        payload: {
-          version: 1,
-          capabilities: {
-            version: 1,
-            channelEnvelope: true,
-            targetMessages: true,
-            boundedBodyScheduler: true,
-          },
-        },
-      }),
-    });
+    emitMuxReady(ws);
 
     expect(getOpeningTerminalChannelsForTarget).not.toHaveBeenCalled();
     expect(sendSocketPayload).not.toHaveBeenCalled();
@@ -2085,14 +1967,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
   });
 
   it('replays opening channels when the active session is not the target reconnect anchor', () => {
-    const ws = {
-      readyState: WebSocket.OPEN,
-      onopen: null,
-      onmessage: null,
-      onerror: null,
-      onclose: null,
-      getDiagnostics: () => ({ reason: '' }),
-    } as any;
+    const ws = makeOpenSocket();
     const sendSocketPayload = vi.fn();
     const finalizeFailure = vi.fn();
     const setTargetMuxReady = vi.fn();
@@ -2131,20 +2006,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
       finalizeFailure,
     });
 
-    ws.onmessage?.({
-      data: JSON.stringify({
-        type: 'mux-ready',
-        payload: {
-          version: 1,
-          capabilities: {
-            version: 1,
-            channelEnvelope: true,
-            targetMessages: true,
-            boundedBodyScheduler: true,
-          },
-        },
-      }),
-    });
+    emitMuxReady(ws);
 
     expect(getOpeningTerminalChannelsForTarget).toHaveBeenCalledWith('mac-studio', 'session-2');
     expect(setTargetMuxReady).toHaveBeenCalledWith('mac-studio', true);
@@ -2153,14 +2015,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
   });
 
   it('starts target heartbeat on mux target open and records target activity from mux frames', () => {
-    const ws = {
-      readyState: WebSocket.OPEN,
-      onopen: null,
-      onmessage: null,
-      onerror: null,
-      onclose: null,
-      getDiagnostics: () => ({ reason: '' }),
-    } as any;
+    const ws = makeOpenSocket();
     const sendSocketPayload = vi.fn();
     const startSocketHeartbeat = vi.fn();
     const recordTargetServerActivity = vi.fn();
@@ -2201,20 +2056,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
     startSocketHeartbeat.mock.calls[0][2]('heartbeat server activity timeout', true);
     expect(finalizeFailure).toHaveBeenCalledWith('heartbeat server activity timeout', true);
 
-    ws.onmessage?.({
-      data: JSON.stringify({
-        type: 'mux-ready',
-        payload: {
-          version: 1,
-          capabilities: {
-            version: 1,
-            channelEnvelope: true,
-            targetMessages: true,
-            boundedBodyScheduler: true,
-          },
-        },
-      }),
-    });
+    emitMuxReady(ws);
 
     expect(recordTargetServerActivity).toHaveBeenCalledWith('target:mac-studio');
 
@@ -2233,14 +2075,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
   });
 
   it('starts the mux handshake timeout after sending mux-hello on target open', () => {
-    const ws = {
-      readyState: WebSocket.OPEN,
-      onopen: null,
-      onmessage: null,
-      onerror: null,
-      onclose: null,
-      getDiagnostics: () => ({ reason: '' }),
-    } as any;
+    const ws = makeOpenSocket();
     const sendSocketPayload = vi.fn();
     const startMuxHandshakeTimeout = vi.fn();
 
@@ -2339,14 +2174,7 @@ describe('bindTargetMuxTransportSocketLifecycleRuntime', () => {
   });
 
   it('rejects invalid mux frames without routing them into session handlers', () => {
-    const ws = {
-      readyState: WebSocket.OPEN,
-      onopen: null,
-      onmessage: null,
-      onerror: null,
-      onclose: null,
-      getDiagnostics: () => ({ reason: '' }),
-    } as any;
+    const ws = makeOpenSocket();
     const finalizeFailure = vi.fn();
     const handleTargetMuxServerFrame = vi.fn();
 

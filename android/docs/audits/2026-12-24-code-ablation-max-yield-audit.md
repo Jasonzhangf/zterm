@@ -169,3 +169,24 @@ U1 已落地：AST codemod 还原 494 个隐藏债务文件（三元 IIFE、`__p
 - 生产代码净减 **5,383 行**（492 文件，+37,352 / -42,735），其中 494 个隐藏债务文件约净减 5.0k 行。
 - `hiddenBranchFiles` 从 **515 文件 / 7,483 tokens** 降至 **55 文件 / 157 tokens**，`tsPolicyFiles` 归零。
 - 结论修正：IIFE 包装大多与已有行共行，原估 1.8 万–2.8 万行高估约 4–5 倍。U1 的真实收益是清退隐藏分支债务、恢复普通控制流与可读性；行数目标主力应直接转向 U2（测试 harness / case table）与 U7（单源表 codegen）。
+
+## 5. U2 实测结果（2026-12-24，第一批）
+
+U2 第一批先对 Top 10 测试文件的重复结构做 harness/工厂提取，不动产品行为、不删断言；14 个测试文件净减 **3,342 行**（+892 / -4,234），797 个受影响用例全部通过。
+
+| 文件 | 原行数 | 现行数 | 净减 | 做法 |
+|---|---:|---:|---:|---|
+| `TerminalView.dynamic-refresh.test.tsx` | 5,798 | 4,537 | 1,261 | 95 处内联 `<TerminalView>` 收敛为 `terminalSessionElement`，重复 tail session 构造收敛为 `makeTailSession` |
+| `SessionContext.ws-refresh.test.tsx` | 7,046 | 6,663 | 383 | 多会话 render、双 socket connect、单会话 connect+render 抽 factory |
+| `RemoteWindowOverlay.test.tsx` | 7,284 | 6,935 | 349 | 35 处 `getBoundingClientRect` 定义收敛为 `mockRemoteWindowSurface/mockSurfaceRect` |
+| `TerminalPage.android-ime.test.tsx` | 2,894 | 2,595 | 299 | 20+ 处显式 TerminalPage 全量 props 改走 `createTerminalPageProps` |
+| `FileTransferSheet.test.tsx` | 3,086 | 2,729 | 357 | JSX 默认 props、消息通道、file-list response 抽 helper |
+| `session-context-buffer-runtime.test.ts` | 6,488 | 6,310 | 178 | old-generation buffer、常用 refs 组装抽 helper |
+| `session-context-transport-runtime.test.ts` | 2,380 | 2,208 | 172 | mock socket / mux-ready 帧构造抽 helper |
+| `remote-window-receiver-runtime.test.ts` | 2,272 | 2,181 | 91 | 12 处完整 v2 offer 字面量收敛为 `makeOfferV2` |
+| 其余 6 个文件 | — | — | 252 | TerminalView.test 9 处 render 包装、TerminalPage 各隔离测试 props 收敛、reconnect refs 收敛 |
+
+结论修正：
+- Top 25 测试文件 12 行归一化 exact-duplicate 窗口覆盖率只有 3%–33%（多数 <20%），因此“机械抽重复块”做不出 4–6 万行；第一批实测单位文件压缩率约 5%–22%。
+- 要达到 U2 的 4–6 万行目标，后续必须处理真正占行数的部分：Top 25 中大量逐条 `it` 的相似场景改 case table（共享 setup/act/assert 骨架），以及清理锁死私有实现签名的白盒测试；仅靠继续抽 helper 上限约 5k–8k 行。
+- 下一步按收益优先级：先做 U4 QoS/ABR 单源样板（给 U7 提供可复制模板），U2 继续按 Top 文件 case-table 批次推进，而不是再提交 <1k 的单文件 helper 清理。

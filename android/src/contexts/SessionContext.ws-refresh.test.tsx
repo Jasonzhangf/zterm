@@ -453,6 +453,26 @@ async function waitForMockSessionInstances(count: number) {
 }
 
 
+
+function renderMultiSessionContext() {
+  return render(
+    <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
+      <MultiSessionHarness />
+    </SessionProvider>,
+  );
+}
+
+async function connectTwoMockSessions() {
+  await waitForMockSessionInstances(2);
+  const ws1 = MockWebSocket.instances[0]!;
+  const ws2 = MockWebSocket.instances[1]!;
+  ws1.triggerOpen();
+  ws2.triggerOpen();
+  sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' });
+  sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' });
+  return { ws1, ws2 };
+}
+
 function renderSessionContext() {
   return render(
     <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
@@ -471,6 +491,14 @@ async function connectMockSession(sessionId = 'session-1') {
   const ws = MockWebSocket.instances[0]!;
   ws.triggerOpen();
   sendMockWsMessage(ws, 'connected', { sessionId })
+  return ws;
+}
+
+
+async function connectRenderedSession(sessionId = 'session-1') {
+  renderSessionContext();
+  const ws = await connectMockSession(sessionId);
+  await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
   return ws;
 }
 
@@ -1437,11 +1465,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('does not re-send follow buffer requests on every incoming buffer-sync frame', async () => {
-    renderSessionContext();
-
-    const ws = await connectMockSession();
-
-    await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+    const ws = await connectRenderedSession();
     await new Promise((resolve) => setTimeout(resolve, 40));
     ws.sent.length = 0;
 
@@ -1465,19 +1489,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('does not create a third transport when switching between two same-target sessions that already have their own transports', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    await connectTwoMockSessions();
 
     await waitFor(() => expect(screen.getByTestId('session-1-state').textContent).toBe('connected'));
     await waitFor(() => expect(screen.getByTestId('session-2-state').textContent).toBe('connected'));
@@ -1506,11 +1520,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('refreshes head on explicit active resume', async () => {
-    renderSessionContext();
-
-    const ws = await connectMockSession();
-
-    await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+    const ws = await connectRenderedSession();
     ws.sent.length = 0;
 
     fireEvent.click(screen.getByText('resume-active'));
@@ -1654,11 +1664,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('does not create a second websocket when explicit reconnect is requested while the socket is still open', async () => {
-    renderSessionContext();
-
-    const ws = await connectMockSession();
-
-    await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+    const ws = await connectRenderedSession();
     fireEvent.click(screen.getByText('reconnect-session'));
     await new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -1667,11 +1673,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('still creates a new websocket when explicit reconnect sees a closed socket', async () => {
-    renderSessionContext();
-
-    const ws = await connectMockSession();
-
-    await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+    const ws = await connectRenderedSession();
     ws.readyState = MockWebSocket.CLOSED;
     fireEvent.click(screen.getByText('reconnect-session'));
 
@@ -1681,11 +1683,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('bootstrap sync starts from head truth and only asks the latest follow window after head arrives', async () => {
-    renderSessionContext();
-
-    const ws = await connectMockSession();
-
-    await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+    const ws = await connectRenderedSession();
 
     const bootstrapMessages = readSentMessages(ws);
     expect(bootstrapMessages.some((item) => item.type === 'buffer-head-request')).toBe(true);
@@ -1715,11 +1713,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   it('forces a fresh head request on explicit active resume even inside the head throttle window', async () => {
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1000);
     try {
-      renderSessionContext();
-
-      const ws = await connectMockSession();
-
-      await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+      const ws = await connectRenderedSession();
       ws.sent.length = 0;
 
       fireEvent.click(screen.getByText('resume-active'));
@@ -1755,19 +1749,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   it('forces a fresh head request when switching back to a connected tab inside the head throttle window', async () => {
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1000);
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
-      await waitForMockSessionInstances(2);
-      const ws1 = MockWebSocket.instances[0]!;
-      const ws2 = MockWebSocket.instances[1]!;
-      ws1.triggerOpen();
-      ws2.triggerOpen();
-      sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-      sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+      const { ws2 } = await connectTwoMockSessions();
 
       await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
 
@@ -1827,19 +1811,9 @@ describe('SessionContext websocket dynamic refresh', () => {
     let now = new Date('2026-07-18T00:00:00.000Z').getTime();
     nowSpy.mockImplementation(() => now);
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
-      await waitForMockSessionInstances(2);
-      const ws1 = MockWebSocket.instances[0]!;
-      const ws2 = MockWebSocket.instances[1]!;
-      ws1.triggerOpen();
-      ws2.triggerOpen();
-      sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-      sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+      const { ws2 } = await connectTwoMockSessions();
 
       await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
 
@@ -1867,19 +1841,9 @@ describe('SessionContext websocket dynamic refresh', () => {
     let now = new Date('2026-07-18T00:00:00.000Z').getTime();
     nowSpy.mockImplementation(() => now);
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
-      await waitForMockSessionInstances(2);
-      const ws1 = MockWebSocket.instances[0]!;
-      const ws2 = MockWebSocket.instances[1]!;
-      ws1.triggerOpen();
-      ws2.triggerOpen();
-      sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-      sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+      const { ws2 } = await connectTwoMockSessions();
 
       await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
       await waitFor(() => expect(screen.getByTestId('session-2-state').textContent).toBe('connected'));
@@ -1897,11 +1861,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('reconnects the active session immediately when input is queued against a closed websocket', async () => {
-    renderSessionContext();
-
-    const ws = await connectMockSession();
-
-    await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+    const ws = await connectRenderedSession();
     ws.readyState = MockWebSocket.CLOSED;
 
     fireEvent.click(screen.getByText('send-input'));
@@ -1976,11 +1936,7 @@ describe('SessionContext websocket dynamic refresh', () => {
     let now = new Date('2026-04-27T00:00:00.000Z').getTime();
     nowSpy.mockImplementation(() => now);
     try {
-      renderSessionContext();
-
-      const ws = await connectMockSession();
-
-      await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+      const ws = await connectRenderedSession();
       ws.sent.length = 0;
 
       now = new Date('2026-04-27T00:00:40.000Z').getTime();
@@ -1997,19 +1953,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('marks only the current active session as active in debug metrics and flips immediately on tab switch', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
     await waitFor(() => expect(screen.getByTestId('session-1-debug-active').textContent).toBe('true'));
@@ -2028,19 +1974,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   it('forces explicit foreground resume head after tab switch on the same active socket', async () => {
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1000);
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
-      await waitForMockSessionInstances(2);
-      const ws1 = MockWebSocket.instances[0]!;
-      const ws2 = MockWebSocket.instances[1]!;
-      ws1.triggerOpen();
-      ws2.triggerOpen();
-      sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-      sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+      const { ws2 } = await connectTwoMockSessions();
 
       await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
 
@@ -2081,11 +2017,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('marks the session non-connected immediately after live transport close so active refresh cannot keep treating it as connected', async () => {
-    renderSessionContext();
-
-    const ws = await connectMockSession();
-
-    await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+    const ws = await connectRenderedSession();
 
     ws.close();
 
@@ -3148,11 +3080,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   it('does not queue explicit input before first connect completes for a switched tab', async () => {
     MockWebSocket.autoOpenChannelReplies = false;
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
       await waitForMockSessionInstances(2);
 
@@ -3647,19 +3575,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('prioritizes the active session first when reconnecting all tabs on the same host', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws1, ws2 } = await connectTwoMockSessions();
 
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
 
@@ -3720,11 +3638,7 @@ describe('SessionContext websocket dynamic refresh', () => {
     let now = new Date('2026-04-27T00:00:00.000Z').getTime();
     nowSpy.mockImplementation(() => now);
     try {
-      renderSessionContext();
-
-      const ws = await connectMockSession();
-
-      await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+      const ws = await connectRenderedSession();
 
       await resumeSingleSessionAcrossStaleActivity(ws, (timestamp) => {
         now = new Date(timestamp).getTime();
@@ -3742,11 +3656,7 @@ describe('SessionContext websocket dynamic refresh', () => {
     let now = new Date('2026-04-27T00:00:00.000Z').getTime();
     nowSpy.mockImplementation(() => now);
     try {
-      renderSessionContext();
-
-      const ws = await connectMockSession();
-
-      await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+      const ws = await connectRenderedSession();
 
       await resumeSingleSessionAcrossStaleActivity(ws, (timestamp) => {
         now = new Date(timestamp).getTime();
@@ -3765,11 +3675,7 @@ describe('SessionContext websocket dynamic refresh', () => {
     let now = new Date('2026-04-27T00:00:00.000Z').getTime();
     nowSpy.mockImplementation(() => now);
     try {
-      renderSessionContext();
-
-      const ws = await connectMockSession();
-
-      await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+      const ws = await connectRenderedSession();
 
       await resumeSingleSessionAcrossStaleActivity(ws, (timestamp) => {
         now = new Date(timestamp).getTime();
@@ -3925,19 +3831,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('keeps the inactive tab transport open when switching active tabs', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws1, ws2 } = await connectTwoMockSessions();
 
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
 
@@ -3957,19 +3853,9 @@ describe('SessionContext websocket dynamic refresh', () => {
 
   it('releases the reconnect bucket when an opened reconnect socket never completes the session handshake', async () => {
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
-      await waitForMockSessionInstances(2);
-      const ws1 = MockWebSocket.instances[0]!;
-      const ws2 = MockWebSocket.instances[1]!;
-      ws1.triggerOpen();
-      ws2.triggerOpen();
-      sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-      sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+      const { ws1, ws2 } = await connectTwoMockSessions();
 
       await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
 
@@ -4006,19 +3892,9 @@ describe('SessionContext websocket dynamic refresh', () => {
 
   it('does not serialize same-host session reconnect behind a host-global gate while preserving per-session client ids', async () => {
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
-      await waitForMockSessionInstances(2);
-      const ws1 = MockWebSocket.instances[0]!;
-      const ws2 = MockWebSocket.instances[1]!;
-      ws1.triggerOpen();
-      ws2.triggerOpen();
-      sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-      sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+      const { ws1, ws2 } = await connectTwoMockSessions();
 
       await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
 
@@ -4063,19 +3939,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('requests latest head when switching back to a connected tab with a continuous local tail', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
     fireEvent.click(screen.getByText('switch-second'));
     await waitFor(() => {
       expect(screen.getByTestId('active-session').textContent).toBe('session-2');
@@ -4099,19 +3965,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('accepts bootstrap buffer-sync for an empty inactive tab and switches back without forcing a redundant head-first rebuild', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     sendMockWsMessage(ws2, 'buffer-sync', linesToPayload(['inactive-tail-001', 'inactive-tail-002', 'inactive-tail-003'], 3, 6))
 
@@ -4134,19 +3990,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('requests latest head when switching to a connected tab without local lines', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     fireEvent.click(screen.getByText('switch-second'));
 
@@ -4158,19 +4004,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('accepts immediate post-switch buffer-sync for the newly active tab before live pane ids settle', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     fireEvent.click(screen.getByText('switch-second'));
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
@@ -4183,19 +4019,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('repairs local gaps after the newly active renderer declares its visible range when switching to a connected tab whose local buffer misses the visible window', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     fireEvent.click(screen.getByText('switch-second'));
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
@@ -4238,19 +4064,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('repairs local visible gaps after the newly active renderer declares its visible range when switching to a connected tab whose local tail window still has visible gaps', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     fireEvent.click(screen.getByText('switch-second'));
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
@@ -4293,19 +4109,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('head metadata alone does not force reconnect when no newer tail exists', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
     fireEvent.click(screen.getByText('switch-second'));
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
 
@@ -5181,19 +4987,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('supersedes a stale in-flight tail refresh when a re-activated tab comes back with a newer head', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     fireEvent.click(screen.getByText('switch-second'));
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
@@ -5253,19 +5049,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('reissues tail refresh after active tab re-entry even when the stale in-flight request targets the same head window', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     fireEvent.click(screen.getByText('switch-second'));
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
@@ -5325,19 +5111,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('refreshes only the visible tail window on re-entry same-end revision advance', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     fireEvent.click(screen.getByText('switch-second'));
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
@@ -5379,19 +5155,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('clears stale pending input tail refresh on tab switch so the first input after re-entry immediately requests head', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     fireEvent.click(screen.getByText('switch-second'));
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
@@ -5443,19 +5209,9 @@ describe('SessionContext websocket dynamic refresh', () => {
 
 
   it('reissues a fresh head request after tab re-entry even when the previous input-driven head never produced a usable refresh', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     fireEvent.click(screen.getByText('switch-second'));
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
@@ -5672,19 +5428,9 @@ describe('SessionContext websocket dynamic refresh', () => {
     let now = new Date('2026-04-27T00:00:00.000Z').getTime();
     nowSpy.mockImplementation(() => now);
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
-      await waitForMockSessionInstances(2);
-      const ws1 = MockWebSocket.instances[0]!;
-      const ws2 = MockWebSocket.instances[1]!;
-      ws1.triggerOpen();
-      ws2.triggerOpen();
-      sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-      sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+      const { ws2 } = await connectTwoMockSessions();
       await waitFor(() => expect(screen.getByTestId('session-2-state').textContent).toBe('connected'));
       ws2.sent.length = 0;
 
@@ -5708,19 +5454,9 @@ describe('SessionContext websocket dynamic refresh', () => {
     let now = new Date('2026-04-27T00:00:00.000Z').getTime();
     nowSpy.mockImplementation(() => now);
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
-      await waitForMockSessionInstances(2);
-      const ws1 = MockWebSocket.instances[0]!;
-      const ws2 = MockWebSocket.instances[1]!;
-      ws1.triggerOpen();
-      ws2.triggerOpen();
-      sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-      sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+      const { ws2 } = await connectTwoMockSessions();
       await waitFor(() => expect(screen.getByTestId('session-2-state').textContent).toBe('connected'));
 
       ws2.sent.length = 0;
@@ -5765,19 +5501,9 @@ describe('SessionContext websocket dynamic refresh', () => {
     let now = new Date('2026-04-27T00:00:00.000Z').getTime();
     nowSpy.mockImplementation(() => now);
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
-      await waitForMockSessionInstances(2);
-      const ws1 = MockWebSocket.instances[0]!;
-      const ws2 = MockWebSocket.instances[1]!;
-      ws1.triggerOpen();
-      ws2.triggerOpen();
-      sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-      sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+      const { ws2 } = await connectTwoMockSessions();
       await waitFor(() => expect(screen.getByTestId('session-2-state').textContent).toBe('connected'));
 
       ws2.sent.length = 0;
@@ -5813,19 +5539,9 @@ describe('SessionContext websocket dynamic refresh', () => {
     let now = new Date('2026-04-27T00:00:00.000Z').getTime();
     nowSpy.mockImplementation(() => now);
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
-      await waitForMockSessionInstances(2);
-      const ws1 = MockWebSocket.instances[0]!;
-      const ws2 = MockWebSocket.instances[1]!;
-      ws1.triggerOpen();
-      ws2.triggerOpen();
-      sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-      sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+      const { ws2 } = await connectTwoMockSessions();
       await waitFor(() => expect(screen.getByTestId('session-2-state').textContent).toBe('connected'));
 
       fireEvent.click(screen.getByText('switch-second'));
@@ -5857,19 +5573,9 @@ describe('SessionContext websocket dynamic refresh', () => {
     let now = new Date('2026-04-27T00:00:00.000Z').getTime();
     nowSpy.mockImplementation(() => now);
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
-      await waitForMockSessionInstances(2);
-      const ws1 = MockWebSocket.instances[0]!;
-      const ws2 = MockWebSocket.instances[1]!;
-      ws1.triggerOpen();
-      ws2.triggerOpen();
-      sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-      sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+      const { ws2 } = await connectTwoMockSessions();
       await waitFor(() => expect(screen.getByTestId('session-2-state').textContent).toBe('connected'));
 
       fireEvent.click(screen.getByText('switch-second'));
@@ -5890,19 +5596,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('does not auto reconnect an inactive session after its transport closes', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-1'));
     await waitFor(() => expect(screen.getByTestId('session-2-state').textContent).toBe('connected'));
@@ -5919,11 +5615,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('does not reopen a closed inactive mux channel on automatic active-reentry', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
     await waitForMockSessionInstances(2);
     const rootSocket = MockWebSocket.physicalInstances[0]!;
@@ -5957,11 +5649,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('does not reopen a closed inactive mux channel when a UI live-set projection adds it', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
     await waitForMockSessionInstances(2);
     const rootSocket = MockWebSocket.physicalInstances[0]!;
@@ -5992,19 +5680,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('lets the second tab continue scrolling deeper while an older reading repair is still in flight', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     fireEvent.click(screen.getByText('switch-second'));
     await waitFor(() => expect(screen.getByTestId('active-session').textContent).toBe('session-2'));
@@ -6235,19 +5913,9 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('does not force reconnect just because head polling has not produced a newer payload yet', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
-    await waitForMockSessionInstances(2);
-    const ws1 = MockWebSocket.instances[0]!;
-    const ws2 = MockWebSocket.instances[1]!;
-    ws1.triggerOpen();
-    ws2.triggerOpen();
-    sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-    sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+    const { ws2 } = await connectTwoMockSessions();
 
     fireEvent.click(screen.getByText('switch-second'));
 
@@ -6260,11 +5928,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('sends image paste as a resumable bounded upload without reconnect side effects', async () => {
-    renderSessionContext();
-
-    const ws = await connectMockSession();
-
-    await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+    const ws = await connectRenderedSession();
 
     fireEvent.click(screen.getByText('send-image'));
 
@@ -6317,11 +5981,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('streams remote screenshot chunks into preview payload and reports progress phases', async () => {
-    renderSessionContext();
-
-    const ws = await connectMockSession();
-
-    await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+    const ws = await connectRenderedSession();
 
     fireEvent.click(screen.getByText('request-screenshot'));
 
@@ -6386,11 +6046,7 @@ describe('SessionContext websocket dynamic refresh', () => {
       return realSetTimeout(handler, timeout, ...args);
     }) as typeof window.setTimeout);
 
-    renderSessionContext();
-
-    const ws = await connectMockSession();
-
-    await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
+    const ws = await connectRenderedSession();
 
     fireEvent.click(screen.getByText('request-screenshot'));
 
@@ -6413,11 +6069,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('shares one physical target socket across same-target sessions while keeping per-session mux channels', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
     await waitForMockSessionInstances(2);
 
@@ -6489,11 +6141,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('resubscribes an initially inactive mux channel over the existing target socket when it becomes active', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
     await waitForMockSessionInstances(2);
 
@@ -6521,11 +6169,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('keeps active mux channel render updates alive across repeated session switches', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
     await waitForMockSessionInstances(2);
 
@@ -6563,11 +6207,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('does not reopen an existing mux channel or physical transport across repeated session switches', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
     await waitForMockSessionInstances(2);
 
@@ -6610,11 +6250,7 @@ describe('SessionContext websocket dynamic refresh', () => {
     MockWebSocket.autoOpenChannelReplies = false;
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000);
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
       await waitForMockSessionInstances(2);
 
@@ -6657,11 +6293,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('requests only the latest tail when a session has a large remote history', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
     await waitForMockSessionInstances(2);
 
@@ -6778,11 +6410,7 @@ describe('SessionContext websocket dynamic refresh', () => {
   });
 
   it('reuses target-scoped mux semantics when reconnecting sessions on a shared target', async () => {
-    render(
-      <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-        <MultiSessionHarness />
-      </SessionProvider>,
-    );
+    renderMultiSessionContext();
 
     await waitForMockSessionInstances(2);
 
@@ -6809,20 +6437,9 @@ describe('SessionContext websocket dynamic refresh', () => {
     let now = new Date('2026-04-27T00:00:00.000Z').getTime();
     nowSpy.mockImplementation(() => now);
     try {
-      render(
-        <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
-          <MultiSessionHarness />
-        </SessionProvider>,
-      );
+      renderMultiSessionContext();
 
-      await waitForMockSessionInstances(2);
-
-      const ws1 = MockWebSocket.instances[0]!;
-      const ws2 = MockWebSocket.instances[1]!;
-      ws1.triggerOpen();
-      ws2.triggerOpen();
-      sendMockWsMessage(ws1, 'connected', { sessionId: 'session-1' })
-      sendMockWsMessage(ws2, 'connected', { sessionId: 'session-2' })
+      const { ws1, ws2 } = await connectTwoMockSessions();
       await waitFor(() => expect(screen.getByTestId('session-2-state').textContent).toBe('connected'));
 
       fireEvent.click(screen.getByText('switch-second'));

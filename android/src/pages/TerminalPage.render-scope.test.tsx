@@ -552,21 +552,8 @@ onLiveSessionIdsChange={onLiveSessionIdsChange}
 
     render(
       <TerminalPage
-        sessions={[session1]}
-        activeSession={session1}
+        {...createTerminalPageProps({ sessions: [session1], activeSession: session1, onOpenQuickTabPicker: onOpenQuickTabPicker })}
         getSessionDebugMetrics={(sessionId) => makeDebugMetrics(sessionId === 's1')}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={onOpenQuickTabPicker}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
       />,
     );
 

@@ -134,6 +134,30 @@ function renderRemoteWindowOverlay(
 }
 
 
+
+function mockSurfaceRect(surface: HTMLElement, width = 300, height = 200) {
+  Object.defineProperty(surface, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => ({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: width,
+      bottom: height,
+      width,
+      height,
+      toJSON: () => ({}),
+    }),
+  });
+}
+
+function mockRemoteWindowSurface(width = 300, height = 200) {
+  const surface = screen.getByTestId('remote-window-video-surface');
+  mockSurfaceRect(surface, width, height);
+  return surface;
+}
+
 function createOverlayStreamMocks() {
   const mediaStream = { id: 'media-stream-1' } as MediaStream;
   const requestTargets = vi.fn(async () => ({
@@ -3107,21 +3131,7 @@ describe('RemoteWindowOverlay', () => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('floating');
     });
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 200,
-        bottom: 100,
-        width: 200,
-        height: 100,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface(200, 100);
 
     sendInput.mockClear();
     fireEvent.pointerDown(surface, { pointerId: 11, clientX: 40, clientY: 90, pointerType: 'touch', isPrimary: true, buttons: 1 });
@@ -3205,21 +3215,7 @@ describe('RemoteWindowOverlay', () => {
 
     expect(screen.getByTestId('remote-window-input-mode').textContent).toContain('只读');
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 200,
-        bottom: 100,
-        width: 200,
-        height: 100,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface(200, 100);
 
     fireEvent.pointerDown(surface, { pointerId: 17, pointerType: 'touch', clientX: 100, clientY: 50, button: 0, buttons: 1 });
     fireEvent.pointerUp(surface, { pointerId: 17, pointerType: 'touch', clientX: 100, clientY: 50, button: 0, buttons: 0 });
@@ -3953,21 +3949,7 @@ describe('RemoteWindowOverlay', () => {
     await openRemoteWindowStream('remote-window-target-app-1');
     expect(sendInput).not.toHaveBeenCalled();
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 200,
-        bottom: 100,
-        width: 200,
-        height: 100,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface(200, 100);
 
     fireEvent.pointerDown(surface, { pointerId: 7, pointerType: 'touch', clientX: 100, clientY: 50, button: 0, buttons: 1 });
     fireEvent.pointerUp(surface, { pointerId: 7, pointerType: 'touch', clientX: 100, clientY: 50, button: 0, buttons: 0 });
@@ -4005,21 +3987,7 @@ describe('RemoteWindowOverlay', () => {
     await openRemoteWindowStream('remote-window-target-app-1');
     expect(sendInput).not.toHaveBeenCalled();
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 200,
-        bottom: 100,
-        width: 200,
-        height: 100,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface(200, 100);
 
     fireEvent.pointerDown(surface, { pointerId: 21, pointerType: 'touch', clientX: 100, clientY: 70, button: 0, buttons: 1 });
     fireEvent.pointerMove(surface, { pointerId: 21, pointerType: 'touch', clientX: 100, clientY: 40, button: 0, buttons: 1 });
@@ -4086,21 +4054,7 @@ describe('RemoteWindowOverlay', () => {
     await openRemoteWindowStream('remote-window-target-app-1');
     expect(sendInput).not.toHaveBeenCalled();
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 200,
-        bottom: 100,
-        width: 200,
-        height: 100,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface(200, 100);
 
     fireEvent.pointerDown(surface, { pointerId: 22, pointerType: 'touch', clientX: 120, clientY: 80, button: 0, buttons: 1 });
     fireEvent.pointerMove(surface, { pointerId: 22, pointerType: 'touch', clientX: 120, clientY: 64, button: 0, buttons: 1 });
@@ -4123,21 +4077,7 @@ describe('RemoteWindowOverlay', () => {
     await openRemoteWindowStream('remote-window-target-app-1');
     expect(sendInput).not.toHaveBeenCalled();
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 200,
-        bottom: 100,
-        width: 200,
-        height: 100,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface(200, 100);
 
     vi.useFakeTimers();
     vi.setSystemTime(1_000);
@@ -4183,21 +4123,7 @@ describe('RemoteWindowOverlay', () => {
 
     await openRemoteWindowStream('remote-window-target-app-1');
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 500,
-        width: 300,
-        height: 500,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface(300, 500);
     act(() => {
       window.dispatchEvent(new Event('resize'));
     });
@@ -4228,21 +4154,7 @@ describe('RemoteWindowOverlay', () => {
 
     await openRemoteWindowStream('remote-window-target-app-1');
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 280,
-        bottom: 140,
-        width: 280,
-        height: 140,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface(280, 140);
 
     fireEvent.pointerDown(surface, { pointerId: 11, pointerType: 'touch', clientX: 140, clientY: 70, button: 0, buttons: 1 });
     fireEvent.pointerUp(surface, { pointerId: 11, pointerType: 'touch', clientX: 140, clientY: 70, button: 0, buttons: 0 });
@@ -4316,20 +4228,7 @@ describe('RemoteWindowOverlay', () => {
         toJSON: () => ({}),
       }),
     });
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 200,
-        width: 300,
-        height: 200,
-        toJSON: () => ({}),
-      }),
-    });
+    mockSurfaceRect(surface);
 
     act(() => {
       window.dispatchEvent(new Event('resize'));
@@ -4411,20 +4310,7 @@ describe('RemoteWindowOverlay', () => {
         toJSON: () => ({}),
       }),
     });
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 720,
-        bottom: 1293,
-        width: 720,
-        height: 1293,
-        toJSON: () => ({}),
-      }),
-    });
+    mockSurfaceRect(surface, 720, 1293);
     await flushRemoteWindowSurfaceLayout();
 
     await waitFor(() => {
@@ -4708,20 +4594,7 @@ describe('RemoteWindowOverlay', () => {
       expect(startStream).toHaveBeenCalledTimes(1);
     });
     const surface = await screen.findByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 390,
-        bottom: 844,
-        width: 390,
-        height: 844,
-        toJSON: () => ({}),
-      }),
-    });
+    mockSurfaceRect(surface, 390, 844);
     await act(async () => {
       window.dispatchEvent(new Event('resize'));
       await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
@@ -4982,21 +4855,7 @@ describe('RemoteWindowOverlay', () => {
 
     fireEvent.click(await screen.findByTestId('remote-window-target-app-embedded-fullscreen'));
     await waitFor(() => expect(startStream).toHaveBeenCalledTimes(1));
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 200,
-        width: 300,
-        height: 200,
-        toJSON: () => ({}),
-      }),
-    });
+    mockRemoteWindowSurface();
     await flushRemoteWindowSurfaceLayout();
     await screen.findByTestId('remote-window-video-projection');
     const streamId = startStream.mock.calls[0]?.[2] as string;
@@ -5066,20 +4925,7 @@ describe('RemoteWindowOverlay', () => {
         videoWidth: { configurable: true, value: 786 },
         videoHeight: { configurable: true, value: 720 },
       });
-      Object.defineProperty(surface, 'getBoundingClientRect', {
-        configurable: true,
-        value: () => ({
-          x: 0,
-          y: 0,
-          left: 0,
-          top: 0,
-          right: 300,
-          bottom: 200,
-          width: 300,
-          height: 200,
-          toJSON: () => ({}),
-        }),
-      });
+      mockSurfaceRect(surface);
       await flushRemoteWindowSurfaceLayout();
       await waitFor(() => expect(frameCallbacks.some((frame) => frame.video === video)).toBe(true));
 
@@ -5253,21 +5099,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 200,
-        width: 300,
-        height: 200,
-        toJSON: () => ({}),
-      }),
-    });
+    mockRemoteWindowSurface();
     await flushRemoteWindowSurfaceLayout();
 
     await waitFor(() => {
@@ -5337,21 +5169,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 200,
-        width: 300,
-        height: 200,
-        toJSON: () => ({}),
-      }),
-    });
+    mockRemoteWindowSurface();
     await flushRemoteWindowSurfaceLayout();
 
     const projection = await screen.findByTestId('remote-window-video-projection');
@@ -5491,21 +5309,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByTestId('remote-window-fullscreen-display-toggle'));
     fireEvent.click(screen.getByTestId('remote-window-fullscreen-display-toggle'));
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 200,
-        width: 300,
-        height: 200,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface();
 
     fireEvent.pointerDown(surface, {
       pointerId: 31,
@@ -5547,21 +5351,7 @@ describe('RemoteWindowOverlay', () => {
 
     expect(styles.fullscreenOverlay.paddingTop).toContain('safe-area-inset-top');
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 200,
-        width: 300,
-        height: 200,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface();
     await flushRemoteWindowSurfaceLayout();
 
     fireEvent.pointerDown(surface, { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 100, button: 0, buttons: 1 });
@@ -5636,21 +5426,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(getLayoutActionByRole('打开浮窗'));
     expect(sendInput).not.toHaveBeenCalled();
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 200,
-        width: 300,
-        height: 200,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface();
 
     fireEvent.pointerDown(surface, { pointerId: 51, pointerType: 'touch', clientX: 110, clientY: 130, button: 0, buttons: 1 });
     fireEvent.pointerDown(surface, { pointerId: 52, pointerType: 'touch', clientX: 190, clientY: 130, button: 0, buttons: 1 });
@@ -6162,20 +5938,7 @@ describe('RemoteWindowOverlay', () => {
     });
     clickLayoutAction('打开浮窗');
     const surface = await screen.findByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 200,
-        width: 300,
-        height: 200,
-        toJSON: () => ({}),
-      }),
-    });
+    mockSurfaceRect(surface);
     await flushRemoteWindowSurfaceLayout();
 
     fireEvent.touchEnd(surface, {
@@ -6235,21 +5998,7 @@ describe('RemoteWindowOverlay', () => {
 
     await openRemoteWindowStream('remote-window-target-app-1');
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 200,
-        width: 300,
-        height: 200,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface();
     await flushRemoteWindowSurfaceLayout();
 
     fireEvent.pointerDown(surface, { pointerId: 53, pointerType: 'touch', clientX: 110, clientY: 130, button: 0, buttons: 1 });
@@ -6283,21 +6032,7 @@ describe('RemoteWindowOverlay', () => {
 
     await openRemoteWindowStream('remote-window-target-app-1');
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 200,
-        width: 300,
-        height: 200,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface();
     await flushRemoteWindowSurfaceLayout();
 
     fireEvent.pointerDown(surface, { pointerId: 71, pointerType: 'touch', clientX: 110, clientY: 130, button: 0, buttons: 1 });
@@ -6329,21 +6064,7 @@ describe('RemoteWindowOverlay', () => {
 
     await openRemoteWindowStream('remote-window-target-app-1');
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 200,
-        width: 300,
-        height: 200,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface();
     await flushRemoteWindowSurfaceLayout();
 
     const content = screen.getByTestId('remote-window-video-content');
@@ -6387,21 +6108,7 @@ describe('RemoteWindowOverlay', () => {
 
     await openRemoteWindowStream('remote-window-target-app-1');
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 200,
-        width: 300,
-        height: 200,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface();
     await flushRemoteWindowSurfaceLayout();
 
     fireEvent.pointerDown(surface, { pointerId: 81, pointerType: 'touch', clientX: 110, clientY: 130, button: 0, buttons: 1 });
@@ -6436,21 +6143,7 @@ describe('RemoteWindowOverlay', () => {
 
     await openRemoteWindowStream('remote-window-target-app-1');
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 200,
-        width: 300,
-        height: 200,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface();
     await flushRemoteWindowSurfaceLayout();
     const content = screen.getByTestId('remote-window-video-content');
 
@@ -6501,21 +6194,7 @@ describe('RemoteWindowOverlay', () => {
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     expect(overlay.style.paddingBottom).toBe('0px');
 
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 500,
-        width: 300,
-        height: 500,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface(300, 500);
     act(() => {
       window.dispatchEvent(new Event('resize'));
     });
@@ -6557,21 +6236,7 @@ describe('RemoteWindowOverlay', () => {
     expect(sendInput).not.toHaveBeenCalled();
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 500,
-        width: 300,
-        height: 500,
-        toJSON: () => ({}),
-      }),
-    });
+    mockRemoteWindowSurface(300, 500);
     act(() => {
       window.dispatchEvent(new Event('resize'));
     });
@@ -6605,21 +6270,7 @@ describe('RemoteWindowOverlay', () => {
     await openRemoteWindowStream('remote-window-target-app-1');
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
-    const surface = screen.getByTestId('remote-window-video-surface');
-    Object.defineProperty(surface, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 500,
-        width: 300,
-        height: 500,
-        toJSON: () => ({}),
-      }),
-    });
+    const surface = mockRemoteWindowSurface(300, 500);
     act(() => {
       window.dispatchEvent(new Event('resize'));
     });

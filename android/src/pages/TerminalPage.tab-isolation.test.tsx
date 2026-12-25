@@ -368,20 +368,7 @@ describe('TerminalPage tab isolation', () => {
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[1]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={onResize}
-        onTerminalInput={onTerminalInput}
-        onTerminalViewportChange={onTerminalViewportChange}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
+        {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[1], onResize: onResize, onTerminalInput: onTerminalInput, onTerminalViewportChange: onTerminalViewportChange })}
       />,
     );
 
@@ -421,20 +408,7 @@ terminalWidthMode="mirror-fixed"
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={onTerminalViewportChange}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
+        {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0], onTerminalViewportChange: onTerminalViewportChange })}
       />,
     );
 
@@ -454,20 +428,7 @@ terminalWidthMode="mirror-fixed"
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={onTerminalInput}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
+        {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0], onTerminalInput: onTerminalInput })}
       />,
     );
 
@@ -594,24 +555,11 @@ onPaneAttachIntentApplied={onPaneAttachIntentApplied}
 
     render(
       <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
+        {...createTerminalPageProps({ sessions: sessions, activeSession: sessions[0], sessionDraft: "draft-s1" })}
         onQuickActionInput={onQuickActionInput}
-        sessionDraft="draft-s1"
         onSessionDraftChange={onSessionDraftChange}
         onSessionDraftSend={onSessionDraftSend}
-        terminalWidthMode="adaptive-phone"
+        terminalWidthMode={"adaptive-phone"}
       />,
     );
 

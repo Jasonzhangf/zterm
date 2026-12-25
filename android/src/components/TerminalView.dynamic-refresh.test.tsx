@@ -241,12 +241,19 @@ function TerminalView({
 }
 
 
+const TERMINAL_CONTAINER_STYLE = { width: '640px', height: '408px' };
+
+function makeTailSession(overrides: Partial<Parameters<typeof makeSession>[0]> = {}) {
+  return makeSession({ revision: 1, lines: buildRows(80), bufferTailEndIndex: 80, ...overrides });
+}
+
 function terminalSessionElement(
   session: TestSession,
   overrides: Partial<LegacyTerminalViewProps> = {},
+  containerStyle: { width: string; height: string } = TERMINAL_CONTAINER_STYLE,
 ) {
   return (
-    <div style={{ width: '640px', height: '408px' }}>
+    <div style={containerStyle}>
       <TerminalView
         sessionId={session.id}
         initialBufferLines={session.buffer.lines}
@@ -485,11 +492,7 @@ describe('TerminalView minimal mirror render', () => {
   });
 
   it('renders exactly one bottom screen from buffer tail anchor', async () => {
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session);
 
@@ -522,10 +525,8 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     const view = render(
-      <div style={{ width: '640px', height: '595px' }}>
-        <TerminalView
-          sessionId={session.id}
-          renderBufferSnapshot={toRenderBufferSnapshot({
+      terminalSessionElement(session, {
+  renderBufferSnapshot: toRenderBufferSnapshot({
             initialBufferLines: session.buffer.lines,
             bufferStartIndex: session.buffer.startIndex,
             bufferEndIndex: session.buffer.endIndex,
@@ -535,14 +536,9 @@ describe('TerminalView minimal mirror render', () => {
             cursorKeysApp: session.buffer.cursorKeysApp,
             cursor: { rowIndex: 1, col: 8, visible: true },
             revision: session.buffer.revision,
-          })}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+          }),
+  onViewportChange: onViewportChange,
+}, { width: '640px', height: '595px' }),
     );
 
     await waitFor(() => expect(readRenderedRows(view.container)).toContain('prompt-$'));
@@ -562,22 +558,7 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          allowDomFocus
-          onResize={vi.fn()}
-          onInput={onInput}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { allowDomFocus: true, onInput: onInput }),
     );
 
     const input = view.container.querySelector('textarea[data-wterm-input="true"]') as HTMLTextAreaElement;
@@ -604,10 +585,8 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={baseSession.id}
-          renderBufferSnapshot={toRenderBufferSnapshot({
+      terminalSessionElement(baseSession, {
+  renderBufferSnapshot: toRenderBufferSnapshot({
             initialBufferLines: baseSession.buffer.lines,
             bufferStartIndex: baseSession.buffer.startIndex,
             bufferEndIndex: baseSession.buffer.endIndex,
@@ -616,14 +595,10 @@ describe('TerminalView minimal mirror render', () => {
             bufferGapRanges: baseSession.buffer.gapRanges,
             cursorKeysApp: baseSession.buffer.cursorKeysApp,
             revision: baseSession.buffer.revision,
-          })}
-          active
-          allowDomFocus
-          onResize={vi.fn()}
-          onInput={onInput}
-          fontSize={5}
-        />
-      </div>,
+          }),
+  allowDomFocus: true,
+  onInput: onInput,
+}),
     );
 
     await waitFor(() => {
@@ -644,10 +619,8 @@ describe('TerminalView minimal mirror render', () => {
     ];
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={baseSession.id}
-          renderBufferSnapshot={toRenderBufferSnapshot({
+      terminalSessionElement(baseSession, {
+  renderBufferSnapshot: toRenderBufferSnapshot({
             initialBufferLines: createSessionBufferState({
               lines: nextLines,
               startIndex: 0,
@@ -666,14 +639,10 @@ describe('TerminalView minimal mirror render', () => {
             bufferGapRanges: [],
             cursorKeysApp: false,
             revision: 2,
-          })}
-          active
-          allowDomFocus
-          onResize={vi.fn()}
-          onInput={onInput}
-          fontSize={5}
-        />
-      </div>,
+          }),
+  allowDomFocus: true,
+  onInput: onInput,
+}),
     );
 
     await waitFor(() => {
@@ -1327,11 +1296,7 @@ describe('TerminalView minimal mirror render', () => {
     try {
       const onViewportChange = vi.fn();
       const renderStore = createSessionRenderBufferStore();
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
       renderStore.setBuffer(session.id, toRenderBufferSnapshot({
         initialBufferLines: session.buffer.lines,
         bufferStartIndex: session.buffer.startIndex,
@@ -1407,31 +1372,10 @@ describe('TerminalView minimal mirror render', () => {
   it('forces follow mode back to the authoritative viewport after user input', async () => {
     const onInput = vi.fn();
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          inputResetEpoch={0}
-          allowDomFocus
-          onResize={vi.fn()}
-          onInput={onInput}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { inputResetEpoch: 0, allowDomFocus: true, onInput: onInput, onViewportChange: onViewportChange }),
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -1471,24 +1415,7 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          inputResetEpoch={1}
-          allowDomFocus
-          onResize={vi.fn()}
-          onInput={onInput}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { inputResetEpoch: 1, allowDomFocus: true, onInput: onInput, onViewportChange: onViewportChange }),
     );
 
     await waitFor(() => {
@@ -1500,11 +1427,7 @@ describe('TerminalView minimal mirror render', () => {
 
   it('returns to follow when the user scrolls back to the bottom', async () => {
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session, { onViewportChange });
 
@@ -1537,31 +1460,10 @@ describe('TerminalView minimal mirror render', () => {
   it('aligns to follow before activating input from reading mode', async () => {
     const onViewportChange = vi.fn();
     const onActivateInput = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          allowDomFocus={false}
-          onActivateInput={onActivateInput}
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { allowDomFocus: false, onActivateInput: onActivateInput, onViewportChange: onViewportChange }),
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -1803,40 +1705,18 @@ describe('TerminalView minimal mirror render', () => {
   });
 
   it('does not freeze the active follow viewport on the previous frame when latest rows contain gaps', async () => {
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session);
 
     await waitFor(() => expect(readRenderedRows(view.container)).toContain('row-080'));
 
-    const nextSession = makeSession({
-      revision: 2,
-      lines: buildRows(81),
-      bufferTailEndIndex: 81,
-    });
+    const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
     nextSession.buffer.lines[70] = [];
     nextSession.buffer.gapRanges = [{ startIndex: 70, endIndex: 71 }];
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={nextSession.id}
-          initialBufferLines={nextSession.buffer.lines}
-          bufferStartIndex={nextSession.buffer.startIndex}
-          bufferEndIndex={nextSession.buffer.endIndex}
-          bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-          bufferGapRanges={nextSession.buffer.gapRanges}
-          cursorKeysApp={nextSession.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(nextSession),
     );
 
     await waitFor(() => expect(readRenderedRows(view.container)).toContain('row-081'));
@@ -1865,11 +1745,7 @@ describe('TerminalView minimal mirror render', () => {
   });
 
   it('rerenders immediately when active buffer content changes inside the same tail window', async () => {
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session);
 
@@ -1882,21 +1758,7 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={nextSession.id}
-          initialBufferLines={nextSession.buffer.lines}
-          bufferStartIndex={nextSession.buffer.startIndex}
-          bufferEndIndex={nextSession.buffer.endIndex}
-          bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-          bufferGapRanges={nextSession.buffer.gapRanges}
-          cursorKeysApp={nextSession.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(nextSession),
     );
 
     await waitFor(() => {
@@ -1911,23 +1773,16 @@ describe('TerminalView minimal mirror render', () => {
       bufferTailEndIndex: 30,
     });
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          renderBufferSnapshot={toRenderBufferSnapshot({
+      terminalSessionElement(session, {
+  renderBufferSnapshot: toRenderBufferSnapshot({
             initialBufferLines: session.buffer.lines,
             bufferStartIndex: session.buffer.startIndex,
             bufferEndIndex: session.buffer.endIndex,
             bufferTailEndIndex: session.buffer.bufferTailEndIndex,
             bufferGapRanges: session.buffer.gapRanges,
             revision: session.buffer.revision,
-          })}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
+          }),
+}),
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -1960,23 +1815,16 @@ describe('TerminalView minimal mirror render', () => {
     currentScrollHeight = 1530;
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={nextSession.id}
-          renderBufferSnapshot={toRenderBufferSnapshot({
+      terminalSessionElement(nextSession, {
+  renderBufferSnapshot: toRenderBufferSnapshot({
             initialBufferLines: nextSession.buffer.lines,
             bufferStartIndex: nextSession.buffer.startIndex,
             bufferEndIndex: nextSession.buffer.endIndex,
             bufferTailEndIndex: nextSession.buffer.bufferTailEndIndex,
             bufferGapRanges: nextSession.buffer.gapRanges,
             revision: nextSession.buffer.revision,
-          })}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
+          }),
+}),
     );
 
     await waitFor(() => expect(readRenderedRows(view.container)).toContain('row-090'));
@@ -1990,23 +1838,16 @@ describe('TerminalView minimal mirror render', () => {
       bufferTailEndIndex: 30,
     });
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={initial.id}
-          renderBufferSnapshot={toRenderBufferSnapshot({
+      terminalSessionElement(initial, {
+  renderBufferSnapshot: toRenderBufferSnapshot({
             initialBufferLines: initial.buffer.lines,
             bufferStartIndex: initial.buffer.startIndex,
             bufferEndIndex: initial.buffer.endIndex,
             bufferTailEndIndex: initial.buffer.bufferTailEndIndex,
             bufferGapRanges: initial.buffer.gapRanges,
             revision: initial.buffer.revision,
-          })}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
+          }),
+}),
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -2040,23 +1881,16 @@ describe('TerminalView minimal mirror render', () => {
     currentScrollHeight = 1530;
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={shifted.id}
-          renderBufferSnapshot={toRenderBufferSnapshot({
+      terminalSessionElement(shifted, {
+  renderBufferSnapshot: toRenderBufferSnapshot({
             initialBufferLines: shifted.buffer.lines,
             bufferStartIndex: shifted.buffer.startIndex,
             bufferEndIndex: shifted.buffer.endIndex,
             bufferTailEndIndex: shifted.buffer.bufferTailEndIndex,
             bufferGapRanges: shifted.buffer.gapRanges,
             revision: shifted.buffer.revision,
-          })}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
+          }),
+}),
     );
 
     expect(currentScrollTop).toBe(1122);
@@ -2074,23 +1908,16 @@ describe('TerminalView minimal mirror render', () => {
     const sharedLines = session.buffer.lines;
     const sharedGapRanges: Array<{ startIndex: number; endIndex: number }> = [];
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          renderBufferSnapshot={toRenderBufferSnapshot({
+      terminalSessionElement(session, {
+  renderBufferSnapshot: toRenderBufferSnapshot({
             initialBufferLines: sharedLines,
             bufferStartIndex: session.buffer.startIndex,
             bufferEndIndex: session.buffer.endIndex,
             bufferTailEndIndex: session.buffer.bufferTailEndIndex,
             bufferGapRanges: sharedGapRanges,
             revision: 1,
-          })}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
+          }),
+}),
     );
 
     await waitFor(() => expect(readRenderedRows(view.container)).toContain('fixed-bottom-old'));
@@ -2098,23 +1925,16 @@ describe('TerminalView minimal mirror render', () => {
     sharedLines[79] = Array.from('fixed-bottom-new').map((char) => cell(char));
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          renderBufferSnapshot={toRenderBufferSnapshot({
+      terminalSessionElement(session, {
+  renderBufferSnapshot: toRenderBufferSnapshot({
             initialBufferLines: sharedLines,
             bufferStartIndex: session.buffer.startIndex,
             bufferEndIndex: session.buffer.endIndex,
             bufferTailEndIndex: session.buffer.bufferTailEndIndex,
             bufferGapRanges: sharedGapRanges,
             revision: 2,
-          })}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
+          }),
+}),
     );
 
     await waitFor(() => expect(readRenderedRows(view.container)).toContain('fixed-bottom-new'));
@@ -2327,11 +2147,7 @@ describe('TerminalView minimal mirror render', () => {
 
   it('forces a hidden reading tab back to follow when it becomes active again', async () => {
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session, { onViewportChange });
 
@@ -2353,22 +2169,7 @@ describe('TerminalView minimal mirror render', () => {
     onViewportChange.mockClear();
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active={false}
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { active: false, onViewportChange: onViewportChange }),
     );
 
     rerenderTerminalSession(view, session, { onViewportChange });
@@ -2382,30 +2183,10 @@ describe('TerminalView minimal mirror render', () => {
 
   it('forces reading mode back to follow when the input reset epoch advances', async () => {
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          inputResetEpoch={0}
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { inputResetEpoch: 0, onViewportChange: onViewportChange }),
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -2429,23 +2210,7 @@ describe('TerminalView minimal mirror render', () => {
     onViewportChange.mockClear();
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          inputResetEpoch={1}
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { inputResetEpoch: 1, onViewportChange: onViewportChange }),
     );
 
     await waitFor(() => {
@@ -2467,23 +2232,7 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferHeadStartIndex={session.buffer.bufferHeadStartIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { bufferHeadStartIndex: session.buffer.bufferHeadStartIndex, onViewportChange: onViewportChange }),
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -2526,23 +2275,7 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={nextSession.id}
-          initialBufferLines={nextSession.buffer.lines}
-          bufferStartIndex={nextSession.buffer.startIndex}
-          bufferEndIndex={nextSession.buffer.endIndex}
-          bufferHeadStartIndex={nextSession.buffer.bufferHeadStartIndex}
-          bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-          bufferGapRanges={nextSession.buffer.gapRanges}
-          cursorKeysApp={nextSession.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(nextSession, { bufferHeadStartIndex: nextSession.buffer.bufferHeadStartIndex, onViewportChange: onViewportChange }),
     );
 
     await waitFor(() => {
@@ -2561,23 +2294,7 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferHeadStartIndex={session.buffer.bufferHeadStartIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { bufferHeadStartIndex: session.buffer.bufferHeadStartIndex, onViewportChange: onViewportChange }),
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -2620,23 +2337,10 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={narrowedSession.id}
-          initialBufferLines={narrowedSession.buffer.lines}
-          bufferStartIndex={narrowedSession.buffer.startIndex}
-          bufferEndIndex={narrowedSession.buffer.endIndex}
-          bufferHeadStartIndex={narrowedSession.buffer.bufferHeadStartIndex}
-          bufferTailEndIndex={narrowedSession.buffer.bufferTailEndIndex}
-          bufferGapRanges={narrowedSession.buffer.gapRanges}
-          cursorKeysApp={narrowedSession.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(narrowedSession, {
+  bufferHeadStartIndex: narrowedSession.buffer.bufferHeadStartIndex,
+  onViewportChange: onViewportChange,
+}),
     );
 
     await waitFor(() => {
@@ -2648,11 +2352,7 @@ describe('TerminalView minimal mirror render', () => {
 
   it('forces the active tab back to follow when it is re-activated', async () => {
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session, { onViewportChange });
 
@@ -2674,22 +2374,7 @@ describe('TerminalView minimal mirror render', () => {
     onViewportChange.mockClear();
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active={false}
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { active: false, onViewportChange: onViewportChange }),
     );
 
     rerenderTerminalSession(view, session, { onViewportChange });
@@ -2745,24 +2430,17 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          renderBufferSnapshot={toRenderBufferSnapshot({
+      terminalSessionElement(session, {
+  renderBufferSnapshot: toRenderBufferSnapshot({
             initialBufferLines: session.buffer.lines,
             bufferStartIndex: session.buffer.startIndex,
             bufferEndIndex: session.buffer.endIndex,
             bufferTailEndIndex: session.buffer.bufferTailEndIndex,
             bufferGapRanges: session.buffer.gapRanges,
             revision: session.buffer.revision,
-          })}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+          }),
+  onViewportChange: onViewportChange,
+}),
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -2801,24 +2479,17 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={shifted.id}
-          renderBufferSnapshot={toRenderBufferSnapshot({
+      terminalSessionElement(shifted, {
+  renderBufferSnapshot: toRenderBufferSnapshot({
             initialBufferLines: shifted.buffer.lines,
             bufferStartIndex: shifted.buffer.startIndex,
             bufferEndIndex: shifted.buffer.endIndex,
             bufferTailEndIndex: shifted.buffer.bufferTailEndIndex,
             bufferGapRanges: shifted.buffer.gapRanges,
             revision: shifted.buffer.revision,
-          })}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+          }),
+  onViewportChange: onViewportChange,
+}),
     );
 
     await waitFor(() => {
@@ -2854,11 +2525,7 @@ describe('TerminalView minimal mirror render', () => {
   it('realigns follow scroll to the new DOM bottom when viewport rows change, instead of leaving a blank overscrolled frame', async () => {
     vi.useFakeTimers();
     try {
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
 
       const view = renderTerminalSession(session);
 
@@ -2919,22 +2586,7 @@ describe('TerminalView minimal mirror render', () => {
       session.buffer.cursor = { rowIndex: 79, col: 7, visible: true };
 
       const view = render(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={session.id}
-            initialBufferLines={session.buffer.lines}
-            bufferStartIndex={session.buffer.startIndex}
-            bufferEndIndex={session.buffer.endIndex}
-            bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-            bufferGapRanges={session.buffer.gapRanges}
-            cursorKeysApp={session.buffer.cursorKeysApp}
-            cursor={session.buffer.cursor}
-            active
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            fontSize={5}
-          />
-        </div>,
+        terminalSessionElement(session, { cursor: session.buffer.cursor }),
       );
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -3077,11 +2729,7 @@ describe('TerminalView minimal mirror render', () => {
 
   it('still lets the user scroll back down to follow after live tail updates while already in reading', async () => {
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session, { onViewportChange });
 
@@ -3101,22 +2749,7 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={nextSession.id}
-          initialBufferLines={nextSession.buffer.lines}
-          bufferStartIndex={nextSession.buffer.startIndex}
-          bufferEndIndex={nextSession.buffer.endIndex}
-          bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-          bufferGapRanges={nextSession.buffer.gapRanges}
-          cursorKeysApp={nextSession.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(nextSession, { onViewportChange: onViewportChange }),
     );
 
     await waitFor(() => {
@@ -3137,11 +2770,7 @@ describe('TerminalView minimal mirror render', () => {
 
   it('returns to follow when a buffer re-anchor leaves the reading viewport physically at the bottom', async () => {
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session, { onViewportChange });
 
@@ -3170,23 +2799,7 @@ describe('TerminalView minimal mirror render', () => {
     currentScrollHeight = 408;
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={reanchoredTail.id}
-          initialBufferLines={reanchoredTail.buffer.lines}
-          bufferStartIndex={reanchoredTail.buffer.startIndex}
-            bufferEndIndex={reanchoredTail.buffer.endIndex}
-            bufferTailEndIndex={reanchoredTail.buffer.bufferTailEndIndex}
-            bufferGapRanges={reanchoredTail.buffer.gapRanges}
-            cursorKeysApp={reanchoredTail.buffer.cursorKeysApp}
-            cursor={session.buffer.cursor}
-            active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(reanchoredTail, { cursor: session.buffer.cursor, onViewportChange: onViewportChange }),
     );
 
     await waitFor(() => {
@@ -3200,11 +2813,7 @@ describe('TerminalView minimal mirror render', () => {
 
   it('keeps reading mode pinned when live buffer updates advance the same session head', async () => {
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session, { onViewportChange });
 
@@ -3219,29 +2828,10 @@ describe('TerminalView minimal mirror render', () => {
     expect(readRenderedRows(view.container)).toContain('row-024');
     expect(readRenderedRows(view.container)).not.toContain('row-080');
 
-    const nextSession = makeSession({
-      revision: 2,
-      lines: buildRows(81),
-      bufferTailEndIndex: 81,
-    });
+    const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={nextSession.id}
-          initialBufferLines={nextSession.buffer.lines}
-          bufferStartIndex={nextSession.buffer.startIndex}
-          bufferEndIndex={nextSession.buffer.endIndex}
-          bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-          bufferGapRanges={nextSession.buffer.gapRanges}
-          cursorKeysApp={nextSession.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(nextSession, { onViewportChange: onViewportChange }),
     );
 
     await waitFor(() => {
@@ -3256,11 +2846,7 @@ describe('TerminalView minimal mirror render', () => {
 
   it('emits at most one follow viewport update for a single live tail advance while already following', async () => {
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session, { onViewportChange });
 
@@ -3272,29 +2858,10 @@ describe('TerminalView minimal mirror render', () => {
 
     onViewportChange.mockClear();
 
-    const nextSession = makeSession({
-      revision: 2,
-      lines: buildRows(81),
-      bufferTailEndIndex: 81,
-    });
+    const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={nextSession.id}
-          initialBufferLines={nextSession.buffer.lines}
-          bufferStartIndex={nextSession.buffer.startIndex}
-          bufferEndIndex={nextSession.buffer.endIndex}
-          bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-          bufferGapRanges={nextSession.buffer.gapRanges}
-          cursorKeysApp={nextSession.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(nextSession, { onViewportChange: onViewportChange }),
     );
 
     await waitFor(() => {
@@ -3312,11 +2879,7 @@ describe('TerminalView minimal mirror render', () => {
 
   it('keeps follow demand anchored to the last local tail instead of daemon head metadata', async () => {
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session, { onViewportChange });
 
@@ -3357,22 +2920,7 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={nextSession.id}
-          initialBufferLines={nextSession.buffer.lines}
-          bufferStartIndex={nextSession.buffer.startIndex}
-          bufferEndIndex={nextSession.buffer.endIndex}
-          bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-          bufferGapRanges={nextSession.buffer.gapRanges}
-          cursorKeysApp={nextSession.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(nextSession, { onViewportChange: onViewportChange }),
     );
 
     await waitFor(() => {
@@ -3424,22 +2972,7 @@ describe('TerminalView minimal mirror render', () => {
     };
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          cursor={session.buffer.cursor}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { cursor: session.buffer.cursor }),
     );
 
     await waitFor(() => expect(readRenderedRows(view.container)).toContain('A 你好B'));
@@ -3459,11 +2992,7 @@ describe('TerminalView minimal mirror render', () => {
   it('does not emit upstream resize writes when mirror-fixed width mode is enabled', async () => {
     vi.useFakeTimers();
     const onResize = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const fixedWidthProps = {
       widthMode: 'mirror-fixed',
@@ -3509,22 +3038,7 @@ describe('TerminalView minimal mirror render', () => {
 
     mockClientWidth = 320;
     const adaptiveView = render(
-      <div style={{ width: '320px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-          widthMode="adaptive-phone"
-        />
-      </div>,
+      terminalSessionElement(session, { widthMode: "adaptive-phone" }, { width: '320px', height: '408px' }),
     );
 
     act(() => {
@@ -3546,22 +3060,7 @@ describe('TerminalView minimal mirror render', () => {
     adaptiveView.unmount();
 
     const fixedView = render(
-      <div style={{ width: '320px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-          widthMode="mirror-fixed"
-        />
-      </div>,
+      terminalSessionElement(session, { widthMode: "mirror-fixed" }, { width: '320px', height: '408px' }),
     );
 
     act(() => {
@@ -3588,22 +3087,7 @@ describe('TerminalView minimal mirror render', () => {
 
     mockClientWidth = 320;
     const view = render(
-      <div style={{ width: '320px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-          widthMode="mirror-fixed"
-        />
-      </div>,
+      terminalSessionElement(session, { widthMode: "mirror-fixed" }, { width: '320px', height: '408px' }),
     );
 
     act(() => {
@@ -3630,22 +3114,7 @@ describe('TerminalView minimal mirror render', () => {
 
     view.unmount();
     const restored = render(
-      <div style={{ width: '320px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-          widthMode="mirror-fixed"
-        />
-      </div>,
+      terminalSessionElement(session, { widthMode: "mirror-fixed" }, { width: '320px', height: '408px' }),
     );
 
     act(() => {
@@ -3768,27 +3237,7 @@ describe('TerminalView minimal mirror render', () => {
 
     mockClientWidth = 320;
     const view = render(
-      <div
-        style={{ width: '320px', height: '408px' }}
-        onTouchStart={onParentTouchStart}
-        onTouchMove={onParentTouchMove}
-        onTouchEnd={onParentTouchEnd}
-      >
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-          widthMode="mirror-fixed"
-        />
-      </div>,
+      terminalSessionElement(session, { widthMode: "mirror-fixed" }, { width: '320px', height: '408px' }),
     );
 
     act(() => {
@@ -3848,27 +3297,7 @@ describe('TerminalView minimal mirror render', () => {
 
     mockClientWidth = 320;
     const view = render(
-      <div
-        style={{ width: '320px', height: '408px' }}
-        onTouchStart={onParentTouchStart}
-        onTouchMove={onParentTouchMove}
-        onTouchEnd={onParentTouchEnd}
-      >
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-          widthMode="mirror-fixed"
-        />
-      </div>,
+      terminalSessionElement(session, { widthMode: "mirror-fixed" }, { width: '320px', height: '408px' }),
     );
 
     act(() => {
@@ -3906,22 +3335,7 @@ describe('TerminalView minimal mirror render', () => {
 
     mockClientWidth = 320;
     const view = render(
-      <div style={{ width: '320px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-          widthMode="adaptive-phone"
-        />
-      </div>,
+      terminalSessionElement(session, { widthMode: "adaptive-phone" }, { width: '320px', height: '408px' }),
     );
 
     act(() => {
@@ -3946,29 +3360,10 @@ describe('TerminalView minimal mirror render', () => {
   it('only emits adaptive-phone upstream resize when width truth changes, not for pure height changes', async () => {
     vi.useFakeTimers();
     const onResize = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={onResize}
-          onInput={vi.fn()}
-          fontSize={5}
-          widthMode="adaptive-phone"
-        />
-      </div>,
+      terminalSessionElement(session, { onResize: onResize, widthMode: "adaptive-phone" }),
     );
 
     act(() => {
@@ -3999,11 +3394,7 @@ describe('TerminalView minimal mirror render', () => {
   });
 
   it('anchors follow scrolling to the actual DOM bottom instead of the theoretical row math', async () => {
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session);
 
@@ -4015,28 +3406,10 @@ describe('TerminalView minimal mirror render', () => {
       },
     });
 
-    const nextSession = makeSession({
-      revision: 2,
-      lines: buildRows(81),
-      bufferTailEndIndex: 81,
-    });
+    const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={nextSession.id}
-          initialBufferLines={nextSession.buffer.lines}
-          bufferStartIndex={nextSession.buffer.startIndex}
-          bufferEndIndex={nextSession.buffer.endIndex}
-          bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-          bufferGapRanges={nextSession.buffer.gapRanges}
-          cursorKeysApp={nextSession.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(nextSession),
     );
 
     await waitFor(() => {
@@ -4046,11 +3419,7 @@ describe('TerminalView minimal mirror render', () => {
 
 
   it('does not drift above the logical tail when DOM bottom is temporarily oversized', async () => {
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session);
 
@@ -4062,28 +3431,10 @@ describe('TerminalView minimal mirror render', () => {
       },
     });
 
-    const nextSession = makeSession({
-      revision: 2,
-      lines: buildRows(81),
-      bufferTailEndIndex: 81,
-    });
+    const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={nextSession.id}
-          initialBufferLines={nextSession.buffer.lines}
-          bufferStartIndex={nextSession.buffer.startIndex}
-          bufferEndIndex={nextSession.buffer.endIndex}
-          bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-          bufferGapRanges={nextSession.buffer.gapRanges}
-          cursorKeysApp={nextSession.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(nextSession),
     );
 
     await waitFor(() => {
@@ -4102,23 +3453,7 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferHeadStartIndex={session.buffer.bufferHeadStartIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { bufferHeadStartIndex: session.buffer.bufferHeadStartIndex, onViewportChange: onViewportChange }),
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -4151,23 +3486,7 @@ describe('TerminalView minimal mirror render', () => {
     session.buffer.gapRanges = [{ startIndex: 28, endIndex: 29 }];
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferHeadStartIndex={session.buffer.bufferHeadStartIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { bufferHeadStartIndex: session.buffer.bufferHeadStartIndex, onViewportChange: onViewportChange }),
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -4180,23 +3499,7 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferHeadStartIndex={session.buffer.bufferHeadStartIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { bufferHeadStartIndex: session.buffer.bufferHeadStartIndex, onViewportChange: onViewportChange }),
     );
 
     await waitFor(() => {
@@ -4216,23 +3519,7 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferHeadStartIndex={session.buffer.bufferHeadStartIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { bufferHeadStartIndex: session.buffer.bufferHeadStartIndex, onViewportChange: onViewportChange }),
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -4255,23 +3542,7 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={nextSession.id}
-          initialBufferLines={nextSession.buffer.lines}
-          bufferStartIndex={nextSession.buffer.startIndex}
-          bufferEndIndex={nextSession.buffer.endIndex}
-          bufferHeadStartIndex={nextSession.buffer.bufferHeadStartIndex}
-          bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-          bufferGapRanges={nextSession.buffer.gapRanges}
-          cursorKeysApp={nextSession.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(nextSession, { bufferHeadStartIndex: nextSession.buffer.bufferHeadStartIndex, onViewportChange: onViewportChange }),
     );
 
     await waitFor(() => {
@@ -4283,11 +3554,7 @@ describe('TerminalView minimal mirror render', () => {
 
   it('enters reading on a slight upward drag near bottom and keeps the pixel scroll position', async () => {
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session, { onViewportChange });
 
@@ -4316,11 +3583,7 @@ describe('TerminalView minimal mirror render', () => {
   it('uses the latest follow tail when multiple refreshes arrive before the audit timer fires', async () => {
     vi.useFakeTimers();
     try {
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
 
       const view = renderTerminalSession(session);
 
@@ -4338,21 +3601,7 @@ describe('TerminalView minimal mirror render', () => {
         bufferTailEndIndex: 81,
       });
       view.rerender(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={nextSession81.id}
-            initialBufferLines={nextSession81.buffer.lines}
-            bufferStartIndex={nextSession81.buffer.startIndex}
-            bufferEndIndex={nextSession81.buffer.endIndex}
-            bufferTailEndIndex={nextSession81.buffer.bufferTailEndIndex}
-            bufferGapRanges={nextSession81.buffer.gapRanges}
-            cursorKeysApp={nextSession81.buffer.cursorKeysApp}
-            active
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            fontSize={5}
-          />
-        </div>,
+        terminalSessionElement(nextSession81),
       );
 
       const nextSession82 = makeSession({
@@ -4361,21 +3610,7 @@ describe('TerminalView minimal mirror render', () => {
         bufferTailEndIndex: 82,
       });
       view.rerender(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={nextSession82.id}
-            initialBufferLines={nextSession82.buffer.lines}
-            bufferStartIndex={nextSession82.buffer.startIndex}
-            bufferEndIndex={nextSession82.buffer.endIndex}
-            bufferTailEndIndex={nextSession82.buffer.bufferTailEndIndex}
-            bufferGapRanges={nextSession82.buffer.gapRanges}
-            cursorKeysApp={nextSession82.buffer.cursorKeysApp}
-            active
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            fontSize={5}
-          />
-        </div>,
+        terminalSessionElement(nextSession82),
       );
 
       await act(async () => {
@@ -4391,11 +3626,7 @@ describe('TerminalView minimal mirror render', () => {
   it('repairs an overscrolled follow frame on refresh without waiting for a user touch event', async () => {
     vi.useFakeTimers();
     try {
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
 
       const view = renderTerminalSession(session);
 
@@ -4426,28 +3657,10 @@ describe('TerminalView minimal mirror render', () => {
       expect(readRenderedRows(view.container)).toContain('row-080');
 
       scrollHeight = 1206;
-      const nextSession = makeSession({
-        revision: 2,
-        lines: buildRows(81),
-        bufferTailEndIndex: 81,
-      });
+      const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
 
       view.rerender(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={nextSession.id}
-            initialBufferLines={nextSession.buffer.lines}
-            bufferStartIndex={nextSession.buffer.startIndex}
-            bufferEndIndex={nextSession.buffer.endIndex}
-            bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-            bufferGapRanges={nextSession.buffer.gapRanges}
-            cursorKeysApp={nextSession.buffer.cursorKeysApp}
-            active
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            fontSize={5}
-          />
-        </div>,
+        terminalSessionElement(nextSession),
       );
 
       expect(scroller.scrollTop).toBe(798);
@@ -4460,29 +3673,10 @@ describe('TerminalView minimal mirror render', () => {
   it('repairs scaled mirror-fixed blank frames and follow geometry changes during large refreshes', async () => {
     vi.useFakeTimers();
     try {
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
 
       const view = render(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={session.id}
-            initialBufferLines={session.buffer.lines}
-            bufferStartIndex={session.buffer.startIndex}
-            bufferEndIndex={session.buffer.endIndex}
-            bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-            bufferGapRanges={session.buffer.gapRanges}
-            cursorKeysApp={session.buffer.cursorKeysApp}
-            active
-            widthMode="mirror-fixed"
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            fontSize={5}
-          />
-        </div>,
+        terminalSessionElement(session, { widthMode: "mirror-fixed" }),
       );
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -4523,22 +3717,7 @@ describe('TerminalView minimal mirror render', () => {
       });
 
       view.rerender(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={nextSession.id}
-            initialBufferLines={nextSession.buffer.lines}
-            bufferStartIndex={nextSession.buffer.startIndex}
-            bufferEndIndex={nextSession.buffer.endIndex}
-            bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-            bufferGapRanges={nextSession.buffer.gapRanges}
-            cursorKeysApp={nextSession.buffer.cursorKeysApp}
-            active
-            widthMode="mirror-fixed"
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            fontSize={5}
-          />
-        </div>,
+        terminalSessionElement(nextSession, { widthMode: "mirror-fixed" }),
       );
 
       await act(async () => {
@@ -4557,11 +3736,7 @@ describe('TerminalView minimal mirror render', () => {
     vi.useFakeTimers();
     try {
       const onViewportChange = vi.fn();
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
 
       const view = renderTerminalSession(session, { onViewportChange });
 
@@ -4582,28 +3757,9 @@ describe('TerminalView minimal mirror render', () => {
       onViewportChange.mockClear();
 
       scrollHeight = 1377;
-      const nextSession = makeSession({
-        revision: 2,
-        lines: buildRows(81),
-        bufferTailEndIndex: 81,
-      });
+      const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
       view.rerender(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={nextSession.id}
-            initialBufferLines={nextSession.buffer.lines}
-            bufferStartIndex={nextSession.buffer.startIndex}
-            bufferEndIndex={nextSession.buffer.endIndex}
-            bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-            bufferGapRanges={nextSession.buffer.gapRanges}
-            cursorKeysApp={nextSession.buffer.cursorKeysApp}
-            active
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            onViewportChange={onViewportChange}
-            fontSize={5}
-          />
-        </div>,
+        terminalSessionElement(nextSession, { onViewportChange: onViewportChange }),
       );
 
       fireEvent.scroll(scroller);
@@ -4625,11 +3781,7 @@ describe('TerminalView minimal mirror render', () => {
     vi.useFakeTimers();
     try {
       const onViewportChange = vi.fn();
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
 
       const view = renderTerminalSession(session, { onViewportChange });
 
@@ -4650,28 +3802,9 @@ describe('TerminalView minimal mirror render', () => {
       onViewportChange.mockClear();
 
       scrollHeight = 1377;
-      const nextSession = makeSession({
-        revision: 2,
-        lines: buildRows(81),
-        bufferTailEndIndex: 81,
-      });
+      const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
       view.rerender(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={nextSession.id}
-            initialBufferLines={nextSession.buffer.lines}
-            bufferStartIndex={nextSession.buffer.startIndex}
-            bufferEndIndex={nextSession.buffer.endIndex}
-            bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-            bufferGapRanges={nextSession.buffer.gapRanges}
-            cursorKeysApp={nextSession.buffer.cursorKeysApp}
-            active
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            onViewportChange={onViewportChange}
-            fontSize={5}
-          />
-        </div>,
+        terminalSessionElement(nextSession, { onViewportChange: onViewportChange }),
       );
 
       scroller.scrollTop = 951;
@@ -4694,11 +3827,7 @@ describe('TerminalView minimal mirror render', () => {
     vi.useFakeTimers();
     try {
       const onViewportChange = vi.fn();
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
 
       const view = renderTerminalSession(session, { onViewportChange });
 
@@ -4719,28 +3848,9 @@ describe('TerminalView minimal mirror render', () => {
       onViewportChange.mockClear();
 
       scrollHeight = 1377;
-      const nextSession = makeSession({
-        revision: 2,
-        lines: buildRows(81),
-        bufferTailEndIndex: 81,
-      });
+      const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
       view.rerender(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={nextSession.id}
-            initialBufferLines={nextSession.buffer.lines}
-            bufferStartIndex={nextSession.buffer.startIndex}
-            bufferEndIndex={nextSession.buffer.endIndex}
-            bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-            bufferGapRanges={nextSession.buffer.gapRanges}
-            cursorKeysApp={nextSession.buffer.cursorKeysApp}
-            active
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            onViewportChange={onViewportChange}
-            fontSize={5}
-          />
-        </div>,
+        terminalSessionElement(nextSession, { onViewportChange: onViewportChange }),
       );
 
       scroller.scrollTop = 880;
@@ -4763,11 +3873,7 @@ describe('TerminalView minimal mirror render', () => {
     vi.useFakeTimers();
     try {
       const onViewportChange = vi.fn();
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
 
       const view = renderTerminalSession(session, { onViewportChange });
 
@@ -4789,28 +3895,9 @@ describe('TerminalView minimal mirror render', () => {
 
       mockClientHeight = 272;
       scrollHeight = 1377;
-      const nextSession = makeSession({
-        revision: 2,
-        lines: buildRows(81),
-        bufferTailEndIndex: 81,
-      });
+      const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
       view.rerender(
-        <div style={{ width: '640px', height: '272px' }}>
-          <TerminalView
-            sessionId={nextSession.id}
-            initialBufferLines={nextSession.buffer.lines}
-            bufferStartIndex={nextSession.buffer.startIndex}
-            bufferEndIndex={nextSession.buffer.endIndex}
-            bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-            bufferGapRanges={nextSession.buffer.gapRanges}
-            cursorKeysApp={nextSession.buffer.cursorKeysApp}
-            active
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            onViewportChange={onViewportChange}
-            fontSize={5}
-          />
-        </div>,
+        terminalSessionElement(nextSession, { onViewportChange: onViewportChange }, { width: '640px', height: '272px' }),
       );
 
       await act(async () => {
@@ -4835,29 +3922,10 @@ describe('TerminalView minimal mirror render', () => {
     vi.useFakeTimers();
     try {
       const onViewportChange = vi.fn();
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
 
       const view = render(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={session.id}
-            initialBufferLines={session.buffer.lines}
-            bufferStartIndex={session.buffer.startIndex}
-            bufferEndIndex={session.buffer.endIndex}
-            bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-            bufferGapRanges={session.buffer.gapRanges}
-            cursorKeysApp={session.buffer.cursorKeysApp}
-            active
-            onInput={vi.fn()}
-            onViewportChange={onViewportChange}
-            fontSize={5}
-            showAbsoluteLineNumbers
-          />
-        </div>,
+        terminalSessionElement(session, { onViewportChange: onViewportChange, showAbsoluteLineNumbers: true }),
       );
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -4912,30 +3980,10 @@ describe('TerminalView minimal mirror render', () => {
     vi.useFakeTimers();
     try {
       const onViewportChange = vi.fn();
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
 
       const view = render(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={session.id}
-            initialBufferLines={session.buffer.lines}
-            bufferStartIndex={session.buffer.startIndex}
-            bufferEndIndex={session.buffer.endIndex}
-            bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-            bufferGapRanges={session.buffer.gapRanges}
-            cursorKeysApp={session.buffer.cursorKeysApp}
-            active
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            onViewportChange={onViewportChange}
-            fontSize={5}
-            showAbsoluteLineNumbers
-          />
-        </div>,
+        terminalSessionElement(session, { onViewportChange: onViewportChange, showAbsoluteLineNumbers: true }),
       );
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -4961,23 +4009,7 @@ describe('TerminalView minimal mirror render', () => {
         bufferTailEndIndex: 81,
       });
       view.rerender(
-        <div style={{ width: '640px', height: '272px' }}>
-          <TerminalView
-            sessionId={nextSession81.id}
-            initialBufferLines={nextSession81.buffer.lines}
-            bufferStartIndex={nextSession81.buffer.startIndex}
-            bufferEndIndex={nextSession81.buffer.endIndex}
-            bufferTailEndIndex={nextSession81.buffer.bufferTailEndIndex}
-            bufferGapRanges={nextSession81.buffer.gapRanges}
-            cursorKeysApp={nextSession81.buffer.cursorKeysApp}
-            active
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            onViewportChange={onViewportChange}
-            fontSize={5}
-            showAbsoluteLineNumbers
-          />
-        </div>,
+        terminalSessionElement(nextSession81, { onViewportChange: onViewportChange, showAbsoluteLineNumbers: true }, { width: '640px', height: '272px' }),
       );
 
       const nextSession82 = makeSession({
@@ -4986,23 +4018,7 @@ describe('TerminalView minimal mirror render', () => {
         bufferTailEndIndex: 82,
       });
       view.rerender(
-        <div style={{ width: '640px', height: '272px' }}>
-          <TerminalView
-            sessionId={nextSession82.id}
-            initialBufferLines={nextSession82.buffer.lines}
-            bufferStartIndex={nextSession82.buffer.startIndex}
-            bufferEndIndex={nextSession82.buffer.endIndex}
-            bufferTailEndIndex={nextSession82.buffer.bufferTailEndIndex}
-            bufferGapRanges={nextSession82.buffer.gapRanges}
-            cursorKeysApp={nextSession82.buffer.cursorKeysApp}
-            active
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            onViewportChange={onViewportChange}
-            fontSize={5}
-            showAbsoluteLineNumbers
-          />
-        </div>,
+        terminalSessionElement(nextSession82, { onViewportChange: onViewportChange, showAbsoluteLineNumbers: true }, { width: '640px', height: '272px' }),
       );
 
       await act(async () => {
@@ -5030,11 +4046,7 @@ describe('TerminalView minimal mirror render', () => {
   });
 
   it('keeps rendering current rows instead of going full black when the first visible frame contains a gap', async () => {
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
     session.buffer.lines[79] = [];
     session.buffer.gapRanges = [{ startIndex: 79, endIndex: 80 }];
 
@@ -5049,11 +4061,7 @@ describe('TerminalView minimal mirror render', () => {
 
   it('keeps follow rows rendered when the user drags past the bottom in follow mode', async () => {
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = renderTerminalSession(session, { onViewportChange });
 
@@ -5087,11 +4095,7 @@ describe('TerminalView minimal mirror render', () => {
   it('keeps follow rows rendered during shell relayout without waiting for a later input reset', async () => {
     vi.useFakeTimers();
     try {
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
 
       const view = renderTerminalSession(session);
 
@@ -5128,11 +4132,7 @@ describe('TerminalView minimal mirror render', () => {
     vi.useFakeTimers();
     try {
       const onViewportChange = vi.fn();
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
 
       const view = renderTerminalSession(session, { onViewportChange });
 
@@ -5152,30 +4152,11 @@ describe('TerminalView minimal mirror render', () => {
       expect(scroller.scrollTop).toBe(952);
       expect(readRenderedRows(view.container)).toContain('row-080');
 
-      const nextSession = makeSession({
-        revision: 2,
-        lines: buildRows(81),
-        bufferTailEndIndex: 81,
-      });
+      const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
       scrollHeight = 1377;
 
       view.rerender(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={nextSession.id}
-            initialBufferLines={nextSession.buffer.lines}
-            bufferStartIndex={nextSession.buffer.startIndex}
-            bufferEndIndex={nextSession.buffer.endIndex}
-            bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-            bufferGapRanges={nextSession.buffer.gapRanges}
-            cursorKeysApp={nextSession.buffer.cursorKeysApp}
-            active
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            onViewportChange={onViewportChange}
-            fontSize={5}
-          />
-        </div>,
+        terminalSessionElement(nextSession, { onViewportChange: onViewportChange }),
       );
 
       scroller.scrollTop = 760;
@@ -5197,29 +4178,10 @@ describe('TerminalView minimal mirror render', () => {
   it('realigns follow scroll immediately when input reset and live tail refresh land together', async () => {
     vi.useFakeTimers();
     try {
-      const session = makeSession({
-        revision: 1,
-        lines: buildRows(80),
-        bufferTailEndIndex: 80,
-      });
+      const session = makeTailSession();
 
       const view = render(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={session.id}
-            initialBufferLines={session.buffer.lines}
-            bufferStartIndex={session.buffer.startIndex}
-            bufferEndIndex={session.buffer.endIndex}
-            bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-            bufferGapRanges={session.buffer.gapRanges}
-            cursorKeysApp={session.buffer.cursorKeysApp}
-            active
-            inputResetEpoch={0}
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            fontSize={5}
-          />
-        </div>,
+        terminalSessionElement(session, { inputResetEpoch: 0 }),
       );
 
       const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -5239,29 +4201,10 @@ describe('TerminalView minimal mirror render', () => {
       expect(readRenderedRows(view.container)).toContain('row-080');
 
       scrollHeight = 1377;
-      const nextSession = makeSession({
-        revision: 2,
-        lines: buildRows(81),
-        bufferTailEndIndex: 81,
-      });
+      const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
 
       view.rerender(
-        <div style={{ width: '640px', height: '408px' }}>
-          <TerminalView
-            sessionId={nextSession.id}
-            initialBufferLines={nextSession.buffer.lines}
-            bufferStartIndex={nextSession.buffer.startIndex}
-            bufferEndIndex={nextSession.buffer.endIndex}
-            bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-            bufferGapRanges={nextSession.buffer.gapRanges}
-            cursorKeysApp={nextSession.buffer.cursorKeysApp}
-            active
-            inputResetEpoch={1}
-            onResize={vi.fn()}
-            onInput={vi.fn()}
-            fontSize={5}
-          />
-        </div>,
+        terminalSessionElement(nextSession, { inputResetEpoch: 1 }),
       );
 
       expect(scroller.scrollTop).toBe(969);
@@ -5289,22 +4232,7 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          fontSize={5}
-          showAbsoluteLineNumbers={false}
-        />
-      </div>,
+      terminalSessionElement(session, { showAbsoluteLineNumbers: false }),
     );
 
     await waitFor(() => {
@@ -5313,11 +4241,7 @@ describe('TerminalView minimal mirror render', () => {
   });
 
   it('marks discontinuous absolute line numbers in red and renders gap rows as blank placeholders', async () => {
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
     session.buffer.lines[70] = [];
     session.buffer.gapRanges = [{ startIndex: 70, endIndex: 71 }];
 
@@ -5347,24 +4271,12 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferHeadStartIndex={session.buffer.bufferHeadStartIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active={false}
-          live
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, {
+  bufferHeadStartIndex: session.buffer.bufferHeadStartIndex,
+  active: false,
+  live: true,
+  onViewportChange: onViewportChange,
+}),
     );
 
     await waitFor(() => {
@@ -5375,30 +4287,10 @@ describe('TerminalView minimal mirror render', () => {
 
   it('reconciles live pane render state on buffer updates even when the pane is not the interactive active pane', async () => {
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          live
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { live: true, onViewportChange: onViewportChange }),
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -5417,31 +4309,11 @@ describe('TerminalView minimal mirror render', () => {
 
     onViewportChange.mockClear();
 
-    const nextSession = makeSession({
-      revision: 2,
-      lines: buildRows(81),
-      bufferTailEndIndex: 81,
-    });
+    const nextSession = makeTailSession({ revision: 2, lines: buildRows(81), bufferTailEndIndex: 81 });
     scrollHeight = 1377;
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={nextSession.id}
-          initialBufferLines={nextSession.buffer.lines}
-          bufferStartIndex={nextSession.buffer.startIndex}
-          bufferEndIndex={nextSession.buffer.endIndex}
-          bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-          bufferGapRanges={nextSession.buffer.gapRanges}
-          cursorKeysApp={nextSession.buffer.cursorKeysApp}
-          active={false}
-          live
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(nextSession, { active: false, live: true, onViewportChange: onViewportChange }),
     );
 
     expect(readRenderedRows(view.container)).toContain('row-080');
@@ -5454,30 +4326,10 @@ describe('TerminalView minimal mirror render', () => {
 
   it('keeps follow scroll aligned for a live non-interactive pane when render geometry changes', async () => {
     const onViewportChange = vi.fn();
-    const session = makeSession({
-      revision: 1,
-      lines: buildRows(80),
-      bufferTailEndIndex: 80,
-    });
+    const session = makeTailSession();
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active={false}
-          live
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { active: false, live: true, onViewportChange: onViewportChange }),
     );
 
     const scroller = view.container.querySelector('.wterm') as HTMLDivElement;
@@ -5504,23 +4356,7 @@ describe('TerminalView minimal mirror render', () => {
     scrollHeight = 1632;
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={nextSession.id}
-          initialBufferLines={nextSession.buffer.lines}
-          bufferStartIndex={nextSession.buffer.startIndex}
-          bufferEndIndex={nextSession.buffer.endIndex}
-          bufferTailEndIndex={nextSession.buffer.bufferTailEndIndex}
-          bufferGapRanges={nextSession.buffer.gapRanges}
-          cursorKeysApp={nextSession.buffer.cursorKeysApp}
-          active={false}
-          live
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(nextSession, { active: false, live: true, onViewportChange: onViewportChange }),
     );
 
     await waitFor(() => {
@@ -5542,45 +4378,17 @@ describe('TerminalView minimal mirror render', () => {
     });
 
     const view = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferHeadStartIndex={session.buffer.bufferHeadStartIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active={false}
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, {
+  bufferHeadStartIndex: session.buffer.bufferHeadStartIndex,
+  active: false,
+  onViewportChange: onViewportChange,
+}),
     );
 
     onViewportChange.mockClear();
 
     view.rerender(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferHeadStartIndex={session.buffer.bufferHeadStartIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          onResize={vi.fn()}
-          onInput={vi.fn()}
-          onViewportChange={onViewportChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { bufferHeadStartIndex: session.buffer.bufferHeadStartIndex, onViewportChange: onViewportChange }),
     );
 
     await waitFor(() => {
@@ -5601,37 +4409,11 @@ describe('TerminalView minimal mirror render', () => {
     const sessionB = makeSession({ revision: 1, lines: buildRows(80), bufferTailEndIndex: 80 });
 
     const { container: containerA } = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={sessionA.id}
-          initialBufferLines={sessionA.buffer.lines}
-          bufferStartIndex={sessionA.buffer.startIndex}
-          bufferEndIndex={sessionA.buffer.endIndex}
-          bufferTailEndIndex={sessionA.buffer.bufferTailEndIndex}
-          bufferGapRanges={sessionA.buffer.gapRanges}
-          cursorKeysApp={sessionA.buffer.cursorKeysApp}
-          active
-          onInput={onInput}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(sessionA, { onInput: onInput }),
     );
 
     const { container: containerB } = render(
-      <div style={{ width: '320px', height: '204px' }}>
-        <TerminalView
-          sessionId={sessionB.id}
-          initialBufferLines={sessionB.buffer.lines}
-          bufferStartIndex={sessionB.buffer.startIndex}
-          bufferEndIndex={sessionB.buffer.endIndex}
-          bufferTailEndIndex={sessionB.buffer.bufferTailEndIndex}
-          bufferGapRanges={sessionB.buffer.gapRanges}
-          cursorKeysApp={sessionB.buffer.cursorKeysApp}
-          active
-          onInput={onInput}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(sessionB, { onInput: onInput }, { width: '320px', height: '204px' }),
     );
 
     await waitFor(() => expect(readRenderedRows(containerA)).toContain('row-080'));
@@ -5710,21 +4492,7 @@ describe('TerminalView minimal mirror render', () => {
     const session = makeSession({ revision: 1, lines: buildRows(24, 'split'), bufferTailEndIndex: 24 });
 
     render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          splitVisible
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { splitVisible: true }),
     );
 
     requestAnimationFrameSpy.mockClear();
@@ -5755,42 +4523,13 @@ describe('TerminalView minimal mirror render', () => {
     const session = makeSession({ revision: 1, lines: buildRows(24, 'promote'), bufferTailEndIndex: 24 });
 
     const { rerender } = render(
-      <div style={{ width: '360px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active={false}
-          live
-          widthMode="adaptive-phone"
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { active: false, live: true, widthMode: "adaptive-phone" }, { width: '360px', height: '408px' }),
     );
 
     expect(onWidthModeChange).not.toHaveBeenCalled();
 
     rerender(
-      <div style={{ width: '360px', height: '408px' }}>
-        <TerminalView
-          sessionId={session.id}
-          initialBufferLines={session.buffer.lines}
-          bufferStartIndex={session.buffer.startIndex}
-          bufferEndIndex={session.buffer.endIndex}
-          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
-          bufferGapRanges={session.buffer.gapRanges}
-          cursorKeysApp={session.buffer.cursorKeysApp}
-          active
-          live
-          widthMode="adaptive-phone"
-          onWidthModeChange={onWidthModeChange}
-          fontSize={5}
-        />
-      </div>,
+      terminalSessionElement(session, { live: true, widthMode: "adaptive-phone", onWidthModeChange: onWidthModeChange }, { width: '360px', height: '408px' }),
     );
 
     expect(onWidthModeChange).toHaveBeenCalledWith(session.id, 'adaptive-phone', expect.any(Number));

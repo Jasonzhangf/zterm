@@ -496,17 +496,7 @@ renderQuickBar={renderQuickBar}
     };
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={onOpenConnections}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
+        {...createTerminalPageProps({ sessions: [session], activeSession: session, onOpenConnections: onOpenConnections })}
         onRequestRemoteWindowTargets={onRequestRemoteWindowTargets}
         onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
         onSendRemoteWindowInput={vi.fn()}
@@ -515,10 +505,7 @@ renderQuickBar={renderQuickBar}
         renderQuickBar={renderQuickBar}
         renderFileBrowser={() => <div data-testid="embedded-file-browser" />}
         resolveFileBrowserSessionPort={() => fileBrowserPort as any}
-        openRemoteWindowInResourceDrawer
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
+        openRemoteWindowInResourceDrawer={true}
       />,
     );
 
@@ -596,17 +583,7 @@ renderQuickBar={renderQuickBar}
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={onOpenConnections}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
+        {...createTerminalPageProps({ sessions: [session], activeSession: session, onOpenConnections: onOpenConnections })}
         renderDebugConsole={renderDebugConsole}
         renderRemoteWindow={renderRemoteWindow}
         renderQuickBar={renderQuickBar}
@@ -614,9 +591,6 @@ renderQuickBar={renderQuickBar}
         onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
         onSendRemoteWindowInput={vi.fn()}
         onStopRemoteWindowStream={onStopRemoteWindowStream}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
       />,
     );
 
@@ -728,17 +702,7 @@ renderQuickBar={renderQuickBar}
 
     render(
       <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={onTerminalInput}
-        onTerminalViewportChange={vi.fn()}
+        {...createTerminalPageProps({ sessions: [session], activeSession: session, onTerminalInput: onTerminalInput })}
         renderDebugConsole={renderDebugConsole}
         renderRemoteWindow={renderRemoteWindow}
         renderQuickBar={renderQuickBar}
@@ -747,9 +711,6 @@ renderQuickBar={renderQuickBar}
         onSendRemoteWindowInput={onSendRemoteWindowInput}
         onRemoteWindowMessage={onRemoteWindowMessage}
         onRemoteWindowInputOutcome={onRemoteWindowInputOutcome}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
       />,
     );
 

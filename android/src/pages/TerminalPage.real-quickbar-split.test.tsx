@@ -233,20 +233,7 @@ renderFileBrowser={(props) => (
 
     render(
       <TerminalPage
-        sessions={[]}
-        activeSession={null}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={onOpenQuickTabPicker}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
+        {...createTerminalPageProps({ sessions: [], activeSession: null, onOpenQuickTabPicker: onOpenQuickTabPicker })}
       />,
     );
 

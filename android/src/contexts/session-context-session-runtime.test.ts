@@ -30,6 +30,31 @@ const host = {
 
 const targetKey = buildTransportTargetKey(host);
 
+
+function makeReconnectRefs(options: {
+  reconnectStore?: any;
+  pendingStore?: any;
+  sessionOverrides?: Record<string, unknown>;
+} = {}) {
+  const session: Session = {
+    id: 'session-1',
+    hostId: 'host-1',
+    connectionName: 'conn',
+    bridgeHost: '127.0.0.1',
+    bridgePort: 3333,
+    sessionName: 'tmux-1',
+    authToken: undefined,
+    autoCommand: undefined,
+    createdAt: 1,
+    ...options.sessionOverrides,
+  } as Session;
+  return {
+    stateRef: { current: { sessions: [session], activeSessionId: 'session-1' } },
+    reconnectStore: options.reconnectStore ?? createSessionReconnectStore(),
+    ...(options.pendingStore ? { pendingSessionTransportOpenIntentsRef: { current: options.pendingStore } } : {}),
+  };
+}
+
 function makeDaemonConnection(options: {
   socket?: any;
   terminalSocket?: any;
@@ -1482,27 +1507,7 @@ describe('session transport reuse runtime gates', () => {
 
     reconnectSessionRuntime({
       sessionId: 'session-1',
-      refs: {
-        stateRef: {
-          current: {
-            sessions: [{
-              id: 'session-1',
-              hostId: 'host-1',
-              connectionName: 'conn',
-              bridgeHost: '127.0.0.1',
-              bridgePort: 3333,
-              sessionName: 'tmux-1',
-              state: 'disconnected',
-              lastError: 'disconnecting before remote kill',
-              authToken: undefined,
-              autoCommand: undefined,
-              createdAt: 1,
-            } as Session],
-            activeSessionId: 'session-1',
-          },
-        },
-        reconnectStore: createSessionReconnectStore(),
-      },
+      refs: makeReconnectRefs({ sessionOverrides: { state: 'disconnected', lastError: 'disconnecting before remote kill' } }),
       clearReconnectForSession: vi.fn(),
       readSessionTransportHost: () => host,
       readSessionTargetKey: () => targetKey,
@@ -1537,25 +1542,7 @@ describe('session transport reuse runtime gates', () => {
 
     reconnectSessionRuntime({
       sessionId: 'session-1',
-      refs: {
-        stateRef: {
-          current: {
-            sessions: [{
-              id: 'session-1',
-              hostId: 'host-1',
-              connectionName: 'conn',
-              bridgeHost: '127.0.0.1',
-              bridgePort: 3333,
-              sessionName: 'tmux-1',
-              authToken: undefined,
-              autoCommand: undefined,
-              createdAt: 1,
-            } as Session],
-            activeSessionId: 'session-1',
-          },
-        },
-        reconnectStore: createSessionReconnectStore(),
-      },
+      refs: makeReconnectRefs(),
       clearReconnectForSession: vi.fn(),
       readSessionTransportHost: () => host,
       readSessionTargetKey: () => targetKey,
@@ -1588,25 +1575,7 @@ describe('session transport reuse runtime gates', () => {
 
     reconnectSessionRuntime({
       sessionId: 'session-1',
-      refs: {
-        stateRef: {
-          current: {
-            sessions: [{
-              id: 'session-1',
-              hostId: 'host-1',
-              connectionName: 'conn',
-              bridgeHost: '127.0.0.1',
-              bridgePort: 3333,
-              sessionName: 'tmux-1',
-              authToken: undefined,
-              autoCommand: undefined,
-              createdAt: 1,
-            } as Session],
-            activeSessionId: 'session-1',
-          },
-        },
-        reconnectStore: createSessionReconnectStore(),
-      },
+      refs: makeReconnectRefs(),
       clearReconnectForSession: vi.fn(),
       readSessionTransportHost: () => host,
       readSessionTargetKey: () => targetKey,
@@ -1908,25 +1877,7 @@ describe('session transport reuse runtime gates', () => {
 
     reconnectSessionRuntime({
       sessionId: 'session-1',
-      refs: {
-        stateRef: {
-          current: {
-            sessions: [{
-              id: 'session-1',
-              hostId: 'host-1',
-              connectionName: 'conn',
-              bridgeHost: '127.0.0.1',
-              bridgePort: 3333,
-              sessionName: 'tmux-1',
-              authToken: undefined,
-              autoCommand: undefined,
-              createdAt: 1,
-            } as Session],
-            activeSessionId: 'session-1',
-          },
-        },
-        reconnectStore: createSessionReconnectStore(),
-      },
+      refs: makeReconnectRefs(),
       clearReconnectForSession: vi.fn(),
       readSessionTransportHost: () => host,
       readSessionTargetKey: () => targetKey,

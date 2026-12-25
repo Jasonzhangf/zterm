@@ -113,6 +113,35 @@ class MockRTCPeerConnection {
   }
 }
 
+
+function makeOfferV2(
+  overrides: Partial<RemoteWindowStreamStartedOfferV2Payload> = {},
+): RemoteWindowStreamStartedOfferV2Payload {
+  return {
+    requestId: 'rw-v2',
+    streamId: 'stream-v2',
+    targetId: 'pane-1',
+    mediaPlan: 'single-focus',
+    mediaPlanVersion: 2,
+    offer: { type: 'offer', sdp: 'host-offer' },
+    mediaBindings: [{
+      role: 'focus',
+      epoch: 0,
+      mediaStreamId: 'sender-stream-id',
+      trackId: 'sender-track-id',
+    }],
+    capture: {
+      source: 'ScreenCaptureKit',
+      frameWidth: 640,
+      frameHeight: 360,
+      frameRate: 30,
+      targetKind: 'iterm2-pane',
+    },
+    transport: { kind: 'webrtc-video' },
+    ...overrides,
+  };
+}
+
 function makeTarget(): RemoteWindowStreamTargetManifest {
   return {
     streamTargetId: 'pane-1',
@@ -401,28 +430,18 @@ describe('remote window receiver runtime', () => {
 
   it('binds v2 tracks by negotiated m-line when receiver-local ids differ from sender ids', async () => {
     const runtime = createRuntime();
-    const offer: RemoteWindowStreamStartedOfferV2Payload = {
-      requestId: 'rw-v2-cross-endpoint-ids',
-      streamId: 'stream-v2-cross-endpoint-ids',
-      targetId: 'pane-1',
-      mediaPlan: 'single-focus',
-      mediaPlanVersion: 2,
-      offer: { type: 'offer', sdp: 'host-offer' },
-      mediaBindings: [{
+    const offer: RemoteWindowStreamStartedOfferV2Payload = makeOfferV2({ requestId: 'rw-v2-cross-endpoint-ids', streamId: 'stream-v2-cross-endpoint-ids', mediaBindings: [{
         role: 'focus',
         epoch: 0,
         mediaStreamId: 'sender-stream-id',
         trackId: 'sender-track-id',
-      }],
-      capture: {
+      }], capture: {
         source: 'ScreenCaptureKit',
         frameWidth: 640,
         frameHeight: 360,
         frameRate: 30,
         targetKind: 'iterm2-pane',
-      },
-      transport: { kind: 'webrtc-video' },
-    };
+      } });
     const sendAnswer = vi.fn();
     const started = runtime.startStream({
       streamId: offer.streamId,
@@ -457,28 +476,18 @@ describe('remote window receiver runtime', () => {
   it('fails explicitly when a v2 track has no registered transceiver lane', async () => {
     const runtime = createRuntime();
     const stopRemote = vi.fn(async () => {});
-    const offer: RemoteWindowStreamStartedOfferV2Payload = {
-      requestId: 'rw-v2-missing-mid',
-      streamId: 'stream-v2-missing-mid',
-      targetId: 'pane-1',
-      mediaPlan: 'single-focus',
-      mediaPlanVersion: 2,
-      offer: { type: 'offer', sdp: 'host-offer' },
-      mediaBindings: [{
+    const offer: RemoteWindowStreamStartedOfferV2Payload = makeOfferV2({ requestId: 'rw-v2-missing-mid', streamId: 'stream-v2-missing-mid', mediaBindings: [{
         role: 'focus',
         epoch: 0,
         mediaStreamId: 'sender-stream-id',
         trackId: 'sender-track-id',
-      }],
-      capture: {
+      }], capture: {
         source: 'ScreenCaptureKit',
         frameWidth: 640,
         frameHeight: 360,
         frameRate: 30,
         targetKind: 'iterm2-pane',
-      },
-      transport: { kind: 'webrtc-video' },
-    };
+      } });
     const started = runtime.startStream({
       streamId: offer.streamId,
       stopRemote,
@@ -506,28 +515,18 @@ describe('remote window receiver runtime', () => {
 
   it('binds v2 tracks when the negotiated mid is an opaque string', async () => {
     const runtime = createRuntime();
-    const offer: RemoteWindowStreamStartedOfferV2Payload = {
-      requestId: 'rw-v2-opaque-mid',
-      streamId: 'stream-v2-opaque-mid',
-      targetId: 'pane-1',
-      mediaPlan: 'single-focus',
-      mediaPlanVersion: 2,
-      offer: { type: 'offer', sdp: 'host-offer' },
-      mediaBindings: [{
+    const offer: RemoteWindowStreamStartedOfferV2Payload = makeOfferV2({ requestId: 'rw-v2-opaque-mid', streamId: 'stream-v2-opaque-mid', mediaBindings: [{
         role: 'focus',
         epoch: 0,
         mediaStreamId: 'sender-stream-id',
         trackId: 'sender-track-id',
-      }],
-      capture: {
+      }], capture: {
         source: 'ScreenCaptureKit',
         frameWidth: 640,
         frameHeight: 360,
         frameRate: 30,
         targetKind: 'iterm2-pane',
-      },
-      transport: { kind: 'webrtc-video' },
-    };
+      } });
     const sendAnswer = vi.fn();
     const started = runtime.startStream({
       streamId: offer.streamId,
@@ -561,28 +560,18 @@ describe('remote window receiver runtime', () => {
 
   it('binds v2 tracks when the track event exposes a distinct transceiver wrapper', async () => {
     const runtime = createRuntime();
-    const offer: RemoteWindowStreamStartedOfferV2Payload = {
-      requestId: 'rw-v2-wrapper-mid',
-      streamId: 'stream-v2-wrapper-mid',
-      targetId: 'pane-1',
-      mediaPlan: 'single-focus',
-      mediaPlanVersion: 2,
-      offer: { type: 'offer', sdp: 'host-offer' },
-      mediaBindings: [{
+    const offer: RemoteWindowStreamStartedOfferV2Payload = makeOfferV2({ requestId: 'rw-v2-wrapper-mid', streamId: 'stream-v2-wrapper-mid', mediaBindings: [{
         role: 'focus',
         epoch: 0,
         mediaStreamId: 'sender-stream-id',
         trackId: 'sender-track-id',
-      }],
-      capture: {
+      }], capture: {
         source: 'ScreenCaptureKit',
         frameWidth: 640,
         frameHeight: 360,
         frameRate: 30,
         targetKind: 'iterm2-pane',
-      },
-      transport: { kind: 'webrtc-video' },
-    };
+      } });
     const started = runtime.startStream({
       streamId: offer.streamId,
       target: makeTarget(),
@@ -909,26 +898,16 @@ describe('remote window receiver runtime', () => {
         cropRectTopLeftPx: { x: 1000, y: 80, width: 800, height: 600 },
       }],
     } as RemoteWindowStreamTargetManifest;
-    const offer: RemoteWindowStreamStartedOfferV2Payload = {
-      requestId: 'rw-stats-lanes',
-      streamId: 'stream-stats-lanes',
-      targetId: 'pane-1',
-      mediaPlan: 'overview-plus-focus',
-      mediaPlanVersion: 2,
-      offer: { type: 'offer', sdp: 'host-offer' },
-      mediaBindings: [
+    const offer: RemoteWindowStreamStartedOfferV2Payload = makeOfferV2({ requestId: 'rw-stats-lanes', streamId: 'stream-stats-lanes', mediaPlan: 'overview-plus-focus', mediaBindings: [
         { role: 'focus', epoch: 0, mediaStreamId: 'sender-focus-stream', trackId: 'sender-focus-track' },
         { role: 'overview', epoch: 0, mediaStreamId: 'sender-overview-stream', trackId: 'sender-overview-track' },
-      ],
-      capture: {
+      ], capture: {
         source: 'ScreenCaptureKit',
         frameWidth: 1920,
         frameHeight: 1080,
         frameRate: 30,
         targetKind: 'iterm2-pane',
-      },
-      transport: { kind: 'webrtc-video' },
-    };
+      } });
     const started = runtime.startStream({
       streamId: offer.streamId,
       target,
@@ -1113,28 +1092,18 @@ describe('remote window receiver runtime', () => {
   it('computes received packet loss ratio from inbound counter deltas', async () => {
     let now = 1_000;
     const runtime = createRuntime(undefined, () => now);
-    const offer: RemoteWindowStreamStartedOfferV2Payload = {
-      requestId: 'rw-stats-loss',
-      streamId: 'stream-stats-loss',
-      targetId: 'pane-1',
-      mediaPlan: 'single-focus',
-      mediaPlanVersion: 2,
-      offer: { type: 'offer', sdp: 'host-offer' },
-      mediaBindings: [{
+    const offer: RemoteWindowStreamStartedOfferV2Payload = makeOfferV2({ requestId: 'rw-stats-loss', streamId: 'stream-stats-loss', mediaBindings: [{
         role: 'focus',
         epoch: 0,
         mediaStreamId: 'sender-focus-stream',
         trackId: 'sender-focus-track',
-      }],
-      capture: {
+      }], capture: {
         source: 'ScreenCaptureKit',
         frameWidth: 640,
         frameHeight: 360,
         frameRate: 30,
         targetKind: 'iterm2-pane',
-      },
-      transport: { kind: 'webrtc-video' },
-    };
+      } });
     const started = runtime.startStream({
       streamId: offer.streamId,
       target: makeTarget(),
@@ -1219,21 +1188,11 @@ describe('remote window receiver runtime', () => {
     let now = 1_000;
     const onConnectionLost = vi.fn();
     const runtime = createRuntime(undefined, () => now, onConnectionLost);
-    const offer: RemoteWindowStreamStartedOfferV2Payload = {
-      requestId: 'rw-decode-stall',
-      streamId: 'stream-decode-stall',
-      targetId: 'pane-1',
-      mediaPlan: 'single-focus',
-      mediaPlanVersion: 2,
-      offer: { type: 'offer', sdp: 'host-offer' },
-      mediaBindings: [{
+    const offer: RemoteWindowStreamStartedOfferV2Payload = makeOfferV2({ requestId: 'rw-decode-stall', streamId: 'stream-decode-stall', mediaBindings: [{
         role: 'focus', epoch: 0, mediaStreamId: 'sender-focus-stream', trackId: 'sender-focus-track',
-      }],
-      capture: {
+      }], capture: {
         source: 'ScreenCaptureKit', frameWidth: 640, frameHeight: 360, frameRate: 30, targetKind: 'iterm2-pane',
-      },
-      transport: { kind: 'webrtc-video' },
-    };
+      } });
     const started = runtime.startStream({
       streamId: offer.streamId,
       target: makeTarget(),
@@ -1367,26 +1326,16 @@ describe('remote window receiver runtime', () => {
         cropRectTopLeftPx: { x: 1000, y: 80, width: 800, height: 600 },
       }],
     } as RemoteWindowStreamTargetManifest;
-    const offer: RemoteWindowStreamStartedOfferV2Payload = {
-      requestId: 'rw-stats-loss-lanes',
-      streamId: 'stream-stats-loss-lanes',
-      targetId: 'pane-1',
-      mediaPlan: 'overview-plus-focus',
-      mediaPlanVersion: 2,
-      offer: { type: 'offer', sdp: 'host-offer' },
-      mediaBindings: [
+    const offer: RemoteWindowStreamStartedOfferV2Payload = makeOfferV2({ requestId: 'rw-stats-loss-lanes', streamId: 'stream-stats-loss-lanes', mediaPlan: 'overview-plus-focus', mediaBindings: [
         { role: 'focus', epoch: 0, mediaStreamId: 'sender-focus-stream', trackId: 'sender-focus-track' },
         { role: 'overview', epoch: 0, mediaStreamId: 'sender-overview-stream', trackId: 'sender-overview-track' },
-      ],
-      capture: {
+      ], capture: {
         source: 'ScreenCaptureKit',
         frameWidth: 1920,
         frameHeight: 1080,
         frameRate: 30,
         targetKind: 'iterm2-pane',
-      },
-      transport: { kind: 'webrtc-video' },
-    };
+      } });
     const started = runtime.startStream({
       streamId: offer.streamId,
       target,
@@ -1448,28 +1397,18 @@ describe('remote window receiver runtime', () => {
   it('resets the packet loss baseline only for the replaced lane', async () => {
     let now = 1_000;
     const runtime = createRuntime(undefined, () => now);
-    const offer: RemoteWindowStreamStartedOfferV2Payload = {
-      requestId: 'rw-stats-loss-reset',
-      streamId: 'stream-stats-loss-reset',
-      targetId: 'pane-1',
-      mediaPlan: 'single-focus',
-      mediaPlanVersion: 2,
-      offer: { type: 'offer', sdp: 'host-offer' },
-      mediaBindings: [{
+    const offer: RemoteWindowStreamStartedOfferV2Payload = makeOfferV2({ requestId: 'rw-stats-loss-reset', streamId: 'stream-stats-loss-reset', mediaBindings: [{
         role: 'focus',
         epoch: 0,
         mediaStreamId: 'sender-focus-stream',
         trackId: 'sender-focus-track',
-      }],
-      capture: {
+      }], capture: {
         source: 'ScreenCaptureKit',
         frameWidth: 640,
         frameHeight: 360,
         frameRate: 30,
         targetKind: 'iterm2-pane',
-      },
-      transport: { kind: 'webrtc-video' },
-    };
+      } });
     const started = runtime.startStream({
       streamId: offer.streamId,
       target: makeTarget(),
@@ -1536,28 +1475,18 @@ describe('remote window receiver runtime', () => {
   it('keeps packet loss ratio unknown for missing or non-finite counters', async () => {
     let now = 1_000;
     const runtime = createRuntime(undefined, () => now);
-    const offer: RemoteWindowStreamStartedOfferV2Payload = {
-      requestId: 'rw-stats-loss-nonsensical',
-      streamId: 'stream-stats-loss-nonsensical',
-      targetId: 'pane-1',
-      mediaPlan: 'single-focus',
-      mediaPlanVersion: 2,
-      offer: { type: 'offer', sdp: 'host-offer' },
-      mediaBindings: [{
+    const offer: RemoteWindowStreamStartedOfferV2Payload = makeOfferV2({ requestId: 'rw-stats-loss-nonsensical', streamId: 'stream-stats-loss-nonsensical', mediaBindings: [{
         role: 'focus',
         epoch: 0,
         mediaStreamId: 'sender-focus-stream',
         trackId: 'sender-focus-track',
-      }],
-      capture: {
+      }], capture: {
         source: 'ScreenCaptureKit',
         frameWidth: 640,
         frameHeight: 360,
         frameRate: 30,
         targetKind: 'iterm2-pane',
-      },
-      transport: { kind: 'webrtc-video' },
-    };
+      } });
     const started = runtime.startStream({
       streamId: offer.streamId,
       target: makeTarget(),
@@ -1622,28 +1551,18 @@ describe('remote window receiver runtime', () => {
 
   it('keeps RTT unknown when the selected candidate-pair identity is missing', async () => {
     const runtime = createRuntime();
-    const offer: RemoteWindowStreamStartedOfferV2Payload = {
-      requestId: 'rw-stats-selected-pair',
-      streamId: 'stream-stats-selected-pair',
-      targetId: 'pane-1',
-      mediaPlan: 'single-focus',
-      mediaPlanVersion: 2,
-      offer: { type: 'offer', sdp: 'host-offer' },
-      mediaBindings: [{
+    const offer: RemoteWindowStreamStartedOfferV2Payload = makeOfferV2({ requestId: 'rw-stats-selected-pair', streamId: 'stream-stats-selected-pair', mediaBindings: [{
         role: 'focus',
         epoch: 0,
         mediaStreamId: 'sender-focus-stream',
         trackId: 'sender-focus-track',
-      }],
-      capture: {
+      }], capture: {
         source: 'ScreenCaptureKit',
         frameWidth: 640,
         frameHeight: 360,
         frameRate: 30,
         targetKind: 'iterm2-pane',
-      },
-      transport: { kind: 'webrtc-video' },
-    };
+      } });
     const started = runtime.startStream({
       streamId: offer.streamId,
       target: makeTarget(),
@@ -1694,28 +1613,18 @@ describe('remote window receiver runtime', () => {
   it('resets only the replaced lane baseline', async () => {
     let now = 1_000;
     const runtime = createRuntime(undefined, () => now);
-    const offer: RemoteWindowStreamStartedOfferV2Payload = {
-      requestId: 'rw-stats-reset',
-      streamId: 'stream-stats-reset',
-      targetId: 'pane-1',
-      mediaPlan: 'single-focus',
-      mediaPlanVersion: 2,
-      offer: { type: 'offer', sdp: 'host-offer' },
-      mediaBindings: [{
+    const offer: RemoteWindowStreamStartedOfferV2Payload = makeOfferV2({ requestId: 'rw-stats-reset', streamId: 'stream-stats-reset', mediaBindings: [{
         role: 'focus',
         epoch: 0,
         mediaStreamId: 'sender-focus-stream',
         trackId: 'sender-focus-track',
-      }],
-      capture: {
+      }], capture: {
         source: 'ScreenCaptureKit',
         frameWidth: 640,
         frameHeight: 360,
         frameRate: 30,
         targetKind: 'iterm2-pane',
-      },
-      transport: { kind: 'webrtc-video' },
-    };
+      } });
     const started = runtime.startStream({
       streamId: offer.streamId,
       target: makeTarget(),

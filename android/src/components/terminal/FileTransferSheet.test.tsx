@@ -62,6 +62,45 @@ const storagePermissionPluginMock = StoragePermissionPlugin as typeof StoragePer
   readFileChunk: ReturnType<typeof vi.fn>;
 };
 
+
+
+function createFileTransferMessageChannel() {
+  const handlerRef: { current: ((msg: any) => void) | null } = { current: null };
+  const onFileTransferMessage = vi.fn((nextHandler: (msg: any) => void) => {
+    handlerRef.current = nextHandler;
+    return () => {};
+  });
+  return { handlerRef, onFileTransferMessage };
+}
+
+async function respondCurrentFileList(
+  handlerRef: { current: ((msg: any) => void) | null },
+  sendJson: { mock: { calls: unknown[][] } },
+  response: { path: string; parentPath: string; entries: unknown },
+) {
+  await waitFor(() => expect(handlerRef.current).toBeTruthy());
+  handlerRef.current?.({
+    type: 'file-list-response',
+    payload: {
+      requestId: (sendJson.mock.calls[0][0] as any).payload.requestId,
+      ...response,
+    },
+  });
+}
+
+function sheetElement(overrides: Record<string, unknown> = {}) {
+  return (
+    <FileTransferSheet
+      open
+      remoteCwd="/remote/home"
+      onClose={vi.fn()}
+      sendJson={vi.fn()}
+      onFileTransferMessage={vi.fn(() => () => {})}
+      {...overrides}
+    />
+  );
+}
+
 function createTestFileTransferRuntime() {
   return createFileTransferSessionRuntime({
     downloadStore: createFileTransferDownloadStore(StoragePermissionPlugin),
@@ -186,14 +225,7 @@ describe("FileTransferSheet", () => {
     "projects the %s terminal shell skin onto the file browser",
     (terminalShellSkin) => {
       render(
-        <FileTransferSheet
-          open
-          remoteCwd="/remote/home"
-          terminalShellSkin={terminalShellSkin}
-          onClose={vi.fn()}
-          sendJson={vi.fn()}
-          onFileTransferMessage={vi.fn(() => () => {})}
-        />,
+        sheetElement({ remoteCwd: "/remote/home", terminalShellSkin: terminalShellSkin }),
       );
 
       expect(
@@ -213,13 +245,7 @@ describe("FileTransferSheet", () => {
     const sendJson = vi.fn();
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd=""
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement({ remoteCwd: "", sendJson: sendJson }),
     );
 
     await waitFor(() => {
@@ -242,15 +268,12 @@ describe("FileTransferSheet", () => {
     });
 
     render(
-      <FileTransferSheet
-        open
-        mode="browser"
-        remoteCwd="/tmp"
-        daemonFileScopeId="verification-scope"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement({
+  mode: "browser",
+  remoteCwd: "/tmp",
+  daemonFileScopeId: "verification-scope",
+  sendJson: sendJson,
+}),
     );
 
     await waitFor(() => {
@@ -293,30 +316,19 @@ describe("FileTransferSheet", () => {
     } as any);
 
     render(
-      <FileTransferSheet
-        open
-        mode="browser"
-        remoteCwd="/tmp"
-        daemonFileScopeId="verification-scope"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={vi.fn((nextHandler: (msg: any) => void) => {
+      sheetElement({
+  mode: "browser",
+  remoteCwd: "/tmp",
+  daemonFileScopeId: "verification-scope",
+  sendJson: sendJson,
+  onFileTransferMessage: vi.fn((nextHandler: (msg: any) => void) => {
           handlerRef.current = nextHandler;
           return () => {};
-        })}
-      />,
+        }),
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/tmp",
-        parentPath: "/",
-        entries: [{ name: "zterm-rtfp-no-size.bin", type: "file", size: 7, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/tmp", parentPath: "/", entries: [{ name: "zterm-rtfp-no-size.bin", type: "file", size: 7, modified: 1 }] });
 
     await waitFor(() => {
       expect(
@@ -378,13 +390,11 @@ describe("FileTransferSheet", () => {
     const onFileTransferMessage = vi.fn(() => () => {});
 
     const view = render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJsonA}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: sendJsonA,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
     await waitFor(() => {
@@ -399,13 +409,11 @@ describe("FileTransferSheet", () => {
     const initialCalls = sendJsonA.mock.calls.length;
 
     view.rerender(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJsonB}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: sendJsonB,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
     await new Promise((resolve) => window.setTimeout(resolve, 0));
@@ -436,13 +444,7 @@ describe("FileTransferSheet", () => {
     } as any);
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement(),
     );
 
     await waitFor(() => {
@@ -466,13 +468,7 @@ describe("FileTransferSheet", () => {
     });
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement(),
     );
 
     await waitFor(() => {
@@ -509,13 +505,7 @@ describe("FileTransferSheet", () => {
     } as any);
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement(),
     );
 
     await waitFor(() => {
@@ -553,13 +543,7 @@ describe("FileTransferSheet", () => {
     } as any);
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement(),
     );
 
     await waitFor(() => {
@@ -591,13 +575,7 @@ describe("FileTransferSheet", () => {
     } as any);
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement(),
     );
 
     await waitFor(() => expect(screen.getByText("old.txt")).toBeTruthy());
@@ -615,37 +593,20 @@ describe("FileTransferSheet", () => {
 
   it("sorts remote files by modified time in descending order when requested", async () => {
     const sendJson = vi.fn();
-    const handlerRef: { current: ((msg: any) => void) | null } = {
-      current: null,
-    };
-    const onFileTransferMessage = vi.fn((nextHandler: (msg: any) => void) => {
-      handlerRef.current = nextHandler;
-      return () => {};
-    });
+    const { handlerRef, onFileTransferMessage } = createFileTransferMessageChannel();
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: sendJson,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/remote/home",
-        parentPath: "/remote",
-        entries: [
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/remote/home", parentPath: "/remote", entries: [
           { name: "old.png", type: "file", size: 1, modified: 10 },
           { name: "new.png", type: "file", size: 1, modified: 20 },
-        ],
-      },
-    });
+        ] });
 
     await waitFor(() => expect(screen.getByText("old.png")).toBeTruthy());
 
@@ -660,13 +621,7 @@ describe("FileTransferSheet", () => {
 
   it("downloads remote image chunks to local storage without collapsing the write into an empty file", async () => {
     const sendJson = vi.fn();
-    const handlerRef: { current: ((msg: any) => void) | null } = {
-      current: null,
-    };
-    const onFileTransferMessage = vi.fn((nextHandler: (msg: any) => void) => {
-      handlerRef.current = nextHandler;
-      return () => {};
-    });
+    const { handlerRef, onFileTransferMessage } = createFileTransferMessageChannel();
     vi.mocked(StoragePermissionPlugin.stat).mockResolvedValue({
       size: 5,
       modified: 0,
@@ -675,25 +630,14 @@ describe("FileTransferSheet", () => {
     } as any);
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: sendJson,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/remote/home",
-        parentPath: "/remote",
-        entries: [{ name: "photo.png", type: "file", size: 5, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/remote/home", parentPath: "/remote", entries: [{ name: "photo.png", type: "file", size: 5, modified: 1 }] });
 
     await waitFor(() => expect(screen.getByText("photo.png")).toBeTruthy());
     fireEvent.click(screen.getByText("photo.png"));
@@ -794,14 +738,12 @@ describe("FileTransferSheet", () => {
     });
 
     const renderSheet = () => render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={port.sendJson}
-        fileTransferRuntime={port.fileTransferRuntime}
-        onFileTransferStateChange={port.onFileTransferStateChange}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: port.sendJson,
+  fileTransferRuntime: port.fileTransferRuntime,
+  onFileTransferStateChange: port.onFileTransferStateChange,
+}),
     );
 
     renderSheet();
@@ -863,13 +805,11 @@ describe("FileTransferSheet", () => {
       });
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: sendJson,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
     await waitFor(() => expect(screen.getByText("large.bin")).toBeTruthy());
@@ -995,13 +935,11 @@ describe("FileTransferSheet", () => {
     });
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: sendJson,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
     await waitFor(() => expect(screen.getByText("wire.bin")).toBeTruthy());
@@ -1082,13 +1020,7 @@ describe("FileTransferSheet", () => {
     });
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement(),
     );
 
     await waitFor(() => expect(screen.getByText("LOCAL.md")).toBeTruthy());
@@ -1143,13 +1075,7 @@ describe("FileTransferSheet", () => {
     }));
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement(),
     );
 
     await waitFor(() => expect(screen.getByText("SPLIT.md")).toBeTruthy());
@@ -1195,13 +1121,7 @@ describe("FileTransferSheet", () => {
     });
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement({ remoteCwd: "/remote/home", sendJson: sendJson }),
     );
 
     await waitFor(() => expect(screen.getByText("BIG.md")).toBeTruthy());
@@ -1264,13 +1184,7 @@ describe("FileTransferSheet", () => {
     });
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement(),
     );
 
     await waitFor(() => expect(screen.getByText("SMALL.md")).toBeTruthy());
@@ -1326,13 +1240,7 @@ describe("FileTransferSheet", () => {
       });
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement(),
     );
 
     await waitFor(() => expect(screen.getByText("GROWN.md")).toBeTruthy());
@@ -1384,13 +1292,7 @@ describe("FileTransferSheet", () => {
     });
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement(),
     );
 
     await waitFor(() => expect(screen.getByText("BROKEN.md")).toBeTruthy());
@@ -1414,13 +1316,7 @@ describe("FileTransferSheet", () => {
     );
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement(),
     );
 
     await waitFor(() => {
@@ -1430,14 +1326,7 @@ describe("FileTransferSheet", () => {
 
   it("uses side overlay mode to avoid the active landscape pane", async () => {
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-        avoidSide="left"
-      />,
+      sheetElement({ remoteCwd: "/remote/home", avoidSide: "left" }),
     );
 
     expect(
@@ -1452,13 +1341,7 @@ describe("FileTransferSheet", () => {
 
   it("only exposes the sync sheet and does not keep image/file upload entry modes", () => {
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement(),
     );
 
     expect(screen.getByText("文件同步")).toBeTruthy();
@@ -1477,32 +1360,21 @@ describe("FileTransferSheet", () => {
     };
 
     render(
-      <FileTransferSheet
-        open
-        mode="browser"
-        remoteCwd=""
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={vi.fn((nextHandler: (msg: any) => void) => {
+      sheetElement({
+  mode: "browser",
+  remoteCwd: "",
+  sendJson: sendJson,
+  onFileTransferMessage: vi.fn((nextHandler: (msg: any) => void) => {
           handlerRef.current = nextHandler;
           return () => {};
-        })}
-      />,
+        }),
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/remote/cwd",
-        parentPath: "/remote",
-        entries: [
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/remote/cwd", parentPath: "/remote", entries: [
           { name: "src", type: "directory", size: 0, modified: 1 },
           { name: "app.ts", type: "file", size: 7, modified: 1 },
-        ],
-      },
-    });
+        ] });
 
     expect(screen.getByText("文件浏览")).toBeTruthy();
     expect(screen.queryByText("文件同步")).toBeNull();
@@ -1522,17 +1394,15 @@ describe("FileTransferSheet", () => {
     };
 
     render(
-      <FileTransferSheet
-        open
-        mode="browser"
-        remoteCwd=""
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={vi.fn((nextHandler: (msg: any) => void) => {
+      sheetElement({
+  mode: "browser",
+  remoteCwd: "",
+  sendJson: sendJson,
+  onFileTransferMessage: vi.fn((nextHandler: (msg: any) => void) => {
           handlerRef.current = nextHandler;
           return () => {};
-        })}
-      />,
+        }),
+}),
     );
 
     await waitFor(() => expect(handlerRef.current).toBeTruthy());
@@ -1559,29 +1429,18 @@ describe("FileTransferSheet", () => {
     };
 
     render(
-      <FileTransferSheet
-        open
-        mode="browser"
-        remoteCwd=""
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={vi.fn((nextHandler: (msg: any) => void) => {
+      sheetElement({
+  mode: "browser",
+  remoteCwd: "",
+  sendJson: sendJson,
+  onFileTransferMessage: vi.fn((nextHandler: (msg: any) => void) => {
           handlerRef.current = nextHandler;
           return () => {};
-        })}
-      />,
+        }),
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/remote/cwd",
-        parentPath: "/remote",
-        entries: [{ name: "archive.zip", type: "file", size: 120, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/remote/cwd", parentPath: "/remote", entries: [{ name: "archive.zip", type: "file", size: 120, modified: 1 }] });
 
     await waitFor(() => expect(screen.getByText("archive.zip")).toBeTruthy());
     fireEvent.click(screen.getByText("archive.zip"));
@@ -1596,13 +1455,7 @@ describe("FileTransferSheet", () => {
 
   it("still opens the app sheet with an explicit unavailable state when transfer transport is not ready", () => {
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={undefined}
-        onFileTransferMessage={undefined}
-      />,
+      sheetElement({ remoteCwd: "/remote/home", sendJson: undefined, onFileTransferMessage: undefined }),
     );
 
     expect(screen.getByTestId("file-transfer-sheet")).toBeTruthy();
@@ -1613,34 +1466,17 @@ describe("FileTransferSheet", () => {
 
   it("clicking a remote markdown file name opens an in-sheet preview request", async () => {
     const sendJson = vi.fn();
-    const handlerRef: { current: ((msg: any) => void) | null } = {
-      current: null,
-    };
-    const onFileTransferMessage = vi.fn((nextHandler: (msg: any) => void) => {
-      handlerRef.current = nextHandler;
-      return () => {};
-    });
+    const { handlerRef, onFileTransferMessage } = createFileTransferMessageChannel();
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: sendJson,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/remote/home",
-        parentPath: "/remote",
-        entries: [{ name: "README.md", type: "file", size: 7, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/remote/home", parentPath: "/remote", entries: [{ name: "README.md", type: "file", size: 7, modified: 1 }] });
 
     await waitFor(() => expect(screen.getByText("README.md")).toBeTruthy());
     fireEvent.click(screen.getByText("README.md"));
@@ -1659,35 +1495,18 @@ describe("FileTransferSheet", () => {
 
   it("opens text preview as a fullscreen file view and returns to the file list", async () => {
     const sendJson = vi.fn();
-    const handlerRef: { current: ((msg: any) => void) | null } = {
-      current: null,
-    };
-    const onFileTransferMessage = vi.fn((nextHandler: (msg: any) => void) => {
-      handlerRef.current = nextHandler;
-      return () => {};
-    });
+    const { handlerRef, onFileTransferMessage } = createFileTransferMessageChannel();
 
     render(
-      <FileTransferSheet
-        open
-        mode="browser"
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  mode: "browser",
+  remoteCwd: "/remote/home",
+  sendJson: sendJson,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/remote/home",
-        parentPath: "/remote",
-        entries: [{ name: "DELIVERY.md", type: "file", size: 9, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/remote/home", parentPath: "/remote", entries: [{ name: "DELIVERY.md", type: "file", size: 9, modified: 1 }] });
 
     await waitFor(() => expect(screen.getByText("DELIVERY.md")).toBeTruthy());
     fireEvent.click(screen.getByText("DELIVERY.md"));
@@ -1746,34 +1565,17 @@ describe("FileTransferSheet", () => {
 
   it("clicking a remote markdown checkbox selects it for download without opening preview", async () => {
     const sendJson = vi.fn();
-    const handlerRef: { current: ((msg: any) => void) | null } = {
-      current: null,
-    };
-    const onFileTransferMessage = vi.fn((nextHandler: (msg: any) => void) => {
-      handlerRef.current = nextHandler;
-      return () => {};
-    });
+    const { handlerRef, onFileTransferMessage } = createFileTransferMessageChannel();
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: sendJson,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/remote/home",
-        parentPath: "/remote",
-        entries: [{ name: "USER.md", type: "file", size: 13_900, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/remote/home", parentPath: "/remote", entries: [{ name: "USER.md", type: "file", size: 13_900, modified: 1 }] });
 
     await waitFor(() => expect(screen.getByText("USER.md")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "选择远程 USER.md" }));
@@ -1790,34 +1592,17 @@ describe("FileTransferSheet", () => {
   it("keeps an edited remote upload bound to its initial sender across UI session changes", async () => {
     const sendJson = vi.fn();
     const nextSessionSendJson = vi.fn();
-    const handlerRef: { current: ((msg: any) => void) | null } = {
-      current: null,
-    };
-    const onFileTransferMessage = vi.fn((nextHandler: (msg: any) => void) => {
-      handlerRef.current = nextHandler;
-      return () => {};
-    });
+    const { handlerRef, onFileTransferMessage } = createFileTransferMessageChannel();
 
     const { rerender } = render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: sendJson,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/remote/home",
-        parentPath: "/remote",
-        entries: [{ name: "app.ts", type: "file", size: 11, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/remote/home", parentPath: "/remote", entries: [{ name: "app.ts", type: "file", size: 11, modified: 1 }] });
 
     await waitFor(() => expect(screen.getByText("app.ts")).toBeTruthy());
     fireEvent.click(screen.getByText("app.ts"));
@@ -1869,13 +1654,11 @@ describe("FileTransferSheet", () => {
     });
 
     rerender(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={nextSessionSendJson}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: nextSessionSendJson,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
     handlerRef.current?.({
@@ -1909,34 +1692,17 @@ describe("FileTransferSheet", () => {
 
   it("preserves a remote UTF-8 BOM when saving an unchanged preview", async () => {
     const sendJson = vi.fn();
-    const handlerRef: { current: ((msg: any) => void) | null } = {
-      current: null,
-    };
-    const onFileTransferMessage = vi.fn((nextHandler: (msg: any) => void) => {
-      handlerRef.current = nextHandler;
-      return () => {};
-    });
+    const { handlerRef, onFileTransferMessage } = createFileTransferMessageChannel();
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: sendJson,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/remote/home",
-        parentPath: "/remote",
-        entries: [{ name: "bom.ts", type: "file", size: 17, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/remote/home", parentPath: "/remote", entries: [{ name: "bom.ts", type: "file", size: 17, modified: 1 }] });
 
     await waitFor(() => expect(screen.getByText("bom.ts")).toBeTruthy());
     fireEvent.click(screen.getByText("bom.ts"));
@@ -1984,28 +1750,17 @@ describe("FileTransferSheet", () => {
     const noticeText = "预览已截断 只是远端文件正文，当前预览不能直接保存到远端";
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={vi.fn((nextHandler: (msg: any) => void) => {
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: sendJson,
+  onFileTransferMessage: vi.fn((nextHandler: (msg: any) => void) => {
           handlerRef.current = nextHandler;
           return () => {};
-        })}
-      />,
+        }),
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/remote/home",
-        parentPath: "/remote",
-        entries: [{ name: "notice.md", type: "file", size: 36, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/remote/home", parentPath: "/remote", entries: [{ name: "notice.md", type: "file", size: 36, modified: 1 }] });
     await waitFor(() => expect(screen.getByText("notice.md")).toBeTruthy());
     fireEvent.click(screen.getByText("notice.md"));
 
@@ -2048,34 +1803,17 @@ describe("FileTransferSheet", () => {
 
   it("saves an intentionally emptied remote text file instead of restoring the old preview", async () => {
     const sendJson = vi.fn();
-    const handlerRef: { current: ((msg: any) => void) | null } = {
-      current: null,
-    };
-    const onFileTransferMessage = vi.fn((nextHandler: (msg: any) => void) => {
-      handlerRef.current = nextHandler;
-      return () => {};
-    });
+    const { handlerRef, onFileTransferMessage } = createFileTransferMessageChannel();
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: sendJson,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/remote/home",
-        parentPath: "/remote",
-        entries: [{ name: "empty.md", type: "file", size: 7, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/remote/home", parentPath: "/remote", entries: [{ name: "empty.md", type: "file", size: 7, modified: 1 }] });
     await waitFor(() => expect(screen.getByText("empty.md")).toBeTruthy());
     fireEvent.click(screen.getByText("empty.md"));
 
@@ -2132,34 +1870,17 @@ describe("FileTransferSheet", () => {
 
   it("writes the preview to local storage before opening it with a native editor", async () => {
     const sendJson = vi.fn();
-    const handlerRef: { current: ((msg: any) => void) | null } = {
-      current: null,
-    };
-    const onFileTransferMessage = vi.fn((nextHandler: (msg: any) => void) => {
-      handlerRef.current = nextHandler;
-      return () => {};
-    });
+    const { handlerRef, onFileTransferMessage } = createFileTransferMessageChannel();
 
     render(
-      <FileTransferSheet
-        open
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  remoteCwd: "/remote/home",
+  sendJson: sendJson,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/remote/home",
-        parentPath: "/remote",
-        entries: [{ name: "README.md", type: "file", size: 7, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/remote/home", parentPath: "/remote", entries: [{ name: "README.md", type: "file", size: 7, modified: 1 }] });
     await waitFor(() => expect(screen.getByText("README.md")).toBeTruthy());
     fireEvent.click(screen.getByText("README.md"));
     const previewRequest = sendJson.mock.calls.find((call) =>
@@ -2304,35 +2025,19 @@ describe("FileTransferSheet", () => {
     daemonFileScopeId?: string;
   }) {
     const sendJson = options?.sendJson ?? vi.fn();
-    const handlerRef: { current: ((msg: any) => void) | null } = {
-      current: null,
-    };
-    const onFileTransferMessage = vi.fn((nextHandler: (msg: any) => void) => {
-      handlerRef.current = nextHandler;
-      return () => {};
-    });
+    const { handlerRef, onFileTransferMessage } = createFileTransferMessageChannel();
     const rendered = render(
-      <FileTransferSheet
-        open
-        mode="browser"
-        remoteCwd="/Users/jason/project"
-        onClose={options?.onClose ?? vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={onFileTransferMessage}
-        daemonFileScopeId={options?.daemonFileScopeId}
-      />,
+      sheetElement({
+  mode: "browser",
+  remoteCwd: "/Users/jason/project",
+  onClose: options?.onClose ?? vi.fn(),
+  sendJson: sendJson,
+  onFileTransferMessage: onFileTransferMessage,
+  daemonFileScopeId: options?.daemonFileScopeId,
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/Users/jason/project",
-        parentPath: "/Users/jason",
-        entries: [{ name: "README.md", type: "file", size: 7, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/Users/jason/project", parentPath: "/Users/jason", entries: [{ name: "README.md", type: "file", size: 7, modified: 1 }] });
     await waitFor(() => expect(screen.getByText("README.md")).toBeTruthy());
     fireEvent.click(screen.getByText("README.md"));
     const previewRequest = sendJson.mock.calls.find((call) =>
@@ -2391,13 +2096,7 @@ describe("FileTransferSheet", () => {
     const rendered = await renderBrowserTextPreview({ sendJson });
 
     rendered.rerender(
-      <FileTransferSheet
-        open
-        mode="browser"
-        remoteCwd="/Users/jason/project"
-        onClose={vi.fn()}
-        onFileTransferMessage={vi.fn(() => () => {})}
-      />,
+      sheetElement({ mode: "browser", remoteCwd: "/Users/jason/project", sendJson: undefined }),
     );
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
@@ -2540,15 +2239,13 @@ describe("FileTransferSheet", () => {
     });
 
     rendered.rerender(
-      <FileTransferSheet
-        open
-        mode="browser"
-        remoteCwd="/Users/jason/project"
-        onClose={vi.fn()}
-        sendJson={rendered.sendJson}
-        onFileTransferMessage={rendered.onFileTransferMessage}
-        daemonFileScopeId="daemon-b"
-      />,
+      sheetElement({
+  mode: "browser",
+  remoteCwd: "/Users/jason/project",
+  sendJson: rendered.sendJson,
+  onFileTransferMessage: rendered.onFileTransferMessage,
+  daemonFileScopeId: "daemon-b",
+}),
     );
 
     await waitFor(() => {
@@ -2559,35 +2256,18 @@ describe("FileTransferSheet", () => {
 
   it("keeps browser external edits in a remote-browser copy path before syncing back", async () => {
     const sendJson = vi.fn();
-    const handlerRef: { current: ((msg: any) => void) | null } = {
-      current: null,
-    };
-    const onFileTransferMessage = vi.fn((nextHandler: (msg: any) => void) => {
-      handlerRef.current = nextHandler;
-      return () => {};
-    });
+    const { handlerRef, onFileTransferMessage } = createFileTransferMessageChannel();
 
     render(
-      <FileTransferSheet
-        open
-        mode="browser"
-        remoteCwd=""
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={onFileTransferMessage}
-      />,
+      sheetElement({
+  mode: "browser",
+  remoteCwd: "",
+  sendJson: sendJson,
+  onFileTransferMessage: onFileTransferMessage,
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/Users/jason/project",
-        parentPath: "/Users/jason",
-        entries: [{ name: "Dockerfile", type: "file", size: 7, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/Users/jason/project", parentPath: "/Users/jason", entries: [{ name: "Dockerfile", type: "file", size: 7, modified: 1 }] });
     await waitFor(() => expect(screen.getByText("Dockerfile")).toBeTruthy());
     fireEvent.click(screen.getByText("Dockerfile"));
 
@@ -2655,29 +2335,18 @@ describe("FileTransferSheet", () => {
         current: null,
       };
       render(
-        <FileTransferSheet
-          open
-          mode="browser"
-          remoteCwd="/Users/jason/project"
-          onClose={vi.fn()}
-          sendJson={sendJson}
-          onFileTransferMessage={vi.fn((nextHandler: (msg: any) => void) => {
+        sheetElement({
+  mode: "browser",
+  remoteCwd: "/Users/jason/project",
+  sendJson: sendJson,
+  onFileTransferMessage: vi.fn((nextHandler: (msg: any) => void) => {
             handlerRef.current = nextHandler;
             return () => {};
-          })}
-        />,
+          }),
+}),
       );
 
-      await waitFor(() => expect(handlerRef.current).toBeTruthy());
-      handlerRef.current?.({
-        type: "file-list-response",
-        payload: {
-          requestId: sendJson.mock.calls[0][0].payload.requestId,
-          path: "/Users/jason/project",
-          parentPath: "/Users/jason",
-          entries: [{ name: "Dockerfile", type: "file", size: 9, modified: 1 }],
-        },
-      });
+      await respondCurrentFileList(handlerRef, sendJson, { path: "/Users/jason/project", parentPath: "/Users/jason", entries: [{ name: "Dockerfile", type: "file", size: 9, modified: 1 }] });
       await waitFor(() => expect(screen.getByText("Dockerfile")).toBeTruthy());
       fireEvent.click(screen.getByText("Dockerfile"));
       const previewRequest = sendJson.mock.calls.find((call) =>
@@ -2758,29 +2427,18 @@ describe("FileTransferSheet", () => {
       current: null,
     };
     render(
-      <FileTransferSheet
-        open
-        mode="browser"
-        remoteCwd="/Users/jason/project"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={vi.fn((nextHandler: (msg: any) => void) => {
+      sheetElement({
+  mode: "browser",
+  remoteCwd: "/Users/jason/project",
+  sendJson: sendJson,
+  onFileTransferMessage: vi.fn((nextHandler: (msg: any) => void) => {
           handlerRef.current = nextHandler;
           return () => {};
-        })}
-      />,
+        }),
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/Users/jason/project",
-        parentPath: "/Users/jason",
-        entries: [{ name: "Dockerfile", type: "file", size: 9, modified: 1 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/Users/jason/project", parentPath: "/Users/jason", entries: [{ name: "Dockerfile", type: "file", size: 9, modified: 1 }] });
     await waitFor(() => expect(screen.getByText("Dockerfile")).toBeTruthy());
     fireEvent.click(screen.getByText("Dockerfile"));
     const previewRequest = sendJson.mock.calls.find((call) =>
@@ -2859,29 +2517,18 @@ describe("FileTransferSheet", () => {
       current: null,
     };
     render(
-      <FileTransferSheet
-        open
-        mode="browser"
-        remoteCwd="/remote/home"
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={vi.fn((nextHandler: (msg: any) => void) => {
+      sheetElement({
+  mode: "browser",
+  remoteCwd: "/remote/home",
+  sendJson: sendJson,
+  onFileTransferMessage: vi.fn((nextHandler: (msg: any) => void) => {
           handlerRef.current = nextHandler;
           return () => {};
-        })}
-      />,
+        }),
+}),
     );
 
-    await waitFor(() => expect(handlerRef.current).toBeTruthy());
-    handlerRef.current?.({
-      type: "file-list-response",
-      payload: {
-        requestId: sendJson.mock.calls[0][0].payload.requestId,
-        path: "/remote/home",
-        parentPath: "/remote",
-        entries: [{ name: "README.md", type: "file", size: 9, modified: 2 }],
-      },
-    });
+    await respondCurrentFileList(handlerRef, sendJson, { path: "/remote/home", parentPath: "/remote", entries: [{ name: "README.md", type: "file", size: 9, modified: 2 }] });
     await waitFor(() => expect(screen.getByText("README.md")).toBeTruthy());
     fireEvent.click(screen.getByText("README.md"));
     const previewRequest = sendJson.mock.calls.find((call) =>
@@ -2930,17 +2577,15 @@ describe("FileTransferSheet", () => {
       };
 
       render(
-        <FileTransferSheet
-          open
-          mode="browser"
-          remoteCwd={remoteCwd}
-          onClose={vi.fn()}
-          sendJson={sendJson}
-          onFileTransferMessage={vi.fn((nextHandler: (msg: any) => void) => {
+        sheetElement({
+  mode: "browser",
+  remoteCwd: remoteCwd,
+  sendJson: sendJson,
+  onFileTransferMessage: vi.fn((nextHandler: (msg: any) => void) => {
             handlerRef.current = nextHandler;
             return () => {};
-          })}
-        />,
+          }),
+}),
       );
 
       await waitFor(() => expect(handlerRef.current).toBeTruthy());
@@ -3016,17 +2661,15 @@ describe("FileTransferSheet", () => {
     const longFileName = `${"verylongfilename".repeat(12)}.md`;
 
     render(
-      <FileTransferSheet
-        open
-        mode="browser"
-        remoteCwd={longRemotePath}
-        onClose={vi.fn()}
-        sendJson={sendJson}
-        onFileTransferMessage={vi.fn((nextHandler: (msg: any) => void) => {
+      sheetElement({
+  mode: "browser",
+  remoteCwd: longRemotePath,
+  sendJson: sendJson,
+  onFileTransferMessage: vi.fn((nextHandler: (msg: any) => void) => {
           handlerRef.current = nextHandler;
           return () => {};
-        })}
-      />,
+        }),
+}),
     );
 
     await waitFor(() => expect(handlerRef.current).toBeTruthy());

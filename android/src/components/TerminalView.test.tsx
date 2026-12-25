@@ -54,6 +54,27 @@ function buildRenderBufferSnapshot(): SessionRenderBufferSnapshot {
   };
 }
 
+
+function renderTerminalView(
+  snapshot = buildRenderBufferSnapshot(),
+  overrides: Record<string, unknown> = {},
+  containerStyle = { width: '640px', height: '408px' },
+) {
+  return render(
+    <div style={containerStyle}>
+      <TerminalView
+        sessionId="s1"
+        renderBufferSnapshot={snapshot}
+        active
+        live
+        onInput={vi.fn()}
+        fontSize={5}
+        {...overrides}
+      />
+    </div>,
+  );
+}
+
 describe('TerminalView RAF throttle', () => {
   const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
   const originalClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
@@ -132,19 +153,7 @@ describe('TerminalView RAF throttle', () => {
       .spyOn(window, 'requestAnimationFrame')
       .mockImplementation(() => 1 as any);
 
-    render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId="s1"
-          renderBufferSnapshot={buildRenderBufferSnapshot()}
-          active
-          live
-          splitVisible
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
-    );
+    renderTerminalView(buildRenderBufferSnapshot(), { splitVisible: true });
 
     requestAnimationFrameSpy.mockClear();
 
@@ -200,18 +209,7 @@ describe('TerminalView RAF throttle', () => {
   });
 
   it('hides the inner terminal scrollbar while keeping vertical scrolling enabled', () => {
-    const { container } = render(
-      <div style={{ width: '640px', height: '408px' }}>
-        <TerminalView
-          sessionId="s1"
-          renderBufferSnapshot={buildRenderBufferSnapshot()}
-          active
-          live
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
-    );
+    const { container } = renderTerminalView(buildRenderBufferSnapshot());
 
     const host = container.querySelector('.wterm') as HTMLDivElement;
     expect(host).toBeTruthy();
@@ -279,19 +277,7 @@ describe('TerminalView mirror-fixed pinch zoom', () => {
   });
 
   it('shrinks the term-grid via pinch in mirror-fixed mode, clamped to full-width scale', async () => {
-    const { container } = render(
-      <div style={{ width: '200px', height: '408px' }}>
-        <TerminalView
-          sessionId="s1"
-          renderBufferSnapshot={buildRenderBufferSnapshot()}
-          active
-          live
-          widthMode="mirror-fixed"
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
-    );
+    const { container } = renderTerminalView(buildRenderBufferSnapshot(), { widthMode: "mirror-fixed" }, { width: '200px', height: '408px' });
 
     const scaleLayer = container.querySelector('.term-render-scale-layer') as HTMLElement;
     expect(scaleLayer).toBeTruthy();
@@ -352,19 +338,7 @@ describe('TerminalView mirror-fixed pinch zoom', () => {
   });
 
   it('keeps pure visual zoom (layout unchanged) and promotes the zoom layer to GPU compositing on pinch', async () => {
-    const { container } = render(
-      <div style={{ width: '200px', height: '408px' }}>
-        <TerminalView
-          sessionId="s1"
-          renderBufferSnapshot={buildRenderBufferSnapshot()}
-          active
-          live
-          widthMode="mirror-fixed"
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
-    );
+    const { container } = renderTerminalView(buildRenderBufferSnapshot(), { widthMode: "mirror-fixed" }, { width: '200px', height: '408px' });
 
     const scaleLayer = container.querySelector('.term-render-scale-layer') as HTMLElement;
     const host = container.querySelector('.wterm') as HTMLElement;
@@ -415,19 +389,7 @@ describe('TerminalView mirror-fixed pinch zoom', () => {
   });
 
   it('keeps native vertical scrolling available while zoomed', async () => {
-    const { container, rerender } = render(
-      <div style={{ width: '200px', height: '408px' }}>
-        <TerminalView
-          sessionId="s1"
-          renderBufferSnapshot={buildRenderBufferSnapshot()}
-          active
-          live
-          widthMode="mirror-fixed"
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
-    );
+    const { container, rerender } = renderTerminalView(buildRenderBufferSnapshot(), { widthMode: "mirror-fixed" }, { width: '200px', height: '408px' });
 
     const scaleLayer = container.querySelector('.term-render-scale-layer') as HTMLElement;
     const host = container.querySelector('.wterm') as HTMLElement;
@@ -506,19 +468,7 @@ describe('TerminalView mirror-fixed pinch zoom', () => {
   });
 
   it('preserves the native scroll position across zoom and restores full scale', async () => {
-    const { container } = render(
-      <div style={{ width: '200px', height: '408px' }}>
-        <TerminalView
-          sessionId="s1"
-          renderBufferSnapshot={buildRenderBufferSnapshot()}
-          active
-          live
-          widthMode="mirror-fixed"
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
-    );
+    const { container } = renderTerminalView(buildRenderBufferSnapshot(), { widthMode: "mirror-fixed" }, { width: '200px', height: '408px' });
 
     const scaleLayer = container.querySelector('.term-render-scale-layer') as HTMLElement;
     const host = container.querySelector('.wterm') as HTMLElement;
@@ -630,19 +580,7 @@ describe('TerminalView mirror-fixed pinch zoom', () => {
   });
 
   it('clamps native scrollTop immediately while pinch is still active', async () => {
-    const { container } = render(
-      <div style={{ width: '200px', height: '408px' }}>
-        <TerminalView
-          sessionId="s1"
-          renderBufferSnapshot={buildRenderBufferSnapshot()}
-          active
-          live
-          widthMode="mirror-fixed"
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
-    );
+    const { container } = renderTerminalView(buildRenderBufferSnapshot(), { widthMode: "mirror-fixed" }, { width: '200px', height: '408px' });
 
     const host = container.querySelector('.wterm') as HTMLElement;
 
@@ -684,19 +622,7 @@ describe('TerminalView mirror-fixed pinch zoom', () => {
   });
 
   it('does not add a vertical transform when saved scrollTop is large', async () => {
-    const { container } = render(
-      <div style={{ width: '200px', height: '408px' }}>
-        <TerminalView
-          sessionId="s1"
-          renderBufferSnapshot={buildRenderBufferSnapshot()}
-          active
-          live
-          widthMode="mirror-fixed"
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
-    );
+    const { container } = renderTerminalView(buildRenderBufferSnapshot(), { widthMode: "mirror-fixed" }, { width: '200px', height: '408px' });
 
     const host = container.querySelector('.wterm') as HTMLElement;
 
@@ -739,19 +665,7 @@ describe('TerminalView mirror-fixed pinch zoom', () => {
   });
 
   it('does not zoom when widthMode is not mirror-fixed', () => {
-    const { container } = render(
-      <div style={{ width: '200px', height: '408px' }}>
-        <TerminalView
-          sessionId="s1"
-          renderBufferSnapshot={buildRenderBufferSnapshot()}
-          active
-          live
-          widthMode="adaptive-phone"
-          onInput={vi.fn()}
-          fontSize={5}
-        />
-      </div>,
-    );
+    const { container } = renderTerminalView(buildRenderBufferSnapshot(), { widthMode: "adaptive-phone" }, { width: '200px', height: '408px' });
 
     const host = container.querySelector('.wterm') as HTMLElement;
     const scaleLayer = container.querySelector('.term-render-scale-layer') as HTMLElement;
