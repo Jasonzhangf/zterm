@@ -155,6 +155,7 @@ public class AndroidDaemonHostService extends Service {
         final String relayUrl;
         final String relayUsername;
         final String relayPassword;
+        final String relayAccessToken;
         final boolean disableRelay;
         final String tier;
         final String shellBackend;
@@ -172,12 +173,29 @@ public class AndroidDaemonHostService extends Service {
             String shellBackend,
             boolean fullFsEnabled
         ) {
+            this(port, hostId, deviceName, relayUrl, relayUsername, relayPassword, "", disableRelay, tier, shellBackend, fullFsEnabled);
+        }
+
+        HostLaunchOptions(
+            int port,
+            String hostId,
+            String deviceName,
+            String relayUrl,
+            String relayUsername,
+            String relayPassword,
+            String relayAccessToken,
+            boolean disableRelay,
+            String tier,
+            String shellBackend,
+            boolean fullFsEnabled
+        ) {
             this.port = validatePort(port);
             this.hostId = trimOrEmpty(hostId);
             this.deviceName = trimOrEmpty(deviceName);
             this.relayUrl = trimOrEmpty(relayUrl);
             this.relayUsername = trimOrEmpty(relayUsername);
             this.relayPassword = relayPassword == null ? "" : relayPassword;
+            this.relayAccessToken = relayAccessToken == null ? "" : relayAccessToken.trim();
             this.disableRelay = disableRelay;
             this.tier = normalizeTier(tier);
             this.shellBackend = trimOrEmpty(shellBackend);
@@ -185,7 +203,7 @@ public class AndroidDaemonHostService extends Service {
         }
 
         static HostLaunchOptions defaults() {
-            return new HostLaunchOptions(DEFAULT_PORT, "", "", "", "", "", true, DEFAULT_TIER, "", false);
+            return new HostLaunchOptions(DEFAULT_PORT, "", "", "", "", "", "", true, DEFAULT_TIER, "", false);
         }
 
         static HostLaunchOptions fromJson(JSONObject json) {
@@ -199,6 +217,7 @@ public class AndroidDaemonHostService extends Service {
                 json.optString("relayUrl", ""),
                 json.optString("relayUsername", ""),
                 json.optString("relayPassword", ""),
+                json.optString("relayAccessToken", ""),
                 json.optBoolean("disableRelay", false),
                 json.optString("tier", DEFAULT_TIER),
                 json.optString("shellBackend", ""),
@@ -214,6 +233,7 @@ public class AndroidDaemonHostService extends Service {
                 intent.getIntExtra(EXTRA_PORT, DEFAULT_PORT),
                 intent.getStringExtra(EXTRA_HOST_ID),
                 intent.getStringExtra(EXTRA_DEVICE_NAME),
+                "",
                 "",
                 "",
                 "",
@@ -601,7 +621,7 @@ public class AndroidDaemonHostService extends Service {
         if (opts.disableRelay) {
             androidObj.remove("relay");
             relayConfigured = false;
-        } else if (!opts.relayUrl.isEmpty() || !opts.relayUsername.isEmpty() || !opts.relayPassword.isEmpty() || !opts.hostId.isEmpty()) {
+        } else if (!opts.relayUrl.isEmpty() || !opts.relayUsername.isEmpty() || !opts.relayPassword.isEmpty() || !opts.relayAccessToken.isEmpty() || !opts.hostId.isEmpty()) {
             JSONObject relayObj = ensureObject(androidObj, "relay");
             if (!opts.relayUrl.isEmpty()) {
                 relayObj.put("relayUrl", opts.relayUrl);
@@ -612,9 +632,15 @@ public class AndroidDaemonHostService extends Service {
             if (!opts.relayPassword.isEmpty()) {
                 relayObj.put("password", opts.relayPassword);
             }
+            if (!opts.relayAccessToken.isEmpty()) {
+                relayObj.put("accessToken", opts.relayAccessToken);
+            }
             if (!opts.hostId.isEmpty()) {
-                relayObj.put("hostId", opts.hostId);
-                relayObj.put("deviceId", opts.hostId);
+                String daemonHostId = opts.hostId.startsWith("android-host-")
+                    ? opts.hostId
+                    : "android-host-" + opts.hostId;
+                relayObj.put("hostId", daemonHostId);
+                relayObj.put("deviceId", daemonHostId);
             }
             if (!opts.deviceName.isEmpty()) {
                 relayObj.put("deviceName", opts.deviceName);
@@ -1234,10 +1260,12 @@ public class AndroidDaemonHostService extends Service {
     }
 
     private static boolean isRelayObjectComplete(JSONObject relayObj) {
-        return !relayObj.optString("relayUrl", "").trim().isEmpty()
-            && !relayObj.optString("username", "").trim().isEmpty()
-            && !relayObj.optString("password", "").isEmpty()
+        boolean hasUrlAndHost = !relayObj.optString("relayUrl", "").trim().isEmpty()
             && !relayObj.optString("hostId", "").trim().isEmpty();
+        boolean hasPasswordAuth = !relayObj.optString("username", "").trim().isEmpty()
+            && !relayObj.optString("password", "").isEmpty();
+        boolean hasAccessToken = !relayObj.optString("accessToken", "").trim().isEmpty();
+        return hasUrlAndHost && (hasPasswordAuth || hasAccessToken);
     }
 
     private static void applyOwnerOnlyPermissions(File file) {

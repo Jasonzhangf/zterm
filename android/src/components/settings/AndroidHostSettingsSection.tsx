@@ -174,7 +174,10 @@ function buildStartOptions(
   }
   if (prefs.useRelayAccount && relayAccount) {
     if (relayAccount.deviceId?.trim()) {
-      options.hostId = relayAccount.deviceId.trim();
+      const clientDeviceId = relayAccount.deviceId.trim();
+      options.hostId = clientDeviceId.startsWith('android-host-')
+        ? clientDeviceId
+        : `android-host-${clientDeviceId}`;
     }
     if (relayAccount.relayBaseUrl?.trim()) {
       options.relayUrl = relayAccount.relayBaseUrl.trim();
@@ -184,6 +187,9 @@ function buildStartOptions(
     }
     if (relayAccount.password) {
       options.relayPassword = relayAccount.password;
+    }
+    if (relayAccount.accessToken?.trim()) {
+      options.relayAccessToken = relayAccount.accessToken.trim();
     }
   }
   return options;

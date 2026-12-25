@@ -418,16 +418,30 @@ pub async fn run_relay_loop(
 
     let mut reconnect_attempt: u32 = 0;
     loop {
-        let tokens = match login_relay(&base, &relay.username, &relay.password).await {
-            Ok(t) => t,
-            Err(err) => {
-                eprintln!("relay login error: {err}");
-                public_v1.set_relay_connected(false);
-                let delay = resolve_relay_reconnect_delay_ms(reconnect_attempt);
-                reconnect_attempt = reconnect_attempt.saturating_add(1);
-                tokio::time::sleep(Duration::from_millis(delay)).await;
-                continue;
+        let tokens = if !relay.password.is_empty() && !relay.username.is_empty() {
+            match login_relay(&base, &relay.username, &relay.password).await {
+                Ok(t) => t,
+                Err(err) => {
+                    eprintln!("relay login error: {err}");
+                    public_v1.set_relay_connected(false);
+                    let delay = resolve_relay_reconnect_delay_ms(reconnect_attempt);
+                    reconnect_attempt = reconnect_attempt.saturating_add(1);
+                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                    continue;
+                }
             }
+        } else if !relay.access_token.is_empty() {
+            RelayLoginTokens {
+                access_token: relay.access_token.clone(),
+                refresh_token: None,
+                expires_at: None,
+                user: None,
+            }
+        } else {
+            eprintln!("relay login error: missing relay password and accessToken");
+            public_v1.set_relay_connected(false);
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            continue;
         };
         public_v1.update_relay_auth(
             base.clone(),

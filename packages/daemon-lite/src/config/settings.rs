@@ -14,6 +14,7 @@ pub struct RelayConfig {
     pub relay_url: String,
     pub username: String,
     pub password: String,
+    pub access_token: String,
     pub host_id: String,
     pub device_id: String,
     pub device_name: String,
@@ -251,6 +252,8 @@ pub fn load_config() -> Result<DaemonConfig> {
         .unwrap_or_else(|| get_str(relay_map, "username"));
     let password = env_nonempty("ZTERM_TRAVERSAL_PASSWORD")
         .unwrap_or_else(|| get_str(relay_map, "password"));
+    let access_token = env_nonempty("ZTERM_TRAVERSAL_ACCESS_TOKEN")
+        .unwrap_or_else(|| get_str(relay_map, "accessToken"));
     let relay_host_id = env_nonempty("ZTERM_TRAVERSAL_HOST_ID")
         .unwrap_or_else(|| get_str(relay_map, "hostId"));
 
@@ -293,15 +296,13 @@ pub fn load_config() -> Result<DaemonConfig> {
         }
     };
 
-    let relay = if !relay_url.is_empty()
-        && !username.is_empty()
-        && !password.is_empty()
-        && !relay_host_id.is_empty()
-    {
+    let has_relay_auth = (!username.is_empty() && !password.is_empty()) || !access_token.is_empty();
+    let relay = if !relay_url.is_empty() && has_relay_auth && !relay_host_id.is_empty() {
         Some(RelayConfig {
             relay_url,
             username,
             password,
+            access_token,
             host_id: relay_host_id.clone(),
             device_id: device_id.clone(),
             device_name,
@@ -554,5 +555,44 @@ mod tests {
             resolve_default_device_id(false, None, None, None, "openwrt-lite"),
             "openwrt-lite"
         );
+    }
+
+    #[test]
+    fn relay_config_accepts_access_token_only_auth() {
+        let tmp = std::env::temp_dir().join(format!("zterm-settings-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let cfg_path = tmp.join("config.json");
+        fs::write(
+            &cfg_path,
+            serde_json::json!({
+                "zterm": {
+                    "android": {
+                        "relay": {
+                            "relayUrl": "https://relay.example.com/relay/",
+                            "accessToken": "tok-access-only",
+                            "hostId": "android-host-test-1",
+                            "deviceName": "OnePlus-Test"
+                        }
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let root = read_json_object(&cfg_path).unwrap();
+        let relay_map = get_obj(&root, "zterm")
+            .and_then(|m| get_obj(m, "android"))
+            .and_then(|m| get_obj(m, "relay"));
+        let relay_url = get_str(relay_map, "relayUrl");
+        let username = get_str(relay_map, "username");
+        let password = get_str(relay_map, "password");
+        let access_token = get_str(relay_map, "accessToken");
+        let host_id = get_str(relay_map, "hostId");
+        assert!(!relay_url.is_empty());
+        assert!(username.is_empty() && password.is_empty());
+        assert_eq!(access_token, "tok-access-only");
+        assert_eq!(host_id, "android-host-test-1");
+        assert!(((!username.is_empty() && !password.is_empty()) || !access_token.is_empty()));
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

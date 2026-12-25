@@ -55,6 +55,7 @@ export interface AndroidHostStartOptions {
   relayUrl?: string;
   relayUsername?: string;
   relayPassword?: string;
+  relayAccessToken?: string;
   disableRelay?: boolean;
   tier?: AndroidHostTier;
   shellBackend?: string;

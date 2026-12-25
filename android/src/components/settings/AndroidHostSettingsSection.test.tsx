@@ -198,7 +198,7 @@ describe('AndroidHostSettingsSection', () => {
     });
     expect(mockPlugin.startHost).toHaveBeenCalledWith({
       port: 4444,
-      hostId: 'dev-android-1',
+      hostId: 'android-host-dev-android-1',
       deviceName: 'My-Phone-Host',
       relayUrl: 'https://relay.example.com/relay/',
       relayUsername: 'alice',

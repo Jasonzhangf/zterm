@@ -4,6 +4,8 @@ import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Point;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
@@ -17,6 +19,7 @@ import android.view.Display;
 import android.view.Surface;
 import android.view.WindowManager;
 import androidx.core.content.ContextCompat;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -31,6 +34,7 @@ import org.webrtc.DefaultVideoDecoderFactory;
 import org.webrtc.DefaultVideoEncoderFactory;
 import org.webrtc.EglBase;
 import org.webrtc.IceCandidate;
+import org.webrtc.JavaI420Buffer;
 import org.webrtc.MediaConstraints;
 import org.webrtc.MediaStream;
 import org.webrtc.MediaStreamTrack;
@@ -42,6 +46,7 @@ import org.webrtc.ScreenCapturerAndroid;
 import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
 import org.webrtc.SurfaceTextureHelper;
+import org.webrtc.VideoFrame;
 import org.webrtc.VideoSource;
 import org.webrtc.VideoTrack;
 
@@ -73,6 +78,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     private ScreenCapturerAndroid screenCapturer;
     private VideoSource videoSource;
     private VideoTrack sharedVideoTrack;
+    private String sharedCaptureSource = "AndroidMediaProjection";
+    private final AtomicBoolean privilegedCapturerRunning = new AtomicBoolean(false);
+    private Thread privilegedCapturerThread = null;
     private int captureWidth = 0;
     private int captureHeight = 0;
     private int captureFps = DEFAULT_FPS;
@@ -378,8 +386,8 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             sendError(reply, requestId, "", "invalid_request", "streamId is required");
             return;
         }
-        if (!AndroidMediaProjectionService.hasGrant()) {
-            sendError(reply, requestId, streamId, "media_projection_required", "Grant screen capture permission on the Android host first.");
+        if (!AndroidMediaProjectionService.hasGrant() && !isPrivilegedWorkerActive()) {
+            sendError(reply, requestId, streamId, "media_projection_required", "Grant screen capture permission or connect privileged worker on the Android host first.");
             return;
         }
 
@@ -520,14 +528,15 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             offerObj.put("sdp", sdp.description);
 
             JSONObject binding = new JSONObject();
-            binding.put("lane", "focus");
-            binding.put("kind", "video");
-            binding.put("mid", "0");
+            binding.put("role", "focus");
+            binding.put("epoch", 1);
+            binding.put("mediaStreamId", "zterm-android-display");
+            binding.put("trackId", sharedVideoTrack != null ? sharedVideoTrack.id() : "zterm-screen-video");
             JSONArray bindings = new JSONArray();
             bindings.put(binding);
 
             JSONObject capture = new JSONObject();
-            capture.put("source", "AndroidMediaProjection");
+            capture.put("source", sharedCaptureSource);
             capture.put("frameWidth", session.width);
             capture.put("frameHeight", session.height);
             capture.put("frameRate", session.fps);
@@ -1297,11 +1306,13 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     }
 
     private void ensureSharedPipelineLocked(int width, int height, int fps) {
-        if (sharedVideoTrack != null && screenCapturer != null && peerConnectionFactory != null) {
+        if (sharedVideoTrack != null && (screenCapturer != null || privilegedCapturerRunning.get()) && peerConnectionFactory != null) {
             return;
         }
-        Intent grantData = AndroidMediaProjectionService.cloneGrantData();
-        if (grantData == null) {
+        boolean hasProjection = AndroidMediaProjectionService.hasGrant();
+        boolean usePrivilegedFallback = !hasProjection && isPrivilegedWorkerActive();
+        Intent grantData = hasProjection ? AndroidMediaProjectionService.cloneGrantData() : null;
+        if (grantData == null && !usePrivilegedFallback) {
             return;
         }
         if (eglBase == null) {
@@ -1321,25 +1332,142 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                 .setVideoDecoderFactory(decoderFactory)
                 .createPeerConnectionFactory();
         }
-        if (surfaceTextureHelper == null) {
-            surfaceTextureHelper = SurfaceTextureHelper.create("zterm-android-cap", eglBase.getEglBaseContext());
-        }
-        videoSource = peerConnectionFactory.createVideoSource(true);
-        screenCapturer = new ScreenCapturerAndroid(grantData, new MediaProjection.Callback() {
-            @Override
-            public void onStop() {
-                Log.i(TAG, "MediaProjection stopped by OS");
-                AndroidMediaProjectionService.clearGrant();
-                stopAll();
-            }
-        });
-        screenCapturer.initialize(surfaceTextureHelper, appContext, videoSource.getCapturerObserver());
         captureWidth = width;
         captureHeight = height;
-        captureFps = fps;
-        screenCapturer.startCapture(width, height, fps);
+        captureFps = usePrivilegedFallback ? Math.min(fps, 5) : fps;
+        if (grantData != null) {
+            if (surfaceTextureHelper == null) {
+                surfaceTextureHelper = SurfaceTextureHelper.create("zterm-android-cap", eglBase.getEglBaseContext());
+            }
+            videoSource = peerConnectionFactory.createVideoSource(true);
+            screenCapturer = new ScreenCapturerAndroid(grantData, new MediaProjection.Callback() {
+                @Override
+                public void onStop() {
+                    Log.i(TAG, "MediaProjection stopped by OS");
+                    AndroidMediaProjectionService.clearGrant();
+                    stopAll();
+                }
+            });
+            screenCapturer.initialize(surfaceTextureHelper, appContext, videoSource.getCapturerObserver());
+            screenCapturer.startCapture(width, height, fps);
+            sharedCaptureSource = "AndroidMediaProjection";
+        } else {
+            videoSource = peerConnectionFactory.createVideoSource(false);
+            sharedCaptureSource = "AndroidSurfaceControl";
+            startPrivilegedFrameCapturerLocked(videoSource, width, height, captureFps);
+        }
         sharedVideoTrack = peerConnectionFactory.createVideoTrack("zterm-screen-video", videoSource);
         sharedVideoTrack.setEnabled(true);
+    }
+
+    private void startPrivilegedFrameCapturerLocked(VideoSource source, int targetW, int targetH, int fps) {
+        stopPrivilegedFrameCapturerLocked();
+        privilegedCapturerRunning.set(true);
+        final long frameIntervalMs = Math.max(100L, 1000L / Math.max(1, fps));
+        source.getCapturerObserver().onCapturerStarted(true);
+        privilegedCapturerThread = new Thread(() -> {
+            while (privilegedCapturerRunning.get() && isPrivilegedWorkerActive()) {
+                long startedMs = System.currentTimeMillis();
+                Bitmap raw = null;
+                Bitmap scaled = null;
+                VideoFrame frame = null;
+                try {
+                    JSONObject shot = workerClient.captureFrame();
+                    if (shot.optBoolean("ok", false)) {
+                        String b64 = shot.optString("dataBase64", "");
+                        if (!b64.isEmpty()) {
+                            byte[] png = Base64.decode(b64, Base64.DEFAULT);
+                            raw = BitmapFactory.decodeByteArray(png, 0, png.length);
+                            if (raw != null) {
+                                int outW = Math.max(2, targetW & ~1);
+                                int outH = Math.max(2, targetH & ~1);
+                                if (raw.getWidth() != outW || raw.getHeight() != outH) {
+                                    scaled = Bitmap.createScaledBitmap(raw, outW, outH, true);
+                                }
+                                Bitmap src = scaled != null ? scaled : raw;
+                                JavaI420Buffer i420 = argbBitmapToI420(src);
+                                frame = new VideoFrame(i420, 0, System.nanoTime());
+                                source.getCapturerObserver().onFrameCaptured(frame);
+                            }
+                        }
+                    }
+                } catch (Throwable error) {
+                    Log.w(TAG, "PrivilegedFrameCapturer frame error: " + error.getMessage());
+                } finally {
+                    if (frame != null) {
+                        frame.release();
+                    }
+                    if (scaled != null && scaled != raw) {
+                        scaled.recycle();
+                    }
+                    if (raw != null) {
+                        raw.recycle();
+                    }
+                }
+                long elapsed = System.currentTimeMillis() - startedMs;
+                long sleepMs = frameIntervalMs - elapsed;
+                if (sleepMs > 0L) {
+                    try {
+                        Thread.sleep(sleepMs);
+                    } catch (InterruptedException ignored) {
+                        break;
+                    }
+                }
+            }
+            try {
+                source.getCapturerObserver().onCapturerStopped();
+            } catch (Throwable ignored) {
+            }
+        }, "zterm-priv-cap");
+        privilegedCapturerThread.setDaemon(true);
+        privilegedCapturerThread.start();
+    }
+
+    private void stopPrivilegedFrameCapturerLocked() {
+        privilegedCapturerRunning.set(false);
+        Thread t = privilegedCapturerThread;
+        privilegedCapturerThread = null;
+        if (t != null) {
+            t.interrupt();
+            try {
+                t.join(500L);
+            } catch (InterruptedException ignored) {
+            }
+        }
+    }
+
+    private static JavaI420Buffer argbBitmapToI420(Bitmap bitmap) {
+        int width = Math.max(2, bitmap.getWidth() & ~1);
+        int height = Math.max(2, bitmap.getHeight() & ~1);
+        int[] argb = new int[width * height];
+        bitmap.getPixels(argb, 0, width, 0, 0, width, height);
+        JavaI420Buffer buffer = JavaI420Buffer.allocate(width, height);
+        ByteBuffer yPlane = buffer.getDataY();
+        ByteBuffer uPlane = buffer.getDataU();
+        ByteBuffer vPlane = buffer.getDataV();
+        int yStride = buffer.getStrideY();
+        int uStride = buffer.getStrideU();
+        int vStride = buffer.getStrideV();
+        for (int j = 0; j < height; j++) {
+            int rowOff = j * width;
+            int yRow = j * yStride;
+            int uvRow = (j >> 1);
+            for (int i = 0; i < width; i++) {
+                int c = argb[rowOff + i];
+                int r = (c >> 16) & 0xFF;
+                int g = (c >> 8) & 0xFF;
+                int b = c & 0xFF;
+                int y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
+                yPlane.put(yRow + i, (byte) Math.max(0, Math.min(255, y)));
+                if ((j & 1) == 0 && (i & 1) == 0) {
+                    int u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
+                    int v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
+                    uPlane.put(uvRow * uStride + (i >> 1), (byte) Math.max(0, Math.min(255, u)));
+                    vPlane.put(uvRow * vStride + (i >> 1), (byte) Math.max(0, Math.min(255, v)));
+                }
+            }
+        }
+        return buffer;
     }
 
     private void releaseSharedCapturerIfUnused() {
@@ -1354,6 +1482,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     }
 
     private void releaseSharedCapturerLocked() {
+        stopPrivilegedFrameCapturerLocked();
         if (screenCapturer != null) {
             try {
                 screenCapturer.stopCapture();
