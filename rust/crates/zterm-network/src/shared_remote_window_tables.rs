@@ -355,6 +355,207 @@ pub fn resolve_remote_audio_command(facts: [bool; 3]) -> Result<RemoteAudioComma
     decide(REMOTE_AUDIO_COMMAND_RULES, facts)
 }
 
+// --- game mode profile / capture policy ---
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameModePolicyDecision {
+    pub playout_delay_sec: f64,
+    pub jitter_buffer_target_ms: u32,
+    pub default_fps: u32,
+    pub max_fps_cap: u32,
+    pub max_bitrate_cap_bps: u64,
+    pub min_lan_bitrate_bps: u64,
+    pub keyframe_interval_sec: u32,
+    pub max_frame_age_ms: u32,
+    pub force_hardware_keyboard: bool,
+}
+
+const GAME_MODE_MAX_FPS_CAP: u32 = 144;
+const GAME_MODE_LAN: GameModePolicyDecision = GameModePolicyDecision {
+    playout_delay_sec: 0.0,
+    jitter_buffer_target_ms: 0,
+    default_fps: 120,
+    max_fps_cap: GAME_MODE_MAX_FPS_CAP,
+    max_bitrate_cap_bps: 80_000_000,
+    min_lan_bitrate_bps: 25_000_000,
+    keyframe_interval_sec: 12,
+    max_frame_age_ms: 24,
+    force_hardware_keyboard: true,
+};
+const GAME_MODE_TAILSCALE: GameModePolicyDecision = GameModePolicyDecision {
+    playout_delay_sec: 0.008,
+    jitter_buffer_target_ms: 8,
+    default_fps: 60,
+    max_fps_cap: GAME_MODE_MAX_FPS_CAP,
+    max_bitrate_cap_bps: 35_000_000,
+    min_lan_bitrate_bps: 12_000_000,
+    keyframe_interval_sec: 12,
+    max_frame_age_ms: 28,
+    force_hardware_keyboard: true,
+};
+const GAME_MODE_P2P: GameModePolicyDecision = GameModePolicyDecision {
+    playout_delay_sec: 0.008,
+    jitter_buffer_target_ms: 8,
+    default_fps: 60,
+    max_fps_cap: GAME_MODE_MAX_FPS_CAP,
+    max_bitrate_cap_bps: 35_000_000,
+    min_lan_bitrate_bps: 12_000_000,
+    keyframe_interval_sec: 12,
+    max_frame_age_ms: 28,
+    force_hardware_keyboard: true,
+};
+const GAME_MODE_RELAY: GameModePolicyDecision = GameModePolicyDecision {
+    playout_delay_sec: 0.016,
+    jitter_buffer_target_ms: 16,
+    default_fps: 30,
+    max_fps_cap: GAME_MODE_MAX_FPS_CAP,
+    max_bitrate_cap_bps: 20_000_000,
+    min_lan_bitrate_bps: 6_000_000,
+    keyframe_interval_sec: 12,
+    max_frame_age_ms: 36,
+    force_hardware_keyboard: true,
+};
+const GAME_MODE_UNKNOWN: GameModePolicyDecision = GAME_MODE_RELAY;
+const GAME_MODE_OFF: GameModePolicyDecision = GameModePolicyDecision {
+    playout_delay_sec: 0.03,
+    jitter_buffer_target_ms: 30,
+    default_fps: 60,
+    max_fps_cap: GAME_MODE_MAX_FPS_CAP,
+    max_bitrate_cap_bps: 80_000_000,
+    min_lan_bitrate_bps: 0,
+    keyframe_interval_sec: 12,
+    max_frame_age_ms: 120,
+    force_hardware_keyboard: false,
+};
+
+// Facts: [gameMode, pathLan, pathTailscale, pathP2p, pathRelay, pathUnknown]
+// @table:decisions id=zterm_network.game_mode_profile_rules object=GameModeProfilePolicy module=zterm_shared hit=unique
+pub const GAME_MODE_PROFILE_RULES: &[FlagRow<GameModePolicyDecision, 6>] = &[
+    FlagRow { when: [NOT, ANY, ANY, ANY, ANY, ANY], out: GAME_MODE_OFF },
+    FlagRow { when: [IS, IS, NOT, NOT, NOT, NOT], out: GAME_MODE_LAN },
+    FlagRow { when: [IS, NOT, IS, NOT, NOT, NOT], out: GAME_MODE_TAILSCALE },
+    FlagRow { when: [IS, NOT, NOT, IS, NOT, NOT], out: GAME_MODE_P2P },
+    FlagRow { when: [IS, NOT, NOT, NOT, IS, NOT], out: GAME_MODE_RELAY },
+    FlagRow { when: [IS, NOT, NOT, NOT, NOT, IS], out: GAME_MODE_UNKNOWN },
+];
+
+pub fn resolve_game_mode_profile(facts: [bool; 6]) -> Result<GameModePolicyDecision, String> {
+    decide(GAME_MODE_PROFILE_RULES, facts)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameModeCapturePolicy {
+    pub cap_to_target_display: bool,
+    pub allow_zoom_amplification: bool,
+    pub lock_fullscreen_viewport: bool,
+}
+
+// Facts: [gameMode]
+// @table:decisions id=zterm_network.game_mode_capture_policy_rules object=GameModeProfilePolicy module=zterm_shared hit=unique
+pub const GAME_MODE_CAPTURE_POLICY_RULES: &[FlagRow<GameModeCapturePolicy, 1>] = &[
+    FlagRow {
+        when: [IS],
+        out: GameModeCapturePolicy {
+            cap_to_target_display: true,
+            allow_zoom_amplification: false,
+            lock_fullscreen_viewport: true,
+        },
+    },
+    FlagRow {
+        when: [NOT],
+        out: GameModeCapturePolicy {
+            cap_to_target_display: false,
+            allow_zoom_amplification: true,
+            lock_fullscreen_viewport: false,
+        },
+    },
+];
+
+pub fn resolve_game_mode_capture_policy(facts: [bool; 1]) -> Result<GameModeCapturePolicy, String> {
+    decide(GAME_MODE_CAPTURE_POLICY_RULES, facts)
+}
+
+// Standard gamepad button index -> XUSB bit mask. Plain constant mapping (not a policy table).
+pub const STANDARD_GAMEPAD_TO_XUSB_BUTTON_MAP: &[(usize, i64)] = &[
+    (0, 0x1000),
+    (1, 0x2000),
+    (2, 0x4000),
+    (3, 0x8000),
+    (4, 0x0100),
+    (5, 0x0200),
+    (8, 0x0020),
+    (9, 0x0010),
+    (10, 0x0040),
+    (11, 0x0080),
+    (12, 0x0001),
+    (13, 0x0002),
+    (14, 0x0004),
+    (15, 0x0008),
+    (16, 0x0400),
+];
+
+// --- virtual control tap / drag ---
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum VirtualControlTapAction {
+    LatchedModifier = 0,
+    KeySequence = 1,
+    TextSequence = 2,
+    SingleKey = 3,
+    None = 4,
+}
+
+impl VirtualControlTapAction {
+    pub fn as_str(self) -> &'static str {
+        ["latched-modifier", "key-sequence", "text-sequence", "single-key", "none"][self as usize]
+    }
+}
+
+// Facts (mutually exclusive, normalized in classifier):
+// [isLatchedModifier, hasKeySequence, hasTextSequence, isSingleKey]
+// @table:decisions id=zterm_network.virtual_control_tap_action_rules object=VirtualControlTapAction module=zterm_shared hit=unique
+pub const VIRTUAL_CONTROL_TAP_ACTION_RULES: &[FlagRow<VirtualControlTapAction, 4>] = &[
+    FlagRow { when: [IS, ANY, ANY, ANY], out: VirtualControlTapAction::LatchedModifier },
+    FlagRow { when: [NOT, IS, ANY, ANY], out: VirtualControlTapAction::KeySequence },
+    FlagRow { when: [NOT, NOT, IS, ANY], out: VirtualControlTapAction::TextSequence },
+    FlagRow { when: [NOT, NOT, NOT, IS], out: VirtualControlTapAction::SingleKey },
+    FlagRow { when: [NOT, NOT, NOT, NOT], out: VirtualControlTapAction::None },
+];
+
+pub fn resolve_virtual_control_tap_action(facts: [bool; 4]) -> Result<VirtualControlTapAction, String> {
+    decide(VIRTUAL_CONTROL_TAP_ACTION_RULES, facts)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum VirtualControlDragMode {
+    ImmediateDrag = 0,
+    WidgetLocal = 1,
+    LongPressDrag = 2,
+}
+
+impl VirtualControlDragMode {
+    pub fn as_str(self) -> &'static str {
+        ["immediate-drag", "widget-local", "long-press-drag"][self as usize]
+    }
+}
+
+// Facts (mutually exclusive, normalized in classifier):
+// [editing, collapsedVirtualMouse, expandedMouseWheel, expandedMouseBody]
+// @table:decisions id=zterm_network.virtual_control_drag_mode_rules object=VirtualControlDragPolicy module=zterm_shared hit=unique
+pub const VIRTUAL_CONTROL_DRAG_MODE_RULES: &[FlagRow<VirtualControlDragMode, 4>] = &[
+    FlagRow { when: [IS, ANY, ANY, ANY], out: VirtualControlDragMode::ImmediateDrag },
+    FlagRow { when: [NOT, IS, ANY, ANY], out: VirtualControlDragMode::ImmediateDrag },
+    FlagRow { when: [NOT, NOT, IS, ANY], out: VirtualControlDragMode::WidgetLocal },
+    FlagRow { when: [NOT, NOT, NOT, IS], out: VirtualControlDragMode::ImmediateDrag },
+    FlagRow { when: [NOT, NOT, NOT, NOT], out: VirtualControlDragMode::LongPressDrag },
+];
+
+pub fn resolve_virtual_control_drag_mode(facts: [bool; 4]) -> Result<VirtualControlDragMode, String> {
+    decide(VIRTUAL_CONTROL_DRAG_MODE_RULES, facts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -385,6 +586,22 @@ mod tests {
             let f = [(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0, (bits & 16) != 0];
             resolve_app_stream_routing(f).unwrap();
         }
+        // Normalized facts: gameMode=off, or gameMode=on with exactly one path kind.
+        for kind in 0..6usize {
+            let mut f = [false; 6];
+            if kind < 5 {
+                f[0] = true;
+                f[1 + kind] = true;
+            }
+            resolve_game_mode_profile(f).unwrap();
+        }
+        resolve_game_mode_capture_policy([true]).unwrap();
+        resolve_game_mode_capture_policy([false]).unwrap();
+        for bits in 0..(1u32 << 4) {
+            let f = [(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0];
+            resolve_virtual_control_tap_action(f).unwrap();
+            resolve_virtual_control_drag_mode(f).unwrap();
+        }
     }
 
     #[test]
@@ -400,5 +617,13 @@ mod tests {
         assert_eq!(resolve_remote_audio_command([false, true, true]).unwrap(), RemoteAudioCommand::None);
         assert_eq!(resolve_stream_visibility([true, false, true, false]).unwrap().delivery_mode, StreamVisibilityMode::PreviewVisible);
         assert_eq!(resolve_stream_visibility([true, false, false, true]).unwrap().delivery_mode, StreamVisibilityMode::Active);
+        assert_eq!(resolve_game_mode_profile([true, true, false, false, false, false]).unwrap().default_fps, 120);
+        assert_eq!(resolve_game_mode_profile([true, false, false, false, true, false]).unwrap().default_fps, 30);
+        assert_eq!(resolve_game_mode_profile([false, true, false, false, false, false]).unwrap().default_fps, 60);
+        assert!(!resolve_game_mode_profile([false, true, false, false, false, false]).unwrap().force_hardware_keyboard);
+        assert!(resolve_game_mode_capture_policy([true]).unwrap().cap_to_target_display);
+        assert!(!resolve_game_mode_capture_policy([false]).unwrap().cap_to_target_display);
+        assert_eq!(resolve_virtual_control_tap_action([false, true, false, false]).unwrap(), VirtualControlTapAction::KeySequence);
+        assert_eq!(resolve_virtual_control_drag_mode([false, false, true, false]).unwrap(), VirtualControlDragMode::WidgetLocal);
     }
 }
