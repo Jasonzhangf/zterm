@@ -224,3 +224,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - 抽取 `apply_atlas_strategy_from_state`、`audio_publish_callback`、`shared_atlas_capture_config`、`collect_encoder_demand_snapshot`、`replace_shared_capture`、`broadcast_atlas_layout`，统一 atlas capture 配置与 shared capture 替换/元数据更新/订阅者广播。
 - 抽取 `initial_subscriber_network_tier`、`subscriber_client_class`、`claim_subscriber_focus`、`register_stream_audio`、`build_offer_envelope`，收敛 join/main 两条订阅链路的 tier/focus/audio/offer 组装。
 - 收益：`stream_start.rs` 约 -137 行，行为与 wire payload 字段不变；`cargo test --locked -p zterm-media-rs --bin zterm-media-rs`：142 passed / 3 ignored；`appsdk verify rust`：`status=ok`，reuse baseline 保持 230，新增 finding 0。
+
+## Wave T18 — remote-window/schedule/file-transfer panel fan-in
+
+- `RemoteWindowMorePanel.tsx`：将显示方向/显示模式/浏览器 UA/视频偏好/码率档/编码/粘贴快捷键/网络 HUD/分辨率比例/窗口缩放策略收敛为模块级选项常量表与 `PanelOptions` 组件；抽取 `resetDraft`、`handleApply`、`handleCancel`、`handleAudioEnabledToggle`、`handlePrivacyScreenToggle`、`handleMuteLocalAudioToggle`、`handleGameModeToggle` 及 `renderDisplayOrientationFields` / `renderAudioPrivacyBrowserFields` / `renderNetworkRouteButtons`，删除 quick/display 与 network 主/高级分支中的重复 JSX。
+- `SessionScheduleSheet.tsx`：`resolveIntervalUnit`/`intervalToMs` 改为无 IIFE 的单位换算；新增 `toIsoDateTimeOrNull` 统一 datetime-local 到 ISO 转换；interval/alarm 两分支重复的终止时间与次数上限字段收敛为 `renderExecutionFields()`；清理 `useEffect`/`submitDraft`/星期切换/早退中的 IIFE 与嵌套 else。
+- `FileTransferSheet.tsx`：清理 open 初始化、本地权限申请、目录排序、本地目录监听、上传 chunk 校验与读取、fast-path 验证下载分支及主渲染早退中的 IIFE/嵌套 else，保留原回调时序与错误文案。
+- 收益：3 个文件合计净减约 136 行 JSX/状态样板（1340→1293、727→665、1212→1185），80 个相关测试全部通过；`tsc --noEmit` 与 `appsdk verify .`（reuse findings 0）通过。
