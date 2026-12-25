@@ -198,3 +198,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - 保留特殊投影（client peer 拒绝原因、update-static 状态/range、device stream identity、token retention 计数）的自定义输出闭包，其余统一 `chip_decide::out`。
 - 基线：rust `239 → 230`（-9），fingerprint 新增 finding 为 0；文件净删约 98 行。
 - 验证：`cargo test -p zterm-network --lib` 165 passed；`appsdk verify rust`、repo AppSDK governance gate 通过。
+
+## Wave T15 — schedule dispatch runtime + quickbar id/move dedupe
+
+- `android/src/contexts/session-context-public-runtime.ts`：5 个 schedule 操作统一走 `dispatchScheduleRuntime(options, buildMessage)`，共享 session 存在性检查、`sendMessage` 调用与 schedule state 错误/loading 更新。
+- `android/src/lib/terminal-quickbar-logic.ts`：`createDraftActionId`/`createShortcutActionId` 合并到 `createActionId(prefix)`；`moveShortcutActionWithinRow` 复用 `moveItem` 的结果判断，避免重复边界条件。
+- 基线：root `572 → 544`（-28，含 T14 rust 消融同步进 root catalog），rust 保持 `230`；fingerprint 差集新增 finding 为 0。
+- 验证：`pnpm --dir android exec tsc --noEmit -p tsconfig.json`、runtime/quickbar vitest 11 passed、`pnpm run verify:local`、`appsdk verify .` / `appsdk verify rust`、repo governance gate 通过。

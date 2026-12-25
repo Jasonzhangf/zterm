@@ -47,11 +47,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "03819161eedb4b2f",
-      "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:717"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "039bdae297b89754",
       "location": "android/src/lib/session-head-store.ts:193"
     },
@@ -122,11 +117,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "07e3a79abeab85d4",
-      "location": "android/src/lib/terminal-quickbar-logic.ts:337"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "080cad190be0303c",
       "location": "android/src/contexts/session-context-remote-window-runtime.ts:769"
     },
@@ -157,11 +147,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0ab75709ea4e66e1",
-      "location": "android/src/contexts/session-context-public-runtime.ts:100"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "0ac742afd3f3214f",
       "location": "android/src/traversal-relay/store.ts:285"
     },
@@ -169,11 +154,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "0ad2e0d8a50a1d90",
       "location": "rust/bins/zterm-media-rs/src/ontology.rs:711"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "0ad93265a1e0baad",
-      "location": "android/src/contexts/session-context-public-runtime.ts:76"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -467,11 +447,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "29fe15808a567d72",
-      "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:848"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "2a8517e6c49fb90d",
       "location": "android/src/contexts/session-context-public-facade-runtime.ts:370"
     },
@@ -597,11 +572,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "352d9917eaff0f0f",
-      "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:717"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "35328bbdb051714b",
       "location": "android/src/contexts/session-context-public-facade-runtime.ts:370"
     },
@@ -614,11 +584,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "36d4b77e69fa8244",
       "location": "packages/shared/src/terminal/renderer/follow.ts:79"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "36f380b256820860",
-      "location": "android/src/lib/terminal-quickbar-logic.ts:337"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -672,11 +637,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "3dab2c28621b2dfe",
-      "location": "android/src/contexts/session-context-public-runtime.ts:48"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "3e1a3daa7f267f8d",
       "location": "android/src/lib/plugin-host/plugin-host-runtime.ts:240"
     },
@@ -724,11 +684,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "408e9b9ff8189fbb",
       "location": "packages/daemon-lite/src/operators/transfer/ws_policy.rs:406"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "40e39dc6dad4fd84",
-      "location": "android/src/contexts/session-context-public-runtime.ts:48"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -847,21 +802,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "519d7352760e6f4f",
-      "location": "android/src/lib/terminal-quickbar-logic.ts:262"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "51daccedb07f0209",
-      "location": "android/src/contexts/session-context-public-runtime.ts:48"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "527e58deca209b0f",
-      "location": "android/src/lib/terminal-quickbar-logic.ts:262"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "532e5dc4c8a6e81d",
       "location": "packages/daemon-lite/src/operators/delivery.rs:56"
     },
@@ -963,7 +903,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "58fb19e14cce454d",
-      "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:717"
+      "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:696"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1033,7 +973,7 @@
     {
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "5f0dd30f56613d75",
-      "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:912"
+      "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:874"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1104,11 +1044,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "63e7b4bb96015aac",
       "location": "android/src/pages/terminal-page-helpers.ts:103"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "640b5969e4c749b2",
-      "location": "android/src/lib/terminal-quickbar-logic.ts:337"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1184,11 +1119,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "6f89f2ba2b7be92b",
       "location": "rust/crates/zterm-capture-vt/src/windows_capture_chips.rs:257"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "6fc975bbe6bd329a",
-      "location": "android/src/contexts/session-context-public-runtime.ts:76"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -1482,11 +1412,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "8ad23c8d067b7d9d",
-      "location": "android/src/contexts/session-context-public-runtime.ts:100"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "8b2b3c7d9d309882",
       "location": "rust/crates/zterm-network/src/terminal_follow_scroll.rs:310"
     },
@@ -1652,11 +1577,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "9e3d22c8ded4c47d",
-      "location": "android/src/contexts/session-context-public-runtime.ts:124"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "9ea117a20fdf8edb",
       "location": "packages/shared/src/connection/traversal/config.ts:76"
     },
@@ -1802,11 +1722,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "abcb2d068981f335",
-      "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:782"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "abd2ff87d64da22d",
       "location": "android/native/dagpipe/src/phase5_core.rs:324"
     },
@@ -1847,11 +1762,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "b04060e6c4ed0456",
-      "location": "android/src/contexts/session-context-public-runtime.ts:48"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "b057d8043d13d49b",
       "location": "android/src/components/terminal/attachment-drawer-helpers.ts:43"
     },
@@ -1879,11 +1789,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "b217ebe90dcc5e50",
       "location": "packages/shared/src/workspace/terminal-layout-profile.ts:73"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "b26b651ebe5597bb",
-      "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:782"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2017,11 +1922,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "bed77ba047734799",
-      "location": "android/src/lib/terminal-quickbar-logic.ts:262"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "befd12c0be0c00ab",
       "location": "android/native/dagpipe/src/phase2_core.rs:841"
     },
@@ -2064,11 +1964,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "c19d9f35c6a30fb0",
       "location": "android/src/contexts/session-context-public-facade-runtime.ts:370"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "c1afee7826835c91",
-      "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:100"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2327,11 +2222,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "d61b8b375745c5e5",
-      "location": "android/src/lib/terminal-quickbar-logic.ts:262"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "d65787d9ec6d985e",
       "location": "packages/daemon-lite/src/operators/file_hub_policy.rs:267"
     },
@@ -2427,11 +2317,6 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "dee3bb513d4ac66e",
-      "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:848"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "df5636096290e479",
       "location": "packages/cli/scripts/remote-cli-blackbox-helper.mjs:788"
     },
@@ -2454,11 +2339,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "e00da5d280192f50",
       "location": "android/native/dagpipe/src/phase5_core.rs:389"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "e058fecf761e6d28",
-      "location": "android/src/lib/terminal-quickbar-logic.ts:262"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2577,18 +2457,8 @@
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "ea8670ad2e67e511",
-      "location": "android/src/contexts/session-context-public-runtime.ts:76"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "eab2708498cde2d6",
       "location": "packages/shared/src/terminal/renderer.ts:221"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "eb4d10869f57da0c",
-      "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:717"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2709,11 +2579,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "f50822230b64d3f4",
       "location": "android/src/pages/FileHubDrawer.tsx:203"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "f5530477195ae5a5",
-      "location": "android/src/lib/terminal-quickbar-logic.ts:337"
     },
     {
       "code": "REUSE_CODE_DUPLICATE",
@@ -2854,11 +2719,6 @@
       "code": "REUSE_CODE_DUPLICATE",
       "fingerprint": "fee6b9c6af10440b",
       "location": "rust/crates/zterm-network/src/app_page_navigation.rs:296"
-    },
-    {
-      "code": "REUSE_CODE_DUPLICATE",
-      "fingerprint": "fefd17382f510c47",
-      "location": "rust/crates/zterm-network/src/android_traversal_relay.rs:782"
     }
   ],
   "version": 1

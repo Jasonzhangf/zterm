@@ -259,12 +259,14 @@ return {
 })();
 }
 
+function createActionId(prefix: string) {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+}
+
 export function createDraftActionId() {
-return (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') ? (() => {
-    return crypto.randomUUID();
-  })() : (() => {
-return `quick-action-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-})();
+  return createActionId('quick-action');
 }
 
 export function toDraftActions(actions: QuickAction[]): DraftQuickAction[] {
@@ -292,15 +294,14 @@ export function moveShortcutActionWithinRow(
   fromIndex: number,
   toIndex: number,
 ) {
-const rowItems = actions.filter((action) => action.row === row);
-return (fromIndex === toIndex || toIndex < 0 || toIndex >= rowItems.length) ? (() => {
-    return actions;
-  })() : (() => {
-const movedRowItems = moveItem(rowItems, fromIndex, toIndex);
-const rowQueues = new Map<string, DraftShortcutAction[]>();
-rowQueues.set(row, [...movedRowItems]);
-return actions.map((action) => (action.row !== row ? action : rowQueues.get(row)?.shift() || action));
-})();
+  const rowItems = actions.filter((action) => action.row === row);
+  const movedRowItems = moveItem(rowItems, fromIndex, toIndex);
+  return movedRowItems === rowItems
+    ? actions
+    : (() => {
+      const rowQueue = [...movedRowItems];
+      return actions.map((action) => (action.row !== row ? action : rowQueue.shift() || action));
+    })();
 }
 
 export function blurCurrentTarget(target: EventTarget | null) {
@@ -335,11 +336,7 @@ return { sheetHeightPx: Math.max(320, visibleBottom - 16), bottomInsetPx };
 }
 
 export function createShortcutActionId() {
-return (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') ? (() => {
-    return crypto.randomUUID();
-  })() : (() => {
-return `shortcut-action-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-})();
+  return createActionId('shortcut-action');
 }
 
 export { createDefaultShortcutActions, isBuiltInShortcutAction };
