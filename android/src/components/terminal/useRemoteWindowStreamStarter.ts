@@ -654,9 +654,7 @@ if ((launchDispatch === 'fail-missing-session-handoff' || launchDispatch === 'fa
             if ((handoff.previousStreamId)) { staleIds.add(handoff.previousStreamId); }
             if ((previousCanvasStreamId)) { staleIds.add(previousCanvasStreamId); }
             if ((previousFocusStreamId)) { staleIds.add(previousFocusStreamId); }
-            for (const staleId of staleIds) {
-              stopStaleStream(staleId, committedStreamId, { silent: sameTargetRetry });
-            }
+            for (const staleId of staleIds) stopStaleStream(staleId, committedStreamId, { silent: sameTargetRetry });
           }
   })
         .catch((error) => {

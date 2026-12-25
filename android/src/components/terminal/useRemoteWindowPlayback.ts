@@ -332,9 +332,7 @@ if ((decodedFrameValid)) {
             fpsState.lastPresentedFrames = presentedFrames ?? fpsState.lastPresentedFrames;
             fpsState.timestamps.push(nowMs);
             const cutoff = nowMs - 1000;
-            while (fpsState.timestamps.length > 0 && fpsState.timestamps[0] < cutoff) {
-              fpsState.timestamps.shift();
-            }
+            while (fpsState.timestamps.length > 0 && fpsState.timestamps[0] < cutoff) fpsState.timestamps.shift();
             if ((nowMs - fpsState.lastPublishAt >= 500 && fpsState.timestamps.length >= 2)) {
               const spanMs = Math.max(1, nowMs - fpsState.timestamps[0]);
               const measuredFps = Math.round(((fpsState.timestamps.length - 1) * 1000) / spanMs);

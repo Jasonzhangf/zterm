@@ -429,9 +429,7 @@ const text = await options.remoteWindowMessageRuntime.requestClipboardText(optio
     ws, sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
 if ((resolveRemoteWindowStreamTransport(options) !== ws)) throw new Error('主机连接已变化，请重新取回');
-return (async () => {
-return text;
-})();
+return (async () => text)();
 }
 
 export async function requestRemoteWindowTargetsRuntime(options: {
@@ -466,9 +464,7 @@ const response = await options.remoteWindowMessageRuntime.requestTargets(targetS
     sendSocketPayload: sendTargetPayload,
   });
 if ((options.daemonConnection.readOpenTargetSocket(targetSessionId, 'Remote window catalog') !== ws)) throw new Error('Remote window catalog transport changed while reading targets');
-return (async () => {
-return response;
-})();
+return (async () => response)();
 })();
 })();
 }

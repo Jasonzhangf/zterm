@@ -217,9 +217,7 @@ export function serializeMacSessionTwoLayer(payload: {
     const resolvedGroupIdByTabId = new Map<string, string>();
     const tabsById = new Map<string, MacWorkbenchTab>();
     for (const pane of appTab.workspace.panes) {
-      for (const tab of pane.tabs) {
-        tabsById.set(tab.id, tab);
-      }
+      for (const tab of pane.tabs) tabsById.set(tab.id, tab);
     }
     for (const pane of appTab.workspace.panes) {
       flowLabel1: for (const tab of pane.tabs) {
@@ -254,9 +252,7 @@ export function serializeMacSessionTwoLayer(payload: {
     });
 
     const tabContent: Record<string, MacPersistedPaneContentBinding[]> = {};
-    for (const pane of appTab.workspace.panes) {
-      tabContent[pane.id] = pane.tabs.map((tab) => serializeTabToBinding(tab, resolvedGroupIdByTabId));
-    }
+    for (const pane of appTab.workspace.panes) tabContent[pane.id] = pane.tabs.map((tab) => serializeTabToBinding(tab, resolvedGroupIdByTabId));
     content[appTab.id] = tabContent;
   }
 

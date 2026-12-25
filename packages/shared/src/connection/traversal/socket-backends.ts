@@ -347,9 +347,7 @@ export class WebRtcBackend implements Backend {
   private async flushPendingRemoteIceCandidates() {
     if (!this.peerConnection || !this.peerConnection.remoteDescription) return;
     const pending = this.pendingRemoteIceCandidates.splice(0);
-    for (const candidate of pending) {
-      await this.peerConnection.addIceCandidate(this.platform.createIceCandidate(candidate));
-    }
+    for (const candidate of pending) await this.peerConnection.addIceCandidate(this.platform.createIceCandidate(candidate));
   }
 
   private clearDisconnectedTimer() {

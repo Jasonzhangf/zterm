@@ -108,9 +108,7 @@ if ((!this.fsImpl.existsSync(this.filePath))) return { schemaVersion: GLOBAL_NET
     {
       const rawUsers = (parsed as { users: Record<string, unknown> }).users;
       const users: Record<string, GlobalNetworkPriorityPolicy> = {};
-      for (const [userId, value] of Object.entries(rawUsers)) {
-            users[userId] = parsePolicyRecord(value);
-          }
+      for (const [userId, value] of Object.entries(rawUsers)) users[userId] = parsePolicyRecord(value);
       return { schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION, users };
     }
   }

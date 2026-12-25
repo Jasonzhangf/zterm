@@ -685,9 +685,7 @@ if ((action === 'latched-modifier' && widget.keySpec)) {
   return;
 }
 if ((action === 'key-sequence' && widget.keySequence)) {
-  for (const step of widget.keySequence) {
-    emitKeyTap(step);
-  }
+  for (const step of widget.keySequence) emitKeyTap(step);
   return;
 }
 if ((action === 'text-sequence' && widget.textSequence)) {

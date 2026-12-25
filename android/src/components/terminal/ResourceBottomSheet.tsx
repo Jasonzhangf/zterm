@@ -173,9 +173,7 @@ if ((touches.length === 0)) {
   gestureRuntime.current.cancel(touchGestureKey(undefined));
   return;
 }
-for (const touch of Array.from(touches)) {
-      gestureRuntime.current.cancel(touchGestureKey(touch));
-    }
+for (const touch of Array.from(touches)) gestureRuntime.current.cancel(touchGestureKey(touch));
 };
 const handlePointerStart = (event: PointerEvent<HTMLDivElement>) => {
     handleGestureStart(`pointer:${event.pointerId}`, event.target, event.clientY);

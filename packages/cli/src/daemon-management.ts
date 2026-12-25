@@ -397,9 +397,7 @@ if ((decision.errorCode === 'daemon_native_helper_incompatible')) {
     `Darwin native helper failed its compatibility probe: ${probe ? processError(probe) : 'unknown error'}`,
   );
 }
-return (async () => {
-return undefined;
-})();
+return (async () => undefined)();
 }
 
 function publicPackageManifest(packageRoot: string): DaemonPublicManifest | undefined {
@@ -766,9 +764,7 @@ const userShims = shim.stdout
     .split('\n')
     .map((line) => line.match(/installed user shim (.+)$/)?.[1]?.trim())
     .filter((path): path is string => Boolean(path));
-for (const path of userShims) {
-    addIfPresent(filesWritten, path);
-  }
+for (const path of userShims) addIfPresent(filesWritten, path);
 let verificationInvocation: { command: string; args: string[] };
 try {
     verificationInvocation = daemonInvocationForEntry(

@@ -195,8 +195,6 @@ this.commit();
 
   private commit(): void {
     this.cachedSnapshot = this.buildSnapshot();
-    for (const listener of Array.from(this.listeners)) {
-      listener();
-    }
+    for (const listener of Array.from(this.listeners)) listener();
   }
 }

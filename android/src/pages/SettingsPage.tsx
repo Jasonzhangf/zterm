@@ -451,9 +451,7 @@ candidates.push({ id, label, url });
     const defaultServer = getDefaultBridgeServer(draft);
     if ((defaultServer)) add('default', `Daemon (${defaultServer.name || defaultServer.targetHost})`, defaultServer.targetHost, defaultServer.targetPort);
     add('target', 'Daemon (配置直连)', draft.targetHost, draft.targetPort);
-    for (const srv of draft.servers ?? []) {
-      add(`srv-${srv.id}`, `Daemon (${srv.name || srv.targetHost})`, srv.targetHost, srv.targetPort);
-    }
+    for (const srv of draft.servers ?? []) add(`srv-${srv.id}`, `Daemon (${srv.name || srv.targetHost})`, srv.targetHost, srv.targetPort);
     return candidates;
   }, [diagTargetOverride, draft]);
 

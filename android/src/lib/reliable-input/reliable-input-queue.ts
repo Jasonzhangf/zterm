@@ -449,9 +449,7 @@ if ((!queue)) return;
 }
 
 export function resetTerminalReliableInputRuntimeForTests() {
-  for (const queue of reliableInputQueues.values()) {
-    queue.core.close();
-  }
+  for (const queue of reliableInputQueues.values()) queue.core.close();
   reliableInputQueues.clear();
   socketGenerationSequence = 0;
   socketGenerations = new WeakMap<object, string>();

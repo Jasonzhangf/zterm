@@ -757,9 +757,7 @@ if ((settlement.shouldScheduleAutoEnter)) {
 return remoteWindowInputAckSignalChannel.subscribe(onInputAck);
 }, [activeSessionId, sendInput, streamId, draftKey]);
 
-  useEffect(() => {
-    return remoteWindowFavoritesSignalChannel.subscribe(() => setFavoriteApps(readRemoteWindowFavoriteApps()));
-  }, []);
+  useEffect(() => remoteWindowFavoritesSignalChannel.subscribe(() => setFavoriteApps(readRemoteWindowFavoriteApps())), []);
 
   useLayoutEffect(() => {
 const reportInputHeight = () => {

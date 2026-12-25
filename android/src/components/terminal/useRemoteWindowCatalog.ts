@@ -97,9 +97,7 @@ watchdogEpochRef.current = null;
   // Clients only read that snapshot; they never drive a trusted enumeration.
   const requestFreshTargets = useCallback(async (sessionId: string) => {
 if ((!requestTargets)) throw new Error('当前连接不支持远程窗口列表刷新');
-return (async () => {
-return rememberPayload(sessionId, await requestTargets(sessionId));
-})();
+return (async () => rememberPayload(sessionId, await requestTargets(sessionId)))();
 }, [rememberPayload, requestTargets]);
   const requestFreshTargetsRef = useRef(requestFreshTargets);
   requestFreshTargetsRef.current = requestFreshTargets;

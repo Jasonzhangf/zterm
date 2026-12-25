@@ -69,11 +69,7 @@ const point = resolveRemoteWindowTouchSurfacePointRuntime(
     options.clientX,
     options.clientY,
   );
-return (!point) ? (() => {
-    return null;
-  })() : (() => {
-return point;
-})();
+return (!point) ? (() => null)() : (() => point)();
 }
 
 export function resolveRemoteWindowPairScrollDeltaRuntime(options: {
@@ -129,17 +125,13 @@ const { deltaX, deltaY } = resolveRemoteWindowPairScrollDeltaRuntime({
     scrollFraction: options.scrollFraction,
     inverted: options.inverted,
   });
-return (deltaX === 0 && deltaY === 0) ? (() => {
-    return [];
-  })() : (() => {
+return (deltaX === 0 && deltaY === 0) ? (() => [])() : (() => {
 const point = resolveRemoteWindowPairPointerGeometry({
     geometry: options.geometry,
     clientX: options.midClientX,
     clientY: options.midClientY,
   });
-return (!point) ? (() => {
-    return [];
-  })() : (() => {
+return (!point) ? (() => [])() : (() => {
 return [{
     kind: 'scroll',
     ...(options.phase ? { phase: options.phase } : {}),
@@ -178,9 +170,7 @@ function isPinchIntentPair(options: {
   secondCurrent: { clientX: number; clientY: number };
   scaleRatio: number;
 }) {
-return (Math.abs(options.scaleRatio - 1) < REMOTE_WINDOW_TWO_FINGER_PINCH_MIN_SCALE_RATIO) ? (() => {
-    return false;
-  })() : (() => {
+return (Math.abs(options.scaleRatio - 1) < REMOTE_WINDOW_TWO_FINGER_PINCH_MIN_SCALE_RATIO) ? (() => false)() : (() => {
 const firstProjection = resolvePointerProjectionRatio({
     start: options.firstStart,
     current: options.firstCurrent,
@@ -194,11 +184,7 @@ const secondProjection = resolvePointerProjectionRatio({
     axisEnd: options.secondStart,
   });
 return (Math.abs(firstProjection) < REMOTE_WINDOW_TWO_FINGER_SCROLL_MIN_MIDPOINT_PX
-    || Math.abs(secondProjection) < REMOTE_WINDOW_TWO_FINGER_SCROLL_MIN_MIDPOINT_PX) ? (() => {
-    return false;
-  })() : (() => {
-return Math.sign(firstProjection) !== Math.sign(secondProjection);
-})();
+    || Math.abs(secondProjection) < REMOTE_WINDOW_TWO_FINGER_SCROLL_MIN_MIDPOINT_PX) ? (() => false)() : (() => Math.sign(firstProjection) !== Math.sign(secondProjection))();
 })();
 }
 
@@ -215,11 +201,7 @@ const secondDeltaY = options.secondCurrent.clientY - options.secondStart.clientY
 const firstDistance = Math.hypot(firstDeltaX, firstDeltaY);
 const secondDistance = Math.hypot(secondDeltaX, secondDeltaY);
 return (firstDistance < REMOTE_WINDOW_TWO_FINGER_SCROLL_DEADZONE_PX
-    || secondDistance < REMOTE_WINDOW_TWO_FINGER_SCROLL_DEADZONE_PX) ? (() => {
-    return false;
-  })() : (() => {
-return firstDeltaX * secondDeltaX + firstDeltaY * secondDeltaY > 0;
-})();
+    || secondDistance < REMOTE_WINDOW_TWO_FINGER_SCROLL_DEADZONE_PX) ? (() => false)() : (() => firstDeltaX * secondDeltaX + firstDeltaY * secondDeltaY > 0)();
 }
 
 function hasDominantPinchDifferentialMotion(options: {

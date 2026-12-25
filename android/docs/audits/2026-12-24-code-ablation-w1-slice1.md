@@ -300,3 +300,11 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - `android/src/components/terminal/RemoteWindowOverlay.test.tsx` 新增 `renderOverlayWithSingleTarget`，把 18 处重复的 `vi.fn(requestTargets) + render(<RemoteWindowOverlay .../>)` 声明压缩为单行调用；保留对 `requestTargets` 仍有后续断言的用例变量。
 - 删除完全重复的 `android/src/lib/shared-terminal-buffer.audit.test.ts`（2 个测试与 `terminal-buffer.test.ts` 同名同断言）；`android/src/lib/terminal-layout-profile.test.ts` 移除与 `packages/shared/src/workspace/terminal-layout-profile.test.ts` 完全重复的 8 个 profile 用例，只保留 Android 专属的 `getTerminalSessionGroupLayoutLabel` 测试。
 - 收益：4 文件 `+450 / -1,524`（净减 **1,074 行**）。验证：`pnpm --dir android exec tsc --noEmit -p tsconfig.json` 通过；Android 4 个相关测试文件 282 passed（`session-context-buffer-runtime` 85、`RemoteWindowOverlay` 175、`terminal-buffer` 21、`terminal-layout-profile` 1）；shared `terminal-layout-profile` 8 passed。
+
+## Wave T28 — TS 单语句循环体与箭头返回块扁平化
+
+- 在 Android / shared / CLI / mac 的 TS/TSX 生产代码继续做 AST 级控制流收敛：
+  - `for` / `for...of` / `for...in` / `while` 的单语句块体 `{ stmt }` 合并为单行 `header stmt`（要求 header 与语句均为单行、无注释，仅接受表达式/return/break/continue/throw/变量声明语句）。
+  - `() => { return expr; }` 单返回箭头函数体收敛为 `() => expr`（要求块与表达式均单行、无注释，跳过以 `{` 开头的表达式以避免对象字面量歧义）。
+- 覆盖 123 个生产文件、192 处单语句结构；`+189 / -573`（净减 **384 行**）。不改动测试文件与多行/含注释节点。
+- 验证：Android `tsc --noEmit` 通过；shared/CLI/mac 类型检查生产代码无新增错误（shared 与 CLI 仅有既有测试文件噪声）；Android 10 个相关测试文件 510 passed；CLI 全量 vitest 43 文件 400 passed（1 skipped）；mac 全量 vitest 79 文件 480 passed。

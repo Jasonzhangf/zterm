@@ -40,18 +40,14 @@ export function sliceBase64UploadChunks(base64: string): string[] {
 if ((!base64)) return [''];
 {
   const chunks: string[] = [];
-  for (let offset = 0; offset < base64.length; offset += RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS) {
-      chunks.push(base64.slice(offset, offset + RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS));
-    }
+  for (let offset = 0; offset < base64.length; offset += RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS) chunks.push(base64.slice(offset, offset + RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS));
   return chunks;
 }
 }
 
 export function countContiguousChunks(chunks: ReadonlyMap<number, string>): number {
   let index = 0;
-  while (chunks.has(index)) {
-    index += 1;
-  }
+  while (chunks.has(index)) index += 1;
   return index;
 }
 
@@ -65,9 +61,7 @@ function decodeDownloadBytes(chunks: ReadonlyMap<number, string>, count: number)
     if ((part === undefined)) { throw new Error(`Missing download chunk ${index}`); }
     const bin = globalThis.atob(part);
     const arr = new Uint8Array(bin.length);
-    for (let j = 0; j < bin.length; j += 1) {
-      arr[j] = bin.charCodeAt(j);
-    }
+    for (let j = 0; j < bin.length; j += 1) arr[j] = bin.charCodeAt(j);
     byteArrays.push(arr);
     totalLen += arr.length;
   }
@@ -84,9 +78,7 @@ export function reassembleDownloadBase64(chunks: ReadonlyMap<number, string>, ex
   const merged = decodeDownloadBytes(chunks, expectedCount);
   let binary = '';
   const step = 0x8000;
-  for (let i = 0; i < merged.length; i += step) {
-    binary += String.fromCharCode(...merged.subarray(i, Math.min(i + step, merged.length)));
-  }
+  for (let i = 0; i < merged.length; i += step) binary += String.fromCharCode(...merged.subarray(i, Math.min(i + step, merged.length)));
   return globalThis.btoa(binary);
 }
 

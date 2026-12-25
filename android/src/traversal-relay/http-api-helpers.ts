@@ -147,9 +147,7 @@ export async function readBoundedJsonObject(
 const parsed = await readLimitedJsonBody(request, errorCode);
 if ((parsed === undefined)) throw new ApiRouteError(400, errorCode, 'request body is required');
 if ((!isRecord(parsed))) throw new ApiRouteError(400, errorCode, 'request body must be a JSON object');
-return (async () => {
-return parsed;
-})();
+return (async () => parsed)();
 }
 
 export function sendSlotConfigSuccess(

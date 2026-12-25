@@ -126,9 +126,7 @@ function cropVisibleCells(
 ) {
   const safeOffset = Math.min(cells.length, nonNegativeInteger(requestedOffset));
   let sourceStartOffset = safeOffset;
-  while (sourceStartOffset > 0 && cells[sourceStartOffset]?.width === 0) {
-    sourceStartOffset -= 1;
-  }
+  while (sourceStartOffset > 0 && cells[sourceStartOffset]?.width === 0) sourceStartOffset -= 1;
 
   const output: TerminalCell[] = [];
   let usedColumns = 0;

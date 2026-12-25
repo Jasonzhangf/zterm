@@ -157,9 +157,7 @@ this.eventBus?.publish(
       },
       { source: this.operatorId },
     );
-for (const listener of Array.from(this.listeners)) {
-      listener();
-    }
+for (const listener of Array.from(this.listeners)) listener();
 return next;
 }
 

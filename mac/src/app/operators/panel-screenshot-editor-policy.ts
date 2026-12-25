@@ -342,9 +342,7 @@ function drawBrushSmear(
     })() : (() => {
       ctx.beginPath();
       ctx.moveTo(points[0]!.x, points[0]!.y);
-      for (let i = 1; i < points.length; i += 1) {
-        ctx.lineTo(points[i]!.x, points[i]!.y);
-      }
+      for (let i = 1; i < points.length; i += 1) ctx.lineTo(points[i]!.x, points[i]!.y);
       ctx.stroke();
     })();
 

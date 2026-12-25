@@ -286,9 +286,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       return;
     }
     const { batch } = batchPlan;
-    for (const item of batch) {
-      this.attemptedCandidateKeys.add(this.candidateKey(item));
-    }
+    for (const item of batch) this.attemptedCandidateKeys.add(this.candidateKey(item));
     if (batchPlan.action === 'connect-initial-batch') {
       this.connectInitialBatch(batch, selection);
       return;

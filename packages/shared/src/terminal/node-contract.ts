@@ -63,9 +63,7 @@ export class SubscriptionSet {
   }
 
   disposeAll(reason: string): void {
-    for (const handle of [...this.handles]) {
-      handle.dispose(reason);
-    }
+    for (const handle of [...this.handles]) handle.dispose(reason);
     this.handles.clear();
   }
 

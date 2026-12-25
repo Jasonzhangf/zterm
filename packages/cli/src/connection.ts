@@ -1209,9 +1209,7 @@ for (const [channelId, pending] of this.pendingChannelOpens) {
         cause: error,
       }));
     }
-for (const channelId of [...this.channelMap.keys()]) {
-      this.removeChannel(channelId, error.message, error.code);
-    }
+for (const channelId of [...this.channelMap.keys()]) this.removeChannel(channelId, error.message, error.code);
 this.rejectReady(error);
 this.emit({ type: 'error', error });
 if ((closeSocket)) {
@@ -1255,8 +1253,6 @@ this.emit({ type: 'state', state });
 }
 
   private emit(event: SessionConnectionEvent) {
-    for (const listener of [...this.eventListeners]) {
-      listener(event);
-    }
+    for (const listener of [...this.eventListeners]) listener(event);
   }
 }

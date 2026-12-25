@@ -180,9 +180,7 @@ if ((generation !== candidateGeneration || candidate.length === 0)) return;
 
     const allBytes = [...buffered, nextByte];
     emitRemoteBytesThroughDecoder(Uint8Array.of(allBytes[0] ?? 0));
-    for (let index = 1; index < allBytes.length; index += 1) {
-      consumeByte(allBytes[index] ?? 0);
-    }
+    for (let index = 1; index < allBytes.length; index += 1) consumeByte(allBytes[index] ?? 0);
   }
 
   function consumePrefixSuccessor(byte: number) {

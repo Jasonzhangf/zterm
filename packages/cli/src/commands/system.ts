@@ -155,12 +155,8 @@ export const SKILL_SUBCOMMAND_TABLE: readonly CliSubcommandRow<MainContext>[] = 
         ...(targetValue === undefined ? {} : { target: targetValue as SkillInstallTarget }),
         ...(dirValue === undefined ? {} : { projectDir: dirValue }),
       });
-      for (const entry of result.installedEntries) {
-        writeLine(context.stdout, `已安装 ${entry.skillName} skill：${entry.path}`);
-      }
-      for (const path of result.skippedSymlinks) {
-        writeLine(context.stdout, `已跳过符号链接目录（与主目录共用）：${path}`);
-      }
+      for (const entry of result.installedEntries) writeLine(context.stdout, `已安装 ${entry.skillName} skill：${entry.path}`);
+      for (const path of result.skippedSymlinks) writeLine(context.stdout, `已跳过符号链接目录（与主目录共用）：${path}`);
       return 0;
     },
   },

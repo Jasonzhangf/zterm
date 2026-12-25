@@ -60,9 +60,7 @@ return Array.from(
     );
 }, [rootRef]);
 
-  const getQuickBarPrimaryScrollLeft = useCallback(() => {
-    return getQuickBarScrollTracks()[0]?.scrollLeft || 0;
-  }, [getQuickBarScrollTracks]);
+  const getQuickBarPrimaryScrollLeft = useCallback(() => getQuickBarScrollTracks()[0]?.scrollLeft || 0, [getQuickBarScrollTracks]);
 
   const setQuickBarScrollLeft = useCallback(
     (nextScrollLeft: number) => {

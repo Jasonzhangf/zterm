@@ -194,18 +194,14 @@ function detectSourceDeviceLabel(): string {
 function uint8ToBase64(bytes: Uint8Array): string {
   let binary = '';
   const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
+  for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   return btoa(binary);
 }
 
 function base64ToUint8(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
 
@@ -785,9 +781,7 @@ return (staged.cachePath) ? (async () => {
           })() : (staged.browserFile) ? (async () => {
             const buf = await staged.browserFile!.slice(offset, offset + length).arrayBuffer();
             return uint8ToBase64(new Uint8Array(buf));
-          })() : (async () => {
-return '';
-})();
+          })() : (async () => '')();
 };
 
         const uploadedPath = await uploadRemoteChunksViaTransport(

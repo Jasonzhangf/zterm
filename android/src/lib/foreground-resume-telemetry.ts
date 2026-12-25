@@ -77,9 +77,7 @@ const listeners = new Set<() => void>();
 
 function emitSnapshot(next: ForegroundResumeSnapshot) {
   currentSnapshot = next;
-  for (const listener of listeners) {
-    listener();
-  }
+  for (const listener of listeners) listener();
 }
 
 function nowOr(now?: number): number {
@@ -125,9 +123,7 @@ export function resetForegroundResumeTelemetryForTest(): void {
   webrtcStartedAt = 0;
   wsReconnectStartedAt = 0;
   currentSnapshot = INITIAL_SNAPSHOT;
-  for (const listener of listeners) {
-    listener();
-  }
+  for (const listener of listeners) listener();
 }
 
 export function markForegroundResumeStart(reason?: string, now?: number): number {

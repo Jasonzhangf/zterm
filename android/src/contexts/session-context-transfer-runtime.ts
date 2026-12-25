@@ -126,9 +126,7 @@ return new Promise<void>((resolve, reject) => {
 function encodeBytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   const step = 0x4000;
-  for (let i = 0; i < bytes.length; i += step) {
-    binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + step, bytes.length)));
-  }
+  for (let i = 0; i < bytes.length; i += step) binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + step, bytes.length)));
   return btoa(binary);
 }
 
@@ -315,9 +313,7 @@ return true;
         pending.settle(new Error('image paste runtime disposed'));
       }
       targetPending.clear();
-      for (const sessionId of Array.from(pendingBySession.keys())) {
-        rejectPending(sessionId, 'image paste runtime disposed');
-      }
+      for (const sessionId of Array.from(pendingBySession.keys())) rejectPending(sessionId, 'image paste runtime disposed');
       pendingBySession.clear();
       epochBySession.clear();
     },

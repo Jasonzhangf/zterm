@@ -569,9 +569,7 @@ export async function runFourLayerNetworkDiagnostics(
   // Layer 1: DNS
   const dnsTargets: Array<{ id: string; label: string; url: string }> = [];
   if ((relayBaseUrl)) dnsTargets.push({ id: 'dns-relay', label: 'Relay 域名解析', url: relayBaseUrl });
-  for (const candidate of daemonCandidates) {
-    dnsTargets.push({ id: `dns-${candidate.id}`, label: `主机解析 (${candidate.label})`, url: candidate.url });
-  }
+  for (const candidate of daemonCandidates) dnsTargets.push({ id: `dns-${candidate.id}`, label: `主机解析 (${candidate.label})`, url: candidate.url });
     if ((dnsTargets.length === 0)) {
     checks.push(makeDiagnosticCheck('dns-unconfigured', 'dns', '域名解析', 'warn', false, '未配置 Relay 或目标主机地址'));
   } else {
@@ -1043,9 +1041,7 @@ return httpRes ?? relayRes;
 if ((uploadStrategy === 'http-first-then-relay-ws' && options.relayWs)) return (async () => {
 const httpRes = await tryHttp();
 if ((httpRes?.ok)) return httpRes!;
-return (async () => {
-return await uploadDiagnosticsReportViaRelayWs(report, options.relayWs!);
-})();
+return (async () => await uploadDiagnosticsReportViaRelayWs(report, options.relayWs!))();
 })();
 return (async () => {
 if ((uploadStrategy === 'http-only')) {

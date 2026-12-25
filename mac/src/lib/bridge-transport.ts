@@ -566,9 +566,7 @@ if ((planeMode === 'terminal' && !normalizedTarget.sessionName)) {
               clearRemoteScreenshotTimeout,
             });
   handlers?.onServerMessage?.(message);
-  for (const ftHandler of fileTransferHandlers) {
-              ftHandler(message);
-            }
+  for (const ftHandler of fileTransferHandlers) ftHandler(message);
   },
         }, {
           mode: planeMode,

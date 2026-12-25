@@ -594,9 +594,7 @@ export function reconnectAllSessionsRuntime(options: {
     })),
   });
   const orderedSessions = orderSessionsForReconnect(options.sessions, options.activeSessionId);
-  for (const session of orderedSessions) {
-    options.reconnectSession(session.id);
-  }
+  for (const session of orderedSessions) options.reconnectSession(session.id);
 }
 
 export function scheduleReconnectRuntime(options: {

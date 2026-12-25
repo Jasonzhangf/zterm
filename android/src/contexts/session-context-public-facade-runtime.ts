@@ -213,9 +213,7 @@ export function createSessionPublicFacadeRuntime(options: {
     });
   };
 
-  const sendTerminalResize = (sessionId: string, cols?: number | null, rows?: number | null, widthMode?: 'adaptive-phone' | 'mirror-fixed') => {
-    return options.sendTerminalResize(sessionId, cols, rows, widthMode);
-  };
+  const sendTerminalResize = (sessionId: string, cols?: number | null, rows?: number | null, widthMode?: 'adaptive-phone' | 'mirror-fixed') => options.sendTerminalResize(sessionId, cols, rows, widthMode);
 
   const updateSessionViewport = (sessionId: string, visibleRange: TerminalVisibleRange | TerminalViewportState) => {
     const declaredMissingRanges = 'mode' in visibleRange && Array.isArray(visibleRange.missingRanges)

@@ -893,9 +893,7 @@ return { ...prev, [stream.targetRef]: nextAspect };
                       if ((!context)) {
                         floatingPaneSessionCtxRef.current.delete(paneKey);
                         if ((grouped && group)) {
-                              for (const member of group.members) {
-                                floatingPaneSessionCtxRef.current.delete(`${workspaceId}::${member.paneId}`);
-                              }
+                              for (const member of group.members) floatingPaneSessionCtxRef.current.delete(`${workspaceId}::${member.paneId}`);
                             }
                         return;
                       }

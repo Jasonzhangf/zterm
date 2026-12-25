@@ -1177,9 +1177,7 @@ let captureGen = 0;
 let inFlight = false;
 let prevUrls: string[] = [];
 const revokeUrls = (urls: string[]) => {
-      for (const url of urls) {
-        URL.revokeObjectURL(url);
-      }
+      for (const url of urls) URL.revokeObjectURL(url);
     };
 const encodeSlotBlob = () => new Promise<Blob | null>((resolve) => {
 if ((typeof canvas.toBlob !== 'function')) {
@@ -2000,9 +1998,7 @@ const deliverHubFileToActiveTarget = useCallback(async (item: { itemId: string; 
 const deliverBase64 = (bytesBase64: string, fileName?: string, mimeType?: string) => {
   const binary = atob(bytesBase64);
   const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   deliverExternalFileToActiveTarget(new File([bytes], fileName || item.fileName || 'transfer-file', { type: mimeType || item.mimeType || 'application/octet-stream' }));
 };
 if ((item.bytesBase64)) {

@@ -436,9 +436,7 @@ const response = await fetch(buildHttpUrl(options.relayBaseUrl, '/api/auth/regis
   });
 const payload = await response.json() as TraversalRelayAuthPayload;
 if ((!response.ok)) throw new Error(payload.message || `register failed: HTTP ${response.status}`);
-return (async () => {
-return payload;
-})();
+return (async () => payload)();
 }
 
 export async function traversalRelayLogin(options: {
@@ -689,7 +687,5 @@ let latestGlobalNetworkPolicy: GlobalNetworkPriorityPolicy | null = null;
 function notifyGlobalNetworkPolicyListeners(policy: GlobalNetworkPriorityPolicy) {
 if ((latestGlobalNetworkPolicy && policy.updatedAtMs < latestGlobalNetworkPolicy.updatedAtMs)) return;
 latestGlobalNetworkPolicy = policy;
-for (const listener of globalNetworkPolicyListeners) {
-    listener(policy);
-  }
+for (const listener of globalNetworkPolicyListeners) listener(policy);
 }

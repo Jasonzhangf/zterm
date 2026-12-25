@@ -392,9 +392,7 @@ export function computeImeReflowDelta(
   const nextChars = Array.from(next);
   let common = 0;
   const maxCommon = Math.min(prevChars.length, nextChars.length);
-  while (common < maxCommon && prevChars[common] === nextChars[common]) {
-    common += 1;
-  }
+  while (common < maxCommon && prevChars[common] === nextChars[common]) common += 1;
   return {
     deleteCount: prevChars.length - common,
     insertText: nextChars.slice(common).join(''),
@@ -771,9 +769,7 @@ if ((!hasConnectedPad || this.gamepadRafId !== null)) return;
       this.gamepadRafId = null;
     }
     if ((emitDisconnects && this.lastGamepadStates.size > 0)) {
-      for (const padIndex of Array.from(this.lastGamepadStates.keys())) {
-        this.sendInput(buildGamepadDisconnectEvent(padIndex), 'reliable');
-      }
+      for (const padIndex of Array.from(this.lastGamepadStates.keys())) this.sendInput(buildGamepadDisconnectEvent(padIndex), 'reliable');
     }
     this.lastGamepadStates.clear();
   }
@@ -909,9 +905,7 @@ return deriveEffectiveRoutePolicy(this.routeMemory) === 'relay-only' ? 'relay-on
       streamState: this.streamMemory.state,
       enabledStreamOps,
     };
-    for (const listener of this.listeners) {
-      listener(this.snapshot);
-    }
+    for (const listener of this.listeners) listener(this.snapshot);
   }
   private buildProfile(
     surfaceSize: { width: number; height: number },

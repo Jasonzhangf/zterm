@@ -95,9 +95,7 @@ export function createSessionReconnectStore(): SessionReconnectStore {
   };
 
   const clearAllReconnectRuntimes = () => {
-    for (const runtime of runtimes.values()) {
-      clearRuntimeTimer(runtime);
-    }
+    for (const runtime of runtimes.values()) clearRuntimeTimer(runtime);
     runtimes.clear();
   };
 

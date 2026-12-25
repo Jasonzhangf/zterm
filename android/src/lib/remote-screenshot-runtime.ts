@@ -46,9 +46,7 @@ export function buildRemoteScreenshotCapture(
     try {
       const decoded = atob(chunk);
       const bytes = new Uint8Array(decoded.length);
-      for (let i = 0; i < decoded.length; i += 1) {
-        bytes[i] = decoded.charCodeAt(i);
-      }
+      for (let i = 0; i < decoded.length; i += 1) bytes[i] = decoded.charCodeAt(i);
       binaryParts.push(bytes);
       totalBinaryLength += bytes.length;
     } catch (error) {

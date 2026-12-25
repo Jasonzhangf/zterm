@@ -1756,9 +1756,7 @@ const handleUpdatePreferences = (next: MacAppPreferences) => {
 const handleConfirmStartupRestore = (selectedTabIds: Set<string>, rememberAsDefault: boolean) => {
     if ((rememberAsDefault)) {
       const nextItemAutoRestore = { ...appPreferences.itemAutoRestore };
-      for (const item of startupRestoreItems) {
-        nextItemAutoRestore[item.key] = selectedTabIds.has(item.tabId);
-      }
+      for (const item of startupRestoreItems) nextItemAutoRestore[item.key] = selectedTabIds.has(item.tabId);
       handleUpdatePreferences({
         ...appPreferences,
         itemAutoRestore: nextItemAutoRestore,

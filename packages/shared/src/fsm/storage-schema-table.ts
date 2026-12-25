@@ -221,9 +221,7 @@ export function createStorageSchemaTable<
 } {
   const defaultScope = options?.scope ?? 'local';
   const out: Record<string, StorageCellAccessor<unknown>> = {};
-  for (const [field, spec] of Object.entries(schema)) {
-    out[field] = createSingleStorageCell(spec, defaultScope);
-  }
+  for (const [field, spec] of Object.entries(schema)) out[field] = createSingleStorageCell(spec, defaultScope);
   return out as any;
 }
 
@@ -237,9 +235,7 @@ export function createTypedSignalChannel<TPayload = void>(): TypedSignalChannel<
   const listeners = new Set<(payload: TPayload) => void>();
   return {
     publish(payload: TPayload): void {
-      for (const listener of Array.from(listeners)) {
-        listener(payload);
-      }
+      for (const listener of Array.from(listeners)) listener(payload);
     },
     subscribe(listener: (payload: TPayload) => void): () => void {
       listeners.add(listener);

@@ -473,9 +473,7 @@ if ((!runtimeKey)) return;
 if ((item.bytesBase64)) return (async () => {
   const binary = atob(item.bytesBase64!);
   const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   await deliverTerminalExternalFile(new File([bytes], item.fileName || 'transfer-file', { type: item.mimeType || 'application/octet-stream' }));
 })();
 return (async () => {
@@ -503,9 +501,7 @@ if ((!fetched.bytesBase64)) return;
 return (async () => {
 const binary = atob(fetched.bytesBase64!);
 const bytes = new Uint8Array(binary.length);
-for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
-      }
+for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
 const fileName = fetched.fileName || item.fileName || 'transfer-file';
 const mimeType = fetched.mimeType || item.mimeType || 'application/octet-stream';
 await deliverTerminalExternalFile(new File([bytes], fileName, { type: mimeType }));

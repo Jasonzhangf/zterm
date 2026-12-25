@@ -218,9 +218,7 @@ export function createSessionMessageAssemblies(
     sessionId: string,
     nextBuffer: SessionBufferState,
     commitOptions?: SessionBufferStoreCommitOptions,
-  ) => {
-    return options.sessionBufferStoreRef.current.commitBuffer(sessionId, nextBuffer, commitOptions);
-  };
+  ) => options.sessionBufferStoreRef.current.commitBuffer(sessionId, nextBuffer, commitOptions);
 
   const requestSessionBufferSync = (sessionId: string, requestOptions?: SessionBufferSyncRequestOptions) => requestSessionBufferSyncRuntime({
     sessionId,

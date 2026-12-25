@@ -29,9 +29,7 @@ export function createFileTransferBinaryDownload(input: {
   function bytesToBase64(value: Uint8Array): string {
     let binary = '';
     const step = 0x4000;
-    for (let i = 0; i < value.byteLength; i += step) {
-      binary += String.fromCharCode(...value.subarray(i, Math.min(i + step, value.byteLength)));
-    }
+    for (let i = 0; i < value.byteLength; i += step) binary += String.fromCharCode(...value.subarray(i, Math.min(i + step, value.byteLength)));
     return btoa(binary);
   }
 

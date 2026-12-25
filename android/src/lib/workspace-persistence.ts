@@ -90,9 +90,7 @@ if ((from === to)) return;
 if ((layouts.has(to))) throw new Error(`已存在同名布局：${to}`);
 {
   const next = new Map<string, AndroidWorkspaceState>();
-  for (const [k, v] of layouts.entries()) {
-      next.set(k === from ? to : k, v);
-    }
+  for (const [k, v] of layouts.entries()) next.set(k === from ? to : k, v);
   storage.setItem(NAMED_LAYOUTS_KEY, JSON.stringify([...next]));
   renameWorkspaceLayoutSyncBinding(from, to);
 }

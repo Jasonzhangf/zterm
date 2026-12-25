@@ -174,9 +174,7 @@ if ((entry.closed)) return;
   detachTmuxControlTransport(entry);
     if ((closeTransport && isUsableTmuxControlTransport(entry.ws))) entry.ws.close();
     if ((active)) rejectRequest(active, error);
-  for (const request of queued) {
-      rejectRequest(request, error);
-    }
+  for (const request of queued) rejectRequest(request, error);
 }
 }
 
@@ -234,9 +232,7 @@ if ((!entry.negotiated || frame.type !== 'mux-target-message')) {
     if ((response.type === 'session-activity')) {
     // Daemon-published tmux session liveness facts (idle/stopped detection).
     const activities = (response as { payload: { activities: SessionActivity[] } }).payload?.activities || [];
-    for (const activity of activities) {
-      sessionActivityNotifier.handleActivity(activity);
-    }
+    for (const activity of activities) sessionActivityNotifier.handleActivity(activity);
     return;
   }
   {
@@ -501,8 +497,6 @@ export function killTmuxSession(
 }
 
 export function resetTmuxSessionTransportPoolForTests() {
-  for (const entry of tmuxControlTransportPool.values()) {
-    failTmuxControlTransport(entry, new Error('Reset tmux control transport pool'), true);
-  }
+  for (const entry of tmuxControlTransportPool.values()) failTmuxControlTransport(entry, new Error('Reset tmux control transport pool'), true);
   tmuxControlTransportPool.clear();
 }

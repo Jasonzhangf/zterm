@@ -280,9 +280,7 @@ export async function publishFolderSync(options: {
       const parsed = JSON.parse(existingRaw) as Partial<SyncManifest>;
       if (parsed.schemaVersion === 'zterm-folder-sync/v2' && Array.isArray(parsed.files)) {
         existingManifest = parsed as SyncManifest;
-        for (const f of existingManifest.files) {
-          prevByPath.set(f.path, f);
-        }
+        for (const f of existingManifest.files) prevByPath.set(f.path, f);
       }
     } catch {
       existingManifest = null;
@@ -779,9 +777,7 @@ export const SYNC_SCHEDULE_ACTION_TABLE: readonly CliSubcommandRow<SyncScheduleA
         : jobs.length === 0
           ? ['当前没有配置定时同步任务。']
           : jobs.map((j) => `${j.id}\t${j.mode}\t每 ${j.intervalMinutes} 分钟\t${j.source} → ${j.target}`);
-      for (const line of lines) {
-        writeOut(context.stdout, line);
-      }
+      for (const line of lines) writeOut(context.stdout, line);
       return 0;
     },
   },

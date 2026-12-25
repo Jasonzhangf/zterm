@@ -790,9 +790,7 @@ try {
       hasHealthyReusableSession ? stoppedSessionIds : [],
     );
   } catch (killError) {
-    for (const sessionId of stoppedSessionIds) {
-      options.reconnectSession(sessionId);
-    }
+    for (const sessionId of stoppedSessionIds) options.reconnectSession(sessionId);
     throw killError;
   }
 for (const sessionId of stoppedSessionIds) {
@@ -805,9 +803,7 @@ for (const sessionId of stoppedSessionIds) {
         .map((candidate) => candidate.id),
       runtimeSessions: currentSessions,
     });
-    for (const key of closeResult.closedReuseKeyVariants) {
-      options.closedOpenTabReuseKeys.add(key);
-    }
+    for (const key of closeResult.closedReuseKeyVariants) options.closedOpenTabReuseKeys.add(key);
     options.closedOpenTabSessionIds.add(sessionId);
     const activeSessionWasStopped =
       options.readRuntimeActiveSessionId() === sessionId

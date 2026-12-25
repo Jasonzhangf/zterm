@@ -559,9 +559,7 @@ if ((options.appForegroundActive === false)) return;
       'Session provider disposed before remote window receiver completed',
     );
     options.refs.heartbeatStore.clearAllPingIntervals();
-    for (const sessionId of options.refs.handshakeTimeoutsRef.current.keys()) {
-      clearSessionHandshakeTimeoutRef.current(sessionId);
-    }
+    for (const sessionId of options.refs.handshakeTimeoutsRef.current.keys()) clearSessionHandshakeTimeoutRef.current(sessionId);
     options.refs.reconnectStore.clearAllReconnectRuntimes();
     for (const session of options.refs.stateRef.current.sessions) {
       options.refs.reconnectStore.markManualClosed(session.id);

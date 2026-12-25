@@ -25,9 +25,7 @@ if ((isNativeClipboardSupported())) return (async () => {
     return typeof result.value === "string" ? result.value : "";
   })();
 if ((typeof navigator === "undefined" || !navigator.clipboard?.readText)) throw new Error("当前环境不支持读取系统剪贴板");
-return (async () => {
-return navigator.clipboard.readText();
-})();
+return (async () => navigator.clipboard.readText())();
 }
 
 export interface UseQuickBarClipboardOptions {

@@ -399,9 +399,7 @@ try {
         for (const name of result.sessions) writeLine(context.stdout, `  - ${name}`);
       }
     } else {
-      for (const session of catalog) {
-        writeLine(context.stdout, `  - ${session.name} (${session.backend}, ${session.stableId})`);
-      }
+      for (const session of catalog) writeLine(context.stdout, `  - ${session.name} (${session.backend}, ${session.stableId})`);
     }
     return 0;
   } finally {

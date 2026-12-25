@@ -541,9 +541,7 @@ if ((readResult.bytesRead !== length)) {
     `local edit snapshot chunk ${chunkIndex} read ${readResult.bytesRead} bytes, expected ${length}`,
   );
 }
-return (async () => {
-return typeof readResult.data === "string" ? readResult.data : "";
-})();
+return (async () => typeof readResult.data === "string" ? readResult.data : "")();
 })();
 },
       });

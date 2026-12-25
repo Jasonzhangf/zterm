@@ -497,9 +497,7 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
                     } else {
                       setGroupRevisions((prevRevisions) => {
                         const nextRevisions = { ...prevRevisions };
-                        for (const gid of attempt.candidateGroupIds) {
-                          nextRevisions[gid] = attempt.id;
-                        }
+                        for (const gid of attempt.candidateGroupIds) nextRevisions[gid] = attempt.id;
                         return nextRevisions;
                       });
                     }

@@ -478,9 +478,7 @@ if ((!this.readyGeneration || snapshot.generation !== this.readyGeneration)) ret
 }
 
   private removeNativeListeners() {
-    for (const remove of this.removeListeners.splice(0)) {
-      void remove();
-    }
+    for (const remove of this.removeListeners.splice(0)) void remove();
   }
 
   private acceptsReadyGeneration(targetKey: string, generation: string) {

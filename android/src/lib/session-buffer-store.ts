@@ -109,9 +109,7 @@ export function createSessionBufferStore(): SessionBufferStore {
   const snapshots = new Map<string, SessionBufferStoreSnapshot>();
   const listeners = new Map<string, Set<() => void>>();
 
-  const getSnapshot = (sessionId: string): SessionBufferStoreSnapshot => {
-    return snapshots.get(sessionId) || EMPTY_SNAPSHOT;
-  };
+  const getSnapshot = (sessionId: string): SessionBufferStoreSnapshot => snapshots.get(sessionId) || EMPTY_SNAPSHOT;
 
   const subscribe = (sessionId: string, listener: () => void) => {
     const set = listeners.get(sessionId) || new Set<() => void>();

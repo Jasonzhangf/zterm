@@ -400,9 +400,7 @@ function pruneTokensPerUser(
     });
         if ((retention.action === 'drop-invalid-bucket')) continue flowLabel2;
         if ((retention.action === 'keep-all-tokens')) {
-      for (const item of list) {
-        kept.add(item);
-      }
+      for (const item of list) kept.add(item);
       continue flowLabel2;
     }
     const sorted = [...list].sort((left, right) => {
@@ -410,9 +408,7 @@ function pruneTokensPerUser(
       const rightTime = right.lastUsedAt || right.createdAt || '';
       return leftTime.localeCompare(rightTime);
     });
-    for (const item of sorted.slice(-retention.retainCount)) {
-      kept.add(item);
-    }
+    for (const item of sorted.slice(-retention.retainCount)) kept.add(item);
   }
   return tokens.filter((token) => kept.has(token));
 }

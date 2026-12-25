@@ -190,12 +190,8 @@ const storageDevices = useMemo(() => {
         });
       }
     }
-    for (const dev of hubConfig.registeredStorageDevices) {
-      byId.set(dev.deviceId, dev);
-    }
-    for (const dev of remoteStorageDevices) {
-      byId.set(dev.deviceId, dev);
-    }
+    for (const dev of hubConfig.registeredStorageDevices) byId.set(dev.deviceId, dev);
+    for (const dev of remoteStorageDevices) byId.set(dev.deviceId, dev);
     return Array.from(byId.values());
   }, [hosts, hubConfig.registeredStorageDevices, remoteStorageDevices]);
 const activeStorage = useMemo(

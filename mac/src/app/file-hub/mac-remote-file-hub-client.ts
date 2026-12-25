@@ -65,18 +65,14 @@ export interface RemoteHubRemoveResult {
 export function uint8ToBase64Chunked(bytes: Uint8Array): string {
   const step = 0x8000;
   let binary = '';
-  for (let i = 0; i < bytes.length; i += step) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + step));
-  }
+  for (let i = 0; i < bytes.length; i += step) binary += String.fromCharCode(...bytes.subarray(i, i + step));
   return btoa(binary);
 }
 
 export function base64ToUint8(base64: string): Uint8Array {
   const binary = atob(base64);
   const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    out[i] = binary.charCodeAt(i);
-  }
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
   return out;
 }
 

@@ -63,9 +63,7 @@ if ((!this.fsImpl.existsSync(this.filePath))) return { schemaVersion: FILE_HUB_C
     {
       const rawUsers = (parsed as { users: Record<string, unknown> }).users;
       const users: Record<string, AccountFileHubConfig> = {};
-      for (const [userId, value] of Object.entries(rawUsers)) {
-            users[userId] = parseAccountFileHubConfig(value);
-          }
+      for (const [userId, value] of Object.entries(rawUsers)) users[userId] = parseAccountFileHubConfig(value);
       return { schemaVersion: FILE_HUB_CONFIG_SCHEMA_VERSION, users };
     }
   }

@@ -216,9 +216,7 @@ if ((selected.kind !== 'ok')) {
   printCommandFailure(selected, context.stderr);
   return commandExitCode(selected);
 }
-return (async () => {
-return launchBinding(selected.value.binding, context);
-})();
+return (async () => launchBinding(selected.value.binding, context))();
 })();
 if ((/^\d+$/.test(command))) return (async () => {
 if ((args.length > 0)) return usage(context.stderr, 'zterm <slot>');
@@ -235,9 +233,7 @@ if ((resolved.kind !== 'ok')) {
   printCommandFailure(resolved, context.stderr);
   return commandExitCode(resolved);
 }
-return (async () => {
-return launchBinding(resolved.value.binding, context);
-})();
+return (async () => launchBinding(resolved.value.binding, context))();
 })();
 })();
 })();
@@ -312,8 +308,6 @@ if ((isCliEntry())) {
       process.exitCode = 1;
     })
     .finally(() => {
-      for (const { signal, handler } of handlers) {
-        process.removeListener(signal, handler);
-      }
+      for (const { signal, handler } of handlers) process.removeListener(signal, handler);
     });
 }

@@ -116,9 +116,7 @@ this.dispatchFn({ event, lane });
     this.pendingGamepads.clear();
         if ((move)) this.dispatchFn({ event: move, lane: 'continuous' });
         if ((scroll)) this.dispatchFn({ event: scroll, lane: 'continuous' });
-    for (const pad of gamepads) {
-      this.dispatchFn({ event: pad, lane: 'continuous' });
-    }
+    for (const pad of gamepads) this.dispatchFn({ event: pad, lane: 'continuous' });
   }
 
   clear(): void {

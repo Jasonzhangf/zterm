@@ -100,9 +100,7 @@ if ((typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'funct
   useEffect(() => {
 if ((!streamGamepad)) {
       if ((lastStatesRef.current.size > 0)) {
-        for (const padIndex of lastStatesRef.current.keys()) {
-          dispatchRef.current([buildGamepadDisconnectEvent(padIndex)]);
-        }
+        for (const padIndex of lastStatesRef.current.keys()) dispatchRef.current([buildGamepadDisconnectEvent(padIndex)]);
         lastStatesRef.current.clear();
       }
       return undefined;
@@ -191,9 +189,7 @@ return () => {
         rafId = 0;
       }
       unregisterNativeGamepadConsumer(consumerId);
-      for (const padIndex of Array.from(lastStatesRef.current.keys())) {
-        dispatchRef.current([buildGamepadDisconnectEvent(padIndex)]);
-      }
+      for (const padIndex of Array.from(lastStatesRef.current.keys())) dispatchRef.current([buildGamepadDisconnectEvent(padIndex)]);
       lastStatesRef.current.clear();
     };
 }

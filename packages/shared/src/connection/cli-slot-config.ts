@@ -304,9 +304,7 @@ function pickKnownFields(
 ): Record<string, unknown> {
   const record = requireRecord(value, field);
   const result: Record<string, unknown> = {};
-  for (const key of keys) {
-    result[key] = record[key];
-  }
+  for (const key of keys) result[key] = record[key];
   return result;
 }
 

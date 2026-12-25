@@ -17,9 +17,7 @@ export interface MoveAppToDisplayResultPayload {
 const moveAppResultListeners = new Set<(payload: MoveAppToDisplayResultPayload) => void>();
 
 export function publishMoveAppToDisplayResult(payload: MoveAppToDisplayResultPayload) {
-  for (const listener of moveAppResultListeners) {
-    listener(payload);
-  }
+  for (const listener of moveAppResultListeners) listener(payload);
 }
 
 export interface RemoteDisplayAppMoverProps {

@@ -739,9 +739,7 @@ setWorkbench((prev) => moveTabToPane(prev, current.paneId, current.tabId, target
       tree: workbench.paneTreeRoot,
       activePaneId: workbench.workspace.activePaneId,
     });
-    for (const { paneId, index } of numbers) {
-      map.set(paneId, index);
-    }
+    for (const { paneId, index } of numbers) map.set(paneId, index);
     } else {
     workbench.workspace.panes.forEach((pane, index) => {
       map.set(pane.id, index + 1);

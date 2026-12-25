@@ -24,9 +24,7 @@ window.addEventListener('storage', (event) => {
 }
 
 function notifyListeners(map: Record<string, WorkspaceTabThumbnailEntry>): void {
-  for (const listener of listeners) {
-    listener(map);
-  }
+  for (const listener of listeners) listener(map);
 }
 
 function sanitizeThumbnailMap(raw: unknown): Record<string, WorkspaceTabThumbnailEntry> {

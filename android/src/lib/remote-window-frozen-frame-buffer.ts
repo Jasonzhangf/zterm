@@ -122,9 +122,7 @@ if ((!entry || !entry.canvas || entry.width <= 0 || entry.height <= 0)) return f
   }
 
   clearAll(): void {
-    for (const entry of this.entries.values()) {
-      releaseFrozenFrameEntry(entry);
-    }
+    for (const entry of this.entries.values()) releaseFrozenFrameEntry(entry);
     this.entries.clear();
   }
 }

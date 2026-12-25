@@ -152,9 +152,7 @@ if ((typeof options.now !== 'function')) throw new Error('target network probe c
         clearPending(targetKey.trim(), socket)
       ),
       dispose: () => {
-        for (const pending of pendingByTarget.values()) {
-          clearTimeout(pending.timeout);
-        }
+        for (const pending of pendingByTarget.values()) clearTimeout(pending.timeout);
         pendingByTarget.clear();
       },
     };

@@ -110,9 +110,7 @@ windows.push({ id });
 };
   pushTarget(target);
     if ((selectedTargets)) {
-  for (const item of selectedTargets) {
-    pushTarget(item);
-  }
+  for (const item of selectedTargets) pushTarget(item);
   }
   return windows;
 }

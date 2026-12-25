@@ -177,9 +177,7 @@ export function createMockMonitorProbeAdapter(
   const emit = (nextSnapshot: InfraHealthSnapshot): InfraHealthSnapshot => {
     currentSnapshot = nextSnapshot;
         if ((!disposed)) {
-    for (const listener of Array.from(listeners)) {
-      listener(currentSnapshot);
-    }
+    for (const listener of Array.from(listeners)) listener(currentSnapshot);
     }
     return currentSnapshot;
   };

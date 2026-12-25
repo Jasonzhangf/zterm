@@ -301,9 +301,7 @@ async function renderSnapshotPreview(
   const { body } = snapshot;
   const normalized = normalizeWireLines(body.lines, body.cols);
   const lines = new Map<number, readonly (typeof normalized)[number]['cells'][number][]>();
-  for (const line of normalized) {
-    lines.set(line.index, line.cells);
-  }
+  for (const line of normalized) lines.set(line.index, line.cells);
   const renderer = createRendererWindow({
     visibleRows: body.rows,
     visibleCols: body.cols,
@@ -468,9 +466,7 @@ function printSlotList(
       writeLine(stdout, '请运行 zterm slot set <slot> 配置槽位。');
       return;
     }
-    for (const entry of slots) {
-      writeLine(stdout, slotDisplayLabel(entry));
-    }
+    for (const entry of slots) writeLine(stdout, slotDisplayLabel(entry));
     return;
   }
 

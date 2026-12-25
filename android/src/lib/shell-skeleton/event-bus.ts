@@ -130,15 +130,11 @@ if ((Array.isArray(payload))) {
   if ((payload.length > maxArrayLength)) throw new RangeError(
           `[TypedEventBus] Rejected bulk array payload (length=${payload.length} > ${maxArrayLength}) on control topic "${topic}".`,
         );
-  for (const item of payload) {
-        assertControlPlanePayload(topic, item, maxArrayLength, depth + 1);
-      }
+  for (const item of payload) assertControlPlanePayload(topic, item, maxArrayLength, depth + 1);
   return;
 }
 if ((typeof payload === 'object')) {
-    for (const value of Object.values(payload as Record<string, unknown>)) {
-      assertControlPlanePayload(topic, value, maxArrayLength, depth + 1);
-    }
+    for (const value of Object.values(payload as Record<string, unknown>)) assertControlPlanePayload(topic, value, maxArrayLength, depth + 1);
   }
 }
 
@@ -196,14 +192,10 @@ if ((!options?.source || !options.source.trim())) throw new Error(`[TypedEventBu
   if ((this.history.length > this.maxHistorySize)) this.history.splice(0, this.history.length - this.maxHistorySize);
   const topicSet = this.topicListeners.get(topic);
   if ((topicSet && topicSet.size > 0)) {
-        for (const listener of Array.from(topicSet)) {
-          this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
-        }
+        for (const listener of Array.from(topicSet)) this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
       }
   if ((this.wildcardListeners.size > 0)) {
-        for (const listener of Array.from(this.wildcardListeners)) {
-          this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
-        }
+        for (const listener of Array.from(this.wildcardListeners)) this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
       }
   return envelope;
 }

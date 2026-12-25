@@ -31,9 +31,7 @@ export function expandCompactLine(
 
     if ((line.s)) {
   for (const [start, end, fg, bg, flags] of line.s) {
-    for (let c = start; c < end; c++) {
-      spanLookup.set(c, { fg, bg, flags: flags ?? 0 });
-    }
+    for (let c = start; c < end; c++) spanLookup.set(c, { fg, bg, flags: flags ?? 0 });
   }
   }
 

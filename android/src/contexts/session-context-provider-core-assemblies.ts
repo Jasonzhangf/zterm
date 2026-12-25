@@ -432,9 +432,7 @@ if ((payload.message.type === 'attachment-asset-data')) {
 }
 if ((payload.message.type === 'session-activity')) {
   const activities = (payload.message.payload as { activities: SessionActivity[] }).activities || [];
-  for (const activity of activities) {
-    sessionActivityNotifierRef.current.handleActivity(activity);
-  }
+  for (const activity of activities) sessionActivityNotifierRef.current.handleActivity(activity);
   return true;
 }
 if ((payload.message.type === 'attachment-history')) {

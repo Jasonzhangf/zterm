@@ -306,9 +306,7 @@ if ((deltaX === 0 && deltaY === 0)) return null;
 
   const emitRemoteWindowActionInput = useCallback((
     eventPayload: RemoteWindowInputEventPayload['event'],
-  ) => {
-    return dispatchRemoteWindowInputEvents([eventPayload]);
-  }, [dispatchRemoteWindowInputEvents]);
+  ) => dispatchRemoteWindowInputEvents([eventPayload]), [dispatchRemoteWindowInputEvents]);
 
   const applyRemoteWindowTouchLocalEffect = useCallback((effect: RemoteWindowTouchLocalEffect) => {
     const TOUCH_LOCAL_EFFECT_DISPATCH_TABLE: {

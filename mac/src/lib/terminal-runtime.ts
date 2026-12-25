@@ -548,15 +548,9 @@ if ((activeTransport !== bridgeTransport)) {
 }
 return bridgeTransport.requestRemoteScreenshot(opts);
 },
-    sendRawJson: (message) => {
-      return bridgeTransport.sendRawJson(message);
-    },
-    onFileTransferMessage: (handler) => {
-      return bridgeTransport.onFileTransferMessage(handler);
-    },
-    onServerMessage: (handler) => {
-      return bridgeTransport.onServerMessage(handler);
-    },
+    sendRawJson: (message) => bridgeTransport.sendRawJson(message),
+    onFileTransferMessage: (handler) => bridgeTransport.onFileTransferMessage(handler),
+    onServerMessage: (handler) => bridgeTransport.onServerMessage(handler),
     dispose: () => {
       clearQueuedReadingSync();
       stopHeadTick();

@@ -1602,9 +1602,7 @@ for (const p of next.workspace.panes) {
       if ((t.remoteStreamSourceKey === sourceTabId)) followerIds.push(t.id);
     }
   }
-for (const id of followerIds) {
-    next = closeTab(next, id);
-  }
+for (const id of followerIds) next = closeTab(next, id);
 let insertTargetPaneId = sourcePaneId;
 for (let i = 1; i < apps.length; i += 1) {
     const app = apps[i]!;

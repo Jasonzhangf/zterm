@@ -17,9 +17,7 @@ export function useAppThemeCssVars(terminalShellSkin: Parameters<typeof resolveS
   useLayoutEffect(() => {
     const root = document.documentElement;
     for (const [skin, palette] of Object.entries(SHELL_PALETTE)) {
-      for (const [role, value] of Object.entries(palette)) {
-        root.style.setProperty(`--${skin}-${role}`, value);
-      }
+      for (const [role, value] of Object.entries(palette)) root.style.setProperty(`--${skin}-${role}`, value);
     }
     const isBlack = appTheme.isDark;
     const themeVariables: Record<string, string> = {
@@ -76,9 +74,7 @@ export function useAppThemeCssVars(terminalShellSkin: Parameters<typeof resolveS
         : 'rgba(180,35,58,0.30)',
       '--zterm-dialog-accent-text': isBlack ? '#111315' : '#ffffff',
     };
-    for (const [name, value] of Object.entries(themeVariables)) {
-      root.style.setProperty(name, value);
-    }
+    for (const [name, value] of Object.entries(themeVariables)) root.style.setProperty(name, value);
     root.style.colorScheme = isBlack ? 'dark' : 'light';
     root.dataset.terminalShellSkin = isBlack ? 'black' : 'light';
     root.dataset.controlDepth = raisedControls ? 'raised' : 'flat';

@@ -281,9 +281,7 @@ export function clearLegacyTabListAndTombstoneStorage(): PersistOpenTabsStateRes
 if ((typeof window === 'undefined')) return { ok: true };
 try {
     const storage = getBrowserStorage();
-    for (const key of LEGACY_TAB_STORAGE_KEYS_TO_CLEAR) {
-      storage?.removeItem(key);
-    }
+    for (const key of LEGACY_TAB_STORAGE_KEYS_TO_CLEAR) storage?.removeItem(key);
     return { ok: true };
   } catch (error) {
     console.error('[open-tab-persistence] Failed to migrate legacy tab-list storage:', error);

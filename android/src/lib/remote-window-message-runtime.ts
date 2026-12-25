@@ -295,9 +295,7 @@ return true;
   };
 
   const clearAllReliableInputAckTimers = () => {
-    for (const timer of reliableInputAckTimers.values()) {
-      clearTimeoutFn(timer);
-    }
+    for (const timer of reliableInputAckTimers.values()) clearTimeoutFn(timer);
     reliableInputAckTimers.clear();
   };
 

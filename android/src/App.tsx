@@ -2489,8 +2489,6 @@ export function createAppPluginHost(): PluginHost {
     ['quickbar', QUICKBAR_UI_SLOT_ID, () => new QuickBarUiPlugin()],
     ['terminal-shell', TERMINAL_SHELL_UI_SLOT_ID, () => new TerminalShellUiPlugin()],
   ] as const;
-  for (const [pluginId, slotId, create] of uiPlugins) {
-    host.install({ pluginId, version: '1.0.0', requires: [], provides: [], providesUiSlots: [slotId] }, { create });
-  }
+  for (const [pluginId, slotId, create] of uiPlugins) host.install({ pluginId, version: '1.0.0', requires: [], provides: [], providesUiSlots: [slotId] }, { create });
   return host;
 }

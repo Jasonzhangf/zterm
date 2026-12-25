@@ -127,9 +127,7 @@ export function createLiveMonitorProbeAdapter(
   let currentSnapshot: InfraHealthSnapshot = buildInitialSnapshot();
 
   const notify = () => {
-    for (const listener of Array.from(listeners)) {
-      listener(currentSnapshot);
-    }
+    for (const listener of Array.from(listeners)) listener(currentSnapshot);
   };
 
   const refreshNow = async (): Promise<InfraHealthSnapshot> => {

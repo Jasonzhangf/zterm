@@ -45,9 +45,7 @@ export function encodeVirtualMicBinaryFrame(
   }
   {
     const pcmView = new DataView(frame.buffer, frame.byteOffset + REMOTE_AUDIO_HEADER_BYTES, pcmByteLen);
-    for (let i = 0; i < pcm16.length; i += 1) {
-      pcmView.setInt16(i * 2, pcm16[i]!, true);
-    }
+    for (let i = 0; i < pcm16.length; i += 1) pcmView.setInt16(i * 2, pcm16[i]!, true);
     return frame;
   }
 }
@@ -202,9 +200,7 @@ export class RemoteAudioPlaybackController {
         if (parsed && ctx) {
       const audioBuffer = ctx.createBuffer(1, parsed.samples.length, parsed.sampleRate);
       const channel = audioBuffer.getChannelData(0);
-      for (let i = 0; i < parsed.samples.length; i += 1) {
-        channel[i] = parsed.samples[i] / 32768;
-      }
+      for (let i = 0; i < parsed.samples.length; i += 1) channel[i] = parsed.samples[i] / 32768;
       this.scheduleBuffer(ctx, audioBuffer);
       return true;
     }

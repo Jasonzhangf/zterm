@@ -37,9 +37,7 @@ if ((!dataBase64 || typeof atob !== 'function')) return null;
 try {
     const bin = atob(dataBase64);
     const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i += 1) {
-      bytes[i] = bin.charCodeAt(i);
-    }
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
     return bytes;
   } catch {
     return null;
@@ -61,9 +59,7 @@ export function createVirtualMicClientController(): VirtualMicClientController {
 
   function emit(next: Partial<VirtualMicClientSnapshot>) {
     snapshot = { ...snapshot, ...next };
-    for (const listener of listeners) {
-      listener(snapshot);
-    }
+    for (const listener of listeners) listener(snapshot);
   }
 
   async function stopCaptureOnly() {

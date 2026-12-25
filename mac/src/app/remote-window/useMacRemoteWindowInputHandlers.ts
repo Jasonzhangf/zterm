@@ -444,9 +444,7 @@ if ((!pt)) return;
   activeRemotePointerRef.current = { pointerId: e.pointerId, button, point: pt, owner };
   try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   if ((!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey)) {
-        for (const modCode of ['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']) {
-          sentKeyDownCodesRef.current.delete(modCode);
-        }
+        for (const modCode of ['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']) sentKeyDownCodesRef.current.delete(modCode);
       }
   owner.client.sendInput({
         kind: 'pointer',

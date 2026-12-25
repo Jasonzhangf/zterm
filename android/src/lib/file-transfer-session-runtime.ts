@@ -329,9 +329,7 @@ if ((totalChunks === undefined)) return null;
   });
 
   const emitStateChange = () => {
-    for (const listener of Array.from(stateListeners)) {
-      listener();
-    }
+    for (const listener of Array.from(stateListeners)) listener();
   };
 
   return {
@@ -356,12 +354,8 @@ if ((totalChunks === undefined)) return null;
 
     open(initialRemotePath: string, scopeId = '') {
 if ((disposed)) throw new Error('file transfer session runtime is disposed');
-for (const requestId of activeBinaryDownloadControllers.keys()) {
-        settleTransferWaiter(requestId, new Error('file transfer session reopened'));
-      }
-for (const controller of activeBinaryDownloadControllers.values()) {
-        controller.abort();
-      }
+for (const requestId of activeBinaryDownloadControllers.keys()) settleTransferWaiter(requestId, new Error('file transfer session reopened'));
+for (const controller of activeBinaryDownloadControllers.values()) controller.abort();
 activeBinaryDownloadControllers.clear();
 sessionDownloads.clear();
 sessionGeneration += 1;
@@ -370,9 +364,7 @@ for (const [requestId, waiter] of Array.from(pendingTransferWaiters.entries())) 
       }
 activeListRequestId = null;
 clearPreviewAssembly();
-for (const [requestId] of uploadProgressWaiters) {
-        clearUploadProgressWaiters(requestId, new Error('file transfer sheet reopened'));
-      }
+for (const [requestId] of uploadProgressWaiters) clearUploadProgressWaiters(requestId, new Error('file transfer sheet reopened'));
 uploadChunkCounts.clear();
 state = {
         ...createDefaultState(),

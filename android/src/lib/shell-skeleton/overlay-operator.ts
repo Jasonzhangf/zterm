@@ -83,8 +83,6 @@ if ((this.snapshot.activeCorner === null)) return;
 }
 
   private notify(): void {
-    for (const listener of Array.from(this.listeners)) {
-      listener();
-    }
+    for (const listener of Array.from(this.listeners)) listener();
   }
 }

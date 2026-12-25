@@ -122,9 +122,7 @@ if ((this.signal?.aborted)) return Promise.reject(new PromptCancelledError('pass
 
   async select<T>(message: string, choices: readonly PromptChoice<T>[]): Promise<T> {
     this.output.write(`${message}\n`);
-    for (let index = 0; index < choices.length; index += 1) {
-      this.output.write(`  ${index + 1}. ${choices[index].label}\n`);
-    }
+    for (let index = 0; index < choices.length; index += 1) this.output.write(`  ${index + 1}. ${choices[index].label}\n`);
     while (true) {
       const answer = await this.askLine(`选择 [1-${choices.length}]: `);
       const index = Number(answer.trim());

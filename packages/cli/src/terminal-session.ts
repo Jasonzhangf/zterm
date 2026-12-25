@@ -306,9 +306,7 @@ function clearRuntimeTimers() {
     resolveIdleWaiters(false);
   }
 function detachProcessListeners() {
-    for (const entry of processListeners.splice(0)) {
-      process.removeListener(entry.event, entry.listener);
-    }
+    for (const entry of processListeners.splice(0)) process.removeListener(entry.event, entry.listener);
     if ((input.listenerCount('SIGWINCH') === 0)) {
       // Keep this branch side-effect free for injected streams.
     }
@@ -480,9 +478,7 @@ if ((currentLoginId !== initialLoginId)) {
   invalidateLogin();
   return false;
 }
-return (async () => {
-return true;
-})();
+return (async () => true)();
 })();
 }
 function publishRendererSnapshot(snapshot: RendererSnapshot) {

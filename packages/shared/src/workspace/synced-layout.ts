@@ -799,9 +799,7 @@ if ((!response.ok)) {
   }
   throw new RelayLayoutSyncError(response.status, code, message, currentCloud);
 }
-return (async () => {
-return (payload ?? {}) as T;
-})();
+return (async () => (payload ?? {}) as T)();
 })();
 }
 

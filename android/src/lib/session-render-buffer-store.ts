@@ -155,9 +155,7 @@ export function createSessionRenderBufferStore(
   const listeners = new Map<string, Set<() => void>>();
   const sourceRowClonesBySession = new Map<string, Map<TerminalCell[], TerminalCell[]>>();
 
-  const getSnapshot = (sessionId: string): SessionRenderStoreSnapshot => {
-    return snapshots.get(sessionId) || EMPTY_SNAPSHOT;
-  };
+  const getSnapshot = (sessionId: string): SessionRenderStoreSnapshot => snapshots.get(sessionId) || EMPTY_SNAPSHOT;
 
   const subscribe = (sessionId: string, listener: () => void) => {
     const set = listeners.get(sessionId) || new Set<() => void>();
@@ -174,9 +172,7 @@ if ((current.size === 0)) listeners.delete(sessionId);
   const notify = (sessionId: string) => {
 const set = listeners.get(sessionId);
 if ((!set)) return;
-for (const listener of Array.from(set)) {
-      listener();
-    }
+for (const listener of Array.from(set)) listener();
 };
 
   const setBuffer = (

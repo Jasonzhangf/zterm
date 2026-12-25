@@ -135,9 +135,7 @@ try {
 }
 
   async startAll(): Promise<void> {
-    for (const pluginId of this.installed.keys()) {
-      await this.start(pluginId);
-    }
+    for (const pluginId of this.installed.keys()) await this.start(pluginId);
   }
 
   async stop(pluginId: string, reason: string): Promise<void> {
@@ -209,16 +207,12 @@ return record;
 }
 
   private removePluginCapabilities(record: InstalledPlugin): void {
-    for (const capabilityId of record.providedCapabilities) {
-      this.capabilities.removeProvider(capabilityId);
-    }
+    for (const capabilityId of record.providedCapabilities) this.capabilities.removeProvider(capabilityId);
     record.providedCapabilities = [];
   }
 
   private removePluginUiSlots(record: InstalledPlugin): void {
-    for (const slotId of record.providedUiSlots) {
-      this.uiSlots.removeUiSlot(slotId);
-    }
+    for (const slotId of record.providedUiSlots) this.uiSlots.removeUiSlot(slotId);
     record.providedUiSlots = [];
   }
 

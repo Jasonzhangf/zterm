@@ -201,9 +201,7 @@ try {
 })();
 }, [closeRemoteScreenshotPreview, remoteScreenshotPreview, showDialog]);
 
-  const handleQuickBarRequestRemoteScreenshot = useCallback(() => {
-    return handleRequestRemoteScreenshot();
-  }, [handleRequestRemoteScreenshot]);
+  const handleQuickBarRequestRemoteScreenshot = useCallback(() => handleRequestRemoteScreenshot(), [handleRequestRemoteScreenshot]);
 
   const remoteScreenshotStatus = resolveRemoteScreenshotQuickBarStatus(
     remoteScreenshotPreview,

@@ -233,9 +233,7 @@ void callbacksRef.current.auditOpenTabsAgainstRemoteSessions(reason).catch((erro
     maybeProjectForegroundResume('resume');
   }, [maybeProjectForegroundResume, projectForegroundActive]);
 
-  useEffect(() => {
-    return subscribeNativeForegroundResume(onNativeForegroundResume);
-  }, [onNativeForegroundResume]);
+  useEffect(() => subscribeNativeForegroundResume(onNativeForegroundResume), [onNativeForegroundResume]);
 
   useEffect(() => {
     return subscribeNativeNetworkChange(() => {

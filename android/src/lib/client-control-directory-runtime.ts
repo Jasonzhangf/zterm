@@ -106,9 +106,7 @@ export class ClientControlDirectoryRuntime {
   }
 
   private notify() {
-    for (const listener of this.listeners) {
-      listener();
-    }
+    for (const listener of this.listeners) listener();
   }
 
   public read(daemonHostId: string) {

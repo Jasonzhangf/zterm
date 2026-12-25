@@ -92,9 +92,7 @@ if ((!mountedRef.current)) return;
         dock: dockRef.current,
         version: snapshotRef.current.version + 1,
       };
-  for (const listener of listenersRef.current) {
-        listener();
-      }
+  for (const listener of listenersRef.current) listener();
   const nextMeta = {
         hasStreamToolbar: Boolean(nextToolbar),
         moreOpen: Boolean(nextToolbar?.moreOpen),

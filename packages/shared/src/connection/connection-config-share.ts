@@ -88,9 +88,7 @@ interface WasmShareHostOutcome {
 function toBase64Url(value: string) {
   const bytes = new TextEncoder().encode(value);
   let binary = '';
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
+  for (const byte of bytes) binary += String.fromCharCode(byte);
   const btoaFn = globalThis.btoa;
   const base64 = typeof btoaFn === 'function'
     ? btoaFn(binary)

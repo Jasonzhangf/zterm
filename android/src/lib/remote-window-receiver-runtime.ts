@@ -363,9 +363,7 @@ if ((entry.stopPendingRemote)) {
     }
 activeStreams.delete(entry.streamId);
 setConnectionTaskRequired(entry, false);
-for (const timeoutId of entry.trackTimeoutIds.values()) {
-      clearTimeoutFn(timeoutId);
-    }
+for (const timeoutId of entry.trackTimeoutIds.values()) clearTimeoutFn(timeoutId);
 entry.trackTimeoutIds.clear();
 entry.iceTrickle.clear();
 entry.peerLifecycle.dispose();
@@ -832,9 +830,7 @@ if ((detachAudio)) {
         entry.remoteRequestId = started.requestId;
         entry.stopPendingRemote = options.stopRemote;
         if ((started.targetId !== options.target.streamTargetId)) throw new Error(`Remote window target mismatch: expected ${options.target.streamTargetId}, got ${started.targetId}`);
-        for (const candidate of entry.pendingLocalIceCandidates.splice(0)) {
-          options.sendIceCandidate(candidate, started.requestId);
-        }
+        for (const candidate of entry.pendingLocalIceCandidates.splice(0)) options.sendIceCandidate(candidate, started.requestId);
         const serverDowngradedToSingleFocus = options.protocolVersion === 2
           && mediaPlan === 'overview-plus-focus'
           && started.mediaPlan === 'single-focus';
@@ -1317,9 +1313,7 @@ return runtime.stopStream(payload.streamId);
 },
 
     dispose(reason = 'Remote window receiver disposed') {
-      for (const entry of Array.from(activeStreams.values())) {
-        cleanupEntry(entry, reason);
-      }
+      for (const entry of Array.from(activeStreams.values())) cleanupEntry(entry, reason);
     },
 
     getActiveStreamIds() {

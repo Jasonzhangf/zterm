@@ -206,9 +206,7 @@ export function SessionProvider({
     queryAttachmentHistory: () => {
       attachmentFetchRuntimeRef.current.queryAttachmentHistory(() => {});
     },
-    fetchAttachmentAsset: (attachmentId: string, asset: 'preview' | 'original') => {
-      return attachmentFetchRuntimeRef.current.fetchAsset(attachmentId, asset);
-    },
+    fetchAttachmentAsset: (attachmentId: string, asset: 'preview' | 'original') => attachmentFetchRuntimeRef.current.fetchAsset(attachmentId, asset),
   };
   const contextRuntimeRef = useRef(contextRuntime);
   contextRuntimeRef.current = contextRuntime;
@@ -243,9 +241,7 @@ export function SessionProvider({
   }, [fileTransferMessageRuntimeRef, remoteWindowMessageRuntimeRef, transportRuntimeStoreRef, sessionHeartbeatStoreRef]);
 
   const [virtualMicSnapshot, setVirtualMicSnapshot] = useState(() => virtualMicControllerRef.current.getSnapshot());
-  useEffect(() => {
-    return virtualMicControllerRef.current.subscribe(setVirtualMicSnapshot);
-  }, [virtualMicControllerRef]);
+  useEffect(() => virtualMicControllerRef.current.subscribe(setVirtualMicSnapshot), [virtualMicControllerRef]);
 
   const sendVirtualMicTargetFrame = useMemo(() => {
     return (frame: Parameters<Parameters<typeof virtualMicControllerRef.current.toggle>[0]>[0]) => {
