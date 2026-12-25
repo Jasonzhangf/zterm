@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure declarative UI projection chips (`ui_projection.*`).
 //!
 //! Migrated from `packages/shared/src/fsm/ui-projection-tables.ts`.
@@ -7,6 +8,7 @@
 //! evaluate through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -418,12 +420,9 @@ fn chip_decide_ota_button(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_ota_button_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionOtaButtonRequest,
-    UiProjectionOtaButtonOutcome,
-> {
+zterm_chips_typed!(
+    pub ui_projection_ota_button_chips,
+    CompositeChip< UiProjectionColdPolicy, UiProjectionOtaButtonRequest, UiProjectionOtaButtonOutcome, >,
     StaticChain::bind_chips(
         "ui_projection.ota_button",
         "ui_projection_ota_button_request",
@@ -445,7 +444,7 @@ pub fn ui_projection_ota_button_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_network_route(
     _cold: &UiProjectionColdPolicy,
@@ -470,12 +469,9 @@ fn chip_decide_network_route(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_network_route_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionNetworkRouteRequest,
-    UiProjectionNetworkRouteOutcome,
-> {
+zterm_chips_typed!(
+    pub ui_projection_network_route_chips,
+    CompositeChip< UiProjectionColdPolicy, UiProjectionNetworkRouteRequest, UiProjectionNetworkRouteOutcome, >,
     StaticChain::bind_chips(
         "ui_projection.network_route",
         "ui_projection_network_route_request",
@@ -497,7 +493,7 @@ pub fn ui_projection_network_route_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_stream_lifecycle(
     _cold: &UiProjectionColdPolicy,
@@ -537,12 +533,9 @@ fn chip_decide_stream_lifecycle(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_stream_lifecycle_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionStreamLifecycleRequest,
-    UiProjectionStreamLifecycleOutcome,
-> {
+zterm_chips_typed!(
+    pub ui_projection_stream_lifecycle_chips,
+    CompositeChip< UiProjectionColdPolicy, UiProjectionStreamLifecycleRequest, UiProjectionStreamLifecycleOutcome, >,
     StaticChain::bind_chips(
         "ui_projection.stream_lifecycle",
         "ui_projection_stream_lifecycle_request",
@@ -564,7 +557,7 @@ pub fn ui_projection_stream_lifecycle_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_viewport_zoom(
     _cold: &UiProjectionColdPolicy,
@@ -590,12 +583,9 @@ fn chip_decide_viewport_zoom(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_viewport_zoom_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionViewportZoomRequest,
-    UiProjectionViewportZoomOutcome,
-> {
+zterm_chips_typed!(
+    pub ui_projection_viewport_zoom_chips,
+    CompositeChip< UiProjectionColdPolicy, UiProjectionViewportZoomRequest, UiProjectionViewportZoomOutcome, >,
     StaticChain::bind_chips(
         "ui_projection.viewport_zoom",
         "ui_projection_viewport_zoom_request",
@@ -617,7 +607,7 @@ pub fn ui_projection_viewport_zoom_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_file_transfer(
     _cold: &UiProjectionColdPolicy,
@@ -645,12 +635,9 @@ fn chip_decide_file_transfer(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_file_transfer_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionFileTransferRequest,
-    UiProjectionFileTransferOutcome,
-> {
+zterm_chips_typed!(
+    pub ui_projection_file_transfer_chips,
+    CompositeChip< UiProjectionColdPolicy, UiProjectionFileTransferRequest, UiProjectionFileTransferOutcome, >,
     StaticChain::bind_chips(
         "ui_projection.file_transfer",
         "ui_projection_file_transfer_request",
@@ -672,7 +659,7 @@ pub fn ui_projection_file_transfer_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_transport_session_status(
     _cold: &UiProjectionColdPolicy,
@@ -696,12 +683,9 @@ fn chip_decide_transport_session_status(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_transport_session_status_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionTransportSessionStatusRequest,
-    UiProjectionTransportSessionStatusOutcome,
-> {
+zterm_chips_typed!(
+    pub ui_projection_transport_session_status_chips,
+    CompositeChip< UiProjectionColdPolicy, UiProjectionTransportSessionStatusRequest, UiProjectionTransportSessionStatusOutcome, >,
     StaticChain::bind_chips(
         "ui_projection.transport_session_status",
         "ui_projection_transport_session_status_request",
@@ -723,7 +707,7 @@ pub fn ui_projection_transport_session_status_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_session_runtime_capability(
     _cold: &UiProjectionColdPolicy,
@@ -750,12 +734,9 @@ fn chip_decide_session_runtime_capability(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ui_projection_session_runtime_capability_chips() -> impl CompositeChip<
-    UiProjectionColdPolicy,
-    UiProjectionSessionRuntimeCapabilityRequest,
-    UiProjectionSessionRuntimeCapabilityOutcome,
-> {
+zterm_chips_typed!(
+    pub ui_projection_session_runtime_capability_chips,
+    CompositeChip< UiProjectionColdPolicy, UiProjectionSessionRuntimeCapabilityRequest, UiProjectionSessionRuntimeCapabilityOutcome, >,
     StaticChain::bind_chips(
         "ui_projection.session_runtime_capability",
         "ui_projection_session_runtime_capability_request",
@@ -777,7 +758,7 @@ pub fn ui_projection_session_runtime_capability_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure CLI slot binding preflight, list projection, sync scope and set/preview circuits.
 //!
 //! Migrated from `packages/cli/src/operators/cli-slot-cli-chips.ts`.
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{lut, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -119,12 +121,9 @@ fn decide_slot_binding_preflight(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_slot_cli_binding_preflight_chips() -> impl CompositeChip<
-    CliSlotCliColdPolicy,
-    CliSlotBindingPreflightRequest,
-    CliSlotBindingPreflightOutput,
-> {
+zterm_chips_typed!(
+    pub cli_slot_cli_binding_preflight_chips,
+    CompositeChip< CliSlotCliColdPolicy, CliSlotBindingPreflightRequest, CliSlotBindingPreflightOutput, >,
     StaticChain::bind_chips(
         "cli_slot_cli.binding_preflight",
         "cli_slot_binding_preflight_facts",
@@ -146,7 +145,7 @@ pub fn cli_slot_cli_binding_preflight_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. CLI slot list and relay device presence projection
@@ -244,12 +243,9 @@ fn decide_slot_list_projection(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_slot_cli_list_projection_chips() -> impl CompositeChip<
-    CliSlotCliColdPolicy,
-    CliSlotListProjectionRequest,
-    CliSlotListProjectionOutput,
-> {
+zterm_chips_typed!(
+    pub cli_slot_cli_list_projection_chips,
+    CompositeChip< CliSlotCliColdPolicy, CliSlotListProjectionRequest, CliSlotListProjectionOutput, >,
     StaticChain::bind_chips(
         "cli_slot_cli.list_projection",
         "cli_slot_list_projection_facts",
@@ -271,7 +267,7 @@ pub fn cli_slot_cli_list_projection_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. CLI slot sync scope and success message selection
@@ -365,12 +361,9 @@ fn decide_slot_sync_scope(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_slot_cli_sync_scope_chips() -> impl CompositeChip<
-    CliSlotCliColdPolicy,
-    CliSlotSyncScopeRequest,
-    CliSlotSyncScopeOutput,
-> {
+zterm_chips_typed!(
+    pub cli_slot_cli_sync_scope_chips,
+    CompositeChip< CliSlotCliColdPolicy, CliSlotSyncScopeRequest, CliSlotSyncScopeOutput, >,
     StaticChain::bind_chips(
         "cli_slot_cli.sync_scope",
         "cli_slot_sync_scope_facts",
@@ -392,7 +385,7 @@ pub fn cli_slot_cli_sync_scope_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. CLI slot set flag validation and snapshot preview render
@@ -488,12 +481,9 @@ fn decide_slot_set_and_preview(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_slot_cli_set_and_preview_chips() -> impl CompositeChip<
-    CliSlotCliColdPolicy,
-    CliSlotSetAndPreviewRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_slot_cli_set_and_preview_chips,
+    CompositeChip< CliSlotCliColdPolicy, CliSlotSetAndPreviewRequest, String, >,
     StaticChain::bind_chips(
         "cli_slot_cli.set_and_preview",
         "cli_slot_set_and_preview_facts",
@@ -515,7 +505,7 @@ pub fn cli_slot_cli_set_and_preview_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

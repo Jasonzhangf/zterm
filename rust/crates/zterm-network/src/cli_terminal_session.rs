@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure CLI terminal-session command routing, connection-event routing,
 //! exit synthesis and stage-failure policy circuits.
 //!
@@ -6,6 +7,7 @@
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
@@ -105,12 +107,9 @@ fn decide_cli_local_command_route(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_terminal_session_local_command_chips() -> impl CompositeChip<
-    CliTerminalSessionColdPolicy,
-    CliSessionLocalCommandRouteRequest,
-    CliSessionLocalCommandRouteOutput,
-> {
+zterm_chips_typed!(
+    pub cli_terminal_session_local_command_chips,
+    CompositeChip< CliTerminalSessionColdPolicy, CliSessionLocalCommandRouteRequest, CliSessionLocalCommandRouteOutput, >,
     StaticChain::bind_chips(
         "cli_terminal_session.local_command_route",
         "cli_local_command_facts",
@@ -132,7 +131,7 @@ pub fn cli_terminal_session_local_command_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. CLI session connection event route
@@ -232,12 +231,9 @@ fn decide_cli_connection_event_action(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_terminal_session_connection_event_chips() -> impl CompositeChip<
-    CliTerminalSessionColdPolicy,
-    CliSessionConnectionEventRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_terminal_session_connection_event_chips,
+    CompositeChip< CliTerminalSessionColdPolicy, CliSessionConnectionEventRequest, String, >,
     StaticChain::bind_chips(
         "cli_terminal_session.connection_event_route",
         "cli_connection_event_facts",
@@ -259,7 +255,7 @@ pub fn cli_terminal_session_connection_event_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. CLI session terminal exit synthesis
@@ -397,12 +393,9 @@ fn decide_cli_terminal_exit_result(
     Ok(CliSessionTerminalExitOutput { exit_code, message })
 }
 
-#[compile_chips(typed)]
-pub fn cli_terminal_session_exit_synthesis_chips() -> impl CompositeChip<
-    CliTerminalSessionColdPolicy,
-    CliSessionTerminalExitRequest,
-    CliSessionTerminalExitOutput,
-> {
+zterm_chips_typed!(
+    pub cli_terminal_session_exit_synthesis_chips,
+    CompositeChip< CliTerminalSessionColdPolicy, CliSessionTerminalExitRequest, CliSessionTerminalExitOutput, >,
     StaticChain::bind_chips(
         "cli_terminal_session.exit_synthesis",
         "cli_terminal_exit_facts",
@@ -424,7 +417,7 @@ pub fn cli_terminal_session_exit_synthesis_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. CLI session stage failure and signal policy
@@ -527,12 +520,9 @@ fn decide_cli_stage_failure_plan(
     })
 }
 
-#[compile_chips(typed)]
-pub fn cli_terminal_session_stage_failure_chips() -> impl CompositeChip<
-    CliTerminalSessionColdPolicy,
-    CliSessionStageFailureRequest,
-    CliSessionStageFailureOutput,
-> {
+zterm_chips_typed!(
+    pub cli_terminal_session_stage_failure_chips,
+    CompositeChip< CliTerminalSessionColdPolicy, CliSessionStageFailureRequest, CliSessionStageFailureOutput, >,
     StaticChain::bind_chips(
         "cli_terminal_session.stage_failure_policy",
         "cli_stage_failure_facts",
@@ -554,7 +544,7 @@ pub fn cli_terminal_session_stage_failure_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

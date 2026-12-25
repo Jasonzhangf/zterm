@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure remote-window semantics, geometry, bitrate and direct-tier policy (`window.*`).
 //!
 //! Migrated from `packages/shared/src/remote-window/remote-window-semantics.ts`.
@@ -8,6 +9,7 @@
 //! bitrate budgets, playout delay and ICE direct-tier classification evaluate
 //! through `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use crate::endpoint_host::{
     is_tailscale_cgnat_ipv4 as endpoint_is_tailscale_cgnat_ipv4, parse_ipv4_octets,
@@ -1285,12 +1287,9 @@ fn chip_decide_target_semantics(
     })
 }
 
-#[compile_chips(typed)]
-pub fn target_semantics_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    TargetSemanticsRequest,
-    TargetSemanticsOutcome,
-> {
+zterm_chips_typed!(
+    pub target_semantics_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, TargetSemanticsRequest, TargetSemanticsOutcome, >,
     StaticChain::bind_chips(
         "window.semantics_target",
         "target_semantics_request",
@@ -1312,7 +1311,7 @@ pub fn target_semantics_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_semantics_groups(
     _cold: &RemoteWindowSemanticsColdPolicy,
@@ -1328,12 +1327,9 @@ fn chip_decide_semantics_groups(
     Ok(build_groups(&request))
 }
 
-#[compile_chips(typed)]
-pub fn semantics_groups_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    SemanticsGroupsRequest,
-    SemanticsGroupsOutcome,
-> {
+zterm_chips_typed!(
+    pub semantics_groups_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, SemanticsGroupsRequest, SemanticsGroupsOutcome, >,
     StaticChain::bind_chips(
         "window.semantics_groups",
         "semantics_groups_request",
@@ -1355,7 +1351,7 @@ pub fn semantics_groups_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_default_target(
     _cold: &RemoteWindowSemanticsColdPolicy,
@@ -1373,12 +1369,9 @@ fn chip_decide_default_target(
     })
 }
 
-#[compile_chips(typed)]
-pub fn default_target_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    DefaultTargetRequest,
-    TargetIndexOutcome,
-> {
+zterm_chips_typed!(
+    pub default_target_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, DefaultTargetRequest, TargetIndexOutcome, >,
     StaticChain::bind_chips(
         "window.semantics_default_target",
         "default_target_request",
@@ -1400,7 +1393,7 @@ pub fn default_target_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_display_source_size(
     _cold: &RemoteWindowSemanticsColdPolicy,
@@ -1416,12 +1409,9 @@ fn chip_decide_display_source_size(
     Ok(display_source_size(&request))
 }
 
-#[compile_chips(typed)]
-pub fn display_source_size_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    DisplaySourceSizeRequest,
-    SurfaceSize,
-> {
+zterm_chips_typed!(
+    pub display_source_size_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, DisplaySourceSizeRequest, SurfaceSize, >,
     StaticChain::bind_chips(
         "window.display_source_size",
         "display_source_size_request",
@@ -1443,7 +1433,7 @@ pub fn display_source_size_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_media_content_rect(
     _cold: &RemoteWindowSemanticsColdPolicy,
@@ -1461,12 +1451,9 @@ fn chip_decide_media_content_rect(
     })
 }
 
-#[compile_chips(typed)]
-pub fn media_content_rect_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    MediaContentRectRequest,
-    MediaContentRectOutcome,
-> {
+zterm_chips_typed!(
+    pub media_content_rect_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, MediaContentRectRequest, MediaContentRectOutcome, >,
     StaticChain::bind_chips(
         "window.media_content_rect",
         "media_content_rect_request",
@@ -1488,7 +1475,7 @@ pub fn media_content_rect_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_aspect_rect(
     _cold: &RemoteWindowSemanticsColdPolicy,
@@ -1508,12 +1495,9 @@ fn chip_decide_aspect_rect(
     ))
 }
 
-#[compile_chips(typed)]
-pub fn aspect_rect_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    AspectRectRequest,
-    SemanticsRect,
-> {
+zterm_chips_typed!(
+    pub aspect_rect_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, AspectRectRequest, SemanticsRect, >,
     StaticChain::bind_chips(
         "window.aspect_rect",
         "aspect_rect_request",
@@ -1535,7 +1519,7 @@ pub fn aspect_rect_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_zoomed_content_rect(
     _cold: &RemoteWindowSemanticsColdPolicy,
@@ -1551,12 +1535,9 @@ fn chip_decide_zoomed_content_rect(
     Ok(zoomed_content_rect(&request))
 }
 
-#[compile_chips(typed)]
-pub fn zoomed_content_rect_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    ZoomedContentRectRequest,
-    ZoomedContentRectOutcome,
-> {
+zterm_chips_typed!(
+    pub zoomed_content_rect_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, ZoomedContentRectRequest, ZoomedContentRectOutcome, >,
     StaticChain::bind_chips(
         "window.zoomed_content_rect",
         "zoomed_content_rect_request",
@@ -1578,7 +1559,7 @@ pub fn zoomed_content_rect_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_canvas_pixel_size(
     _cold: &RemoteWindowSemanticsColdPolicy,
@@ -1594,12 +1575,9 @@ fn chip_decide_canvas_pixel_size(
     Ok(canvas_pixel_size(&request))
 }
 
-#[compile_chips(typed)]
-pub fn canvas_pixel_size_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    CanvasPixelSizeRequest,
-    SurfaceSize,
-> {
+zterm_chips_typed!(
+    pub canvas_pixel_size_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, CanvasPixelSizeRequest, SurfaceSize, >,
     StaticChain::bind_chips(
         "window.canvas_pixel_size",
         "canvas_pixel_size_request",
@@ -1621,7 +1599,7 @@ pub fn canvas_pixel_size_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_normalized_point(
     _cold: &RemoteWindowSemanticsColdPolicy,
@@ -1639,12 +1617,9 @@ fn chip_decide_normalized_point(
     })
 }
 
-#[compile_chips(typed)]
-pub fn normalized_point_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    NormalizedPointRequest,
-    NormalizedPointOutcome,
-> {
+zterm_chips_typed!(
+    pub normalized_point_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, NormalizedPointRequest, NormalizedPointOutcome, >,
     StaticChain::bind_chips(
         "window.normalized_point",
         "normalized_point_request",
@@ -1666,7 +1641,7 @@ pub fn normalized_point_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_tiled_viewer_crop(
     _cold: &RemoteWindowSemanticsColdPolicy,
@@ -1684,12 +1659,9 @@ fn chip_decide_tiled_viewer_crop(
     })
 }
 
-#[compile_chips(typed)]
-pub fn tiled_viewer_crop_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    TiledViewerCropRequest,
-    TiledViewerCropOutcome,
-> {
+zterm_chips_typed!(
+    pub tiled_viewer_crop_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, TiledViewerCropRequest, TiledViewerCropOutcome, >,
     StaticChain::bind_chips(
         "window.tiled_viewer_crop",
         "tiled_viewer_crop_request",
@@ -1711,7 +1683,7 @@ pub fn tiled_viewer_crop_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_preview_slots(
     _cold: &RemoteWindowSemanticsColdPolicy,
@@ -1727,12 +1699,9 @@ fn chip_decide_preview_slots(
     Ok(preview_slots(&request))
 }
 
-#[compile_chips(typed)]
-pub fn preview_slots_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    PreviewSlotsRequest,
-    PreviewSlotsOutcome,
-> {
+zterm_chips_typed!(
+    pub preview_slots_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, PreviewSlotsRequest, PreviewSlotsOutcome, >,
     StaticChain::bind_chips(
         "window.preview_slots",
         "preview_slots_request",
@@ -1754,7 +1723,7 @@ pub fn preview_slots_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_stream_bitrate(
     _cold: &RemoteWindowSemanticsColdPolicy,
@@ -1772,12 +1741,9 @@ fn chip_decide_stream_bitrate(
     })
 }
 
-#[compile_chips(typed)]
-pub fn stream_bitrate_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    StreamBitrateRequest,
-    BitrateOutcome,
-> {
+zterm_chips_typed!(
+    pub stream_bitrate_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, StreamBitrateRequest, BitrateOutcome, >,
     StaticChain::bind_chips(
         "window.stream_bitrate",
         "stream_bitrate_request",
@@ -1799,7 +1765,7 @@ pub fn stream_bitrate_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_playout_delay(
     _cold: &RemoteWindowSemanticsColdPolicy,
@@ -1817,12 +1783,9 @@ fn chip_decide_playout_delay(
     })
 }
 
-#[compile_chips(typed)]
-pub fn playout_delay_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    PlayoutDelayRequest,
-    PlayoutDelayOutcome,
-> {
+zterm_chips_typed!(
+    pub playout_delay_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, PlayoutDelayRequest, PlayoutDelayOutcome, >,
     StaticChain::bind_chips(
         "window.playout_delay",
         "playout_delay_request",
@@ -1844,7 +1807,7 @@ pub fn playout_delay_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_ice_direct_tier(
     _cold: &RemoteWindowSemanticsColdPolicy,
@@ -1860,12 +1823,9 @@ fn chip_decide_ice_direct_tier(
     Ok(ice_direct_tier(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn ice_direct_tier_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    IceDirectTierRequest,
-    IceDirectTierOutcome,
-> {
+zterm_chips_typed!(
+    pub ice_direct_tier_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, IceDirectTierRequest, IceDirectTierOutcome, >,
     StaticChain::bind_chips(
         "window.ice_direct_tier",
         "ice_direct_tier_request",
@@ -1887,7 +1847,7 @@ pub fn ice_direct_tier_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone, Copy)]
 struct DynamicPlayoutFacts {
@@ -1987,12 +1947,9 @@ fn chip_decide_dynamic_playout_delay(
     })
 }
 
-#[compile_chips(typed)]
-pub fn dynamic_playout_delay_chips() -> impl CompositeChip<
-    RemoteWindowSemanticsColdPolicy,
-    DynamicPlayoutDelayRequest,
-    DynamicPlayoutDelayOutcome,
-> {
+zterm_chips_typed!(
+    pub dynamic_playout_delay_chips,
+    CompositeChip< RemoteWindowSemanticsColdPolicy, DynamicPlayoutDelayRequest, DynamicPlayoutDelayOutcome, >,
     StaticChain::bind_chips(
         "window.dynamic_playout_delay",
         "dynamic_playout_request",
@@ -2014,7 +1971,7 @@ pub fn dynamic_playout_delay_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod dynamic_playout_delay_tests {

@@ -1,9 +1,11 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure traversal endpoint host parsing/classification (`endpoint_host.*`).
 //!
 //! Migrated from `packages/shared/src/connection/traversal/endpoint-host.ts`.
 //! Zero IO: platform WebSocket/fetch and route construction stay in shells.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut, parse_gate};
@@ -191,9 +193,9 @@ fn chip_decide_parse(
     })
 }
 
-#[compile_chips(typed)]
-pub fn endpoint_host_parse_chips(
-) -> impl CompositeChip<EndpointHostColdPolicy, EndpointHostParseRequest, EndpointHostParseOutcome> {
+zterm_chips_typed!(
+    pub endpoint_host_parse_chips,
+    CompositeChip<EndpointHostColdPolicy, EndpointHostParseRequest, EndpointHostParseOutcome>,
     StaticChain::bind_chips(
         "endpoint_host.parse",
         "endpoint_host_parse_request",
@@ -215,7 +217,7 @@ pub fn endpoint_host_parse_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 2: private_lan
@@ -244,10 +246,9 @@ fn chip_decide_private_lan(
     })
 }
 
-#[compile_chips(typed)]
-pub fn endpoint_host_private_lan_chips(
-) -> impl CompositeChip<EndpointHostColdPolicy, EndpointHostPrivateLanRequest, EndpointHostPrivateLanOutcome>
-{
+zterm_chips_typed!(
+    pub endpoint_host_private_lan_chips,
+    CompositeChip<EndpointHostColdPolicy, EndpointHostPrivateLanRequest, EndpointHostPrivateLanOutcome>,
     StaticChain::bind_chips(
         "endpoint_host.private_lan",
         "endpoint_host_private_lan_request",
@@ -269,7 +270,7 @@ pub fn endpoint_host_private_lan_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 3: loopback
@@ -293,9 +294,9 @@ fn chip_decide_loopback(
     })
 }
 
-#[compile_chips(typed)]
-pub fn endpoint_host_loopback_chips(
-) -> impl CompositeChip<EndpointHostColdPolicy, EndpointHostLoopbackRequest, EndpointHostLoopbackOutcome> {
+zterm_chips_typed!(
+    pub endpoint_host_loopback_chips,
+    CompositeChip<EndpointHostColdPolicy, EndpointHostLoopbackRequest, EndpointHostLoopbackOutcome>,
     StaticChain::bind_chips(
         "endpoint_host.loopback",
         "endpoint_host_loopback_request",
@@ -317,7 +318,7 @@ pub fn endpoint_host_loopback_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 4: split host and port
@@ -356,10 +357,9 @@ fn chip_decide_split_port(
     Ok(EndpointHostSplitPortOutcome { valid, host, port })
 }
 
-#[compile_chips(typed)]
-pub fn endpoint_host_split_port_chips(
-) -> impl CompositeChip<EndpointHostColdPolicy, EndpointHostSplitPortRequest, EndpointHostSplitPortOutcome>
-{
+zterm_chips_typed!(
+    pub endpoint_host_split_port_chips,
+    CompositeChip<EndpointHostColdPolicy, EndpointHostSplitPortRequest, EndpointHostSplitPortOutcome>,
     StaticChain::bind_chips(
         "endpoint_host.split_port",
         "endpoint_host_split_port_request",
@@ -381,7 +381,7 @@ pub fn endpoint_host_split_port_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Public convenience wrappers

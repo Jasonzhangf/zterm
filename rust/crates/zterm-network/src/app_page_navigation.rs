@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure top-level client page navigation policy chips (`app_page_nav.*`).
 //!
 //! Migrated from `packages/shared/src/fsm/app-page-navigation-fsm.ts`.
@@ -6,6 +7,7 @@
 //! evaluate through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -231,12 +233,9 @@ fn chip_decide_enabled_ops(
     Ok(AppPageNavEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn app_page_nav_enabled_ops_chips() -> impl CompositeChip<
-    AppPageNavColdPolicy,
-    AppPageNavEnabledOpsRequest,
-    AppPageNavEnabledOpsOutcome,
-> {
+zterm_chips_typed!(
+    pub app_page_nav_enabled_ops_chips,
+    CompositeChip< AppPageNavColdPolicy, AppPageNavEnabledOpsRequest, AppPageNavEnabledOpsOutcome, >,
     StaticChain::bind_chips(
         "app_page_nav.fsm_enabled_ops",
         "app_page_nav_enabled_ops_request",
@@ -258,7 +257,7 @@ pub fn app_page_nav_enabled_ops_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_transition(
     _cold: &AppPageNavColdPolicy,
@@ -391,12 +390,9 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn app_page_nav_transition_chips() -> impl CompositeChip<
-    AppPageNavColdPolicy,
-    AppPageNavTransitionRequest,
-    AppPageNavTransitionOutcome,
-> {
+zterm_chips_typed!(
+    pub app_page_nav_transition_chips,
+    CompositeChip< AppPageNavColdPolicy, AppPageNavTransitionRequest, AppPageNavTransitionOutcome, >,
     StaticChain::bind_chips(
         "app_page_nav.fsm_transition",
         "app_page_nav_transition_request",
@@ -418,7 +414,7 @@ pub fn app_page_nav_transition_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure CLI sync publish delta, pull disposition, prune and scheduler circuits.
 //!
 //! Migrated from `packages/cli/src/operators/cli-sync-chips.ts`.
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -100,12 +102,9 @@ fn decide_publish_entry(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_sync_publish_entry_diff_chips() -> impl CompositeChip<
-    CliSyncColdPolicy,
-    CliSyncPublishEntryDiffRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_sync_publish_entry_diff_chips,
+    CompositeChip< CliSyncColdPolicy, CliSyncPublishEntryDiffRequest, String, >,
     StaticChain::bind_chips(
         "cli_sync.publish_entry_diff",
         "sync_publish_entry_delta_facts",
@@ -127,7 +126,7 @@ pub fn cli_sync_publish_entry_diff_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. CLI sync pull entry disposition
@@ -226,12 +225,9 @@ fn decide_pull_entry(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_sync_pull_entry_disposition_chips() -> impl CompositeChip<
-    CliSyncColdPolicy,
-    CliSyncPullEntryDispositionRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_sync_pull_entry_disposition_chips,
+    CompositeChip< CliSyncColdPolicy, CliSyncPullEntryDispositionRequest, String, >,
     StaticChain::bind_chips(
         "cli_sync.pull_entry_disposition",
         "sync_pull_entry_local_facts",
@@ -253,7 +249,7 @@ pub fn cli_sync_pull_entry_disposition_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. CLI sync pull prune
@@ -316,12 +312,9 @@ fn decide_pull_prune(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_sync_pull_prune_chips() -> impl CompositeChip<
-    CliSyncColdPolicy,
-    CliSyncPullPruneRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_sync_pull_prune_chips,
+    CompositeChip< CliSyncColdPolicy, CliSyncPullPruneRequest, String, >,
     StaticChain::bind_chips(
         "cli_sync.pull_prune_policy",
         "sync_pull_prune_facts",
@@ -343,7 +336,7 @@ pub fn cli_sync_pull_prune_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. CLI sync OS scheduler backend
@@ -427,12 +420,9 @@ fn decide_os_scheduler(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_sync_os_scheduler_backend_chips() -> impl CompositeChip<
-    CliSyncColdPolicy,
-    CliSyncOsSchedulerBackendRequest,
-    CliSyncOsSchedulerBackendOutput,
-> {
+zterm_chips_typed!(
+    pub cli_sync_os_scheduler_backend_chips,
+    CompositeChip< CliSyncColdPolicy, CliSyncOsSchedulerBackendRequest, CliSyncOsSchedulerBackendOutput, >,
     StaticChain::bind_chips(
         "cli_sync.os_scheduler_backend",
         "sync_os_scheduler_env_facts",
@@ -454,7 +444,7 @@ pub fn cli_sync_os_scheduler_backend_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

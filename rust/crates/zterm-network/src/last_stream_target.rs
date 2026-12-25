@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure remembered stream target and canonical app identity policy (`window.*`).
 //!
 //! Migrated from `packages/shared/src/remote-window/last-stream-target.ts`.
@@ -7,6 +8,7 @@
 //! ranking, remembered/saved target matching and recovery selection evaluate
 //! through `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{identity, logic};
 use pipeline_runtime::operators::mux;
@@ -969,12 +971,9 @@ fn chip_decide_app_name(
     Ok(AppNameOutcome { value })
 }
 
-#[compile_chips(typed)]
-pub fn app_name_chips() -> impl CompositeChip<
-    LastStreamTargetColdPolicy,
-    AppNameRequest,
-    AppNameOutcome,
-> {
+zterm_chips_typed!(
+    pub app_name_chips,
+    CompositeChip< LastStreamTargetColdPolicy, AppNameRequest, AppNameOutcome, >,
     StaticChain::bind_chips(
         "window.app_name",
         "app_name_request",
@@ -996,7 +995,7 @@ pub fn app_name_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_app_identity_matches(
     _cold: &LastStreamTargetColdPolicy,
@@ -1014,12 +1013,9 @@ fn chip_decide_app_identity_matches(
     })
 }
 
-#[compile_chips(typed)]
-pub fn app_identity_matches_chips() -> impl CompositeChip<
-    LastStreamTargetColdPolicy,
-    AppIdentityMatchesRequest,
-    AppIdentityMatchesOutcome,
-> {
+zterm_chips_typed!(
+    pub app_identity_matches_chips,
+    CompositeChip< LastStreamTargetColdPolicy, AppIdentityMatchesRequest, AppIdentityMatchesOutcome, >,
     StaticChain::bind_chips(
         "window.app_identity_matches",
         "app_identity_matches_request",
@@ -1041,7 +1037,7 @@ pub fn app_identity_matches_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_resolve_target(
     _cold: &LastStreamTargetColdPolicy,
@@ -1059,12 +1055,9 @@ fn chip_decide_resolve_target(
     })
 }
 
-#[compile_chips(typed)]
-pub fn resolve_canonical_app_target_chips() -> impl CompositeChip<
-    LastStreamTargetColdPolicy,
-    ResolveCanonicalAppTargetRequest,
-    ResolveCanonicalAppTargetOutcome,
-> {
+zterm_chips_typed!(
+    pub resolve_canonical_app_target_chips,
+    CompositeChip< LastStreamTargetColdPolicy, ResolveCanonicalAppTargetRequest, ResolveCanonicalAppTargetOutcome, >,
     StaticChain::bind_chips(
         "window.app_target_resolve",
         "app_target_resolve_request",
@@ -1086,7 +1079,7 @@ pub fn resolve_canonical_app_target_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_target_match(
     _cold: &LastStreamTargetColdPolicy,
@@ -1102,12 +1095,9 @@ fn chip_decide_target_match(
     Ok(evaluate_unique_target_match(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn target_match_chips() -> impl CompositeChip<
-    LastStreamTargetColdPolicy,
-    TargetMatchRequest,
-    TargetMatchOutcome,
-> {
+zterm_chips_typed!(
+    pub target_match_chips,
+    CompositeChip< LastStreamTargetColdPolicy, TargetMatchRequest, TargetMatchOutcome, >,
     StaticChain::bind_chips(
         "window.target_match",
         "target_match_request",
@@ -1129,7 +1119,7 @@ pub fn target_match_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_selection_decision(
     _cold: &LastStreamTargetColdPolicy,
@@ -1145,12 +1135,9 @@ fn chip_decide_selection_decision(
     Ok(selection_decision(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn selection_decision_chips() -> impl CompositeChip<
-    LastStreamTargetColdPolicy,
-    SelectionDecisionRequest,
-    SelectionDecisionOutcome,
-> {
+zterm_chips_typed!(
+    pub selection_decision_chips,
+    CompositeChip< LastStreamTargetColdPolicy, SelectionDecisionRequest, SelectionDecisionOutcome, >,
     StaticChain::bind_chips(
         "window.selection_decision",
         "selection_decision_request",
@@ -1172,4 +1159,4 @@ pub fn selection_decision_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);

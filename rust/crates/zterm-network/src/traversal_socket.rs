@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure traversal socket orchestration policies (`traversal.*`).
 //!
 //! Migrated from `packages/shared/src/connection/traversal/traversal-socket-chips.ts`
@@ -6,6 +7,7 @@
 //! fallback, initial control gate). Socket objects, timers, URL token parsing
 //! and object identity stay in the TS shell.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -217,12 +219,9 @@ fn chip_decide_candidate_batch(
     })
 }
 
-#[compile_chips(typed)]
-pub fn traversal_candidate_batch_plan_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    CandidateBatchPlanRequest,
-    CandidateBatchPlanOutcome,
-> {
+zterm_chips_typed!(
+    pub traversal_candidate_batch_plan_chips,
+    CompositeChip< TraversalSocketColdPolicy, CandidateBatchPlanRequest, CandidateBatchPlanOutcome, >,
     StaticChain::bind_chips(
         "traversal.candidate_batch_plan",
         "traversal_candidate_batch_plan_request",
@@ -244,7 +243,7 @@ pub fn traversal_candidate_batch_plan_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. Standard backend open route
@@ -339,12 +338,9 @@ fn chip_decide_standard_open(
     })
 }
 
-#[compile_chips(typed)]
-pub fn traversal_standard_open_route_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    StandardOpenRequest,
-    StandardOpenOutcome,
-> {
+zterm_chips_typed!(
+    pub traversal_standard_open_route_chips,
+    CompositeChip< TraversalSocketColdPolicy, StandardOpenRequest, StandardOpenOutcome, >,
     StaticChain::bind_chips(
         "traversal.standard_open_route",
         "traversal_standard_open_request",
@@ -366,7 +362,7 @@ pub fn traversal_standard_open_route_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. Standard backend close route
@@ -459,12 +455,9 @@ fn chip_decide_standard_close(
     })
 }
 
-#[compile_chips(typed)]
-pub fn traversal_standard_close_route_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    StandardCloseRequest,
-    StandardCloseOutcome,
-> {
+zterm_chips_typed!(
+    pub traversal_standard_close_route_chips,
+    CompositeChip< TraversalSocketColdPolicy, StandardCloseRequest, StandardCloseOutcome, >,
     StaticChain::bind_chips(
         "traversal.standard_close_route",
         "traversal_standard_close_request",
@@ -486,7 +479,7 @@ pub fn traversal_standard_close_route_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. Bound-initial failure fallback
@@ -596,12 +589,9 @@ fn chip_decide_initial_failure(
     })
 }
 
-#[compile_chips(typed)]
-pub fn traversal_initial_failure_fallback_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    InitialFailureFallbackRequest,
-    InitialFailureFallbackOutcome,
-> {
+zterm_chips_typed!(
+    pub traversal_initial_failure_fallback_chips,
+    CompositeChip< TraversalSocketColdPolicy, InitialFailureFallbackRequest, InitialFailureFallbackOutcome, >,
     StaticChain::bind_chips(
         "traversal.initial_failure_fallback",
         "traversal_initial_failure_fallback_request",
@@ -623,7 +613,7 @@ pub fn traversal_initial_failure_fallback_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 5. Initial attempt control gate
@@ -724,12 +714,9 @@ fn chip_decide_initial_control(
     })
 }
 
-#[compile_chips(typed)]
-pub fn traversal_initial_control_gate_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    InitialControlGateRequest,
-    InitialControlGateOutcome,
-> {
+zterm_chips_typed!(
+    pub traversal_initial_control_gate_chips,
+    CompositeChip< TraversalSocketColdPolicy, InitialControlGateRequest, InitialControlGateOutcome, >,
     StaticChain::bind_chips(
         "traversal.initial_control_gate",
         "traversal_initial_control_gate_request",
@@ -751,7 +738,7 @@ pub fn traversal_initial_control_gate_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 6. Standard backend message route
@@ -863,12 +850,9 @@ fn chip_decide_standard_message(
     })
 }
 
-#[compile_chips(typed)]
-pub fn traversal_standard_message_route_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    StandardMessageRouteRequest,
-    StandardMessageRouteOutcome,
-> {
+zterm_chips_typed!(
+    pub traversal_standard_message_route_chips,
+    CompositeChip< TraversalSocketColdPolicy, StandardMessageRouteRequest, StandardMessageRouteOutcome, >,
     StaticChain::bind_chips(
         "traversal.standard_message_route",
         "traversal_standard_message_route_request",
@@ -890,7 +874,7 @@ pub fn traversal_standard_message_route_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 7. Standby & race control gate
@@ -1001,12 +985,9 @@ fn chip_decide_standby_control(
     })
 }
 
-#[compile_chips(typed)]
-pub fn traversal_standby_control_gate_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    StandbyControlGateRequest,
-    StandbyControlGateOutcome,
-> {
+zterm_chips_typed!(
+    pub traversal_standby_control_gate_chips,
+    CompositeChip< TraversalSocketColdPolicy, StandbyControlGateRequest, StandbyControlGateOutcome, >,
     StaticChain::bind_chips(
         "traversal.standby_control_gate",
         "traversal_standby_control_gate_request",
@@ -1028,7 +1009,7 @@ pub fn traversal_standby_control_gate_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 8. Race fallback flush & confirmation promotion gate
@@ -1125,12 +1106,9 @@ fn chip_decide_race_fallback(
     })
 }
 
-#[compile_chips(typed)]
-pub fn traversal_race_fallback_gate_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    RaceFallbackGateRequest,
-    RaceFallbackGateOutcome,
-> {
+zterm_chips_typed!(
+    pub traversal_race_fallback_gate_chips,
+    CompositeChip< TraversalSocketColdPolicy, RaceFallbackGateRequest, RaceFallbackGateOutcome, >,
     StaticChain::bind_chips(
         "traversal.race_fallback_gate",
         "traversal_race_fallback_gate_request",
@@ -1152,7 +1130,7 @@ pub fn traversal_race_fallback_gate_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 9. Initial attempt lifecycle event route
@@ -1291,12 +1269,9 @@ fn chip_decide_initial_event(
     })
 }
 
-#[compile_chips(typed)]
-pub fn traversal_initial_event_route_chips() -> impl CompositeChip<
-    TraversalSocketColdPolicy,
-    InitialEventRouteRequest,
-    InitialEventRouteOutcome,
-> {
+zterm_chips_typed!(
+    pub traversal_initial_event_route_chips,
+    CompositeChip< TraversalSocketColdPolicy, InitialEventRouteRequest, InitialEventRouteOutcome, >,
     StaticChain::bind_chips(
         "traversal.initial_event_route",
         "traversal_initial_event_route_request",
@@ -1318,7 +1293,7 @@ pub fn traversal_initial_event_route_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests_wave41 {

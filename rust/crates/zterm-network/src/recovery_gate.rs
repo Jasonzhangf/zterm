@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure reconnect and keyframe recovery gate circuits (`shared.*`).
 //!
 //! Migrated from `packages/shared/src/operators/recovery-gate-chips.ts`.
 //! Guarded transition specs, retry backoff rows and command rows are cold data;
 //! this module performs only deterministic state reduction and table lookup.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -199,12 +201,9 @@ fn chip_reconnect_plan(
     })
 }
 
-#[compile_chips(typed)]
-pub fn recovery_reconnect_gate_chips() -> impl CompositeChip<
-    RecoveryGateColdPolicy,
-    ReconnectGateRequest,
-    ReconnectGateOutcome,
-> {
+zterm_chips_typed!(
+    pub recovery_reconnect_gate_chips,
+    CompositeChip< RecoveryGateColdPolicy, ReconnectGateRequest, ReconnectGateOutcome, >,
     StaticChain::bind_chips(
         "shared.reconnect_gate",
         "reconnect_gate_request",
@@ -226,7 +225,7 @@ pub fn recovery_reconnect_gate_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. Keyframe recovery
@@ -334,12 +333,9 @@ fn chip_keyframe_command(
     })
 }
 
-#[compile_chips(typed)]
-pub fn recovery_keyframe_chips() -> impl CompositeChip<
-    RecoveryGateColdPolicy,
-    KeyframeRecoveryRequest,
-    KeyframeRecoveryOutcome,
-> {
+zterm_chips_typed!(
+    pub recovery_keyframe_chips,
+    CompositeChip< RecoveryGateColdPolicy, KeyframeRecoveryRequest, KeyframeRecoveryOutcome, >,
     StaticChain::bind_chips(
         "shared.keyframe_recovery",
         "keyframe_recovery_request",
@@ -368,7 +364,7 @@ pub fn recovery_keyframe_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

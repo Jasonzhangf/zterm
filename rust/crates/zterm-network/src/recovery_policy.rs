@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure connection recovery preflight policy (`recovery.*`).
 //!
 //! Migrated from `packages/shared/src/connection/traversal/recovery-coordinator.ts`.
@@ -6,6 +7,7 @@
 //! the TS platform shell; timeout floor, endpoint filtering and winner/fallback
 //! classification evaluate through `pipeline_runtime::operators` chips.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -357,10 +359,9 @@ fn chip_decide_prepare_preflight(
     })
 }
 
-#[compile_chips(typed)]
-pub fn recovery_prepare_preflight_chips(
-) -> impl CompositeChip<RecoveryColdPolicy, RecoveryPreparePreflightRequest, RecoveryPreparePreflightOutcome>
-{
+zterm_chips_typed!(
+    pub recovery_prepare_preflight_chips,
+    CompositeChip<RecoveryColdPolicy, RecoveryPreparePreflightRequest, RecoveryPreparePreflightOutcome>,
     StaticChain::bind_chips(
         "recovery.prepare_preflight",
         "recovery_prepare_preflight_request",
@@ -382,7 +383,7 @@ pub fn recovery_prepare_preflight_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 2: filter_endpoints
@@ -413,10 +414,9 @@ fn chip_decide_filter_endpoints(
     })
 }
 
-#[compile_chips(typed)]
-pub fn recovery_filter_endpoints_chips(
-) -> impl CompositeChip<RecoveryColdPolicy, RecoveryFilterEndpointsRequest, RecoveryFilterEndpointsOutcome>
-{
+zterm_chips_typed!(
+    pub recovery_filter_endpoints_chips,
+    CompositeChip<RecoveryColdPolicy, RecoveryFilterEndpointsRequest, RecoveryFilterEndpointsOutcome>,
     StaticChain::bind_chips(
         "recovery.filter_endpoints",
         "recovery_filter_endpoints_request",
@@ -438,7 +438,7 @@ pub fn recovery_filter_endpoints_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 3: resolve_outcome
@@ -461,9 +461,9 @@ fn chip_decide_resolve_outcome(
     Ok(resolve_outcome_value(cold, facts.0))
 }
 
-#[compile_chips(typed)]
-pub fn recovery_resolve_outcome_chips(
-) -> impl CompositeChip<RecoveryColdPolicy, RecoveryResolveOutcomeRequest, RecoveryOutcome> {
+zterm_chips_typed!(
+    pub recovery_resolve_outcome_chips,
+    CompositeChip<RecoveryColdPolicy, RecoveryResolveOutcomeRequest, RecoveryOutcome>,
     StaticChain::bind_chips(
         "recovery.resolve_outcome",
         "recovery_resolve_outcome_request",
@@ -485,7 +485,7 @@ pub fn recovery_resolve_outcome_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Public convenience wrappers

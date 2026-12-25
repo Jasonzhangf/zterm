@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure viewport zoom/pan, IME lift, display-mode and PiP policy chips
 //! (`viewport.zoom_pan_*`).
 //!
@@ -7,6 +8,7 @@
 //! clamping, state resolution and memory reduction evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{arith, cmp, logic, lut, mux};
@@ -309,12 +311,9 @@ fn chip_decide_enabled_ops(
     Ok(ViewportZoomPanEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn viewport_zoom_pan_enabled_ops_chips() -> impl CompositeChip<
-    ViewportZoomPanColdPolicy,
-    ViewportZoomPanEnabledOpsRequest,
-    ViewportZoomPanEnabledOpsOutcome,
-> {
+zterm_chips_typed!(
+    pub viewport_zoom_pan_enabled_ops_chips,
+    CompositeChip< ViewportZoomPanColdPolicy, ViewportZoomPanEnabledOpsRequest, ViewportZoomPanEnabledOpsOutcome, >,
     StaticChain::bind_chips(
         "viewport.zoom_pan_enabled_ops",
         "viewport_zoom_pan_enabled_ops_request",
@@ -336,7 +335,7 @@ pub fn viewport_zoom_pan_enabled_ops_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_transition(
     _cold: &ViewportZoomPanColdPolicy,
@@ -486,12 +485,9 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn viewport_zoom_pan_transition_chips() -> impl CompositeChip<
-    ViewportZoomPanColdPolicy,
-    ViewportZoomPanTransitionRequest,
-    ViewportZoomPanTransitionOutcome,
-> {
+zterm_chips_typed!(
+    pub viewport_zoom_pan_transition_chips,
+    CompositeChip< ViewportZoomPanColdPolicy, ViewportZoomPanTransitionRequest, ViewportZoomPanTransitionOutcome, >,
     StaticChain::bind_chips(
         "viewport.zoom_pan_transition",
         "viewport_zoom_pan_transition_request",
@@ -513,7 +509,7 @@ pub fn viewport_zoom_pan_transition_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

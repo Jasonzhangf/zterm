@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure relay-directory control-plane policy (`net.relay_dir.*`), migrated from
 //! `packages/shared/src/connection/relay-directory.ts`.
 //!
@@ -7,6 +8,7 @@
 //! normalization and app-id directory filtering all evaluate through
 //! `pipeline_runtime::operators` tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{cmp, logic, lut};
 use pipeline_runtime::operators::mux;
@@ -514,9 +516,9 @@ fn chip_decide_relay_update(
     Ok(RelayUpdateValidationOutcome::from_result(result))
 }
 
-#[compile_chips(typed)]
-pub fn relay_update_validation_chips(
-) -> impl CompositeChip<RelayDirectoryColdPolicy, RelayUpdateValidationRequest, RelayUpdateValidationOutcome> {
+zterm_chips_typed!(
+    pub relay_update_validation_chips,
+    CompositeChip<RelayDirectoryColdPolicy, RelayUpdateValidationRequest, RelayUpdateValidationOutcome>,
     StaticChain::bind_chips(
         "net.relay_dir.validate_update",
         "relay_update_request",
@@ -538,7 +540,7 @@ pub fn relay_update_validation_chips(
             ),
         ],
     )
-}
+);
 
 fn validate_update_items(
     cold: &RelayDirectoryColdPolicy,
@@ -608,9 +610,9 @@ pub struct RelayEndpointNormalizeFacts {
     rows: Vec<RawEndpointRow>,
 }
 
-#[compile_chips(typed)]
-pub fn relay_endpoint_normalization_chips(
-) -> impl CompositeChip<RelayDirectoryColdPolicy, RelayNormalizeRequest, Vec<RelayEndpointCandidate>> {
+zterm_chips_typed!(
+    pub relay_endpoint_normalization_chips,
+    CompositeChip<RelayDirectoryColdPolicy, RelayNormalizeRequest, Vec<RelayEndpointCandidate>>,
     StaticChain::bind_chips(
         "net.relay_dir.normalize_endpoints",
         "relay_normalize_request",
@@ -632,7 +634,7 @@ pub fn relay_endpoint_normalization_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_classify_relay_endpoints(
     cold: &RelayDirectoryColdPolicy,
@@ -783,9 +785,9 @@ pub struct RelaySessionNormalizeFacts {
     rows: Vec<RawSessionRow>,
 }
 
-#[compile_chips(typed)]
-pub fn relay_session_normalization_chips(
-) -> impl CompositeChip<RelayDirectoryColdPolicy, RelayNormalizeRequest, Vec<RelayTmuxSessionSnapshot>> {
+zterm_chips_typed!(
+    pub relay_session_normalization_chips,
+    CompositeChip<RelayDirectoryColdPolicy, RelayNormalizeRequest, Vec<RelayTmuxSessionSnapshot>>,
     StaticChain::bind_chips(
         "net.relay_dir.normalize_sessions",
         "relay_normalize_request",
@@ -807,7 +809,7 @@ pub fn relay_session_normalization_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_classify_relay_sessions(
     _cold: &RelayDirectoryColdPolicy,
@@ -904,9 +906,9 @@ pub struct RelayAppNormalizeFacts {
     rows: Vec<RawAppRow>,
 }
 
-#[compile_chips(typed)]
-pub fn relay_app_normalization_chips(
-) -> impl CompositeChip<RelayDirectoryColdPolicy, RelayNormalizeRequest, Vec<RelayRegisteredApp>> {
+zterm_chips_typed!(
+    pub relay_app_normalization_chips,
+    CompositeChip<RelayDirectoryColdPolicy, RelayNormalizeRequest, Vec<RelayRegisteredApp>>,
     StaticChain::bind_chips(
         "net.relay_dir.normalize_apps",
         "relay_normalize_request",
@@ -928,7 +930,7 @@ pub fn relay_app_normalization_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_classify_relay_apps(
     _cold: &RelayDirectoryColdPolicy,
@@ -1026,9 +1028,9 @@ pub struct RelayDirectoryFilterFacts {
     pub devices: Vec<Value>,
 }
 
-#[compile_chips(typed)]
-pub fn relay_directory_filter_chips(
-) -> impl CompositeChip<RelayDirectoryColdPolicy, RelayDirectoryFilterRequest, RelayDirectoryFilterOutcome> {
+zterm_chips_typed!(
+    pub relay_directory_filter_chips,
+    CompositeChip<RelayDirectoryColdPolicy, RelayDirectoryFilterRequest, RelayDirectoryFilterOutcome>,
     StaticChain::bind_chips(
         "net.relay_dir.filter_by_app_id",
         "relay_filter_request",
@@ -1050,7 +1052,7 @@ pub fn relay_directory_filter_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_classify_relay_filter(
     _cold: &RelayDirectoryColdPolicy,

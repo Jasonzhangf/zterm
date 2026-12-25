@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure reliable-input queue policy circuits migrated from
 //! `packages/shared/src/terminal/reliable-input/reliable-input-queue-chips.ts`.
 //!
 //! Every circuit is a two-chip chain: derive facts from the hot input, then
 //! lookup a unique cold decision row (undefined row fields are wildcards).
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -106,12 +108,9 @@ fn chip_decide_cli_no_replay(
     })
 }
 
-#[compile_chips(typed)]
-pub fn cli_no_replay_policy_chips() -> impl CompositeChip<
-    ReliableInputColdPolicy,
-    CliNoReplayRequest,
-    CliNoReplayOutput,
-> {
+zterm_chips_typed!(
+    pub cli_no_replay_policy_chips,
+    CompositeChip< ReliableInputColdPolicy, CliNoReplayRequest, CliNoReplayOutput, >,
     StaticChain::bind_chips(
         "reliable_input.cli_no_replay_policy",
         "reliable_input_policy_event_facts",
@@ -133,7 +132,7 @@ pub fn cli_no_replay_policy_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. Policy action application
@@ -212,12 +211,9 @@ fn chip_decide_policy_application(
     })
 }
 
-#[compile_chips(typed)]
-pub fn policy_application_chips() -> impl CompositeChip<
-    ReliableInputColdPolicy,
-    PolicyApplicationRequest,
-    PolicyApplicationOutput,
-> {
+zterm_chips_typed!(
+    pub policy_application_chips,
+    CompositeChip< ReliableInputColdPolicy, PolicyApplicationRequest, PolicyApplicationOutput, >,
     StaticChain::bind_chips(
         "reliable_input.policy_application",
         "reliable_input_policy_action_facts",
@@ -239,7 +235,7 @@ pub fn policy_application_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. Pump transport gate
@@ -349,12 +345,9 @@ fn chip_decide_pump_transport(
     })
 }
 
-#[compile_chips(typed)]
-pub fn pump_transport_gate_chips() -> impl CompositeChip<
-    ReliableInputColdPolicy,
-    PumpTransportGateRequest,
-    PumpTransportGateOutput,
-> {
+zterm_chips_typed!(
+    pub pump_transport_gate_chips,
+    CompositeChip< ReliableInputColdPolicy, PumpTransportGateRequest, PumpTransportGateOutput, >,
     StaticChain::bind_chips(
         "reliable_input.pump_transport_gate",
         "reliable_input_pump_transport_facts",
@@ -376,7 +369,7 @@ pub fn pump_transport_gate_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. ACK admission
@@ -497,12 +490,9 @@ fn chip_decide_ack_admission(
     })
 }
 
-#[compile_chips(typed)]
-pub fn ack_admission_chips() -> impl CompositeChip<
-    ReliableInputColdPolicy,
-    AckAdmissionRequest,
-    AckAdmissionOutput,
-> {
+zterm_chips_typed!(
+    pub ack_admission_chips,
+    CompositeChip< ReliableInputColdPolicy, AckAdmissionRequest, AckAdmissionOutput, >,
     StaticChain::bind_chips(
         "reliable_input.ack_admission",
         "reliable_input_ack_facts",
@@ -524,7 +514,7 @@ pub fn ack_admission_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

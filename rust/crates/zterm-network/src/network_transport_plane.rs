@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure decoupled network transport plane policy chips
 //! (`network_transport_plane.*`).
 //!
@@ -8,6 +9,7 @@
 //! active lane through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -306,12 +308,9 @@ fn chip_decide_enabled_ops(
     Ok(NetworkTransportPlaneEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn network_transport_plane_enabled_ops_chips() -> impl CompositeChip<
-    NetworkTransportPlaneColdPolicy,
-    NetworkTransportPlaneEnabledOpsRequest,
-    NetworkTransportPlaneEnabledOpsOutcome,
-> {
+zterm_chips_typed!(
+    pub network_transport_plane_enabled_ops_chips,
+    CompositeChip< NetworkTransportPlaneColdPolicy, NetworkTransportPlaneEnabledOpsRequest, NetworkTransportPlaneEnabledOpsOutcome, >,
     StaticChain::bind_chips(
         "network_transport_plane.fsm_enabled_ops",
         "network_transport_plane_enabled_ops_request",
@@ -333,7 +332,7 @@ pub fn network_transport_plane_enabled_ops_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_transition(
     _cold: &NetworkTransportPlaneColdPolicy,
@@ -430,12 +429,9 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn network_transport_plane_transition_chips() -> impl CompositeChip<
-    NetworkTransportPlaneColdPolicy,
-    NetworkTransportPlaneTransitionRequest,
-    NetworkTransportPlaneTransitionOutcome,
-> {
+zterm_chips_typed!(
+    pub network_transport_plane_transition_chips,
+    CompositeChip< NetworkTransportPlaneColdPolicy, NetworkTransportPlaneTransitionRequest, NetworkTransportPlaneTransitionOutcome, >,
     StaticChain::bind_chips(
         "network_transport_plane.fsm_transition",
         "network_transport_plane_transition_request",
@@ -457,7 +453,7 @@ pub fn network_transport_plane_transition_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

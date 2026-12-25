@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure terminal renderer follow / reading scroll policy chips
 //! (`terminal_follow_scroll.*`).
 //!
@@ -8,6 +9,7 @@
 //! `network_wasm`. Renderer ownership of follow / reading / renderBottomIndex
 //! remains unchanged.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut, mux};
@@ -211,12 +213,9 @@ fn chip_decide_enabled_ops(
     Ok(TerminalFollowScrollEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn terminal_follow_scroll_enabled_ops_chips() -> impl CompositeChip<
-    TerminalFollowScrollColdPolicy,
-    TerminalFollowScrollEnabledOpsRequest,
-    TerminalFollowScrollEnabledOpsOutcome,
-> {
+zterm_chips_typed!(
+    pub terminal_follow_scroll_enabled_ops_chips,
+    CompositeChip< TerminalFollowScrollColdPolicy, TerminalFollowScrollEnabledOpsRequest, TerminalFollowScrollEnabledOpsOutcome, >,
     StaticChain::bind_chips(
         "terminal_follow_scroll.fsm_enabled_ops",
         "terminal_follow_scroll_enabled_ops_request",
@@ -238,7 +237,7 @@ pub fn terminal_follow_scroll_enabled_ops_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_transition(
     _cold: &TerminalFollowScrollColdPolicy,
@@ -340,12 +339,9 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn terminal_follow_scroll_transition_chips() -> impl CompositeChip<
-    TerminalFollowScrollColdPolicy,
-    TerminalFollowScrollTransitionRequest,
-    TerminalFollowScrollTransitionOutcome,
-> {
+zterm_chips_typed!(
+    pub terminal_follow_scroll_transition_chips,
+    CompositeChip< TerminalFollowScrollColdPolicy, TerminalFollowScrollTransitionRequest, TerminalFollowScrollTransitionOutcome, >,
     StaticChain::bind_chips(
         "terminal_follow_scroll.fsm_transition",
         "terminal_follow_scroll_transition_request",
@@ -367,7 +363,7 @@ pub fn terminal_follow_scroll_transition_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

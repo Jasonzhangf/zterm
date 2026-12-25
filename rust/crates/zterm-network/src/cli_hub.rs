@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure CLI File Hub command, TTL, backend admission and option classification circuits.
 //!
 //! Migrated from `packages/cli/src/operators/cli-hub-chips.ts`.
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use crate::endpoint_host::{is_tailscale_cgnat_ipv4, parse_rfc1918_ipv4};
 use pipeline_runtime::operators::lut;
@@ -97,12 +99,9 @@ fn decide_command_dispatch(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_hub_command_dispatch_chips() -> impl CompositeChip<
-    CliHubColdPolicy,
-    CliHubCommandDispatchRequest,
-    CliHubCommandDispatchOutput,
-> {
+zterm_chips_typed!(
+    pub cli_hub_command_dispatch_chips,
+    CompositeChip< CliHubColdPolicy, CliHubCommandDispatchRequest, CliHubCommandDispatchOutput, >,
     StaticChain::bind_chips(
         "cli_hub.command_dispatch",
         "cli_hub_command_dispatch_facts",
@@ -124,7 +123,7 @@ pub fn cli_hub_command_dispatch_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. CLI Hub TTL parse
@@ -249,12 +248,9 @@ fn decide_ttl_parse(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_hub_ttl_parse_chips() -> impl CompositeChip<
-    CliHubColdPolicy,
-    CliHubTtlParseRequest,
-    CliHubTtlParseOutput,
-> {
+zterm_chips_typed!(
+    pub cli_hub_ttl_parse_chips,
+    CompositeChip< CliHubColdPolicy, CliHubTtlParseRequest, CliHubTtlParseOutput, >,
     StaticChain::bind_chips(
         "cli_hub.ttl_parse",
         "cli_hub_ttl_parse_facts",
@@ -276,7 +272,7 @@ pub fn cli_hub_ttl_parse_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. CLI Hub storage backend admission
@@ -377,12 +373,9 @@ fn decide_backend_admission(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_hub_backend_admission_chips() -> impl CompositeChip<
-    CliHubColdPolicy,
-    CliHubBackendAdmissionRequest,
-    CliHubBackendAdmissionOutput,
-> {
+zterm_chips_typed!(
+    pub cli_hub_backend_admission_chips,
+    CompositeChip< CliHubColdPolicy, CliHubBackendAdmissionRequest, CliHubBackendAdmissionOutput, >,
     StaticChain::bind_chips(
         "cli_hub.backend_admission",
         "cli_hub_backend_admission_facts",
@@ -404,7 +397,7 @@ pub fn cli_hub_backend_admission_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. CLI Hub option and direct path classification
@@ -506,12 +499,9 @@ fn decide_option_value(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_hub_option_classify_chips() -> impl CompositeChip<
-    CliHubColdPolicy,
-    CliHubOptionClassifyRequest,
-    CliHubOptionClassifyOutput,
-> {
+zterm_chips_typed!(
+    pub cli_hub_option_classify_chips,
+    CompositeChip< CliHubColdPolicy, CliHubOptionClassifyRequest, CliHubOptionClassifyOutput, >,
     StaticChain::bind_chips(
         "cli_hub.option_classify",
         "cli_hub_option_classify_facts",
@@ -533,7 +523,7 @@ pub fn cli_hub_option_classify_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

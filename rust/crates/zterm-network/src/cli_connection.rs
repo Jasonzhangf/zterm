@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure CLI connection settlement, mux-ready, channel-opened and mux-error circuits.
 //!
 //! Migrated from `packages/cli/src/operators/cli-connection-chips.ts`.
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -140,12 +142,9 @@ fn decide_target_response(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_connection_target_response_settle_chips() -> impl CompositeChip<
-    CliConnectionColdPolicy,
-    CliTargetResponseRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_connection_target_response_settle_chips,
+    CompositeChip< CliConnectionColdPolicy, CliTargetResponseRequest, String, >,
     StaticChain::bind_chips(
         "cli_connection.target_response_settle",
         "cli_target_response_context",
@@ -167,7 +166,7 @@ pub fn cli_connection_target_response_settle_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. CLI mux ready admission
@@ -244,12 +243,9 @@ fn decide_mux_ready(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_connection_mux_ready_admission_chips() -> impl CompositeChip<
-    CliConnectionColdPolicy,
-    CliMuxReadyAdmissionRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_connection_mux_ready_admission_chips,
+    CompositeChip< CliConnectionColdPolicy, CliMuxReadyAdmissionRequest, String, >,
     StaticChain::bind_chips(
         "cli_connection.mux_ready_admission",
         "mux_ready_handshake_context",
@@ -271,7 +267,7 @@ pub fn cli_connection_mux_ready_admission_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. CLI channel opened admission
@@ -344,12 +340,9 @@ fn decide_channel_opened(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_connection_channel_opened_admission_chips() -> impl CompositeChip<
-    CliConnectionColdPolicy,
-    CliChannelOpenedAdmissionRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_connection_channel_opened_admission_chips,
+    CompositeChip< CliConnectionColdPolicy, CliChannelOpenedAdmissionRequest, String, >,
     StaticChain::bind_chips(
         "cli_connection.channel_opened_admission",
         "channel_opened_frame_context",
@@ -371,7 +364,7 @@ pub fn cli_connection_channel_opened_admission_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. CLI mux error disposition
@@ -434,12 +427,9 @@ fn decide_mux_error(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_connection_mux_error_disposition_chips() -> impl CompositeChip<
-    CliConnectionColdPolicy,
-    CliMuxErrorDispositionRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_connection_mux_error_disposition_chips,
+    CompositeChip< CliConnectionColdPolicy, CliMuxErrorDispositionRequest, String, >,
     StaticChain::bind_chips(
         "cli_connection.mux_error_disposition",
         "mux_error_frame_context",
@@ -461,7 +451,7 @@ pub fn cli_connection_mux_error_disposition_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

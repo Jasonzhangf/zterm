@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure CLI daemon manifest, payload compatibility, native probe and read-only preflight circuits.
 //!
 //! Migrated from `packages/cli/src/operators/cli-daemon-management-chips.ts`.
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -133,12 +135,9 @@ fn decide_daemon_public_manifest_validation(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_daemon_management_public_manifest_chips() -> impl CompositeChip<
-    CliDaemonManagementColdPolicy,
-    CliDaemonPublicManifestRequest,
-    CliDaemonPublicManifestOutput,
-> {
+zterm_chips_typed!(
+    pub cli_daemon_management_public_manifest_chips,
+    CompositeChip< CliDaemonManagementColdPolicy, CliDaemonPublicManifestRequest, CliDaemonPublicManifestOutput, >,
     StaticChain::bind_chips(
         "cli_daemon_management.public_manifest_validation",
         "daemon_public_manifest_facts",
@@ -160,7 +159,7 @@ pub fn cli_daemon_management_public_manifest_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. CLI daemon payload compatibility
@@ -280,12 +279,9 @@ fn decide_daemon_payload_compatibility(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_daemon_management_payload_compat_chips() -> impl CompositeChip<
-    CliDaemonManagementColdPolicy,
-    CliDaemonPayloadCompatRequest,
-    CliDaemonPayloadCompatOutput,
-> {
+zterm_chips_typed!(
+    pub cli_daemon_management_payload_compat_chips,
+    CompositeChip< CliDaemonManagementColdPolicy, CliDaemonPayloadCompatRequest, CliDaemonPayloadCompatOutput, >,
     StaticChain::bind_chips(
         "cli_daemon_management.payload_compatibility",
         "daemon_payload_compat_facts",
@@ -307,7 +303,7 @@ pub fn cli_daemon_management_payload_compat_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. CLI daemon native and Darwin helper probe
@@ -403,12 +399,9 @@ fn decide_daemon_native_probe_outcome(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_daemon_management_native_probe_chips() -> impl CompositeChip<
-    CliDaemonManagementColdPolicy,
-    CliDaemonNativeProbeRequest,
-    CliDaemonNativeProbeOutput,
-> {
+zterm_chips_typed!(
+    pub cli_daemon_management_native_probe_chips,
+    CompositeChip< CliDaemonManagementColdPolicy, CliDaemonNativeProbeRequest, CliDaemonNativeProbeOutput, >,
     StaticChain::bind_chips(
         "cli_daemon_management.darwin_helper_probe",
         "daemon_native_probe_facts",
@@ -430,7 +423,7 @@ pub fn cli_daemon_management_native_probe_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. CLI daemon read-only command preflight
@@ -525,12 +518,9 @@ fn decide_daemon_readonly_preflight_action(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_daemon_management_readonly_preflight_chips() -> impl CompositeChip<
-    CliDaemonManagementColdPolicy,
-    CliDaemonReadOnlyPreflightRequest,
-    CliDaemonReadOnlyPreflightOutput,
-> {
+zterm_chips_typed!(
+    pub cli_daemon_management_readonly_preflight_chips,
+    CompositeChip< CliDaemonManagementColdPolicy, CliDaemonReadOnlyPreflightRequest, CliDaemonReadOnlyPreflightOutput, >,
     StaticChain::bind_chips(
         "cli_daemon_management.readonly_command_preflight",
         "daemon_readonly_preflight_facts",
@@ -552,7 +542,7 @@ pub fn cli_daemon_management_readonly_preflight_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

@@ -147,3 +147,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - Removed `ATLAS_FOCUS_UV_CROP_RULES` and `SOURCE_PICKER_SHARED_GROUP_RULES` from `shared_remote_window_tables.rs`; both were pure 2-input boolean AND tables and now reuse the standard L0 operator `logic::and`, preserving WASM output contracts.
 - Eliminated the only `REUSE_TABLE_OVERLAP` finding in root/rust baselines; regenerated shrink-only `.appsdk/reuse-baseline.json` (root 56018→56017, rust 48910→48909).
 - Gates: table_tool `check-standard --strict` 0 findings / `extract --strict` 0 parseErrors; `cargo test -p zterm-network shared_remote_window_tables` 2 passed; shared remote-window vitest 23 files / 127 passed; `appsdk verify .` and `appsdk verify rust` both clean.
+
+## Wave T8 — typed chip wrapper consolidation (AppSDK reuse baseline)
+
+- **结构变化**：新增 `rust/crates/zterm-chip-wrapper` workspace crate，导出 `zterm_chips_typed!`，将 `#[compile_chips(typed)]` + `StaticChain::bind_chips` wrapper 的签名样板统一到单一宏定义；448 个 wrapper 改为宏调用，含 const-assert 的 40 个保持原样。
+- **基线变化**：`appsdk catalog baseline` 重建后 root `56017 → 2393`（-96%），rust `48909 → 1545`（-96.8%）；baseline 中不再有 `REUSE_TABLE_OVERLAP`。
+- **验证**：`cargo check --workspace`、`cargo test -p zterm-network --lib`（165 passed）、`zterm-input`/`zterm-terminal`/`zterm-capture-vt`（104 passed）、`pnpm run verify:local`、`check-v1-appsdk-governance.mjs --require-appsdk-cli`、`check-repo-appsdk-governance.mjs --require-appsdk-cli`、`appsdk verify .` / `appsdk verify rust` 全部通过。
+- **说明**：宏展开后的函数名与电路在编译期完全展开；`check_reuse` 源码级函数抽取不会识别宏生成函数，因此基线大幅下降是去重 wrapper 样板后的源码级投影，不改变运行时电路数量/语义。

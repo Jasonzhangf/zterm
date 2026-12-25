@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure remote-window video render pipeline FSM, enabled-op projection and state
 //! derivation chips (`video_render_pipeline.*`).
 //!
@@ -7,6 +8,7 @@
 //! frozen-frame placeholder and error state transitions evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -280,12 +282,9 @@ fn chip_decide_enabled_ops(
     Ok(VideoRenderPipelineEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn video_render_pipeline_enabled_ops_chips() -> impl CompositeChip<
-    VideoRenderPipelineColdPolicy,
-    VideoRenderPipelineEnabledOpsRequest,
-    VideoRenderPipelineEnabledOpsOutcome,
-> {
+zterm_chips_typed!(
+    pub video_render_pipeline_enabled_ops_chips,
+    CompositeChip< VideoRenderPipelineColdPolicy, VideoRenderPipelineEnabledOpsRequest, VideoRenderPipelineEnabledOpsOutcome, >,
     StaticChain::bind_chips(
         "video_render_pipeline.fsm_enabled_ops",
         "video_render_pipeline_enabled_ops_request",
@@ -307,7 +306,7 @@ pub fn video_render_pipeline_enabled_ops_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_transition(
     _cold: &VideoRenderPipelineColdPolicy,
@@ -451,12 +450,9 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn video_render_pipeline_transition_chips() -> impl CompositeChip<
-    VideoRenderPipelineColdPolicy,
-    VideoRenderPipelineTransitionRequest,
-    VideoRenderPipelineTransitionOutcome,
-> {
+zterm_chips_typed!(
+    pub video_render_pipeline_transition_chips,
+    CompositeChip< VideoRenderPipelineColdPolicy, VideoRenderPipelineTransitionRequest, VideoRenderPipelineTransitionOutcome, >,
     StaticChain::bind_chips(
         "video_render_pipeline.fsm_transition",
         "video_render_pipeline_transition_request",
@@ -478,7 +474,7 @@ pub fn video_render_pipeline_transition_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn derive_render_state(request: &VideoRenderPipelineDeriveStateRequest) -> String {
     let frozen = request.frozen_frame_available;
@@ -526,12 +522,9 @@ fn chip_decide_derive_state(
     })
 }
 
-#[compile_chips(typed)]
-pub fn video_render_pipeline_derive_state_chips() -> impl CompositeChip<
-    VideoRenderPipelineColdPolicy,
-    VideoRenderPipelineDeriveStateRequest,
-    VideoRenderPipelineDeriveStateOutcome,
-> {
+zterm_chips_typed!(
+    pub video_render_pipeline_derive_state_chips,
+    CompositeChip< VideoRenderPipelineColdPolicy, VideoRenderPipelineDeriveStateRequest, VideoRenderPipelineDeriveStateOutcome, >,
     StaticChain::bind_chips(
         "video_render_pipeline.derive_state",
         "video_render_pipeline_derive_state_request",
@@ -553,7 +546,7 @@ pub fn video_render_pipeline_derive_state_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

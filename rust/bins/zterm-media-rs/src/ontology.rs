@@ -1,5 +1,6 @@
 //! Authoritative V1 Media Service Ontology, Scoped Populations, WS Permissions,
 //! and Compiled `CompositeChip` (`#[compile_chips(typed)]`) Stream Admission Pipeline (`media.stream.admit`).
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_table_engine as table_engine;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{
@@ -433,9 +434,9 @@ fn chip_enforce_subscription_population(
         next_subscription_count: facts.next_subscription_count,
     })
 }
-#[compile_chips(typed)]
-fn stream_admit_pipeline(
-) -> impl CompositeChip<StreamAdmissionColdPolicy, StreamAdmissionInput, AdmittedStreamReceipt> {
+zterm_chips_typed!(
+    stream_admit_pipeline,
+    CompositeChip<StreamAdmissionColdPolicy, StreamAdmissionInput, AdmittedStreamReceipt>,
     StaticChain::bind_chips(
         "media.stream.admit",
         "request",
@@ -464,7 +465,7 @@ fn stream_admit_pipeline(
             ),
         ],
     )
-}
+);
 pub fn admit_stream_start(input: &StreamAdmissionInput) -> Result<AdmittedStreamReceipt, String> {
     stream_admit_pipeline().run(&DEFAULT_STREAM_ADMISSION_COLD_POLICY, *input)
 }

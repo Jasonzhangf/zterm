@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure file-browser policy chips (`file_browser.*`).
 //!
 //! Migrated from `packages/shared/src/files/file-browser-core.ts`.
@@ -7,6 +8,7 @@
 //! parent resolution, extension extraction and preview classification evaluate
 //! through `pipeline_runtime::operators` chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut};
@@ -330,10 +332,9 @@ fn chip_decide_normalize_path(
     Ok(FileBrowserPathOutcome { path })
 }
 
-#[compile_chips(typed)]
-pub fn file_browser_normalize_path_chips(
-) -> impl CompositeChip<FileBrowserColdPolicy, FileBrowserNormalizePathRequest, FileBrowserPathOutcome>
-{
+zterm_chips_typed!(
+    pub file_browser_normalize_path_chips,
+    CompositeChip<FileBrowserColdPolicy, FileBrowserNormalizePathRequest, FileBrowserPathOutcome>,
     StaticChain::bind_chips(
         "file_browser.normalize_path",
         "file_browser_normalize_path_request",
@@ -355,7 +356,7 @@ pub fn file_browser_normalize_path_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 2: join_path
@@ -398,9 +399,9 @@ fn chip_decide_join_path(
     outcome.map(|path| FileBrowserPathOutcome { path })
 }
 
-#[compile_chips(typed)]
-pub fn file_browser_join_path_chips(
-) -> impl CompositeChip<FileBrowserColdPolicy, FileBrowserJoinPathRequest, FileBrowserPathOutcome> {
+zterm_chips_typed!(
+    pub file_browser_join_path_chips,
+    CompositeChip<FileBrowserColdPolicy, FileBrowserJoinPathRequest, FileBrowserPathOutcome>,
     StaticChain::bind_chips(
         "file_browser.join_path",
         "file_browser_join_path_request",
@@ -422,7 +423,7 @@ pub fn file_browser_join_path_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 3: parent_path
@@ -468,10 +469,9 @@ fn chip_decide_parent_path(
     Ok(FileBrowserParentPathOutcome { path })
 }
 
-#[compile_chips(typed)]
-pub fn file_browser_parent_path_chips(
-) -> impl CompositeChip<FileBrowserColdPolicy, FileBrowserParentPathRequest, FileBrowserParentPathOutcome>
-{
+zterm_chips_typed!(
+    pub file_browser_parent_path_chips,
+    CompositeChip<FileBrowserColdPolicy, FileBrowserParentPathRequest, FileBrowserParentPathOutcome>,
     StaticChain::bind_chips(
         "file_browser.parent_path",
         "file_browser_parent_path_request",
@@ -493,7 +493,7 @@ pub fn file_browser_parent_path_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 4: extension
@@ -528,9 +528,9 @@ fn chip_decide_extension(
     Ok(FileBrowserExtensionOutcome { extension })
 }
 
-#[compile_chips(typed)]
-pub fn file_browser_extension_chips(
-) -> impl CompositeChip<FileBrowserColdPolicy, FileBrowserExtensionRequest, FileBrowserExtensionOutcome> {
+zterm_chips_typed!(
+    pub file_browser_extension_chips,
+    CompositeChip<FileBrowserColdPolicy, FileBrowserExtensionRequest, FileBrowserExtensionOutcome>,
     StaticChain::bind_chips(
         "file_browser.extension",
         "file_browser_extension_request",
@@ -552,7 +552,7 @@ pub fn file_browser_extension_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 5: preview_decision
@@ -627,9 +627,9 @@ fn chip_decide_preview(
     })
 }
 
-#[compile_chips(typed)]
-pub fn file_browser_preview_chips(
-) -> impl CompositeChip<FileBrowserColdPolicy, FileBrowserPreviewRequest, FileBrowserPreviewOutcome> {
+zterm_chips_typed!(
+    pub file_browser_preview_chips,
+    CompositeChip<FileBrowserColdPolicy, FileBrowserPreviewRequest, FileBrowserPreviewOutcome>,
     StaticChain::bind_chips(
         "file_browser.preview_decision",
         "file_browser_preview_request",
@@ -651,7 +651,7 @@ pub fn file_browser_preview_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Public convenience wrappers

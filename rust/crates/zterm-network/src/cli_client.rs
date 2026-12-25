@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure CLI client argv, auth bootstrap and exec session selection circuits.
 //!
 //! Migrated from `packages/cli/src/operators/cli-command-chips.ts`,
@@ -6,6 +7,7 @@
 //! Cold tables / policies flow through requests; production code is zero
 //! handwritten `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -89,12 +91,9 @@ fn extract_subcommand(
     Ok(NormalizedCliArgs { subcommand, rest })
 }
 
-#[compile_chips(typed)]
-pub fn cli_argv_normalize_chips() -> impl CompositeChip<
-    CliClientColdPolicy,
-    CliArgvNormalizeRequest,
-    NormalizedCliArgs,
-> {
+zterm_chips_typed!(
+    pub cli_argv_normalize_chips,
+    CompositeChip< CliClientColdPolicy, CliArgvNormalizeRequest, NormalizedCliArgs, >,
     StaticChain::bind_chips(
         "cli.argv.normalize",
         "raw_argv",
@@ -116,7 +115,7 @@ pub fn cli_argv_normalize_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. CLI auth bootstrap
@@ -199,12 +198,9 @@ fn decide_auth_bootstrap(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_auth_bootstrap_chips() -> impl CompositeChip<
-    CliClientColdPolicy,
-    CliAuthBootstrapRequest,
-    CliAuthBootstrapOutput,
-> {
+zterm_chips_typed!(
+    pub cli_auth_bootstrap_chips,
+    CompositeChip< CliClientColdPolicy, CliAuthBootstrapRequest, CliAuthBootstrapOutput, >,
     StaticChain::bind_chips(
         "cli_auth.bootstrap",
         "cli_auth_bootstrap_facts",
@@ -226,7 +222,7 @@ pub fn cli_auth_bootstrap_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. CLI exec session selection
@@ -337,12 +333,9 @@ fn decide_exec_session_select(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_exec_session_select_chips() -> impl CompositeChip<
-    CliClientColdPolicy,
-    CliExecSessionSelectRequest,
-    CliExecSessionSelectOutput,
-> {
+zterm_chips_typed!(
+    pub cli_exec_session_select_chips,
+    CompositeChip< CliClientColdPolicy, CliExecSessionSelectRequest, CliExecSessionSelectOutput, >,
     StaticChain::bind_chips(
         "cli_exec.session_select",
         "cli_exec_session_select_facts",
@@ -364,7 +357,7 @@ pub fn cli_exec_session_select_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

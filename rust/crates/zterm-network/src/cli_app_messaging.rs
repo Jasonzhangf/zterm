@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure CLI app-messaging error mapping, exit code, file-start continuation and chunk-step circuits.
 //!
 //! Migrated from `packages/cli/src/operators/cli-app-messaging-chips.ts`.
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{lut, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -103,12 +105,9 @@ fn decide_app_cli_error_code(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_app_messaging_cli_error_code_chips() -> impl CompositeChip<
-    CliAppMessagingColdPolicy,
-    CliAppCliErrorCodeRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_app_messaging_cli_error_code_chips,
+    CompositeChip< CliAppMessagingColdPolicy, CliAppCliErrorCodeRequest, String, >,
     StaticChain::bind_chips(
         "cli_app_messaging.cli_error_code",
         "app_cli_error_code_facts",
@@ -130,7 +129,7 @@ pub fn cli_app_messaging_cli_error_code_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. CLI app server frame exit code
@@ -220,12 +219,9 @@ fn decide_app_frame_exit_code(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_app_messaging_frame_exit_code_chips() -> impl CompositeChip<
-    CliAppMessagingColdPolicy,
-    CliAppFrameExitCodeRequest,
-    i64,
-> {
+zterm_chips_typed!(
+    pub cli_app_messaging_frame_exit_code_chips,
+    CompositeChip< CliAppMessagingColdPolicy, CliAppFrameExitCodeRequest, i64, >,
     StaticChain::bind_chips(
         "cli_app_messaging.frame_exit_code",
         "app_frame_exit_code_facts",
@@ -247,7 +243,7 @@ pub fn cli_app_messaging_frame_exit_code_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. CLI app file transfer start continuation
@@ -351,12 +347,9 @@ fn decide_app_file_start_continuation(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_app_messaging_file_start_continuation_chips() -> impl CompositeChip<
-    CliAppMessagingColdPolicy,
-    CliAppFileStartContinuationRequest,
-    CliAppFileStartContinuationOutput,
-> {
+zterm_chips_typed!(
+    pub cli_app_messaging_file_start_continuation_chips,
+    CompositeChip< CliAppMessagingColdPolicy, CliAppFileStartContinuationRequest, CliAppFileStartContinuationOutput, >,
     StaticChain::bind_chips(
         "cli_app_messaging.file_start_continuation",
         "app_file_start_continuation_facts",
@@ -378,7 +371,7 @@ pub fn cli_app_messaging_file_start_continuation_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. CLI app file transfer chunk step
@@ -533,12 +526,9 @@ fn decide_app_file_chunk_step(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_app_messaging_file_chunk_step_chips() -> impl CompositeChip<
-    CliAppMessagingColdPolicy,
-    CliAppFileChunkStepRequest,
-    CliAppFileChunkStepOutput,
-> {
+zterm_chips_typed!(
+    pub cli_app_messaging_file_chunk_step_chips,
+    CompositeChip< CliAppMessagingColdPolicy, CliAppFileChunkStepRequest, CliAppFileChunkStepOutput, >,
     StaticChain::bind_chips(
         "cli_app_messaging.file_chunk_step",
         "app_file_chunk_step_facts",
@@ -560,7 +550,7 @@ pub fn cli_app_messaging_file_chunk_step_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

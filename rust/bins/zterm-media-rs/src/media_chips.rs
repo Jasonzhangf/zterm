@@ -8,6 +8,7 @@
 //! - Cold Input Slot (`&C`): frozen `@table:decisions` rules & numeric thresholds (zero `()` hollow Cold Slots).
 //! - Hot Input Slot (`I`): compact `Copy` value structs (`<= 32` bytes, zero heap clones or JSON DOM).
 //! - Intermediate & Output Ports: distinct domain types compiled via `#[compile_chips(typed)]`.
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
@@ -88,12 +89,9 @@ fn chip_decide_candidate_preflight(
     .ok_or_else(|| "CANDIDATE_PREFLIGHT_NO_MATCH".to_string())?;
     Ok(row.verdict)
 }
-#[compile_chips(typed)]
-pub fn candidate_preflight_chips() -> impl CompositeChip<
-    CandidatePreflightColdPolicy,
-    CandidatePreflightHotInput,
-    CandidatePreflightVerdict,
-> {
+zterm_chips_typed!(
+    pub candidate_preflight_chips,
+    CompositeChip< CandidatePreflightColdPolicy, CandidatePreflightHotInput, CandidatePreflightVerdict, >,
     StaticChain::bind_chips(
         "media.stream_start.candidate_preflight",
         "preflight_input",
@@ -103,7 +101,7 @@ pub fn candidate_preflight_chips() -> impl CompositeChip<
             Chip::new("decide_candidate_preflight", "preflight_facts", "preflight_verdict", Effect::Pure, chip_decide_candidate_preflight),
         ],
     )
-}
+);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureSourceKind {
     Invalid,
@@ -159,12 +157,9 @@ fn chip_decide_capture_source(
     .ok_or_else(|| "CAPTURE_SOURCE_ADMISSION_NO_MATCH".to_string())?;
     Ok(row.rejection)
 }
-#[compile_chips(typed)]
-pub fn capture_source_admission_chips() -> impl CompositeChip<
-    CaptureSourceAdmissionColdPolicy,
-    CaptureSourceAdmissionHotInput,
-    Option<&'static str>,
-> {
+zterm_chips_typed!(
+    pub capture_source_admission_chips,
+    CompositeChip< CaptureSourceAdmissionColdPolicy, CaptureSourceAdmissionHotInput, Option<&'static str>, >,
     StaticChain::bind_chips(
         "media.stream_start.capture_source_admit",
         "capture_source_input",
@@ -174,7 +169,7 @@ pub fn capture_source_admission_chips() -> impl CompositeChip<
             Chip::new("decide_capture_source", "capture_source_facts", "capture_source_rejection", Effect::Pure, chip_decide_capture_source),
         ],
     )
-}
+);
 pub type InitialBudgetFloorRow = (bool, RangeInclusive<u64>, u32);
 #[derive(Debug, Clone, Copy)]
 pub struct InitialBudgetColdPolicy<'a> {
@@ -209,8 +204,9 @@ fn chip_clamp_initial_bitrate(
 ) -> Result<u32, String> {
     Ok(resolved.requested_bps.clamp(resolved.floor_bps.min(resolved.limit_bps), resolved.limit_bps))
 }
-#[compile_chips(typed)]
-pub fn initial_budget_chips<'a>() -> impl CompositeChip<InitialBudgetColdPolicy<'a>, InitialBudgetHotInput, u32> {
+zterm_chips_typed!(
+    pub initial_budget_chips<'a>,
+    CompositeChip<InitialBudgetColdPolicy<'a>, InitialBudgetHotInput, u32>,
     StaticChain::bind_chips(
         "media.stream_start.initial_budget",
         "budget_request",
@@ -220,7 +216,7 @@ pub fn initial_budget_chips<'a>() -> impl CompositeChip<InitialBudgetColdPolicy<
             Chip::new("clamp_initial_bitrate", "resolved_floor", "initial_bitrate_bps", Effect::Pure, chip_clamp_initial_bitrate),
         ],
     )
-}
+);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UplinkAllocationMode {
     KeepRequested,
@@ -277,8 +273,9 @@ fn chip_compute_allocated_bitrate(
     let scale = classified.mode == UplinkAllocationMode::ScaleProportionalWithFloor;
     Ok([keep, scaled][scale as usize])
 }
-#[compile_chips(typed)]
-pub fn encoder_uplink_scale_chips() -> impl CompositeChip<EncoderUplinkColdPolicy, EncoderUplinkHotInput, u32> {
+zterm_chips_typed!(
+    pub encoder_uplink_scale_chips,
+    CompositeChip<EncoderUplinkColdPolicy, EncoderUplinkHotInput, u32>,
     StaticChain::bind_chips(
         "media.encoder_pool.uplink_scale",
         "uplink_demand",
@@ -288,7 +285,7 @@ pub fn encoder_uplink_scale_chips() -> impl CompositeChip<EncoderUplinkColdPolic
             Chip::new("compute_allocated_bitrate", "classified_uplink", "allocated_bitrate_bps", Effect::Pure, chip_compute_allocated_bitrate),
         ],
     )
-}
+);
 #[derive(Debug, Clone, Copy)]
 pub struct SquarePackRule {
     pub window_count: usize,
@@ -361,8 +358,9 @@ fn chip_score_fallback_grid(
         .unwrap_or((1, query.n));
     Ok(query.table_hit.unwrap_or(fallback))
 }
-#[compile_chips(typed)]
-pub fn near_square_grid_chips() -> impl CompositeChip<NearSquareGridColdPolicy, NearSquareGridHotInput, (usize, usize)> {
+zterm_chips_typed!(
+    pub near_square_grid_chips,
+    CompositeChip<NearSquareGridColdPolicy, NearSquareGridHotInput, (usize, usize)>,
     StaticChain::bind_chips(
         "media.virtual_stage.near_square_grid",
         "grid_query",
@@ -372,7 +370,7 @@ pub fn near_square_grid_chips() -> impl CompositeChip<NearSquareGridColdPolicy, 
             Chip::new("score_fallback_grid", "normalized_grid_query", "grid_dimensions", Effect::Pure, chip_score_fallback_grid),
         ],
     )
-}
+);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegisteredBoundsDisposition {
     AcceptObserved,
@@ -418,12 +416,9 @@ fn chip_decide_bounds_disposition(
         .ok_or_else(|| "REGISTERED_BOUNDS_CONFIRM_NO_MATCH".to_string())?;
     Ok(row.disposition)
 }
-#[compile_chips(typed)]
-pub fn registered_bounds_confirm_chips() -> impl CompositeChip<
-    RegisteredBoundsConfirmColdPolicy,
-    RegisteredBoundsConfirmHotInput,
-    RegisteredBoundsDisposition,
-> {
+zterm_chips_typed!(
+    pub registered_bounds_confirm_chips,
+    CompositeChip< RegisteredBoundsConfirmColdPolicy, RegisteredBoundsConfirmHotInput, RegisteredBoundsDisposition, >,
     StaticChain::bind_chips(
         "media.virtual_stage.bounds_confirm",
         "bounds_observation",
@@ -433,7 +428,7 @@ pub fn registered_bounds_confirm_chips() -> impl CompositeChip<
             Chip::new("decide_bounds_disposition", "bounds_facts", "bounds_disposition", Effect::Pure, chip_decide_bounds_disposition),
         ],
     )
-}
+);
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StageFontTierSpec {
     pub wire_name: &'static str,
@@ -546,12 +541,9 @@ fn chip_pack_stage_grid_counts(
     let rows = ((scaled.usable_h + cold.tile_gap) / (scaled.slot_h + cold.tile_gap)).floor().max(1.0) as usize;
     Ok(StageGridMetrics { slot_w: scaled.slot_w, slot_h: scaled.slot_h, cols_per_row, rows })
 }
-#[compile_chips(typed)]
-pub fn stage_grid_geometry_chips() -> impl CompositeChip<
-    StageGeometryColdPolicy,
-    StageGridGeometryHotInput,
-    StageGridMetrics,
-> {
+zterm_chips_typed!(
+    pub stage_grid_geometry_chips,
+    CompositeChip< StageGeometryColdPolicy, StageGridGeometryHotInput, StageGridMetrics, >,
     StaticChain::bind_chips(
         "media.virtual_stage.grid_geometry",
         "stage_bounds",
@@ -562,7 +554,7 @@ pub fn stage_grid_geometry_chips() -> impl CompositeChip<
             Chip::new("pack_stage_grid_counts", "scaled_slot", "stage_grid_metrics", Effect::Pure, chip_pack_stage_grid_counts),
         ],
     )
-}
+);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwitchTargetPlan {
     Reject(&'static str),
@@ -654,8 +646,9 @@ fn chip_decide_switch_target_plan(
     .ok_or_else(|| "SWITCH_TARGET_PLAN_NO_MATCH".to_string())?;
     Ok(row.plan)
 }
-#[compile_chips(typed)]
-pub fn stream_switch_target_chips() -> impl CompositeChip<SwitchTargetColdPolicy, SwitchTargetHotInput, SwitchTargetPlan> {
+zterm_chips_typed!(
+    pub stream_switch_target_chips,
+    CompositeChip<SwitchTargetColdPolicy, SwitchTargetHotInput, SwitchTargetPlan>,
     StaticChain::bind_chips(
         "media.switch_target.arbitrate",
         "switch_request",
@@ -665,7 +658,7 @@ pub fn stream_switch_target_chips() -> impl CompositeChip<SwitchTargetColdPolicy
             Chip::new("decide_switch_target_plan", "switch_facts", "switch_plan", Effect::Pure, chip_decide_switch_target_plan),
         ],
     )
-}
+);
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasteRouteAction {
@@ -804,12 +797,9 @@ fn chip_decide_clipboard_paste_route(
     ];
     Ok(outcomes[row.action as usize])
 }
-#[compile_chips(typed)]
-pub fn clipboard_paste_target_chips() -> impl CompositeChip<
-    ClipboardPasteColdPolicy,
-    ClipboardPasteHotInput,
-    PasteRouteOutcome,
-> {
+zterm_chips_typed!(
+    pub clipboard_paste_target_chips,
+    CompositeChip< ClipboardPasteColdPolicy, ClipboardPasteHotInput, PasteRouteOutcome, >,
     StaticChain::bind_chips(
         "media.clipboard.paste_route",
         "paste_query",
@@ -819,7 +809,7 @@ pub fn clipboard_paste_target_chips() -> impl CompositeChip<
             Chip::new("decide_clipboard_paste_route", "paste_facts", "paste_outcome", Effect::Pure, chip_decide_clipboard_paste_route),
         ],
     )
-}
+);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureResolutionLockMode {
     DownscaleRelaySmoothCap,
@@ -930,13 +920,14 @@ fn chip_decide_capture_profile(cold: &StreamCaptureProfileColdPolicy, f: Classif
         shows_cursor: f.cursor_visible,
     })
 }
-#[compile_chips(typed)]
-pub fn stream_capture_profile_chips() -> impl CompositeChip<StreamCaptureProfileColdPolicy, StreamCaptureProfileHotInput, StreamCaptureProfilePlan> {
+zterm_chips_typed!(
+    pub stream_capture_profile_chips,
+    CompositeChip<StreamCaptureProfileColdPolicy, StreamCaptureProfileHotInput, StreamCaptureProfilePlan>,
     StaticChain::bind_chips("media.stream_start.capture_profile", "profile_request", "profile_plan", [
         Chip::new("classify_capture_profile", "profile_request", "profile_facts", Effect::Pure, chip_classify_capture_profile),
         Chip::new("decide_capture_profile", "profile_facts", "profile_plan", Effect::Pure, chip_decide_capture_profile),
     ])
-}
+);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClipboardReadEchoDisposition {
     SuppressUnchanged,
@@ -985,13 +976,14 @@ fn chip_decide_clipboard_echo(cold: &ClipboardReadEchoColdPolicy, f: ClipboardRe
     }).map_err(str::to_string)?.ok_or_else(|| "CLIPBOARD_READ_ECHO_NO_MATCH".to_string())?;
     Ok(row.disposition)
 }
-#[compile_chips(typed)]
-pub fn clipboard_read_echo_chips() -> impl CompositeChip<ClipboardReadEchoColdPolicy, ClipboardReadEchoHotInput, ClipboardReadEchoDisposition> {
+zterm_chips_typed!(
+    pub clipboard_read_echo_chips,
+    CompositeChip<ClipboardReadEchoColdPolicy, ClipboardReadEchoHotInput, ClipboardReadEchoDisposition>,
     StaticChain::bind_chips("media.clipboard.read_echo", "clipboard_read_facts", "clipboard_read_disposition", [
         Chip::new("normalize_clipboard_echo", "clipboard_read_facts", "normalized_clipboard_echo", Effect::Pure, chip_normalize_clipboard_echo),
         Chip::new("decide_clipboard_echo", "normalized_clipboard_echo", "clipboard_read_disposition", Effect::Pure, chip_decide_clipboard_echo),
     ])
-}
+);
 // ---------------------------------------------------------------------------------------------
 // Wave 1: encoder-pool demand aggregation + focus/network cohort arbitration, and stream-start
 // mode/stage admission. Every circuit wires the shared L0 operators from
@@ -1736,12 +1728,9 @@ fn chip_decide_codec_negotiation(
     Ok(row.action)
 }
 
-#[compile_chips(typed)]
-pub fn codec_negotiation_chips() -> impl CompositeChip<
-    CodecNegotiationColdPolicy,
-    CodecNegotiationHotInput,
-    CodecNegotiationAction,
-> {
+zterm_chips_typed!(
+    pub codec_negotiation_chips,
+    CompositeChip< CodecNegotiationColdPolicy, CodecNegotiationHotInput, CodecNegotiationAction, >,
     StaticChain::bind_chips(
         "media.stream_start.codec_negotiation",
         "codec_negotiation_hot",
@@ -1751,7 +1740,7 @@ pub fn codec_negotiation_chips() -> impl CompositeChip<
             Chip::new("decide_codec_negotiation", "codec_negotiation_facts", "codec_negotiation_action", Effect::Pure, chip_decide_codec_negotiation),
         ],
     )
-}
+);
 
 /// Pure helper classifying legacy and capability-declaring client video profiles.
 /// Clients that omit `supported_codecs` and do not explicitly request `hevc`/`h265`

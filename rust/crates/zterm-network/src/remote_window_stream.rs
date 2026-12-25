@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure remote-window stream lifecycle FSM (`window.stream_*`).
 //!
 //! Migrated from `packages/shared/src/fsm/remote-window-stream-fsm.ts`.
@@ -6,6 +7,7 @@
 //! reduction and legacy phase mapping evaluate through `pipeline_runtime` cold
 //! tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{logic, lut};
 use pipeline_runtime::operators::mux;
@@ -209,12 +211,9 @@ fn chip_prepare_enabled_ops(
     Ok(request)
 }
 
-#[compile_chips(typed)]
-pub fn stream_enabled_ops_chips() -> impl CompositeChip<
-    RemoteWindowStreamColdPolicy,
-    StreamEnabledOpsRequest,
-    StreamEnabledOpsOutcome,
-> {
+zterm_chips_typed!(
+    pub stream_enabled_ops_chips,
+    CompositeChip< RemoteWindowStreamColdPolicy, StreamEnabledOpsRequest, StreamEnabledOpsOutcome, >,
     StaticChain::bind_chips(
         "window.stream_fsm_enabled_ops",
         "stream_enabled_ops_request",
@@ -236,7 +235,7 @@ pub fn stream_enabled_ops_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -397,12 +396,9 @@ fn chip_decide_stream_transition(
     }))
 }
 
-#[compile_chips(typed)]
-pub fn stream_transition_chips() -> impl CompositeChip<
-    RemoteWindowStreamColdPolicy,
-    StreamTransitionRequest,
-    StreamTransitionOutcome,
-> {
+zterm_chips_typed!(
+    pub stream_transition_chips,
+    CompositeChip< RemoteWindowStreamColdPolicy, StreamTransitionRequest, StreamTransitionOutcome, >,
     StaticChain::bind_chips(
         "window.stream_fsm_transition",
         "stream_transition_request",
@@ -424,7 +420,7 @@ pub fn stream_transition_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -458,12 +454,9 @@ fn chip_decide_legacy_phase(
     Ok(LegacyPhaseOutcome { phase })
 }
 
-#[compile_chips(typed)]
-pub fn stream_legacy_phase_chips() -> impl CompositeChip<
-    RemoteWindowStreamColdPolicy,
-    LegacyPhaseRequest,
-    LegacyPhaseOutcome,
-> {
+zterm_chips_typed!(
+    pub stream_legacy_phase_chips,
+    CompositeChip< RemoteWindowStreamColdPolicy, LegacyPhaseRequest, LegacyPhaseOutcome, >,
     StaticChain::bind_chips(
         "window.stream_legacy_phase",
         "legacy_phase_request",
@@ -485,4 +478,4 @@ pub fn stream_legacy_phase_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);

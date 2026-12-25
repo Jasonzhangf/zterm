@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure CLI mirror bounds, visible demand, head epoch and frame rejection circuits.
 //!
 //! Migrated from `packages/cli/src/operators/cli-mirror-consumer-chips.ts`.
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -99,12 +101,9 @@ fn decide_effective_bounds(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_mirror_effective_bounds_chips() -> impl CompositeChip<
-    CliMirrorConsumerColdPolicy,
-    CliMirrorEffectiveBoundsRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_mirror_effective_bounds_chips,
+    CompositeChip< CliMirrorConsumerColdPolicy, CliMirrorEffectiveBoundsRequest, String, >,
     StaticChain::bind_chips(
         "cli_mirror.effective_bounds",
         "mirror_bounds_authority_facts",
@@ -126,7 +125,7 @@ pub fn cli_mirror_effective_bounds_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. CLI mirror visible request route
@@ -197,12 +196,9 @@ fn decide_visible_request(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_mirror_visible_request_chips() -> impl CompositeChip<
-    CliMirrorConsumerColdPolicy,
-    CliMirrorVisibleRequestRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_mirror_visible_request_chips,
+    CompositeChip< CliMirrorConsumerColdPolicy, CliMirrorVisibleRequestRequest, String, >,
     StaticChain::bind_chips(
         "cli_mirror.visible_request_route",
         "mirror_visible_demand_facts",
@@ -224,7 +220,7 @@ pub fn cli_mirror_visible_request_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. CLI mirror head epoch transition
@@ -319,12 +315,9 @@ fn decide_head_epoch(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_mirror_head_epoch_chips() -> impl CompositeChip<
-    CliMirrorConsumerColdPolicy,
-    CliMirrorHeadEpochRequest,
-    CliMirrorHeadEpochOutput,
-> {
+zterm_chips_typed!(
+    pub cli_mirror_head_epoch_chips,
+    CompositeChip< CliMirrorConsumerColdPolicy, CliMirrorHeadEpochRequest, CliMirrorHeadEpochOutput, >,
     StaticChain::bind_chips(
         "cli_mirror.head_epoch_transition",
         "mirror_head_revision_facts",
@@ -346,7 +339,7 @@ pub fn cli_mirror_head_epoch_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. CLI mirror frame rejection
@@ -461,12 +454,9 @@ fn decide_frame_rejection(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_mirror_frame_rejection_chips() -> impl CompositeChip<
-    CliMirrorConsumerColdPolicy,
-    CliMirrorFrameRejectionRequest,
-    CliMirrorFrameRejectionOutput,
-> {
+zterm_chips_typed!(
+    pub cli_mirror_frame_rejection_chips,
+    CompositeChip< CliMirrorConsumerColdPolicy, CliMirrorFrameRejectionRequest, CliMirrorFrameRejectionOutput, >,
     StaticChain::bind_chips(
         "cli_mirror.frame_rejection",
         "mirror_frame_rejection_facts",
@@ -488,7 +478,7 @@ pub fn cli_mirror_frame_rejection_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

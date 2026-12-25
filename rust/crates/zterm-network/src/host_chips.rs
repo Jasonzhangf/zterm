@@ -1,6 +1,8 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure Windows / iOS host admission circuits.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
@@ -93,27 +95,30 @@ fn decide_ios_capability(_: &HostColdPolicy, f: Value) -> Result<Value, String> 
     Ok(deps.clone())
 }
 
-#[compile_chips(typed)]
-pub fn host_windows_workspace_target_admit_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+zterm_chips_typed!(
+    pub host_windows_workspace_target_admit_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("windows.workspace.target_admit", "request", "admitted_target", [
         Chip::new("validate_host_and_port", "request", "validated_endpoint", Effect::Pure, classify_windows_target),
         Chip::new("normalize_session_name", "validated_endpoint", "admitted_target", Effect::Pure, decide_windows_target),
     ])
-}
-#[compile_chips(typed)]
-pub fn host_windows_remote_access_client_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub host_windows_remote_access_client_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("windows.remote_access_client", "arc.request", "arc.windows_remote_access_result", [
         Chip::new("select_and_resolve_profile", "arc.request", "arc.profile_resolved", Effect::Pure, classify_windows_remote),
         Chip::new("classify_transport_and_workspace_fact", "arc.profile_resolved", "arc.windows_remote_access_result", Effect::Pure, decide_windows_remote),
     ])
-}
-#[compile_chips(typed)]
-pub fn host_ios_native_host_admit_bridges_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub host_ios_native_host_admit_bridges_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("ios.native_host.admit_bridges", "raw_deps", "verified_deps", [
         Chip::new("verify_core_transport_bridges", "raw_deps", "core_verified", Effect::Pure, classify_ios_core),
         Chip::new("verify_device_capability_bridges", "core_verified", "verified_deps", Effect::Pure, decide_ios_capability),
     ])
-}
+);
 
 fn classify_ios_bridge_binding(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
     let is_obj = |v: &Value| v.is_object() || v.is_array();
@@ -126,13 +131,14 @@ fn decide_ios_bridge_binding(_: &HostColdPolicy, f: Value) -> Result<Value, Stri
     Ok(f["pair"].clone())
 }
 
-#[compile_chips(typed)]
-pub fn host_ios_bridge_binding_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+zterm_chips_typed!(
+    pub host_ios_bridge_binding_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("ios_host.bind_adapter", "raw_pair", "verified_pair", [
         Chip::new("verify_webview_bridge", "raw_pair", "bridge_checked", Effect::Pure, classify_ios_bridge_binding),
         Chip::new("verify_host_transport", "bridge_checked", "verified_pair", Effect::Pure, decide_ios_bridge_binding),
     ])
-}
+);
 
 fn prepare_windows_profile(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
     let fallback_id = js(&r.table, "fallbackId");
@@ -166,13 +172,14 @@ fn finalize_windows_profile(_: &HostColdPolicy, f: Value) -> Result<Value, Strin
     }))
 }
 
-#[compile_chips(typed)]
-pub fn host_windows_profile_normalize_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+zterm_chips_typed!(
+    pub host_windows_profile_normalize_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("windows.profile.normalize", "profile_request", "normalized_profile", [
         Chip::new("normalize_profile_fields", "profile_request", "profile_fields", Effect::Pure, prepare_windows_profile),
         Chip::new("assemble_normalized_profile", "profile_fields", "normalized_profile", Effect::Pure, finalize_windows_profile),
     ])
-}
+);
 
 fn inspect_windows_profile_validation(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
     let host_blank = js(&r.input, "bridgeHost").trim().is_empty();
@@ -190,13 +197,14 @@ fn decide_windows_profile_validation(_: &HostColdPolicy, f: Value) -> Result<Val
     Ok(json!({"ok": code.is_empty(), "error": error}))
 }
 
-#[compile_chips(typed)]
-pub fn host_windows_profile_validate_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+zterm_chips_typed!(
+    pub host_windows_profile_validate_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("windows.profile.validate", "profile_validate_request", "profile_validation", [
         Chip::new("classify_profile_error", "profile_validate_request", "profile_error_code", Effect::Pure, inspect_windows_profile_validation),
         Chip::new("resolve_profile_error_message", "profile_error_code", "profile_validation", Effect::Pure, decide_windows_profile_validation),
     ])
-}
+);
 
 fn inspect_windows_workspace_open(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
     let tab_count = jf(&r.input, "tabCount");
@@ -208,13 +216,14 @@ fn decide_windows_workspace_open(_: &HostColdPolicy, f: Value) -> Result<Value, 
     Ok(json!({"replaceEmpty": f["replaceEmpty"], "append": !f["replaceEmpty"].as_bool().unwrap_or(false)}))
 }
 
-#[compile_chips(typed)]
-pub fn host_windows_workspace_open_plan_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+zterm_chips_typed!(
+    pub host_windows_workspace_open_plan_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("windows.workspace.open_plan", "workspace_open_request", "workspace_open_plan", [
         Chip::new("detect_empty_tab_replacement", "workspace_open_request", "open_replacement_fact", Effect::Pure, inspect_windows_workspace_open),
         Chip::new("commit_open_tab_plan", "open_replacement_fact", "workspace_open_plan", Effect::Pure, decide_windows_workspace_open),
     ])
-}
+);
 
 fn inspect_windows_workspace_close(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
     let pane_tab_count = jf(&r.input, "paneTabCount");
@@ -229,13 +238,14 @@ fn decide_windows_workspace_close(_: &HostColdPolicy, f: Value) -> Result<Value,
     Ok(json!({"closePane": f["closePane"], "nextActiveIndex": f["nextActiveIndex"]}))
 }
 
-#[compile_chips(typed)]
-pub fn host_windows_workspace_close_plan_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+zterm_chips_typed!(
+    pub host_windows_workspace_close_plan_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("windows.workspace.close_plan", "workspace_close_request", "workspace_close_plan", [
         Chip::new("select_close_transition", "workspace_close_request", "close_transition", Effect::Pure, inspect_windows_workspace_close),
         Chip::new("commit_close_tab_plan", "close_transition", "workspace_close_plan", Effect::Pure, decide_windows_workspace_close),
     ])
-}
+);
 
 fn inspect_windows_workspace_move(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
     let same_pane = r.input.get("samePane").and_then(Value::as_bool).unwrap_or(false);
@@ -263,13 +273,14 @@ fn decide_windows_workspace_move(_: &HostColdPolicy, f: Value) -> Result<Value, 
     }))
 }
 
-#[compile_chips(typed)]
-pub fn host_windows_workspace_move_plan_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+zterm_chips_typed!(
+    pub host_windows_workspace_move_plan_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("windows.workspace.move_plan", "workspace_move_request", "workspace_move_plan", [
         Chip::new("evaluate_move_admission", "workspace_move_request", "move_admission", Effect::Pure, inspect_windows_workspace_move),
         Chip::new("commit_move_tab_plan", "move_admission", "workspace_move_plan", Effect::Pure, decide_windows_workspace_move),
     ])
-}
+);
 
 fn prepare_ios_lifecycle_signal(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
     let value = r.input.get("value").cloned().unwrap_or(Value::Null);
@@ -282,13 +293,14 @@ fn finalize_ios_lifecycle_signal(_: &HostColdPolicy, f: Value) -> Result<Value, 
     Ok(json!({"valid": f["valid"]}))
 }
 
-#[compile_chips(typed)]
-pub fn ios_host_lifecycle_signal_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+zterm_chips_typed!(
+    pub ios_host_lifecycle_signal_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("ios.host.lifecycle_signal", "ios_lifecycle_request", "ios_lifecycle_validation", [
         Chip::new("validate_ios_lifecycle_signal", "ios_lifecycle_request", "ios_lifecycle_fact", Effect::Pure, prepare_ios_lifecycle_signal),
         Chip::new("resolve_ios_lifecycle_validation", "ios_lifecycle_fact", "ios_lifecycle_validation", Effect::Pure, finalize_ios_lifecycle_signal),
     ])
-}
+);
 
 fn classify_ios_app_state(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
     let has_state = r.input.get("hasState").and_then(Value::as_bool).unwrap_or(false);
@@ -309,13 +321,14 @@ fn decide_ios_app_state(_: &HostColdPolicy, f: Value) -> Result<Value, String> {
     Ok(json!({"invalid": f["invalid"], "signal": f["signal"]}))
 }
 
-#[compile_chips(typed)]
-pub fn ios_device_app_state_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+zterm_chips_typed!(
+    pub ios_device_app_state_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("ios.device.app_state", "ios_app_state_request", "ios_app_state_projection", [
         Chip::new("classify_ios_app_state", "ios_app_state_request", "ios_app_state_fact", Effect::Pure, classify_ios_app_state),
         Chip::new("resolve_ios_app_state_signal", "ios_app_state_fact", "ios_app_state_projection", Effect::Pure, decide_ios_app_state),
     ])
-}
+);
 
 fn classify_ios_ime_context(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
     let is_showing = r.input.get("isShowing").and_then(Value::as_bool).unwrap_or(false);
@@ -340,13 +353,14 @@ fn decide_ios_ime_context(_: &HostColdPolicy, f: Value) -> Result<Value, String>
     }))
 }
 
-#[compile_chips(typed)]
-pub fn ios_ime_project_context_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+zterm_chips_typed!(
+    pub ios_ime_project_context_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("ios.ime.project_context", "ios_ime_request", "ios_ime_context", [
         Chip::new("classify_ios_ime_context", "ios_ime_request", "ios_ime_context_fact", Effect::Pure, classify_ios_ime_context),
         Chip::new("resolve_ios_ime_context", "ios_ime_context_fact", "ios_ime_context", Effect::Pure, decide_ios_ime_context),
     ])
-}
+);
 
 fn classify_ios_permission(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
     let field = js(&r.input, "field");
@@ -361,13 +375,14 @@ fn decide_ios_permission(_: &HostColdPolicy, f: Value) -> Result<Value, String> 
     Ok(json!({"valid": f["valid"], "value": f["value"]}))
 }
 
-#[compile_chips(typed)]
-pub fn ios_permissions_validate_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+zterm_chips_typed!(
+    pub ios_permissions_validate_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("ios.permissions.validate", "ios_permission_request", "ios_permission_validation", [
         Chip::new("classify_ios_permission", "ios_permission_request", "ios_permission_fact", Effect::Pure, classify_ios_permission),
         Chip::new("resolve_ios_permission_validation", "ios_permission_fact", "ios_permission_validation", Effect::Pure, decide_ios_permission),
     ])
-}
+);
 
 fn scan_ios_control_payload(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
     let keys: Vec<&str> = r.table["controlKeys"].as_array().map_or(Vec::new(), |items| {
@@ -413,10 +428,11 @@ fn decide_ios_control_payload(_: &HostColdPolicy, f: Value) -> Result<Value, Str
     Ok(json!({"ok": key.is_null(), "offendingKey": key, "offendingPath": f["offendingPath"]}))
 }
 
-#[compile_chips(typed)]
-pub fn ios_host_control_payload_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+zterm_chips_typed!(
+    pub ios_host_control_payload_chips,
+    CompositeChip<HostColdPolicy, HostValueRequest, Value>,
     StaticChain::bind_chips("ios.host.control_payload", "ios_control_payload_request", "ios_control_payload_validation", [
         Chip::new("scan_ios_control_payload", "ios_control_payload_request", "ios_control_payload_fact", Effect::Pure, scan_ios_control_payload),
         Chip::new("resolve_ios_control_payload", "ios_control_payload_fact", "ios_control_payload_validation", Effect::Pure, decide_ios_control_payload),
     ])
-}
+);

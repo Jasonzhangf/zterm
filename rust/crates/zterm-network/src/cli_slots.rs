@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure CLI slot server/session match, preview verification and CAS outcome circuits.
 //!
 //! Migrated from `packages/cli/src/operators/cli-slots-chips.ts`.
 //! Cold tables flow through the request; production code is zero handwritten
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{lut, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -129,12 +131,9 @@ fn decide_slot_server(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_slots_server_match_chips() -> impl CompositeChip<
-    CliSlotsColdPolicy,
-    CliSlotServerMatchRequest,
-    CliSlotServerMatchOutput,
-> {
+zterm_chips_typed!(
+    pub cli_slots_server_match_chips,
+    CompositeChip< CliSlotsColdPolicy, CliSlotServerMatchRequest, CliSlotServerMatchOutput, >,
     StaticChain::bind_chips(
         "cli_slots.server_match",
         "slot_server_match_facts",
@@ -156,7 +155,7 @@ pub fn cli_slots_server_match_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. CLI slot session match
@@ -265,12 +264,9 @@ fn decide_slot_session(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_slots_session_match_chips() -> impl CompositeChip<
-    CliSlotsColdPolicy,
-    CliSlotSessionMatchRequest,
-    CliSlotSessionMatchOutput,
-> {
+zterm_chips_typed!(
+    pub cli_slots_session_match_chips,
+    CompositeChip< CliSlotsColdPolicy, CliSlotSessionMatchRequest, CliSlotSessionMatchOutput, >,
     StaticChain::bind_chips(
         "cli_slots.session_match",
         "slot_session_match_facts",
@@ -292,7 +288,7 @@ pub fn cli_slots_session_match_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. CLI slot preview verification
@@ -393,12 +389,9 @@ fn decide_slot_preview(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_slots_preview_verify_chips() -> impl CompositeChip<
-    CliSlotsColdPolicy,
-    CliSlotPreviewVerifyRequest,
-    CliSlotPreviewVerifyOutput,
-> {
+zterm_chips_typed!(
+    pub cli_slots_preview_verify_chips,
+    CompositeChip< CliSlotsColdPolicy, CliSlotPreviewVerifyRequest, CliSlotPreviewVerifyOutput, >,
     StaticChain::bind_chips(
         "cli_slots.preview_verification",
         "slot_preview_verify_facts",
@@ -420,7 +413,7 @@ pub fn cli_slots_preview_verify_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. CLI slot CAS mutation outcome
@@ -496,12 +489,9 @@ fn decide_slot_mutation(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_slots_mutation_outcome_chips() -> impl CompositeChip<
-    CliSlotsColdPolicy,
-    CliSlotMutationOutcomeRequest,
-    CliSlotMutationOutcomeOutput,
-> {
+zterm_chips_typed!(
+    pub cli_slots_mutation_outcome_chips,
+    CompositeChip< CliSlotsColdPolicy, CliSlotMutationOutcomeRequest, CliSlotMutationOutcomeOutput, >,
     StaticChain::bind_chips(
         "cli_slots.mutation_outcome",
         "slot_mutation_outcome_facts",
@@ -523,7 +513,7 @@ pub fn cli_slots_mutation_outcome_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

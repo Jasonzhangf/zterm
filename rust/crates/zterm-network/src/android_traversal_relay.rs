@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure Android traversal-relay server and store decision circuits.
 //!
 //! Migrated from `android/src/traversal-relay/relay-server-chips.ts` and
 //! `android/src/traversal-relay/relay-store-chips.ts`. Cold tables travel with
 //! the request; production code has zero handwritten `if` / `match`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
@@ -115,12 +117,9 @@ fn decide_http_auth_gate(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> R
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_http_auth_gate_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_http_auth_gate_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay.http_auth_gate",
         "relay_http_route_match_context",
@@ -142,7 +141,7 @@ pub fn android_relay_http_auth_gate_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn classify_host_registration(
     _: &AndroidTraversalRelayColdPolicy,
@@ -175,12 +174,9 @@ fn decide_host_registration(
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_host_registration_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_host_registration_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay.host_registration_admit",
         "relay_host_ws_registration_request",
@@ -202,7 +198,7 @@ pub fn android_relay_host_registration_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn classify_client_peer(
     _: &AndroidTraversalRelayColdPolicy,
@@ -261,12 +257,9 @@ fn decide_client_peer(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Resu
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_client_peer_admit_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_client_peer_admit_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay.client_peer_admit",
         "relay_client_peer_ws_request",
@@ -288,7 +281,7 @@ pub fn android_relay_client_peer_admit_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn classify_host_envelope(
     _: &AndroidTraversalRelayColdPolicy,
@@ -328,12 +321,9 @@ fn decide_host_envelope(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Re
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_host_envelope_route_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_host_envelope_route_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay.host_envelope_route",
         "relay_host_ws_envelope",
@@ -355,7 +345,7 @@ pub fn android_relay_host_envelope_route_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn parse_range_bounds(header: &str, total_size: i64) -> Option<(i64, i64)> {
     let spec = header.trim().strip_prefix("bytes=")?;
@@ -428,12 +418,9 @@ fn decide_update_static(
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_update_static_serve_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_update_static_serve_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay.update_static_serve",
         "relay_update_static_request",
@@ -455,7 +442,7 @@ pub fn android_relay_update_static_serve_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn classify_device_stream_frame(
     _: &AndroidTraversalRelayColdPolicy,
@@ -505,12 +492,9 @@ fn decide_device_stream_frame(
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_device_stream_frame_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_device_stream_frame_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay.device_stream_frame_policy",
         "relay_device_stream_frame_request",
@@ -532,7 +516,7 @@ pub fn android_relay_device_stream_frame_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn classify_client_signal_forward(
     _: &AndroidTraversalRelayColdPolicy,
@@ -563,12 +547,9 @@ fn decide_client_signal_forward(
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_client_signal_forward_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_client_signal_forward_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay.client_signal_forward",
         "relay_client_signal_forward_request",
@@ -590,7 +571,7 @@ pub fn android_relay_client_signal_forward_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Relay store circuits (8)
@@ -672,12 +653,9 @@ fn decide_challenge_consume(
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_store_challenge_consume_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_store_challenge_consume_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay_store.challenge_consume",
         "relay_machine_challenge_attempt",
@@ -699,7 +677,7 @@ pub fn android_relay_store_challenge_consume_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn classify_offline_cleanup(
     _: &AndroidTraversalRelayColdPolicy,
@@ -749,12 +727,9 @@ fn decide_offline_cleanup(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> 
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_store_offline_device_cleanup_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_store_offline_device_cleanup_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay_store.offline_device_cleanup",
         "relay_device_cleanup_candidate",
@@ -776,7 +751,7 @@ pub fn android_relay_store_offline_device_cleanup_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn classify_machine_enroll(
     _: &AndroidTraversalRelayColdPolicy,
@@ -814,12 +789,9 @@ fn decide_machine_enroll(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> R
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_store_machine_enroll_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_store_machine_enroll_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay_store.machine_enroll",
         "relay_machine_enroll_context",
@@ -841,7 +813,7 @@ pub fn android_relay_store_machine_enroll_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn classify_machine_access(
     _: &AndroidTraversalRelayColdPolicy,
@@ -880,12 +852,9 @@ fn decide_machine_access(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> R
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_store_machine_access_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_store_machine_access_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay_store.machine_access_gate",
         "relay_machine_access_request",
@@ -907,7 +876,7 @@ pub fn android_relay_store_machine_access_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn classify_account_auth(
     _: &AndroidTraversalRelayColdPolicy,
@@ -944,12 +913,9 @@ fn decide_account_auth(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Res
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_store_account_auth_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_store_account_auth_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay_store.account_auth",
         "relay_account_auth_request",
@@ -971,7 +937,7 @@ pub fn android_relay_store_account_auth_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn classify_token_lifecycle(
     _: &AndroidTraversalRelayColdPolicy,
@@ -1008,12 +974,9 @@ fn decide_token_lifecycle(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> 
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_store_token_lifecycle_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_store_token_lifecycle_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay_store.token_lifecycle",
         "relay_token_lifecycle_request",
@@ -1035,7 +998,7 @@ pub fn android_relay_store_token_lifecycle_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn classify_token_retention(
     _: &AndroidTraversalRelayColdPolicy,
@@ -1073,12 +1036,9 @@ fn decide_token_retention(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> 
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_store_token_retention_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_store_token_retention_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay_store.token_retention",
         "relay_token_retention_bucket",
@@ -1100,7 +1060,7 @@ pub fn android_relay_store_token_retention_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn classify_daemon_directory(
     _: &AndroidTraversalRelayColdPolicy,
@@ -1134,12 +1094,9 @@ fn decide_daemon_directory(
     )
 }
 
-#[compile_chips(typed)]
-pub fn android_relay_store_daemon_directory_chips() -> impl CompositeChip<
-    AndroidTraversalRelayColdPolicy,
-    RelayValueRequest,
-    Value,
-> {
+zterm_chips_typed!(
+    pub android_relay_store_daemon_directory_chips,
+    CompositeChip< AndroidTraversalRelayColdPolicy, RelayValueRequest, Value, >,
     StaticChain::bind_chips(
         "relay_store.daemon_directory_projection",
         "relay_daemon_directory_state",
@@ -1161,7 +1118,7 @@ pub fn android_relay_store_daemon_directory_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

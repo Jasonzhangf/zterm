@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure mutually-exclusive workspace/right-rail panel policy chips
 //! (`workspace_ui_shell.*`).
 //!
@@ -7,6 +8,7 @@
 //! evaluate through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -199,12 +201,9 @@ fn chip_decide_enabled_ops(
     Ok(WorkspaceUiShellEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn workspace_ui_shell_enabled_ops_chips() -> impl CompositeChip<
-    WorkspaceUiShellColdPolicy,
-    WorkspaceUiShellEnabledOpsRequest,
-    WorkspaceUiShellEnabledOpsOutcome,
-> {
+zterm_chips_typed!(
+    pub workspace_ui_shell_enabled_ops_chips,
+    CompositeChip< WorkspaceUiShellColdPolicy, WorkspaceUiShellEnabledOpsRequest, WorkspaceUiShellEnabledOpsOutcome, >,
     StaticChain::bind_chips(
         "workspace_ui_shell.fsm_enabled_ops",
         "workspace_ui_shell_enabled_ops_request",
@@ -226,7 +225,7 @@ pub fn workspace_ui_shell_enabled_ops_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_transition(
     _cold: &WorkspaceUiShellColdPolicy,
@@ -327,12 +326,9 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn workspace_ui_shell_transition_chips() -> impl CompositeChip<
-    WorkspaceUiShellColdPolicy,
-    WorkspaceUiShellTransitionRequest,
-    WorkspaceUiShellTransitionOutcome,
-> {
+zterm_chips_typed!(
+    pub workspace_ui_shell_transition_chips,
+    CompositeChip< WorkspaceUiShellColdPolicy, WorkspaceUiShellTransitionRequest, WorkspaceUiShellTransitionOutcome, >,
     StaticChain::bind_chips(
         "workspace_ui_shell.fsm_transition",
         "workspace_ui_shell_transition_request",
@@ -354,7 +350,7 @@ pub fn workspace_ui_shell_transition_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

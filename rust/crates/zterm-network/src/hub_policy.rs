@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure File Hub / Clipboard Hub policy (`hub.*`).
 //!
 //! Migrated from `packages/shared/src/operators/file-hub-chips.ts` and
@@ -8,6 +9,7 @@
 //! clipboard filtering and idempotent sync classification evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{lut, ring_dedup};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -295,9 +297,9 @@ fn prepare_passthrough<R>(_cold: &HubPolicyColdPolicy, request: R) -> Result<R, 
     Ok(request)
 }
 
-#[compile_chips(typed)]
-pub fn hub_best_route_chips() -> impl CompositeChip<HubPolicyColdPolicy, BestRouteRequest, BestRouteOutcome>
-{
+zterm_chips_typed!(
+    pub hub_best_route_chips,
+    CompositeChip<HubPolicyColdPolicy, BestRouteRequest, BestRouteOutcome>,
     StaticChain::bind_chips(
         "hub.best_route",
         "best_route_request",
@@ -319,7 +321,7 @@ pub fn hub_best_route_chips() -> impl CompositeChip<HubPolicyColdPolicy, BestRou
             ),
         ],
     )
-}
+);
 
 fn chip_decide_best_route(
     cold: &HubPolicyColdPolicy,
@@ -328,9 +330,9 @@ fn chip_decide_best_route(
     Ok(best_route(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn hub_storage_selection_chips(
-) -> impl CompositeChip<HubPolicyColdPolicy, StorageSelectionRequest, StorageSelectionOutcome> {
+zterm_chips_typed!(
+    pub hub_storage_selection_chips,
+    CompositeChip<HubPolicyColdPolicy, StorageSelectionRequest, StorageSelectionOutcome>,
     StaticChain::bind_chips(
         "hub.storage_selection",
         "storage_selection_request",
@@ -352,7 +354,7 @@ pub fn hub_storage_selection_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_decide_storage_selection(
     cold: &HubPolicyColdPolicy,
@@ -361,9 +363,9 @@ fn chip_decide_storage_selection(
     Ok(storage_selection(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn hub_clipboard_filter_chips(
-) -> impl CompositeChip<HubPolicyColdPolicy, ClipboardFilterRequest, ClipboardFilterOutcome> {
+zterm_chips_typed!(
+    pub hub_clipboard_filter_chips,
+    CompositeChip<HubPolicyColdPolicy, ClipboardFilterRequest, ClipboardFilterOutcome>,
     StaticChain::bind_chips(
         "hub.clipboard_filter",
         "clipboard_filter_request",
@@ -385,7 +387,7 @@ pub fn hub_clipboard_filter_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_decide_clipboard_filter(
     cold: &HubPolicyColdPolicy,
@@ -394,9 +396,9 @@ fn chip_decide_clipboard_filter(
     Ok(clipboard_filter(cold, &request))
 }
 
-#[compile_chips(typed)]
-pub fn hub_clipboard_idempotent_sync_chips(
-) -> impl CompositeChip<HubPolicyColdPolicy, ClipboardIdempotentSyncRequest, ClipboardIdempotentSyncOutcome> {
+zterm_chips_typed!(
+    pub hub_clipboard_idempotent_sync_chips,
+    CompositeChip<HubPolicyColdPolicy, ClipboardIdempotentSyncRequest, ClipboardIdempotentSyncOutcome>,
     StaticChain::bind_chips(
         "hub.clipboard_idempotent_sync",
         "clipboard_idempotent_sync_request",
@@ -418,7 +420,7 @@ pub fn hub_clipboard_idempotent_sync_chips(
             ),
         ],
     )
-}
+);
 
 fn chip_decide_clipboard_idempotent_sync(
     cold: &HubPolicyColdPolicy,

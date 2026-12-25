@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure CLI account-client slot error, HTTP routing and relay URL decision circuits.
 //!
 //! Migrated from `packages/cli/src/operators/cli-account-client-chips.ts`.
@@ -6,6 +7,7 @@
 //! `if` / `match` and composes `pipeline_runtime::operators`. WHATWG URL parsing
 //! and normalization stay in the TS host shell (same boundary as bridge endpoint).
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{lut, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -119,12 +121,9 @@ fn decide_account_slot_server_error(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_account_client_slot_server_error_chips() -> impl CompositeChip<
-    CliAccountClientColdPolicy,
-    CliAccountSlotServerErrorRequest,
-    CliAccountSlotServerErrorOutput,
-> {
+zterm_chips_typed!(
+    pub cli_account_client_slot_server_error_chips,
+    CompositeChip< CliAccountClientColdPolicy, CliAccountSlotServerErrorRequest, CliAccountSlotServerErrorOutput, >,
     StaticChain::bind_chips(
         "cli_account_client.slot_server_error",
         "account_slot_server_error_facts",
@@ -146,7 +145,7 @@ pub fn cli_account_client_slot_server_error_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. CLI account slot HTTP recovery action
@@ -220,12 +219,9 @@ fn decide_account_slot_http_action(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_account_client_slot_http_action_chips() -> impl CompositeChip<
-    CliAccountClientColdPolicy,
-    CliAccountSlotHttpActionRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_account_client_slot_http_action_chips,
+    CompositeChip< CliAccountClientColdPolicy, CliAccountSlotHttpActionRequest, String, >,
     StaticChain::bind_chips(
         "cli_account_client.slot_http_action",
         "account_slot_http_action_facts",
@@ -247,7 +243,7 @@ pub fn cli_account_client_slot_http_action_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. CLI account HTTP response routing gate
@@ -324,12 +320,9 @@ fn decide_account_http_response_gate(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_account_client_http_response_gate_chips() -> impl CompositeChip<
-    CliAccountClientColdPolicy,
-    CliAccountHttpResponseGateRequest,
-    String,
-> {
+zterm_chips_typed!(
+    pub cli_account_client_http_response_gate_chips,
+    CompositeChip< CliAccountClientColdPolicy, CliAccountHttpResponseGateRequest, String, >,
     StaticChain::bind_chips(
         "cli_account_client.http_response_gate",
         "account_http_response_gate_facts",
@@ -351,7 +344,7 @@ pub fn cli_account_client_http_response_gate_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. CLI account relay base URL validation policy
@@ -446,12 +439,9 @@ fn decide_account_relay_url_validation(
     )
 }
 
-#[compile_chips(typed)]
-pub fn cli_account_client_relay_url_validate_chips() -> impl CompositeChip<
-    CliAccountClientColdPolicy,
-    CliAccountRelayUrlValidateRequest,
-    CliAccountRelayUrlValidateOutput,
-> {
+zterm_chips_typed!(
+    pub cli_account_client_relay_url_validate_chips,
+    CompositeChip< CliAccountClientColdPolicy, CliAccountRelayUrlValidateRequest, CliAccountRelayUrlValidateOutput, >,
     StaticChain::bind_chips(
         "cli_account_client.relay_url_validate",
         "account_relay_url_facts",
@@ -473,7 +463,7 @@ pub fn cli_account_client_relay_url_validate_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

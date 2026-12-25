@@ -1,7 +1,9 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure zero-IO table-driven FSM operator for hardware VideoToolbox encoder lifecycle,
 //! budget admission, ROI focus priority, and zero-subscriber teardown.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -348,12 +350,9 @@ fn chip_finalize_encoder_transition(
     Ok(EncoderLifecycleOutcome { result })
 }
 
-#[compile_chips(typed)]
-pub fn encoder_lifecycle_chips<'a>() -> impl CompositeChip<
-    EncoderLifecycleColdPolicy<'a>,
-    EncoderTransitionPolicyRequest,
-    EncoderLifecycleOutcome,
-> {
+zterm_chips_typed!(
+    pub encoder_lifecycle_chips<'a>,
+    CompositeChip< EncoderLifecycleColdPolicy<'a>, EncoderTransitionPolicyRequest, EncoderLifecycleOutcome, >,
     StaticChain::bind_chips(
         "media.encoder.lifecycle",
         "encoder_transition_request",
@@ -375,7 +374,7 @@ pub fn encoder_lifecycle_chips<'a>() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 pub fn apply_encoder_event(
     memory: EncoderMemory,

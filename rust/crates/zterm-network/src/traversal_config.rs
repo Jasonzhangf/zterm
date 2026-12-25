@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure traversal configuration policy (`traversal_config.*`).
 //!
 //! Migrated from `packages/shared/src/connection/traversal/config.ts` and
 //! `packages/shared/src/connection/network-target.ts`. URL objects, caching,
 //! candidate assembly and platform transport shells remain in TS.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::endpoint_host::{
     extract_url_host, is_loopback_host_value, is_private_lan_ipv4_value,
     parse_endpoint_host_value, EndpointHostColdPolicy, DEFAULT_ENDPOINT_HOST_COLD_POLICY,
@@ -361,13 +363,14 @@ fn chip_classify_path_order(_: &TraversalConfigColdPolicy, input: TraversalPathO
 fn chip_decide_path_order(cold: &TraversalConfigColdPolicy, facts: PathOrderFacts) -> Result<TraversalPathOrderOutcome, String> {
     Ok(TraversalPathOrderOutcome { paths: resolve_path_order_value(cold, &facts.0) })
 }
-#[compile_chips(typed)]
-pub fn traversal_config_resolve_path_order_chips() -> impl CompositeChip<TraversalConfigColdPolicy, TraversalPathOrderRequest, TraversalPathOrderOutcome> {
+zterm_chips_typed!(
+    pub traversal_config_resolve_path_order_chips,
+    CompositeChip<TraversalConfigColdPolicy, TraversalPathOrderRequest, TraversalPathOrderOutcome>,
     StaticChain::bind_chips("traversal_config.resolve_path_order", "traversal_path_order_request", "traversal_path_order_outcome", [
         Chip::new("classify_path_order", "traversal_path_order_request", "path_order_facts", Effect::Pure, chip_classify_path_order),
         Chip::new("decide_path_order", "path_order_facts", "traversal_path_order_outcome", Effect::Pure, chip_decide_path_order),
     ])
-}
+);
 
 #[derive(Debug, Clone)]
 struct TransportModeFacts(TraversalTransportModeRequest);
@@ -375,13 +378,14 @@ fn chip_classify_transport_mode(_: &TraversalConfigColdPolicy, input: TraversalT
 fn chip_decide_transport_mode(_: &TraversalConfigColdPolicy, facts: TransportModeFacts) -> Result<TraversalTransportModeOutcome, String> {
     Ok(TraversalTransportModeOutcome { mode: normalize_transport_mode_value(&facts.0) })
 }
-#[compile_chips(typed)]
-pub fn traversal_config_normalize_transport_mode_chips() -> impl CompositeChip<TraversalConfigColdPolicy, TraversalTransportModeRequest, TraversalTransportModeOutcome> {
+zterm_chips_typed!(
+    pub traversal_config_normalize_transport_mode_chips,
+    CompositeChip<TraversalConfigColdPolicy, TraversalTransportModeRequest, TraversalTransportModeOutcome>,
     StaticChain::bind_chips("traversal_config.normalize_transport_mode", "traversal_transport_mode_request", "traversal_transport_mode_outcome", [
         Chip::new("classify_transport_mode", "traversal_transport_mode_request", "transport_mode_facts", Effect::Pure, chip_classify_transport_mode),
         Chip::new("decide_transport_mode", "transport_mode_facts", "traversal_transport_mode_outcome", Effect::Pure, chip_decide_transport_mode),
     ])
-}
+);
 
 #[derive(Debug, Clone)]
 struct DirectPathFacts(TraversalDirectPathRequest);
@@ -389,13 +393,14 @@ fn chip_classify_direct_path(_: &TraversalConfigColdPolicy, input: TraversalDire
 fn chip_decide_direct_path(cold: &TraversalConfigColdPolicy, facts: DirectPathFacts) -> Result<TraversalDirectPathOutcome, String> {
     Ok(TraversalDirectPathOutcome { path: infer_direct_path_value(cold, facts.0.host.as_deref()) })
 }
-#[compile_chips(typed)]
-pub fn traversal_config_infer_direct_path_chips() -> impl CompositeChip<TraversalConfigColdPolicy, TraversalDirectPathRequest, TraversalDirectPathOutcome> {
+zterm_chips_typed!(
+    pub traversal_config_infer_direct_path_chips,
+    CompositeChip<TraversalConfigColdPolicy, TraversalDirectPathRequest, TraversalDirectPathOutcome>,
     StaticChain::bind_chips("traversal_config.infer_direct_path", "traversal_direct_path_request", "traversal_direct_path_outcome", [
         Chip::new("classify_direct_path", "traversal_direct_path_request", "direct_path_facts", Effect::Pure, chip_classify_direct_path),
         Chip::new("decide_direct_path", "direct_path_facts", "traversal_direct_path_outcome", Effect::Pure, chip_decide_direct_path),
     ])
-}
+);
 
 #[derive(Debug, Clone)]
 struct TailscaleHostFacts(TraversalTailscaleHostRequest);
@@ -403,13 +408,14 @@ fn chip_classify_tailscale_host(_: &TraversalConfigColdPolicy, input: TraversalT
 fn chip_decide_tailscale_host(_: &TraversalConfigColdPolicy, facts: TailscaleHostFacts) -> Result<TraversalTailscaleHostOutcome, String> {
     Ok(TraversalTailscaleHostOutcome { is_tailscale: is_likely_tailscale_value(facts.0.host.as_deref()) })
 }
-#[compile_chips(typed)]
-pub fn traversal_config_is_likely_tailscale_chips() -> impl CompositeChip<TraversalConfigColdPolicy, TraversalTailscaleHostRequest, TraversalTailscaleHostOutcome> {
+zterm_chips_typed!(
+    pub traversal_config_is_likely_tailscale_chips,
+    CompositeChip<TraversalConfigColdPolicy, TraversalTailscaleHostRequest, TraversalTailscaleHostOutcome>,
     StaticChain::bind_chips("traversal_config.is_likely_tailscale", "traversal_tailscale_host_request", "traversal_tailscale_host_outcome", [
         Chip::new("classify_tailscale_host", "traversal_tailscale_host_request", "tailscale_host_facts", Effect::Pure, chip_classify_tailscale_host),
         Chip::new("decide_tailscale_host", "tailscale_host_facts", "traversal_tailscale_host_outcome", Effect::Pure, chip_decide_tailscale_host),
     ])
-}
+);
 
 #[derive(Debug, Clone)]
 struct EndpointDaemonMatchFacts(TraversalEndpointDaemonMatchRequest);
@@ -417,13 +423,14 @@ fn chip_classify_endpoint_daemon_match(_: &TraversalConfigColdPolicy, input: Tra
 fn chip_decide_endpoint_daemon_match(_: &TraversalConfigColdPolicy, facts: EndpointDaemonMatchFacts) -> Result<TraversalEndpointDaemonMatchOutcome, String> {
     Ok(TraversalEndpointDaemonMatchOutcome { matches: endpoint_matches_daemon_value(&facts.0) })
 }
-#[compile_chips(typed)]
-pub fn traversal_config_endpoint_matches_daemon_chips() -> impl CompositeChip<TraversalConfigColdPolicy, TraversalEndpointDaemonMatchRequest, TraversalEndpointDaemonMatchOutcome> {
+zterm_chips_typed!(
+    pub traversal_config_endpoint_matches_daemon_chips,
+    CompositeChip<TraversalConfigColdPolicy, TraversalEndpointDaemonMatchRequest, TraversalEndpointDaemonMatchOutcome>,
     StaticChain::bind_chips("traversal_config.endpoint_matches_daemon", "traversal_endpoint_daemon_match_request", "traversal_endpoint_daemon_match_outcome", [
         Chip::new("classify_endpoint_daemon_match", "traversal_endpoint_daemon_match_request", "endpoint_daemon_match_facts", Effect::Pure, chip_classify_endpoint_daemon_match),
         Chip::new("decide_endpoint_daemon_match", "endpoint_daemon_match_facts", "traversal_endpoint_daemon_match_outcome", Effect::Pure, chip_decide_endpoint_daemon_match),
     ])
-}
+);
 
 #[derive(Debug, Clone)]
 struct AutoWsCandidateFacts(TraversalAutoWsCandidateRequest);
@@ -431,13 +438,14 @@ fn chip_classify_auto_ws_candidate(_: &TraversalConfigColdPolicy, input: Travers
 fn chip_decide_auto_ws_candidate(cold: &TraversalConfigColdPolicy, facts: AutoWsCandidateFacts) -> Result<TraversalAutoWsCandidateOutcome, String> {
     Ok(TraversalAutoWsCandidateOutcome { allowed: allowed_auto_ws_value(cold, &facts.0) })
 }
-#[compile_chips(typed)]
-pub fn traversal_config_allowed_auto_ws_candidate_chips() -> impl CompositeChip<TraversalConfigColdPolicy, TraversalAutoWsCandidateRequest, TraversalAutoWsCandidateOutcome> {
+zterm_chips_typed!(
+    pub traversal_config_allowed_auto_ws_candidate_chips,
+    CompositeChip<TraversalConfigColdPolicy, TraversalAutoWsCandidateRequest, TraversalAutoWsCandidateOutcome>,
     StaticChain::bind_chips("traversal_config.allowed_auto_ws_candidate", "traversal_auto_ws_candidate_request", "traversal_auto_ws_candidate_outcome", [
         Chip::new("classify_auto_ws_candidate", "traversal_auto_ws_candidate_request", "auto_ws_candidate_facts", Effect::Pure, chip_classify_auto_ws_candidate),
         Chip::new("decide_auto_ws_candidate", "auto_ws_candidate_facts", "traversal_auto_ws_candidate_outcome", Effect::Pure, chip_decide_auto_ws_candidate),
     ])
-}
+);
 
 #[derive(Debug, Clone)]
 struct TurnIceFacts(TraversalTurnIceRequest);
@@ -445,13 +453,14 @@ fn chip_classify_turn_ice(_: &TraversalConfigColdPolicy, input: TraversalTurnIce
 fn chip_decide_turn_ice(_: &TraversalConfigColdPolicy, facts: TurnIceFacts) -> Result<TraversalIceServersOutcome, String> {
     Ok(TraversalIceServersOutcome { servers: turn_ice_value(&facts.0).into_iter().collect() })
 }
-#[compile_chips(typed)]
-pub fn traversal_config_turn_ice_servers_chips() -> impl CompositeChip<TraversalConfigColdPolicy, TraversalTurnIceRequest, TraversalIceServersOutcome> {
+zterm_chips_typed!(
+    pub traversal_config_turn_ice_servers_chips,
+    CompositeChip<TraversalConfigColdPolicy, TraversalTurnIceRequest, TraversalIceServersOutcome>,
     StaticChain::bind_chips("traversal_config.turn_ice_servers", "traversal_turn_ice_request", "traversal_ice_servers_outcome", [
         Chip::new("classify_turn_ice", "traversal_turn_ice_request", "turn_ice_facts", Effect::Pure, chip_classify_turn_ice),
         Chip::new("decide_turn_ice", "turn_ice_facts", "traversal_ice_servers_outcome", Effect::Pure, chip_decide_turn_ice),
     ])
-}
+);
 
 #[derive(Debug, Clone)]
 struct DirectIceFacts(TraversalDirectIceRequest);
@@ -459,13 +468,14 @@ fn chip_classify_direct_ice(_: &TraversalConfigColdPolicy, input: TraversalDirec
 fn chip_decide_direct_ice(cold: &TraversalConfigColdPolicy, facts: DirectIceFacts) -> Result<TraversalIceServersOutcome, String> {
     Ok(TraversalIceServersOutcome { servers: direct_ice_value(cold, &facts.0) })
 }
-#[compile_chips(typed)]
-pub fn traversal_config_direct_ice_servers_chips() -> impl CompositeChip<TraversalConfigColdPolicy, TraversalDirectIceRequest, TraversalIceServersOutcome> {
+zterm_chips_typed!(
+    pub traversal_config_direct_ice_servers_chips,
+    CompositeChip<TraversalConfigColdPolicy, TraversalDirectIceRequest, TraversalIceServersOutcome>,
     StaticChain::bind_chips("traversal_config.direct_ice_servers", "traversal_direct_ice_request", "traversal_ice_servers_outcome", [
         Chip::new("classify_direct_ice", "traversal_direct_ice_request", "direct_ice_facts", Effect::Pure, chip_classify_direct_ice),
         Chip::new("decide_direct_ice", "direct_ice_facts", "traversal_ice_servers_outcome", Effect::Pure, chip_decide_direct_ice),
     ])
-}
+);
 
 #[cfg(test)]
 mod tests {

@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure macOS operator decision circuits.
 //!
 //! Migrated from the eleven `mac/src/operators/*-chips.ts` / policy files.
 //! Cold tables or policy objects flow through requests; production code uses
 //! zero handwritten conditional branching.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{cmp, logic, lut};
 use pipeline_runtime::operators::mux;
@@ -1238,430 +1240,490 @@ fn resolve_floating_aspect_chip(_: &MacColdPolicy, f: Value) -> Result<Value, St
     }))
 }
 
-#[compile_chips(typed)]
-pub fn mac_mac_bridge_envelope_admit_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+zterm_chips_typed!(
+    pub mac_mac_bridge_envelope_admit_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac.bridge_envelope.admit", "raw_frame", "admitted_frame", [
         Chip::new("classify_mac_bridge_envelope_admit", "raw_frame", "classified_mac_bridge_envelope_admit", Effect::Pure, classify_bridge_envelope),
         Chip::new("decide_mac_bridge_envelope_admit", "classified_mac_bridge_envelope_admit", "admitted_frame", Effect::Pure, decide_bridge_envelope),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_app_shell_ota_progress_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_app_shell_ota_progress_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_app_shell.ota_progress.chips", "ota_progress_input", "ota_progress_projection", [
         Chip::new("classify_mac_app_shell_ota_progress", "ota_progress_input", "classified_mac_app_shell_ota_progress", Effect::Pure, classify_ota_progress),
         Chip::new("decide_mac_app_shell_ota_progress", "classified_mac_app_shell_ota_progress", "ota_progress_projection", Effect::Pure, decide_ota_progress),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_app_shell_ota_check_outcome_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_app_shell_ota_check_outcome_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_app_shell.ota_check_outcome.chips", "ota_check_input", "ota_check_action", [
         Chip::new("classify_mac_app_shell_ota_check_outcome", "ota_check_input", "classified_mac_app_shell_ota_check_outcome", Effect::Pure, classify_ota_check),
         Chip::new("decide_mac_app_shell_ota_check_outcome", "classified_mac_app_shell_ota_check_outcome", "ota_check_action", Effect::Pure, decide_ota_check),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_app_shell_restore_disposition_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_app_shell_restore_disposition_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_app_shell.restore_disposition.chips", "restore_disposition_input", "restore_disposition_plan", [
         Chip::new("classify_mac_app_shell_restore_disposition", "restore_disposition_input", "classified_mac_app_shell_restore_disposition", Effect::Pure, classify_restore),
         Chip::new("decide_mac_app_shell_restore_disposition", "classified_mac_app_shell_restore_disposition", "restore_disposition_plan", Effect::Pure, decide_restore),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_app_shell_draft_save_route_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_app_shell_draft_save_route_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_app_shell.draft_save_route.chips", "draft_save_input", "draft_save_action", [
         Chip::new("classify_mac_app_shell_draft_save_route", "draft_save_input", "classified_mac_app_shell_draft_save_route", Effect::Pure, classify_draft_save),
         Chip::new("decide_mac_app_shell_draft_save_route", "classified_mac_app_shell_draft_save_route", "draft_save_action", Effect::Pure, decide_draft_save),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_app_shell_tab_runtime_ensure_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_app_shell_tab_runtime_ensure_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_app_shell.tab_runtime_ensure.chips", "tab_runtime_ensure_input", "tab_runtime_ensure_plan", [
         Chip::new("classify_mac_app_shell_tab_runtime_ensure", "tab_runtime_ensure_input", "classified_mac_app_shell_tab_runtime_ensure", Effect::Pure, classify_tab_runtime_ensure),
         Chip::new("decide_mac_app_shell_tab_runtime_ensure", "classified_mac_app_shell_tab_runtime_ensure", "tab_runtime_ensure_plan", Effect::Pure, decide_tab_runtime_ensure),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_app_shell_shared_workspace_route_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_app_shell_shared_workspace_route_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_app_shell.shared_workspace_route.chips", "shared_workspace_input", "shared_workspace_plan", [
         Chip::new("classify_mac_app_shell_shared_workspace_route", "shared_workspace_input", "classified_mac_app_shell_shared_workspace_route", Effect::Pure, classify_shared_workspace),
         Chip::new("decide_mac_app_shell_shared_workspace_route", "classified_mac_app_shell_shared_workspace_route", "shared_workspace_plan", Effect::Pure, decide_shared_workspace),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_network_diagnostics_self_test_verdict_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_network_diagnostics_self_test_verdict_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_network_diagnostics.self_test_verdict.chips", "mac_diag_self_test_probe_facts", "mac_diag_self_test_probe_verdict", [
         Chip::new("classify_mac_network_diagnostics_self_test_verdict", "mac_diag_self_test_probe_facts", "classified_mac_network_diagnostics_self_test_verdict", Effect::Pure, classify_diag_self_test),
         Chip::new("decide_mac_network_diagnostics_self_test_verdict", "classified_mac_network_diagnostics_self_test_verdict", "mac_diag_self_test_probe_verdict", Effect::Pure, decide_diag_self_test),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_network_diagnostics_target_identity_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_network_diagnostics_target_identity_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_network_diagnostics.target_identity.chips", "mac_diag_target_identity_facts", "mac_diag_target_identity_source", [
         Chip::new("classify_mac_network_diagnostics_target_identity", "mac_diag_target_identity_facts", "classified_mac_network_diagnostics_target_identity", Effect::Pure, classify_diag_target_identity),
         Chip::new("decide_mac_network_diagnostics_target_identity", "classified_mac_network_diagnostics_target_identity", "mac_diag_target_identity_source", Effect::Pure, decide_diag_target_identity),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_network_diagnostics_upload_route_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_network_diagnostics_upload_route_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_network_diagnostics.upload_route.chips", "mac_diag_upload_route_facts", "mac_diag_upload_route_plan", [
         Chip::new("classify_mac_network_diagnostics_upload_route", "mac_diag_upload_route_facts", "classified_mac_network_diagnostics_upload_route", Effect::Pure, classify_diag_upload_route),
         Chip::new("decide_mac_network_diagnostics_upload_route", "classified_mac_network_diagnostics_upload_route", "mac_diag_upload_route_plan", Effect::Pure, decide_diag_upload_route),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_network_diagnostics_store_flush_and_cache_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_network_diagnostics_store_flush_and_cache_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_network_diagnostics.store_flush_and_cache.chips", "mac_diag_store_policy_facts", "mac_diag_store_policy_action", [
         Chip::new("classify_mac_network_diagnostics_store_flush_and_cache", "mac_diag_store_policy_facts", "classified_mac_network_diagnostics_store_flush_and_cache", Effect::Pure, classify_diag_store_policy),
         Chip::new("decide_mac_network_diagnostics_store_flush_and_cache", "classified_mac_network_diagnostics_store_flush_and_cache", "mac_diag_store_policy_action", Effect::Pure, decide_diag_store_policy),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_quickbar_shortcut_route_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_quickbar_shortcut_route_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_quickbar.shortcut_route.chips", "quickbar_shortcut_descriptor", "quickbar_shortcut_route_plan", [
         Chip::new("classify_mac_quickbar_shortcut_route", "quickbar_shortcut_descriptor", "classified_mac_quickbar_shortcut_route", Effect::Pure, classify_shortcut_route),
         Chip::new("decide_mac_quickbar_shortcut_route", "classified_mac_quickbar_shortcut_route", "quickbar_shortcut_route_plan", Effect::Pure, decide_shortcut_route),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_quickbar_button_action_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_quickbar_button_action_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_quickbar.button_action.chips", "quickbar_button_action_input", "quickbar_button_action_output", [
         Chip::new("classify_mac_quickbar_button_action", "quickbar_button_action_input", "classified_mac_quickbar_button_action", Effect::Pure, decide_button_action_row),
         Chip::new("decide_mac_quickbar_button_action", "classified_mac_quickbar_button_action", "quickbar_button_action_output", Effect::Pure, project_button_action),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_quickbar_drag_commit_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_quickbar_drag_commit_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_quickbar.drag_commit.chips", "quickbar_drag_input", "quickbar_drag_output", [
         Chip::new("classify_mac_quickbar_drag_commit", "quickbar_drag_input", "classified_mac_quickbar_drag_commit", Effect::Pure, classify_drag),
         Chip::new("decide_mac_quickbar_drag_commit", "classified_mac_quickbar_drag_commit", "quickbar_drag_output", Effect::Pure, decide_drag_outcome),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_rail_source_label_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_rail_source_label_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_rail.source_label.chips", "rail_source_label_input", "rail_source_label_projection", [
         Chip::new("classify_mac_remote_rail_source_label", "rail_source_label_input", "classified_mac_remote_rail_source_label", Effect::Pure, classify_rail_source),
         Chip::new("decide_mac_remote_rail_source_label", "classified_mac_remote_rail_source_label", "rail_source_label_projection", Effect::Pure, project_rail_source),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_rail_action_route_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_rail_action_route_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_rail.action_route.chips", "rail_action_route_input", "rail_action_route_plan", [
         Chip::new("classify_mac_remote_rail_action_route", "rail_action_route_input", "classified_mac_remote_rail_action_route", Effect::Pure, decide_rail_action_row),
         Chip::new("decide_mac_remote_rail_action_route", "classified_mac_remote_rail_action_route", "rail_action_route_plan", Effect::Pure, materialize_rail_action_plan),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_rail_status_tone_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_rail_status_tone_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_rail.status_tone.chips", "rail_status_tone_input", "rail_status_tone_projection", [
         Chip::new("classify_mac_remote_rail_status_tone", "rail_status_tone_input", "classified_mac_remote_rail_status_tone", Effect::Pure, classify_rail_status),
         Chip::new("decide_mac_remote_rail_status_tone", "classified_mac_remote_rail_status_tone", "rail_status_tone_projection", Effect::Pure, project_rail_status),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_rail_video_option_update_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_rail_video_option_update_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_rail.video_option_update.chips", "rail_video_option_input", "rail_video_option_patch", [
         Chip::new("classify_mac_remote_rail_video_option_update", "rail_video_option_input", "classified_mac_remote_rail_video_option_update", Effect::Pure, decide_rail_video_option_row),
         Chip::new("decide_mac_remote_rail_video_option_update", "classified_mac_remote_rail_video_option_update", "rail_video_option_patch", Effect::Pure, build_rail_video_option_patch),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_window_ice_candidate_policy_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_window_ice_candidate_policy_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_window.ice_candidate_policy.chips", "ice_candidate_route_facts", "ice_candidate_allowed", [
         Chip::new("classify_mac_remote_window_ice_candidate_policy", "ice_candidate_route_facts", "classified_mac_remote_window_ice_candidate_policy", Effect::Pure, classify_ice_candidate),
         Chip::new("decide_mac_remote_window_ice_candidate_policy", "classified_mac_remote_window_ice_candidate_policy", "ice_candidate_allowed", Effect::Pure, decide_ice_candidate),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_window_ice_path_label_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_window_ice_path_label_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_window.ice_path_label.chips", "ice_pair_address_facts", "ice_pair_path_label", [
         Chip::new("classify_mac_remote_window_ice_path_label", "ice_pair_address_facts", "classified_mac_remote_window_ice_path_label", Effect::Pure, classify_ice_path),
         Chip::new("decide_mac_remote_window_ice_path_label", "classified_mac_remote_window_ice_path_label", "ice_pair_path_label", Effect::Pure, decide_ice_path),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_window_transport_recovery_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_window_transport_recovery_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_window.transport_recovery.chips", "transport_status_transition_facts", "transport_recovery_plan", [
         Chip::new("classify_mac_remote_window_transport_recovery", "transport_status_transition_facts", "classified_mac_remote_window_transport_recovery", Effect::Pure, classify_transport_recovery),
         Chip::new("decide_mac_remote_window_transport_recovery", "classified_mac_remote_window_transport_recovery", "transport_recovery_plan", Effect::Pure, decide_transport_recovery),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_window_stream_start_mode_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_window_stream_start_mode_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_window.stream_start_mode.chips", "stream_start_transition_facts", "stream_start_execution_mode", [
         Chip::new("classify_mac_remote_window_stream_start_mode", "stream_start_transition_facts", "classified_mac_remote_window_stream_start_mode", Effect::Pure, classify_stream_start_mode),
         Chip::new("decide_mac_remote_window_stream_start_mode", "classified_mac_remote_window_stream_start_mode", "stream_start_execution_mode", Effect::Pure, decide_stream_start_mode),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_window_silent_recovery_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_window_silent_recovery_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_window.silent_recovery.chips", "silent_recovery_facts", "silent_recovery_plan", [
         Chip::new("classify_mac_remote_window_silent_recovery", "silent_recovery_facts", "classified_mac_remote_window_silent_recovery", Effect::Pure, classify_silent_recovery),
         Chip::new("decide_mac_remote_window_silent_recovery", "classified_mac_remote_window_silent_recovery", "silent_recovery_plan", Effect::Pure, decide_silent_recovery),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_window_targets_catalog_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_window_targets_catalog_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_window.targets_catalog.chips", "targets_catalog_facts", "targets_catalog_disposition", [
         Chip::new("classify_mac_remote_window_targets_catalog", "targets_catalog_facts", "classified_mac_remote_window_targets_catalog", Effect::Pure, classify_targets_catalog),
         Chip::new("decide_mac_remote_window_targets_catalog", "classified_mac_remote_window_targets_catalog", "targets_catalog_disposition", Effect::Pure, decide_targets_catalog),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_window_stop_settlement_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_window_stop_settlement_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_window.stop_settlement.chips", "stream_stop_facts", "stream_stop_settlement", [
         Chip::new("classify_mac_remote_window_stop_settlement", "stream_stop_facts", "classified_mac_remote_window_stop_settlement", Effect::Pure, classify_stop_settlement),
         Chip::new("decide_mac_remote_window_stop_settlement", "classified_mac_remote_window_stop_settlement", "stream_stop_settlement", Effect::Pure, decide_stop_settlement),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_window_stage_viewport_geometry_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_window_stage_viewport_geometry_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_window.stage_viewport_geometry.chips", "stage_viewport_facts", "stage_viewport_geometry", [
         Chip::new("classify_mac_remote_window_stage_viewport_geometry", "stage_viewport_facts", "classified_mac_remote_window_stage_viewport_geometry", Effect::Pure, decide_stage_viewport_mode),
         Chip::new("decide_mac_remote_window_stage_viewport_geometry", "classified_mac_remote_window_stage_viewport_geometry", "stage_viewport_geometry", Effect::Pure, compute_stage_viewport_metrics),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_window_stage_intercepted_key_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_window_stage_intercepted_key_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_window.stage_intercepted_key.chips", "intercepted_key_event", "intercepted_key_action", [
         Chip::new("classify_mac_remote_window_stage_intercepted_key", "intercepted_key_event", "classified_mac_remote_window_stage_intercepted_key", Effect::Pure, classify_intercepted_key),
         Chip::new("decide_mac_remote_window_stage_intercepted_key", "classified_mac_remote_window_stage_intercepted_key", "intercepted_key_action", Effect::Pure, decide_intercepted_key),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_window_stage_menu_anchor_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_window_stage_menu_anchor_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_window.stage_menu_anchor.chips", "menu_anchor_facts", "menu_anchor_styles", [
         Chip::new("classify_mac_remote_window_stage_menu_anchor", "menu_anchor_facts", "classified_mac_remote_window_stage_menu_anchor", Effect::Pure, resolve_menu_anchor_mode),
         Chip::new("decide_mac_remote_window_stage_menu_anchor", "classified_mac_remote_window_stage_menu_anchor", "menu_anchor_styles", Effect::Pure, compute_clamped_menu_styles),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_remote_window_stage_slot_crop_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_remote_window_stage_slot_crop_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_remote_window.stage_slot_crop.chips", "slot_crop_candidates", "resolved_slot_crop", [
         Chip::new("classify_mac_remote_window_stage_slot_crop", "slot_crop_candidates", "classified_mac_remote_window_stage_slot_crop", Effect::Pure, classify_slot_crop),
         Chip::new("decide_mac_remote_window_stage_slot_crop", "classified_mac_remote_window_stage_slot_crop", "resolved_slot_crop", Effect::Pure, decide_slot_crop),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_settings_menu_file_hub_view_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_settings_menu_file_hub_view_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_settings_menu.file_hub_view.chips", "settings_file_hub_view_input", "settings_file_hub_view_projection", [
         Chip::new("classify_mac_settings_menu_file_hub_view", "settings_file_hub_view_input", "classified_mac_settings_menu_file_hub_view", Effect::Pure, classify_file_hub_view),
         Chip::new("decide_mac_settings_menu_file_hub_view", "classified_mac_settings_menu_file_hub_view", "settings_file_hub_view_projection", Effect::Pure, decide_file_hub_view),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_settings_menu_profile_sync_view_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_settings_menu_profile_sync_view_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_settings_menu.profile_sync_view.chips", "settings_profile_sync_input", "settings_profile_sync_projection", [
         Chip::new("classify_mac_settings_menu_profile_sync_view", "settings_profile_sync_input", "classified_mac_settings_menu_profile_sync_view", Effect::Pure, classify_profile_sync_view),
         Chip::new("decide_mac_settings_menu_profile_sync_view", "classified_mac_settings_menu_profile_sync_view", "settings_profile_sync_projection", Effect::Pure, decide_profile_sync_view),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_ui_hierarchy_pane_micro_header_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_ui_hierarchy_pane_micro_header_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_ui_hierarchy.pane_micro_header.chips", "pane_micro_header_facts", "pane_micro_header_projection", [
         Chip::new("classify_mac_ui_hierarchy_pane_micro_header", "pane_micro_header_facts", "classified_mac_ui_hierarchy_pane_micro_header", Effect::Pure, classify_pane_micro_header),
         Chip::new("decide_mac_ui_hierarchy_pane_micro_header", "classified_mac_ui_hierarchy_pane_micro_header", "pane_micro_header_projection", Effect::Pure, decide_pane_micro_header),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_ui_hierarchy_dual_switcher_route_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_ui_hierarchy_dual_switcher_route_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_ui_hierarchy.dual_switcher_route.chips", "dual_switcher_selection_facts", "dual_switcher_route_action", [
         Chip::new("classify_mac_ui_hierarchy_dual_switcher_route", "dual_switcher_selection_facts", "classified_mac_ui_hierarchy_dual_switcher_route", Effect::Pure, classify_dual_switcher),
         Chip::new("decide_mac_ui_hierarchy_dual_switcher_route", "classified_mac_ui_hierarchy_dual_switcher_route", "dual_switcher_route_action", Effect::Pure, decide_dual_switcher),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_ui_hierarchy_four_corner_capsule_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_ui_hierarchy_four_corner_capsule_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_ui_hierarchy.four_corner_capsule.chips", "stage_corner_interaction", "stage_corner_layout_plan", [
         Chip::new("classify_mac_ui_hierarchy_four_corner_capsule", "stage_corner_interaction", "classified_mac_ui_hierarchy_four_corner_capsule", Effect::Pure, resolve_active_stage_corner),
         Chip::new("decide_mac_ui_hierarchy_four_corner_capsule", "classified_mac_ui_hierarchy_four_corner_capsule", "stage_corner_layout_plan", Effect::Pure, compute_inward_corner_popover),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_ui_hierarchy_input_corner_tab_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_ui_hierarchy_input_corner_tab_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_ui_hierarchy.input_corner_tab.chips", "input_corner_tab_request", "input_corner_tab_plan", [
         Chip::new("classify_mac_ui_hierarchy_input_corner_tab", "input_corner_tab_request", "classified_mac_ui_hierarchy_input_corner_tab", Effect::Pure, normalize_input_corner_tab),
         Chip::new("decide_mac_ui_hierarchy_input_corner_tab", "classified_mac_ui_hierarchy_input_corner_tab", "input_corner_tab_plan", Effect::Pure, decide_input_corner_tab),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_workbench_tab_close_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_workbench_tab_close_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_workbench.tab_close.chips", "workbench_tab_close_facts", "workbench_tab_close_action", [
         Chip::new("classify_mac_workbench_tab_close", "workbench_tab_close_facts", "classified_mac_workbench_tab_close", Effect::Pure, classify_workbench_tab_close),
         Chip::new("decide_mac_workbench_tab_close", "classified_mac_workbench_tab_close", "workbench_tab_close_action", Effect::Pure, decide_workbench_tab_close),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_workbench_connection_open_route_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_workbench_connection_open_route_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_workbench.connection_open_route.chips", "workbench_connection_open_facts", "workbench_connection_open_action", [
         Chip::new("classify_mac_workbench_connection_open_route", "workbench_connection_open_facts", "classified_mac_workbench_connection_open_route", Effect::Pure, classify_workbench_conn_open),
         Chip::new("decide_mac_workbench_connection_open_route", "classified_mac_workbench_connection_open_route", "workbench_connection_open_action", Effect::Pure, decide_workbench_conn_open),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_workbench_tiled_sync_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_workbench_tiled_sync_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_workbench.tiled_sync.chips", "workbench_tiled_sync_facts", "workbench_tiled_sync_action", [
         Chip::new("classify_mac_workbench_tiled_sync", "workbench_tiled_sync_facts", "classified_mac_workbench_tiled_sync", Effect::Pure, classify_workbench_tiled_sync),
         Chip::new("decide_mac_workbench_tiled_sync", "classified_mac_workbench_tiled_sync", "workbench_tiled_sync_action", Effect::Pure, decide_workbench_tiled_sync),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_workbench_target_resolve_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_workbench_target_resolve_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_workbench.target_resolve.chips", "workbench_tab_target_facts", "workbench_tab_target_source", [
         Chip::new("classify_mac_workbench_target_resolve", "workbench_tab_target_facts", "classified_mac_workbench_target_resolve", Effect::Pure, classify_workbench_target_resolve),
         Chip::new("decide_mac_workbench_target_resolve", "classified_mac_workbench_target_resolve", "workbench_tab_target_source", Effect::Pure, decide_workbench_target_resolve),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_workbench_app_tab_lifecycle_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_workbench_app_tab_lifecycle_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_workbench.app_tab_lifecycle.chips", "app_tab_lifecycle_facts", "app_tab_lifecycle_plan", [
         Chip::new("classify_mac_workbench_app_tab_lifecycle", "app_tab_lifecycle_facts", "classified_mac_workbench_app_tab_lifecycle", Effect::Pure, classify_app_tab_lifecycle),
         Chip::new("decide_mac_workbench_app_tab_lifecycle", "classified_mac_workbench_app_tab_lifecycle", "app_tab_lifecycle_plan", Effect::Pure, decide_app_tab_lifecycle),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_workbench_pane_mutation_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_workbench_pane_mutation_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_workbench.pane_mutation.chips", "pane_mutation_facts", "pane_mutation_action", [
         Chip::new("classify_mac_workbench_pane_mutation", "pane_mutation_facts", "classified_mac_workbench_pane_mutation", Effect::Pure, classify_pane_mutation),
         Chip::new("decide_mac_workbench_pane_mutation", "classified_mac_workbench_pane_mutation", "pane_mutation_action", Effect::Pure, decide_pane_mutation),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_workbench_pane_split_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_workbench_pane_split_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_workbench.pane_split.chips", "pane_split_facts", "pane_split_plan", [
         Chip::new("classify_mac_workbench_pane_split", "pane_split_facts", "classified_mac_workbench_pane_split", Effect::Pure, classify_pane_split),
         Chip::new("decide_mac_workbench_pane_split", "classified_mac_workbench_pane_split", "pane_split_plan", Effect::Pure, decide_pane_split),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_workbench_tab_move_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_workbench_tab_move_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_workbench.tab_move.chips", "tab_move_facts", "tab_move_plan", [
         Chip::new("classify_mac_workbench_tab_move", "tab_move_facts", "classified_mac_workbench_tab_move", Effect::Pure, classify_tab_move),
         Chip::new("decide_mac_workbench_tab_move", "classified_mac_workbench_tab_move", "tab_move_plan", Effect::Pure, decide_tab_move),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_workspace_store_tree_upgrade_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_workspace_store_tree_upgrade_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_workspace_store.tree_upgrade.chips", "mac_workspace_tree_upgrade_facts", "mac_workspace_tree_upgrade_plan", [
         Chip::new("classify_mac_workspace_store_tree_upgrade", "mac_workspace_tree_upgrade_facts", "classified_mac_workspace_store_tree_upgrade", Effect::Pure, classify_workspace_tree_upgrade),
         Chip::new("decide_mac_workspace_store_tree_upgrade", "classified_mac_workspace_store_tree_upgrade", "mac_workspace_tree_upgrade_plan", Effect::Pure, decide_workspace_tree_upgrade),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_workspace_store_tab_creation_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_workspace_store_tab_creation_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_workspace_store.tab_creation.chips", "mac_workspace_tab_creation_facts", "mac_workspace_tab_creation_plan", [
         Chip::new("classify_mac_workspace_store_tab_creation", "mac_workspace_tab_creation_facts", "classified_mac_workspace_store_tab_creation", Effect::Pure, classify_workspace_tab_creation),
         Chip::new("decide_mac_workspace_store_tab_creation", "classified_mac_workspace_store_tab_creation", "mac_workspace_tab_creation_plan", Effect::Pure, decide_workspace_tab_creation),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_workspace_store_tab_open_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_workspace_store_tab_open_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_workspace_store.tab_open.chips", "mac_workspace_tab_open_facts", "mac_workspace_tab_open_plan", [
         Chip::new("classify_mac_workspace_store_tab_open", "mac_workspace_tab_open_facts", "classified_mac_workspace_store_tab_open", Effect::Pure, classify_workspace_tab_open),
         Chip::new("decide_mac_workspace_store_tab_open", "classified_mac_workspace_store_tab_open", "mac_workspace_tab_open_plan", Effect::Pure, decide_workspace_tab_open),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_workspace_store_tab_close_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_workspace_store_tab_close_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_workspace_store.tab_close.chips", "mac_workspace_store_tab_close_facts", "mac_workspace_store_tab_close_action", [
         Chip::new("classify_mac_workspace_store_tab_close", "mac_workspace_store_tab_close_facts", "classified_mac_workspace_store_tab_close", Effect::Pure, classify_workspace_tab_close),
         Chip::new("decide_mac_workspace_store_tab_close", "classified_mac_workspace_store_tab_close", "mac_workspace_store_tab_close_action", Effect::Pure, decide_workspace_tab_close),
     ])
-}
+);
 
 fn mac_request_to_value(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     Ok(json!({"table": r.table, "input": r.input}))
 }
-#[compile_chips(typed)]
-pub fn mac_mac_rule_exact_strict_null_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+zterm_chips_typed!(
+    pub mac_mac_rule_exact_strict_null_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_rule.exact_strict_null.chips", "mac_rule_exact_strict_null_request", "mac_rule_exact_strict_null_row", [
         Chip::new("to_value_decide_mac_rule_exact_strict_null", "mac_rule_exact_strict_null_request", "mac_rule_exact_strict_null_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("decide_mac_rule_exact_strict_null", "mac_rule_exact_strict_null_request_value", "mac_rule_exact_strict_null_row", Effect::Pure, decide_mac_exact_strict_null),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_rule_numeric_range_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_rule_numeric_range_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_rule.numeric_range.chips", "mac_rule_numeric_range_request", "mac_rule_numeric_range_row", [
         Chip::new("to_value_decide_mac_rule_numeric_range", "mac_rule_numeric_range_request", "mac_rule_numeric_range_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("decide_mac_rule_numeric_range", "mac_rule_numeric_range_request_value", "mac_rule_numeric_range_row", Effect::Pure, decide_mac_numeric_range),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_display_preset_parse_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_display_preset_parse_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_display.preset_parse.chips", "mac_display_preset_parse_request", "mac_display_preset_parse_result", [
         Chip::new("to_value_parse_mac_display_preset", "mac_display_preset_parse_request", "mac_display_preset_parse_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("parse_mac_display_preset", "mac_display_preset_parse_request_value", "mac_display_preset_parse_result", Effect::Pure, parse_display_preset),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_display_recommend_layout_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_display_recommend_layout_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_display.recommend_layout.chips", "mac_display_recommend_layout_request", "mac_display_recommend_layout_result", [
         Chip::new("to_value_recommend_mac_display_layout", "mac_display_recommend_layout_request", "mac_display_recommend_layout_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("recommend_mac_display_layout", "mac_display_recommend_layout_request_value", "mac_display_recommend_layout_result", Effect::Pure, recommend_display_pane_layout),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_display_projection_plan_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_display_projection_plan_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_display.projection_plan.chips", "mac_display_projection_plan_request", "mac_display_projection_plan_result", [
         Chip::new("to_value_build_mac_display_projection_plan", "mac_display_projection_plan_request", "mac_display_projection_plan_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("build_mac_display_projection_plan", "mac_display_projection_plan_request_value", "mac_display_projection_plan_result", Effect::Pure, build_display_projection_plan),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_display_window_action_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_display_window_action_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_display.window_action.chips", "mac_display_window_action_request", "mac_display_window_action_result", [
         Chip::new("to_value_resolve_mac_display_window_action", "mac_display_window_action_request", "mac_display_window_action_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("resolve_mac_display_window_action", "mac_display_window_action_request_value", "mac_display_window_action_result", Effect::Pure, resolve_display_window_action),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_display_collapsed_pill_bounds_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_display_collapsed_pill_bounds_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_display.collapsed_pill_bounds.chips", "mac_display_collapsed_pill_bounds_request", "mac_display_collapsed_pill_bounds_result", [
         Chip::new("to_value_compute_mac_collapsed_pill_bounds", "mac_display_collapsed_pill_bounds_request", "mac_display_collapsed_pill_bounds_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("compute_mac_collapsed_pill_bounds", "mac_display_collapsed_pill_bounds_request_value", "mac_display_collapsed_pill_bounds_result", Effect::Pure, compute_collapsed_pill_bounds),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_pane_drop_zone_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_pane_drop_zone_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_pane.drop_zone.chips", "mac_pane_drop_zone_request", "mac_pane_drop_zone_result", [
         Chip::new("to_value_resolve_mac_pane_drop_zone", "mac_pane_drop_zone_request", "mac_pane_drop_zone_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("resolve_mac_pane_drop_zone", "mac_pane_drop_zone_request_value", "mac_pane_drop_zone_result", Effect::Pure, resolve_pane_drop_zone),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_pane_drop_preview_style_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_pane_drop_preview_style_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_pane.drop_preview_style.chips", "mac_pane_drop_preview_style_request", "mac_pane_drop_preview_style_result", [
         Chip::new("to_value_resolve_mac_pane_drop_preview_style", "mac_pane_drop_preview_style_request", "mac_pane_drop_preview_style_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("resolve_mac_pane_drop_preview_style", "mac_pane_drop_preview_style_request_value", "mac_pane_drop_preview_style_result", Effect::Pure, resolve_pane_drop_preview),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_pane_layout_rects_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_pane_layout_rects_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_pane.layout_rects.chips", "mac_pane_layout_rects_request", "mac_pane_layout_rects_result", [
         Chip::new("to_value_compute_mac_pane_layout_rects", "mac_pane_layout_rects_request", "mac_pane_layout_rects_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("compute_mac_pane_layout_rects", "mac_pane_layout_rects_request_value", "mac_pane_layout_rects_result", Effect::Pure, compute_pane_layout_rects),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_floating_orientation_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_floating_orientation_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_floating.orientation.chips", "mac_floating_orientation_request", "mac_floating_orientation_result", [
         Chip::new("to_value_classify_mac_floating_orientation", "mac_floating_orientation_request", "mac_floating_orientation_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("classify_mac_floating_orientation", "mac_floating_orientation_request_value", "mac_floating_orientation_result", Effect::Pure, classify_floating_orientation_chip),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_floating_format_label_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_floating_format_label_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_floating.format_label.chips", "mac_floating_format_label_request", "mac_floating_format_label_result", [
         Chip::new("to_value_format_mac_floating_label", "mac_floating_format_label_request", "mac_floating_format_label_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("format_mac_floating_label", "mac_floating_format_label_request_value", "mac_floating_format_label_result", Effect::Pure, format_floating_label_chip),
     ])
-}
-#[compile_chips(typed)]
-pub fn mac_mac_floating_aspect_resolve_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub mac_mac_floating_aspect_resolve_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_floating.aspect_resolve.chips", "mac_floating_aspect_resolve_request", "mac_floating_aspect_resolve_result", [
         Chip::new("to_value_resolve_mac_floating_aspect", "mac_floating_aspect_resolve_request", "mac_floating_aspect_resolve_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("resolve_mac_floating_aspect", "mac_floating_aspect_resolve_request_value", "mac_floating_aspect_resolve_result", Effect::Pure, resolve_floating_aspect_chip),
     ])
-}
+);
 
 fn prepare_mac_panel_screenshot_transition(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let state = js(&r.input, "state");
@@ -1677,13 +1739,14 @@ fn finalize_mac_panel_screenshot_transition(_: &MacColdPolicy, f: Value) -> Resu
     Ok(json!({"matched": f["matched"], "state": f["state"]}))
 }
 
-#[compile_chips(typed)]
-pub fn mac_panel_screenshot_transition_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+zterm_chips_typed!(
+    pub mac_panel_screenshot_transition_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_panel_screenshot.transition", "mac_panel_screenshot_request", "mac_panel_screenshot_state", [
         Chip::new("select_mac_panel_screenshot_transition", "mac_panel_screenshot_request", "mac_panel_screenshot_row", Effect::Pure, prepare_mac_panel_screenshot_transition),
         Chip::new("resolve_mac_panel_screenshot_state", "mac_panel_screenshot_row", "mac_panel_screenshot_state", Effect::Pure, finalize_mac_panel_screenshot_transition),
     ])
-}
+);
 
 fn mac_app_mode_transition(request: &MacValueRequest) -> Result<Value, String> {
     let table = request.table.clone();
@@ -1711,21 +1774,23 @@ fn mac_app_mode_enabled_ops(request: &MacValueRequest) -> Result<Value, String> 
     Ok(Value::Array(out))
 }
 
-#[compile_chips(typed)]
-pub fn mac_app_stream_mode_transition_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+zterm_chips_typed!(
+    pub mac_app_stream_mode_transition_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_app_stream_mode.transition.chips", "mac_app_stream_mode_request", "mac_app_stream_mode_state", [
         Chip::new("mac_app_stream_mode.classify", "mac_app_stream_mode_request", "mac_app_stream_mode_classified", Effect::Pure, |_: &MacColdPolicy, r: MacValueRequest| Ok(r)),
         Chip::new("mac_app_stream_mode.decide", "mac_app_stream_mode_classified", "mac_app_stream_mode_state", Effect::Pure, |_: &MacColdPolicy, r: MacValueRequest| mac_app_mode_transition(&r)),
     ])
-}
+);
 
-#[compile_chips(typed)]
-pub fn mac_app_stream_mode_enabled_ops_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+zterm_chips_typed!(
+    pub mac_app_stream_mode_enabled_ops_chips,
+    CompositeChip<MacColdPolicy, MacValueRequest, Value>,
     StaticChain::bind_chips("mac_app_stream_mode.enabled_ops.chips", "mac_app_stream_mode_ops_request", "mac_app_stream_mode_ops", [
         Chip::new("mac_app_stream_mode_ops.classify", "mac_app_stream_mode_ops_request", "mac_app_stream_mode_ops_classified", Effect::Pure, |_: &MacColdPolicy, r: MacValueRequest| Ok(r)),
         Chip::new("mac_app_stream_mode_ops.decide", "mac_app_stream_mode_ops_classified", "mac_app_stream_mode_ops", Effect::Pure, |_: &MacColdPolicy, r: MacValueRequest| mac_app_mode_enabled_ops(&r)),
     ])
-}
+);
 
 #[cfg(test)]
 mod tests {
