@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure connection config share normalization policy (`connection_share.*`).
 //!
 //! Migrated from `packages/shared/src/connection/connection-config-share.ts`.
@@ -6,6 +7,7 @@
 //! the TS shell; field validation, action filtering/sorting and host payload
 //! normalization live in these zero-import WASM circuits.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -177,12 +179,9 @@ fn chip_sort_share_actions(
     })
 }
 
-#[compile_chips(typed)]
-pub fn connection_share_normalize_actions_chips() -> impl CompositeChip<
-    ConnectionShareColdPolicy,
-    ConnectionShareNormalizeActionsRequest,
-    ConnectionShareNormalizeActionsOutcome,
-> {
+zterm_chips_typed!(
+    pub connection_share_normalize_actions_chips,
+    CompositeChip< ConnectionShareColdPolicy, ConnectionShareNormalizeActionsRequest, ConnectionShareNormalizeActionsOutcome, >,
     StaticChain::bind_chips(
         "connection_share.normalize_actions",
         "connection_share_actions_request",
@@ -204,7 +203,7 @@ pub fn connection_share_normalize_actions_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. Shared host payload field normalization
@@ -330,12 +329,9 @@ fn chip_build_share_host(
     })
 }
 
-#[compile_chips(typed)]
-pub fn connection_share_normalize_host_chips() -> impl CompositeChip<
-    ConnectionShareColdPolicy,
-    ConnectionShareNormalizeHostRequest,
-    ConnectionShareNormalizeHostOutcome,
-> {
+zterm_chips_typed!(
+    pub connection_share_normalize_host_chips,
+    CompositeChip< ConnectionShareColdPolicy, ConnectionShareNormalizeHostRequest, ConnectionShareNormalizeHostOutcome, >,
     StaticChain::bind_chips(
         "connection_share.normalize_host",
         "connection_share_host_request",
@@ -357,7 +353,7 @@ pub fn connection_share_normalize_host_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

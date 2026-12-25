@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Client-side zero-IO, zero-branch ABR, smooth resolution scaling, codec negotiation,
 //! adaptive ceiling policy, loss attribution, auto-route switch recommendation, and
 //! honest link telemetry circuits.
@@ -6,6 +7,7 @@
 //! Single authoritative source shared by native Rust and the synchronous `wasm32`
 //! binding consumed by `@zterm/shared` across Mac, Android, HarmonyOS, Windows, and Web.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, mux};
@@ -359,10 +361,9 @@ fn chip_decide_smooth_scale(
     })
 }
 
-#[compile_chips(typed)]
-pub fn smooth_bitrate_scale_chips<'a>()
--> impl CompositeChip<SmoothBitrateScaleCold<'a>, SmoothBitrateScaleInput, SmoothBitrateScaleOutput>
-{
+zterm_chips_typed!(
+    pub smooth_bitrate_scale_chips<'a>,
+    CompositeChip<SmoothBitrateScaleCold<'a>, SmoothBitrateScaleInput, SmoothBitrateScaleOutput>,
     StaticChain::bind_chips(
         "net.client_abr.smooth_scale",
         "abr_smooth_bitrate_facts",
@@ -384,7 +385,7 @@ pub fn smooth_bitrate_scale_chips<'a>()
             ),
         ],
     )
-}
+);
 
 pub fn eval_smooth_bitrate_scale(
     input: SmoothBitrateScaleInput,
@@ -713,12 +714,9 @@ fn chip_decide_codec_negotiation(
     })
 }
 
-#[compile_chips(typed)]
-pub fn client_codec_negotiation_chips<'a>() -> impl CompositeChip<
-    ClientCodecNegotiationCold<'a>,
-    ClientCodecNegotiationInput,
-    ClientCodecNegotiationOutput,
-> {
+zterm_chips_typed!(
+    pub client_codec_negotiation_chips<'a>,
+    CompositeChip< ClientCodecNegotiationCold<'a>, ClientCodecNegotiationInput, ClientCodecNegotiationOutput, >,
     StaticChain::bind_chips(
         "net.client_abr.codec_negotiation",
         "client_codec_request",
@@ -740,7 +738,7 @@ pub fn client_codec_negotiation_chips<'a>() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 pub fn eval_client_codec_negotiation(
     input: ClientCodecNegotiationInput,
@@ -1002,10 +1000,9 @@ fn chip_decide_loss_attribution(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn loss_attribution_chips<'a>()
--> impl CompositeChip<AbrLossAttributionCold<'a>, AbrLossAttributionInput, AbrLossAttributionOutput>
-{
+zterm_chips_typed!(
+    pub loss_attribution_chips<'a>,
+    CompositeChip<AbrLossAttributionCold<'a>, AbrLossAttributionInput, AbrLossAttributionOutput>,
     StaticChain::bind_chips(
         "net.client_abr.loss_attribution",
         "abr_loss_attribution_facts",
@@ -1027,7 +1024,7 @@ pub fn loss_attribution_chips<'a>()
             ),
         ],
     )
-}
+);
 
 pub fn eval_loss_attribution(
     input: AbrLossAttributionInput,
@@ -1294,10 +1291,9 @@ fn chip_decide_auto_route(
     })
 }
 
-#[compile_chips(typed)]
-pub fn auto_route_switch_chips<'a>()
--> impl CompositeChip<AbrAutoRouteSwitchCold<'a>, AbrAutoRouteSwitchInput, AbrAutoRouteSwitchOutput>
-{
+zterm_chips_typed!(
+    pub auto_route_switch_chips<'a>,
+    CompositeChip<AbrAutoRouteSwitchCold<'a>, AbrAutoRouteSwitchInput, AbrAutoRouteSwitchOutput>,
     StaticChain::bind_chips(
         "net.client_abr.auto_route_switch",
         "abr_auto_route_facts",
@@ -1319,7 +1315,7 @@ pub fn auto_route_switch_chips<'a>()
             ),
         ],
     )
-}
+);
 
 pub fn eval_auto_route_switch(
     input: AbrAutoRouteSwitchInput,
@@ -1516,9 +1512,9 @@ fn chip_decide_step_phase(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn step_phase_action_chips<'a>()
--> impl CompositeChip<AbrStepPhaseCold<'a>, AbrStepPhaseActionInput, AbrStepPhaseAction> {
+zterm_chips_typed!(
+    pub step_phase_action_chips<'a>,
+    CompositeChip<AbrStepPhaseCold<'a>, AbrStepPhaseActionInput, AbrStepPhaseAction>,
     StaticChain::bind_chips(
         "net.client_abr.step",
         "abr_step_phase_facts",
@@ -1540,7 +1536,7 @@ pub fn step_phase_action_chips<'a>()
             ),
         ],
     )
-}
+);
 
 pub fn eval_step_phase_action(
     input: AbrStepPhaseActionInput,

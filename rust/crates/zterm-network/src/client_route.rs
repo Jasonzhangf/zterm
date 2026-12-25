@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Client-side zero-IO, zero-branch connection route FSM, ICE policy projection,
 //! path label classification, candidate ranking, and media stall recovery circuits.
 //!
 //! Single authoritative source shared by native Rust and the synchronous `wasm32`
 //! binding consumed by `@zterm/shared` across Mac, Android, HarmonyOS, Windows, and Web.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::route_fsm::{NetworkRoutePathKind, NetworkRouteState, NetworkRouteUserPolicy};
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -314,9 +316,9 @@ fn chip_decide_ice_policy(
     })
 }
 
-#[compile_chips(typed)]
-pub fn client_ice_policy_chips<'a>()
--> impl CompositeChip<ClientIcePolicyCold<'a>, ClientIcePolicyInput, ClientIcePolicyOutput> {
+zterm_chips_typed!(
+    pub client_ice_policy_chips<'a>,
+    CompositeChip<ClientIcePolicyCold<'a>, ClientIcePolicyInput, ClientIcePolicyOutput>,
     StaticChain::bind_chips(
         "net.client_route.ice_policy",
         "client_ice_policy_input",
@@ -338,7 +340,7 @@ pub fn client_ice_policy_chips<'a>()
             ),
         ],
     )
-}
+);
 
 pub fn eval_client_ice_policy(
     input: ClientIcePolicyInput,
@@ -520,9 +522,9 @@ fn chip_decide_path_kind(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn client_path_classify_chips<'a>()
--> impl CompositeChip<ClientPathClassifyCold<'a>, Option<&'a str>, NetworkRoutePathKind> {
+zterm_chips_typed!(
+    pub client_path_classify_chips<'a>,
+    CompositeChip<ClientPathClassifyCold<'a>, Option<&'a str>, NetworkRoutePathKind>,
     StaticChain::bind_chips(
         "net.client_route.path_classify",
         "raw_network_path_label",
@@ -544,7 +546,7 @@ pub fn client_path_classify_chips<'a>()
             ),
         ],
     )
-}
+);
 
 pub fn classify_client_path_label(
     label: Option<&str>,
@@ -940,10 +942,9 @@ fn chip_decide_transition_plan(
         }))
 }
 
-#[compile_chips(typed)]
-pub fn client_transition_plan_chips<'a>()
--> impl CompositeChip<ClientTransitionPlanCold<'a>, ClientTransitionPlanInput, NetworkRouteTransitionResult>
-{
+zterm_chips_typed!(
+    pub client_transition_plan_chips<'a>,
+    CompositeChip<ClientTransitionPlanCold<'a>, ClientTransitionPlanInput, NetworkRouteTransitionResult>,
     StaticChain::bind_chips(
         "net.client_route.transition",
         "evaluated_fsm_table_outcome",
@@ -965,7 +966,7 @@ pub fn client_transition_plan_chips<'a>()
             ),
         ],
     )
-}
+);
 
 pub fn project_client_transition_plan(
     input: ClientTransitionPlanInput,
@@ -2445,12 +2446,9 @@ fn chip_select_best_scored_client_candidate(
     select_best_client_route_candidate(&facts.request)
 }
 
-#[compile_chips(typed)]
-pub fn client_candidate_selection_chips() -> impl CompositeChip<
-    ClientCandidateSelectionCold,
-    CandidateSelectionRequest,
-    Option<RouteCandidateInput>,
-> {
+zterm_chips_typed!(
+    pub client_candidate_selection_chips,
+    CompositeChip< ClientCandidateSelectionCold, CandidateSelectionRequest, Option<RouteCandidateInput>, >,
     StaticChain::bind_chips(
         "net.client_route.candidate_selection",
         "route_candidate_pool_context",
@@ -2472,7 +2470,7 @@ pub fn client_candidate_selection_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

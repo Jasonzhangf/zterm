@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure Android session context decision circuits.
 //!
 //! Migrated from the eight `android/src/contexts/session-*-chips.ts` files.
 //! Cold tables flow through requests; production code uses zero handwritten
 //! conditional branching.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
@@ -570,223 +572,254 @@ fn decide_live_buffer(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, S
 }
 
 // --- generated compile-time chains ---
-#[compile_chips(typed)]
-pub fn android_session_buffer_frame_repair_preflight_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+zterm_chips_typed!(
+    pub android_session_buffer_frame_repair_preflight_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_buffer_helpers.frame_repair_preflight.chips", "buffer_frame_repair_preflight_facts", "buffer_frame_repair_preflight_plan", [
         Chip::new("classify_session_buffer_helpers.frame_repair_preflight.chips", "buffer_frame_repair_preflight_facts", "classified_session_buffer_helpers.frame_repair_preflight.chips", Effect::Pure, classify_frame_repair),
         Chip::new("decide_session_buffer_helpers.frame_repair_preflight.chips", "classified_session_buffer_helpers.frame_repair_preflight.chips", "buffer_frame_repair_preflight_plan", Effect::Pure, decide_frame_repair),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_frame_rejection_disposition_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_frame_rejection_disposition_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_buffer_helpers.frame_rejection_disposition.chips", "buffer_frame_rejection_facts", "buffer_frame_rejection_disposition", [
         Chip::new("classify_session_buffer_helpers.frame_rejection_disposition.chips", "buffer_frame_rejection_facts", "classified_session_buffer_helpers.frame_rejection_disposition.chips", Effect::Pure, classify_frame_rejection),
         Chip::new("decide_session_buffer_helpers.frame_rejection_disposition.chips", "classified_session_buffer_helpers.frame_rejection_disposition.chips", "buffer_frame_rejection_disposition", Effect::Pure, decide_frame_rejection),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_post_apply_visible_range_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_post_apply_visible_range_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_buffer_helpers.post_apply_visible_range.chips", "buffer_post_apply_visible_range_facts", "buffer_post_apply_visible_range_action", [
         Chip::new("classify_session_buffer_helpers.post_apply_visible_range.chips", "buffer_post_apply_visible_range_facts", "classified_session_buffer_helpers.post_apply_visible_range.chips", Effect::Pure, classify_post_apply_visible),
         Chip::new("decide_session_buffer_helpers.post_apply_visible_range.chips", "classified_session_buffer_helpers.post_apply_visible_range.chips", "buffer_post_apply_visible_range_action", Effect::Pure, decide_post_apply_visible),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_full_tail_authority_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_full_tail_authority_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_buffer_helpers.full_tail_authority.chips", "buffer_full_tail_authority_facts", "buffer_is_authoritative_full_tail", [
         Chip::new("classify_session_buffer_helpers.full_tail_authority.chips", "buffer_full_tail_authority_facts", "classified_session_buffer_helpers.full_tail_authority.chips", Effect::Pure, classify_full_tail),
         Chip::new("decide_session_buffer_helpers.full_tail_authority.chips", "classified_session_buffer_helpers.full_tail_authority.chips", "buffer_is_authoritative_full_tail", Effect::Pure, decide_full_tail),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_buffer_head_pull_plan_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_buffer_head_pull_plan_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("buffer.head_pull_plan.chips", "buffer_head_snapshot", "buffer_head_pull_plan", [
         Chip::new("classify_buffer.head_pull_plan.chips", "buffer_head_snapshot", "classified_buffer.head_pull_plan.chips", Effect::Pure, classify_head_pull),
         Chip::new("decide_buffer.head_pull_plan.chips", "classified_buffer.head_pull_plan.chips", "buffer_head_pull_plan", Effect::Pure, decide_head_pull),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_buffer_pull_suppression_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_buffer_pull_suppression_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("buffer.pull_suppression_gate.chips", "pull_request_candidate", "pull_suppression_outcome", [
         Chip::new("classify_buffer.pull_suppression_gate.chips", "pull_request_candidate", "classified_buffer.pull_suppression_gate.chips", Effect::Pure, classify_pull_suppression),
         Chip::new("decide_buffer.pull_suppression_gate.chips", "classified_buffer.pull_suppression_gate.chips", "pull_suppression_outcome", Effect::Pure, decide_pull_suppression),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_buffer_sync_epoch_gate_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_buffer_sync_epoch_gate_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("buffer.sync_epoch_gate.chips", "resolved_sync_epoch_facts", "sync_epoch_gate_decision", [
         Chip::new("classify_buffer.sync_epoch_gate.chips", "resolved_sync_epoch_facts", "classified_buffer.sync_epoch_gate.chips", Effect::Pure, classify_epoch),
         Chip::new("decide_buffer.sync_epoch_gate.chips", "classified_buffer.sync_epoch_gate.chips", "sync_epoch_gate_decision", Effect::Pure, decide_epoch),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_buffer_post_apply_followup_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_buffer_post_apply_followup_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("buffer.post_apply_followup.chips", "post_apply_gap_facts", "post_apply_followup_action", [
         Chip::new("classify_buffer.post_apply_followup.chips", "post_apply_gap_facts", "classified_buffer.post_apply_followup.chips", Effect::Pure, classify_followup),
         Chip::new("decide_buffer.post_apply_followup.chips", "classified_buffer.post_apply_followup.chips", "post_apply_followup_action", Effect::Pure, decide_followup),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_session_connect_reuse_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_session_connect_reuse_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session.connect_reuse_disposition.chips", "transport_reuse_plan", "connect_reuse_disposition", [
         Chip::new("classify_session.connect_reuse_disposition.chips", "transport_reuse_plan", "classified_session.connect_reuse_disposition.chips", Effect::Pure, classify_reuse),
         Chip::new("decide_session.connect_reuse_disposition.chips", "classified_session.connect_reuse_disposition.chips", "connect_reuse_disposition", Effect::Pure, decide_reuse),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_session_close_disposition_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_session_close_disposition_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session.close_disposition.chips", "session_close_context", "session_close_disposition", [
         Chip::new("classify_session.close_disposition.chips", "session_close_context", "classified_session.close_disposition.chips", Effect::Pure, classify_close),
         Chip::new("decide_session.close_disposition.chips", "classified_session.close_disposition.chips", "session_close_disposition", Effect::Pure, decide_close),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_session_schedule_reconnect_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_session_schedule_reconnect_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session.schedule_reconnect_gate.chips", "schedule_reconnect_request", "schedule_reconnect_decision", [
         Chip::new("classify_session.schedule_reconnect_gate.chips", "schedule_reconnect_request", "classified_session.schedule_reconnect_gate.chips", Effect::Pure, classify_reconnect),
         Chip::new("decide_session.schedule_reconnect_gate.chips", "classified_session.schedule_reconnect_gate.chips", "schedule_reconnect_decision", Effect::Pure, decide_reconnect),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_remote_window_transport_poll_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_remote_window_transport_poll_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_remote_window.transport_poll.chips", "remote_window_transport_poll_facts", "remote_window_transport_poll_plan", [
         Chip::new("classify_session_remote_window.transport_poll.chips", "remote_window_transport_poll_facts", "classified_session_remote_window.transport_poll.chips", Effect::Pure, classify_transport_poll),
         Chip::new("decide_session_remote_window.transport_poll.chips", "classified_session_remote_window.transport_poll.chips", "remote_window_transport_poll_plan", Effect::Pure, decide_transport_poll),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_remote_window_media_ice_route_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_remote_window_media_ice_route_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_remote_window.media_ice_route.chips", "remote_window_media_ice_facts", "remote_window_media_ice_route_key", [
         Chip::new("classify_session_remote_window.media_ice_route.chips", "remote_window_media_ice_facts", "classified_session_remote_window.media_ice_route.chips", Effect::Pure, classify_ice),
         Chip::new("decide_session_remote_window.media_ice_route.chips", "classified_session_remote_window.media_ice_route.chips", "remote_window_media_ice_route_key", Effect::Pure, decide_ice),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_remote_window_stream_start_preflight_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_remote_window_stream_start_preflight_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_remote_window.stream_start_preflight.chips", "remote_window_stream_start_preflight_facts", "remote_window_stream_start_preflight_plan", [
         Chip::new("classify_session_remote_window.stream_start_preflight.chips", "remote_window_stream_start_preflight_facts", "classified_session_remote_window.stream_start_preflight.chips", Effect::Pure, classify_stream_start),
         Chip::new("decide_session_remote_window.stream_start_preflight.chips", "classified_session_remote_window.stream_start_preflight.chips", "remote_window_stream_start_preflight_plan", Effect::Pure, decide_stream_start),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_remote_window_payload_envelope_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_remote_window_payload_envelope_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_remote_window.payload_envelope.chips", "remote_window_payload_envelope_facts", "remote_window_payload_envelope_action", [
         Chip::new("classify_session_remote_window.payload_envelope.chips", "remote_window_payload_envelope_facts", "classified_session_remote_window.payload_envelope.chips", Effect::Pure, classify_payload_env),
         Chip::new("decide_session_remote_window.payload_envelope.chips", "classified_session_remote_window.payload_envelope.chips", "remote_window_payload_envelope_action", Effect::Pure, decide_payload_env),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_session_image_paste_lane_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_session_image_paste_lane_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_transfer.image_paste_lane.chips", "image_paste_lane_request_facts", "image_paste_lane_plan", [
         Chip::new("classify_session_transfer.image_paste_lane.chips", "image_paste_lane_request_facts", "classified_session_transfer.image_paste_lane.chips", Effect::Pure, classify_image_lane),
         Chip::new("decide_session_transfer.image_paste_lane.chips", "classified_session_transfer.image_paste_lane.chips", "image_paste_lane_plan", Effect::Pure, decide_image_lane),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_session_target_paste_receipt_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_session_target_paste_receipt_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_transfer.target_paste_receipt.chips", "target_paste_receipt_frame_facts", "target_paste_receipt_disposition", [
         Chip::new("classify_session_transfer.target_paste_receipt.chips", "target_paste_receipt_frame_facts", "classified_session_transfer.target_paste_receipt.chips", Effect::Pure, classify_paste_receipt),
         Chip::new("decide_session_transfer.target_paste_receipt.chips", "classified_session_transfer.target_paste_receipt.chips", "target_paste_receipt_disposition", Effect::Pure, decide_paste_receipt),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_session_paste_transport_recovery_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_session_paste_transport_recovery_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_transfer.paste_transport_recovery.chips", "paste_transport_recovery_facts", "paste_transport_recovery_plan", [
         Chip::new("classify_session_transfer.paste_transport_recovery.chips", "paste_transport_recovery_facts", "classified_session_transfer.paste_transport_recovery.chips", Effect::Pure, classify_paste_recovery),
         Chip::new("decide_session_transfer.paste_transport_recovery.chips", "classified_session_transfer.paste_transport_recovery.chips", "paste_transport_recovery_plan", Effect::Pure, decide_paste_recovery),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_session_http_transfer_eligibility_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_session_http_transfer_eligibility_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_transfer.http_eligibility.chips", "direct_http_transfer_endpoint_facts", "direct_http_transfer_eligibility_plan", [
         Chip::new("classify_session_transfer.http_eligibility.chips", "direct_http_transfer_endpoint_facts", "classified_session_transfer.http_eligibility.chips", Effect::Pure, classify_http_eligibility),
         Chip::new("decide_session_transfer.http_eligibility.chips", "classified_session_transfer.http_eligibility.chips", "direct_http_transfer_eligibility_plan", Effect::Pure, decide_http_eligibility),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_session_http_transfer_response_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_session_http_transfer_response_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_transfer.http_response.chips", "direct_http_response_status_facts", "direct_http_response_action", [
         Chip::new("classify_session_transfer.http_response.chips", "direct_http_response_status_facts", "classified_session_transfer.http_response.chips", Effect::Pure, classify_http_response),
         Chip::new("decide_session_transfer.http_response.chips", "classified_session_transfer.http_response.chips", "direct_http_response_action", Effect::Pure, decide_http_response),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_mux_channel_close_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_mux_channel_close_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session.mux_channel_close.chips", "mux_channel_close_signal", "mux_channel_close_disposition", [
         Chip::new("classify_session.mux_channel_close.chips", "mux_channel_close_signal", "classified_session.mux_channel_close.chips", Effect::Pure, classify_mux_close),
         Chip::new("decide_session.mux_channel_close.chips", "classified_session.mux_channel_close.chips", "mux_channel_close_disposition", Effect::Pure, decide_mux_close),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_mux_channel_control_status_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_mux_channel_control_status_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session.mux_channel_control_status.chips", "control_session_list", "control_status_outcome", [
         Chip::new("classify_session.mux_channel_control_status.chips", "control_session_list", "classified_session.mux_channel_control_status.chips", Effect::Pure, classify_control_status),
         Chip::new("decide_session.mux_channel_control_status.chips", "classified_session.mux_channel_control_status.chips", "control_status_outcome", Effect::Pure, decide_control_status),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_target_socket_failure_route_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_target_socket_failure_route_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session.target_failure_route.chips", "target_failure_event", "target_failure_route", [
         Chip::new("classify_session.target_failure_route.chips", "target_failure_event", "classified_session.target_failure_route.chips", Effect::Pure, classify_socket_failure),
         Chip::new("decide_session.target_failure_route.chips", "classified_session.target_failure_route.chips", "target_failure_route", Effect::Pure, decide_socket_failure),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_target_mux_channel_failure_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_target_mux_channel_failure_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session.target_mux_channel_failure.chips", "channel_failure_facts", "channel_replay_plan", [
         Chip::new("classify_session.target_mux_channel_failure.chips", "channel_failure_facts", "classified_session.target_mux_channel_failure.chips", Effect::Pure, classify_mux_failure),
         Chip::new("decide_session.target_mux_channel_failure.chips", "classified_session.target_mux_channel_failure.chips", "channel_replay_plan", Effect::Pure, decide_mux_failure),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_session_mux_open_intent_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_session_mux_open_intent_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session.mux_open_intent_admit.chips", "mux_open_intent_facts", "mux_open_intent_admission", [
         Chip::new("classify_session.mux_open_intent_admit.chips", "mux_open_intent_facts", "classified_session.mux_open_intent_admit.chips", Effect::Pure, classify_open_intent),
         Chip::new("decide_session.mux_open_intent_admit.chips", "classified_session.mux_open_intent_admit.chips", "mux_open_intent_admission", Effect::Pure, decide_open_intent),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_session_mux_channel_opened_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_session_mux_channel_opened_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session.mux_channel_opened_admit.chips", "mux_channel_opened_frame", "mux_channel_opened_admission", [
         Chip::new("classify_session.mux_channel_opened_admit.chips", "mux_channel_opened_frame", "classified_session.mux_channel_opened_admit.chips", Effect::Pure, classify_opened),
         Chip::new("decide_session.mux_channel_opened_admit.chips", "classified_session.mux_channel_opened_admit.chips", "mux_channel_opened_admission", Effect::Pure, decide_opened),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_session_mux_ready_dispatch_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_session_mux_ready_dispatch_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session.mux_ready_dispatch_gate.chips", "mux_ready_channel_context", "mux_ready_dispatch_decision", [
         Chip::new("classify_session.mux_ready_dispatch_gate.chips", "mux_ready_channel_context", "classified_session.mux_ready_dispatch_gate.chips", Effect::Pure, classify_ready),
         Chip::new("decide_session.mux_ready_dispatch_gate.chips", "classified_session.mux_ready_dispatch_gate.chips", "mux_ready_dispatch_decision", Effect::Pure, decide_ready),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_target_network_signal_sweep_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_target_network_signal_sweep_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_transport.network_signal_sweep.chips", "target_network_signal_observation", "target_network_signal_sweep_plan", [
         Chip::new("classify_session_transport.network_signal_sweep.chips", "target_network_signal_observation", "classified_session_transport.network_signal_sweep.chips", Effect::Pure, classify_signal_sweep),
         Chip::new("decide_session_transport.network_signal_sweep.chips", "classified_session_transport.network_signal_sweep.chips", "target_network_signal_sweep_plan", Effect::Pure, decide_signal_sweep),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_target_network_probe_admission_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_target_network_probe_admission_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_transport.network_probe_admission.chips", "target_probe_socket_context", "target_probe_admission_action", [
         Chip::new("classify_session_transport.network_probe_admission.chips", "target_probe_socket_context", "classified_session_transport.network_probe_admission.chips", Effect::Pure, classify_probe_admission),
         Chip::new("decide_session_transport.network_probe_admission.chips", "classified_session_transport.network_probe_admission.chips", "target_probe_admission_action", Effect::Pure, decide_probe_admission),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_target_network_probe_failure_route_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_target_network_probe_failure_route_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_transport.network_probe_failure_route.chips", "target_probe_failure_context", "target_probe_failure_route_action", [
         Chip::new("classify_session_transport.network_probe_failure_route.chips", "target_probe_failure_context", "classified_session_transport.network_probe_failure_route.chips", Effect::Pure, classify_probe_failure),
         Chip::new("decide_session_transport.network_probe_failure_route.chips", "classified_session_transport.network_probe_failure_route.chips", "target_probe_failure_route_action", Effect::Pure, decide_probe_failure),
     ])
-}
-#[compile_chips(typed)]
-pub fn android_session_session_live_buffer_admission_chips() -> impl CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value> {
+);
+zterm_chips_typed!(
+    pub android_session_session_live_buffer_admission_chips,
+    CompositeChip<AndroidSessionColdPolicy, SessionValueRequest, Value>,
     StaticChain::bind_chips("session_transport.live_buffer_admission.chips", "session_live_buffer_context", "session_live_buffer_admission", [
         Chip::new("classify_session_transport.live_buffer_admission.chips", "session_live_buffer_context", "classified_session_transport.live_buffer_admission.chips", Effect::Pure, classify_live_buffer),
         Chip::new("decide_session_transport.live_buffer_admission.chips", "classified_session_transport.live_buffer_admission.chips", "session_live_buffer_admission", Effect::Pure, decide_live_buffer),
     ])
-}
+);
 
 #[cfg(test)]
 mod tests {

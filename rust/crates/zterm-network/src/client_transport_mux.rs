@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure client physical transport + mux channel lifecycle chips
 //! (`client_transport_mux.*`).
 //!
@@ -7,6 +8,7 @@
 //! enabled-op projection and atomic channel open/close evaluate through
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use std::collections::BTreeMap;
 
 use appsdk_chip_compiler::compile_chips;
@@ -347,12 +349,9 @@ fn chip_decide_enabled_ops(
     Ok(ClientTransportMuxEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn client_transport_mux_enabled_ops_chips() -> impl CompositeChip<
-    ClientTransportMuxColdPolicy,
-    ClientTransportMuxEnabledOpsRequest,
-    ClientTransportMuxEnabledOpsOutcome,
-> {
+zterm_chips_typed!(
+    pub client_transport_mux_enabled_ops_chips,
+    CompositeChip< ClientTransportMuxColdPolicy, ClientTransportMuxEnabledOpsRequest, ClientTransportMuxEnabledOpsOutcome, >,
     StaticChain::bind_chips(
         "client_transport_mux.fsm_enabled_ops",
         "client_transport_mux_enabled_ops_request",
@@ -374,7 +373,7 @@ pub fn client_transport_mux_enabled_ops_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_transition(
     _cold: &ClientTransportMuxColdPolicy,
@@ -612,12 +611,9 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-#[compile_chips(typed)]
-pub fn client_transport_mux_transition_chips() -> impl CompositeChip<
-    ClientTransportMuxColdPolicy,
-    ClientTransportMuxTransitionRequest,
-    ClientTransportMuxTransitionOutcome,
-> {
+zterm_chips_typed!(
+    pub client_transport_mux_transition_chips,
+    CompositeChip< ClientTransportMuxColdPolicy, ClientTransportMuxTransitionRequest, ClientTransportMuxTransitionOutcome, >,
     StaticChain::bind_chips(
         "client_transport_mux.fsm_transition",
         "client_transport_mux_transition_request",
@@ -639,7 +635,7 @@ pub fn client_transport_mux_transition_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

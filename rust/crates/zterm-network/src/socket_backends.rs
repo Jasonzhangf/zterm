@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure WebRTC traversal backend policy (`socket_backends.*`).
 //!
 //! Migrated from `packages/shared/src/connection/traversal/socket-backends-chips.ts`.
@@ -6,6 +7,7 @@
 //! to these zero-import WASM circuits; WebRTC peers, sockets, timers and DOM
 //! wiring stay in the TS backend.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -130,12 +132,9 @@ fn chip_decide_ready_state(
     })
 }
 
-#[compile_chips(typed)]
-pub fn socket_backends_webrtc_ready_state_chips() -> impl CompositeChip<
-    SocketBackendsColdPolicy,
-    WebRtcReadyStateRequest,
-    WebRtcReadyStateOutcome,
-> {
+zterm_chips_typed!(
+    pub socket_backends_webrtc_ready_state_chips,
+    CompositeChip< SocketBackendsColdPolicy, WebRtcReadyStateRequest, WebRtcReadyStateOutcome, >,
     StaticChain::bind_chips(
         "socket_backends.webrtc_ready_state",
         "webrtc_ready_state_request",
@@ -157,7 +156,7 @@ pub fn socket_backends_webrtc_ready_state_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. WebRTC resolved route / TURN promotion
@@ -284,12 +283,9 @@ fn chip_decide_resolved_route(
     })
 }
 
-#[compile_chips(typed)]
-pub fn socket_backends_webrtc_route_detect_chips() -> impl CompositeChip<
-    SocketBackendsColdPolicy,
-    WebRtcResolvedRouteRequest,
-    WebRtcResolvedRouteOutcome,
-> {
+zterm_chips_typed!(
+    pub socket_backends_webrtc_route_detect_chips,
+    CompositeChip< SocketBackendsColdPolicy, WebRtcResolvedRouteRequest, WebRtcResolvedRouteOutcome, >,
     StaticChain::bind_chips(
         "socket_backends.webrtc_route_detect",
         "webrtc_route_detect_request",
@@ -311,7 +307,7 @@ pub fn socket_backends_webrtc_route_detect_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. WebRTC peer connection state transition
@@ -391,12 +387,9 @@ fn chip_decide_connection_state(
     })
 }
 
-#[compile_chips(typed)]
-pub fn socket_backends_webrtc_connection_state_chips() -> impl CompositeChip<
-    SocketBackendsColdPolicy,
-    WebRtcConnectionStateRequest,
-    WebRtcConnectionStateOutcome,
-> {
+zterm_chips_typed!(
+    pub socket_backends_webrtc_connection_state_chips,
+    CompositeChip< SocketBackendsColdPolicy, WebRtcConnectionStateRequest, WebRtcConnectionStateOutcome, >,
     StaticChain::bind_chips(
         "socket_backends.webrtc_connection_state",
         "webrtc_connection_state_request",
@@ -418,7 +411,7 @@ pub fn socket_backends_webrtc_connection_state_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. WebRTC signaling frame / pending ICE queue
@@ -540,12 +533,9 @@ fn chip_decide_signal_frame(
     })
 }
 
-#[compile_chips(typed)]
-pub fn socket_backends_webrtc_signal_frame_chips() -> impl CompositeChip<
-    SocketBackendsColdPolicy,
-    WebRtcSignalFrameRequest,
-    WebRtcSignalFrameOutcome,
-> {
+zterm_chips_typed!(
+    pub socket_backends_webrtc_signal_frame_chips,
+    CompositeChip< SocketBackendsColdPolicy, WebRtcSignalFrameRequest, WebRtcSignalFrameOutcome, >,
     StaticChain::bind_chips(
         "socket_backends.webrtc_signal_frame",
         "webrtc_signal_frame_request",
@@ -567,7 +557,7 @@ pub fn socket_backends_webrtc_signal_frame_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

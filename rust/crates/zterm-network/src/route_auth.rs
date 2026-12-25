@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure bridge auth and direct-route classification policy (`route_auth.*`).
 //!
 //! Migrated from `packages/shared/src/connection/bridge-route-auth-table.ts`.
@@ -6,6 +7,7 @@
 //! direct traversal route classification evaluate through
 //! `pipeline_runtime::operators` chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use crate::endpoint_host::{is_tailscale_cgnat_ipv4, parse_rfc1918_ipv4};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -288,10 +290,9 @@ fn chip_decide_close_code(
     })
 }
 
-#[compile_chips(typed)]
-pub fn route_auth_normalize_close_code_chips(
-) -> impl CompositeChip<RouteAuthColdPolicy, RouteAuthNormalizeCloseCodeRequest, RouteAuthCloseCodeOutcome>
-{
+zterm_chips_typed!(
+    pub route_auth_normalize_close_code_chips,
+    CompositeChip<RouteAuthColdPolicy, RouteAuthNormalizeCloseCodeRequest, RouteAuthCloseCodeOutcome>,
     StaticChain::bind_chips(
         "route_auth.normalize_close_code",
         "route_auth_normalize_close_code_request",
@@ -313,7 +314,7 @@ pub fn route_auth_normalize_close_code_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 2: is_auth_failure
@@ -354,9 +355,9 @@ fn chip_decide_auth_failure(
     })
 }
 
-#[compile_chips(typed)]
-pub fn route_auth_is_auth_failure_chips(
-) -> impl CompositeChip<RouteAuthColdPolicy, RouteAuthIsAuthFailureRequest, RouteAuthAuthFailureOutcome> {
+zterm_chips_typed!(
+    pub route_auth_is_auth_failure_chips,
+    CompositeChip<RouteAuthColdPolicy, RouteAuthIsAuthFailureRequest, RouteAuthAuthFailureOutcome>,
     StaticChain::bind_chips(
         "route_auth.is_auth_failure",
         "route_auth_is_auth_failure_request",
@@ -378,7 +379,7 @@ pub fn route_auth_is_auth_failure_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 3: extract_host
@@ -419,9 +420,9 @@ fn chip_decide_extract_host(
     Ok(RouteAuthHostOutcome { host })
 }
 
-#[compile_chips(typed)]
-pub fn route_auth_extract_host_chips(
-) -> impl CompositeChip<RouteAuthColdPolicy, RouteAuthExtractHostRequest, RouteAuthHostOutcome> {
+zterm_chips_typed!(
+    pub route_auth_extract_host_chips,
+    CompositeChip<RouteAuthColdPolicy, RouteAuthExtractHostRequest, RouteAuthHostOutcome>,
     StaticChain::bind_chips(
         "route_auth.extract_host",
         "route_auth_extract_host_request",
@@ -443,7 +444,7 @@ pub fn route_auth_extract_host_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 4: classify_host
@@ -475,9 +476,9 @@ fn chip_decide_classify_host(
     })
 }
 
-#[compile_chips(typed)]
-pub fn route_auth_classify_host_chips(
-) -> impl CompositeChip<RouteAuthColdPolicy, RouteAuthClassifyHostRequest, RouteAuthHostFlagsOutcome> {
+zterm_chips_typed!(
+    pub route_auth_classify_host_chips,
+    CompositeChip<RouteAuthColdPolicy, RouteAuthClassifyHostRequest, RouteAuthHostFlagsOutcome>,
     StaticChain::bind_chips(
         "route_auth.classify_host",
         "route_auth_classify_host_request",
@@ -499,7 +500,7 @@ pub fn route_auth_classify_host_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 5: classify_direct_route
@@ -545,10 +546,9 @@ fn chip_decide_direct_route(
     })
 }
 
-#[compile_chips(typed)]
-pub fn route_auth_classify_direct_route_chips(
-) -> impl CompositeChip<RouteAuthColdPolicy, RouteAuthClassifyDirectRouteRequest, RouteAuthDirectRouteOutcome>
-{
+zterm_chips_typed!(
+    pub route_auth_classify_direct_route_chips,
+    CompositeChip<RouteAuthColdPolicy, RouteAuthClassifyDirectRouteRequest, RouteAuthDirectRouteOutcome>,
     StaticChain::bind_chips(
         "route_auth.classify_direct_route",
         "route_auth_classify_direct_route_request",
@@ -570,7 +570,7 @@ pub fn route_auth_classify_direct_route_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Public convenience wrappers

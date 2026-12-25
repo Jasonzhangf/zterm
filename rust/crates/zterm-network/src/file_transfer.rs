@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure resumable file-transfer lifecycle FSM (`transfer.fsm_*`).
 //!
 //! Migrated from `packages/shared/src/fsm/file-transfer-fsm.ts`.
@@ -6,6 +7,7 @@
 //! evaluate through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -201,12 +203,9 @@ fn chip_decide_enabled_ops(
     Ok(FileTransferEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn file_transfer_enabled_ops_chips() -> impl CompositeChip<
-    FileTransferColdPolicy,
-    FileTransferEnabledOpsRequest,
-    FileTransferEnabledOpsOutcome,
-> {
+zterm_chips_typed!(
+    pub file_transfer_enabled_ops_chips,
+    CompositeChip< FileTransferColdPolicy, FileTransferEnabledOpsRequest, FileTransferEnabledOpsOutcome, >,
     StaticChain::bind_chips(
         "transfer.fsm_enabled_ops",
         "file_transfer_enabled_ops_request",
@@ -228,7 +227,7 @@ pub fn file_transfer_enabled_ops_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn find_transition<'a>(
     cold: &'a FileTransferColdPolicy,
@@ -311,12 +310,9 @@ fn chip_decide_transition(
     }))
 }
 
-#[compile_chips(typed)]
-pub fn file_transfer_transition_chips() -> impl CompositeChip<
-    FileTransferColdPolicy,
-    FileTransferTransitionRequest,
-    FileTransferTransitionOutcome,
-> {
+zterm_chips_typed!(
+    pub file_transfer_transition_chips,
+    CompositeChip< FileTransferColdPolicy, FileTransferTransitionRequest, FileTransferTransitionOutcome, >,
     StaticChain::bind_chips(
         "transfer.fsm_transition",
         "file_transfer_transition_request",
@@ -338,7 +334,7 @@ pub fn file_transfer_transition_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

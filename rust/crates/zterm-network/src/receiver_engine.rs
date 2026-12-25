@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure client WebRTC receiver engine stats/health/recovery circuits.
 //!
 //! Migrated from `packages/shared/src/remote-window/receiver-engine-chips.ts`.
 //! All cold policy rows and transition specs are supplied as data; this module
 //! only performs deterministic arithmetic, table lookup and state reduction.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -461,12 +463,9 @@ fn chip_decide_with_table(
     )
 }
 
-#[compile_chips(typed)]
-pub fn receiver_stats_recovery_chips() -> impl CompositeChip<
-    ReceiverEngineColdPolicy,
-    ReceiverStatsRecoveryRequest,
-    ReceiverStatsTickOutput,
-> {
+zterm_chips_typed!(
+    pub receiver_stats_recovery_chips,
+    CompositeChip< ReceiverEngineColdPolicy, ReceiverStatsRecoveryRequest, ReceiverStatsTickOutput, >,
     StaticChain::bind_chips(
         "receiver_engine.stats_recovery",
         "receiver_stats_tick",
@@ -495,7 +494,7 @@ pub fn receiver_stats_recovery_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. Peer health + lifecycle
@@ -691,12 +690,9 @@ fn chip_transition_peer_lifecycle(
     })
 }
 
-#[compile_chips(typed)]
-pub fn receiver_peer_lifecycle_chips() -> impl CompositeChip<
-    ReceiverEngineColdPolicy,
-    ReceiverPeerLifecycleRequest,
-    ReceiverPeerLifecycleOutput,
-> {
+zterm_chips_typed!(
+    pub receiver_peer_lifecycle_chips,
+    CompositeChip< ReceiverEngineColdPolicy, ReceiverPeerLifecycleRequest, ReceiverPeerLifecycleOutput, >,
     StaticChain::bind_chips(
         "receiver_engine.peer_lifecycle",
         "receiver_peer_states",
@@ -718,7 +714,7 @@ pub fn receiver_peer_lifecycle_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

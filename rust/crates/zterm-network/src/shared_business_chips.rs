@@ -1,9 +1,11 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Shared business terminal / preview / host policy decision circuits.
 //!
 //! Owns the remaining shared business tables and terminal window arithmetic so
 //! `packages/shared` keeps only declarative row shapes and thin WASM shells.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -113,26 +115,29 @@ fn decide_terminal_update_kind(_: &SharedBusinessColdPolicy, v: Value) -> Result
     Ok(json!(js(row, "kind")))
 }
 
-#[compile_chips(typed)]
-pub fn shared_business_terminal_cache_trim_chips() -> impl CompositeChip<SharedBusinessColdPolicy, Value, Value> {
+zterm_chips_typed!(
+    pub shared_business_terminal_cache_trim_chips,
+    CompositeChip<SharedBusinessColdPolicy, Value, Value>,
     StaticChain::bind_chips("shared_business.terminal_cache_trim.chips", "shared_terminal_cache_trim_input", "shared_terminal_cache_trim_output", [
         Chip::new("shared_business.terminal_cache_trim.classify", "shared_terminal_cache_trim_input", "shared_terminal_cache_trim_classified", Effect::Pure, pass_value),
         Chip::new("shared_business.terminal_cache_trim.decide", "shared_terminal_cache_trim_classified", "shared_terminal_cache_trim_output", Effect::Pure, decide_terminal_cache_trim),
     ])
-}
+);
 
-#[compile_chips(typed)]
-pub fn shared_business_terminal_local_window_chips() -> impl CompositeChip<SharedBusinessColdPolicy, Value, Value> {
+zterm_chips_typed!(
+    pub shared_business_terminal_local_window_chips,
+    CompositeChip<SharedBusinessColdPolicy, Value, Value>,
     StaticChain::bind_chips("shared_business.terminal_local_window.chips", "shared_terminal_local_window_input", "shared_terminal_local_window_output", [
         Chip::new("shared_business.terminal_local_window.classify", "shared_terminal_local_window_input", "shared_terminal_local_window_classified", Effect::Pure, pass_value),
         Chip::new("shared_business.terminal_local_window.decide", "shared_terminal_local_window_classified", "shared_terminal_local_window_output", Effect::Pure, decide_terminal_local_window),
     ])
-}
+);
 
-#[compile_chips(typed)]
-pub fn shared_business_terminal_update_kind_chips() -> impl CompositeChip<SharedBusinessColdPolicy, Value, Value> {
+zterm_chips_typed!(
+    pub shared_business_terminal_update_kind_chips,
+    CompositeChip<SharedBusinessColdPolicy, Value, Value>,
     StaticChain::bind_chips("shared_business.terminal_update_kind.chips", "shared_terminal_update_kind_input", "shared_terminal_update_kind_output", [
         Chip::new("shared_business.terminal_update_kind.classify", "shared_terminal_update_kind_input", "shared_terminal_update_kind_classified", Effect::Pure, pass_value),
         Chip::new("shared_business.terminal_update_kind.decide", "shared_terminal_update_kind_classified", "shared_terminal_update_kind_output", Effect::Pure, decide_terminal_update_kind),
     ])
-}
+);

@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure multi-path background prober policy (`net.prober.*`), migrated from
 //! `packages/shared/src/connection/traversal/multi-path-prober.ts`.
 //!
@@ -7,6 +8,7 @@
 //! and post-switch rollback all evaluate through `pipeline_runtime::operators`
 //! chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
 use pipeline_runtime::operators::{arith, cmp, fold, logic, mux, timer};
@@ -403,9 +405,9 @@ fn chip_apply_probe_record(
     Ok(mux::mux2_owned(facts.outcome.ok, ok_health, fail_health))
 }
 
-#[compile_chips(typed)]
-pub fn probe_record_chips(
-) -> impl CompositeChip<PathProberColdPolicy, ProbeRecordRequest, MachinePathHealth> {
+zterm_chips_typed!(
+    pub probe_record_chips,
+    CompositeChip<PathProberColdPolicy, ProbeRecordRequest, MachinePathHealth>,
     StaticChain::bind_chips(
         "net.prober.record_result",
         "probe_record_request",
@@ -427,7 +429,7 @@ pub fn probe_record_chips(
             ),
         ],
     )
-}
+);
 
 pub fn record_multi_path_probe_result(
     prev: &MachinePathHealth,
@@ -498,9 +500,9 @@ fn chip_apply_rollback_penalty(
     })
 }
 
-#[compile_chips(typed)]
-pub fn rollback_penalty_chips(
-) -> impl CompositeChip<PathProberColdPolicy, RollbackPenaltyRequest, MachinePathHealth> {
+zterm_chips_typed!(
+    pub rollback_penalty_chips,
+    CompositeChip<PathProberColdPolicy, RollbackPenaltyRequest, MachinePathHealth>,
     StaticChain::bind_chips(
         "net.prober.rollback_penalty",
         "prober_rollback_request",
@@ -522,7 +524,7 @@ pub fn rollback_penalty_chips(
             ),
         ],
     )
-}
+);
 
 pub fn apply_post_switch_rollback_penalty(
     prev: &MachinePathHealth,
@@ -739,9 +741,9 @@ fn chip_decide_prober_selection(
     Ok(decide_prober_selection(&facts))
 }
 
-#[compile_chips(typed)]
-pub fn prober_select_chips(
-) -> impl CompositeChip<PathProberColdPolicy, ProberSelectRequest, MultiPathSelectionResult> {
+zterm_chips_typed!(
+    pub prober_select_chips,
+    CompositeChip<PathProberColdPolicy, ProberSelectRequest, MultiPathSelectionResult>,
     StaticChain::bind_chips(
         "net.prober.select_path",
         "prober_select_request",
@@ -763,7 +765,7 @@ pub fn prober_select_chips(
             ),
         ],
     )
-}
+);
 
 pub fn select_best_healthy_path(
     table: &[MachinePathHealth],
@@ -880,9 +882,9 @@ fn chip_decide_post_switch_verdict(
     ))
 }
 
-#[compile_chips(typed)]
-pub fn post_switch_verdict_chips(
-) -> impl CompositeChip<PathProberColdPolicy, PostSwitchEvalRequest, PostSwitchVerdict> {
+zterm_chips_typed!(
+    pub post_switch_verdict_chips,
+    CompositeChip<PathProberColdPolicy, PostSwitchEvalRequest, PostSwitchVerdict>,
     StaticChain::bind_chips(
         "net.prober.evaluate_post_switch",
         "post_switch_eval_request",
@@ -904,7 +906,7 @@ pub fn post_switch_verdict_chips(
             ),
         ],
     )
-}
+);
 
 pub fn evaluate_post_switch_health(
     guard: &PostSwitchGuardState,

@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure network diagnostics policy (`diagnostics.*`).
 //!
 //! Migrated from `packages/shared/src/diagnostics/network-diagnostics-chips.ts`.
@@ -6,6 +7,7 @@
 //! stay in the TS shell; status rollups, DNS target mode, topology kind and
 //! report upload route are decided by these circuits.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut};
@@ -143,12 +145,9 @@ fn chip_decide_layer_status(
     })
 }
 
-#[compile_chips(typed)]
-pub fn network_diagnostics_layer_status_rollup_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    LayerRollupRequest,
-    LayerRollupOutcome,
-> {
+zterm_chips_typed!(
+    pub network_diagnostics_layer_status_rollup_chips,
+    CompositeChip< NetworkDiagnosticsColdPolicy, LayerRollupRequest, LayerRollupOutcome, >,
     StaticChain::bind_chips(
         "diagnostics.layer_status_rollup",
         "diagnostics_layer_status_rollup_request",
@@ -170,7 +169,7 @@ pub fn network_diagnostics_layer_status_rollup_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 2. DNS target pre-classification
@@ -277,12 +276,9 @@ fn chip_decide_dns_target_mode(
     })
 }
 
-#[compile_chips(typed)]
-pub fn network_diagnostics_dns_target_classify_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    DnsTargetRequest,
-    DnsTargetOutcome,
-> {
+zterm_chips_typed!(
+    pub network_diagnostics_dns_target_classify_chips,
+    CompositeChip< NetworkDiagnosticsColdPolicy, DnsTargetRequest, DnsTargetOutcome, >,
     StaticChain::bind_chips(
         "diagnostics.dns_target_classify",
         "diagnostics_dns_target_classify_request",
@@ -304,7 +300,7 @@ pub fn network_diagnostics_dns_target_classify_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 3. Three-node topology relationship summary
@@ -438,12 +434,9 @@ fn chip_decide_topology_kind(
     })
 }
 
-#[compile_chips(typed)]
-pub fn network_diagnostics_topology_summary_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    TopologySummaryRequest,
-    TopologySummaryOutcome,
-> {
+zterm_chips_typed!(
+    pub network_diagnostics_topology_summary_chips,
+    CompositeChip< NetworkDiagnosticsColdPolicy, TopologySummaryRequest, TopologySummaryOutcome, >,
     StaticChain::bind_chips(
         "diagnostics.topology_summary",
         "diagnostics_topology_summary_request",
@@ -465,7 +458,7 @@ pub fn network_diagnostics_topology_summary_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 4. Diagnostics report upload route
@@ -577,12 +570,9 @@ fn chip_decide_report_upload_strategy(
     })
 }
 
-#[compile_chips(typed)]
-pub fn network_diagnostics_report_upload_route_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    ReportUploadRequest,
-    ReportUploadOutcome,
-> {
+zterm_chips_typed!(
+    pub network_diagnostics_report_upload_route_chips,
+    CompositeChip< NetworkDiagnosticsColdPolicy, ReportUploadRequest, ReportUploadOutcome, >,
     StaticChain::bind_chips(
         "diagnostics.report_upload_route",
         "diagnostics_report_upload_route_request",
@@ -604,7 +594,7 @@ pub fn network_diagnostics_report_upload_route_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 5. Multi-Packet-Size Probe Profiles & Honest Matrix Verdict
@@ -881,12 +871,9 @@ fn chip_decide_packet_size_matrix_verdict(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn network_diagnostics_packet_size_matrix_verdict_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    PacketSizeMatrixVerdictRequest,
-    PacketSizeMatrixVerdictOutcome,
-> {
+zterm_chips_typed!(
+    pub network_diagnostics_packet_size_matrix_verdict_chips,
+    CompositeChip< NetworkDiagnosticsColdPolicy, PacketSizeMatrixVerdictRequest, PacketSizeMatrixVerdictOutcome, >,
     StaticChain::bind_chips(
         "diagnostics.packet_size_matrix_verdict",
         "diagnostics_packet_size_matrix_verdict_request",
@@ -908,7 +895,7 @@ pub fn network_diagnostics_packet_size_matrix_verdict_chips() -> impl CompositeC
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 6. RFC 5780 NAT Mapping & Hole-Punch Failure Diagnosis (@table:decisions)
@@ -1113,12 +1100,9 @@ fn chip_decide_nat_hole_punch_diagnosis(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn network_diagnostics_nat_hole_punch_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    NatHolePunchDiagnosisRequest,
-    NatHolePunchDiagnosisOutcome,
-> {
+zterm_chips_typed!(
+    pub network_diagnostics_nat_hole_punch_chips,
+    CompositeChip< NetworkDiagnosticsColdPolicy, NatHolePunchDiagnosisRequest, NatHolePunchDiagnosisOutcome, >,
     StaticChain::bind_chips(
         "diagnostics.nat_hole_punch_diagnosis",
         "diagnostics_nat_hole_punch_request",
@@ -1140,7 +1124,7 @@ pub fn network_diagnostics_nat_hole_punch_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // 7. Measurement-Driven Route Ranking (@table:decisions)
@@ -1296,12 +1280,9 @@ fn chip_rank_measured_routes(
     })
 }
 
-#[compile_chips(typed)]
-pub fn network_diagnostics_measured_route_rank_chips() -> impl CompositeChip<
-    NetworkDiagnosticsColdPolicy,
-    MeasuredRouteRankRequest,
-    MeasuredRouteRankOutcome,
-> {
+zterm_chips_typed!(
+    pub network_diagnostics_measured_route_rank_chips,
+    CompositeChip< NetworkDiagnosticsColdPolicy, MeasuredRouteRankRequest, MeasuredRouteRankOutcome, >,
     StaticChain::bind_chips(
         "diagnostics.measured_route_rank",
         "diagnostics_measured_route_rank_request",
@@ -1323,7 +1304,7 @@ pub fn network_diagnostics_measured_route_rank_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

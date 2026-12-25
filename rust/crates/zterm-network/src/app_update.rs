@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure OTA update delivery, download completion, and update lifecycle FSM chips
 //! (`update.*`).
 //!
@@ -6,6 +7,7 @@
 //! Zero IO: all decisions evaluate through `pipeline_runtime` cold tables and
 //! chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
@@ -330,12 +332,9 @@ fn chip_decide_delivery(
     Ok(AppUpdateActionOutcome { action })
 }
 
-#[compile_chips(typed)]
-pub fn app_update_delivery_chips() -> impl CompositeChip<
-    AppUpdateColdPolicy,
-    AppUpdateDeliveryRequest,
-    AppUpdateActionOutcome,
-> {
+zterm_chips_typed!(
+    pub app_update_delivery_chips,
+    CompositeChip< AppUpdateColdPolicy, AppUpdateDeliveryRequest, AppUpdateActionOutcome, >,
     StaticChain::bind_chips(
         "update.delivery_policy",
         "app_update_delivery_request",
@@ -357,7 +356,7 @@ pub fn app_update_delivery_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_download_completion(
     _cold: &AppUpdateColdPolicy,
@@ -392,12 +391,9 @@ fn chip_decide_download_completion(
     Ok(AppUpdateActionOutcome { action })
 }
 
-#[compile_chips(typed)]
-pub fn app_update_download_completion_chips() -> impl CompositeChip<
-    AppUpdateColdPolicy,
-    AppUpdateDownloadCompletionRequest,
-    AppUpdateActionOutcome,
-> {
+zterm_chips_typed!(
+    pub app_update_download_completion_chips,
+    CompositeChip< AppUpdateColdPolicy, AppUpdateDownloadCompletionRequest, AppUpdateActionOutcome, >,
     StaticChain::bind_chips(
         "update.download_completion",
         "app_update_download_completion_request",
@@ -419,7 +415,7 @@ pub fn app_update_download_completion_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn update_reason_for_op(kind: u8, state: &str) -> String {
     let busy = format!("update busy in {state}");
@@ -469,12 +465,9 @@ fn chip_decide_update_enabled_ops(
     Ok(AppUpdateOtaEnabledOpsOutcome { operations })
 }
 
-#[compile_chips(typed)]
-pub fn app_update_ota_enabled_ops_chips() -> impl CompositeChip<
-    AppUpdateColdPolicy,
-    AppUpdateOtaEnabledOpsRequest,
-    AppUpdateOtaEnabledOpsOutcome,
-> {
+zterm_chips_typed!(
+    pub app_update_ota_enabled_ops_chips,
+    CompositeChip< AppUpdateColdPolicy, AppUpdateOtaEnabledOpsRequest, AppUpdateOtaEnabledOpsOutcome, >,
     StaticChain::bind_chips(
         "update.fsm_enabled_ops",
         "app_update_ota_enabled_ops_request",
@@ -496,7 +489,7 @@ pub fn app_update_ota_enabled_ops_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 fn chip_prepare_update_transition(
     _cold: &AppUpdateColdPolicy,
@@ -643,12 +636,9 @@ fn chip_decide_update_transition(
     }))
 }
 
-#[compile_chips(typed)]
-pub fn app_update_ota_transition_chips() -> impl CompositeChip<
-    AppUpdateColdPolicy,
-    AppUpdateOtaTransitionRequest,
-    AppUpdateOtaTransitionOutcome,
-> {
+zterm_chips_typed!(
+    pub app_update_ota_transition_chips,
+    CompositeChip< AppUpdateColdPolicy, AppUpdateOtaTransitionRequest, AppUpdateOtaTransitionOutcome, >,
     StaticChain::bind_chips(
         "update.fsm_transition",
         "app_update_ota_transition_request",
@@ -670,7 +660,7 @@ pub fn app_update_ota_transition_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

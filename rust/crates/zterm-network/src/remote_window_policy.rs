@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure remote-window capability and shared-group policy (`window.*`).
 //!
 //! Migrated from `packages/shared/src/remote-window/stream-capability.ts` and
@@ -8,6 +9,7 @@
 //! live group-sync selection all evaluate through `pipeline_runtime` cold tables
 //! and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::flag_lut::{FlagRow, ANY, IS};
 use pipeline_runtime::operators::logic;
@@ -242,9 +244,9 @@ fn chip_decide_host_capability(
     Ok(HostStreamCapabilityOutcome { enabled })
 }
 
-#[compile_chips(typed)]
-pub fn host_stream_capability_chips(
-) -> impl CompositeChip<RemoteWindowPolicyColdPolicy, HostStreamCapabilityInput, HostStreamCapabilityOutcome> {
+zterm_chips_typed!(
+    pub host_stream_capability_chips,
+    CompositeChip<RemoteWindowPolicyColdPolicy, HostStreamCapabilityInput, HostStreamCapabilityOutcome>,
     StaticChain::bind_chips(
         "window.stream_capability",
         "host_capability_input",
@@ -266,7 +268,7 @@ pub fn host_stream_capability_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Stream catalog projection
@@ -352,9 +354,9 @@ fn chip_decide_stream_catalog(
     Ok(StreamCatalogOutcome { state, available_operations })
 }
 
-#[compile_chips(typed)]
-pub fn host_stream_catalog_chips(
-) -> impl CompositeChip<RemoteWindowPolicyColdPolicy, StreamCatalogInput, StreamCatalogOutcome> {
+zterm_chips_typed!(
+    pub host_stream_catalog_chips,
+    CompositeChip<RemoteWindowPolicyColdPolicy, StreamCatalogInput, StreamCatalogOutcome>,
     StaticChain::bind_chips(
         "window.stream_catalog",
         "stream_catalog_input",
@@ -376,7 +378,7 @@ pub fn host_stream_catalog_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Group prompt ordering
@@ -464,9 +466,9 @@ fn chip_order_group_prompt_candidates(
     })
 }
 
-#[compile_chips(typed)]
-pub fn group_prompt_order_chips(
-) -> impl CompositeChip<RemoteWindowPolicyColdPolicy, GroupPromptOrderRequest, GroupPromptOrderOutcome> {
+zterm_chips_typed!(
+    pub group_prompt_order_chips,
+    CompositeChip<RemoteWindowPolicyColdPolicy, GroupPromptOrderRequest, GroupPromptOrderOutcome>,
     StaticChain::bind_chips(
         "window.group_prompt_order",
         "group_prompt_request",
@@ -488,7 +490,7 @@ pub fn group_prompt_order_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Group member change detection
@@ -542,9 +544,9 @@ fn chip_decide_group_members_changed(
     Ok(GroupMembersChangedOutcome { changed })
 }
 
-#[compile_chips(typed)]
-pub fn group_members_changed_chips(
-) -> impl CompositeChip<RemoteWindowPolicyColdPolicy, GroupMembersChangedRequest, GroupMembersChangedOutcome> {
+zterm_chips_typed!(
+    pub group_members_changed_chips,
+    CompositeChip<RemoteWindowPolicyColdPolicy, GroupMembersChangedRequest, GroupMembersChangedOutcome>,
     StaticChain::bind_chips(
         "window.group_members_changed",
         "group_members_changed_request",
@@ -566,7 +568,7 @@ pub fn group_members_changed_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Shared group member selection sync
@@ -709,9 +711,9 @@ fn chip_decide_group_member_sync(
         .replace_with_incoming, (), |_| accept_plan.clone(), |_| live_plan))
 }
 
-#[compile_chips(typed)]
-pub fn group_member_sync_chips(
-) -> impl CompositeChip<RemoteWindowPolicyColdPolicy, GroupMemberSyncRequest, GroupMemberSyncOutcome> {
+zterm_chips_typed!(
+    pub group_member_sync_chips,
+    CompositeChip<RemoteWindowPolicyColdPolicy, GroupMemberSyncRequest, GroupMemberSyncOutcome>,
     StaticChain::bind_chips(
         "window.group_member_sync",
         "group_member_sync_request",
@@ -733,7 +735,7 @@ pub fn group_member_sync_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Public convenience wrappers (used by wasm dispatch and tests)

@@ -1,9 +1,11 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure traversal route-health cache policy (`route_health.*`).
 //!
 //! Migrated from `packages/shared/src/connection/traversal/route-health-cache.ts`.
 //! Storage persistence, clock injection and Map iteration stay in the TS shell.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -224,9 +226,9 @@ fn chip_decide_build_key(
     })
 }
 
-#[compile_chips(typed)]
-pub fn route_health_build_key_chips(
-) -> impl CompositeChip<RouteHealthColdPolicy, RouteHealthBuildKeyRequest, RouteHealthKeyOutcome> {
+zterm_chips_typed!(
+    pub route_health_build_key_chips,
+    CompositeChip<RouteHealthColdPolicy, RouteHealthBuildKeyRequest, RouteHealthKeyOutcome>,
     StaticChain::bind_chips(
         "route_health.build_key",
         "route_health_build_key_request",
@@ -248,7 +250,7 @@ pub fn route_health_build_key_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 2: is_expired
@@ -273,9 +275,9 @@ fn chip_decide_expired(
     })
 }
 
-#[compile_chips(typed)]
-pub fn route_health_is_expired_chips(
-) -> impl CompositeChip<RouteHealthColdPolicy, RouteHealthExpiredRequest, RouteHealthExpiredOutcome> {
+zterm_chips_typed!(
+    pub route_health_is_expired_chips,
+    CompositeChip<RouteHealthColdPolicy, RouteHealthExpiredRequest, RouteHealthExpiredOutcome>,
     StaticChain::bind_chips(
         "route_health.is_expired",
         "route_health_expired_request",
@@ -297,7 +299,7 @@ pub fn route_health_is_expired_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 3: matches_scope
@@ -328,10 +330,9 @@ fn chip_decide_matches_scope(
     })
 }
 
-#[compile_chips(typed)]
-pub fn route_health_matches_scope_chips(
-) -> impl CompositeChip<RouteHealthColdPolicy, RouteHealthMatchesScopeRequest, RouteHealthMatchesScopeOutcome>
-{
+zterm_chips_typed!(
+    pub route_health_matches_scope_chips,
+    CompositeChip<RouteHealthColdPolicy, RouteHealthMatchesScopeRequest, RouteHealthMatchesScopeOutcome>,
     StaticChain::bind_chips(
         "route_health.matches_scope",
         "route_health_matches_scope_request",
@@ -353,7 +354,7 @@ pub fn route_health_matches_scope_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 4: smooth_rtt
@@ -378,9 +379,9 @@ fn chip_decide_smooth_rtt(
     })
 }
 
-#[compile_chips(typed)]
-pub fn route_health_smooth_rtt_chips(
-) -> impl CompositeChip<RouteHealthColdPolicy, RouteHealthSmoothRttRequest, RouteHealthSmoothRttOutcome> {
+zterm_chips_typed!(
+    pub route_health_smooth_rtt_chips,
+    CompositeChip<RouteHealthColdPolicy, RouteHealthSmoothRttRequest, RouteHealthSmoothRttOutcome>,
     StaticChain::bind_chips(
         "route_health.smooth_rtt",
         "route_health_smooth_rtt_request",
@@ -402,7 +403,7 @@ pub fn route_health_smooth_rtt_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Chip 5: failure_status
@@ -431,10 +432,9 @@ fn chip_decide_failure_status(
     Ok(RouteHealthFailureStatusOutcome { status })
 }
 
-#[compile_chips(typed)]
-pub fn route_health_failure_status_chips(
-) -> impl CompositeChip<RouteHealthColdPolicy, RouteHealthFailureStatusRequest, RouteHealthFailureStatusOutcome>
-{
+zterm_chips_typed!(
+    pub route_health_failure_status_chips,
+    CompositeChip<RouteHealthColdPolicy, RouteHealthFailureStatusRequest, RouteHealthFailureStatusOutcome>,
     StaticChain::bind_chips(
         "route_health.failure_status",
         "route_health_failure_status_request",
@@ -456,7 +456,7 @@ pub fn route_health_failure_status_chips(
             ),
         ],
     )
-}
+);
 
 // ---------------------------------------------------------------------------
 // Public convenience wrappers

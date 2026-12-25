@@ -1,10 +1,12 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Pure bridge settings normalization policy (`bridge_settings.*`).
 //!
 //! Migrated from `packages/shared/src/connection/bridge-settings-chips.ts`.
 //! The TS shell keeps cold-table data and delegates all policy decisions to
 //! these zero-import WASM circuits; UI/display formatting stays in TS.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
@@ -435,13 +437,9 @@ fn chip_decide_server_name(
     server_name_value(&facts.0)
 }
 
-#[compile_chips(typed)]
-pub fn bridge_settings_server_name_normalize_chips(
-) -> impl CompositeChip<
-    BridgeSettingsColdPolicy,
-    BridgeServerNameNormalizeRequest,
-    BridgeServerNameNormalizeOutcome,
-> {
+zterm_chips_typed!(
+    pub bridge_settings_server_name_normalize_chips,
+    CompositeChip< BridgeSettingsColdPolicy, BridgeServerNameNormalizeRequest, BridgeServerNameNormalizeOutcome, >,
     StaticChain::bind_chips(
         "bridge_settings.server_name_normalize",
         "bridge_server_name_normalize_request",
@@ -463,7 +461,7 @@ pub fn bridge_settings_server_name_normalize_chips(
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone)]
 struct ServerCanonicalFacts(BridgeServerCanonicalFacts);
@@ -500,13 +498,9 @@ fn chip_decide_canonical_score(
     canonical_score_value(&facts.0)
 }
 
-#[compile_chips(typed)]
-pub fn bridge_settings_server_canonical_score_chips(
-) -> impl CompositeChip<
-    BridgeSettingsColdPolicy,
-    BridgeServerCanonicalScoreRequest,
-    BridgeServerCanonicalScoreOutcome,
-> {
+zterm_chips_typed!(
+    pub bridge_settings_server_canonical_score_chips,
+    CompositeChip< BridgeSettingsColdPolicy, BridgeServerCanonicalScoreRequest, BridgeServerCanonicalScoreOutcome, >,
     StaticChain::bind_chips(
         "bridge_settings.server_canonical_score",
         "bridge_server_canonical_score_request",
@@ -528,7 +522,7 @@ pub fn bridge_settings_server_canonical_score_chips(
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone)]
 struct DrawerFilterFacts(BridgeDrawerFilterModeFacts);
@@ -563,13 +557,9 @@ fn chip_decide_drawer_filter(
     drawer_filter_value(&facts.0)
 }
 
-#[compile_chips(typed)]
-pub fn bridge_settings_drawer_filter_mode_chips(
-) -> impl CompositeChip<
-    BridgeSettingsColdPolicy,
-    BridgeDrawerFilterModeRequest,
-    BridgeDrawerFilterModeOutcome,
-> {
+zterm_chips_typed!(
+    pub bridge_settings_drawer_filter_mode_chips,
+    CompositeChip< BridgeSettingsColdPolicy, BridgeDrawerFilterModeRequest, BridgeDrawerFilterModeOutcome, >,
     StaticChain::bind_chips(
         "bridge_settings.drawer_filter_mode",
         "bridge_drawer_filter_mode_request",
@@ -591,7 +581,7 @@ pub fn bridge_settings_drawer_filter_mode_chips(
             ),
         ],
     )
-}
+);
 
 #[derive(Debug, Clone)]
 struct DefaultServerFacts(BridgeDefaultServerResolveFacts);
@@ -636,13 +626,9 @@ fn chip_decide_default_server(
     default_server_value(&facts.0)
 }
 
-#[compile_chips(typed)]
-pub fn bridge_settings_default_server_resolve_chips(
-) -> impl CompositeChip<
-    BridgeSettingsColdPolicy,
-    BridgeDefaultServerResolveRequest,
-    BridgeDefaultServerResolveOutcome,
-> {
+zterm_chips_typed!(
+    pub bridge_settings_default_server_resolve_chips,
+    CompositeChip< BridgeSettingsColdPolicy, BridgeDefaultServerResolveRequest, BridgeDefaultServerResolveOutcome, >,
     StaticChain::bind_chips(
         "bridge_settings.default_server_resolve",
         "bridge_default_server_resolve_request",
@@ -664,7 +650,7 @@ pub fn bridge_settings_default_server_resolve_chips(
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {
