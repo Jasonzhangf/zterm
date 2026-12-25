@@ -1,4 +1,5 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Table-driven Scenario FSM & Policy-Selection wired operator (`net.scenario.fsm_select`).
 //!
 //! Zero handwritten policy branching:
@@ -10,6 +11,7 @@
 //!    via `@table:decisions object=NetworkPolicyProfile` reading parameters from the locked
 //!    `NetworkPolicyPayload` cold slot.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::{active_network_policy, CompactIdrPlan, NetworkPolicyPayload};
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
@@ -512,16 +514,19 @@ fn chip_select_scenario_policy_bundle(
     })
 }
 
-#[compile_chips(typed)]
-pub fn network_scenario_fsm_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub network_scenario_fsm_chips,
+    CompositeChip<
     ScenarioFsmColdPolicy,
     ScenarioTransitionInput,
     SelectedScenarioPolicy,
-> {
-    const { assert!(std::mem::size_of::<ScenarioTransitionInput>() <= 128) };
+>,
+    pre {
+const { assert!(std::mem::size_of::<ScenarioTransitionInput>() <= 128) };
     const { assert!(std::mem::size_of::<PathClassified<ScenarioTransitionInput>>() <= 128) };
     const { assert!(std::mem::size_of::<ScenarioTransitioned>() <= 128) };
     const { assert!(std::mem::size_of::<SelectedScenarioPolicy>() <= 128) };
+    },
     StaticChain::bind_chips(
         "net.scenario.fsm_select",
         "scenario_transition_request",
@@ -550,7 +555,7 @@ pub fn network_scenario_fsm_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 pub fn inspect_scenario_fsm_chips() -> Inspection {
     network_scenario_fsm_chips().inspect()

@@ -1,8 +1,10 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Rust-native connection route FSM (`net.route.transition`), aligned with
 //! `packages/shared/src/remote-window/network-route-fsm.ts`:
 //! `LAN > Public P2P > Tailscale > Relay`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
 use pipeline_runtime::operators::{cmp, logic, lut};
@@ -168,11 +170,13 @@ fn chip_evaluate_route_transition(
     })
 }
 
-#[compile_chips(typed)]
-pub fn network_route_chips(
-) -> impl CompositeChip<NetworkRouteColdPolicy, NetworkRouteHotInput, NetworkRouteDecision> {
-    const { assert!(std::mem::size_of::<NetworkRouteHotInput>() <= 128) };
+zterm_chips_typed!(
+    pub network_route_chips,
+    CompositeChip<NetworkRouteColdPolicy, NetworkRouteHotInput, NetworkRouteDecision>,
+    pre {
+const { assert!(std::mem::size_of::<NetworkRouteHotInput>() <= 128) };
     const { assert!(std::mem::size_of::<NetworkRouteDecision>() <= 128) };
+    },
     StaticChain::bind_chips(
         "net.route.transition",
         "route_transition_request",
@@ -194,7 +198,7 @@ pub fn network_route_chips(
             ),
         ],
     )
-}
+);
 
 pub fn inspect_route_chips() -> Inspection {
     network_route_chips().inspect()

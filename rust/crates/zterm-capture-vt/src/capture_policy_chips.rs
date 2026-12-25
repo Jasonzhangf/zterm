@@ -15,6 +15,7 @@
 //! - Rules are evaluated only through `appsdk_table_engine::{decide, find_rule}`.
 //! - IO stays outside in `lib.rs`, `linux.rs`, and `virtual_display.rs`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::virtual_display::{
     WindowsDisplayTopologyAction, WindowsDisplayTopologyRule, WINDOWS_DISPLAY_TOPOLOGY_RULES,
 };
@@ -148,15 +149,18 @@ fn chip_compute_vt_rate_window(
     })
 }
 
-#[compile_chips(typed)]
-pub fn vt_rate_control_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub vt_rate_control_chips,
+    CompositeChip<
     VtRateControlColdPolicy,
     VtRateControlHotInput,
     VtRateControlPlan,
-> {
-    const { assert!(std::mem::size_of::<VtRateControlHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<VtRateControlHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<VtRateControlTierMatch>() <= 128); }
     const { assert!(std::mem::size_of::<VtRateControlPlan>() <= 128); }
+    },
     StaticChain::bind_chips(
         "capture.vt.rate_control",
         "vt_rate_request",
@@ -178,7 +182,7 @@ pub fn vt_rate_control_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 2: macOS display capture wake  (normalize -> decide wake action)
@@ -221,14 +225,17 @@ fn chip_decide_mac_display_wake(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn mac_display_wake_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub mac_display_wake_chips,
+    CompositeChip<
     MacDisplayWakeColdPolicy,
     MacDisplayWakeDecisionFacts,
     MacDisplayWakeApprovedAction,
-> {
-    const { assert!(std::mem::size_of::<MacDisplayWakeDecisionFacts>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<MacDisplayWakeDecisionFacts>() <= 128); }
     const { assert!(std::mem::size_of::<MacDisplayWakeApprovedAction>() <= 128); }
+    },
     StaticChain::bind_chips(
         "capture.mac.display_wake",
         "mac_wake_facts",
@@ -250,7 +257,7 @@ pub fn mac_display_wake_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 3: macOS window capture filter  (classify -> decide filter mode)
@@ -300,15 +307,18 @@ fn chip_decide_mac_window_filter(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn mac_window_filter_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub mac_window_filter_chips,
+    CompositeChip<
     MacWindowFilterColdPolicy,
     MacWindowCaptureFilterFacts,
     MacWindowCaptureFilterMode,
-> {
-    const { assert!(std::mem::size_of::<MacWindowCaptureFilterFacts>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<MacWindowCaptureFilterFacts>() <= 128); }
     const { assert!(std::mem::size_of::<MacWindowFilterEvaluated>() <= 128); }
     const { assert!(std::mem::size_of::<MacWindowCaptureFilterMode>() <= 128); }
+    },
     StaticChain::bind_chips(
         "capture.mac.window_filter",
         "mac_window_filter_facts",
@@ -330,7 +340,7 @@ pub fn mac_window_filter_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 4: Atlas bandwidth ROI  (classify pressure -> decide ROI)
@@ -414,15 +424,18 @@ fn chip_decide_atlas_roi(
     })
 }
 
-#[compile_chips(typed)]
-pub fn atlas_budget_roi_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub atlas_budget_roi_chips,
+    CompositeChip<
     AtlasBudgetColdPolicy,
     AtlasBudgetHotInput,
     AtlasBudgetDecision,
-> {
-    const { assert!(std::mem::size_of::<AtlasBudgetHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<AtlasBudgetHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<AtlasBudgetFacts>() <= 128); }
     const { assert!(std::mem::size_of::<AtlasBudgetDecision>() <= 128); }
+    },
     StaticChain::bind_chips(
         "capture.atlas.budget_roi",
         "atlas_budget_input",
@@ -444,7 +457,7 @@ pub fn atlas_budget_roi_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 5: Atlas per-tile quality  (classify focus -> decide fps/divisor)
@@ -515,15 +528,18 @@ fn chip_decide_atlas_tile_quality(
     })
 }
 
-#[compile_chips(typed)]
-pub fn atlas_quality_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub atlas_quality_chips,
+    CompositeChip<
     AtlasQualityColdPolicy,
     AtlasQualityHotInput,
     AtlasQualityPlan,
-> {
-    const { assert!(std::mem::size_of::<AtlasQualityHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<AtlasQualityHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<AtlasQualityFacts>() <= 128); }
     const { assert!(std::mem::size_of::<AtlasQualityPlan>() <= 128); }
+    },
     StaticChain::bind_chips(
         "capture.atlas.tile_quality",
         "atlas_tile_request",
@@ -545,7 +561,7 @@ pub fn atlas_quality_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 6: Linux ffmpeg ABR respawn  (classify delta -> decide respawn)
@@ -628,15 +644,18 @@ fn chip_decide_linux_abr_respawn(
     Ok(LinuxAbrRespawnDecision { should_respawn })
 }
 
-#[compile_chips(typed)]
-pub fn linux_abr_respawn_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub linux_abr_respawn_chips,
+    CompositeChip<
     LinuxAbrRespawnColdPolicy,
     LinuxAbrRespawnHotInput,
     LinuxAbrRespawnDecision,
-> {
-    const { assert!(std::mem::size_of::<LinuxAbrRespawnHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<LinuxAbrRespawnHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<LinuxAbrRespawnFacts>() <= 128); }
     const { assert!(std::mem::size_of::<LinuxAbrRespawnDecision>() <= 128); }
+    },
     StaticChain::bind_chips(
         "capture.linux.abr_respawn",
         "linux_abr_input",
@@ -658,7 +677,7 @@ pub fn linux_abr_respawn_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 7: Linux X11 encoder parameter plan  (clamp -> derive flags/gop/bufsize)
@@ -753,15 +772,18 @@ fn chip_derive_linux_encoder_flags(
     })
 }
 
-#[compile_chips(typed)]
-pub fn linux_encoder_plan_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub linux_encoder_plan_chips,
+    CompositeChip<
     LinuxEncoderPlanColdPolicy,
     LinuxEncoderPlanHotInput,
     LinuxEncoderPlanDecision,
-> {
-    const { assert!(std::mem::size_of::<LinuxEncoderPlanHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<LinuxEncoderPlanHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<LinuxEncoderClampedParams>() <= 128); }
     const { assert!(std::mem::size_of::<LinuxEncoderPlanDecision>() <= 128); }
+    },
     StaticChain::bind_chips(
         "capture.linux.x11_encoder_plan",
         "linux_encoder_input",
@@ -783,7 +805,7 @@ pub fn linux_encoder_plan_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 // =============================================================================================
 // Circuit 8: Virtual display topology  (classify -> decide action)
@@ -835,14 +857,17 @@ fn chip_decide_vdd_topology(
     .map_err(str::to_string)
 }
 
-#[compile_chips(typed)]
-pub fn virtual_display_topology_chips() -> impl CompositeChip<
+zterm_chips_typed!(
+    pub virtual_display_topology_chips,
+    CompositeChip<
     VirtualDisplayTopologyColdPolicy,
     VirtualDisplayTopologyHotInput,
     WindowsDisplayTopologyAction,
-> {
-    const { assert!(std::mem::size_of::<VirtualDisplayTopologyHotInput>() <= 128); }
+>,
+    pre {
+const { assert!(std::mem::size_of::<VirtualDisplayTopologyHotInput>() <= 128); }
     const { assert!(std::mem::size_of::<WindowsDisplayTopologyAction>() <= 128); }
+    },
     StaticChain::bind_chips(
         "capture.virtual_display.topology",
         "vdd_topology_input",
@@ -864,7 +889,7 @@ pub fn virtual_display_topology_chips() -> impl CompositeChip<
             ),
         ],
     )
-}
+);
 
 #[cfg(test)]
 mod tests {

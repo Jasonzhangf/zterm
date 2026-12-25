@@ -1,8 +1,10 @@
 // @chip:circuit-pure
+// Typed circuits in this file expand to `compile_chips(typed)` + `StaticChain::bind_chips` via `zterm_chips_typed!`.
 //! Table-driven ICE candidate classification, Tailscale/LAN priority scheduling,
 //! and SDP rewriting (`net.ice.schedule`). Reads configurable delays/priorities from
 //! `active_network_policy().profile.ice`.
 
+use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::{active_network_policy, IcePolicyConfig};
 use crate::endpoint_host::{is_tailscale_cgnat_ipv4, parse_ipv4_octets, parse_rfc1918_ipv4};
 use appsdk_chip_compiler::compile_chips;
@@ -349,12 +351,14 @@ fn chip_schedule_ice_candidate(
     Ok(plan)
 }
 
-#[compile_chips(typed)]
-pub fn ice_candidate_schedule_chips<'a>(
-) -> impl CompositeChip<IceScheduleColdPolicy, IceCandidateHotInput<'a>, IceCandidatePlan> {
-    const { assert!(std::mem::size_of::<IceCandidateHotInput<'static>>() <= 128) };
+zterm_chips_typed!(
+    pub ice_candidate_schedule_chips<'a>,
+    CompositeChip<IceScheduleColdPolicy, IceCandidateHotInput<'a>, IceCandidatePlan>,
+    pre {
+const { assert!(std::mem::size_of::<IceCandidateHotInput<'static>>() <= 128) };
     const { assert!(std::mem::size_of::<ClassifiedIceCandidate>() <= 128) };
     const { assert!(std::mem::size_of::<IceCandidatePlan>() <= 128) };
+    },
     StaticChain::bind_chips(
         "net.ice.schedule",
         "ice_candidate",
@@ -376,7 +380,7 @@ pub fn ice_candidate_schedule_chips<'a>(
             ),
         ],
     )
-}
+);
 
 pub fn inspect_ice_chips() -> Inspection {
     ice_candidate_schedule_chips::<'static>().inspect()
