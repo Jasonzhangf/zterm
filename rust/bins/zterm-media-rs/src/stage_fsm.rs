@@ -60,26 +60,10 @@ struct AdmissionRule {
 
 // @table:decisions object=StageCapacity module=stage_fsm
 const STAGE_ASSIGN_TRANSITIONS: &[AdmissionRule] = &[
-    AdmissionRule {
-        state: true,
-        fact: true,
-        op: Admission::Reuse,
-    },
-    AdmissionRule {
-        state: true,
-        fact: false,
-        op: Admission::Reuse,
-    },
-    AdmissionRule {
-        state: false,
-        fact: true,
-        op: Admission::Vacant,
-    },
-    AdmissionRule {
-        state: false,
-        fact: false,
-        op: RECLAIM,
-    },
+    AdmissionRule {state:true, fact:true, op:Admission::Reuse,},
+    AdmissionRule {state:true, fact:false, op:Admission::Reuse,},
+    AdmissionRule {state:false, fact:true, op:Admission::Vacant,},
+    AdmissionRule {state:false, fact:false, op:RECLAIM,},
 ];
 
 impl StageMemory {

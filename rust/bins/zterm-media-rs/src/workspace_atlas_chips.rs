@@ -62,11 +62,7 @@ pub struct AtlasEnvelopeRule {
 
 // @table:decisions id=workspace_atlas_chips.atlas_envelope_rules object=AtlasGeometryPolicy module=workspace_atlas_chips
 pub const ATLAS_ENVELOPE_RULES: &[AtlasEnvelopeRule] = &[
-    AtlasEnvelopeRule {
-        max_axis: MAX_ATLAS_AXIS,
-        max_pixels: MAX_ATLAS_PIXELS,
-        max_native_source_axis: MAX_NATIVE_SOURCE_AXIS,
-    },
+    AtlasEnvelopeRule {max_axis:MAX_ATLAS_AXIS, max_pixels:MAX_ATLAS_PIXELS, max_native_source_axis:MAX_NATIVE_SOURCE_AXIS,},
 ];
 
 #[derive(Debug, Clone, Copy)]

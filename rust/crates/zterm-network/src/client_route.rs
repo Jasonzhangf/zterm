@@ -214,38 +214,10 @@ pub struct ClientIcePolicyRow {
 
 // @table:decisions id=zterm_network.client_ice_policy_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_ICE_POLICY_RULES: &[ClientIcePolicyRow] = &[
-    ClientIcePolicyRow {
-        is_auto_policy: false,
-        is_user_relay_only: Some(true),
-        is_fallback_relay_state: None,
-        mode: NetworkRouteIcePolicyMode::RelayByUserPolicy,
-        ice_transport_policy: IceTransportPolicy::Relay,
-        force_relay_effective_policy: true,
-    },
-    ClientIcePolicyRow {
-        is_auto_policy: false,
-        is_user_relay_only: Some(false),
-        is_fallback_relay_state: None,
-        mode: NetworkRouteIcePolicyMode::AllCandidatesManualDirect,
-        ice_transport_policy: IceTransportPolicy::All,
-        force_relay_effective_policy: false,
-    },
-    ClientIcePolicyRow {
-        is_auto_policy: true,
-        is_user_relay_only: None,
-        is_fallback_relay_state: Some(true),
-        mode: NetworkRouteIcePolicyMode::RelayByAutoFallback,
-        ice_transport_policy: IceTransportPolicy::Relay,
-        force_relay_effective_policy: true,
-    },
-    ClientIcePolicyRow {
-        is_auto_policy: true,
-        is_user_relay_only: None,
-        is_fallback_relay_state: Some(false),
-        mode: NetworkRouteIcePolicyMode::AllCandidatesAuto,
-        ice_transport_policy: IceTransportPolicy::All,
-        force_relay_effective_policy: false,
-    },
+    ClientIcePolicyRow {is_auto_policy:false, is_user_relay_only:Some(true), is_fallback_relay_state:None, mode:NetworkRouteIcePolicyMode::RelayByUserPolicy, ice_transport_policy:IceTransportPolicy::Relay, force_relay_effective_policy:true,},
+    ClientIcePolicyRow {is_auto_policy:false, is_user_relay_only:Some(false), is_fallback_relay_state:None, mode:NetworkRouteIcePolicyMode::AllCandidatesManualDirect, ice_transport_policy:IceTransportPolicy::All, force_relay_effective_policy:false,},
+    ClientIcePolicyRow {is_auto_policy:true, is_user_relay_only:None, is_fallback_relay_state:Some(true), mode:NetworkRouteIcePolicyMode::RelayByAutoFallback, ice_transport_policy:IceTransportPolicy::Relay, force_relay_effective_policy:true,},
+    ClientIcePolicyRow {is_auto_policy:true, is_user_relay_only:None, is_fallback_relay_state:Some(false), mode:NetworkRouteIcePolicyMode::AllCandidatesAuto, ice_transport_policy:IceTransportPolicy::All, force_relay_effective_policy:false,},
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -377,30 +349,10 @@ pub struct ClientPathClassifyRow {
 
 // @table:decisions id=zterm_network.client_path_classify_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_PATH_CLASSIFY_RULES: &[ClientPathClassifyRow] = &[
-    ClientPathClassifyRow {
-        has_relay_token: true,
-        has_tailscale_token: None,
-        has_lan_token: None,
-        kind: NetworkRoutePathKind::Relay,
-    },
-    ClientPathClassifyRow {
-        has_relay_token: false,
-        has_tailscale_token: Some(true),
-        has_lan_token: None,
-        kind: NetworkRoutePathKind::Tailscale,
-    },
-    ClientPathClassifyRow {
-        has_relay_token: false,
-        has_tailscale_token: Some(false),
-        has_lan_token: Some(true),
-        kind: NetworkRoutePathKind::Lan,
-    },
-    ClientPathClassifyRow {
-        has_relay_token: false,
-        has_tailscale_token: Some(false),
-        has_lan_token: Some(false),
-        kind: NetworkRoutePathKind::P2p,
-    },
+    ClientPathClassifyRow {has_relay_token:true, has_tailscale_token:None, has_lan_token:None, kind:NetworkRoutePathKind::Relay,},
+    ClientPathClassifyRow {has_relay_token:false, has_tailscale_token:Some(true), has_lan_token:None, kind:NetworkRoutePathKind::Tailscale,},
+    ClientPathClassifyRow {has_relay_token:false, has_tailscale_token:Some(false), has_lan_token:Some(true), kind:NetworkRoutePathKind::Lan,},
+    ClientPathClassifyRow {has_relay_token:false, has_tailscale_token:Some(false), has_lan_token:Some(false), kind:NetworkRoutePathKind::P2p,},
 ];
 
 fn contains_ipv4_prefix_range(lower: &str, p0: u8, p1_lo: u8, p1_hi: u8) -> bool {
@@ -764,27 +716,9 @@ pub struct ClientTransitionPlanRow {
 
 // @table:decisions id=zterm_network.client_transition_plan_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_TRANSITION_PLAN_RULES: &[ClientTransitionPlanRow] = &[
-    ClientTransitionPlanRow {
-        accepted: false,
-        is_relay_transport: None,
-        mode: ClientTransitionOutcomeMode::RefusedTransition,
-        default_offer_timeout_ms: 0,
-        default_watchdog_timeout_ms: 0,
-    },
-    ClientTransitionPlanRow {
-        accepted: true,
-        is_relay_transport: Some(true),
-        mode: ClientTransitionOutcomeMode::RelayTransportPlan,
-        default_offer_timeout_ms: 4_000,
-        default_watchdog_timeout_ms: 6_500,
-    },
-    ClientTransitionPlanRow {
-        accepted: true,
-        is_relay_transport: Some(false),
-        mode: ClientTransitionOutcomeMode::DirectFirstTransportPlan,
-        default_offer_timeout_ms: 3_000,
-        default_watchdog_timeout_ms: 4_500,
-    },
+    ClientTransitionPlanRow {accepted:false, is_relay_transport:None, mode:ClientTransitionOutcomeMode::RefusedTransition, default_offer_timeout_ms:0, default_watchdog_timeout_ms:0,},
+    ClientTransitionPlanRow {accepted:true, is_relay_transport:Some(true), mode:ClientTransitionOutcomeMode::RelayTransportPlan, default_offer_timeout_ms:4_000, default_watchdog_timeout_ms:6_500,},
+    ClientTransitionPlanRow {accepted:true, is_relay_transport:Some(false), mode:ClientTransitionOutcomeMode::DirectFirstTransportPlan, default_offer_timeout_ms:3_000, default_watchdog_timeout_ms:4_500,},
 ];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -2232,21 +2166,9 @@ pub struct ClientCandidateSelectionRow {
 
 // @table:decisions id=zterm_network.client_candidate_selection_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_CANDIDATE_SELECTION_RULES: &[ClientCandidateSelectionRow] = &[
-    ClientCandidateSelectionRow {
-        has_available: false,
-        has_multiple_available: None,
-        mode: CandidateSelectionMode::NoAvailableCandidates,
-    },
-    ClientCandidateSelectionRow {
-        has_available: true,
-        has_multiple_available: Some(false),
-        mode: CandidateSelectionMode::SingleAvailableCandidate,
-    },
-    ClientCandidateSelectionRow {
-        has_available: true,
-        has_multiple_available: Some(true),
-        mode: CandidateSelectionMode::EwmaRankedMultiCandidate,
-    },
+    ClientCandidateSelectionRow {has_available:false, has_multiple_available:None, mode:CandidateSelectionMode::NoAvailableCandidates,},
+    ClientCandidateSelectionRow {has_available:true, has_multiple_available:Some(false), mode:CandidateSelectionMode::SingleAvailableCandidate,},
+    ClientCandidateSelectionRow {has_available:true, has_multiple_available:Some(true), mode:CandidateSelectionMode::EwmaRankedMultiCandidate,},
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2531,36 +2453,11 @@ pub struct MediaStallRecoveryRule {
 
 // @table:decisions id=zterm_network.client_media_stall_recovery_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_MEDIA_STALL_RECOVERY_RULES: &[MediaStallRecoveryRule] = &[
-    MediaStallRecoveryRule {
-        has_decoded_frame: Some(true),
-        has_pli_or_freeze: None,
-        min_next_ticks: 0,
-        action: MediaStallRecoveryAction::ResetStall,
-    },
-    MediaStallRecoveryRule {
-        has_decoded_frame: Some(false),
-        has_pli_or_freeze: Some(false),
-        min_next_ticks: 0,
-        action: MediaStallRecoveryAction::StaticVfrHealthy,
-    },
-    MediaStallRecoveryRule {
-        has_decoded_frame: Some(false),
-        has_pli_or_freeze: Some(true),
-        min_next_ticks: 4,
-        action: MediaStallRecoveryAction::ReconnectTakeover,
-    },
-    MediaStallRecoveryRule {
-        has_decoded_frame: Some(false),
-        has_pli_or_freeze: Some(true),
-        min_next_ticks: 2,
-        action: MediaStallRecoveryAction::RequestLowBitrateKeyframe,
-    },
-    MediaStallRecoveryRule {
-        has_decoded_frame: None,
-        has_pli_or_freeze: None,
-        min_next_ticks: 0,
-        action: MediaStallRecoveryAction::Observe,
-    },
+    MediaStallRecoveryRule {has_decoded_frame:Some(true), has_pli_or_freeze:None, min_next_ticks:0, action:MediaStallRecoveryAction::ResetStall,},
+    MediaStallRecoveryRule {has_decoded_frame:Some(false), has_pli_or_freeze:Some(false), min_next_ticks:0, action:MediaStallRecoveryAction::StaticVfrHealthy,},
+    MediaStallRecoveryRule {has_decoded_frame:Some(false), has_pli_or_freeze:Some(true), min_next_ticks:4, action:MediaStallRecoveryAction::ReconnectTakeover,},
+    MediaStallRecoveryRule {has_decoded_frame:Some(false), has_pli_or_freeze:Some(true), min_next_ticks:2, action:MediaStallRecoveryAction::RequestLowBitrateKeyframe,},
+    MediaStallRecoveryRule {has_decoded_frame:None, has_pli_or_freeze:None, min_next_ticks:0, action:MediaStallRecoveryAction::Observe,},
 ];
 
 pub fn evaluate_client_media_stall_recovery(

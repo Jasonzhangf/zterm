@@ -47,42 +47,12 @@ pub struct EncoderRecoveryRule {
 // Ordered: first matching row wins.
 // @table:decisions object=EncoderRuntimeRecoveryPolicy module=zterm_media_rs::encoder_recovery_policy
 pub const ENCODER_RECOVERY_POLICY_RULES: &[EncoderRecoveryRule] = &[
-    EncoderRecoveryRule {
-        id: "noop-without-subscribers",
-        guard: EncoderRecoveryGuard::NoActiveSubscribers,
-        threshold_u64: 0,
-        action: EncoderRecoveryAction::Noop,
-    },
-    EncoderRecoveryRule {
-        id: "noop-while-in-flight",
-        guard: EncoderRecoveryGuard::RecoveryInFlight,
-        threshold_u64: 0,
-        action: EncoderRecoveryAction::Noop,
-    },
-    EncoderRecoveryRule {
-        id: "noop-when-healthy",
-        guard: EncoderRecoveryGuard::EncoderHealthy,
-        threshold_u64: 0,
-        action: EncoderRecoveryAction::Noop,
-    },
-    EncoderRecoveryRule {
-        id: "abort-after-3-attempts",
-        guard: EncoderRecoveryGuard::AttemptsExhausted,
-        threshold_u64: ENCODER_RECOVERY_MAX_ATTEMPTS as u64,
-        action: EncoderRecoveryAction::AbortAndNotifyError,
-    },
-    EncoderRecoveryRule {
-        id: "defer-within-cooldown",
-        guard: EncoderRecoveryGuard::CooldownActive,
-        threshold_u64: ENCODER_RECOVERY_COOLDOWN_MS,
-        action: EncoderRecoveryAction::DeferCooldown,
-    },
-    EncoderRecoveryRule {
-        id: "rebuild-and-swap-in-place",
-        guard: EncoderRecoveryGuard::NeedsRecovery,
-        threshold_u64: 0,
-        action: EncoderRecoveryAction::RebuildAndSwapInPlace,
-    },
+    EncoderRecoveryRule {id:"noop-without-subscribers", guard:EncoderRecoveryGuard::NoActiveSubscribers, threshold_u64:0, action:EncoderRecoveryAction::Noop,},
+    EncoderRecoveryRule {id:"noop-while-in-flight", guard:EncoderRecoveryGuard::RecoveryInFlight, threshold_u64:0, action:EncoderRecoveryAction::Noop,},
+    EncoderRecoveryRule {id:"noop-when-healthy", guard:EncoderRecoveryGuard::EncoderHealthy, threshold_u64:0, action:EncoderRecoveryAction::Noop,},
+    EncoderRecoveryRule {id:"abort-after-3-attempts", guard:EncoderRecoveryGuard::AttemptsExhausted, threshold_u64:ENCODER_RECOVERY_MAX_ATTEMPTS as u64, action:EncoderRecoveryAction::AbortAndNotifyError,},
+    EncoderRecoveryRule {id:"defer-within-cooldown", guard:EncoderRecoveryGuard::CooldownActive, threshold_u64:ENCODER_RECOVERY_COOLDOWN_MS, action:EncoderRecoveryAction::DeferCooldown,},
+    EncoderRecoveryRule {id:"rebuild-and-swap-in-place", guard:EncoderRecoveryGuard::NeedsRecovery, threshold_u64:0, action:EncoderRecoveryAction::RebuildAndSwapInPlace,},
 ];
 
 fn guard_matches(rule: &EncoderRecoveryRule, input: EncoderRecoveryInput) -> bool {

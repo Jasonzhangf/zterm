@@ -41,27 +41,9 @@ pub struct PixelBudgetPresetSpec {
 
 // @table:decisions object=RemoteWindowPixelBudget module=zterm_network
 pub const PIXEL_BUDGET_PRESET_TABLE: &[PixelBudgetPresetSpec] = &[
-    PixelBudgetPresetSpec {
-        preset: "sharp",
-        ratio: 1.0,
-        floor_bps: 4_000_000.0,
-        max_bps30: 30_000_000.0,
-        max_bps_high_fps: 80_000_000.0,
-    },
-    PixelBudgetPresetSpec {
-        preset: "balanced",
-        ratio: 0.75,
-        floor_bps: 3_000_000.0,
-        max_bps30: 20_000_000.0,
-        max_bps_high_fps: 35_000_000.0,
-    },
-    PixelBudgetPresetSpec {
-        preset: "smooth",
-        ratio: 0.22,
-        floor_bps: 1_200_000.0,
-        max_bps30: 4_000_000.0,
-        max_bps_high_fps: 12_000_000.0,
-    },
+    PixelBudgetPresetSpec {preset:"sharp", ratio:1.0, floor_bps:4_000_000.0, max_bps30:30_000_000.0, max_bps_high_fps:80_000_000.0,},
+    PixelBudgetPresetSpec {preset:"balanced", ratio:0.75, floor_bps:3_000_000.0, max_bps30:20_000_000.0, max_bps_high_fps:35_000_000.0,},
+    PixelBudgetPresetSpec {preset:"smooth", ratio:0.22, floor_bps:1_200_000.0, max_bps30:4_000_000.0, max_bps_high_fps:12_000_000.0,},
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]

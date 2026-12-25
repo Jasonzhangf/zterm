@@ -542,46 +542,11 @@ pub struct PacketSizeProbeProfile {
 // Declarative packet-size probe profiles shared across Relay, Daemon, and WebRTC.
 // @table:decisions id=zterm_network.packet_size_probe_profiles object=NetworkDiagnosticsPolicy module=zterm_network
 pub const PACKET_SIZE_PROBE_PROFILES: &[PacketSizeProbeProfile] = &[
-    PacketSizeProbeProfile {
-        id: "small-4m",
-        tier: PacketSizeProbeTier::Small,
-        label: "小包 256B @ 4M",
-        packet_bytes: 256,
-        target_kbps: 4_000,
-        duration_ms: 1_200,
-    },
-    PacketSizeProbeProfile {
-        id: "medium-4m",
-        tier: PacketSizeProbeTier::Medium,
-        label: "中包 768B @ 4M",
-        packet_bytes: 768,
-        target_kbps: 4_000,
-        duration_ms: 1_200,
-    },
-    PacketSizeProbeProfile {
-        id: "large-4m",
-        tier: PacketSizeProbeTier::Large,
-        label: "大包 1150B @ 4M",
-        packet_bytes: 1_150,
-        target_kbps: 4_000,
-        duration_ms: 1_200,
-    },
-    PacketSizeProbeProfile {
-        id: "large-8m",
-        tier: PacketSizeProbeTier::Large,
-        label: "大包 1150B @ 8M",
-        packet_bytes: 1_150,
-        target_kbps: 8_000,
-        duration_ms: 1_200,
-    },
-    PacketSizeProbeProfile {
-        id: "mtu-edge-4m",
-        tier: PacketSizeProbeTier::MtuEdge,
-        label: "MTU 边缘 1380B @ 4M",
-        packet_bytes: 1_380,
-        target_kbps: 4_000,
-        duration_ms: 1_200,
-    },
+    PacketSizeProbeProfile {id:"small-4m", tier:PacketSizeProbeTier::Small, label:"小包 256B @ 4M", packet_bytes:256, target_kbps:4_000, duration_ms:1_200,},
+    PacketSizeProbeProfile {id:"medium-4m", tier:PacketSizeProbeTier::Medium, label:"中包 768B @ 4M", packet_bytes:768, target_kbps:4_000, duration_ms:1_200,},
+    PacketSizeProbeProfile {id:"large-4m", tier:PacketSizeProbeTier::Large, label:"大包 1150B @ 4M", packet_bytes:1_150, target_kbps:4_000, duration_ms:1_200,},
+    PacketSizeProbeProfile {id:"large-8m", tier:PacketSizeProbeTier::Large, label:"大包 1150B @ 8M", packet_bytes:1_150, target_kbps:8_000, duration_ms:1_200,},
+    PacketSizeProbeProfile {id:"mtu-edge-4m", tier:PacketSizeProbeTier::MtuEdge, label:"MTU 边缘 1380B @ 4M", packet_bytes:1_380, target_kbps:4_000, duration_ms:1_200,},
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
