@@ -1,0 +1,665 @@
+{
+  "findings": [
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "01931d4d5ba35737",
+      "location": "src/config/ontology.rs:564"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "01d2f2885ef2431b",
+      "location": "src/operators/windows_unlock_policy.rs:440"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0563c058878cf1a1",
+      "location": "src/operators/transfer/mod.rs:284"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "06cd208e7d01d0e7",
+      "location": "src/operators/file_hub.rs:389"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "071cdb2357958484",
+      "location": "src/operators/delivery.rs:1041"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0b1472852be2632d",
+      "location": "src/operators/transfer/mod.rs:284"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0cd4ee6782f7cd67",
+      "location": "src/skeleton/ws.rs:662"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0f9ff10595b6bda6",
+      "location": "src/operators/public_v1.rs:1115"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "16c4c9d9130faea9",
+      "location": "src/operators/transfer/ws_policy.rs:24"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1769b078da8a4519",
+      "location": "src/operators/public_v1.rs:1115"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "18b319814a66388f",
+      "location": "src/operators/file_hub.rs:389"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1c85844d8917e51d",
+      "location": "src/skeleton/mux_protocol_policy.rs:322"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1cd5bfa9cbf9bac9",
+      "location": "src/operators/transfer/ws_policy.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1d86ba423bb120fa",
+      "location": "src/operators/delivery.rs:1041"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1f3fbf62a6957e10",
+      "location": "src/skeleton/public_v1_http.rs:277"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "21735b7065c48e28",
+      "location": "src/skeleton/ws.rs:708"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "21f0b76e42d98756",
+      "location": "src/operators/transfer/ws_policy.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2288d94fe910f026",
+      "location": "src/operators/public_v1.rs:1115"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "258625e4e5d68399",
+      "location": "src/operators/transfer/mod.rs:171"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "260e6ffce8cab1c0",
+      "location": "src/skeleton/ws.rs:694"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2abd2ffd9895e500",
+      "location": "src/operators/delivery.rs:1041"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "30239edfe044cf36",
+      "location": "src/operators/delivery.rs:894"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "316feb881427894f",
+      "location": "src/skeleton/ws.rs:708"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "32f574a8bfee2adf",
+      "location": "src/skeleton/mux_protocol_policy.rs:322"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "358b0e3d0ab4f3cd",
+      "location": "src/config/ontology.rs:604"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3798cee9d0c8a841",
+      "location": "src/operators/transfer/ws_policy.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3aa218d0bb29758b",
+      "location": "src/skeleton/ws.rs:694"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3bcb883b96cf0b33",
+      "location": "src/operators/file_hub.rs:389"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3cc9ec6919aa0e2c",
+      "location": "src/operators/transfer/mod.rs:171"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4092f346c08d6f3a",
+      "location": "src/operators/public_v1.rs:1115"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "44f4021b72063fea",
+      "location": "src/operators/delivery.rs:894"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4a88148063fc1b3f",
+      "location": "src/skeleton/ws.rs:722"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4b694f504ba0a9af",
+      "location": "src/skeleton/ws.rs:662"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4e2d26ab541bd390",
+      "location": "src/skeleton/mux_protocol_policy.rs:410"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4f419768be11f288",
+      "location": "src/operators/delivery.rs:894"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "51e3ec7d50f67737",
+      "location": "src/skeleton/public_v1_http_policy.rs:180"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "54bd0489eb7785a8",
+      "location": "src/operators/delivery.rs:1041"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "551afa69165c0904",
+      "location": "src/skeleton/mux_protocol_policy.rs:322"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "58b664442c51f925",
+      "location": "src/operators/transfer/ws_policy.rs:251"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5b5dfa0522355223",
+      "location": "src/operators/transfer/ws_policy.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5c8c0edf51db0ff1",
+      "location": "src/skeleton/mux_protocol_policy.rs:410"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5ca41ae0371ab62f",
+      "location": "src/operators/transfer/mod.rs:284"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5cf463f2274fbbd4",
+      "location": "src/operators/transfer/ws_policy.rs:422"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5ee3ec2685ca0a5b",
+      "location": "src/operators/transfer/ws_policy.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "61c83a654b6bf32f",
+      "location": "src/skeleton/ws.rs:694"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "621dce6b863b4723",
+      "location": "src/operators/transfer/ws_policy.rs:405"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "62510016f0c6e0ac",
+      "location": "src/skeleton/public_v1_http_policy.rs:27"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "62b3cadbce4d15d3",
+      "location": "src/skeleton/mux_protocol_policy.rs:30"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "63fe83517cb0b091",
+      "location": "src/operators/delivery.rs:894"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6586f1a6c13c436c",
+      "location": "src/operators/windows_unlock_policy.rs:440"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "678d2a381855067e",
+      "location": "src/operators/transfer/mod.rs:171"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "69f30d4b0d6a65f9",
+      "location": "src/config/ontology.rs:584"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6b173b9dd17af59a",
+      "location": "src/operators/transfer/mod.rs:171"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6c36989235f8f0a5",
+      "location": "src/skeleton/public_v1_http_policy.rs:180"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6df349d33aa80d5e",
+      "location": "src/operators/transfer/mod.rs:284"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "757ae95c568e3c83",
+      "location": "src/operators/delivery.rs:894"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "77bc56d8d21a7f02",
+      "location": "src/operators/delivery.rs:894"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "78265a67e195e38d",
+      "location": "src/operators/file_hub.rs:389"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7836a4e15c630555",
+      "location": "src/operators/delivery.rs:1041"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "79cacb3342293c01",
+      "location": "src/operators/public_v1.rs:1115"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7ad3e7f615c68be8",
+      "location": "src/skeleton/ws.rs:734"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7b9773412bf71196",
+      "location": "src/operators/delivery.rs:1041"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7d7aee52a89e503d",
+      "location": "src/operators/delivery.rs:1041"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "829aeabb33017d70",
+      "location": "src/operators/transfer/ws_policy.rs:251"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8338d465cf39d51c",
+      "location": "src/operators/file_hub.rs:389"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "85aced53bd2bcabe",
+      "location": "src/operators/transfer/ws_policy.rs:251"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "85f50fbe9cea4b50",
+      "location": "src/operators/transfer/ws_policy.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8b6e86f37947eec5",
+      "location": "src/operators/public_v1.rs:1115"
+    },
+    {
+      "code": "TABLE_KV_WRAPPER_STRUCT",
+      "fingerprint": "8c3d30b85f67bb1d",
+      "location": "src/skeleton/ws_policy.rs:48"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9206bc92a837a9a8",
+      "location": "src/operators/public_v1.rs:1115"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "92757ef9fa0adbc0",
+      "location": "src/operators/transfer/mod.rs:171"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "93479c4dcb63a003",
+      "location": "src/operators/delivery.rs:894"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "94f0a9d7cb55bad9",
+      "location": "src/operators/file_hub_policy.rs:267"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9662d5b3f09206c3",
+      "location": "src/operators/file_hub.rs:389"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "97aa1402b0679a7a",
+      "location": "src/operators/public_v1.rs:1115"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9b9fa22ecafa0244",
+      "location": "src/operators/transfer/ws_policy.rs:251"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9e0a029478b4a013",
+      "location": "src/operators/file_hub.rs:389"
+    },
+    {
+      "code": "TABLE_KV_WRAPPER_STRUCT",
+      "fingerprint": "9f4e65af53b6dca4",
+      "location": "src/skeleton/mux_protocol_policy.rs:30"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a2c59c9122b8730b",
+      "location": "src/operators/transfer/ws_policy.rs:251"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a3a89434745c5b1c",
+      "location": "src/skeleton/ws.rs:662"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a47eed0f881083dd",
+      "location": "src/operators/file_hub.rs:389"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a59301a2ef050046",
+      "location": "src/skeleton/public_v1_http.rs:756"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a764e435e9d9fddb",
+      "location": "src/operators/delivery.rs:1041"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a8b23588ebf288ce",
+      "location": "src/operators/delivery.rs:1041"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "aa649e051f7434fa",
+      "location": "src/operators/delivery.rs:894"
+    },
+    {
+      "code": "TABLE_KV_WRAPPER_STRUCT",
+      "fingerprint": "add40daca67f774a",
+      "location": "src/operators/transfer/ws_policy.rs:43"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b21ce75c78f526bb",
+      "location": "src/operators/transfer/ws_policy.rs:251"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "b36a7b655711a591",
+      "location": "src/skeleton/relay_policy.rs:12"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b45665e841f4f782",
+      "location": "src/operators/windows_unlock_policy.rs:440"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b48ebfa647e40665",
+      "location": "src/operators/transfer/mod.rs:284"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b514832bc5ea401b",
+      "location": "src/operators/transfer/ws_policy.rs:251"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b515add141d29450",
+      "location": "src/operators/delivery.rs:894"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b51da8dd9665409e",
+      "location": "src/operators/public_v1.rs:1115"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b5430a95cb59bffa",
+      "location": "src/operators/transfer/mod.rs:284"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b711f376cc8431e5",
+      "location": "src/skeleton/ws.rs:662"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b95a48f497f797a3",
+      "location": "src/operators/file_hub.rs:389"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b99593da4f749292",
+      "location": "src/operators/delivery.rs:1041"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "bd42d40b3467f7c5",
+      "location": "src/skeleton/ws_policy.rs:172"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "bebdd3a022abb3ec",
+      "location": "src/skeleton/mux_protocol_policy.rs:410"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c02df6c2cc1b0c85",
+      "location": "src/config/ontology.rs:584"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c110ee84b30e07e9",
+      "location": "src/operators/transfer/mod.rs:171"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c5023e798e227093",
+      "location": "src/operators/transfer/mod.rs:171"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c59994e4eeac2649",
+      "location": "src/config/ontology.rs:564"
+    },
+    {
+      "code": "TABLE_KV_WRAPPER_STRUCT",
+      "fingerprint": "ca016246b6479765",
+      "location": "src/skeleton/mux_protocol_policy.rs:113"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ca4dd38fa640b5ce",
+      "location": "src/config/ontology.rs:564"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "ceacff55106aced4",
+      "location": "src/operators/windows_unlock_policy.rs:18"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d1533b71165ac043",
+      "location": "src/operators/delivery.rs:894"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d3139f141ea02ce5",
+      "location": "src/operators/delivery.rs:1041"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d4cb57d09bfc7ec1",
+      "location": "src/skeleton/ws.rs:662"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d574cd7d4a14508d",
+      "location": "src/operators/delivery.rs:894"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "da17fa22fe345c77",
+      "location": "src/operators/transfer/mod.rs:284"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "da4c8eecf16d51ea",
+      "location": "src/operators/file_hub.rs:389"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "df714599efb7d251",
+      "location": "src/operators/delivery.rs:1041"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "df92ca658f0e8c3b",
+      "location": "src/skeleton/ws.rs:694"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e417d1c4c38353e1",
+      "location": "src/operators/transfer/mod.rs:284"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e4a49bfb4648e85b",
+      "location": "src/operators/file_hub.rs:389"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e660d31398b0f0f2",
+      "location": "src/skeleton/public_v1_http.rs:623"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e674b2df38a101cf",
+      "location": "src/skeleton/mux_protocol_policy.rs:322"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e7392b59d9fbf377",
+      "location": "src/operators/windows_unlock_policy.rs:440"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e8b898b93cac3244",
+      "location": "src/operators/media_bridge.rs:647"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ebd99b6c69d87957",
+      "location": "src/operators/delivery.rs:54"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ed313249ffdab266",
+      "location": "src/operators/transfer/mod.rs:171"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "eeec6a86e7674b53",
+      "location": "src/operators/windows_unlock_policy.rs:440"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f1aa49ec0ff3529c",
+      "location": "src/operators/delivery.rs:894"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f2b082e101f2ebd2",
+      "location": "src/operators/transfer/mod.rs:171"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "f4383ddd42791565",
+      "location": "src/operators/file_hub_policy.rs:223"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f6431cde71ce0987",
+      "location": "src/operators/public_v1.rs:1115"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "f7615b53a3a6fc28",
+      "location": "src/skeleton/ws_policy.rs:23"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f80ade54dd4d1f87",
+      "location": "src/skeleton/ws.rs:722"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fbdadd0018d57937",
+      "location": "src/skeleton/ws.rs:708"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fc7b73f6ac24c8b1",
+      "location": "src/operators/delivery.rs:894"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fd85280061f0a6e2",
+      "location": "src/operators/windows_unlock_policy.rs:106"
+    }
+  ],
+  "version": 1
+}

@@ -873,13 +873,14 @@ openSessionPicker('quick-tab', {
     onError,
   });
 
-  const handlePrepareStreamHost = useCallback((host: Host) => {
+  const handlePrepareStreamHost = useCallback((host: Host, options?: { forceReconnect?: boolean }) => {
     const existing = sessionsRef.current.find((session) => (
       sessionSemanticOwnersMatch(host, session)
       && session.sessionName === '__zterm_stream_control__'
     ));
     const prepAction = SESSION_STREAM_CONTROL_PREPARE_CHIPS.run(STREAM_CONTROL_HOST_PREP_TABLE, {
       existingState: existing?.state ?? null,
+      forceReconnect: Boolean(options?.forceReconnect),
     });
     const liveExisting = existing!;
     for (const __policyCond1 of [(prepAction === 'close-errored-and-create' && existing)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {

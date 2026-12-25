@@ -468,6 +468,7 @@ export const STREAM_CONTROL_HOST_PREP_TABLE: readonly StreamControlHostPrepRow[]
 
 export interface StreamControlHostPrepInput {
   readonly existingState: Session['state'] | null;
+  readonly forceReconnect?: boolean;
 }
 
 export interface StreamControlHostPrepChipContext {
@@ -500,7 +501,8 @@ export const SESSION_STREAM_CONTROL_PREPARE_CHIPS: CompositeChip<
     hasExisting: input.existingState !== null,
     isErrorState: input.existingState === 'error',
     needsReconnect:
-      input.existingState === 'disconnected'
+      Boolean(input.forceReconnect)
+      || input.existingState === 'disconnected'
       || input.existingState === 'idle'
       || input.existingState === 'closed',
   }),

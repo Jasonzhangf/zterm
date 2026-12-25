@@ -1,0 +1,130 @@
+{
+  "findings": [
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "06dda6a50483f9b9",
+      "location": "scripts/remote-cli-blackbox-helper.mjs:118"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0b960c3ae4027913",
+      "location": "scripts/ci-remote-cli-helper.mjs:157"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0d7add05fb0643df",
+      "location": "src/account-client.ts:735"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "12c026d9693a7c65",
+      "location": "scripts/daemon-install-blackbox.mjs:289"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "175b9997d4c7f863",
+      "location": "src/account-client.ts:766"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "381100a38a833179",
+      "location": "src/node-websocket.ts:27"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "38a6bae7533026b2",
+      "location": "src/account-client.ts:727"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5c0ea82a78fc75c7",
+      "location": "scripts/ci-remote-cli-helper.mjs:202"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5d3f9bb507b1694b",
+      "location": "src/account-client.ts:701"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7708280eb107cafa",
+      "location": "scripts/ci-remote-cli-helper.mjs:202"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7eee2c26e4f77e48",
+      "location": "src/account-client.ts:727"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "81c13ddb2e589c2e",
+      "location": "scripts/ci-remote-cli-helper.mjs:220"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8993953173472ce6",
+      "location": "scripts/platform-smoke-helper.mjs:297"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8e24ca8615de4d0b",
+      "location": "src/commands/deliver.ts:75"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8f0b0955acb5a6ea",
+      "location": "scripts/daemon-install-blackbox.mjs:265"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "91d212dcdd272bc1",
+      "location": "scripts/ci-remote-cli-helper.mjs:202"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ad54ea67366da526",
+      "location": "scripts/ci-remote-cli-helper.mjs:220"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "bb56eb9321fa6f71",
+      "location": "scripts/remote-cli-blackbox-helper.mjs:788"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c2583f66b16e49c0",
+      "location": "scripts/daemon-install-blackbox.mjs:460"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c4ad0679888618f0",
+      "location": "src/account-client.ts:336"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d57e3c86e3032208",
+      "location": "src/account-client.ts:615"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e1d1fe1cdf10b87e",
+      "location": "scripts/npm-blackbox.mjs:970"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f83c67230a109adb",
+      "location": "src/account-client.ts:826"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fb24027fa6c27062",
+      "location": "src/commands/app-messaging.ts:487"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fb9dfc8689cf3f44",
+      "location": "src/connection.ts:1190"
+    }
+  ],
+  "version": 1
+}

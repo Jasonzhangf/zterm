@@ -1,0 +1,2820 @@
+{
+  "findings": [
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "009b96087eef4b93",
+      "location": "src/components/terminal/RemoteWindowVirtualControlsOverlay.tsx:120"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "00b50743ef14b868",
+      "location": "native/dagpipe/src/phase5_core.rs:324"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "00d10f7f37b71a5f",
+      "location": "native/dagpipe/src/phase2_core.rs:1946"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "00f2860c845849af",
+      "location": "native/dagpipe/src/phase2_core.rs:1697"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "00ff4913b9e761c6",
+      "location": "src/traversal-relay/server-helpers.ts:81"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "01a94b3c8a41dbbb",
+      "location": "src/components/terminal/remote-window-recovery-state.ts:61"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "01f2f7cecea2969b",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "03e83a01d959a4b1",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "03f2a8cd48c8004c",
+      "location": "src/contexts/session-context-socket-runtime.ts:143"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "040b027f4f5355be",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "04f58aa69d0eb845",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "05ac997d1b8804e9",
+      "location": "src/lib/remote-window-overlay-runtime.ts:1014"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "067d140c3d922274",
+      "location": "native/dagpipe/src/lib.rs:41"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "06984294fe259184",
+      "location": "src/lib/session-render-buffer-store.ts:271"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "06b8f33a51f442d0",
+      "location": "src/lib/session-render-buffer-store.ts:105"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "06ffcb8054b03761",
+      "location": "src/lib/open-tab-restore.ts:68"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "073dfb94a264dfe9",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0757983c077cc915",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0774c60d9b0e9392",
+      "location": "native/dagpipe/src/phase2_core.rs:992"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "07984b4dd1c38cb3",
+      "location": "native/dagpipe/src/phase2_core.rs:1697"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "079e59d646970744",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "07a787ace5415954",
+      "location": "src/contexts/session-context-public-runtime.ts:76"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0845a0ff6b4192ce",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0996cee8a1895c3a",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0a1a450a6092e5ba",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0aa952818e76558e",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0ba07d4ba398dbb0",
+      "location": "native/dagpipe/src/phase3_core.rs:415"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0bd7f6a4327121b9",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0cfe33c6a13c0e1a",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0d32eaeac5705664",
+      "location": "src/components/settings/FileHubSettingsSection.tsx:25"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "0d594ce63a3c496e",
+      "location": "src/pages/WorkspaceLayoutEditor.tsx:52"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0d8cd32ffc234197",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0dafd76599098164",
+      "location": "native/dagpipe/src/phase5_core.rs:221"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0e02dbebe16bdba2",
+      "location": "native/dagpipe/src/phase3_core.rs:380"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "0fa075c320b4e48f",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "101427b47bf7849e",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1048598559a616a5",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1117a846914e692d",
+      "location": "native/dagpipe/src/phase5_core.rs:273"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1142dda4cbd117e8",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "11c5fedded7e16a6",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "123a12fe4815d3d5",
+      "location": "src/lib/session-pull-state-helpers.ts:91"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "128a4cf740b5cdbb",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "135ee56acf882759",
+      "location": "native/dagpipe/src/phase6_core.rs:58"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "13ca171719d052b9",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "141d357e1bd6b6db",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "143169091995c3b0",
+      "location": "native/dagpipe/src/phase3_core.rs:415"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "14a36c04b3f605ec",
+      "location": "native/dagpipe/src/phase3_core.rs:415"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "14c526f0f7a8d22e",
+      "location": "src/lib/session-render-gate.ts:36"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "14fa863f64c8ee10",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1548f93c410770eb",
+      "location": "src/lib/clipboard-hub-sync-client.ts:149"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "16339fcd076e61fe",
+      "location": "native/dagpipe/src/phase2_core.rs:1946"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1768eb9e8ae6c38f",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "17d44c6320880c0c",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "17e6c17307585caa",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1a7f6a14d1cb3ae0",
+      "location": "scripts/check-relay-default-address-leak.mjs:18"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1bb90c39805e72f8",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1bca204c5b4a3476",
+      "location": "native/dagpipe/src/phase3_core.rs:305"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1be6655df2c48057",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1c5b98508390af14",
+      "location": "src/lib/remote-window-overlay-runtime.ts:778"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1c682fbd663c8864",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1d12201a850ed117",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1d239e40da3960a0",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1ebd17c3b236bed8",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1f7fe27e009abd78",
+      "location": "src/contexts/session-context-transport-open-runtime.ts:395"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "1fac8445181ec20c",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "20844476417a0b50",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "20c4d9999cb933bf",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "22cacb37bb9972c6",
+      "location": "native/dagpipe/src/phase2_core.rs:1697"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2344fea1c363f2bf",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "23866ab9e4304bf9",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "23c3c8c3f0e3896e",
+      "location": "src/pages/terminal-page-render-keys.ts:99"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "23d4c3bb62947221",
+      "location": "src/lib/session-buffer-store.ts:118"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "244ece0673534433",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "24a58b1d433cc54f",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "24a9a9c0a1f11a63",
+      "location": "native/dagpipe/src/phase2_core.rs:1641"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "251c87d07e4bbb73",
+      "location": "native/dagpipe/src/phase2_core.rs:1123"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "255b670eb5bce858",
+      "location": "src/contexts/SessionContext.tsx:493"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "25ac223b54f6cd8c",
+      "location": "native/dagpipe/src/phase6_core.rs:98"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "25edc93fbfc7fcbe",
+      "location": "native/dagpipe/src/phase3_core.rs:178"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "25f4c34ad493d350",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2631ef98e5f75801",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "280bec1f3546352f",
+      "location": "native/android/app/src/main/assets/public/assets/index-CJ-ovNSK.js:49"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2841e77dca09812b",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "28dc23c2a9c209c6",
+      "location": "native/dagpipe/src/phase5_core.rs:273"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "298b5519988eaa2a",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "29aaec6a6285de44",
+      "location": "native/dagpipe/src/phase5_core.rs:273"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "29ec43bd311c0db1",
+      "location": "native/dagpipe/src/phase3_core.rs:415"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "29eed9d900f4bb1c",
+      "location": "native/dagpipe/src/phase4_core.rs:123"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2a28b7f0a9132174",
+      "location": "native/dagpipe/src/phase2_core.rs:1641"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2a2ed62c5f0d0b35",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2a8e0d23d073287e",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2aee40b3478032e9",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2afbabfbcd13191a",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2b706f7bab7bb437",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2c58fb58c148bf77",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2ca8a3ed57e49af0",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2cbbc0043e659cc5",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2ccd851309a80a5c",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2d9e5d3e3db7c2ed",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2dc790392aca104a",
+      "location": "native/dagpipe/src/phase7_core.rs:378"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2dffe0186bb2daa3",
+      "location": "native/dagpipe/src/phase2_core.rs:2287"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2e626dc0f81b1bd4",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2e8ea1c187111d7b",
+      "location": "src/components/settings/FileHubSettingsSection.tsx:25"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2e9fe3e9589fb8d5",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2eaa7315b471201d",
+      "location": "native/dagpipe/src/phase2_core.rs:1697"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2eecd5171802dd17",
+      "location": "native/dagpipe/src/phase5_core.rs:138"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2f0f9126cfee90ec",
+      "location": "src/contexts/session-context-remote-window-runtime.ts:769"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "2f6df01c6ce3dad3",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "30bb25da8ba44cd0",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "31e1702a6a1ab34c",
+      "location": "src/contexts/SessionContext.tsx:493"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "326ef14a435d08f8",
+      "location": "native/dagpipe/src/phase3_core.rs:178"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "32e104718a112348",
+      "location": "src/contexts/session-buffer-planner-helpers.ts:283"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "343b3fa2701d80f6",
+      "location": "native/dagpipe/src/phase3_core.rs:305"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "343c1254346f0d43",
+      "location": "native/dagpipe/src/phase3_core.rs:178"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3539484fc575c95e",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "35c1528118c38084",
+      "location": "src/contexts/session-context-public-runtime.ts:100"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "35f6e08a9bb55aa4",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3623bdd421573c5e",
+      "location": "src/lib/terminal-layout-profile.ts:15"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "36340b7733ff7b1d",
+      "location": "native/dagpipe/src/lib.rs:102"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3635f0ec51f3943b",
+      "location": "src/contexts/session-context-public-facade-runtime.ts:370"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3689db8e592401f1",
+      "location": "src/components/settings/SettingsSection.tsx:13"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3722b15096afcf44",
+      "location": "native/dagpipe/src/lib.rs:78"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "37ba5decdefc0650",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "386f432db0866645",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "38aab694ab8f1cdb",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3a06c55f1bdbb29c",
+      "location": "src/lib/session-buffer-store.ts:45"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "3bad136145da4e9f",
+      "location": "src/pages/WorkspaceLayoutEditor.tsx:66"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3bcc79e3e51e3a13",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3beca408fed54905",
+      "location": "src/lib/tmux-sessions.ts:370"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3c3ccf0dee7a3e99",
+      "location": "src/lib/plugin-debug-console/debug-console-contract.ts:25"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3c9c903289727113",
+      "location": "native/dagpipe/src/phase3_core.rs:571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3ce7a66381668ff7",
+      "location": "src/lib/clipboard-hub-sync-client.ts:163"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3d2a947326411875",
+      "location": "native/dagpipe/src/phase2_core.rs:1641"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3d71f7cb3cd92a40",
+      "location": "src/lib/session-buffer-store.ts:79"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3dc6b9831f9b34dc",
+      "location": "scripts/verify-relay-server-package.mjs:28"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3e2ce46ce94a7212",
+      "location": "src/pages/terminal-page-helpers.ts:103"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3ed5db8e45e27a3c",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3f26cbdd1061d24c",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "3f3c2365347ecc56",
+      "location": "src/components/terminal/remote-window-network-route-policy.ts:20"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "3f4477c5b3bc6f8f",
+      "location": "scripts/traversal-relay-peer-lease-smoke.ts:35"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "40321b22d0ce715d",
+      "location": "src/traversal-relay/file-hub-config-store.ts:50"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4062380972ad0674",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "408625bbaac37e7d",
+      "location": "native/dagpipe/src/phase2_core.rs:1946"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "408df9cb6c1bb123",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "41323f15aef7204c",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4150612e72eb4869",
+      "location": "native/dagpipe/src/phase2_core.rs:839"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "417875616ab6f376",
+      "location": "native/dagpipe/src/phase2_core.rs:1946"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "41b7c1241859df98",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "42176c563b31ae0f",
+      "location": "src/lib/terminal-quickbar-logic.ts:262"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "423b21513a38f33e",
+      "location": "native/dagpipe/src/phase2_core.rs:2287"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "43a3aa00c366ed9e",
+      "location": "native/dagpipe/src/phase3_core.rs:415"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "43dd51b1d2252d28",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "448c56a31b4824de",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "44e068c56b412396",
+      "location": "src/hooks/useQuickActionStorage.ts:26"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "45162e52e98039ce",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "459629a51afc7a56",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "45ab4831789cac7c",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "45f91eddd50c14af",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4695594b50b645e8",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "46ec9f62b56473c9",
+      "location": "native/dagpipe/src/phase2_core.rs:128"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4708dd8981c1e22a",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4718e548ba75b9e8",
+      "location": "src/lib/session-head-store.ts:193"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4793ffe6b9201b34",
+      "location": "native/dagpipe/src/phase2_core.rs:2287"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "47aa20f3db83d708",
+      "location": "src/lib/plugin-debug-console/debug-console-contract.ts:25"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "486d1a26daf098b7",
+      "location": "src/contexts/session-context-remote-window-runtime.ts:740"
+    },
+    {
+      "code": "TABLE_ALIAS_DEPRECATED",
+      "fingerprint": "489f1a274b6a990a",
+      "location": "src/components/terminal/four-corner-menu-policy.ts:179"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "48d0a99ba4c6cd06",
+      "location": "native/dagpipe/src/phase3_core.rs:571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "49194cf988a0da96",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4939080935ccf11a",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4985d496af9f5a4f",
+      "location": "src/lib/plugin-host/plugin-host-runtime.ts:240"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "49c6f4cfcfff6c28",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "49efb5805b147c8d",
+      "location": "src/contexts/session-context-public-runtime.ts:76"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4a1c3076fddec862",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4ad971da19445570",
+      "location": "native/dagpipe/src/phase4_core.rs:142"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4b02c50aafdbd309",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4b717b0f8ddc533c",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4bb7ed336ec66566",
+      "location": "src/traversal-relay/file-hub-config-store.ts:78"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4d9fc7efe39c9b4c",
+      "location": "native/dagpipe/src/phase2_core.rs:2287"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "4e600033aa9222fa",
+      "location": "src/components/terminal/remote-window-surface-input-policy.ts:223"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4eb50c707fb7e00a",
+      "location": "native/dagpipe/src/phase6_core.rs:72"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4ec5b094185c997d",
+      "location": "native/dagpipe/src/phase7_core.rs:59"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4ee04a4e66dc9f58",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4f0fc9f180ba6c2b",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "4fd5ef6790c3998a",
+      "location": "native/dagpipe/src/phase6_core.rs:98"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5003a436cbce81f8",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "50d8f9c7a882cd8d",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5184fc9f50ea85ba",
+      "location": "src/contexts/session-context-lifecycle.ts:126"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "51aa5d4a004faa10",
+      "location": "scripts/cli-blackbox.ts:603"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "52c8747be8999820",
+      "location": "src/lib/plugin-debug-console/debug-console-contract.ts:25"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "531e56bd630d559f",
+      "location": "src/contexts/session-context-public-facade-runtime.ts:370"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5329b89bb9426ab6",
+      "location": "src/lib/open-tab-persistence.ts:331"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "533f9b58dad52b8f",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "53a931fabca35f80",
+      "location": "native/dagpipe/src/phase3_core.rs:178"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "53da7c12187c4d5e",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "54095f999f809ca2",
+      "location": "src/lib/session-transport-runtime.ts:614"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "546d97b4c9384887",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5488c0e8d63082a0",
+      "location": "native/dagpipe/src/phase2_core.rs:2287"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "552b9fa29632799c",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "554355a5f6d69928",
+      "location": "src/hooks/useWorkspaceEditor.ts:38"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "56bffff83586ae56",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "56d236dd926ab918",
+      "location": "native/dagpipe/src/phase3_core.rs:178"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "570f7da65716b344",
+      "location": "src/contexts/session-context-socket-runtime.ts:166"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "57285fd712023543",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "575510adf7c25902",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "582a43dcfb4e97e1",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "58e271182bd6ebed",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5917f959c79990aa",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "593574b5fa270c4f",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "59ae7cd46965a49b",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "59d8c7119a0b5040",
+      "location": "native/dagpipe/src/phase3_core.rs:178"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5ab9f9cde372b713",
+      "location": "src/components/terminal/transfer-sheet-layout.ts:28"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5b178d37e0992e66",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5b413eb7e3b18346",
+      "location": "src/contexts/session-context-public-runtime.ts:48"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5b47dbca92167124",
+      "location": "src/components/terminal/RemoteWindowBottomDocks.tsx:92"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5b91016dbcb028ce",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5c953138fa9b7ce0",
+      "location": "native/dagpipe/src/lib.rs:78"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5d0f2fac76ab4326",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5d118e01708b00ae",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5d21e9e7bb1bea75",
+      "location": "native/dagpipe/src/phase2_core.rs:1641"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5d4ebfce9103d272",
+      "location": "native/dagpipe/src/phase2_core.rs:1641"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5d63d091e3de1ca7",
+      "location": "native/dagpipe/src/phase2_core.rs:1697"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5d8734c67ac3e64e",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5e1b8b3dd359b455",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5e26811daa5c858c",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5e2b8ce4350bb26a",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5ee8646db6245a22",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5f0e6b6e74f6605e",
+      "location": "src/lib/session-buffer-store.ts:197"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "5f2ff12004b4befc",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6181b7807e72e442",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6199601405015d1a",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "61bd3b610248f83a",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "61ffb0a81cbcbb17",
+      "location": "native/dagpipe/src/ontology.rs:878"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6201b66bd80c1543",
+      "location": "src/traversal-relay/http-api-helpers.ts:100"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "630e262e9688b730",
+      "location": "native/dagpipe/src/phase2_core.rs:839"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "632a278cdd11d73b",
+      "location": "src/traversal-relay/layout-sync-store.ts:128"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6340da6a41ac3dae",
+      "location": "native/android/app/src/main/assets/public/assets/index-CJ-ovNSK.js:42"
+    },
+    {
+      "code": "TABLE_ALIAS_DEPRECATED",
+      "fingerprint": "635f14e6e174c4bd",
+      "location": "src/components/terminal/remote-window-overlay-helpers.ts:250"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "64c526c3468a0508",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "656fa33e50db3955",
+      "location": "native/dagpipe/src/phase2_core.rs:683"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "66d60987a1abd93c",
+      "location": "src/lib/session-pull-state-helpers.ts:32"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "68193e153a70fb1c",
+      "location": "src/lib/session-buffer-store.ts:79"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "68532638ae95cfaf",
+      "location": "src/lib/session-buffer-store.ts:64"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "685f73c5150491ef",
+      "location": "native/dagpipe/src/phase3_core.rs:571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "69e9adcc872684c5",
+      "location": "native/dagpipe/src/phase3_core.rs:305"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6a8f3cf60213ffd2",
+      "location": "native/dagpipe/src/lib.rs:102"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6ab740b1e21dd942",
+      "location": "native/dagpipe/src/phase2_core.rs:1697"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6b2ad9b1f87a2e4a",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6b8fec6cc47e5e7e",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6b9d3ba0ac3950c8",
+      "location": "native/dagpipe/src/ontology.rs:878"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6c164a623725dd4d",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6c44a546a789274b",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6e0533c2aa9f14a2",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6e371c2e18a7b5c8",
+      "location": "native/dagpipe/src/phase2_core.rs:1946"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6e5354f551ffcf4f",
+      "location": "native/dagpipe/src/lib.rs:132"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6e7f7bafbdd88611",
+      "location": "native/dagpipe/src/phase7_core.rs:215"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6ee24e6e111cf1db",
+      "location": "native/dagpipe/src/phase2_core.rs:839"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "6f0b4d33495a8e96",
+      "location": "native/dagpipe/src/lib.rs:132"
+    },
+    {
+      "code": "TABLE_ALIAS_DEPRECATED",
+      "fingerprint": "6f2a73b0893808e5",
+      "location": "src/components/terminal/remote-window-bottom-docks-policy.ts:19"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "701570a843bdc86c",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "710bdc11f284f6a3",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "71203e3964016326",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "71c3ead719a04127",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "71d19f4afdf77035",
+      "location": "src/hooks/useSessionHistoryStorage.ts:93"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "721b2cecaca187a6",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "73747a6720646d6c",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7454f50e8c7fc32d",
+      "location": "src/pages/terminal-page-helpers.ts:103"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "74d350a8874d30c6",
+      "location": "src/contexts/session-context-public-facade-runtime.ts:370"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "74f9beac67e7c852",
+      "location": "native/dagpipe/src/phase2_core.rs:1697"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "759fa5cccfbda152",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "769271849f79fd26",
+      "location": "native/dagpipe/src/phase3_core.rs:521"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "76cae8fe6d9ff2af",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "770732593933d3fb",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "77323af0bc8ef4be",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "77750363829209eb",
+      "location": "src/lib/terminal-buffer-debug.ts:60"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "77b746f509758bd3",
+      "location": "native/dagpipe/src/phase2_core.rs:1641"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7875a0bd1d14c0e6",
+      "location": "native/dagpipe/src/phase3_core.rs:305"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7889c5180fced981",
+      "location": "native/dagpipe/src/phase5_core.rs:138"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7895ec2ce278b475",
+      "location": "src/lib/session-render-buffer-store.ts:121"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "78b5f39e54959dd0",
+      "location": "native/dagpipe/src/phase2_core.rs:1697"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7a2bdbacd37f814c",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7a2ec4075f18d231",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7aad6f68db898fa2",
+      "location": "native/dagpipe/src/phase2_core.rs:1641"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7afac2be2a8023bc",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7b20518a7912ba6e",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7b52ad0f7fe87f92",
+      "location": "native/dagpipe/src/phase2_core.rs:1697"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7c37fa84f8e2d0f7",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7d9bc2095afcc537",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7df5b88f83c7489e",
+      "location": "native/dagpipe/src/phase2_core.rs:683"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7e3f57da3ecea235",
+      "location": "native/dagpipe/src/phase3_core.rs:305"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7eb4c17c9b700fc6",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7f59dcd2756fd591",
+      "location": "native/dagpipe/src/phase5_core.rs:138"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7f991ed729471eb5",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "7fcbcf6dd8503fe3",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "80b1267e3f3574a8",
+      "location": "scripts/traversal-relay-peer-lease-smoke.ts:58"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "80c9a95abcc1b06f",
+      "location": "src/contexts/session-context-remote-window-runtime.ts:649"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "80cdc97c14588b95",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8151df9240877e5f",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8156aecba9e6c304",
+      "location": "native/dagpipe/src/phase3_core.rs:178"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "82d47e32b0ede442",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "835ea0dac95d17a2",
+      "location": "src/hooks/useWorkspaceEditor.ts:115"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "84260e7746a1c6ac",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "85d381bde13f823c",
+      "location": "src/components/terminal/remote-window-bottom-docks-policy.ts:654"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "85fe6b70cce0b96d",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "86d9ca3e2913bb70",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "873ce9ad337d1fc1",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "876b21dc1cbff4b8",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "881a5f53fddaf18b",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "88bfe96bb9d6cb47",
+      "location": "native/dagpipe/src/phase3_core.rs:521"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "89eeadf7a3a7cb9c",
+      "location": "src/contexts/session-context-public-runtime.ts:100"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8a58b8b9b170609b",
+      "location": "src/components/terminal/remote-window-virtual-mouse.tsx:100"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8abbd3f62355402a",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "TABLE_ALIAS_DEPRECATED",
+      "fingerprint": "8b20d8ed31d606dc",
+      "location": "src/components/terminal/remote-window-bottom-docks-policy.ts:538"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8b60d0da3e88f57d",
+      "location": "native/dagpipe/src/phase2_core.rs:1641"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8bc7dc589ee13038",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8c17bea41864110c",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8d29c98acf62d5f4",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "TABLE_ALIAS_DEPRECATED",
+      "fingerprint": "8da85f35cc4a8cc7",
+      "location": "src/pages/WorkspaceLayoutEditor.tsx:45"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8e1e94a3c13b5f61",
+      "location": "native/dagpipe/src/phase2_core.rs:1641"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8eb7e5a4289a6e06",
+      "location": "native/dagpipe/src/phase5_core.rs:273"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8f4736fc0afa2974",
+      "location": "src/hooks/useSessionHistoryStorage.ts:93"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8fd06f367bfa45de",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "8ff6fa8f49fa3a9a",
+      "location": "native/dagpipe/src/phase5_core.rs:389"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9003a798af75bc3d",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "903d8defef86ebab",
+      "location": "native/dagpipe/src/phase2_core.rs:1697"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9067521842aac3ba",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "934e0e8ef0fba1d1",
+      "location": "native/dagpipe/src/phase7_core.rs:97"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "93ceec5ec3ad8950",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "93ec00804a7d5d46",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "94856e2f07db2767",
+      "location": "src/contexts/session-context-public-runtime.ts:48"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "949ebc3285f50af1",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "94e55febe8085c4b",
+      "location": "native/dagpipe/src/lib.rs:102"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "951f39c8ba2f41af",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "955c8edc90ad4546",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "95cf1056e51d2383",
+      "location": "native/dagpipe/src/phase2_core.rs:2287"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9775481a9caefb1b",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "983be8a4f1813dd0",
+      "location": "native/dagpipe/src/lib.rs:174"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "98fc22c7ffa4f9ce",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "990a76d4ae7975bd",
+      "location": "native/dagpipe/src/phase3_core.rs:521"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "990dd2810721ba94",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9914a7ea90c0801f",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "993eff7ca7207f75",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9973d710882e44da",
+      "location": "src/contexts/session-context-public-runtime.ts:124"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9ada131605f083ef",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9b7cdc31f4cb2d1a",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9b85b69349be2bc5",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9bd40ec3f2796a7a",
+      "location": "native/dagpipe/src/phase2_core.rs:1641"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9c4bbac6bc1be998",
+      "location": "native/dagpipe/src/ontology.rs:984"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9cc4faf2e82ff2f0",
+      "location": "native/dagpipe/src/phase5_core.rs:138"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9d37342e90e1f92c",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9d8ec973c5e06f46",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9d91237ebae59b9e",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9dea8fe1b5a08cc9",
+      "location": "src/lib/session-buffer-store.ts:197"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9e1affbe6a80d685",
+      "location": "src/contexts/session-context-remote-window-runtime.ts:794"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9e3972d9eed1d29c",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9eba8e19e804ecd6",
+      "location": "src/lib/session-head-store.ts:193"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9ebed8bf975c7269",
+      "location": "src/traversal-relay/file-hub-config-store.ts:78"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9ed515e12a08809c",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9ef42fc93cac5892",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "9f9e3d0cacebd851",
+      "location": "native/dagpipe/src/phase3_core.rs:178"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a0954022f3526802",
+      "location": "src/contexts/session-context-pull-runtime.ts:136"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a118685dadb2645b",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a153fc849585ef9d",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a18359a377f2cff7",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a2035c8143fe915a",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a2ee510c1c98dc17",
+      "location": "native/dagpipe/src/phase2_core.rs:2287"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a3d538564556b5ab",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a3e80ec3e340cdb7",
+      "location": "native/dagpipe/src/phase5_core.rs:324"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a463037bb3ad287f",
+      "location": "native/dagpipe/src/phase2_core.rs:2287"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a4ce3ff7711fa336",
+      "location": "native/dagpipe/src/phase2_core.rs:683"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a52d56f99b19faa7",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a558d474a1819525",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a79695854da44905",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a7b25d3cb0acbb9a",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "a8a187ed141a9a6a",
+      "location": "native/dagpipe/src/phase4_core.rs:142"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "a9e0679a1095abfd",
+      "location": "src/pages/connections-page-policy.ts:53"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "aa6ffe021f48634b",
+      "location": "src/contexts/session-context-public-runtime.ts:48"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "aab3d9db3c228c05",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ab3fad7354bd4a22",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "abbd69aed9ec7a89",
+      "location": "native/dagpipe/src/phase3_core.rs:178"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "abc0cf2f269f1e29",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ac1ca13b52042f7d",
+      "location": "native/dagpipe/src/phase2_core.rs:1946"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ac2e1e5b3db0b086",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "accfe82dfd94753b",
+      "location": "native/dagpipe/src/phase2_core.rs:1641"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ad0faf87e56e64a7",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ad1ccf7b2d55ab78",
+      "location": "native/dagpipe/src/phase2_core.rs:1641"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ae3243b45b9bdab1",
+      "location": "src/contexts/session-context-remote-window-runtime.ts:649"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ae72fafffaaca254",
+      "location": "src/contexts/session-context-remote-window-runtime.ts:819"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b1265da46f0088d3",
+      "location": "native/dagpipe/src/phase3_core.rs:415"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b1ad8ea903e1dd4e",
+      "location": "native/dagpipe/src/phase5_core.rs:389"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b25a7a28457d0b07",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b29beb2bf453398b",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b3304d7cb8254fdc",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b332481e6f3da8ca",
+      "location": "src/components/ambient/AmbientInput.tsx:40"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b33a5627b66db521",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b379aa6dce10736a",
+      "location": "src/lib/file-transfer-sheet-helpers.ts:110"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b38099da48b2acbb",
+      "location": "src/lib/file-transfer-session-chips.ts:14"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b39b859affdccd2d",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b4765ee7c5cd9b36",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "TABLE_ALIAS_DEPRECATED",
+      "fingerprint": "b56339f49897b0a0",
+      "location": "src/components/terminal/remote-window-recovery-state.ts:87"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b576de62371be833",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b5e8be1c810950fd",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b627ca597d8d3b74",
+      "location": "src/contexts/session-context-buffer-helpers.ts:356"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b633f3fe7e1b949b",
+      "location": "native/dagpipe/src/phase6_core.rs:98"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b66851f0cbbe88de",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b6aa1c309d3d6e5f",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b7dfcb890c86fb80",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b7f80dc41d329444",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b928d193afebebcc",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b9442ae9fb833fbf",
+      "location": "scripts/collect-runtime-audit.ts:30"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b94dd2d18b1ef465",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b95230097fe86a8c",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "b9f10e21bd09376e",
+      "location": "native/dagpipe/src/phase3_core.rs:571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "bac709c5046b6c50",
+      "location": "src/lib/android-apk-smoke-runtime-freshness.ts:22"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "bb2df1a10050c7d7",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "bbaaa860e6e238f1",
+      "location": "src/lib/clipboard-hub-sync-client.ts:71"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "bc6b805ac8309ca5",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "bd1aa19d0661a84d",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "bd35ec74714112e9",
+      "location": "native/dagpipe/src/lib.rs:150"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "bd887d10c197c1c7",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "be6c8082def331b0",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "becc8112b1b3c37a",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "bfee7a67be20a6b6",
+      "location": "native/dagpipe/src/phase3_core.rs:521"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c04b63e48606b2df",
+      "location": "scripts/cli-blackbox.ts:603"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c0527e273f71e1d0",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c0e5b91f9785098d",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "c0f8dc718e41efd6",
+      "location": "src/components/terminal/remote-window-bottom-docks-policy.ts:506"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c2bb94fb211d3215",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c2e34ba9b2e5d946",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c31689fbf75dddc7",
+      "location": "scripts/prepare-daemon-platform-release.mjs:36"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c35ab3fc73161f36",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c35d7fdd2b2ee991",
+      "location": "native/dagpipe/src/phase3_core.rs:305"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c3fff30aaf58e47f",
+      "location": "native/dagpipe/src/phase2_core.rs:1946"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c439fa18276e7f91",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c4563111ca764ff5",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c4bea8eebfd355f7",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c5e5050005da0acd",
+      "location": "native/dagpipe/src/phase3_core.rs:521"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c6abd9c7fb8e3f3c",
+      "location": "native/dagpipe/src/lib.rs:132"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c6c020dbdab90433",
+      "location": "native/dagpipe/src/phase5_core.rs:221"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c73492f2f4217d72",
+      "location": "src/lib/session-render-buffer-store.ts:53"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c7794a83ee45722c",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c800bdb9df83e0b4",
+      "location": "native/dagpipe/src/phase2_core.rs:1697"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c83df12f8cd25aee",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c83fbba19a1d1461",
+      "location": "src/lib/runtime-debug-http-exporter.ts:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c8403825828f7762",
+      "location": "src/contexts/session-context-remote-window-runtime.ts:649"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c8c25c7daaa6ca12",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c8ce7194dff90017",
+      "location": "native/dagpipe/src/phase5_core.rs:138"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c8f344cae73a403a",
+      "location": "src/traversal-relay/store.ts:1012"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c91e30f13db5fd92",
+      "location": "src/pages/terminal-page-helpers.ts:50"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "c9c431caa08de5fa",
+      "location": "src/lib/session-buffer-store.ts:79"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ca5e3da072abb20d",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ca989d819cb0b3cd",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "caab6e8d5899e7f7",
+      "location": "src/lib/session-buffer-store.ts:45"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "cad2161599e98254",
+      "location": "native/dagpipe/src/phase4_core.rs:142"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "cb783b66ad36ac68",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "cd4c2c374f94e707",
+      "location": "native/dagpipe/src/phase4_core.rs:142"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "cd526a84d9f3293e",
+      "location": "native/dagpipe/src/lib.rs:102"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "cdec1afe64645a47",
+      "location": "native/dagpipe/src/lib.rs:78"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ce15a64fac6f5ca4",
+      "location": "native/dagpipe/src/phase5_core.rs:324"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ce2d87923c5df65f",
+      "location": "src/components/ambient/AmbientInput.tsx:40"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ce33e9949c2fe773",
+      "location": "src/lib/plugin-debug-console/debug-console-contract.ts:25"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ce68d272220862ab",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "cf1a14fe8eb9cd13",
+      "location": "native/android/app/src/main/assets/public/assets/index-CJ-ovNSK.js:34"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "cf6746ddbf1cc0c6",
+      "location": "src/pages/terminal-page-helpers.ts:24"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d01bb8fa0c261a0b",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d062a13a9a51a6ee",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d0794742b143cb81",
+      "location": "native/dagpipe/src/phase2_core.rs:992"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d14a093ccf07fa1f",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d322c02e6a350b94",
+      "location": "src/components/ambient/AmbientSelect.tsx:31"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d388a34a14b4e89a",
+      "location": "src/contexts/session-context-buffer-helpers.ts:356"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d447895ef2556b3b",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d4de58bcf5cd52d5",
+      "location": "src/lib/session-buffer-store.ts:197"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d4f7544f4e6703af",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d56c4e4a5d2e1e13",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d624356710ef6ee3",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d6a70e48d5244532",
+      "location": "src/lib/session-render-buffer-store.ts:93"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d6d3bee5f664e877",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d800885a0f883866",
+      "location": "native/dagpipe/src/phase2_core.rs:1946"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d816987f8618a0a5",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d85b564a11ba6a1b",
+      "location": "native/dagpipe/src/phase2_core.rs:2287"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d886f1e5ecc8f58e",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d913e606990ec2fa",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d951b07fe9577b2f",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "d997880fef1fea82",
+      "location": "src/contexts/session-context-public-runtime.ts:76"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "da574bf0829ccf7a",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "da95d5b637e6a5e1",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "daf31b89d584461b",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "db4bf5d7b3203e0e",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "dd7befe765554999",
+      "location": "native/dagpipe/src/phase2_core.rs:1946"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ddd7912c97061652",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e0a03636a0abf24c",
+      "location": "src/components/terminal/terminal-view-helpers.ts:5"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e0b291eece809c18",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e0fe7527581973aa",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e12257b32ef564d7",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e15058b6c21f3076",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e229ba74290896c9",
+      "location": "src/lib/session-transport-runtime.ts:494"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e28ca6346d373f7b",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e2acae3a1b574de3",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e2e101fce7077c68",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e376fe1fcae679c0",
+      "location": "native/dagpipe/src/phase2_core.rs:1641"
+    },
+    {
+      "code": "TABLE_DUPLICATE_ID",
+      "fingerprint": "e4062e52b0257dad",
+      "location": "src/lib/remote-window-video-quality-chips.ts:155"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e44361a3b27ea4c4",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e4f9c53fea93c349",
+      "location": "src/pages/TerminalPageDebugOverlay.tsx:309"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e59c3fe0ae9ad0c2",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e59eed22baab658b",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e5fe81005254d6fe",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e62e56d4919b23c8",
+      "location": "native/dagpipe/src/phase2_core.rs:1697"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e63fabfd7135fdab",
+      "location": "native/dagpipe/src/phase4_core.rs:142"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e64b5dec31843feb",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e6b39e6a5a372736",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e6c403eba6b531cc",
+      "location": "native/dagpipe/src/phase7_core.rs:97"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e6f26e63837a501d",
+      "location": "native/dagpipe/src/phase6_core.rs:58"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e73ab1f53d763153",
+      "location": "native/dagpipe/src/phase2_core.rs:683"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e77d6edf402d19ea",
+      "location": "native/dagpipe/src/phase2_core.rs:703"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e79a5aff2174de61",
+      "location": "src/lib/session-buffer-store.ts:64"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e8b9a6990d0482b2",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e8f8738822bf4376",
+      "location": "native/dagpipe/src/phase2_core.rs:1946"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e9bfc40d0bc9158f",
+      "location": "src/contexts/session-context-remote-window-runtime.ts:649"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "e9f907c64fc9afd2",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ea1d52d4d6053f4c",
+      "location": "src/pages/terminal-page-helpers.ts:92"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ec81173327f70173",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ed335c2d00dd25f6",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ed9971f61e1dd846",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ee8cd8e4d940c79e",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ef912fd36e2c16e7",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ef94aee44814f535",
+      "location": "src/lib/session-transport-runtime.ts:494"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f08d3ca9594e3ca1",
+      "location": "native/dagpipe/src/phase2_core.rs:1017"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f0a9bb324738fd38",
+      "location": "native/dagpipe/src/lib.rs:150"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f1304d39a669366e",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f20739a9ac2dc85a",
+      "location": "src/components/connection-form/AuthSection.tsx:9"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f29b93c8800c4c0e",
+      "location": "native/dagpipe/src/phase2_core.rs:2287"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f3098bebbca9319a",
+      "location": "native/dagpipe/src/phase5_core.rs:221"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f311ec0e6f13f29a",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f347b8029c3eec13",
+      "location": "native/dagpipe/src/phase3_core.rs:305"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f34ba275e5cb04ee",
+      "location": "native/dagpipe/src/phase4_core.rs:142"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f37813bf85525599",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f39e626fa793ca8a",
+      "location": "native/dagpipe/src/phase4_core.rs:123"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f3bf126c5c700984",
+      "location": "native/dagpipe/src/ontology.rs:743"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f3ff3e6c9d1e0200",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f44bcf6f8c6c5cc4",
+      "location": "src/contexts/session-context-public-runtime.ts:48"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f44caa8937ef17c8",
+      "location": "native/dagpipe/src/phase2_core.rs:1300"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f4926ec15859ad33",
+      "location": "native/dagpipe/src/phase2_core.rs:1946"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f57d4afac0c3dab3",
+      "location": "native/dagpipe/src/phase3_core.rs:415"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f6721043306787fa",
+      "location": "src/lib/open-tab-restore.ts:185"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f6861b91baceed1e",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f6da84e84b478d9a",
+      "location": "native/dagpipe/src/ontology.rs:959"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f7675b3e0793a0b0",
+      "location": "src/pages/terminal-page-helpers.ts:50"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f837052b2a802ba5",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f83b0c5ae9990331",
+      "location": "native/dagpipe/src/ontology.rs:846"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f89b389f61d6b3ba",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "f945a3ec1a8fec7b",
+      "location": "src/lib/file-transfer-session-chips.ts:14"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fadb11d3b12e39b2",
+      "location": "native/dagpipe/src/phase2_core.rs:146"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fb4a463a13cd4eb5",
+      "location": "native/dagpipe/src/phase2_core.rs:865"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fc002b415afcd43e",
+      "location": "native/dagpipe/src/phase2_core.rs:1141"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fc4e36844d97975d",
+      "location": "native/dagpipe/src/lib.rs:78"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fd564e015261d5fc",
+      "location": "src/lib/session-render-buffer-store.ts:53"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fe1ae0e2be6bce64",
+      "location": "native/dagpipe/src/phase2_core.rs:1411"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fe276f39642fdbc6",
+      "location": "native/dagpipe/src/ontology.rs:1009"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fe45e9d8dfec8552",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fe5341d5f35f0305",
+      "location": "native/android/app/src/main/assets/public/assets/ModularShellHost-CxNVgnXH.js:2"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "feb9b989abb7093a",
+      "location": "native/dagpipe/src/phase2_core.rs:349"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "fedaae42928a74cf",
+      "location": "native/dagpipe/src/phase2_core.rs:1571"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ff3e01b4147eba4e",
+      "location": "native/dagpipe/src/lib.rs:78"
+    },
+    {
+      "code": "REUSE_CODE_DUPLICATE",
+      "fingerprint": "ffc31e12b9f0ee61",
+      "location": "native/dagpipe/src/phase3_core.rs:305"
+    }
+  ],
+  "version": 1
+}

@@ -26,6 +26,7 @@ export interface UseRemoteWindowAutoReconnectOptions {
   videoHasPlayed?: boolean;
   activeRoutePathLabel?: string | null;
   onProbeActiveStreamLiveness?: () => Promise<boolean>;
+  onEscalateRecovery?: (attempt: number) => boolean | void;
   onRetryTarget: (
     target: RemoteWindowStreamTargetManifest,
     targets: RemoteWindowStreamTargetManifest[],
@@ -43,6 +44,7 @@ export function useRemoteWindowAutoReconnect({
   videoHasPlayed = true,
   activeRoutePathLabel = null,
   onProbeActiveStreamLiveness,
+  onEscalateRecovery,
   onRetryTarget,
 }: UseRemoteWindowAutoReconnectOptions) {
   void receiverAttached;
@@ -62,6 +64,8 @@ export function useRemoteWindowAutoReconnect({
   onRetryTargetRef.current = onRetryTarget;
   const onProbeActiveStreamLivenessRef = useRef(onProbeActiveStreamLiveness);
   onProbeActiveStreamLivenessRef.current = onProbeActiveStreamLiveness;
+  const onEscalateRecoveryRef = useRef(onEscalateRecovery);
+  onEscalateRecoveryRef.current = onEscalateRecovery;
 
   const clearReconnectTimer = useCallback(() => {
     ((reconnectTimerRef.current !== null) ? (() => {
@@ -280,12 +284,22 @@ reconnectTimerRef.current = window.setTimeout(() => {
       const folded = applyNetworkRouteEvent(routeMemoryRef.current, event, { nowMs });
       routeMemoryRef.current = folded.memory;
       const nextIcePolicy = deriveIceTransportPolicy(routeMemoryRef.current);
+      const shouldEscalate = sessionTransportReady
+        && Boolean(onEscalateRecoveryRef.current)
+        && (reconnectAttempt === 2 || reconnectAttempt === 5);
+      const escalated = shouldEscalate ? onEscalateRecoveryRef.current?.(reconnectAttempt) === true : false;
       setReconnectAttempt(nextAttempt);
-      handleRetryFailedStream(
-        decision.fallbackToSmooth || decision.phase === 'exhausted',
-        nextIcePolicy,
-        reconnectAttempt,
-      );
+      const recordEscalated = () => {
+        const isLockedError = state.phase === 'targetLocked' && state.streamStatus === 'error';
+        isLockedError && (resumedFailureRef.current = { state, attempt: reconnectAttempt });
+      };
+      return escalated
+        ? recordEscalated()
+        : handleRetryFailedStream(
+            decision.fallbackToSmooth || decision.phase === 'exhausted',
+            nextIcePolicy,
+            reconnectAttempt,
+          );
     }, delayMs);
 return () => clearReconnectTimer();
 })();
@@ -386,12 +400,15 @@ scheduleActiveStreamLivenessCheck(resolveRemoteWindowLivenessProbeDelayMs('netwo
   // Reveal the manual action once automatic attempts are exhausted.
   const silentRetryActive = isErrorOrWaiting && !retryExhausted;
 
+  const browserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   const reconnectStatusText = isErrorOrWaiting
     ? retryExhausted
       ? '自动重连已停止，可手动重试'
       : waitingForNetworkOnline
-      ? '网络已断开，等待网络恢复后自动重连...'
-      : `正在自动重连 (${reconnectAttempt + 1})...`
+        ? browserOffline
+          ? '网络已断开，等待网络恢复后自动重连...'
+          : '正在恢复主机连接...'
+        : `正在自动重连 (${reconnectAttempt + 1})...`
     : null;
 
   return {

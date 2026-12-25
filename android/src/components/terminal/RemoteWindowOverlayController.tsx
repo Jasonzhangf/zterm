@@ -130,7 +130,7 @@ export interface RemoteWindowOverlayProps extends
   soloRailPreviewCanvasMap?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
   soloRailPreviewTargetRef?: string;
   workspaceCandidate?: boolean; workspaceSlotId?: string;
-  onWorkspaceFailure?: (message: string) => void; onWorkspaceRetry?: () => void;
+  onWorkspaceFailure?: (message: string) => void; onWorkspaceRetry?: () => void; onWorkspaceEscalateRecovery?: (attempt: number) => boolean | void;
   onAcceptSupportedGroup?: (group: RemoteWindowActiveEncoderGroup, targets: readonly RemoteWindowStreamTargetManifest[]) => void;
   onSharedGroupMembersChanged?: (members: readonly RemoteWindowActiveEncoderGroupMember[], targets: readonly RemoteWindowStreamTargetManifest[]) => void;
   workspaceFocused?: boolean; workspacePreviewVisible?: boolean; onSetWorkspacePaneZoomed?: (zoomed: boolean) => void;
@@ -197,7 +197,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   workspaceTabs, workspacePane = false, workspaceSplit = false, workspaceQuad = false, workspacePaneZoomed = false,
   workspaceAtlasTargets, workspaceAtlasFocus, workspaceAtlasSelect, workspaceAtlasPreviews,
   soloRailPreviewCanvasMap, soloRailPreviewTargetRef,
-  workspaceCandidate = false, workspaceSlotId, onWorkspaceFailure, onWorkspaceRetry, onAcceptSupportedGroup, onSharedGroupMembersChanged, workspaceFocused = true, workspacePreviewVisible = true, onSetWorkspacePaneZoomed,
+  workspaceCandidate = false, workspaceSlotId, onWorkspaceFailure, onWorkspaceRetry, onWorkspaceEscalateRecovery, onAcceptSupportedGroup, onSharedGroupMembersChanged, workspaceFocused = true, workspacePreviewVisible = true, onSetWorkspacePaneZoomed,
   resolveLaunchTarget, activeSessionId, hostId, sessionTransportReady = true, appForegroundActive = true, streamInvalidation = null, routeLatencyFacts = null,
   requestTargets, startStream, updateStreamQuality, setBrowserUserAgentRequest, updateFocus, stopStream, closeRemoteWindowStream, unlockRemoteHost, requestScreenshot,
   sendInput: sendConfirmedInput, resizeTargetWindow, sendStageControl, onInputDebug,
@@ -759,7 +759,7 @@ try { return isRemoteWindowVideoStatsSampleAlive(await collectStats()); } catch 
     suppressAutoReconnect: Boolean(hostUnlockPrompt),
     receiverAttached: Boolean(receiverMediaStream), videoHasPlayed,
     activeRoutePathLabel: routeLatencyFacts?.routeLabel ?? null,
-    onProbeActiveStreamLiveness: probeActiveStreamLiveness,
+    onProbeActiveStreamLiveness: probeActiveStreamLiveness, onEscalateRecovery: onWorkspaceEscalateRecovery,
     onRetryTarget: (target, targets, opts) => {
       ephemeralRecoverySmoothRef.current = Boolean(opts?.ephemeralSmoothFallback);
       pendingIceTransportPolicyRef.current = opts?.iceTransportPolicy;
