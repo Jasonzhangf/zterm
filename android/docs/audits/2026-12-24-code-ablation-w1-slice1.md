@@ -237,3 +237,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - `android/src/contexts/session-context-public-facade-runtime.ts`：`buildSessionContextValueRuntime` 原先把 `SessionContextValue` 的 60+ 字段在 options 接口和 return 对象中完整复制一遍（约 210 行纯透传）；改为直接接收 `SessionContextValue` 并返回浅拷贝 `{ ...options }`，同时清理由旧复制接口带出的未使用类型导入。
 - 行为保持：字段集合、函数 identity 与 `SessionContext` Provider 传入顺序不变；调用方 `state/scheduleStates/stableFacade/virtualMic*` 仍按原结构组装。
 - 收益：单文件 `+2 / -214`（净 -212，555→343 行）；`tsc --noEmit` 通过，`SessionContext.ws-refresh` 144 passed、`image-paste` 8 passed、`session-context-public-runtime` 3 passed；`appsdk verify .` 通过。
+
+## Wave T20 — shared layout header tokens + remote-window quality single owner
+
+- `packages/shared/src/react/pane-profile.ts` 导出 `resolvePaneProfileHeader`，从唯一 `PROFILE_SPECS` 生成 phone single/split-default/split-landscape 的 header token；`packages/shared/src/workspace/terminal-layout-profile.ts` 删除三份重复 header 字段表和 IIFE，直接引用该 helper，仅保留 `TerminalLayoutProfile` 的 stage 覆盖值、mode 与 session-group 轴选择逻辑；同时将轴解析和 profile 选择的嵌套 IIFE 改为早退。
+- `android/src/components/terminal/remote-window-overlay-geometry.ts` 删除无人调用且与 `android/src/lib/remote-window-video-quality.ts` 重复的 `REMOTE_WINDOW_QUALITY_SHORT_EDGE_TABLE` / `resolveRemoteWindowQualityStreamSize`，质量流尺寸保持单一 owner。
+- `android/src/lib/terminal-layout-profile.ts` 清理 label 转换 IIFE。
+- 收益：4 个文件 `+35 / -129`（净 -94）；shared pane-profile/terminal-layout 17 passed、android terminal-layout 9 passed、remote-window overlay/quality 80 passed、架构边界相关 33 passed；`tsc --noEmit` 与 `appsdk verify .` 通过，reuse findings 0。

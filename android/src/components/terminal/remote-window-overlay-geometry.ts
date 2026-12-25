@@ -459,28 +459,6 @@ export function resolveStartedCaptureFrameSize(started?: RemoteWindowStreamStart
 export type RemoteWindowOrientationPolicy = 'portrait' | 'landscape' | 'follow-device';
 export type RemoteWindowResizePolicy = 'resize-remote' | 'resize-remote-ppi' | 'preserve-remote';
 
-export const REMOTE_WINDOW_QUALITY_SHORT_EDGE_TABLE = Object.freeze({
-  'smooth-720': 720,
-  'quality-1080': 1080,
-  'ultra-2160': 2160,
-} as const);
-
-export function resolveRemoteWindowQualityStreamSize(options: {
-  source: SurfaceSize;
-  quality: keyof typeof REMOTE_WINDOW_QUALITY_SHORT_EDGE_TABLE;
-  aspectRatio: number;
-}): SurfaceSize {
-  const sourceShortEdge = Math.min(options.source.width, options.source.height);
-  const targetShortEdge = REMOTE_WINDOW_QUALITY_SHORT_EDGE_TABLE[options.quality] ?? 2160;
-  const shortEdge = Math.max(1, Math.min(sourceShortEdge, targetShortEdge));
-  const ratio = Number.isFinite(options.aspectRatio) && options.aspectRatio > 0
-    ? options.aspectRatio
-    : options.source.width / Math.max(1, options.source.height);
-  const width = ratio >= 1 ? Math.round(shortEdge * ratio) : shortEdge;
-  const height = ratio >= 1 ? shortEdge : Math.round(shortEdge / ratio);
-  return { width: Math.max(1, width & ~1), height: Math.max(1, height & ~1) };
-}
-
 export function resolveRemoteWindowTargetAspectRatio(options: {
   viewport: SurfaceSize;
   orientation: RemoteWindowOrientationPolicy;
