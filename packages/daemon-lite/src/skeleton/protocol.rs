@@ -822,7 +822,7 @@ mod tests {
 
     #[test]
     fn handles_mux_hello_and_ping_and_list_sessions() {
-        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let pty = Arc::new(PtyManager::new_native_for_test().expect("pty"));
         let mut mux = MuxConnectionState::new("test-host".to_string(), pty);
 
         let ready = mux.handle_text(r#"{"type":"mux-hello","payload":{"version":1,"clientInstanceId":"c1"}}"#);

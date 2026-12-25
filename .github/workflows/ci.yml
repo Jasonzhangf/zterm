@@ -429,9 +429,14 @@ jobs:
     if: ${{ needs.detect-changes.outputs.rust == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+
+      - name: Enable long path support for Cargo git dependencies
+        run: git config --global core.longpaths true
 
       - uses: ./.github/actions/dagpipe-sdk
 
