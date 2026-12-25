@@ -439,7 +439,7 @@ description: "审计、开发和验证 zterm Android 客户端；按当前架构
 - 横向 session group side peek 的身份显示必须避开 status bar / 返回按钮：不要把 session 名贴顶部；应放在中部安全区，session 名和 host 至少允许两行，以保证窄侧边仍能识别目标。
 - 多 daemon / 多服务器 UI 身份必须走 `src/lib/server-identity.ts`：用户可见 label 优先是 connection/daemon 名，颜色也按同一 server key；禁止在 drawer、side peek、tab 文案里把 `bridgeHost:bridgePort` 或 telnet/bridge 端口当服务器名。
 - 如果 Relay directory 和 direct/Tailscale 历史同时存在，`server-identity` alias 输入必须同时来自 live sessions、session groups、Relay daemon endpoints；只从 live sessions 建 alias 会漏掉“目录里有 daemon，历史 group 用 IP”的常见路径。
-- 多服务器身份色必须走 `src/lib/server-color.ts` 的固定红/黄/蓝/绿/青/橙 palette；禁止连续 hue hash 漂到紫/粉区，常见服务器 key 需要测试锁住不同色。
+- 多服务器身份键/标签统一走 `src/lib/server-identity.ts`；颜色统一使用主题 CSS 变量，不再保留仅测试使用的旧 `server-color.ts` palette。
 - traversal route health cache 是进程级全局状态；会创建 `TraversalSocket` 或断言 WebSocket 实例/线路选择的测试必须在 `beforeEach` 清 `defaultTraversalRouteHealthCache`，否则前一用例记录的坏线路会让后续用例不创建 socket，表现为 `MockWebSocket.instances` 为 0。
 
 ### 2.16 File Sync 枚举与排序边界

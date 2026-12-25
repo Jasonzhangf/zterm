@@ -73,3 +73,15 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - Moved `android/src/lib/runtime-debug-sequence.ts` (156 lines) to `android/scripts/runtime-debug-sequence.ts`; it is imported only by `android/scripts/collect-runtime-audit.ts`, the APK smoke runtime verifier, and its own unit test — never by the app runtime.
 - Updated `android/docs/module-registry.json` owned path, script/test-support imports, and policy baseline.
 - Diff: 5 files, net production `src` reduction 156 lines; Android `tsc --noEmit`, module/import-graph truth tests (21), full feature-registry truth suite (110), policy gate pass.
+
+## Slice 7 — Test setup relocation + dead Android bridge-url shim
+
+- Moved `android/src/vitest.setup.ts` (60 lines) and `mac/src/test/setup.ts` (44 lines) to `test-support/` and updated Vitest configs plus module/resource registry truth paths.
+- Deleted test-only legacy shim `android/src/lib/bridge-url.ts` (1 line) and its dedicated test; production code already imports shared `buildBridgeUrlFromTarget`.
+- Diff: 9 files, +5 / -89; production `src` reduction ~105 lines; policy baseline ratcheted (hidden debt 7,469 tokens); Android/Mac `tsc`, feature-registry truth (110), targeted Android/Mac tests pass.
+
+## Slice 8 — Remove dead test-only Mac screenshot helper and Android legacy server palette
+
+- Deleted `mac/electron/screenshot-helper-launch-agent.ts` (46 lines) and its dedicated test after confirming no production or script references; its LaunchAgent plist builder was not on any packaging path.
+- Deleted `android/src/lib/server-color.ts` (25 lines) and its dedicated test; production uses `server-identity.ts` keys/labels plus theme CSS variables. Updated `zterm-mobile-dev` skill rule and module registry owned path.
+- Production `src` reduction ~71 lines; pending slice 7 audit record included; policy baseline ratcheted; Android/Mac `tsc` and feature-registry truth suite (110) pass.

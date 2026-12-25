@@ -2206,7 +2206,6 @@
         "src/lib/bridge-settings.ts",
         "src/lib/mobile-config.ts",
         "src/lib/network-target.ts",
-        "src/lib/server-color.ts",
         "src/lib/server-identity.ts"
       ]
     },
