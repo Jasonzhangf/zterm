@@ -1,23 +1,6 @@
 // @policy-table
 import type {
   ClientMessage,
-  PasteImageStartPayload,
-  RemoteScreenshotCapture,
-  RemoteScreenshotRequestPayload,
-  RemoteScreenshotStatusPayload,
-  RemoteWindowInputEventPayload,
-  RemoteWindowBrowserUserAgent,
-  RemoteWindowBrowserUserAgentResultPayload,
-  RemoteWindowStreamQualityRequestPayload,
-  RemoteWindowStreamQualityResultPayload,
-  RemoteWindowCloseResultPayload,
-  RemoteWindowUnlockRequestPayload,
-  RemoteWindowUnlockResponsePayload,
-  RemoteWindowStopOutcome,
-  RemoteWindowStreamPurpose,
-  RemoteWindowStreamTargetManifest,
-  RemoteWindowStreamTargetsResponsePayload,
-  RemoteWindowVideoProfile,
   ScheduleJobDraft,
   Session,
   SessionBufferState,
@@ -29,26 +12,14 @@ import type {
 import {
   buildTerminalMuxPing,
   type TerminalMuxTargetClientMessage,
-  type TerminalSessionCatalog,
 } from '@zterm/shared/protocol';
-import type { SessionBufferStore } from '../lib/session-buffer-store';
-import type { SessionRenderBufferStore } from '../lib/session-render-buffer-store';
-import type { SessionHeadStore } from '../lib/session-head-store';
-import type { SessionAttachmentStore } from '../lib/session-attachment-store';
 import type { SessionTransportResource } from '../lib/session-transport-runtime';
-import type { RemoteWindowReceiverStartResult } from '../lib/remote-window-receiver-runtime';
-import type {
-  RemoteWindowControlMessage,
-  RemoteWindowInputDeliveryOutcomeV1,
-} from '../lib/remote-window-message-runtime';
 import {
   manageTmuxSessionsOnOpenTransportRuntime,
   queryTerminalSessionCatalogOnOpenTransportRuntime,
   type SessionTmuxTargetRequestStore,
 } from './session-context-tmux-management-runtime';
 import type {
-  CreateSessionOptions,
-  SessionCloseOptions,
   SessionContextValue,
   SessionManagerState,
 } from './session-context-core';
@@ -367,189 +338,6 @@ export function createSessionPublicFacadeRuntime(options: {
   };
 }
 
-export function buildSessionContextValueRuntime(options: {
-  isSessionTransportRouteCompatible: SessionContextValue['isSessionTransportRouteCompatible'];
-  prepareSessionTransportRoute: SessionContextValue['prepareSessionTransportRoute'];
-  state: SessionManagerState;
-  scheduleStates: Record<string, SessionScheduleState>;
-  getSessionDebugMetrics: (sessionId: string) => SessionDebugOverlayMetrics | null;
-  getSessionTraversalDiagnostics: (sessionId: string) => TraversalDiagnostics | null;
-  createSession: (host: Session['hostId'] extends string ? any : never, options?: CreateSessionOptions) => string;
-  closeSession: (id: string, options?: SessionCloseOptions) => void;
-  switchSession: (id: string) => void;
-  moveSession: (id: string, toIndex: number) => void;
-  renameSession: (id: string, name: string) => void;
-  renameRemoteSession: (id: string, name: string) => void;
-  reconnectSession: (id: string) => void;
-  reconnectAllSessions: () => void;
-  setLiveSessionIds: (ids: string[]) => void;
-  setActiveBodySubscriptionSuppressed: (suppressed: boolean) => void;
-  resumeActiveSessionTransport: (id: string) => boolean;
-  notifyTargetNetworkSignal: (
-    signal: SessionTargetNetworkSignal,
-  ) => void;
-  reportTargetNetworkProbeError: (failure: SessionTargetNetworkProbeFailure) => void;
-  sendTerminalResize: (sessionId: string, cols?: number | null, rows?: number | null, widthMode?: 'adaptive-phone' | 'mirror-fixed') => boolean;
-  sendMessage: (sessionId: string, msg: ClientMessage) => void;
-  sendInput: (sessionId: string, data: string) => void;
-  sendImagePaste: (
-    sessionId: string,
-    file: File,
-    options?: { pasteTarget?: PasteImageStartPayload['pasteTarget'] },
-  ) => Promise<void>;
-  sendFileAttach: (
-    sessionId: string,
-    file: File,
-    options?: { pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string } | { kind: 'downloads-reveal' } },
-  ) => Promise<void>;
-  requestRemoteScreenshot: (
-    sessionId: string,
-    onProgress?: (progress: RemoteScreenshotStatusPayload) => void,
-    request?: Omit<RemoteScreenshotRequestPayload, 'requestId'>,
-  ) => Promise<RemoteScreenshotCapture>;
-  requestRemoteClipboardText: (sessionId: string) => Promise<string>;
-  requestRemoteWindowTargets: (
-    sessionId: string,
-  ) => Promise<RemoteWindowStreamTargetsResponsePayload>;
-  requestRemoteWindowStreamStart: (
-    sessionId: string,
-    target: RemoteWindowStreamTargetManifest,
-    streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay' },
-  ) => Promise<RemoteWindowReceiverStartResult>;
-  updateRemoteWindowStreamQuality: (
-    sessionId: string,
-    payload: Omit<RemoteWindowStreamQualityRequestPayload, 'requestId'>,
-  ) => Promise<RemoteWindowStreamQualityResultPayload>;
-  setRemoteWindowBrowserUserAgent: (
-    sessionId: string,
-    target: RemoteWindowStreamTargetManifest,
-    userAgent: RemoteWindowBrowserUserAgent,
-  ) => Promise<RemoteWindowBrowserUserAgentResultPayload>;
-  updateRemoteWindowFocus: (
-    sessionId: string,
-    streamId: string,
-    target: RemoteWindowStreamTargetManifest,
-    revision?: number,
-  ) => void;
-  stopRemoteWindowStream: (sessionId: string, streamId: string) => Promise<RemoteWindowStopOutcome>;
-  closeRemoteWindowStream: (sessionId: string, streamId: string, targetId: string) => Promise<RemoteWindowCloseResultPayload>;
-  launchRemoteWindowTarget?: (
-    sessionId: string,
-    request: Omit<import('../lib/types').RemoteWindowLaunchRequestPayload, 'requestId' | 'sessionId'>,
-  ) => Promise<import('../lib/types').RemoteWindowLaunchResultPayload>;
-  unlockRemoteWindowHost: (
-    sessionId: string,
-    request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>,
-  ) => Promise<RemoteWindowUnlockResponsePayload>;
-  sendRemoteWindowInput: (
-    sessionId: string,
-    payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
-  ) => string;
-  resizeRemoteWindowTarget: (
-    sessionId: string,
-    payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
-  ) => string;
-  updateSessionViewport: (sessionId: string, visibleRange: TerminalVisibleRange | TerminalViewportState) => void;
-  requestScheduleList: (sessionId: string) => void;
-  manageTmuxSessionsOnOpenTransport: (
-    sessionId: string,
-    message: TerminalMuxTargetClientMessage,
-  ) => Promise<string[] | null>;
-  queryTerminalSessionCatalogOnOpenTransport: (
-    sessionId: string,
-    message: TerminalMuxTargetClientMessage,
-  ) => Promise<TerminalSessionCatalog | null>;
-  upsertScheduleJob: (sessionId: string, job: ScheduleJobDraft) => void;
-  deleteScheduleJob: (sessionId: string, jobId: string) => void;
-  toggleScheduleJob: (sessionId: string, jobId: string, enabled: boolean) => void;
-  runScheduleJobNow: (sessionId: string, jobId: string) => void;
-  getSessionScheduleState: (sessionId: string) => SessionScheduleState;
-  getActiveSession: () => Session | null;
-  getSession: (id: string) => Session | null;
-  getSessionRenderBufferSnapshot: (sessionId: string) => any;
-  getSessionBufferStore: () => SessionBufferStore;
-  getSessionRenderBufferStore: () => SessionRenderBufferStore;
-  getSessionHeadStore: () => SessionHeadStore;
-  onFileTransferMessage: (handler: (msg: any) => void) => () => void;
-  onRemoteWindowMessage: (handler: (msg: RemoteWindowControlMessage) => void) => () => void;
-  onRemoteWindowInputOutcome: (handler: (outcome: RemoteWindowInputDeliveryOutcomeV1) => void) => () => void;
-  sendMessageRaw: (sessionId: string, msg: unknown) => void;
-  sendTargetHeartbeat: () => number;
-  getPendingAttachmentCount: () => number;
-  getPendingAttachments: () => ReturnType<SessionAttachmentStore['getAll']>;
-  queryAttachmentHistory: () => void;
-  fetchAttachmentAsset: (attachmentId: string, asset: 'preview' | 'original') => boolean;
-  virtualMicSnapshot?: SessionContextValue['virtualMicSnapshot'];
-  toggleVirtualMic?: SessionContextValue['toggleVirtualMic'];
-  startVirtualMicPtt?: SessionContextValue['startVirtualMicPtt'];
-  stopVirtualMicPtt?: SessionContextValue['stopVirtualMicPtt'];
-}): SessionContextValue {
-  return {
-    state: options.state,
-    scheduleStates: options.scheduleStates,
-    isSessionTransportRouteCompatible: options.isSessionTransportRouteCompatible,
-    prepareSessionTransportRoute: options.prepareSessionTransportRoute,
-    getSessionDebugMetrics: options.getSessionDebugMetrics,
-    getSessionTraversalDiagnostics: options.getSessionTraversalDiagnostics,
-    createSession: options.createSession,
-    closeSession: options.closeSession,
-    switchSession: options.switchSession,
-    moveSession: options.moveSession,
-    renameSession: options.renameSession,
-    renameRemoteSession: options.renameRemoteSession,
-    reconnectSession: options.reconnectSession,
-    reconnectAllSessions: options.reconnectAllSessions,
-    setLiveSessionIds: options.setLiveSessionIds,
-    setActiveBodySubscriptionSuppressed: options.setActiveBodySubscriptionSuppressed,
-    resumeActiveSessionTransport: options.resumeActiveSessionTransport,
-    notifyTargetNetworkSignal: options.notifyTargetNetworkSignal,
-    reportTargetNetworkProbeError: options.reportTargetNetworkProbeError,
-    sendTerminalResize: options.sendTerminalResize,
-    sendMessage: options.sendMessage,
-    sendInput: options.sendInput,
-    sendImagePaste: options.sendImagePaste,
-    sendFileAttach: options.sendFileAttach,
-    requestRemoteScreenshot: options.requestRemoteScreenshot,
-    requestRemoteClipboardText: options.requestRemoteClipboardText,
-    requestRemoteWindowTargets: options.requestRemoteWindowTargets,
-    requestRemoteWindowStreamStart: options.requestRemoteWindowStreamStart,
-    updateRemoteWindowStreamQuality: options.updateRemoteWindowStreamQuality,
-    setRemoteWindowBrowserUserAgent: options.setRemoteWindowBrowserUserAgent,
-    updateRemoteWindowFocus: options.updateRemoteWindowFocus,
-    stopRemoteWindowStream: options.stopRemoteWindowStream,
-    closeRemoteWindowStream: options.closeRemoteWindowStream,
-    launchRemoteWindowTarget: options.launchRemoteWindowTarget,
-    unlockRemoteWindowHost: options.unlockRemoteWindowHost,
-    sendRemoteWindowInput: options.sendRemoteWindowInput,
-    resizeRemoteWindowTarget: options.resizeRemoteWindowTarget,
-    updateSessionViewport: options.updateSessionViewport,
-    requestScheduleList: options.requestScheduleList,
-    manageTmuxSessionsOnOpenTransport: options.manageTmuxSessionsOnOpenTransport,
-    queryTerminalSessionCatalogOnOpenTransport: options.queryTerminalSessionCatalogOnOpenTransport,
-    upsertScheduleJob: options.upsertScheduleJob,
-    deleteScheduleJob: options.deleteScheduleJob,
-    toggleScheduleJob: options.toggleScheduleJob,
-    runScheduleJobNow: options.runScheduleJobNow,
-    getSessionScheduleState: options.getSessionScheduleState,
-    getActiveSession: options.getActiveSession,
-    getSession: options.getSession,
-    getSessionRenderBufferSnapshot: options.getSessionRenderBufferSnapshot,
-    getSessionBufferStore: options.getSessionBufferStore,
-    getSessionRenderBufferStore: options.getSessionRenderBufferStore,
-    getSessionHeadStore: options.getSessionHeadStore,
-    onFileTransferMessage: options.onFileTransferMessage,
-    onRemoteWindowMessage: options.onRemoteWindowMessage,
-    onRemoteWindowInputOutcome: options.onRemoteWindowInputOutcome,
-    sendMessageRaw: options.sendMessageRaw,
-    sendTargetHeartbeat: options.sendTargetHeartbeat,
-    getPendingAttachmentCount: options.getPendingAttachmentCount,
-    getPendingAttachments: options.getPendingAttachments,
-    queryAttachmentHistory: options.queryAttachmentHistory,
-    fetchAttachmentAsset: options.fetchAttachmentAsset,
-    virtualMicSnapshot: options.virtualMicSnapshot,
-    toggleVirtualMic: options.toggleVirtualMic,
-    startVirtualMicPtt: options.startVirtualMicPtt,
-    stopVirtualMicPtt: options.stopVirtualMicPtt,
-  };
+export function buildSessionContextValueRuntime(options: SessionContextValue): SessionContextValue {
+  return { ...options };
 }

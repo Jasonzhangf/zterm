@@ -231,3 +231,9 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - `SessionScheduleSheet.tsx`：`resolveIntervalUnit`/`intervalToMs` 改为无 IIFE 的单位换算；新增 `toIsoDateTimeOrNull` 统一 datetime-local 到 ISO 转换；interval/alarm 两分支重复的终止时间与次数上限字段收敛为 `renderExecutionFields()`；清理 `useEffect`/`submitDraft`/星期切换/早退中的 IIFE 与嵌套 else。
 - `FileTransferSheet.tsx`：清理 open 初始化、本地权限申请、目录排序、本地目录监听、上传 chunk 校验与读取、fast-path 验证下载分支及主渲染早退中的 IIFE/嵌套 else，保留原回调时序与错误文案。
 - 收益：3 个文件合计净减约 136 行 JSX/状态样板（1340→1293、727→665、1212→1185），80 个相关测试全部通过；`tsc --noEmit` 与 `appsdk verify .`（reuse findings 0）通过。
+
+## Wave T19 — SessionContext public facade value assembly
+
+- `android/src/contexts/session-context-public-facade-runtime.ts`：`buildSessionContextValueRuntime` 原先把 `SessionContextValue` 的 60+ 字段在 options 接口和 return 对象中完整复制一遍（约 210 行纯透传）；改为直接接收 `SessionContextValue` 并返回浅拷贝 `{ ...options }`，同时清理由旧复制接口带出的未使用类型导入。
+- 行为保持：字段集合、函数 identity 与 `SessionContext` Provider 传入顺序不变；调用方 `state/scheduleStates/stableFacade/virtualMic*` 仍按原结构组装。
+- 收益：单文件 `+2 / -214`（净 -212，555→343 行）；`tsc --noEmit` 通过，`SessionContext.ws-refresh` 144 passed、`image-paste` 8 passed、`session-context-public-runtime` 3 passed；`appsdk verify .` 通过。
