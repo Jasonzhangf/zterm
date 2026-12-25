@@ -5,7 +5,7 @@ import {
   REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE,
 } from './remote-window-overlay-projection-policy';
 import { haveGroupMembersChanged, isAtlasSlotQuarterScaled, isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset } from '@zterm/shared';
-import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio';
+import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio'; import { useAndroidHostOverlayControls } from './AndroidHostQuickBar';
 import { useRemoteWindowGamepad } from './useRemoteWindowGamepad';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -1288,7 +1288,7 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
           ? { testId: 'remote-window-atlas-focus-error', title: '窗口切换失败', detail: dualStreamSwitch.error.message }
           : null
     : null;
-  const lockedVideoGroupContent = state.phase === 'targetLocked' ? (
+  const androidHost = useAndroidHostOverlayControls({ target: state.phase === 'targetLocked' ? state.target : null, streamId: currentLockedStreamId, sessionId: activeSessionId, interactionEnabled: remoteWindowInteractionEnabled, inputAuthorized: authority.input, pipActive, dispatchEvents: dispatchRemoteWindowInputEvents, sendStageControl, onOpenUnlock: handleUnlockRequired, onFallbackWheel: handleVideoSurfaceWheel }); const lockedVideoGroupContent = state.phase === 'targetLocked' ? (
     <RemoteWindowLockedVideoStage
       workspaceSplit={workspaceSplit} mode={state.mode} embedded={embedded} target={state.target} targets={state.targets}
       videoSurfaceRef={videoSurfaceRef} videoSurfaceStyle={videoSurfaceStyle}
@@ -1303,7 +1303,7 @@ return browserOnly ? candidates.filter(isRemoteWindowBrowserTarget) : candidates
       onSwitchFocusWindow={switchRemoteWindowFocus} screenshotFeedback={screenshotFeedback} streamFeedback={streamFeedback}
       onDoubleClickFullscreen={handleFullscreen} onPointerDown={handleVideoSurfacePointerDown} onPointerMove={handleVideoSurfacePointerMove}
       onPointerUp={handleVideoSurfacePointerUp} onPointerCancel={handleVideoSurfacePointerCancel}
-      onLostPointerCapture={handleVideoSurfaceLostPointerCapture} onWheel={handleVideoSurfaceWheel}
+      onLostPointerCapture={handleVideoSurfaceLostPointerCapture} onWheel={androidHost.handleWheel}
       onKeyDown={(event) => handleVideoSurfaceKey(event, 'down')} onKeyUp={(event) => handleVideoSurfaceKey(event, 'up')}
     />
   ) : null;
@@ -1437,7 +1437,7 @@ touch.setPicture(action);
         pending={focusPending ? state.targets.find(t => t.streamTargetId === dualStreamSwitch.pendingTargetId) ?? null : undefined}
         concealed={Boolean(openCorner || streamStatusOpen)}
         bottom={state.mode === 'fullscreen' ? Math.max(64, bottomDockOcclusionPx) : 16} />}
-      {lockedVideoGroupContent}
+      {lockedVideoGroupContent}{androidHost.quickBarNode}
       </div>
       {renderProjection.showDesktopCandidatePill ? <RemoteWindowDesktopCandidatePill candidateTarget={desktopCandidate.candidateTarget} bottomPx={state.mode === 'fullscreen' ? Math.max(116, (quickBarDockRef.current?.getBoundingClientRect().height || 0) + 12) : 14} onSelectWindow={desktopCandidate.handleSelectWithRemember} onDismissCandidate={() => desktopCandidate.setCandidateTarget(null)} /> : null}
       {!pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen' ? <RemoteWindowZoomResetPill scale={fullscreenViewport.scale} manualLiftPx={manualLiftPx} onReset={resetFullscreenViewport} /> : null}

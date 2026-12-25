@@ -152,6 +152,41 @@ public class AndroidDaemonHostPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getPrivilegedActivationCommand(PluginCall call) {
+        try {
+            call.resolve(JSObject.fromJSONObject(AndroidDaemonHostService.getPrivilegedActivationInfoJson()));
+        } catch (JSONException error) {
+            call.reject("activation command serialization failed: " + error.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void connectPrivilegedWorker(PluginCall call) {
+        int port = call.getInt("port", AndroidPrivilegedWorkerClient.DEFAULT_PORT);
+        String token = call.getString("token", "");
+        new Thread(() -> {
+            try {
+                org.json.JSONObject resp = AndroidDaemonHostService.connectPrivilegedWorker(port, token);
+                if (!resp.optBoolean("ok", false)) {
+                    call.reject(resp.optString("error", "privileged_worker_connect_failed"));
+                    return;
+                }
+                resolveStatus(call, getContext());
+            } catch (Throwable error) {
+                call.reject(error.getMessage() != null ? error.getMessage() : "privileged_worker_connect_failed");
+            }
+        }, "zterm-worker-connect").start();
+    }
+
+    @PluginMethod
+    public void disconnectPrivilegedWorker(PluginCall call) {
+        new Thread(() -> {
+            AndroidDaemonHostService.disconnectPrivilegedWorker();
+            resolveStatus(call, getContext());
+        }, "zterm-worker-disconnect").start();
+    }
+
+    @PluginMethod
     public void openPermissionSettings(PluginCall call) {
         String actionKey = call.getString("actionKey", "");
         boolean opened = AndroidHostDiagnostics.openPermissionSettings(getContext(), actionKey);

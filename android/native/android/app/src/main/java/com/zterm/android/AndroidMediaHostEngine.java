@@ -62,6 +62,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
     private final Context appContext;
     private final AndroidInputLeaseManager leaseManager;
+    private final AndroidPrivilegedWorkerClient workerClient;
     private final Runnable statusChangedCallback;
 
     private final Object captureLock = new Object();
@@ -127,8 +128,18 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
     }
 
     AndroidMediaHostEngine(Context context, AndroidInputLeaseManager leaseManager, Runnable statusChangedCallback) {
+        this(context, leaseManager, null, statusChangedCallback);
+    }
+
+    AndroidMediaHostEngine(
+        Context context,
+        AndroidInputLeaseManager leaseManager,
+        AndroidPrivilegedWorkerClient workerClient,
+        Runnable statusChangedCallback
+    ) {
         this.appContext = context.getApplicationContext();
         this.leaseManager = leaseManager;
+        this.workerClient = workerClient;
         this.statusChangedCallback = statusChangedCallback;
     }
 
@@ -173,7 +184,7 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
             win.put("sourcePixelWidth", geo.width);
             win.put("sourcePixelHeight", geo.height);
             win.put("videoTargetKind", "android-display");
-            win.put("captureSource", "AndroidMediaProjection");
+            win.put("captureSource", isPrivilegedWorkerActive() ? "AndroidSurfaceControl" : "AndroidMediaProjection");
             win.put("coordinateSpace", "android-display-px");
             win.put("displayRotationDeg", geo.rotationDeg);
             win.put("secureSurfaceBlocked", false);
@@ -228,6 +239,9 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
                     break;
                 case "remote-audio-stop":
                     handleAudioStop(connId, replySender);
+                    break;
+                case "remote-window-host-privacy-set":
+                    handleHostPrivacySet(requestId, payload, replySender);
                     break;
                 case "remote-cu-status-request":
                     handleCuStatus(requestId, replySender);
@@ -642,9 +656,41 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         );
     }
 
+    private boolean isPrivilegedWorkerActive() {
+        return workerClient != null && workerClient.isConnected();
+    }
+
+    private void handleHostPrivacySet(String requestId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply)
+        throws JSONException {
+        boolean requestedOff = payload.optBoolean("enabled", payload.optBoolean("active", payload.optBoolean("screenOff", false)));
+        JSONObject statePayload = new JSONObject();
+        statePayload.put("requestId", requestId);
+        if (!isPrivilegedWorkerActive()) {
+            statePayload.put("supported", false);
+            statePayload.put("active", false);
+            statePayload.put("error", "privileged_worker_required");
+        } else {
+            JSONObject resp = workerClient.setDisplayPower(requestedOff);
+            boolean ok = resp.optBoolean("ok", false);
+            statePayload.put("supported", ok);
+            statePayload.put("active", resp.optBoolean("privacyActive", false));
+            if (!ok) {
+                statePayload.put("error", resp.optString("unsupportedReason", "display_power_failed"));
+            }
+        }
+        JSONObject envelope = new JSONObject();
+        envelope.put("type", "remote-window-host-privacy-state");
+        envelope.put("requestId", requestId);
+        envelope.put("payload", statePayload);
+        reply.send(envelope.toString());
+    }
+
     private boolean dispatchInputEvent(JSONObject event) {
         String kind = event.optString("kind", "");
         DisplayGeometry geo = queryDisplayGeometry();
+        if (isPrivilegedWorkerActive() && tryDispatchViaPrivilegedWorker(kind, event, geo)) {
+            return true;
+        }
         AndroidControlAccessibilityService a11y = AndroidControlAccessibilityService.getActiveInstance();
 
         switch (kind) {
@@ -945,21 +991,105 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         sendCuEnvelope(reply, "remote-cu-abort-result", requestId, body);
     }
 
+    private boolean tryDispatchViaPrivilegedWorker(String kind, JSONObject event, DisplayGeometry geo) {
+        try {
+            JSONObject req = new JSONObject();
+            switch (kind) {
+                case "android-action":
+                    req.put("kind", "android-action");
+                    req.put("action", event.optString("action", ""));
+                    break;
+                case "click": {
+                    req.put("kind", "tap");
+                    req.put("x", resolveCoord(event, "normalizedX", "x", geo.width));
+                    req.put("y", resolveCoord(event, "normalizedY", "y", geo.height));
+                    break;
+                }
+                case "pointer": {
+                    if (!"down".equals(event.optString("phase", ""))) {
+                        return true;
+                    }
+                    req.put("kind", "tap");
+                    req.put("x", resolveCoord(event, "normalizedX", "x", geo.width));
+                    req.put("y", resolveCoord(event, "normalizedY", "y", geo.height));
+                    break;
+                }
+                case "gesture": {
+                    req.put("kind", "swipe");
+                    req.put("startX", resolveCoord(event, "startNormalizedX", "startX", geo.width));
+                    req.put("startY", resolveCoord(event, "startNormalizedY", "startY", geo.height));
+                    req.put("endX", resolveCoord(event, "normalizedX", "x", geo.width));
+                    req.put("endY", resolveCoord(event, "normalizedY", "y", geo.height));
+                    req.put("durationMs", event.optLong("durationMs", 240L));
+                    break;
+                }
+                case "scroll": {
+                    float cx = resolveCoord(event, "normalizedX", "x", geo.width);
+                    float cy = resolveCoord(event, "normalizedY", "y", geo.height);
+                    float dx = (float) event.optDouble("deltaX", 0.0);
+                    float dy = (float) event.optDouble("deltaY", 0.0);
+                    req.put("kind", "swipe");
+                    req.put("startX", cx);
+                    req.put("startY", cy);
+                    req.put("endX", clamp(cx - dx, 0f, geo.width));
+                    req.put("endY", clamp(cy - dy, 0f, geo.height));
+                    req.put("durationMs", 180L);
+                    break;
+                }
+                case "key": {
+                    String text = event.optString("text", "");
+                    if (!text.isEmpty()) {
+                        req.put("kind", "text");
+                        req.put("text", text);
+                        break;
+                    }
+                    String key = event.optString("key", "");
+                    if ("Escape".equalsIgnoreCase(key) || "GoBack".equalsIgnoreCase(key)) {
+                        req.put("kind", "android-action");
+                        req.put("action", "back");
+                        break;
+                    }
+                    return true;
+                }
+                default:
+                    return false;
+            }
+            JSONObject resp = workerClient.injectInput(req);
+            return resp.optBoolean("ok", false);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private void handleCuScreenshot(String requestId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply)
         throws JSONException {
+        JSONObject resp = null;
+        if (isPrivilegedWorkerActive()) {
+            resp = workerClient.captureFrame();
+        }
         AndroidControlAccessibilityService a11y = AndroidControlAccessibilityService.getActiveInstance();
-        JSONObject resp;
-        if (a11y == null) {
-            resp = new JSONObject();
-            resp.put("ok", false);
-            resp.put("error", "accessibility_service_inactive");
-        } else {
-            int maxEdge = payload.optInt("maxEdge", 1280);
-            int quality = payload.optInt("quality", 80);
-            String format = payload.optString("format", "png");
-            resp = a11y.captureScreenshotJson(maxEdge, format, quality);
-            if (payload.optBoolean("withTree", false) && resp.optBoolean("ok", false)) {
-                resp.put("uiTree", a11y.dumpUiTree(payload.optInt("maxDepth", 6), payload.optInt("maxNodes", 250)));
+        if (resp == null || !resp.optBoolean("ok", false)) {
+            if (a11y != null) {
+                int maxEdge = payload.optInt("maxEdge", 1280);
+                int quality = payload.optInt("quality", 80);
+                String format = payload.optString("format", "png");
+                resp = a11y.captureScreenshotJson(maxEdge, format, quality);
+            } else if (resp == null) {
+                resp = new JSONObject();
+                resp.put("ok", false);
+                resp.put("error", "accessibility_service_inactive");
+            }
+        }
+        if (payload.optBoolean("withTree", false) && resp.optBoolean("ok", false)) {
+            int maxDepth = payload.optInt("maxDepth", 6);
+            int maxNodes = payload.optInt("maxNodes", 250);
+            if (a11y != null) {
+                resp.put("uiTree", a11y.dumpUiTree(maxDepth, maxNodes));
+            } else if (isPrivilegedWorkerActive()) {
+                JSONObject treeResp = workerClient.dumpUiTree(maxDepth, maxNodes);
+                if (treeResp.optBoolean("ok", false) && treeResp.has("uiTree")) {
+                    resp.put("uiTree", treeResp.get("uiTree"));
+                }
             }
         }
         resp.put("requestId", requestId);
@@ -968,15 +1098,26 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
 
     private void handleCuTree(String requestId, JSONObject payload, AndroidMediaIpcServer.ReplySender reply)
         throws JSONException {
+        int maxDepth = payload.optInt("maxDepth", 6);
+        int maxNodes = payload.optInt("maxNodes", 250);
         AndroidControlAccessibilityService a11y = AndroidControlAccessibilityService.getActiveInstance();
         JSONObject body = new JSONObject();
         body.put("requestId", requestId);
-        if (a11y == null) {
+        if (a11y != null) {
+            body.put("ok", true);
+            body.put("uiTree", a11y.dumpUiTree(maxDepth, maxNodes));
+        } else if (isPrivilegedWorkerActive()) {
+            JSONObject workerTree = workerClient.dumpUiTree(maxDepth, maxNodes);
+            boolean ok = workerTree.optBoolean("ok", false);
+            body.put("ok", ok);
+            if (ok && workerTree.has("uiTree")) {
+                body.put("uiTree", workerTree.get("uiTree"));
+            } else {
+                body.put("error", workerTree.optString("error", "uiautomator_failed"));
+            }
+        } else {
             body.put("ok", false);
             body.put("error", "accessibility_service_inactive");
-        } else {
-            body.put("ok", true);
-            body.put("uiTree", a11y.dumpUiTree(payload.optInt("maxDepth", 6), payload.optInt("maxNodes", 250)));
         }
         sendCuEnvelope(reply, "remote-cu-tree-response", requestId, body);
     }
@@ -1038,36 +1179,66 @@ final class AndroidMediaHostEngine implements AndroidMediaIpcServer.Handler {
         switch (kind) {
             case "click":
             case "tap": {
+                float x = resolveCoord(step, "normalizedX", "x", geo.width);
+                float y = resolveCoord(step, "normalizedY", "y", geo.height);
+                if (isPrivilegedWorkerActive()) {
+                    JSONObject req = new JSONObject().put("kind", "tap").put("x", x).put("y", y);
+                    JSONObject resp = workerClient.injectInput(req);
+                    if (resp.optBoolean("ok", false)) {
+                        return res.put("ok", true).put("error", JSONObject.NULL);
+                    }
+                }
                 if (a11y == null) {
                     return res.put("ok", false).put("error", "accessibility_service_inactive");
                 }
-                float x = resolveCoord(step, "normalizedX", "x", geo.width);
-                float y = resolveCoord(step, "normalizedY", "y", geo.height);
                 boolean ok = a11y.dispatchTap(x, y, step.optLong("durationMs", 60L));
                 return res.put("ok", ok).put("error", ok ? JSONObject.NULL : "tap_failed");
             }
             case "swipe": {
-                if (a11y == null) {
-                    return res.put("ok", false).put("error", "accessibility_service_inactive");
-                }
                 float sx = resolveCoord(step, "startNormalizedX", "startX", geo.width);
                 float sy = resolveCoord(step, "startNormalizedY", "startY", geo.height);
                 float ex = resolveCoord(step, "endNormalizedX", "endX", geo.width);
                 float ey = resolveCoord(step, "endNormalizedY", "endY", geo.height);
-                boolean ok = a11y.dispatchSwipe(sx, sy, ex, ey, step.optLong("durationMs", 240L));
+                long dur = step.optLong("durationMs", 240L);
+                if (isPrivilegedWorkerActive()) {
+                    JSONObject req = new JSONObject().put("kind", "swipe")
+                        .put("startX", sx).put("startY", sy).put("endX", ex).put("endY", ey).put("durationMs", dur);
+                    JSONObject resp = workerClient.injectInput(req);
+                    if (resp.optBoolean("ok", false)) {
+                        return res.put("ok", true).put("error", JSONObject.NULL);
+                    }
+                }
+                if (a11y == null) {
+                    return res.put("ok", false).put("error", "accessibility_service_inactive");
+                }
+                boolean ok = a11y.dispatchSwipe(sx, sy, ex, ey, dur);
                 return res.put("ok", ok).put("error", ok ? JSONObject.NULL : "swipe_failed");
             }
             case "text":
             case "type": {
+                String text = step.optString("text", "");
+                if (isPrivilegedWorkerActive()) {
+                    JSONObject resp = workerClient.injectInput(new JSONObject().put("kind", "text").put("text", text));
+                    if (resp.optBoolean("ok", false)) {
+                        return res.put("ok", true).put("error", JSONObject.NULL);
+                    }
+                }
                 if (a11y == null) {
                     return res.put("ok", false).put("error", "accessibility_service_inactive");
                 }
-                boolean ok = a11y.commitTextToFocusedNode(step.optString("text", ""));
+                boolean ok = a11y.commitTextToFocusedNode(text);
                 return res.put("ok", ok).put("error", ok ? JSONObject.NULL : "text_commit_failed");
             }
             case "action":
             case "android-action": {
-                boolean ok = AndroidControlAccessibilityService.performAndroidAction(step.optString("action", ""), appContext);
+                String action = step.optString("action", "");
+                if (isPrivilegedWorkerActive()) {
+                    JSONObject resp = workerClient.injectInput(new JSONObject().put("kind", "android-action").put("action", action));
+                    if (resp.optBoolean("ok", false)) {
+                        return res.put("ok", true).put("error", JSONObject.NULL);
+                    }
+                }
+                boolean ok = AndroidControlAccessibilityService.performAndroidAction(action, appContext);
                 return res.put("ok", ok).put("error", ok ? JSONObject.NULL : "android_action_failed");
             }
             default:

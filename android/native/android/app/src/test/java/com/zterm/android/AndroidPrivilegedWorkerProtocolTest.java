@@ -1,0 +1,130 @@
+package com.zterm.android;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import java.util.concurrent.atomic.AtomicInteger;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.junit.Test;
+
+public final class AndroidPrivilegedWorkerProtocolTest {
+
+    @Test
+    public void parsesArgsResolvesTierAndValidatesTokens() {
+        AndroidShellWorkerMain.WorkerArgs parsed =
+            AndroidShellWorkerMain.parseArgs(new String[]{"--port", "42001", "--token", "secret-abc"});
+        assertNotNull(parsed);
+        assertEquals(42001, parsed.port);
+        assertEquals("secret-abc", parsed.token);
+
+        assertNull(AndroidShellWorkerMain.parseArgs(new String[]{"--port", "not-a-num", "--token", "abc"}));
+        assertNull(AndroidShellWorkerMain.parseArgs(new String[]{"--port", "42001"}));
+        assertNull(AndroidShellWorkerMain.parseArgs(new String[]{"--port", "99999", "--token", "abc"}));
+
+        assertEquals("root", AndroidShellWorkerMain.tierForUid(0));
+        assertEquals("shizuku-adb", AndroidShellWorkerMain.tierForUid(2000));
+
+        assertTrue(AndroidShellWorkerMain.tokensEqualConstantTime("tok-1", "tok-1"));
+        assertFalse(AndroidShellWorkerMain.tokensEqualConstantTime("tok-1", "tok-2"));
+        assertFalse(AndroidShellWorkerMain.tokensEqualConstantTime("", ""));
+    }
+
+    @Test
+    public void parsesPngIhdrDimensionsAndStatusbarActionCommands() {
+        byte[] pngHeader = new byte[]{
+            (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 'I', 'H', 'D', 'R',
+            0x00, 0x00, 0x04, 0x38, // width = 1080
+            0x00, 0x00, 0x09, 0x60  // height = 2400
+        };
+        assertArrayEquals(new int[]{1080, 2400}, AndroidShellWorkerMain.parsePngDimensions(pngHeader));
+        assertArrayEquals(new int[]{0, 0}, AndroidShellWorkerMain.parsePngDimensions(new byte[]{1, 2, 3}));
+
+        assertArrayEquals(
+            new String[]{"cmd", "statusbar", "expand-notifications"},
+            AndroidShellWorkerMain.buildStatusbarCommand("notifications")
+        );
+        assertArrayEquals(
+            new String[]{"cmd", "statusbar", "expand-settings"},
+            AndroidShellWorkerMain.buildStatusbarCommand("quick-settings")
+        );
+        assertNull(AndroidShellWorkerMain.buildStatusbarCommand("back"));
+
+        String cmd = AndroidPrivilegedWorkerClient.buildActivationCommand(41973, "abc123");
+        assertTrue(cmd.contains("app_process /system/bin com.zterm.android.AndroidShellWorkerMain"));
+        assertTrue(cmd.contains("--port 41973"));
+        assertTrue(cmd.contains("--token abc123"));
+    }
+
+    @Test
+    public void loopbackWorkerClientAuthenticatesAndUpdatesPrivacyAndTierState() throws Exception {
+        String token = "worker-tok-xyz789";
+        AtomicInteger statusNotifications = new AtomicInteger(0);
+        AndroidShellWorkerMain worker = new AndroidShellWorkerMain(new AndroidShellWorkerMain.WorkerArgs(0, token));
+
+        int port = worker.startAsync(req -> {
+            String cmd = req.optString("cmd", "");
+            if ("ping".equals(cmd)) {
+                return new JSONObject()
+                    .put("ok", true)
+                    .put("uid", 2000)
+                    .put("pid", 12345)
+                    .put("tier", "shizuku-adb")
+                    .put("privacyActive", false);
+            }
+            if ("set_display_power".equals(cmd)) {
+                return new JSONObject()
+                    .put("ok", true)
+                    .put("privacyActive", req.optBoolean("screenOff", false));
+            }
+            if ("shutdown".equals(cmd)) {
+                return new JSONObject().put("ok", true).put("shuttingDown", true);
+            }
+            return new JSONObject().put("ok", false).put("error", "unexpected");
+        });
+
+        try {
+            AndroidPrivilegedWorkerClient client = new AndroidPrivilegedWorkerClient(statusNotifications::incrementAndGet);
+            assertFalse(client.isConnected());
+            assertEquals("standard", client.getActiveTier());
+            assertFalse(client.isPrivacyScreenOffSupported());
+
+            // Wrong token fails closed.
+            JSONObject badResp = client.connect(port, "wrong-token");
+            assertFalse(badResp.optBoolean("ok", true));
+            assertEquals("unauthorized", badResp.optString("error", ""));
+            assertFalse(client.isConnected());
+
+            // Correct token connects and promotes tier.
+            JSONObject okResp = client.connect(port, token);
+            assertTrue(okResp.optBoolean("ok", false));
+            assertTrue(client.isConnected());
+            assertEquals("shizuku-adb", client.getActiveTier());
+            assertTrue(client.isPrivacyScreenOffSupported());
+            assertFalse(client.isPrivacyScreenOffActive());
+
+            // Toggle screen-off privacy ON and OFF.
+            JSONObject offResp = client.setDisplayPower(true);
+            assertTrue(offResp.optBoolean("ok", false));
+            assertTrue(client.isPrivacyScreenOffActive());
+
+            JSONObject onResp = client.setDisplayPower(false);
+            assertTrue(onResp.optBoolean("ok", false));
+            assertFalse(client.isPrivacyScreenOffActive());
+
+            // Disconnect sends shutdown cleanly and resets tier to standard.
+            client.disconnect(true);
+            assertFalse(client.isConnected());
+            assertEquals("standard", client.getActiveTier());
+            assertFalse(client.isPrivacyScreenOffSupported());
+            assertTrue(statusNotifications.get() >= 4);
+        } finally {
+            worker.stop();
+        }
+    }
+}

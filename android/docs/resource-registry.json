@@ -4452,7 +4452,8 @@
       ],
       "direct_relations": [
         "resource.runtime_home",
-        "resource.android_media_host_engine"
+        "resource.android_media_host_engine",
+        "resource.android_privileged_worker"
       ],
       "indirect_relations": [
         "resource.daemon_process"
@@ -4537,7 +4538,8 @@
       ],
       "direct_relations": [
         "resource.android_input_control_lease",
-        "resource.android_control_accessibility_service"
+        "resource.android_control_accessibility_service",
+        "resource.android_privileged_worker"
       ],
       "indirect_relations": [
         "resource.daemon_process"
@@ -4626,6 +4628,49 @@
       ],
       "via_resources": [
         "resource.android_input_control_lease"
+      ],
+      "forbidden_direct_relations": [
+        "resource.open_tab",
+        "resource.active_session",
+        "resource.tmux_session",
+        "resource.mirror_store",
+        "resource.client_sparse_buffer",
+        "resource.renderer_window",
+        "resource.ui_projection"
+      ],
+      "required_gates": [
+        "src/lib/resource-registry-truth.test.ts",
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "canonical_docs": [
+        "docs/design/2026-12-25-android-host-daemon-spec.md",
+        "docs/resource-map.md"
+      ]
+    },
+    {
+      "resource_id": "resource.android_privileged_worker",
+      "resource_type": "platform_client_truth",
+      "status": "active",
+      "identity": "Standalone app_process privileged worker (UID 2000 shell via Shizuku/Wireless ADB, or UID 0 root) serving token-authenticated loopback JSON RPC for InputManager injection, SurfaceControl screen-off privacy, silent capture_frame, and uiautomator tree dump.",
+      "owner_feature": "mainline_source.android",
+      "truth_store": "native/android/app/src/main/java/com/zterm/android/AndroidShellWorkerMain.java and AndroidPrivilegedWorkerClient.java",
+      "allowed_operations": [
+        "connect_privileged_worker",
+        "disconnect_privileged_worker",
+        "ping_worker_capabilities",
+        "inject_privileged_input",
+        "set_display_power_privacy",
+        "capture_silent_frame",
+        "dump_uiautomator_tree",
+        "shutdown_worker"
+      ],
+      "direct_relations": [],
+      "indirect_relations": [
+        "resource.daemon_process"
+      ],
+      "via_resources": [
+        "resource.android_daemon_host_service"
       ],
       "forbidden_direct_relations": [
         "resource.open_tab",

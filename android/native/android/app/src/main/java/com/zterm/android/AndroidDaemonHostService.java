@@ -118,6 +118,9 @@ public class AndroidDaemonHostService extends Service {
             AndroidDaemonHostService::notifyExternalStatusChanged
         );
 
+    private static final AndroidPrivilegedWorkerClient SHARED_WORKER_CLIENT =
+        new AndroidPrivilegedWorkerClient(AndroidDaemonHostService::notifyExternalStatusChanged);
+
     private volatile boolean stopping = false;
     private volatile Process daemonProcess = null;
     private Thread supervisorThread = null;
@@ -232,6 +235,9 @@ public class AndroidDaemonHostService extends Service {
         final boolean localPaused;
         final int activeStreams;
         final String activeInputLeaseHolder;
+        final boolean privilegedWorkerConnected;
+        final boolean privacyScreenOffActive;
+        final boolean privacyScreenOffSupported;
 
         HostStatusSnapshot(
             boolean supported,
@@ -249,7 +255,10 @@ public class AndroidDaemonHostService extends Service {
             boolean accessibilityEnabled,
             boolean localPaused,
             int activeStreams,
-            String activeInputLeaseHolder
+            String activeInputLeaseHolder,
+            boolean privilegedWorkerConnected,
+            boolean privacyScreenOffActive,
+            boolean privacyScreenOffSupported
         ) {
             this.supported = supported;
             this.apiLevel = apiLevel;
@@ -267,6 +276,9 @@ public class AndroidDaemonHostService extends Service {
             this.localPaused = localPaused;
             this.activeStreams = activeStreams;
             this.activeInputLeaseHolder = activeInputLeaseHolder;
+            this.privilegedWorkerConnected = privilegedWorkerConnected;
+            this.privacyScreenOffActive = privacyScreenOffActive;
+            this.privacyScreenOffSupported = privacyScreenOffSupported;
         }
 
         JSONObject toJson() throws JSONException {
@@ -287,6 +299,9 @@ public class AndroidDaemonHostService extends Service {
             obj.put("localPaused", localPaused);
             obj.put("activeStreams", activeStreams);
             obj.put("activeInputLeaseHolder", activeInputLeaseHolder != null ? activeInputLeaseHolder : JSONObject.NULL);
+            obj.put("privilegedWorkerConnected", privilegedWorkerConnected);
+            obj.put("privacyScreenOffActive", privacyScreenOffActive);
+            obj.put("privacyScreenOffSupported", privacyScreenOffSupported);
             return obj;
         }
     }
@@ -333,6 +348,18 @@ public class AndroidDaemonHostService extends Service {
             AndroidMediaProjectionService.refreshNotification(ctx);
             emitStatus(ctx);
         }
+    }
+
+    static JSONObject getPrivilegedActivationInfoJson() throws JSONException {
+        return SHARED_WORKER_CLIENT.getActivationInfoJson();
+    }
+
+    static JSONObject connectPrivilegedWorker(int port, String token) throws JSONException {
+        return SHARED_WORKER_CLIENT.connect(port, token);
+    }
+
+    static void disconnectPrivilegedWorker() {
+        SHARED_WORKER_CLIENT.disconnect(true);
     }
 
     static void handleEmergencyDisconnect() {
@@ -637,13 +664,17 @@ public class AndroidDaemonHostService extends Service {
             ? instance.mediaHostEngine.getActiveStreamCount()
             : 0;
         String activeLeaseHolder = SHARED_LEASE_MANAGER.getActiveHolder();
+        boolean workerConnected = SHARED_WORKER_CLIENT.isConnected();
+        boolean privacyActive = SHARED_WORKER_CLIENT.isPrivacyScreenOffActive();
+        boolean privacySupported = SHARED_WORKER_CLIENT.isPrivacyScreenOffSupported();
         synchronized (STATE_LOCK) {
             String hostId = !currentHostId.isEmpty() ? currentHostId : readSavedHostId(ztermDir);
+            String effectiveTier = workerConnected ? SHARED_WORKER_CLIENT.getActiveTier() : currentTier;
             return new HostStatusSnapshot(
                 supported,
                 apiLevel,
                 currentState,
-                currentTier,
+                effectiveTier,
                 hostId,
                 currentPort,
                 currentPid,
@@ -655,7 +686,10 @@ public class AndroidDaemonHostService extends Service {
                 accessibilityEnabled,
                 localPaused,
                 activeStreams,
-                activeLeaseHolder
+                activeLeaseHolder,
+                workerConnected,
+                privacyActive,
+                privacySupported
             );
         }
     }
@@ -821,6 +855,7 @@ public class AndroidDaemonHostService extends Service {
         mediaHostEngine = new AndroidMediaHostEngine(
             getApplicationContext(),
             SHARED_LEASE_MANAGER,
+            SHARED_WORKER_CLIENT,
             () -> emitStatus(this)
         );
         mediaIpcServer = new AndroidMediaIpcServer(mediaIpcToken, mediaHostEngine);

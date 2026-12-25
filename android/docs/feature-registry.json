@@ -316,6 +316,8 @@
         "src/components/terminal/remote-window-overlay-styles.ts",
         "src/pages/TerminalPage.tsx",
         "src/pages/TerminalPage.remote-window-overlay.test.tsx",
+        "src/components/terminal/AndroidHostQuickBar.tsx",
+        "src/components/terminal/AndroidHostQuickBar.test.tsx",
         "scripts/remote-window-webrtc-loopback-gate.mjs"
       ],
       "forbidden_paths": [

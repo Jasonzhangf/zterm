@@ -3,6 +3,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
+  AndroidHostActivationCommandResult,
+  AndroidHostConnectWorkerOptions,
   AndroidHostLocalPauseOptions,
   AndroidHostRomChecklist,
   AndroidHostStatus,
@@ -21,6 +23,9 @@ const mockPlugin = vi.hoisted(() => ({
   requestMediaProjection: vi.fn<[], Promise<AndroidHostStatus>>(),
   stopMediaProjection: vi.fn<[], Promise<AndroidHostStatus>>(),
   setLocalPause: vi.fn<[AndroidHostLocalPauseOptions], Promise<AndroidHostStatus>>(),
+  connectPrivilegedWorker: vi.fn<[AndroidHostConnectWorkerOptions], Promise<AndroidHostStatus>>(),
+  disconnectPrivilegedWorker: vi.fn<[], Promise<AndroidHostStatus>>(),
+  getPrivilegedActivationCommand: vi.fn<[], Promise<AndroidHostActivationCommandResult>>(),
   openPermissionSettings: vi.fn(),
   addListener: vi.fn<[string, (status: AndroidHostStatus) => void], Promise<{ remove: () => Promise<void> }>>(),
 }));
@@ -55,6 +60,9 @@ function makeStatus(overrides: Partial<AndroidHostStatus> = {}): AndroidHostStat
     localPaused: false,
     activeStreams: 0,
     activeInputLeaseHolder: null,
+    privilegedWorkerConnected: false,
+    privacyScreenOffActive: false,
+    privacyScreenOffSupported: false,
     ...overrides,
   };
 }
@@ -199,6 +207,30 @@ describe('AndroidHostSettingsSection', () => {
     await waitFor(() => {
       expect(screen.getByTestId('android-host-state-badge').textContent).toBe('已停止');
     });
+  });
+
+  it('does not let stale synchronous stopHost snapshot overwrite newer hostStatusChanged stopped event', async () => {
+    mockPlugin.getStatus.mockResolvedValue(makeStatus({ state: 'running', pid: 333 }));
+    let resolveStop: ((value: AndroidHostStatus) => void) | null = null;
+    mockPlugin.stopHost.mockImplementation(() => new Promise((resolve) => {
+      resolveStop = resolve;
+    }));
+
+    render(<AndroidHostSettingsSection mutedColor="#94a3b8" />);
+    await waitFor(() => {
+      expect(screen.getByTestId('android-host-state-badge').textContent).toBe('运行中');
+    });
+
+    fireEvent.click(screen.getByTestId('android-host-toggle'));
+    act(() => {
+      listenerState.handler?.(makeStatus({ state: 'stopped', pid: null }));
+    });
+    expect(screen.getByTestId('android-host-state-badge').textContent).toBe('已停止');
+
+    await act(async () => {
+      resolveStop?.(makeStatus({ state: 'running', pid: 333 }));
+    });
+    expect(screen.getByTestId('android-host-state-badge').textContent).toBe('已停止');
   });
 
   it('passes disableRelay: true and omits relay credentials when local-only mode is toggled', async () => {
@@ -370,5 +402,52 @@ describe('AndroidHostSettingsSection', () => {
       expect(mockPlugin.stopMediaProjection).toHaveBeenCalledTimes(1);
     });
     expect(projectionBtn.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('generates Tier 1 activation command, connects worker, displays privacy state, and disconnects', async () => {
+    mockPlugin.getStatus.mockResolvedValue(makeStatus({ state: 'running', pid: 888 }));
+    mockPlugin.getPrivilegedActivationCommand.mockResolvedValue({
+      command: 'app_process /system/bin com.zterm.android.AndroidShellWorkerMain --port 45123 --token tok-w1',
+      port: 45123,
+      token: 'tok-w1',
+    });
+    mockPlugin.connectPrivilegedWorker.mockResolvedValue(makeStatus({
+      state: 'running',
+      pid: 888,
+      tier: 'shizuku-adb',
+      privilegedWorkerConnected: true,
+      privacyScreenOffSupported: true,
+      privacyScreenOffActive: false,
+    }));
+    mockPlugin.disconnectPrivilegedWorker.mockResolvedValue(makeStatus({
+      state: 'running',
+      pid: 888,
+      tier: 'standard',
+      privilegedWorkerConnected: false,
+      privacyScreenOffSupported: false,
+      privacyScreenOffActive: false,
+    }));
+
+    render(<AndroidHostSettingsSection mutedColor="#94a3b8" />);
+    await screen.findByTestId('android-host-tier1-card');
+
+    fireEvent.click(screen.getByTestId('android-host-get-activation-cmd'));
+    const cmdBox = await screen.findByTestId('android-host-activation-cmd');
+    expect(cmdBox.textContent).toContain('AndroidShellWorkerMain');
+    expect((screen.getByTestId('android-host-worker-port-input') as HTMLInputElement).value).toBe('45123');
+
+    fireEvent.click(screen.getByTestId('android-host-worker-connect-btn'));
+    await waitFor(() => {
+      expect(mockPlugin.connectPrivilegedWorker).toHaveBeenCalledWith({ port: 45123, token: 'tok-w1' });
+    });
+    expect(screen.getByTestId('android-host-worker-badge').textContent).toBe('Worker 已连接');
+    expect(screen.getByTestId('android-host-tier-badge').textContent).toBe('Tier 1 Shizuku-ADB');
+    expect(screen.getByTestId('android-host-tier1-card').textContent).toContain('支持（未开启）');
+
+    fireEvent.click(screen.getByTestId('android-host-worker-disconnect-btn'));
+    await waitFor(() => {
+      expect(mockPlugin.disconnectPrivilegedWorker).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByTestId('android-host-worker-badge').textContent).toBe('Worker 未连接');
   });
 });

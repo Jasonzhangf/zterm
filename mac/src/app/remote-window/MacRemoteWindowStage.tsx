@@ -12,6 +12,7 @@ import {
   extractCanonicalAppName,
   formatSupportedGroupMembers,
   HOST_MAX_ATLAS_SLOTS,
+  isAndroidRemoteTarget,
   isDesktopDisplayTarget,
   listMovableHostApps,
   orderSupportedGroupsForPrompt,
@@ -35,6 +36,7 @@ import {
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   removeRemoteAppLaunchShortcut,
   resolveAtlasBandwidthStrategySpec,
+  resolveAndroidStageAspectRatio,
   resolveRemoteTiledViewerCropRect,
   upsertRemoteAppLaunchShortcut,
   validateVirtualDisplayDimensions,
@@ -80,6 +82,14 @@ import {
 import {
   MacFloatingQuickBar,
 } from './MacFloatingQuickBar';
+import {
+  MacAndroidHostStageOverlay,
+  applyMacAndroidPrivacyState,
+  buildMacAndroidStageFrameStyle,
+  dispatchMacAndroidAction,
+  handleMacAndroidStageWheel,
+  resolveMacAndroidPrivacySupported,
+} from './MacAndroidHostQuickBar';
 import {
   buildSizedVirtualDisplayTarget,
   isVirtualDisplayTarget,
@@ -716,6 +726,14 @@ const {
   });
 const [hostPrivacyScreen, setHostPrivacyScreen] = useState<boolean>(true);
 const [hostMuteLocalAudio, setHostMuteLocalAudio] = useState<boolean>(true);
+const [androidPrivacySupportedOverride, setAndroidPrivacySupportedOverride] = useState<boolean | null>(null);
+const [androidPrivacyActive, setAndroidPrivacyActive] = useState<boolean>(false);
+const [androidUnlockOpen, setAndroidUnlockOpen] = useState<boolean>(false);
+useEffect(() => {
+    setAndroidPrivacySupportedOverride(null);
+    setAndroidPrivacyActive(false);
+    setAndroidUnlockOpen(false);
+  }, [snapshot.activeTarget?.streamTargetId]);
 useEffect(() => {
     const cs = snapshot.hostStreamControl?.currentState ?? hostEndpoint?.streamControl?.currentState;
     ((cs && typeof cs.privacyScreen === 'boolean') ? (() => {
@@ -728,7 +746,10 @@ useEffect(() => {
 useEffect(() => {
 return (!transport?.onServerMessage) ? (() => { return undefined; })() : (() => {
 return transport.onServerMessage((msg) => {
-const typed = msg as { type?: string; payload?: { privacyScreen?: boolean; muteLocalAudio?: boolean } };
+const typed = msg as {
+  type?: string;
+  payload?: { privacyScreen?: boolean; muteLocalAudio?: boolean; supported?: boolean; active?: boolean };
+};
 return (typed.type !== 'remote-window-host-privacy-state' || !typed.payload) ? (() => { return; })() : (() => {
 ((typeof typed.payload.privacyScreen === 'boolean') ? (() => {
         setHostPrivacyScreen(typed.payload.privacyScreen);
@@ -736,6 +757,10 @@ return (typed.type !== 'remote-window-host-privacy-state' || !typed.payload) ? (
 ((typeof typed.payload.muteLocalAudio === 'boolean') ? (() => {
         setHostMuteLocalAudio(typed.payload.muteLocalAudio);
       })() : undefined);
+applyMacAndroidPrivacyState(typed.payload, {
+  setSupported: setAndroidPrivacySupportedOverride,
+  setActive: setAndroidPrivacyActive,
+});
 })();
 });
 })();
@@ -1383,6 +1408,15 @@ const viewerCropRect = macAtlasHolding
     : rawViewerCropRect;
 const isActual1to1 = isAppMode && appScaleMode === 'actual';
 const activeBounds = snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
+const isAndroidTarget = isAndroidRemoteTarget(snapshot.activeTarget);
+const androidAspectRatio = isAndroidTarget
+  ? resolveAndroidStageAspectRatio(snapshot.activeTarget)
+  : null;
+const androidPrivacySupported = resolveMacAndroidPrivacySupported(
+  snapshot.activeTarget,
+  hostEndpoint?.hostCapabilities,
+  androidPrivacySupportedOverride,
+);
 const stageViewport = MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS.run(DEFAULT_MAC_STAGE_VIEWPORT_POLICY, {
     hasSourcePersistKey: Boolean(sourcePersistKey),
     hasSlotCropProp: Boolean(slotCrop),
@@ -2482,6 +2516,38 @@ try {
     }
 })();
 }, []);
+const handleToggleAndroidPrivacyScreenOff = () => {
+  const next = !androidPrivacyActive;
+  setAndroidPrivacyActive(next);
+  transport?.sendRawJson({
+    type: 'remote-window-host-privacy-set',
+    payload: {
+      requestId: `mac-android-privacy-${Date.now()}`,
+      enabled: next,
+      active: next,
+      privacyScreen: next,
+    },
+  });
+};
+const renderAndroidQuickBar = () => (
+  <MacAndroidHostStageOverlay
+    disabled={snapshot.phase !== 'streaming' || inputLockedByMode}
+    privacyScreenOffSupported={androidPrivacySupported}
+    privacyScreenOffActive={androidPrivacyActive}
+    transport={transport}
+    unlockOpen={androidUnlockOpen}
+    onUnlockOpenChange={setAndroidUnlockOpen}
+    onSendAndroidAction={(action) =>
+      dispatchMacAndroidAction(
+        isAndroidTarget,
+        snapshot.phase === 'streaming' && !inputLockedByMode,
+        clientRef.current,
+        action,
+      )
+    }
+    onTogglePrivacyScreenOff={handleToggleAndroidPrivacyScreenOff}
+  />
+);
 const renderQuickBar = () => (
         <MacFloatingQuickBar
           micActive={micSnapshot.active}
@@ -3491,6 +3557,17 @@ clientRef.current?.selectStreamTargets(picked, getSurfaceSize());
         {...surfaceHandlers}
         {...panelDnD.dropHandlers}
         {...panelDnD.pasteHandler}
+        onWheel={(e) => {
+          const consumed = handleMacAndroidStageWheel(e, {
+            isAndroidTarget,
+            streaming: snapshot.phase === 'streaming' && !inputLockedByMode,
+            client: clientRef.current,
+            videoEl: videoRef.current,
+            surfaceEl: surfaceRef.current,
+            surfaceBounds,
+          });
+          return consumed ? undefined : surfaceHandlers.onWheel?.(e);
+        }}
         onMouseDown={() => focusImeInput()}
         onPointerDown={(e) => {
           ((rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0) ? (() => {
@@ -3793,23 +3870,50 @@ clientRef.current?.selectStreamTargets(ordered, getSurfaceSize());
           </div>
         ) : (
           <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative' }}>
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              muted
-              onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-              onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-              style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
-            />
-            {macAtlasHolding ? (
-              <canvas
-                ref={macFrozenCanvasRef}
-                data-testid="mac-atlas-frozen-overlay"
-                aria-hidden="true"
-                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
-              />
-            ) : null}
+            {isAndroidTarget && androidAspectRatio !== null ? (
+              <div
+                data-testid="mac-android-stage-frame"
+                style={buildMacAndroidStageFrameStyle(androidAspectRatio, surfaceBounds)}
+              >
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                  onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                  style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
+                />
+                {macAtlasHolding ? (
+                  <canvas
+                    ref={macFrozenCanvasRef}
+                    data-testid="mac-atlas-frozen-overlay"
+                    aria-hidden="true"
+                    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
+                  />
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                  onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                  style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
+                />
+                {macAtlasHolding ? (
+                  <canvas
+                    ref={macFrozenCanvasRef}
+                    data-testid="mac-atlas-frozen-overlay"
+                    aria-hidden="true"
+                    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
+                  />
+                ) : null}
+              </>
+            )}
           </div>
         )}
         {isPanelAdjust ? (
@@ -4559,6 +4663,7 @@ clientRef.current?.submitRemoteUnlock({
 })();
 })()}
         {stageLayout.showFloatingQuickBar ? renderQuickBar() : null}
+        {isAndroidTarget ? renderAndroidQuickBar() : null}
         {/* Top-Right Corner: Stream Config (串流配置) driven by Host streamControl schema */}
         {stageLayout.showCornerStreamConfig ? (() => {
           const matchedActiveGroup = snapshot.activeTarget

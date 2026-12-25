@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getBrowserStorage } from '../../lib/browser-storage';
 import { readTraversalRelayAccountState } from '../../lib/traversal-relay-client';
 import {
@@ -194,6 +194,11 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'info' | 'error'; message: string } | null>(null);
+  const [activationCmd, setActivationCmd] = useState('');
+  const [workerPortDraft, setWorkerPortDraft] = useState('');
+  const [workerTokenDraft, setWorkerTokenDraft] = useState('');
+  // Monotonic event sequence preventing stale synchronous stopHost() snapshots from overwriting a newer hostStatusChanged event.
+  const statusEventSeqRef = useRef(0);
 
   const updatePrefs = useCallback((patch: Partial<AndroidHostLocalPreferences>) => {
     setPrefs((current) => {
@@ -231,6 +236,7 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
     let removeHandle: (() => Promise<void>) | null = null;
     void AndroidDaemonHostPlugin.addListener('hostStatusChanged', (nextStatus) => {
       if (!cancelled) {
+        statusEventSeqRef.current += 1;
         setStatus(nextStatus);
       }
     }).then((handle) => {
@@ -264,9 +270,12 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
     setFeedback(null);
     if (status.state === 'running' || status.state === 'starting') {
       setBusy(true);
+      const seqBeforeStop = statusEventSeqRef.current;
       try {
         const nextStatus = await AndroidDaemonHostPlugin.stopHost();
-        setStatus(nextStatus);
+        if (statusEventSeqRef.current === seqBeforeStop) {
+          setStatus(nextStatus);
+        }
         setFeedback({ kind: 'info', message: '已停止本机被控端 / Daemon 服务。' });
         const nextChecklist = await AndroidDaemonHostPlugin.getRomChecklist();
         setChecklist(nextChecklist);
@@ -296,10 +305,13 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
     }
 
     setBusy(true);
+    const seqBeforeStart = statusEventSeqRef.current;
     try {
       const options = buildStartOptions(status, prefs, parsedPort.port);
       const nextStatus = await AndroidDaemonHostPlugin.startHost(options);
-      setStatus(nextStatus);
+      if (statusEventSeqRef.current === seqBeforeStart) {
+        setStatus(nextStatus);
+      }
       setFeedback({
         kind: nextStatus.state === 'error' ? 'error' : 'info',
         message: nextStatus.errorMessage
@@ -373,6 +385,110 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
     }
   }, [busy, status]);
 
+  const handleLoadActivationCommand = useCallback(async () => {
+    if (busy) {
+      return;
+    }
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const result = await AndroidDaemonHostPlugin.getPrivilegedActivationCommand();
+      if (!result.command) {
+        setFeedback({ kind: 'error', message: '当前环境无法生成 Shizuku / 无线 ADB 激活命令。' });
+        return;
+      }
+      setActivationCmd(result.command);
+      if (typeof result.port === 'number' && result.port > 0) {
+        setWorkerPortDraft(String(result.port));
+      }
+      if (typeof result.token === 'string' && result.token.length > 0) {
+        setWorkerTokenDraft(result.token);
+      }
+      setFeedback({ kind: 'info', message: '已生成 Tier 1 激活命令，请通过 Shizuku 或无线 ADB 执行后再连接。' });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [busy]);
+
+  const handleCopyActivationCommand = useCallback(async () => {
+    if (!activationCmd) {
+      return;
+    }
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(activationCmd);
+        setFeedback({ kind: 'info', message: '已复制 Tier 1 激活命令到剪贴板。' });
+      } else {
+        setFeedback({ kind: 'error', message: '当前环境不支持自动复制，请长按手动选择命令文本。' });
+      }
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }, [activationCmd]);
+
+  const handleConnectWorker = useCallback(async () => {
+    if (busy) {
+      return;
+    }
+    const parsedPort = parsePortDraft(workerPortDraft);
+    if (!parsedPort.ok || typeof parsedPort.port !== 'number') {
+      setFeedback({ kind: 'error', message: parsedPort.ok ? '请输入 Worker 本地端口。' : parsedPort.error });
+      return;
+    }
+    const token = workerTokenDraft.trim();
+    if (!token) {
+      setFeedback({ kind: 'error', message: '请输入 Worker 鉴权 Token。' });
+      return;
+    }
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const nextStatus = await AndroidDaemonHostPlugin.connectPrivilegedWorker({ port: parsedPort.port, token });
+      setStatus(nextStatus);
+      setFeedback({
+        kind: nextStatus.privilegedWorkerConnected ? 'info' : 'error',
+        message: nextStatus.privilegedWorkerConnected
+          ? 'Tier 1 特权 Worker 已连接。'
+          : (nextStatus.errorMessage || '未能连接到 Tier 1 特权 Worker。'),
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, workerPortDraft, workerTokenDraft]);
+
+  const handleDisconnectWorker = useCallback(async () => {
+    if (busy) {
+      return;
+    }
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const nextStatus = await AndroidDaemonHostPlugin.disconnectPrivilegedWorker();
+      setStatus(nextStatus);
+      setFeedback({ kind: 'info', message: '已断开 Tier 1 特权 Worker，回退至 Tier 0 标准档。' });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [busy]);
+
   const handleOpenPermission = useCallback(async (actionKey: string, title: string) => {
     setFeedback(null);
     try {
@@ -430,7 +546,7 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
       </div>
 
       <div style={{ fontSize: '12px', lineHeight: 1.5, color: mutedColor }}>
-        开启后将在本机以后台前台服务运行 zterm-daemon-lite（arm64-v8a），支持跨设备终端、文件、剪贴板与 Tier 0 屏幕远控。要求 Android 10+（API 29+）。
+        开启后将在本机以后台前台服务运行 zterm-daemon-lite（arm64-v8a），支持跨设备终端、文件、剪贴板与 Tier 0/1 屏幕远控。要求 Android 10+（API 29+）。
       </div>
 
       {!loading && status && !startGate.allowed && !isActive && startGate.reason ? (
@@ -567,6 +683,126 @@ export function AndroidHostSettingsSection({ mutedColor }: AndroidHostSettingsSe
             {status.errorMessage}
           </div>
         ) : null}
+      </div>
+
+      <div
+        data-testid="android-host-tier1-card"
+        style={{
+          padding: '12px',
+          borderRadius: '12px',
+          border: '1px solid var(--zterm-settings-border, #d5dde6)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '13px', fontWeight: 700 }}>Tier 1 增强档（Shizuku / 无线 ADB）</span>
+          <span
+            data-testid="android-host-worker-badge"
+            style={{
+              fontSize: '11px',
+              fontWeight: 700,
+              padding: '2px 8px',
+              borderRadius: '999px',
+              color: status?.privilegedWorkerConnected ? '#22c55e' : '#94a3b8',
+              backgroundColor: status?.privilegedWorkerConnected ? 'rgba(34, 197, 94, 0.16)' : 'rgba(148, 163, 184, 0.16)',
+            }}
+          >
+            {status?.privilegedWorkerConnected ? 'Worker 已连接' : 'Worker 未连接'}
+          </span>
+        </div>
+
+        <div style={{ fontSize: '12px', color: mutedColor, lineHeight: 1.5 }}>
+          通过 Shizuku 或无线 ADB 启动 `app_process` 特权 Worker（UID 2000），可解锁静默抓屏、硬件级输入注入与本地熄屏防窥。
+          熄屏防窥：{status?.privacyScreenOffSupported ? (status.privacyScreenOffActive ? '已开启' : '支持（未开启）') : '当前档位不支持'}
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <AmbientButton
+            type="button"
+            data-testid="android-host-get-activation-cmd"
+            disabled={busy || loading}
+            onClick={() => void handleLoadActivationCommand()}
+            style={{ width: 'auto', minHeight: '36px', padding: '4px 12px', fontSize: '12px' }}
+          >
+            获取激活命令
+          </AmbientButton>
+          {activationCmd ? (
+            <AmbientButton
+              type="button"
+              data-testid="android-host-copy-activation-cmd"
+              onClick={() => void handleCopyActivationCommand()}
+              style={{ width: 'auto', minHeight: '36px', padding: '4px 12px', fontSize: '12px' }}
+            >
+              复制命令
+            </AmbientButton>
+          ) : null}
+        </div>
+
+        {activationCmd ? (
+          <pre
+            data-testid="android-host-activation-cmd"
+            style={{
+              margin: 0,
+              padding: '8px 10px',
+              borderRadius: '8px',
+              backgroundColor: 'rgba(15, 23, 42, 0.55)',
+              color: '#e2e8f0',
+              fontSize: '11px',
+              lineHeight: 1.4,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-all',
+              userSelect: 'all',
+            }}
+          >
+            {activationCmd}
+          </pre>
+        ) : null}
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '8px' }}>
+          <AmbientInput
+            type="text"
+            inputMode="numeric"
+            data-testid="android-host-worker-port-input"
+            value={workerPortDraft}
+            onChange={(e) => setWorkerPortDraft(e.currentTarget.value)}
+            placeholder="Worker 端口"
+            style={settingsInputStyle()}
+          />
+          <AmbientInput
+            type="password"
+            data-testid="android-host-worker-token-input"
+            value={workerTokenDraft}
+            onChange={(e) => setWorkerTokenDraft(e.currentTarget.value)}
+            placeholder="Worker Token"
+            style={settingsInputStyle()}
+          />
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          {status?.privilegedWorkerConnected ? (
+            <AmbientButton
+              type="button"
+              data-testid="android-host-worker-disconnect-btn"
+              disabled={busy}
+              onClick={() => void handleDisconnectWorker()}
+              style={{ width: 'auto', minHeight: '38px', padding: '6px 12px', fontSize: '12px' }}
+            >
+              断开 Tier 1 Worker
+            </AmbientButton>
+          ) : (
+            <AmbientButton
+              type="button"
+              data-testid="android-host-worker-connect-btn"
+              disabled={busy || loading || !status?.supported}
+              onClick={() => void handleConnectWorker()}
+              style={{ width: 'auto', minHeight: '38px', padding: '6px 12px', fontSize: '12px' }}
+            >
+              连接 Tier 1 Worker
+            </AmbientButton>
+          )}
+        </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>

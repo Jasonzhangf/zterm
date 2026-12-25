@@ -1755,6 +1755,8 @@
         "src/components/terminal/remote-window-overlay-projection-policy.ts",
         "src/lib/remote-window-receiver-plan-chips.ts",
         "src/components/terminal/four-corner-menu-policy.ts",
+        "src/components/terminal/AndroidHostQuickBar.tsx",
+        "src/components/terminal/AndroidHostQuickBar.test.tsx",
         "src/lib/floating-live-surface-registry.ts"
       ]
     },
@@ -2952,7 +2954,8 @@
         "resource.android_host_settings_projection",
         "resource.android_media_host_engine",
         "resource.android_control_accessibility_service",
-        "resource.android_input_control_lease"
+        "resource.android_input_control_lease",
+        "resource.android_privileged_worker"
       ],
       "consumed_resources": [
         "resource.runtime_home",

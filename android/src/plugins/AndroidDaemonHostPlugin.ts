@@ -23,6 +23,9 @@ export interface AndroidHostStatus {
   localPaused: boolean;
   activeStreams: number;
   activeInputLeaseHolder: string | null;
+  privilegedWorkerConnected: boolean;
+  privacyScreenOffActive: boolean;
+  privacyScreenOffSupported: boolean;
 }
 
 export interface AndroidHostChecklistItem {
@@ -63,6 +66,17 @@ export interface AndroidHostLocalPauseOptions {
   paused: boolean;
 }
 
+export interface AndroidHostConnectWorkerOptions {
+  port: number;
+  token: string;
+}
+
+export interface AndroidHostActivationCommandResult {
+  command: string;
+  port?: number;
+  token?: string;
+}
+
 export interface AndroidDaemonHostPluginInterface {
   getStatus(): Promise<AndroidHostStatus>;
   getRomChecklist(): Promise<AndroidHostRomChecklist>;
@@ -71,6 +85,9 @@ export interface AndroidDaemonHostPluginInterface {
   requestMediaProjection(): Promise<AndroidHostStatus>;
   stopMediaProjection(): Promise<AndroidHostStatus>;
   setLocalPause(options: AndroidHostLocalPauseOptions): Promise<AndroidHostStatus>;
+  connectPrivilegedWorker(options: AndroidHostConnectWorkerOptions): Promise<AndroidHostStatus>;
+  disconnectPrivilegedWorker(): Promise<AndroidHostStatus>;
+  getPrivilegedActivationCommand(): Promise<AndroidHostActivationCommandResult>;
   openPermissionSettings(options: AndroidHostOpenPermissionOptions): Promise<AndroidHostOpenPermissionResult>;
   addListener(
     eventName: 'hostStatusChanged',
@@ -98,6 +115,9 @@ function createWebUnsupportedStatus(): AndroidHostStatus {
     localPaused: false,
     activeStreams: 0,
     activeInputLeaseHolder: null,
+    privilegedWorkerConnected: false,
+    privacyScreenOffActive: false,
+    privacyScreenOffSupported: false,
   };
 }
 
@@ -119,6 +139,11 @@ export const AndroidDaemonHostPlugin = registerPlugin<AndroidDaemonHostPluginInt
       },
       stopMediaProjection: async () => createWebUnsupportedStatus(),
       setLocalPause: async () => createWebUnsupportedStatus(),
+      connectPrivilegedWorker: async () => {
+        throw new Error(WEB_UNSUPPORTED_ERROR_MESSAGE);
+      },
+      disconnectPrivilegedWorker: async () => createWebUnsupportedStatus(),
+      getPrivilegedActivationCommand: async () => ({ command: '' }),
       openPermissionSettings: async () => ({ opened: false }),
       addListener: async () => ({ remove: async () => undefined }),
     }),
