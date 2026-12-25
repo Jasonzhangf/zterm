@@ -70,9 +70,7 @@ if ((savedConnections.length === 0)) return undefined;
   if ((host.tailscaleHost?.trim())) { candidateSet.add(host.tailscaleHost.trim()); }
   if ((host.ipv4Host?.trim())) { candidateSet.add(host.ipv4Host.trim()); }
   for (const c of host.relayEndpointCandidates || []) {
-              if (((c.kind === 'lan' || c.kind === 'tailscale') && c.host?.trim())) {
-                candidateSet.add(c.host.trim());
-              }
+              if (((c.kind === 'lan' || c.kind === 'tailscale') && c.host?.trim())) candidateSet.add(c.host.trim());
             }
   const candidates = Array.from(candidateSet);
     if ((candidates.length === 0)) return;
@@ -93,9 +91,7 @@ if ((savedConnections.length === 0)) return undefined;
   })();
   }),
         );
-        if ((!cancelled)) {
-          setHostHealthByKey(updates);
-        }
+        if ((!cancelled)) setHostHealthByKey(updates);
       };
   void probeAll();
   const interval = window.setInterval(() => {

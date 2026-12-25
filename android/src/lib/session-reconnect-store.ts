@@ -75,9 +75,7 @@ export function isSessionReconnectInFlight(runtime: SessionReconnectRuntime | nu
 }
 
 function clearRuntimeTimer(runtime: SessionReconnectRuntime | null | undefined) {
-    if ((runtime?.phase === 'scheduled')) {
-  globalThis.clearTimeout(runtime.timer);
-  }
+    if ((runtime?.phase === 'scheduled')) globalThis.clearTimeout(runtime.timer);
 }
 
 export function createSessionReconnectStore(): SessionReconnectStore {
@@ -87,9 +85,7 @@ export function createSessionReconnectStore(): SessionReconnectStore {
 
   const write = (sessionId: string, runtime: SessionReconnectRuntime) => {
     const existing = runtimes.get(sessionId);
-        if ((existing && existing !== runtime)) {
-    clearRuntimeTimer(existing);
-    }
+        if ((existing && existing !== runtime)) clearRuntimeTimer(existing);
     runtimes.set(sessionId, runtime);
   };
 

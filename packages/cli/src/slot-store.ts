@@ -108,14 +108,12 @@ if ((config.zterm !== undefined && !isJsonObject(config.zterm))) throw new Confi
     const slots = cli.slots;
         if ((slots === undefined)) {
     cli.slots = {};
-    } else {
-        if ((!isJsonObject(slots))) {
+    } else if ((!isJsonObject(slots))) {
     throw new ConfigStoreError(
       'invalid_config',
       'zterm.cli.slots must be a JSON object',
       path,
     );
-    }
     }
     return cli.slots as JsonObject;
   }
@@ -130,9 +128,7 @@ function slotEntries(slots: JsonObject): SlotListEntry[] {
   for (const key of keys) {
     const slot = Number(key);
     const binding = slots[key];
-        if ((Number.isSafeInteger(slot) && slot >= 1 && binding !== undefined)) {
-    entries.push({ slot, binding: binding as CliSlotBinding });
-    }
+        if ((Number.isSafeInteger(slot) && slot >= 1 && binding !== undefined)) entries.push({ slot, binding: binding as CliSlotBinding });
   }
   return entries;
 }
@@ -163,9 +159,7 @@ function currentAccountSlots(
 ): Record<string, CliSlotBinding> {
   const result: Record<string, CliSlotBinding> = {};
   for (const entry of entries) {
-        if ((belongsToAccount(entry.binding, auth))) {
-    result[String(entry.slot)] = entry.binding;
-    }
+        if ((belongsToAccount(entry.binding, auth))) result[String(entry.slot)] = entry.binding;
   }
   return result;
 }
@@ -289,9 +283,7 @@ if ((baseline.scope.kind === 'one')) {
         if ((options.baseline.scope.kind === 'one')) {
       const slot = oneScope.slot;
       selected = incoming.find((entry) => entry.slot === slot);
-            if ((!selected)) {
-        return { kind: 'cloud_slot_missing' };
-      }
+            if ((!selected)) return { kind: 'cloud_slot_missing' };
     }
 
     return this.store.update<
@@ -311,9 +303,7 @@ if ((!isDeepStrictEqual(latestAccount, options.baseline.account))) return { valu
       oneScope.slot,
     );
     const current = entryForSlot(latestEntries, oneScope.slot);
-        if ((!isDeepStrictEqual(original?.binding, current?.binding))) {
-      return { value: { kind: 'slot_changed' }, changed: false };
-    }
+        if ((!isDeepStrictEqual(original?.binding, current?.binding))) return { value: { kind: 'slot_changed' }, changed: false };
   } else {
     const original = currentAccountSlots(
       options.baseline.entries,
@@ -323,9 +313,7 @@ if ((!isDeepStrictEqual(latestAccount, options.baseline.account))) return { valu
       latestEntries,
       options.baseline.account.auth,
     );
-        if ((!isDeepStrictEqual(original, current))) {
-      return { value: { kind: 'slot_changed' }, changed: false };
-    }
+        if ((!isDeepStrictEqual(original, current))) return { value: { kind: 'slot_changed' }, changed: false };
   }
   const conflictCandidates = options.baseline.scope.kind === 'one'
           ? [selected!]
@@ -354,9 +342,7 @@ if ((!isDeepStrictEqual(latestAccount, options.baseline.account))) return { valu
     );
     } else {
     for (const [key, value] of Object.entries(slots)) {
-            if ((!belongsToAccount(value, options.baseline.account.auth))) {
-      nextSlots[key] = value;
-      }
+            if ((!belongsToAccount(value, options.baseline.account.auth))) nextSlots[key] = value;
     }
     for (const slot of incoming) {
       nextSlots[String(slot.slot)] = localBinding(

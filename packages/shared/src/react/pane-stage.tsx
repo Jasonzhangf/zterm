@@ -240,9 +240,7 @@ if ((!visible || !onPaneRatioChange)) {
   const previousCursor = document.body.style.cursor;
   document.body.style.userSelect = 'none';
   document.body.style.cursor = 'col-resize';
-  if ((typeof event.currentTarget.setPointerCapture === 'function')) {
-            event.currentTarget.setPointerCapture(event.pointerId);
-          }
+  if ((typeof event.currentTarget.setPointerCapture === 'function')) event.currentTarget.setPointerCapture(event.pointerId);
   const move = (e: PointerEvent) => {
     if ((!stageWidth)) return;
   {

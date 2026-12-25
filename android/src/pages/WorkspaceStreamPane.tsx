@@ -130,9 +130,7 @@ if ((display.mode === 'reject')) throw new Error(display.issue);
 flowLabel1: for (const [index, id] of ids.entries()) {
     const kind = kinds[index];
     const target = resolveWorkspaceStreamTarget(targets, id, kind, bindings[index], reserved);
-        if ((!target)) {
-      continue flowLabel1; 
-    }
+        if ((!target)) continue flowLabel1;
     const facts = {
       target: target!,
       targetIsDesktop: isDesktopDisplayTarget(target!),
@@ -222,9 +220,7 @@ const requestTargets = overlay.requestTargets;
 useEffect(() => {
 if ((!workspaceCandidate)) return;
 return encoderBudgetConflictSignalChannel.subscribe((detail) => {
-      if ((detail && detail.failedStreamId === activeStartStreamIdRef.current)) {
-        latestConflictRef.current = detail;
-      }
+      if ((detail && detail.failedStreamId === activeStartStreamIdRef.current)) latestConflictRef.current = detail;
     });
 }, [workspaceCandidate]);
 useEffect(() => {
@@ -284,9 +280,7 @@ const timer = window.setTimeout(() => setNotice(''), 4000);
 return () => window.clearTimeout(timer);
 }, [launch, group, workspaceCandidate, members, slots]);
 useEffect(() => {
-    if ((overlay.workspaceFocused && !workspaceCandidate && group && members.includes(savedFocus) && !group.refs.includes(savedFocus))) {
-      overlay.workspaceAtlasSelect?.(savedRef(focus));
-    }
+    if ((overlay.workspaceFocused && !workspaceCandidate && group && members.includes(savedFocus) && !group.refs.includes(savedFocus))) overlay.workspaceAtlasSelect?.(savedRef(focus));
   }, [workspaceCandidate, group, savedFocus, focus, members, overlay.workspaceFocused, overlay.workspaceAtlasSelect]);
 const livePreviews = useMemo(() => {
 const previews = overlay.workspaceAtlasPreviews;
@@ -356,7 +350,7 @@ if ((currentIntent.current !== intent || phase.current === 'failed' || phase.cur
 }
 }
 useEffect(() => {
-    if ((message)) { failure(message); } else { if ((workspaceCandidate && launch && !connectedId)) { failure('应用布局时与主机的连接已中断'); } }
+    if ((message)) { failure(message); } else if ((workspaceCandidate && launch && !connectedId)) { failure('应用布局时与主机的连接已中断'); }
   }, [message, onWorkspaceFailure, workspaceCandidate, launch, connectedId]);
 if ((message || !intent || !renderRemoteWindow || !onRequestRemoteWindowStreamStart)) {
     return <div className="workspace-empty">
@@ -417,12 +411,8 @@ return adaptPhoneBrowserTargetIfNeeded(targets, base, kind, grouped);
     sessionTransportReady: Boolean(connectedId),
     startStream: async (id, target, streamId, options) => {
       try {
-        if ((workspaceCandidate && (streamOwner.current || phase.current !== 'waiting'))) {
-          throw new Error('窗口连接已变化，请重新应用布局');
-        }
-        if ((!matchesReceiver(id, target) || (shared && isDesktopDisplayTarget(target)))) {
-          throw new Error('会话或窗口不在当前分区中');
-        }
+        if ((workspaceCandidate && (streamOwner.current || phase.current !== 'waiting'))) throw new Error('窗口连接已变化，请重新应用布局');
+        if ((!matchesReceiver(id, target) || (shared && isDesktopDisplayTarget(target)))) throw new Error('会话或窗口不在当前分区中');
         // A candidate must neither replace nor explicitly evict the live receiver.
         // Keep this owner after promotion so recovery reuses the confirmed stream.
         streamOwner.current ??= workspaceCandidate ? `${slot}/candidate/${streamId}` : slot;

@@ -260,9 +260,7 @@ controlSocket.onopen = null;
 controlSocket.onmessage = null;
 controlSocket.onerror = null;
 controlSocket.onclose = null;
-if ((options.shouldClose && controlSocket.readyState < WebSocket.CLOSING)) {
-  controlSocket.close();
-}
+if ((options.shouldClose && controlSocket.readyState < WebSocket.CLOSING)) controlSocket.close();
 options.writeSessionTargetControlSocket(options.sessionId, null);
 }
 
@@ -362,12 +360,8 @@ if ((!sessionId)) {
   const channel = readCurrentChannel(sessionId);
   if ((channel?.channelId === channelId)) { markTerminalChannelConnected(channel); }
   }
-    if ((message.type !== 'pong')) {
-  recordChannelActivity(sessionId);
-  }
-    if ((message.type === 'closed')) {
-  options.updateSessionTerminalChannelState(sessionId, 'closed');
-  }
+    if ((message.type !== 'pong')) recordChannelActivity(sessionId);
+    if ((message.type === 'closed')) options.updateSessionTerminalChannelState(sessionId, 'closed');
   const callbacks = options.buildChannelCallbacks(sessionId);
   options.handleSocketServerMessage({
         sessionId,
@@ -400,9 +394,7 @@ if ((!sessionId)) {
     'mux-channel-opened': (frame) => {
 const { channelId, sessionName, stableId } = frame.payload;
 const sessionId = options.resolveSessionIdForChannel(channelId);
-if ((sessionId)) {
-  recordChannelActivity(sessionId);
-}
+if ((sessionId)) recordChannelActivity(sessionId);
 const currentChannel = sessionId ? readCurrentChannel(sessionId) : null;
 const sessionHost = sessionId ? options.readSessionTransportHost?.(sessionId) : null;
 const expectedSessionIdentity = sessionHost?.expectedSessionIdentity;
@@ -525,9 +517,7 @@ dispatchChannelMessage(channelId, {
       });
 },
     'mux-target-message': (frame) => {
-            if ((!options.handleTargetMuxMessage?.(frame.payload, options.ws))) {
-      logTargetFrame(frame);
-      }
+            if ((!options.handleTargetMuxMessage?.(frame.payload, options.ws))) logTargetFrame(frame);
     },
     'mux-ready': logTargetFrame,
     'mux-pong': logTargetFrame,
@@ -632,9 +622,7 @@ try {
       }
       const parsedFrame = parsed as TerminalMuxServerFrame;
       options.recordTargetServerActivity?.(options.targetHeartbeatKey);
-            if ((parsedFrame.type === 'mux-pong')) {
-      options.recordTargetPong?.(options.targetHeartbeatKey);
-      }
+            if ((parsedFrame.type === 'mux-pong')) options.recordTargetPong?.(options.targetHeartbeatKey);
             if ((parsedFrame.type === 'mux-ready')) {
         options.onMuxReadyCapabilities?.((parsedFrame as { payload: { capabilities: TerminalMuxCapabilities } }).payload.capabilities);
         const prioritySessionId = options.readPrioritySessionId();
@@ -654,9 +642,7 @@ try {
         }
         options.setTargetMuxReady(options.targetKey, true);
         options.ws.confirmTransportReady?.();
-                if (((parsedFrame as { payload: { capabilities: TerminalMuxCapabilities } }).payload.capabilities?.bulkChannel)) {
-        options.ws.enableBulkChannel?.();
-        }
+                if (((parsedFrame as { payload: { capabilities: TerminalMuxCapabilities } }).payload.capabilities?.bulkChannel)) options.ws.enableBulkChannel?.();
         options.runtimeDebug(`session.mux.${options.debugScope}.ready`, {
           sessionId: options.sessionId,
           prioritySessionId: readyDecision.resolvedPrioritySessionId,
@@ -824,9 +810,7 @@ options.setSessionHandshakeTimeout(sessionId, () => {
 if ((!isCurrentActiveSocket())) return;
 try {
       options.recordSessionRx(sessionId, event.data);
-            if ((typeof event.data !== 'string')) {
-        return;
-      }
+            if ((typeof event.data !== 'string')) return;
       const fastMessageType = resolveIncomingMessageTypeFast(event.data as string);
             if ((fastMessageType === 'buffer-sync' && options.isSessionTransportActive && !options.isSessionTransportActive(sessionId))) {
                 if ((!options.shouldAcceptSessionLiveBuffer?.(sessionId))) {

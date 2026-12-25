@@ -298,22 +298,16 @@ function canonicalBridgeServerAliases(servers: BridgeServerPreset[]) {
 
   flowLabel1: for (const group of serversByAuthToken.values()) {
     const relayHostIds = [...new Set(group.map((server) => resolveBridgePresetDaemonHostId(server)))];
-        if ((relayHostIds.length <= 1)) {
-      continue flowLabel1;
-    }
+        if ((relayHostIds.length <= 1)) continue flowLabel1;
     const deviceBackedHostIds = new Set(
       group
         .filter((server) => server.relayDeviceId?.trim())
         .map((server) => resolveBridgePresetDaemonHostId(server)),
     );
-        if ((deviceBackedHostIds.size !== 1)) {
-      continue flowLabel1;
-    }
+        if ((deviceBackedHostIds.size !== 1)) continue flowLabel1;
     const canonicalHostId = [...deviceBackedHostIds][0]!;
     for (const relayHostId of relayHostIds) {
-            if ((relayHostId !== canonicalHostId)) {
-      hostIdAliases.set(relayHostId, canonicalHostId);
-      }
+            if ((relayHostId !== canonicalHostId)) hostIdAliases.set(relayHostId, canonicalHostId);
     }
   }
 
@@ -325,9 +319,7 @@ function canonicalBridgeServerAliases(servers: BridgeServerPreset[]) {
             if ((selfNamedHostIds.length === 1)) {
       const canonicalHostId = selfNamedHostIds[0]!;
       for (const relayHostId of relayHostIds) {
-                if ((relayHostId !== canonicalHostId)) {
-        hostIdAliases.set(relayHostId, canonicalHostId);
-        }
+                if ((relayHostId !== canonicalHostId)) hostIdAliases.set(relayHostId, canonicalHostId);
       }
       deviceIdAliases.set(relayDeviceId, canonicalHostId);
       }
@@ -513,13 +505,9 @@ if ((!Array.isArray(names))) return [];
   const seen = new Set<string>();
   const normalized: string[] = [];
   flowLabel4: for (const raw of names) {
-            if ((typeof raw !== 'string')) {
-        continue flowLabel4;
-      }
+            if ((typeof raw !== 'string')) continue flowLabel4;
       const name = raw.trim();
-            if ((!name || seen.has(name))) {
-        continue flowLabel4;
-      }
+            if ((!name || seen.has(name))) continue flowLabel4;
       seen.add(name);
       normalized.push(name);
     }
@@ -554,9 +542,7 @@ if ((!input || typeof input !== 'object')) return DEFAULT_BRIDGE_SETTINGS;
   const servers: BridgeServerPreset[] = [];
     if ((Array.isArray(candidate.servers))) {
     flowLabel5: for (const item of candidate.servers!) {
-            if ((!item || typeof item !== 'object')) {
-        continue flowLabel5;
-      }
+            if ((!item || typeof item !== 'object')) continue flowLabel5;
 
       const server = item as Partial<BridgeServerPreset>;
       const rawTargetHost = typeof server.targetHost === 'string' ? server.targetHost.trim() : '';
@@ -572,9 +558,7 @@ if ((!input || typeof input !== 'object')) return DEFAULT_BRIDGE_SETTINGS;
         bridgeHost: rawTargetHost,
         bridgePort: targetPort,
       });
-            if ((!targetHost)) {
-        continue flowLabel5;
-      }
+            if ((!targetHost)) continue flowLabel5;
 
       servers.push({
         id:

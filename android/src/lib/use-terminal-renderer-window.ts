@@ -69,9 +69,7 @@ if ((effect.type === "emit-viewport-demand")) {
   return;
 }
 if ((effect.type === "mark-layout-settling")) {
-    if ((recentViewportLayoutChangeTimerRef.current !== null)) {
-  window.clearTimeout(recentViewportLayoutChangeTimerRef.current);
-  }
+    if ((recentViewportLayoutChangeTimerRef.current !== null)) window.clearTimeout(recentViewportLayoutChangeTimerRef.current);
   recentViewportLayoutChangeTimerRef.current = window.setTimeout(() => {
     recentViewportLayoutChangeTimerRef.current = null;
     followScrollStateRef.current = clearTerminalViewportLayoutDriftRuntime(
@@ -96,9 +94,7 @@ if ((effect.type === "mark-layout-settling")) {
       followScrollStateRef.current,
       scrollTop,
     );
-        if ((consumed.consumed)) {
-    followScrollStateRef.current = consumed.state;
-    }
+        if ((consumed.consumed)) followScrollStateRef.current = consumed.state;
     return consumed.consumed;
   }, []);
 

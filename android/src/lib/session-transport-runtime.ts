@@ -115,19 +115,13 @@ function normalizeEndpointCandidateForTargetKey(
   const parts = [
     `kind=${encodeKeyPart(candidate.kind)}`,
   ];
-    if (('host' in candidate)) {
-  parts.push(`host=${encodeKeyPart(candidate.host)}`);
-  }
+    if (('host' in candidate)) parts.push(`host=${encodeKeyPart(candidate.host)}`);
     if (('port' in candidate)) {
   const port = Number.isFinite(candidate.port) ? Math.max(1, Math.floor(candidate.port || 0)) : 0;
   parts.push(`port=${port}`);
   }
-    if (('wsUrl' in candidate)) {
-  parts.push(`ws=${encodeKeyPart(candidate.wsUrl)}`);
-  }
-    if (('relayHostId' in candidate)) {
-  parts.push(`relayHost=${encodeKeyPart(candidate.relayHostId)}`);
-  }
+    if (('wsUrl' in candidate)) parts.push(`ws=${encodeKeyPart(candidate.wsUrl)}`);
+    if (('relayHostId' in candidate)) parts.push(`relayHost=${encodeKeyPart(candidate.relayHostId)}`);
   return parts.join(',');
 }
 
@@ -163,9 +157,7 @@ if ((stableDaemonId)) {
   // A native Android service target cannot be reused by an explicit WebRTC
   // target. Keep auto/direct daemon identity stable, but isolate the
   // transport runtime when the caller has selected Relay/WebRTC.
-    if ((host.transportMode === 'webrtc')) {
-  parts.push('mode=webrtc');
-  }
+    if ((host.transportMode === 'webrtc')) parts.push('mode=webrtc');
   return parts.join('|');
 }
 return [
@@ -352,9 +344,7 @@ export function upsertSessionTransportRuntime(
     normalizedHost.sessionName,
   );
   nextRuntime.channelId = channelBinding.channelId;
-    if ((!nextTarget.sessionIds.includes(sessionId))) {
-  nextTarget.sessionIds = [...nextTarget.sessionIds, sessionId];
-  }
+    if ((!nextTarget.sessionIds.includes(sessionId))) nextTarget.sessionIds = [...nextTarget.sessionIds, sessionId];
   return nextRuntime;
 }
 
@@ -447,18 +437,12 @@ if ((!targetRuntime)) return null;
 if ((targetRuntime.terminalTransport !== socket)) {
   for (const channel of getTerminalChannelsForTarget(store.terminalChannels, targetKey)) {
     resetTerminalChannelInputReadiness(channel);
-        if ((channel.inputReadiness === 'terminal-connected' && channel.state === 'open')) {
-    updateSessionTerminalChannelState(store.terminalChannels, channel.sessionId, 'opening');
-    }
+        if ((channel.inputReadiness === 'terminal-connected' && channel.state === 'open')) updateSessionTerminalChannelState(store.terminalChannels, channel.sessionId, 'opening');
   }
 }
 targetRuntime.terminalTransport = socket;
-if ((!socket)) {
-  targetRuntime.terminalMuxReady = false;
-}
-if ((!socket)) {
-  maybeDeleteEmptyTargetRuntime(store, targetKey);
-}
+if ((!socket)) targetRuntime.terminalMuxReady = false;
+if ((!socket)) maybeDeleteEmptyTargetRuntime(store, targetKey);
 return targetRuntime;
 }
 
@@ -578,9 +562,7 @@ export function setTargetControlTransport(
 const targetRuntime = store.targets.get(targetKey) || null;
 if ((!targetRuntime)) return null;
 targetRuntime.controlTransport = socket;
-if ((!socket)) {
-  maybeDeleteEmptyTargetRuntime(store, targetKey);
-}
+if ((!socket)) maybeDeleteEmptyTargetRuntime(store, targetKey);
 return targetRuntime;
 }
 

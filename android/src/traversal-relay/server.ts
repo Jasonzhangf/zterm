@@ -304,9 +304,7 @@ function broadcastDevices(userId: string) {
   const devices = store.listDevices(userId);
   const directory = store.getAccountDirectory(userId);
   flowLabel1: for (const connection of deviceStreams.values()) {
-        if ((connection.userId !== userId)) {
-      continue flowLabel1;
-    }
+        if ((connection.userId !== userId)) continue flowLabel1;
     sendDeviceEnvelope(connection.socket, {
       type: 'devices-snapshot',
       payload: { devices },
@@ -350,9 +348,7 @@ function isDevicePhysicallyConnected(userId: string, deviceId: string, daemonHos
   ];
   return hostPools.some((pool) => {
     for (const entry of pool) {
-      if ((entry.userId === userId && (entry.deviceId === deviceId || (entry.hostId !== undefined && entry.hostId === daemonHostId)) && isTrackedSocketPresent(entry.socket))) {
-        return true;
-      }
+      if ((entry.userId === userId && (entry.deviceId === deviceId || (entry.hostId !== undefined && entry.hostId === daemonHostId)) && isTrackedSocketPresent(entry.socket))) return true;
     }
     return false;
   });
@@ -439,18 +435,12 @@ try {
     });
     const startNs = process.hrtime.bigint();
     flowLabel2: for (let seq = 0; seq < totalFrames; seq += 1) {
-            if ((aborted || response.destroyed)) {
-        break flowLabel2; 
-      }
+            if ((aborted || response.destroyed)) break flowLabel2;
       const nowNs = process.hrtime.bigint();
       const targetNs = startNs + BigInt(Math.round(seq * intervalMs * 1_000_000));
       const waitMs = Number(targetNs - nowNs) / 1_000_000;
-      if ((waitMs >= 1)) {
-        await new Promise((r) => setTimeout(r, Math.floor(waitMs)));
-      }
-            if ((aborted || response.destroyed)) {
-        break flowLabel2; 
-      }
+      if ((waitMs >= 1)) await new Promise((r) => setTimeout(r, Math.floor(waitMs)));
+            if ((aborted || response.destroyed)) break flowLabel2;
       const sentUs = process.hrtime.bigint() / 1000n;
       const frame = buildZprbFrame(probeHash, seq, sentUs, packetBytes);
       response.write(frame);
@@ -801,9 +791,7 @@ if ((body.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION)) throw new SlotConfi
     handle: ({ response, user, body }) => {
       try {
         const result = networkPolicyStore.write(user.id, body);
-        if ((result.applied)) {
-          broadcastGlobalNetworkPolicy(user.id, result.policy);
-        }
+        if ((result.applied)) broadcastGlobalNetworkPolicy(user.id, result.policy);
         serveJson(response, { ok: true, applied: result.applied, policy: result.policy });
       } catch (error) {
         throw new ApiRouteError(
@@ -883,9 +871,7 @@ return (async () => {
 const requestId = randomUUID();
 let delivered = 0;
 flowLabel3: for (const connection of deviceStreams.values()) {
-                if ((connection.userId !== user.id || connection.deviceId !== deviceId)) {
-          continue flowLabel3; 
-        }
+                if ((connection.userId !== user.id || connection.deviceId !== deviceId)) continue flowLabel3;
         sendDeviceEnvelope(connection.socket, {
           type: 'client-debug-request',
           payload: {
@@ -1050,9 +1036,7 @@ const idleEntry = [...idleClients.entries()].find(([, candidate]) => candidate.p
 const target = client || idleEntry?.[1] || null;
 if ((!target)) return;
 clients.delete(peerId);
-if ((idleEntry)) {
-    idleClients.delete(idleEntry[0]);
-  }
+if ((idleEntry)) idleClients.delete(idleEntry[0]);
 if ((target.idleTimer)) {
     clearTimeout(target.idleTimer);
     target.idleTimer = null;
@@ -1067,9 +1051,7 @@ if ((options?.notifyHost)) {
       });
     }
   }
-if ((target.socket.readyState < WebSocket.CLOSING)) {
-    target.socket.close(1013, reason.slice(0, 120));
-  }
+if ((target.socket.readyState < WebSocket.CLOSING)) target.socket.close(1013, reason.slice(0, 120));
 }
 
 function closeIdleClientPeer(leaseKey: string, reason: string) {
@@ -1087,9 +1069,7 @@ if ((!client)) return;
         reason,
       });
     }
-  if ((client.socket.readyState < WebSocket.CLOSING)) {
-      client.socket.close(1013, reason.slice(0, 120));
-    }
+  if ((client.socket.readyState < WebSocket.CLOSING)) client.socket.close(1013, reason.slice(0, 120));
 }
 }
 
@@ -1100,9 +1080,7 @@ if ((!leaseKey)) {
   return;
 }
 clients.delete(client.peerId);
-if ((client.idleTimer)) {
-    clearTimeout(client.idleTimer);
-  }
+if ((client.idleTimer)) clearTimeout(client.idleTimer);
 client.idleSince = Date.now();
 client.lastIdleReason = reason;
 idleClients.set(leaseKey, client);
@@ -1122,9 +1100,7 @@ if ((!leaseKey)) return null;
 const existing = idleClients.get(leaseKey) || null;
 if ((!existing)) return null;
 idleClients.delete(leaseKey);
-if ((existing.idleTimer)) {
-    clearTimeout(existing.idleTimer);
-  }
+if ((existing.idleTimer)) clearTimeout(existing.idleTimer);
 existing.socket = options.socket;
 existing.username = options.username;
 existing.idleTimer = null;
@@ -1137,9 +1113,7 @@ return existing;
 function findActiveClientPeerByLeaseKey(leaseKey: string | null) {
 if ((!leaseKey)) return null;
 for (const client of clients.values()) {
-    if ((clientPeerLeaseKey(client.userId, client.hostId, client.deviceId) === leaseKey)) {
-      return client;
-    }
+    if ((clientPeerLeaseKey(client.userId, client.hostId, client.deviceId) === leaseKey)) return client;
   }
 return null;
 }
@@ -1155,24 +1129,18 @@ function bindClientPeerSocket(client: RelayClientConnection, socket: WebSocket, 
     client.idleTimer = null;
   }
   clients.set(client.peerId, client);
-  if ((previousSocket !== socket && previousSocket.readyState < WebSocket.CLOSING)) {
-    previousSocket.close(1000, 'relay client socket replaced');
-  }
+  if ((previousSocket !== socket && previousSocket.readyState < WebSocket.CLOSING)) previousSocket.close(1000, 'relay client socket replaced');
 }
 
 function clearIdleClientPeersForHost(userId: string, hostId: string, reason: string) {
   flowLabel5: for (const [leaseKey, client] of [...idleClients.entries()]) {
-        if ((client.userId !== userId || client.hostId !== hostId)) {
-      continue flowLabel5;
-    }
+        if ((client.userId !== userId || client.hostId !== hostId)) continue flowLabel5;
     idleClients.delete(leaseKey);
     if ((client.idleTimer)) {
       clearTimeout(client.idleTimer);
       client.idleTimer = null;
     }
-    if ((client.socket.readyState < WebSocket.CLOSING)) {
-      client.socket.close(1013, reason.slice(0, 120));
-    }
+    if ((client.socket.readyState < WebSocket.CLOSING)) client.socket.close(1013, reason.slice(0, 120));
   }
 }
 
@@ -1216,9 +1184,7 @@ if ((hosts.get(key) !== host)) return;
 
 function closeHostPeers(userId: string, hostId: string, reason: string) {
   for (const client of [...clients.values()]) {
-    if ((client.userId === userId && client.hostId === hostId)) {
-      closeClientPeer(client.peerId, reason);
-    }
+    if ((client.userId === userId && client.hostId === hostId)) closeClientPeer(client.peerId, reason);
   }
   clearIdleClientPeersForHost(userId, hostId, reason);
 }
@@ -1263,9 +1229,7 @@ if ((admitAction === 'reject-unauthorized-host' || !user)) {
   if ((admitAction === 'replace-existing-host-and-register' && replacedHost)) {
       removeLivePresence(liveDaemonDevices, key, replacedHost.userId, replacedHost.deviceId);
       closeHostPeers(replacedHost.userId, replacedHost.hostId, 'host relay replaced');
-      if ((replacedHost.socket.readyState < WebSocket.CLOSING)) {
-        replacedHost.socket.close(1012, 'host relay replaced');
-      }
+      if ((replacedHost.socket.readyState < WebSocket.CLOSING)) replacedHost.socket.close(1012, 'host relay replaced');
     }
   addLivePresence(liveDaemonDevices, key, user.id, deviceId);
   store.setDaemonConnected({
@@ -1419,9 +1383,7 @@ if ((admit.rejectCloseCode !== null || missingIdentity || !host)) {
             message,
           });
         }
-        if ((forwardPlan.closePeerAfterForward)) {
-          closeClientPeer(client.peerId, 'client explicit rtc close');
-        }
+        if ((forwardPlan.closePeerAfterForward)) closeClientPeer(client.peerId, 'client explicit rtc close');
       } catch (error) {
         if ((ws.readyState === WebSocket.OPEN)) {
           ws.send(JSON.stringify({

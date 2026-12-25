@@ -75,9 +75,7 @@ if ((!activity || !activity.name)) return;
       extra: { kind: 'session-stopped', sessionName: activity.name },
     });
     const target = options.resolveTarget(activity.name);
-        if ((target)) {
-    options.pulseTarget(target);
-    }
+        if ((target)) options.pulseTarget(target);
     } else {
     // Already notified for this idle run — stay silent even if the
     // daemon keeps publishing stopped facts (no recovery update yet).

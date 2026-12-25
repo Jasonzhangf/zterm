@@ -146,12 +146,8 @@ profile.appTabs.forEach((appTab) => {
               });
           items.push({ id, host: hostRef, target: target! });
           windowItemIds.push(id);
-          if ((pane.id === appTabActivePane?.id && tab.id === appTabActivePane?.activeTabId)) {
-            windowActiveItemId = id;
-          }
-          if ((appTab.id === activeAppTabId && pane.id === appTabActivePane?.id && tab.id === appTabActivePane?.activeTabId)) {
-            primaryItemId = id;
-          }
+          if ((pane.id === appTabActivePane?.id && tab.id === appTabActivePane?.activeTabId)) windowActiveItemId = id;
+          if ((appTab.id === activeAppTabId && pane.id === appTabActivePane?.id && tab.id === appTabActivePane?.activeTabId)) primaryItemId = id;
         }
       }
     });

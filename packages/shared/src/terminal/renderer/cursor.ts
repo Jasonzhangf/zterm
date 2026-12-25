@@ -7,9 +7,7 @@ if ((row.length === 0)) return -1;
   const clamped = Math.max(0, Math.min(row.length - 1, Math.floor(preferredCol)));
     if ((row[clamped]?.width !== 0)) return clamped;
   for (let col = clamped - 1; col >= 0; col -= 1) {
-            if ((row[col]?.width !== 0)) {
-        return col; 
-      }
+            if ((row[col]?.width !== 0)) return col;
     }
   return clamped;
 }

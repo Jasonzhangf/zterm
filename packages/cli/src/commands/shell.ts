@@ -21,9 +21,7 @@ function extractFlag(args: string[], flag: string): { value?: string; rest: stri
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === flag) {
       const next = args[i + 1];
-      if (!next || next.startsWith('--')) {
-        return { error: `${flag} 需要一个值。` };
-      }
+      if (!next || next.startsWith('--')) return { error: `${flag} 需要一个值。` };
       value = next;
       i += 1;
     } else {
@@ -69,9 +67,7 @@ export async function runShellCommand(args: string[], context: MainContext): Pro
       const parsedJson = rest.filter((a) => a !== '--json');
       const hasJson = parsedJson.length !== rest.length;
       const targetPath = parsedJson[parsedJson.length - 1];
-      if (!targetPath || targetPath.startsWith('-')) {
-        return usage(context.stderr, 'zterm shell cd <slot|--device <nameOrId>> [--session <name>] <path> [--json]');
-      }
+      if (!targetPath || targetPath.startsWith('-')) return usage(context.stderr, 'zterm shell cd <slot|--device <nameOrId>> [--session <name>] <path> [--json]');
       const prefix = parsedJson.slice(0, -1);
       return runExec(
         [...prefix, '--cwd', targetPath, ...(hasJson ? ['--json'] : []), '--', 'pwd'],

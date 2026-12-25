@@ -93,9 +93,7 @@ runtimeDebugEnabledExpiresAtCache = RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE.expiresAt
 runtimeDebugEnabledCache = RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE.enabledFlag.read()
     && runtimeDebugEnabledExpiresAtCache !== null
     && Date.now() <= runtimeDebugEnabledExpiresAtCache;
-if ((!runtimeDebugEnabledCache)) {
-  clearRuntimeDebugStorageFlag();
-}
+if ((!runtimeDebugEnabledCache)) clearRuntimeDebugStorageFlag();
 return runtimeDebugEnabledCache;
 }
 
@@ -173,9 +171,7 @@ if ((!safeReadStorageFlag())) return false;
     if ((minIntervalMs !== null)) {
     const now = Date.now();
     const previousAt = runtimeDebugLastSampleAt.get(scope) || 0;
-        if ((now - previousAt < minIntervalMs!)) {
-      return false; 
-    }
+        if ((now - previousAt < minIntervalMs!)) return false;
     runtimeDebugLastSampleAt.set(scope, now);
   }
   return true;
@@ -224,9 +220,7 @@ export function drainRuntimeDebugEntries() {
   flowLabel1: while (runtimeDebugQueue.length > 0 && entries.length < MAX_RUNTIME_DEBUG_BATCH_ENTRIES) {
     const next = runtimeDebugQueue[0]!;
     const nextChars = next.scope.length + next.ts.length + (next.payload?.length || 0);
-        if ((entries.length > 0 && nextChars > remainingChars)) {
-      break flowLabel1;
-    }
+        if ((entries.length > 0 && nextChars > remainingChars)) break flowLabel1;
     runtimeDebugQueue.shift();
     entries.push(next);
     remainingChars -= nextChars;

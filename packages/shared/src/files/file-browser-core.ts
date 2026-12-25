@@ -87,9 +87,7 @@ export function sortFileBrowserEntries(
 if ((a.type !== b.type)) return a.type === 'directory' ? -1 : 1;
 if ((options.key === 'modifiedMs')) {
   const modifiedDelta = (a.modifiedMs - b.modifiedMs) * direction;
-    if ((modifiedDelta !== 0)) {
-    return modifiedDelta;
-  }
+    if ((modifiedDelta !== 0)) return modifiedDelta;
 }
 return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) * direction;
 });

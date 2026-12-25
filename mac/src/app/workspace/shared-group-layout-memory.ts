@@ -69,14 +69,10 @@ const parsed = JSON.parse(raw) as unknown;
 if ((!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) return {};
 const out: Record<string, MacSharedGroupLayoutRecord> = {};
 flowLabel1: for (const [hostKey, value] of Object.entries(parsed as Record<string, unknown>)) {
-                if ((!value || typeof value !== 'object')) {
-          continue flowLabel1; 
-        }
+                if ((!value || typeof value !== 'object')) continue flowLabel1;
         const entry = value as Record<string, unknown>;
         const tree = parseLayoutNode(entry.tree);
-                if ((!tree)) {
-          continue flowLabel1; 
-        }
+                if ((!tree)) continue flowLabel1;
         out[hostKey] = {
           hostKey,
           updatedAt: typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt) ? entry.updatedAt : 0,
@@ -183,9 +179,7 @@ flowLabel2: for (const pane of state.workspace.panes) {
     const groupTab = pane.tabs.find(
       (tab) => tab.id === sourceTabId || tab.remoteStreamSourceKey === sourceTabId,
     );
-        if ((!groupTab)) {
-      continue flowLabel2; 
-    }
+        if ((!groupTab)) continue flowLabel2;
     const liveGroupTab = groupTab!;
     const descriptor = liveGroupTab.id === sourceTabId
       ? liveGroupTab.remoteStreamSelectedApps?.find((app) => app.targetId === (liveGroupTab.remoteStreamSlot?.targetId || liveGroupTab.remoteStreamTargetId))
@@ -200,9 +194,7 @@ flowLabel2: for (const pane of state.workspace.panes) {
       title: rawTitle,
     });
     const canonicalName = extractCanonicalAppName(rawName || rawTitle || '', rawBundle).trim().toLowerCase() || undefined;
-    if ((appKey)) {
-      paneAppInfoMap.set(pane.id, { appKey, ...(canonicalName ? { appName: canonicalName } : {}) });
-    }
+    if ((appKey)) paneAppInfoMap.set(pane.id, { appKey, ...(canonicalName ? { appName: canonicalName } : {}) });
   }
 if ((paneAppInfoMap.size < 2)) return null;
 const tree = projectSplitTreeToGroup(state.paneTreeRoot, paneAppInfoMap);
@@ -287,9 +279,7 @@ let rebuilt = materialize(record.tree);
 if ((!rebuilt)) return null;
 if ((usedIndices.size < 2 && candidates.length >= 2)) return null;
 flowLabel3: for (let i = 0; i < candidates.length; i += 1) {
-        if ((usedIndices.has(i))) {
-      continue flowLabel3; 
-    }
+        if ((usedIndices.has(i))) continue flowLabel3;
     rebuilt = {
       id: createSplitId(),
       type: 'split',

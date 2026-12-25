@@ -92,17 +92,11 @@ export class TraversalRouteHealthCache {
 if ((!this.storage)) return;
 try {
       const raw = this.storage.getItem(ROUTE_HEALTH_STORAGE_KEY);
-            if ((!raw)) {
-        return;
-      }
+            if ((!raw)) return;
       const parsed = JSON.parse(raw!) as unknown;
-            if ((!Array.isArray(parsed) || !parsed.every(isRouteHealthRecord))) {
-      throw new Error('invalid route-health persistence payload');
-      }
+            if ((!Array.isArray(parsed) || !parsed.every(isRouteHealthRecord))) throw new Error('invalid route-health persistence payload');
       for (const record of parsed) {
-                if ((!this.isExpired(record))) {
-        this.entries.set(record.key, record);
-        }
+                if ((!this.isExpired(record))) this.entries.set(record.key, record);
       }
       this.persist();
     } catch {
@@ -206,13 +200,9 @@ return record;
         changed = true;
         continue flowLabel1;
       }
-            if ((this.matchesScope(scope, record))) {
-      records.push(record);
-      }
+            if ((this.matchesScope(scope, record))) records.push(record);
     }
-        if ((changed)) {
-    this.persist();
-    }
+        if ((changed)) this.persist();
     return records.sort((left, right) => right.updatedAt - left.updatedAt || left.key.localeCompare(right.key));
   }
 

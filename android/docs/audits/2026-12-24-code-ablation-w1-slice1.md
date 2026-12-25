@@ -283,3 +283,13 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - 对 `android/src`、`packages/shared/src`、`packages/cli/src`、`mac/src` 的 TS/TSX 生产代码做 AST 级结构收敛：当 `if (cond) { return/continue/break/throw ... } else { body }` 的 then 分支为单条跳转语句且 else 为普通块时，去掉 else 包装块并把 then 合并为单行早退，使主流程回到外层缩进层级。
 - 覆盖 186 个生产文件、891 处早退分支；`+907 / -2,816`（净减 **1,909 行**）。仅处理父节点为 Block/CaseClause/DefaultClause/ModuleBlock 的安全场景，跳过含注释的节点；含模板字符串 / JSX 的 else body 不改写其行内空白，避免改变字符串或 JSX 文本内容。
 - 验证：Android / shared / CLI / mac 生产 TypeScript 类型检查均无错误；Android 5 个相关测试文件 504 passed；CLI operators 47 passed；mac operators 55 passed；hidden-debt 无回归。
+
+## Wave T26 — TS 单语句 if 块与 else-if 链扁平化
+
+- 继续对 `android/src`、`packages/shared/src`、`packages/cli/src`、`mac/src` 的 TS/TSX 生产代码做 AST 级控制流收敛：
+  - 无 else 的单语句 `if (cond) { stmt }` 合并为单行早退/执行（要求条件与语句均为单行、无注释、跨多行块）。
+  - `else { if (cond) ... }` 单语句块解包为 `else if (cond) ...` 链，消除多余花括号层级。
+- 覆盖 331 个生产文件，`+1,820 / -5,332`（净减 **3,512 行**）。按节点位置替换，不改变已有行首缩进；含注释、多行语句或 JSX/模板的节点不强行压缩。
+- 收敛后触发 AppSDK 复用检测新增 2 处近似重复，顺手抽取 `packages/cli/src/commands/cli-path-utils.ts`：统一 `resolveFirstExistingUrlPath`（api-doc / skill 的打包资源路径解析）与 `expandHomePath`（hub / sync 的主目录展开），使 `api-doc`、`skill`、`hub`、`sync` 共用同一路径解析实现。
+- T26 合计 333 文件 `+1,858 / -5,359`（净减 **3,501 行**）。
+- 验证：Android / shared / CLI / mac 生产 TypeScript 类型检查均无错误；Android 5 个相关测试文件 504 passed；CLI operators 47 passed、CLI commands hub/sync/app-messaging 20 passed；mac operators 55 passed；hidden-debt 无回归。

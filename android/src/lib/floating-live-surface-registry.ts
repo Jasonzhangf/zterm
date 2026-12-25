@@ -20,9 +20,7 @@ export function registerFloatingLiveSurface(
   floatingLiveSurfaceRegistry.set(paneKey, provider);
   return () => {
     const current = floatingLiveSurfaceRegistry.get(paneKey);
-    if (current === provider) {
-      floatingLiveSurfaceRegistry.delete(paneKey);
-    }
+    if (current === provider) floatingLiveSurfaceRegistry.delete(paneKey);
   };
 }
 

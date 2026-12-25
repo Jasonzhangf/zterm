@@ -78,9 +78,7 @@ function collectClientDebugSnapshotPayload() {
   const sources: Record<string, unknown> = {};
   flowLabel1: for (const producer of snapshotRegistry.listProducers()) {
     const sourceId = producer.identity.nodeId;
-        if ((sourceId === clientDebugIdentity.nodeId)) {
-      continue flowLabel1; 
-    }
+        if ((sourceId === clientDebugIdentity.nodeId)) continue flowLabel1;
     try {
       sources[sourceId] = producer.debugSnapshot({});
     } catch (error) {

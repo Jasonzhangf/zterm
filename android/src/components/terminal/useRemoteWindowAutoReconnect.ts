@@ -90,9 +90,7 @@ export function useRemoteWindowAutoReconnect({
     scheduledAttempt?: number,
   ) => {
 if ((state.phase !== 'targetLocked' || !activeSessionId?.trim())) return;
-if ((state.streamStatus === 'error')) {
-      resumedFailureRef.current = { state, attempt: scheduledAttempt };
-    }
+if ((state.streamStatus === 'error')) resumedFailureRef.current = { state, attempt: scheduledAttempt };
 clearReconnectTimer();
 setWaitingForNetworkOnline(false);
 onRetryTargetRef.current(state.target, state.targets, {
@@ -144,9 +142,7 @@ if ((!decision.retryNow)) return;
 clearReconnectTimer();
 if ((decision.resetAttempt)) {
       setReconnectAttempt(0);
-      if ((state.phase !== 'targetLocked')) {
-        routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
-      }
+      if ((state.phase !== 'targetLocked')) routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
     }
 handleRetryFailedStream(decision.fallbackToSmooth);
 }
@@ -165,9 +161,7 @@ livenessProbeTimerRef.current = null;
 const probe = onProbeActiveStreamLivenessRef.current;
 if ((!probe)) return;
 void probe().then((alive) => {
-        if ((!alive && state.phase === 'targetLocked' && state.streamStatus === 'streaming')) {
-          handleRetryFailedStream(false, 'all');
-        }
+        if ((!alive && state.phase === 'targetLocked' && state.streamStatus === 'streaming')) handleRetryFailedStream(false, 'all');
       }).catch(() => undefined);
 }, delayMs);
 }, [activeSessionId, autoReconnectSuppressed, clearLivenessProbeTimer, handleRetryFailedStream, state]);
@@ -191,18 +185,14 @@ void probe().then((alive) => {
           || latest.streamStatus === 'awaiting-first-data'
           || latest.streamStatus === 'awaiting-first-frame')
         && latest.streamHandoff === null;
-      if ((stillPending)) {
-        handleRetryFailedStream(false, 'all');
-      }
+      if ((stillPending)) handleRetryFailedStream(false, 'all');
     }, resolveRemoteWindowLivenessProbeDelayMs('foreground-resume-pending'));
   }, [activeSessionId, autoReconnectSuppressed, clearPendingResumeTimer, handleRetryFailedStream, sessionTransportReady, state]);
 
   useEffect(() => {
     const returning = appForegroundActive && !prevAppForegroundActiveRef.current;
     prevAppForegroundActiveRef.current = appForegroundActive;
-    if ((!isErrorOrWaiting || !appForegroundActive || (resumedFailureRef.current?.attempt ?? 0) < reconnectAttempt)) {
-      resumedFailureRef.current = null;
-    }
+    if ((!isErrorOrWaiting || !appForegroundActive || (resumedFailureRef.current?.attempt ?? 0) < reconnectAttempt)) resumedFailureRef.current = null;
     const isPending = state.phase === 'targetLocked'
       && (state.streamStatus === 'starting'
         || state.streamStatus === 'awaiting-first-data'
@@ -243,9 +233,7 @@ const decision = reduceRemoteWindowRecoveryDecision({
     });
 if ((decision.resetAttempt)) {
       setReconnectAttempt(0);
-      if ((state.phase !== 'targetLocked')) {
-        routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
-      }
+      if ((state.phase !== 'targetLocked')) routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
     }
 setWaitingForNetworkOnline(decision.phase === 'awaiting-online');
 const delayMs = decision.delayMs;
@@ -324,9 +312,7 @@ if ((routeMemoryRef.current.state !== 'FALLBACK_RELAY'
           { nowMs: Date.now() },
         );
   routeMemoryRef.current = res.memory;
-  if ((res.plan?.restartStream)) {
-          handleRetryFailedStream(false, deriveIceTransportPolicy(routeMemoryRef.current));
-        }
+  if ((res.plan?.restartStream)) handleRetryFailedStream(false, deriveIceTransportPolicy(routeMemoryRef.current));
 }
 }, NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS);
 return () => window.clearInterval(probeTimer);
@@ -339,9 +325,7 @@ const folded = applyNetworkRouteEvent(
         { type: 'NETWORK_CHANGED', reason: 'network-change' },
         { nowMs: Date.now() },
       );
-if ((folded.plan)) {
-        routeMemoryRef.current = folded.memory;
-      }
+if ((folded.plan)) routeMemoryRef.current = folded.memory;
 if ((folded.plan?.restartStream
         && state.phase === 'targetLocked'
         && state.streamStatus === 'streaming'

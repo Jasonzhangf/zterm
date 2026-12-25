@@ -122,9 +122,7 @@ if ((currentGeneration === undefined || currentGeneration === Number.MAX_SAFE_IN
     password: loginInput.password,
   };
   delete loginInput.password;
-    if ((Object.keys(loginInput).length === 0)) {
-  delete cli.loginInput;
-  }
+    if ((Object.keys(loginInput).length === 0)) delete cli.loginInput;
   }
   }
   return {

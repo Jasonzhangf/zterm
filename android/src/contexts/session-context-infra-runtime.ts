@@ -175,15 +175,11 @@ export function resolvePhysicalBodySubscribedSessionIdsRuntime(options: {
   const ids = new Set<string>();
     if ((!options.activeBodySubscriptionSuppressed)) {
   const activeSessionId = typeof options.activeSessionId === 'string' ? options.activeSessionId.trim() : '';
-    if ((activeSessionId)) {
-  ids.add(activeSessionId);
-  }
+    if ((activeSessionId)) ids.add(activeSessionId);
   }
   for (const sessionId of Array.isArray(options.liveSessionIds) ? options.liveSessionIds : []) {
     const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
-        if ((normalizedSessionId)) {
-    ids.add(normalizedSessionId);
-    }
+        if ((normalizedSessionId)) ids.add(normalizedSessionId);
   }
   return ids;
 }
@@ -353,9 +349,7 @@ function resolveOutboundSocketLane(data: string | ArrayBuffer): 'control' | 'bul
 if ((typeof data !== 'string')) return 'bulk' as 'control' | 'bulk';
 try {
     const frame = JSON.parse(data) as { type?: string; payload?: unknown };
-        if ((!frame || typeof frame.type !== 'string')) {
-      return 'control' as 'control' | 'bulk';
-    }
+        if ((!frame || typeof frame.type !== 'string')) return 'control' as 'control' | 'bulk';
     return classifyTerminalMuxClientFrameLane(
       frame as Pick<TerminalMuxClientFrame, 'type'> & { payload?: unknown },
     );

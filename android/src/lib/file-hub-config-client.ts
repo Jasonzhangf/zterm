@@ -12,9 +12,7 @@ export const FILE_HUB_CONFIG_STORAGE_KEY = 'zterm:file-hub-config:v1';
 export function readLocalFileHubConfig(): AccountFileHubConfig {
   try {
     const raw = getBrowserStorage()?.getItem(FILE_HUB_CONFIG_STORAGE_KEY);
-        if ((!raw)) {
-      return createDefaultAccountFileHubConfig(); 
-    }
+        if ((!raw)) return createDefaultAccountFileHubConfig();
     return parseAccountFileHubConfig(JSON.parse(raw!));
   } catch {
     return createDefaultAccountFileHubConfig();
@@ -49,13 +47,9 @@ try {
         authorization: `Bearer ${token}`,
       },
     });
-        if ((!response.ok)) {
-      return local; 
-    }
+        if ((!response.ok)) return local;
     const payload = (await response.json()) as { ok?: unknown; config?: unknown };
-        if ((payload?.ok !== true || !payload.config)) {
-      return local; 
-    }
+        if ((payload?.ok !== true || !payload.config)) return local;
     const remote = parseAccountFileHubConfig(payload.config);
     const hasRemoteData = Boolean(
       remote.defaultStorageDeviceId
@@ -67,12 +61,8 @@ try {
       || local.defaultStorageRoot
       || local.registeredStorageDevices.length > 0,
     );
-        if ((!hasRemoteData && hasLocalData)) {
-      return local;
-    }
-        if ((!hasLocalData || Date.parse(remote.updatedAt) >= Date.parse(local.updatedAt))) {
-      return writeLocalFileHubConfig(remote);
-    }
+        if ((!hasRemoteData && hasLocalData)) return local;
+        if ((!hasLocalData || Date.parse(remote.updatedAt) >= Date.parse(local.updatedAt))) return writeLocalFileHubConfig(remote);
     return local;
   } catch {
     return local;
@@ -99,13 +89,9 @@ try {
       },
       body: JSON.stringify(saved),
     });
-        if ((!response.ok)) {
-      return { config: saved, syncedToRelay: false };
-    }
+        if ((!response.ok)) return { config: saved, syncedToRelay: false };
     const payload = (await response.json()) as { ok?: unknown; config?: unknown };
-        if ((payload?.ok === true && payload.config)) {
-    saved = writeLocalFileHubConfig(parseAccountFileHubConfig(payload.config));
-    }
+        if ((payload?.ok === true && payload.config)) saved = writeLocalFileHubConfig(parseAccountFileHubConfig(payload.config));
     return { config: saved, syncedToRelay: true };
   } catch {
     return { config: saved, syncedToRelay: false };

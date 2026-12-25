@@ -334,9 +334,7 @@ if ((windowSize === 0)) return false;
 const uniqueLineIndexes = new Set<number>();
 flowLabel1: for (const line of payload.lines || []) {
     const index = getWireLineIndex(line);
-        if ((index === null || index < startIndex || index >= endIndex)) {
-      continue flowLabel1;
-    }
+        if ((index === null || index < startIndex || index >= endIndex)) continue flowLabel1;
     uniqueLineIndexes.add(index!);
   }
 return uniqueLineIndexes.size < windowSize;
@@ -344,9 +342,7 @@ return uniqueLineIndexes.size < windowSize;
 
 export function localIndexIsGap(buffer: SessionBufferState, absoluteIndex: number) {
   for (const range of buffer.gapRanges || []) {
-    if ((absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex)) {
-      return true;
-    }
+    if ((absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex)) return true;
   }
   return false;
 }
@@ -361,18 +357,12 @@ let conflictCount = 0;
 let firstConflictIndex: number | null = null;
 let lastConflictIndex: number | null = null;
 flowLabel2: for (const line of normalizeWireLines(options.payload.lines || [], options.payload.cols || options.localBuffer.cols || 80)) {
-        if ((line.index < options.localBuffer.startIndex || line.index >= options.localBuffer.endIndex)) {
-      continue flowLabel2;
-    }
-        if ((localIndexIsGap(options.localBuffer, line.index))) {
-      continue flowLabel2;
-    }
+        if ((line.index < options.localBuffer.startIndex || line.index >= options.localBuffer.endIndex)) continue flowLabel2;
+        if ((localIndexIsGap(options.localBuffer, line.index))) continue flowLabel2;
     const localRow = options.localBuffer.lines[line.index - options.localBuffer.startIndex];
     if ((localRow && !terminalRowsEqual(localRow, line.cells))) {
       conflictCount += 1;
-      if ((firstConflictIndex === null)) {
-        firstConflictIndex = line.index;
-      }
+      if ((firstConflictIndex === null)) firstConflictIndex = line.index;
       lastConflictIndex = line.index;
     }
   }
@@ -409,9 +399,7 @@ const effectiveEndIndex = options.conflictRange
 const localRevision = Math.max(0, Math.floor(options.localBuffer.revision || 0));
 flowLabel3: for (const purpose of ['tail-refresh', 'reading-repair'] as const) {
     const pending = tailRefreshStore.readSyncRequest(options.sessionId, purpose);
-        if ((!pending)) {
-      continue flowLabel3;
-    }
+        if ((!pending)) continue flowLabel3;
     const livePending = pending!;
     const pendingStart = Math.max(0, Math.floor(livePending.requestStartIndex || 0));
     const pendingEnd = Math.max(pendingStart, Math.floor(livePending.requestEndIndex || pendingStart));
@@ -544,9 +532,7 @@ if ((requestEndIndex <= requestStartIndex)) return null;
 const coveredLineIndexes = new Set<number>();
 for (const line of options.payload.lines || []) {
     const index = getWireLineIndex(line);
-    if ((index !== null && index >= requestStartIndex && index < requestEndIndex)) {
-      coveredLineIndexes.add(index);
-    }
+    if ((index !== null && index >= requestStartIndex && index < requestEndIndex)) coveredLineIndexes.add(index);
   }
 for (let index = requestStartIndex; index < requestEndIndex; index += 1) {
     if ((!coveredLineIndexes.has(index))) {
@@ -595,20 +581,12 @@ const payloadRevision = Math.max(0, Math.floor(options.payload.revision || 0));
 const coveredLineIndexes = new Set<number>();
 for (const line of options.payload.lines || []) {
     const index = getWireLineIndex(line);
-    if ((index !== null)) {
-      coveredLineIndexes.add(index);
-    }
+    if ((index !== null)) coveredLineIndexes.add(index);
   }
 flowLabel4: for (const entry of options.tailRefreshStore.listVisibleNonGapRepairs(options.sessionId)) {
-        if ((!canFulfillVisibleNonGapRepair(entry))) {
-      continue flowLabel4;
-    }
-        if ((payloadRevision < Math.max(0, Math.floor(entry.targetRevision || 0)))) {
-      continue flowLabel4;
-    }
-        if ((Math.max(0, Math.floor(entry.tailEndIndex || 0)) !== Math.max(0, Math.floor(options.nextBuffer.bufferTailEndIndex || 0)))) {
-      continue flowLabel4;
-    }
+        if ((!canFulfillVisibleNonGapRepair(entry))) continue flowLabel4;
+        if ((payloadRevision < Math.max(0, Math.floor(entry.targetRevision || 0)))) continue flowLabel4;
+        if ((Math.max(0, Math.floor(entry.tailEndIndex || 0)) !== Math.max(0, Math.floor(options.nextBuffer.bufferTailEndIndex || 0)))) continue flowLabel4;
     let fullyCovered = true;
     flowLabel5: for (let index = entry.requestStartIndex; index < entry.requestEndIndex; index += 1) {
             if ((!coveredLineIndexes.has(index))) {
@@ -616,9 +594,7 @@ flowLabel4: for (const entry of options.tailRefreshStore.listVisibleNonGapRepair
         break flowLabel5;
       }
     }
-        if ((!fullyCovered)) {
-      continue flowLabel4; 
-    }
+        if ((!fullyCovered)) continue flowLabel4;
     options.tailRefreshStore.markVisibleNonGapRepairFulfilled(options.sessionId, {
       requestStartIndex: entry.requestStartIndex,
       requestEndIndex: entry.requestEndIndex,
@@ -729,9 +705,7 @@ if ((requested)) {
       requestedAt: Date.now(),
       ...ledgerKey,
     });
-  } else { if ((!options.tailRefreshStore.readVisibleNonGapRepair(options.sessionId, ledgerKey))) {
-    options.tailRefreshStore.markVisibleNonGapRepairPending(options.sessionId, ledgerKey);
-  } }
+  } else if ((!options.tailRefreshStore.readVisibleNonGapRepair(options.sessionId, ledgerKey))) options.tailRefreshStore.markVisibleNonGapRepairPending(options.sessionId, ledgerKey);
 return true;
 }
 }

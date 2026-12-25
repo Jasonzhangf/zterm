@@ -263,9 +263,7 @@ export function useRemoteWindowControlMessages({
   useLayoutEffect(() => { onNetworkPriorityUpdatedRef.current = onNetworkPriorityUpdated; }, [onNetworkPriorityUpdated]);
   const onBackgroundReconnectRef = useRef(onBackgroundReconnect);
   useLayoutEffect(() => { onBackgroundReconnectRef.current = onBackgroundReconnect; }, [onBackgroundReconnect]);
-  if ((!atlasTrackerRef.current)) {
-    atlasTrackerRef.current = createRemoteWindowAtlasViewTracker();
-  }
+  if ((!atlasTrackerRef.current)) atlasTrackerRef.current = createRemoteWindowAtlasViewTracker();
   useEffect(() => {
 if ((!onRemoteWindowMessage)) return undefined;
 return onRemoteWindowMessage((msg) => {
@@ -364,9 +362,7 @@ if ((msg.type === 'remote-window-atlas-expanding')) {
             type: 'ATLAS_EXPANDING',
             nextLayoutRev,
           });
-  if ((outcome.holdPrimaryFrame)) {
-            setAtlasTransitionPending?.(true);
-          }
+  if ((outcome.holdPrimaryFrame)) setAtlasTransitionPending?.(true);
   return;
 }
 if ((msg.type === 'remote-window-atlas-layout')) {
@@ -381,9 +377,7 @@ if ((msg.type === 'remote-window-atlas-layout')) {
             setCanvasLayout(null);
             return;
           } else {
-  if ((daemonStaticStageActiveRef)) {
-            daemonStaticStageActiveRef.current = msg.payload.tiledLayout.slots.length > 0;
-          }
+  if ((daemonStaticStageActiveRef)) daemonStaticStageActiveRef.current = msg.payload.tiledLayout.slots.length > 0;
   const lockedTarget = currentLockedTargetRef?.current ?? null;
   const focusTargetId = focusedTargetIdRef?.current ?? lockedTarget?.streamTargetId ?? null;
   const nextLayoutRev = typeof msg.payload.layoutRev === 'number' && Number.isFinite(msg.payload.layoutRev)
@@ -458,9 +452,7 @@ if ((msg.type === 'remote-window-stream-status')) {
                 reason: msg.payload.reason,
               });
         if ((disposition.action === 'mark-handoff-invalidated')) {
-      if ((handoffPreviousInvalidatedRef)) {
-        handoffPreviousInvalidatedRef.current = stoppedStreamId;
-      }
+      if ((handoffPreviousInvalidatedRef)) handoffPreviousInvalidatedRef.current = stoppedStreamId;
       return;
     }
     if ((disposition.action === 'ignore-stop-ack')) return;
@@ -472,15 +464,9 @@ if ((msg.type === 'remote-window-stream-status')) {
     setAtlasTransitionPending?.(false);
     lastAtlasStreamIdRef.current = null;
     activeStreamIdRef.current = null;
-    if ((stoppedStreamId === activeCanvasStreamIdRef.current)) {
-                activeCanvasStreamIdRef.current = null;
-              }
-    if ((stoppedStreamId === activeFocusStreamIdRef.current)) {
-                activeFocusStreamIdRef.current = null;
-              }
-    if ((stoppedStreamId === pendingFocusStreamIdRef.current)) {
-                pendingFocusStreamIdRef.current = null;
-              }
+    if ((stoppedStreamId === activeCanvasStreamIdRef.current)) activeCanvasStreamIdRef.current = null;
+    if ((stoppedStreamId === activeFocusStreamIdRef.current)) activeFocusStreamIdRef.current = null;
+    if ((stoppedStreamId === pendingFocusStreamIdRef.current)) pendingFocusStreamIdRef.current = null;
     collectStreamStatsRef.current = null;
     resetQualityApplyState();
     clearSurfacePointerState();
@@ -495,9 +481,7 @@ if ((msg.type === 'remote-window-stream-status')) {
               ));
     return;
   }
-  if ((msg.payload.stage === 'capability-verified' && msg.payload.capability)) {
-            setStreamCapability(msg.payload.capability);
-          }
+  if ((msg.payload.stage === 'capability-verified' && msg.payload.capability)) setStreamCapability(msg.payload.capability);
   if ((msg.payload.stage === 'capture-started')) {
             setState((current) => applyRemoteWindowCaptureStarted(
               current,
@@ -533,9 +517,7 @@ if ((msg.payload.streamId !== activeStreamIdRef.current
         });
   if ((msg.payload.textInputFocused === true)) {
           setRemoteTextInputFocusNonce((n) => n + 1);
-        } else { if ((msg.payload.textInputFocused === false)) {
-          setRemoteTextInputBlurNonce?.((n) => n + 1);
-        } }
+        } else if ((msg.payload.textInputFocused === false)) setRemoteTextInputBlurNonce?.((n) => n + 1);
   if ((msg.payload.capture)) {
           setReceiverFrameSize({
             width: msg.payload.capture.frameWidth,

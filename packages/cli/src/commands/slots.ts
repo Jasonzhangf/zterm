@@ -232,9 +232,7 @@ export function findMatchingSessionIndices(
   const indices: number[] = [];
   for (let i = 0; i < sessions.length; i += 1) {
     const session = sessions[i]!;
-    if (session.name === query || session.stableId === query) {
-      indices.push(i);
-    }
+    if (session.name === query || session.stableId === query) indices.push(i);
   }
   return indices;
 }
@@ -340,9 +338,7 @@ export function serverChoices(directory: RelayAccountDirectory): SlotServerChoic
   for (const device of directory.devices) {
     if (!device.daemon) continue;
     const identity = `${device.deviceId}\u0000${device.daemon.hostId}`;
-    if (identities.has(identity)) {
-      throw new Error('duplicate daemon server identity');
-    }
+    if (identities.has(identity)) throw new Error('duplicate daemon server identity');
     identities.add(identity);
     choices.push({
       deviceId: device.deviceId,
@@ -415,9 +411,7 @@ export async function slotListCommand(
 export async function slotRenameCommand(
   options: SlotRenameCommandOptions,
 ): Promise<SlotRenameCommandResult> {
-  if (!isValidPositiveSlot(options.slot)) {
-    return invalidSlot(options.slot);
-  }
+  if (!isValidPositiveSlot(options.slot)) return invalidSlot(options.slot);
 
   try {
     normalizeSlotAlias(options.name);
@@ -490,9 +484,7 @@ export async function slotRenameCommand(
         current: result.current,
       };
     }
-    if (result.kind === 'saved') {
-      return { kind: 'ok', value: { slot: result.slot, binding: result.binding } };
-    }
+    if (result.kind === 'saved') return { kind: 'ok', value: { slot: result.slot, binding: result.binding } };
     throw new Error(`unexpected rename outcome: ${String((result as { kind?: unknown }).kind)}`);
   } catch (error) {
     if (isCancellation(error)) return { kind: 'cancelled', stage: 'save' };
@@ -550,9 +542,7 @@ export async function selectSlotCommand(
 export async function resolveSlotCommand(
   options: ResolveSlotCommandOptions,
 ): Promise<ResolveSlotCommandResult> {
-  if (!isValidPositiveSlot(options.slot)) {
-    return invalidSlot(options.slot);
-  }
+  if (!isValidPositiveSlot(options.slot)) return invalidSlot(options.slot);
   try {
     const binding = await new SlotStore(options.store).read(options.slot, options.signal);
     if (!binding) {
@@ -574,9 +564,7 @@ export async function resolveSlotCommand(
 }
 
 export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetResult> {
-  if (!isValidPositiveSlot(options.slot)) {
-    return invalidSlot(options.slot);
-  }
+  if (!isValidPositiveSlot(options.slot)) return invalidSlot(options.slot);
 
   const signal = options.signal ?? new AbortController().signal;
   const slotStore = new SlotStore(options.store);
@@ -949,9 +937,7 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
             }
             break sessionLoop;
           }
-          if (action === 'exit') {
-            return await finish({ kind: 'cancelled', stage: 'exit' });
-          }
+          if (action === 'exit') return await finish({ kind: 'cancelled', stage: 'exit' });
 
           let resolvedAlias = original?.alias;
           if (options.alias !== undefined) {

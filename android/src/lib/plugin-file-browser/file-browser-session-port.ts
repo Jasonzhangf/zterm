@@ -180,9 +180,7 @@ if ((disposed)) throw new Error('file browser session port owner is disposed');
     reconcile(liveSessionIds) {
       const live = new Set(liveSessionIds);
       flowLabel1: for (const [sessionId, port] of ports) {
-                if ((live.has(sessionId))) {
-          continue flowLabel1;
-        }
+                if ((live.has(sessionId))) continue flowLabel1;
         ports.delete(sessionId);
         portKeys.delete(sessionId);
         void port.dispose();
@@ -207,9 +205,7 @@ export function useFileBrowserSessionPortOwner(input: {
   subscribe: FileBrowserSessionPort['onFileTransferMessage'];
 }): FileBrowserSessionPortOwner {
   const ownerRef = useRef<FileBrowserSessionPortOwner | null>(null);
-    if ((!ownerRef.current)) {
-  ownerRef.current = createFileBrowserSessionPortOwner(input);
-  }
+    if ((!ownerRef.current)) ownerRef.current = createFileBrowserSessionPortOwner(input);
   const owner = ownerRef.current;
   const mountedRef = useRef(false);
 
@@ -218,9 +214,7 @@ export function useFileBrowserSessionPortOwner(input: {
     return () => {
       mountedRef.current = false;
       queueMicrotask(() => {
-                if ((!mountedRef.current)) {
-        void owner.dispose();
-        }
+                if ((!mountedRef.current)) void owner.dispose();
       });
     };
   }, [owner]);

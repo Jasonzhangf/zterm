@@ -229,9 +229,7 @@ if ((current.x === null || current.y === null)) return;
             Math.max(FLOATING_ENTRY_TOP_MARGIN_PX, viewportHeight - height - FLOATING_ENTRY_TOP_MARGIN_PX),
           ),
         };
-  if ((clamped.x !== current.x || clamped.y !== current.y)) {
-          setEntryOffset(clamped);
-        }
+  if ((clamped.x !== current.x || clamped.y !== current.y)) setEntryOffset(clamped);
 }
 };
 window.addEventListener('resize', rescueEntryPosition);
@@ -324,14 +322,10 @@ const exitedPip = wasPipActiveRef.current && !pipActive;
 wasPipActiveRef.current = pipActive;
 if ((!exitedPip || typeof window === 'undefined')) return undefined;
 const rafId = window.requestAnimationFrame(() => {
-      if ((state.phase === 'targetLocked' && lockedModeForPip === 'floating')) {
-        clampFloatingOverlayOffsetToViewport();
-      }
+      if ((state.phase === 'targetLocked' && lockedModeForPip === 'floating')) clampFloatingOverlayOffsetToViewport();
     });
 const timerId = window.setTimeout(() => {
-      if ((state.phase === 'targetLocked' && lockedModeForPip === 'floating')) {
-        clampFloatingOverlayOffsetToViewport();
-      }
+      if ((state.phase === 'targetLocked' && lockedModeForPip === 'floating')) clampFloatingOverlayOffsetToViewport();
     }, 180);
 return () => {
       window.cancelAnimationFrame(rafId);
@@ -443,9 +437,7 @@ event.stopPropagation();
 
   useEffect(() => {
     const handlePointerMove = (event: PointerEvent) => {
-      if ((updateFloatingResizeFromPointer(event.pointerId, event.clientX, event.clientY))) {
-        event.preventDefault();
-      }
+      if ((updateFloatingResizeFromPointer(event.pointerId, event.clientX, event.clientY))) event.preventDefault();
     };
     const handlePointerEnd = (event: PointerEvent) => {
       finishFloatingResize(event.pointerId);

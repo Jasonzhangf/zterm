@@ -97,11 +97,7 @@ const captureLocalClipboard = useCallback(async () => {
             if ((isNativeClipboardSupported())) {
         const res = await DeviceClipboardPlugin.readText();
         text = res.value ?? '';
-      } else {
-        if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function')) {
-               text = await navigator.clipboard!.readText!().catch(() => '');
-             } 
-      }
+      } else if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function')) text = await navigator.clipboard!.readText!().catch(() => '');
       if ((!text)) {
         setStatusText('本机剪贴板暂无文本内容');
         return;
@@ -115,9 +111,7 @@ const captureLocalClipboard = useCallback(async () => {
       });
       setLocalItems(next);
       setStatusText('已读取本机剪贴板并加入历史栈');
-      if ((syncDecision.action === 'ignore-hub-echo')) {
-        return;
-      }
+      if ((syncDecision.action === 'ignore-hub-echo')) return;
       if ((hubHost && syncDecision.action === 'publish-to-hub')) {
         void publishClipboardHubItem(hubHost, {
           kind: 'text',
@@ -143,13 +137,9 @@ const candidateHosts = useMemo(() => {
     const list: Host[] = [];
     const seen = new Set<string>();
     flowLabel1: for (const h of [hubHost, ...(hubHosts ?? [])]) {
-            if ((!h)) {
-        continue flowLabel1; 
-      }
+            if ((!h)) continue flowLabel1;
       const liveHost = h!;
-            if ((seen.has(liveHost.id))) {
-        continue flowLabel1; 
-      }
+            if ((seen.has(liveHost.id))) continue flowLabel1;
       seen.add(liveHost.id);
       list.push(liveHost);
     }
@@ -277,11 +267,7 @@ const handleCopyItemToSystemClipboard = async (item: ClipboardHistoryItem) => {
         const liveText = item.text!;
                 if ((isNativeClipboardSupported())) {
           await DeviceClipboardPlugin.writeText({ value: liveText });
-        } else {
-          if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function')) {
-                   await navigator.clipboard!.writeText!(liveText);
-                 } 
-        }
+        } else if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function')) await navigator.clipboard!.writeText!(liveText);
         setLocalItems(
           appendLocalClipboardStack({
             kind: 'text',

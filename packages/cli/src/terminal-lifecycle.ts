@@ -141,18 +141,10 @@ try {
 
     const changedModes = new Set(saved?.changedModes || []);
     const restoreParts: string[] = [];
-        if ((changedModes.has('color'))) {
-    restoreParts.push('\x1b[0m');
-    }
-        if ((changedModes.has('bracketed-paste'))) {
-    restoreParts.push('\x1b[?2004l');
-    }
-        if ((changedModes.has('cursor'))) {
-    restoreParts.push('\x1b[?25h');
-    }
-        if ((changedModes.has('alternate-screen'))) {
-    restoreParts.push('\x1b[?1049l');
-    }
+        if ((changedModes.has('color'))) restoreParts.push('\x1b[0m');
+        if ((changedModes.has('bracketed-paste'))) restoreParts.push('\x1b[?2004l');
+        if ((changedModes.has('cursor'))) restoreParts.push('\x1b[?25h');
+        if ((changedModes.has('alternate-screen'))) restoreParts.push('\x1b[?1049l');
 
         if ((restoreParts.length > 0)) {
     try {

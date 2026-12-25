@@ -42,15 +42,11 @@ export function useMacRemoteAudio({
   useEffect(() => subscribeAutoRemoteAudioEnabled(setAutoRemoteAudio), []);
 
   useEffect(() => {
-    if ((!open || !streaming || !transport)) {
-      autoMicTriggeredRef.current = false;
-    }
+    if ((!open || !streaming || !transport)) autoMicTriggeredRef.current = false;
   }, [open, streaming, transport]);
 
   useEffect(() => {
-    if ((!autoVirtualMic)) {
-      autoMicTriggeredRef.current = false;
-    }
+    if ((!autoVirtualMic)) autoMicTriggeredRef.current = false;
   }, [autoVirtualMic]);
 
   useEffect(() => {
@@ -73,9 +69,7 @@ export function useMacRemoteAudio({
           }
           return;
         }
-        if ((typed.type === 'remote-audio-data' && typed.payload?.dataBase64 && autoRemoteAudioRef.current && readAutoRemoteAudioEnabled())) {
-          remoteAudioPlayerRef.current?.pushPcm16Base64(typed.payload.dataBase64, typed.payload.sampleRate || 24000);
-        }
+        if ((typed.type === 'remote-audio-data' && typed.payload?.dataBase64 && autoRemoteAudioRef.current && readAutoRemoteAudioEnabled())) remoteAudioPlayerRef.current?.pushPcm16Base64(typed.payload.dataBase64, typed.payload.sampleRate || 24000);
       });
       return () => {
         unsub?.();
@@ -94,16 +88,12 @@ export function useMacRemoteAudio({
       const player = new RemoteAudioPlaybackController();
       remoteAudioPlayerRef.current = player;
       boundClient?.setAudioBinaryHandler?.((frame) => {
-        if ((autoRemoteAudioRef.current && readAutoRemoteAudioEnabled())) {
-          player.pushPcm16Binary(frame);
-        }
+        if ((autoRemoteAudioRef.current && readAutoRemoteAudioEnabled())) player.pushPcm16Binary(frame);
       });
       return () => {
         boundClient?.setAudioBinaryHandler?.(null);
         player.dispose();
-        if ((remoteAudioPlayerRef.current === player)) {
-          remoteAudioPlayerRef.current = null;
-        }
+        if ((remoteAudioPlayerRef.current === player)) remoteAudioPlayerRef.current = null;
       };
     }
   }, [autoRemoteAudio, clientRef, open, streaming, transport]);
@@ -113,9 +103,7 @@ export function useMacRemoteAudio({
     {
       if ((autoVirtualMic && !autoMicTriggeredRef.current)) {
         autoMicTriggeredRef.current = true;
-        if ((!micSnapshot.active && !micSnapshot.pending)) {
-          void micRef.current?.start();
-        }
+        if ((!micSnapshot.active && !micSnapshot.pending)) void micRef.current?.start();
       }
       const cmd = resolveRemoteAudioCommand({
         streaming: open && streaming,
@@ -127,9 +115,7 @@ export function useMacRemoteAudio({
       })() : (cmd === 'start') ? (() => {
         remoteAudioPlayerRef.current?.unlock(24000);
         transport.sendRawJson({ type: 'remote-audio-start' });
-      })() : (() => { if ((cmd === 'stop')) {
-        transport.sendRawJson({ type: 'remote-audio-stop' });
-      } })());
+      })() : (() => { if ((cmd === 'stop')) transport.sendRawJson({ type: 'remote-audio-stop' }); })());
     }
   }, [autoRemoteAudio, autoVirtualMic, micRef, open, remoteAudioActive, streaming, transport]);
 

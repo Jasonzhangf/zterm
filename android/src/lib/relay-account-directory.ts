@@ -139,23 +139,17 @@ if ((candidateHostId && canonicalHostIds.has(candidateHostId))) return candidate
   const relayDeviceId = normalizeDaemonIdentityText(input.relayDeviceId);
     if ((relayDeviceId)) {
     const matched = onlineDevices.filter((device) => device.deviceId.trim() === relayDeviceId);
-        if ((matched.length === 1)) {
-      return matched[0]!.daemon.hostId.trim();
-    }
+        if ((matched.length === 1)) return matched[0]!.daemon.hostId.trim();
   }
   const authToken = normalizeDaemonIdentityText(input.authToken);
     if ((authToken)) {
     const matched = new Set<string>();
     for (const device of onlineDevices) {
       for (const endpoint of device.daemon.endpoints || []) {
-                if (((endpoint.authToken || '').trim() === authToken)) {
-        matched.add(device.daemon.hostId.trim());
-        }
+                if (((endpoint.authToken || '').trim() === authToken)) matched.add(device.daemon.hostId.trim());
       }
     }
-        if ((matched.size === 1)) {
-      return [...matched][0]!;
-    }
+        if ((matched.size === 1)) return [...matched][0]!;
   }
   const bridgeHost = normalizeDaemonIdentityText(input.bridgeHost);
   const bridgePort = typeof input.bridgePort === 'number' ? input.bridgePort : 0;
@@ -169,9 +163,7 @@ if ((candidateHostId && canonicalHostIds.has(candidateHostId))) return candidate
         }
       }
     }
-        if ((matched.size === 1)) {
-      return [...matched][0]!;
-    }
+        if ((matched.size === 1)) return [...matched][0]!;
   }
   return null;
 }
@@ -229,9 +221,7 @@ export function dedupeRelayDaemonDeviceSnapshots(
     const merged = mergeRelayDevicePresence(primary, primary === liveExisting ? device : liveExisting);
     byHostId.set(hostId, merged);
     const index = result.indexOf(liveExisting);
-        if ((index >= 0)) {
-    result[index] = merged;
-    }
+        if ((index >= 0)) result[index] = merged;
   }
   return result;
 }

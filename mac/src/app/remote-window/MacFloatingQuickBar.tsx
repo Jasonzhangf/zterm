@@ -393,9 +393,7 @@ const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
     });
 if ((plan.outcome === 'ignore')) return;
 drag.moved = plan.moved;
-if ((plan.outcome === 'update-offset' && plan.nextOffset)) {
-      setOffset(plan.nextOffset);
-    }
+if ((plan.outcome === 'update-offset' && plan.nextOffset)) setOffset(plan.nextOffset);
 };
 
   const handleDragPointerUp = (e: ReactPointerEvent<HTMLElement>) => {
@@ -501,16 +499,12 @@ const decision = MAC_QUICKBAR_BUTTON_ACTION_CHIPS.run(MAC_QUICKBAR_BUTTON_ACTION
             longPressTriggered: longPressTriggeredRef.current,
             isRepeating: repeatingId === sc.id,
           });
-if ((decision.clearsLongPressFlag)) {
-            longPressTriggeredRef.current = false;
-          }
+if ((decision.clearsLongPressFlag)) longPressTriggeredRef.current = false;
 if ((decision.action === 'stop-repeat')) {
   stopRepeating();
   return;
 }
-if ((decision.action === 'fire-shortcut')) {
-            fireShortcut(sc);
-          }
+if ((decision.action === 'fire-shortcut')) fireShortcut(sc);
 }}
       >
         {isRepeating ? `⟳ ${sc.label}` : sc.label}

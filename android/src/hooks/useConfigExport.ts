@@ -27,9 +27,7 @@ async function ensureConfigExportDirectory() {
       recursive: true,
     });
   } catch (error) {
-    if ((!(error instanceof Error) || error.message !== 'Directory exists')) {
-      throw error;
-    }
+    if ((!(error instanceof Error) || error.message !== 'Directory exists')) throw error;
   }
 }
 
@@ -54,14 +52,10 @@ export function useConfigExport() {
             'arc.config_export_request': { configId: CONFIG_EXPORT_PATH },
           },
         });
-        if ((!exportGate.ok)) {
-          throw new Error(`DAGpipe config export gate rejected: ${exportGate.error}`);
-        }
+        if ((!exportGate.ok)) throw new Error(`DAGpipe config export gate rejected: ${exportGate.error}`);
       }
       const storage = getBrowserStorage();
-      if ((!storage)) {
-        throw new Error('Storage not available');
-      }
+      if ((!storage)) throw new Error('Storage not available');
       const payload = buildConfigExportPayload({
         storage,
         exportedAt: Date.now(),
@@ -97,14 +91,10 @@ export function useConfigExport() {
             'arc.config_import_request': { configId: CONFIG_EXPORT_PATH },
           },
         });
-        if ((!importGate.ok)) {
-          throw new Error(`DAGpipe config import gate rejected: ${importGate.error}`);
-        }
+        if ((!importGate.ok)) throw new Error(`DAGpipe config import gate rejected: ${importGate.error}`);
       }
       const storage = getBrowserStorage();
-      if ((!storage)) {
-        throw new Error('Storage not available');
-      }
+      if ((!storage)) throw new Error('Storage not available');
       const result = await Filesystem.readFile({
         path: CONFIG_EXPORT_PATH,
         directory: CONFIG_EXPORT_DIRECTORY,
@@ -113,9 +103,7 @@ export function useConfigExport() {
       const json = typeof result.data === 'string' ? result.data : '';
       const payload: unknown = JSON.parse(json);
       const validated = validateConfigExportPayload(payload);
-      if ((!validated)) {
-        throw new Error('Invalid config file format');
-      }
+      if ((!validated)) throw new Error('Invalid config file format');
       applyConfigImportPayload(storage, validated);
       return { ok: true, path: CONFIG_EXPORT_PATH } satisfies ConfigTransferResult;
     } catch (error) {

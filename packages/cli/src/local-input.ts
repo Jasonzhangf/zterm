@@ -144,9 +144,7 @@ candidateGeneration += 1;
     const pending = candidate;
     candidate = [];
     clearCandidateTimer();
-        if ((flush && pending.length > 0)) {
-    emitRemoteBytes(pending);
-    }
+        if ((flush && pending.length > 0)) emitRemoteBytes(pending);
   }
 
   function beginCandidate(byte: number) {
@@ -215,9 +213,7 @@ if ((candidate.length > 0)) {
   const expected = candidateMarker[candidate.length];
     if ((expected === byte)) {
     candidate.push(byte);
-        if ((candidate.length === candidateMarker.length)) {
-    enterMarkerState();
-    }
+        if ((candidate.length === candidateMarker.length)) enterMarkerState();
     return;
   }
   flushMismatchedCandidate(byte);
@@ -274,9 +270,7 @@ intents = [];
 try {
       flowLabel1: for (const byte of chunk) {
         consumeByte(byte);
-                if ((stopped)) {
-          break flowLabel1; 
-        }
+                if ((stopped)) break flowLabel1;
       }
     } catch (error) {
             if ((error instanceof TypeError)) {
@@ -309,9 +303,7 @@ if ((prefixPending)) {
   prefixPending = false;
   emitRemoteBytesThroughDecoder(Uint8Array.of(PREFIX_BYTE));
 }
-if ((pasteActive)) {
-  pasteIncomplete = true;
-}
+if ((pasteActive)) pasteIncomplete = true;
 try {
       const tail = decoder.decode();
       emitRemoteText(tail);

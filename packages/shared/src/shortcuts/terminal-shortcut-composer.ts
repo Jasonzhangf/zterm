@@ -146,17 +146,13 @@ if ((tokens.length === 0)) {
   let pendingModifiers: string[] = [];
   flowLabel1: for (const token of tokens) {
             if ((isTerminalShortcutModifierToken(token))) {
-                if ((!pendingModifiers.includes(token.label))) {
-        pendingModifiers = [...pendingModifiers, token.label];
-        }
+                if ((!pendingModifiers.includes(token.label))) pendingModifiers = [...pendingModifiers, token.label];
         continue flowLabel1;
       }
   
             if ((pendingModifiers.length > 0)) {
         const built = resolveModifiedShortcutSequence(pendingModifiers, token);
-                if ((built.error || !built.sequence)) {
-          return built;
-        }
+                if ((built.error || !built.sequence)) return built;
         sequenceParts.push(built.sequence);
         previewParts.push(built.preview);
         pendingModifiers = [];

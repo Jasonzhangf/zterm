@@ -23,9 +23,7 @@ export class MockWebSocket {
       try {
         const parsed = new URL(url);
         const explicitRole = parsed.searchParams.get('ztermTransport');
-        if (explicitRole === 'control' || explicitRole === 'session') {
-          return explicitRole;
-        }
+        if (explicitRole === 'control' || explicitRole === 'session') return explicitRole;
         const normalizedUrl = parsed.toString();
         const hasExistingControlForTarget = MockWebSocket.controlInstances.some((socket) => socket.url === normalizedUrl);
         return hasExistingControlForTarget ? 'session' : 'control';
@@ -38,9 +36,7 @@ export class MockWebSocket {
     if (role === 'control') {
       MockWebSocket.controlInstances.push(this);
       queueMicrotask(() => {
-        if (this.readyState === MockWebSocket.CONNECTING) {
-          this.triggerOpen();
-        }
+        if (this.readyState === MockWebSocket.CONNECTING) this.triggerOpen();
       });
       return;
     }
@@ -49,13 +45,9 @@ export class MockWebSocket {
 
   send(data: string | ArrayBuffer) {
     this.sent.push(data);
-    if (this.transportRole !== 'control' || typeof data !== 'string') {
-      return;
-    }
+    if (this.transportRole !== 'control' || typeof data !== 'string') return;
     const message = JSON.parse(data);
-    if (message?.type !== 'session-open') {
-      return;
-    }
+    if (message?.type !== 'session-open') return;
     const payload = message.payload || {};
     this.triggerMessage({
       type: 'session-ticket',

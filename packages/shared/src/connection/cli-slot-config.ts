@@ -70,9 +70,7 @@ function assertKnownKeys(
 ): void {
   const allowedKeys = new Set(allowed);
   for (const key of Object.keys(record)) {
-        if ((!allowedKeys.has(key))) {
-    throw new SlotConfigValidationError(`${field}.${key}`, 'unknown field');
-    }
+        if ((!allowedKeys.has(key))) throw new SlotConfigValidationError(`${field}.${key}`, 'unknown field');
   }
 }
 
@@ -239,9 +237,7 @@ function parseSyncedSlotAt(input: unknown, field: string): SyncedSlot {
     session: record.session,
     widthMode: record.widthMode,
   };
-    if ((hasOwn(record, 'alias'))) {
-  bindingInput.alias = record.alias;
-  }
+    if ((hasOwn(record, 'alias'))) bindingInput.alias = record.alias;
   return { slot, ...parseSyncedSlotBindingAt(bindingInput, field) };
 }
 
@@ -325,8 +321,6 @@ export function projectSyncedSlot(
     session: pickKnownFields(binding.session, SESSION_KEYS, 'binding.session'),
     widthMode: binding.widthMode,
   };
-    if ((hasOwn(binding, 'alias'))) {
-  projected.alias = binding.alias;
-  }
+    if ((hasOwn(binding, 'alias'))) projected.alias = binding.alias;
   return parseSyncedSlot(projected);
 }

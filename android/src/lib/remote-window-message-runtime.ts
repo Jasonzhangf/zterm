@@ -313,9 +313,7 @@ return true;
 const queuedIndex = reliableInputQueue.indexOf(pending);
 const inFlightIndex = reliableInputInFlightList.indexOf(pending);
 if ((queuedIndex === -1 && inFlightIndex === -1)) return false;
-if ((queuedIndex !== -1)) {
-  reliableInputQueue.splice(queuedIndex, 1);
-}
+if ((queuedIndex !== -1)) reliableInputQueue.splice(queuedIndex, 1);
 if ((inFlightIndex !== -1)) {
   clearReliableInputAckTimer(pending.control.sequence);
   reliableInputInFlightList.splice(inFlightIndex, 1);
@@ -354,15 +352,11 @@ return true;
           message: error instanceof Error ? error.message : String(error),
         },
       });
-            if ((pending.control.sequence === immediateSequence)) {
-      throw error;
-      }
+            if ((pending.control.sequence === immediateSequence)) throw error;
       pumpReliableInput();
       return;
     }
-        if ((reliableInputInFlightList.includes(pending))) {
-    armReliableInputAckTimeout(pending);
-    }
+        if ((reliableInputInFlightList.includes(pending))) armReliableInputAckTimeout(pending);
   };
 
   const armReliableInputAckTimeout = (pending: PendingRemoteWindowReliableInput) => {
@@ -414,9 +408,7 @@ try {
 
   const pumpReliableInput = (immediateSequence?: string) => {
 if ((reliableInputQueue.length === 0)) {
-    if ((reliableInputInFlightList.length === 0)) {
-  flushContinuousInput();
-  }
+    if ((reliableInputInFlightList.length === 0)) flushContinuousInput();
   return;
 }
 while (reliableInputQueue.length > 0) {
@@ -433,15 +425,11 @@ while (reliableInputQueue.length > 0) {
           ),
           maxPipelinedKeys: REMOTE_WINDOW_INPUT_MAX_PIPELINED_KEYS,
         });
-            if ((!canDispatch)) {
-        return; 
-      }
+            if ((!canDispatch)) return;
       const next = reliableInputQueue.shift()!;
       reliableInputInFlightList.push(next);
       flushContinuousInput(true);
-            if ((reliableInputInFlightList.includes(next))) {
-      sendReliableInput(next, immediateSequence);
-      }
+            if ((reliableInputInFlightList.includes(next))) sendReliableInput(next, immediateSequence);
     }
 };
 
@@ -556,13 +544,9 @@ return true;
     [...reliableInputQueue].filter(matches).forEach((pending) => settleReliableInputAsCancelled(pending));
     [...reliableInputInFlightList].filter(matches).forEach((pending) => settleReliableInputAsCancelled(pending));
     for (const [key, pending] of pendingContinuousInput) {
-            if ((matches(pending))) {
-      pendingContinuousInput.delete(key);
-      }
+            if ((matches(pending))) pendingContinuousInput.delete(key);
     }
-        if ((pendingContinuousInput.size === 0)) {
-    clearContinuousFlushTimer();
-    }
+        if ((pendingContinuousInput.size === 0)) clearContinuousFlushTimer();
     pumpReliableInput();
   };
 
@@ -978,9 +962,7 @@ if ((!targetSessionId)) throw new Error('No target session for remote window str
                 reply,
               });
         if ((verified.errorMessage)) throw new Error(verified.errorMessage);
-        if ((verified.workspaceEpoch)) {
-    epoch = verified.workspaceEpoch;
-    }
+        if ((verified.workspaceEpoch)) epoch = verified.workspaceEpoch;
     return reply;
     });
   }

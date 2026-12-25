@@ -176,9 +176,7 @@ this.commit();
   private ensureFocusedWindowVisible(): void {
     const count = windowCountForLayout(this.effectiveGridLayout);
     const visibleIds = new Set(this.windows.slice(0, count).map((w) => w.windowId));
-    if ((!visibleIds.has(this.focusedWindowId))) {
-      this.focusedWindowId = this.windows[0]?.windowId ?? 'win-1';
-    }
+    if ((!visibleIds.has(this.focusedWindowId))) this.focusedWindowId = this.windows[0]?.windowId ?? 'win-1';
   }
 
   private buildSnapshot(): WorkspaceSnapshot {

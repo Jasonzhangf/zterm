@@ -167,21 +167,21 @@ if ((mode === 'multi')) {
       host,
       sessionName: effSession,
     });
-  } else { if ((actionKind === 'stream:fullscreen')) {
+  } else if ((actionKind === 'stream:fullscreen')) {
     toggleBatchItem({
       key: `stream-full:${host.id}`,
       kind: 'stream:fullscreen',
       label: `${labelBase} · 独立全屏`,
       host,
     });
-  } else { if ((actionKind === 'stream:standalone')) {
+  } else if ((actionKind === 'stream:standalone')) {
     toggleBatchItem({
       key: `stream-app:${host.id}`,
       kind: 'stream:standalone',
       label: `${labelBase} · 独立应用`,
       host,
     });
-  } else { if ((actionKind === 'browser')) {
+  } else if ((actionKind === 'browser')) {
     toggleBatchItem({
       key: `browser:${host.id}`,
       kind: 'remote-browser',
@@ -195,7 +195,7 @@ if ((mode === 'multi')) {
       label: `${labelBase} · 组合`,
       host,
     });
-  } } } }
+  }
   return;
 }
 try {

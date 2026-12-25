@@ -64,9 +64,7 @@ useEffect(() => {
     };
     moveAppResultListeners.add(applyResult);
     const unsub = onRemoteWindowMessage?.((msg) => {
-      if ((msg.type === 'remote-window-move-app-to-display-result')) {
-        applyResult(msg.payload as MoveAppToDisplayResultPayload | undefined);
-      }
+      if ((msg.type === 'remote-window-move-app-to-display-result')) applyResult(msg.payload as MoveAppToDisplayResultPayload | undefined);
     });
     return () => {
       moveAppResultListeners.delete(applyResult);

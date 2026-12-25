@@ -102,9 +102,7 @@ const toStorageLike = (
       ? {
           getItem: (key) => storage.getItem(key),
           setItem: (key, value) => {
-                        if (('setItem' in storage && typeof storage.setItem === 'function')) {
-            storage.setItem(key, value);
-            }
+                        if (('setItem' in storage && typeof storage.setItem === 'function')) storage.setItem(key, value);
           },
           removeItem: () => {},
         }

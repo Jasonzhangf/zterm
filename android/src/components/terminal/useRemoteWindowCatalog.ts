@@ -166,9 +166,7 @@ if ((!targetSessionId || !requestTargets)) {
         void requestPromise.then((payload) => {
           clearWatchdog(started.requestEpoch);
           setCatalogRefreshing(false);
-          if ((payload.targets.length > 0)) {
-            onCatalogReady?.(payload);
-          }
+          if ((payload.targets.length > 0)) onCatalogReady?.(payload);
           setState((current) => applyRemoteWindowTargetCatalog(
             current,
             started.requestEpoch,
@@ -239,9 +237,7 @@ retryTimer = window.setTimeout(() => {
 });
 return () => {
       disposed = true;
-      if ((retryTimer !== null)) {
-        window.clearTimeout(retryTimer);
-      }
+      if ((retryTimer !== null)) window.clearTimeout(retryTimer);
     };
 }, [activeSessionId, activeStreamReady, activeSnapshotRetryEpoch, applyActivePayload, requestTargets, suspendActiveRefresh]);
 

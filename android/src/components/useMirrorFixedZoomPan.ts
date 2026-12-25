@@ -191,9 +191,7 @@ if ((!host)) return;
         const maxScrollTop = Math.max(0, host.scrollHeight - host.clientHeight);
         savedScrollTopRef.current = Math.min(maxScrollTop, Math.max(0, host.scrollTop));
       }
-  if ((anchorRule?.id === 'restoreAfterUnshrink')) {
-        restoreScrollTopRef.current = true;
-      }
+  if ((anchorRule?.id === 'restoreAfterUnshrink')) restoreScrollTopRef.current = true;
 }
 }, [options.hostRef]);
 
@@ -237,18 +235,14 @@ if ((visualScale >= 1 && restoreScrollTopRef.current)) {
     currentHost.scrollTop = Math.min(currentMaxScrollTop, Math.max(0, savedScrollTopRef.current));
   }
   };
-  if ((restoreScrollTopTimerRef.current !== null)) {
-    window.clearTimeout(restoreScrollTopTimerRef.current);
-  }
+  if ((restoreScrollTopTimerRef.current !== null)) window.clearTimeout(restoreScrollTopTimerRef.current);
   restoreScrollTopTimerRef.current = window.setTimeout(restoreScrollTop, 0);
   return;
 }
 if ((visualScale < 1)) {
       const maxScrollTop = Math.max(0, host.scrollHeight - host.clientHeight);
       const clampedScrollTop = Math.min(maxScrollTop, Math.max(0, host.scrollTop));
-      if ((Math.abs(host.scrollTop - clampedScrollTop) > 1)) {
-        host.scrollTop = clampedScrollTop;
-      }
+      if ((Math.abs(host.scrollTop - clampedScrollTop) > 1)) host.scrollTop = clampedScrollTop;
     }
 }
 }, [options.hostRef, visualScale]);
@@ -257,9 +251,7 @@ if ((visualScale < 1)) {
     minScaleRef.current = options.minScale ?? MIN_SCALE;
     const current = scaleRef.current;
     const clamped = Math.min(MAX_SCALE, Math.max(minScaleRef.current, current));
-    if ((clamped !== current)) {
-      applyScale(clamped);
-    }
+    if ((clamped !== current)) applyScale(clamped);
   }, [applyScale, options.minScale]);
 
   useEffect(() => {
@@ -276,9 +268,7 @@ if ((!sessionId || maxOffsetRef.current <= 0)) return;
   if ((current !== offsetRef.current)) {
         offsetRef.current = current;
         setHorizontalOffsetPx(current);
-        if ((sessionId)) {
-          writeStoredHorizontalOffset(sessionId, current);
-        }
+        if ((sessionId)) writeStoredHorizontalOffset(sessionId, current);
       }
   if ((restoredSessionRef.current !== sessionId)) {
         restoredSessionRef.current = sessionId;
@@ -522,9 +512,7 @@ if ((touches.length !== 1 ||
           lastY: touches[0].clientY,
           startOffsetPx,
         };
-  if ((active && (startOffsetPx > 0 || startX > drawerEdgeSwipeStartPx))) {
-          event.stopPropagation();
-        }
+  if ((active && (startOffsetPx > 0 || startX > drawerEdgeSwipeStartPx))) event.stopPropagation();
 }
 },
     [
@@ -563,9 +551,7 @@ if ((touches.length !== 1 || options.widthMode !== 'mirror-fixed')) return;
     pan.lastY = touches[0].clientY;
     if ((deltaY !== 0)) {
       const host = options.hostRef?.current;
-      if ((host)) {
-        host.scrollTop -= deltaY;
-      }
+      if ((host)) host.scrollTop -= deltaY;
     }
     event.preventDefault();
     event.stopPropagation();

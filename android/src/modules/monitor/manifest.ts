@@ -181,9 +181,7 @@ export class MonitorContractOperator extends BaseModuleOperator<
   protected onDispose(): void {
     this.unsubscribeProbe?.();
     this.unsubscribeProbe = null;
-        if ((this.ownsProbe)) {
-    this.probe.dispose();
-    }
+        if ((this.ownsProbe)) this.probe.dispose();
   }
 }
 

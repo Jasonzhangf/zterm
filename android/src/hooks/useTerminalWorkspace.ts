@@ -47,9 +47,7 @@ if ((left.activePaneId !== right.activePaneId || left.panes.length !== right.pan
 for (let index = 0; index < left.panes.length; index += 1) {
     const a = left.panes[index];
     const b = right.panes[index];
-    if ((!a || !b)) {
-      return false;
-    }
+    if ((!a || !b)) return false;
     if ((a.id !== b.id
       || a.activeTabId !== b.activeTabId
       || Math.abs((a.size || 0) - (b.size || 0)) > 0.000001
@@ -108,17 +106,13 @@ if ((next.panes.length === 0)) {
     next.activePaneId = next.panes[0].id;
   }
 const openTabCount = next.panes.reduce((sum, pane) => sum + pane.tabs.length, 0);
-if ((prunedAny && openTabCount <= 1 && next.panes.length > 1)) {
-    next = collapseWorkspaceToFirstPane(next);
-  }
+if ((prunedAny && openTabCount <= 1 && next.panes.length > 1)) next = collapseWorkspaceToFirstPane(next);
 next.panes = next.panes.map((pane) => {
 if ((pane.tabs.length === 0)) return { ...pane, activeTabId: '' };
 const hasActive = pane.tabs.some((tab) => tab.id === pane.activeTabId);
 return hasActive ? pane : { ...pane, activeTabId: pane.tabs[0].id };
 });
-if ((!next.panes.some((pane) => pane.id === next.activePaneId))) {
-    next.activePaneId = next.panes[0].id;
-  }
+if ((!next.panes.some((pane) => pane.id === next.activePaneId))) next.activePaneId = next.panes[0].id;
 const existingSessionIds = new Set(
     next.panes.flatMap((pane) => pane.tabs.map((tab) => tab.sessionId)),
   );
@@ -200,13 +194,9 @@ if ((next.panes.length === 1 && next.panes[0]?.tabs.length === 1)) {
 }
 flowLabel1: for (let paneIndex = 0; paneIndex < next.panes.length; paneIndex += 1) {
     const pane = next.panes[paneIndex];
-        if ((pane.tabs.length <= 1)) {
-      continue flowLabel1;
-    }
+        if ((pane.tabs.length <= 1)) continue flowLabel1;
     const movableTab = [...pane.tabs].reverse().find((tab) => tab.id !== pane.activeTabId) || null;
-        if ((!movableTab)) {
-      continue flowLabel1;
-    }
+        if ((!movableTab)) continue flowLabel1;
     const liveMovableTab = movableTab!;
     const remainingTabs = pane.tabs.filter((tab) => tab.id !== liveMovableTab.id);
     const newActiveTabId = pane.activeTabId === liveMovableTab.id
@@ -663,9 +653,7 @@ if ((!zoomed)) {
   setZoomedPaneId((current) => (current === paneId ? null : current));
   return;
 }
-if ((workspace.panes.length >= 2 && workspace.panes.some((pane) => pane.id === paneId))) {
-      setZoomedPaneId((current) => (current === paneId ? current : paneId));
-    }
+if ((workspace.panes.length >= 2 && workspace.panes.some((pane) => pane.id === paneId))) setZoomedPaneId((current) => (current === paneId ? current : paneId));
 }, [workspace.panes]);
 
   return {

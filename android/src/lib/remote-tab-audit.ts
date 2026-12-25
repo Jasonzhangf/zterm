@@ -95,27 +95,19 @@ const sessionNamesByTarget = await fetchRemoteTmuxSessionNamesByOwner({
     manageTmuxSessionsOnOpenTransport: deps.manageTmuxSessionsOnOpenTransport,
     queryTerminalSessionCatalogOnOpenTransport: deps.queryTerminalSessionCatalogOnOpenTransport,
     onSessionCatalogFetched: (targetKey, sessionCatalog) => {
-            if ((sessionCatalog.length > 0)) {
-      sessionCatalogByTarget.set(targetKey, sessionCatalog);
-      }
+            if ((sessionCatalog.length > 0)) sessionCatalogByTarget.set(targetKey, sessionCatalog);
     },
   });
 if ((deps.remoteOpenTabAuditTokenRef.current !== auditToken)) return;
 return (async () => {
 const prunedOwnerKeys = new Set<string>();
 flowLabel1: for (const target of canonicalAuditTargets) {
-        if ((!includeSessionGroups)) {
-      continue flowLabel1;
-    }
+        if ((!includeSessionGroups)) continue flowLabel1;
     const ownerKey = buildAuditOwnerKey(target);
-        if ((prunedOwnerKeys.has(ownerKey))) {
-      continue flowLabel1;
-    }
+        if ((prunedOwnerKeys.has(ownerKey))) continue flowLabel1;
     prunedOwnerKeys.add(ownerKey);
     const remoteSessionNames = sessionNamesByTarget.get(ownerKey);
-        if ((remoteSessionNames == null)) {
-      continue flowLabel1;
-    }
+        if ((remoteSessionNames == null)) continue flowLabel1;
     const liveRemoteSessionNames = remoteSessionNames!;
     const remoteSessionCatalog = sessionCatalogByTarget.get(ownerKey);
         if ((remoteSessionCatalog && remoteSessionCatalog.length > 0)) {

@@ -260,9 +260,7 @@ if ((!raw)) return {};
   {
     const result: Record<string, string> = {};
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-                        if ((typeof v === 'string' && v.length > 0)) {
-            result[k] = v;
-            }
+                        if ((typeof v === 'string' && v.length > 0)) result[k] = v;
           }
     return result;
   }

@@ -49,13 +49,11 @@ if ((!targetKey || width <= 0 || height <= 0)) return false;
   const existing = this.entries.get(targetKey);
     if ((existing)) {
   this.entries.delete(targetKey);
-  } else {
-    if ((this.entries.size >= this.maxEntries)) {
+  } else if ((this.entries.size >= this.maxEntries)) {
   const oldestKey = this.entries.keys().next().value;
     if ((oldestKey !== undefined)) {
   releaseFrozenFrameEntry(this.entries.get(oldestKey));
   this.entries.delete(oldestKey);
-  }
   }
   }
   const backingCanvas = existing?.canvas

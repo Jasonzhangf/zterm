@@ -116,23 +116,17 @@ window.setTimeout(() => {
       onPointerUp={() => {
         clearRepeatLongPressTimer();
         pressedRepeatableActionIdRef.current = null;
-        if ((action.id === 'tmux-copy')) {
-          finishCopyModePress(action);
-        }
+        if ((action.id === 'tmux-copy')) finishCopyModePress(action);
       }}
       onPointerCancel={() => {
         clearRepeatLongPressTimer();
         pressedRepeatableActionIdRef.current = null;
-        if ((action.id === 'tmux-copy')) {
-          tmuxCopyPressActiveRef.current = false;
-        }
+        if ((action.id === 'tmux-copy')) tmuxCopyPressActiveRef.current = false;
       }}
       onPointerLeave={() => {
         clearRepeatLongPressTimer();
         pressedRepeatableActionIdRef.current = null;
-        if ((action.id === 'tmux-copy')) {
-          tmuxCopyPressActiveRef.current = false;
-        }
+        if ((action.id === 'tmux-copy')) tmuxCopyPressActiveRef.current = false;
       }}
       onTouchStart={(event) => {
 if ((action.id !== 'tmux-copy')) return;
@@ -149,9 +143,7 @@ blurCurrentTarget(event.currentTarget);
 finishCopyModePress(action);
 }}
       onTouchCancel={() => {
-        if ((action.id === 'tmux-copy')) {
-          tmuxCopyPressActiveRef.current = false;
-        }
+        if ((action.id === 'tmux-copy')) tmuxCopyPressActiveRef.current = false;
       }}
       onClick={(event) => {
 event.preventDefault();
@@ -172,14 +164,8 @@ if ((action.id === 'tmux-copy' && tmuxCopySuppressClickRef.current)) {
   tmuxCopySuppressClickRef.current = false;
   return;
 }
-if ((action.id === 'keyboard')) {
-          if ((suppressKeyboardClickRef.current)) {
-            return;
-          }
-        }
-if ((repeatingActionId)) {
-          stopRepeatingAction();
-        }
+if ((action.id === 'keyboard')) if ((suppressKeyboardClickRef.current)) return;
+if ((repeatingActionId)) stopRepeatingAction();
 triggerActionSequence(action);
 }}
       onFocus={(event) => event.currentTarget.blur()}

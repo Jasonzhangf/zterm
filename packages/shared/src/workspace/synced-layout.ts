@@ -172,9 +172,7 @@ function assertAllowedKeys(
 ): void {
   const allowedSet = new Set(allowed);
   for (const key of Object.keys(record)) {
-        if ((!allowedSet.has(key))) {
-    throw new LayoutSyncValidationError(`${field}.${key}`, 'unknown field');
-    }
+        if ((!allowedSet.has(key))) throw new LayoutSyncValidationError(`${field}.${key}`, 'unknown field');
   }
 }
 
@@ -274,9 +272,7 @@ if ((record.kind === 'terminal')) {
   const sessionName = optionalSafeString(record.sessionName, `${field}.sessionName`, 256, true);
   let backend: 'tmux' | 'herdr' | undefined;
     if ((record.backend !== undefined)) {
-    if ((record.backend !== 'tmux' && record.backend !== 'herdr')) {
-  throw new LayoutSyncValidationError(`${field}.backend`, 'must be tmux or herdr');
-  }
+    if ((record.backend !== 'tmux' && record.backend !== 'herdr')) throw new LayoutSyncValidationError(`${field}.backend`, 'must be tmux or herdr');
   backend = record.backend;
   }
   return {
@@ -321,9 +317,7 @@ function parseSyncedLayoutTabWindow(
   assertAllowedKeys(record, ['id', 'title', 'floating', 'itemIds', 'activeItemId'], field);
   const id = requireSafeString(record.id, `${field}.id`, 128, true);
   const title = optionalSafeString(record.title, `${field}.title`, 512, true);
-    if ((record.floating !== undefined && typeof record.floating !== 'boolean')) {
-  throw new LayoutSyncValidationError(`${field}.floating`, 'must be a boolean');
-  }
+    if ((record.floating !== undefined && typeof record.floating !== 'boolean')) throw new LayoutSyncValidationError(`${field}.floating`, 'must be a boolean');
   const rawItemIds = Array.isArray(record.itemIds)
     ? (record.itemIds.length >= 1 && record.itemIds.length <= SYNCED_LAYOUT_MAX_ITEMS
         ? record.itemIds
@@ -342,19 +336,13 @@ function parseSyncedLayoutTabWindow(
   const localSeen = new Set<string>();
   const itemIds = rawItemIds.map((rawItem, i) => {
     const itemId = requireSafeString(rawItem, `${field}.itemIds[${i}]`, 128, true);
-        if ((!validItemIds.has(itemId))) {
-    throw new LayoutSyncValidationError(`${field}.itemIds[${i}]`, 'must reference an item in items');
-    }
-        if (localSeen.has(itemId)) {
-    throw new LayoutSyncValidationError(`${field}.itemIds[${i}]`, 'duplicate item id');
-    }
+        if ((!validItemIds.has(itemId))) throw new LayoutSyncValidationError(`${field}.itemIds[${i}]`, 'must reference an item in items');
+        if (localSeen.has(itemId)) throw new LayoutSyncValidationError(`${field}.itemIds[${i}]`, 'duplicate item id');
     localSeen.add(itemId);
     return itemId;
   });
   const activeItemId = optionalSafeString(record.activeItemId, `${field}.activeItemId`, 128, true);
-    if ((activeItemId !== undefined && !localSeen.has(activeItemId))) {
-  throw new LayoutSyncValidationError(`${field}.activeItemId`, 'must be one of the window itemIds');
-  }
+    if ((activeItemId !== undefined && !localSeen.has(activeItemId))) throw new LayoutSyncValidationError(`${field}.activeItemId`, 'must be one of the window itemIds');
   return {
     id,
     ...(title ? { title } : {}),
@@ -390,21 +378,15 @@ function parseSyncedLayoutTabWindows(
     const assignedItemIds = new Set<string>();
     const windows = rawWindows.map((rawWindow, i) => {
       const parsed = parseSyncedLayoutTabWindow(rawWindow, validItemIds, `${field}[${i}]`);
-            if (seenWindowIds.has(parsed.id)) {
-      throw new LayoutSyncValidationError(`${field}[${i}].id`, 'duplicate window id');
-      }
+            if (seenWindowIds.has(parsed.id)) throw new LayoutSyncValidationError(`${field}[${i}].id`, 'duplicate window id');
       seenWindowIds.add(parsed.id);
       parsed.itemIds.forEach((itemId) => {
-                if (assignedItemIds.has(itemId)) {
-        throw new LayoutSyncValidationError(`${field}[${i}].itemIds`, `item ${itemId} is assigned to multiple windows`);
-        }
+                if (assignedItemIds.has(itemId)) throw new LayoutSyncValidationError(`${field}[${i}].itemIds`, `item ${itemId} is assigned to multiple windows`);
         assignedItemIds.add(itemId);
       });
       return parsed;
     });
-        if ((assignedItemIds.size !== validItemIds.size)) {
-    throw new LayoutSyncValidationError(field, 'every item must belong to exactly one tab window');
-    }
+        if ((assignedItemIds.size !== validItemIds.size)) throw new LayoutSyncValidationError(field, 'every item must belong to exactly one tab window');
     return windows;
   }
 }
@@ -462,9 +444,7 @@ if ((record.items.length < 1 || record.items.length > SYNCED_LAYOUT_MAX_ITEMS)) 
   const seenIds = new Set<string>();
   for (let i = 0; i < record.items.length; i++) {
       const parsed = parseSyncedWindowItem(record.items[i], `${field}.items[${i}]`);
-            if ((seenIds.has(parsed.id))) {
-      throw new LayoutSyncValidationError(`${field}.items[${i}].id`, 'duplicate item id');
-      }
+            if ((seenIds.has(parsed.id))) throw new LayoutSyncValidationError(`${field}.items[${i}].id`, 'duplicate item id');
       seenIds.add(parsed.id);
       items.push(parsed);
     }
@@ -787,9 +767,7 @@ if ((!this.baseUrl || !this.accessToken)) throw new RelayLayoutSyncError(401, 'u
 return (async () => {
 const headers = new Headers(init.headers ?? {});
 headers.set('Authorization', `Bearer ${this.accessToken}`);
-if ((init.body !== undefined && !headers.has('Content-Type'))) {
-  headers.set('Content-Type', 'application/json');
-}
+if ((init.body !== undefined && !headers.has('Content-Type'))) headers.set('Content-Type', 'application/json');
 const response = await fetch(`${this.baseUrl}${path}`, {
       ...init,
       headers,
@@ -1247,9 +1225,7 @@ if ((panes.length < 2)) {
   flowLabel1: for (let r = 0; r < arrangement.rows; r += 1) {
       const start = r * arrangement.cols;
       const rowPanes = panes.slice(start, start + arrangement.cols);
-            if ((rowPanes.length === 0)) {
-        continue flowLabel1; 
-      }
+            if ((rowPanes.length === 0)) continue flowLabel1;
       const leaves: SplitTreeNode<TTab>[] = rowPanes.map((pane) => ({
         id: `adaptive-leaf-${pane.id}`,
         type: 'leaf',

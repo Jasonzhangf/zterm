@@ -277,9 +277,7 @@ export function projectHomeSavedConnections(
   const daemonOwnerIndex = new Map<string, number>();
   const indexConnectionIdentity = (connection: Host, index: number) => {
     const { endpointKey, daemonKey, daemonOwnerKey } = getHomeConnectionIdentityKeys(connection);
-        if ((connection.bridgeHost.trim())) {
-    endpointIndex.set(endpointKey, index);
-    }
+        if ((connection.bridgeHost.trim())) endpointIndex.set(endpointKey, index);
     for (const candidate of connection.relayEndpointCandidates || []) {
       const candidateHost = candidate.host?.trim() || '';
             if ((candidateHost)) {
@@ -289,12 +287,8 @@ export function projectHomeSavedConnections(
       endpointIndex.set(`${candidateHost}:${candidatePort}`, index);
       }
     }
-        if ((daemonKey)) {
-    daemonIndex.set(daemonKey, index);
-    }
-        if ((daemonOwnerKey)) {
-    daemonOwnerIndex.set(daemonOwnerKey, index);
-    }
+        if ((daemonKey)) daemonIndex.set(daemonKey, index);
+        if ((daemonOwnerKey)) daemonOwnerIndex.set(daemonOwnerKey, index);
   };
   const onlineRelayHostIds = new Set(
     relayDevices
@@ -304,18 +298,12 @@ export function projectHomeSavedConnections(
   );
   const relayEndpointOwnersByHost = new Map<string, Set<string>>();
   flowLabel1: for (const device of relayDevices) {
-        if ((!isOnlineTraversalRelayDaemonDevice(device))) {
-      continue flowLabel1; 
-    }
+        if ((!isOnlineTraversalRelayDaemonDevice(device))) continue flowLabel1;
     const ownerDaemonId = device.daemon.hostId.trim();
-        if ((!ownerDaemonId)) {
-      continue flowLabel1; 
-    }
+        if ((!ownerDaemonId)) continue flowLabel1;
     flowLabel2: for (const endpoint of device.daemon.endpoints || []) {
       const host = endpoint.host?.trim();
-            if ((!host)) {
-        continue flowLabel2; 
-      }
+            if ((!host)) continue flowLabel2;
       const owners = relayEndpointOwnersByHost.get(host!) ?? new Set<string>();
       owners.add(ownerDaemonId);
       relayEndpointOwnersByHost.set(host!, owners);
@@ -340,9 +328,7 @@ if ((existingIndex === undefined && hasEndpointKey)) {
     && onlineRelayHostIds.has(daemonOwnerKey)
     && onlineRelayHostIds.has(candidateOwnerKey),
   );
-    if ((!bothOnlineDistinct)) {
-  existingIndex = endpointCandidateIndex;
-  }
+    if ((!bothOnlineDistinct)) existingIndex = endpointCandidateIndex;
   }
 }
 if ((existingIndex !== undefined)) {
@@ -391,17 +377,13 @@ return left.name.localeCompare(right.name);
 
   flowLabel3: for (const server of servers) {
     const homeConnection = buildHomeConnectionFromPreset(server, relayDevices);
-        if ((!homeConnection)) {
-      continue flowLabel3;
-    }
+        if ((!homeConnection)) continue flowLabel3;
     addConnection(homeConnection!);
   }
 
   flowLabel4: for (const device of relayDevices) {
     const homeConnection = buildHomeConnectionFromRelayDevice(bridgeSettings, device, relayEndpointOwnersByHost);
-        if ((!homeConnection)) {
-      continue flowLabel4;
-    }
+        if ((!homeConnection)) continue flowLabel4;
     addConnection(homeConnection!);
   }
 

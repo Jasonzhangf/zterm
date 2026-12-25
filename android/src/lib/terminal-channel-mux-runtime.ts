@@ -102,9 +102,7 @@ export function bindTerminalChannelSession(
   const normalizedTargetKey = normalizeKeyText(targetKey);
   const existing = store.sessions.get(normalizedSessionId) || null;
   const previousTargetKey = existing?.targetKey || '';
-    if ((existing && existing.channelId && previousTargetKey !== normalizedTargetKey)) {
-  removeSessionTerminalChannel(store, normalizedSessionId);
-  }
+    if ((existing && existing.channelId && previousTargetKey !== normalizedTargetKey)) removeSessionTerminalChannel(store, normalizedSessionId);
   const binding = existing || {
     sessionId: normalizedSessionId,
     targetKey: normalizedTargetKey,
@@ -115,9 +113,7 @@ export function bindTerminalChannelSession(
   binding.sessionName = normalizeSessionName(sessionName);
   store.sessions.set(normalizedSessionId, binding);
   ensureTerminalChannelTarget(store, normalizedTargetKey);
-    if ((previousTargetKey && previousTargetKey !== normalizedTargetKey)) {
-  pruneTerminalChannelTargetIfEmpty(store, previousTargetKey);
-  }
+    if ((previousTargetKey && previousTargetKey !== normalizedTargetKey)) pruneTerminalChannelTargetIfEmpty(store, previousTargetKey);
   return binding;
 }
 
@@ -129,9 +125,7 @@ export function clearTerminalChannelSession(
   const binding = store.sessions.get(normalizedSessionId) || null;
   removeSessionTerminalChannel(store, normalizedSessionId);
   store.sessions.delete(normalizedSessionId);
-    if ((binding)) {
-  pruneTerminalChannelTargetIfEmpty(store, binding.targetKey);
-  }
+    if ((binding)) pruneTerminalChannelTargetIfEmpty(store, binding.targetKey);
 }
 
 export function getSessionTerminalChannel(
@@ -248,9 +242,7 @@ if ((!channel || !normalizedSessionName)) return channel;
 {
   channel.sessionName = normalizedSessionName;
   const binding = store.sessions.get(normalizedSessionId) || null;
-    if ((binding)) {
-  binding.sessionName = normalizedSessionName;
-  }
+    if ((binding)) binding.sessionName = normalizedSessionName;
   return channel;
 }
 }
@@ -269,38 +261,28 @@ if ((!channel)) return null;
     if ((target)) {
     const liveTarget = target!;
         if ((state === 'opening' && channel.state !== 'opening')) {
-            if ((!startChannelOpening(liveTarget, channel.channelId, nowMs))) {
-        return null; 
-      }
+            if ((!startChannelOpening(liveTarget, channel.channelId, nowMs))) return null;
       channel.openedAt = nowMs;
       channel.closedAt = null;
-    } else {
-            if ((state === 'open')) {
+    } else if ((state === 'open')) {
         const applied = applyClientTransportMuxEvent(
           liveTarget.muxFsm,
           { type: 'CHANNEL_OPEN_ACK', generation: liveTarget.muxFsm.generation, channelId: channel.channelId },
           { nowMs, channelId: channel.channelId },
         );
-                if ((applied.refusedReason)) {
-          return null; 
-        }
+                if ((applied.refusedReason)) return null;
         liveTarget.muxFsm = applied.memory;
-      } else {
-                if ((state === 'closed')) {
+      } else if ((state === 'closed')) {
         liveTarget.muxFsm = applyClientTransportMuxEvent(
           liveTarget.muxFsm,
           { type: 'CHANNEL_CLOSE', channelId: channel.channelId },
           { nowMs, channelId: channel.channelId },
         ).memory;
-        } 
-      } 
-    }
+        }
   }
   channel.state = state;
   if ((state !== 'open')) { resetTerminalChannelInputReadiness(channel); }
-    if ((state === 'closed')) {
-  channel.closedAt = nowMs;
-  }
+    if ((state === 'closed')) channel.closedAt = nowMs;
   return channel;
 }
 }
@@ -356,9 +338,7 @@ if ((!binding?.channelId)) return null;
 {
   const target = store.targets.get(binding.targetKey) || null;
   const removed = target?.channels.get(binding.channelId) || null;
-    if ((removed && removed.state !== 'closed')) {
-  updateSessionTerminalChannelState(store, normalizedSessionId, 'closed');
-  }
+    if ((removed && removed.state !== 'closed')) updateSessionTerminalChannelState(store, normalizedSessionId, 'closed');
   target?.channels.delete(binding.channelId);
   binding.channelId = null;
   pruneTerminalChannelTargetIfEmpty(store, binding.targetKey);

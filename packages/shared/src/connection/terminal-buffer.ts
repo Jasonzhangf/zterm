@@ -114,9 +114,7 @@ function textLineToCells(line: string): TerminalCell[] {
 export function cellsToLine(cells: TerminalCell[]) {
   let line = '';
   flowLabel1: for (const cell of cells) {
-        if ((cell.width === 0)) {
-      continue flowLabel1;
-    }
+        if ((cell.width === 0)) continue flowLabel1;
     line += cell.char >= 32 ? String.fromCodePoint(cell.char) : ' ';
   }
   return line.replace(/\s+$/u, '');
@@ -156,9 +154,7 @@ export function replayBufferSyncHistory(options: {
   });
 
   flowLabel2: for (const item of options.history) {
-        if ((item.type !== 'buffer-sync')) {
-      continue flowLabel2;
-    }
+        if ((item.type !== 'buffer-sync')) continue flowLabel2;
     const nextRevision = Math.max(0, Math.floor(item.payload.revision || 0));
         if ((nextRevision < Math.max(0, Math.floor(buffer.revision || 0)))) {
     buffer = createSessionBufferState({
@@ -178,9 +174,7 @@ export function replayBufferSyncHistory(options: {
 
 function isGapIndex(gapRanges: TerminalGapRange[], absoluteIndex: number) {
   for (const range of gapRanges) {
-        if ((absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex)) {
-      return true;
-    }
+        if ((absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex)) return true;
   }
   return false;
 }
@@ -191,9 +185,7 @@ function collectGapRanges(rows: Array<TerminalCell[] | undefined>, startIndex: n
 
   flowLabel3: for (let offset = 0; offset < rows.length; offset += 1) {
         if ((rows[offset] === undefined)) {
-            if ((gapStartOffset === null)) {
-      gapStartOffset = offset;
-      }
+            if ((gapStartOffset === null)) gapStartOffset = offset;
       continue flowLabel3;
     }
 
@@ -412,9 +404,7 @@ function clampWindowToBounds(options: {
   startIndex = Math.max(safeHead, endIndex - safeCacheLines);
   }
 
-    if ((endIndex < startIndex)) {
-  endIndex = startIndex;
-  }
+    if ((endIndex < startIndex)) endIndex = startIndex;
 
   return {
     startIndex,
@@ -472,12 +462,8 @@ function buildPatchedWindowFromCurrent(
     if ((current && current.lines.length > 0)) {
     const liveCurrent = current!;
     flowLabel4: for (let absoluteIndex = liveCurrent.startIndex; absoluteIndex < liveCurrent.endIndex; absoluteIndex += 1) {
-            if ((absoluteIndex < nextStartIndex || absoluteIndex >= nextEndIndex)) {
-        continue flowLabel4;
-      }
-            if ((isGapIndex(liveCurrent.gapRanges, absoluteIndex))) {
-        continue flowLabel4;
-      }
+            if ((absoluteIndex < nextStartIndex || absoluteIndex >= nextEndIndex)) continue flowLabel4;
+            if ((isGapIndex(liveCurrent.gapRanges, absoluteIndex))) continue flowLabel4;
       const currentOffset = absoluteIndex - liveCurrent.startIndex;
       const nextOffset = absoluteIndex - nextStartIndex;
       nextRows[nextOffset] = liveCurrent.lines[currentOffset] || EMPTY_ROW;
@@ -486,9 +472,7 @@ function buildPatchedWindowFromCurrent(
 
   flowLabel5: for (const [absoluteIndex, row] of sparseWindow.rowsByIndex.entries()) {
     const nextOffset = absoluteIndex - nextStartIndex;
-        if ((nextOffset < 0 || nextOffset >= nextRows.length)) {
-      continue flowLabel5;
-    }
+        if ((nextOffset < 0 || nextOffset >= nextRows.length)) continue flowLabel5;
     nextRows[nextOffset] = row;
   }
 
@@ -618,9 +602,7 @@ for (let index = 0; index < left.gapRanges.length; index += 1) {
     }
   }
 for (let index = 0; index < left.lines.length; index += 1) {
-        if ((!terminalRowsEqual(left.lines[index], right.lines[index]))) {
-      return false;
-    }
+        if ((!terminalRowsEqual(left.lines[index], right.lines[index]))) return false;
   }
 return true;
 }

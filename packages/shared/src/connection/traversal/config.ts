@@ -62,14 +62,8 @@ if ((!value)) return '';
   const parsed = new URL(value.includes('://') ? value : `ws://${value}`);
     if ((parsed.protocol === 'http:')) {
   parsed.protocol = 'ws:';
-  } else {
-    if ((parsed.protocol === 'https:')) {
-  parsed.protocol = 'wss:';
-  }
-  }
-    if ((authToken?.trim())) {
-  parsed.searchParams.set('token', authToken.trim());
-  }
+  } else if ((parsed.protocol === 'https:')) parsed.protocol = 'wss:';
+    if ((authToken?.trim())) parsed.searchParams.set('token', authToken.trim());
   return parsed.toString();
 }
 }
@@ -133,9 +127,7 @@ if ((!rawHost || (path !== 'lan' && path !== 'tailscale' && path !== 'ipv6' && p
   {
     const url = buildBridgeUrlFromTarget({ bridgeHost: rawHost, bridgePort, authToken }, overrideUrl);
         if ((seenUrls.has(url))) return;
-        if ((isDirectoryCandidate)) {
-    directoryEndpointLocations.add(endpointLocation);
-    }
+        if ((isDirectoryCandidate)) directoryEndpointLocations.add(endpointLocation);
     seenUrls.add(url);
     candidates.push({
         id: candidateId || `direct:${path}:${resolved.displayEndpoint}`,
@@ -278,16 +270,10 @@ if ((overrideUrl)) {
       ipv6: target.ipv6Host || '',
       ipv4: target.ipv4Host || '',
     };
-        if ((mode === 'auto' && !directCandidates.tailscale && isLikelyTailscaleHost(target.bridgeHost))) {
-    directCandidates.tailscale = target.bridgeHost;
-    }
-        if ((mode === 'auto' && !directCandidates.lan && isLikelyLanBridgeHost(target.bridgeHost))) {
-    directCandidates.lan = target.bridgeHost;
-    }
+        if ((mode === 'auto' && !directCandidates.tailscale && isLikelyTailscaleHost(target.bridgeHost))) directCandidates.tailscale = target.bridgeHost;
+        if ((mode === 'auto' && !directCandidates.lan && isLikelyLanBridgeHost(target.bridgeHost))) directCandidates.lan = target.bridgeHost;
     flowLabel1: for (const path of resolveTraversalPathOrder(mode, settings)) {
-            if ((path === 'rtc-direct' || path === 'rtc-relay')) {
-        continue flowLabel1;
-      }
+            if ((path === 'rtc-direct' || path === 'rtc-relay')) continue flowLabel1;
       for (const endpoint of target.relayEndpointCandidates || []) {
                 if ((endpoint.kind === path)) {
         addDirectoryDirectCandidate(
@@ -309,9 +295,7 @@ if ((overrideUrl)) {
         if ((mode === 'auto')) {
     for (let i = wsCandidates.length - 1; i >= 0; i -= 1) {
       const candidate = wsCandidates[i]!;
-            if ((!isAllowedAutoWebSocketCandidate(candidate.path, candidate.url))) {
-      wsCandidates.splice(i, 1);
-      }
+            if ((!isAllowedAutoWebSocketCandidate(candidate.path, candidate.url))) wsCandidates.splice(i, 1);
     }
     }
   }
@@ -334,19 +318,13 @@ if ((overrideUrl)) {
     relaySignalUrl || target.signalUrl?.trim() || settings.signalUrl?.trim() || '',
     relaySignalUrl ? relayAccessToken : target.authToken,
   );
-    if ((relaySignalUrl && mode === 'webrtc' && !relayHostId)) {
-  throw new Error('WebRTC relay mode requires selecting an online relay daemon device');
-  }
+    if ((relaySignalUrl && mode === 'webrtc' && !relayHostId)) throw new Error('WebRTC relay mode requires selecting an online relay daemon device');
     if ((settings.rtcIceTransportPolicy !== 'relay'
     && signalUrl
     && (!relaySignalUrl || relayHostId))) {
   const parsedSignalUrl = new URL(signalUrl);
-    if ((relaySignalUrl && relayHostId)) {
-  parsedSignalUrl.searchParams.set('hostId', relayHostId);
-  }
-    if ((relayDeviceId)) {
-  parsedSignalUrl.searchParams.set('deviceId', relayDeviceId);
-  }
+    if ((relaySignalUrl && relayHostId)) parsedSignalUrl.searchParams.set('hostId', relayHostId);
+    if ((relayDeviceId)) parsedSignalUrl.searchParams.set('deviceId', relayDeviceId);
   rtcCandidates.push({
     id: directoryRtcDirectEndpoint?.id || (relayHostId ? `rtc-direct:${relayHostId}` : `rtc-direct:${parsedSignalUrl.toString()}`),
     kind: 'rtc',
@@ -363,12 +341,8 @@ if ((overrideUrl)) {
   }
     if ((relayIceServers.length > 0 && signalUrl && (!relaySignalUrl || relayHostId))) {
   const parsedSignalUrl = new URL(signalUrl);
-    if ((relaySignalUrl && relayHostId)) {
-  parsedSignalUrl.searchParams.set('hostId', relayHostId);
-  }
-    if ((relayDeviceId)) {
-  parsedSignalUrl.searchParams.set('deviceId', relayDeviceId);
-  }
+    if ((relaySignalUrl && relayHostId)) parsedSignalUrl.searchParams.set('hostId', relayHostId);
+    if ((relayDeviceId)) parsedSignalUrl.searchParams.set('deviceId', relayDeviceId);
   rtcCandidates.push({
     id: directoryRelayEndpoint?.id || `relay-rtc:${relayHostId || parsedSignalUrl.toString()}`,
     kind: 'rtc',
@@ -379,9 +353,7 @@ if ((overrideUrl)) {
     iceTransportPolicy: 'relay',
   });
   }
-    if ((mode === 'webrtc' && rtcCandidates.length === 0)) {
-  throw new Error('WebRTC mode requires explicit signalUrl and relay daemon target');
-  }
+    if ((mode === 'webrtc' && rtcCandidates.length === 0)) throw new Error('WebRTC mode requires explicit signalUrl and relay daemon target');
   }
   return {
       mode,
@@ -475,9 +447,7 @@ if ((hit && Date.now() - hit.at < TRAVERSAL_PLAN_CACHE_TTL_MS)) return hit.plan;
   traversalPlanCache.set(key, { plan, at: Date.now() });
   flowLabel2: while (traversalPlanCache.size > TRAVERSAL_PLAN_CACHE_MAX_ENTRIES) {
       const oldest = traversalPlanCache.keys().next().value;
-            if ((oldest === undefined)) {
-        break flowLabel2;
-      }
+            if ((oldest === undefined)) break flowLabel2;
       traversalPlanCache.delete(oldest!);
     }
   return plan;

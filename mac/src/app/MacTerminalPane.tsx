@@ -384,11 +384,9 @@ return null;
   useEffect(() => {
     if ((currentPaneHost)) {
       setSelectedSwitcherHostId(currentPaneHost.id);
-    } else { if ((activeTab?.kind === 'local-tmux')) {
+    } else if ((activeTab?.kind === 'local-tmux')) {
       setSelectedSwitcherHostId('__local__');
-    } else { if ((visibleHosts[0])) {
-      setSelectedSwitcherHostId(visibleHosts[0].id);
-    } } }
+    } else if ((visibleHosts[0])) setSelectedSwitcherHostId(visibleHosts[0].id);
   }, [activeTab?.id, activeTab?.kind, currentPaneHost, visibleHosts]);
   const targetMenuRef = useRef<HTMLDivElement | null>(null);
   const targetSwitcherBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -467,9 +465,7 @@ return;
 })();
 return (async () => {
 const localPath = (file as File & { path?: string }).path || file.name;
-if ((localPath)) {
-      runtimeRegistry.sendInput(runtimeKey, localPath);
-    }
+if ((localPath)) runtimeRegistry.sendInput(runtimeKey, localPath);
 })();
 }, [activeTab?.kind, activeTarget?.authToken, activeTarget?.bridgeHost, activeTarget?.bridgePort, bridgeSettings.targetAuthToken, runtimeKey, runtimeRegistry]);
   const deliverTerminalHubFile = useCallback(async (item: { itemId: string; fileName?: string; mimeType?: string; bytesBase64?: string }) => {
@@ -518,9 +514,7 @@ return;
 })();
 return (async () => {
 const targetPath = fetched.localPath || fetched.fileName || item.fileName;
-if ((targetPath)) {
-      runtimeRegistry.sendInput(runtimeKey, targetPath);
-    }
+if ((targetPath)) runtimeRegistry.sendInput(runtimeKey, targetPath);
 })();
 })();
 })();
@@ -533,9 +527,7 @@ if ((targetPath)) {
       if ((!isActivePane)) { onActivatePane(pane.id); }
     },
     onDeliverText: (text) => {
-      if ((runtimeKey && text)) {
-        runtimeRegistry.sendInput(runtimeKey, text);
-      }
+      if ((runtimeKey && text)) runtimeRegistry.sendInput(runtimeKey, text);
     },
     onDeliverExternalFile: (file) => {
       void deliverTerminalExternalFile(file);
@@ -635,9 +627,7 @@ const view = webviewRef.current;
 if ((!view || !isElectronWebviewSupported || activeTab?.kind !== 'web')) return;
 const handleNavigate = (event: Event) => {
       const nextUrl = (event as Event & { url?: string }).url;
-      if ((nextUrl)) {
-        setWebUrlDraft(nextUrl);
-      }
+      if ((nextUrl)) setWebUrlDraft(nextUrl);
     };
 view.addEventListener('did-navigate', handleNavigate);
 view.addEventListener('did-navigate-in-page', handleNavigate);
@@ -674,22 +664,12 @@ if ((e.button !== 0 || !activeTab)) return;
   let best: { el: HTMLElement; rect: DOMRect; paneId: string } | null = null;
   flowLabel1: for (const el of Array.from(nodes)) {
           const pid = el.getAttribute('data-pane-id');
-                    if ((!pid)) {
-            continue flowLabel1; 
-          }
+                    if ((!pid)) continue flowLabel1;
           // Skip leaf wrapper duplicates; prefer the MacTerminalPane root (which has no data-testid="pane-stage-frame")
-                    if ((el.getAttribute('data-testid') === 'pane-stage-frame')) {
-            continue flowLabel1; 
-          }
-                    if ((pid === pane.id && pane.tabs.length <= 1)) {
-            continue flowLabel1; 
-          }
+                    if ((el.getAttribute('data-testid') === 'pane-stage-frame')) continue flowLabel1;
+                    if ((pid === pane.id && pane.tabs.length <= 1)) continue flowLabel1;
           const r = el.getBoundingClientRect();
-          if ((clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom)) {
-            if ((!best || (r.width * r.height) < (best.rect.width * best.rect.height))) {
-              best = { el, rect: r, paneId: pid! };
-            }
-          }
+          if ((clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom)) if ((!best || (r.width * r.height) < (best.rect.width * best.rect.height))) best = { el, rect: r, paneId: pid! };
         }
   if ((!best)) return null;
   return {
@@ -802,9 +782,7 @@ if ((e.button !== 0 || !activeTab)) return;
       setBindError(error instanceof Error ? error.message : String(error));
       return;
     }
-    if ((prevScope && prevHostKey !== targetHost.id && prevHostKey !== targetHost.bridgeHost)) {
-      releaseMacRemoteStreamScope(prevScope);
-    }
+    if ((prevScope && prevHostKey !== targetHost.id && prevHostKey !== targetHost.bridgeHost)) releaseMacRemoteStreamScope(prevScope);
     setSwitchingHost(false);
     setTargetMenuOpen(false);
   };
@@ -926,9 +904,7 @@ if ((!raw || !onPaneDrop)) return;
   const zone = resolvePaneDropZone(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
   try {
             const payload = JSON.parse(raw) as { sourcePaneId?: string; sourceTabId?: string };
-            if ((payload.sourcePaneId && payload.sourceTabId)) {
-              onPaneDrop(payload.sourcePaneId, payload.sourceTabId, pane.id, zone);
-            }
+            if ((payload.sourcePaneId && payload.sourceTabId)) onPaneDrop(payload.sourcePaneId, payload.sourceTabId, pane.id, zone);
           } catch {
             // ignore malformed drag payload
           }
@@ -999,9 +975,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                     setSwitcherStep(switcherPolicy.defaultStep);
                     if ((currentPaneHost)) {
                       setSelectedSwitcherHostId(currentPaneHost.id);
-                    } else { if ((activeTab?.kind === 'local-tmux')) {
-                      setSelectedSwitcherHostId('__local__');
-                    } }
+                    } else if ((activeTab?.kind === 'local-tmux')) setSelectedSwitcherHostId('__local__');
                     panelTargetMenuState?.refreshTargets();
                   }
                   return next;
@@ -1985,9 +1959,7 @@ startPointerPaneDrag(e);
         {...(activeTab?.kind !== 'remote-stream' ? terminalDnD.dropHandlers : {})}
         {...(activeTab?.kind !== 'remote-stream' ? terminalDnD.pasteHandler : {})}
         onPointerDownCapture={() => {
-          if ((!isActivePane)) {
-            onActivatePane(pane.id);
-          }
+          if ((!isActivePane)) onActivatePane(pane.id);
         }}
       >
         {activeTab?.kind !== 'remote-stream' ? (
@@ -2083,9 +2055,7 @@ if ((!target || !onAutoTitleTab)) return;
                       ? (target.videoTarget.ownerName?.trim() || target.videoTarget.title?.trim() || 'Window')
                       : (target.videoTarget.title?.trim() || '桌面');
   const nextTitle = `${hostLabel} · ${targetLabel}`;
-  if ((nextTitle !== activeTab.title)) {
-                    onAutoTitleTab(pane.id, activeTab.id, nextTitle);
-                  }
+  if ((nextTitle !== activeTab.title)) onAutoTitleTab(pane.id, activeTab.id, nextTitle);
 }
 }}
               onOpenFiles={onOpenFiles}
@@ -2149,9 +2119,7 @@ if ((!target || !onAutoTitleTab)) return;
                             : null;
                           const prevHostId = activeTab?.persistedHostId ?? resolveTabTarget(activeTab, hosts)?.bridgeHost;
                           if ((onBindPaneHost?.(pane.id, host, 'remote-stream') === false)) { return; }
-                          if ((prevScope && prevHostId !== host.id && prevHostId !== host.bridgeHost)) {
-                            releaseMacRemoteStreamScope(prevScope);
-                          }
+                          if ((prevScope && prevHostId !== host.id && prevHostId !== host.bridgeHost)) releaseMacRemoteStreamScope(prevScope);
                           setSwitchingHost(false);
                         } catch (error) {
                           setBindError(error instanceof Error ? error.message : String(error));

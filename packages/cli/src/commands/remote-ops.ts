@@ -264,23 +264,15 @@ if ((action === 'list')) {
   return true;
   }
   });
-      if ((rest.length !== 0)) {
-        return usage(context.stderr, 'zterm session list <slot|--device <nameOrId>> [--json]');
-      }
-} else {
-    if ((action === 'prune')) {
+      if ((rest.length !== 0)) return usage(context.stderr, 'zterm session list <slot|--device <nameOrId>> [--json]');
+} else if ((action === 'prune')) {
     const keepOpt = optionValue(parsedTarget.rest, '--keep');
     if ((isUsageError(keepOpt))) { return usage(context.stderr, (keepOpt as UsageError).usageMessage); }
     if ((keepOpt !== undefined)) { keepSession = keepOpt as string; }
-    if ((parsedTarget.rest.length !== (keepOpt === undefined ? 0 : 2))) {
-      return usage(context.stderr, 'zterm session prune <slot|--device <nameOrId>> [--keep <name>]');
-    }
-  } else {
-        if ((action === 'create')) {
+    if ((parsedTarget.rest.length !== (keepOpt === undefined ? 0 : 2))) return usage(context.stderr, 'zterm session prune <slot|--device <nameOrId>> [--keep <name>]');
+  } else if ((action === 'create')) {
       sessionName = parsedTarget.rest[0];
-      if ((!sessionName || sessionName.startsWith('--'))) {
-        return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>] [--ttl <duration>]');
-      }
+      if ((!sessionName || sessionName.startsWith('--'))) return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>] [--ttl <duration>]');
       const createOpts = parsedTarget.rest.slice(1);
       const cwdOption = optionValue(createOpts, '--cwd');
       if ((isUsageError(cwdOption))) { return usage(context.stderr, (cwdOption as UsageError).usageMessage); }
@@ -296,24 +288,18 @@ if ((action === 'list')) {
         }
       }
       const expectedOptLen = (cwd === undefined ? 0 : 2) + (ttlOption === undefined ? 0 : 2);
-      if ((createOpts.length !== expectedOptLen)) {
-        return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>] [--ttl <duration>]');
-      }
-    } else {
-            if ((action === 'ttl')) {
+      if ((createOpts.length !== expectedOptLen)) return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>] [--ttl <duration>]');
+    } else if ((action === 'ttl')) {
         sessionName = parsedTarget.rest[0];
         const ttlRaw = parsedTarget.rest[1] ?? 'touch';
-        if ((!sessionName || sessionName.startsWith('--') || parsedTarget.rest.length > 2)) {
-          return usage(context.stderr, 'zterm session ttl <slot|--device <nameOrId>> <sessionName> [<duration|touch>]');
-        }
+        if ((!sessionName || sessionName.startsWith('--') || parsedTarget.rest.length > 2)) return usage(context.stderr, 'zterm session ttl <slot|--device <nameOrId>> <sessionName> [<duration|touch>]');
         try {
           ttlMs = parseTtlDurationMs(ttlRaw);
         } catch (err) {
           writeLine(context.stderr, err instanceof Error ? err.message : String(err));
           return 2;
         }
-      } else {
-                if ((action === 'rename')) {
+      } else if ((action === 'rename')) {
           sessionName = parsedTarget.rest[0];
           nextSessionName = parsedTarget.rest[1];
           if ((!sessionName
@@ -328,14 +314,8 @@ if ((action === 'list')) {
           }
         } else {
           sessionName = parsedTarget.rest[0];
-          if ((!sessionName || sessionName.startsWith('--') || parsedTarget.rest.length !== 1)) {
-            return usage(context.stderr, 'zterm session delete <slot|--device <nameOrId>> <sessionName>');
-          }
-        } 
-      } 
-    } 
-  } 
-}
+          if ((!sessionName || sessionName.startsWith('--') || parsedTarget.rest.length !== 1)) return usage(context.stderr, 'zterm session delete <slot|--device <nameOrId>> <sessionName>');
+        }
 const resolved = await resolveRemoteTarget(parsedTarget, context);
 if (('errorExitCode' in resolved)) return resolved.errorExitCode;
 return (async () => {
@@ -348,8 +328,7 @@ try {
     let result = undefined as unknown as Awaited<ReturnType<typeof connection.listSessions>>;
         if ((action === 'list')) {
       result = await connection.listSessions({}, context.signal);
-    } else {
-            if ((action === 'create')) {
+    } else if ((action === 'create')) {
         result = await connection.createSession(
           {
             sessionName: sessionName!,
@@ -359,8 +338,7 @@ try {
           context.signal,
         );
         writeLine(context.stdout, `已创建 session：${sessionName}`);
-      } else {
-                if ((action === 'ttl')) {
+      } else if ((action === 'ttl')) {
           result = await connection.updateSessionTtl(
             {
               sessionName: sessionName!,
@@ -376,8 +354,7 @@ try {
                 ? `已更新 session ${sessionName} 回收时间为 ${ttlMs}ms`
                 : `已续期 session ${sessionName}`,
           );
-        } else {
-                    if ((action === 'prune')) {
+        } else if ((action === 'prune')) {
             const listed = await connection.listSessions({}, context.signal);
             const targets = sessionChoices(sessionCatalog(listed)).filter((s) => s.name !== keepSession);
             result = listed;
@@ -385,11 +362,8 @@ try {
               result = await connection.killSession({ sessionName: s.name }, context.signal);
               writeLine(context.stdout, `已回收 session：${s.name}`);
             }
-            if ((targets.length === 0)) {
-              writeLine(context.stdout, `无需回收（仅存在保留 session: ${keepSession}）`);
-            }
-          } else {
-                        if ((action === 'rename')) {
+            if ((targets.length === 0)) writeLine(context.stdout, `无需回收（仅存在保留 session: ${keepSession}）`);
+          } else if ((action === 'rename')) {
               result = await connection.renameSession(
                 { sessionName: sessionName!, nextSessionName: nextSessionName! },
                 context.signal,
@@ -398,11 +372,7 @@ try {
             } else {
               result = await connection.killSession({ sessionName: sessionName! }, context.signal);
               writeLine(context.stdout, `已删除 session：${sessionName}`);
-            } 
-          } 
-        } 
-      } 
-    }
+            }
     const catalog = sessionChoices(sessionCatalog(result));
     if ((action === 'list' && jsonOutput)) {
       writeLine(
@@ -519,21 +489,15 @@ flowLabel1: while (i < args.length) {
         if ((arg === '--timeout')) {
       const next = args[i + 1];
       const parsed = next ? parseTimeoutDurationMs(next) : undefined;
-      if ((parsed === undefined)) {
-        return usage(context.stderr, '--timeout 必须是正数时长（默认毫秒，支持 60s / 2m）。');
-      }
+      if ((parsed === undefined)) return usage(context.stderr, '--timeout 必须是正数时长（默认毫秒，支持 60s / 2m）。');
       timeoutMs = parsed;
       i += 2;
       continue flowLabel1;
     }
-    if ((arg.startsWith('--'))) {
-      return usage(context.stderr, `未知选项：${arg}`);
-    }
+    if ((arg.startsWith('--'))) return usage(context.stderr, `未知选项：${arg}`);
         if ((slot === undefined && device === undefined && /^\d+$/.test(arg))) {
       const parsedSlot = parseSlot(arg);
-      if ((parsedSlot === undefined)) {
-        return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
-      }
+      if ((parsedSlot === undefined)) return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
       slot = parsedSlot;
       i += 1;
       continue flowLabel1;
@@ -713,9 +677,7 @@ if ((shouldRefreshSlotBinding
       // Best-effort local slot refresh must never block remote command execution.
     }
   }
-if ((!createdFreshWithCwd && ttlMs !== undefined && typeof connection.updateSessionTtl === 'function')) {
-    await connection.updateSessionTtl({ sessionName: selectedSession.name, ttlMs }, context.signal).catch(() => undefined);
-  }
+if ((!createdFreshWithCwd && ttlMs !== undefined && typeof connection.updateSessionTtl === 'function')) await connection.updateSessionTtl({ sessionName: selectedSession.name, ttlMs }, context.signal).catch(() => undefined);
 const shellKind = detectExecShell(resolved.server.displayName, resolved.server.platform);
 const effectiveCommand = cwd && !createdFreshWithCwd
     ? wrapCommandWithCwd(command, cwd, shellKind)
@@ -784,9 +746,7 @@ if ((jsonOutput)) {
   return result.exitCode;
 }
 return (async () => {
-if ((result.message)) {
-    writeLine(context.stderr, result.message);
-  }
+if ((result.message)) writeLine(context.stderr, result.message);
 return result.exitCode;
 })();
 })();

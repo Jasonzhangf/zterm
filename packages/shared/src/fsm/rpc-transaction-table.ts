@@ -107,9 +107,7 @@ if ((!spec)) return Promise.reject(new Error(`Undeclared RPC transaction kind: $
           try {
             sendFn();
           } catch (error) {
-                        if ((pendingById.get(requestId) === record)) {
-            pendingById.delete(requestId);
-            }
+                        if ((pendingById.get(requestId) === record)) pendingById.delete(requestId);
             clearTimer(record);
             reject(error instanceof Error ? error : new Error(String(error)));
           }
@@ -187,9 +185,7 @@ if ((!target)) return 0;
   const err = new Error(reason);
   let count = 0;
   flowLabel1: for (const [requestId, record] of Array.from(pendingById.entries())) {
-                    if ((record.meta.sessionId !== target)) {
-            continue flowLabel1; 
-          }
+                    if ((record.meta.sessionId !== target)) continue flowLabel1;
           pendingById.delete(requestId);
           clearTimer(record);
           record.reject(err);

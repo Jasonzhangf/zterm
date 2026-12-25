@@ -44,11 +44,7 @@ if ((trimmed.startsWith('/goal') && (trimmed.length === 5 || /\s/u.test(trimmed[
   // Remove only the command separator. The rest of the prompt is payload:
   // indentation, blank lines, and code blocks must reach the terminal intact.
   remainder = trimmed.slice(5).replace(/^[ \t]/u, '');
-} else {
-    if ((trimmed.startsWith('目标'))) {
-  remainder = trimmed.slice(2);
-  }
-}
+} else if ((trimmed.startsWith('目标'))) remainder = trimmed.slice(2);
 if ((remainder === null)) return null;
 return {
     typedPrefix: '/goal ',
@@ -302,12 +298,8 @@ export function blurCurrentTarget(target: EventTarget | null) {
     || activeElement instanceof HTMLTextAreaElement
     || (activeElement instanceof HTMLElement && activeElement.isContentEditable);
 
-    if ((!editorHasFocus && activeElement instanceof HTMLElement)) {
-  activeElement.blur();
-  }
-    if ((target instanceof HTMLButtonElement)) {
-  target.blur();
-  }
+    if ((!editorHasFocus && activeElement instanceof HTMLElement)) activeElement.blur();
+    if ((target instanceof HTMLButtonElement)) target.blur();
 }
 
 export function resolveOverlayViewportMetrics(keyboardInsetPx: number) {
@@ -394,9 +386,7 @@ if ((builtInAction)) {
 }
 });
   defaultActions.forEach((action) => {
-        if ((!actions.some((item) => item.id === action.id))) {
-    grouped.get(action.row)?.push(action);
-    }
+        if ((!actions.some((item) => item.id === action.id))) grouped.get(action.row)?.push(action);
   });
   return SHORTCUT_ROW_ORDER.flatMap((row) =>
     (grouped.get(row) || []).map((action, index) => ({ ...action, order: index, row })),

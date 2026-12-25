@@ -27,9 +27,7 @@ export const MUX_CHANNEL_OPEN_OPTION_KEYS = [
 export function collectMuxChannelOpenOptions(payload: Record<string, unknown>) {
   const options: Record<string, unknown> = {};
   for (const key of MUX_CHANNEL_OPEN_OPTION_KEYS) {
-        if ((payload[key] !== undefined)) {
-    options[key] = payload[key];
-    }
+        if ((payload[key] !== undefined)) options[key] = payload[key];
   }
   return Object.keys(options).length > 0 ? options : null;
 }

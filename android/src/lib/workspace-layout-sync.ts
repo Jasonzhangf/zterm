@@ -41,13 +41,9 @@ export function androidLayoutToSyncedDraft(
 const items: SyncedWindowItem[] = [];
 let primaryItemId = '';
 flowLabel1: for (const pane of layout.panes) {
-        if ((items.length >= 16)) {
-      break flowLabel1; 
-    }
+        if ((items.length >= 16)) break flowLabel1;
     const tab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0];
-        if ((!tab)) {
-      continue flowLabel1; 
-    }
+        if ((!tab)) continue flowLabel1;
 
     const content = tab.content;
     const hostEntity = content?.connectionRef
@@ -68,8 +64,7 @@ flowLabel1: for (const pane of layout.panes) {
       sessionName: (content?.kind === 'tui' ? content.sessionId : undefined) || tab.sessionId || hostEntity?.sessionName || 'main',
       backend: hostEntity?.terminalBackend === 'herdr' ? 'herdr' : 'tmux',
     };
-    } else {
-        if ((/^(?:app-window:0:display:|display:)/.test(content.targetRef))) {
+    } else if ((/^(?:app-window:0:display:|display:)/.test(content.targetRef))) {
     target = {
       kind: 'display',
       displayName: content.targetRef,
@@ -89,7 +84,6 @@ flowLabel1: for (const pane of layout.panes) {
       ...(windowTitle ? { windowTitle } : {}),
     };
     }
-    }
 
     const itemId = tab.id || pane.id || `item-${items.length + 1}`;
     items.push({
@@ -97,9 +91,7 @@ flowLabel1: for (const pane of layout.panes) {
       host: hostRef,
       target,
     });
-        if ((pane.id === layout.activePaneId)) {
-    primaryItemId = itemId;
-    }
+        if ((pane.id === layout.activePaneId)) primaryItemId = itemId;
   }
 if ((items.length === 0)) throw new Error('当前布局没有任何可同步的窗口或终端');
 return {
@@ -165,9 +157,7 @@ if ((item.target.kind === 'terminal')) {
             ? `app:${item.target.appBundleId}:${item.target.windowTitle || item.target.appName}`
             : `win:${item.target.appName}:${item.target.windowTitle || item.id}`;
   const uniqueKey = `${connectionRef}::${baseTargetRef}`;
-    if ((usedTargetKeys.has(uniqueKey))) {
-  baseTargetRef = `${baseTargetRef}#${item.id}`;
-  }
+    if ((usedTargetKeys.has(uniqueKey))) baseTargetRef = `${baseTargetRef}#${item.id}`;
   usedTargetKeys.add(`${connectionRef}::${baseTargetRef}`);
   const title =
         item.target.kind === 'display'

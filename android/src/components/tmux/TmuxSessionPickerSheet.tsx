@@ -888,9 +888,7 @@ if ((rowView.clickMode === 'switch-and-close-open-tab' && row.openTab)) {
   onClose();
   return;
 }
-if ((rowView.clickMode === 'toggle-remote-selection')) {
-                      toggleSession(sessionName);
-                    }
+if ((rowView.clickMode === 'toggle-remote-selection')) toggleSession(sessionName);
 }}
                   style={{
                     flex: 1,

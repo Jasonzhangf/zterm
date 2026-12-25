@@ -405,9 +405,7 @@ if ((current.kind === 'crop')) {
   const clampedPt = clampPointToRect(localPoint(event), annotationBounds);
   if ((current.kind === 'redact-brush')) {
         const last = current.points[current.points.length - 1];
-        if ((!last || Math.hypot(clampedPt.x - last.x, clampedPt.y - last.y) >= 1)) {
-          current.points.push(clampedPt);
-        }
+        if ((!last || Math.hypot(clampedPt.x - last.x, clampedPt.y - last.y) >= 1)) current.points.push(clampedPt);
       }
     if ((!done)) {
     setDraftAnnotation(buildAnnotationFromDrag(current, clampedPt, annotationBounds, 'draft'));
@@ -418,9 +416,7 @@ if ((current.kind === 'crop')) {
     setDraftAnnotation(null);
     seqRef.current += 1;
     const finalized = buildAnnotationFromDrag(current, clampedPt, annotationBounds, `ann-${seqRef.current}`);
-    if ((finalized)) {
-          setAnnotations((previous) => [...previous, finalized]);
-        }
+    if ((finalized)) setAnnotations((previous) => [...previous, finalized]);
   }
 }
 }
@@ -442,9 +438,7 @@ try {
       if ((!alive.current)) { return; }
 
       const box = surface.current?.getBoundingClientRect();
-      if ((!box || box.width < 1 || box.height < 1)) {
-        throw new Error('面板尺寸无效，请重试。');
-      }
+      if ((!box || box.width < 1 || box.height < 1)) throw new Error('面板尺寸无效，请重试。');
       const containerBounds: ScreenshotRect = { left: 0, top: 0, width: box.width, height: box.height };
       if ((app)) {
         const current = appRegions().find((entry) => entry.id === app.id);
@@ -487,8 +481,7 @@ try {
             if ((macClip?.writeImagePngBase64)) {
         await macClip!.writeImagePngBase64!(finalPngBase64);
         localCopied = true;
-      } else {
-                if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem !== 'undefined')) {
+      } else if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem !== 'undefined')) {
           const binary = atob(finalPngBase64);
           const bytes = new Uint8Array(binary.length);
           for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
@@ -496,8 +489,7 @@ try {
           localCopied = true;
         } else {
           localCopied = false;
-        } 
-      }
+        }
     } catch {
       localCopied = false;
     }

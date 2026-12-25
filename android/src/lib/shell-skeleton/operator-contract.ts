@@ -216,9 +216,7 @@ return operator as ModuleOperator<TState, TIntent, TProjection>;
   async startAll(): Promise<void> {
     for (const moduleId of this.registrationOrder) {
       const operator = this.operators.get(moduleId);
-      if ((operator)) {
-        await operator!.start();
-      }
+      if ((operator)) await operator!.start();
     }
   }
 
@@ -235,9 +233,7 @@ return operator as ModuleOperator<TState, TIntent, TProjection>;
     const reverseOrder = [...this.registrationOrder].reverse();
     for (const moduleId of reverseOrder) {
       const operator = this.operators.get(moduleId);
-      if ((operator)) {
-        operator.dispose(reason);
-      }
+      if ((operator)) operator.dispose(reason);
     }
     this.operators.clear();
     this.registrationOrder.length = 0;

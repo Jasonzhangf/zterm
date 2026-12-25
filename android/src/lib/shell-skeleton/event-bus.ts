@@ -81,11 +81,7 @@ const DEFAULT_MAX_HISTORY = 128;
 const DEFAULT_MAX_ARRAY_LENGTH = 64;
 
 function isBinaryBufferPayload(value: unknown): boolean {
-if ((typeof ArrayBuffer !== 'undefined')) {
-    if ((value instanceof ArrayBuffer || ArrayBuffer.isView(value))) {
-      return true;
-    }
-  }
+if ((typeof ArrayBuffer !== 'undefined')) if ((value instanceof ArrayBuffer || ArrayBuffer.isView(value))) return true;
 if ((typeof Blob !== 'undefined' && value instanceof Blob)) return true;
 return false;
 }
@@ -197,9 +193,7 @@ if ((!options?.source || !options.source.trim())) throw new Error(`[TypedEventBu
         payload: frozenPayload as Readonly<TEventMap[TTopic]>,
       });
   this.history.push(envelope as ShellEventEnvelope<string, unknown>);
-  if ((this.history.length > this.maxHistorySize)) {
-        this.history.splice(0, this.history.length - this.maxHistorySize);
-      }
+  if ((this.history.length > this.maxHistorySize)) this.history.splice(0, this.history.length - this.maxHistorySize);
   const topicSet = this.topicListeners.get(topic);
   if ((topicSet && topicSet.size > 0)) {
         for (const listener of Array.from(topicSet)) {
@@ -230,9 +224,7 @@ if ((!options?.source || !options.source.trim())) throw new Error(`[TypedEventBu
 const current = this.topicListeners.get(topic);
 if ((!current)) return;
 current.delete(untypedListener);
-if ((current.size === 0)) {
-        this.topicListeners.delete(topic);
-      }
+if ((current.size === 0)) this.topicListeners.delete(topic);
 };
   }
 
@@ -264,9 +256,7 @@ return this.history.filter((entry) => entry.topic === topicFilter);
     try {
       listener(envelope);
     } catch (error) {
-      if ((this.onSubscriberError)) {
-        this.onSubscriberError(error, envelope);
-      }
+      if ((this.onSubscriberError)) this.onSubscriberError(error, envelope);
     }
   }
 }

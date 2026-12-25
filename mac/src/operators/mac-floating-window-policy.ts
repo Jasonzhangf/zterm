@@ -61,12 +61,8 @@ export function prepareTabForFloatingWindow(tab: MacWorkbenchTab): MacWorkbenchT
   cloned.remoteStreamIsolation = 'standalone';
   }
   cloned.remoteStreamSlot = undefined;
-    if ((targetId)) {
-  cloned.remoteStreamTargetId = targetId;
-  }
-    if ((cloned.remoteStreamMode === 'fullscreen-app')) {
-  cloned.remoteStreamMode = undefined;
-  }
+    if ((targetId)) cloned.remoteStreamTargetId = targetId;
+    if ((cloned.remoteStreamMode === 'fullscreen-app')) cloned.remoteStreamMode = undefined;
   }
   return cloned;
 }

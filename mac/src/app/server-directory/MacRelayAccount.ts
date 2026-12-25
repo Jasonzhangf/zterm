@@ -270,9 +270,7 @@ function isConnectableRelayEndpoint(endpoint: RelayDirectoryEndpoint) {
 function pickPreferredEndpoint(endpoints: RelayDirectoryEndpoint[]): RelayDirectoryEndpoint | null {
   for (const kind of PREFERRED_RELAY_ENDPOINT_ORDER) {
     const match = endpoints.find((e) => e.kind === kind && isConnectableRelayEndpoint(e));
-        if ((match)) {
-      return match!; 
-    }
+        if ((match)) return match!;
   }
   return endpoints.find(isConnectableRelayEndpoint) ?? null;
 }
@@ -293,14 +291,10 @@ if ((!directory || !Array.isArray(directory.devices))) return [];
   const results: ProjectedRelayDirectoryHost[] = [];
   flowLabel1: for (const device of directory.devices as RelayDirectoryDevice[]) {
       const daemon = device.daemon;
-            if ((!daemon || !Array.isArray(daemon.endpoints) || daemon.endpoints.length === 0)) {
-        continue flowLabel1;
-      }
+            if ((!daemon || !Array.isArray(daemon.endpoints) || daemon.endpoints.length === 0)) continue flowLabel1;
       const liveDaemon = daemon!;
       const endpoint = pickPreferredEndpoint(liveDaemon.endpoints);
-            if ((!endpoint)) {
-        continue flowLabel1;
-      }
+            if ((!endpoint)) continue flowLabel1;
       const liveEndpoint = endpoint!;
       const defaultSession = liveDaemon.sessions.find((s) => s.name)?.name || 'main';
       const isOnline = liveDaemon.presence?.connected !== false;

@@ -219,16 +219,12 @@ if ((!receiver || typeof receiver !== 'object')) return delaySec;
       jitterBufferTarget?: number | null;
     };
   try {
-            if (('playoutDelayHint' in rtpReceiver)) {
-      rtpReceiver.playoutDelayHint = delaySec;
-      }
+            if (('playoutDelayHint' in rtpReceiver)) rtpReceiver.playoutDelayHint = delaySec;
     } catch {
       // ignore unsupported WebRTC implementation
     }
   try {
-            if (('jitterBufferTarget' in rtpReceiver)) {
-      rtpReceiver.jitterBufferTarget = Math.round(delaySec * 1000);
-      }
+            if (('jitterBufferTarget' in rtpReceiver)) rtpReceiver.jitterBufferTarget = Math.round(delaySec * 1000);
     } catch {
       // ignore unsupported WebRTC implementation
     }

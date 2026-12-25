@@ -119,9 +119,7 @@ export function RemoteWindowPcKeyboard({
   };
 
   const endKeyPress = (id: string, delayMs = 110) => {
-    if ((releaseTimerRef.current !== null)) {
-      window.clearTimeout(releaseTimerRef.current);
-    }
+    if ((releaseTimerRef.current !== null)) window.clearTimeout(releaseTimerRef.current);
     releaseTimerRef.current = window.setTimeout(() => {
       releaseTimerRef.current = null;
       setPressedKeyId((cur) => (cur === id ? null : cur));

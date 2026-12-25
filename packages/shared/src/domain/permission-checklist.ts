@@ -91,11 +91,7 @@ export function summarizePermissionChecklist(
   for (const item of items) {
         if ((isPermissionSatisfied(item.status))) {
     grantedCount += 1;
-    } else {
-        if ((nextPendingId === null && item.status !== 'checking')) {
-    nextPendingId = item.id;
-    }
-    }
+    } else if ((nextPendingId === null && item.status !== 'checking')) nextPendingId = item.id;
   }
   const pendingCount = total - grantedCount;
   return {

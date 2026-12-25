@@ -412,9 +412,7 @@ useEffect(() => {
     macDiagnosticsStore.maybeRunInitialAutoProbe(bridgeSettings);
   }, [bridgeSettings]);
 const workspaceStoreRef = useRef<MacWorkspaceStore | null>(null);
-if ((workspaceStoreRef.current === null)) {
-    workspaceStoreRef.current = createBrowserWorkspaceStore();
-  }
+if ((workspaceStoreRef.current === null)) workspaceStoreRef.current = createBrowserWorkspaceStore();
 const [layoutProfiles, setLayoutProfiles] = useState<MacLayoutProfile[]>(() => loadMacLayoutProfiles());
 const [appPreferences, setAppPreferences] = useState<MacAppPreferences>(() => loadMacAppPreferences());
 useEffect(() => {
@@ -460,27 +458,19 @@ const refreshLocalDisplays = useCallback(async () => {
         return;
       }
     }
-    if ((dispRes?.ok && Array.isArray(dispRes.displays))) {
-      setLocalDisplays(dispRes.displays);
-    }
+    if ((dispRes?.ok && Array.isArray(dispRes.displays))) setLocalDisplays(dispRes.displays);
   }, []);
 useEffect(() => {
     void refreshLocalDisplays();
     const unsubDisplays = window.ztermMac?.windowManager?.onDisplaysChanged?.((displays) => {
-      if ((Array.isArray(displays))) {
-        setLocalDisplays(displays);
-      }
+      if ((Array.isArray(displays))) setLocalDisplays(displays);
     });
     const unsubInstances = window.ztermMac?.windowManager?.onInstancesChanged?.((instances) => {
-      if ((Array.isArray(instances))) {
-        setWindowInstances(instances);
-      }
+      if ((Array.isArray(instances))) setWindowInstances(instances);
     });
     const unsubHighlight = window.ztermMac?.windowManager?.onHighlightFlash?.((payload) => {
 if ((payload?.windowId !== windowId)) return;
-if ((highlightTimerRef.current !== null)) {
-        window.clearTimeout(highlightTimerRef.current);
-      }
+if ((highlightTimerRef.current !== null)) window.clearTimeout(highlightTimerRef.current);
 setHighlightFlashing(true);
 highlightTimerRef.current = window.setTimeout(() => {
         highlightTimerRef.current = null;
@@ -525,14 +515,10 @@ if ((payload?.windowId !== windowId)) return;
 useEffect(() => {
     let active = true;
     void window.ztermMac?.windowManager?.getDisplayState?.().then((res) => {
-      if ((active && res?.ok && res.state)) {
-        setWindowDisplayState(res.state);
-      }
+      if ((active && res?.ok && res.state)) setWindowDisplayState(res.state);
     });
     const unsub = window.ztermMac?.windowManager?.onDisplayStateChanged?.((next) => {
-      if ((active && next)) {
-        setWindowDisplayState(next);
-      }
+      if ((active && next)) setWindowDisplayState(next);
     });
     return () => {
       active = false;
@@ -578,18 +564,14 @@ const handleToggleFloatingPinOnTop = useCallback((alwaysOnTop?: boolean) => {
     void window.ztermMac?.windowManager?.setFloatingAlwaysOnTop?.({
       alwaysOnTop: nextPinned,
     }).then((res) => {
-      if ((res?.ok && res.state)) {
-        setWindowDisplayState(res.state);
-      }
+      if ((res?.ok && res.state)) setWindowDisplayState(res.state);
     });
   }, [windowDisplayState.alwaysOnTop]);
 const handleToggleFloatingOrb = useCallback((orb: boolean) => {
     void window.ztermMac?.windowManager?.setFloatingOrb?.({
       orb,
     }).then((res) => {
-      if ((res?.ok && res.state)) {
-        setWindowDisplayState(res.state);
-      }
+      if ((res?.ok && res.state)) setWindowDisplayState(res.state);
     });
   }, []);
 const handlePaneContentAspectChange = useCallback((_paneId: string, info: {
@@ -627,7 +609,7 @@ if ((!initialStartupRef.current)) {
         pausedTabIds: new Set(),
         startupRestoreItems: [],
       };
-    } else { if ((props.initialFloating)) {
+    } else if ((props.initialFloating)) {
       const savedFloatingTabs = loadMacAppTabsLayout(windowId);
       const activeSaved = savedFloatingTabs?.appTabs?.length
         ? (savedFloatingTabs.appTabs.find((t) => t.id === savedFloatingTabs.activeAppTabId) ?? savedFloatingTabs.appTabs[0]!)
@@ -682,13 +664,11 @@ if ((!initialStartupRef.current)) {
             appTabs: tabsToRestore.appTabs,
             activeAppTabId: active.id,
           };
-        } else { if ((policy === 'apply-default-profile')) {
+        } else if ((policy === 'apply-default-profile')) {
           const profiles = loadMacLayoutProfiles();
           const defaultProfile = resolveDefaultMacLayoutProfile(profiles, prefs);
-          if ((defaultProfile && defaultProfile.appTabs.length > 0)) {
-            resolvedWorkbench = applyMacLayoutProfileToWorkbench(base, defaultProfile);
-          }
-        } }
+          if ((defaultProfile && defaultProfile.appTabs.length > 0)) resolvedWorkbench = applyMacLayoutProfileToWorkbench(base, defaultProfile);
+        }
         const otherActive = readOtherActiveWindowTargets(windowId);
         const duplicatePaused = collectPausedDuplicateStreamTabIds(resolvedWorkbench, hosts, otherActive);
         const items = extractRestorableItems(resolvedWorkbench, hosts, prefs).map((item) => (
@@ -701,7 +681,7 @@ if ((!initialStartupRef.current)) {
             pausedTabIds: duplicatePaused,
             startupRestoreItems: [],
           };
-        } else { if ((shouldPromptStartupRestore(items, prefs) || prefs.startupRestoreMode === 'manual')) {
+        } else if ((shouldPromptStartupRestore(items, prefs) || prefs.startupRestoreMode === 'manual')) {
           const paused = new Set(items.map((i) => i.tabId));
           duplicatePaused.forEach((id) => paused.add(id));
           initialStartupRef.current = {
@@ -718,9 +698,9 @@ if ((!initialStartupRef.current)) {
             pausedTabIds: paused,
             startupRestoreItems: [],
           };
-        } }
+        }
       }
-    } }
+    }
   }
 const [workbench, setWorkbench] = useState<MacWorkbenchState>(() => initialStartupRef.current!.workbench);
 const [pausedTabIds, setPausedTabIds] = useState<Set<string>>(() => initialStartupRef.current!.pausedTabIds);
@@ -802,9 +782,7 @@ if ((typeof window === 'undefined')) return undefined;
 if ((!hasClearedLegacySharedGroupLayouts())) { clearLegacySharedGroupLayouts(); }
 let cancelled = false;
 void fetchMacLocalDaemonIdentity(1200).then((identity) => {
-      if ((!cancelled && identity)) {
-        setLocalSelfIdentity(identity);
-      }
+      if ((!cancelled && identity)) setLocalSelfIdentity(identity);
     });
 return () => {
       cancelled = true;
@@ -812,15 +790,11 @@ return () => {
 }, []);
 const [, setRuntimeEnsureRevision] = useState(0);
 useEffect(() => {
-    if ((props.__workbenchSetter)) {
-      props.__workbenchSetter(setWorkbench);
-    }
+    if ((props.__workbenchSetter)) props.__workbenchSetter(setWorkbench);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 const runtimeRegistryRef = useRef<MacRuntimeRegistry | null>(null);
-if ((!runtimeRegistryRef.current)) {
-    runtimeRegistryRef.current = createMacRuntimeRegistry();
-  }
+if ((!runtimeRegistryRef.current)) runtimeRegistryRef.current = createMacRuntimeRegistry();
 const runtimeRegistry = runtimeRegistryRef.current;
 const previousRuntimeKeysRef = useRef<Set<MacRuntimeKey>>(new Set());
 const activeTab = useMemo(() => resolveActiveTab(workbench), [workbench]);
@@ -910,9 +884,7 @@ await Promise.all(
             ?? (server.tailscaleHost?.trim() && server.tailscaleHost.trim() !== server.targetHost.trim()
               ? await fetchMacHostHealthMediaLoad(server.tailscaleHost, server.targetPort, 1500)
               : null);
-          if ((typeof load?.mediaAvailable === 'boolean')) {
-            updates[server.id] = load.mediaAvailable;
-          }
+          if ((typeof load?.mediaAvailable === 'boolean')) updates[server.id] = load.mediaAvailable;
         }),
       );
 if ((cancelled || Object.keys(updates).length === 0)) return;
@@ -1060,9 +1032,7 @@ useEffect(() => {
     let createdAny = false;
     const activeTabPaused = Boolean(activeTab && pausedTabIds.has(activeTab.id));
     runtimeEnsureTargets.forEach((target) => {
-      if ((!runtimeRegistry.getRuntime(target.runtimeKey))) {
-        createdAny = true;
-      }
+      if ((!runtimeRegistry.getRuntime(target.runtimeKey))) createdAny = true;
       const { shouldConnect: connect } = MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS.run(MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE, {
         tabKind: target.kind === 'local-tmux' ? 'local-tmux' : 'connection',
         hasRuntimeKey: true,
@@ -1076,14 +1046,10 @@ useEffect(() => {
       runtimeRegistry.ensureRuntime(target, { connect });
     });
     previousRuntimeKeysRef.current.forEach((runtimeKey) => {
-      if ((!liveRuntimeKeys.has(runtimeKey))) {
-        runtimeRegistry.releaseRuntime(runtimeKey);
-      }
+      if ((!liveRuntimeKeys.has(runtimeKey))) runtimeRegistry.releaseRuntime(runtimeKey);
     });
     previousRuntimeKeysRef.current = liveRuntimeKeys;
-    if ((createdAny)) {
-      setRuntimeEnsureRevision((r) => r + 1);
-    }
+    if ((createdAny)) setRuntimeEnsureRevision((r) => r + 1);
   }, [activeRuntimeEnsureTarget, activeTab, liveRuntimeKeys, pausedTabIds, runtimeEnsureTargets, runtimeRegistry, visibleStreamRuntimeKeys]);
 useEffect(() => {
 if ((activeRuntimeKey && !liveRuntimeKeys.has(activeRuntimeKey))) {
@@ -1114,9 +1080,7 @@ const handleOpenLocalTmuxSession = (sessionName: string, append: boolean) => {
 const handleOpenServerDirectorySession = (serverId: string, sessionName: string, append: boolean) => {
     setSelectedServerId(serverId);
     const intent = resolveMacServerDirectoryOpenIntent(serverDirectoryProjection, serverId, sessionName);
-    if ((intent.persistedHostId)) {
-      updateHost(intent.persistedHostId, { lastConnected: Date.now() });
-    }
+    if ((intent.persistedHostId)) updateHost(intent.persistedHostId, { lastConnected: Date.now() });
     rememberTarget(intent.target);
     setWorkbench((current) => openConnectionInWorkbench(current, intent.target, {
       persistedHostId: intent.persistedHostId,
@@ -1245,9 +1209,7 @@ const updater = (window.ztermMac as {
     } | undefined)?.appUpdate;
 if ((!updater)) return;
 return (async () => {
-if ((manual)) {
-      setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'CHECK_START' }, { nowMs: Date.now() }).memory);
-    }
+if ((manual)) setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'CHECK_START' }, { nowMs: Date.now() }).memory);
 try {
       const res = await updater.checkForUpdates();
       const nowMs = Date.now();
@@ -1262,9 +1224,7 @@ try {
         });
         if ((deliveryAction === 'silent-background-download')) {
           void updater.stageSilentUpdate?.(latest).then((staged) => {
-            if ((staged && staged.versionCode > stagedVersionCodeRef.current)) {
-              stagedVersionCodeRef.current = staged.versionCode;
-            }
+            if ((staged && staged.versionCode > stagedVersionCodeRef.current)) stagedVersionCodeRef.current = staged.versionCode;
           });
         }
       }
@@ -1327,9 +1287,7 @@ if ((!staged)) return;
             updateAvailable: true,
             alreadyDownloading: false,
           });
-  if ((action === 'prompt-staged-upgrade')) {
-            setStagedStartupUpdate(staged);
-          }
+  if ((action === 'prompt-staged-upgrade')) setStagedStartupUpdate(staged);
 }
 }).catch(() => undefined);
     }
@@ -1535,9 +1493,7 @@ const handleChangeProfilePresentation = (
     setLayoutProfiles(nextProfiles);
     saveMacLayoutProfiles(nextProfiles);
     const updated = nextProfiles.find((p) => p.id === profileId);
-    if ((updated)) {
-      setLayoutSyncMessage(`已将「${updated.name}」桌面排版设为 ${presentation}（恢复时生效）。`);
-    }
+    if ((updated)) setLayoutSyncMessage(`已将「${updated.name}」桌面排版设为 ${presentation}（恢复时生效）。`);
   };
 const handleUploadProfile = async (profileId: string, forceOverwrite = false) => {
 const client = createSyncClient();
@@ -1781,16 +1737,16 @@ if ((shouldUnpauseAllOnLocalProfileRestore(true))) {
   if ((restoreDisposition === 'clear-empty-restore')) {
         setPausedTabIds(new Set());
         setStartupRestoreItems([]);
-      } else { if ((restoreDisposition === 'pause-all-and-prompt')) {
+      } else if ((restoreDisposition === 'pause-all-and-prompt')) {
         setPausedTabIds(new Set(items.map((i) => i.tabId)));
         setStartupRestoreItems(items);
-      } else { if ((restoreDisposition === 'pause-all-silent')) {
+      } else if ((restoreDisposition === 'pause-all-silent')) {
         setPausedTabIds(new Set(items.map((i) => i.tabId)));
         setStartupRestoreItems([]);
       } else {
         setPausedTabIds(resolvePausedTabIds(items, new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId))));
         setStartupRestoreItems([]);
-      } } }
+      }
 }
 };
 const handleUpdatePreferences = (next: MacAppPreferences) => {
@@ -1983,9 +1939,7 @@ void refreshMacRelayAccount(relayAccount)
         return fetchGlobalNetworkPolicy(fresh);
       })
       .then((policy: GlobalNetworkPriorityPolicy | null) => {
-        if ((policy)) {
-          applyGlobalNetworkPriorityLww(policy.primaryNetwork, policy.updatedAtMs);
-        }
+        if ((policy)) applyGlobalNetworkPriorityLww(policy.primaryNetwork, policy.updatedAtMs);
       })
       .catch((err) => { console.warn('[MacAppShell] relay account refresh failed:', err); });
 }, [isLoaded]);
@@ -2218,9 +2172,7 @@ if ((!raw)) return;
 e.preventDefault();
 try {
                 const payload = JSON.parse(raw) as { sourcePaneId?: string; sourceTabId?: string };
-                if ((payload.sourcePaneId && payload.sourceTabId)) {
-                  setWorkbench((current) => promoteTabToAppTab(current, payload.sourcePaneId!, payload.sourceTabId!));
-                }
+                if ((payload.sourcePaneId && payload.sourceTabId)) setWorkbench((current) => promoteTabToAppTab(current, payload.sourcePaneId!, payload.sourceTabId!));
               } catch {
               }
 }}
@@ -2676,21 +2628,19 @@ if ((startRes.refusedReason)) return;
                                 { nowMs },
                               ).memory,
                             );
-                          } else { if ((projection.fsmEventKind === 'DOWNLOAD_COMPLETE'
+                          } else if ((projection.fsmEventKind === 'DOWNLOAD_COMPLETE'
                             || projection.fsmEventKind === 'EXTRACT_COMPLETE'
                             || projection.fsmEventKind === 'INSTALL_COMPLETE')) {
                             const kind = projection.fsmEventKind;
                             setMacOtaMemory((prev) =>
                               applyAppUpdateOtaEvent(prev, { type: kind }, { nowMs }).memory,
                             );
-                          } }
+                          }
   }
   });
   void updater.installUpdate(macOtaMemory.packageUrl).then((res) => {
                         offProgress?.();
-                        if ((!res.ok)) {
-                          setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: res.error || '更新失败' }, { nowMs: Date.now() }).memory);
-                        }
+                        if ((!res.ok)) setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: res.error || '更新失败' }, { nowMs: Date.now() }).memory);
                       }).catch((err: unknown) => {
                         offProgress?.();
                         const msg = err instanceof Error ? err.message : String(err);
@@ -2984,9 +2934,7 @@ syncRelayHosts(next);
                       installUpdate: (url: string) => Promise<{ ok: boolean; error?: string }>;
                     };
                   } | undefined)?.appUpdate;
-                  if ((updater)) {
-                    void updater.installUpdate(pkgUrl);
-                  }
+                  if ((updater)) void updater.installUpdate(pkgUrl);
                 }}
                 style={{ padding: '8px 16px', borderRadius: 10, border: 'none', background: '#2563eb', color: '#ffffff', fontWeight: 600, cursor: 'pointer' }}
               >

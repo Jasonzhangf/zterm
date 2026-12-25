@@ -207,9 +207,7 @@ if ((!hasLivePullBookkeeping
   }
   options.tailRefreshStore.clearPendingInputTailRefresh(options.sessionId);
   const retainedFrameResource = clearPendingBufferSyncFrameAssembly(frameResource);
-    if ((retainedFrameResource)) {
-  options.bufferFrameAssemblyRef.current.set(options.sessionId, retainedFrameResource);
-  }
+    if ((retainedFrameResource)) options.bufferFrameAssemblyRef.current.set(options.sessionId, retainedFrameResource);
   options.tailRefreshStore.clearSyncRequest(options.sessionId, 'tail-refresh');
   options.tailRefreshStore.clearSyncRequest(options.sessionId, 'reading-repair');
 }

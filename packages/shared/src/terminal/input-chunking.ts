@@ -24,9 +24,7 @@ if ((!input)) return [] as string[];
   let currentBytes = 0;
   flowLabel1: for (let index = 0; index < input.length;) {
       const codePoint = input.codePointAt(index);
-            if ((codePoint === undefined)) {
-        break flowLabel1;
-      }
+            if ((codePoint === undefined)) break flowLabel1;
       const liveCodePoint = codePoint!;
       const text = String.fromCodePoint(liveCodePoint);
       const bytes = getCodePointUtf8ByteLength(liveCodePoint);
@@ -39,9 +37,7 @@ if ((!input)) return [] as string[];
       currentBytes += bytes;
       index += text.length;
     }
-    if ((current)) {
-  chunks.push(current);
-  }
+    if ((current)) chunks.push(current);
   return chunks;
 }
 }

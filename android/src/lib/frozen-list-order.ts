@@ -22,9 +22,7 @@ if ((items.length === 0)) return { ordered: [], nextKeys: [...frozenKeys] };
   const byKey = new Map<string, T>();
   for (const item of items) {
       const key = getKey(item);
-            if ((!byKey.has(key))) {
-      byKey.set(key, item);
-      }
+            if ((!byKey.has(key))) byKey.set(key, item);
     }
     if ((frozenKeys.length === 0)) {
     const initial = Array.from(byKey.values()).sort(compare);
@@ -40,15 +38,11 @@ if ((items.length === 0)) return { ordered: [], nextKeys: [...frozenKeys] };
     for (const key of frozenKeys) {
         seenFrozen.add(key);
         const existing = byKey.get(key);
-                if ((existing !== undefined)) {
-        ordered.push(existing);
-        }
+                if ((existing !== undefined)) ordered.push(existing);
       }
     const newcomers: T[] = [];
     for (const [key, item] of byKey) {
-                if ((!seenFrozen.has(key))) {
-        newcomers.push(item);
-        }
+                if ((!seenFrozen.has(key))) newcomers.push(item);
       }
         if ((newcomers.length > 0)) {
     newcomers.sort(compare);

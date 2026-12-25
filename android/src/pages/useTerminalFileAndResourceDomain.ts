@@ -59,9 +59,7 @@ if ((intent.kind === 'open-attachment-drawer')) {
   }
   return;
 }
-if ((intent.kind === 'open-file-transfer')) {
-        handleQuickBarOpenFileTransfer(intent.mode, intent.remoteCwd);
-      }
+if ((intent.kind === 'open-file-transfer')) handleQuickBarOpenFileTransfer(intent.mode, intent.remoteCwd);
 });
   }, [handleQuickBarOpenFileTransfer]);
 

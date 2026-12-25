@@ -288,15 +288,9 @@ if ((!nextForegroundActive)) return;
         ? Number(options.foregroundResumeEpoch)
         : null;
     if ((nextForegroundResumeEpoch !== null)) {
-        if ((lastForegroundResumeEpochRef.current === nextForegroundResumeEpoch)) {
-      return;
-    }
+        if ((lastForegroundResumeEpochRef.current === nextForegroundResumeEpoch)) return;
     lastForegroundResumeEpochRef.current = nextForegroundResumeEpoch;
-  } else {
-        if ((previousForegroundActive === nextForegroundActive)) {
-      return;
-    } 
-  }
+  } else if ((previousForegroundActive === nextForegroundActive)) return;
   const resumeState = options.refs.stateRef.current;
   const targets = Array.from(new Set([
         resumeState.activeSessionId,
@@ -407,9 +401,7 @@ if ((options.appForegroundActive === false)) return;
           const liveSessionIds = new Set(Array.isArray(state.liveSessionIds) ? state.liveSessionIds : []);
           flowLabel1: for (const session of state.sessions) {
             const isAttachTarget = session.id === state.activeSessionId || liveSessionIds.has(session.id);
-                        if ((!isAttachTarget)) {
-              continue flowLabel1;
-            }
+                        if ((!isAttachTarget)) continue flowLabel1;
             const resource = getSessionTransportResource(options.refs.transportRuntimeStoreRef.current, session.id);
             const channelState = resource.channel?.state;
             const physicalOpen = resource.terminalSocket?.readyState === WebSocket.OPEN;
@@ -482,9 +474,7 @@ if ((options.appForegroundActive === false)) return;
   scheduleNext();
   return () => {
         cancelled = true;
-                if ((timer !== null)) {
-        window.clearTimeout(timer);
-        }
+                if ((timer !== null)) window.clearTimeout(timer);
       };
 }
 }, [options.appForegroundActive, options.ensureActiveSessionFresh, options.resolveActiveHeadRefreshTickMs, options.resolveHeadStalePingMs]);
@@ -553,9 +543,7 @@ if ((options.appForegroundActive === false)) return;
   scheduleNext();
   return () => {
         cancelled = true;
-                if ((timer !== null)) {
-        window.clearTimeout(timer);
-        }
+                if ((timer !== null)) window.clearTimeout(timer);
       };
 }
 }, [options.appForegroundActive, options.ensureActiveSessionFresh, options.resolveActiveHeadRefreshTickMs, options.resolveHeadStalePingMs]);

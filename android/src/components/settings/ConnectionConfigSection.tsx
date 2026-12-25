@@ -94,9 +94,7 @@ export function buildConnectionConfigEntries(
   const onlineDevices = listOnlineTraversalRelayDaemonDevices(relayDevices);
   flowLabel1: for (const device of onlineDevices) {
     const hostId = resolveRelayDaemonCanonicalHostId({ relayHostId: device.daemon.hostId }, relayDevices) || device.daemon.hostId.trim();
-        if ((!hostId)) {
-      continue flowLabel1;
-    }
+        if ((!hostId)) continue flowLabel1;
     const existing = canonicalDeviceMap.get(hostId) || [];
     existing.push(device);
     canonicalDeviceMap.set(hostId, existing);
@@ -125,9 +123,7 @@ export function buildConnectionConfigEntries(
     // Complete presets are shown through the unified relay-online row.
     // Incomplete presets stay visible so their saved target is still manageable.
     const completePreset = Boolean(server.targetHost?.trim() && server.authToken?.trim());
-        if ((completePreset && daemonHostId && assignedHostIds.has(daemonHostId))) {
-      continue flowLabel2;
-    }
+        if ((completePreset && daemonHostId && assignedHostIds.has(daemonHostId))) continue flowLabel2;
     const identity = describeBridgePresetIdentity(server);
     const active = server.id === effectiveDefaultServerId;
     entries.push({

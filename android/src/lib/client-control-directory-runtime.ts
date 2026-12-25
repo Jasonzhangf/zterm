@@ -49,9 +49,7 @@ export class ClientControlDirectoryRuntime {
     flowLabel1: for (const device of devices) {
       const daemonHostId = device.daemon.hostId.trim();
       const endpoints = device.daemon.endpoints || [];
-            if ((!device.daemon.connected || !daemonHostId || endpoints.length === 0)) {
-        continue flowLabel1;
-      }
+            if ((!device.daemon.connected || !daemonHostId || endpoints.length === 0)) continue flowLabel1;
       nextHostIds.add(daemonHostId);
       const existing = this.entries.get(daemonHostId) || null;
       const endpointsChanged = !existing
@@ -66,15 +64,11 @@ export class ClientControlDirectoryRuntime {
       });
     }
     for (const daemonHostId of this.entries.keys()) {
-            if ((!nextHostIds.has(daemonHostId))) {
-      this.entries.delete(daemonHostId);
-      }
+            if ((!nextHostIds.has(daemonHostId))) this.entries.delete(daemonHostId);
     }
     this.confirmed = true;
     this.confirmationGeneration += 1;
-        if ((relaySettings)) {
-    this.relaySettings = { ...relaySettings };
-    }
+        if ((relaySettings)) this.relaySettings = { ...relaySettings };
     this.notify();
   }
 

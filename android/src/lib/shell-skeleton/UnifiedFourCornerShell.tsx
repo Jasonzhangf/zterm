@@ -187,9 +187,7 @@ return () => window.removeEventListener('keydown', onKeyDown);
     const map = new Map<DomainModuleId, AnyShellModuleConfig>();
     for (const mod of modules) {
       const check = validateShellModuleConfig(mod);
-      if ((check.valid)) {
-        map.set(mod.moduleId, mod);
-      }
+      if ((check.valid)) map.set(mod.moduleId, mod);
     }
     return map;
   }, [modules]);
@@ -218,9 +216,7 @@ return () => window.removeEventListener('keydown', onKeyDown);
   const handleSwitchModule = useCallback(
     (moduleId: DomainModuleId) => {
       workspaceOperator.switchFocusedModule(moduleId);
-      if ((moduleId === 'monitor')) {
-        setMonitorAlertCount(0);
-      }
+      if ((moduleId === 'monitor')) setMonitorAlertCount(0);
       overlayOperator.dismiss('module-switch', focusedWindow.windowId);
     },
     [workspaceOperator, overlayOperator, focusedWindow.windowId],

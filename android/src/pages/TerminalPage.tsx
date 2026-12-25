@@ -505,9 +505,7 @@ const decision = decideTerminalPaneAttach({
       workspacePaneIds: workspace.panes.map((pane) => pane.id),
     });
 if ((decision.disposition === 'skip-applied' || decision.disposition === 'wait-sessions')) return;
-if ((decision.markNonceApplied)) {
-      appliedPaneAttachIntentNonceRef.current = pendingPaneAttachIntent.nonce;
-    }
+if ((decision.markNonceApplied)) appliedPaneAttachIntentNonceRef.current = pendingPaneAttachIntent.nonce;
 if ((decision.disposition === 'reject-invalid')) {
   console.error('[TerminalPage] Refused pane-attach intent without explicit sessionIds/paneId.', pendingPaneAttachIntent);
   onPaneAttachIntentApplied?.(pendingPaneAttachIntent);
@@ -617,9 +615,7 @@ setScheduleComposerTarget({
     });
     if ((route.action === 'switch-pane-tab' && route.targetSessionId)) {
       const targetPane = splitActive ? findPaneForSession(route.targetSessionId) : null;
-      if ((splitActive && targetPane)) {
-        switchTabInPane(targetPane.id, `tab-${route.targetSessionId}`);
-      }
+      if ((splitActive && targetPane)) switchTabInPane(targetPane.id, `tab-${route.targetSessionId}`);
       onSwitchSession(route.targetSessionId);
     }
   }, [findPaneForSession, getPaneSessionIds, onSwitchSession, switchTabInPane, workspaceLayout]);
@@ -628,9 +624,7 @@ setScheduleComposerTarget({
   const handleStreamExit = useCallback(() => openConnections('stream'), [openConnections]);
 
   const handleRemoteWindowOverlayOpenStateChange = useCallback((open: boolean) => {
-    if ((open)) {
-      hideTerminalInputForRemoteWindow();
-    }
+    if ((open)) hideTerminalInputForRemoteWindow();
   }, [hideTerminalInputForRemoteWindow]);
 
   const handleRemoteWindowBodySubscriptionSuppressedChange = useCallback((suppressed: boolean) => {

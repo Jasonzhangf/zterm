@@ -268,9 +268,7 @@ if ((!runtimeKey)) return subscribeNoop();
   listeners.add(listener);
   return () => {
           listeners?.delete(listener);
-                    if ((listeners?.size === 0)) {
-          runtimeListeners.delete(runtimeKey);
-          }
+                    if ((listeners?.size === 0)) runtimeListeners.delete(runtimeKey);
         };
 }
 },

@@ -172,12 +172,8 @@ if ((entry.closed)) return;
   const queued = entry.queue.splice(0);
   entry.active = null;
   detachTmuxControlTransport(entry);
-    if ((closeTransport && isUsableTmuxControlTransport(entry.ws))) {
-  entry.ws.close();
-  }
-    if ((active)) {
-  rejectRequest(active, error);
-  }
+    if ((closeTransport && isUsableTmuxControlTransport(entry.ws))) entry.ws.close();
+    if ((active)) rejectRequest(active, error);
   for (const request of queued) {
       rejectRequest(request, error);
     }
@@ -277,9 +273,7 @@ if ((entry.closed || !entry.negotiated || entry.active || entry.ws.readyState !=
     if ((!request)) return;
   entry.active = request;
   request.timer = setTimeout(() => {
-            if ((entry.active === request)) {
-      failTmuxControlTransport(entry, new Error('Timed out while managing tmux sessions'), true);
-      }
+            if ((entry.active === request)) failTmuxControlTransport(entry, new Error('Timed out while managing tmux sessions'), true);
     }, TMUX_CONTROL_REQUEST_TIMEOUT_MS);
   try {
       entry.ws.send(JSON.stringify(buildTerminalMuxTargetMessage(request.message, request.requestId)));
@@ -349,9 +343,7 @@ function getTmuxControlTransportEntry(
 const key = buildTmuxControlTransportKey(target, traversalSettings, overrideUrl);
 const existing = tmuxControlTransportPool.get(key);
 if ((existing && !existing.closed && isUsableTmuxControlTransport(existing.ws))) return existing;
-if ((existing)) {
-  failTmuxControlTransport(existing, new Error('Stale tmux control transport replaced'), false);
-}
+if ((existing)) failTmuxControlTransport(existing, new Error('Stale tmux control transport replaced'), false);
 return createTmuxControlTransportEntry(key, target, traversalSettings, overrideUrl);
 }
 

@@ -175,9 +175,7 @@ function optionalFlag(values: FlagValues, name: string): string | undefined {
 }
 
 function requireIdentitySegment(value: string): string {
-  if (value.length === 0 || new TextEncoder().encode(value).length > APP_MAX_PATH_IDENTITY_BYTES) {
-    throw usage('messageId and daemon identity must be 1..191 UTF-8 bytes');
-  }
+  if (value.length === 0 || new TextEncoder().encode(value).length > APP_MAX_PATH_IDENTITY_BYTES) throw usage('messageId and daemon identity must be 1..191 UTF-8 bytes');
   return value;
 }
 
@@ -277,12 +275,8 @@ async function describeFile(filePath: string): Promise<{ metadata: Omit<AppFileM
   } catch (error) {
     throw new AppCliError('file_not_found', `cannot read file ${filePath}: ${error instanceof Error ? error.message : String(error)}`, 2);
   }
-  if (!info.isFile()) {
-    throw new AppCliError('file_not_regular', `file is not a regular file: ${filePath}`, 2);
-  }
-  if (info.size > APP_MAX_FILE_BYTES) {
-    throw new AppCliError('file_too_large', `file exceeds 256 MiB: ${filePath}`, 2);
-  }
+  if (!info.isFile()) throw new AppCliError('file_not_regular', `file is not a regular file: ${filePath}`, 2);
+  if (info.size > APP_MAX_FILE_BYTES) throw new AppCliError('file_too_large', `file exceeds 256 MiB: ${filePath}`, 2);
   return {
     metadata: {
       fileName: filePath.split(/[\\/]/).pop() || 'file',
@@ -336,9 +330,7 @@ async function runFileTransfer(
       totalBytes: file.totalBytes,
     },
   );
-  if (startPlan.action === 'passthrough-start-frame') {
-    return start;
-  }
+  if (startPlan.action === 'passthrough-start-frame') return start;
   if (startPlan.action === 'emit-unexpected-start-error') {
     return {
       type: 'app-error',
@@ -440,9 +432,7 @@ async function runFileTransfer(
               : undefined,
         },
       );
-      if (postSendPlan.action === 'passthrough-chunk-frame') {
-        return result;
-      }
+      if (postSendPlan.action === 'passthrough-chunk-frame') return result;
       if (postSendPlan.action === 'emit-missing-durable-offset-error') {
         return {
           type: 'app-error',

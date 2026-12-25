@@ -130,9 +130,7 @@ export function FloatingLiveStreamMirror({
   }, [paneKey]);
 
   useEffect(() => {
-    if ((inputOpen && renderDecision.interactive)) {
-          inputRef.current?.focus();
-        }
+    if ((inputOpen && renderDecision.interactive)) inputRef.current?.focus();
   }, [inputOpen, renderDecision.interactive]);
 
   useEffect(() => {

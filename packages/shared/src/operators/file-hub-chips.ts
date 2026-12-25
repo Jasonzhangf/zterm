@@ -244,13 +244,9 @@ function normalizeStorageDeviceOption(
 }
 
 export function parseAccountFileHubConfig(input: unknown): AccountFileHubConfig {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) {
-  throw new Error('AccountFileHubConfig must be an object');
-  }
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('AccountFileHubConfig must be an object');
   const obj = input as Record<string, unknown>;
-    if (obj.schemaVersion !== undefined && obj.schemaVersion !== FILE_HUB_CONFIG_SCHEMA_VERSION) {
-  throw new Error(`Unsupported FileHubConfig schemaVersion: ${String(obj.schemaVersion)}`);
-  }
+    if (obj.schemaVersion !== undefined && obj.schemaVersion !== FILE_HUB_CONFIG_SCHEMA_VERSION) throw new Error(`Unsupported FileHubConfig schemaVersion: ${String(obj.schemaVersion)}`);
   const defaultStorageDeviceId = trimOptionalText(obj.defaultStorageDeviceId);
   const defaultStorageRoot = trimOptionalText(obj.defaultStorageRoot);
   const localMountRoot = trimOptionalText(obj.localMountRoot);

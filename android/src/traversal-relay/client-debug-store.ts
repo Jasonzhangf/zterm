@@ -52,9 +52,7 @@ if ((!userId.trim() || !normalizedDeviceId)) return;
   const state = this.getDeviceState(userId, normalizedDeviceId);
   const ingestedAt = new Date().toISOString();
   flowLabel1: for (const entry of entries) {
-                if ((!entry || typeof entry.scope !== 'string')) {
-          continue flowLabel1;
-        }
+                if ((!entry || typeof entry.scope !== 'string')) continue flowLabel1;
         state.logs.push({
           deviceId: normalizedDeviceId,
           ingestedAt,
@@ -65,9 +63,7 @@ if ((!userId.trim() || !normalizedDeviceId)) return;
         });
       }
   const overflow = state.logs.length - MAX_LOGS_PER_DEVICE;
-    if ((overflow > 0)) {
-  state.logs.splice(0, overflow);
-  }
+    if ((overflow > 0)) state.logs.splice(0, overflow);
 }
 }
 

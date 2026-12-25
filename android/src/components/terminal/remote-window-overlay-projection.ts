@@ -58,9 +58,7 @@ export const readRemoteWindowFavoriteApps = (): Record<string, RemoteWindowFavor
   REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.favoriteApps.read();
 
 export function writeRemoteWindowFavoriteApps(favorites: Record<string, RemoteWindowFavoriteAppEntry>): void {
-  if ((REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.favoriteApps.write(favorites))) {
-    remoteWindowFavoritesSignalChannel.publish();
-  }
+  if ((REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.favoriteApps.write(favorites))) remoteWindowFavoritesSignalChannel.publish();
 }
 
 export function sortRemoteWindowAppGroupsByFavorite(

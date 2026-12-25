@@ -91,11 +91,11 @@ const applyCommonPreset = (preset: RemoteWindowCommonPreset) => {
           order: 0,
         }),
       );
-    } else { if ((preset.sequence)) {
+    } else if ((preset.sequence)) {
       setDraftTokens([
         { label: preset.label, kind: 'text', sequence: preset.sequence },
       ]);
-    } }
+    }
   };
 const appendTextInput = () => {
 const value = draftTextInput.trim();

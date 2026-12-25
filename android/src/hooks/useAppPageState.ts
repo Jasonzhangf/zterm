@@ -119,9 +119,7 @@ if ((dispatchWorkspaceEditorBack())) return;
   const action = BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE[pageStateRef.current.kind] ?? 'exit-app';
   if ((action === 'back-to-home')) {
             dispatchNavEvent({ type: 'BACK_TO_HOME' });
-          } else { if ((action === 'exit-app')) {
-            void CapacitorApp.exitApp();
-          } }
+          } else if ((action === 'exit-app')) void CapacitorApp.exitApp();
 }
 }),
     ).then((registered) => {
@@ -133,9 +131,7 @@ listener = registered;
 });
     return () => {
       removed = true;
-      if ((listener)) {
-        void listener.remove();
-      }
+      if ((listener)) void listener.remove();
     };
   }, [dispatchNavEvent]);
 

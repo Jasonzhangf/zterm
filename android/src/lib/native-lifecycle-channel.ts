@@ -30,9 +30,7 @@ function notifyNetworkChange(): void {
 
 const channel: NativeLifecycleChannel = { notifyForegroundResume, notifyNetworkChange };
 if ((typeof window !== 'undefined')) {
-    if ((window.ZTermNativeLifecycle && window.ZTermNativeLifecycle !== channel)) {
-  throw new Error('Native lifecycle channel already has an owner');
-  }
+    if ((window.ZTermNativeLifecycle && window.ZTermNativeLifecycle !== channel)) throw new Error('Native lifecycle channel already has an owner');
   window.ZTermNativeLifecycle = channel;
 }
 

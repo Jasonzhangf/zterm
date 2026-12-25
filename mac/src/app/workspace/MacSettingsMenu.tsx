@@ -234,17 +234,11 @@ const applyHubSnapshot = useCallback(
         ?? '';
       setHubSelectedDeviceId((prev) => (prev && list.some((d) => d.deviceId === prev) ? prev : preferred));
       const chosen = list.find((d) => d.deviceId === preferred) ?? list[0];
-      if ((parsedConfig.defaultStorageRoot || chosen?.defaultRootPath)) {
-        setHubRootDraft(parsedConfig.defaultStorageRoot || chosen?.defaultRootPath || FILE_HUB_T2S_PHYSICAL_ROOT);
-      }
-      if ((parsedConfig.shareDirName || chosen?.shareDirName)) {
-        setHubShareDirDraft(parsedConfig.shareDirName || chosen?.shareDirName || FILE_HUB_SHARE_DIR_NAME);
-      }
+      if ((parsedConfig.defaultStorageRoot || chosen?.defaultRootPath)) setHubRootDraft(parsedConfig.defaultStorageRoot || chosen?.defaultRootPath || FILE_HUB_T2S_PHYSICAL_ROOT);
+      if ((parsedConfig.shareDirName || chosen?.shareDirName)) setHubShareDirDraft(parsedConfig.shareDirName || chosen?.shareDirName || FILE_HUB_SHARE_DIR_NAME);
       if ((parsedConfig.localMountRoot !== undefined)) {
         setHubMountDraft(parsedConfig.localMountRoot);
-      } else { if ((chosen?.localMountPath)) {
-        setHubMountDraft(chosen.localMountPath);
-      } }
+      } else if ((chosen?.localMountPath)) setHubMountDraft(chosen.localMountPath);
     },
     [hosts],
   );
@@ -936,9 +930,7 @@ try {
                       data-testid="mac-settings-file-hub-register-toggle"
                       onClick={() => {
                         setHubRegisterOpen((v) => !v);
-                        if ((!hubRegisterHostId && registerableHosts[0])) {
-                          setHubRegisterHostId(registerableHosts[0].id);
-                        }
+                        if ((!hubRegisterHostId && registerableHosts[0])) setHubRegisterHostId(registerableHosts[0].id);
                       }}
                       style={{ minHeight: 24, fontSize: 11, padding: '0 8px' }}
                     >

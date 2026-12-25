@@ -83,9 +83,7 @@ export async function resolveUploadDestination(
   ) {
     return { remoteDir: trimmed || DEFAULT_REMOTE_INBOX_DIR, fileName: localName };
   }
-  if (await isRemoteDirectory(connection, trimmed, signal)) {
-    return { remoteDir: trimmed, fileName: localName };
-  }
+  if (await isRemoteDirectory(connection, trimmed, signal)) return { remoteDir: trimmed, fileName: localName };
   const normalized = trimmed.replaceAll('\\', '/');
   const base = posix.basename(normalized);
   if (base === localName || /\.[a-zA-Z0-9]{1,10}$/.test(base)) {
@@ -106,13 +104,9 @@ interface ParsedEndpoint {
 
 export function parseCpEndpoint(raw: string): ParsedEndpoint {
   // Windows drive paths like C:\foo or C:/foo are local paths, not remote targets.
-  if (/^[a-zA-Z]:[\\/]/.test(raw)) {
-    return { kind: 'local', path: raw };
-  }
+  if (/^[a-zA-Z]:[\\/]/.test(raw)) return { kind: 'local', path: raw };
   const colonIdx = raw.indexOf(':');
-  if (colonIdx <= 0) {
-    return { kind: 'local', path: raw };
-  }
+  if (colonIdx <= 0) return { kind: 'local', path: raw };
   const hostPart = raw.slice(0, colonIdx).trim();
   const pathPart = raw.slice(colonIdx + 1).trim();
   const slot = parseSlot(hostPart);
@@ -146,28 +140,20 @@ export async function runCpCommand(args: string[], context: MainContext): Promis
     }
     if (arg === '--bandwidth-kbps') {
       const next = Number(args[i + 1]);
-      if (!Number.isFinite(next) || next <= 0) {
-        return usage(context.stderr, '--bandwidth-kbps 必须是正数。');
-      }
+      if (!Number.isFinite(next) || next <= 0) return usage(context.stderr, '--bandwidth-kbps 必须是正数。');
       bandwidthKbps = next;
       i += 1;
       continue;
     }
-    if (arg.startsWith('-')) {
-      return usage(context.stderr, `未知选项：${arg}`);
-    }
+    if (arg.startsWith('-')) return usage(context.stderr, `未知选项：${arg}`);
     positional.push(arg);
   }
 
-  if (positional.length !== 2) {
-    return usage(context.stderr, 'zterm cp <src> <dst>');
-  }
+  if (positional.length !== 2) return usage(context.stderr, 'zterm cp <src> <dst>');
 
   const src = parseCpEndpoint(positional[0]!);
   const dst = parseCpEndpoint(positional[1]!);
-  if (src.kind === dst.kind) {
-    return usage(context.stderr, 'zterm cp 需要一端为本地路径，另一端为 <target>:<path>。');
-  }
+  if (src.kind === dst.kind) return usage(context.stderr, 'zterm cp 需要一端为本地路径，另一端为 <target>:<path>。');
 
   const remoteTarget = src.kind === 'remote' ? src.target! : dst.target!;
   const resolved = await resolveRemoteTarget(remoteTarget, context);
@@ -214,9 +200,7 @@ export async function runCpCommand(args: string[], context: MainContext): Promis
 
     let localDest = resolve(dst.path);
     const dstInfo = await stat(localDest).catch(() => null);
-    if (dstInfo?.isDirectory() || dst.path.endsWith('/')) {
-      localDest = join(localDest, basename(src.path));
-    }
+    if (dstInfo?.isDirectory() || dst.path.endsWith('/')) localDest = join(localDest, basename(src.path));
     const res = await downloadRemoteFile({
       connection: conn,
       remotePath: src.path,

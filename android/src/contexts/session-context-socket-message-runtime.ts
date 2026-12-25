@@ -227,16 +227,12 @@ const SESSION_SOCKET_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<
     on: 'connected',
     handle: (raw, { options, currentSession }) => {
       const msg = raw as Extract<ServerMessage, { type: 'connected' }>;
-            if ((msg.payload.daemonHostId)) {
-      options.recordRelayHostConnection?.(msg.payload.daemonHostId);
-      }
+            if ((msg.payload.daemonHostId)) options.recordRelayHostConnection?.(msg.payload.daemonHostId);
       options.updateSessionSync(options.params.sessionId, buildSessionConnectedUpdates({
         daemonHostId: msg.payload.daemonHostId,
         reliableInputSupported: msg.payload.capabilities?.reliableInput?.version === 1,
       }));
-            if ((currentSession?.state !== 'connected')) {
-      options.params.onConnected();
-      }
+            if ((currentSession?.state !== 'connected')) options.params.onConnected();
     },
   },
   {
@@ -256,9 +252,7 @@ if ((!shouldAcceptLiveBufferPayload)) {
   return;
 }
 {
-    if ((shouldPromoteConnectedFromLiveBuffer)) {
-  params.onConnected();
-  }
+    if ((shouldPromoteConnectedFromLiveBuffer)) params.onConnected();
   const rev = Math.max(0, Math.floor(msg.payload.revision || 0));
   runtimeDebugPrechecked('terminal.performance.trace', {
           sessionId: params.sessionId,
@@ -296,9 +290,7 @@ if ((!shouldAcceptLiveBufferPayload)) {
   });
   return;
 }
-if ((shouldPromoteConnectedFromLiveBuffer)) {
-  params.onConnected();
-}
+if ((shouldPromoteConnectedFromLiveBuffer)) params.onConnected();
 options.handleBufferHead(
         params.sessionId,
         Math.max(0, Math.floor(msg.payload.revision || 0)),
@@ -373,9 +365,7 @@ options.handleBufferHead(
   {
     on: FILE_TRANSFER_MESSAGE_TYPES,
     handle: (msg, { options }) => {
-            if ((isFileTransferMessage(msg))) {
-      options.fileTransferMessageRuntime.dispatch(msg);
-      }
+            if ((isFileTransferMessage(msg))) options.fileTransferMessageRuntime.dispatch(msg);
     },
   },
   {
@@ -389,9 +379,7 @@ options.handleBufferHead(
     handle: (raw, { options }) => {
       const { payload } = raw as Extract<ServerMessage, { type: 'error' }>;
       for (const rule of SESSION_ERROR_DISPATCH_TABLE) {
-                if ((rule.match(payload.code) && rule.handle(payload, options))) {
-          return;
-        }
+                if ((rule.match(payload.code) && rule.handle(payload, options))) return;
       }
       options.params.onFailure(payload.message, payload.code !== 'unauthorized');
     },
@@ -471,9 +459,7 @@ export function handleSocketConnectedBaselineRuntime(options: {
     shouldLiveRefresh: true,
     hadLocalWindowBeforeConnected,
   });
-    if ((connectedHeadRefreshPlan.shouldMarkPendingConnectTailRefresh)) {
-  options.refs.tailRefreshStore.markPendingConnectTailRefresh(options.sessionId);
-  }
+    if ((connectedHeadRefreshPlan.shouldMarkPendingConnectTailRefresh)) options.refs.tailRefreshStore.markPendingConnectTailRefresh(options.sessionId);
     if ((connectedHeadRefreshPlan.shouldRequestHead)) {
   options.requestSessionBufferHead(options.sessionId, options.ws, {
     force: true,

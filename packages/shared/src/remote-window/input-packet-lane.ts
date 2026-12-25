@@ -67,9 +67,7 @@ if ((lane === 'continuous' && this.coalesceWindowMs > 0)) {
   const dropMove = this.getTransportEnabledOps().find((o) => o.op === 'dropCoalescableMove')?.enabled;
     if ((event.kind === 'pointer' && event.phase === 'move')) {
     const pointerEvent = event as Extract<RemoteWindowInputEvent, { kind: 'pointer' }>;
-        if ((dropMove)) {
-      return; 
-    }
+        if ((dropMove)) return;
     this.pendingMove = pointerEvent;
     this.scheduleFlush();
     return;
@@ -116,12 +114,8 @@ this.dispatchFn({ event, lane });
     this.pendingMove = null;
     this.pendingScroll = null;
     this.pendingGamepads.clear();
-        if ((move)) {
-    this.dispatchFn({ event: move, lane: 'continuous' });
-    }
-        if ((scroll)) {
-    this.dispatchFn({ event: scroll, lane: 'continuous' });
-    }
+        if ((move)) this.dispatchFn({ event: move, lane: 'continuous' });
+        if ((scroll)) this.dispatchFn({ event: scroll, lane: 'continuous' });
     for (const pad of gamepads) {
       this.dispatchFn({ event: pad, lane: 'continuous' });
     }

@@ -52,9 +52,7 @@ function text(value: unknown): string {
 function firstText(...candidates: unknown[]): string {
   for (const candidate of candidates) {
     const resolved = text(candidate);
-        if ((resolved)) {
-      return resolved; 
-    }
+        if ((resolved)) return resolved;
   }
   return '';
 }
@@ -199,14 +197,10 @@ function directEndpoints(daemon: RelayDirectoryDaemon): AppTargetEndpoint[] {
   const endpoints: AppTargetEndpoint[] = [];
   flowLabel1: for (const candidate of candidates) {
     const kind = directEndpointKind(candidate.kind);
-        if ((!kind)) {
-      continue flowLabel1; 
-    }
+        if ((!kind)) continue flowLabel1;
     const liveKind = kind!;
     const wsUrl = endpointUrl(candidate);
-        if ((!isAllowedAppEndpointUrl(liveKind, wsUrl) || seen.has(wsUrl))) {
-      continue flowLabel1; 
-    }
+        if ((!isAllowedAppEndpointUrl(liveKind, wsUrl) || seen.has(wsUrl))) continue flowLabel1;
     seen.add(wsUrl);
     endpoints.push({ kind: liveKind, wsUrl, authToken: candidate.authToken ?? '' });
   }

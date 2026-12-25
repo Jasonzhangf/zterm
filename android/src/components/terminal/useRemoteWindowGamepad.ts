@@ -44,9 +44,7 @@ if ((!event || event.kind !== 'gamepad')) return;
 function registerNativeGamepadConsumer(id: symbol, handler: NativeGamepadHandler): void {
   const wasEmpty = nativeGamepadConsumers.size === 0;
   nativeGamepadConsumers.set(id, handler);
-  if ((wasEmpty || typeof window.__ztermNativeGamepadEvent !== 'function')) {
-    installNativeGamepadDispatcher();
-  }
+  if ((wasEmpty || typeof window.__ztermNativeGamepadEvent !== 'function')) installNativeGamepadDispatcher();
   window.ZTermGamepad?.setCaptureActive?.(true);
 }
 
@@ -90,9 +88,7 @@ if ((typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'funct
 };
     // Android WebView lazily starts Chromium Gamepad/Sensors threads on the first
     // navigator.getGamepads() call; defer querying Web Gamepad when native bridge handles input.
-    if ((!hasNativeGamepadBridge())) {
-      syncConnectedList();
-    }
+    if ((!hasNativeGamepadBridge())) syncConnectedList();
     window.addEventListener('gamepadconnected', syncConnectedList);
     window.addEventListener('gamepaddisconnected', syncConnectedList);
     return () => {
@@ -152,9 +148,7 @@ if ((nativeGamepadEventSeen)) return;
     if ((typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function')) {
     const pads = navigator.getGamepads() ?? [];
     flowLabel1: for (const gp of pads) {
-            if ((!gp || !gp.connected)) {
-        continue flowLabel1; 
-      }
+            if ((!gp || !gp.connected)) continue flowLabel1;
       const liveGp = gp!;
       activeIndices.add(liveGp.index);
       const mapped = projectWebGamepadToInputEvent(liveGp);
@@ -164,15 +158,11 @@ if ((nativeGamepadEventSeen)) return;
       if ((!activeIndices.has(knownIdx))) {
         const hadNativeRecent = knownIdx === 0 && activeIndices.size === 0;
         // Web Gamepad API disconnects emit zeroed event when no longer present.
-        if ((!hadNativeRecent)) {
-          pushState(buildGamepadDisconnectEvent(knownIdx));
-        }
+        if ((!hadNativeRecent)) pushState(buildGamepadDisconnectEvent(knownIdx));
       }
     }
   }
-  if ((activeIndices.size > 0)) {
-          rafId = window.requestAnimationFrame(poll);
-        }
+  if ((activeIndices.size > 0)) rafId = window.requestAnimationFrame(poll);
 }
 };
 const ensureWebGamepadPolling = () => {
@@ -182,16 +172,14 @@ rafId = window.requestAnimationFrame(poll);
 const onGamepadChange = () => {
       if ((hasConnectedWebGamepad())) {
         ensureWebGamepadPolling();
-      } else { if ((rafId !== 0)) {
+      } else if ((rafId !== 0)) {
         window.cancelAnimationFrame(rafId);
         rafId = 0;
         // Flush any disconnect transitions on the next synchronous poll check.
         poll();
-      } }
+      }
     };
-if ((!hasNativeGamepadBridge())) {
-      ensureWebGamepadPolling();
-    }
+if ((!hasNativeGamepadBridge())) ensureWebGamepadPolling();
 window.addEventListener('gamepadconnected', onGamepadChange);
 window.addEventListener('gamepaddisconnected', onGamepadChange);
 return () => {

@@ -139,9 +139,7 @@ if ((emitRemoteWindowInputEvents(
       'quickbar-sequence',
     ))) return;
 onQuickActionInput?.(sequence, terminalActionSessionId || undefined);
-if ((terminalKeyboardRequested)) {
-      keepTerminalInputFocused();
-    }
+if ((terminalKeyboardRequested)) keepTerminalInputFocused();
 }, [
     emitRemoteWindowInputEvents,
     keepTerminalInputFocused,
@@ -172,9 +170,7 @@ if ((emitRemoteWindowInputEvents(
       'quickbar-draft',
     ))) return;
 onSessionDraftSend?.(value, terminalActionSessionId || undefined);
-if ((terminalKeyboardRequested)) {
-      keepTerminalInputFocused();
-    }
+if ((terminalKeyboardRequested)) keepTerminalInputFocused();
 }, [
     emitRemoteWindowInputEvents,
     keepTerminalInputFocused,

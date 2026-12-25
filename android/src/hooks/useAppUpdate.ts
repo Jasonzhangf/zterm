@@ -318,10 +318,10 @@ const runBackgroundCycle = async (trigger: 'startup' | 'periodic-background') =>
       });
       if ((action === 'silent-background-download' && res.manifest?.apkUrl)) {
         void startSilentBackgroundDownload(res.manifest);
-      } else { if ((trigger === 'startup' && action === 'prompt-staged-upgrade')) {
+      } else if ((trigger === 'startup' && action === 'prompt-staged-upgrade')) {
         setReadyPromptRequested(true);
         setReadyPromptDismissedVersion(null);
-      } }
+      }
     };
 if ((!didAutoCheckRef.current)) {
       didAutoCheckRef.current = true;

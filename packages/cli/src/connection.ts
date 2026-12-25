@@ -757,9 +757,7 @@ if ((admission === 'fail-daemon-binding-mismatch')) {
                 }
               case ('resolve-catalog-sessions'):
                 {
-                  if ((message.type === 'sessions')) {
-                                    livePending.resolve(message.payload);
-                                  }
+                  if ((message.type === 'sessions')) livePending.resolve(message.payload);
                                   break flowLabel1;
                 }
               case ('reject-snapshot-identity-mismatch'):
@@ -772,9 +770,7 @@ if ((admission === 'fail-daemon-binding-mismatch')) {
                 }
               case ('resolve-snapshot-result'):
                 {
-                  if ((message.type === 'terminal-snapshot-result')) {
-                                    livePending.resolve(message.payload);
-                                  }
+                  if ((message.type === 'terminal-snapshot-result')) livePending.resolve(message.payload);
                                   break flowLabel1;
                 }
               case ('reject-protocol-mismatch'):
@@ -875,9 +871,7 @@ if ((pending)) {
   }));
   return;
 }
-if ((this.channelMap.has(channelId))) {
-      this.removeChannel(channelId, frame.payload.reason, frame.payload.code);
-    }
+if ((this.channelMap.has(channelId))) this.removeChannel(channelId, frame.payload.reason, frame.payload.code);
 }
 
   private handleMuxError(
@@ -1169,9 +1163,7 @@ if ((signal.aborted)) {
 }
 
   private detachAbort(signal: AbortSignal | undefined, listener: (() => void) | undefined) {
-    if ((signal && listener)) {
-      signal.removeEventListener('abort', listener);
-    }
+    if ((signal && listener)) signal.removeEventListener('abort', listener);
   }
 
   private attemptFailureError(failure: AttemptFailure) {
@@ -1225,9 +1217,7 @@ this.emit({ type: 'error', error });
 if ((closeSocket)) {
       const socket = this.socket;
       this.socket = null;
-      if ((socket)) {
-        socket.onclose = null;
-      }
+      if ((socket)) socket.onclose = null;
       try {
         socket?.close(1000, error.code);
       } catch {

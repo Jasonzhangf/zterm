@@ -392,9 +392,7 @@ try {
       requestDispatched = true;
       response = await this.fetchImpl(url, { ...init, signal });
     } catch (error) {
-            if ((signal.aborted || (error instanceof Error && error.name === 'AbortError'))) {
-      throw cancelledError(stage, signal.reason, requestDispatched);
-      }
+            if ((signal.aborted || (error instanceof Error && error.name === 'AbortError'))) throw cancelledError(stage, signal.reason, requestDispatched);
       throw new AccountClientError(
         `${publicStage(stage)}网络请求失败。`,
         {
@@ -450,9 +448,7 @@ const serverError =
           : undefined;
 if ((signal.aborted)) throw cancelledError(stage, signal.reason, requestDispatched);
 return (async () => {
-if ((serverError === undefined)) {
-  response.body?.cancel().catch(() => undefined);
-}
+if ((serverError === undefined)) response.body?.cancel().catch(() => undefined);
 const definitiveRejection = serverError?.definitiveRejection ?? false;
 const action =
         responseAction === 'inspect-slot-http-error'
@@ -483,9 +479,7 @@ let payload: unknown;
 try {
       payload = await response.json();
     } catch (error) {
-            if ((signal.aborted)) {
-      throw cancelledError(stage, signal.reason, requestDispatched);
-      }
+            if ((signal.aborted)) throw cancelledError(stage, signal.reason, requestDispatched);
       throw new AccountClientError(
         `${publicStage(stage)}返回了非 JSON 响应。`,
         {
@@ -524,12 +518,8 @@ if ((typeof accessToken !== 'string' || accessToken.length === 0)) throw respons
         user,
         directory,
       };
-    if ((payload.ws !== undefined)) {
-  result.ws = validateWebSockets(payload.ws, stage);
-  }
-    if ((payload.turn !== undefined)) {
-  result.turn = validateTurn(payload.turn, stage);
-  }
+    if ((payload.ws !== undefined)) result.ws = validateWebSockets(payload.ws, stage);
+    if ((payload.turn !== undefined)) result.turn = validateTurn(payload.turn, stage);
   return result;
 }
 }
@@ -708,9 +698,7 @@ function validateDevice(value: unknown, stage: AccountClientStage): RelayDirecto
   requireStringAllowEmpty(record.platform, stage, 'device.platform');
   requireStringAllowEmpty(record.appVersion, stage, 'device.appVersion');
   validatePresence(record.client, stage);
-    if ((record.daemon !== null)) {
-  validateDaemon(record.daemon, stage);
-  }
+    if ((record.daemon !== null)) validateDaemon(record.daemon, stage);
   return value as unknown as RelayDirectoryDevice;
 }
 
@@ -808,13 +796,9 @@ try {
       },
       signal,
     });
-        if ((!response.ok)) {
-      return null; 
-    }
+        if ((!response.ok)) return null;
     const payload = (await response.json()) as { ok?: unknown; config?: unknown };
-        if ((payload?.ok !== true || !payload.config)) {
-      return null; 
-    }
+        if ((payload?.ok !== true || !payload.config)) return null;
     return parseAccountFileHubConfig(payload.config);
   } catch {
     return null;
@@ -847,13 +831,9 @@ try {
       body: JSON.stringify(normalized),
       signal,
     });
-        if ((!response.ok)) {
-      return { synced: false, config: normalized }; 
-    }
+        if ((!response.ok)) return { synced: false, config: normalized };
     const payload = (await response.json()) as { ok?: unknown; config?: unknown };
-        if ((payload?.ok === true && payload.config)) {
-      return { synced: true, config: parseAccountFileHubConfig(payload.config) };
-    }
+        if ((payload?.ok === true && payload.config)) return { synced: true, config: parseAccountFileHubConfig(payload.config) };
     return { synced: true, config: normalized };
   } catch {
     return { synced: false, config: normalized };

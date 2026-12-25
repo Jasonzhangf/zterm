@@ -69,15 +69,11 @@ const timer = window.setInterval(() => {
 return () => window.clearInterval(timer);
 }, [session]);
 useEffect(() => () => {
-    if ((renameLongPressTimerRef.current !== null)) {
-      window.clearTimeout(renameLongPressTimerRef.current);
-    }
+    if ((renameLongPressTimerRef.current !== null)) window.clearTimeout(renameLongPressTimerRef.current);
   }, []);
 useEffect(() => {
     const markKeyboardFocusIntent = (event: KeyboardEvent) => {
-      if ((event.key === 'Tab')) {
-        keyboardFocusIntentRef.current = true;
-      }
+      if ((event.key === 'Tab')) keyboardFocusIntentRef.current = true;
     };
     const clearKeyboardFocusIntent = () => {
       keyboardFocusIntentRef.current = false;
@@ -108,26 +104,22 @@ if ((isStableConnected)) {
     stableStatusRef.current = 'connected';
     unstableSinceRef.current = 0;
     debouncedStatusRef.current = rawStatus;
-  } else { if ((isTerminalState && stableStatusRef.current !== 'connected')) {
+  } else if ((isTerminalState && stableStatusRef.current !== 'connected')) {
     stableStatusRef.current = 'error';
     unstableSinceRef.current = 0;
     debouncedStatusRef.current = rawStatus;
   } else {
     // Transitional state (connecting/reconnecting/brief drop)
-    if ((stableStatusRef.current === 'connected' && unstableSinceRef.current === 0)) {
-      unstableSinceRef.current = now;
-    }
+    if ((stableStatusRef.current === 'connected' && unstableSinceRef.current === 0)) unstableSinceRef.current = now;
     const elapsedMs = now - unstableSinceRef.current;
     if ((elapsedMs < CONNECTION_STATUS_DEBOUNCE_MS && stableStatusRef.current === 'connected')) {
       // Still within 10s freeze grace window: keep status muted without flashing red
       debouncedStatusRef.current = 'waiting';
     } else {
       debouncedStatusRef.current = rawStatus;
-      if ((stableStatusRef.current === 'connected')) {
-        stableStatusRef.current = isTerminalState ? 'error' : 'unstable';
-      }
+      if ((stableStatusRef.current === 'connected')) stableStatusRef.current = isTerminalState ? 'error' : 'unstable';
     }
-  } }
+  }
 const status = debouncedStatusRef.current as typeof rawStatus;
 const activityLabel = resolveConnectionActivityLabel(session, status);
 const statusTone = status === 'error' || status === 'closed'
@@ -232,9 +224,7 @@ setRouteMenuOpen((current) => !current);
         aria-label={`重命名 session ${session.sessionName}`}
         onPointerDown={(event) => {
 if ((!onRenameRemoteSession || event.button !== 0)) return;
-if ((renameLongPressTimerRef.current !== null)) {
-            window.clearTimeout(renameLongPressTimerRef.current);
-          }
+if ((renameLongPressTimerRef.current !== null)) window.clearTimeout(renameLongPressTimerRef.current);
 renameLongPressTimerRef.current = window.setTimeout(() => {
             setRouteMenuOpen(false);
             setRenameErrorMessage(null);

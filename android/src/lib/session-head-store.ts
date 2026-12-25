@@ -84,9 +84,7 @@ export function createSessionHeadStore(): SessionHeadStore {
 const current = listeners.get(sessionId);
 if ((!current)) return;
 current.delete(listener);
-if ((current.size === 0)) {
-  listeners.delete(sessionId);
-}
+if ((current.size === 0)) listeners.delete(sessionId);
 };
   };
 

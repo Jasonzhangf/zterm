@@ -109,14 +109,10 @@ export function useTraversalRelayAccount(initialRelaySettings?: TraversalRelayCl
             },
           },
         });
-        if ((!relayGate.ok)) {
-          throw new Error(`DAGpipe relay gate rejected: ${relayGate.error}`);
-        }
+        if ((!relayGate.ok)) throw new Error(`DAGpipe relay gate rejected: ${relayGate.error}`);
       }
       if ((mode === 'register')) {
-        if ((!draft.username.trim() || !draft.password.trim())) {
-          throw new Error('先填写用户名和密码');
-        }
+        if ((!draft.username.trim() || !draft.password.trim())) throw new Error('先填写用户名和密码');
         await traversalRelayRegister({
           relayBaseUrl: baseUrl,
           username: draft.username,
@@ -137,9 +133,7 @@ export function useTraversalRelayAccount(initialRelaySettings?: TraversalRelayCl
           });
 
       const nextRelaySettings = mode === 'refresh' ? relayResult!.relaySettings : nextAccount.relaySettings;
-      if ((!nextRelaySettings)) {
-        throw new Error('relay 控制面返回不完整，缺少 ws/control 信息');
-      }
+      if ((!nextRelaySettings)) throw new Error('relay 控制面返回不完整，缺少 ws/control 信息');
 
       writeTraversalRelayAccountState(nextAccount);
       setAccount(nextAccount);

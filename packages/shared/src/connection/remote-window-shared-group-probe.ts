@@ -146,9 +146,7 @@ if ((result instanceof Error)) { reject(result); } else { resolve(result); }
             message?: string | { type?: string; payload?: Record<string, unknown> };
           };
         } | null;
-                if ((!frame || typeof frame !== 'object' || typeof frame.type !== 'string')) {
-          return;
-        }
+                if ((!frame || typeof frame !== 'object' || typeof frame.type !== 'string')) return;
         const liveFrame = frame!;
                 if ((liveFrame.type === 'mux-error')) {
           const msg = typeof liveFrame.payload?.message === 'string'
@@ -162,24 +160,18 @@ if ((result instanceof Error)) { reject(result); } else { resolve(result); }
           ws.send(JSON.stringify(catalogFrame));
           return;
         }
-                if ((liveFrame.type !== 'mux-target-message' || !requestSent)) {
-          return;
-        }
+                if ((liveFrame.type !== 'mux-target-message' || !requestSent)) return;
         const response = liveFrame.payload?.message;
-                if ((!response || typeof response === 'string')) {
-          return; 
-        }
+                if ((!response || typeof response === 'string')) return;
         const liveResponse = response as { type?: string; payload?: Record<string, unknown> };
                 if ((liveResponse.type === 'remote-window-targets-response')) {
         const activeGroups = liveResponse.payload?.activeGroups as readonly RemoteWindowActiveEncoderGroup[] | undefined;
         finish(extractCanonicalHostSharedGroup(activeGroups));
-        } else {
-                if ((liveResponse.type === 'remote-window-error' || liveResponse.type === 'error')) {
+        } else if ((liveResponse.type === 'remote-window-error' || liveResponse.type === 'error')) {
         const msg = typeof liveResponse.payload?.message === 'string'
           ? liveResponse.payload.message
           : 'Failed to read remote-window shared group';
         finish(new Error(msg));
-        }
         }
       } catch (error) {
         finish(error instanceof Error ? error : new Error(String(error)));

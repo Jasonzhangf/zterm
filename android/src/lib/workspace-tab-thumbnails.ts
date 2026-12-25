@@ -19,9 +19,7 @@ function ensureStorageListener(): void {
 if ((storageListenerAttached || typeof window === 'undefined' || typeof window.addEventListener !== 'function')) return;
 storageListenerAttached = true;
 window.addEventListener('storage', (event) => {
-        if ((event.key === STORAGE_KEY)) {
-    notifyListeners(readWorkspaceTabThumbnails());
-    }
+        if ((event.key === STORAGE_KEY)) notifyListeners(readWorkspaceTabThumbnails());
   });
 }
 
@@ -37,9 +35,7 @@ if ((!raw || typeof raw !== 'object')) return {};
   const result: Record<string, WorkspaceTabThumbnailEntry> = {};
   flowLabel1: for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) {
       const trimmedId = id.trim();
-            if ((!trimmedId || !entry || typeof entry !== 'object')) {
-        continue flowLabel1;
-      }
+            if ((!trimmedId || !entry || typeof entry !== 'object')) continue flowLabel1;
       const candidate = entry as { dataUrl?: unknown; updatedAt?: unknown };
             if ((typeof candidate.dataUrl === 'string'
         && candidate.dataUrl.startsWith('data:image/')
@@ -92,9 +88,7 @@ const storage = getBrowserStorage();
 if ((!storage)) return {};
 try {
     const raw = storage.getItem(STORAGE_KEY);
-        if ((!raw)) {
-      return {};
-    }
+        if ((!raw)) return {};
     return sanitizeThumbnailMap(JSON.parse(raw!));
   } catch {
     return {};
@@ -145,18 +139,14 @@ function findPrimaryMediaSource(root: ParentNode): HTMLVideoElement | HTMLCanvas
   for (const selector of videoSelectors) {
     const videos = root.querySelectorAll<HTMLVideoElement>(selector);
     for (const video of Array.from(videos)) {
-            if ((video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0)) {
-        return video;
-      }
+            if ((video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0)) return video;
     }
   }
   const canvasSelectors = ['[data-pane-active] canvas', 'canvas'];
   for (const selector of canvasSelectors) {
     const canvases = root.querySelectorAll<HTMLCanvasElement>(selector);
     for (const canvas of Array.from(canvases)) {
-            if ((canvas.width > 0 && canvas.height > 0)) {
-        return canvas;
-      }
+            if ((canvas.width > 0 && canvas.height > 0)) return canvas;
     }
   }
   return null;
@@ -186,14 +176,10 @@ if ((!root || !id || typeof document === 'undefined')) return null;
           canvas.width = targetWidth;
           canvas.height = targetHeight;
           const context = canvas.getContext('2d');
-                    if ((!context)) {
-            return null;
-          }
+                    if ((!context)) return null;
           context!.drawImage(source, 0, 0, targetWidth, targetHeight);
           const dataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
-                    if ((!dataUrl || !dataUrl.startsWith('data:image/') || dataUrl.length > MAX_DATA_URL_LENGTH)) {
-            return null;
-          }
+                    if ((!dataUrl || !dataUrl.startsWith('data:image/') || dataUrl.length > MAX_DATA_URL_LENGTH)) return null;
           writeWorkspaceTabThumbnail(id, dataUrl, now);
           return dataUrl;
         } catch {
@@ -211,9 +197,7 @@ if ((!id || typeof document === 'undefined')) return null;
 {
   const candidates = document.querySelectorAll<HTMLElement>('[data-workspace-id]');
   for (const element of Array.from(candidates)) {
-            if ((element.getAttribute('data-workspace-id') === id)) {
-        return captureWorkspaceTabThumbnailFromRoot(element, id, now);
-      }
+            if ((element.getAttribute('data-workspace-id') === id)) return captureWorkspaceTabThumbnailFromRoot(element, id, now);
     }
   return null;
 }
@@ -225,9 +209,7 @@ let pendingCaptureTimer: number | null = null;
 export function triggerWorkspaceTabThumbnailCapture(workspaceId: string, delayMs = 500): () => void {
 captureActiveWorkspaceTabThumbnail(workspaceId);
 if ((typeof window === 'undefined')) return () => {};
-if ((pendingCaptureTimer !== null)) {
-  window.clearTimeout(pendingCaptureTimer);
-}
+if ((pendingCaptureTimer !== null)) window.clearTimeout(pendingCaptureTimer);
 pendingCaptureTimer = window.setTimeout(() => {
     pendingCaptureTimer = null;
     captureActiveWorkspaceTabThumbnail(workspaceId);

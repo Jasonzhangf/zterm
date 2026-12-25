@@ -276,9 +276,7 @@ if ((!pending)) return;
         waiter.resolve();
         }
       }
-    if ((pending.size === 0)) {
-  uploadProgressWaiters.delete(requestId);
-  }
+    if ((pending.size === 0)) uploadProgressWaiters.delete(requestId);
 }
 };
 
@@ -298,9 +296,7 @@ return new Promise<void>((resolve, reject) => {
         timer: setTimeout(() => {
           const pending = uploadProgressWaiters.get(requestId);
           pending?.delete(waiter);
-                    if ((pending?.size === 0)) {
-          uploadProgressWaiters.delete(requestId);
-          }
+                    if ((pending?.size === 0)) uploadProgressWaiters.delete(requestId);
           reject(new Error(`upload progress timeout at chunk ${minTransferredChunks}`));
         }, timeoutMs),
       };
@@ -370,9 +366,7 @@ activeBinaryDownloadControllers.clear();
 sessionDownloads.clear();
 sessionGeneration += 1;
 for (const [requestId, waiter] of Array.from(pendingTransferWaiters.entries())) {
-                if ((waiter.kind === 'upload')) {
-        settleTransferWaiter(requestId, new Error('file transfer sheet reopened'));
-        }
+                if ((waiter.kind === 'upload')) settleTransferWaiter(requestId, new Error('file transfer sheet reopened'));
       }
 activeListRequestId = null;
 clearPreviewAssembly();
@@ -1097,9 +1091,7 @@ disposing = true;
 const disposeError = new Error('file transfer session closed');
 for (const [requestId, download] of Array.from(sessionDownloads.entries())) {
         const controller = activeBinaryDownloadControllers.get(requestId);
-                if ((controller && !controller.signal.aborted)) {
-        controller.abort();
-        }
+                if ((controller && !controller.signal.aborted)) controller.abort();
         activeBinaryDownloadControllers.delete(requestId);
         let failure = disposeError;
                 if ((download.destination && deps?.downloadStore)) {

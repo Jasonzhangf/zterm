@@ -102,9 +102,7 @@ if ((!targetPane)) {
         workspacePaneIds: workspace.panes.map((pane) => pane.id),
       });
   const binding = targetPane.tabs.find(tab => tab.id === targetPane.activeTabId)?.content;
-  if ((targetSessionId && (!binding || binding.kind === 'tui') && targetSessionId !== activeSessionRef.current?.id)) {
-        onSwitchSession(targetSessionId);
-      }
+  if ((targetSessionId && (!binding || binding.kind === 'tui') && targetSessionId !== activeSessionRef.current?.id)) onSwitchSession(targetSessionId);
 }
 }, [activeSessionRef, onSwitchSession, setActivePane, workspace.panes]);
 
@@ -137,9 +135,7 @@ return true;
     hostKey?: string,
     createOptions?: { sessionName?: string; cwd?: string; terminalBackend?: 'tmux' | 'herdr' },
   ) => {
-    if ((paneId)) {
-      activatePaneAndSession(paneId);
-    }
+    if ((paneId)) activatePaneAndSession(paneId);
     onOpenQuickTabPicker(paneId, hostKey, createOptions);
   }, [activatePaneAndSession, onOpenQuickTabPicker]);
 

@@ -200,24 +200,16 @@ const nextTabs = [...currentState.tabs];
 let nextActiveSessionId = currentState.activeSessionId;
 let changed = false;
 flowLabel2: for (const session of sessions) {
-        if ((closedSessionIds.has(session.id))) {
-      continue flowLabel2;
-    }
+        if ((closedSessionIds.has(session.id))) continue flowLabel2;
 
     const runtimeTab = buildPersistedOpenTabFromSession(session);
     const runtimeReuseKeys = buildPersistedOpenTabReuseKeyVariantsFromSession(session);
-        if ((runtimeReuseKeys.some((key) => closedReuseKeys?.has(key)))) {
-      continue flowLabel2;
-    }
+        if ((runtimeReuseKeys.some((key) => closedReuseKeys?.has(key)))) continue flowLabel2;
     const existingIndex = nextTabs.findIndex((tab) => tab.sessionId === runtimeTab.sessionId);
 
-        if ((existingIndex >= 0)) {
-      continue flowLabel2;
-    }
+        if ((existingIndex >= 0)) continue flowLabel2;
 
-        if ((nextTabs.some((tab) => tab.sessionId === runtimeTab.sessionId))) {
-      continue flowLabel2;
-    }
+        if ((nextTabs.some((tab) => tab.sessionId === runtimeTab.sessionId))) continue flowLabel2;
 
     // OPEN_TABS is explicit client truth once it exists.
     // Runtime sessions only refresh exact sessionId matches; semantic peers

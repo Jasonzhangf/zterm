@@ -175,9 +175,7 @@ try {
 
   const handlePointerCancel = useCallback((event: ReactPointerEvent<HTMLElement>) => {
 if ((event.pointerType === 'touch')) return;
-if ((pointerRef.current?.pointerId === event.pointerId)) {
-      finishDrag();
-    }
+if ((pointerRef.current?.pointerId === event.pointerId)) finishDrag();
 try {
       event.currentTarget.releasePointerCapture?.(event.pointerId);
     } catch (error) {

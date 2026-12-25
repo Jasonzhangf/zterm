@@ -94,15 +94,9 @@ export function wrapMuxOutboundJson(data: string, channelId: string, nowMs = Dat
   try {
     const parsed = JSON.parse(data) as { type?: string };
     const msgType = parsed?.type ?? '';
-        if ((msgType.startsWith('mux-'))) {
-      return data;
-    }
-        if ((msgType === 'ping')) {
-      return JSON.stringify({ type: 'mux-ping', payload: { sentAt: nowMs } });
-    }
-        if ((MUX_TARGET_LANE_MESSAGE_TYPES.has(msgType))) {
-      return JSON.stringify({ type: 'mux-target-message', payload: { message: parsed } });
-    }
+        if ((msgType.startsWith('mux-'))) return data;
+        if ((msgType === 'ping')) return JSON.stringify({ type: 'mux-ping', payload: { sentAt: nowMs } });
+        if ((MUX_TARGET_LANE_MESSAGE_TYPES.has(msgType))) return JSON.stringify({ type: 'mux-target-message', payload: { message: parsed } });
     return JSON.stringify({ type: 'mux-channel-message', payload: { channelId, message: parsed } });
   } catch {
     return data;

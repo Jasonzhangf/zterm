@@ -58,9 +58,7 @@ function buildAuthHeaders(host: Host): Record<string, string> {
     accept: 'application/json',
   };
   const token = host.authToken?.trim();
-    if ((token)) {
-  headers.authorization = `Bearer ${token}`;
-  }
+    if ((token)) headers.authorization = `Bearer ${token}`;
   return headers;
 }
 

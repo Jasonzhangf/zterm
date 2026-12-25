@@ -89,14 +89,10 @@ if ((typeof window === 'undefined' || typeof fetch !== 'function')) return undef
                 ?? (server.tailscaleHost?.trim() && server.tailscaleHost.trim() !== server.targetHost.trim()
                   ? await fetchMacHostHealthMediaLoad(server.tailscaleHost, server.targetPort, 1500)
                   : null);
-                            if ((load)) {
-              updates[server.id] = load;
-              }
+                            if ((load)) updates[server.id] = load;
             }),
           );
-                    if ((!cancelled && Object.keys(updates).length > 0)) {
-          setHealthByServerId((prev) => ({ ...prev, ...updates }));
-          }
+                    if ((!cancelled && Object.keys(updates).length > 0)) setHealthByServerId((prev) => ({ ...prev, ...updates }));
         };
     void probeAll();
     const timer = window.setInterval(() => {

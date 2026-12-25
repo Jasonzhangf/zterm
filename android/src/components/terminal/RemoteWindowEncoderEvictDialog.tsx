@@ -43,9 +43,7 @@ const [dismissedFailedStreamId, setDismissedFailedStreamId] = useState<string | 
 useEffect(() => {
     const unsubscribe = encoderBudgetConflictSignalChannel.subscribe((detail) => {
 if ((!detail || (!Array.isArray(detail.activeStreams) && !Array.isArray(detail.activeGroups)))) return;
-if ((detail.failedStreamId === (pendingStreamId?.current ?? failedStreamId))) {
-        setConflict(detail as EncoderBudgetConflictDetail);
-      }
+if ((detail.failedStreamId === (pendingStreamId?.current ?? failedStreamId))) setConflict(detail as EncoderBudgetConflictDetail);
 });
     return () => {
       unsubscribe();

@@ -145,9 +145,7 @@ export function readPersistedOpenTabsState(): PersistedOpenTabsState {
 if ((typeof window === 'undefined')) return { status: 'unavailable', tabs: [], hasStoredValue: false };
 try {
     const raw = getBrowserStorage()?.getItem(STORAGE_KEYS.OPEN_TABS);
-        if ((!raw)) {
-      return { status: 'empty', tabs: [], hasStoredValue: false };
-    }
+        if ((!raw)) return { status: 'empty', tabs: [], hasStoredValue: false };
     const parsed = JSON.parse(raw!) as unknown;
         if ((!Array.isArray(parsed))) {
       return {
@@ -317,9 +315,7 @@ if ((hosts.length === 0)) return null;
 export function clearClosedTabReuseKeysForOwner(keys: Set<string>, target: PersistedTabSemanticKeySource) {
   let deletedAny = false;
   for (const key of buildPersistedOpenTabReuseKeyVariants(target)) {
-        if ((keys.delete(key))) {
-    deletedAny = true;
-    }
+        if ((keys.delete(key))) deletedAny = true;
   }
   return deletedAny;
 }

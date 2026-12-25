@@ -751,9 +751,7 @@ export function RemoteWindowMorePanel({
               onChange={(event) => {
                 const nextPref = event.currentTarget.value as RemoteWindowVideoPreference;
                 setDraftPreference(nextPref);
-                if (capInRange) {
-                  onQualityApply({ preference: nextPref, maxBitrateCapMbps: draftCapMbps, maxFrameRateFps: draftMaxFrameRateFps });
-                }
+                if (capInRange) onQualityApply({ preference: nextPref, maxBitrateCapMbps: draftCapMbps, maxFrameRateFps: draftMaxFrameRateFps });
               }}
               style={styles.bitrateSelect}
             >
@@ -786,9 +784,7 @@ export function RemoteWindowMorePanel({
                   onChange={(event) => {
                     const nextFps = Number(event.currentTarget.value) as RemoteWindowQualityMaxFrameRate;
                     setDraftMaxFrameRateFps(nextFps);
-                    if (capInRange) {
-                      onQualityApply({ preference: draftPreference, maxBitrateCapMbps: draftCapMbps, maxFrameRateFps: nextFps });
-                    }
+                    if (capInRange) onQualityApply({ preference: draftPreference, maxBitrateCapMbps: draftCapMbps, maxFrameRateFps: nextFps });
                   }}
                   style={{ ...styles.bitrateSelect, color: '#f3f6fb', background: '#182230' }}
                 >
@@ -818,9 +814,7 @@ export function RemoteWindowMorePanel({
                         return;
                       }
                       const parsed = Number(trimmed);
-                      if (Number.isFinite(parsed) && parsed >= REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS && parsed <= REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS) {
-                        onQualityApply({ preference: draftPreference, maxBitrateCapMbps: parsed, maxFrameRateFps: draftMaxFrameRateFps });
-                      }
+                      if (Number.isFinite(parsed) && parsed >= REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS && parsed <= REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS) onQualityApply({ preference: draftPreference, maxBitrateCapMbps: parsed, maxFrameRateFps: draftMaxFrameRateFps });
                     }}
                     style={{ width: 96, color: '#f3f6fb', background: '#182230' }}
                   />

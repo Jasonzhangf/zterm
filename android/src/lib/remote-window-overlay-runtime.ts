@@ -106,9 +106,7 @@ export function foldRemoteWindowViewportSnapshot(options: {
   view: ViewportZoomView;
 } {
   let mem = createInitialViewportZoomPanMemory(0, 'fit');
-  if ((options.displayMode === 'fill')) {
-    mem = applyViewportZoomPanEvent(mem, { type: 'SET_DISPLAY_MODE', mode: 'fill' }, 0).memory;
-  }
+  if ((options.displayMode === 'fill')) mem = applyViewportZoomPanEvent(mem, { type: 'SET_DISPLAY_MODE', mode: 'fill' }, 0).memory;
   const scale = options.scale ?? 1;
   if ((scale !== 1 || (options.panX ?? 0) !== 0 || (options.panY ?? 0) !== 0)) {
     mem = applyViewportZoomPanEvent(
@@ -118,12 +116,8 @@ export function foldRemoteWindowViewportSnapshot(options: {
     ).memory;
   }
   const imeLiftPx = Math.max(0, Math.round(options.imeLiftPx ?? 0));
-  if ((imeLiftPx > 0)) {
-    mem = applyViewportZoomPanEvent(mem, { type: 'IME_LIFT_CHANGED', imeLiftPx }, 0).memory;
-  }
-  if ((options.pipActive)) {
-    mem = applyViewportZoomPanEvent(mem, { type: 'SET_PIP', active: true }, 0).memory;
-  }
+  if ((imeLiftPx > 0)) mem = applyViewportZoomPanEvent(mem, { type: 'IME_LIFT_CHANGED', imeLiftPx }, 0).memory;
+  if ((options.pipActive)) mem = applyViewportZoomPanEvent(mem, { type: 'SET_PIP', active: true }, 0).memory;
   const ops = enabledViewportZoomPanOperations(mem);
   return {
     ops,
@@ -161,7 +155,7 @@ export function foldRemoteWindowVideoRenderSnapshot(
   );
   if ((modePlan.primaryMode === 'detach')) {
     mem = applyVideoRenderPipelineEvent(mem, { type: 'DETACH_STREAM' }, 0).memory;
-  } else { if ((modePlan.primaryMode === 'failed')) {
+  } else if ((modePlan.primaryMode === 'failed')) {
     mem = applyVideoRenderPipelineEvent(
       mem,
       { type: 'RENDER_FAILED', message: input.streamErrorMessage || 'remote window stream failed' },
@@ -177,28 +171,28 @@ export function foldRemoteWindowVideoRenderSnapshot(
     }
     if ((modePlan.activeStep === 'overviewCrop')) {
       mem = applyVideoRenderPipelineEvent(mem, { type: 'ENTER_OVERVIEW_CROP' }, 0).memory;
-    } else { if ((modePlan.activeStep === 'liveDecoded')) {
+    } else if ((modePlan.activeStep === 'liveDecoded')) {
       mem = applyVideoRenderPipelineEvent(
         mem,
         { type: 'LIVE_FRAME_DECODED', width: 1920, height: 1080, presentedFrames: mem.presentedFrames + 1 },
         0,
       ).memory;
-    } else { if ((modePlan.activeStep === 'frozenReconnecting'
+    } else if ((modePlan.activeStep === 'frozenReconnecting'
       && mem.state !== 'RENDERING_FROZEN_PLACEHOLDER')) {
       mem = applyVideoRenderPipelineEvent(
         { ...mem, hasFrozenFrame: true },
         { type: 'STREAM_RECONNECTING' },
         0,
       ).memory;
-    } else { if ((modePlan.activeStep === 'awaitingFirstFrame'
+    } else if ((modePlan.activeStep === 'awaitingFirstFrame'
       && mem.state !== 'AWAITING_FIRST_FRAME')) {
       mem = applyVideoRenderPipelineEvent(
         mem,
         { type: 'ATTACH_STREAM', hasFrozenFrame: false },
         0,
       ).memory;
-    } } } }
-  } }
+    }
+  }
   const ops = enabledVideoRenderPipelineOperations(mem);
   return {
     memory: mem,
@@ -220,9 +214,7 @@ export function createRemoteWindowAtlasViewTracker() {
       const result = applyAtlasViewSwitchEvent(memory, event);
       memory = result.memory;
       for (const action of result.actions) {
-        if ((action.kind === 'hold-primary-frame')) {
-          return { holdPrimaryFrame: true };
-        }
+        if ((action.kind === 'hold-primary-frame')) return { holdPrimaryFrame: true };
         if ((action.kind === 'commit-layout-crop')) {
           return {
             holdPrimaryFrame: false,
@@ -235,9 +227,7 @@ export function createRemoteWindowAtlasViewTracker() {
             }),
           };
         }
-        if ((action.kind === 'clear-crop-grid')) {
-          return { holdPrimaryFrame: false, canvasLayout: null };
-        }
+        if ((action.kind === 'clear-crop-grid')) return { holdPrimaryFrame: false, canvasLayout: null };
       }
       return { holdPrimaryFrame: false };
     },

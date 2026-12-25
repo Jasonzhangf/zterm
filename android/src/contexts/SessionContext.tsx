@@ -217,9 +217,7 @@ export function SessionProvider({
     const runtime = contextRuntimeRef.current as unknown as Record<string, unknown>;
     const forwarded: Record<string, (...args: unknown[]) => unknown> = {};
     for (const key of Object.keys(runtime)) {
-      if (typeof runtime[key] !== 'function') {
-        continue;
-      }
+      if (typeof runtime[key] !== 'function') continue;
       forwarded[key] = (...args: unknown[]) => {
         const latest = (contextRuntimeRef.current as unknown as Record<string, unknown>)[key];
         return typeof latest === 'function' ? (latest as (...rest: unknown[]) => unknown)(...args) : undefined;
@@ -299,9 +297,7 @@ if ((!activeId)) return false;
           candidate.id,
           message,
         );
-                if ((result)) {
-          return result;
-        }
+                if ((result)) return result;
       }
       return null;
     });

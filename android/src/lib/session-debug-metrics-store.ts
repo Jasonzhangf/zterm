@@ -65,12 +65,8 @@ if ((leftKeys.length !== rightKeys.length)) return false;
 flowLabel1: for (const key of leftKeys) {
     const leftItem = left[key];
     const rightItem = right[key];
-        if ((!leftItem && !rightItem)) {
-      continue flowLabel1;
-    }
-        if ((!leftItem || !rightItem)) {
-      return false;
-    }
+        if ((!leftItem && !rightItem)) continue flowLabel1;
+        if ((!leftItem || !rightItem)) return false;
     const leftValue = leftItem!;
     const rightValue = rightItem!;
         if ((leftValue.uplinkBps !== rightValue.uplinkBps
@@ -164,9 +160,7 @@ return data.byteLength;
         });
       }
 
-            if ((!sessionDebugMetricsEqual(metricsBySessionId, nextMetrics))) {
-      metricsBySessionId = nextMetrics;
-      }
+            if ((!sessionDebugMetricsEqual(metricsBySessionId, nextMetrics))) metricsBySessionId = nextMetrics;
 
       return metricsBySessionId;
     },

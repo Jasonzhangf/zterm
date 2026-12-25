@@ -38,9 +38,7 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 function formatErrorDetail(error: Error, componentStack: string | null, capturedAt: string): string {
   const head = error?.stack || `${error?.name || 'Error'}: ${error?.message || String(error)}`;
   const parts = [`[zterm:react-error] ${capturedAt}`, head];
-    if ((componentStack)) {
-  parts.push('--- componentStack ---', componentStack);
-  }
+    if ((componentStack)) parts.push('--- componentStack ---', componentStack);
   return parts.join('\n');
 }
 
@@ -170,15 +168,11 @@ if ((typeof window !== 'undefined')) {
           var msg = args.map(function(a) {
     if ((a === null)) return 'null';
   if ((a === undefined)) return 'undefined';
-    if ((typeof a === 'object')) {
-    try { return JSON.stringify(a); } catch(e) { return String(a); }
-  }
+    if ((typeof a === 'object')) try { return JSON.stringify(a); } catch(e) { return String(a); }
   return String(a);
   }).join(' ');
           var ztermLog = (window as Window & { ZTermLog?: { log: (tag: string, msg: string) => void } }).ZTermLog;
-                    if ((ztermLog && ztermLog.log)) {
-          ztermLog.log(tag, msg);
-          }
+                    if ((ztermLog && ztermLog.log)) ztermLog.log(tag, msg);
           orig.apply(console, Array.prototype.slice.call(arguments));
         };
       });

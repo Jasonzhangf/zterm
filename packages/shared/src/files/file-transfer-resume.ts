@@ -378,9 +378,7 @@ if ((!attempt || attempt.resumingInFlight)) return null;
     isSaving: (requestId: string) => requests.get(requestId)?.fsm.state === 'SAVING',
     saved: (requestId: string) => {
       const attempt = requests.get(requestId);
-            if ((attempt)) {
-      attempt.fsm = applyFileTransferEvent(attempt.fsm, { type: 'COMPLETE' }, { nowMs: Date.now() }).memory;
-      }
+            if ((attempt)) attempt.fsm = applyFileTransferEvent(attempt.fsm, { type: 'COMPLETE' }, { nowMs: Date.now() }).memory;
       return requests.delete(requestId);
     },
     dispose: () => requests.clear(),

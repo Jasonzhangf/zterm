@@ -95,9 +95,7 @@ async function computePrefixSha256(filePath: string, bytes: number): Promise<str
     flowLabel1: while (remaining > 0) {
       const toRead = Math.min(remaining, WS_TRANSFER_CHUNK_BYTES);
       const { bytesRead } = await fh.read(buf, 0, toRead, offset);
-            if ((bytesRead <= 0)) {
-        break flowLabel1; 
-      }
+            if ((bytesRead <= 0)) break flowLabel1;
       hash.update(buf.subarray(0, bytesRead));
       remaining -= bytesRead;
       offset += bytesRead;
@@ -165,12 +163,8 @@ if ((event.type === 'error')) {
     if ((!msg || msg.payload?.requestId !== requestId)) return;
   if ((msg.type === 'file-upload-progress')) {
     const idx = Number(msg.payload.chunkIndex ?? 0);
-        if ((Number.isFinite(idx) && idx > ackedChunks)) {
-    ackedChunks = idx;
-    }
-        if ((resumedChunks === 0 && idx > 0)) {
-    resumedChunks = Math.min(idx, chunkCount);
-    }
+        if ((Number.isFinite(idx) && idx > ackedChunks)) ackedChunks = idx;
+        if ((resumedChunks === 0 && idx > 0)) resumedChunks = Math.min(idx, chunkCount);
     resolveProgress?.(ackedChunks);
     resolveProgress = null;
     return;
@@ -181,9 +175,7 @@ if ((event.type === 'error')) {
     resolveDone({ filePath: remotePath, bytes });
     return;
   }
-    if ((msg.type === 'file-upload-error')) {
-  rejectDone(new Error(String(msg.payload.error || '远端文件写入失败。')));
-  }
+    if ((msg.type === 'file-upload-error')) rejectDone(new Error(String(msg.payload.error || '远端文件写入失败。')));
 }
 });
 try {
@@ -225,9 +217,7 @@ try {
         const offset = chunkIndex * WS_TRANSFER_CHUNK_BYTES;
         const toRead = Math.min(WS_TRANSFER_CHUNK_BYTES, fileSize - offset);
         const { bytesRead } = await fh.read(buf, 0, toRead, offset);
-                if ((bytesRead <= 0)) {
-          break flowLabel2; 
-        }
+                if ((bytesRead <= 0)) break flowLabel2;
 
         options.connection.sendTargetMessage({
           type: 'file-upload-chunk',
@@ -253,9 +243,7 @@ try {
                 if ((bytesPerMs > 0)) {
           windowBytes += bytesRead;
           const waitMs = Math.ceil(windowBytes / bytesPerMs - (Date.now() - windowStart));
-                    if ((waitMs > 2)) {
-            await sleepMs(waitMs, options.signal); 
-          }
+                    if ((waitMs > 2)) await sleepMs(waitMs, options.signal);
                     if ((Date.now() - windowStart > 2000)) {
           windowStart = Date.now();
           windowBytes = 0;
@@ -384,9 +372,7 @@ if ((event.type === 'error')) {
     writeChain.then(() => resolveDone(), rejectDone);
     return;
   }
-    if ((msg.type === 'file-download-error')) {
-  rejectDone(new Error(String(msg.payload.error || '远端文件读取失败。')));
-  }
+    if ((msg.type === 'file-download-error')) rejectDone(new Error(String(msg.payload.error || '远端文件读取失败。')));
 }
 });
 try {

@@ -114,9 +114,7 @@ function recordBodyLines(body: MirrorBodySnapshot, capturedLines: Map<number, st
   flowLabel3: for (let index = body.startIndex; index < body.endIndex; index += 1) {
     const cells = body.lines.get(index);
         if ((!cells)) {
-            if ((!capturedLines.has(index))) {
-      capturedLines.set(index, '');
-      }
+            if ((!capturedLines.has(index))) capturedLines.set(index, '');
       continue flowLabel3;
     }
     const text = cells!.map((cell) => String.fromCodePoint(cell.char || 0x20)).join('').trimEnd();
@@ -191,14 +189,10 @@ if ((!commandDispatched)) {
           });
     recordBodyLines(snap.body, capturedLines);
     const textLines = orderedCapturedLines(capturedLines);
-        if ((!startMarkerSeen && textLines.some((line) => line.includes(startMarker)))) {
-    startMarkerSeen = true;
-    }
+        if ((!startMarkerSeen && textLines.some((line) => line.includes(startMarker)))) startMarkerSeen = true;
     const extracted = extractMarkedOutput(textLines, markerId);
         if ((extracted.matched)) {
-        if ((extracted.output)) {
-    options.stdout.write(`${extracted.output}\n`);
-    }
+        if ((extracted.output)) options.stdout.write(`${extracted.output}\n`);
     void finish({ exitCode: extracted.exitCode });
     }
   }
@@ -273,18 +267,12 @@ if ((finishing || settled)) return;
 {
     if ((openedChannelId)) {
   const snap = mirror.snapshot(openedChannelId);
-    if ((snap && snap.body.endIndex > snap.body.startIndex)) {
-  recordBodyLines(snap.body, capturedLines);
-  }
+    if ((snap && snap.body.endIndex > snap.body.startIndex)) recordBodyLines(snap.body, capturedLines);
     if ((capturedLines.size > 0)) {
   const lines = orderedCapturedLines(capturedLines);
-    if ((!startMarkerSeen && lines.some((line) => line.includes(startMarker)))) {
-  startMarkerSeen = true;
-  }
+    if ((!startMarkerSeen && lines.some((line) => line.includes(startMarker)))) startMarkerSeen = true;
   const partial = extractMarkedOutput(lines, markerId);
-    if ((!partial.matched && partial.partialOutput)) {
-  options.stdout.write(`${partial.partialOutput}\n`);
-  }
+    if ((!partial.matched && partial.partialOutput)) options.stdout.write(`${partial.partialOutput}\n`);
   }
   }
   const reason = !commandDispatched
@@ -313,9 +301,7 @@ if ((event.type === 'channel-opened')) {
 }
 if ((event.type === 'channel-message')) {
     if ((event.channelId !== openedChannelId)) return;
-    if ((event.message.type !== 'input-ack')) {
-  mirror.handleMessage(event.channelId, event.message);
-  }
+    if ((event.message.type !== 'input-ack')) mirror.handleMessage(event.channelId, event.message);
   return;
 }
 if ((event.type === 'input-ack')) {
@@ -341,9 +327,7 @@ if ((event.type === 'closed')) {
   void finish({ exitCode: 1, message: '与远端 daemon 的连接已断开。' });
   return;
 }
-if ((event.type === 'error')) {
-  void finish({ exitCode: 1, message: event.error.message });
-}
+if ((event.type === 'error')) void finish({ exitCode: 1, message: event.error.message });
 });
 void (async () => {
     try {
@@ -359,9 +343,7 @@ void (async () => {
         },
         openAbort.signal,
       );
-            if ((finishing || settled)) {
-        return; 
-      }
+            if ((finishing || settled)) return;
       openedChannelId = channel.id;
       mirror.registerSession(channel.id, {
         cols: DEFAULT_EXEC_COLS,

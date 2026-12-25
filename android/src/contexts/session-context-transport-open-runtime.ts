@@ -55,9 +55,7 @@ if ((options.shouldClose)) {
     ws.onmessage = null;
     ws.onerror = null;
     ws.onclose = null;
-        if ((ws.readyState < WebSocket.CLOSING)) {
-    ws.close();
-    }
+        if ((ws.readyState < WebSocket.CLOSING)) ws.close();
   }
 }
 }
@@ -83,17 +81,11 @@ export function cleanupSocketRuntime(options: {
   ws.onclose = null;
     if ((options.shouldClose && ws.readyState < WebSocket.CLOSING)) {
   ws.close();
-  } else {
-    if ((!options.shouldClose)) {
-  options.moveSessionTransportSocketAside(options.sessionId);
-  }
-  }
+  } else if ((!options.shouldClose)) options.moveSessionTransportSocketAside(options.sessionId);
   options.writeSessionTransportSocket(options.sessionId, null);
   }
 
-    if ((options.shouldClose)) {
-  options.clearSupersededSockets(options.sessionId, true);
-  }
+    if ((options.shouldClose)) options.clearSupersededSockets(options.sessionId, true);
 
   options.clearHeartbeat(options.sessionId);
   options.clearSessionHandshakeTimeout(options.sessionId);
@@ -162,9 +154,7 @@ if ((!channel)) {
           onInvalidOpenIntent: options.onInvalidOpenIntent,
           sendSocketPayload: options.sendSocketPayload,
         });
-                if ((!frame)) {
-          return; 
-        }
+                if ((!frame)) return;
       } catch (error) {
         finalizeFailure(error instanceof Error ? error.message : 'terminal mux channel open failed', true);
         return;
@@ -282,9 +272,7 @@ export function applyTransportOpenConnectedEffectsRuntime(options: {
     sessionId: options.sessionId,
     activeSessionId: options.activeSessionId,
   });
-    if ((connectedEffectPlan.clearSupersededSockets)) {
-  options.clearSupersededSockets(options.sessionId, true);
-  }
+    if ((connectedEffectPlan.clearSupersededSockets)) options.clearSupersededSockets(options.sessionId, true);
   options.handleSocketConnectedBaseline({
     sessionId: options.sessionId,
     sessionName: options.sessionName,
@@ -309,24 +297,16 @@ export function applyTransportOpenLiveFailureEffectsRuntime(options: {
 }) {
   const liveFailureEffectPlan = buildTransportOpenLiveFailureEffectPlan(options.debugScope);
   options.cleanupSocket(options.sessionId);
-    if ((liveFailureEffectPlan.clearPendingIntent)) {
-  deletePendingSessionTransportOpenIntent(options.pendingSessionTransportOpenIntentsRef.current, options.sessionId);
-  }
-    if ((liveFailureEffectPlan.clearTransportToken)) {
-  options.writeSessionTransportToken(options.sessionId, null);
-  }
-    if ((liveFailureEffectPlan.clearSupersededSockets)) {
-  options.clearSupersededSockets(options.sessionId, true);
-  }
+    if ((liveFailureEffectPlan.clearPendingIntent)) deletePendingSessionTransportOpenIntent(options.pendingSessionTransportOpenIntentsRef.current, options.sessionId);
+    if ((liveFailureEffectPlan.clearTransportToken)) options.writeSessionTransportToken(options.sessionId, null);
+    if ((liveFailureEffectPlan.clearSupersededSockets)) options.clearSupersededSockets(options.sessionId, true);
     if ((liveFailureEffectPlan.clearScheduleErrorState)) {
   options.setScheduleStateForSession(
     options.sessionId,
     (current) => buildSessionScheduleErrorState(current, options.message),
   );
   }
-    if ((liveFailureEffectPlan.scheduleReconnect)) {
-  options.scheduleReconnect(options.sessionId, options.message, options.retryable);
-  }
+    if ((liveFailureEffectPlan.scheduleReconnect)) options.scheduleReconnect(options.sessionId, options.message, options.retryable);
 }
 
 export function handleReconnectBeforeConnectSendRuntime(options: {

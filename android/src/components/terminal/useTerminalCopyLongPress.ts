@@ -73,9 +73,7 @@ onLongPressRow(sessionId, start.rowIndex, start.x, start.y);
     (event: PointerEvent<HTMLDivElement>) => {
 const start = longPressStartRef.current;
 if ((!start)) return;
-if ((hasCopyLongPressMovedTooFar(start, event.clientX, event.clientY))) {
-        cancelCopyLongPress();
-      }
+if ((hasCopyLongPressMovedTooFar(start, event.clientX, event.clientY))) cancelCopyLongPress();
 },
     [cancelCopyLongPress],
   );
@@ -107,9 +105,7 @@ onLongPressRow(sessionId, start.rowIndex, start.x, start.y);
 const start = longPressStartRef.current;
 const touch = event.touches[0];
 if ((!start || !touch)) return;
-if ((hasCopyLongPressMovedTooFar(start, touch.clientX, touch.clientY))) {
-        cancelCopyLongPress();
-      }
+if ((hasCopyLongPressMovedTooFar(start, touch.clientX, touch.clientY))) cancelCopyLongPress();
 },
     [cancelCopyLongPress],
   );

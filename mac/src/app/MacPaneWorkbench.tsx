@@ -235,9 +235,7 @@ export function MacPaneWorkbench({
     if ((fullscreenPaneId !== activeFullscreenPaneId)) { setFullscreenPaneId(null); }
   }, [fullscreenPaneId, activeFullscreenPaneId]);
   useEffect(() => {
-        if ((prevWindowFullScreenRef.current && !windowFullScreen && fullscreenPaneId !== null)) {
-    setFullscreenPaneId(null);
-    }
+        if ((prevWindowFullScreenRef.current && !windowFullScreen && fullscreenPaneId !== null)) setFullscreenPaneId(null);
     prevWindowFullScreenRef.current = windowFullScreen;
   }, [windowFullScreen, fullscreenPaneId]);
   const handleTogglePaneFullscreen = useCallback((paneId: string) => {
@@ -321,9 +319,7 @@ if ((!contextMenu)) return;
   setContextMenu(null);
   };
   const dismissOnEscape = (event: KeyboardEvent) => {
-                if ((event.key === 'Escape')) {
-        setContextMenu(null);
-        }
+                if ((event.key === 'Escape')) setContextMenu(null);
       };
   window.addEventListener('pointerdown', dismissOnPointerDown, true);
   window.addEventListener('keydown', dismissOnEscape);
@@ -340,9 +336,7 @@ if ((!contextMenu)) return;
   const stillExists = workbench.workspace.panes.some((pane) => (
         pane.id === contextMenu.paneId && pane.tabs.some((tab) => tab.id === contextMenu.tabId)
       ));
-    if ((!stillExists)) {
-  setContextMenu(null);
-  }
+    if ((!stillExists)) setContextMenu(null);
 }
 }, [contextMenu, workbench.workspace.panes]);
 
@@ -379,9 +373,7 @@ if ((!renamingPaneTab)) return;
 {
   const { paneId, tabId, title } = renamingPaneTab;
   setRenamingPaneTab(null);
-    if ((title.trim())) {
-  setWorkbench((prev) => renamePaneTab(prev, paneId, tabId, title));
-  }
+    if ((title.trim())) setWorkbench((prev) => renamePaneTab(prev, paneId, tabId, title));
 }
 }, [renamingPaneTab, setWorkbench]);
 
@@ -472,9 +464,7 @@ if ((!renamingPaneTab)) return;
     );
     flowLabel1: for (const primary of primaryTabs) {
       const hostKey = resolveSharedGroupHostKey(primary);
-            if ((!hostKey)) {
-        continue flowLabel1; 
-      }
+            if ((!hostKey)) continue flowLabel1;
       const record = extractSharedGroupLayoutRecord(state, primary.id, hostKey!);
       if ((record)) { saveMacSharedGroupLayout(record); }
     }
@@ -492,9 +482,7 @@ if ((resolveMacRemoteStreamSourceKind(sourceTab) !== 'group')) return prev;
   const hostKey = resolveSharedGroupHostKey(sourceTab);
   const savedLayout = hostKey ? loadMacSharedGroupLayout(hostKey) : null;
   const next = syncRemoteTiledPanels(prev, paneId, tabId, slots, savedLayout);
-    if ((next !== prev && slots.length >= 2)) {
-  persistSharedGroupLayouts(next, tabId);
-  }
+    if ((next !== prev && slots.length >= 2)) persistSharedGroupLayouts(next, tabId);
   return next;
 }
 });

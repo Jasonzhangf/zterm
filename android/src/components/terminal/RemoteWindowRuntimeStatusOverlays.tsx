@@ -55,15 +55,11 @@ export function useRemoteWindowRuntimeStatus(options: {
       lastStreamIdRef.current = currentLockedStreamId;
       activeNetworkPriorityUpdatedAtRef.current = 0;
       setActiveNetworkPriority('wan');
-    } else { if ((!currentLockedStreamId)) {
-      lastStreamIdRef.current = null;
-    } }
+    } else if ((!currentLockedStreamId)) lastStreamIdRef.current = null;
   }, [currentLockedStreamId]);
   const applyNetworkPriorityLww = useCallback((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => {
 if ((updatedAtMs > 0 && activeNetworkPriorityUpdatedAtRef.current > 0 && updatedAtMs < activeNetworkPriorityUpdatedAtRef.current)) return;
-if ((updatedAtMs > 0)) {
-      activeNetworkPriorityUpdatedAtRef.current = updatedAtMs;
-    }
+if ((updatedAtMs > 0)) activeNetworkPriorityUpdatedAtRef.current = updatedAtMs;
 setActiveNetworkPriority(primaryNetwork);
 }, []);
   const stateRef = useRef(state);
@@ -104,9 +100,7 @@ return () => {
   const handleBackgroundReconnect = useCallback((deadStreamId: string, message: string) => {
     scheduleBackgroundReconnectMessage(message);
     const current = stateRef.current;
-    if ((current.phase === 'targetLocked' && current.streamId === deadStreamId && current.streamHandoff === null)) {
-      startSelectedTargetRef.current?.(current.target, current.targets, streamRequestEpochRef.current, 'takeover');
-    }
+    if ((current.phase === 'targetLocked' && current.streamId === deadStreamId && current.streamHandoff === null)) startSelectedTargetRef.current?.(current.target, current.targets, streamRequestEpochRef.current, 'takeover');
   }, [scheduleBackgroundReconnectMessage, startSelectedTargetRef, streamRequestEpochRef]);
 
   const handleChooseNetworkPriority = useCallback((primaryNetwork: 'lan' | 'wan') => {

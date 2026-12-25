@@ -67,9 +67,7 @@ gestureRef.current = updateTerminalTabSwipeGesture(
           event.touches[0].clientX,
           event.touches[0].clientY,
         );
-if ((gestureRef.current.axis === 'horizontal')) {
-          event.preventDefault();
-        }
+if ((gestureRef.current.axis === 'horizontal')) event.preventDefault();
 }}
       onTouchEnd={() => {
 const direction = swipeEnabled ? resolveTerminalTabSwipeDirection(gestureRef.current) : null;

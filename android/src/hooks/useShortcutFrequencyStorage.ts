@@ -90,9 +90,7 @@ for (const count of Object.values(freq.historical)) {
 if ((totalHistorical < SHORTCUT_SMART_SORT_MIN_TOTAL_USES)) return {};
 const result: ShortcutFrequencyMap = {};
 for (const [id, count] of Object.entries(freq.historical)) {
-    if (((count || 0) >= SHORTCUT_SMART_SORT_MIN_ITEM_USES)) {
-      result[id] = computeShortcutScore(id, freq);
-    }
+    if (((count || 0) >= SHORTCUT_SMART_SORT_MIN_ITEM_USES)) result[id] = computeShortcutScore(id, freq);
   }
 return result;
 }
@@ -104,9 +102,7 @@ export function useShortcutFrequencyStorage() {
   if ((liveDataRef.current === null)) {
     const loaded = loadFromStorage();
     const { next, changed } = rollFrequencyWindow(loaded, Date.now());
-    if ((changed)) {
-      SHORTCUT_FREQUENCY_STORAGE_TABLE.frequency.write(next);
-    }
+    if ((changed)) SHORTCUT_FREQUENCY_STORAGE_TABLE.frequency.write(next);
     liveDataRef.current = next;
     startupMapRef.current = buildStartupShortcutFrequencyMap(next);
   }

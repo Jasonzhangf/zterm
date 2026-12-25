@@ -166,9 +166,7 @@ setShortcutEditorMode("form");
       setDraftShortcutSequence(built.sequence);
       return next;
     });
-    if ((row)) {
-      setDraftShortcutRow(row);
-    }
+    if ((row)) setDraftShortcutRow(row);
   };
 
   const removeShortcutToken = (index: number) => {

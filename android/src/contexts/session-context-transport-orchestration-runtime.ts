@@ -200,19 +200,13 @@ const sweepPlan = TARGET_NETWORK_SIGNAL_SWEEP_CHIPS.run(TARGET_NETWORK_SIGNAL_SW
     networkGeneration: 'networkGeneration' in options.signal ? options.signal.networkGeneration : undefined,
   });
 const { foreground } = sweepPlan;
-if ((foreground)) {
-  markForegroundResumeStart(options.signal.source);
-}
-if ((sweepPlan.shouldWakeReconnects)) {
-  options.wakeScheduledReconnects?.();
-}
+if ((foreground)) markForegroundResumeStart(options.signal.source);
+if ((sweepPlan.shouldWakeReconnects)) options.wakeScheduledReconnects?.();
 if ((sweepPlan.mode === 'generation-changed-fail-sweep')) {
   const message = sweepPlan.generationFailureMessage;
   flowLabel1: for (const targetRuntime of options.targetRuntimes) {
     const socket = targetRuntime.terminalTransport;
-        if ((!socket || socket.transportOwnership === 'service')) {
-      continue flowLabel1;
-    }
+        if ((!socket || socket.transportOwnership === 'service')) continue flowLabel1;
     options.submitTargetSocketFailure(targetRuntime.key, socket!, message, true, {
       immediate: true,
       resetAttempt: true,
@@ -234,16 +228,8 @@ flowLabel2: for (const targetRuntime of options.targetRuntimes) {
     const firstSeen = connectingSinceBySocket.get(socket);
         if ((firstSeen === undefined)) {
     connectingSinceBySocket.set(socket, nowMs);
-    } else {
-        if ((nowMs - firstSeen >= STALE_FOREGROUND_CONNECTING_MS)) {
-    isStaleConnecting = true;
-    }
-    }
-    } else {
-        if ((socket)) {
-    connectingSinceBySocket.delete(socket);
-    }
-    }
+    } else if ((nowMs - firstSeen >= STALE_FOREGROUND_CONNECTING_MS)) isStaleConnecting = true;
+    } else if ((socket)) connectingSinceBySocket.delete(socket);
     const admission = TARGET_NETWORK_PROBE_ADMISSION_CHIPS.run(TARGET_NETWORK_PROBE_ADMISSION_TABLE, {
       hasSocket: Boolean(socket),
       isServiceOwned: socket?.transportOwnership === 'service',
@@ -256,9 +242,7 @@ flowLabel2: for (const targetRuntime of options.targetRuntimes) {
         if ((!socket
       || admission === 'skip-missing-or-service-socket'
       || admission === 'skip-foreground-connecting')) {
-            if ((foreground && socket && admission === 'skip-foreground-connecting')) {
-      markForegroundResumeWsState(socket.readyState, { reconnecting: true, reason: 'connecting' });
-      }
+            if ((foreground && socket && admission === 'skip-foreground-connecting')) markForegroundResumeWsState(socket.readyState, { reconnecting: true, reason: 'connecting' });
       continue flowLabel2;
     }
         if ((admission === 'retire-stale-foreground-connecting')) {
@@ -304,9 +288,7 @@ const failureRoute = TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS.run(TARGET_NETWORK
           failureType: failure.type,
         });
 if ((failure.type === 'TargetNetworkProbeError04NativeSnapshot')) {
-    if ((failureRoute === 'submit-native-snapshot-probe-error')) {
-  options.submitTargetNetworkProbeError(failure);
-  }
+    if ((failureRoute === 'submit-native-snapshot-probe-error')) options.submitTargetNetworkProbeError(failure);
   return;
 }
 if ((failureRoute === 'log-inconclusive-background-timeout')) {
@@ -779,9 +761,7 @@ if ((reason)) {
       startSocketHeartbeat: options.startSocketHeartbeat,
       recordTargetServerActivity: (heartbeatKey) => {
         options.refs.heartbeatStore.recordServerActivity(heartbeatKey, Date.now());
-                if ((targetKey)) {
-        options.refs.targetNetworkProbeRuntime.recordTargetActivity(targetKey, bindOptions.ws);
-        }
+                if ((targetKey)) options.refs.targetNetworkProbeRuntime.recordTargetActivity(targetKey, bindOptions.ws);
       },
       recordTargetPong: (heartbeatKey) => {
         options.refs.heartbeatStore.recordPong(heartbeatKey, Date.now());
@@ -879,9 +859,7 @@ if ((reason)) {
       wakeScheduledReconnects: () => {
         flowLabel3: for (const sessionId of options.refs.reconnectStore.sessionIds()) {
           const reconnectRuntime = options.refs.reconnectStore.read(sessionId);
-                    if ((reconnectRuntime?.phase !== 'scheduled')) {
-            continue flowLabel3;
-          }
+                    if ((reconnectRuntime?.phase !== 'scheduled')) continue flowLabel3;
           scheduleReconnect(sessionId, 'network recovered', true, {
             immediate: true,
             force: true,
@@ -893,19 +871,11 @@ if ((reason)) {
           });
         }
         flowLabel4: for (const targetRuntime of options.readTargetTransportRuntimes()) {
-                    if ((targetRuntime.terminalTransport && targetRuntime.terminalTransport.readyState === WebSocket.OPEN)) {
-            continue flowLabel4;
-          }
+                    if ((targetRuntime.terminalTransport && targetRuntime.terminalTransport.readyState === WebSocket.OPEN)) continue flowLabel4;
           flowLabel5: for (const sessionId of targetRuntime.sessionIds) {
-                        if ((options.refs.reconnectStore.isManualClosed(sessionId))) {
-              continue flowLabel5;
-            }
-                        if ((options.refs.reconnectStore.read(sessionId))) {
-              continue flowLabel5;
-            }
-                        if ((!options.readSessionTransportHost(sessionId))) {
-              continue flowLabel5;
-            }
+                        if ((options.refs.reconnectStore.isManualClosed(sessionId))) continue flowLabel5;
+                        if ((options.refs.reconnectStore.read(sessionId))) continue flowLabel5;
+                        if ((!options.readSessionTransportHost(sessionId))) continue flowLabel5;
             scheduleReconnect(sessionId, 'network recovered', true, {
               immediate: true,
               resetAttempt: true,

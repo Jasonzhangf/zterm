@@ -447,13 +447,9 @@ seen.add(url);
 candidates.push({ id, label, url });
 }
 };
-    if ((diagTargetOverride?.host)) {
-      add('selected', `Daemon (${diagTargetOverride.label || diagTargetOverride.host})`, diagTargetOverride.host, diagTargetOverride.port);
-    }
+    if ((diagTargetOverride?.host)) add('selected', `Daemon (${diagTargetOverride.label || diagTargetOverride.host})`, diagTargetOverride.host, diagTargetOverride.port);
     const defaultServer = getDefaultBridgeServer(draft);
-    if ((defaultServer)) {
-      add('default', `Daemon (${defaultServer.name || defaultServer.targetHost})`, defaultServer.targetHost, defaultServer.targetPort);
-    }
+    if ((defaultServer)) add('default', `Daemon (${defaultServer.name || defaultServer.targetHost})`, defaultServer.targetHost, defaultServer.targetPort);
     add('target', 'Daemon (配置直连)', draft.targetHost, draft.targetPort);
     for (const srv of draft.servers ?? []) {
       add(`srv-${srv.id}`, `Daemon (${srv.name || srv.targetHost})`, srv.targetHost, srv.targetPort);
@@ -778,9 +774,7 @@ setDraft({ ...settings, servers: sortBridgeServers(settings.servers) });
           previewThemeId={id => resolveTerminalRendererThemeForSkin(id, effectiveSkin)}
           terminalThemeId={draft.terminalThemeId}
           onSelectTheme={(themeId) => {
-            if ((onTerminalThemeChange)) {
-              livePreviewPatchRef.current = { terminalThemeId: themeId };
-            }
+            if ((onTerminalThemeChange)) livePreviewPatchRef.current = { terminalThemeId: themeId };
             setDraft((current) => ({ ...current, terminalThemeId: themeId }));
             onTerminalThemeChange?.(themeId);
           }}

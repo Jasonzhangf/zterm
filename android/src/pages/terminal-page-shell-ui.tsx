@@ -133,9 +133,7 @@ return (
           type="button"
           data-testid={isAuthFailure ? "terminal-network-banner-login" : "terminal-network-banner-diagnostics"}
           onClick={() => {
-            if ((!isAuthFailure)) {
-              SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.write("system");
-            }
+            if ((!isAuthFailure)) SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.write("system");
             onOpenSettings();
           }}
           style={{

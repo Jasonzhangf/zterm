@@ -103,13 +103,9 @@ if ((!this.fsImpl.existsSync(this.filePath))) return { schemaVersion: 1, users: 
       const rawUsers = (parsed as { users: Record<string, unknown> }).users;
       const users: Record<string, StoredUserLayouts> = {};
       for (const [userId, value] of Object.entries(rawUsers)) {
-                        if ((typeof value !== 'object' || value === null)) {
-            throw new Error(`corrupted synced-layouts entry for user ${userId}`);
-            }
+                        if ((typeof value !== 'object' || value === null)) throw new Error(`corrupted synced-layouts entry for user ${userId}`);
             const rawLayouts = (value as { layouts?: unknown }).layouts;
-                        if ((!Array.isArray(rawLayouts))) {
-            throw new Error(`corrupted synced-layouts array for user ${userId}`);
-            }
+                        if ((!Array.isArray(rawLayouts))) throw new Error(`corrupted synced-layouts array for user ${userId}`);
             users[userId] = {
               layouts: rawLayouts.map((entry, idx) =>
                 parseSyncedWindowGroup(entry, `users.${userId}.layouts[${idx}]`),

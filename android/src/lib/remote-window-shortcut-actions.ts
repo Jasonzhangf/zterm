@@ -209,9 +209,7 @@ if ((!Array.isArray(input))) return createDefaultRemoteWindowShortcutActions();
           a.id === 'rw-preset-continue' && a.label === '继续' ? { ...a, label: '继续执行' } : a,
         );
       for (const preset of BUILT_IN_REMOTE_WINDOW_SHORTCUTS) {
-                    if ((preset.sequence && !existingIds.has(preset.id))) {
-          merged.push({ ...preset, order: merged.length });
-          }
+                    if ((preset.sequence && !existingIds.has(preset.id))) merged.push({ ...preset, order: merged.length });
         }
       return sortRemoteWindowShortcutActions(merged);
     }

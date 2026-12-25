@@ -263,9 +263,7 @@ export function useTerminalWorkspaceStageProjection({
       sessions,
     });
     onWorkspaceLayoutChange?.(plan.nextWorkspace);
-    if ((plan.switchToTuiSessionId)) {
-      onSwitchSession(plan.switchToTuiSessionId);
-    }
+    if ((plan.switchToTuiSessionId)) onSwitchSession(plan.switchToTuiSessionId);
   };
 
   const menuActionBtnStyle = {
@@ -379,14 +377,10 @@ export function useTerminalWorkspaceStageProjection({
   const siblingBaseCounts = useMemo(() => {
     const counts = new Map<string, number>();
     flowLabel1: for (const entry of visiblePaneEntries) {
-            if ((entry.session)) {
-        continue flowLabel1; 
-      }
+            if ((entry.session)) continue flowLabel1;
       const tab = entry.pane.tabs.find((item) => item.id === entry.pane.activeTabId);
       const binding = tab?.content;
-            if ((!binding || binding.kind === 'tui')) {
-        continue flowLabel1; 
-      }
+            if ((!binding || binding.kind === 'tui')) continue flowLabel1;
       const base = resolveStreamBaseAppName(binding as Parameters<typeof resolveStreamBaseAppName>[0]);
       counts.set(base, (counts.get(base) ?? 0) + 1);
     }
@@ -665,14 +659,10 @@ return {
                 }
               } : undefined}
               onPointerDown={(event) => {
-                if (((quad && !focused) || (event.target instanceof Element && event.target.closest('button')))) {
-                  event.stopPropagation();
-                }
+                if (((quad && !focused) || (event.target instanceof Element && event.target.closest('button')))) event.stopPropagation();
               }}
               onPointerDownCapture={(event) => {
-                if ((!quad && !focused && !(event.target instanceof Element && event.target.closest('button')))) {
-                  setActivePane(pane.id);
-                }
+                if ((!quad && !focused && !(event.target instanceof Element && event.target.closest('button')))) setActivePane(pane.id);
               }}
             >
               {composition.error ? (

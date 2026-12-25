@@ -189,13 +189,9 @@ export function createSessionPublicFacadeRuntime(options: {
     const previousLiveSessionIds = new Set(options.stateRef.current.liveSessionIds || []);
     options.setLiveSessionIdsSync(ids);
     flowLabel1: for (const sessionId of options.stateRef.current.liveSessionIds || []) {
-            if ((previousLiveSessionIds.has(sessionId))) {
-        continue flowLabel1;
-      }
+            if ((previousLiveSessionIds.has(sessionId))) continue flowLabel1;
       const terminalChannel = options.daemonConnection.readSessionResource(sessionId).channel;
-            if ((!terminalChannel || (terminalChannel.state !== 'closed' && terminalChannel.state !== 'closing'))) {
-        continue flowLabel1;
-      }
+            if ((!terminalChannel || (terminalChannel.state !== 'closed' && terminalChannel.state !== 'closing'))) continue flowLabel1;
       options.ensureActiveSessionFresh({
         sessionId,
         source: 'active-tick',
@@ -294,14 +290,10 @@ export function createSessionPublicFacadeRuntime(options: {
     flowLabel2: for (const targetRuntime of options.readTargetTransportRuntimes()) {
       const ws = targetRuntime.terminalTransport;
       const anchorSessionId = targetRuntime.sessionIds[0] || null;
-            if ((!ws || ws.readyState !== WebSocket.OPEN || !targetRuntime.terminalMuxReady || !anchorSessionId)) {
-        continue flowLabel2;
-      }
+            if ((!ws || ws.readyState !== WebSocket.OPEN || !targetRuntime.terminalMuxReady || !anchorSessionId)) continue flowLabel2;
       const liveWs = ws!;
       const liveAnchorSessionId = anchorSessionId!;
-            if ((liveWs.transportOwnership === 'service')) {
-        continue flowLabel2;
-      }
+            if ((liveWs.transportOwnership === 'service')) continue flowLabel2;
       options.sendSocketPayload(
         liveAnchorSessionId,
         liveWs,

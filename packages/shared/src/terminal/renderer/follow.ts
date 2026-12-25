@@ -18,9 +18,7 @@ export function alignTerminalRenderBottomToFollow(options: {
   emitFollowViewportDemand: (nextRenderBottomIndex: number) => void;
 }) {
   const nextRenderBottomIndex = options.followVisualBottomIndex;
-    if ((options.resetReportedViewport)) {
-  options.resetFollowViewportReport();
-  }
+    if ((options.resetReportedViewport)) options.resetFollowViewportReport();
   options.resetToFollow(nextRenderBottomIndex);
   options.scheduleFollowScrollRealign(nextRenderBottomIndex, {
     guardPendingFollowDrift: options.guardPendingFollowDrift,
@@ -69,9 +67,7 @@ if ((options.effectiveRenderBottomIndex >= options.followVisualBottomIndex)) {
     options.alignRenderBottomToFollow();
     return;
   }
-    if ((nextRenderBottomIndex !== options.effectiveRenderBottomIndex)) {
-  options.setRenderBottom(nextRenderBottomIndex);
-  }
+    if ((nextRenderBottomIndex !== options.effectiveRenderBottomIndex)) options.setRenderBottom(nextRenderBottomIndex);
   options.emitReadingRenderDemand(nextRenderBottomIndex);
 }
 }

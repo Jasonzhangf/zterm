@@ -153,9 +153,7 @@ const sizeCache = thumbnailSizesRef.current;
 const cacheNodeSize = (node: HTMLCanvasElement, rect?: { width: number; height: number }) => {
       const width = rect && rect.width > 0 ? rect.width : node.clientWidth;
       const height = rect && rect.height > 0 ? rect.height : node.clientHeight;
-      if ((width > 0 && height > 0)) {
-        sizeCache.set(node, { width, height });
-      }
+      if ((width > 0 && height > 0)) sizeCache.set(node, { width, height });
     };
 if ((typeof ResizeObserver !== 'function')) {
       for (const slot of layout.windows) {
@@ -210,9 +208,7 @@ if ((frame.lane !== 'focus')) return;
   const presentedFrames = Number.isFinite(frame.presentedFrames)
           ? Number(frame.presentedFrames)
           : null;
-  if ((presentedFrames !== null)) {
-          latestObservedPresentedFramesRef.current = presentedFrames;
-        }
+  if ((presentedFrames !== null)) latestObservedPresentedFramesRef.current = presentedFrames;
   if ((presentedFrames !== null && presentedFrames === lastPresentedFrames)) return;
   const canvas = focusDisplayCanvasRef.current;
   if ((!canvas || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0)) return;
@@ -267,9 +263,7 @@ if ((frame.lane !== 'focus')) return;
               clearContextLostTimer();
               contextLostTimer = window.setTimeout(() => {
                 contextLostTimer = null;
-                if ((!cancelled && focusRenderer?.isContextLost())) {
-                  onProjectionError?.('remote window focus canvas WebGL context stayed lost after resume');
-                }
+                if ((!cancelled && focusRenderer?.isContextLost())) onProjectionError?.('remote window focus canvas WebGL context stayed lost after resume');
               }, 1500);
             },
             onContextRestored: () => {
@@ -398,14 +392,10 @@ if ((frame.lane !== 'focus')) return;
                         const thumbnail = workspaceAtlasPreviews
                           ? workspaceAtlasPreviews.get(windowSlot.windowId)
                           : thumbnailCanvasRefs.current.get(windowSlot.windowId) ?? (suffixId ? thumbnailCanvasRefs.current.get(suffixId) : null);
-                                                if ((!thumbnail)) {
-                          continue flowLabel1; 
-                        }
+                                                if ((!thumbnail)) continue flowLabel1;
                         const liveThumbnail = thumbnail!;
                         if ((!liveThumbnail.hasAttribute('data-preview-ready'))) {
-                          if ((drawSingleThumbnail(windowSlot, liveThumbnail))) {
-                            drewAnyThumbnail = true;
-                          }
+                          if ((drawSingleThumbnail(windowSlot, liveThumbnail))) drewAnyThumbnail = true;
                         } else {
                           readyEntries.push({ index: i, slot: windowSlot, thumbnail: liveThumbnail });
                         }
@@ -449,9 +439,7 @@ const unsubscribeResume = subscribeNativeForegroundResume(() => {
       const activeWindows = focusProjectionRef.current.layout?.windows ?? [];
       for (const slot of activeWindows) {
         const preview = workspaceAtlasPreviews?.get(slot.windowId);
-        if ((preview?.hasAttribute?.('data-preview-ready'))) {
-          preview.removeAttribute('data-preview-ready');
-        }
+        if ((preview?.hasAttribute?.('data-preview-ready'))) preview.removeAttribute('data-preview-ready');
       }
       redrawDecodedFrame.current?.();
       }
@@ -543,9 +531,7 @@ if ((frame.lane !== 'overview')) return;
           }
           flowLabel2: for (const windowSlot of layout.windows) {
             const thumbnail = thumbnailCanvasRefs.current.get(windowSlot.windowId);
-                        if ((!thumbnail || thumbnail.width <= 0 || thumbnail.height <= 0)) {
-              continue flowLabel2;
-            }
+                        if ((!thumbnail || thumbnail.width <= 0 || thumbnail.height <= 0)) continue flowLabel2;
             const liveThumbnail = thumbnail!;
             const context = thumbnailContexts.get(liveThumbnail) ?? liveThumbnail.getContext('2d');
             if ((!context)) {

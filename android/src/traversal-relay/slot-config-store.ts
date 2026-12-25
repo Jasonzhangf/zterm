@@ -104,9 +104,7 @@ function assertKnownKeys(
 ): void {
   const allowedKeys = new Set(allowed);
   for (const key of Object.keys(record)) {
-        if ((!allowedKeys.has(key))) {
-    throw new SlotConfigValidationError(`${field}.${key}`, 'unknown field');
-    }
+        if ((!allowedKeys.has(key))) throw new SlotConfigValidationError(`${field}.${key}`, 'unknown field');
   }
 }
 
@@ -160,9 +158,7 @@ function cloneSlot(slot: SyncedSlot): SyncedSlot {
     },
     widthMode: slot.widthMode,
   };
-    if ((slot.alias !== undefined)) {
-  copy.alias = slot.alias;
-  }
+    if ((slot.alias !== undefined)) copy.alias = slot.alias;
   return copy;
 }
 
@@ -305,9 +301,7 @@ return this.document;
     let descriptor: number | undefined;
     try {
       const parentDirectory = dirname(this.path);
-            if ((!this.fileSystem.existsSync(parentDirectory))) {
-      this.fileSystem.mkdirSync(parentDirectory, { recursive: true });
-      }
+            if ((!this.fileSystem.existsSync(parentDirectory))) this.fileSystem.mkdirSync(parentDirectory, { recursive: true });
       temporaryPath = `${this.path}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
       descriptor = this.fileSystem.openSync(temporaryPath, 'wx', 0o600);
       this.fileSystem.writeFileSync(

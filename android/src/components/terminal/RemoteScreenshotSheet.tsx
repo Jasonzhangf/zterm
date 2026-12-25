@@ -40,9 +40,7 @@ const handlePinchMove = useCallback((e: React.TouchEvent) => {
       setScale(newScale);
       if ((newScale <= 1)) { setTranslate({ x: 0, y: 0 }); }
     }
-    if ((effect.kind === 'pan')) {
-      setTranslate(effect.nextPan);
-    }
+    if ((effect.kind === 'pan')) setTranslate(effect.nextPan);
   }, [scale]);
 const handlePinchEnd = useCallback(() => {
     lastTouchRef.current = null;

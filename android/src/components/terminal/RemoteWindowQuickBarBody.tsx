@@ -230,9 +230,7 @@ useEffect(() => () => {
 const fireShortcutAction = useCallback((action: RemoteWindowShortcutAction) => {
     if ((action.keyInput)) {
       onSendRemoteKeyboardInput?.(action.keyInput);
-    } else { if ((action.sequence)) {
-      onSendSequence?.(action.sequence);
-    } }
+    } else if ((action.sequence)) onSendSequence?.(action.sequence);
     onShortcutUse?.(action.id);
   }, [onSendRemoteKeyboardInput, onSendSequence, onShortcutUse]);
 const renderShortcutBtn = (action: RemoteWindowShortcutAction, extraStyle?: Record<string, string | number>) => {
@@ -380,13 +378,9 @@ const text = draftInputRef.current?.value ?? draft;
 if ((!text)) return;
 onSessionDraftSend?.(text);
 setDraft('');
-if ((draftInputRef.current)) {
-      draftInputRef.current.value = '';
-    }
+if ((draftInputRef.current)) draftInputRef.current.value = '';
 if ((!text.endsWith('\r') && !text.endsWith('\n'))) {
-      if ((pendingEnterTimerRef.current !== null)) {
-        window.clearTimeout(pendingEnterTimerRef.current);
-      }
+      if ((pendingEnterTimerRef.current !== null)) window.clearTimeout(pendingEnterTimerRef.current);
       pendingEnterTimerRef.current = window.setTimeout(() => {
         pendingEnterTimerRef.current = null;
         onSessionDraftSend?.('\r');
@@ -426,9 +420,7 @@ for (let i = 0; i < files.length; i += 1) {
         await onImagePaste?.(targetSessionId, file, clipboardOnly ? { clipboardOnly: true } : undefined);
         okCount += 1;
         setUploadPreviews((prev) => prev.map((p) => (p.id === entry.id ? { ...p, status: 'done' } : p)));
-        if ((i + 1 < files.length)) {
-          await new Promise((resolve) => window.setTimeout(resolve, 260));
-        }
+        if ((i + 1 < files.length)) await new Promise((resolve) => window.setTimeout(resolve, 260));
       } catch (error) {
         const msg = error instanceof Error ? error.message : '传图失败';
         setUploadPreviews((prev) => prev.map((p) => (p.id === entry.id ? { ...p, status: 'error', error: msg } : p)));
@@ -717,9 +709,7 @@ return (
           onChange={(event) => {
             const files = Array.from(event.currentTarget.files ?? []);
             event.currentTarget.value = '';
-            if ((files.length > 0)) {
-              void handlePickedImages(files, false);
-            }
+            if ((files.length > 0)) void handlePickedImages(files, false);
           }}
         />
         <AmbientInput
@@ -732,9 +722,7 @@ return (
           onChange={(event) => {
             const files = Array.from(event.currentTarget.files ?? []);
             event.currentTarget.value = '';
-            if ((files.length > 0)) {
-              void handlePickedImages(files, true);
-            }
+            if ((files.length > 0)) void handlePickedImages(files, true);
           }}
         />
         <AmbientInput

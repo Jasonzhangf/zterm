@@ -77,7 +77,7 @@ if ((!open)) return;
         setEditingId(action.id);
         setDraftLabel(action.label);
         setDraftTextInput(action.textInput);
-      } else { if ((mode === "create")) {
+      } else if ((mode === "create")) {
         const nextId = createDraftActionId();
         const nextActions: DraftQuickAction[] = [
           ...baseDrafts,
@@ -100,15 +100,13 @@ if ((!open)) return;
         setEditingId(null);
         setDraftLabel("");
         setDraftTextInput("");
-      } }
+      }
 }
 }, [open, initialRequest]);
 
   const handleClose = useCallback(() => {
     const cleaned = cleanupEmptyDraftActions(draftActions);
-    if ((cleaned.length !== draftActions.length)) {
-      persistDraftActions(cleaned);
-    }
+    if ((cleaned.length !== draftActions.length)) persistDraftActions(cleaned);
     setEditingId(null);
     setDraftLabel("");
     setDraftTextInput("");

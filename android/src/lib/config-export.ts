@@ -28,9 +28,7 @@ export function buildConfigExportPayload(options: {
   const snapshot: Record<string, string> = {};
   for (const key of CONFIG_EXPORT_STORAGE_KEYS) {
     const value = options.storage.getItem(key);
-        if ((typeof value === 'string')) {
-    snapshot[key] = value;
-    }
+        if ((typeof value === 'string')) snapshot[key] = value;
   }
   return {
     schemaVersion: 1,

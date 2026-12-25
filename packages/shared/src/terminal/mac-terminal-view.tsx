@@ -51,9 +51,7 @@ if ((event.key === 'Tab')) return '\t';
 if ((event.key === 'Escape')) return '\x1b';
 if ((event.ctrlKey && event.key.length === 1)) {
   const code = event.key.toUpperCase().charCodeAt(0);
-    if ((code >= 64 && code <= 95)) {
-    return String.fromCharCode(code - 64); 
-  }
+    if ((code >= 64 && code <= 95)) return String.fromCharCode(code - 64);
 }
 if ((event.key in NORMAL_CURSOR_KEYS)) {
     if ((!cursorKeysApp)) return NORMAL_CURSOR_KEYS[event.key as keyof typeof NORMAL_CURSOR_KEYS];
@@ -190,9 +188,7 @@ requestAnimationFrame(() => {
 }, [onViewportChange, projection?.endIndex, projection?.revision, readingMode, renderGeometry.frame.followVisualBottomIndex, viewportRows]);
 
   useEffect(() => {
-        if ((allowDomFocus && active)) {
-    hostRef.current?.focus({ preventScroll: true });
-    }
+        if ((allowDomFocus && active)) hostRef.current?.focus({ preventScroll: true });
   }, [active, allowDomFocus]);
 
   const handleScroll = () => {

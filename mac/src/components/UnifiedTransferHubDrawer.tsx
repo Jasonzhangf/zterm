@@ -101,15 +101,9 @@ function mergeClipboardByKind(
 ): ClipboardHistoryItem[] {
   const bySig = new Map<string, ClipboardHistoryItem>();
   flowLabel1: for (const item of [...sharedItems, ...localItems]) {
-        if ((item.kind !== kind)) {
-      continue flowLabel1; 
-    }
-        if ((kind === 'text' && !item.text)) {
-      continue flowLabel1; 
-    }
-        if ((kind === 'image' && !item.imagePngBase64)) {
-      continue flowLabel1; 
-    }
+        if ((item.kind !== kind)) continue flowLabel1;
+        if ((kind === 'text' && !item.text)) continue flowLabel1;
+        if ((kind === 'image' && !item.imagePngBase64)) continue flowLabel1;
     const sig = item.contentHash || computeClipboardContentHash(item.kind, item.text, item.imagePngBase64) || item.entryId;
     const existing = bySig.get(sig);
         if ((!existing)) {
@@ -125,9 +119,7 @@ function mergeClipboardByKind(
         ...item,
         shared: Boolean(item.shared || liveExisting.shared),
       });
-    } else { if ((item.shared && !liveExisting.shared)) {
-      bySig.set(sig, { ...liveExisting, shared: true });
-    } }
+    } else if ((item.shared && !liveExisting.shared)) bySig.set(sig, { ...liveExisting, shared: true });
   }
   return Array.from(bySig.values()).sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
 }
@@ -155,9 +147,7 @@ export function UnifiedTransferHubDrawer({
 }: UnifiedTransferHubDrawerProps) {
 const [activeTab, setActiveTab] = useState<TransferHubItemKind>(requestedTab?.tab ?? 'text');
 useEffect(() => {
-    if ((requestedTab?.tab)) {
-      setActiveTab(requestedTab.tab);
-    }
+    if ((requestedTab?.tab)) setActiveTab(requestedTab.tab);
   }, [requestedTab?.seq, requestedTab?.tab]);
 const [localClipItems, setLocalClipItems] = useState<ClipboardHistoryItem[]>([]);
 const [sharedClipItems, setSharedClipItems] = useState<ClipboardHistoryItem[]>([]);
@@ -280,11 +270,7 @@ try {
 
       if ((fileRefreshRes.ok)) {
         setFileItems(fileRefreshRes.items);
-      } else {
-        if ((fileRefreshRes.error)) {
-          setErrorText(fileRefreshRes.error ?? null);
-        }
-      }
+      } else if ((fileRefreshRes.error)) setErrorText(fileRefreshRes.error ?? null);
 
       const effectiveConfig = fileRefreshRes.relayConfig ?? parsedConfig;
       if ((storageRes?.ok || configRes?.ok || fileRefreshRes.relayConfig)) {
@@ -296,9 +282,7 @@ try {
         setHubConfig(effectiveConfig);
         setRemoteStorageDevices([...nextDevices]);
         const preferredId = effectiveConfig.defaultStorageDeviceId ?? nextDevices[0]?.deviceId ?? '';
-        if ((preferredId)) {
-          setSelectedStorageId((prev) => prev || preferredId);
-        }
+        if ((preferredId)) setSelectedStorageId((prev) => prev || preferredId);
       }
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
@@ -636,9 +620,7 @@ return (
                     ? { filePath, browserFile: f }
                     : { browserFile: f };
                 });
-                if ((droppedEntries.length > 0)) {
-                  void uploadEntries(droppedEntries);
-                }
+                if ((droppedEntries.length > 0)) void uploadEntries(droppedEntries);
               }}
               style={{
                 border: `1px dashed ${dragOver ? '#60a5fa' : 'rgba(255,255,255,0.24)'}`,
@@ -661,9 +643,7 @@ return (
                       : { browserFile: f };
                   });
                   e.target.value = '';
-                  if ((picked.length > 0)) {
-                    void uploadEntries(picked);
-                  }
+                  if ((picked.length > 0)) void uploadEntries(picked);
                 }}
               />
               <div style={{ fontSize: 11, opacity: 0.85, marginBottom: 6 }}>拖入文件上传到中转站（共享存储）</div>

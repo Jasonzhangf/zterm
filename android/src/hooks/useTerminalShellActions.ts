@@ -96,9 +96,7 @@ if ((!value)) return;
 {
   const normalized = value.replace(/\r?\n/g, '\r');
   const payload = /[\r\n]$/.test(normalized) ? normalized : `${normalized}\r`;
-  if ((openTabStateRef.current.activeSessionId !== sessionId)) {
-        handleSwitchSession(sessionId);
-      }
+  if ((openTabStateRef.current.activeSessionId !== sessionId)) handleSwitchSession(sessionId);
   handleTerminalInput(sessionId, payload);
   clearSessionDraft(sessionId);
 }

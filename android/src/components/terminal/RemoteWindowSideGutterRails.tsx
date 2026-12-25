@@ -35,9 +35,7 @@ let observedCanvas: HTMLCanvasElement | null = null;
 const cacheNodeSize = (node: HTMLCanvasElement, rect?: { width: number; height: number }) => {
       const width = rect && rect.width > 0 ? rect.width : node.clientWidth;
       const height = rect && rect.height > 0 ? rect.height : node.clientHeight;
-      if ((width > 0 && height > 0)) {
-        sizeCache.set(node, { width, height });
-      }
+      if ((width > 0 && height > 0)) sizeCache.set(node, { width, height });
     };
 const observer = typeof ResizeObserver === 'function'
       ? new ResizeObserver((entries) => {
@@ -131,9 +129,7 @@ const settled = target
         lastCommittedSize: lastForTarget,
       })
     : null;
-if ((!holdFrozen && target && hasDecodedFrame && settled && (!hasCompositeExpectation || Boolean(focusedWindowSlot)))) {
-    lastRef.current = { targetId, size: settled };
-  }
+if ((!holdFrozen && target && hasDecodedFrame && settled && (!hasCompositeExpectation || Boolean(focusedWindowSlot)))) lastRef.current = { targetId, size: settled };
 return settled;
 }
 
@@ -495,12 +491,8 @@ onRequestKeyboard('composer');
                   onClick={() => {
                     const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(action.sequence ?? '');
                     const events: RemoteWindowInputEventPayload['event'][] = [];
-                    if ((text)) {
-                      events.push({ kind: 'key', phase: 'down', key: text, code: '', text });
-                    }
-                    if ((hasTrailingEnter)) {
-                      events.push(...keyTapEvents('Enter'));
-                    }
+                    if ((text)) events.push({ kind: 'key', phase: 'down', key: text, code: '', text });
+                    if ((hasTrailingEnter)) events.push(...keyTapEvents('Enter'));
                     if ((events.length > 0)) { onQuickKey(events); }
                   }}
                 >

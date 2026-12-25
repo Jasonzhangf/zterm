@@ -234,9 +234,7 @@ reschedule();
     setConnected(nextConnected: boolean) {
 if ((connected === nextConnected)) return;
 connected = nextConnected;
-if ((timer !== null)) {
-  reschedule();
-}
+if ((timer !== null)) reschedule();
 },
     updateActiveTelemetry(pathId: string, telemetry: { rttMs?: number | null; bandwidthBps?: number | null; lossPct?: number | null }) {
       const nowMs = Date.now();

@@ -1,8 +1,8 @@
 // @policy-pep: CLI command orchestration/IO only; decisions come from shared chips/tables.
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveFirstExistingUrlPath } from './cli-path-utils.js';
 
 export type SkillInstallTarget = 'all' | 'agents' | 'gemini' | 'codex' | 'project';
 export type BundledSkillName = 'zterm-cli' | 'zterm-file-hub';
@@ -27,15 +27,10 @@ export interface InstallSkillResult {
 }
 
 export function resolveBundledSkillPath(skillName: BundledSkillName = 'zterm-cli'): string {
-  const candidates = [
+  return resolveFirstExistingUrlPath([
     new URL(`../skills/${skillName}/SKILL.md`, import.meta.url),
     new URL(`../../skills/${skillName}/SKILL.md`, import.meta.url),
-  ];
-  for (const candidate of candidates) {
-    const path = fileURLToPath(candidate);
-    if (existsSync(path)) return path;
-  }
-  throw new Error(`Bundled ${skillName} SKILL.md not found in package.`);
+  ], `Bundled ${skillName} SKILL.md not found in package.`);
 }
 
 export function readBundledSkill(skillName: BundledSkillName = 'zterm-cli'): string {
@@ -50,18 +45,10 @@ export function resolveSkillDestinations(
   const home = options.homeDir ?? homedir();
   const project = options.projectDir ?? process.cwd();
 
-  if (target === 'agents') {
-    return [join(home, '.agents', 'skills', skillName, 'SKILL.md')];
-  }
-  if (target === 'gemini') {
-    return [join(home, '.gemini', 'config', 'skills', skillName, 'SKILL.md')];
-  }
-  if (target === 'codex') {
-    return [join(home, '.codex', 'skills', skillName, 'SKILL.md')];
-  }
-  if (target === 'project') {
-    return [join(resolve(project), '.agents', 'skills', skillName, 'SKILL.md')];
-  }
+  if (target === 'agents') return [join(home, '.agents', 'skills', skillName, 'SKILL.md')];
+  if (target === 'gemini') return [join(home, '.gemini', 'config', 'skills', skillName, 'SKILL.md')];
+  if (target === 'codex') return [join(home, '.codex', 'skills', skillName, 'SKILL.md')];
+  if (target === 'project') return [join(resolve(project), '.agents', 'skills', skillName, 'SKILL.md')];
   return [
     join(home, '.agents', 'skills', skillName, 'SKILL.md'),
     join(home, '.gemini', 'config', 'skills', skillName, 'SKILL.md'),

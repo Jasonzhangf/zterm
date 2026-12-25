@@ -62,9 +62,7 @@ export interface CliAuthBaseline {
 export function projectCliAuthBaseline(config: JsonObject): CliAuthBaseline | undefined {
   const cli = cliSection(config);
   const authGeneration = safeAuthGeneration(cli?.authGeneration);
-  if (authGeneration === undefined) {
-    throw new CommandContractError('invalid_config', 'zterm.cli.authGeneration is invalid');
-  }
+  if (authGeneration === undefined) throw new CommandContractError('invalid_config', 'zterm.cli.authGeneration is invalid');
   const auth = parseStoredCliAuth(config);
   if (!auth) return undefined;
   return { authGeneration, auth };
@@ -146,22 +144,16 @@ function isJsonObject(value: unknown): value is JsonObject {
 function cliSection(config: JsonObject): JsonObject | undefined {
   const zterm = config.zterm;
   if (zterm === undefined) return undefined;
-  if (!isJsonObject(zterm)) {
-    throw new CommandContractError('invalid_config', 'zterm config must be an object');
-  }
+  if (!isJsonObject(zterm)) throw new CommandContractError('invalid_config', 'zterm config must be an object');
   const cli = zterm.cli;
   if (cli === undefined) return undefined;
-  if (!isJsonObject(cli)) {
-    throw new CommandContractError('invalid_config', 'zterm.cli config must be an object');
-  }
+  if (!isJsonObject(cli)) throw new CommandContractError('invalid_config', 'zterm.cli config must be an object');
   return cli;
 }
 
 function requiredString(record: JsonObject, key: string, label: string) {
   const value = record[key];
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new CommandContractError('invalid_config', `${label} is missing or invalid`);
-  }
+  if (typeof value !== 'string' || value.trim().length === 0) throw new CommandContractError('invalid_config', `${label} is missing or invalid`);
   return value;
 }
 
@@ -173,24 +165,16 @@ export async function readCliServer(
   const snapshot = await store.read();
   const cli = cliSection(snapshot.config);
   if (!cli || cli.server === undefined) return undefined;
-  if (!isJsonObject(cli.server)) {
-    throw new CommandContractError('invalid_config', 'zterm.cli.server must be an object');
-  }
+  if (!isJsonObject(cli.server)) throw new CommandContractError('invalid_config', 'zterm.cli.server must be an object');
   return { relayBaseUrl: requiredString(cli.server, 'relayBaseUrl', 'relayBaseUrl') };
 }
 
 function parseStoredCliAuth(config: JsonObject): StoredCliAuth | undefined {
   const cli = cliSection(config);
   if (!cli || cli.auth === undefined) return undefined;
-  if (!isJsonObject(cli.auth)) {
-    throw new CommandContractError('invalid_config', 'zterm.cli.auth must be an object');
-  }
-  if (cli.server === undefined) {
-    throw new CommandContractError('invalid_config', 'zterm.cli.server is required with auth');
-  }
-  if (!isJsonObject(cli.server)) {
-    throw new CommandContractError('invalid_config', 'zterm.cli.server must be an object');
-  }
+  if (!isJsonObject(cli.auth)) throw new CommandContractError('invalid_config', 'zterm.cli.auth must be an object');
+  if (cli.server === undefined) throw new CommandContractError('invalid_config', 'zterm.cli.server is required with auth');
+  if (!isJsonObject(cli.server)) throw new CommandContractError('invalid_config', 'zterm.cli.server must be an object');
   return {
     relayBaseUrl: requiredString(cli.server, 'relayBaseUrl', 'relayBaseUrl'),
     loginId: requiredString(cli.auth, 'loginId', 'auth.loginId'),
@@ -286,9 +270,7 @@ export async function loginFromDaemonCommand(
     );
     attempt = begin.attempt;
   } catch (error) {
-    if (isCancellation(error)) {
-      return { kind: 'cancelled', stage: cancelledStage(error, 'begin-login') };
-    }
+    if (isCancellation(error)) return { kind: 'cancelled', stage: cancelledStage(error, 'begin-login') };
     return {
       kind: 'failed',
       stage: 'begin-login',
@@ -312,9 +294,7 @@ export async function loginFromDaemonCommand(
       options.signal ?? new AbortController().signal,
     );
   } catch (error) {
-    if (isCancellation(error)) {
-      return { kind: 'cancelled', stage: 'authenticate' };
-    }
+    if (isCancellation(error)) return { kind: 'cancelled', stage: 'authenticate' };
     return {
       kind: 'failed',
       stage: 'authenticate',
@@ -368,9 +348,7 @@ export async function loginFromDaemonCommand(
       },
     };
   } catch (error) {
-    if (isCancellation(error)) {
-      return { kind: 'cancelled', stage: 'commit' };
-    }
+    if (isCancellation(error)) return { kind: 'cancelled', stage: 'commit' };
     return {
       kind: 'failed',
       stage: 'commit',
@@ -392,9 +370,7 @@ export async function ensureStoredCliAuth(
   const stored = parseStoredCliAuth(snapshot.config);
   const cli = cliSection(snapshot.config);
   const authGeneration = safeAuthGeneration(cli?.authGeneration);
-  if (authGeneration === undefined) {
-    throw new CommandContractError('invalid_config', 'zterm.cli.authGeneration is invalid');
-  }
+  if (authGeneration === undefined) throw new CommandContractError('invalid_config', 'zterm.cli.authGeneration is invalid');
   const daemonRelay = readDaemonRelayCredentials(snapshot.config);
   const decision = CLI_AUTH_BOOTSTRAP_CHIPS.run(CLI_AUTH_BOOTSTRAP_TABLE, {
     mode: 'auto',
@@ -403,9 +379,7 @@ export async function ensureStoredCliAuth(
     hasDaemonRelayCredentials: Boolean(daemonRelay),
   });
 
-  if (decision.action === 'use-stored') {
-    return stored;
-  }
+  if (decision.action === 'use-stored') return stored;
   if (
     decision.action === 'bootstrap-from-daemon'
     && typeof options.accountClient?.login === 'function'
@@ -417,9 +391,7 @@ export async function ensureStoredCliAuth(
       now: options.now,
       createLoginId: options.createLoginId,
     });
-    if (loginResult.kind === 'ok') {
-      return readStoredCliAuth(options.store, options.signal);
-    }
+    if (loginResult.kind === 'ok') return readStoredCliAuth(options.store, options.signal);
   }
   return undefined;
 }
@@ -573,9 +545,7 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
             relayBaseUrl: await options.prompts.text('relay 服务器 URL: '),
           };
         } catch (error) {
-          if (error instanceof PromptCancelledError) {
-            return { kind: 'cancelled', stage: 'server' };
-          }
+          if (error instanceof PromptCancelledError) return { kind: 'cancelled', stage: 'server' };
           return {
             kind: 'failed',
             stage: 'server',
@@ -592,9 +562,7 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
         username = await options.prompts.text('账号: ');
         password = await options.prompts.password('密码: ');
       } catch (error) {
-        if (error instanceof PromptCancelledError) {
-          return { kind: 'cancelled', stage: 'credentials' };
-        }
+        if (error instanceof PromptCancelledError) return { kind: 'cancelled', stage: 'credentials' };
         return {
           kind: 'failed',
           stage: 'credentials',
@@ -608,9 +576,7 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
       }
     }
   } catch (error) {
-    if (isCancellation(error)) {
-      return { kind: 'cancelled', stage: cancelledStage(error, 'begin-login') };
-    }
+    if (isCancellation(error)) return { kind: 'cancelled', stage: cancelledStage(error, 'begin-login') };
     return {
       kind: 'failed',
       stage: 'begin-login',
@@ -634,9 +600,7 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
       options.signal ?? new AbortController().signal,
     );
   } catch (error) {
-    if (isCancellation(error)) {
-      return { kind: 'cancelled', stage: 'authenticate' };
-    }
+    if (isCancellation(error)) return { kind: 'cancelled', stage: 'authenticate' };
     return {
       kind: 'failed',
       stage: 'authenticate',
@@ -690,9 +654,7 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
       },
     };
   } catch (error) {
-    if (isCancellation(error)) {
-      return { kind: 'cancelled', stage: 'commit' };
-    }
+    if (isCancellation(error)) return { kind: 'cancelled', stage: 'commit' };
     return {
       kind: 'failed',
       stage: 'commit',

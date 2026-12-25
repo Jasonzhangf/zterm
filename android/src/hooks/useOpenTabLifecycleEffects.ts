@@ -81,9 +81,7 @@ if ((appForegroundActive === false)) {
   return;
 }
 setActiveBodySubscriptionSuppressed(false);
-if ((clearedLiveSessionIdsRef.current && clearedLiveSessionIdsRef.current.length > 0)) {
-      setLiveSessionIds(clearedLiveSessionIdsRef.current);
-    }
+if ((clearedLiveSessionIdsRef.current && clearedLiveSessionIdsRef.current.length > 0)) setLiveSessionIds(clearedLiveSessionIdsRef.current);
 clearedLiveSessionIdsRef.current = null;
 }, [appForegroundActive, setActiveBodySubscriptionSuppressed, setLiveSessionIds]);
 }

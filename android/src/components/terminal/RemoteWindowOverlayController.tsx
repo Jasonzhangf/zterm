@@ -262,9 +262,7 @@ return initialRemoteWindowOverlayState;
   const [canvasLayout, setCanvasLayout] = useState<RemoteWindowCanvasLayoutV1 | null>(null);
   const [atlasTransitionPending, setAtlasTransitionPending] = useState(false), [atlasCanvasHolding, setAtlasCanvasHolding] = useState(false);
   const atlasTrackerRef = useRef<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>(null);
-  if ((!atlasTrackerRef.current)) {
-    atlasTrackerRef.current = createRemoteWindowAtlasViewTracker();
-  }
+  if ((!atlasTrackerRef.current)) atlasTrackerRef.current = createRemoteWindowAtlasViewTracker();
   const daemonStaticStageActiveRef = useRef<boolean>(false);
   const [dualStreamSwitch, setDualStreamSwitch] = useState<RemoteWindowDualStreamState>({
     phase: workspacePane ? 'idle' : 'focus-committed',
@@ -766,10 +764,10 @@ try { return isRemoteWindowVideoStatsSampleAlive(await collectStats()); } catch 
   useEffect(() => {
     if ((!workspaceFailure)) {
       reportedFailure.current = null;
-    } else { if ((onWorkspaceFailure && reportedFailure.current !== workspaceFailure)) {
+    } else if ((onWorkspaceFailure && reportedFailure.current !== workspaceFailure)) {
       reportedFailure.current = workspaceFailure;
       onWorkspaceFailure(workspaceFailure);
-    } }
+    }
   }, [workspaceFailure, onWorkspaceFailure]);
   const publishRemoteWindowInputContext = useCallback(() => {
 if ((!inputContext)) return;
@@ -830,9 +828,7 @@ onInputContextChange?.(inputContext);
   const { openCorner, streamStatusOpen, toggleCorner, openCornerPanel, closeCorner, closeStreamStatus, toggleStreamStatus } = cornerNavigation;
   const handleDisplayOrientationChange = useCallback((orientation: RemoteWindowOrientationPolicy) => {
     setDisplayOrientation(orientation);
-    if ((isRemoteWindowLockedInFullscreen(state))) {
-      void applyDisplayOrientation(orientation);
-    }
+    if ((isRemoteWindowLockedInFullscreen(state))) void applyDisplayOrientation(orientation);
   }, [setDisplayOrientation, state]);
   useEffect(() => {
 if ((!embeddedFullscreen)) {
@@ -854,9 +850,7 @@ onRequestKeyboard?.(owner);
   const captureFrozenFrameNowRef = useRef<(() => boolean) | null>(null); const captureFrozenFrameNow = useCallback(() => captureFrozenFrameNowRef.current?.() ?? false, []);
   const imeOpenForAspectResize = Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
   const unkeyboardedFullscreenHeightRef = useRef<number | null>(null);
-  if ((!pipActive && isRemoteWindowLockedInFullscreen(state) && !imeOpenForAspectResize && typeof window !== 'undefined' && window.innerHeight > 0)) {
-    unkeyboardedFullscreenHeightRef.current = window.innerHeight;
-  }
+  if ((!pipActive && isRemoteWindowLockedInFullscreen(state) && !imeOpenForAspectResize && typeof window !== 'undefined' && window.innerHeight > 0)) unkeyboardedFullscreenHeightRef.current = window.innerHeight;
   const { handleCanvasProjectionError, handleBrowserUserAgentChange } = useRemoteWindowLifecycleEffects({
     activeSessionId,
     appForegroundActive,

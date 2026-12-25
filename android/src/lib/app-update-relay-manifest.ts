@@ -24,12 +24,10 @@ if ((!raw)) return '';
   const url = new URL(raw);
     if ((url.protocol === 'wss:')) {
   url.protocol = 'https:';
-  } else {
-    if ((url.protocol === 'ws:')) {
+  } else if ((url.protocol === 'ws:')) {
   url.protocol = 'http:';
   } else {
   throw new Error(`Relay wsHostUrl protocol must be ws: or wss:, got ${url.protocol}`);
-  }
   }
   url.pathname = replaceRelayWsPathWithUpdatesPath(url.pathname);
   url.search = '';
@@ -117,9 +115,7 @@ export function buildAppUpdateManifestCandidates(
   ];
 
   flowLabel1: for (const server of directInputs) {
-        if ((!server)) {
-      continue flowLabel1;
-    }
+        if ((!server)) continue flowLabel1;
     const liveServer = server!;
     addManifestCandidate(candidates, seenUrls, {
       id: `daemon-${liveServer.id || `${liveServer.targetHost}:${liveServer.targetPort}`}`,
@@ -130,18 +126,12 @@ export function buildAppUpdateManifestCandidates(
   }
 
   flowLabel2: for (const device of relayDevices || []) {
-        if ((!device?.daemon?.connected)) {
-      continue flowLabel2;
-    }
+        if ((!device?.daemon?.connected)) continue flowLabel2;
     const deviceLabel = device.deviceName?.trim() || device.daemon.hostId?.trim() || device.deviceId;
     flowLabel3: for (const endpoint of device.daemon.endpoints || []) {
-            if ((!endpoint?.host)) {
-        continue flowLabel3;
-      }
+            if ((!endpoint?.host)) continue flowLabel3;
       const liveEndpoint = endpoint!;
-            if ((liveEndpoint.kind !== 'tailscale' && !isTailscaleEndpointHost(liveEndpoint.host!))) {
-        continue flowLabel3;
-      }
+            if ((liveEndpoint.kind !== 'tailscale' && !isTailscaleEndpointHost(liveEndpoint.host!))) continue flowLabel3;
       addManifestCandidate(candidates, seenUrls, {
         id: `relay-tailscale-${device.daemon.hostId || device.deviceId}`,
         label: `${deviceLabel} (Tailscale)`,

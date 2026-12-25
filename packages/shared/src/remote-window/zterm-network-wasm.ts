@@ -62,9 +62,7 @@ if ((wasmExports)) return wasmExports;
     if ((!wasmModule)) {
   wasmModule = new WebAssembly.Module(decodeBase64(networkWasmBase64));
   wasmImportCount = WebAssembly.Module.imports(wasmModule).length;
-    if ((wasmImportCount !== 0)) {
-  throw new Error(`ZTERM_NETWORK_WASM_UNEXPECTED_HOST_IMPORTS:${wasmImportCount}`);
-  }
+    if ((wasmImportCount !== 0)) throw new Error(`ZTERM_NETWORK_WASM_UNEXPECTED_HOST_IMPORTS:${wasmImportCount}`);
   }
   const instance = new WebAssembly.Instance(wasmModule, {});
   wasmInstantiationCount += 1;
@@ -113,22 +111,14 @@ export function evalNetworkWasm<TReq, TRes>(op: string, req: TReq): TRes {
     const outText = textDecoder.decode(new Uint8Array(exports.memory.buffer, resPtr, resLen));
     wasmCallCount += 1;
     wasmLastOp = op;
-        if ((status !== 0)) {
-    throw new Error(`ZTERM_NETWORK_WASM_ERROR(${op}): ${outText}`);
-    }
+        if ((status !== 0)) throw new Error(`ZTERM_NETWORK_WASM_ERROR(${op}): ${outText}`);
     return JSON.parse(outText) as TRes;
   } catch (error) {
-        if ((error instanceof WebAssembly.RuntimeError)) {
-    wasmExports = undefined;
-    }
+        if ((error instanceof WebAssembly.RuntimeError)) wasmExports = undefined;
     throw error;
   } finally {
-        if ((reqPtr !== 0)) {
-    exports.dealloc(reqPtr, reqBytes.length);
-    }
-        if ((opPtr !== 0)) {
-    exports.dealloc(opPtr, opBytes.length);
-    }
+        if ((reqPtr !== 0)) exports.dealloc(reqPtr, reqBytes.length);
+        if ((opPtr !== 0)) exports.dealloc(opPtr, opBytes.length);
   }
 }
 

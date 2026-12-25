@@ -60,9 +60,7 @@ export function useTerminalPageCopyRuntime({
       const targetPane = splitVisible ? findPaneForSession(sessionId) : null;
       if ((targetPane)) {
         setActivePane(targetPane.id);
-        if ((sessionId !== activeSessionId)) {
-          onSwitchSession(sessionId);
-        }
+        if ((sessionId !== activeSessionId)) onSwitchSession(sessionId);
       }
       setCopySelection((current) => {
 if ((!current.active ||

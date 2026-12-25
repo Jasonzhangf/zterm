@@ -189,16 +189,12 @@ export function resolveActiveWebRtcCandidatePair(
   const pairId = explicitPairId ?? snapshot.selectedCandidatePairId;
     if ((pairId)) {
     const direct = snapshot.candidatePairs.get(pairId!);
-        if ((direct)) {
-      return direct; 
-    }
+        if ((direct)) return direct;
   }
   const all = Array.from(snapshot.candidatePairs.values());
   for (const predicate of CANDIDATE_PAIR_FALLBACK_PRIORITY_TABLE) {
     const matched = all.find(predicate);
-        if ((matched)) {
-      return matched; 
-    }
+        if ((matched)) return matched;
   }
   return undefined;
 }

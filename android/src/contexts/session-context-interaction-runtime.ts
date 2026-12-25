@@ -309,9 +309,7 @@ export function createSessionInteractionRuntime(options: {
           },
         },
       });
-            if ((!remoteWindowGate.ok)) {
-      throw new Error(`DAGpipe remote window gate rejected: ${remoteWindowGate.error}`);
-      }
+            if ((!remoteWindowGate.ok)) throw new Error(`DAGpipe remote window gate rejected: ${remoteWindowGate.error}`);
     }
     return requestRemoteWindowStreamStartRuntime({
       sessionId,

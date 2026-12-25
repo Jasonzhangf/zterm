@@ -209,9 +209,7 @@ export const RECEIVER_TRACK_LANE_ADAPTER_TABLE: Readonly<Record<RemoteWindowVide
     getFallbackStream: (e) => e.mediaStream,
     bindEventStream: (e, stream) => { e.overviewMediaStream = stream; },
     appendTrack: (e, track) => {
-      if ((e.overviewMediaStream && typeof e.overviewMediaStream.addTrack === 'function')) {
-        e.overviewMediaStream.addTrack(track);
-      }
+      if ((e.overviewMediaStream && typeof e.overviewMediaStream.addTrack === 'function')) e.overviewMediaStream.addTrack(track);
     },
     markAttached: (e, nowMs) => {
       e.overviewTrackAttached = true;
@@ -225,9 +223,7 @@ export const RECEIVER_TRACK_LANE_ADAPTER_TABLE: Readonly<Record<RemoteWindowVide
     appendTrack: (e, track) => {
       if ((typeof e.mediaStream.addTrack === 'function')) {
         const existingTracks = new Set(e.mediaStream.getTracks());
-        if ((!existingTracks.has(track))) {
-          e.mediaStream.addTrack(track);
-        }
+        if ((!existingTracks.has(track))) e.mediaStream.addTrack(track);
       }
     },
     markAttached: (e, nowMs) => {
@@ -298,9 +294,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
     lane: RemoteWindowVideoLane,
   ): string | null => {
     for (const [transceiver, registeredLane] of entry.laneTransceivers) {
-      if ((registeredLane === lane && typeof transceiver.mid === 'string')) {
-        return transceiver.mid;
-      }
+      if ((registeredLane === lane && typeof transceiver.mid === 'string')) return transceiver.mid;
     }
     return null;
   };
@@ -313,17 +307,11 @@ export function createRemoteWindowReceiverRuntime(input?: {
 const binding = entry.playbackBindings.get(lane);
 if ((!binding)) return false;
 flowLabel1: for (const otherLane of ['focus', 'overview'] as const) {
-            if ((otherLane === lane)) {
-        continue flowLabel1;
-      }
+            if ((otherLane === lane)) continue flowLabel1;
       const otherBinding = entry.playbackBindings.get(otherLane);
-      if ((otherBinding && typeof item.trackIdentifier === 'string' && item.trackIdentifier === otherBinding.trackId)) {
-        return false;
-      }
+      if ((otherBinding && typeof item.trackIdentifier === 'string' && item.trackIdentifier === otherBinding.trackId)) return false;
       const otherMid = resolveLaneTransceiverMid(entry, otherLane);
-      if ((otherMid !== null && typeof item.mid === 'string' && item.mid === otherMid)) {
-        return false;
-      }
+      if ((otherMid !== null && typeof item.mid === 'string' && item.mid === otherMid)) return false;
     }
 if ((typeof item.trackIdentifier === 'string' && item.trackIdentifier === binding.trackId)) return true;
 const laneMid = resolveLaneTransceiverMid(entry, lane);
@@ -384,9 +372,7 @@ entry.peerLifecycle.dispose();
 const pendingReject = entry.rejectTrack;
 entry.resolveTrack = null;
 entry.rejectTrack = null;
-if ((pendingReject)) {
-      pendingReject(new Error(reason));
-    }
+if ((pendingReject)) pendingReject(new Error(reason));
 entry.peerConnection.onicecandidate = null;
 entry.peerConnection.ontrack = null;
 entry.peerConnection.ondatachannel = null;
@@ -414,9 +400,7 @@ if ((entry.detachAudioChannel)) {
     }
 if ((entry.sendVmicGlobal && typeof window !== 'undefined')) {
       const win = window as unknown as { __ztermRemoteAudioSendVmic?: RemoteAudioSendVmicFn };
-      if ((win.__ztermRemoteAudioSendVmic === entry.sendVmicGlobal)) {
-        win.__ztermRemoteAudioSendVmic = undefined;
-      }
+      if ((win.__ztermRemoteAudioSendVmic === entry.sendVmicGlobal)) win.__ztermRemoteAudioSendVmic = undefined;
       entry.sendVmicGlobal = null;
     }
 if ((entry.audioChannel)) {
@@ -429,9 +413,7 @@ if ((entry.audioChannel)) {
     }
 entry.mediaTracks.clear();
 flowLabel2: for (const track of entry.mediaStream.getTracks()) {
-            if ((entry.retiredMediaTracks.has(track))) {
-        continue flowLabel2;
-      }
+            if ((entry.retiredMediaTracks.has(track))) continue flowLabel2;
       try {
         track.stop();
       } catch {
@@ -440,9 +422,7 @@ flowLabel2: for (const track of entry.mediaStream.getTracks()) {
     }
 if ((entry.overviewMediaStream)) {
   flowLabel3: for (const track of entry.overviewMediaStream!.getTracks()) {
-        if ((entry.retiredMediaTracks.has(track))) {
-      continue flowLabel3;
-    }
+        if ((entry.retiredMediaTracks.has(track))) continue flowLabel3;
     try {
       track.stop();
     } catch {
@@ -479,9 +459,7 @@ entry.rejectTrack = reject;
     entry.trackWaitStartedAt ??= nowMs();
     flowLabel4: for (const role of entry.requiredLaneRoles) {
       const attached = role === 'focus' ? entry.trackAttached : entry.overviewTrackAttached;
-            if ((!isCurrent(entry) || attached || entry.trackTimeoutIds.has(role))) {
-        continue flowLabel4;
-      }
+            if ((!isCurrent(entry) || attached || entry.trackTimeoutIds.has(role))) continue flowLabel4;
       const timeoutId = setTimeoutFn(() => {
 if ((!isCurrent(entry) || (role === 'focus' ? entry.trackAttached : entry.overviewTrackAttached))) return;
 {
@@ -534,9 +512,7 @@ if ((entry.protocolVersion === 2)) {
     lane = transceiverIndex >= 0 ? entry.requiredLaneRoles[transceiverIndex] : undefined;
     if ((!lane && typeof event.transceiver.mid === 'string' && /^\d+$/.test(event.transceiver.mid))) {
       const mLineIndex = Number(event.transceiver.mid);
-      if ((Number.isSafeInteger(mLineIndex) && mLineIndex >= 0)) {
-        lane = entry.requiredLaneRoles[mLineIndex];
-      }
+      if ((Number.isSafeInteger(mLineIndex) && mLineIndex >= 0)) lane = entry.requiredLaneRoles[mLineIndex];
     }
   }
   binding = lane ? entry.mediaBindings.find((item) => item.role === lane) : undefined;
@@ -743,9 +719,7 @@ activeStreams.set(streamId, entry);
 setConnectionTaskRequired(entry, true);
 return new Promise<RemoteWindowReceiverStartResult>((resolveSetup, rejectSetup) => {
         entry.cancelSetup = (reason: Error) => {
-          if ((entry.cancelSetup)) {
-            entry.cancelSetup = undefined;
-          }
+          if ((entry.cancelSetup)) entry.cancelSetup = undefined;
           rejectSetup(reason);
         };
         const runSetup = async (): Promise<RemoteWindowReceiverStartResult> => {
@@ -754,9 +728,7 @@ return new Promise<RemoteWindowReceiverStartResult>((resolveSetup, rejectSetup) 
         for (const lane of mediaPlanContract.lanes) {
           const transceiver = peerConnection.addTransceiver('video', { direction: 'recvonly' });
           entry.laneTransceivers.set(transceiver, lane.role);
-          if ((!lane.requiredForStart)) {
-            throw new Error(`Remote window media lane is not start-gated: ${lane.role}`);
-          }
+          if ((!lane.requiredForStart)) throw new Error(`Remote window media lane is not start-gated: ${lane.role}`);
         }
         peerConnection.onicecandidate = (event) => {
 if ((!isCurrent(entry) || !event.candidate)) return;
@@ -856,14 +828,10 @@ if ((detachAudio)) {
         const started = await startedPromise;
         assertCurrent(entry);
         entry.captureStartedAt = Date.now();
-        if ((started.streamId !== streamId)) {
-          throw new Error(`Remote window stream id mismatch: expected ${streamId}, got ${started.streamId}`);
-        }
+        if ((started.streamId !== streamId)) throw new Error(`Remote window stream id mismatch: expected ${streamId}, got ${started.streamId}`);
         entry.remoteRequestId = started.requestId;
         entry.stopPendingRemote = options.stopRemote;
-        if ((started.targetId !== options.target.streamTargetId)) {
-          throw new Error(`Remote window target mismatch: expected ${options.target.streamTargetId}, got ${started.targetId}`);
-        }
+        if ((started.targetId !== options.target.streamTargetId)) throw new Error(`Remote window target mismatch: expected ${options.target.streamTargetId}, got ${started.targetId}`);
         for (const candidate of entry.pendingLocalIceCandidates.splice(0)) {
           options.sendIceCandidate(candidate, started.requestId);
         }
@@ -875,13 +843,9 @@ if ((detachAudio)) {
           startedPlan: String(started.mediaPlan),
           expectedPlan: String(mediaPlan),
         };
-        if ((started.mediaPlanVersion !== mediaPlanContract.version)) {
-          throw new Error(`Remote window media plan version mismatch: expected ${mediaPlanContract.version}, got ${String(started.mediaPlanVersion)}`);
-        }
+        if ((started.mediaPlanVersion !== mediaPlanContract.version)) throw new Error(`Remote window media plan version mismatch: expected ${mediaPlanContract.version}, got ${String(started.mediaPlanVersion)}`);
         const reconcile = reconcileReceiverMediaPlanChip(planCtx);
-        if ((!reconcile.matched)) {
-          throw new Error(`Remote window media plan mismatch: expected ${mediaPlan}, got ${started.mediaPlan}`);
-        }
+        if ((!reconcile.matched)) throw new Error(`Remote window media plan mismatch: expected ${mediaPlan}, got ${started.mediaPlan}`);
         if ((reconcile.ruleId === 'serverDowngradedToSingleFocus')) {
           entry.needsOverview = false;
           entry.requiredLaneRoles = ['focus'];
@@ -913,9 +877,7 @@ if ((detachAudio)) {
           }));
           assertCurrent(entry);
           const normalizedAnswer = normalizeRtcDescription(localAnswer, 'answer');
-          if ((!options.sendAnswer)) {
-            throw new Error('Remote window v2 receiver requires an answer sender');
-          }
+          if ((!options.sendAnswer)) throw new Error('Remote window v2 receiver requires an answer sender');
           await options.sendAnswer({
             requestId: started.requestId,
             streamId: started.streamId,
@@ -1131,15 +1093,9 @@ return cleanupEntry(entry, 'Remote window stream stopped');
       let aborted = 0;
       flowLabel6: for (const entry of Array.from(activeStreams.values())) {
         const tracksReady = entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached);
-                if ((tracksReady)) {
-          continue flowLabel6;
-        }
-                if ((normalizedSessionId && entry.sessionId && entry.sessionId !== normalizedSessionId)) {
-          continue flowLabel6;
-        }
-        if ((cleanupEntry(entry, reason))) {
-          aborted += 1;
-        }
+                if ((tracksReady)) continue flowLabel6;
+                if ((normalizedSessionId && entry.sessionId && entry.sessionId !== normalizedSessionId)) continue flowLabel6;
+        if ((cleanupEntry(entry, reason))) aborted += 1;
       }
       return aborted;
     },
@@ -1148,18 +1104,14 @@ return cleanupEntry(entry, 'Remote window stream stopped');
       let evicted = 0;
       flowLabel7: for (const entry of Array.from(activeStreams.values())) {
         const tracksReady = entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached);
-                if ((!tracksReady)) {
-          continue flowLabel7;
-        }
+                if ((!tracksReady)) continue flowLabel7;
         const deadPeer = isPeerUnhealthy(entry.peerConnection);
         const channelState = entry.inputChannel?.readyState;
         const channelExplicitlyClosed = entry.inputChannel !== null
           && (channelState === 'closing' || channelState === 'closed');
         const deadChannel = channelExplicitlyClosed
           || (entry.mediaProbeSupported && channelState !== 'open');
-                if ((!deadPeer && !deadChannel)) {
-          continue flowLabel7;
-        }
+                if ((!deadPeer && !deadChannel)) continue flowLabel7;
         const detail = deadPeer ? reason : 'Client network changed with closed data channel';
         if ((cleanupEntry(entry, detail))) {
           evicted += 1;
@@ -1205,9 +1157,7 @@ if ((!identity)) return sample;
 sample.ssrc = identity.ssrc;
 sample.mid = identity.mid;
 sample.transportId = typeof inbound.transportId === 'string' ? inbound.transportId : null;
-if ((typeof inbound.framesPerSecond === 'number' && Number.isFinite(inbound.framesPerSecond))) {
-        sample.framesPerSecond = inbound.framesPerSecond;
-      }
+if ((typeof inbound.framesPerSecond === 'number' && Number.isFinite(inbound.framesPerSecond))) sample.framesPerSecond = inbound.framesPerSecond;
 const transport = typeof inbound.transportId === 'string'
         ? items.find((item) => item.type === 'transport' && item.id === inbound.transportId)
         : undefined;
@@ -1267,12 +1217,12 @@ entry.playout.observeNetworkSample({
       });
 if ((tick.action === 'request-keyframe')) {
         requestMediaActivity(entry, 'keyframe');
-      } else { if ((tick.action === 'escalate')) {
+      } else if ((tick.action === 'escalate')) {
         input?.onConnectionLost?.({
           streamId: entry.streamId,
           reason: 'Remote window video receive advanced without decoded frame progress',
         });
-      } }
+      }
 return sample;
 })();
 })();

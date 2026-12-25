@@ -241,9 +241,7 @@ if ((!canSessionSyncBufferOverTransport(session) || !ws || ws.readyState !== Web
     const resetFrameResource = resetBufferSyncFrameAssemblyEpoch(
       options.refs.bufferFrameAssemblyRef.current.get(options.sessionId) || null,
     );
-        if ((resetFrameResource)) {
-    options.refs.bufferFrameAssemblyRef.current.set(options.sessionId, resetFrameResource);
-    }
+        if ((resetFrameResource)) options.refs.bufferFrameAssemblyRef.current.set(options.sessionId, resetFrameResource);
     }
     options.runtimeDebug('session.buffer.revision-reset.detected', {
       sessionId: options.sessionId,
@@ -558,8 +556,7 @@ if ((requestedWs && activeWs && activeWs !== requestedWs)) return false;
         stalePull: inFlightPull,
       });
       options.clearSessionPullState(options.sessionId, requestPurpose);
-      } else {
-            if ((suppression.supersedeInFlightPull && inFlightPull)) {
+      } else if ((suppression.supersedeInFlightPull && inFlightPull)) {
       options.runtimeDebug('session.buffer.pull.superseded', {
         sessionId: options.sessionId,
         activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -573,7 +570,6 @@ if ((requestedWs && activeWs && activeWs !== requestedWs)) return false;
         },
       });
       options.clearSessionPullState(options.sessionId, requestPurpose);
-      }
       }
             if ((suppression.logSkipCoveredWindow)) {
       options.runtimeDebug('session.buffer.request.skip-covered-window', {
@@ -728,9 +724,7 @@ if ((options.ws && activeWs && activeWs !== options.ws)) return false;
     const lastRequestedAt = options.refs.lastHeadRequestAtRef.current.get(options.sessionId) || 0;
         if ((!options.force && now - lastRequestedAt < cadence.headTickMs)) return false;
     options.refs.lastHeadRequestAtRef.current.set(options.sessionId, now);
-        if ((options.trackProbe !== false)) {
-    options.refs.reconnectStore?.markStaleTransportProbeIfAbsent(options.sessionId, now);
-    }
+        if ((options.trackProbe !== false)) options.refs.reconnectStore?.markStaleTransportProbeIfAbsent(options.sessionId, now);
     options.refs.sessionDebugMetricsStoreRef.current.recordRefreshRequest(options.sessionId);
     options.sendSocketPayload(options.sessionId, targetWs, JSON.stringify({
         type: 'buffer-head-request',
@@ -782,9 +776,7 @@ if ((!session)) return;
     const retainedFrameResource = clearPendingBufferSyncFrameAssembly(
       options.refs.bufferFrameAssemblyRef.current.get(options.sessionId) || null,
     );
-        if ((retainedFrameResource)) {
-    options.refs.bufferFrameAssemblyRef.current.set(options.sessionId, retainedFrameResource);
-    }
+        if ((retainedFrameResource)) options.refs.bufferFrameAssemblyRef.current.set(options.sessionId, retainedFrameResource);
     options.runtimeDebug('session.buffer.sync.inactive-drop', {
       sessionId: options.sessionId,
       activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -1158,9 +1150,7 @@ if ((epochGate === 'retry-sparse-gap')) {
     nextBuffer: summarizeSessionBufferForDebug(nextBuffer),
   });
   }
-    if ((revisionResetExpectation && nextBuffer.revision >= 0)) {
-  options.refs.sessionRevisionResetRef.current.delete(options.sessionId);
-  }
+    if ((revisionResetExpectation && nextBuffer.revision >= 0)) options.refs.sessionRevisionResetRef.current.delete(options.sessionId);
   const liveHead = options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId);
   const inputTailRefresh = options.refs.tailRefreshStoreRef.current.readPendingInputTailRefresh(options.sessionId);
     if ((inputTailRefresh
@@ -1300,14 +1290,12 @@ if ((epochGate === 'retry-sparse-gap')) {
               }
             : null,
       });
-      } else {
-            if ((followup === 'reading-repair-catchup')) {
+      } else if ((followup === 'reading-repair-catchup')) {
       options.requestSessionBufferSync(options.sessionId, {
         reason: 'buffer-sync-visible-range-repair-catchup',
         purpose: 'reading-repair',
         headOverride: nextHead,
       });
-      }
       }
       return true;
     }

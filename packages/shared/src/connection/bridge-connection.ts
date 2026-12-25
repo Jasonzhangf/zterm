@@ -89,9 +89,7 @@ const BRIDGE_INNER_MESSAGE_CALLBACK_TABLE: Readonly<
   },
   error: (message, handlers, traversalSocket) => {
     const errPayload = (message as { type: 'error'; payload: { message: string; code?: string } }).payload;
-        if ((traversalSocket && isAuthErrorMessage(errPayload.message, errPayload.code))) {
-    traversalSocket.reportFailure(errPayload.message, { authFailure: true });
-    }
+        if ((traversalSocket && isAuthErrorMessage(errPayload.message, errPayload.code))) traversalSocket.reportFailure(errPayload.message, { authFailure: true });
     handlers.onError?.(errPayload.message, errPayload.code);
   },
   title: (message, handlers) => {
@@ -200,9 +198,7 @@ if ((message.type !== 'sessions' || !message.payload)) {
   }) as BridgeTransportSocket['send'];
 
   const dispatchInner = (message: BridgeServerMessage) => {
-        if ((Object.prototype.hasOwnProperty.call(BRIDGE_INNER_MESSAGE_CALLBACK_TABLE, message.type))) {
-    BRIDGE_INNER_MESSAGE_CALLBACK_TABLE[message.type]?.(message, handlers, traversalSocket);
-    }
+        if ((Object.prototype.hasOwnProperty.call(BRIDGE_INNER_MESSAGE_CALLBACK_TABLE, message.type))) BRIDGE_INNER_MESSAGE_CALLBACK_TABLE[message.type]?.(message, handlers, traversalSocket);
     handlers.onMessage?.(message);
   };
 
@@ -235,19 +231,15 @@ if ((existingSession && !existingSession.identity)) {
       handlers.onMessage?.({ type: 'pong', payload: frame.payload } as unknown as BridgeServerMessage);
     },
     opened: (frame) => {
-            if ((frame.channelId === channelId && pendingIdentity !== undefined)) {
-      if ((frame.stableId === pendingIdentity)) { pendingIdentity = undefined; } else { rejectUnconfirmedIdentity(); }
-      }
+            if ((frame.channelId === channelId && pendingIdentity !== undefined)) if ((frame.stableId === pendingIdentity)) { pendingIdentity = undefined; } else { rejectUnconfirmedIdentity(); }
     },
     message: (frame) => {
             if ((catalogTimer !== undefined)) {
       if ((frame.requestId === catalogRequestId)) { openFromCatalog(frame.message); }
-      } else {
-            if ((pendingIdentity !== undefined)) {
+      } else if ((pendingIdentity !== undefined)) {
       if ((frame.message.type === 'connected')) { rejectUnconfirmedIdentity(); }
       } else {
       dispatchInner(frame.message);
-      }
       }
     },
     error: (frame) => {
@@ -255,9 +247,7 @@ if ((existingSession && frame.code === 'session_identity_mismatch')) {
   rejectBinding(frame.reason, frame.code);
   return;
 }
-if ((traversalSocket && isAuthErrorMessage(frame.reason, frame.code))) {
-  traversalSocket.reportFailure(frame.reason, { authFailure: true });
-}
+if ((traversalSocket && isAuthErrorMessage(frame.reason, frame.code))) traversalSocket.reportFailure(frame.reason, { authFailure: true });
 handlers.onError?.(frame.reason, frame.code);
 },
     ignore: () => {},

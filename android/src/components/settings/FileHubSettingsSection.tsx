@@ -119,9 +119,7 @@ if ((loaded.shareDirName)) { setShareDirDraft(loaded.shareDirName); }
       setSelectedDeviceId(only.deviceId);
       setRootDraft(only.defaultRootPath);
       setShareDirDraft(only.shareDirName || FILE_HUB_SHARE_DIR_NAME);
-    } else { if ((!selectedDeviceId && hubConfig.defaultStorageDeviceId)) {
-      setSelectedDeviceId(hubConfig.defaultStorageDeviceId);
-    } }
+    } else if ((!selectedDeviceId && hubConfig.defaultStorageDeviceId)) setSelectedDeviceId(hubConfig.defaultStorageDeviceId);
   }, [storageDevices, selectedDeviceId, hubConfig.defaultStorageDeviceId]);
 
   const activeStorage = storageDevices.find((d) => d.deviceId === selectedDeviceId) ?? storageDevices[0] ?? null;
@@ -213,9 +211,7 @@ try {
             data-testid="settings-file-hub-register-toggle"
             onClick={() => {
               setRegisterOpen((prev) => !prev);
-              if ((!registerHostId && registerableHosts[0])) {
-                setRegisterHostId(registerableHosts[0].id);
-              }
+              if ((!registerHostId && registerableHosts[0])) setRegisterHostId(registerableHosts[0].id);
             }}
           >
             {registerOpen ? '收起标注' : '+ 标注存储设备'}

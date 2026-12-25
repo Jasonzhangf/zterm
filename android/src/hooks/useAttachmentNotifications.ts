@@ -57,9 +57,7 @@ export function useAttachmentNotifications({
 const readAttachments = getPendingAttachmentsRef.current;
 if ((typeof readAttachments !== 'function')) return;
 flowLabel1: for (const entry of readAttachments()) {
-                if ((entry.origin === 'history')) {
-          continue flowLabel1; 
-        }
+                if ((entry.origin === 'history')) continue flowLabel1;
                 if ((!entry.previewUrl
           || notifiedRef.current.has(entry.attachmentId)
           || failedRef.current.has(entry.attachmentId)

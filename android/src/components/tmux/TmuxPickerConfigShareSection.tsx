@@ -85,14 +85,10 @@ setShareCopyStatus('');
 
   useEffect(() => {
 if ((shareableHosts.length === 0)) {
-  if ((selectedShareHostId)) {
-    setSelectedShareHostId('');
-  }
+  if ((selectedShareHostId)) setSelectedShareHostId('');
   return;
 }
-if ((!selectedShareHostId || !shareableHosts.some((host) => host.id === selectedShareHostId))) {
-      setSelectedShareHostId(shareableHosts[0]!.id);
-    }
+if ((!selectedShareHostId || !shareableHosts.some((host) => host.id === selectedShareHostId))) setSelectedShareHostId(shareableHosts[0]!.id);
 }, [selectedShareHostId, shareableHostIds, shareableHosts]);
 
   useEffect(() => {
@@ -113,14 +109,10 @@ QRCode.toString(selectedShareLink, {
       },
     })
       .then((svg) => {
-        if ((!cancelled)) {
-          setShareQrSvg(svg);
-        }
+        if ((!cancelled)) setShareQrSvg(svg);
       })
       .catch((error) => {
-        if ((!cancelled)) {
-          setShareCopyStatus(`二维码生成失败：${error instanceof Error ? error.message : String(error)}`);
-        }
+        if ((!cancelled)) setShareCopyStatus(`二维码生成失败：${error instanceof Error ? error.message : String(error)}`);
       });
 return () => {
       cancelled = true;
@@ -169,9 +161,7 @@ try {
     } catch (error) {
       setConnectionImportStatus(`扫码失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
-      if ((qrScanInputRef.current)) {
-        qrScanInputRef.current.value = '';
-      }
+      if ((qrScanInputRef.current)) qrScanInputRef.current.value = '';
     }
 })();
 };

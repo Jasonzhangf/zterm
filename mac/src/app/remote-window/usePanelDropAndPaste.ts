@@ -98,13 +98,9 @@ function findFilesByKind(
 
     if ((items && items.length > 0)) {
     flowLabel1: for (const item of Array.from(items!)) {
-            if ((item.kind !== 'file')) {
-        continue flowLabel1; 
-      }
+            if ((item.kind !== 'file')) continue flowLabel1;
       const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
-            if ((!file)) {
-        continue flowLabel1; 
-      }
+            if ((!file)) continue flowLabel1;
       if ((isImageMime(file!.type || item.type))) {
         imageFile ??= file!;
       } else {
@@ -115,9 +111,7 @@ function findFilesByKind(
 
     if (((!imageFile || !nonImageFile) && files && files.length > 0)) {
     flowLabel2: for (const file of Array.from(files!)) {
-            if ((!file)) {
-        continue flowLabel2; 
-      }
+            if ((!file)) continue flowLabel2;
       if ((isImageMime(file.type))) {
         imageFile ??= file;
       } else {
@@ -151,9 +145,7 @@ export function usePanelDropAndPaste({
   }, []);
 
   useEffect(() => {
-    if ((disabled)) {
-      resetDragState();
-    }
+    if ((disabled)) resetDragState();
   }, [disabled, resetDragState]);
 
   const onDragEnter = useCallback((event: ReactDragEvent<HTMLElement>) => {
@@ -207,11 +199,9 @@ if ((hasMimeType(dataTransfer.types, ZTERM_PANE_TAB_MIME))) return;
   onFocusTarget?.();
   if ((transferPayload.kind === 'text')) {
           void onDeliverText?.(transferPayload.text);
-        } else { if ((transferPayload.kind === 'image')) {
+        } else if ((transferPayload.kind === 'image')) {
           void onDeliverImage?.(transferPayload.imagePngBase64);
-        } else { if ((transferPayload.kind === 'file')) {
-          void onDeliverHubFile?.(transferPayload.itemId, transferPayload.fileName);
-        } } }
+        } else if ((transferPayload.kind === 'file')) void onDeliverHubFile?.(transferPayload.itemId, transferPayload.fileName);
   return;
   } else {
   const { imageFile, nonImageFile } = findFilesByKind(dataTransfer.items, dataTransfer.files);
@@ -221,9 +211,7 @@ if ((hasMimeType(dataTransfer.types, ZTERM_PANE_TAB_MIME))) return;
     event.stopPropagation();
     onFocusTarget?.();
     void readImageFileAsPngBase64(imageFile).then((base64) => {
-            if ((base64.length > 0)) {
-              void onDeliverImage?.(base64);
-            }
+            if ((base64.length > 0)) void onDeliverImage?.(base64);
           });
     return;
   }
@@ -268,9 +256,7 @@ if ((isLocalNonImeEditableTarget(event.target))) return;
     event.preventDefault();
     onFocusTarget?.();
     void readImageFileAsPngBase64(imageFile).then((base64) => {
-            if ((base64.length > 0)) {
-              void onDeliverImage?.(base64);
-            }
+            if ((base64.length > 0)) void onDeliverImage?.(base64);
           });
     return;
   }

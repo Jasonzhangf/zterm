@@ -36,9 +36,7 @@ function mergeRelayEndpointCandidates(
 ) {
   const byId = new Map<string, RelayEndpointCandidate>();
   flowLabel1: for (const candidate of [...(first || []), ...(second || [])]) {
-        if ((!candidate.id.trim())) {
-      continue flowLabel1;
-    }
+        if ((!candidate.id.trim())) continue flowLabel1;
     byId.set(candidate.id, candidate);
   }
   return [...byId.values()];
@@ -335,9 +333,7 @@ try {
       const rawGroups = SESSION_HISTORY_STORAGE_TABLE.rawGroups.read();
       if ((rawGroups)) {
         const parsed = JSON.parse(rawGroups) as unknown;
-        if ((!Array.isArray(parsed))) {
-          throw new Error('stored session groups must be an array');
-        }
+        if ((!Array.isArray(parsed))) throw new Error('stored session groups must be an array');
         const normalized = collapseServerGroups(
           parsed
             .map((item) => normalizeGroupEntry(item, relayDevicesRef.current))
@@ -557,9 +553,7 @@ const itemPlan = SESSION_HISTORY_REMOTE_PRUNE_CHIPS.run(
             hasAuthoritativeCatalog: hasCatalog,
           },
         );
-if ((itemPlan.marksChanged)) {
-          changed = true;
-        }
+if ((itemPlan.marksChanged)) changed = true;
 if ((itemPlan.action === 'drop-empty-remote-group')) return [];
 if ((itemPlan.action === 'keep-synced-group')) return [item];
 return [{

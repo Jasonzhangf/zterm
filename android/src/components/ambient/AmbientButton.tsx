@@ -341,12 +341,8 @@ export const AmbientButton = forwardRef<HTMLButtonElement, AmbientButtonProps>(
     const flatMaterial = hasFlatMaterial(variant, style);
     const [pressed, setPressed] = useState(false);
     const geometryOverride: CSSProperties = {};
-    if ((style?.width !== undefined && style?.minWidth === undefined)) {
-      geometryOverride.minWidth = 0;
-    }
-    if ((style?.height !== undefined && style?.minHeight === undefined)) {
-      geometryOverride.minHeight = 0;
-    }
+    if ((style?.width !== undefined && style?.minWidth === undefined)) geometryOverride.minWidth = 0;
+    if ((style?.height !== undefined && style?.minHeight === undefined)) geometryOverride.minHeight = 0;
     return (
       <button
         ref={ref}
@@ -365,16 +361,12 @@ export const AmbientButton = forwardRef<HTMLButtonElement, AmbientButtonProps>(
         }}
         onPointerUp={(event: PointerEvent<HTMLButtonElement>) => {
           setPressed(false);
-          if ((event.currentTarget.hasPointerCapture?.(event.pointerId))) {
-            event.currentTarget.releasePointerCapture?.(event.pointerId);
-          }
+          if ((event.currentTarget.hasPointerCapture?.(event.pointerId))) event.currentTarget.releasePointerCapture?.(event.pointerId);
           onPointerUp?.(event);
         }}
         onPointerCancel={(event: PointerEvent<HTMLButtonElement>) => {
           setPressed(false);
-          if ((event.currentTarget.hasPointerCapture?.(event.pointerId))) {
-            event.currentTarget.releasePointerCapture?.(event.pointerId);
-          }
+          if ((event.currentTarget.hasPointerCapture?.(event.pointerId))) event.currentTarget.releasePointerCapture?.(event.pointerId);
           onPointerCancel?.(event);
         }}
         onLostPointerCapture={() => setPressed(false)}

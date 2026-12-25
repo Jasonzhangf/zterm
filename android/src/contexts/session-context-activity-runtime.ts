@@ -149,9 +149,7 @@ if ((muxChannelUnavailableOnOpenTarget && isRefreshTarget)) {
         targetKey: transportRuntime?.targetKey || null,
         targetSessionCount: targetRuntime?.sessionIds.length || 0,
       });
-    if ((options.refreshOptions.markResumeTail)) {
-  options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
-  }
+    if ((options.refreshOptions.markResumeTail)) options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
     if ((options.reopenSessionTerminalChannel)) {
   options.reopenSessionTerminalChannel(options.refreshOptions.sessionId);
   } else {
@@ -303,9 +301,7 @@ if ((muxChannelUnavailableOnOpenTarget && isRefreshTarget)) {
         ws,
         { force: options.refreshOptions.forceHead },
       );
-            if ((requested)) {
-      options.refs.reconnectStore.markStaleTransportProbeIfAbsent(options.refreshOptions.sessionId, now);
-      }
+            if ((requested)) options.refs.reconnectStore.markStaleTransportProbeIfAbsent(options.refreshOptions.sessionId, now);
       return requested;
     }
     if ((refreshPlan.action === 'request-head')) {
@@ -326,9 +322,7 @@ if ((muxChannelUnavailableOnOpenTarget && isRefreshTarget)) {
               || options.refs.connectedBaselineBurstGuardRef.current.has(options.refreshOptions.sessionId)
             )
           );
-            if ((options.refreshOptions.markResumeTail)) {
-      options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
-      }
+            if ((options.refreshOptions.markResumeTail)) options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
             if ((options.refreshOptions.source === 'active-tick'
             && ws?.readyState === WebSocket.OPEN
             && pendingProbeStartedAt > 0
@@ -351,20 +345,14 @@ if ((muxChannelUnavailableOnOpenTarget && isRefreshTarget)) {
               ws,
               { force: options.refreshOptions.forceHead },
             );
-                if ((requested)) {
-        options.refs.reconnectStore.markStaleTransportProbeIfAbsent(options.refreshOptions.sessionId, now);
-        }
-                if ((requested && options.refreshOptions.source === 'active-reentry')) {
-        options.refs.lastActiveReentryAtRef.current.set(options.refreshOptions.sessionId, now);
-        }
+                if ((requested)) options.refs.reconnectStore.markStaleTransportProbeIfAbsent(options.refreshOptions.sessionId, now);
+                if ((requested && options.refreshOptions.source === 'active-reentry')) options.refs.lastActiveReentryAtRef.current.set(options.refreshOptions.sessionId, now);
         return requested;
       }
     }
     if ((refreshPlan.action === 'reconnect')) {
       options.reconnectSession(options.refreshOptions.sessionId);
-            if ((options.refreshOptions.markResumeTail)) {
-      options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
-      }
+            if ((options.refreshOptions.markResumeTail)) options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
       return true;
     }
     return false;

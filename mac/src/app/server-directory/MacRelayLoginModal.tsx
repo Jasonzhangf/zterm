@@ -34,9 +34,7 @@ useEffect(() => {
 if ((!open)) return undefined;
 {
   const onKeyDown = (event: KeyboardEvent) => {
-                if ((event.key === 'Escape')) {
-        onClose();
-        }
+                if ((event.key === 'Escape')) onClose();
       };
   window.addEventListener('keydown', onKeyDown);
   return () => window.removeEventListener('keydown', onKeyDown);

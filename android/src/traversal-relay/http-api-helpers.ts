@@ -92,9 +92,7 @@ export function rejectUnknownBodyKeys(
 ): void {
   const allowed = new Set(allowedKeys);
   for (const key of Object.keys(body)) {
-        if ((!allowed.has(key))) {
-    throw new ApiRouteError(400, code, `${key}: unknown field`);
-    }
+        if ((!allowed.has(key))) throw new ApiRouteError(400, code, `${key}: unknown field`);
   }
 }
 
@@ -128,9 +126,7 @@ flowLabel1: for await (const chunk of request) {
       chunks.length = 0;
       continue flowLabel1;
     }
-        if ((!tooLarge)) {
-    chunks.push(buffer);
-    }
+        if ((!tooLarge)) chunks.push(buffer);
   }
 if ((tooLarge)) throw new ApiRouteError(413, 'request_too_large', 'request body exceeds 128 KiB');
 {
@@ -254,9 +250,7 @@ export function assertSlotBindingIdentities(binding: SyncedSlotBinding): void {
     ['session.stableId', binding.session.stableId],
   ];
   for (const [field, value] of identities) {
-        if ((value.trim().length === 0)) {
-    throw new SlotConfigValidationError(field, 'must not be blank');
-    }
+        if ((value.trim().length === 0)) throw new SlotConfigValidationError(field, 'must not be blank');
   }
 }
 

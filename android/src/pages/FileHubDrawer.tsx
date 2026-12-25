@@ -88,9 +88,7 @@ if ((ok)) { resolvePromise(sid); } else { rejectPromise(new Error(msg || `连接
 };
         const check = () => {
           const s = deps.getSessionState(sid);
-          if ((s?.state === 'connected')) { done(true); } else { if ((s?.state === 'error' || s?.state === 'closed')) {
-            done(false, s.lastError || `连接 ${host.name} 失败`);
-          } }
+          if ((s?.state === 'connected')) { done(true); } else if ((s?.state === 'error' || s?.state === 'closed')) done(false, s.lastError || `连接 ${host.name} 失败`);
         };
         const unsub = deps.subscribeSessionStatus((payload) => {
           if ((payload.sessionId === sid)) { check(); }
@@ -232,9 +230,7 @@ const formattedHost = cleanHost.includes(':') && !cleanHost.startsWith('[') ? `[
 const url = new URL('/api/v1/files/download', `http://${formattedHost}:${port}`);
 url.searchParams.set('path', remotePath);
 const token = host.authToken?.trim() || undefined;
-if ((token)) {
-    url.searchParams.set('token', token);
-  }
+if ((token)) url.searchParams.set('token', token);
 return { url: url.toString(), token };
 }
 }
@@ -289,9 +285,7 @@ if ((msgType === 'file-download-complete')) {
   finishOk(merged);
   return;
 }
-if ((msgType === 'file-download-error')) {
-        finishErr(String(payload.error ?? payload.message ?? '拉取文件失败'));
-      }
+if ((msgType === 'file-download-error')) finishErr(String(payload.error ?? payload.message ?? '拉取文件失败'));
 });
 
     const sent = transport.sendMessage(sessionId, {
@@ -303,9 +297,7 @@ if ((msgType === 'file-download-error')) {
         totalBytes: 0,
       },
     });
-    if ((!sent)) {
-      finishErr('文件传输连接未就绪');
-    }
+    if ((!sent)) finishErr('文件传输连接未就绪');
   });
 }
 
@@ -351,9 +343,7 @@ if ((msgType === 'file-list-response')) {
   finishOk(entries);
   return;
 }
-if ((msgType === 'file-download-error' || msgType === 'file-transfer-error')) {
-        finishErr(String(payload.error ?? payload.message ?? '读取共享目录失败'));
-      }
+if ((msgType === 'file-download-error' || msgType === 'file-transfer-error')) finishErr(String(payload.error ?? payload.message ?? '读取共享目录失败'));
 });
 
     const sent = transport.sendMessage(sessionId, {
@@ -363,9 +353,7 @@ if ((msgType === 'file-download-error' || msgType === 'file-transfer-error')) {
         path: remotePath,
       },
     });
-    if ((!sent)) {
-      finishErr('文件传输连接未就绪');
-    }
+    if ((!sent)) finishErr('文件传输连接未就绪');
   });
 }
 
@@ -417,9 +405,7 @@ if ((msgType === 'file-upload-complete')) {
   );
   return;
 }
-if ((msgType === 'file-upload-error')) {
-        finishErr(String(payload.error ?? payload.message ?? '上传文件失败'));
-      }
+if ((msgType === 'file-upload-error')) finishErr(String(payload.error ?? payload.message ?? '上传文件失败'));
 });
 
     void (async () => {
@@ -456,9 +442,7 @@ if ((msgType === 'file-upload-error')) {
             finishErr('传输分片失败：连接已断开');
             return;
           }
-          if (((chunkIndex + 1) % 8 === 0)) {
-            await new Promise<void>((r) => setTimeout(r, 0));
-          }
+          if (((chunkIndex + 1) % 8 === 0)) await new Promise<void>((r) => setTimeout(r, 0));
         }
 
         if ((!settled)) {
@@ -466,9 +450,7 @@ if ((msgType === 'file-upload-error')) {
             type: 'file-upload-end',
             payload: { requestId },
           });
-          if ((!ended)) {
-            finishErr('结束上传失败：连接已断开');
-          }
+          if ((!ended)) finishErr('结束上传失败：连接已断开');
         }
       } catch (err) {
         finishErr(err instanceof Error ? err.message : String(err));
@@ -560,9 +542,7 @@ const lastAutoRefreshKeyRef = useRef('');
 useEffect(() => {
     if ((!selectedHostId && preferredConfiguredHost)) {
       setSelectedHostId(preferredConfiguredHost.id);
-    } else { if ((selectedHostId && !storageHosts.some((h) => h.id === selectedHostId))) {
-      setSelectedHostId(preferredConfiguredHost?.id ?? '');
-    } }
+    } else if ((selectedHostId && !storageHosts.some((h) => h.id === selectedHostId))) setSelectedHostId(preferredConfiguredHost?.id ?? '');
   }, [preferredConfiguredHost, selectedHostId, storageHosts]);
 useEffect(() => {
 if ((!open)) return;
@@ -605,9 +585,7 @@ if ((!initialSharedPayload || lastConsumedShareRef.current === initialSharedPayl
           return [...uniqueIncoming, ...prev];
         });
       }
-  if ((initialSharedPayload.text)) {
-        setMessageText((prev) => prev || initialSharedPayload.text!.slice(0, 200));
-      }
+  if ((initialSharedPayload.text)) setMessageText((prev) => prev || initialSharedPayload.text!.slice(0, 200));
   onConsumeInitialShared?.();
 }
 }, [initialSharedPayload, onConsumeInitialShared]);
@@ -628,9 +606,7 @@ if ((lastConsumedDroppedRef.current === initialDroppedItems)) return;
       });
   setStagedFiles((prev) => [...incoming, ...prev]);
   const textHint = initialDroppedItems.find((item) => item.kind === 'text')?.text;
-  if ((textHint)) {
-        setMessageText((prev) => prev || textHint.slice(0, 200));
-      }
+  if ((textHint)) setMessageText((prev) => prev || textHint.slice(0, 200));
   onConsumeInitialDropped?.();
 }
 }, [initialDroppedItems, onConsumeInitialDropped]);
@@ -845,9 +821,7 @@ return '';
           setStatusText(`已通过 ${routePlan.label} 直传至 ${activeHost.name}:${uploadedPath}`);
         }
 
-        if ((staged.cachePath)) {
-          await ShareIntent.clearSharedFile({ cachePath: staged.cachePath! }).catch(() => undefined);
-        }
+        if ((staged.cachePath)) await ShareIntent.clearSharedFile({ cachePath: staged.cachePath! }).catch(() => undefined);
       }
 
       if ((routePlan.usesT2sHub && manifest)) {

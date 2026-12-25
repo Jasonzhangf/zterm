@@ -123,9 +123,7 @@ const handleQuickActionDoubleTap = useCallback(
       } else {
         doubleTapRef.current = { id: actionId, timer: now };
         window.setTimeout(() => {
-          if ((doubleTapRef.current?.id === actionId)) {
-            doubleTapRef.current = null;
-          }
+          if ((doubleTapRef.current?.id === actionId)) doubleTapRef.current = null;
         }, 420);
       }
     },
@@ -146,9 +144,7 @@ const handleClipboardDoubleTap = useCallback(
       } else {
         doubleTapRef.current = { id: key, timer: now };
         window.setTimeout(() => {
-          if ((doubleTapRef.current?.id === key)) {
-            doubleTapRef.current = null;
-          }
+          if ((doubleTapRef.current?.id === key)) doubleTapRef.current = null;
         }, 420);
       }
     },

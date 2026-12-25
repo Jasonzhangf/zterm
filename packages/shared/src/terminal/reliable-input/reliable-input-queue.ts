@@ -374,9 +374,7 @@ if ((options.policy.initialAttempt !== 0 && options.policy.initialAttempt !== 1)
   const scheduleNext = (delayMs: number) => {
   clearTimer();
     if ((closed || activeItems.length === 0)) {
-        if ((!closed)) {
-    emit({ kind: 'idle' });
-    }
+        if ((!closed)) emit({ kind: 'idle' });
     return;
   }
   {
@@ -395,17 +393,11 @@ if ((options.policy.initialAttempt !== 0 && options.policy.initialAttempt !== 1)
     if ((!activeItem(item))) return;
   {
     item.state = outcome;
-        if ((error)) {
-    item.failure = error;
-    }
+        if ((error)) item.failure = error;
     const index = activeItems.indexOf(item);
-        if ((index >= 0)) {
-    activeItems.splice(index, 1);
-    }
+        if ((index >= 0)) activeItems.splice(index, 1);
     settledItems.push(item);
-        if ((settledItems.length > TERMINAL_RELIABLE_INPUT_SETTLED_HISTORY_MAX)) {
-    settledItems.splice(0, settledItems.length - TERMINAL_RELIABLE_INPUT_SETTLED_HISTORY_MAX);
-    }
+        if ((settledItems.length > TERMINAL_RELIABLE_INPUT_SETTLED_HISTORY_MAX)) settledItems.splice(0, settledItems.length - TERMINAL_RELIABLE_INPUT_SETTLED_HISTORY_MAX);
     const settlement: ReliableInputSettlement = {
           item: toSnapshot(item),
           outcome,
@@ -420,9 +412,7 @@ if ((options.policy.initialAttempt !== 0 && options.policy.initialAttempt !== 1)
       clearTimer();
       const remaining = [...activeItems];
       flowLabel1: for (const item of remaining) {
-                if ((item === except)) {
-          continue flowLabel1;
-        }
+                if ((item === except)) continue flowLabel1;
                 if ((item.state === 'sent')) {
         settle(
           item,
@@ -518,9 +508,7 @@ if ((options.policy.initialAttempt !== 0 && options.policy.initialAttempt !== 1)
           }
         case ('settle-drop'):
           {
-                        if ((action.action === 'drop')) {
-            settle(item, action.outcome, action.error);
-            }
+                        if ((action.action === 'drop')) settle(item, action.outcome, action.error);
               return {
                         retryDelayMs: null,
                         continuePump: applicationPlan.continuePump,
@@ -530,9 +518,7 @@ if ((options.policy.initialAttempt !== 0 && options.policy.initialAttempt !== 1)
         case ('stop-queue'):
         default:
           {
-                        if ((action.action === 'stop')) {
-            stop(item, action.outcome, action.error);
-            }
+                        if ((action.action === 'stop')) stop(item, action.outcome, action.error);
               return {
                         retryDelayMs: null,
                         continuePump: applicationPlan.continuePump,
@@ -569,9 +555,7 @@ if ((options.policy.initialAttempt !== 0 && options.policy.initialAttempt !== 1)
             channel: item.channel,
             generation: item.generation,
           });
-                    if ((result && typeof result.then === 'function')) {
-          void result.catch((error) => handleSendFailure(item, error));
-          }
+                    if ((result && typeof result.then === 'function')) void result.catch((error) => handleSendFailure(item, error));
           return true;
         } catch (error) {
           handleSendFailure(item, error);
@@ -620,9 +604,7 @@ if ((options.policy.initialAttempt !== 0 && options.policy.initialAttempt !== 1)
               },
             };
             const decision = applyPolicy(event, item);
-                        if ((closed)) {
-              return;
-            }
+                        if ((closed)) return;
                         if ((decision.retryDelayMs !== null)) {
                             if ((decision.immediatePumpOnRetry)) {
               pump();
@@ -652,18 +634,14 @@ if ((options.policy.initialAttempt !== 0 && options.policy.initialAttempt !== 1)
       }
       {
         flowLabel3: for (const sentItem of activeItems) {
-                            if ((sentItem.state !== 'sent' || sentItem.sentAt === null)) {
-                continue flowLabel3;
-              }
+                            if ((sentItem.state !== 'sent' || sentItem.sentAt === null)) continue flowLabel3;
               const ageMs = Math.max(0, now() - sentItem.sentAt!);
                             if ((ageMs >= ackTimeoutMs)) {
                 const decision = applyPolicy({
                   kind: 'timeout',
                   item: toSnapshot(sentItem),
                 }, sentItem);
-                                if ((closed)) {
-                  return;
-                }
+                                if ((closed)) return;
                                 if ((decision.retryDelayMs !== null)) {
                                     if ((decision.immediatePumpOnRetry)) {
                   pump();
@@ -680,15 +658,9 @@ if ((options.policy.initialAttempt !== 0 && options.policy.initialAttempt !== 1)
             );
         let sentInPump = 0;
         flowLabel4: for (const item of activeItems) {
-                            if ((inFlight >= options.policy.maxInFlight)) {
-                break flowLabel4;
-              }
-                            if ((item.state !== 'queued')) {
-                continue flowLabel4;
-              }
-                            if ((!sendItem(item, transport))) {
-                return;
-              }
+                            if ((inFlight >= options.policy.maxInFlight)) break flowLabel4;
+                            if ((item.state !== 'queued')) continue flowLabel4;
+                            if ((!sendItem(item, transport))) return;
               inFlight += 1;
               sentInPump += 1;
               const afterSend = readTransportSafely();
@@ -734,9 +706,7 @@ if ((options.policy.initialAttempt !== 0 && options.policy.initialAttempt !== 1)
   {
     let enqueued = 0;
     flowLabel5: for (const data of chunks) {
-                    if ((typeof data !== 'string' || data.length === 0)) {
-            continue flowLabel5;
-          }
+                    if ((typeof data !== 'string' || data.length === 0)) continue flowLabel5;
           sequence += 1;
           activeItems.push({
             seq: `${connectionId}:input:${sequence}`,

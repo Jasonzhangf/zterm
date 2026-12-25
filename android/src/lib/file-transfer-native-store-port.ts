@@ -109,9 +109,7 @@ export function createFileTransferDownloadStore(
         path: input.destination.stagingPath,
       });
     } catch (error) {
-            if ((!/does not exist|not found|enoent/i.test(formatError(error)))) {
-      throw error;
-      }
+            if ((!/does not exist|not found|enoent/i.test(formatError(error)))) throw error;
     }
   };
 
@@ -259,9 +257,7 @@ try {
                 uri: result.uri,
               };
             } finally {
-                            if ((progressHandle)) {
-                await progressHandle!.remove().catch(() => undefined);
-              }
+                            if ((progressHandle)) await progressHandle!.remove().catch(() => undefined);
             }
 })();
 },

@@ -419,16 +419,10 @@ const clearWidgetGesture = useCallback((releaseSelection = true) => {
     windowGestureCleanupRef.current?.();
     windowGestureCleanupRef.current = null;
     const g = widgetGestureRef.current;
-    if ((g?.timerId !== null && g?.timerId !== undefined)) {
-      window.clearTimeout(g.timerId);
-    }
-    if ((g?.mouseDragHoldTimerId !== null && g?.mouseDragHoldTimerId !== undefined)) {
-      window.clearTimeout(g.mouseDragHoldTimerId);
-    }
+    if ((g?.timerId !== null && g?.timerId !== undefined)) window.clearTimeout(g.timerId);
+    if ((g?.mouseDragHoldTimerId !== null && g?.mouseDragHoldTimerId !== undefined)) window.clearTimeout(g.mouseDragHoldTimerId);
     widgetGestureRef.current = null;
-    if ((g && releaseSelection)) {
-      releaseLongPressMouseDragIfActive(g);
-    }
+    if ((g && releaseSelection)) releaseLongPressMouseDragIfActive(g);
     setActiveDragWidgetId(null);
   }, [releaseLongPressMouseDragIfActive]);
 const clearWidgetGestureRef = useRef(clearWidgetGesture);
@@ -466,9 +460,7 @@ useEffect(() => {
 if ((!active || !state.visible || editing || !expandedVirtualMouseId)) return;
 const sync = () => {
       const widget = stateRef.current.widgets.find((w) => w.id === expandedVirtualMouseId && !w.collapsed);
-      if ((widget)) {
-        syncCursorToExpandedMouseRef.current(widget, false);
-      }
+      if ((widget)) syncCursorToExpandedMouseRef.current(widget, false);
     };
 sync();
 if ((typeof window === 'undefined')) return undefined;
@@ -544,9 +536,7 @@ const plan = decideVirtualControlsCommand({
       });
 if ((plan.nextOpacityMode !== undefined)) {
         updateState(setVirtualControlsOpacityMode(stateRef.current, plan.nextOpacityMode));
-      } else { if ((plan.nextVisible !== undefined)) {
-        updateState(setVirtualControlsVisible(stateRef.current, plan.nextVisible));
-      } }
+      } else if ((plan.nextVisible !== undefined)) updateState(setVirtualControlsVisible(stateRef.current, plan.nextVisible));
 if ((plan.action === 'toggle-edit')) {
   setEditing((prev) => {
     const next = !prev;
@@ -558,15 +548,9 @@ if ((plan.action === 'toggle-edit')) {
   });
   return;
 }
-if ((plan.forceEdit !== undefined)) {
-        setEditing(plan.forceEdit);
-      }
-if ((plan.clearEditingWidgetId)) {
-        setEditingWidgetId(null);
-      }
-if ((plan.forcePicker !== undefined)) {
-        setPickerOpen(plan.forcePicker);
-      }
+if ((plan.forceEdit !== undefined)) setEditing(plan.forceEdit);
+if ((plan.clearEditingWidgetId)) setEditingWidgetId(null);
+if ((plan.forcePicker !== undefined)) setPickerOpen(plan.forcePicker);
 });
 }, [active, updateState]);
 if ((!active)) {
@@ -584,9 +568,7 @@ if ((activeMods.length === 0)) return;
   const hw = readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode();
   flowLabel1: for (const mod of activeMods) {
         const row = VIRTUAL_CONTROL_MODIFIER_KEY_TABLE.find((entry) => entry.modifier === mod);
-                if ((!row)) {
-          continue flowLabel1; 
-        }
+                if ((!row)) continue flowLabel1;
         emitRemoteWindowActionInput(
           {
             kind: 'key',
@@ -721,9 +703,7 @@ if ((action === 'text-sequence' && widget.textSequence)) {
   }
   return;
 }
-if ((action === 'single-key' && widget.keySpec)) {
-      emitKeyTap(widget.keySpec);
-    }
+if ((action === 'single-key' && widget.keySpec)) emitKeyTap(widget.keySpec);
 };
 const applyWidgetReposition = (
     g: NonNullable<typeof widgetGestureRef.current>,
@@ -745,18 +725,14 @@ if ((g.syncCursorWithMouse)) {
       const stepDy = clientY - g.lastY;
       if ((rawYPct > 0.90)) {
         g.startCenterY = 0.90 * rect.height - (clientY - g.startY);
-      } else { if ((rawYPct < 0.10)) {
-        g.startCenterY = 0.10 * rect.height - (clientY - g.startY);
-      } }
+      } else if ((rawYPct < 0.10)) g.startCenterY = 0.10 * rect.height - (clientY - g.startY);
       const edgeAction = decideVirtualMouseEdgeLift({
         atBottomEdge: rawYPct >= 0.899,
         atTopEdge: rawYPct <= 0.101,
         stepDy,
         isCanvasLifted: canvasLiftPxRef.current > 1,
       });
-      if ((edgeAction === 'lift-canvas-up' || edgeAction === 'lower-canvas-down')) {
-        onLiftCanvasByRef.current?.(-stepDy);
-      }
+      if ((edgeAction === 'lift-canvas-up' || edgeAction === 'lower-canvas-down')) onLiftCanvasByRef.current?.(-stepDy);
     }
 const nextState = moveVirtualControlWidget(stateRef.current, g.widgetId, xPct, rawYPct);
 stateRef.current = nextState;
@@ -833,9 +809,7 @@ if ((g.dragMode === 'immediate-drag')) {
           const dragButtons = dragLockActiveRef.current || g.longPressDragSelection ? 1 : 0;
           syncCursorToExpandedMouse(movedWidget, true, dragButtons);
         }
-  if ((g.isVirtualMouse)) {
-          markVirtualMouseActivity();
-        }
+  if ((g.isVirtualMouse)) markVirtualMouseActivity();
   return;
   }
 }
@@ -867,23 +841,17 @@ const shouldCommitCanvasLift = g.syncCursorWithMouse && wasDragging;
 const widgetId = g.widgetId;
 clearWidgetGesture();
 rawEvent?.stopPropagation?.();
-if ((shouldCommitCanvasLift)) {
-      onCommitCanvasLiftRef.current?.();
-    }
+if ((shouldCommitCanvasLift)) onCommitCanvasLiftRef.current?.();
 if ((wasDragging)) {
   suppressedTapUntilRef.current.set(widgetId, Date.now() + 400);
-  if ((wasVirtualMouse)) {
-    markVirtualMouseActivity();
-  }
+  if ((wasVirtualMouse)) markVirtualMouseActivity();
   return;
 }
 if ((wasCollapsedBallTap)) {
       const nextState = toggleVirtualControlCollapsed(stateRef.current, widgetId);
       updateState(nextState);
       const expandedWidget = nextState.widgets.find((item) => item.id === widgetId);
-      if ((expandedWidget)) {
-        syncCursorToExpandedMouse(expandedWidget, true, 0);
-      }
+      if ((expandedWidget)) syncCursorToExpandedMouse(expandedWidget, true, 0);
       markVirtualMouseActivity();
     }
 }
@@ -894,9 +862,7 @@ if ((!g || g.pointerId !== pointerId)) return;
 {
   const shouldCommitCanvasLift = g.syncCursorWithMouse && g.dragging;
   clearWidgetGesture();
-  if ((shouldCommitCanvasLift)) {
-        onCommitCanvasLiftRef.current?.();
-      }
+  if ((shouldCommitCanvasLift)) onCommitCanvasLiftRef.current?.();
 }
 };
 const attachWindowGestureListeners = () => {
@@ -960,9 +926,7 @@ if ((targetEl?.closest('[data-virtual-remove-btn="true"]') || targetEl?.closest(
     } else {
 event.stopPropagation();
 suppressedTapUntilRef.current.delete(widget.id);
-if ((quickActionWidgetId && quickActionWidgetId !== widget.id)) {
-      setQuickActionWidgetId(null);
-    }
+if ((quickActionWidgetId && quickActionWidgetId !== widget.id)) setQuickActionWidgetId(null);
 const isDragHandle = Boolean(targetEl?.closest('[data-virtual-drag-handle="true"]'));
 const isScrollZone = Boolean(targetEl?.closest('[data-virtual-scroll-zone="true"]'));
 const isVirtualMouse = widget.kind === 'virtual-mouse';
@@ -1030,9 +994,7 @@ if ((dragMode === 'immediate-drag')) {
     rect: validRect,
   };
   attachWindowGestureListeners();
-  if ((startDraggingImmediately)) {
-    setActiveDragWidgetId(widget.id);
-  }
+  if ((startDraggingImmediately)) setActiveDragWidgetId(widget.id);
   return;
 }
 {

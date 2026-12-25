@@ -411,9 +411,7 @@ const loadLocalDir = useCallback(
     [ensureLocalStoragePermission],
   );
   useEffect(() => {
-    if (open && !browserMode && localPath) {
-      loadLocalDir(localPath, { requestPermission: true });
-    }
+    if (open && !browserMode && localPath) loadLocalDir(localPath, { requestPermission: true });
   }, [browserMode, open, localPath, loadLocalDir]);
   useEffect(() => {
     if (!open || browserMode) return;
@@ -498,9 +496,7 @@ const startTransfer = useCallback(async () => {
           break flowLabel1;
         }
         const entry = remoteEntries.find((e) => e.name === name);
-                if ((!entry || entry.type !== "file")) {
-          continue flowLabel1; 
-        }
+                if ((!entry || entry.type !== "file")) continue flowLabel1;
         const liveEntry = entry!;
         const request = fileTransferRuntimeRef.current.startDownload(
           { name, size: liveEntry.size },
@@ -521,28 +517,20 @@ const startTransfer = useCallback(async () => {
           forceRuntimeTick((value) => value + 1);
           break flowLabel1;
         }
-                if ((!request.isCurrentSession())) {
-          break flowLabel1;
-        }
+                if ((!request.isCurrentSession())) break flowLabel1;
       }
       setSelectedRemote(new Set());
     } else {
             // Upload selected local files
-            if ((!(await checkLocalStoragePermission()))) {
-              return;
-            }
+            if ((!(await checkLocalStoragePermission()))) return;
             flowLabel2: for (const name of selectedLocal) {
               const entry = localEntries.find((e) => e.name === name);
-                            if ((!entry || entry.type !== "file")) {
-                continue flowLabel2; 
-              }
+                            if ((!entry || entry.type !== "file")) continue flowLabel2;
               const liveEntry = entry!;
               let uploadRequest: ReturnType<FileTransferSessionRuntime["startUpload"]> | null = null;
               try {
                 const targetDir = remotePath.trim();
-                if ((!targetDir)) {
-                  throw new Error("remote path unavailable");
-                }
+                if ((!targetDir)) throw new Error("remote path unavailable");
                 const sourcePath = joinLocalDisplayPath(localPath, name);
                 const chunkCount = Math.max(1, Math.ceil(liveEntry.size / FILE_CHUNK_SIZE));
                 uploadRequest = fileTransferRuntimeRef.current.startUpload(
@@ -585,9 +573,7 @@ const startTransfer = useCallback(async () => {
                       offset,
                       length,
                     });
-                    if (length > 0 && readResult.bytesRead <= 0) {
-                      throw new Error(`local upload chunk ${chunkIndex} returned no bytes`);
-                    }
+                    if (length > 0 && readResult.bytesRead <= 0) throw new Error(`local upload chunk ${chunkIndex} returned no bytes`);
                     return typeof readResult.data === "string" ? readResult.data : "";
                   },
                   sendChunk: dispatchUploadChunk,

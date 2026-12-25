@@ -235,9 +235,7 @@ try {
       && url.hostname === 'zterm.app'
       && url.pathname === '/connection/import'
     );
-        if ((!isSupportedUrl)) {
-      return null;
-    }
+        if ((!isSupportedUrl)) return null;
     return url.searchParams.get('payload');
   } catch {
     return null;

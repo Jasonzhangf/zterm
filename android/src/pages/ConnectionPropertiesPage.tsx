@@ -183,9 +183,7 @@ QRCode.toString(shareLink, {
       },
     })
       .then((svg) => {
-        if ((!cancelled)) {
-          setShareQrSvg(svg);
-        }
+        if ((!cancelled)) setShareQrSvg(svg);
       })
       .catch((error) => {
         if ((!cancelled)) {
@@ -366,9 +364,7 @@ try {
       ));
       setAvailableSessions(sessions);
       setSessionDiscoveryState('done');
-      if ((!form.sessionName.trim() && sessions.length === 1)) {
-        setForm((current) => ({ ...current, sessionName: sessions[0] }));
-      }
+      if ((!form.sessionName.trim() && sessions.length === 1)) setForm((current) => ({ ...current, sessionName: sessions[0] }));
     } catch (error) {
       setAvailableSessions([]);
       setSessionDiscoveryState('error');

@@ -325,9 +325,7 @@ if ((event.kind === 'retry')) {
   return;
 }
 if ((event.kind === 'settled')) {
-    if ((queue.inputChannel && queue.core.snapshot().closed && activeQueueDepth(queue) === 0 && reliableInputQueues.get(sessionId) === queue)) {
-  reliableInputQueues.delete(sessionId);
-  }
+    if ((queue.inputChannel && queue.core.snapshot().closed && activeQueueDepth(queue) === 0 && reliableInputQueues.get(sessionId) === queue)) reliableInputQueues.delete(sessionId);
   const rule = RELIABLE_SETTLEMENT_TELEMETRY_RULE_TABLE.find((r) => r.matches(event.settlement.outcome, event.settlement.error?.stage));
     if ((rule)) {
   const payload = event.settlement.outcome === 'accepted'
@@ -417,9 +415,7 @@ function getReliableInputQueue(
     liveCurrent.options = options;
     // Settle retired gated attempts before a caller can append new input.
     if ((liveCurrent.inputChannel && readAndroidTransport(liveCurrent).closed)) { liveCurrent.core.close(); }
-        if ((!liveCurrent.core.snapshot().closed)) {
-      return liveCurrent; 
-    }
+        if ((!liveCurrent.core.snapshot().closed)) return liveCurrent;
   }
   const next = createAndroidQueue(sessionId, options);
   reliableInputQueues.set(sessionId, next);

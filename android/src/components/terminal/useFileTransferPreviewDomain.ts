@@ -46,17 +46,11 @@ export interface LocalPreviewEntry {
 async function resolveExistingLocalEditCopy(targetPath: string) {
   try {
     const stat = await StoragePermissionPlugin.stat({ path: targetPath });
-    if ((!fileUriMatchesPath(stat.uri, targetPath))) {
-      return { exists: false as const };
-    }
-    if ((stat.type !== "file")) {
-      throw new Error("local edit copy path exists but is not the expected file");
-    }
+    if ((!fileUriMatchesPath(stat.uri, targetPath))) return { exists: false as const };
+    if ((stat.type !== "file")) throw new Error("local edit copy path exists but is not the expected file");
     return { exists: true as const, stat };
   } catch (error) {
-    if ((isNativePathNotFound(error))) {
-      return { exists: false as const };
-    }
+    if ((isNativePathNotFound(error))) return { exists: false as const };
     throw error;
   }
 }
@@ -213,14 +207,10 @@ if ((entry.type !== "file" || !isTextPreviewFileName(entry.name))) return false;
 return (async () => {
 try {
         const permissionGranted = await checkLocalStoragePermission();
-        if ((!permissionGranted)) {
-          return true;
-        }
+        if ((!permissionGranted)) return true;
         const sourcePath = joinLocalDisplayPath(localPath, entry.name);
         const sourceStat = await StoragePermissionPlugin.stat({ path: sourcePath });
-        if ((sourceStat.type !== "file")) {
-          throw new Error("local preview source is not a file");
-        }
+        if ((sourceStat.type !== "file")) throw new Error("local preview source is not a file");
         const sourceSize = Math.max(0, sourceStat.size);
         const maxPreviewBytes = Math.min(
           sourceSize,
@@ -260,9 +250,7 @@ try {
             break flowLabel1;
           }
         }
-        if ((reachedEof)) {
-          text += decoder.decode();
-        }
+        if ((reachedEof)) text += decoder.decode();
         const truncated =
           sourceSize > LOCAL_MARKDOWN_PREVIEW_MAX_BYTES ||
           observedBytes < maxPreviewBytes ||
@@ -316,9 +304,7 @@ let uploadRequest: ReturnType<FileTransferSessionRuntime["startUpload"]> | null 
 let endSent = false;
 try {
         const targetDir = remotePath.trim();
-        if ((!targetDir)) {
-          throw new Error("remote path unavailable");
-        }
+        if ((!targetDir)) throw new Error("remote path unavailable");
         setPreviewSaveStatus(options.savingStatus);
         uploadRequest = fileTransferRuntimeRef.current.startUpload(
           { name: options.fileName, size: options.totalBytes },
@@ -355,9 +341,7 @@ sendUploadMessage(chunkMessage);
         return true;
       } catch (error) {
         if ((uploadRequest)) {
-          if ((!endSent)) {
-            sendUploadMessage(uploadRequest.endMessage);
-          }
+          if ((!endSent)) sendUploadMessage(uploadRequest.endMessage);
           fileTransferRuntimeRef.current.markTransferError(
             uploadRequest.requestId,
             error instanceof Error ? error.message : String(error),
@@ -459,8 +443,7 @@ try {
       }
             if ((shouldReuseExistingCopy)) {
         // Preserve unsynced external-editor changes; this path only reopens the existing copy.
-      } else {
-                if ((previewSource?.kind === "local" && previewSource.truncated)) {
+      } else if ((previewSource?.kind === "local" && previewSource.truncated)) {
           const livePreviewSource = previewSource as Extract<NonNullable<typeof previewSource>, { kind: "local" }>;
           await StoragePermissionPlugin.copyFile({
             sourcePath: livePreviewSource.sourcePath,
@@ -475,8 +458,7 @@ try {
             path: targetPath,
             data: encodeBytesToBase64(encoded),
           });
-        } 
-      }
+        }
       writeLocalEditCopyState(sourceKind, sourceIdentity, {
         state: "unsynced",
         path: targetPath,
@@ -494,9 +476,7 @@ try {
           ? "已重新打开本地副本，编辑后点“同步本地副本”"
           : "已写入本地副本，编辑后点“同步本地副本”",
       );
-      if ((!browserMode)) {
-        await loadLocalDir(localPath, { requestPermission: false });
-      }
+      if ((!browserMode)) await loadLocalDir(localPath, { requestPermission: false });
     } catch (error) {
       setPreviewSaveStatus(
         `本地打开失败：${error instanceof Error ? error.message : String(error)}`,
@@ -573,9 +553,7 @@ return typeof readResult.data === "string" ? readResult.data : "";
           previewSource?.sourceIdentity ||
           joinRemoteCopyIdentity(daemonFileScopeId, remotePath || localPath, fileName);
         const sourceStat = await StoragePermissionPlugin.stat({ path: localCopy.path });
-        if ((sourceStat.type !== "file")) {
-          throw new Error("local edit copy path is no longer a file after sync");
-        }
+        if ((sourceStat.type !== "file")) throw new Error("local edit copy path is no longer a file after sync");
         writeLocalEditCopyState(sourceKind, sourceIdentity, {
           state: "synced",
           path: localCopy.path,
@@ -597,9 +575,7 @@ return typeof readResult.data === "string" ? readResult.data : "";
           throw cleanupError;
         }
       }
-      if ((!browserMode)) {
-        await loadLocalDir(localPath, { requestPermission: false });
-      }
+      if ((!browserMode)) await loadLocalDir(localPath, { requestPermission: false });
     } catch (error) {
       setPreviewSaveStatus(
         `同步失败：${error instanceof Error ? error.message : String(error)}`,

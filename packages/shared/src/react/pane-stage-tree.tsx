@@ -384,7 +384,7 @@ if ((!onVisiblePreviewPanesChange)) return;
   const visible = new Set<string>();
   if ((zoom)) {
         visible.add(zoom);
-      } else { if ((!quadLayout || !previewRail)) {
+      } else if ((!quadLayout || !previewRail)) {
         for (const slot of visibleSlots) visible.add(slot.id);
       } else {
         if ((activeId)) { visible.add(activeId); }
@@ -397,12 +397,10 @@ if ((!onVisiblePreviewPanesChange)) return;
           for (const item of previewRail.items) {
             const itemStart = quadLayout === 'bottom' ? item.rect.left : item.rect.top;
             const itemLen = quadLayout === 'bottom' ? item.rect.width : item.rect.height;
-            if ((itemStart + itemLen > startOffset && itemStart < endOffset)) {
-              visible.add(item.slot.id);
-            }
+            if ((itemStart + itemLen > startOffset && itemStart < endOffset)) visible.add(item.slot.id);
           }
         }
-      } }
+      }
   const sig = [...visible].sort().join('\0');
   if ((sig !== lastVisibleSignatureRef.current)) {
         lastVisibleSignatureRef.current = sig;
@@ -437,9 +435,7 @@ if ((!g.reordering)) {
       );
       const rawTarget = g.startScroll - deltaPrimary;
       const nextScroll = clamp(rawTarget, 0, maxScroll);
-      if ((railEl)) {
-        if ((qMode === 'bottom')) { railEl.scrollLeft = nextScroll; } else { railEl.scrollTop = nextScroll; }
-      }
+      if ((railEl)) if ((qMode === 'bottom')) { railEl.scrollLeft = nextScroll; } else { railEl.scrollTop = nextScroll; }
       g.scrolled = true;
       setRailScrollOffset(nextScroll);
     }
@@ -470,9 +466,7 @@ const g = gestureRef.current;
 if ((!g || g.pointerId !== event.pointerId)) return;
 {
   gestureRef.current = null;
-  if ((g.timer !== null)) {
-          window.clearTimeout(g.timer);
-        }
+  if ((g.timer !== null)) window.clearTimeout(g.timer);
   const { previewRail: railInfo, onPreviewRailReorder: reorderCb } = latestCallbacksRef.current;
   if ((g.reordering)) {
           suppressClickUntilRef.current = Date.now() + 260;
@@ -480,9 +474,7 @@ if ((!g || g.pointerId !== event.pointerId)) return;
             const targetSlot = railInfo.railSlots[g.targetIndex];
             if ((targetSlot)) { reorderCb?.(g.fromId, targetSlot.id); }
           }
-        } else { if ((g.scrolled)) {
-          suppressClickUntilRef.current = Date.now() + 260;
-        } }
+        } else if ((g.scrolled)) suppressClickUntilRef.current = Date.now() + 260;
   setReorderState(null);
 }
 };
@@ -502,9 +494,7 @@ if ((!railInfo.scrollable || event.touches.length !== 1)) return;
   {
     const deltaPrimary = qMode === 'bottom' ? touch.clientX - g.startX : touch.clientY - g.startY;
     const deltaCross = qMode === 'bottom' ? touch.clientY - g.startY : touch.clientX - g.startX;
-    if ((Math.abs(deltaPrimary) >= Math.abs(deltaCross))) {
-            event.preventDefault();
-          }
+    if ((Math.abs(deltaPrimary) >= Math.abs(deltaCross))) event.preventDefault();
   }
 }
 };
@@ -517,9 +507,7 @@ if ((!railInfo.scrollable || event.touches.length !== 1)) return;
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
     return () => {
-      if ((gestureRef.current?.timer !== null && gestureRef.current?.timer !== undefined)) {
-        window.clearTimeout(gestureRef.current.timer);
-      }
+      if ((gestureRef.current?.timer !== null && gestureRef.current?.timer !== undefined)) window.clearTimeout(gestureRef.current.timer);
       gestureRef.current = null;
       stageEl?.removeEventListener('touchmove', handleTouchMove);
       window.removeEventListener('pointermove', handleMove);
@@ -607,9 +595,7 @@ return touchAction ? { touchAction } : {};
   const previewById = new Map<string, Rect>();
   if ((previewRail)) {
     for (const item of previewRail.items) {
-      if ((!item.isActiveSlot)) {
-        previewById.set(item.slot.id, item.rect);
-      }
+      if ((!item.isActiveSlot)) previewById.set(item.slot.id, item.rect);
     }
   }
   const maxRailScroll = previewRail && previewRail.scrollable
@@ -701,9 +687,7 @@ const currentScroll = railEl
 const nextScroll = clamp(currentScroll + delta, 0, maxRailScroll);
 if ((nextScroll === currentScroll)) return;
 event.preventDefault();
-if ((railEl)) {
-            if ((quadLayout === 'bottom')) { railEl.scrollLeft = nextScroll; } else { railEl.scrollTop = nextScroll; }
-          }
+if ((railEl)) if ((quadLayout === 'bottom')) { railEl.scrollLeft = nextScroll; } else { railEl.scrollTop = nextScroll; }
 setRailScrollOffset(nextScroll);
 }}
         style={{ position: 'relative', ...(zoom ? { width: zoomRect.width, height: zoomRect.height } : canvas) }}

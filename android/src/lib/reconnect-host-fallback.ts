@@ -66,9 +66,7 @@ if ((!trimmed)) return;
         : port;
       const liveCandidateHost = candidate.host!;
       const key = `${liveCandidateHost.toLowerCase()}:${relayPort}`;
-            if ((seen.has(key))) {
-        continue flowLabel1;
-      }
+            if ((seen.has(key))) continue flowLabel1;
       seen.add(key);
       out.push({
         candidateKey: key,

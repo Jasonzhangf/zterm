@@ -145,9 +145,7 @@ export function useSessionProviderFacadeAssemblies(
     }
     lastActivatedSessionIdRef.current = id;
     core.setActiveSessionSync(id);
-        if ((targetSession?.state !== 'connected')) {
-    core.resetSessionTransportPullBookkeeping(id, 'tab-switch-in');
-    }
+        if ((targetSession?.state !== 'connected')) core.resetSessionTransportPullBookkeeping(id, 'tab-switch-in');
     ensureActiveSessionFresh({
       sessionId: id,
       source: refreshSource,

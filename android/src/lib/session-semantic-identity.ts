@@ -58,12 +58,8 @@ export function buildSessionSemanticOwnerKeyVariants(input: SessionSemanticOwner
   const bridgeHost = asTrimmedString(input.bridgeHost);
   const bridgePort = normalizeBridgePort(input.bridgePort);
 
-    if ((daemonHostId)) {
-  variants.push(`daemon:${daemonHostId}`);
-  }
-    if ((bridgeHost || bridgePort > 0)) {
-  variants.push(`bridge:${bridgeHost}::${bridgePort}`);
-  }
+    if ((daemonHostId)) variants.push(`daemon:${daemonHostId}`);
+    if ((bridgeHost || bridgePort > 0)) variants.push(`bridge:${bridgeHost}::${bridgePort}`);
 
   return [...new Set(variants)];
 }

@@ -34,9 +34,7 @@ const records: unknown = JSON.parse(raw);
 if ((!Array.isArray(records))) throw new Error('保存的布局列表无效');
 const layouts = new Map<string, AndroidWorkspaceState>();
 for (const record of records) {
-    if ((!Array.isArray(record) || typeof record[0] !== 'string' || !record[0].trim() || layouts.has(record[0]))) {
-      throw new Error('保存的布局名称无效');
-    }
+    if ((!Array.isArray(record) || typeof record[0] !== 'string' || !record[0].trim() || layouts.has(record[0]))) throw new Error('保存的布局名称无效');
     layouts.set(record[0], normalizeAndroidWorkspaceState(record[1]));
   }
 return layouts;
@@ -60,9 +58,7 @@ if ((!storage)) throw new Error('当前设备无法保存布局');
             const explicitAppSource = tab.content.ownerName?.trim()
               || (tab.content.title?.includes(' · ') ? tab.content.title : undefined);
             const canonicalOwner = extractCanonicalAppName(explicitAppSource, tab.content.appBundleId);
-            if ((canonicalOwner)) {
-              tab.content.ownerName = canonicalOwner;
-            }
+            if ((canonicalOwner)) tab.content.ownerName = canonicalOwner;
           }
         }
       }
@@ -197,7 +193,7 @@ function extractConnectionRefTokens(ref: string): {
       endpointTokens.add(remainder);
       endpointTokens.add(stripHostPort(remainder));
     }
-  } else { if ((ref.startsWith('bridge-preset:'))) {
+  } else if ((ref.startsWith('bridge-preset:'))) {
     const rest = ref.slice('bridge-preset:'.length).trim();
     const daemonIdx = rest.indexOf('::daemon:');
     const endpointPart = (daemonIdx >= 0 ? rest.slice(0, daemonIdx) : rest).trim();
@@ -212,7 +208,7 @@ function extractConnectionRefTokens(ref: string): {
       canonicalTokens.add(rest);
       endpointTokens.add(rest);
     }
-  } }
+  }
   return { canonicalTokens, endpointTokens };
 }
 
@@ -483,9 +479,7 @@ const assignmentsInput = candidate.splitPaneAssignments;
 const splitPaneAssignments: TerminalLayoutState['splitPaneAssignments'] = {};
 if ((assignmentsInput && typeof assignmentsInput === 'object')) {
   flowLabel1: for (const [sessionId, paneId] of Object.entries(assignmentsInput as Record<string, unknown>)) {
-        if ((!sessionId.trim())) {
-      continue flowLabel1;
-    }
+        if ((!sessionId.trim())) continue flowLabel1;
     splitPaneAssignments[sessionId] = paneId === 'secondary' ? 'secondary' : 'primary';
   }
 }

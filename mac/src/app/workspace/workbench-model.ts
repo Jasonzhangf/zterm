@@ -350,9 +350,7 @@ export function setLauncherOpen(state: MacWorkbenchState, launcherOpen: boolean)
 }
 export function activateTab(state: MacWorkbenchState, tabId: string, paneId?: string): MacWorkbenchState {
   flowLabel1: for (const pane of state.workspace.panes) {
-        if ((paneId !== undefined && pane.id !== paneId)) {
-      continue flowLabel1; 
-    }
+        if ((paneId !== undefined && pane.id !== paneId)) continue flowLabel1;
     const selectedTab = selectWorkspaceFocus(pane.tabs, (tab) => tab.id, tabId, 'activate');
     if ((selectedTab)) {
       const next = updateWorkspacePane(state.workspace, pane.id, (currentPane) => ({
@@ -568,9 +566,7 @@ if ((!normalizedSessionName)) return state;
 const newTab = createLocalTmuxTab(normalizedSessionName);
 if ((!options?.append)) {
     const replaced = replacePendingSessionTab(state, newTab);
-    if ((replaced)) {
-      return replaced!;
-    }
+    if ((replaced)) return replaced!;
   }
 const activePane = state.workspace.panes.find((pane) => pane.id === (options?.paneId ?? state.workspace.activePaneId))
     ?? state.workspace.panes[0];
@@ -722,9 +718,7 @@ const orderedSlots = matchedPrimarySlot
 const followerTabs: Array<{ paneId: string; tabId: string; tab: MacWorkbenchTab }> = [];
 for (const p of state.workspace.panes) {
     for (const t of p.tabs) {
-      if ((t.remoteStreamSourceKey === sourceTabId)) {
-        followerTabs.push({ paneId: p.id, tabId: t.id, tab: t });
-      }
+      if ((t.remoteStreamSourceKey === sourceTabId)) followerTabs.push({ paneId: p.id, tabId: t.id, tab: t });
     }
   }
 const followerSlots = orderedSlots.length >= 2 ? orderedSlots.slice(1) : [];
@@ -744,9 +738,7 @@ for (const slot of followerSlots) {
     if ((exact)) { matchedFollowersByTargetId.set(slot.targetId, exact); }
   }
 flowLabel3: for (const slot of followerSlots) {
-        if ((matchedFollowersByTargetId.has(slot.targetId))) {
-      continue flowLabel3; 
-    }
+        if ((matchedFollowersByTargetId.has(slot.targetId))) continue flowLabel3;
     const descriptor = findSlotDescriptor(slot);
     const slotBundle = descriptor?.appBundleId?.trim().toLowerCase() || '';
     const slotAppName = (descriptor?.appName || extractCanonicalAppName(slot.title)).trim().toLowerCase();
@@ -824,9 +816,7 @@ next = withWorkspaceProjection(next, updatedPrimaryWs);
 if ((syncAction === 'update-followers-in-place')) {
     flowLabel4: for (const slot of followerSlots) {
       const hit = matchedFollowersByTargetId.get(slot.targetId);
-            if ((!hit)) {
-        continue flowLabel4; 
-      }
+            if ((!hit)) continue flowLabel4;
       const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
       const descriptor = findSlotDescriptor(slot);
       const followerAppName = descriptor?.appName || extractCanonicalAppName(slot.title) || undefined;
@@ -900,16 +890,12 @@ const inFirst = listSplitTreePaneIds(node.first).includes(paneId);
 const inSecond = listSplitTreePaneIds(node.second).includes(paneId);
 if ((inFirst && !inSecond)) {
     const nextFirst = flipSplitDirectionForPane(node.first, paneId);
-    if ((node.first.type === 'leaf' && node.first.pane.id === paneId)) {
-      return { ...node, direction: node.direction === 'row' ? 'column' : 'row', first: nextFirst };
-    }
+    if ((node.first.type === 'leaf' && node.first.pane.id === paneId)) return { ...node, direction: node.direction === 'row' ? 'column' : 'row', first: nextFirst };
     if ((nextFirst !== node.first)) { return { ...node, first: nextFirst }; }
   }
 if ((inSecond && !inFirst)) {
     const nextSecond = flipSplitDirectionForPane(node.second, paneId);
-    if ((node.second.type === 'leaf' && node.second.pane.id === paneId)) {
-      return { ...node, direction: node.direction === 'row' ? 'column' : 'row', second: nextSecond };
-    }
+    if ((node.second.type === 'leaf' && node.second.pane.id === paneId)) return { ...node, direction: node.direction === 'row' ? 'column' : 'row', second: nextSecond };
     if ((nextSecond !== node.second)) { return { ...node, second: nextSecond }; }
   }
 return node;
@@ -1324,9 +1310,7 @@ if ((nextTargetId === tab.remoteStreamTargetId
         return tab;
       } else {
 changed = true;
-if ((switchingToNonGroup || patch.detachSource)) {
-        promoteSiblingsFromDetachedPrimary = true;
-      }
+if ((switchingToNonGroup || patch.detachSource)) promoteSiblingsFromDetachedPrimary = true;
 return {
         ...tab,
         title: nextTitle,
@@ -1615,9 +1599,7 @@ let next = updateRemoteStreamTabTarget(state, sourcePaneId, sourceTabId, {
 const followerIds: string[] = [];
 for (const p of next.workspace.panes) {
     for (const t of p.tabs) {
-      if ((t.remoteStreamSourceKey === sourceTabId)) {
-        followerIds.push(t.id);
-      }
+      if ((t.remoteStreamSourceKey === sourceTabId)) followerIds.push(t.id);
     }
   }
 for (const id of followerIds) {
@@ -1651,9 +1633,7 @@ for (let i = 1; i < apps.length; i += 1) {
     const direction: MacPaneSplitDirection = i % 2 === 1 ? 'right' : 'down';
     const prevActive = next.workspace.activePaneId;
     next = splitPaneInDirection(next, insertTargetPaneId, direction, newTab, { allowExceedMaxPanes: true });
-    if ((next.workspace.activePaneId !== prevActive)) {
-      insertTargetPaneId = next.workspace.activePaneId;
-    }
+    if ((next.workspace.activePaneId !== prevActive)) insertTargetPaneId = next.workspace.activePaneId;
   }
 return withWorkspaceProjection(next, setActivePane(next.workspace, sourcePaneId));
 }
@@ -1756,9 +1736,7 @@ export function listWorkbenchRemoteStreamScopes(state: MacWorkbenchState, hosts:
   for (const workspace of workspaces) {
     for (const pane of workspace.panes) {
       flowLabel5: for (const tab of pane.tabs) {
-                if ((tab.kind !== 'remote-stream' || tab.remoteStreamSourceKey)) {
-          continue flowLabel5; 
-        }
+                if ((tab.kind !== 'remote-stream' || tab.remoteStreamSourceKey)) continue flowLabel5;
         const runtimeKey = resolveTabRuntimeKey(tab, hosts);
         if ((runtimeKey)) { scopes.add(resolveMacTabRemoteStreamScope(runtimeKey, tab)); }
       }

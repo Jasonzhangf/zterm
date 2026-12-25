@@ -93,9 +93,7 @@ if ((!open || !rendered)) return;
 panelRef.current?.focus({ preventScroll: true });
 const previousTrigger = triggerRef.current;
 return () => {
-      if ((previousTrigger instanceof HTMLElement)) {
-        previousTrigger.focus({ preventScroll: true });
-      }
+      if ((previousTrigger instanceof HTMLElement)) previousTrigger.focus({ preventScroll: true });
     };
 }, [open, rendered]);
 useEffect(() => {
@@ -104,9 +102,7 @@ const handleKeyDown = (event: KeyboardEvent) => {
 if ((event.key === 'Escape')) {
   event.preventDefault();
   event.stopPropagation();
-  if ((!busy)) {
-    onCancel?.();
-  }
+  if ((!busy)) onCancel?.();
   return;
 }
 if ((event.key !== 'Tab')) return;
@@ -174,9 +170,7 @@ const dialog = (
             : 'ztermDialogFade 160ms ease-out',
         }}
         onPointerDown={(event) => {
-          if ((event.target === event.currentTarget)) {
-            handleCancel();
-          }
+          if ((event.target === event.currentTarget)) handleCancel();
         }}
         onClick={(event) => event.stopPropagation()}
       >

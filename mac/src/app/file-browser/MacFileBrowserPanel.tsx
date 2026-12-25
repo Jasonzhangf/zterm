@@ -210,9 +210,7 @@ if ((!fsApi)) {
 return (async () => {
 const result = await fsApi.selectDirectory();
 if ((!result.ok || !result.path)) {
-    if ((!result.canceled)) {
-  setDirectoryError(result.error || 'Directory selection failed');
-  }
+    if ((!result.canceled)) setDirectoryError(result.error || 'Directory selection failed');
   return;
 }
 return (async () => {

@@ -373,9 +373,7 @@ return result;
 if ((!deps.storage)) return snapshot;
 try {
         const raw = deps.storage.getItem(APP_UPDATE_STORAGE_KEY);
-                if ((!raw)) {
-          return snapshot;
-        }
+                if ((!raw)) return snapshot;
         const parsedPreferences = normalizeAppUpdatePreferences(JSON.parse(raw!));
         return setSnapshot((current) => ({
           ...current,
@@ -447,9 +445,7 @@ try {
               // An unavailable route is only a probe failure; the next route is authoritative.
             }
           }
-                    if ((!response)) {
-          throw new Error('LAN 与 Tailscale 升级路径均不可达');
-          }
+                    if ((!response)) throw new Error('LAN 与 Tailscale 升级路径均不可达');
         } else {
           response = await deps.fetchFn(manifestUrl, {
             cache: 'no-store',
@@ -485,9 +481,7 @@ try {
         });
 
         const finalPersistenceResult = persistPreferences(deps.storage, nextPreferences, deps.onError);
-                if ((!finalPersistenceResult.ok)) {
-        throw finalPersistenceResult.error;
-        }
+                if ((!finalPersistenceResult.ok)) throw finalPersistenceResult.error;
 
         setSnapshot((current) => ({
           ...current,
@@ -652,9 +646,7 @@ try {
           rollbackBackup: null,
         });
         const finalPersistenceResult = persistPreferences(deps.storage, nextPreferences, deps.onError);
-                if ((!finalPersistenceResult.ok)) {
-        throw finalPersistenceResult.error;
-        }
+                if ((!finalPersistenceResult.ok)) throw finalPersistenceResult.error;
 
         setSnapshot((current) => ({
           ...current,
@@ -822,9 +814,7 @@ try {
           rollbackBackup,
         });
         const persistenceResult = persistPreferences(deps.storage, backupPreferences, deps.onError);
-                if ((!persistenceResult.ok)) {
-        throw persistenceResult.error;
-        }
+                if ((!persistenceResult.ok)) throw persistenceResult.error;
         setSnapshot((current) => ({
           ...current,
           preferences: backupPreferences,
@@ -863,9 +853,7 @@ try {
           ignoreUntilManualCheck: false,
         });
         const finalPersistenceResult = persistPreferences(deps.storage, nextPreferences, deps.onError);
-                if ((!finalPersistenceResult.ok)) {
-        throw finalPersistenceResult.error;
-        }
+                if ((!finalPersistenceResult.ok)) throw finalPersistenceResult.error;
 
         setSnapshot((current) => ({
           ...current,

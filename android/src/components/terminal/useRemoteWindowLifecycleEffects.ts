@@ -180,9 +180,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     setReceiverStartupTelemetry(null);
     setStreamCapability(null);
     setCanvasLayout(null);
-    if ((failureError)) {
-      setState((current) => failRemoteWindowStream(current, targetStreamId, failureError));
-    }
+    if ((failureError)) setState((current) => failRemoteWindowStream(current, targetStreamId, failureError));
   }, [
     activeCanvasStreamIdRef,
     activeFocusStreamIdRef,

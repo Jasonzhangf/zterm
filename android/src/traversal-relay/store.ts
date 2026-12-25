@@ -384,9 +384,7 @@ function pruneTokensPerUser(
 ): TraversalRelayTokenRecord[] {
   const byUser = new Map<string, TraversalRelayTokenRecord[]>();
   flowLabel1: for (const token of tokens) {
-        if ((!token || typeof token.userId !== 'string' || typeof token.token !== 'string')) {
-      continue flowLabel1;
-    }
+        if ((!token || typeof token.userId !== 'string' || typeof token.token !== 'string')) continue flowLabel1;
     let list = byUser.get(token.userId);
         if ((!list)) {
     list = [];
@@ -400,9 +398,7 @@ function pruneTokensPerUser(
       bucketLength: list.length,
       maxPerUser,
     });
-        if ((retention.action === 'drop-invalid-bucket')) {
-      continue flowLabel2;
-    }
+        if ((retention.action === 'drop-invalid-bucket')) continue flowLabel2;
         if ((retention.action === 'keep-all-tokens')) {
       for (const item of list) {
         kept.add(item);
@@ -519,9 +515,7 @@ return user;
     nowMs = Date.now(),
   ) {
     for (const [key, challenge] of challenges) {
-            if ((Date.parse(challenge.expiresAt) <= nowMs)) {
-      challenges.delete(key);
-      }
+            if ((Date.parse(challenge.expiresAt) <= nowMs)) challenges.delete(key);
     }
   }
 
@@ -538,9 +532,7 @@ return user;
       providedChallengeValue: challengeValue,
       nowMs: Date.now(),
     });
-        if ((outcome.deleteStoredChallenge)) {
-    challenges.delete(key);
-    }
+        if ((outcome.deleteStoredChallenge)) challenges.delete(key);
     assertMachineOutcome(outcome);
     return challenge!;
   }
@@ -589,15 +581,9 @@ if ((!normalizedDeviceId)) throw new Error('deviceId is required');
     const nextDeviceName = typeof input.deviceName === 'string' ? input.deviceName.trim() : '';
     const nextPlatform = typeof input.platform === 'string' ? input.platform.trim() : '';
     const nextAppVersion = typeof input.appVersion === 'string' ? input.appVersion.trim() : '';
-        if ((nextDeviceName)) {
-    device.deviceName = nextDeviceName;
-    }
-        if ((nextPlatform)) {
-    device.platform = nextPlatform;
-    }
-        if ((nextAppVersion)) {
-    device.appVersion = nextAppVersion;
-    }
+        if ((nextDeviceName)) device.deviceName = nextDeviceName;
+        if ((nextPlatform)) device.platform = nextPlatform;
+        if ((nextAppVersion)) device.appVersion = nextAppVersion;
   }
 
   public register(username: string, password: string) {
@@ -703,9 +689,7 @@ if ((lifecycle.errorMessage || !existing || !user)) throw new Error(lifecycle.er
       };
   return this.commitCandidate((candidate) => {
         const old = candidate.tokens.find((entry) => entry.token === existing.token);
-                if ((old)) {
-        old.revokedAt = now;
-        }
+                if ((old)) old.revokedAt = now;
         candidate.tokens.push({ ...nextRecord });
         candidate.tokens = pruneTokensPerUser(candidate.tokens);
         return {
@@ -817,9 +801,7 @@ if ((!hostId)) throw new Error('hostId is required');
   device.daemonDirectoryPublishedAt = publishedAt;
   device.updatedAt = now;
   device.lastSeenAt = now;
-    if ((typeof options.daemonVersion === 'string' && options.daemonVersion.trim())) {
-  device.daemonVersion = options.daemonVersion.trim();
-  }
+    if ((typeof options.daemonVersion === 'string' && options.daemonVersion.trim())) device.daemonVersion = options.daemonVersion.trim();
   device.daemonEndpoints = normalizeRelayEndpointCandidates(options.endpoints, publishedAt)
           .map((endpoint) => ({ ...endpoint }));
   device.daemonSessions = normalizeRelayTmuxSessionSnapshots(options.sessions, publishedAt)
@@ -856,9 +838,7 @@ if ((!hostId)) throw new Error('hostId is required');
   device.daemonLastSeenAt = now;
   device.updatedAt = now;
   device.lastSeenAt = now;
-    if ((typeof options.daemonVersion === 'string' && options.daemonVersion.trim())) {
-  device.daemonVersion = options.daemonVersion.trim();
-  }
+    if ((typeof options.daemonVersion === 'string' && options.daemonVersion.trim())) device.daemonVersion = options.daemonVersion.trim();
   return { result: toDeviceSnapshot(device), commit: true };
 }
 });
@@ -922,9 +902,7 @@ if ((!Array.isArray(deviceIds) || deviceIds.length < 1 || deviceIds.length > 100
   const ownedRowsByDeviceId = new Map<string, TraversalRelayDeviceRecord[]>();
   const foreignDeviceIds = new Set<string>();
   flowLabel4: for (const device of this.data.devices) {
-                if ((!requested.has(device.deviceId))) {
-          continue flowLabel4;
-        }
+                if ((!requested.has(device.deviceId))) continue flowLabel4;
                 if ((device.userId === userId)) {
         const rows = ownedRowsByDeviceId.get(device.deviceId) ?? [];
         rows.push(device);
@@ -949,15 +927,9 @@ if ((!Array.isArray(deviceIds) || deviceIds.length < 1 || deviceIds.length > 100
         });
                 if ((outcome.rejectReason !== null)) {
         rejected.push({ deviceId, reason: outcome.rejectReason });
-        } else {
-                if ((outcome.disposition === 'mark-absent')) {
+        } else if ((outcome.disposition === 'mark-absent')) {
         absentDeviceIds.push(deviceId);
-        } else {
-                if ((outcome.disposition === 'remove-offline-daemon')) {
-        removedDeviceIds.push(deviceId);
-        }
-        }
-        }
+        } else if ((outcome.disposition === 'remove-offline-daemon')) removedDeviceIds.push(deviceId);
       }
     if ((rejected.length > 0)) throw new DeviceCleanupRejectedError(rejected);
   if ((removedDeviceIds.length === 0)) {

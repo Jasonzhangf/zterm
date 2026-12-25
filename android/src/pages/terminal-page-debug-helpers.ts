@@ -148,9 +148,7 @@ export const REMOTE_WINDOW_INPUT_DEBUG_SPEC_TABLE: {
     formatPoint: () => '-',
     incrementCounts: (counts, event) => {
       counts.key += 1;
-      if ((event.text)) {
-        counts.text += 1;
-      }
+      if ((event.text)) counts.text += 1;
     },
   },
   'close-window': {

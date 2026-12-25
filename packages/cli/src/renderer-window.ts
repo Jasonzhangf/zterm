@@ -134,13 +134,9 @@ function cropVisibleCells(
   let usedColumns = 0;
   flowLabel1: for (let index = sourceStartOffset; index < cells.length && usedColumns < visibleCols; index += 1) {
     const input = cells[index];
-        if ((!input || input.width === 0)) {
-      continue flowLabel1; 
-    }
+        if ((!input || input.width === 0)) continue flowLabel1;
     const width = input.width === 2 ? 2 : 1;
-        if ((width === 2 && usedColumns + width > visibleCols)) {
-      break flowLabel1; 
-    }
+        if ((width === 2 && usedColumns + width > visibleCols)) break flowLabel1;
     output.push(childCell(input));
     usedColumns += width;
   }
@@ -175,9 +171,7 @@ export function createRendererWindow(options: RendererWindowOptions = {}): Rende
       state.tailEndIndex,
       Math.max(Math.min(state.tailEndIndex, availableStartIndex + state.visibleRows), state.renderBottomIndex),
     );
-        if ((state.renderBottomIndex >= state.tailEndIndex)) {
-    state.mode = 'follow';
-    }
+        if ((state.renderBottomIndex >= state.tailEndIndex)) state.mode = 'follow';
   }
 
   function buildSnapshot(): RendererSnapshot {
@@ -260,19 +254,13 @@ export function createRendererWindow(options: RendererWindowOptions = {}): Rende
     currentBuffer = buffer;
     state.revision = buffer.revision;
     setHead(buffer);
-        if ((state.mode === 'follow')) {
-    state.renderBottomIndex = state.tailEndIndex;
-    }
+        if ((state.mode === 'follow')) state.renderBottomIndex = state.tailEndIndex;
     return buildSnapshot();
   }
 
   function setViewport(viewport: { visibleRows?: number; visibleCols?: number }) {
-        if ((viewport.visibleRows !== undefined)) {
-    state.visibleRows = positiveInteger(viewport.visibleRows, state.visibleRows);
-    }
-        if ((viewport.visibleCols !== undefined)) {
-    state.visibleCols = positiveInteger(viewport.visibleCols, state.visibleCols);
-    }
+        if ((viewport.visibleRows !== undefined)) state.visibleRows = positiveInteger(viewport.visibleRows, state.visibleRows);
+        if ((viewport.visibleCols !== undefined)) state.visibleCols = positiveInteger(viewport.visibleCols, state.visibleCols);
     return buildSnapshot();
   }
 

@@ -169,9 +169,7 @@ function renderRow(
     '\x1b[0m',
   ];
   flowLabel1: for (const cell of row.cells) {
-        if ((cell.width === 0)) {
-      continue flowLabel1; 
-    }
+        if ((cell.width === 0)) continue flowLabel1;
     const text = safeCellText(cell);
     parts.push(
       cellSgr(cell, theme),
@@ -194,20 +192,14 @@ function buildRenderFrame(
 ) {
   const rowCountChanged = previous?.rowCount !== snapshot.rows.length;
   const parts: string[] = [];
-    if ((rowCountChanged)) {
-  parts.push('\x1b[2J');
-  }
+    if ((rowCountChanged)) parts.push('\x1b[2J');
 
   for (const row of snapshot.rows) {
     const previousRow = previous?.rows[row.screenRow];
-        if ((!rowsEqual(row, previousRow))) {
-    parts.push(renderRow(row, theme));
-    }
+        if ((!rowsEqual(row, previousRow))) parts.push(renderRow(row, theme));
   }
 
-    if ((!previous || !cursorEqual(previous.cursor, snapshot.cursor))) {
-  parts.push(cursorFrame(snapshot.cursor));
-  }
+    if ((!previous || !cursorEqual(previous.cursor, snapshot.cursor))) parts.push(cursorFrame(snapshot.cursor));
 
   return {
     data: parts.join(''),
@@ -232,9 +224,7 @@ export function createAnsiProjection(options: AnsiProjectionOptions): AnsiProjec
       const snapshot = pending;
       pending = null;
       const frame = buildRenderFrame(snapshot, rendered, theme);
-            if ((!frame.data)) {
-        continue flowLabel2; 
-      }
+            if ((!frame.data)) continue flowLabel2;
       const accepted = target.write(frame.data);
       wrote = true;
       rendered = frame.next;

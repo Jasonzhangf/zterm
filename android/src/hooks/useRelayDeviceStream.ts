@@ -211,9 +211,7 @@ defaultClientControlDirectoryRuntime.markUnconfirmed();
       // cleanup must explicitly revoke the last confirmed directory snapshot.
       defaultClientControlDirectoryRuntime.markUnconfirmed();
       runtime.stop('app relay runtime disposed');
-      if ((runtimeRef.current === runtime)) {
-        runtimeRef.current = null;
-      }
+      if ((runtimeRef.current === runtime)) runtimeRef.current = null;
     };
   }, [
     options.bridgeSettings.traversalRelay?.accessToken,

@@ -306,11 +306,7 @@ if ((snapshot.state === 'resolving-target' || snapshot.state === 'connecting')) 
     this.readyChannelIds.clear();
     this.projectedChannelIds.clear();
     this.projectedChannelsGeneration = null;
-  } else {
-    if ((this.pendingGeneration && snapshot.generation && snapshot.generation !== this.pendingGeneration)) {
-             this.retiredGenerations.add(this.pendingGeneration);
-           } 
-  }
+  } else if ((this.pendingGeneration && snapshot.generation && snapshot.generation !== this.pendingGeneration)) this.retiredGenerations.add(this.pendingGeneration);
   this.readyState = WebSocket.CONNECTING;
   this.pendingGeneration = snapshot.generation;
   return;
@@ -342,9 +338,7 @@ if ((snapshot.state === 'mux-ready' || snapshot.state === 'channels-ready' || sn
   this.muxReadyPayload = { ...payload };
   this.muxReadyPayloadGeneration = snapshot.generation;
   this.readySnapshot = snapshot;
-  if ((this.readyState !== WebSocket.OPEN)) {
-          this.readyState = WebSocket.OPEN;
-        }
+  if ((this.readyState !== WebSocket.OPEN)) this.readyState = WebSocket.OPEN;
   this.reconcileSnapshotChannels(snapshot);
   return;
 }
@@ -372,9 +366,7 @@ if ((snapshot.state === 'backoff-reconnect')) {
       this.readyChannelIds.clear();
       this.projectedChannelIds.clear();
       this.projectedChannelsGeneration = null;
-      if ((hadReadyGeneration || hadPendingGeneration)) {
-        this.onclose?.({ code: 1000, reason: 'service-reconnect' });
-      }
+      if ((hadReadyGeneration || hadPendingGeneration)) this.onclose?.({ code: 1000, reason: 'service-reconnect' });
     }
 }
 
@@ -546,9 +538,7 @@ if ((this.readySnapshot)) {
     const channel = readySnapshot.channels.find(
       (candidate) => candidate.channelId === channelId && candidate.state === 'open',
     );
-        if ((!channel?.sessionName)) {
-      continue flowLabel1; 
-    }
+        if ((!channel?.sessionName)) continue flowLabel1;
     this.projectChannelOpened(
       generation,
       channelId,

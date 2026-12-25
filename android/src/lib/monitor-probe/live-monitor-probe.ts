@@ -61,15 +61,11 @@ try {
       cache: 'no-store',
     });
     const rttMs = Math.max(1, Date.now() - start);
-        if ((!res.ok)) {
-      return { ok: false, configured: true, rttMs };
-    }
+        if ((!res.ok)) return { ok: false, configured: true, rttMs };
     let json: Record<string, unknown> | undefined;
     try {
       const parsed = (await res.json()) as unknown;
-            if ((parsed && typeof parsed === 'object')) {
-      json = parsed as Record<string, unknown>;
-      }
+            if ((parsed && typeof parsed === 'object')) json = parsed as Record<string, unknown>;
     } catch {
       // Non-JSON 200 OK endpoint still counts as reachable
     }
@@ -86,9 +82,7 @@ function readNum(obj: Record<string, unknown> | undefined, keys: readonly string
 if ((!obj)) return fallback;
 for (const key of keys) {
     const v = obj[key];
-        if ((typeof v === 'number' && Number.isFinite(v))) {
-      return v as number; 
-    }
+        if ((typeof v === 'number' && Number.isFinite(v))) return v as number;
   }
 return fallback;
 }
@@ -265,8 +259,7 @@ export function createLiveMonitorProbeAdapter(
           occurredAtMs: now,
           muted: mutedAlertIds.has(alertId),
         });
-        } else {
-                if ((cpuPct > 90 || memPct > 90)) {
+        } else if ((cpuPct > 90 || memPct > 90)) {
         const alertId = `alert-vps-load-${v.id}`;
         alerts.push({
           id: alertId,
@@ -277,7 +270,6 @@ export function createLiveMonitorProbeAdapter(
           occurredAtMs: now,
           muted: mutedAlertIds.has(alertId),
         });
-        }
         }
         return {
           id: v.id,

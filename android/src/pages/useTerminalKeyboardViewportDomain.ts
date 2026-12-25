@@ -141,9 +141,7 @@ if ((!isAndroid)) return;
   const shellHeight = shellHeightPlan.shellHeight;
 
   useEffect(() => {
-    if ((shellHeightPlan.syncStableHeight)) {
-      stableLayoutViewportHeightRef.current = rawShellHeight;
-    }
+    if ((shellHeightPlan.syncStableHeight)) stableLayoutViewportHeightRef.current = rawShellHeight;
   }, [rawShellHeight, shellHeightPlan.syncStableHeight]);
 
   const updateTerminalKeyboardRequested = useCallback((next: boolean) => {
@@ -197,17 +195,13 @@ window.addEventListener('resize', scheduleViewportMetricsSync);
 window.addEventListener('zterm-safe-area-change', scheduleViewportMetricsSync);
 window.addEventListener('orientationchange', handleOrientationChange);
 visualViewport?.addEventListener('resize', scheduleViewportMetricsSync);
-if ((!isAndroid)) {
-      visualViewport?.addEventListener('scroll', scheduleViewportMetricsSync);
-    }
+if ((!isAndroid)) visualViewport?.addEventListener('scroll', scheduleViewportMetricsSync);
 return () => {
       window.removeEventListener('resize', scheduleViewportMetricsSync);
       window.removeEventListener('zterm-safe-area-change', scheduleViewportMetricsSync);
       window.removeEventListener('orientationchange', handleOrientationChange);
       visualViewport?.removeEventListener('resize', scheduleViewportMetricsSync);
-      if ((!isAndroid)) {
-        visualViewport?.removeEventListener('scroll', scheduleViewportMetricsSync);
-      }
+      if ((!isAndroid)) visualViewport?.removeEventListener('scroll', scheduleViewportMetricsSync);
       if ((viewportMetricsFrameRef.current !== null)) {
         window.cancelAnimationFrame(viewportMetricsFrameRef.current);
         viewportMetricsFrameRef.current = null;
@@ -300,9 +294,7 @@ if ((!options?.force && androidImeFocusRouteKeyRef.current === routeKey)) return
     if ((quickBarEditorFocusedRef.current)) return;
   if ((typeof document !== 'undefined')) {
             const activeElement = document.activeElement;
-            if ((activeElement instanceof HTMLElement)) {
-              activeElement.blur();
-            }
+            if ((activeElement instanceof HTMLElement)) activeElement.blur();
           }
   void ImeAnchor.show().catch((error) => {
             console.warn('[TerminalPage] ImeAnchor.show() failed:', error);
@@ -339,9 +331,7 @@ if ((isAndroid)) {
         const stateKeyboardHeight = Number(
           (state as { keyboardHeight?: unknown }).keyboardHeight || 0,
         );
-        if ((Number.isFinite(stateKeyboardHeight))) {
-          updateKeyboardInset(stateKeyboardHeight);
-        }
+        if ((Number.isFinite(stateKeyboardHeight))) updateKeyboardInset(stateKeyboardHeight);
       } catch (error) {
         console.warn('[TerminalPage] ImeAnchor.getState() failed:', error);
       }
@@ -357,14 +347,10 @@ const togglePlan = decideTerminalKeyboardToggle(TERMINAL_KEYBOARD_TOGGLE_TABLE,
     );
 if ((togglePlan.blurQuickBarFirst && typeof document !== 'undefined')) {
       const activeElement = document.activeElement;
-      if ((activeElement instanceof HTMLElement)) {
-        activeElement.blur();
-      }
+      if ((activeElement instanceof HTMLElement)) activeElement.blur();
       quickBarEditorFocusedRef.current = false;
       setQuickBarEditorFocused(false);
-      if ((togglePlan.clearAndroidEditorActive)) {
-        setAndroidEditorActive(false);
-      }
+      if ((togglePlan.clearAndroidEditorActive)) setAndroidEditorActive(false);
     }
 updateTerminalKeyboardRequested(togglePlan.nextRequested);
 if ((togglePlan.action === 'hide-android-ime'
@@ -433,14 +419,10 @@ const action = decideRemoteWindowKeyboardRequest({
 if ((action === 'noop')) { return; } else {
 if ((quickBarEditorFocusedRef.current && typeof document !== 'undefined')) {
       const activeElement = document.activeElement;
-      if ((activeElement instanceof HTMLElement)) {
-        activeElement.blur();
-      }
+      if ((activeElement instanceof HTMLElement)) activeElement.blur();
       quickBarEditorFocusedRef.current = false;
       setQuickBarEditorFocused(false);
-      if ((isAndroid)) {
-        setAndroidEditorActive(false);
-      }
+      if ((isAndroid)) setAndroidEditorActive(false);
     }
 updateTerminalKeyboardRequested(true);
 if ((action === 'android-ime-anchor')) {
@@ -452,9 +434,7 @@ if ((action === 'harmony-native-remote-ime')) {
   // ArkWeb would steal/detach IMF from KeyboardBridge.showRemoteIme() and swallow direct-IME input.
   clearTerminalFocusRetries();
   const input = querySessionInput(bridgeRef.current.terminalActionSessionId);
-  if ((input && typeof document !== 'undefined' && document.activeElement === input)) {
-    input.blur();
-  }
+  if ((input && typeof document !== 'undefined' && document.activeElement === input)) input.blur();
   return;
 }
 focusTerminalInput();
@@ -479,14 +459,10 @@ scheduleTerminalFocusRetries({ delaysMs: [32, 120], includeKeyboardShow: true })
   const hideTerminalInputForRemoteWindow = useCallback(() => {
 if ((quickBarEditorFocusedRef.current && typeof document !== 'undefined')) {
       const activeElement = document.activeElement;
-      if ((activeElement instanceof HTMLElement)) {
-        activeElement.blur();
-      }
+      if ((activeElement instanceof HTMLElement)) activeElement.blur();
       quickBarEditorFocusedRef.current = false;
       setQuickBarEditorFocused(false);
-      if ((isAndroid)) {
-        setAndroidEditorActive(false);
-      }
+      if ((isAndroid)) setAndroidEditorActive(false);
     }
 updateTerminalKeyboardRequested(false);
 clearPendingAndroidImeFocus();
@@ -735,9 +711,7 @@ if ((routeAction === 'emit-ctrl-chord' && ctrlChord)) {
   emitToActiveSession(ctrlChord, 'ime-key');
   return;
 }
-if ((routeAction === 'emit-terminal-key' && keyboardInput)) {
-            emitToActiveSession(keyboardInput, 'ime-key');
-          }
+if ((routeAction === 'emit-terminal-key' && keyboardInput)) emitToActiveSession(keyboardInput, 'ime-key');
 });
         if ((disposed)) {
           void keyListener.remove().catch((error) => {
@@ -749,9 +723,7 @@ if ((routeAction === 'emit-terminal-key' && keyboardInput)) {
         keyboardStateListener = await ImeAnchor.addListener('keyboardState', (event) => {
           const visible = Boolean(event.visible);
           const height = Math.max(0, Math.round(event.height || 0));
-          if ((visible && isAndroid)) {
-            captureStableLayoutViewportHeight();
-          }
+          if ((visible && isAndroid)) captureStableLayoutViewportHeight();
           updateKeyboardInset(height);
           updateAndroidImeVisible(visible);
           if ((visible &&
@@ -760,9 +732,7 @@ if ((routeAction === 'emit-terminal-key' && keyboardInput)) {
             !quickBarEditorFocusedRef.current)) {
             alignActiveTerminalToFollowForInputRef.current();
           }
-          if ((!quickBarEditorFocusedRef.current)) {
-            updateTerminalKeyboardRequested(visible);
-          }
+          if ((!quickBarEditorFocusedRef.current)) updateTerminalKeyboardRequested(visible);
           if ((!visible && isAndroid)) {
             window.setTimeout(() => {
               captureStableLayoutViewportHeight();
@@ -872,12 +842,8 @@ const showListenerPromise = Keyboard.addListener('keyboardDidShow', (info) => {
       if ((!disposed)) {
         cancelPendingHide();
         updateKeyboardInset(info.keyboardHeight || 0);
-        if ((isAndroid)) {
-          updateAndroidImeVisible(true);
-        }
-        if ((isAndroid && !quickBarEditorFocusedRef.current)) {
-          updateTerminalKeyboardRequested(true);
-        }
+        if ((isAndroid)) updateAndroidImeVisible(true);
+        if ((isAndroid && !quickBarEditorFocusedRef.current)) updateTerminalKeyboardRequested(true);
       }
     });
 const hideListenerPromise = Keyboard.addListener('keyboardDidHide', () => {

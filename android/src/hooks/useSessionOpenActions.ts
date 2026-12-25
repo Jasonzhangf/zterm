@@ -201,9 +201,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
         preserveActiveSessionId: runtimeActiveSessionId,
       },
     );
-    if ((draftOptions?.navigate === false && runtimeRefs.suppressAutoTerminalNavigationRef)) {
-      runtimeRefs.suppressAutoTerminalNavigationRef.current = true;
-    }
+    if ((draftOptions?.navigate === false && runtimeRefs.suppressAutoTerminalNavigationRef)) runtimeRefs.suppressAutoTerminalNavigationRef.current = true;
     applyOpenTabState(nextOpenTabState, shouldActivate ? {
       switchRuntime: 'explicit-resume',
     } : undefined);
@@ -218,9 +216,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
         relayEndpointCandidates: sessionHost.relayEndpointCandidates || [],
       }, sessionHost.sessionName);
     }
-    if ((draftOptions?.navigate !== false)) {
-      ensureTerminalPageVisible();
-    }
+    if ((draftOptions?.navigate !== false)) ensureTerminalPageVisible();
     return { sessionId, host: sessionHost };
   }, [
     applyOpenTabState,
@@ -268,9 +264,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
       navigate: connectOptions?.navigate !== false,
       savedHost: connectOptions?.savedHost,
     });
-    if ((pickerScopePaneId)) {
-      onSessionsOpenedInPane?.([opened.sessionId], pickerScopePaneId);
-    }
+    if ((pickerScopePaneId)) onSessionsOpenedInPane?.([opened.sessionId], pickerScopePaneId);
     return opened.sessionId;
   }, [onSessionsOpenedInPane, openDraftAsSession, pickerScopePaneId]);
 
@@ -286,9 +280,7 @@ if ((uniqueSessionNames.length === 0)) return;
           navigate: false,
         }).sessionId;
       });
-  if ((pickerScopePaneId && openedSessionIds.length > 0)) {
-        onSessionsOpenedInPane?.(openedSessionIds, pickerScopePaneId);
-      }
+  if ((pickerScopePaneId && openedSessionIds.length > 0)) onSessionsOpenedInPane?.(openedSessionIds, pickerScopePaneId);
   setPickerMode(null);
   setPickerScopePaneId(null);
   ensureTerminalPageVisible();
@@ -424,12 +416,8 @@ return handleQuickConnectDraft(
         if ((!activeSessionId)) { activeSessionId = sessionId; }
       });
     });
-    if ((pickerScopePaneId && openedSessionIds.length > 0)) {
-      onSessionsOpenedInPane?.(openedSessionIds, pickerScopePaneId);
-    }
-    if ((activeSessionId)) {
-      ensureTerminalPageVisible();
-    }
+    if ((pickerScopePaneId && openedSessionIds.length > 0)) onSessionsOpenedInPane?.(openedSessionIds, pickerScopePaneId);
+    if ((activeSessionId)) ensureTerminalPageVisible();
   }, [bridgeSettings.servers, ensureTerminalPageVisible, hosts, onSessionsOpenedInPane, openDraftAsSession, pickerScopePaneId]);
 
   const handleRemoteSessionsRefreshed = useCallback((
@@ -836,9 +824,7 @@ if ((quickRoute === 'create-and-open-tmux' && target)) {
         activate: true,
         navigate: true,
       });
-      if ((paneId)) {
-        onSessionsOpenedInPane?.([opened.sessionId], paneId);
-      }
+      if ((paneId)) onSessionsOpenedInPane?.([opened.sessionId], paneId);
     } catch (error) {
       onError?.(error instanceof Error ? error.message : String(error));
     }
@@ -886,16 +872,10 @@ openSessionPicker('quick-tab', {
     const liveExisting = existing!;
         if ((prepAction === 'close-errored-and-create' && existing)) {
       closeSession(liveExisting.id);
-    } else {
-            if ((prepAction === 'reconnect-existing' && existing)) {
+    } else if ((prepAction === 'reconnect-existing' && existing)) {
         reconnectSession(liveExisting.id);
         return liveExisting.id;
-      } else {
-        if ((prepAction === 'reuse-healthy-existing' && existing)) {
-                  return liveExisting.id;
-                } 
-      } 
-    }
+      } else if ((prepAction === 'reuse-healthy-existing' && existing)) return liveExisting.id;
     const target = buildBridgeTargetFromHost(host);
     const draft = buildDraftFromTmuxSession(
       hosts,

@@ -127,9 +127,7 @@ listenerHandle = handle;
     void (typeof CapacitorApp.getLaunchUrl === 'function'
       ? CapacitorApp.getLaunchUrl()
       : Promise.resolve({ url: undefined })).then((launch) => {
-      if ((!disposed && launch?.url)) {
-        handleAppUrl(launch.url);
-      }
+      if ((!disposed && launch?.url)) handleAppUrl(launch.url);
     }).catch((error) => {
       if ((!disposed)) {
         setAppDialog({
@@ -141,9 +139,7 @@ listenerHandle = handle;
     });
     return () => {
       disposed = true;
-      if ((listenerHandle)) {
-        void listenerHandle.remove();
-      }
+      if ((listenerHandle)) void listenerHandle.remove();
     };
   }, [handleImportConnectionShareLink, openSessionDeepLinkRef, setAppDialog, setPendingVerificationSessionTarget]);
 
@@ -180,9 +176,7 @@ handle = listener;
 });
 return () => {
       disposed = true;
-      if ((handle)) {
-        void handle.remove();
-      }
+      if ((handle)) void handle.remove();
     };
 }, [handleStoppedSessionNotificationRef]);
 }

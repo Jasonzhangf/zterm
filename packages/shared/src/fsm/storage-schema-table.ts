@@ -67,9 +67,7 @@ export interface StorageCellAccessor<T> {
 
 export function resolveDefaultBrowserStorage(scope: BrowserStorageScope = 'local'): StorageLike | null {
   try {
-        if ((typeof globalThis === 'undefined')) {
-      return null; 
-    }
+        if ((typeof globalThis === 'undefined')) return null;
     const candidate = scope === 'session' ? globalThis.sessionStorage : globalThis.localStorage;
     return candidate ?? null;
   } catch {
@@ -118,9 +116,7 @@ if ((!storage)) return { ok: false, status: 'unavailable', fallback: spec.fallba
             : { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error(`invalid enum value: ${raw}`) };
         }
                 if ((spec.kind === 'boolean')) {
-                    if ((raw === trueLit || raw === falseLit)) {
-            return { ok: true, status: 'present', value: (raw === trueLit) as unknown as T };
-          }
+                    if ((raw === trueLit || raw === falseLit)) return { ok: true, status: 'present', value: (raw === trueLit) as unknown as T };
           return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error(`invalid boolean literal: ${raw}`) };
         }
         return { ok: true, status: 'present', value: customSpec.parse(raw) };
@@ -152,18 +148,14 @@ if ((!storage)) return false;
   let committed = false;
   try {
                 if ((spec.kind === 'enum')) {
-                    if ((enumSpec.strictWrite && !allowedSet!.has(value))) {
-            return false; 
-          }
+                    if ((enumSpec.strictWrite && !allowedSet!.has(value))) return false;
           storage.setItem(spec.key, String(value));
-        } else {
-                    if ((spec.kind === 'boolean')) {
+        } else if ((spec.kind === 'boolean')) {
           storage.setItem(spec.key, value ? trueLit : falseLit);
           } else {
           const serialized = customSpec.serialize(value);
           if ((serialized === null)) { storage.removeItem(spec.key); } else { storage.setItem(spec.key, serialized); }
-          } 
-        }
+          }
         committed = true;
       } catch (error) {
         if ((spec.onWriteError === 'throw')) { throw error; }

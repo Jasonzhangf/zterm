@@ -109,9 +109,7 @@ if ((typeof options.now !== 'function')) throw new Error('target network probe c
     const current = pendingByTarget.get(targetKey);
         if ((current?.socket === request.socket && (!request.foreground || current.foreground))) return 'deduped' as SessionTargetNetworkProbeResult;
     {
-            if ((current)) {
-      clearPending(targetKey, current.socket);
-      }
+            if ((current)) clearPending(targetKey, current.socket);
       const pending: PendingSessionTargetNetworkProbe = {
             foreground: request.foreground === true,
             socket: request.socket,

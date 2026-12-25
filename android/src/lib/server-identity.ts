@@ -44,9 +44,7 @@ let trimmed = rawLabel.trim();
 if ((!trimmed)) return '';
 {
   const pipeIndex = trimmed.indexOf(' | ');
-    if ((pipeIndex > 0)) {
-  trimmed = trimmed.slice(0, pipeIndex).trim();
-  }
+    if ((pipeIndex > 0)) trimmed = trimmed.slice(0, pipeIndex).trim();
   const daemonMatch = /^daemon-(.+?)(?:\.local)?-[0-9a-f]{8,}$/i.exec(trimmed);
     if ((daemonMatch && daemonMatch[1])) return daemonMatch[1];
   {
@@ -91,9 +89,7 @@ export function buildServerIdentityAliasMap(inputs: readonly ServerIdentityInput
   flowLabel1: for (const input of inputs) {
     const daemonHostId = trimOrEmpty(input.daemonHostId);
     const endpointKey = resolveServerEndpointKey(input);
-        if ((!daemonHostId || !endpointKey)) {
-      continue flowLabel1;
-    }
+        if ((!daemonHostId || !endpointKey)) continue flowLabel1;
     const nextAlias = {
       key: daemonHostId,
       label: resolveServerDisplayName(input),
@@ -103,9 +99,7 @@ export function buildServerIdentityAliasMap(inputs: readonly ServerIdentityInput
       aliases.set(endpointKey, null);
       continue flowLabel1;
     }
-        if ((existingAlias === null)) {
-      continue flowLabel1;
-    }
+        if ((existingAlias === null)) continue flowLabel1;
     aliases.set(endpointKey, nextAlias);
   }
   return aliases;

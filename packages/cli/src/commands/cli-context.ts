@@ -117,9 +117,7 @@ export function parseSlot(value: string | undefined): number | undefined {
 export function optionValue(args: string[], name: string): string | undefined | UsageError {
   const index = args.indexOf(name);
   if (index === -1) return undefined;
-  if (args.indexOf(name, index + 1) !== -1) {
-    return usageFailure(`${name} 需要一个值，且不能重复。`);
-  }
+  if (args.indexOf(name, index + 1) !== -1) return usageFailure(`${name} 需要一个值，且不能重复。`);
   const value = args[index + 1];
   return value && !value.startsWith('--')
     ? value
@@ -134,9 +132,7 @@ export function printCommandFailure(
   stderr: Writable,
 ) {
   writeLine(stderr, result.error.message);
-  if (result.error.action) {
-    writeLine(stderr, result.error.action);
-  }
+  if (result.error.action) writeLine(stderr, result.error.action);
 }
 
 export function cleanupFailure(errors: readonly CommandError[] | undefined, stderr: Writable) {
@@ -207,21 +203,15 @@ export async function tryReauthenticateFromDaemon(
   accountClient: Partial<Pick<AccountClient, 'login'>>,
   signal: AbortSignal,
 ): Promise<StoredCliAuth | undefined> {
-  if (!isWritableConfigStore(store) || typeof accountClient.login !== 'function') {
-    return undefined;
-  }
+  if (!isWritableConfigStore(store) || typeof accountClient.login !== 'function') return undefined;
   const snapshot = await store.read().catch(() => undefined);
-  if (!snapshot || !readDaemonRelayCredentials(snapshot.config)) {
-    return undefined;
-  }
+  if (!snapshot || !readDaemonRelayCredentials(snapshot.config)) return undefined;
   const reauth = await loginFromDaemonCommand({
     store,
     account: { login: accountClient.login.bind(accountClient) },
     signal,
   });
-  if (reauth.kind !== 'ok') {
-    return undefined;
-  }
+  if (reauth.kind !== 'ok') return undefined;
   return readStoredCliAuth(store, signal);
 }
 
@@ -262,15 +252,11 @@ export async function refreshAuthenticatedAccount(
   const cached = options.store
     ? readCachedAccount(options.store, auth, options.now)
     : null;
-  if (cached?.fresh && !options.forceRefresh) {
-    return cached.account;
-  }
+  if (cached?.fresh && !options.forceRefresh) return cached.account;
 
   try {
     const freshAccount = await fetchFreshAccount(auth, accountClient, signal);
-    if (options.store) {
-      writeCachedAccount(options.store, freshAccount, options.now);
-    }
+    if (options.store) writeCachedAccount(options.store, freshAccount, options.now);
     return freshAccount;
   } catch (error) {
     if (isAuthInvalidError(error)) {
@@ -281,9 +267,7 @@ export async function refreshAuthenticatedAccount(
         return freshAccount;
       }
     }
-    if (cached && isOfflineFallbackError(error)) {
-      return cached.account;
-    }
+    if (cached && isOfflineFallbackError(error)) return cached.account;
     throw error;
   }
 }
@@ -333,15 +317,9 @@ export async function evaluateCliSubcommandTable<TCtx>(
     return options.onUnknown('');
   }
   const helpFlags = options.helpFlags ?? ['--help', '-h'];
-  if (options.onHelp && helpFlags.includes(subcommand)) {
-    return options.onHelp();
-  }
+  if (options.onHelp && helpFlags.includes(subcommand)) return options.onHelp();
   const row = table.find((candidate) => candidate.name === subcommand || candidate.aliases?.includes(subcommand));
-  if (!row) {
-    return options.onUnknown(subcommand);
-  }
-  if (row.helpText && hasHelp(rest) && options.writeSubcommandHelp) {
-    return options.writeSubcommandHelp(row.helpText, context);
-  }
+  if (!row) return options.onUnknown(subcommand);
+  if (row.helpText && hasHelp(rest) && options.writeSubcommandHelp) return options.writeSubcommandHelp(row.helpText, context);
   return row.run(rest, context);
 }

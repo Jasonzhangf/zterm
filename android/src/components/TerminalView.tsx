@@ -622,9 +622,7 @@ const plan = resolveTerminalResizeCommitPlan({
         nextViewport,
       });
 if ((plan.action === "skip")) return;
-if ((resizeCommitTimerRef.current)) {
-        window.clearTimeout(resizeCommitTimerRef.current);
-      }
+if ((resizeCommitTimerRef.current)) window.clearTimeout(resizeCommitTimerRef.current);
 if ((plan.action === "store-only")) {
   lastViewportRef.current = plan.viewport;
   return;
@@ -683,9 +681,7 @@ if ((!host || !refreshActive || !sessionId)) return;
       );
   commitMeasuredViewportState(nextViewport, nextClientHeight);
   const previousViewport = lastViewportRef.current;
-  if (((host.clientWidth || 0) >= 180)) {
-        emitWidthModeSignalIfNeeded(nextViewport);
-      }
+  if (((host.clientWidth || 0) >= 180)) emitWidthModeSignalIfNeeded(nextViewport);
   scheduleViewportResizeCommit(nextViewport, previousViewport);
 }
 }, [

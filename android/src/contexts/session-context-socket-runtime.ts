@@ -68,9 +68,7 @@ export function clearTailRefreshRuntime(options: {
   const retainedFrameResource = clearPendingBufferSyncFrameAssembly(
     options.bufferFrameAssemblyRef.current.get(options.sessionId) || null,
   );
-    if ((retainedFrameResource)) {
-  options.bufferFrameAssemblyRef.current.set(options.sessionId, retainedFrameResource);
-  }
+    if ((retainedFrameResource)) options.bufferFrameAssemblyRef.current.set(options.sessionId, retainedFrameResource);
 }
 
 export function startSocketHeartbeat(options: {
@@ -116,9 +114,7 @@ if ((options.ws.readyState !== WebSocket.OPEN)) {
     failureFinalized = true;
     options.finalizeFailure('heartbeat server activity timeout', true);
     options.heartbeatStore.clearPingInterval(heartbeatKey);
-        if ((options.ws.readyState < WebSocket.CLOSING)) {
-    options.ws.close();
-    }
+        if ((options.ws.readyState < WebSocket.CLOSING)) options.ws.close();
     }
     return;
   }
@@ -155,9 +151,7 @@ for (const ws of superseded) {
     ws.onmessage = null;
     ws.onerror = null;
     ws.onclose = null;
-        if ((ws.readyState < WebSocket.CLOSING)) {
-    ws.close();
-    }
+        if ((ws.readyState < WebSocket.CLOSING)) ws.close();
   }
 }
 
@@ -183,17 +177,11 @@ export function cleanupSocket(options: {
   ws.onclose = null;
     if ((shouldClose && ws.readyState < WebSocket.CLOSING)) {
   ws.close();
-  } else {
-    if ((!shouldClose)) {
-  options.moveSessionTransportSocketAside(options.sessionId);
-  }
-  }
+  } else if ((!shouldClose)) options.moveSessionTransportSocketAside(options.sessionId);
   options.writeSessionTransportSocket(options.sessionId, null);
   }
 
-    if ((shouldClose)) {
-  options.clearSupersededSockets(options.sessionId, true);
-  }
+    if ((shouldClose)) options.clearSupersededSockets(options.sessionId, true);
 
   options.clearHeartbeat(options.sessionId);
   options.clearSessionHandshakeTimeout(options.sessionId);

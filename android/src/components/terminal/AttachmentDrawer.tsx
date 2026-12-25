@@ -285,9 +285,7 @@ batchDoneCountRef.current = 0;
 setBatchMessage(`准备下载 ${selectedIds.size} 个文件...`);
 flowLabel1: for (const id of selectedIds) {
       const entry = getPendingAttachments().find((a) => a.attachmentId === id);
-            if ((!entry)) {
-        continue flowLabel1; 
-      }
+            if ((!entry)) continue flowLabel1;
       const liveEntry = entry!;
       const batchAction = resolveAttachmentBatchDownloadAction({
         hasOriginalUrl: Boolean(liveEntry.originalUrl),

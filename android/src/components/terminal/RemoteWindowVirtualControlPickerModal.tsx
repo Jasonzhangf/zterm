@@ -146,11 +146,9 @@ if ((editingWidget.keySequence && editingWidget.keySequence.length > 0)) {
 if ((labelTouched)) return;
 if ((builderMode === 'key' && effectiveSingleSpec)) {
       setCustomLabel(formatVirtualControlKeySpec(effectiveSingleSpec));
-    } else { if ((builderMode === 'macro' && macroSteps.length > 0)) {
+    } else if ((builderMode === 'macro' && macroSteps.length > 0)) {
       setCustomLabel(macroSteps.map((step) => formatVirtualControlKeySpec(step)).join('→').slice(0, 16));
-    } else { if ((builderMode === 'text' && textBody.trim())) {
-      setCustomLabel(textBody.trim().slice(0, 16));
-    } } }
+    } else if ((builderMode === 'text' && textBody.trim())) setCustomLabel(textBody.trim().slice(0, 16));
 }, [builderMode, effectiveSingleSpec, labelTouched, macroSteps, textBody]);
 
   const filteredCategoryKeys = useMemo(
@@ -182,9 +180,7 @@ if ((syncModifiers)) {
         metaKey: Boolean(spec.metaKey),
       });
     }
-if ((displayExpr !== undefined)) {
-      setKeyExpr(displayExpr);
-    }
+if ((displayExpr !== undefined)) setKeyExpr(displayExpr);
 };
 
   const handleKeyExpressionInput = (raw: string) => {
@@ -228,8 +224,7 @@ if ((builderMode === 'key')) {
   nextState = editingWidget
     ? updateCustomVirtualKeyWidget(state, editingWidget.id, patch)
     : addCustomVirtualKeyWidget(state, patch);
-} else {
-    if ((builderMode === 'macro')) {
+} else if ((builderMode === 'macro')) {
     const steps = macroSteps.length > 0 ? macroSteps : (effectiveSingleSpec ? [effectiveSingleSpec] : []);
     if ((steps.length === 0)) { return; }
     const patch = { label: customLabel, keySequence: steps };
@@ -244,13 +239,10 @@ if ((builderMode === 'key')) {
     nextState = editingWidget
       ? updateCustomVirtualKeyWidget(state, editingWidget.id, patch)
       : addCustomVirtualKeyWidget(state, patch);
-  } 
-}
+  }
 if ((!nextState)) return;
 onUpdateState(nextState);
-if ((editingWidget)) {
-      onClose();
-    }
+if ((editingWidget)) onClose();
 };
 
   const pinSavedShortcut = (action: RemoteWindowShortcutAction) => {

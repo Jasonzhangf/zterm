@@ -135,9 +135,7 @@ try {
       const pending = currentItems.filter((item) => !isPermissionSatisfied(item.status));
       flowLabel1: for (const item of pending) {
         await requestPermission(item.id);
-                if ((item.opensSystemSettings)) {
-          break flowLabel1;
-        }
+                if ((item.opensSystemSettings)) break flowLabel1;
       }
       await refresh();
     } finally {
@@ -171,9 +169,7 @@ const handleResume = () => {
       void refresh();
     };
 const handleVisibility = () => {
-      if ((typeof document !== 'undefined' && document.visibilityState === 'visible')) {
-        void refresh();
-      }
+      if ((typeof document !== 'undefined' && document.visibilityState === 'visible')) void refresh();
     };
 if ((typeof window !== 'undefined')) { window.addEventListener('focus', handleResume); }
 if ((typeof document !== 'undefined')) { document.addEventListener('visibilitychange', handleVisibility); }

@@ -30,13 +30,9 @@ if ((!storage)) return result;
   try {
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       flowLabel1: for (const [hostId, timestamp] of Object.entries(parsed)) {
-                if ((typeof timestamp !== 'number' || !Number.isFinite(timestamp))) {
-          continue flowLabel1;
-        }
+                if ((typeof timestamp !== 'number' || !Number.isFinite(timestamp))) continue flowLabel1;
         const liveTimestamp = timestamp as number;
-                if ((now - liveTimestamp > RECENT_RELAY_HOST_CONNECTION_WINDOW_MS)) {
-          continue flowLabel1;
-        }
+                if ((now - liveTimestamp > RECENT_RELAY_HOST_CONNECTION_WINDOW_MS)) continue flowLabel1;
         result.set(hostId, liveTimestamp);
       }
     } catch {

@@ -116,9 +116,7 @@ if ((action.id === 'attachment-drawer')) {
 }
 if ((action.id.startsWith('split-count-'))) {
   const count = Number.parseInt(action.id.slice('split-count-'.length), 10);
-  if ((Number.isFinite(count))) {
-    onSetSplitCount?.(count);
-  }
+  if ((Number.isFinite(count))) onSetSplitCount?.(count);
   return;
 }
 if ((action.id === 'split-toggle')) {
@@ -202,9 +200,7 @@ if ((tmuxCopyPressActiveRef.current)) {
 tmuxCopyPressActiveRef.current = true;
 tmuxCopySuppressClickRef.current = true;
 suppressActionClickRef.current = action.id;
-if ((repeatingActionId)) {
-        stopRepeatingAction();
-      }
+if ((repeatingActionId)) stopRepeatingAction();
 triggerActionSequence(action);
 return true;
 },

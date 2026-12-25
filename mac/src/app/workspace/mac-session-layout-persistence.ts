@@ -223,12 +223,8 @@ export function serializeMacSessionTwoLayer(payload: {
     }
     for (const pane of appTab.workspace.panes) {
       flowLabel1: for (const tab of pane.tabs) {
-                if ((tab.kind !== 'remote-stream')) {
-          continue flowLabel1; 
-        }
-                if ((resolveMacRemoteStreamSourceKind(tab) !== 'group')) {
-          continue flowLabel1; 
-        }
+                if ((tab.kind !== 'remote-stream')) continue flowLabel1;
+                if ((resolveMacRemoteStreamSourceKind(tab) !== 'group')) continue flowLabel1;
                 if ((tab.remoteStreamGroupId?.trim())) {
           resolvedGroupIdByTabId.set(tab.id, tab.remoteStreamGroupId!.trim());
           continue flowLabel1;
@@ -320,9 +316,7 @@ return {
 function relinkGroupedStreamTabs(tabs: MacWorkbenchTab[]): void {
   const groupBuckets = new Map<string, MacWorkbenchTab[]>();
   flowLabel2: for (const tab of tabs) {
-        if ((tab.kind !== 'remote-stream')) {
-      continue flowLabel2; 
-    }
+        if ((tab.kind !== 'remote-stream')) continue flowLabel2;
     const sourceKind = resolveMacRemoteStreamSourceKind(tab);
         if ((sourceKind !== 'group')) {
       tab.remoteStreamSourceKey = undefined;
@@ -332,17 +326,13 @@ function relinkGroupedStreamTabs(tabs: MacWorkbenchTab[]): void {
         tab.remoteStreamMode = 'desktop';
         tab.remoteStreamSelectedTargetIds = undefined;
         tab.remoteStreamSelectedApps = undefined;
-      } else { if ((sourceKind === 'browser')) {
+      } else if ((sourceKind === 'browser')) {
         tab.remoteStreamSelectedTargetIds = undefined;
         tab.remoteStreamSelectedApps = undefined;
       } else {
-        if (((tab.remoteStreamSelectedTargetIds?.length ?? 0) !== 1)) {
-          tab.remoteStreamSelectedTargetIds = undefined;
-        }
-        if (((tab.remoteStreamSelectedApps?.length ?? 0) !== 1)) {
-          tab.remoteStreamSelectedApps = undefined;
-        }
-      } }
+        if (((tab.remoteStreamSelectedTargetIds?.length ?? 0) !== 1)) tab.remoteStreamSelectedTargetIds = undefined;
+        if (((tab.remoteStreamSelectedApps?.length ?? 0) !== 1)) tab.remoteStreamSelectedApps = undefined;
+      }
       continue flowLabel2;
     }
     const groupId = tab.remoteStreamGroupId?.trim() || `group:${tab.id}`;
@@ -365,9 +355,7 @@ function relinkGroupedStreamTabs(tabs: MacWorkbenchTab[]): void {
     const appsById = new Map<string, MacRemoteStreamAppDescriptor>();
     for (const member of members) {
       for (const app of member.remoteStreamSelectedApps ?? []) {
-        if ((app.targetId && !appsById.has(app.targetId))) {
-          appsById.set(app.targetId, { ...app });
-        }
+        if ((app.targetId && !appsById.has(app.targetId))) appsById.set(app.targetId, { ...app });
       }
       if ((member.remoteStreamTargetId && !appsById.has(member.remoteStreamTargetId))) {
         appsById.set(member.remoteStreamTargetId, {
@@ -387,12 +375,8 @@ function relinkGroupedStreamTabs(tabs: MacWorkbenchTab[]): void {
       member.remoteStreamSlot = undefined;
       if ((idx === 0)) {
         member.remoteStreamSourceKey = undefined;
-        if ((unionTargetIds.length > 0)) {
-          member.remoteStreamSelectedTargetIds = unionTargetIds;
-        }
-        if ((unionApps.length > 0)) {
-          member.remoteStreamSelectedApps = unionApps;
-        }
+        if ((unionTargetIds.length > 0)) member.remoteStreamSelectedTargetIds = unionTargetIds;
+        if ((unionApps.length > 0)) member.remoteStreamSelectedApps = unionApps;
       } else {
         member.remoteStreamSourceKey = controller.id;
         member.remoteStreamSelectedTargetIds = undefined;
@@ -461,9 +445,7 @@ flowLabel3: for (const layoutTab of normalized.layout.appTabs) {
       return paneObj;
     });
 
-        if ((restoredPanes.length === 0)) {
-      continue flowLabel3; 
-    }
+        if ((restoredPanes.length === 0)) continue flowLabel3;
     relinkGroupedStreamTabs(allTabsInAppTab);
 
     const activePaneId = restoredPanes.some((p) => p.id === layoutTab.activePaneId)

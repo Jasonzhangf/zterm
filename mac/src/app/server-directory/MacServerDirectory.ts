@@ -195,15 +195,11 @@ if ((!daemonId)) return;
         [host.ipv6Host, host.bridgePort],
       ];
   for (const candidate of host.relayEndpointCandidates ?? []) {
-                if ((candidate.host)) {
-        endpoints.push([candidate.host, candidate.port || host.bridgePort]);
-        }
+                if ((candidate.host)) endpoints.push([candidate.host, candidate.port || host.bridgePort]);
       }
   for (const [epHost, epPort] of endpoints) {
         const key = normalizeEndpointKey(epHost, epPort);
-                if ((key && !daemonCanonicalByEndpoint.has(key))) {
-        daemonCanonicalByEndpoint.set(key, canonical);
-        }
+                if ((key && !daemonCanonicalByEndpoint.has(key))) daemonCanonicalByEndpoint.set(key, canonical);
       }
 }
 });
@@ -456,9 +452,7 @@ export function readMacServerThumb(hostKey: string): string | null {
 
 export function writeMacServerThumb(hostKey: string, dataUrl: string): void {
 if ((!hostKey || !dataUrl)) return;
-if ((getHostThumbStorageCell(hostKey).write(dataUrl))) {
-  macHostThumbnailSignalChannel.publish();
-}
+if ((getHostThumbStorageCell(hostKey).write(dataUrl))) macHostThumbnailSignalChannel.publish();
 }
 
 export function readMacNetworkPolicy(): MacNetworkPolicy {
@@ -501,9 +495,7 @@ try {
     const res = await fetch(`http://127.0.0.1:${DEFAULT_BRIDGE_PORT}/health`, {
       signal: controller.signal,
     });
-        if ((!res.ok)) {
-      return null; 
-    }
+        if ((!res.ok)) return null;
     const data = (await res.json()) as { daemonHostId?: unknown; deviceId?: unknown };
     const daemonHostId = typeof data?.daemonHostId === 'string' && data.daemonHostId.trim()
       ? data.daemonHostId.trim()
@@ -511,9 +503,7 @@ try {
     const deviceId = typeof data?.deviceId === 'string' && data.deviceId.trim()
       ? data.deviceId.trim()
       : undefined;
-        if ((!daemonHostId && !deviceId)) {
-      return null; 
-    }
+        if ((!daemonHostId && !deviceId)) return null;
     return { daemonHostId, deviceId };
   } catch {
     return null;
@@ -538,14 +528,10 @@ try {
     const res = await fetch(`http://${trimmedHost}:${port || DEFAULT_BRIDGE_PORT}/health`, {
       signal: controller.signal,
     });
-        if ((!res.ok)) {
-      return null; 
-    }
+        if ((!res.ok)) return null;
     const data = (await res.json()) as { mediaAvailable?: boolean; mediaLoad?: Partial<MacHostHealthMediaLoad> };
     const ml = data?.mediaLoad;
-        if ((!ml && typeof data?.mediaAvailable !== 'boolean')) {
-      return null; 
-    }
+        if ((!ml && typeof data?.mediaAvailable !== 'boolean')) return null;
     return {
       rttMs: Math.max(1, Date.now() - startedAt),
       ...(typeof data?.mediaAvailable === 'boolean' ? { mediaAvailable: data.mediaAvailable } : {}),

@@ -106,9 +106,7 @@ return action;
 },
 
     cancel(key: string) {
-      if ((active?.key === key)) {
-        active = null;
-      }
+      if ((active?.key === key)) active = null;
     },
 
     clear() {

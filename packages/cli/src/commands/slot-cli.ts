@@ -296,9 +296,7 @@ async function renderSnapshotPreview(
     writeLine(stdout, `无法预览 ${target.name}：${snapshot.reason}`);
     return;
   }
-  if (snapshot.status !== 'available') {
-    return;
-  }
+  if (snapshot.status !== 'available') return;
 
   const { body } = snapshot;
   const normalized = normalizeWireLines(body.lines, body.cols);
@@ -387,9 +385,7 @@ export async function launchBinding(
       connection,
       signal: context.signal,
     });
-    if (result.message) {
-      writeLine(result.exitCode === 0 ? context.stdout : context.stderr, result.message);
-    }
+    if (result.message) writeLine(result.exitCode === 0 ? context.stdout : context.stderr, result.message);
     return result.exitCode;
   } catch (error) {
     if (context.signal.aborted) {
@@ -399,9 +395,7 @@ export async function launchBinding(
     printMappedError(error, context.stderr, '无法连接槽位绑定的 session。');
     return 1;
   } finally {
-    if (connection) {
-      connection.close('main-terminal-complete');
-    }
+    if (connection) connection.close('main-terminal-complete');
   }
 }
 
@@ -412,9 +406,7 @@ function formatDeviceEndpoints(endpoints: readonly RelayEndpointCandidate[]): st
     let label: string = endpoint.kind;
     if (endpoint.host) {
       label = `${endpoint.kind}:${endpoint.host}${endpoint.port ? `:${endpoint.port}` : ''}`;
-    } else if (endpoint.wsUrl) {
-      label = `${endpoint.kind}:${endpoint.wsUrl}`;
-    }
+    } else if (endpoint.wsUrl) label = `${endpoint.kind}:${endpoint.wsUrl}`;
     if (!seen.has(label)) {
       seen.add(label);
       formatted.push(label);
@@ -567,9 +559,7 @@ function syncScopeFromArgs(
   );
   if (plan.scopeOutcome === 'all') return { kind: 'all' };
   if (plan.scopeOutcome === 'invalid-arity') return usageFailure(usageMessage);
-  if (plan.scopeOutcome === 'invalid-slot-number' || slot === undefined) {
-    return usageFailure('槽位编号必须是大于等于 1 的整数。');
-  }
+  if (plan.scopeOutcome === 'invalid-slot-number' || slot === undefined) return usageFailure('槽位编号必须是大于等于 1 的整数。');
   return { kind: 'one', slot };
 }
 
@@ -668,12 +658,8 @@ async function runSlotRename(
   context: MainContext,
 ): Promise<number> {
   const slot = parseSlot(args[0]);
-  if (slot === undefined || slot < 1) {
-    return usage(context.stderr, 'zterm slot rename <slot> <name>');
-  }
-  if (args.length !== 2) {
-    return usage(context.stderr, 'zterm slot rename <slot> <name>');
-  }
+  if (slot === undefined || slot < 1) return usage(context.stderr, 'zterm slot rename <slot> <name>');
+  if (args.length !== 2) return usage(context.stderr, 'zterm slot rename <slot> <name>');
   const result = await slotRenameCommand({
     store: context.store,
     slot,
@@ -758,15 +744,9 @@ async function runSlotSet(rest: string[], context: MainContext): Promise<number>
       expectedOptionArgsLength: expectedLength,
     },
   );
-  if (validationAction === 'reject-invalid-slot' || slot === undefined) {
-    return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
-  }
-  if (validationAction === 'reject-option-syntax' && firstOptionSyntaxError) {
-    return usage(context.stderr, firstOptionSyntaxError.usageMessage);
-  }
-  if (validationAction === 'reject-unsupported-width-mode') {
-    return usage(context.stderr, '--width-mode 仅支持 adaptive-phone 或 mirror-fixed。');
-  }
+  if (validationAction === 'reject-invalid-slot' || slot === undefined) return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
+  if (validationAction === 'reject-option-syntax' && firstOptionSyntaxError) return usage(context.stderr, firstOptionSyntaxError.usageMessage);
+  if (validationAction === 'reject-unsupported-width-mode') return usage(context.stderr, '--width-mode 仅支持 adaptive-phone 或 mirror-fixed。');
   if (validationAction === 'reject-unexpected-extra-args') {
     return usage(
       context.stderr,

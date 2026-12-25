@@ -616,7 +616,7 @@ export function syncRemoteSessionsCatalogGroups(options: {
         entriesByBackend.get(backend) || [],
       );
     }
-  } else { if ((target.terminalBackend !== 'rex')) {
+  } else if ((target.terminalBackend !== 'rex')) {
     if ((normalizedSessionNames.length > 0)) {
       setSessionGroupSelection({
         ...baseGroup,
@@ -640,7 +640,7 @@ export function syncRemoteSessionsCatalogGroups(options: {
       },
       normalizedSessionNames,
     );
-  } }
+  }
 
   void auditOpenTabsAgainstRemoteSessions(auditReason).catch((error) => {
     console.error('[App] Failed to audit remote session truth after session picker refresh:', error);
@@ -689,16 +689,10 @@ export async function dispatchTmuxTargetManagement(options: {
         reusableSession!.id,
         options.message,
       );
-      if ((result !== null)) {
-        return result!;
-      }
-      if ((fallbackDecision.action === 'throw-unavailable')) {
-        throw new Error('Existing terminal transport is unavailable for tmux management');
-      }
+      if ((result !== null)) return result!;
+      if ((fallbackDecision.action === 'throw-unavailable')) throw new Error('Existing terminal transport is unavailable for tmux management');
     } catch (error) {
-      if ((fallbackDecision.action === 'throw-unavailable')) {
-        throw error;
-      }
+      if ((fallbackDecision.action === 'throw-unavailable')) throw error;
     }
   }
 
@@ -762,9 +756,7 @@ return (async () => {
 const stoppedSessionIds: string[] = [];
 const stoppedSessionIdSet = new Set<string>();
 flowLabel1: for (const session of options.readSessions()) {
-        if ((session.state === 'closed')) {
-      continue flowLabel1;
-    }
+        if ((session.state === 'closed')) continue flowLabel1;
     if ((sessionSemanticReuseMatch(session, {
         daemonHostId: target.daemonHostId || target.relayHostId,
         bridgeHost: target.bridgeHost,

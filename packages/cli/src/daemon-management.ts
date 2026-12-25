@@ -125,12 +125,8 @@ const actualParts = parseNodeVersion(actual);
 const minimumParts = parseNodeVersion(minimum);
 if ((!actualParts || !minimumParts)) return false;
 for (let index = 0; index < 3; index += 1) {
-        if ((actualParts[index] > minimumParts[index])) {
-      return true; 
-    }
-        if ((actualParts[index] < minimumParts[index])) {
-      return false; 
-    }
+        if ((actualParts[index] > minimumParts[index])) return true;
+        if ((actualParts[index] < minimumParts[index])) return false;
   }
 return true;
 }
@@ -193,9 +189,7 @@ export function daemonPayloadComponents(
   } else {
   components.push('support/zterm-daemon.sh');
   }
-    if ((platform === 'darwin')) {
-  components.push('support/zterm-daemon');
-  }
+    if ((platform === 'darwin')) components.push('support/zterm-daemon');
   return components;
 }
 
@@ -417,9 +411,7 @@ function commandAvailable(entryPath: string): boolean {
 }
 
 function addIfPresent(paths: string[], path: string): void {
-    if ((existsSync(path) && !paths.includes(path))) {
-  paths.push(path);
-  }
+    if ((existsSync(path) && !paths.includes(path))) paths.push(path);
 }
 
 function daemonInvocationForEntry(
@@ -889,9 +881,7 @@ try {
       headers: { Authorization: `Bearer ${localToken}` },
       signal: requestSignal,
     });
-        if ((!response.ok)) {
-      return undefined; 
-    }
+        if ((!response.ok)) return undefined;
     const payload = (await response.json().catch(() => undefined)) as
       | { capabilities?: unknown }
       | undefined;
@@ -988,9 +978,7 @@ const entryPreflight = CLI_DAEMON_READONLY_PREFLIGHT_CHIPS.run(
 return (entryPreflight.errorCode === 'daemon_entry_missing') ? (async () => {
         if ((subcommand === 'status')) {
       const runtimeStatus = await probeLocalDaemonRuntime(ztermHome, options.signal);
-            if ((runtimeStatus)) {
-        return runtimeStatus!;
-      }
+            if ((runtimeStatus)) return runtimeStatus!;
     }
     return unavailableCommandResult(
       entryPath,

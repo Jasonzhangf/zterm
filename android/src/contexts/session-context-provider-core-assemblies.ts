@@ -302,9 +302,7 @@ if ((!attachmentFetchRuntimeRef.current)) return;
     if ((tryStartFetchRuntime())) return undefined;
   {
     const retryTimer = setInterval(() => {
-                    if ((tryStartFetchRuntime())) {
-          clearInterval(retryTimer);
-          }
+                    if ((tryStartFetchRuntime())) clearInterval(retryTimer);
         }, 2000);
     return () => clearInterval(retryTimer);
   }
@@ -473,9 +471,7 @@ if ((payload.message.type === 'virtual-mic-state')) {
         win.__ztermRemoteAudioPlayer = undefined;
         return;
       }
-            if ((!win.__ztermRemoteAudioPlayer)) {
-      win.__ztermRemoteAudioPlayer = new RemoteAudioPlaybackController();
-      }
+            if ((!win.__ztermRemoteAudioPlayer)) win.__ztermRemoteAudioPlayer = new RemoteAudioPlaybackController();
       win.__ztermRemoteAudioPlayer.pushPcm16Base64(audio.dataBase64!, audio.sampleRate || 24000);
     });
     }
@@ -587,9 +583,7 @@ return { widthMode: 'mirror-fixed' };
     recordRelayHostConnection: (daemonHostId) => rememberRelayHostConnection(daemonHostId),
     handleAttachmentError: (message) => {
       for (const entry of attachmentStoreRef.current.getAll()) {
-                if ((entry.status === 'pending-preview' || entry.status === 'pending-original')) {
-        attachmentStoreRef.current.markError(entry.attachmentId, message);
-        }
+                if ((entry.status === 'pending-preview' || entry.status === 'pending-original')) attachmentStoreRef.current.markError(entry.attachmentId, message);
       }
     },
   }), [

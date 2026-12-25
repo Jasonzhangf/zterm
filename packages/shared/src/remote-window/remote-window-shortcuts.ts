@@ -37,15 +37,11 @@ if ((!Array.isArray(input))) return [];
   const out: SyncedRemoteWindowShortcutItem[] = [];
   const seen = new Set<string>();
   flowLabel1: for (const raw of input) {
-            if ((!raw || typeof raw !== 'object')) {
-        continue flowLabel1; 
-      }
+            if ((!raw || typeof raw !== 'object')) continue flowLabel1;
       const item = raw as Partial<SyncedRemoteWindowShortcutItem>;
       const id = typeof item.id === 'string' ? item.id.trim() : '';
       const label = typeof item.label === 'string' ? item.label.trim() : '';
-            if ((!id || !label || seen.has(id))) {
-        continue flowLabel1; 
-      }
+            if ((!id || !label || seen.has(id))) continue flowLabel1;
       const hasKey = Boolean(
         item.keyInput
         && typeof item.keyInput === 'object'
@@ -53,9 +49,7 @@ if ((!Array.isArray(input))) return [];
         && item.keyInput.key.length > 0,
       );
       const hasSeq = typeof item.sequence === 'string' && item.sequence.length > 0;
-            if ((!hasKey && !hasSeq)) {
-        continue flowLabel1; 
-      }
+            if ((!hasKey && !hasSeq)) continue flowLabel1;
       seen.add(id);
       out.push({
         id,

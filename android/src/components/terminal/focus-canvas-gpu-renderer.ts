@@ -131,9 +131,7 @@ if ((posLocation >= 0)) {
     gl.vertexAttribPointer(posLocation, 2, gl.FLOAT, false, 0, 0);
   }
 const textureLocation = gl.getUniformLocation(program, 'u_texture');
-if ((textureLocation !== null)) {
-    gl.uniform1i(textureLocation, 0);
-  }
+if ((textureLocation !== null)) gl.uniform1i(textureLocation, 0);
 const uvRectLocation = gl.getUniformLocation(program, 'u_uvRect');
 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
 gl.activeTexture(gl.TEXTURE0);
@@ -275,9 +273,7 @@ gl.useProgram(pipeline.program);
 gl.activeTexture(gl.TEXTURE0);
 gl.bindTexture(gl.TEXTURE_2D, pipeline.texture);
 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
-if ((pipeline.uvRectLocation !== null)) {
-        gl.uniform4f(pipeline.uvRectLocation, uv.u0, uv.v0, uv.u1, uv.v1);
-      }
+if ((pipeline.uvRectLocation !== null)) gl.uniform4f(pipeline.uvRectLocation, uv.u0, uv.v0, uv.u1, uv.v1);
 gl.drawArrays(gl.TRIANGLES, 0, 6);
 return true;
 },
@@ -286,9 +282,7 @@ if ((disposed)) return;
 disposed = true;
 canvas.removeEventListener('webglcontextlost', handleContextLost);
 canvas.removeEventListener('webglcontextrestored', handleContextRestored);
-if ((pipeline && !contextLost)) {
-        releaseGlPipeline(gl, pipeline);
-      }
+if ((pipeline && !contextLost)) releaseGlPipeline(gl, pipeline);
 pipeline = null;
 lastViewportWidth = -1;
 lastViewportHeight = -1;

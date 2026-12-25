@@ -133,9 +133,7 @@ export function applyPreferredVideoCodecOrder(
       return;
     }
     const caps = RTCRtpReceiver.getCapabilities('video');
-        if ((!caps?.codecs?.length)) {
-      return; 
-    }
+        if ((!caps?.codecs?.length)) return;
     const liveCaps = caps!;
     const isAuto = !pref || String(pref).trim().toLowerCase() === 'auto';
     const order =
@@ -149,9 +147,7 @@ export function applyPreferredVideoCodecOrder(
     };
     const sorted = [...liveCaps.codecs].sort((a, b) => rank(a.mimeType) - rank(b.mimeType));
     for (const t of peerConnection.getTransceivers()) {
-            if ((t.receiver?.track?.kind === 'video' && typeof t.setCodecPreferences === 'function')) {
-      t.setCodecPreferences(sorted);
-      }
+            if ((t.receiver?.track?.kind === 'video' && typeof t.setCodecPreferences === 'function')) t.setCodecPreferences(sorted);
     }
   } catch {
     // Ignore if runtime does not support setCodecPreferences or codec filtering.
@@ -186,9 +182,7 @@ export async function negotiateRemoteWindowReceiverOffer(
     const livePending = pending!;
     while (livePending.length > 0) {
       const candidate = livePending.shift();
-            if ((candidate)) {
-        await peerConnection.addIceCandidate(candidate!).catch((err) => { console.warn('[remote-window-abr] pending ICE candidate rejected:', err); });
-      }
+            if ((candidate)) await peerConnection.addIceCandidate(candidate!).catch((err) => { console.warn('[remote-window-abr] pending ICE candidate rejected:', err); });
     }
   }
   const answer = await peerConnection.createAnswer();

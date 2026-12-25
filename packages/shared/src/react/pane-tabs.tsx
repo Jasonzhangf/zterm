@@ -187,9 +187,7 @@ export function PaneTabs(props: PaneTabsProps) {
 
         <div
           onClick={(event) => {
-            if ((event.target === event.currentTarget)) {
-              onActivatePane(paneId);
-            }
+            if ((event.target === event.currentTarget)) onActivatePane(paneId);
           }}
           style={{
             flex: '1 1 0%',

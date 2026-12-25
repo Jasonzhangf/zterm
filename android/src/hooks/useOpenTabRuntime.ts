@@ -300,13 +300,9 @@ return runtimeSessionsById.get(explicitActiveSessionId || '')
         error: persistResult.error instanceof Error ? persistResult.error.message : String(persistResult.error),
       });
     }
-    if ((!openTabIntentStatesEqual(openTabStateRef.current, nextState))) {
-      setOpenTabState(nextState);
-    }
+    if ((!openTabIntentStatesEqual(openTabStateRef.current, nextState))) setOpenTabState(nextState);
     openTabStateRef.current = nextState;
-    if ((persistOptions?.markExplicitTruth !== false)) {
-      hasPersistedOpenTabsTruthRef.current = true;
-    }
+    if ((persistOptions?.markExplicitTruth !== false)) hasPersistedOpenTabsTruthRef.current = true;
     return nextState;
   }, []);
 
@@ -360,9 +356,7 @@ if ((!nextActiveSessionId)) return;
           || targetRuntimeSession.state === 'error'
         )
       );
-  if ((shouldResumeUnavailableRuntime)) {
-        resumeActiveSessionTransport(nextActiveSessionId);
-      }
+  if ((shouldResumeUnavailableRuntime)) resumeActiveSessionTransport(nextActiveSessionId);
 }
 }, [createSession, resumeActiveSessionTransport, switchSession]);
 
@@ -375,9 +369,7 @@ if ((!nextActiveSessionId)) return;
       markExplicitTruth: persistOptions?.switchRuntime ? true : persistOptions?.markExplicitTruth,
       requirePersistence: persistOptions?.requirePersistence,
     });
-    if ((persistOptions?.switchRuntime)) {
-      requestRuntimeActiveSessionSwitch(committed.activeSessionId, persistOptions.switchRuntime);
-    }
+    if ((persistOptions?.switchRuntime)) requestRuntimeActiveSessionSwitch(committed.activeSessionId, persistOptions.switchRuntime);
     return committed;
   }, [persistExplicitOpenTabs, requestRuntimeActiveSessionSwitch]);
 
@@ -407,16 +399,12 @@ const previousActiveSessionId = openTabStateRef.current.activeSessionId;
 closedOpenTabSessionIdsRef.current.add(normalizedSessionId);
 const closingActiveSession = previousActiveSessionId === normalizedSessionId;
 const shouldResumeSurvivor = closingActiveSession && nextOpenTabState.activeSessionId !== null;
-if ((closeOptions?.closeRuntimeSession)) {
-      closeSession(normalizedSessionId);
-    }
+if ((closeOptions?.closeRuntimeSession)) closeSession(normalizedSessionId);
 applyOpenTabState(
       nextOpenTabState,
       shouldResumeSurvivor ? { switchRuntime: 'explicit-resume' } : undefined,
     );
-if ((closeOptions?.clearDraft)) {
-      clearSessionDraft(normalizedSessionId);
-    }
+if ((closeOptions?.clearDraft)) clearSessionDraft(normalizedSessionId);
 setPageState((current) => {
 if ((current.kind !== 'terminal')) return current;
 if ((previousActiveSessionId !== normalizedSessionId)) return current;

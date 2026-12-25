@@ -174,9 +174,7 @@ export function resolveTerminalCellColors(
   let bg = cell.bg;
   const reverse = Boolean(cell.flags & FLAG_REVERSE) || Boolean(options?.cursorActive);
 
-    if ((reverse)) {
-  [fg, bg] = [bg, fg];
-  }
+    if ((reverse)) [fg, bg] = [bg, fg];
 
   const resolvedBackground = bg === DEFAULT_TERMINAL_CELL_COLOR
     ? (reverse ? theme.foreground : 'transparent')
@@ -261,9 +259,7 @@ if ((spec[0] === 'shade')) return mixCssColors(fg, bg, spec[1], themeBackground)
   {
     const layers: string[] = [];
     for (let index = 0; index < QUADRANT_POSITIONS.length; index += 1) {
-                if ((mask & (1 << index))) {
-        layers.push(`linear-gradient(${fg},${fg}) ${QUADRANT_POSITIONS[index]}/50% 50% no-repeat`);
-        }
+                if ((mask & (1 << index))) layers.push(`linear-gradient(${fg},${fg}) ${QUADRANT_POSITIONS[index]}/50% 50% no-repeat`);
       }
     layers.push(bg);
     return layers.join(',');

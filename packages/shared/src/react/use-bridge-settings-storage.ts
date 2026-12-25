@@ -96,16 +96,12 @@ if ((typeof window === 'undefined')) return;
       const persistedKeys: string[] = [];
       if ((typeof window !== 'undefined')) {
         try {
-          if ((BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.bridgeSettings.write(value))) {
-            persistedKeys.push(STORAGE_KEYS.BRIDGE_SETTINGS);
-          }
+          if ((BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.bridgeSettings.write(value))) persistedKeys.push(STORAGE_KEYS.BRIDGE_SETTINGS);
         } catch (error) {
           return { ok: false, error, persistedKeys };
         }
         try {
-          if ((BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.terminalWidthModePreference.write(value.terminalWidthMode))) {
-            persistedKeys.push(STORAGE_KEYS.TERMINAL_WIDTH_MODE_PREFERENCE);
-          }
+          if ((BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.terminalWidthModePreference.write(value.terminalWidthMode))) persistedKeys.push(STORAGE_KEYS.TERMINAL_WIDTH_MODE_PREFERENCE);
         } catch (error) {
           committedSettingsRef.current = value;
           return { ok: false, error, persistedKeys };

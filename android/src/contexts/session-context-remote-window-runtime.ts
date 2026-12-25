@@ -177,9 +177,7 @@ let parsedMessage: { type?: string } | null = null;
 if ((typeof data === 'string')) {
   try {
     const candidate = JSON.parse(data) as { type?: string };
-        if ((candidate && typeof candidate === 'object')) {
-    parsedMessage = candidate;
-    }
+        if ((candidate && typeof candidate === 'object')) parsedMessage = candidate;
   } catch {
     parsedMessage = null;
   }
@@ -261,9 +259,7 @@ flowLabel1: while (true) {
         targetSessionId,
         `Remote window ${options.operationLabel}`,
       );
-            if ((!options.daemonConnection.isTargetTransportProbePending?.(targetSessionId, candidate))) {
-        return candidate;
-      }
+            if ((!options.daemonConnection.isTargetTransportProbePending?.(targetSessionId, candidate))) return candidate;
       const probePollPlan = REMOTE_WINDOW_TRANSPORT_POLL_CHIPS.run(
         REMOTE_WINDOW_TRANSPORT_POLL_TABLE,
         {
@@ -279,15 +275,11 @@ flowLabel1: while (true) {
           pollIntervalMs,
         },
       );
-            if ((probePollPlan.action !== 'sleep-and-retry')) {
-      throw new Error(`Remote window ${options.operationLabel} transport probe timed out`);
-      }
+            if ((probePollPlan.action !== 'sleep-and-retry')) throw new Error(`Remote window ${options.operationLabel} transport probe timed out`);
       await sleep(probePollPlan.sleepMs);
       continue flowLabel1;
     } catch (error) {
-            if ((error instanceof Error && error.message === `Remote window ${options.operationLabel} transport probe timed out`)) {
-      throw error;
-      }
+            if ((error instanceof Error && error.message === `Remote window ${options.operationLabel} transport probe timed out`)) throw error;
       const resource = options.daemonConnection.readSessionResource?.(targetSessionId);
       const pollPlan = REMOTE_WINDOW_TRANSPORT_POLL_CHIPS.run(
         REMOTE_WINDOW_TRANSPORT_POLL_TABLE,
@@ -303,9 +295,7 @@ flowLabel1: while (true) {
           pollIntervalMs,
         },
       );
-            if ((pollPlan.action !== 'sleep-and-retry')) {
-      throw error;
-      }
+            if ((pollPlan.action !== 'sleep-and-retry')) throw error;
       await sleep(pollPlan.sleepMs);
     }
   }

@@ -56,9 +56,7 @@ export function useMacRemoteClipboardSync({
 
   const showFeedback = useCallback((message: string) => {
     setClipboardFeedback(message);
-    if ((feedbackTimerRef.current !== null)) {
-      window.clearTimeout(feedbackTimerRef.current);
-    }
+    if ((feedbackTimerRef.current !== null)) window.clearTimeout(feedbackTimerRef.current);
     feedbackTimerRef.current = window.setTimeout(() => {
       feedbackTimerRef.current = null;
       setClipboardFeedback('');
@@ -162,9 +160,7 @@ if ((Date.now() < suppressRemotePullUntilRef.current)) return;
     if ((imagePngBase64)) {
     lastSyncedClipboardSigRef.current = signature;
     onClipboardSignatureUpdatedRef.current?.(signature, 'remote');
-    if ((macClip?.writeImagePngBase64)) {
-      void macClip.writeImagePngBase64(imagePngBase64);
-    }
+    if ((macClip?.writeImagePngBase64)) void macClip.writeImagePngBase64(imagePngBase64);
     recordClipboardHistory({ signature, kind: 'image', source: 'remote', imagePngBase64 });
     showFeedback('已从远端同步图片剪贴板');
     return;

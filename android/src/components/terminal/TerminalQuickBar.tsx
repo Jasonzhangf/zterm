@@ -636,9 +636,7 @@ event.preventDefault();
       onFocusCapture={(event) => {
 const target = event.target as HTMLElement | null;
 if ((!target || (target instanceof HTMLInputElement && target.type === "file"))) return;
-if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
-          onEditorDomFocusChange?.(true);
-        }
+if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) onEditorDomFocusChange?.(true);
 }}
       onBlurCapture={() => {
         if ((domEditorFocusTimerRef.current !== null)) { window.clearTimeout(domEditorFocusTimerRef.current); }

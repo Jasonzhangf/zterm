@@ -92,9 +92,7 @@ async function postObservabilityRequest(
       'Content-Type': 'application/json',
       ...buildDebugAuthHeaders(target),
     });
-        if ((!result.ok)) {
-    console.warn(`[debug-observability] ${path} rejected with HTTP ${result.status}: ${result.text}`);
-    }
+        if ((!result.ok)) console.warn(`[debug-observability] ${path} rejected with HTTP ${result.status}: ${result.text}`);
     return result.ok;
   } catch (error) {
     console.warn(
@@ -120,9 +118,7 @@ try {
         '/logs',
         { kind: 'logs', payload: request },
       );
-            if ((!accepted)) {
-      droppedLogBatches += 1;
-      }
+            if ((!accepted)) droppedLogBatches += 1;
     }
     while (pendingSnapshots.length > 0) {
       const request = pendingSnapshots.shift()!;
@@ -132,9 +128,7 @@ try {
         '/snapshot',
         { kind: 'snapshot', payload: request },
       );
-            if ((!accepted)) {
-      droppedSnapshots += 1;
-      }
+            if ((!accepted)) droppedSnapshots += 1;
     }
   } finally {
     flushInFlight = false;
@@ -198,9 +192,7 @@ if ((!debugEnabled && !isForceFlushEnabled())) return false;
     const now = input.now?.() || Date.now();
     const targetKey = buildDebugTargetKey(target);
     const entries = drainRuntimeDebugEntries();
-        if ((entries.length > 0 || pendingEntryCount > 0)) {
-    enqueueLogBatch(target, transport, { entries });
-    }
+        if ((entries.length > 0 || pendingEntryCount > 0)) enqueueLogBatch(target, transport, { entries });
     const previousSnapshotSentAt = lastSnapshotSentAtByTarget.get(targetKey) || 0;
         if ((debugEnabled && now - previousSnapshotSentAt >= CLIENT_RUNTIME_DEBUG_SNAPSHOT_INTERVAL_MS)) {
     enqueueSnapshot(target, transport, {

@@ -187,9 +187,7 @@ return commitDecodedFrame({
   const publishDebugSnapshot = useCallback((lastEvent: string, options?: { visible?: boolean; error?: string }) => {
     const video = videoElementRef.current;
     const stats = playbackStatsRef.current;
-    if ((options?.error)) {
-      stats.lastError = options.error;
-    }
+    if ((options?.error)) stats.lastError = options.error;
     const snapshot: RemoteWindowVideoDebugSnapshot = {
       attached: Boolean(video && receiverMediaStream && video.srcObject === receiverMediaStream),
       visible: options?.visible ?? videoHasPlayedRef.current,
@@ -248,9 +246,7 @@ publishDebugSnapshot(lastEvent, { visible: true });
   ) => {
     const scheduled = ref.current;
     ref.current = null;
-    if ((scheduled)) {
-      scheduled.video.cancelVideoFrameCallback?.(scheduled.callbackId);
-    }
+    if ((scheduled)) scheduled.video.cancelVideoFrameCallback?.(scheduled.callbackId);
   }, []);
 
   const cancelPlaybackFrameCallback = useCallback(() => {
@@ -276,9 +272,7 @@ video.muted = true;
 video.defaultMuted = true;
 video.playsInline = true;
 video.controls = false;
-if ((video.srcObject !== stream)) {
-      video.srcObject = stream;
-    }
+if ((video.srcObject !== stream)) video.srcObject = stream;
 const track = boundTrack ?? (typeof stream.getVideoTracks === 'function'
       ? stream.getVideoTracks()[0] || null
       : null);
@@ -310,9 +304,7 @@ if ((!isCurrentPlayback(video, stream, track, epoch))) return;
 }
       function onVideoFrame(_now: number, metadata: unknown) {
 if ((!isCurrentPlayback(video, stream, track, epoch))) { return; } else {
-if ((frameCallbackRef.current?.video === video)) {
-          frameCallbackRef.current = null;
-        }
+if ((frameCallbackRef.current?.video === video)) frameCallbackRef.current = null;
 const width = video.videoWidth;
 const height = video.videoHeight;
 const decodedFrameValid = video.readyState >= 2 && width > 0 && height > 0;
@@ -365,9 +357,7 @@ if ((decodedFrameValid)) {
           }
           if ((!videoHasPlayedRef.current)) { reveal(video, stream, track, epoch, 'frame'); }
           const received = playbackStatsRef.current.framesReceived;
-          if ((received === 1 || received % 60 === 0)) {
-            publishDebugSnapshot('frame-callback');
-          }
+          if ((received === 1 || received % 60 === 0)) publishDebugSnapshot('frame-callback');
         }
 if ((!isCurrentPlayback(video, stream, track, epoch))) return;
 scheduleNextFrame();
@@ -441,9 +431,7 @@ overviewVideo.muted = true;
 overviewVideo.defaultMuted = true;
 overviewVideo.playsInline = true;
 overviewVideo.controls = false;
-if ((overviewVideo.srcObject !== overviewMediaStream)) {
-      overviewVideo.srcObject = overviewMediaStream;
-    }
+if ((overviewVideo.srcObject !== overviewMediaStream)) overviewVideo.srcObject = overviewMediaStream;
 const isCurrentOverviewPlayback = () => {
       const binding = overviewPlaybackBindingRef.current;
       return overviewEpochRef.current === epoch
@@ -463,9 +451,7 @@ if ((typeof requestFrame !== 'function')) {
 {
   const onOverviewFrame = (_now: number, metadata: unknown) => {
   if ((!isCurrentOverviewPlayback())) return;
-  if ((overviewFrameCallbackRef.current?.video === overviewVideo)) {
-          overviewFrameCallbackRef.current = null;
-        }
+  if ((overviewFrameCallbackRef.current?.video === overviewVideo)) overviewFrameCallbackRef.current = null;
   const width = overviewVideo.videoWidth;
   const height = overviewVideo.videoHeight;
   if ((overviewVideo.readyState >= 2 && width > 0 && height > 0
@@ -554,9 +540,7 @@ if ((!binding)) {
         ? null : observePlayback(playbackStatsRef.current.framesReceived, false);
       requestPlayback(receiverMediaStream, epoch);
     }
-    if ((overviewMediaStream)) {
-      requestOverviewPlayback();
-    }
+    if ((overviewMediaStream)) requestOverviewPlayback();
   }, [
     overviewMediaStream,
     receiverMediaStream,
@@ -595,9 +579,7 @@ playbackStatsRef.current = {
     };
 if ((!receiverMediaStream)) {
       playbackBindingRef.current = null;
-      if ((video.srcObject !== null)) {
-        video.srcObject = null;
-      }
+      if ((video.srcObject !== null)) video.srcObject = null;
       return;
     } else {
 const track = receiverMediaStream.getVideoTracks?.()[0] || null;
@@ -629,9 +611,7 @@ resumeRearmTimerRef.current = window.setTimeout(() => {
             resumeHealth.current = observePlayback(playbackStatsRef.current.framesReceived, true);
           }
           rearmBoundPlayback();
-          if ((immediateHealthTimerRef.current !== null)) {
-            window.clearTimeout(immediateHealthTimerRef.current);
-          }
+          if ((immediateHealthTimerRef.current !== null)) window.clearTimeout(immediateHealthTimerRef.current);
           immediateHealthTimerRef.current = window.setTimeout(() => {
             immediateHealthTimerRef.current = null;
             sampleMediaHealthRef.current?.();
@@ -659,9 +639,7 @@ window.addEventListener('focus', onFocus);
 const unsubscribeNativeResume = subscribeNativeForegroundResume(() => scheduleRearm(true, false));
 const unsubscribeNativeNetwork = subscribeNativeNetworkChange(() => scheduleRearm(true, true));
 const pollTimer = window.setInterval(() => {
-      if ((videoElementRef.current?.srcObject === receiverMediaStream)) {
-        publishDebugSnapshot('play-poll');
-      }
+      if ((videoElementRef.current?.srcObject === receiverMediaStream)) publishDebugSnapshot('play-poll');
     }, 350);
 const stopTimer = window.setTimeout(() => window.clearInterval(pollTimer), 5000);
 return () => {
@@ -720,9 +698,7 @@ if ((!overviewMediaStream)) {
       overviewEpochRef.current += 1;
       overviewPlaybackBindingRef.current = null;
       cancelOverviewFrameCallback();
-      if ((overviewVideo && overviewVideo.srcObject !== null)) {
-        overviewVideo.srcObject = null;
-      }
+      if ((overviewVideo && overviewVideo.srcObject !== null)) overviewVideo.srcObject = null;
       return;
     } else {
 requestOverviewPlayback();
@@ -730,9 +706,7 @@ return () => {
       overviewEpochRef.current += 1;
       overviewPlaybackBindingRef.current = null;
       cancelOverviewFrameCallback();
-      if ((overviewVideo && overviewVideo.srcObject === overviewMediaStream)) {
-        overviewVideo.srcObject = null;
-      }
+      if ((overviewVideo && overviewVideo.srcObject === overviewMediaStream)) overviewVideo.srcObject = null;
     };
 }
 }, [
@@ -764,9 +738,7 @@ onProjectionError?.('remote window video track ended');
 track?.addEventListener?.('ended', onEnded);
 const runHealthSample = () => {
 const video = videoElementRef.current;
-if ((video && video.paused && !video.ended && video.srcObject === receiverMediaStream && typeof video.play === 'function')) {
-        void Promise.resolve(video.play()).catch(() => undefined);
-      }
+if ((video && video.paused && !video.ended && video.srcObject === receiverMediaStream && typeof video.play === 'function')) void Promise.resolve(video.play()).catch(() => undefined);
 const next: RemoteWindowLiveDiagnostics = {
         sampledAt: Date.now(),
         currentTime: video?.currentTime ?? -1,
@@ -788,16 +760,16 @@ if ((videoPaused || (video?.isConnected && !video.getClientRects().length))) {
   return;
 }
 if ((video?.error || track?.readyState === 'ended')) { resumeHealth.current = null; }
-if ((track?.readyState === 'ended')) { onEnded(); } else { if ((video?.error)) { onProjectionError?.(`remote window video element failed: ${video.error.message || video.error.code}`); } else { if ((next.framesReceived !== health.baselineFrames)) {
+if ((track?.readyState === 'ended')) { onEnded(); } else if ((video?.error)) { onProjectionError?.(`remote window video element failed: ${video.error.message || video.error.code}`); } else if ((next.framesReceived !== health.baselineFrames)) {
         // Successful presentation is stronger evidence than asynchronous stats.
         if ((health.resumed)) { markForegroundResumeFirstFrame(); }
         resumeHealth.current = observePlayback(next.framesReceived, false);
-      } else { if ((health.readingActivity && Date.now() - health.readingActivity >= 1200)) {
+      } else if ((health.readingActivity && Date.now() - health.readingActivity >= 1200)) {
         // Retire the observation, not the receiver. Late samples cannot act
         // on the replacement observer, even when the track is unchanged.
         resumeHealth.current = observePlayback(next.framesReceived, health.resumed);
         publishDebugSnapshot('foreground-media-health-sample-timeout');
-      } else { if ((!health.readingActivity)) {
+      } else if ((!health.readingActivity)) {
         const readActivity = readMediaActivityRef?.current;
         if ((readActivity)) {
           health.readingActivity = Date.now();
@@ -852,9 +824,7 @@ if ((isCandidate
                 if ((playbackStatsRef.current.decodedFirstFrameAt === null)) {
                   playbackStatsRef.current.decodedFirstFrameAt = Date.now();
                   const decodedStreamId = receiverPlaybackBinding?.streamId ?? streamId;
-                  if ((decodedStreamId)) {
-                    onFirstDecodedFrame?.({ streamId: decodedStreamId, width: video!.videoWidth, height: video!.videoHeight });
-                  }
+                  if ((decodedStreamId)) onFirstDecodedFrame?.({ streamId: decodedStreamId, width: video!.videoWidth, height: video!.videoHeight });
                 }
                 hasDecodedFrameRef.current = true;
                 setHasDecodedFrame(true);
@@ -894,9 +864,7 @@ if ((health.fault === 'legacy' && unchanged && rtcp && packets === priorPackets 
 health.stalled = action === 'hold' ? 0 : action === health.fault ? health.stalled + 1 : 1;
 health.fault = action;
 if ((plan.probe !== null && health.stalled >= plan.probe)) {
-              if ((!health.keyframeRequested && sample?.requestKeyframe)) {
-                health.keyframeRequested = sample.requestKeyframe() !== false;
-              }
+              if ((!health.keyframeRequested && sample?.requestKeyframe)) health.keyframeRequested = sample.requestKeyframe() !== false;
               if ((plan.rearm && health.stalled === plan.probe)) { rearmBoundPlayback(); }
             }
 if ((plan.restart !== null && health.stalled >= plan.restart)) {
@@ -934,14 +902,12 @@ if ((plan.restart !== null && health.stalled >= plan.restart)) {
             }
           });
         }
-      } } } } }
+      }
 };
 sampleMediaHealthRef.current = runHealthSample;
 const timer = window.setInterval(runHealthSample, 1000);
 return () => {
-      if ((sampleMediaHealthRef.current === runHealthSample)) {
-        sampleMediaHealthRef.current = null;
-      }
+      if ((sampleMediaHealthRef.current === runHealthSample)) sampleMediaHealthRef.current = null;
       track?.removeEventListener?.('ended', onEnded);
       window.clearInterval(timer);
     };

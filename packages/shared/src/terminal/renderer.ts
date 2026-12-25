@@ -104,9 +104,7 @@ if ((cell.width === 0)) return style;
   const decorations: string[] = [];
   if ((cell.flags & FLAG_UNDERLINE)) { decorations.push('underline'); }
   if ((cell.flags & FLAG_STRIKETHROUGH)) { decorations.push('line-through'); }
-    if ((decorations.length > 0)) {
-  style.textDecoration = decorations.join(' ');
-  }
+    if ((decorations.length > 0)) style.textDecoration = decorations.join(' ');
   return style;
 }
 }
@@ -409,9 +407,7 @@ if ((isMobileImeEnterBeforeInput(event.inputType, event.data))) {
   sendImmediateTerminalInput('\r');
   return;
 }
-if ((COMPOSITION_FLUSH_INPUT_TYPES.has(event.inputType))) {
-  scheduleFlushDomInputValue();
-}
+if ((COMPOSITION_FLUSH_INPUT_TYPES.has(event.inputType))) scheduleFlushDomInputValue();
 };
 
   const handleInput = () => {

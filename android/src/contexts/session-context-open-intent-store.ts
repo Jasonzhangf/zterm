@@ -53,9 +53,7 @@ export function findPendingSessionTransportOpenIntentByRequestId(
   openRequestId: string,
 ) {
   for (const intent of store.values()) {
-        if ((intent.openRequestId === openRequestId)) {
-      return intent;
-    }
+        if ((intent.openRequestId === openRequestId)) return intent;
   }
   return null;
 }

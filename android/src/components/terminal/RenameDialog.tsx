@@ -57,9 +57,7 @@ return (
       }}
       onPointerDown={(event) => {
         event.stopPropagation();
-        if ((event.target === event.currentTarget)) {
-          onCancel();
-        }
+        if ((event.target === event.currentTarget)) onCancel();
       }}
       onClick={(event) => event.stopPropagation()}
     >

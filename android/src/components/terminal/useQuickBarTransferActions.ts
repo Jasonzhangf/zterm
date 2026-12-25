@@ -57,9 +57,7 @@ if ((readableFiles.length === 0)) {
 }
 return (async () => {
 const uploadFiles = readableFiles.slice(0, 9);
-if ((readableFiles.length > 9)) {
-        showToast("一次最多发送 9 张图片");
-      }
+if ((readableFiles.length > 9)) showToast("一次最多发送 9 张图片");
 setImageUploadBatch({
         total: uploadFiles.length,
         completed: 0,
@@ -138,15 +136,11 @@ const input = imageInputRef.current;
 if ((!input)) return;
 clipboardImageModeRef.current = clipboardOnly;
 if ((Capacitor.isNativePlatform() && isPickedImageUriReadSupported())) {
-  if ((keyboardVisible)) {
-    void Keyboard.hide().catch(() => {});
-  }
+  if ((keyboardVisible)) void Keyboard.hide().catch(() => {});
   void (async () => {
     try {
       const selection = await pickPickedImage();
-      if ((!selection)) {
-        return;
-      }
+      if ((!selection)) return;
       const liveSelection = selection!;
       const file = await readPickedImageFile(liveSelection);
       if ((!file)) {
@@ -175,9 +169,7 @@ if ((Capacitor.isNativePlatform() && isPickedImageUriReadSupported())) {
       } catch {
         input.click();
       }
-  if ((Capacitor.isNativePlatform() && keyboardVisible)) {
-        void Keyboard.hide().catch(() => {});
-      }
+  if ((Capacitor.isNativePlatform() && keyboardVisible)) void Keyboard.hide().catch(() => {});
 }
 }, [imageInputRef, keyboardVisible, sendImageFiles, showToast]);
 
@@ -219,9 +211,7 @@ if ((!input)) return;
       } catch {
         input.click();
       }
-  if ((Capacitor.isNativePlatform() && keyboardVisible)) {
-        void Keyboard.hide().catch(() => {});
-      }
+  if ((Capacitor.isNativePlatform() && keyboardVisible)) void Keyboard.hide().catch(() => {});
 }
 }, [fileInputRef, keyboardVisible, pendingFileAttachModeRef]);
 

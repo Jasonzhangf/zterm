@@ -294,9 +294,7 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
                     if ((current.current?.attempt !== cancelling)) return;
           {
             const failed = results.find(r => r.status === 'rejected');
-            if ((failed)) {
-                        console.warn('布局撤销通知未确认', failed.reason);
-                      }
+            if ((failed)) console.warn('布局撤销通知未确认', failed.reason);
             update({ ...prev!, notice: undefined, attempt: undefined, error: data.error, conflict: data.conflict });
           }
           });
@@ -322,15 +320,13 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
                                         if ((emptyIdx >= 0)) {
                       boundPaneId = panes[emptyIdx]!.id;
                       panes = panes.map((p, idx) => idx === emptyIdx ? { ...p, activeTabId: id, tabs: [tab] } : p);
-                    } else {
-                                            if ((panes.length < MAX_QUAD_PANES)) {
+                    } else if ((panes.length < MAX_QUAD_PANES)) {
                         boundPaneId = generateWorkspaceId('pane');
                         panes = [...panes, { id: boundPaneId, size: 1, activeTabId: id, tabs: [tab] }];
                       } else {
                         update({ ...prev!, pane: undefined, error: `最多支持 ${MAX_QUAD_PANES} 个槽位` });
                         break flowLabel1;
-                      } 
-                    }
+                      }
                   } else {
                     panes = layout.panes.map(p => p.id === pane ? { ...p, activeTabId: id, tabs: [tab] } : p);
                   }
@@ -379,9 +375,7 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
                         startPaneConsumed = true;
                       }
                     }
-                    if ((targetIdx < 0)) {
-                      targetIdx = panes.findIndex(p => p.tabs.length === 0);
-                    }
+                    if ((targetIdx < 0)) targetIdx = panes.findIndex(p => p.tabs.length === 0);
                     if ((targetIdx < 0 && panes.length < MAX_QUAD_PANES)) {
                       const newPane = { id: generateWorkspaceId('pane'), size: 1, tabs: [], activeTabId: '' };
                       panes.push(newPane);
@@ -391,9 +385,7 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
                       targetIdx = panes.findIndex(p => p.id === prev!.pane);
                       startPaneConsumed = true;
                     }
-                                        if ((targetIdx < 0)) {
-                      break flowLabel2; 
-                    }
+                                        if ((targetIdx < 0)) break flowLabel2;
                     const id = content.kind === 'tui' ? 'tab-' + content.sessionId : generateWorkspaceId('stream');
                     const tab = { id, sessionId: content.kind === 'tui' ? content.sessionId : id, content };
                     panes[targetIdx] = { ...panes[targetIdx]!, activeTabId: id, tabs: [tab] };
@@ -416,9 +408,7 @@ if ((data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.i
                       quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout,
                     },
                   });
-                  if ((data.autoApply)) {
-                    send('apply');
-                  }
+                  if ((data.autoApply)) send('apply');
                   break flowLabel1;
       }
     case ('prepare'):

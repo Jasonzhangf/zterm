@@ -350,9 +350,7 @@ if ((connectionPlaneMode === 'control-only' || activityMode !== 'active')) retur
     readingSyncTimer = setTimeout(() => {
       readingSyncTimer = null;
       const demandState = buildWorkerSyncState(state, head);
-            if ((shouldPullReadingBuffer(demandState, lastViewState))) {
-      requestCurrentViewportSync();
-      }
+            if ((shouldPullReadingBuffer(demandState, lastViewState))) requestCurrentViewportSync();
     }, READING_SYNC_DELAY_MS);
   };
 
@@ -365,9 +363,7 @@ if ((connectionPlaneMode === 'control-only' || activityMode !== 'active')) retur
     return;
   }
   clearQueuedReadingSync();
-    if ((shouldPullFollowBuffer(demandState, lastViewState))) {
-  requestCurrentViewportSync();
-  }
+    if ((shouldPullFollowBuffer(demandState, lastViewState))) requestCurrentViewportSync();
 }
 };
 
@@ -376,9 +372,7 @@ if ((message.type === 'connected')) {
   head = null;
   lastBufferSyncKey = '';
   lastHeadRequestAt = 0;
-    if ((connectionPlaneMode !== 'control-only' && activityMode === 'active')) {
-  startHeadTick();
-  }
+    if ((connectionPlaneMode !== 'control-only' && activityMode === 'active')) startHeadTick();
   requestCurrentHead({ force: true });
   return;
 }
@@ -394,13 +388,9 @@ if ((message.type === 'buffer-head')) {
     requestCurrentViewportSync({ force: true });
     return;
   }
-    if ((previousHead && previousHead.revision !== head.revision)) {
-  lastBufferSyncKey = '';
-  }
+    if ((previousHead && previousHead.revision !== head.revision)) lastBufferSyncKey = '';
   syncState();
-    if ((lastViewState.mode === 'follow')) {
-  applyViewportDemand();
-  }
+    if ((lastViewState.mode === 'follow')) applyViewportDemand();
   return;
 }
 {
@@ -416,18 +406,12 @@ if ((message.type === 'buffer-head')) {
   bufferStore.reset();
   pendingRevisionReset = false;
   }
-  } else {
-    if ((pendingRevisionReset && incomingRevision >= localRevision)) {
-  pendingRevisionReset = false;
-  }
-  }
+  } else if ((pendingRevisionReset && incomingRevision >= localRevision)) pendingRevisionReset = false;
   }
   const applied = bufferStore.applyServerMessage(message);
     if ((applied && lastViewState.mode === 'follow')) {
   const demandState = buildWorkerSyncState(state, head);
-    if ((shouldPullFollowBuffer(demandState, lastViewState))) {
-  requestCurrentViewportSync();
-  }
+    if ((shouldPullFollowBuffer(demandState, lastViewState))) requestCurrentViewportSync();
   }
 }
 };
@@ -450,9 +434,7 @@ if ((!options?.force
         && nextSignature
         && nextSignature === lastRequestedSignature
         && (currentConnection.status === 'connecting' || currentConnection.status === 'connected'))) return;
-if ((options?.force)) {
-  activeTransport.disconnect();
-}
+if ((options?.force)) activeTransport.disconnect();
 connectionPlaneMode = nextPlaneMode;
 lastRequestedSignature = nextSignature;
 lastBufferSyncKey = '';
@@ -476,9 +458,7 @@ if ((!options?.force
         && nextSignature
         && nextSignature === lastRequestedSignature
         && (currentConnection.status === 'connecting' || currentConnection.status === 'connected'))) return;
-if ((options?.force)) {
-  activeTransport.disconnect();
-}
+if ((options?.force)) activeTransport.disconnect();
 connectionPlaneMode = 'terminal';
 lastRequestedSignature = nextSignature;
 lastBufferSyncKey = '';

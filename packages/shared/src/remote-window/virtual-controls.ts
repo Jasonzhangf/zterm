@@ -765,9 +765,7 @@ if ((raw === ' ')) return { key: ' ', code: 'Space' };
           };
         for (let i = 0; i < parts.length - 1; i++) {
             const mod = MODIFIER_ALIAS_MAP[parts[i]!.toLowerCase()];
-                        if ((!mod)) {
-              return null; 
-            }
+                        if ((!mod)) return null;
             mods[mod] = true;
           }
         const baseSpec = resolveSingleKeyToken(parts[parts.length - 1]!);
@@ -893,9 +891,7 @@ const VALID_PROFILE_IDS = new Set<VirtualControlLayoutProfileId>(
 export function resolveVirtualControlModifier(spec?: VirtualControlKeySpec): VirtualControlModifierKind | null {
 if ((!spec)) return null;
 for (const row of VIRTUAL_CONTROL_MODIFIER_KEY_TABLE) {
-        if ((row.codes.includes(spec.code) || spec.key === row.key)) {
-      return row.modifier;
-    }
+        if ((row.codes.includes(spec.code) || spec.key === row.key)) return row.modifier;
   }
 return null;
 }
@@ -993,16 +989,12 @@ if ((!raw || typeof raw !== 'object')) return defaults;
     const seen = new Set<string>();
     const widgets: VirtualControlWidget[] = [];
     flowLabel1: for (const item of obj.widgets) {
-                if ((!item || typeof item !== 'object')) {
-          continue flowLabel1; 
-        }
+                if ((!item || typeof item !== 'object')) continue flowLabel1;
         const rec = item as Record<string, unknown>;
         const id = typeof rec.id === 'string' ? rec.id.trim() : '';
         const kind = rec.kind as VirtualControlKind;
         const label = typeof rec.label === 'string' ? rec.label.trim() : '';
-                if ((!id || seen.has(id) || !VALID_KINDS.has(kind) || !label)) {
-          continue flowLabel1; 
-        }
+                if ((!id || seen.has(id) || !VALID_KINDS.has(kind) || !label)) continue flowLabel1;
         seen.add(id);
         const keySpec = normalizeKeySpec(rec.keySpec);
         const keySequence = Array.isArray(rec.keySequence)
@@ -1263,9 +1255,7 @@ const VIRTUAL_CONTROLS_STORAGE_TABLE = createStorageSchemaTable({
 export function readSharedVirtualControlsState(): VirtualControlsState {
   try {
     const raw = VIRTUAL_CONTROLS_STORAGE_TABLE.state.read();
-        if ((!raw)) {
-      return createDefaultVirtualControlsState(); 
-    }
+        if ((!raw)) return createDefaultVirtualControlsState();
     return normalizeVirtualControlsState(raw);
   } catch {
     return createDefaultVirtualControlsState();

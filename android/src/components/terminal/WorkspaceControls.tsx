@@ -372,9 +372,7 @@ if ((!a || !b)) return false;
   const keysB = Object.keys(b) as Array<keyof T>;
   if ((keysA.length !== keysB.length)) return false;
   for (const key of keysA) {
-      if ((!Object.prototype.hasOwnProperty.call(b, key) || !Object.is(a[key], b[key]))) {
-        return false;
-      }
+      if ((!Object.prototype.hasOwnProperty.call(b, key) || !Object.is(a[key], b[key]))) return false;
     }
   return true;
 }
@@ -394,9 +392,7 @@ if ((!register)) return;
 return () => {
       const owned = registeredRef.current;
       registeredRef.current = null;
-      if ((owned)) {
-        register((current) => (current === owned ? null : current));
-      }
+      if ((owned)) register((current) => (current === owned ? null : current));
     };
 }, [register]);
 }

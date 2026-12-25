@@ -116,9 +116,7 @@ let raw: string;
 try {
       raw = await readFile(this.path, 'utf8');
     } catch (error) {
-            if ((isErrno(error, 'ENOENT'))) {
-        return { path: this.path, found: false, config: {} };
-      }
+            if ((isErrno(error, 'ENOENT'))) return { path: this.path, found: false, config: {} };
       throw new ConfigStoreError(
         'config_read_failed',
         `Unable to read config: ${this.path}`,
@@ -175,9 +173,7 @@ return { path: this.path, found: true, config: parsed };
         this.path,
       );
       }
-            if ((!mutation.changed)) {
-        return mutation.value;
-      }
+            if ((!mutation.changed)) return mutation.value;
 
       signal?.throwIfAborted();
       const body = `${JSON.stringify(snapshot.config, null, 2)}\n`;
@@ -193,9 +189,7 @@ return { path: this.path, found: true, config: parsed };
       temporaryPath = undefined;
       return mutation.value;
     } catch (error) {
-            if ((error instanceof ConfigStoreError)) {
-      throw error;
-      }
+            if ((error instanceof ConfigStoreError)) throw error;
             if ((signal?.aborted)) {
       throw new ConfigStoreError(
         'config_aborted',
@@ -211,9 +205,7 @@ return { path: this.path, found: true, config: parsed };
         { lockPath: this.lockPath, cause: error },
       );
     } finally {
-            if ((temporaryPath)) {
-        await rm(temporaryPath!, { force: true }).catch(() => undefined);
-      }
+            if ((temporaryPath)) await rm(temporaryPath!, { force: true }).catch(() => undefined);
       await this.releaseLock(lock);
     }
   }

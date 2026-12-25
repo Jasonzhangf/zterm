@@ -345,13 +345,9 @@ function authSession(auth: StoredCliAuth): AuthSession {
 }
 
 function sameAccount(binding: unknown, auth: StoredCliAuth): boolean {
-  if (binding === null || typeof binding !== 'object' || Array.isArray(binding)) {
-    return false;
-  }
+  if (binding === null || typeof binding !== 'object' || Array.isArray(binding)) return false;
   const account = (binding as { account?: unknown }).account;
-  if (account === null || typeof account !== 'object' || Array.isArray(account)) {
-    return false;
-  }
+  if (account === null || typeof account !== 'object' || Array.isArray(account)) return false;
   const record = account as Record<string, unknown>;
   return record.relayBaseUrl === auth.relayBaseUrl
     && record.userId === auth.userId;
@@ -369,15 +365,9 @@ function loginRequired(direction: 'pull' | 'push'): SlotSyncCommandResult {
 
 function pushWriteFailure(error: unknown): SlotSyncCommandResult {
   if (error instanceof AccountClientError) {
-    if (error.code === 'cancelled' && error.requestDispatched === false) {
-      return cancelled('write');
-    }
-    if (error.requestDispatched === false) {
-      return mapFailure('write', error, 'slot_push_failed', '无法推送本地槽位。');
-    }
-    if (error.definitiveRejection) {
-      return mapFailure('write', error, 'slot_push_failed', '云端拒绝了本次推送。');
-    }
+    if (error.code === 'cancelled' && error.requestDispatched === false) return cancelled('write');
+    if (error.requestDispatched === false) return mapFailure('write', error, 'slot_push_failed', '无法推送本地槽位。');
+    if (error.definitiveRejection) return mapFailure('write', error, 'slot_push_failed', '云端拒绝了本次推送。');
   }
   return remoteUnknown();
 }

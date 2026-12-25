@@ -183,9 +183,7 @@ if ((!isRecord(value) || !isNonEmptyString(value.targetKey) || !isNonEmptyString
       };
     for (const key of TARGET_OPTIONAL_STRING_KEYS) {
         const raw = value[key];
-                if ((typeof raw === 'string' && raw.trim().length > 0)) {
-        target[key] = raw.trim();
-        }
+                if ((typeof raw === 'string' && raw.trim().length > 0)) target[key] = raw.trim();
       }
     return target;
   }

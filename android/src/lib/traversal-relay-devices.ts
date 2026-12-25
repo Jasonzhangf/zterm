@@ -55,22 +55,16 @@ if ((!account)) return [];
     const directoryByDeviceId = new Map(directoryDevices.map((device) => [device.deviceId, device]));
     const merged = [...directoryDevices];
     flowLabel1: for (const accountDevice of accountDevices) {
-                if ((!isOnlineTraversalRelayDaemonDevice(accountDevice, now, recent))) {
-          continue flowLabel1;
-        }
+                if ((!isOnlineTraversalRelayDaemonDevice(accountDevice, now, recent))) continue flowLabel1;
         const directoryDevice = directoryByDeviceId.get(accountDevice.deviceId);
-                if ((directoryDevice?.daemon.hostId.trim())) {
-          continue flowLabel1;
-        }
+                if ((directoryDevice?.daemon.hostId.trim())) continue flowLabel1;
                 if ((!directoryDevice)) {
           merged.push(accountDevice);
           continue flowLabel1;
         }
         const liveDirectoryDevice = directoryDevice!;
         const index = merged.indexOf(liveDirectoryDevice);
-                if ((index >= 0)) {
-        merged[index] = accountDevice;
-        }
+                if ((index >= 0)) merged[index] = accountDevice;
       }
     return listOnlineTraversalRelayDaemonDevices(dedupeRelayDaemonDeviceSnapshots(merged), now, recent);
   }

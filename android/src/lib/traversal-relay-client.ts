@@ -95,16 +95,14 @@ try {
     const relayIndex = segments.indexOf('relay');
     if ((relayIndex >= 0)) {
       parsed.pathname = `/${segments.slice(0, relayIndex + 1).join('/')}/`;
-    } else { if ((segments.length > 0)) {
+    } else if ((segments.length > 0)) {
       parsed.pathname = `/${segments.join('/')}/relay/`;
     } else {
       parsed.pathname = '/relay/';
-    } }
+    }
     parsed.search = '';
     parsed.hash = '';
-    if ((LEGACY_DEFAULT_TRAVERSAL_RELAY_HOSTS.has(parsed.hostname))) {
-      return getDefaultTraversalRelayBaseUrl();
-    }
+    if ((LEGACY_DEFAULT_TRAVERSAL_RELAY_HOSTS.has(parsed.hostname))) return getDefaultTraversalRelayBaseUrl();
     return parsed.toString();
   } catch (error) {
     console.error('[traversal-relay-client] Failed to normalize relay base url:', error);
@@ -144,9 +142,7 @@ async function readTraversalRelayAuthPayload(response: Response, allowInvalidJso
   try {
     return await response.json() as TraversalRelayAuthPayload;
   } catch (error) {
-    if ((allowInvalidJson)) {
-      return {} as TraversalRelayAuthPayload;
-    }
+    if ((allowInvalidJson)) return {} as TraversalRelayAuthPayload;
     throw error;
   }
 }
@@ -502,9 +498,7 @@ try {
       signal: controller.signal,
     });
   } catch (error) {
-    if ((error instanceof Error && error.name === 'AbortError')) {
-      throw new Error(`relay refresh timed out after ${timeoutMs}ms`);
-    }
+    if ((error instanceof Error && error.name === 'AbortError')) throw new Error(`relay refresh timed out after ${timeoutMs}ms`);
     throw error;
   } finally {
     globalThis.clearTimeout(timer);
@@ -628,15 +622,11 @@ socket.onmessage = (event) => {
         options.onError?.((payload as { reason?: string }).reason || 'relay device stream error');
         return;
       }
-      if ((payload.type === 'client-debug-request')) {
-        options.onDebugRequest?.(payload.payload || {}, socket);
-      }
+      if ((payload.type === 'client-debug-request')) options.onDebugRequest?.(payload.payload || {}, socket);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       options.onError?.(message);
-      if ((message.startsWith('relay device stream identity mismatch'))) {
-        socket.close();
-      }
+      if ((message.startsWith('relay device stream identity mismatch'))) socket.close();
     }
   };
 socket.onerror = () => {

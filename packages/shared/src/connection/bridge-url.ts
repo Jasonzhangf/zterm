@@ -38,9 +38,7 @@ if ((overrideUrl)) {
   const resolved = resolveBridgeEndpoint(target);
     if ((resolved.usesExplicitUrl)) {
     const url = new URL(rawHost);
-        if ((!url.port)) {
-    url.port = String(resolved.effectivePort);
-    }
+        if ((!url.port)) url.port = String(resolved.effectivePort);
     return appendAuthToken(url, target.authToken).toString();
   }
   return appendAuthToken(

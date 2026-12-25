@@ -326,9 +326,7 @@ export async function persistRemoteScreenshotCaptureRuntime<TDirectory>(options:
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const alreadyExists = /exist/i.test(message) || /EEXIST/i.test(message);
-        if ((!alreadyExists)) {
-    throw new Error(`创建截图保存目录失败: ${message}`);
-    }
+        if ((!alreadyExists)) throw new Error(`创建截图保存目录失败: ${message}`);
   }
 
   const savedPath = `${downloadDir}/${options.fileName}`;

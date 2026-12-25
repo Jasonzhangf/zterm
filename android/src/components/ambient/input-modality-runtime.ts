@@ -10,9 +10,7 @@ export function createInputModalityRuntime(root: HTMLElement, target: EventTarge
   };
   const handlePointerDown = () => setModality('pointer');
   const handleKeyDown = (event: Event) => {
-    if ((event instanceof KeyboardEvent && event.key === 'Tab')) {
-      setModality('keyboard');
-    }
+    if ((event instanceof KeyboardEvent && event.key === 'Tab')) setModality('keyboard');
   };
 
   setModality('pointer');

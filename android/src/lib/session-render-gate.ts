@@ -48,9 +48,7 @@ if ((left.length !== right.length)) return false;
 for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-        if ((!a || !b)) {
-      return false;
-    }
+        if ((!a || !b)) return false;
         if ((a.char !== b.char
       || a.fg !== b.fg
       || a.bg !== b.bg
@@ -302,9 +300,7 @@ try {
     pendingRafSessions.clear();
     flowLabel1: for (const sessionId of toFlush) {
       const runtime = runtimes.get(sessionId);
-            if ((!runtime)) {
-        continue flowLabel1;
-      }
+            if ((!runtime)) continue flowLabel1;
       const liveBuffer = options.liveBufferStore.getSnapshot(sessionId).buffer;
       runtimeDebugPrechecked('terminal.performance.trace', {
         sessionId,
@@ -316,9 +312,7 @@ try {
         lineCount: liveBuffer.lines.length,
       });
       flush(sessionId);
-            if ((runtime!.dirty && !runtime!.scheduled)) {
-      scheduleFlush(sessionId);
-      }
+            if ((runtime!.dirty && !runtime!.scheduled)) scheduleFlush(sessionId);
     }
   };
 
@@ -361,9 +355,7 @@ scheduleFlush(sessionId);
 
   const deleteSession = (sessionId: string) => {
     const runtime = runtimes.get(sessionId);
-        if ((runtime)) {
-    runtimes.delete(sessionId);
-    }
+        if ((runtime)) runtimes.delete(sessionId);
     renderStore.deleteSession(sessionId);
   };
 

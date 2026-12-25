@@ -96,9 +96,7 @@ if ((!restoredTabsHandledRef.current && currentOpenTabState.tabs.length > 0)) {
             bridgeSettings,
             hosts,
           });
-          if ((cancelled)) {
-            return;
-          }
+          if ((cancelled)) return;
           currentOpenTabState = applyOpenTabState({
             tabs: initialRestoreState.tabs,
             activeSessionId: initialRestoreState.activeSessionId,
@@ -196,9 +194,7 @@ for (const tab of remoteRestoreState.tabs) {
               'arc.shell_state': { visible: true },
             },
           });
-          if ((!shellGate.ok)) {
-            throw new Error(`DAGpipe shell lifecycle gate rejected: ${shellGate.error}`);
-          }
+          if ((!shellGate.ok)) throw new Error(`DAGpipe shell lifecycle gate rejected: ${shellGate.error}`);
         }
         const createdSessionId = createSession(
           resolveHostForPersistedOpenTab({

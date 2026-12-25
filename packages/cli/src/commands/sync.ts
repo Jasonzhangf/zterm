@@ -5,6 +5,7 @@ import { chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'no
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { expandHomePath } from './cli-path-utils.js';
 import {
   evaluateCliSubcommandTable,
   type CliSubcommandRow,
@@ -115,10 +116,7 @@ function writeOut(stream: { write: (chunk: string) => unknown }, text: string) {
 }
 
 function resolvePath(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed === '~') return homedir();
-  if (trimmed.startsWith('~/')) return join(homedir(), trimmed.slice(2));
-  return resolve(trimmed);
+  return resolve(expandHomePath(raw));
 }
 
 function joinTarget(base: string, ...parts: string[]): string {
@@ -159,9 +157,7 @@ function shouldMatchPath(relPath: string, patterns: string[]): boolean {
   for (const pat of patterns) {
     const clean = pat.replace(/^\/+|\/+$/g, '');
     if (!clean) continue;
-    if (relPath === clean || relPath.startsWith(`${clean}/`) || parts.includes(clean)) {
-      return true;
-    }
+    if (relPath === clean || relPath.startsWith(`${clean}/`) || parts.includes(clean)) return true;
   }
   return false;
 }
@@ -260,9 +256,7 @@ export async function publishFolderSync(options: {
 }) {
   const srcRoot = resolvePath(options.sourceDir);
   const st = await stat(srcRoot).catch(() => null);
-  if (!st || !st.isDirectory()) {
-    throw new Error(`源目录不存在：${srcRoot}`);
-  }
+  if (!st || !st.isDirectory()) throw new Error(`源目录不存在：${srcRoot}`);
   const excludes = [...new Set([
     '.DS_Store',
     '.git',
@@ -327,17 +321,13 @@ export async function publishFolderSync(options: {
         currentSize: f.size,
       },
     );
-    if (entryAction === 'upload-changed-file') {
-      toUpload.push(f);
-    }
+    if (entryAction === 'upload-changed-file') toUpload.push(f);
   }
 
   const toDelete: string[] = [];
   if (existingManifest) {
     for (const prev of existingManifest.files) {
-      if (!nextPaths.has(prev.path)) {
-        toDelete.push(prev.path);
-      }
+      if (!nextPaths.has(prev.path)) toDelete.push(prev.path);
     }
   }
 
@@ -436,13 +426,9 @@ export async function pullFolderSync(options: {
     ztermResolver: options.ztermResolver,
     signal: options.signal,
   });
-  if (!rawManifest) {
-    throw new Error(`未找到同步清单：${manifestSource}`);
-  }
+  if (!rawManifest) throw new Error(`未找到同步清单：${manifestSource}`);
   const manifest = JSON.parse(rawManifest) as SyncManifest;
-  if (manifest.schemaVersion !== 'zterm-folder-sync/v2' || !Array.isArray(manifest.files)) {
-    throw new Error(`同步清单版本不受支持（需要 zterm-folder-sync/v2）：${manifestSource}`);
-  }
+  if (manifest.schemaVersion !== 'zterm-folder-sync/v2' || !Array.isArray(manifest.files)) throw new Error(`同步清单版本不受支持（需要 zterm-folder-sync/v2）：${manifestSource}`);
 
   await mkdir(destRoot, { recursive: true });
   const stateFile = join(destRoot, '.zterm-sync-state.json');
@@ -550,9 +536,7 @@ export async function pullFolderSync(options: {
     const finalPath = join(destRoot, ...entry.path.split('/'));
     await mkdir(dirname(finalPath), { recursive: true });
     await rename(partPath, finalPath);
-    if (entry.mode) {
-      await chmod(finalPath, entry.mode).catch(() => {});
-    }
+    if (entry.mode) await chmod(finalPath, entry.mode).catch(() => {});
   });
 
   // Prune files removed upstream while strictly respecting --preserve
@@ -665,9 +649,7 @@ async function installOsSchedule(job: SyncScheduleJob, env?: NodeJS.ProcessEnv):
       intervalMinutes: job.intervalMinutes,
     },
   );
-  if (schedulerPlan.backend === 'skipped-by-env') {
-    return 'skipped-by-env';
-  }
+  if (schedulerPlan.backend === 'skipped-by-env') return 'skipped-by-env';
   const safeId = job.id.replace(/[^a-zA-Z0-9._-]/g, '_');
   const ztermBin = process.argv[1] && process.argv[1].endsWith('.mjs')
     ? process.execPath
@@ -1001,9 +983,7 @@ export const SYNC_SUBCOMMAND_TABLE: readonly CliSubcommandRow<SyncCommandContext
         writeOut(context.stdout, JSON.stringify({ ok: true, jobs, destState }, null, 2));
       } else {
         writeOut(context.stdout, `已配置同步任务：${jobs.length} 个`);
-        if (destState) {
-          writeOut(context.stdout, `目标目录状态：${destState.channel} v${destState.version}（同步于 ${destState.syncedAt}）`);
-        }
+        if (destState) writeOut(context.stdout, `目标目录状态：${destState.channel} v${destState.version}（同步于 ${destState.syncedAt}）`);
       }
       return 0;
     },
@@ -1028,9 +1008,7 @@ export async function runSyncCommand(
                 slotNum !== undefined ? { slot: slotNum } : { device: parsed.target },
                 context as MainContext,
               );
-              if ('errorExitCode' in resolved) {
-                throw new Error(`无法解析目标设备：${parsed.target}`);
-              }
+              if ('errorExitCode' in resolved) throw new Error(`无法解析目标设备：${parsed.target}`);
               return context.connectionFactory!(
                 resolved.account,
                 {

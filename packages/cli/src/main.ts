@@ -281,9 +281,7 @@ export async function runMain(
   try {
     return await dispatch([...argv], context);
   } catch (error) {
-        if ((isUsageError(error))) {
-      return usage(stderr, (error as { usageMessage: string }).usageMessage); 
-    }
+        if ((isUsageError(error))) return usage(stderr, (error as { usageMessage: string }).usageMessage);
         if ((context.signal.aborted || (error instanceof Error && error.name === 'AbortError'))) {
       writeLine(stderr, '操作已取消。');
       return 130;

@@ -172,14 +172,10 @@ candidates.push({ id, label, url });
     add('active', `Daemon (${tag})`, activeRemoteIp, port);
   }
   // 2. Configured targetHost (e.g. LAN 192.168.0.3 or Tailscale preset)
-  if ((bridgeSettings?.targetHost)) {
-    add('configured', 'Daemon (配置直连)', bridgeSettings.targetHost, port);
-  }
+  if ((bridgeSettings?.targetHost)) add('configured', 'Daemon (配置直连)', bridgeSettings.targetHost, port);
   // 3. Any additional saved server presets matching the same host/daemon
   for (const server of bridgeSettings?.servers ?? []) {
-    if ((server.targetHost)) {
-      add(`preset-${server.id}`, `Daemon (${server.name || server.targetHost})`, server.targetHost, server.targetPort ?? port);
-    }
+    if ((server.targetHost)) add(`preset-${server.id}`, `Daemon (${server.name || server.targetHost})`, server.targetHost, server.targetPort ?? port);
   }
   return candidates;
 }
@@ -279,9 +275,7 @@ export async function runMacFourLayerDiagnostics(
       : null,
   });
   const legacyProbes = toMacProbeResults(report.checks);
-  if ((legacyProbes.length > 0)) {
-    macDiagnosticsStore.setProbes(legacyProbes, effectiveSettings);
-  }
+  if ((legacyProbes.length > 0)) macDiagnosticsStore.setProbes(legacyProbes, effectiveSettings);
   macDiagnosticsStore.setFourLayerReport(report);
   return report;
 }
@@ -531,12 +525,8 @@ for (const check of report.checks) {
           candidateCheckOk: check.ok,
         },
       );
-      if ((cacheAction === 'skip-stale-report')) {
-        return map;
-      }
-      if ((cacheAction === 'upsert-host-reachability' && host)) {
-        map.set(host, { ok: check.ok, rttMs: check.rttMs });
-      }
+      if ((cacheAction === 'skip-stale-report')) return map;
+      if ((cacheAction === 'upsert-host-reachability' && host)) map.set(host, { ok: check.ok, rttMs: check.rttMs });
     }
 return map;
 }
@@ -590,9 +580,7 @@ if ((flushAction === 'arm-delayed-flush-timer')) {
       const api = (window as unknown as {
         ztermMac?: { diagnostics?: { writeReport?: (data: unknown) => Promise<unknown> } };
       }).ztermMac?.diagnostics?.writeReport;
-      if ((typeof api === 'function')) {
-        void api(report);
-      }
+      if ((typeof api === 'function')) void api(report);
     } catch {
       // ignore IPC errors in unit tests
     }

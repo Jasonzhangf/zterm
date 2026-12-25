@@ -81,9 +81,7 @@ return `local-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
 }
 
 function emitServerHead(handler: ((message: BridgeServerMessage) => void) | undefined, payload: BufferHeadPayload | null) {
-    if ((handler && payload)) {
-  handler({ type: 'buffer-head', payload });
-  }
+    if ((handler && payload)) handler({ type: 'buffer-head', payload });
 }
 
 export function createLocalTmuxTransportController(): LocalTmuxTransportController {
@@ -206,9 +204,7 @@ if ((payload.clientId !== clientId)) return;
     requestBufferSync: (payload) => {
       void window.ztermMac.localTmux.requestBufferSync(clientId, payload)
         .then((response) => {
-                    if ((response)) {
-          serverMessageHandler?.({ type: 'buffer-sync', payload: response as TerminalBufferPayload });
-          }
+                    if ((response)) serverMessageHandler?.({ type: 'buffer-sync', payload: response as TerminalBufferPayload });
         })
         .catch(setErrorFromUnknown);
     },

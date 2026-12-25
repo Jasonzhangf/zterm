@@ -63,9 +63,7 @@ const fitted = fit === 'fill' ? null : resolveAspectRect(videoBox, frameSize, fi
 const media = fitted ? { ...fitted, left: videoBox.left + fitted.left, top: videoBox.top + fitted.top } : videoBox;
 const result: ScreenshotAppRegion[] = [];
 flowLabel1: for (const target of targets) {
-        if ((target.videoTarget.kind !== 'app-window' || isDesktopDisplayTarget(target))) {
-      continue flowLabel1; 
-    }
+        if ((target.videoTarget.kind !== 'app-window' || isDesktopDisplayTarget(target))) continue flowLabel1;
     const slot = tiledLayout?.slots.find((entry) => entry.targetId === target.streamTargetId);
     const regionRule = PANEL_SCREENSHOT_REGION_SOURCE_TABLE.find((r) =>
       r.when({
@@ -74,9 +72,7 @@ flowLabel1: for (const target of targets) {
         isActiveTarget: target.streamTargetId === activeTarget.streamTargetId,
       }),
     );
-        if ((!regionRule || regionRule.id === 'tiledExcluded')) {
-      continue flowLabel1; 
-    }
+        if ((!regionRule || regionRule.id === 'tiledExcluded')) continue flowLabel1;
     const liveRegionRule = regionRule!;
     const liveSlot = slot!;
     let bounds: ScreenshotRect = media;
@@ -87,12 +83,9 @@ flowLabel1: for (const target of targets) {
         width: liveSlot.nw * media.width,
         height: liveSlot.nh * media.height,
       };
-    } else {
-            if ((activeTarget.capture.source === 'ScreenCaptureKit')) {
+    } else if ((activeTarget.capture.source === 'ScreenCaptureKit')) {
         const window = resolveRemoteWindowSourceRect(activeTarget);
-                if ((window.width <= 0 || window.height <= 0)) {
-          continue flowLabel1; 
-        }
+                if ((window.width <= 0 || window.height <= 0)) continue flowLabel1;
         const scale = Math.min(frameSize.width / window.width, frameSize.height / window.height);
         bounds = {
           ...media,
@@ -102,11 +95,8 @@ flowLabel1: for (const target of targets) {
       } else {
         bounds = media;
       }
-    }
     const rect = intersectScreenshotRects(bounds, visibleBox);
-        if ((!rect)) {
-      continue flowLabel1; 
-    }
+        if ((!rect)) continue flowLabel1;
     const liveRect = rect!;
     const { ownerName, title } = target.videoTarget;
     const label = [ownerName, title].filter(Boolean).join(' · ') || 'APP 窗口';

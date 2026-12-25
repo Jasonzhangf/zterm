@@ -144,9 +144,7 @@ export function loadMacAppPreferences(storage?: StorageLike | null): MacAppPrefe
   const loaded = rawV2 === null && rawV1 !== null
     ? migrateLegacyMacAppPreferences(rawV1)
     : MAC_WORKSPACE_LAYOUT_STORAGE_TABLE.appPreferences.read(storage);
-  if ((rawV2 === null && rawV1 !== null && targetStorage)) {
-    saveMacAppPreferences(loaded, targetStorage);
-  }
+  if ((rawV2 === null && rawV1 !== null && targetStorage)) saveMacAppPreferences(loaded, targetStorage);
   return { ...loaded, itemAutoRestore: { ...loaded.itemAutoRestore } };
 }
 
@@ -197,7 +195,7 @@ export function summarizeMacLayoutProfile(
     for (const pane of appTab.workspace.panes) {
       paneCount += 1;
       flowLabel1: for (const tab of pane.tabs) {
-        if ((tab.kind === 'remote-stream')) { streamCount += 1; } else { if ((tab.kind === 'connection' || tab.kind === 'local-tmux')) { tuiCount += 1; } }
+        if ((tab.kind === 'remote-stream')) { streamCount += 1; } else if ((tab.kind === 'connection' || tab.kind === 'local-tmux')) { tuiCount += 1; }
                 if ((tab.kind === 'local-tmux')) {
           hostSet.add('本机');
           continue flowLabel1;
@@ -480,9 +478,7 @@ export function extractRestorableItems(
   for (const appTab of appTabs) {
     for (const pane of appTab.workspace.panes) {
       flowLabel2: for (const tab of pane.tabs) {
-                if ((tab.kind !== 'connection' && tab.kind !== 'remote-stream')) {
-          continue flowLabel2; 
-        }
+                if ((tab.kind !== 'connection' && tab.kind !== 'remote-stream')) continue flowLabel2;
         const target = resolveTabTarget(tab, hosts);
         const hostLabel = target
           ? `${target.name || target.bridgeHost} (${target.bridgeHost}:${target.bridgePort})`
@@ -534,9 +530,7 @@ export function resolvePausedTabIds(
 ): Set<string> {
   const paused = new Set<string>();
   for (const item of items) {
-    if ((!selectedTabIds.has(item.tabId))) {
-      paused.add(item.tabId);
-    }
+    if ((!selectedTabIds.has(item.tabId))) paused.add(item.tabId);
   }
   return paused;
 }

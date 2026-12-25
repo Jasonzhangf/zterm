@@ -21,9 +21,7 @@ return true;
 // Harmony's WebView delivers Back via history. Only the editor owns an entry,
 // regardless of the number of changes to the draft or picker.
 function armHistory() {
-  if ((!releasingHistory && editorBack && !history.state?.ztermWorkspaceEditor)) {
-    history.pushState({ ztermWorkspaceEditor: true }, '');
-  }
+  if ((!releasingHistory && editorBack && !history.state?.ztermWorkspaceEditor)) history.pushState({ ztermWorkspaceEditor: true }, '');
 }
 
 function releaseHistory() {

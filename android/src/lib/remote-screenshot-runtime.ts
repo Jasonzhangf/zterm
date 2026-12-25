@@ -42,9 +42,7 @@ export function buildRemoteScreenshotCapture(
   let totalBinaryLength = 0;
   for (let index = 0; index < chunks.size; index += 1) {
     const chunk = chunks.get(index);
-        if ((!chunk)) {
-    throw new Error(`Remote screenshot missing chunk ${index}`);
-    }
+        if ((!chunk)) throw new Error(`Remote screenshot missing chunk ${index}`);
     try {
       const decoded = atob(chunk);
       const bytes = new Uint8Array(decoded.length);
@@ -73,9 +71,7 @@ export function buildRemoteScreenshotCapture(
     dataBase64: encodeBytesToBase64(combined),
     totalBytes,
   };
-    if ((combined.length > 0)) {
-  result.dataBytes = combined;
-  }
+    if ((combined.length > 0)) result.dataBytes = combined;
 
   return result;
 }

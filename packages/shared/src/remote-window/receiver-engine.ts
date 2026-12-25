@@ -296,16 +296,12 @@ if ((!receiver || typeof receiver !== 'object')) return;
       jitterBufferTarget?: number | null;
     };
   try {
-            if (('playoutDelayHint' in rtpReceiver)) {
-      rtpReceiver.playoutDelayHint = delayMs / 1000;
-      }
+            if (('playoutDelayHint' in rtpReceiver)) rtpReceiver.playoutDelayHint = delayMs / 1000;
     } catch {
       // ignore unsupported WebRTC implementation
     }
   try {
-            if (('jitterBufferTarget' in rtpReceiver)) {
-      rtpReceiver.jitterBufferTarget = Math.round(delayMs);
-      }
+            if (('jitterBufferTarget' in rtpReceiver)) rtpReceiver.jitterBufferTarget = Math.round(delayMs);
     } catch {
       // ignore unsupported WebRTC implementation
     }
@@ -362,9 +358,7 @@ return true;
             if ((outcome.nextDelayMs !== currentDelayMs)) {
       currentDelayMs = outcome.nextDelayMs;
       for (const receiver of options.getReceivers() ?? []) {
-                if (((receiver as PlayoutReceiverLike | null)?.track?.kind === 'video')) {
-        writeReceiverDelayMs(receiver, currentDelayMs);
-        }
+                if (((receiver as PlayoutReceiverLike | null)?.track?.kind === 'video')) writeReceiverDelayMs(receiver, currentDelayMs);
       }
       }
       return outcome;
@@ -463,9 +457,7 @@ if ((!channel || channel.label !== REMOTE_AUDIO_DATA_CHANNEL_LABEL)) return null
     }
         if ((typeof Blob !== 'undefined' && data instanceof Blob)) {
     void data.arrayBuffer().then((buf) => {
-            if ((!disposed && isCurrent())) {
-      onBinaryFrame(buf);
-      }
+            if ((!disposed && isCurrent())) onBinaryFrame(buf);
     }).catch(() => {});
     }
   }
@@ -473,9 +465,7 @@ if ((!channel || channel.label !== REMOTE_AUDIO_DATA_CHANNEL_LABEL)) return null
   channel.onmessage = handleMessage;
   return () => {
       disposed = true;
-            if ((channel.onmessage === handleMessage)) {
-      channel.onmessage = null;
-      }
+            if ((channel.onmessage === handleMessage)) channel.onmessage = null;
     };
 }
 }

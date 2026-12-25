@@ -104,9 +104,7 @@ if ((this.signal?.aborted)) return Promise.reject(new PromptCancelledError('pass
               value = Array.from(value).slice(0, -1).join('');
               continue flowLabel1;
             }
-                        if ((character >= ' ')) {
-            value += character;
-            }
+                        if ((character >= ' ')) value += character;
           }
         };
   const onEnd = () => finish(new PromptCancelledError('password'));
@@ -130,9 +128,7 @@ if ((this.signal?.aborted)) return Promise.reject(new PromptCancelledError('pass
     while (true) {
       const answer = await this.askLine(`选择 [1-${choices.length}]: `);
       const index = Number(answer.trim());
-            if ((Number.isSafeInteger(index) && index >= 1 && index <= choices.length)) {
-        return choices[index - 1].value;
-      }
+            if ((Number.isSafeInteger(index) && index >= 1 && index <= choices.length)) return choices[index - 1].value;
       this.output.write('请输入列表中的编号。\n');
     }
   }
@@ -140,12 +136,8 @@ if ((this.signal?.aborted)) return Promise.reject(new PromptCancelledError('pass
   async confirm(message: string): Promise<boolean> {
     while (true) {
       const answer = (await this.askLine(`${message} [y/N]: `)).trim().toLowerCase();
-            if ((answer === 'y' || answer === 'yes')) {
-        return true; 
-      }
-            if ((answer === '' || answer === 'n' || answer === 'no')) {
-        return false; 
-      }
+            if ((answer === 'y' || answer === 'yes')) return true;
+            if ((answer === '' || answer === 'n' || answer === 'no')) return false;
       this.output.write('请输入 y 确认，或输入 N 取消。\n');
     }
   }

@@ -108,9 +108,7 @@ useEffect(() => {
   }, [webUrl]);
 useEffect(() => {
     if ((!open)) { setExpanded(false); }
-    if ((open && !previousOpenRef.current)) {
-      setTab(initialTab);
-    }
+    if ((open && !previousOpenRef.current)) setTab(initialTab);
     previousOpenRef.current = open;
   }, [initialTab, open]);
 useEffect(() => {

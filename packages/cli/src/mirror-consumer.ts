@@ -222,9 +222,7 @@ function cloneGapRanges(gapRanges: readonly TerminalGapRange[]): readonly Termin
 
 function isGapIndex(gapRanges: readonly TerminalGapRange[], absoluteIndex: number) {
   for (const range of gapRanges) {
-    if ((absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex)) {
-      return true;
-    }
+    if ((absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex)) return true;
   }
   return false;
 }
@@ -233,9 +231,7 @@ function bufferToBodySnapshot(buffer: SessionBufferState, bounds: RendererHeadMe
   const lines = new Map<number, readonly TerminalCell[]>();
   for (let absoluteIndex = buffer.startIndex; absoluteIndex < buffer.endIndex; absoluteIndex += 1) {
     const offset = absoluteIndex - buffer.startIndex;
-    if ((!isGapIndex(buffer.gapRanges, absoluteIndex))) {
-      lines.set(absoluteIndex, immutableCells(buffer.lines[offset] || []));
-    }
+    if ((!isGapIndex(buffer.gapRanges, absoluteIndex))) lines.set(absoluteIndex, immutableCells(buffer.lines[offset] || []));
   }
   return {
     revision: buffer.revision,
@@ -504,9 +500,7 @@ function coveredWithoutGaps(
 ) {
 if ((body.startIndex > range.startIndex || body.endIndex < range.endIndex)) return false;
 for (let index = range.startIndex; index < range.endIndex; index += 1) {
-    if ((isGapIndex(body.gapRanges, index))) {
-      return false;
-    }
+    if ((isGapIndex(body.gapRanges, index))) return false;
   }
 return true;
 }
@@ -664,9 +658,7 @@ function expirePendingFrames(
 ) {
   const pending = session.frameAssembly.pending;
   const expired = expireBufferSyncFrameAssembly(pending, options.now);
-  if ((expired?.kind === 'rejected')) {
-    projectFrameRejection(session, expired, options);
-  }
+  if ((expired?.kind === 'rejected')) projectFrameRejection(session, expired, options);
 }
 
 function normalizeHead(payload: BufferHeadPayload) {
@@ -766,9 +758,7 @@ if ((epochPlan.startsNewEpoch)) {
       sendRequest: options.sendRequest,
       now: options.now,
     });
-    if ((payload.cursor !== undefined)) {
-      session.cursor = readTerminalCursor(payload.cursor);
-    }
+    if ((payload.cursor !== undefined)) session.cursor = readTerminalCursor(payload.cursor);
     if ((epochPlan.action === 'advance-head-and-clear-ceiling')) {
       session.rejectedEpochRevisionCeiling = null;
       session.epochResetPending = false;
@@ -1081,16 +1071,12 @@ return {
     close(sessionId) {
 const session = sessions.get(sessionId);
 if ((!session)) return;
-if ((session.timer)) {
-        clearTimeout(session.timer);
-      }
+if ((session.timer)) clearTimeout(session.timer);
 sessions.delete(sessionId);
 },
     dispose() {
       for (const session of sessions.values()) {
-        if ((session.timer)) {
-          clearTimeout(session.timer);
-        }
+        if ((session.timer)) clearTimeout(session.timer);
       }
       sessions.clear();
     },

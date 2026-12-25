@@ -54,26 +54,18 @@ for (;;) {
       return;
     } catch (error) {
       const resume = options.resume;
-            if ((!resume || resume.shouldResume?.(error) === false)) {
-      throw error;
-      }
+            if ((!resume || resume.shouldResume?.(error) === false)) throw error;
       resumeAttempts += 1;
-            if ((resumeAttempts > resume.maxAttempts)) {
-      throw new Error("upload resume window expired");
-      }
+            if ((resumeAttempts > resume.maxAttempts)) throw new Error("upload resume window expired");
       await new Promise((resolve) => setTimeout(resolve, resume.delayMs));
       const resumeChunkIndex = resume.getResumeChunkIndex();
-            if ((resumeChunkIndex === null)) {
-      throw new Error("upload can no longer be resumed");
-      }
+            if ((resumeChunkIndex === null)) throw new Error("upload can no longer be resumed");
       startChunkIndex = resumeChunkIndex;
             if ((startChunkIndex === options.totalChunks)) {
         await options.waitForProgress(options.totalChunks);
         return;
       }
-            if ((resume.onResume)) {
-        await resume.onResume!(startChunkIndex);
-      }
+            if ((resume.onResume)) await resume.onResume!(startChunkIndex);
     }
   }
 })();

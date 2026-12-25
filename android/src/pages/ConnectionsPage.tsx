@@ -229,9 +229,7 @@ const dedupedActiveSessions = useMemo(() => {
     const deduped: ConnectionsHomeActiveSession[] = [];
     flowLabel1: for (const session of activeSessions) {
       const key = buildConnectionsActiveSessionIdentityKey(session);
-            if ((seen.has(key))) {
-        continue flowLabel1; 
-      }
+            if ((seen.has(key))) continue flowLabel1;
       seen.add(key);
       deduped.push(session);
     }
@@ -285,13 +283,9 @@ return resolveHostCanStream(host, matchedRelay);
 const streamableMachines = useMemo(() => {
     const byKey = new Map<string, { key: string; label: string; sessionId: string | null; host: Host | null }>();
     flowLabel2: for (const session of allStreamLookupSessions) {
-            if ((session.state !== 'connected')) {
-        continue flowLabel2; 
-      }
+            if ((session.state !== 'connected')) continue flowLabel2;
       const matchedHost = savedConnections.find((host) => sessionSemanticOwnersMatch(host, session)) || null;
-            if ((!resolveHostCanStream(matchedHost))) {
-        continue flowLabel2; 
-      }
+            if ((!resolveHostCanStream(matchedHost))) continue flowLabel2;
       const key = (session.daemonHostId || session.connectionName || `${session.bridgeHost}:${session.bridgePort}` || session.id).trim();
       if ((!byKey.has(key))) {
         byKey.set(key, {
@@ -307,20 +301,14 @@ const streamableMachines = useMemo(() => {
       }
     }
     flowLabel3: for (const device of relayDevices) {
-            if ((!device.daemon?.connected)) {
-        continue flowLabel3; 
-      }
+            if ((!device.daemon?.connected)) continue flowLabel3;
       const matchedHost = savedConnections.find((h) => (
         resolveSessionSemanticDaemonId(h) === device.daemon.hostId
         || (!resolveSessionSemanticDaemonId(h) && h.relayDeviceId === device.deviceId)
       )) || null;
-            if ((!resolveHostCanStream(matchedHost, device))) {
-        continue flowLabel3; 
-      }
+            if ((!resolveHostCanStream(matchedHost, device))) continue flowLabel3;
       const key = (device.daemon.hostId || device.deviceId || device.deviceName).trim();
-            if ((byKey.has(key))) {
-        continue flowLabel3; 
-      }
+            if ((byKey.has(key))) continue flowLabel3;
       byKey.set(key, {
         key,
         label: matchedHost ? resolvePreferredServerName(matchedHost, relayDevices) : device.deviceName,
@@ -329,13 +317,9 @@ const streamableMachines = useMemo(() => {
       });
     }
     flowLabel4: for (const host of savedConnections) {
-            if ((!hostHealthByKey[host.id] || !resolveHostCanStream(host))) {
-        continue flowLabel4; 
-      }
+            if ((!hostHealthByKey[host.id] || !resolveHostCanStream(host))) continue flowLabel4;
       const key = getServerPrefKey(host);
-            if ((byKey.has(key) || [...byKey.values()].some((machine) => machine.host?.id === host.id))) {
-        continue flowLabel4; 
-      }
+            if ((byKey.has(key) || [...byKey.values()].some((machine) => machine.host?.id === host.id))) continue flowLabel4;
       byKey.set(key, { key, label: resolvePreferredServerName(host, relayDevices), sessionId: null, host });
     }
     return Array.from(byKey.values());
@@ -445,9 +429,7 @@ setStreamTargetsLoading(false);
 setSelectedStreamTarget({ ...machine, sessionId: null });
 try {
       const pendingId = onPrepareStreamHost(machine.host);
-      if ((typeof pendingId === 'string' && pendingId)) {
-        setSelectedStreamTarget({ ...machine, sessionId: pendingId });
-      }
+      if ((typeof pendingId === 'string' && pendingId)) setSelectedStreamTarget({ ...machine, sessionId: pendingId });
     } catch (error) {
       setStreamConnectError(error instanceof Error ? error.message : `连接 ${machine.label} 失败`);
     }
@@ -479,15 +461,9 @@ const executeStreamMachineActivation = (
       canPrepareHost: Boolean(machine.host && onPrepareStreamHost),
       fallbackSelectWhenUnprepared,
     });
-    if ((effectPlan.shouldSelectTarget)) {
-      setSelectedStreamTarget(machine);
-    }
-    if ((effectPlan.shouldReloadCatalog && machine.sessionId)) {
-      void loadStreamTargets(machine.sessionId, 0, machine.host);
-    }
-    if ((effectPlan.shouldPrepareHost)) {
-      triggerPrepareStreamHost(machine);
-    }
+    if ((effectPlan.shouldSelectTarget)) setSelectedStreamTarget(machine);
+    if ((effectPlan.shouldReloadCatalog && machine.sessionId)) void loadStreamTargets(machine.sessionId, 0, machine.host);
+    if ((effectPlan.shouldPrepareHost)) triggerPrepareStreamHost(machine);
   };
 const handleResumeLastStream = (record: LastStreamSessionRecord) => {
 pendingActiveTargetRef.current = null;
@@ -554,9 +530,7 @@ setStreamSelectionError(null);
 let scheduledRetry = false;
 try {
       const response = await onRequestStreamTargets(sessionId);
-      if ((streamLoadGenRef.current !== reqGen || currentCatalogSessionRef.current !== sessionId)) {
-        return;
-      }
+      if ((streamLoadGenRef.current !== reqGen || currentCatalogSessionRef.current !== sessionId)) return;
       setStreamTargetSnapshot({ sessionId, targets: response.targets });
       if ((workspacePicker)) { return; }
 
@@ -572,24 +546,14 @@ try {
         hasAutoEnter: Boolean(autoEnterStreamRef.current),
         successfulApp: resolvedStreamMachine ? readMachineSuccessfulApp(resolvedStreamMachine) : null,
       });
-      if ((decision.consumePendingActiveTarget)) {
-        pendingActiveTargetRef.current = null;
-      }
-      if ((decision.consumePendingResume)) {
-        pendingResumeRecordRef.current = null;
-      }
-      if ((decision.consumeAutoEnter)) {
-        autoEnterStreamRef.current = false;
-      }
+      if ((decision.consumePendingActiveTarget)) pendingActiveTargetRef.current = null;
+      if ((decision.consumePendingResume)) pendingResumeRecordRef.current = null;
+      if ((decision.consumeAutoEnter)) autoEnterStreamRef.current = false;
       if ((decision.errorMessage)) {
         setStreamSelectionError(decision.errorMessage);
-      } else { if ((decision.outcome === 'launch' && decision.target)) {
-        launchStreamTarget(sessionId, decision.target);
-      } }
+      } else if ((decision.outcome === 'launch' && decision.target)) launchStreamTarget(sessionId, decision.target);
     } catch (error) {
-      if ((streamLoadGenRef.current !== reqGen)) {
-        return;
-      }
+      if ((streamLoadGenRef.current !== reqGen)) return;
       const rawMessage = error instanceof Error ? error.message : '读取可串流窗口失败';
       const retryDelayMs = isTransientStreamCatalogError(rawMessage)
         ? resolveStreamCatalogRetryDelayMs(attempt)
@@ -621,9 +585,7 @@ void loadStreamTargets(sessionId, attempt + 1, ownerHost);
           : rawMessage,
       );
     } finally {
-      if ((streamLoadGenRef.current === reqGen && !scheduledRetry)) {
-        setStreamTargetsLoading(false);
-      }
+      if ((streamLoadGenRef.current === reqGen && !scheduledRetry)) setStreamTargetsLoading(false);
     }
 })();
 };
@@ -681,9 +643,7 @@ const connectedSession = (onPrepareStreamHost ? streamControlSessions : allStrea
 if ((connectedSession)) {
   setSelectedStreamTarget({ key, label, host, sessionId: connectedSession.id });
   autoEnterStreamRef.current = !activeStream;
-  if ((entryMode === 'stream' && resolvedStreamSessionId === connectedSession.id)) {
-    void loadStreamTargets(connectedSession.id, 0, host);
-  }
+  if ((entryMode === 'stream' && resolvedStreamSessionId === connectedSession.id)) void loadStreamTargets(connectedSession.id, 0, host);
   return;
 }
 autoEnterStreamRef.current = !activeStream;
@@ -793,9 +753,7 @@ setWorkspaceVirtualCandidate(null);
 setWorkspaceVirtualError(null);
 if ((!multiSelectActive || !host)) return;
 setWorkspacePickerKind('stream');
-if ((onListWorkspaceSessions)) {
-      loadHostTuiSessions(host);
-    }
+if ((onListWorkspaceSessions)) loadHostTuiSessions(host);
 if ((onRequestStreamTargets && (
       onPrepareStreamHost
       || allStreamLookupSessions.some((item) => item.state === 'connected' && sessionSemanticOwnersMatch(host, item))
@@ -846,9 +804,7 @@ if ((action !== 'catalog' && !shouldLoadTuiWindowTargets && !multiSelectActive))
 flowLabel5: switch ((action)) {
   case ('list'):
     {
-      if ((!remoteNames || !multiSelectActive)) {
-                loadHostTuiSessions(host);
-              }
+      if ((!remoteNames || !multiSelectActive)) loadHostTuiSessions(host);
       if ((shouldLoadTuiWindowTargets && (selectedStreamTarget?.host?.id !== host.id || !currentStreamTargets))) {
                 handleSelectStreamServer(host);
                 autoEnterStreamRef.current = false;

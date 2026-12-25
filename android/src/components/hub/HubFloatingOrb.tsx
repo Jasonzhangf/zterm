@@ -142,9 +142,7 @@ if ((!drag.moved && Math.hypot(dx, dy) < 6)) return;
         e.stopPropagation();
         setDragHover(false);
         const files = Array.from(e.dataTransfer?.files ?? []);
-        if ((files.length > 0)) {
-          onDropFiles(files);
-        }
+        if ((files.length > 0)) onDropFiles(files);
       }}
       onClick={() => {
 if ((suppressClickRef.current)) return;

@@ -203,18 +203,16 @@ try {
       const timer = setTimeout(resolve, timeoutMs);
       pc.onicecandidate = (ev) => {
         if ((ev.candidate?.candidate)) {
-          if ((firstCandidateMs === null)) {
-            firstCandidateMs = Date.now() - startedAt;
-          }
+          if ((firstCandidateMs === null)) firstCandidateMs = Date.now() - startedAt;
           candidates.push(ev.candidate.candidate);
           if ((iceTransportPolicy === 'relay' && ev.candidate.candidate.includes(' typ relay'))) {
             clearTimeout(timer);
             resolve();
           }
-        } else { if ((ev.candidate === null)) {
+        } else if ((ev.candidate === null)) {
           clearTimeout(timer);
           resolve();
-        } }
+        }
       };
       pc.onicegatheringstatechange = () => {
         if ((pc.iceGatheringState === 'complete')) {
@@ -556,9 +554,7 @@ export async function runFourLayerNetworkDiagnostics(
     const list: DiagnosticDaemonCandidate[] = [];
     flowLabel1: for (const item of input.daemonCandidates ?? []) {
       const normalized = normalizeDiagnosticBaseUrl(item.url);
-            if ((!normalized || seen.has(normalized))) {
-        continue flowLabel1; 
-      }
+            if ((!normalized || seen.has(normalized))) continue flowLabel1;
       seen.add(normalized);
       list.push({ id: item.id, label: item.label, url: normalized });
     }
@@ -572,9 +568,7 @@ export async function runFourLayerNetworkDiagnostics(
 
   // Layer 1: DNS
   const dnsTargets: Array<{ id: string; label: string; url: string }> = [];
-  if ((relayBaseUrl)) {
-    dnsTargets.push({ id: 'dns-relay', label: 'Relay 域名解析', url: relayBaseUrl });
-  }
+  if ((relayBaseUrl)) dnsTargets.push({ id: 'dns-relay', label: 'Relay 域名解析', url: relayBaseUrl });
   for (const candidate of daemonCandidates) {
     dnsTargets.push({ id: `dns-${candidate.id}`, label: `主机解析 (${candidate.label})`, url: candidate.url });
   }
@@ -641,9 +635,7 @@ export async function runFourLayerNetworkDiagnostics(
       const liveRelayDaemonObs = relayDaemonObs!;
       const existingUrls = new Set(daemonCandidates.map((c) => c.url));
       flowLabel3: for (const ep of liveRelayDaemonObs.advertisedEndpoints) {
-                if ((!ep.host || !DIAGNOSTIC_ENDPOINT_KIND_TABLE[ep.kind]?.directHttp)) {
-          continue flowLabel3; 
-        }
+                if ((!ep.host || !DIAGNOSTIC_ENDPOINT_KIND_TABLE[ep.kind]?.directHttp)) continue flowLabel3;
         const hostFmt = ep.host!.includes(':') && !ep.host!.startsWith('[') ? `[${ep.host!}]` : ep.host!;
         const epUrl = `http://${hostFmt}:${ep.port ?? 3333}`;
         if ((!existingUrls.has(epUrl))) {
@@ -956,9 +948,7 @@ if ((typeof WebSocket === 'undefined')) return { ok: false, serverUrl: wsBase, e
           finish({ ok: false, serverUrl: wsBase, error: 'Relay WebSocket 连接失败' });
         };
         ws.onclose = (ev) => {
-          if ((!settled && ev.code !== 1000)) {
-            finish({ ok: false, serverUrl: wsBase, error: ev.reason || `Relay 连接关闭 (${ev.code})` });
-          }
+          if ((!settled && ev.code !== 1000)) finish({ ok: false, serverUrl: wsBase, error: ev.reason || `Relay 连接关闭 (${ev.code})` });
         };
       } catch (err) {
         finish({
@@ -984,9 +974,7 @@ export async function uploadFourLayerDiagnosticsReport(
 if ((options.sendViaTransport)) {
     try {
       const viaTransport = await options.sendViaTransport!(report);
-      if ((viaTransport && viaTransport.ok)) {
-        return viaTransport!;
-      }
+      if ((viaTransport && viaTransport.ok)) return viaTransport!;
     } catch {
       // Fall through to Relay WS / HTTP upload.
     }
@@ -1003,9 +991,7 @@ try {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json' };
       const token = options.authToken?.trim();
-      if ((token)) {
-        headers.Authorization = `Bearer ${token}`;
-      }
+      if ((token)) headers.Authorization = `Bearer ${token}`;
       const resp = await fetchFn(url, {
         method: 'POST',
         headers,
@@ -1064,9 +1050,7 @@ return await uploadDiagnosticsReportViaRelayWs(report, options.relayWs!);
 return (async () => {
 if ((uploadStrategy === 'http-only')) {
     const httpRes = await tryHttp();
-    if ((httpRes)) {
-      return httpRes!;
-    }
+    if ((httpRes)) return httpRes!;
   }
 return {
     ok: false,

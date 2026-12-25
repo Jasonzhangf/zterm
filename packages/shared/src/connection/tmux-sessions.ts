@@ -66,9 +66,7 @@ function sendTmuxRequest(target: BridgeTarget, message: TmuxRequest, overrideUrl
           ws.send(JSON.stringify(buildTerminalMuxTargetMessage(message, requestId)));
           return;
         }
-                if ((liveFrame.type !== 'mux-target-message' || !requestSent || (liveFrame as Extract<TerminalMuxServerFrame, { type: 'mux-target-message' }>).payload.requestId !== requestId)) {
-          return;
-        }
+                if ((liveFrame.type !== 'mux-target-message' || !requestSent || (liveFrame as Extract<TerminalMuxServerFrame, { type: 'mux-target-message' }>).payload.requestId !== requestId)) return;
         const targetFrame = liveFrame as Extract<TerminalMuxServerFrame, { type: 'mux-target-message' }>;
         const response = targetFrame.payload.message;
                 if ((response.type === 'sessions')) {
@@ -78,11 +76,7 @@ function sendTmuxRequest(target: BridgeTarget, message: TmuxRequest, overrideUrl
             return;
           }
           finish(sessions);
-        } else {
-                    if ((response.type === 'error')) {
-          finish(new Error(response.payload?.message || 'Failed to manage tmux sessions'));
-          } 
-        }
+        } else if ((response.type === 'error')) finish(new Error(response.payload?.message || 'Failed to manage tmux sessions'));
       } catch (error) {
         finish(error instanceof Error ? error : new Error(String(error)));
       }

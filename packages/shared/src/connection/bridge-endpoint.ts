@@ -34,9 +34,7 @@ export function resolveBridgeEndpoint(target: BridgeEndpointLike) {
     const normalizedPort = normalizeBridgePort(target.bridgePort);
     try {
       const url = new URL(bridgeHost);
-            if ((!url.port)) {
-      url.port = String(normalizedPort);
-      }
+            if ((!url.port)) url.port = String(normalizedPort);
       const effectivePort = normalizeBridgePort(Number.parseInt(url.port, 10));
       const displayEndpoint = buildUrlDisplay(url);
       return {

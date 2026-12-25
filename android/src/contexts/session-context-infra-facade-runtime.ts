@@ -312,9 +312,7 @@ reconcilePhysicalBodySubscriptions(reason);
     flowLabel1: for (const session of options.stateRef.current.sessions) {
       const channel = transportAccessors.readSessionTerminalChannel(session.id);
       const subscribed = liveSessionIds.has(session.id);
-            if ((renewOptions?.renewOnly && !subscribed)) {
-        continue flowLabel1;
-      }
+            if ((renewOptions?.renewOnly && !subscribed)) continue flowLabel1;
       setSessionChannelBodySubscribed(options.transportRuntimeStoreRef.current.terminalChannels, session.id, subscribed);
       const ws = channel
         ? (
@@ -323,9 +321,7 @@ reconcilePhysicalBodySubscriptions(reason);
             : null
         )
         : daemonConnection.readSessionSocket(session.id);
-            if ((!ws || ws.readyState !== WebSocket.OPEN)) {
-        continue flowLabel1;
-      }
+            if ((!ws || ws.readyState !== WebSocket.OPEN)) continue flowLabel1;
       sendSocketPayload(session.id, ws!, JSON.stringify(buildBodySubscriptionMessage({
         subscribed,
         geometry: subscribed

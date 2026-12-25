@@ -238,9 +238,7 @@ wheel.owner.client.sendInput({
       echoClearTimerRef.current = null;
     }
     echoedImeValueRef.current = '';
-    if ((!isComposingRef.current && imeInputRef.current)) {
-      imeInputRef.current!.value = '';
-    }
+    if ((!isComposingRef.current && imeInputRef.current)) imeInputRef.current!.value = '';
   }, [imeInputRef]);
 
   const recordImeVerificationEcho = useCallback((text: string) => {
@@ -263,9 +261,7 @@ wheel.owner.client.sendInput({
         echoClearTimerRef.current = null;
         if ((echoedImeValueRef.current === text && !isComposingRef.current)) {
           echoedImeValueRef.current = '';
-          if ((imeInputRef.current)) {
-            imeInputRef.current!.value = '';
-          }
+          if ((imeInputRef.current)) imeInputRef.current!.value = '';
         }
       }, IME_VERIFICATION_ECHO_MS);
     }
@@ -292,9 +288,7 @@ clientRef.current?.sendInput({
     }
     echoedImeValueRef.current = '';
     const pendingImeText = isComposingRef.current ? (imeInputRef.current?.value || '') : '';
-    if ((pendingImeText && imeInputRef.current)) {
-      imeInputRef.current!.value = '';
-    }
+    if ((pendingImeText && imeInputRef.current)) imeInputRef.current!.value = '';
     isComposingRef.current = false;
     if ((pendingImeText && active && !disabled)) {
       lastCompositionCommitRef.current = { text: pendingImeText, at: performance.now() };
@@ -314,9 +308,7 @@ clientRef.current?.sendInput({
   }, [active, clientRef, disabled, finishWheelGesture, forceReleaseStalePointer, imeInputRef, sendImeText]);
 
   useEffect(() => {
-    if ((!active)) {
-      releaseAllRemoteModifiers();
-    }
+    if ((!active)) releaseAllRemoteModifiers();
   }, [active, releaseAllRemoteModifiers]);
 
   useEffect(() => {
@@ -342,9 +334,7 @@ const panelVideos = surface.querySelectorAll?.('video[data-panel-video]') as Nod
 if ((panelVideos && panelVideos.length > 0)) {
   flowLabel1: for (const pv of Array.from(panelVideos!)) {
     const host = pv.parentElement;
-        if ((!host)) {
-      continue flowLabel1; 
-    }
+        if ((!host)) continue flowLabel1;
     const r = host!.getBoundingClientRect();
         if ((clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom)) {
       video = pv;
@@ -354,9 +344,7 @@ if ((panelVideos && panelVideos.length > 0)) {
 }
 if ((video && video.dataset?.panelCropped === 'true')) {
       const boxRect = croppedBoxRef?.current?.getBoundingClientRect();
-      if ((boxRect && boxRect.width > 0 && boxRect.height > 0 && !isPointInsideRect(clientX, clientY, boxRect))) {
-        return null;
-      }
+      if ((boxRect && boxRect.width > 0 && boxRect.height > 0 && !isPointInsideRect(clientX, clientY, boxRect))) return null;
       const vRect = video!.getBoundingClientRect();
       if ((vRect.width > 0 && vRect.height > 0)) {
         const contentRect = {
@@ -417,16 +405,12 @@ if ((isCurrentInputOwner(pointer.owner))) {
         ...(event.type === 'pointerup' ? mapPointerPoint(event.clientX, event.clientY) ?? pointer.point : pointer.point),
       }, 'reliable');
     }
-if ((event.currentTarget.hasPointerCapture?.(event.pointerId))) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
+if ((event.currentTarget.hasPointerCapture?.(event.pointerId))) event.currentTarget.releasePointerCapture(event.pointerId);
 }, [mapPointerPoint]);
 
   const handleSurfaceFocus = useCallback((e: ReactFocusEvent<HTMLDivElement>) => {
     onStageFocusedChange(true);
-    if ((e.target === surfaceRef.current)) {
-      focusImeInput();
-    }
+    if ((e.target === surfaceRef.current)) focusImeInput();
   }, [focusImeInput, onStageFocusedChange, surfaceRef]);
 
   const handleSurfaceBlur = useCallback((e: ReactFocusEvent<HTMLDivElement>) => {
@@ -569,9 +553,7 @@ const isComposing = Boolean(
       e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229,
     );
 const isBareModifier = BARE_MODIFIER_KEYS.has(e.key);
-if ((!isComposing && !isBareModifier && echoedImeValueRef.current)) {
-  clearImeVerificationEcho();
-}
+if ((!isComposing && !isBareModifier && echoedImeValueRef.current)) clearImeVerificationEcho();
 const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
 const hardwarePassthrough = isHardwareKeycode && Boolean(e.code);
 const isImeInputFocused = Boolean(
@@ -595,12 +577,8 @@ if ((action === 'refocus-ime-and-send-text')) {
   sendImeText(e.key);
   return;
 }
-if ((action !== 'send-key-without-prevent')) {
-      e.preventDefault();
-    }
-if ((!isImeInputFocused)) {
-      focusImeInput();
-    }
+if ((action !== 'send-key-without-prevent')) e.preventDefault();
+if ((!isImeInputFocused)) focusImeInput();
 sentKeyDownCodesRef.current.add(e.code || e.key);
 clientRef.current?.sendInput({
       kind: 'key',
@@ -622,9 +600,7 @@ sentKeyDownCodesRef.current.delete(keyToken);
 if ((e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229)) return;
 const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
 if ((isPlainPrintable && !(isHardwareKeycode && Boolean(e.code)))) return;
-if ((!BARE_MODIFIER_KEYS.has(e.key))) {
-      e.preventDefault();
-    }
+if ((!BARE_MODIFIER_KEYS.has(e.key))) e.preventDefault();
 clientRef.current?.sendInput({
       kind: 'key',
       phase: 'up',
@@ -712,9 +688,7 @@ if ((isDeleteInput)) {
     : (rawVal || nativeEvt?.data || '');
     if ((!text || (text === lastCompositionCommitRef.current.text
         && performance.now() - lastCompositionCommitRef.current.at < 80))) {
-    if ((!text && !rawVal)) {
-      clearImeVerificationEcho();
-    }
+    if ((!text && !rawVal)) clearImeVerificationEcho();
     return;
   }
   lastCompositionCommitRef.current = { text, at: performance.now() };

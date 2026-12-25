@@ -62,9 +62,7 @@ export const writeClipboardSyncEnabled = (enabled: boolean): void => {
 function deriveRelayStunUrl(turnUrl: string, relayBaseUrl: string): string | null {
   if ((turnUrl)) {
     const match = turnUrl.match(/^turns?:([^?:]+)(?::(\d+))?/i);
-    if ((match?.[1])) {
-      return `stun:${match![1]}:${match![2] || '3479'}`;
-    }
+    if ((match?.[1])) return `stun:${match![1]}:${match![2] || '3479'}`;
   }
   if ((relayBaseUrl)) {
     try {
@@ -209,9 +207,7 @@ export const MAC_LOCAL_CLIPBOARD_WRITE_TABLE: Readonly<
   >
 > = Object.freeze({
   image: (item, macClip) => {
-    if ((item.imagePngBase64 && macClip?.writeImagePngBase64)) {
-      void macClip.writeImagePngBase64(item.imagePngBase64);
-    }
+    if ((item.imagePngBase64 && macClip?.writeImagePngBase64)) void macClip.writeImagePngBase64(item.imagePngBase64);
   },
   text: (item, macClip, fallbackWriteText) => {
 if ((!item.text)) return;
@@ -219,9 +215,7 @@ if ((macClip?.writeText)) {
   void macClip.writeText(item.text);
   return;
 }
-if ((fallbackWriteText)) {
-      void fallbackWriteText(item.text).catch(() => {});
-    }
+if ((fallbackWriteText)) void fallbackWriteText(item.text).catch(() => {});
 },
   empty: () => {},
 });
@@ -263,9 +257,7 @@ if ((!payload || typeof payload !== 'object' || Array.isArray(payload))) return 
 const obj = payload as Record<string, unknown>;
 for (const key of ['path', 'filePath', 'savedPath', 'remotePath'] as const) {
     const value = obj[key];
-    if ((typeof value === 'string' && value.trim().length > 0)) {
-      return (value as string).trim();
-    }
+    if ((typeof value === 'string' && value.trim().length > 0)) return (value as string).trim();
   }
 return undefined;
 }
@@ -298,19 +290,13 @@ async function uploadFileInternal(
       uploadUrl.searchParams.set('mimeType', file.type || 'application/octet-stream');
       uploadUrl.searchParams.set('uploadId', requestId);
       uploadUrl.searchParams.set('totalBytes', String(file.size));
-      if ((targetDir)) {
-        uploadUrl.searchParams.set('targetDir', targetDir);
-      }
-      if ((revealInFileManager)) {
-        uploadUrl.searchParams.set('revealInFileManager', '1');
-      }
+      if ((targetDir)) uploadUrl.searchParams.set('targetDir', targetDir);
+      if ((revealInFileManager)) uploadUrl.searchParams.set('revealInFileManager', '1');
       const headers: Record<string, string> = {
         'Content-Type': 'application/octet-stream',
       };
       const httpToken = options?.httpToken?.trim();
-      if ((httpToken)) {
-        headers.Authorization = `Bearer ${httpToken}`;
-      }
+      if ((httpToken)) headers.Authorization = `Bearer ${httpToken}`;
       const response = await effectiveFetch!(uploadUrl.toString(), {
         method: 'POST',
         headers,

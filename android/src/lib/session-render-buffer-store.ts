@@ -115,9 +115,7 @@ if ((left.length !== right.length)) return false;
 for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-        if ((!a || !b)) {
-      return false;
-    }
+        if ((!a || !b)) return false;
         if ((a.char !== b.char
       || a.fg !== b.fg
       || a.bg !== b.bg
@@ -145,9 +143,7 @@ if ((left.revision !== right.revision
     || !cursorEqual(left.cursor, right.cursor)
     || !gapRangesEqual(left.gapRanges, right.gapRanges))) return false;
 for (let index = 0; index < left.lines.length; index += 1) {
-        if ((!rowsEqual(left.lines[index] || [], right.lines[index] || []))) {
-      return false;
-    }
+        if ((!rowsEqual(left.lines[index] || [], right.lines[index] || []))) return false;
   }
 return true;
 }
@@ -171,9 +167,7 @@ export function createSessionRenderBufferStore(
 const current = listeners.get(sessionId);
 if ((!current)) return;
 current.delete(listener);
-if ((current.size === 0)) {
-  listeners.delete(sessionId);
-}
+if ((current.size === 0)) listeners.delete(sessionId);
 };
   };
 

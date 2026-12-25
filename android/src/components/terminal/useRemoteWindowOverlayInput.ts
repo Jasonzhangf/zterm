@@ -23,15 +23,11 @@ export function useRemoteWindowOverlayInput({ sessionId, streamId, target, layou
 if ((!sessionId || !streamId || !target)) return false;
 if ((desktopCandidateTapRef.current && isDesktopDisplayTarget(target))) {
   flowLabel1: for (const event of events) {
-        if ((event.kind !== 'pointer' || (event.phase !== 'down' && event.phase !== 'up'))) {
-      continue flowLabel1; 
-    }
+        if ((event.kind !== 'pointer' || (event.phase !== 'down' && event.phase !== 'up'))) continue flowLabel1;
     const pointerEvent = event as Extract<typeof event, { kind: 'pointer' }>;
     const x = pointerEvent.normalizedX ?? pointerEvent.x;
     const y = pointerEvent.normalizedY ?? pointerEvent.y;
-        if ((typeof x !== 'number' || typeof y !== 'number')) {
-      continue flowLabel1; 
-    }
+        if ((typeof x !== 'number' || typeof y !== 'number')) continue flowLabel1;
     desktopCandidateTapRef.current!(x, y);
     break flowLabel1;
   }

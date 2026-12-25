@@ -189,9 +189,7 @@ if ((!this.store.push(event))) return false;
 {
   const frozen = deepFreeze(event);
   flowLabel1: for (const subscriber of [...this.subscribers]) {
-                if ((!matchesDebugFilter(subscriber.filter, frozen))) {
-          continue flowLabel1; 
-        }
+                if ((!matchesDebugFilter(subscriber.filter, frozen))) continue flowLabel1;
         try {
           subscriber.listener(frozen);
         } catch {
@@ -266,9 +264,7 @@ return this.now() <= this.grantValue.expiresAt;
   }
 
   getGrant(): DebugPermissionGrant | null {
-        if ((this.grantValue && this.now() > this.grantValue.expiresAt)) {
-    this.revoke();
-    }
+        if ((this.grantValue && this.now() > this.grantValue.expiresAt)) this.revoke();
     return this.grantValue;
   }
 

@@ -211,9 +211,7 @@ try {
     }
     initialLoginId = auth!.loginId;
   } catch (error) {
-    if ((signal?.aborted)) {
-      return { exitCode: 1, message: '终端会话已取消。' };
-    }
+    if ((signal?.aborted)) return { exitCode: 1, message: '终端会话已取消。' };
     return {
       exitCode: 1,
       message: failureMessage('auth', error),
@@ -268,9 +266,7 @@ function recordFailure(exitCode: number, message?: string) {
     }
   }
 function recordInputFailure(failure: InputFailure) {
-    if ((!inputFailure)) {
-      inputFailure = failure;
-    }
+    if ((!inputFailure)) inputFailure = failure;
   }
 function resolveIdleWaiters(value: boolean) {
     for (const waiter of [...idleWaiters]) {
@@ -412,9 +408,7 @@ try {
       const rendererSnapshot = renderer.commit(event.snapshot);
       const projectionResult = projection.commit(rendererSnapshot);
       void resumeProjectionAfterBackpressure(projectionResult);
-      if ((openedChannelId && channel)) {
-        mirror.setVisibleDemand(openedChannelId, rendererSnapshot.visibleDemand);
-      }
+      if ((openedChannelId && channel)) mirror.setVisibleDemand(openedChannelId, rendererSnapshot.visibleDemand);
     },
   });
 const lifecycle = createTerminalLifecycle({
@@ -496,9 +490,7 @@ function publishRendererSnapshot(snapshot: RendererSnapshot) {
       const projectionResult = projection.commit(snapshot);
       void resumeProjectionAfterBackpressure(projectionResult);
     }
-    if ((openedChannelId && channel)) {
-      mirror.setVisibleDemand(openedChannelId, snapshot.visibleDemand);
-    }
+    if ((openedChannelId && channel)) mirror.setVisibleDemand(openedChannelId, snapshot.visibleDemand);
   }
 function runLocalCommand(command: Extract<LocalInputIntent, { kind: 'local-command' }>['command']) {
 const plan = CLI_SESSION_LOCAL_COMMAND_ROUTE_CHIPS.run(
@@ -624,9 +616,7 @@ if ((!acceptingInput || cleanupStarted)) return;
   const parsed = parser.finish();
   enqueueInputIntents(parsed.intents);
   const failed = parsed.kind === 'failed';
-  if ((failed)) {
-        recordFailure(1, failureMessage('input', parsed.error));
-      }
+  if ((failed)) recordFailure(1, failureMessage('input', parsed.error));
   void finishInput(inputChain, failed);
 }
 }
@@ -724,9 +714,7 @@ if ((cleanupStarted)) return;
         visibleRows: viewport.rows,
       });
   publishRendererSnapshot(rendererSnapshot);
-  if ((resizePlan.action === 'emit-resize')) {
-        scheduleResize(resizePlan.viewport);
-      }
+  if ((resizePlan.action === 'emit-resize')) scheduleResize(resizePlan.viewport);
 }
 }
 function sendBodySubscription() {
@@ -800,9 +788,7 @@ if ((action === 'fail-connection-closed')) {
   requestFailure({ kind: 'network-error', error }, 'connection', error);
   return;
 }
-if ((action === 'fail-connection-error' && event.type === 'error')) {
-      requestFailure({ kind: 'network-error', error: event.error }, 'connection', event.error);
-    }
+if ((action === 'fail-connection-error' && event.type === 'error')) requestFailure({ kind: 'network-error', error: event.error }, 'connection', event.error);
 }
 function onSettled(settlement: ReliableInputSettlement) {
     if ((settlement.outcome === 'uncertain' || settlement.outcome === 'rejected')) {
@@ -814,18 +800,12 @@ function onSettled(settlement: ReliableInputSettlement) {
           ? { message: `输入未被接受（${failure?.code || 'input_unconfirmed'}）。` }
           : {}),
       });
-      if ((!cleanupStarted)) {
-        void requestCleanup({ kind: 'input-failure' });
-      }
+      if ((!cleanupStarted)) void requestCleanup({ kind: 'input-failure' });
     }
-    if ((reliableQueue?.snapshot().activeDepth === 0)) {
-      resolveIdleWaiters(true);
-    }
+    if ((reliableQueue?.snapshot().activeDepth === 0)) resolveIdleWaiters(true);
   }
 function onQueueEvent(event: ReliableInputRuntimeEvent) {
-    if ((event.kind === 'idle')) {
-      resolveIdleWaiters(true);
-    }
+    if ((event.kind === 'idle')) resolveIdleWaiters(true);
   }
 function readTransport(): ReliableInputTransportSnapshot {
 const channelId = openedChannelId;
@@ -968,9 +948,7 @@ authTimer = setInterval(() => {
 if ((cleanupStarted)) return;
 void readCurrentLoginId().then((currentLoginId) => {
 if ((cleanupStarted)) return;
-if ((currentLoginId !== initialLoginId)) {
-        invalidateLogin();
-      }
+if ((currentLoginId !== initialLoginId)) invalidateLogin();
 });
 }, AUTH_MONITOR_INTERVAL_MS);
 timerUnref(authTimer);

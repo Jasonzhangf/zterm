@@ -355,9 +355,7 @@ for (let i = startChunkIndex; i < chunks.length; i += 1) {
         t.id === item.id ? { ...t, completedChunks: i + 1, status: 'transferring' } : t,
       ));
       // Yield every 4 chunks so pause button remains responsive
-      if ((i % 4 === 3)) {
-        await new Promise((r) => window.setTimeout(r, 8));
-      }
+      if ((i % 4 === 3)) await new Promise((r) => window.setTimeout(r, 8));
     }
 sendJsonRef.current({ type: 'file-upload-end', payload: { requestId: item.id } as FileUploadEndPayload });
 })();
@@ -366,9 +364,7 @@ const handleDownloadSelected = useCallback(() => {
 if ((selectedRemote.size === 0)) return;
 flowLabel1: for (const name of selectedRemote) {
       const entry = remoteEntries.find((e) => e.name === name);
-            if ((!entry || entry.type !== 'file')) {
-        continue flowLabel1; 
-      }
+            if ((!entry || entry.type !== 'file')) continue flowLabel1;
       const liveEntry = entry!;
       const requestId = `fdl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const remoteFilePath = remotePath === '/' ? `/${name}` : `${remotePath}/${name}`;
@@ -402,9 +398,7 @@ const names = Array.from(selectedLocal);
 setSelectedLocal(new Set());
 flowLabel2: for (const name of names) {
       const entry = localEntries.find((e) => e.name === name);
-            if ((!entry || entry.type !== 'file')) {
-        continue flowLabel2; 
-      }
+            if ((!entry || entry.type !== 'file')) continue flowLabel2;
       const liveEntry = entry!;
       const requestId = `ful-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const fullLocalPath = localPath === '/' ? `/${name}` : `${localPath}/${name}`;

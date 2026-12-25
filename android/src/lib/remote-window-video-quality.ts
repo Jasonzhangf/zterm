@@ -774,15 +774,11 @@ export function readRemoteWindowVideoPreferenceGlobalDefault(
 if ((!storage)) return null;
 try {
     const current = storage.getItem(REMOTE_WINDOW_VIDEO_PREFERENCE_GLOBAL_STORAGE_KEY);
-        if ((isRemoteWindowVideoPreference(current))) {
-      return current as RemoteWindowVideoPreference;
-    }
+        if ((isRemoteWindowVideoPreference(current))) return current as RemoteWindowVideoPreference;
     const migrated = migrateLegacyBitratePreset(
       storage.getItem(REMOTE_WINDOW_VIDEO_BITRATE_GLOBAL_STORAGE_KEY),
     );
-        if ((migrated)) {
-    storage.setItem(REMOTE_WINDOW_VIDEO_PREFERENCE_GLOBAL_STORAGE_KEY, migrated);
-    }
+        if ((migrated)) storage.setItem(REMOTE_WINDOW_VIDEO_PREFERENCE_GLOBAL_STORAGE_KEY, migrated);
     return migrated;
   } catch {
     return null;

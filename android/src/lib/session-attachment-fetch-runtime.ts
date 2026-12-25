@@ -94,27 +94,17 @@ isProcessingQueue = true;
 flowLabel1: while (fetchQueue.length > 0) {
       const attachmentId = fetchQueue.shift()!;
       const entry = attachmentStore.get(attachmentId);
-            if ((!entry)) {
-        continue flowLabel1; 
-      }
+            if ((!entry)) continue flowLabel1;
       const liveEntry = entry!;
 
       // Request the preview via the mux channel first; the daemon streams the
       // binary back as `attachment-asset-data` (works for relay routes too,
       // where a direct HTTP fetch to the daemon is not possible).
-            if ((liveEntry.status === 'pending-preview' && !liveEntry.previewUrl)) {
-            if ((!requestAsset(attachmentId, 'preview'))) {
-      attachmentStore.markError(attachmentId, 'mux transport unavailable for preview');
-      }
-      }
+            if ((liveEntry.status === 'pending-preview' && !liveEntry.previewUrl)) if ((!requestAsset(attachmentId, 'preview'))) attachmentStore.markError(attachmentId, 'mux transport unavailable for preview');
 
       // Then the original
       const updated = attachmentStore.get(attachmentId);
-            if ((updated?.status === 'pending-original' && !updated.originalUrl)) {
-            if ((!requestAsset(attachmentId, 'original'))) {
-      attachmentStore.markError(attachmentId, 'mux transport unavailable for original');
-      }
-      }
+            if ((updated?.status === 'pending-original' && !updated.originalUrl)) if ((!requestAsset(attachmentId, 'original'))) attachmentStore.markError(attachmentId, 'mux transport unavailable for original');
     }
 isProcessingQueue = false;
 };
@@ -184,9 +174,7 @@ sendMuxTargetMessage(
       // Enqueue all pending-preview attachments for fetch
       for (const item of payload.pending) {
         const entry = attachmentStore.get(item.attachmentId);
-                if ((entry?.status === 'pending-preview')) {
-        enqueueFetch(item.attachmentId);
-        }
+                if ((entry?.status === 'pending-preview')) enqueueFetch(item.attachmentId);
       }
       return attachmentStore.getPendingCount();
     },

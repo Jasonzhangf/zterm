@@ -42,9 +42,7 @@ function withFacts<T>(facts: Facts, run: (engine: Binding) => T): T {
     }
     return run(binding);
   } catch (error) {
-        if ((error instanceof WebAssembly.RuntimeError)) {
-    binding = undefined;
-    }
+        if ((error instanceof WebAssembly.RuntimeError)) binding = undefined;
     throw error;
   } finally {
     active = previous;

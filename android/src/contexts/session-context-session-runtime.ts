@@ -237,9 +237,7 @@ if ((existingSession)) {
     ),
     sessionState: existingSession.state,
   });
-    if ((shouldReconnectExisting)) {
-  options.connectSession(existingSession.id, options.host);
-  }
+    if ((shouldReconnectExisting)) options.connectSession(existingSession.id, options.host);
   }
   options.runtimeDebug('session.create.reuse-existing', {
     requestedSessionId: options.createOptions?.sessionId || null,
@@ -284,9 +282,7 @@ if ((existingSession)) {
         cacheLines: options.resolveSessionCacheLines(options.defaultViewport.rows),
       });
   options.refs.sessionBufferStoreRef.current.commitBuffer(sessionId, initialBuffer);
-    if ((initialBuffer.lines.length > 0)) {
-  options.scheduleSessionRenderCommit?.(sessionId);
-  }
+    if ((initialBuffer.lines.length > 0)) options.scheduleSessionRenderCommit?.(sessionId);
   options.refs.sessionHeadStoreRef.current.setHead(sessionId, {
       daemonHeadRevision: 0,
       daemonHeadEndIndex: 0,
@@ -305,9 +301,7 @@ if ((existingSession)) {
       ...options.host,
       sessionName: resolvedSessionName,
     });
-    if ((shouldConnect)) {
-  options.connectSession(sessionId, options.host);
-  }
+    if ((shouldConnect)) options.connectSession(sessionId, options.host);
   return sessionId;
 }
 }
@@ -362,17 +356,13 @@ const closePlan = SESSION_CLOSE_DISPOSITION_CHIPS.run(SESSION_CLOSE_DISPOSITION_
     channelMessageOpen,
     targetSessionCount: targetRuntime?.sessionIds.length || 0,
   });
-if ((closePlan.markManualClosed)) {
-  options.refs.reconnectStore.markManualClosed(options.sessionId);
-}
+if ((closePlan.markManualClosed)) options.refs.reconnectStore.markManualClosed(options.sessionId);
 deletePendingSessionTransportOpenIntent(
     options.refs.pendingSessionTransportOpenIntentsRef.current as Parameters<typeof deletePendingSessionTransportOpenIntent>[0],
     options.sessionId,
   );
 options.clearReconnectForSession(options.sessionId);
-if ((ws && closePlan.stopFramePayload)) {
-  options.sendSocketPayload(options.sessionId, ws, closePlan.stopFramePayload);
-}
+if ((ws && closePlan.stopFramePayload)) options.sendSocketPayload(options.sessionId, ws, closePlan.stopFramePayload);
 options.runtimeDebug('session.close', {
     sessionId: options.sessionId,
     targetKey: transportRuntime?.targetKey || null,
@@ -387,9 +377,7 @@ if ((!closePlan.purgeSessionStores)) {
   );
   return;
 }
-if ((closePlan.shouldCloseControlSocket)) {
-  options.cleanupControlSocket(options.sessionId, true);
-}
+if ((closePlan.shouldCloseControlSocket)) options.cleanupControlSocket(options.sessionId, true);
 options.writeSessionTransportToken(options.sessionId, null);
 options.clearSessionTransportRuntime(options.sessionId);
 options.refs.tailRefreshStore.deleteSession(options.sessionId);
@@ -491,9 +479,7 @@ export function reconnectSessionRuntime(options: {
   ) => void;
 }) {
 const preserveAttempt = options.reconnectOptions?.preserveAttempt === true;
-if ((!preserveAttempt)) {
-  options.clearReconnectForSession(options.sessionId);
-}
+if ((!preserveAttempt)) options.clearReconnectForSession(options.sessionId);
 const current = options.refs.stateRef.current.sessions.find(
     (session) => session.id === options.sessionId,
   );
@@ -573,9 +559,7 @@ if ((!current && !knownHost)) return;
     options.refs.pendingSessionTransportOpenIntentsRef.current as Parameters<typeof deletePendingSessionTransportOpenIntent>[0],
     options.sessionId,
   );
-    if (((targetRuntime?.sessionIds.length || 0) <= 1)) {
-  options.cleanupControlSocket?.(options.sessionId, true);
-  }
+    if (((targetRuntime?.sessionIds.length || 0) <= 1)) options.cleanupControlSocket?.(options.sessionId, true);
   }
   options.cleanupSocket(options.sessionId, false);
   options.refs.reconnectStore.clearManualClosed(options.sessionId);

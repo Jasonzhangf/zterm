@@ -66,12 +66,8 @@ export function createSessionAttachmentStore(): SessionAttachmentStore {
   const attachments = new Map<string, AttachmentEntry>();
 
   const revokeUrls = (entry: AttachmentEntry) => {
-        if ((entry.previewUrl)) {
-    URL.revokeObjectURL(entry.previewUrl);
-    }
-        if ((entry.originalUrl)) {
-    URL.revokeObjectURL(entry.originalUrl);
-    }
+        if ((entry.previewUrl)) URL.revokeObjectURL(entry.previewUrl);
+        if ((entry.originalUrl)) URL.revokeObjectURL(entry.originalUrl);
   };
 
   return {
@@ -121,15 +117,13 @@ export function createSessionAttachmentStore(): SessionAttachmentStore {
           acknowledgedOriginal: item.originalStatus === 'acknowledged',
         });
         newCount++;
-        } else {
-                if ((existing.origin !== 'history')) {
+        } else if ((existing.origin !== 'history')) {
         // A pending entry that already arrived: upgrade it with the history state.
         attachments.set(item.attachmentId, {
           ...existing,
           acknowledgedPreview: item.previewStatus === 'acknowledged',
           acknowledgedOriginal: item.originalStatus === 'acknowledged',
         });
-        }
         }
       }
       return newCount;

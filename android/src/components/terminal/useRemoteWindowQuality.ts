@@ -441,9 +441,7 @@ if ((!updateStreamQuality || !mediaPlan)) return;
 const current = qualityApplyStateRef.current;
 if ((current.phase === 'requested')) {
   if ((options.origin === 'adaptive')) return;
-  if ((current.qualityKey !== options.qualityKey)) {
-          queuedLatestQualityRef.current = options;
-        }
+  if ((current.qualityKey !== options.qualityKey)) queuedLatestQualityRef.current = options;
   return;
 }
 if ((hasRemoteWindowQualityKey(current, options.qualityKey))) return;
@@ -460,9 +458,7 @@ if ((hasRemoteWindowQualityKey(current, options.qualityKey))) return;
   const continueWithQueuedLatest = () => {
         const queued = queuedLatestQualityRef.current;
         queuedLatestQualityRef.current = null;
-        if ((queued)) {
-          queueMicrotask(() => requestQualityRef.current?.(queued));
-        }
+        if ((queued)) queueMicrotask(() => requestQualityRef.current?.(queued));
       };
   activeRequestRef.current = {
         generation,
@@ -488,9 +484,7 @@ if ((hasRemoteWindowQualityKey(current, options.qualityKey))) return;
   setQualityApplyState(next);
   if ((next.phase === 'applied')) {
           commitAppliedAdaptiveQuality(options);
-        } else { if ((next.phase === 'rejected')) {
-          clearAdaptiveObservation();
-        } }
+        } else if ((next.phase === 'rejected')) clearAdaptiveObservation();
   const queued = queuedLatestQualityRef.current;
     if ((queued && next.phase === 'applied' && next.qualityKey === queued.qualityKey)) {
     queuedLatestQualityRef.current = null;
@@ -528,9 +522,7 @@ if ((previousStreamIdentityRef.current === streamIdentity)) return;
 {
   previousStreamIdentityRef.current = streamIdentity;
   requestGenerationRef.current += 1;
-  if ((activeRequestRef.current)) {
-        activeRequestRef.current = null;
-      }
+  if ((activeRequestRef.current)) activeRequestRef.current = null;
   queuedLatestQualityRef.current = null;
   setAdaptiveCause('none');
   adaptiveStateRef.current = null;
@@ -544,9 +536,7 @@ if ((previousStreamIdentityRef.current === streamIdentity)) return;
 
   const resetQualityState = useCallback(() => {
     requestGenerationRef.current += 1;
-    if ((activeRequestRef.current)) {
-      activeRequestRef.current = null;
-    }
+    if ((activeRequestRef.current)) activeRequestRef.current = null;
     queuedLatestQualityRef.current = null;
     setAdaptiveCause('none');
     adaptiveStateRef.current = null;
@@ -578,9 +568,7 @@ if ((previousStreamIdentityRef.current === streamIdentity)) return;
       qualityApplyStateRef.current = next;
       setQualityApplyState(next);
       setResumeRetryEpoch((prev) => prev + 1);
-    } else { if ((visibilityPolicy?.videoPaused === false && current.acknowledged?.profile?.videoPaused === true)) {
-      setResumeRetryEpoch((prev) => prev + 1);
-    } }
+    } else if ((visibilityPolicy?.videoPaused === false && current.acknowledged?.profile?.videoPaused === true)) setResumeRetryEpoch((prev) => prev + 1);
   }, [visibilityPolicy?.videoPaused]);
   useEffect(() => {
     const becameReady = sessionTransportReady && !prevTransportReadyRef.current;
@@ -594,9 +582,7 @@ if ((previousStreamIdentityRef.current === streamIdentity)) return;
 if ((!streamReady || !qualityStreamActive || !sessionTransportReady || !activeSessionId || !streamId || !targetId)) return;
 {
   const userInitiated = userQualityEpoch > 0 && userQualityEpoch !== lastAppliedUserQualityEpochRef.current;
-  if ((userInitiated)) {
-        lastAppliedUserQualityEpochRef.current = userQualityEpoch;
-      }
+  if ((userInitiated)) lastAppliedUserQualityEpochRef.current = userQualityEpoch;
   requestAcknowledgedQuality({
         sessionId: activeSessionId,
         streamId,
@@ -628,9 +614,7 @@ return (async () => {
 inFlight = true;
 try {
         const sample = await collectStats();
-        if ((stopped || requestGenerationRef.current !== generation)) {
-          return;
-        }
+        if ((stopped || requestGenerationRef.current !== generation)) return;
         if ((!sample)) {
           observeUnknownAdaptiveSample(generation);
           return;
@@ -657,9 +641,7 @@ try {
         adaptiveIdentityRef.current = identity;
         runAdaptiveQualityTick(generation, liveSample);
       } catch (error) {
-        if ((stopped || requestGenerationRef.current !== generation)) {
-          return;
-        }
+        if ((stopped || requestGenerationRef.current !== generation)) return;
         // A rejected read keeps its original diagnostic and is fed into the
         // same policy unknown branch; it is never synthesized into a healthy
         // sample and never dispatches a quality request.

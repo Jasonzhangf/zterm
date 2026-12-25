@@ -71,9 +71,7 @@ if ((this.closed || this.inner)) return;
   {
     let inner: BridgeTransportSocket;
     try {
-                    if ((!confirmed && !this.options.canDialSavedTarget?.())) {
-            return; 
-          }
+                    if ((!confirmed && !this.options.canDialSavedTarget?.())) return;
           inner = this.options.openConfirmedTransport();
         } catch (error) {
           this.clearConfirmationTimer();
@@ -87,9 +85,7 @@ if ((this.closed || this.inner)) return;
         }
     this.clearConfirmationTimer();
     this.inner = inner;
-        if ((this.bulkChannelRequested)) {
-    inner.enableBulkChannel?.();
-    }
+        if ((this.bulkChannelRequested)) inner.enableBulkChannel?.();
     this.unsubscribe?.();
     this.unsubscribe = null;
     inner.onopen = (event) => this.onopen?.(event);

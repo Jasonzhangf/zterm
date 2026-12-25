@@ -261,9 +261,7 @@ if ((targetPending.has(ws))) throw new Error('An image paste is already in progr
       );
       if ((receiptPlan.action === 'settle-paste-succeeded' && pending)) {
         pending.settle();
-      } else { if ((receiptPlan.action === 'settle-paste-failed' && pending)) {
-        pending.settle(new Error(receiptPlan.resolvedErrorMessage));
-      } }
+      } else if ((receiptPlan.action === 'settle-paste-failed' && pending)) pending.settle(new Error(receiptPlan.resolvedErrorMessage));
       return receiptPlan.handled;
     },
     wait(sessionId, timeoutMs = 30_000) {
@@ -458,9 +456,7 @@ const recoveryPlan = SESSION_PASTE_TRANSPORT_RECOVERY_CHIPS.run(
   );
 if ((recoveryPlan.action === 'request-channel-reopen-and-poll')) {
     options.requestReopen?.(sessionId, recoveryPlan.reasonMessage || 'transfer terminal channel unavailable');
-  } else { if ((recoveryPlan.action === 'request-transport-reconnect-and-poll')) {
-    options.requestReconnect?.(sessionId, recoveryPlan.reasonMessage || 'transfer transport unavailable');
-  } }
+  } else if ((recoveryPlan.action === 'request-transport-reconnect-and-poll')) options.requestReconnect?.(sessionId, recoveryPlan.reasonMessage || 'transfer transport unavailable');
 while (Date.now() - startedAt < options.timeoutMs) {
     await new Promise((resolve) => window.setTimeout(resolve, 120));
     const socket = readSocket();
@@ -539,9 +535,7 @@ async function queryHttpUploadReceivedBytes(
   try {
     const statusUrl = new URL('/api/v1/remote-transfer/status', baseOrigin);
     statusUrl.searchParams.set('uploadId', uploadId);
-    if ((authToken)) {
-      statusUrl.searchParams.set('token', authToken);
-    }
+    if ((authToken)) statusUrl.searchParams.set('token', authToken);
     const resp = await fetchWithTimeout(statusUrl.toString(), { method: 'GET' }, HTTP_STATUS_QUERY_TIMEOUT_MS);
     if ((!resp.ok)) { return null; }
     const body = await resp.json() as { receivedBytes?: number };
@@ -587,21 +581,11 @@ const buildUrl = (offset?: number, isFinal?: boolean) => {
     url.searchParams.set('mimeType', file.type || 'application/octet-stream');
     url.searchParams.set('uploadId', uploadId);
     url.searchParams.set('totalBytes', String(totalBytes));
-    if ((session.sessionName)) {
-      url.searchParams.set('sessionName', session.sessionName);
-    }
-    if ((targetDir)) {
-      url.searchParams.set('targetDir', targetDir);
-    }
-    if ((session.authToken)) {
-      url.searchParams.set('token', session.authToken);
-    }
-    if ((typeof offset === 'number')) {
-      url.searchParams.set('offset', String(offset));
-    }
-    if ((typeof isFinal === 'boolean')) {
-      url.searchParams.set('final', isFinal ? '1' : '0');
-    }
+    if ((session.sessionName)) url.searchParams.set('sessionName', session.sessionName);
+    if ((targetDir)) url.searchParams.set('targetDir', targetDir);
+    if ((session.authToken)) url.searchParams.set('token', session.authToken);
+    if ((typeof offset === 'number')) url.searchParams.set('offset', String(offset));
+    if ((typeof isFinal === 'boolean')) url.searchParams.set('final', isFinal ? '1' : '0');
     if ((pasteTarget?.kind === 'remote-window')) {
       url.searchParams.set('streamId', pasteTarget.streamId ?? '');
       url.searchParams.set('targetId', pasteTarget.targetId ?? '');
@@ -634,21 +618,13 @@ flowLabel1: while (true) {
       // Probe daemon-persisted partial bytes before falling back: large chunks over 5G/VPN
       // often persist partial bytes before aborting, so resuming from persisted offset avoids slow WS fallback.
       const persisted = await queryHttpUploadReceivedBytes(baseOrigin, uploadId, session.authToken);
-      if ((offset === 0 && retries === 0 && (persisted === null || persisted === 0))) {
-        return false;
-      }
+      if ((offset === 0 && retries === 0 && (persisted === null || persisted === 0))) return false;
       retries += 1;
-      if ((retries > HTTP_RESUMABLE_MAX_RETRIES)) {
-        return false;
-      }
-      if ((persisted === null && offset === 0)) {
-        return false;
-      }
+      if ((retries > HTTP_RESUMABLE_MAX_RETRIES)) return false;
+      if ((persisted === null && offset === 0)) return false;
       useChunked = true;
       await new Promise((resolve) => window.setTimeout(resolve, Math.min(250 * retries, 1500)));
-      if ((persisted !== null && persisted <= totalBytes)) {
-        offset = persisted!;
-      }
+      if ((persisted !== null && persisted <= totalBytes)) offset = persisted!;
       continue flowLabel1;
     }
 
@@ -683,9 +659,7 @@ flowLabel1: while (true) {
       retries = 0;
       continue flowLabel1;
     }
-    if ((stepAction === 'fallback-ws-unsupported-daemon')) {
-      return false;
-    }
+    if ((stepAction === 'fallback-ws-unsupported-daemon')) return false;
         if ((stepAction === 'resync-offset-and-retry')) {
       retries += 1;
       useChunked = true;
@@ -802,9 +776,7 @@ if ((isDagpipeNativeCapable())) {
         'arc.transfer_policy': { allowUpload: true },
       },
     });
-    if ((!uploadGate.ok)) {
-      throw new Error(`DAGpipe image paste upload gate rejected: ${uploadGate.error}`);
-    }
+    if ((!uploadGate.ok)) throw new Error(`DAGpipe image paste upload gate rejected: ${uploadGate.error}`);
   }
 if ((await tryDirectHttpRemoteTransfer({
     session: targetSession,
@@ -992,9 +964,7 @@ if ((isDagpipeNativeCapable())) {
         'arc.attachment_policy': { allowDelivery: true },
       },
     });
-    if ((!attachmentGate.ok)) {
-      throw new Error(`DAGpipe file attach gate rejected: ${attachmentGate.error}`);
-    }
+    if ((!attachmentGate.ok)) throw new Error(`DAGpipe file attach gate rejected: ${attachmentGate.error}`);
   }
 const ws = await options.ensureSessionReadyForPaste(targetSessionId);
 const fileBuffer = await options.file.arrayBuffer();
@@ -1033,9 +1003,7 @@ if ((isDagpipeNativeCapable())) {
         'arc.screenshot_permission': { allowScreenshot: true },
       },
     });
-    if ((!screenshotGate.ok)) {
-      throw new Error(`DAGpipe remote screenshot gate rejected: ${screenshotGate.error}`);
-    }
+    if ((!screenshotGate.ok)) throw new Error(`DAGpipe remote screenshot gate rejected: ${screenshotGate.error}`);
   }
 const ws = await options.ensureSessionReadyForPaste(targetSessionId);
 return options.remoteScreenshotRuntime.request(targetSessionId, {

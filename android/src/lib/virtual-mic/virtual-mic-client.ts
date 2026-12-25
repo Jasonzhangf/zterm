@@ -108,9 +108,7 @@ emit({
       void stopCaptureOnly();
       activeMicSender = null;
       }
-            if ((!pttActive)) {
-      activePttSender = null;
-      }
+            if ((!pttActive)) activePttSender = null;
 
       emit({
         active: audioActive,
@@ -187,9 +185,7 @@ if ((!activeMicSender)) return;
     if ((sendBinary)) {
     const rawPcm = (event as { pcm16?: Int16Array | Uint8Array }).pcm16
       ?? base64ToUint8Array(event.dataBase64);
-        if ((rawPcm && rawPcm.byteLength >= 2 && sendBinary!(rawPcm, sampleRate))) {
-      return;
-    }
+        if ((rawPcm && rawPcm.byteLength >= 2 && sendBinary!(rawPcm, sampleRate))) return;
   }
   activeMicSender(
                 buildTerminalMuxTargetMessage({
@@ -245,9 +241,7 @@ if ((!snapshot.supported)) {
     async stopPtt(sendTargetMessage) {
       const sender = sendTargetMessage ?? activePttSender;
       activePttSender = null;
-            if ((sender)) {
-      sender(buildTerminalMuxTargetMessage({ type: 'virtual-mic-ptt-up' }));
-      }
+            if ((sender)) sender(buildTerminalMuxTargetMessage({ type: 'virtual-mic-ptt-up' }));
       emit({ pttActive: false, pttKey: undefined });
     },
 
@@ -255,9 +249,7 @@ if ((!snapshot.supported)) {
       const sender = sendTargetMessage ?? activeMicSender;
       activeMicSender = null;
       await stopCaptureOnly();
-            if ((sender)) {
-      sender(buildTerminalMuxTargetMessage({ type: 'virtual-mic-stop' }));
-      }
+            if ((sender)) sender(buildTerminalMuxTargetMessage({ type: 'virtual-mic-stop' }));
       emit({ active: false, pending: false, error: undefined });
     },
   };

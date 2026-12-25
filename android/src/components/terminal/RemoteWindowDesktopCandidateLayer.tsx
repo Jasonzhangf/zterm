@@ -60,9 +60,7 @@ if ((state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target))) r
   lastTapPointRef.current = { remoteX, remoteY };
   const hit = findCandidateWindowAtPoint(state.targets, remoteX, remoteY);
   if ((hit)) { setCandidateTarget(hit); }
-  if ((refreshTimerRef.current !== null)) {
-        window.clearTimeout(refreshTimerRef.current);
-      }
+  if ((refreshTimerRef.current !== null)) window.clearTimeout(refreshTimerRef.current);
   refreshTimerRef.current = window.setTimeout(() => {
         refreshTimerRef.current = null;
         onRequestRefresh?.();
@@ -73,9 +71,7 @@ if ((state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target))) r
   const handleDesktopNormalizedTap = useCallback((_x: number, _y: number) => {
 if ((state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target))) return;
 if ((!candidateTarget && !previewAll)) return;
-if ((refreshTimerRef.current !== null)) {
-      window.clearTimeout(refreshTimerRef.current);
-    }
+if ((refreshTimerRef.current !== null)) window.clearTimeout(refreshTimerRef.current);
 refreshTimerRef.current = window.setTimeout(() => {
       refreshTimerRef.current = null;
       onRequestRefresh?.();
@@ -101,17 +97,13 @@ if ((state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target) || 
   }
   {
     const updated = state.targets.find((t) => t.streamTargetId === candidateTarget.streamTargetId);
-    if ((updated && updated !== candidateTarget)) {
-          setCandidateTarget(updated);
-        }
+    if ((updated && updated !== candidateTarget)) setCandidateTarget(updated);
   }
 }
 }, [candidateTarget, state]);
 
   useEffect(() => () => {
-    if ((refreshTimerRef.current !== null)) {
-      window.clearTimeout(refreshTimerRef.current);
-    }
+    if ((refreshTimerRef.current !== null)) window.clearTimeout(refreshTimerRef.current);
   }, []);
 
   const handleSwitchToDesktop = useCallback(() => {

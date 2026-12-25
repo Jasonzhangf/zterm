@@ -120,9 +120,7 @@ export function useRemoteWindowViewport({
     || (typeof window !== 'undefined' && Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive))
   );
   const imeLiftActive = Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
-  if ((!imeLiftActive && !pipActive && surfaceSize)) {
-    lockedBaseSurfaceSizeRef.current = surfaceSize;
-  }
+  if ((!imeLiftActive && !pipActive && surfaceSize)) lockedBaseSurfaceSizeRef.current = surfaceSize;
   const baseSurfaceSize = imeLiftActive && lockedBaseSurfaceSizeRef.current
     ? lockedBaseSurfaceSizeRef.current
     : surfaceSize;
@@ -203,9 +201,7 @@ return { width: rect.width, height: rect.height };
         pendingViewportFrameRef.current = null;
         const pending = pendingViewportRef.current;
         pendingViewportRef.current = null;
-        if ((pending)) {
-          setFullscreenViewportState(pending);
-        }
+        if ((pending)) setFullscreenViewportState(pending);
       });
     }
   }, [bottomInsetPx, focusedWindowSlotRef, readSurfaceSize, receiverFrameSize, state, widthFit]);
@@ -217,9 +213,7 @@ return { width: rect.width, height: rect.height };
     }
     const pending = pendingViewportRef.current;
     pendingViewportRef.current = null;
-    if ((pending)) {
-      setFullscreenViewportState(pending);
-    }
+    if ((pending)) setFullscreenViewportState(pending);
   }, []);
 
   const resetFullscreenViewport = useCallback(() => {
@@ -458,9 +452,7 @@ return () => {
 }, [effectiveWorkspaceQuad, floatingOverlayRef, focusedWindowSlotRef, fullscreenDisplayMode, imeLiftActive, lockedMode, lockedPhase, lockedTargetId, pipActive, receiverFrameH, receiverFrameW, videoSurfaceRef, widthFit, workspacePaneZoomed, sourceWidth, sourceHeight]);
 
   useEffect(() => () => {
-    if ((pendingViewportFrameRef.current !== null)) {
-      window.cancelAnimationFrame(pendingViewportFrameRef.current);
-    }
+    if ((pendingViewportFrameRef.current !== null)) window.cancelAnimationFrame(pendingViewportFrameRef.current);
     pendingViewportFrameRef.current = null;
     pendingViewportRef.current = null;
   }, []);

@@ -44,9 +44,7 @@ export function buildTmuxSessionPickerRows(input: {
   // collapse them and the second tab would never be reachable.
   const openTabBySessionId = new Map<string, PickerOpenTab>();
   openTabsForTarget.forEach((tab) => {
-    if ((!openTabBySessionId.has(tab.id))) {
-      openTabBySessionId.set(tab.id, tab);
-    }
+    if ((!openTabBySessionId.has(tab.id))) openTabBySessionId.set(tab.id, tab);
   });
 
   const remoteNames = new Set(input.availableSessions);

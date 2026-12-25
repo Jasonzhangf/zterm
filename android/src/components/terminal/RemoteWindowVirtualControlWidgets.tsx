@@ -136,9 +136,7 @@ if ((editing || dragging || isTapSuppressed(widget.id))) return;
 const invoke = () => {
       if ((activateWidget && onActivateVirtualWidget)) {
         onActivateVirtualWidget(widget);
-      } else { if ((spec)) {
-        onPressVirtualKey(spec);
-      } }
+      } else if ((spec)) onPressVirtualKey(spec);
     };
 if ((viaPointerUp)) {
   handledPointerClickUntilRef.current = Date.now() + 400;
@@ -511,17 +509,13 @@ if ((widget.kind === 'virtual-mouse')) {
                     event.stopPropagation();
                     const g = liftGestureRef.current;
                     liftGestureRef.current = null;
-                    if ((g?.moved)) {
-                      onCommitCanvasLift?.();
-                    }
+                    if ((g?.moved)) onCommitCanvasLift?.();
                   }}
                   onPointerCancel={(event) => {
                     event.stopPropagation();
                     const g = liftGestureRef.current;
                     liftGestureRef.current = null;
-                    if ((g?.moved)) {
-                      onCommitCanvasLift?.();
-                    }
+                    if ((g?.moved)) onCommitCanvasLift?.();
                   }}
                   onClick={(event) => {
   event.stopPropagation();
@@ -563,9 +557,7 @@ if ((widget.kind === 'virtual-mouse')) {
               }}
               onClick={(event) => {
                 event.stopPropagation();
-                if ((!editing && !dragging && !isTapSuppressed(widget.id))) {
-                  onToggleCollapsed(widget.id);
-                }
+                if ((!editing && !dragging && !isTapSuppressed(widget.id))) onToggleCollapsed(widget.id);
               }}
               style={miniPillStyle}
               title="收起为悬浮球（短按可拖动）"
@@ -583,9 +575,7 @@ if ((widget.kind === 'virtual-mouse')) {
               }}
               onClick={(event) => {
                 event.stopPropagation();
-                if ((!dragging && !isTapSuppressed(widget.id))) {
-                  onToggleEditor();
-                }
+                if ((!dragging && !isTapSuppressed(widget.id))) onToggleEditor();
               }}
               style={editing ? { ...miniPillStyle, background: 'var(--zterm-settings-accent, #60a5fa)', color: 'var(--zterm-settings-accent-text, #0f172a)', border: 'none' } : miniPillStyle}
               title={editing ? '关闭编辑' : '开启编辑'}
@@ -643,9 +633,7 @@ if ((widget.kind === 'virtual-wheel')) {
             type="button"
             aria-label="滑轮上滚"
             onClick={() => {
-              if ((!editing && !dragging && !isTapSuppressed(widget.id))) {
-                onFireMouseWheel(-120);
-              }
+              if ((!editing && !dragging && !isTapSuppressed(widget.id))) onFireMouseWheel(-120);
             }}
             style={{ border: 'none', background: 'transparent', color: 'inherit', fontSize: 12, cursor: 'pointer', padding: '2px 8px' }}
           >
@@ -660,9 +648,7 @@ if ((widget.kind === 'virtual-wheel')) {
             type="button"
             aria-label="滑轮下滚"
             onClick={() => {
-              if ((!editing && !dragging && !isTapSuppressed(widget.id))) {
-                onFireMouseWheel(120);
-              }
+              if ((!editing && !dragging && !isTapSuppressed(widget.id))) onFireMouseWheel(120);
             }}
             style={{ border: 'none', background: 'transparent', color: 'inherit', fontSize: 12, cursor: 'pointer', padding: '2px 8px' }}
           >
@@ -715,9 +701,7 @@ if ((widget.kind === 'virtual-dpad')) {
                   const g = tapKeyGestureRef.current;
                   tapKeyGestureRef.current = null;
                   setPressedControlId(null);
-                  if ((g && g.pointerId === event.pointerId && g.controlId === btn.dir)) {
-                    fireKeyActionOnTap(btn.dir, spec, true);
-                  }
+                  if ((g && g.pointerId === event.pointerId && g.controlId === btn.dir)) fireKeyActionOnTap(btn.dir, spec, true);
                 }}
                 onPointerCancel={() => { tapKeyGestureRef.current = null; setPressedControlId(null); }}
                 onClick={() => fireKeyActionOnTap(btn.dir, spec, false)}
@@ -757,9 +741,7 @@ if ((widget.kind === 'virtual-dpad')) {
               const g = tapKeyGestureRef.current;
               tapKeyGestureRef.current = null;
               setPressedControlId(null);
-              if ((g && g.pointerId === event.pointerId && g.controlId === 'Enter' && g.spec)) {
-                fireKeyActionOnTap('Enter', g.spec, true);
-              }
+              if ((g && g.pointerId === event.pointerId && g.controlId === 'Enter' && g.spec)) fireKeyActionOnTap('Enter', g.spec, true);
             }}
             onPointerCancel={() => { tapKeyGestureRef.current = null; setPressedControlId(null); }}
             onClick={() => fireKeyActionOnTap('Enter', { key: 'Enter', code: 'Enter' }, false)}
@@ -793,9 +775,7 @@ if ((widget.kind === 'mouse-left' || widget.kind === 'mouse-right' || widget.kin
       type="button"
       aria-label={widget.label}
       onClick={() => {
-        if ((!editing && !dragging && !isTapSuppressed(widget.id))) {
-          onFireMouseClick(entry.button);
-        }
+        if ((!editing && !dragging && !isTapSuppressed(widget.id))) onFireMouseClick(entry.button);
       }}
       style={{
         width: 46,
@@ -853,15 +833,11 @@ if ((widget.kind === 'mouse-left' || widget.kind === 'mouse-right' || widget.kin
           const g = tapKeyGestureRef.current;
           tapKeyGestureRef.current = null;
           setPressedControlId(null);
-          if ((g && g.pointerId === event.pointerId && g.controlId === widget.id)) {
-            fireKeyActionOnTap(widget.id, g.spec, true, Boolean(g.activateWidget));
-          }
+          if ((g && g.pointerId === event.pointerId && g.controlId === widget.id)) fireKeyActionOnTap(widget.id, g.spec, true, Boolean(g.activateWidget));
         }}
         onPointerCancel={() => { tapKeyGestureRef.current = null; setPressedControlId(null); }}
         onClick={() => {
-          if ((canActivate)) {
-            fireKeyActionOnTap(widget.id, widget.keySpec, false, true);
-          }
+          if ((canActivate)) fireKeyActionOnTap(widget.id, widget.keySpec, false, true);
         }}
         style={{
           minWidth: 44,

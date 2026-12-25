@@ -79,13 +79,9 @@ if ((!current)) return false;
 function isTerminalBlankRow(row: TerminalCell[] | null | undefined) {
 if ((!Array.isArray(row) || row.length === 0)) return true;
 flowLabel1: for (const cell of row) {
-        if ((!cell)) {
-      continue flowLabel1;
-    }
+        if ((!cell)) continue flowLabel1;
     const codePoint = cell.char;
-        if ((typeof codePoint !== 'number' || Number.isNaN(codePoint) || codePoint <= 32)) {
-      continue flowLabel1;
-    }
+        if ((typeof codePoint !== 'number' || Number.isNaN(codePoint) || codePoint <= 32)) continue flowLabel1;
     return false;
   }
 return true;
@@ -118,9 +114,7 @@ if ((!cursorOutsideTailWindow)) return tailEndIndex;
   let tailWindowHasContent = false;
   flowLabel2: for (let index = tailStartIndex; index < tailEndIndex; index += 1) {
       const offset = index - options.bufferStartIndex;
-            if ((offset < 0 || offset >= options.bufferLines.length)) {
-        continue flowLabel2;
-      }
+            if ((offset < 0 || offset >= options.bufferLines.length)) continue flowLabel2;
             if ((!isTerminalBlankRow(options.bufferLines[offset]))) {
         tailWindowHasContent = true;
         break flowLabel2;

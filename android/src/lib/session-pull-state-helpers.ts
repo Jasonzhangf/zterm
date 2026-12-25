@@ -75,9 +75,7 @@ if ((!pullStates || !hasActiveSessionPullState(pullStates))) return null;
   {
     let next: SessionPullStates | null = pullStates;
     flowLabel1: for (const pullState of activePulls) {
-                if ((!doesBufferSyncSatisfyPullState(pullState, payload))) {
-          continue flowLabel1;
-        }
+                if ((!doesBufferSyncSatisfyPullState(pullState, payload))) continue flowLabel1;
         next = clearSessionPullStateEntry(next, pullState.purpose);
       }
     return next;

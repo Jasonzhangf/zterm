@@ -47,9 +47,7 @@ input.style.left = domInputOffscreen ? '-9999px' : '50%';
 input.style.bottom = domInputOffscreen ? 'auto' : '12px';
 input.style.top = domInputOffscreen ? '0' : 'auto';
 input.style.transform = domInputOffscreen ? 'none' : 'translateX(-50%)';
-if ((!allowDomFocus)) {
-      input.blur();
-    }
+if ((!allowDomFocus)) input.blur();
 }, [allowDomFocus, domInputOffscreen, inputRef]);
 
   useEffect(() => {

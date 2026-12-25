@@ -196,9 +196,7 @@ if ((Array.isArray(input))) return input.flatMap((item, index) => collectForbidd
   const found: string[] = [];
   for (const [key, value] of Object.entries(input)) {
       const currentPath = [...path, key];
-      if ((FORBIDDEN_WORKSPACE_RECORD_KEYS.has(key))) {
-        found.push(currentPath.join('.'));
-      }
+      if ((FORBIDDEN_WORKSPACE_RECORD_KEYS.has(key))) found.push(currentPath.join('.'));
       found.push(...collectForbiddenRecordKeys(value, currentPath));
     }
   return found;
@@ -493,19 +491,13 @@ const activePaneId = candidate.activePaneId;
 if ((!candidate.panes.some((pane) => pane.id === candidate.activePaneId))) throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: activePaneId must reference a pane');
 for (const pane of candidate.panes) {
     assertNonEmptyString(pane.id, 'pane.id');
-    if ((!Array.isArray(pane.tabs) || pane.tabs.length === 0)) {
-      throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: pane.tabs must be non-empty');
-    }
+    if ((!Array.isArray(pane.tabs) || pane.tabs.length === 0)) throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: pane.tabs must be non-empty');
     assertNonEmptyString(pane.activeTabId, 'pane.activeTabId');
-    if ((!pane.tabs.some((tab) => tab.id === pane.activeTabId))) {
-      throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: pane.activeTabId must reference a tab');
-    }
+    if ((!pane.tabs.some((tab) => tab.id === pane.activeTabId))) throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: pane.activeTabId must reference a tab');
     for (const tab of pane.tabs) {
       assertNonEmptyString(tab.id, 'tab.id');
       assertNonEmptyString(tab.title, 'tab.title');
-      if ((!['empty', 'remote', 'local-tmux', 'remote-stream', 'web'].includes((tab as MacTabRecord).kind))) {
-        throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: tab.kind is unsupported');
-      }
+      if ((!['empty', 'remote', 'local-tmux', 'remote-stream', 'web'].includes((tab as MacTabRecord).kind))) throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: tab.kind is unsupported');
     }
   }
 const updatedAt = typeof candidate.updatedAt === 'number' && Number.isFinite(candidate.updatedAt)

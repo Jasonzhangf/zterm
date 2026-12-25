@@ -42,13 +42,9 @@ if ((!Array.isArray(names))) return [];
   const seen = new Set<string>();
   const normalized: string[] = [];
   flowLabel1: for (const raw of names) {
-            if ((typeof raw !== 'string')) {
-        continue flowLabel1;
-      }
+            if ((typeof raw !== 'string')) continue flowLabel1;
       const name = raw.trim();
-            if ((!name || seen.has(name))) {
-        continue flowLabel1;
-      }
+            if ((!name || seen.has(name))) continue flowLabel1;
       seen.add(name);
       normalized.push(name);
     }

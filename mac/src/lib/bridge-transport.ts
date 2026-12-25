@@ -231,9 +231,7 @@ pending.timeoutId = setTimeout(() => {
   const closeSocket = (incrementToken = false) => {
     clearHeartbeat();
     clearReconnectTimer();
-        if ((incrementToken)) {
-    connectionToken += 1;
-    }
+        if ((incrementToken)) connectionToken += 1;
     const socket = ws;
     ws = null;
         if ((socket)) {
@@ -241,9 +239,7 @@ pending.timeoutId = setTimeout(() => {
     socket.onmessage = null;
     socket.onerror = null;
     socket.onclose = null;
-        if ((socket.readyState < WebSocket.CLOSING)) {
-    socket.close();
-    }
+        if ((socket.readyState < WebSocket.CLOSING)) socket.close();
     }
   };
 
@@ -255,9 +251,7 @@ pending.timeoutId = setTimeout(() => {
     socket.onmessage = null;
     socket.onerror = null;
     socket.onclose = null;
-        if ((socket.readyState < WebSocket.CLOSING)) {
-    socket.close();
-    }
+        if ((socket.readyState < WebSocket.CLOSING)) socket.close();
     }
   };
 
@@ -322,17 +316,13 @@ if ((planeMode === 'terminal' && !normalizedTarget.sessionName)) {
     const args = lastConnectArgs;
         if ((reconnectOptions?.immediate)) {
       clearReconnectTimer();
-            if ((reconnectOptions.resetAttempt)) {
-      reconnectAttempts = 0;
-      }
+            if ((reconnectOptions.resetAttempt)) reconnectAttempts = 0;
       connectInternal(args.host, args.handlers, true, args.options);
       return true;
     }
     if ((reconnectTimerId !== null)) return false;
     {
-            if ((reconnectOptions?.resetAttempt)) {
-      reconnectAttempts = 0;
-      }
+            if ((reconnectOptions?.resetAttempt)) reconnectAttempts = 0;
       const maxAttempts = hasConnectedOnce ? MAX_RECONNECT_ATTEMPTS : MAX_INITIAL_CONNECT_RETRIES;
             if ((reconnectAttempts >= maxAttempts)) return false;
       {
@@ -411,17 +401,11 @@ if ((planeMode === 'terminal' && !normalizedTarget.sessionName)) {
             });
   }
   };
-    if ((normalizedTarget.bridgeHost)) {
-  pushPool(normalizedTarget.bridgeHost, classifyDirectTraversalHostPath(normalizedTarget.bridgeHost));
-  }
-    if ((effectiveTailscaleHost)) {
-  pushPool(effectiveTailscaleHost, 'tailscale');
-  }
+    if ((normalizedTarget.bridgeHost)) pushPool(normalizedTarget.bridgeHost, classifyDirectTraversalHostPath(normalizedTarget.bridgeHost));
+    if ((effectiveTailscaleHost)) pushPool(effectiveTailscaleHost, 'tailscale');
   for (const ep of diagEndpoints) {
           const epHost = parseEndpointAddressHost(ep.address);
-                    if ((epHost && BRIDGE_DIAG_DIRECT_ENDPOINT_KIND_SET.has(ep.kind))) {
-          pushPool(epHost, ep.kind as RankableTraversalCandidate['path']);
-          }
+                    if ((epHost && BRIDGE_DIAG_DIRECT_ENDPOINT_KIND_SET.has(ep.kind))) pushPool(epHost, ep.kind as RankableTraversalCandidate['path']);
         }
   const rankedDirect = rankTraversalCandidates(directPool);
   const bestDirectHost = rankedDirect[0]?.host || normalizedTarget.bridgeHost;
@@ -516,9 +500,7 @@ if ((planeMode === 'terminal' && !normalizedTarget.sessionName)) {
               error: '',
               connectedSessionId: sessionId,
             }));
-    if ((planeMode === 'terminal')) {
-  sendMessage({ type: 'schedule-list', payload: { sessionName: normalizedTarget.sessionName } });
-  }
+    if ((planeMode === 'terminal')) sendMessage({ type: 'schedule-list', payload: { sessionName: normalizedTarget.sessionName } });
   },
           onError: (message, code) => {
     if ((token !== connectionToken)) return;
@@ -535,17 +517,11 @@ if ((planeMode === 'terminal' && !normalizedTarget.sessionName)) {
         if ((recovery.disposition === 'fatal-error')) {
       lastErrorNonRetryable = true;
       clearReconnectTimer();
-            if ((recovery.closeSocket)) {
-      detachAndCloseStaleSocket();
-      }
+            if ((recovery.closeSocket)) detachAndCloseStaleSocket();
       return;
     }
-        if ((recovery.closeSocket)) {
-    detachAndCloseStaleSocket();
-    }
-        if ((recovery.scheduleReconnect)) {
-    scheduleReconnect(message);
-    }
+        if ((recovery.closeSocket)) detachAndCloseStaleSocket();
+        if ((recovery.scheduleReconnect)) scheduleReconnect(message);
   }
   },
           onTitle: (title) => {
@@ -703,9 +679,7 @@ return sendMessage({ type: 'remote-screenshot-request', payload: { requestId } }
     onFileTransferMessage: (handler: (msg: unknown) => void) => {
       const wrappedHandler = (message: BridgeServerMessage) => {
         const t = (message as { type: string }).type;
-                if ((isBridgeFileTransferMessageType(t))) {
-        handler(message);
-        }
+                if ((isBridgeFileTransferMessageType(t))) handler(message);
       };
       // Store for later use via onServerMessage
       fileTransferHandlers.add(wrappedHandler);

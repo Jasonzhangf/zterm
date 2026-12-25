@@ -113,13 +113,9 @@ setSyncBusy(true);
 try {
       const list = await client.listLayouts();
       setCloudLayouts(list);
-      if ((!quiet)) {
-        setSyncStatusMessage(`已同步云端布局列表（${list.length} 个）`);
-      }
+      if ((!quiet)) setSyncStatusMessage(`已同步云端布局列表（${list.length} 个）`);
     } catch (cause) {
-      if ((!quiet)) {
-        setError(cause instanceof Error ? cause.message : String(cause));
-      }
+      if ((!quiet)) setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setSyncBusy(false);
     }
@@ -247,9 +243,7 @@ return { existingName, localHash, binding: bindings[existingName] };
       const readyOutcome = outcome as Exclude<typeof outcome, { kind: 'conflict' }>;
       const converted = syncedGroupToAndroidLayout(readyOutcome.cloud, hosts);
       saveWorkspaceLayout(readyOutcome.cloud.name, converted);
-      if ((readyOutcome.existingName && readyOutcome.existingName !== readyOutcome.cloud.name)) {
-        deleteWorkspaceLayout(readyOutcome.existingName);
-      }
+      if ((readyOutcome.existingName && readyOutcome.existingName !== readyOutcome.cloud.name)) deleteWorkspaceLayout(readyOutcome.existingName);
       upsertWorkspaceLayoutSyncBinding(readyOutcome.cloud.name, readyOutcome.binding);
       setNames(listWorkspaceLayouts());
       onLoad(converted);
@@ -279,9 +273,7 @@ try {
         ([, b]) => b.cloudId === cloud.id,
       )?.[0];
       if ((boundName && loadWorkspaceLayout(boundName))) {
-        if ((boundName !== updated.name)) {
-          renameWorkspaceLayout(boundName, updated.name);
-        }
+        if ((boundName !== updated.name)) renameWorkspaceLayout(boundName, updated.name);
         upsertWorkspaceLayoutSyncBinding(updated.name, {
           cloudId: updated.id,
           lastSyncedVersion: updated.version,

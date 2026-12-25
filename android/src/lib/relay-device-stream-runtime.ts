@@ -181,9 +181,7 @@ foregroundPingTimer = null;
     relaySettings?: TraversalRelayClientSettings,
   ) => {
     directoryTruthDevices = listRelayDirectoryTruthDevices(devices);
-        if ((relaySettings)) {
-    confirmedRelaySettings = relaySettings;
-    }
+        if ((relaySettings)) confirmedRelaySettings = relaySettings;
     deps.publishDirectoryTruth?.(directoryTruthDevices, state, confirmedRelaySettings);
   };
 
@@ -210,9 +208,7 @@ if ((controlRefreshPromise?.generation === refreshGeneration)) return controlRef
       }
     }
     }).finally(() => {
-                    if ((controlRefreshPromise?.promise === refreshPromise)) {
-          controlRefreshPromise = null;
-          }
+                    if ((controlRefreshPromise?.promise === refreshPromise)) controlRefreshPromise = null;
         });
     controlRefreshPromise = {
           generation: refreshGeneration,
@@ -235,9 +231,7 @@ if ((isTraversalRelayAuthenticationError(error))) {
   return;
 }
 deps.runtimeDebug?.('relay.device-stream.account-refresh.error', { message });
-if ((schedule)) {
-  scheduleReconnect(message);
-}
+if ((schedule)) scheduleReconnect(message);
 };
 
   const scheduleReconnect = (reason: string) => {
@@ -267,9 +261,7 @@ deps.runtimeDebug?.('relay.device-stream.heartbeat.timeout', {
       intervalMs: RELAY_DEVICE_STREAM_HEARTBEAT_INTERVAL_MS,
     });
 if ((disposed || generation !== generationAtSchedule || socket !== liveSocket)) return;
-if ((liveSocket.readyState < WebSocket.CLOSING)) {
-  liveSocket.close(4000, 'relay device stream heartbeat timeout');
-}
+if ((liveSocket.readyState < WebSocket.CLOSING)) liveSocket.close(4000, 'relay device stream heartbeat timeout');
 };
 
   const scheduleHeartbeat = (liveSocket: WebSocket, generationAtSchedule: number) => {
@@ -338,9 +330,7 @@ if ((disposed)) return;
                   : listRelayDirectoryTruthDevices(current);
                 const merged = mergeRelayPresenceWithDirectoryTruth(devices, currentDirectoryTruth);
                 const nextDirectoryTruth = listRelayDirectoryTruthDevices(merged);
-                                if ((nextDirectoryTruth.length > 0)) {
-                directoryTruthDevices = nextDirectoryTruth;
-                }
+                                if ((nextDirectoryTruth.length > 0)) directoryTruthDevices = nextDirectoryTruth;
                 return merged;
               });
     },
