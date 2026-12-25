@@ -37,19 +37,30 @@ const TAUTOLOGY_PATTERNS = [
 ];
 
 const PURE_TEST_FRAMEWORK_IMPORT = /^(?:vitest|jsdom|@testing-library\/|node:(?:test|assert))(?:\/|$)/u;
+const RUST_SOURCE_PATTERN = /\.rs$/u;
+const RUST_IGNORE_ATTRIBUTE = /#\[ignore\b/u;
+const RUST_IGNORE_WITH_REASON = /#\[ignore\s*=\s*"((?:[^"\\]|\\.)*)"\s*\]/u;
 
-function walkTestFiles(root, relativeDir, output) {
+function walkFiles(root, relativeDir, output, matcher) {
   const absoluteDir = join(root, relativeDir);
   if (!existsSync(absoluteDir)) return;
   for (const entry of readdirSync(absoluteDir, { withFileTypes: true })) {
     const child = relativeDir ? join(relativeDir, entry.name) : entry.name;
     if (entry.isDirectory()) {
-      if (!IGNORED_DIRECTORIES.has(entry.name)) walkTestFiles(root, child, output);
+      if (!IGNORED_DIRECTORIES.has(entry.name)) walkFiles(root, child, output, matcher);
       continue;
     }
     if (!entry.isFile()) continue;
-    if (TEST_FILE_PATTERN.test(entry.name)) output.push(child);
+    if (matcher.test(entry.name)) output.push(child);
   }
+}
+
+function walkTestFiles(root, relativeDir, output) {
+  walkFiles(root, relativeDir, output, TEST_FILE_PATTERN);
+}
+
+function walkRustFiles(root, relativeDir, output) {
+  walkFiles(root, relativeDir, output, RUST_SOURCE_PATTERN);
 }
 
 function importSpecifiers(content) {
@@ -72,6 +83,10 @@ export function checkTestEffectiveness(root) {
   const files = [];
   walkTestFiles(root, "", files);
   files.sort();
+  const rustFiles = [];
+  walkRustFiles(root, "", rustFiles);
+  rustFiles.sort();
+  let rustIgnoredTests = 0;
 
   for (const relativePath of files) {
     const content = readFileSync(join(root, relativePath), "utf8");
@@ -93,7 +108,22 @@ export function checkTestEffectiveness(root) {
     }
   }
 
-  return { errors, filesScanned: files.length };
+  for (const relativePath of rustFiles) {
+    const content = readFileSync(join(root, relativePath), "utf8");
+    const lines = content.split(/\r?\n/u);
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      if (!RUST_IGNORE_ATTRIBUTE.test(line)) continue;
+      const reason = RUST_IGNORE_WITH_REASON.exec(line);
+      if (!reason || reason[1].trim().length === 0) {
+        errors.push(`${relativePath}:${index + 1} Rust ignored test without reason: ${line.trim().slice(0, 120)}`);
+      } else {
+        rustIgnoredTests += 1;
+      }
+    }
+  }
+
+  return { errors, filesScanned: files.length, rustIgnoredTests };
 }
 
 function main() {

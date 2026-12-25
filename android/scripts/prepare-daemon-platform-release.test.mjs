@@ -204,6 +204,22 @@ test('declares the correct runner and native helper components for all three tar
   })();
 });
 
+test('rejects production staging after legacy Node daemon source retirement', async () => {
+  const { stagePlatformSupport } = await loadStageModule();
+  const outputDir = mkdtempSync(join(tmpdir(), 'zterm-platform-retired-'));
+  fixtures.push(outputDir);
+  assert.throws(
+    () => stagePlatformSupport({
+      outputDir,
+      packageRoot: projectRoot,
+      targetOs: 'linux',
+      targetArch: 'x64',
+    }),
+    /legacy Node daemon sources retired in #244/u,
+  );
+  assert.equal(existsSync(join(outputDir, 'support')), false);
+});
+
 test('rejects a fixture native input that is not a loadable DAGpipe module', () => {
   const fixture = createFixture();
   const badOutput = join(fixture, 'bad-node.node');

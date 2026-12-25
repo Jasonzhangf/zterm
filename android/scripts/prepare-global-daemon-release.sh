@@ -27,6 +27,18 @@ NATIVE_DAEMON_SOURCE="${ROOT_DIR}/scripts/native/zterm-daemon.swift"
 NATIVE_DAEMON_BIN="${SUPPORT_DIR}/zterm-daemon"
 TERMINAL_CONFIG_COMMAND_SOURCE="${ROOT_DIR}/src/server/terminal-config-command.ts"
 
+require_legacy_node_daemon_sources() {
+  local missing=()
+  [[ -f "${ROOT_DIR}/src/server/server.ts" ]] || missing+=("src/server/server.ts")
+  [[ -f "${TERMINAL_CONFIG_COMMAND_SOURCE}" ]] || missing+=("src/server/terminal-config-command.ts")
+  if (( ${#missing[@]} > 0 )); then
+    echo "[prepare-global-daemon-release] legacy Node daemon sources were retired in #244 (missing: ${missing[*]}); refusing to package stale daemon artifacts" >&2
+    return 1
+  fi
+}
+
+require_legacy_node_daemon_sources
+
 resolve_node_package_dir() {
   local package_name="${1:-}"
   [[ -n "${package_name}" ]] || return 1

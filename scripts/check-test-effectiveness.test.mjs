@@ -26,6 +26,7 @@ test("live repository passes test effectiveness gate", () => {
   const result = checkTestEffectiveness(repoRoot);
   assert.deepEqual(result.errors, []);
   assert.ok(result.filesScanned > 600);
+  assert.ok(result.rustIgnoredTests >= 5);
 });
 
 test("behavioral test importing production code passes", () => {
@@ -106,5 +107,25 @@ test("self-referential framework-only test file fails closed", () => {
     const result = checkTestEffectiveness(root);
     assert.equal(result.errors.length, 1);
     assert.match(result.errors[0], /only imports test framework modules/u);
+  });
+});
+test("Rust ignored tests must record a reason", () => {
+  withFixture({
+    "rust/crates/example/src/lib.rs": [
+      "#[test]",
+      "#[ignore]",
+      "fn bare_ignore() {}",
+      "#[test]",
+      "#[ignore = \"requires interactive macOS permission\"]",
+      "fn reasoned_ignore() {}",
+      "#[test]",
+      "#[ignore = \"\"]",
+      "fn empty_reason() {}",
+    ].join("\n"),
+  }, (root) => {
+    const result = checkTestEffectiveness(root);
+    assert.equal(result.errors.length, 2);
+    assert.ok(result.errors.every((error) => /Rust ignored test without reason/u.test(error)));
+    assert.equal(result.rustIgnoredTests, 1);
   });
 });
