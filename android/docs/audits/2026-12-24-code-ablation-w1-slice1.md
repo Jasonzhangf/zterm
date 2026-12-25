@@ -191,3 +191,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - `android/src/lib/session-buffer-store.ts`：`setBuffer` 直接复用 `commitBuffer`，`gapRangesEqual`/`cursorEqual`/`cloneCursor`/监听器清理改写为无分支表达式，保持 `@policy-table` 零手写策略分支基线。
 - 基线：root `609 → 572`（-37），rust 保持 `239`，fingerprint 差集新增 finding 为 0。
 - 验证：daemon-lite `cargo test` 62 passed、dagpipe `--no-default-features` `cargo test` 通过、session-buffer-store vitest 4 passed、`pnpm run verify:local`、`appsdk verify .` / `appsdk verify rust` 通过。
+
+## Wave T14 — traversal-relay fact-row decision adapter
+
+- `rust/crates/zterm-network/src/android_traversal_relay.rs`：新增 `pick_relay` 统一按 required fact（bool/str）+ optional bool/str 字段匹配 cold table 行，15 个 `decide_*` 从手写 `let` + 重复谓词改为声明式规格调用。
+- 保留特殊投影（client peer 拒绝原因、update-static 状态/range、device stream identity、token retention 计数）的自定义输出闭包，其余统一 `chip_decide::out`。
+- 基线：rust `239 → 230`（-9），fingerprint 新增 finding 为 0；文件净删约 98 行。
+- 验证：`cargo test -p zterm-network --lib` 165 passed；`appsdk verify rust`、repo AppSDK governance gate 通过。

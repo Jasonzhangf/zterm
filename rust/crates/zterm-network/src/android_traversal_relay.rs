@@ -75,6 +75,33 @@ macro_rules! relay_decide {
     };
 }
 
+fn pick_relay(
+    facts: &Value,
+    required: &str,
+    required_is_str: bool,
+    optional_bools: &[&str],
+    optional_strs: &[&str],
+    map: impl Fn(&Value) -> Value,
+) -> Result<Value, String> {
+    let table = crate::chip_decide::table_of(facts);
+    pick(
+        &table,
+        |row| {
+            (required_is_str
+                && str_at(row, required) == str_at(facts, required)
+                || !required_is_str
+                    && bool_at(row, required) == bool_at(facts, required))
+                && optional_bools
+                    .iter()
+                    .all(|key| row_bool(row, key, bool_at(facts, key)))
+                && optional_strs
+                    .iter()
+                    .all(|key| row_str(row, key, &str_at(facts, key)))
+        },
+        map,
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Relay server circuits (7)
 // ---------------------------------------------------------------------------
@@ -98,19 +125,12 @@ classify_value!(
 
 
 fn decide_http_auth_gate(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let is_options = bool_at(&facts, "isOptionsPreflight");
-    let has_route = bool_at(&facts, "hasMatchedRoute");
-    let auth_mode = facts.get("authMode").and_then(Value::as_str).unwrap_or("");
-    let requires_body = bool_at(&facts, "requiresBodySchema");
-    pick(
-        &table,
-        |row| {
-            bool_at(row, "isOptionsPreflight") == is_options
-                && row_bool(row, "hasMatchedRoute", has_route)
-                && row_str(row, "authMode", auth_mode)
-                && row_bool(row, "requiresBodySchema", requires_body)
-        },
+    pick_relay(
+        &facts,
+        "isOptionsPreflight",
+        false,
+        &["hasMatchedRoute", "requiresBodySchema"],
+        &["authMode"],
         |row| row.get("action").cloned().unwrap_or(Value::Null),
     )
 }
@@ -159,17 +179,14 @@ classify_value!(
 
 
 relay_decide!(decide_host_registration, |facts| {
-        let table = facts["table"].as_array().cloned().unwrap_or_default();
-        let valid = bool_at(&facts, "validRegistration");
-        let exists = bool_at(&facts, "hasExistingHost");
-        pick(
-            &table,
-            |row| {
-                bool_at(row, "validRegistration") == valid
-                    && row_bool(row, "hasExistingHost", exists)
-            },
-            |row| row.get("action").cloned().unwrap_or(Value::Null),
-        )
+    pick_relay(
+        &facts,
+        "validRegistration",
+        false,
+        &["hasExistingHost"],
+        &[],
+        |row| row.get("action").cloned().unwrap_or(Value::Null),
+    )
 });
 
 zterm_chips_typed!(
@@ -220,33 +237,28 @@ classify_value!(
 
 
 fn decide_client_peer(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let authed = bool_at(&facts, "isAuthenticated");
-    let has_host = bool_at(&facts, "hasHostId");
-    let has_device = bool_at(&facts, "hasDeviceId");
-    let online = bool_at(&facts, "isTargetHostOnline");
-    let active = bool_at(&facts, "hasActiveLeasePeer");
-    let idle = bool_at(&facts, "hasResumableIdlePeer");
     let host = str_at(&facts, "trimmedHostId");
-    pick(
-        &table,
-        |row| {
-            bool_at(row, "isAuthenticated") == authed
-                && row_bool(row, "hasHostId", has_host)
-                && row_bool(row, "hasDeviceId", has_device)
-                && row_bool(row, "isTargetHostOnline", online)
-                && row_bool(row, "hasActiveLeasePeer", active)
-                && row_bool(row, "hasResumableIdlePeer", idle)
-        },
+    pick_relay(
+        &facts,
+        "isAuthenticated",
+        false,
+        &[
+            "hasHostId",
+            "hasDeviceId",
+            "isTargetHostOnline",
+            "hasActiveLeasePeer",
+            "hasResumableIdlePeer",
+        ],
+        &[],
         |row| {
             let action = str_at(row, "action");
             let err = mux::mux_opt_lazy((action == "reject-unauthorized-client")
                 .then_some("unauthorized relay client".to_string())
                 .or((action == "reject-missing-host-id").then_some("hostId is required".to_string()))
                 .or((action == "reject-missing-device-id").then_some("deviceId is required".to_string())), |value| Some(value), || {
-                    mux::mux2_lazy((action == "reject-host-offline"), (), |_| Some( format!("host {host} is offline")), |_| None)
+                    mux::mux2_lazy((action == "reject-host-offline"), (), |_| Some(format!("host {host} is offline")), |_| None)
                 });
-            let close_reason = mux::mux2_lazy((action == "reject-host-offline"), (), |_| Some( "host offline".to_string()), |_| None)
+            let close_reason = mux::mux2_lazy((action == "reject-host-offline"), (), |_| Some("host offline".to_string()), |_| None)
                 .or(err.clone());
             json!({
                 "action": action,
@@ -306,21 +318,17 @@ classify_value!(
 
 
 fn decide_host_envelope(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let current = bool_at(&facts, "isCurrentHostSocket");
-    let directory = bool_at(&facts, "isDirectoryUpdate");
-    let peer = bool_at(&facts, "hasTargetPeerClient");
-    let close = bool_at(&facts, "isPeerClose");
-    let signal = bool_at(&facts, "isForwardableOpenSignal");
-    pick(
-        &table,
-        |row| {
-            bool_at(row, "isCurrentHostSocket") == current
-                && row_bool(row, "isDirectoryUpdate", directory)
-                && row_bool(row, "hasTargetPeerClient", peer)
-                && row_bool(row, "isPeerClose", close)
-                && row_bool(row, "isForwardableOpenSignal", signal)
-        },
+    pick_relay(
+        &facts,
+        "isCurrentHostSocket",
+        false,
+        &[
+            "isDirectoryUpdate",
+            "hasTargetPeerClient",
+            "isPeerClose",
+            "isForwardableOpenSignal",
+        ],
+        &[],
         |row| row.get("action").cloned().unwrap_or(Value::Null),
     )
 }
@@ -399,27 +407,22 @@ classify_value!(
 
 
 relay_decide!(decide_update_static, |facts| {
-        let table = facts["table"].as_array().cloned().unwrap_or_default();
-        let file_exists = bool_at(&facts, "fileExists");
-        let has_range = bool_at(&facts, "hasApplicableRange");
-        let range_valid = bool_at(&facts, "rangeValid");
-        pick(
-            &table,
-            |row| {
-                bool_at(row, "fileExists") == file_exists
-                    && row_bool(row, "hasApplicableRange", has_range)
-                    && row_bool(row, "rangeValid", range_valid)
-            },
-            |row| {
-                json!({
-                    "action": row.get("action").cloned().unwrap_or(Value::Null),
-                    "statusCode": row.get("statusCode").cloned().unwrap_or(Value::Null),
-                    "omitBody": bool_at(&facts, "omitBody"),
-                    "rangeStart": facts.get("rangeStart").cloned().unwrap_or(json!(0)),
-                    "rangeEnd": facts.get("rangeEnd").cloned().unwrap_or(json!(0)),
-                })
-            },
-        )
+    pick_relay(
+        &facts,
+        "fileExists",
+        false,
+        &["hasApplicableRange", "rangeValid"],
+        &[],
+        |row| {
+            json!({
+                "action": row.get("action").cloned().unwrap_or(Value::Null),
+                "statusCode": row.get("statusCode").cloned().unwrap_or(Value::Null),
+                "omitBody": bool_at(&facts, "omitBody"),
+                "rangeStart": facts.get("rangeStart").cloned().unwrap_or(json!(0)),
+                "rangeEnd": facts.get("rangeEnd").cloned().unwrap_or(json!(0)),
+            })
+        },
+    )
 });
 
 zterm_chips_typed!(
@@ -474,26 +477,21 @@ classify_value!(
 
 
 relay_decide!(decide_device_stream_frame, |facts| {
-        let table = facts["table"].as_array().cloned().unwrap_or_default();
-        let frame_type = str_at(&facts, "frameType");
-        let has_id = bool_at(&facts, "hasEffectiveDeviceId");
-        let payload_matches = bool_at(&facts, "payloadMatchesConnection");
-        pick(
-            &table,
-            |row| {
-                str_at(row, "frameType") == frame_type
-                    && row_bool(row, "hasEffectiveDeviceId", has_id)
-                    && row_bool(row, "payloadMatchesConnection", payload_matches)
-            },
-            |row| {
-                json!({
-                    "action": row.get("action").cloned().unwrap_or(Value::Null),
-                    "errorKind": row.get("errorKind").cloned().unwrap_or(Value::Null),
-                    "effectiveDeviceId": facts.get("effectiveDeviceId").cloned().unwrap_or(json!("")),
-                    "shouldBindConnectionDeviceId": bool_at(&facts, "shouldBindConnectionDeviceId"),
-                })
-            },
-        )
+    pick_relay(
+        &facts,
+        "frameType",
+        true,
+        &["hasEffectiveDeviceId", "payloadMatchesConnection"],
+        &[],
+        |row| {
+            json!({
+                "action": row.get("action").cloned().unwrap_or(Value::Null),
+                "errorKind": row.get("errorKind").cloned().unwrap_or(Value::Null),
+                "effectiveDeviceId": facts.get("effectiveDeviceId").cloned().unwrap_or(json!("")),
+                "shouldBindConnectionDeviceId": bool_at(&facts, "shouldBindConnectionDeviceId"),
+            })
+        },
+    )
 });
 
 zterm_chips_typed!(
@@ -538,17 +536,14 @@ classify_value!(
 
 
 relay_decide!(decide_client_signal_forward, |facts| {
-        let table = facts["table"].as_array().cloned().unwrap_or_default();
-        let close = bool_at(&facts, "isCloseSignal");
-        let open = bool_at(&facts, "isHostSocketOpen");
-        pick(
-            &table,
-            |row| {
-                bool_at(row, "isCloseSignal") == close
-                    && bool_at(row, "isHostSocketOpen") == open
-            },
-            |row| crate::chip_decide::out(row, &["action", "forwardToHost", "closePeerAfterForward"]),
-        )
+    pick_relay(
+        &facts,
+        "isCloseSignal",
+        false,
+        &["isHostSocketOpen"],
+        &[],
+        |row| crate::chip_decide::out(row, &["action", "forwardToHost", "closePeerAfterForward"]),
+    )
 });
 
 zterm_chips_typed!(
@@ -631,30 +626,14 @@ classify_value!(
 
 
 relay_decide!(decide_challenge_consume, |facts| {
-        let table = facts["table"].as_array().cloned().unwrap_or_default();
-        let exists = bool_at(&facts, "challengeExists");
-        let expired = bool_at(&facts, "isExpired");
-        let matches = bool_at(&facts, "proofMatches");
-        pick(
-            &table,
-            |row| {
-                bool_at(row, "challengeExists") == exists
-                    && row_bool(row, "isExpired", expired)
-                    && row_bool(row, "proofMatches", matches)
-            },
-            |row| {
-                crate::chip_decide::out(
-                    row,
-                    &[
-                        "disposition",
-                        "deleteStoredChallenge",
-                        "errorStatus",
-                        "errorCode",
-                        "errorMessage",
-                    ],
-                )
-            },
-        )
+    pick_relay(
+        &facts,
+        "challengeExists",
+        false,
+        &["isExpired", "proofMatches"],
+        &[],
+        |row| crate::chip_decide::out(row, &["disposition", "deleteStoredChallenge", "errorStatus", "errorCode", "errorMessage"]),
+    )
 });
 
 zterm_chips_typed!(
@@ -715,21 +694,17 @@ classify_value!(
 
 
 fn decide_offline_cleanup(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let owned = bool_at(&facts, "hasOwnedRows");
-    let foreign = bool_at(&facts, "ownedByForeignAccount");
-    let stored = bool_at(&facts, "hasStoredConnectionFlag");
-    let daemon = bool_at(&facts, "allRowsHaveDaemonHostId");
-    let physical = bool_at(&facts, "hasPhysicalSocketConnection");
-    pick(
-        &table,
-        |row| {
-            bool_at(row, "hasOwnedRows") == owned
-                && row_bool(row, "ownedByForeignAccount", foreign)
-                && row_bool(row, "hasStoredConnectionFlag", stored)
-                && row_bool(row, "allRowsHaveDaemonHostId", daemon)
-                && row_bool(row, "hasPhysicalSocketConnection", physical)
-        },
+    pick_relay(
+        &facts,
+        "hasOwnedRows",
+        false,
+        &[
+            "ownedByForeignAccount",
+            "hasStoredConnectionFlag",
+            "allRowsHaveDaemonHostId",
+            "hasPhysicalSocketConnection",
+        ],
+        &[],
         |row| crate::chip_decide::out(row, &["disposition", "rejectReason"]),
     )
 }
@@ -780,21 +755,17 @@ classify_value!(
 
 
 fn decide_machine_enroll(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let proof = bool_at(&facts, "hasExistingProofMatch");
-    let owner = bool_at(&facts, "proofOwnedByCaller");
-    let active = bool_at(&facts, "proofMachineActive");
-    let same = bool_at(&facts, "proofBoundToSameDevice");
-    let enrolled = bool_at(&facts, "callerAlreadyHasDeviceEnrolled");
-    pick(
-        &table,
-        |row| {
-            bool_at(row, "hasExistingProofMatch") == proof
-                && row_bool(row, "proofOwnedByCaller", owner)
-                && row_bool(row, "proofMachineActive", active)
-                && row_bool(row, "proofBoundToSameDevice", same)
-                && row_bool(row, "callerAlreadyHasDeviceEnrolled", enrolled)
-        },
+    pick_relay(
+        &facts,
+        "hasExistingProofMatch",
+        false,
+        &[
+            "proofOwnedByCaller",
+            "proofMachineActive",
+            "proofBoundToSameDevice",
+            "callerAlreadyHasDeviceEnrolled",
+        ],
+        &[],
         |row| crate::chip_decide::out(row, &["disposition", "errorStatus", "errorCode", "errorMessage"]),
     )
 }
@@ -846,21 +817,12 @@ classify_value!(
 
 
 fn decide_machine_access(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let exists = bool_at(&facts, "machineExists");
-    let owned = bool_at(&facts, "ownedByCaller");
-    let operation = str_at(&facts, "operation");
-    let active = bool_at(&facts, "isActive");
-    let matches = bool_at(&facts, "tokenHashMatches");
-    pick(
-        &table,
-        |row| {
-            bool_at(row, "machineExists") == exists
-                && row_bool(row, "ownedByCaller", owned)
-                && row_str(row, "operation", &operation)
-                && row_bool(row, "isActive", active)
-                && row_bool(row, "tokenHashMatches", matches)
-        },
+    pick_relay(
+        &facts,
+        "machineExists",
+        false,
+        &["ownedByCaller", "isActive", "tokenHashMatches"],
+        &["operation"],
         |row| crate::chip_decide::out(row, &["disposition", "errorStatus", "errorCode", "errorMessage"]),
     )
 }
@@ -910,21 +872,12 @@ classify_value!(
 
 
 fn decide_account_auth(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let op = str_at(&facts, "operation");
-    let user = bool_at(&facts, "hasUsername");
-    let pass = bool_at(&facts, "hasPassword");
-    let exists = bool_at(&facts, "usernameExists");
-    let matches = bool_at(&facts, "passwordMatches");
-    pick(
-        &table,
-        |row| {
-            str_at(row, "operation") == op
-                && row_bool(row, "hasUsername", user)
-                && row_bool(row, "hasPassword", pass)
-                && row_bool(row, "usernameExists", exists)
-                && row_bool(row, "passwordMatches", matches)
-        },
+    pick_relay(
+        &facts,
+        "operation",
+        true,
+        &["hasUsername", "hasPassword", "usernameExists", "passwordMatches"],
+        &[],
         |row| crate::chip_decide::out(row, &["disposition", "errorMessage"]),
     )
 }
@@ -974,21 +927,12 @@ classify_value!(
 
 
 fn decide_token_lifecycle(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let op = str_at(&facts, "operation");
-    let has = bool_at(&facts, "hasToken");
-    let exists = bool_at(&facts, "tokenExists");
-    let revoked = bool_at(&facts, "isRevoked");
-    let user = bool_at(&facts, "userExists");
-    pick(
-        &table,
-        |row| {
-            str_at(row, "operation") == op
-                && bool_at(row, "hasToken") == has
-                && row_bool(row, "tokenExists", exists)
-                && row_bool(row, "isRevoked", revoked)
-                && row_bool(row, "userExists", user)
-        },
+    pick_relay(
+        &facts,
+        "operation",
+        true,
+        &["hasToken", "tokenExists", "isRevoked", "userExists"],
+        &[],
         |row| crate::chip_decide::out(row, &["disposition", "commitMutation", "errorMessage"]),
     )
 }
@@ -1039,19 +983,17 @@ classify_value!(
 
 
 fn decide_token_retention(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Result<Value, String> {
-    let table = facts["table"].as_array().cloned().unwrap_or_default();
-    let positive = bool_at(&facts, "quotaPositive");
-    let exceeds = bool_at(&facts, "exceedsQuota");
-    pick(
-        &table,
-        |row| {
-            bool_at(row, "quotaPositive") == positive && row_bool(row, "exceedsQuota", exceeds)
-        },
+    pick_relay(
+        &facts,
+        "quotaPositive",
+        false,
+        &["exceedsQuota"],
+        &[],
         |row| {
             let action = str_at(row, "action");
             let retain = (action == "drop-invalid-bucket")
                 .then_some(0)
-                .or(mux::mux2_lazy((action == "prune-oldest-to-quota"), (), |_| Some( int_at(&facts, "maxPerUser")), |_| None))
+                .or(mux::mux2_lazy((action == "prune-oldest-to-quota"), (), |_| Some(int_at(&facts, "maxPerUser")), |_| None))
                 .unwrap_or(int_at(&facts, "bucketLength"));
             json!({ "action": action, "retainCount": retain })
         },
@@ -1101,19 +1043,14 @@ classify_value!(
 
 
 relay_decide!(decide_daemon_directory, |facts| {
-        let table = facts["table"].as_array().cloned().unwrap_or_default();
-        let host = bool_at(&facts, "hasDaemonHostId");
-        let connected = bool_at(&facts, "daemonConnected");
-        let apps = bool_at(&facts, "hasApps");
-        pick(
-            &table,
-            |row| {
-                bool_at(row, "hasDaemonHostId") == host
-                    && row_bool(row, "daemonConnected", connected)
-                    && row_bool(row, "hasApps", apps)
-            },
-            |row| crate::chip_decide::out(row, &["mode", "includeEndpoints", "includeSessions", "includeApps"]),
-        )
+    pick_relay(
+        &facts,
+        "hasDaemonHostId",
+        false,
+        &["daemonConnected", "hasApps"],
+        &[],
+        |row| crate::chip_decide::out(row, &["mode", "includeEndpoints", "includeSessions", "includeApps"]),
+    )
 });
 
 zterm_chips_typed!(
