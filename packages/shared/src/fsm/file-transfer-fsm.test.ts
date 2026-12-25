@@ -1,15 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FILE_TRANSFER_TRANSITION_TABLE,
   applyFileTransferEvent,
   createInitialFileTransferMemory,
   enabledFileTransferOperations,
 } from './file-transfer-fsm';
 
 describe('file-transfer-fsm', () => {
-  it('projects the chunk row destination into the transfer plan', () => {
-    const row = FILE_TRANSFER_TRANSITION_TABLE.find(r => r.on === 'CHUNK_PROGRESS')!;
-    expect(row.to).toBe('TRANSFERRING');
+  it('projects the chunk transition into the transfer plan', () => {
     const memory = { ...createInitialFileTransferMemory('tx', 'upload', 0), state: 'TRANSFERRING' as const };
     expect(applyFileTransferEvent(memory, { type: 'CHUNK_PROGRESS', bytesTransferred: 5 }, { nowMs: 1 }).memory.state)
       .toBe('TRANSFERRING');

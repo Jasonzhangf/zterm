@@ -1,5 +1,4 @@
 // @policy-table
-import type { CompositeChip } from '../fsm/chips.js';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm.js';
 
 export type ClipboardEntryKind = 'text' | 'image';
@@ -30,32 +29,15 @@ export interface ClipboardFilterInput {
   readonly entryKind: ClipboardEntryKind;
 }
 
-export interface ClipboardFilterRow {
-  readonly filterMode: ClipboardFilterMode;
-  readonly entryKind?: ClipboardEntryKind;
-  readonly include: boolean;
-}
-
-// @table:decisions module=clipboard_hub_chips object=ClipboardHubFilterPolicy
-export const CLIPBOARD_FILTER_POLICY_TABLE: readonly ClipboardFilterRow[] = Object.freeze([
-  { filterMode: 'mixed-chronological', entryKind: undefined, include: true },
-  { filterMode: 'text-only', entryKind: 'text', include: true },
-  { filterMode: 'text-only', entryKind: 'image', include: false },
-  { filterMode: 'images-only', entryKind: 'image', include: true },
-  { filterMode: 'images-only', entryKind: 'text', include: false },
-]);
 
 export const CLIPBOARD_FILTER_CHIP = {
-  run(
-    _table: readonly ClipboardFilterRow[],
-    facts: ClipboardFilterInput,
-  ): boolean {
+  run(facts: ClipboardFilterInput): boolean {
     return evalNetworkWasm<ClipboardFilterInput, { include: boolean }>(
       'hub_clipboard_filter',
       { filterMode: facts.filterMode, entryKind: facts.entryKind },
     ).include;
   },
-} as CompositeChip<readonly ClipboardFilterRow[], ClipboardFilterInput, boolean>;
+};
 
 export const CLIPBOARD_FILTER_LABELS: Readonly<Record<ClipboardFilterMode, string>> = Object.freeze({
   'mixed-chronological': '混合按时间',
@@ -69,7 +51,7 @@ export function filterAndSortClipboardEntries(
 ): readonly ClipboardHistoryItem[] {
   return entries
     .filter((entry) =>
-      CLIPBOARD_FILTER_CHIP.run(CLIPBOARD_FILTER_POLICY_TABLE, {
+      CLIPBOARD_FILTER_CHIP.run({
         filterMode,
         entryKind: entry.kind,
       }),
@@ -160,12 +142,6 @@ export function computeClipboardContentHash(
 
 export type ClipboardSyncLoopAction = 'ignore-empty' | 'ignore-hub-echo' | 'ignore-duplicate' | 'publish-to-hub';
 
-export interface ClipboardIdempotentSyncRow {
-  readonly hasContent: boolean;
-  readonly matchesHubEcho: boolean | undefined;
-  readonly matchesLastSynced: boolean | undefined;
-  readonly action: ClipboardSyncLoopAction;
-}
 
 export interface ClipboardIdempotentSyncInput {
   readonly contentHash: string;
@@ -173,19 +149,9 @@ export interface ClipboardIdempotentSyncInput {
   readonly lastSyncedHash?: string | null;
 }
 
-// @table:decisions module=clipboard_hub_chips object=ClipboardIdempotentSyncPolicy
-export const CLIPBOARD_IDEMPOTENT_SYNC_TABLE: readonly ClipboardIdempotentSyncRow[] = Object.freeze([
-  { hasContent: false, matchesHubEcho: undefined, matchesLastSynced: undefined, action: 'ignore-empty' },
-  { hasContent: true, matchesHubEcho: true, matchesLastSynced: undefined, action: 'ignore-hub-echo' },
-  { hasContent: true, matchesHubEcho: false, matchesLastSynced: true, action: 'ignore-duplicate' },
-  { hasContent: true, matchesHubEcho: false, matchesLastSynced: false, action: 'publish-to-hub' },
-]);
 
 export const CLIPBOARD_IDEMPOTENT_SYNC_CHIP = {
-  run(
-    _table: readonly ClipboardIdempotentSyncRow[],
-    input: ClipboardIdempotentSyncInput,
-  ): ClipboardSyncLoopAction {
+  run(input: ClipboardIdempotentSyncInput): ClipboardSyncLoopAction {
     return evalNetworkWasm<
       {
         contentHash: string;
@@ -199,14 +165,10 @@ export const CLIPBOARD_IDEMPOTENT_SYNC_CHIP = {
       lastSyncedHash: input.lastSyncedHash ?? null,
     }).action;
   },
-} as CompositeChip<
-  readonly ClipboardIdempotentSyncRow[],
-  ClipboardIdempotentSyncInput,
-  ClipboardSyncLoopAction
->;
+};
 
 export function decideClipboardIdempotentSync(
   input: ClipboardIdempotentSyncInput,
 ): ClipboardSyncLoopAction {
-  return CLIPBOARD_IDEMPOTENT_SYNC_CHIP.run(CLIPBOARD_IDEMPOTENT_SYNC_TABLE, input);
+  return CLIPBOARD_IDEMPOTENT_SYNC_CHIP.run(input);
 }

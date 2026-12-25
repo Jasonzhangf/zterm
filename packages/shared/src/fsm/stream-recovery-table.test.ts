@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   decideStreamIntentRecovery,
-  STREAM_INTENT_RECOVERY_ROWS,
   type StreamConnectionHealth,
   type StreamMediaHealth,
   type StreamRecoveryTaskState,
@@ -56,7 +55,7 @@ describe('stream-recovery-table', () => {
       }
     }
 
-    expect(matchedIds.size).toBe(STREAM_INTENT_RECOVERY_ROWS.length);
+    expect(matchedIds.size).toBe(13);
   });
 
   it('maps canonical recovery & re-selection scenarios accurately', () => {

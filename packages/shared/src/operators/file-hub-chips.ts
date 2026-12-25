@@ -1,5 +1,4 @@
 // @policy-table
-import type { CompositeChip } from '../fsm/chips.js';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 import type { RelayDirectoryDevice } from '../connection/relay-directory.js';
 
@@ -28,13 +27,6 @@ export interface FileHubBestRouteInput {
   readonly directPath: FileHubDirectPath;
 }
 
-export interface FileHubBestRouteRow {
-  readonly preference: FileHubRoutePreference | undefined;
-  readonly targetScope: FileHubTargetScope | undefined;
-  readonly t2sAvailable: boolean | undefined;
-  readonly directPath: FileHubDirectPath | undefined;
-  readonly route: FileHubSelectedRoute;
-}
 
 export interface FileHubRoutePlan {
   readonly route: FileHubSelectedRoute;
@@ -42,93 +34,6 @@ export interface FileHubRoutePlan {
   readonly usesT2sHub: boolean;
 }
 
-// @table:decisions module=file_hub_chips object=FileHubBestRoutePolicy
-export const FILE_HUB_BEST_ROUTE_TABLE: readonly FileHubBestRouteRow[] = Object.freeze([
-  // Explicit user override: force shared storage hub when available
-  {
-    preference: 'hub',
-    targetScope: undefined,
-    t2sAvailable: true,
-    directPath: undefined,
-    route: 't2s-shared-hub',
-  },
-  {
-    preference: 't2s',
-    targetScope: undefined,
-    t2sAvailable: true,
-    directPath: undefined,
-    route: 't2s-shared-hub',
-  },
-  // Explicit user override: force direct peer path
-  {
-    preference: 'direct',
-    targetScope: undefined,
-    t2sAvailable: undefined,
-    directPath: 'lan',
-    route: 'direct-lan-p2p',
-  },
-  {
-    preference: 'direct',
-    targetScope: undefined,
-    t2sAvailable: undefined,
-    directPath: 'tailscale',
-    route: 'direct-tailscale-p2p',
-  },
-  {
-    preference: 'direct',
-    targetScope: undefined,
-    t2sAvailable: undefined,
-    directPath: undefined,
-    route: 'direct-relay-fallback',
-  },
-  // Auto best-route: single online peer on same LAN -> lowest-latency LAN P2P
-  {
-    preference: 'auto',
-    targetScope: 'single-online',
-    t2sAvailable: undefined,
-    directPath: 'lan',
-    route: 'direct-lan-p2p',
-  },
-  // Auto best-route: multi-device broadcast or offline target -> T2S shared hub if reachable
-  {
-    preference: 'auto',
-    targetScope: 'multi-or-offline',
-    t2sAvailable: true,
-    directPath: undefined,
-    route: 't2s-shared-hub',
-  },
-  // Auto best-route: single online peer on Tailscale -> direct Tailscale P2P
-  {
-    preference: 'auto',
-    targetScope: 'single-online',
-    t2sAvailable: undefined,
-    directPath: 'tailscale',
-    route: 'direct-tailscale-p2p',
-  },
-  // Auto best-route: any other case with T2S available -> T2S shared hub
-  {
-    preference: 'auto',
-    targetScope: undefined,
-    t2sAvailable: true,
-    directPath: undefined,
-    route: 't2s-shared-hub',
-  },
-  // Auto best-route: fallback to Tailscale or Relay when T2S is unavailable
-  {
-    preference: undefined,
-    targetScope: undefined,
-    t2sAvailable: false,
-    directPath: 'tailscale',
-    route: 'direct-tailscale-p2p',
-  },
-  {
-    preference: undefined,
-    targetScope: undefined,
-    t2sAvailable: undefined,
-    directPath: undefined,
-    route: 'direct-relay-fallback',
-  },
-]);
 
 export const FILE_HUB_ROUTE_LABELS: Readonly<Record<FileHubSelectedRoute, string>> = Object.freeze({
   'direct-lan-p2p': 'LAN 直传',
@@ -138,10 +43,7 @@ export const FILE_HUB_ROUTE_LABELS: Readonly<Record<FileHubSelectedRoute, string
 });
 
 export const FILE_HUB_BEST_ROUTE_CHIP = {
-  run(
-    _table: readonly FileHubBestRouteRow[],
-    facts: FileHubBestRouteInput,
-  ): FileHubRoutePlan {
+  run(facts: FileHubBestRouteInput): FileHubRoutePlan {
     return evalNetworkWasm<FileHubBestRouteInput, FileHubRoutePlan>(
       'hub_best_route',
       {
@@ -152,11 +54,7 @@ export const FILE_HUB_BEST_ROUTE_CHIP = {
       },
     );
   },
-} as CompositeChip<
-  readonly FileHubBestRouteRow[],
-  FileHubBestRouteInput,
-  FileHubRoutePlan
->;
+};
 
 export interface FileHubItem {
   readonly itemId: string;
@@ -265,58 +163,10 @@ export interface FileHubStorageSelectionInput {
   readonly hasLocalMountHint: boolean;
 }
 
-export interface FileHubStorageSelectionRow {
-  readonly hasExplicitMountOverride: boolean | undefined;
-  readonly hasAccountDefaultDevice: boolean | undefined;
-  readonly hasRegisteredStorageDevice: boolean | undefined;
-  readonly hasLocalMountHint: boolean | undefined;
-  readonly selection: FileHubStorageSelectionKind;
-}
 
-// @table:decisions module=file_hub_chips object=FileHubStorageSelectionPolicy
-export const FILE_HUB_STORAGE_SELECTION_TABLE: readonly FileHubStorageSelectionRow[] = Object.freeze([
-  {
-    hasExplicitMountOverride: true,
-    hasAccountDefaultDevice: undefined,
-    hasRegisteredStorageDevice: undefined,
-    hasLocalMountHint: undefined,
-    selection: 'explicit-mount-override',
-  },
-  {
-    hasExplicitMountOverride: false,
-    hasAccountDefaultDevice: true,
-    hasRegisteredStorageDevice: undefined,
-    hasLocalMountHint: undefined,
-    selection: 'configured-storage-device',
-  },
-  {
-    hasExplicitMountOverride: false,
-    hasAccountDefaultDevice: false,
-    hasRegisteredStorageDevice: true,
-    hasLocalMountHint: undefined,
-    selection: 'first-registered-storage-device',
-  },
-  {
-    hasExplicitMountOverride: false,
-    hasAccountDefaultDevice: false,
-    hasRegisteredStorageDevice: false,
-    hasLocalMountHint: true,
-    selection: 'local-mount-hint',
-  },
-  {
-    hasExplicitMountOverride: undefined,
-    hasAccountDefaultDevice: undefined,
-    hasRegisteredStorageDevice: undefined,
-    hasLocalMountHint: undefined,
-    selection: 'unconfigured',
-  },
-]);
 
 export const FILE_HUB_STORAGE_SELECTION_CHIP = {
-  run(
-    _table: readonly FileHubStorageSelectionRow[],
-    facts: FileHubStorageSelectionInput,
-  ): FileHubStorageSelectionKind {
+  run(facts: FileHubStorageSelectionInput): FileHubStorageSelectionKind {
     return evalNetworkWasm<FileHubStorageSelectionInput, { selection: FileHubStorageSelectionKind }>(
       'hub_storage_selection',
       {
@@ -327,11 +177,7 @@ export const FILE_HUB_STORAGE_SELECTION_CHIP = {
       },
     ).selection;
   },
-} as CompositeChip<
-  readonly FileHubStorageSelectionRow[],
-  FileHubStorageSelectionInput,
-  FileHubStorageSelectionKind
->;
+};
 
 function normalizeShareSegment(shareDirName?: string | null): string {
   const cleaned = (shareDirName ?? '').trim().replace(/^[/\\]+|[/\\]+$/g, '');
