@@ -10,34 +10,17 @@ use pipeline_runtime::operators::{logic, lut, parse_gate};
 use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EndpointHostTokenRule {
-    pub token: &'static str,
-}
+pub const ENDPOINT_HOST_LOOPBACK_DIRECT_TOKENS: &[&str] = &["::1", "[::1]", "0:0:0:0:0:0:0:1"];
 
-// @table:decisions object=EndpointHostLoopbackToken module=zterm_network
-pub const ENDPOINT_HOST_LOOPBACK_DIRECT_TOKENS: &[EndpointHostTokenRule] = &[
-    EndpointHostTokenRule { token: "::1" },
-    EndpointHostTokenRule { token: "[::1]" },
-    EndpointHostTokenRule { token: "0:0:0:0:0:0:0:1" },
-];
+pub const ENDPOINT_HOST_LOOPBACK_PARSED_TOKENS: &[&str] = &["localhost", "::1", "0:0:0:0:0:0:0:1"];
 
-// @table:decisions object=EndpointHostLoopbackToken module=zterm_network
-pub const ENDPOINT_HOST_LOOPBACK_PARSED_TOKENS: &[EndpointHostTokenRule] = &[
-    EndpointHostTokenRule { token: "localhost" },
-    EndpointHostTokenRule { token: "::1" },
-    EndpointHostTokenRule { token: "0:0:0:0:0:0:0:1" },
-];
-
-// @table:decisions object=EndpointHostLoopbackSuffix module=zterm_network
-pub const ENDPOINT_HOST_LOOPBACK_SUFFIXES: &[EndpointHostTokenRule] =
-    &[EndpointHostTokenRule { token: ".localhost" }];
+pub const ENDPOINT_HOST_LOOPBACK_SUFFIXES: &[&str] = &[".localhost"];
 
 #[derive(Debug, Clone, Copy)]
 pub struct EndpointHostColdPolicy {
-    pub loopback_direct_tokens: &'static [EndpointHostTokenRule],
-    pub loopback_parsed_tokens: &'static [EndpointHostTokenRule],
-    pub loopback_suffixes: &'static [EndpointHostTokenRule],
+    pub loopback_direct_tokens: &'static [&'static str],
+    pub loopback_parsed_tokens: &'static [&'static str],
+    pub loopback_suffixes: &'static [&'static str],
 }
 
 pub const DEFAULT_ENDPOINT_HOST_COLD_POLICY: EndpointHostColdPolicy = EndpointHostColdPolicy {
@@ -104,8 +87,8 @@ pub struct EndpointHostLoopbackOutcome {
 // Pure helpers (zero handwritten branches)
 // ---------------------------------------------------------------------------
 
-fn token_in(rows: &[EndpointHostTokenRule], value: &str) -> bool {
-    lut::lookup_unique(rows, |rule| logic::and(rule.token == value, !value.is_empty())).is_ok()
+fn token_in(rows: &[&str], value: &str) -> bool {
+    !value.is_empty() && rows.iter().any(|token| *token == value)
 }
 
 pub(crate) fn parse_ipv4_octets(host: &str) -> Option<[u8; 4]> {
@@ -169,7 +152,7 @@ pub(crate) fn is_loopback_host_value(cold: &EndpointHostColdPolicy, host: Option
         token_in(cold.loopback_parsed_tokens, &value),
         cold.loopback_suffixes
             .iter()
-            .any(|rule| value.ends_with(rule.token)),
+            .any(|suffix| value.ends_with(*suffix)),
     );
     let loopback_ipv4 = value
         .strip_prefix("127.")

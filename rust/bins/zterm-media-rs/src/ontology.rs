@@ -674,97 +674,44 @@ pub enum HostOsFocusDecision {
     FocusInteractedWindow,
 }
 
-pub struct HostOsFocusRule {
-    pub trigger: HostOsFocusTrigger,
-    pub decision: HostOsFocusDecision,
-}
-
-// @table:decisions object=WindowFocus module=ontology
-pub const HOST_OS_FOCUS_RULES: &[HostOsFocusRule] = &[
-    HostOsFocusRule {
-        trigger: HostOsFocusTrigger::StreamStart,
-        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
-    },
-    HostOsFocusRule {
-        trigger: HostOsFocusTrigger::StagePlacement,
-        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
-    },
-    HostOsFocusRule {
-        trigger: HostOsFocusTrigger::WorkspaceCommit,
-        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
-    },
-    HostOsFocusRule {
-        trigger: HostOsFocusTrigger::StreamViewFocusUpdate,
-        decision: HostOsFocusDecision::FocusInteractedWindow,
-    },
-    HostOsFocusRule {
-        trigger: HostOsFocusTrigger::StreamHotSwitch,
-        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
-    },
-    HostOsFocusRule {
-        trigger: HostOsFocusTrigger::VirtualDisplayPlacement,
-        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
-    },
-    HostOsFocusRule {
-        trigger: HostOsFocusTrigger::PassiveScroll,
-        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
-    },
-    HostOsFocusRule {
-        trigger: HostOsFocusTrigger::OccludedScroll,
-        decision: HostOsFocusDecision::FocusInteractedWindow,
-    },
-    HostOsFocusRule {
-        trigger: HostOsFocusTrigger::UserClickOrPointerDown,
-        decision: HostOsFocusDecision::FocusInteractedWindow,
-    },
-    HostOsFocusRule {
-        trigger: HostOsFocusTrigger::UserKeyDown,
-        decision: HostOsFocusDecision::FocusInteractedWindow,
-    },
-    HostOsFocusRule {
-        trigger: HostOsFocusTrigger::UserGamepadButton,
-        decision: HostOsFocusDecision::FocusInteractedWindow,
-    },
-    HostOsFocusRule {
-        trigger: HostOsFocusTrigger::UserExplicitPaste,
-        decision: HostOsFocusDecision::FocusInteractedWindow,
-    },
+// @table:decisions id=ontology.host_os_focus_rules object=WindowFocus module=ontology
+pub const HOST_OS_FOCUS_RULES: &[(HostOsFocusTrigger, HostOsFocusDecision)] = &[
+    (HostOsFocusTrigger::StreamStart, HostOsFocusDecision::PreserveCurrentOsFocus),
+    (HostOsFocusTrigger::StagePlacement, HostOsFocusDecision::PreserveCurrentOsFocus),
+    (HostOsFocusTrigger::WorkspaceCommit, HostOsFocusDecision::PreserveCurrentOsFocus),
+    (HostOsFocusTrigger::StreamViewFocusUpdate, HostOsFocusDecision::PreserveCurrentOsFocus),
+    (HostOsFocusTrigger::StreamHotSwitch, HostOsFocusDecision::PreserveCurrentOsFocus),
+    (HostOsFocusTrigger::VirtualDisplayPlacement, HostOsFocusDecision::PreserveCurrentOsFocus),
+    (HostOsFocusTrigger::PassiveScroll, HostOsFocusDecision::PreserveCurrentOsFocus),
+    (HostOsFocusTrigger::OccludedScroll, HostOsFocusDecision::FocusInteractedWindow),
+    (HostOsFocusTrigger::UserClickOrPointerDown, HostOsFocusDecision::FocusInteractedWindow),
+    (HostOsFocusTrigger::UserKeyDown, HostOsFocusDecision::FocusInteractedWindow),
+    (HostOsFocusTrigger::UserGamepadButton, HostOsFocusDecision::FocusInteractedWindow),
+    (HostOsFocusTrigger::UserExplicitPaste, HostOsFocusDecision::FocusInteractedWindow),
 ];
 
 pub fn decide_host_os_focus(trigger: HostOsFocusTrigger) -> HostOsFocusDecision {
     table_engine::decide(
         HOST_OS_FOCUS_RULES,
         table_engine::Mode::Unique,
-        |row| row.trigger == trigger,
-        |row| Ok(row.decision),
+        |row| row.0 == trigger,
+        |row| Ok(row.1),
     )
     .expect("complete disjoint WindowFocus host OS focus rules")[0]
 }
 
-#[derive(Clone, Copy)]
-pub struct ScrollHostOsFocusRule {
-    pub point_occluded_by_foreign_app: bool,
-    pub trigger: HostOsFocusTrigger,
-}
-
-// @table:decisions object=WindowFocus module=ontology
-pub const SCROLL_HOST_OS_FOCUS_RULES: &[ScrollHostOsFocusRule] = &[
-    ScrollHostOsFocusRule {
-        point_occluded_by_foreign_app: false,
-        trigger: HostOsFocusTrigger::PassiveScroll,
-    },
-    ScrollHostOsFocusRule {
-        point_occluded_by_foreign_app: true,
-        trigger: HostOsFocusTrigger::OccludedScroll,
-    },
+// @table:decisions id=ontology.scroll_host_os_focus_rules object=WindowFocus module=ontology
+pub const SCROLL_HOST_OS_FOCUS_RULES: &[(bool, HostOsFocusTrigger)] = &[
+    (false, HostOsFocusTrigger::PassiveScroll),
+    (true, HostOsFocusTrigger::OccludedScroll),
 ];
 
 pub fn decide_scroll_host_os_focus(point_occluded_by_foreign_app: bool) -> HostOsFocusTrigger {
     table_engine::decide(
         SCROLL_HOST_OS_FOCUS_RULES,
         table_engine::Mode::Unique,
-        |row| row.point_occluded_by_foreign_app == point_occluded_by_foreign_app,
-        |row| Ok(row.trigger),
+        |row| row.0 == point_occluded_by_foreign_app,
+        |row| Ok(row.1),
     )
     .expect("complete disjoint WindowFocus scroll occlusion rules")[0]
 }
@@ -787,7 +734,7 @@ pub struct TransientFocusLeaseAcquireRule {
     pub action: TransientFocusLeaseAcquireAction,
 }
 
-// @table:decisions object=WindowFocus module=ontology
+// @table:decisions id=ontology.app_stream_focus_lease_acquire_rules object=WindowFocus module=ontology
 pub const APP_STREAM_FOCUS_LEASE_ACQUIRE_RULES: &[TransientFocusLeaseAcquireRule] = &[
     TransientFocusLeaseAcquireRule { is_app_window: false, allow_transient_release: false, has_active_lease_for_target: false, previous_is_competing_user_window: false, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
     TransientFocusLeaseAcquireRule { is_app_window: false, allow_transient_release: false, has_active_lease_for_target: false, previous_is_competing_user_window: true, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
@@ -868,7 +815,7 @@ pub struct TransientFocusLeaseReleaseRule {
     pub action: TransientFocusLeaseReleaseAction,
 }
 
-// @table:decisions object=WindowFocus module=ontology
+// @table:decisions id=ontology.app_stream_focus_lease_release_rules object=WindowFocus module=ontology
 pub const APP_STREAM_FOCUS_LEASE_RELEASE_RULES: &[TransientFocusLeaseReleaseRule] = &[
     TransientFocusLeaseReleaseRule { generation_matches: false, current_frontmost_matches_leased: false, action: TransientFocusLeaseReleaseAction::SkipStaleGeneration },
     TransientFocusLeaseReleaseRule { generation_matches: false, current_frontmost_matches_leased: true, action: TransientFocusLeaseReleaseAction::SkipStaleGeneration },
@@ -902,28 +849,22 @@ pub enum TransientFocusReleaseKind {
     ImmediateErrorCleanup,
 }
 
-#[derive(Clone, Copy)]
-pub struct TransientFocusReleaseDelayRule {
-    pub kind: TransientFocusReleaseKind,
-    pub delay_ms: u64,
-}
-
-// @table:decisions object=WindowFocus module=ontology
-pub const APP_STREAM_FOCUS_RELEASE_DELAY_RULES: &[TransientFocusReleaseDelayRule] = &[
-    TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::KeyOrText, delay_ms: 220 },
-    TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::ClickOrPointerUp, delay_ms: 260 },
-    TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::PointerDownHold, delay_ms: 3000 },
-    TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::ScrollGesture, delay_ms: 450 },
-    TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::ExplicitPaste, delay_ms: 260 },
-    TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::ImmediateErrorCleanup, delay_ms: 0 },
+// @table:decisions id=ontology.app_stream_focus_release_delay_rules object=WindowFocus module=ontology
+pub const APP_STREAM_FOCUS_RELEASE_DELAY_RULES: &[(TransientFocusReleaseKind, u64)] = &[
+    (TransientFocusReleaseKind::KeyOrText, 220),
+    (TransientFocusReleaseKind::ClickOrPointerUp, 260),
+    (TransientFocusReleaseKind::PointerDownHold, 3000),
+    (TransientFocusReleaseKind::ScrollGesture, 450),
+    (TransientFocusReleaseKind::ExplicitPaste, 260),
+    (TransientFocusReleaseKind::ImmediateErrorCleanup, 0),
 ];
 
 pub fn resolve_transient_focus_release_delay_ms(kind: TransientFocusReleaseKind) -> u64 {
     table_engine::decide(
         APP_STREAM_FOCUS_RELEASE_DELAY_RULES,
         table_engine::Mode::Unique,
-        |row| row.kind == kind,
-        |row| Ok(row.delay_ms),
+        |row| row.0 == kind,
+        |row| Ok(row.1),
     )
     .expect("complete disjoint WindowFocus transient focus delay rules")[0]
 }

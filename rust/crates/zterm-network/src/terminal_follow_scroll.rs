@@ -53,12 +53,18 @@ pub struct TerminalFollowScrollEnabledOpRule {
     pub reason: u8,
 }
 
-// @table:decisions object=TerminalFollowScrollEnabledOps module=zterm_network
+impl TerminalFollowScrollEnabledOpRule {
+    pub const fn new(op: &'static str, allowed_states: &'static [&'static str], reason: u8) -> Self {
+        Self { op, allowed_states, reason }
+    }
+}
+
+// @table:transitions object=TerminalFollowScrollEnabledOps module=zterm_network
 pub const TERMINAL_FOLLOW_SCROLL_ENABLED_OPS_RULES: &[TerminalFollowScrollEnabledOpRule] = &[
-    TerminalFollowScrollEnabledOpRule { op: "scrollToBottom", allowed_states: &[STATE_USER_READING], reason: REASON_SCROLL_TO_BOTTOM },
-    TerminalFollowScrollEnabledOpRule { op: "enterReading", allowed_states: READING_ALLOWED_STATES, reason: REASON_ENTER_READING },
-    TerminalFollowScrollEnabledOpRule { op: "beginLayoutSettle", allowed_states: SETTLE_ALLOWED_STATES, reason: REASON_BEGIN_LAYOUT_SETTLE },
-    TerminalFollowScrollEnabledOpRule { op: "autoFollowOutput", allowed_states: FOLLOWING_STATES, reason: REASON_AUTO_FOLLOW_OUTPUT },
+    TerminalFollowScrollEnabledOpRule::new("scrollToBottom", &[STATE_USER_READING], REASON_SCROLL_TO_BOTTOM),
+    TerminalFollowScrollEnabledOpRule::new("enterReading", READING_ALLOWED_STATES, REASON_ENTER_READING),
+    TerminalFollowScrollEnabledOpRule::new("beginLayoutSettle", SETTLE_ALLOWED_STATES, REASON_BEGIN_LAYOUT_SETTLE),
+    TerminalFollowScrollEnabledOpRule::new("autoFollowOutput", FOLLOWING_STATES, REASON_AUTO_FOLLOW_OUTPUT),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,17 +74,23 @@ pub struct TerminalFollowScrollTransitionRule {
     pub action: u8,
 }
 
+impl TerminalFollowScrollTransitionRule {
+    pub const fn new(states: &'static [&'static str], op: &'static str, action: u8) -> Self {
+        Self { states, op, action }
+    }
+}
+
 // Ordered rules: FOLLOWING_BOTTOM output-append row precedes the wildcard row.
-// @table:decisions object=TerminalFollowScrollTransitions module=zterm_network
+// @table:transitions object=TerminalFollowScrollTransitions module=zterm_network
 pub const TERMINAL_FOLLOW_SCROLL_TRANSITION_RULES: &[TerminalFollowScrollTransitionRule] = &[
-    TerminalFollowScrollTransitionRule { states: ALL_STATES, op: "USER_SCROLL_UP", action: ACTION_USER_SCROLL_UP },
-    TerminalFollowScrollTransitionRule { states: ALL_STATES, op: "USER_SCROLL_TO_BOTTOM", action: ACTION_USER_SCROLL_TO_BOTTOM },
-    TerminalFollowScrollTransitionRule { states: ALL_STATES, op: "PROGRAMMATIC_SCROLL_START", action: ACTION_PROGRAMMATIC_SCROLL_START },
-    TerminalFollowScrollTransitionRule { states: ALL_STATES, op: "PROGRAMMATIC_SCROLL_END", action: ACTION_SCROLL_END },
-    TerminalFollowScrollTransitionRule { states: ALL_STATES, op: "LAYOUT_SETTLE_END", action: ACTION_SCROLL_END },
-    TerminalFollowScrollTransitionRule { states: ALL_STATES, op: "LAYOUT_SETTLE_START", action: ACTION_LAYOUT_SETTLE_START },
-    TerminalFollowScrollTransitionRule { states: FOLLOWING_STATES, op: "OUTPUT_APPENDED", action: ACTION_OUTPUT_APPENDED_FOLLOW },
-    TerminalFollowScrollTransitionRule { states: ALL_STATES, op: "OUTPUT_APPENDED", action: ACTION_OUTPUT_APPENDED_PRESERVE },
+    TerminalFollowScrollTransitionRule::new(ALL_STATES, "USER_SCROLL_UP", ACTION_USER_SCROLL_UP),
+    TerminalFollowScrollTransitionRule::new(ALL_STATES, "USER_SCROLL_TO_BOTTOM", ACTION_USER_SCROLL_TO_BOTTOM),
+    TerminalFollowScrollTransitionRule::new(ALL_STATES, "PROGRAMMATIC_SCROLL_START", ACTION_PROGRAMMATIC_SCROLL_START),
+    TerminalFollowScrollTransitionRule::new(ALL_STATES, "PROGRAMMATIC_SCROLL_END", ACTION_SCROLL_END),
+    TerminalFollowScrollTransitionRule::new(ALL_STATES, "LAYOUT_SETTLE_END", ACTION_SCROLL_END),
+    TerminalFollowScrollTransitionRule::new(ALL_STATES, "LAYOUT_SETTLE_START", ACTION_LAYOUT_SETTLE_START),
+    TerminalFollowScrollTransitionRule::new(FOLLOWING_STATES, "OUTPUT_APPENDED", ACTION_OUTPUT_APPENDED_FOLLOW),
+    TerminalFollowScrollTransitionRule::new(ALL_STATES, "OUTPUT_APPENDED", ACTION_OUTPUT_APPENDED_PRESERVE),
 ];
 
 #[derive(Debug, Clone, Copy)]

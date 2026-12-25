@@ -50,7 +50,7 @@ type WorkspacePickerContentRow = {
   readonly action: WorkspacePickerContentAction;
 };
 
-// @table:decisions module=connections_page_policy object=WorkspacePickerContentPlan
+// @table:decisions id=connections_page_policy.workspace_content_table module=connections_page_policy object=WorkspacePickerContentPlan
 export const WORKSPACE_CONTENT_TABLE: readonly WorkspacePickerContentRow[] = [
   { kind: 'tui', list: true, min: 0, max: 1_000_000, action: 'list' },
   { kind: 'tui', list: false, min: 0, max: 0, action: 'open' },
@@ -62,7 +62,7 @@ export const WORKSPACE_CONTENT_TABLE: readonly WorkspacePickerContentRow[] = [
 
 export type WorkspacePickerSelectionMode = 'single-replace' | 'multi-fill';
 
-// @table:decisions module=connections_page_policy object=WorkspacePickerContentPlan
+// @table:decisions id=connections_page_policy.workspace_picker_selection_mode_table module=connections_page_policy object=WorkspacePickerContentPlan
 export const WORKSPACE_PICKER_SELECTION_MODE_TABLE: readonly {
   readonly multiSelectEnabled: boolean;
   readonly mode: WorkspacePickerSelectionMode;

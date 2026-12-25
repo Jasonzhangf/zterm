@@ -84,19 +84,14 @@ pub const UI_PROJECTION_STREAM_LIFECYCLE_RULES: &[UiProjectionStreamLifecycleRul
     UiProjectionStreamLifecycleRule { state: "ERROR", status_label: "串流异常", tone: "danger" },
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UiProjectionViewportZoomRule {
-    pub state: &'static str,
-    pub mode_label: &'static str,
-}
 
 // @table:decisions object=UiProjectionViewportZoom module=zterm_network
-pub const UI_PROJECTION_VIEWPORT_ZOOM_RULES: &[UiProjectionViewportZoomRule] = &[
-    UiProjectionViewportZoomRule { state: "FIT_WIDTH_CENTERED", mode_label: "适应（完整宽度）" },
-    UiProjectionViewportZoomRule { state: "FILL_CONTAINER", mode_label: "铺满容器" },
-    UiProjectionViewportZoomRule { state: "ZOOMED_INTERACTIVE", mode_label: "缩放浏览" },
-    UiProjectionViewportZoomRule { state: "IME_LIFTED", mode_label: "输入法避让" },
-    UiProjectionViewportZoomRule { state: "PIP_LOCKED", mode_label: "画中画锁定" },
+pub const UI_PROJECTION_VIEWPORT_ZOOM_RULES: &[(&'static str, &'static str)] = &[
+    ("FIT_WIDTH_CENTERED", "适应（完整宽度）"),
+    ("FILL_CONTAINER", "铺满容器"),
+    ("ZOOMED_INTERACTIVE", "缩放浏览"),
+    ("IME_LIFTED", "输入法避让"),
+    ("PIP_LOCKED", "画中画锁定"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,7 +161,7 @@ pub struct UiProjectionColdPolicy {
     pub ota_button: &'static [UiProjectionOtaButtonRule],
     pub network_route: &'static [UiProjectionNetworkRouteRule],
     pub stream_lifecycle: &'static [UiProjectionStreamLifecycleRule],
-    pub viewport_zoom: &'static [UiProjectionViewportZoomRule],
+    pub viewport_zoom: &'static [(&'static str, &'static str)],
     pub file_transfer: &'static [UiProjectionFileTransferRule],
     pub transport_session_status: &'static [UiProjectionTransportSessionStatusRule],
     pub session_runtime_capability: &'static [UiProjectionSessionRuntimeCapabilityRule],
@@ -584,11 +579,11 @@ fn chip_decide_viewport_zoom(
 ) -> Result<UiProjectionViewportZoomOutcome, String> {
     let rule = lut::lookup_unique(
         cold.viewport_zoom,
-        |row| cmp::eq(row.state, request.state.as_str()),
+        |row| cmp::eq(row.0, request.state.as_str()),
     )
     .map_err(str::to_string)?;
     Ok(UiProjectionViewportZoomOutcome {
-        mode_label: rule.mode_label.to_string(),
+        mode_label: rule.1.to_string(),
         can_pan: op_enabled(&request.ops, "pan"),
         can_reset_zoom: op_enabled(&request.ops, "resetZoom"),
         can_switch_mode: op_enabled(&request.ops, "switchDisplayMode"),

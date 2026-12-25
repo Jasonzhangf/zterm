@@ -67,7 +67,7 @@ pub(crate) struct QualityLaneRule {
     lane: EncoderQualityLane,
 }
 
-// @table:decisions object=HardwareEncoder module=encoder_pool
+// @table:decisions id=encoder_pool.encoder_quality_lane_rules object=HardwareEncoder module=encoder_pool
 pub(crate) const ENCODER_QUALITY_LANE_RULES: &[QualityLaneRule] = &[
     QualityLaneRule {
         relay_only: Some(true),
@@ -123,7 +123,7 @@ pub(crate) struct SharedEncoderLeaderRule {
 
 // (has_active_user_leader, has_explicit_primary, primary_network) -> shared encoder leader mode
 // User's explicit quality selection always wins ("用户的操作为主").
-// @table:decisions object=HardwareEncoder module=encoder_pool
+// @table:decisions id=encoder_pool.shared_encoder_priority_leader_rules object=HardwareEncoder module=encoder_pool
 pub(crate) const SHARED_ENCODER_PRIORITY_LEADER_RULES: &[SharedEncoderLeaderRule] = &[
     SharedEncoderLeaderRule { has_active_user_leader: Some(true), has_explicit_primary: None, primary_network: None, mode: SharedEncoderLeaderMode::UserQualityLeader },
     SharedEncoderLeaderRule { has_active_user_leader: Some(false), has_explicit_primary: Some(true), primary_network: Some(EncoderNetworkClass::Wan), mode: SharedEncoderLeaderMode::WanPrimary },
@@ -151,7 +151,7 @@ pub(crate) fn resolve_shared_encoder_leader_mode(
 
 // (has_active_lan, has_active_wan) -> retain_explicit_primary
 // Explicit per-encoder LAN/WAN preference stays active while ANY subscriber remains on that EncoderKey.
-// @table:decisions object=HardwareEncoder module=encoder_pool
+// @table:decisions id=encoder_pool.encoder_priority_lifecycle_rules object=HardwareEncoder module=encoder_pool
 pub(crate) const ENCODER_PRIORITY_LIFECYCLE_RULES: &[(bool, bool, bool)] = &[
     (true, true, true),
     (true, false, true),
@@ -175,7 +175,7 @@ pub(crate) struct SubscriberClientClassRule {
     class: SubscriberClientClass,
 }
 
-// @table:decisions object=HardwareEncoder module=encoder_pool
+// @table:decisions id=encoder_pool.subscriber_client_class_rules object=HardwareEncoder module=encoder_pool
 pub(crate) const SUBSCRIBER_CLIENT_CLASS_RULES: &[SubscriberClientClassRule] = &[
     SubscriberClientClassRule { prefix: Some("mac-"), preserve_geometry: None, class: SubscriberClientClass::Desktop },
     SubscriberClientClassRule { prefix: Some("win-"), preserve_geometry: None, class: SubscriberClientClass::Desktop },
@@ -217,7 +217,7 @@ pub(crate) fn classify_subscriber_client_class(
 }
 
 // (relay_only, is_smooth_lane, uplink_over_budget) -> network_constrained
-// @table:decisions object=HardwareEncoder module=encoder_pool
+// @table:decisions id=encoder_pool.stream_network_constrained_rules object=HardwareEncoder module=encoder_pool
 pub(crate) const STREAM_NETWORK_CONSTRAINED_RULES: &[(bool, bool, bool, bool)] = &[
     (false, false, false, false),
     (false, false, true, true),

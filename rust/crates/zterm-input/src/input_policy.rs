@@ -7,7 +7,7 @@ pub enum RememberedInputPointChoice {
     None,
 }
 
-// @table:decisions object=WindowFocus module=zterm_input
+// @table:decisions id=zterm_input.remembered_input_point_rules object=WindowFocus module=zterm_input
 pub const REMEMBERED_INPUT_POINT_RULES: &[(bool, Option<bool>, RememberedInputPointChoice)] = &[
     (true, None, RememberedInputPointChoice::UseVerifiedEditable),
     (false, Some(true), RememberedInputPointChoice::UseLastWindowClick),
@@ -45,7 +45,7 @@ pub struct InputBoxFocusRule {
     pub action: InputBoxFocusAction,
 }
 
-// @table:decisions object=WindowFocus module=zterm_input
+// @table:decisions id=zterm_input.input_box_focus_strategy_rules object=WindowFocus module=zterm_input
 pub const INPUT_BOX_FOCUS_STRATEGY_RULES: &[InputBoxFocusRule] = &[
     InputBoxFocusRule {
         already_focused_editable: true,
@@ -120,7 +120,7 @@ pub fn decide_input_box_focus_action(
     )
 }
 
-// @table:decisions object=WindowFocus module=zterm_input
+// @table:decisions id=zterm_input.editable_role_score_rules object=WindowFocus module=zterm_input
 pub const EDITABLE_ROLE_SCORE_RULES: &[(&str, i32)] = &[
     ("AXTextArea", 400),
     ("AXGroup", 350),

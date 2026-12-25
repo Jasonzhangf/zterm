@@ -38,7 +38,7 @@ export interface VirtualDisplayResolutionPreset {
 export const VIRTUAL_DISPLAY_DEFAULT_WIDTH = 600;
 export const VIRTUAL_DISPLAY_DEFAULT_HEIGHT = 800;
 
-// @table:ui object=VirtualDisplaySizeValidation kind=resolution_presets module=stage_layout_config
+// @table:protocols object=VirtualDisplaySizeValidation kind=resolution_presets module=stage_layout_config
 export const VIRTUAL_DISPLAY_RESOLUTION_PRESETS: readonly VirtualDisplayResolutionPreset[] = Object.freeze([
   { id: 'portrait-600x800', label: '竖屏 600×800', width: 600, height: 800, orientation: 'portrait', isDefault: true },
   { id: 'portrait-800x1000', label: '竖屏 800×1000', width: 800, height: 1000, orientation: 'portrait', isDefault: false },
@@ -120,7 +120,7 @@ export interface AtlasBandwidthStrategyRule {
 
 export const DEFAULT_ATLAS_BANDWIDTH_STRATEGY: AtlasBandwidthStrategy = 'primary-high-fps';
 
-// @table:decisions object=AtlasBandwidthStrategyPolicy module=stage_layout_config
+// @table:decisions id=stage_layout_config.atlas_bandwidth_strategy_rules object=AtlasBandwidthStrategyPolicy module=stage_layout_config
 export const ATLAS_BANDWIDTH_STRATEGY_RULES: readonly AtlasBandwidthStrategyRule[] = Object.freeze([
   {
     strategy: 'uniform-native',
@@ -184,7 +184,7 @@ export const ATLAS_BANDWIDTH_STRATEGY_RULES: readonly AtlasBandwidthStrategyRule
   },
 ]);
 
-// @table:decisions object=AtlasBandwidthStrategyPolicy module=stage_layout_config
+// @table:decisions id=stage_layout_config.atlas_strategy_axes_table object=AtlasBandwidthStrategyPolicy module=stage_layout_config
 export const ATLAS_STRATEGY_AXES_TABLE: readonly AtlasStrategyAxesRule[] = Object.freeze([
   { secondaryQuarterScale: false, secondaryLowFps: false, dynamicWeakNetScale: false, strategy: 'uniform-native' },
   { secondaryQuarterScale: true, secondaryLowFps: false, dynamicWeakNetScale: false, strategy: 'primary-quarter' },

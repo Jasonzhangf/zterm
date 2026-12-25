@@ -296,20 +296,19 @@ pub fn windows_uia_editable_chips() -> impl CompositeChip<
 // Circuit 3: Windows focused fallback  (classify -> decide allow)
 // =============================================================================================
 
-// @table:decisions object=WindowsFocusedFallbackType module=windows_accessibility
-pub const WINDOWS_FOCUSED_FALLBACK_TYPES: &[(i32, bool)] = &[
-    (UIA_IMAGE_CONTROL_TYPE_ID, true),
-    (UIA_TEXT_CONTROL_TYPE_ID, true),
-    (UIA_CUSTOM_CONTROL_TYPE_ID, true),
-    (UIA_GROUP_CONTROL_TYPE_ID, true),
-    (UIA_DOCUMENT_CONTROL_TYPE_ID, true),
-    (UIA_WINDOW_CONTROL_TYPE_ID, true),
-    (UIA_PANE_CONTROL_TYPE_ID, true),
+pub const WINDOWS_FOCUSED_FALLBACK_TYPES: &[i32] = &[
+    UIA_IMAGE_CONTROL_TYPE_ID,
+    UIA_TEXT_CONTROL_TYPE_ID,
+    UIA_CUSTOM_CONTROL_TYPE_ID,
+    UIA_GROUP_CONTROL_TYPE_ID,
+    UIA_DOCUMENT_CONTROL_TYPE_ID,
+    UIA_WINDOW_CONTROL_TYPE_ID,
+    UIA_PANE_CONTROL_TYPE_ID,
 ];
 
 #[derive(Debug, Clone, Copy)]
 pub struct WindowsFocusedFallbackColdPolicy {
-    pub rules: &'static [(i32, bool)],
+    pub rules: &'static [i32],
 }
 
 pub const DEFAULT_WINDOWS_FOCUSED_FALLBACK_COLD_POLICY: WindowsFocusedFallbackColdPolicy =
@@ -342,7 +341,9 @@ fn chip_decide_windows_fallback_allow(
     cold: &WindowsFocusedFallbackColdPolicy,
     facts: WindowsFocusedFallbackFacts,
 ) -> Result<bool, String> {
-    let found = lut::enabled_key(cold.rules, &facts.hit_id).map_err(str::to_string)?;
+    let found = table_engine::find_rule(cold.rules, |id| *id == facts.hit_id)
+        .map(|row| row.is_some())
+        .map_err(str::to_string)?;
     Ok(!facts.has_hit || found)
 }
 
@@ -381,18 +382,17 @@ pub fn windows_focused_fallback_chips() -> impl CompositeChip<
 // Circuit 4: Windows Win32 editable class  (check pid/caret -> prefix table match)
 // =============================================================================================
 
-// @table:decisions object=WindowsWin32EditableClass module=windows_accessibility
-pub const WIN32_EDITABLE_CLASS_PREFIXES: &[(&str, bool)] = &[
-    ("Edit", true),
-    ("RichEdit", true),
-    ("RICHEDIT", true),
-    ("Scintilla", true),
-    ("DirectUIHWND", true),
+pub const WIN32_EDITABLE_CLASS_PREFIXES: &[&str] = &[
+    "Edit",
+    "RichEdit",
+    "RICHEDIT",
+    "Scintilla",
+    "DirectUIHWND",
 ];
 
 #[derive(Debug, Clone, Copy)]
 pub struct Win32EditableColdPolicy {
-    pub prefixes: &'static [(&'static str, bool)],
+    pub prefixes: &'static [&'static str],
 }
 
 pub const DEFAULT_WIN32_EDITABLE_COLD_POLICY: Win32EditableColdPolicy = Win32EditableColdPolicy {
@@ -434,7 +434,7 @@ fn chip_match_win32_editable_class(
     let compute = || -> Result<bool, String> {
         let class_name = unpack_fixed_str(&facts.class_buf, facts.class_len)?;
         Ok(table_engine::find_rule(cold.prefixes, |row| {
-            row.1 && class_name.starts_with(row.0)
+            class_name.starts_with(*row)
         })
         .map_err(str::to_string)?
         .is_some())
@@ -661,13 +661,12 @@ pub fn windows_pointer_dispatch_chips() -> impl CompositeChip<
 // Circuit 6: macOS AX editable hit  (check editor role -> authorize writeability)
 // =============================================================================================
 
-// @table:decisions object=RemoteEditableHit module=macos_accessibility
-pub const MAC_EDITOR_ROLES: &[(&str, bool)] = &[
-    ("AXTextArea", true),
-    ("AXTextField", true),
-    ("AXSearchField", true),
-    ("AXComboBox", true),
-    ("AXGroup", true),
+pub const MAC_EDITOR_ROLES: &[&str] = &[
+    "AXTextArea",
+    "AXTextField",
+    "AXSearchField",
+    "AXComboBox",
+    "AXGroup",
 ];
 
 // Only structural descendants of a Chromium composer inherit its editability.
@@ -676,7 +675,7 @@ pub const MAC_EDITOR_DESCENDANTS: &[&str] = &["AXStaticText", "AXGroup"];
 
 #[derive(Debug, Clone, Copy)]
 pub struct MacEditableHitColdPolicy {
-    pub editor_roles: &'static [(&'static str, bool)],
+    pub editor_roles: &'static [&'static str],
     pub descendant_roles: &'static [&'static str],
 }
 
@@ -687,7 +686,7 @@ pub const DEFAULT_MAC_EDITABLE_HIT_COLD_POLICY: MacEditableHitColdPolicy =
     };
 
 pub fn is_mac_editor_role(cold: &MacEditableHitColdPolicy, role: &str) -> bool {
-    lut::contains_key(cold.editor_roles, &role).unwrap_or(false)
+    table_engine::find_rule(cold.editor_roles, |r| *r == role).ok().flatten().is_some()
 }
 
 pub fn can_mac_inherit_editor(cold: &MacEditableHitColdPolicy, role: &str) -> bool {
@@ -719,7 +718,9 @@ fn chip_lookup_mac_editor_role(
     input: MacEditableHitInput,
 ) -> Result<MacEditableRoleMatch, String> {
     let role = unpack_fixed_str(&input.role_buf, input.role_len)?;
-    let role_allowed = lut::enabled_key(cold.editor_roles, &role).map_err(str::to_string)?;
+    let role_allowed = table_engine::find_rule(cold.editor_roles, |r| *r == role)
+        .map(|row| row.is_some())
+        .map_err(str::to_string)?;
     Ok(MacEditableRoleMatch { input, role_allowed })
 }
 
@@ -770,18 +771,17 @@ pub fn mac_editable_hit_chips() -> impl CompositeChip<
 // Circuit 7: macOS AX focused fallback  (classify -> decide allow)
 // =============================================================================================
 
-// @table:decisions object=MacFocusedFallbackRole module=macos_accessibility
-pub const MAC_FOCUSED_FALLBACK_CONTAINER_ROLES: &[(&str, bool)] = &[
-    ("AXWindow", true),
-    ("AXWebArea", true),
-    ("AXScrollArea", true),
-    ("AXGroup", true),
-    ("AXUnknown", true),
+pub const MAC_FOCUSED_FALLBACK_CONTAINER_ROLES: &[&str] = &[
+    "AXWindow",
+    "AXWebArea",
+    "AXScrollArea",
+    "AXGroup",
+    "AXUnknown",
 ];
 
 #[derive(Debug, Clone, Copy)]
 pub struct MacFocusedFallbackColdPolicy {
-    pub rules: &'static [(&'static str, bool)],
+    pub rules: &'static [&'static str],
 }
 
 pub const DEFAULT_MAC_FOCUSED_FALLBACK_COLD_POLICY: MacFocusedFallbackColdPolicy =
@@ -820,7 +820,9 @@ fn chip_decide_mac_fallback_allow(
 ) -> Result<bool, String> {
     let compute = || -> Result<bool, String> {
         let role = unpack_fixed_str(&facts.role_buf, facts.role_len)?;
-        lut::enabled_key(cold.rules, &role).map_err(str::to_string)
+        table_engine::find_rule(cold.rules, |r| *r == role)
+            .map(|row| row.is_some())
+            .map_err(str::to_string)
     };
     [Ok(true), compute()][facts.has_role as usize].clone()
 }
@@ -1437,7 +1439,7 @@ mod tests {
 
     #[test]
     fn duplicate_lut_keys_fail_closed_in_input_circuits() {
-        const DUP_FALLBACK_TYPES: &[(i32, bool)] = &[(UIA_PANE_CONTROL_TYPE_ID, true), (UIA_PANE_CONTROL_TYPE_ID, true)];
+        const DUP_FALLBACK_TYPES: &[i32] = &[UIA_PANE_CONTROL_TYPE_ID, UIA_PANE_CONTROL_TYPE_ID];
         let dup_cold = WindowsFocusedFallbackColdPolicy { rules: DUP_FALLBACK_TYPES };
         let err = windows_focused_fallback_chips()
             .run(
@@ -1447,7 +1449,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(err, "TABLE_RULE_AMBIGUOUS");
 
-        const DUP_ROLES: &[(&str, bool)] = &[("AXTextArea", true), ("AXTextArea", true)];
+        const DUP_ROLES: &[&str] = &["AXTextArea", "AXTextArea"];
         let dup_mac = MacEditableHitColdPolicy { editor_roles: DUP_ROLES, descendant_roles: MAC_EDITOR_DESCENDANTS };
         let (role_buf, role_len) = pack_fixed_str("AXTextArea");
         let err = mac_editable_hit_chips()

@@ -29,7 +29,7 @@ pub struct WanInitialEncodeCapRule {
 
 // (path_class, high_res_4k, high_fps, preference) -> conservative non-LAN initial (bitrate_bps, fps, sampling_scale_pct)
 // All non-LAN paths start readable at full resolution (100%) and low bitrate, then climb only when link stays clean.
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.wan_initial_encode_cap_rules object=VideoQos module=zterm_network
 pub const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::Relay,
@@ -258,7 +258,7 @@ pub struct PliRecoveryBitrateCapRule {
 }
 
 // (lan_direct, relay_only) -> max bitrate cap for compact PLI recovery IDR (None = keyframe only, never crush LAN bitrate)
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.pli_recovery_bitrate_cap_rules object=VideoQos module=zterm_network
 pub const PLI_RECOVERY_BITRATE_CAP_RULES: &[PliRecoveryBitrateCapRule] = &[
     PliRecoveryBitrateCapRule {
         lan_direct: Some(true),
@@ -311,7 +311,7 @@ pub struct QosAdaptiveCeilingProbeRule {
 }
 
 // (path_class, is_atlas, high_res_4k) -> adaptive upward bandwidth & FPS ceiling probing policy ("拓上限")
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.qos_adaptive_ceiling_probe_rules object=VideoQos module=zterm_network
 pub const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
     QosAdaptiveCeilingProbeRule {
         path_class: NetworkPathClass::LanDirect,
@@ -466,44 +466,27 @@ pub struct QosPreferencePriorityPolicy {
     pub congestion_shed_bitrate_before_fps: bool,
     pub fps_probe_min_bps: u32,
     pub bps_probe_min_fps: u32,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct QosPreferencePriorityRule {
-    pub preference: VideoQualityPreference,
-    pub policy: QosPreferencePriorityPolicy,
-}
-
-// preference -> ordering priority across resolution / FPS / bitrate during probing & congestion
-// @table:decisions object=VideoQosPreferencePolicy module=zterm_network
-pub const QOS_PREFERENCE_PRIORITY_RULES: &[QosPreferencePriorityRule] = &[
-    QosPreferencePriorityRule {
-        preference: VideoQualityPreference::Quality,
-        policy: QosPreferencePriorityPolicy {
+}// preference -> ordering priority across resolution / FPS / bitrate during probing & congestion
+// @table:decisions id=zterm_network.qos_preference_priority_rules object=VideoQosPreferencePolicy module=zterm_network
+pub const QOS_PREFERENCE_PRIORITY_RULES: &[(VideoQualityPreference, QosPreferencePriorityPolicy)] = &[
+    (VideoQualityPreference::Quality, QosPreferencePriorityPolicy {
             probe_fps_first: false,
             congestion_shed_bitrate_before_fps: false,
             fps_probe_min_bps: 4_000_000,
             bps_probe_min_fps: 0,
-        },
-    },
-    QosPreferencePriorityRule {
-        preference: VideoQualityPreference::Balanced,
-        policy: QosPreferencePriorityPolicy {
+        }),
+    (VideoQualityPreference::Balanced, QosPreferencePriorityPolicy {
             probe_fps_first: false,
             congestion_shed_bitrate_before_fps: false,
             fps_probe_min_bps: 2_500_000,
             bps_probe_min_fps: 0,
-        },
-    },
-    QosPreferencePriorityRule {
-        preference: VideoQualityPreference::Smooth,
-        policy: QosPreferencePriorityPolicy {
+        }),
+    (VideoQualityPreference::Smooth, QosPreferencePriorityPolicy {
             probe_fps_first: true,
             congestion_shed_bitrate_before_fps: true,
             fps_probe_min_bps: 0,
             bps_probe_min_fps: 60,
-        },
-    },
+        }),
 ];
 
 pub fn resolve_qos_preference_priority_policy(
@@ -511,8 +494,8 @@ pub fn resolve_qos_preference_priority_policy(
 ) -> QosPreferencePriorityPolicy {
     lut::pla_unique(
         QOS_PREFERENCE_PRIORITY_RULES,
-        |row| cmp::eq(row.preference, preference),
-        |row| Ok(row.policy),
+        |row| cmp::eq(row.0, preference),
+        |row| Ok(row.1),
     )
     .expect("complete QOS preference priority rules")
 }
@@ -535,7 +518,7 @@ pub struct SubscriberQosApplyRule {
 
 // (exclusive_encoder, is_lan_direct, has_lan_subscriber, has_wan_subscriber, explicit_lan_primary) -> whether QoS adjusts capture or matches pacer only
 // When WAN and LAN share an encoder without explicit LAN primary, WAN ALWAYS leads and LAN yields peacefully.
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.subscriber_qos_apply_rules object=VideoQos module=zterm_network
 pub const SUBSCRIBER_QOS_APPLY_RULES: &[SubscriberQosApplyRule] = &[
     SubscriberQosApplyRule {
         exclusive_encoder: Some(true),
@@ -633,7 +616,7 @@ pub struct ResolutionLockRule {
 }
 
 // (is_fullscreen_display, shared_multi_subscriber, compact_window <= 1.2MP) -> lock full 100% sampling resolution
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.resolution_lock_rules object=VideoQos module=zterm_network
 pub const RESOLUTION_LOCK_RULES: &[ResolutionLockRule] = &[
     ResolutionLockRule {
         is_fullscreen_display: true,
@@ -695,7 +678,7 @@ pub struct StreamStartupRateRule {
 }
 
 // Single authoritative startup rate table for VideoQoS controllers and ICE-connected transitions.
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.stream_startup_rate_rules object=VideoQos module=zterm_network
 pub const STREAM_STARTUP_RATE_RULES: &[StreamStartupRateRule] = &[
     StreamStartupRateRule {
         path_class: NetworkPathClass::Relay,
@@ -806,7 +789,7 @@ pub struct SevereCutFactorRule {
 }
 
 // (loss_pct, high_fps) -> multiplicative cut & FPS step-down
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.severe_cut_factor_rules object=VideoQos module=zterm_network
 pub const SEVERE_CUT_FACTOR_RULES: &[SevereCutFactorRule] = &[
     SevereCutFactorRule {
         min_loss_pct: 50,
@@ -862,7 +845,7 @@ pub enum QosDegradeBitrateOp {
     CutAllToFloor,
 }
 
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.qosdegradationstagerule object=VideoQos module=zterm_network
 #[derive(Clone, Copy)]
 pub struct QosDegradationStageRule {
     pub fps_above_quality_gate: Option<bool>,
@@ -1051,7 +1034,7 @@ pub struct SamplingGradientStepRule {
 }
 
 // Gentle 10% sampling gradient ladder: 100 <-> 90 <-> 80 <-> 70 <-> 60 <-> 50.
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.sampling_gradient_step_rules object=VideoQos module=zterm_network
 pub const SAMPLING_GRADIENT_STEP_RULES: &[SamplingGradientStepRule] = &[
     SamplingGradientStepRule {
         direction: SamplingGradientDirection::StepDown,
@@ -1222,7 +1205,7 @@ pub struct QosRoutePreferenceRule {
     pub policy: QosRoutePreferencePolicy,
 }
 
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.qos_route_preference_rules object=VideoQos module=zterm_network
 pub const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
     QosRoutePreferenceRule {
         path_class: NetworkPathClass::LanDirect,
@@ -1423,7 +1406,7 @@ pub struct QueueOverflowAttributionRule {
 // - WanDirect & LanDirect only count overflow as network congestion when accompanied by
 //   actual packet loss (>0%) or elevated jitter (>=50ms WAN / >=80ms LAN), preventing
 //   local 4K IDR pacer backpressure from permanently locking bitrate discovery at 2.5 Mbps.
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.queue_overflow_attribution_rules object=VideoQos module=zterm_network
 pub const QUEUE_OVERFLOW_ATTRIBUTION_RULES: &[QueueOverflowAttributionRule] = &[
     QueueOverflowAttributionRule {
         path_class: NetworkPathClass::Relay,
@@ -1540,7 +1523,7 @@ pub struct QosRampPhaseRule {
 // Before the first loss cut or learned ceiling on WanDirect, probe bandwidth aggressively
 // (+45% or +1 Mbps every 3s) so clean P2P links discover real capacity quickly, then latch
 // immediately on the first early brake / loss signal and switch to cautious steady climbing.
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.qos_ramp_phase_rules object=VideoQos module=zterm_network
 pub const QOS_RAMP_PHASE_RULES: &[QosRampPhaseRule] = &[
     QosRampPhaseRule {
         path_class: NetworkPathClass::WanDirect,
@@ -1661,7 +1644,7 @@ pub struct WanFpsPlusGateRule {
     pub fps_plus_max_jitter_ms: u32,
 }
 
-// @table:decisions object=VideoQosPreferencePolicy module=zterm_network
+// @table:decisions id=zterm_network.wan_fps_plus_gate_rules object=VideoQosPreferencePolicy module=zterm_network
 pub const WAN_FPS_PLUS_GATE_RULES: &[WanFpsPlusGateRule] = &[
     WanFpsPlusGateRule {
         is_lan_direct: true,
@@ -1750,7 +1733,7 @@ pub struct QosProbeStreakRule {
     pub probe_window: bool,
 }
 
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.qos_probe_streak_rules object=VideoQos module=zterm_network
 pub const QOS_PROBE_STREAK_RULES: &[QosProbeStreakRule] = &[
     QosProbeStreakRule {
         link_clean: Some(false),
@@ -1815,7 +1798,7 @@ const fn axis(
     }
 }
 
-// @table:decisions object=VideoQosPreferencePolicy module=zterm_network
+// @table:decisions id=zterm_network.qos_probe_axis_rules object=VideoQosPreferencePolicy module=zterm_network
 pub const QOS_PROBE_AXIS_RULES: &[QosProbeAxisRule] = &[
     QosProbeAxisRule {
         probe_window: Some(false),
@@ -1871,7 +1854,7 @@ pub struct ResolvedSteadyGopRate {
 
 // Declarative steady-state GOP, rate-ceiling headroom and IDR byte-budget table.
 // Non-mobile fixed links prefer long GOP (8-10s) and conservative headroom below ISP policer cliffs.
-// @table:decisions object=VideoQos module=zterm_network
+// @table:decisions id=zterm_network.stream_steady_gop_rate_rules object=VideoQos module=zterm_network
 pub const STREAM_STEADY_GOP_RATE_RULES: &[SteadyGopRateRule] = &[
     SteadyGopRateRule {
         path_class: NetworkPathClass::LanDirect,

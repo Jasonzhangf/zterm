@@ -90,54 +90,41 @@ pub const CANONICAL_APP_ALIAS_RULES: &[CanonicalAppAliasRule] = &[
     },
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StreamTargetRecoveryRule {
-    pub fact: &'static str,
-    pub op: &'static str,
-}
-
-// @table:decisions object=StreamTargetRecoveryPolicy module=zterm_network
-pub const STREAM_TARGET_RECOVERY_RULES: &[StreamTargetRecoveryRule] = &[
-    StreamTargetRecoveryRule { fact: "explicitlyStopped", op: "suppress_auto_select" },
-    StreamTargetRecoveryRule { fact: "hasExactListedActiveTarget", op: "keep_active_target" },
-    StreamTargetRecoveryRule { fact: "hasUniqueRememberedMatch", op: "select_remembered_target" },
-    StreamTargetRecoveryRule { fact: "hasAmbiguousRememberedCandidates", op: "await_user_selection" },
-    StreamTargetRecoveryRule { fact: "allowDefaultTarget", op: "select_default_target" },
-    StreamTargetRecoveryRule { fact: "noMatch", op: "await_user_selection" },
+// @table:decisions id=zterm_network.stream_target_recovery_rules object=StreamTargetRecoveryPolicy module=zterm_network
+pub const STREAM_TARGET_RECOVERY_RULES: &[(&str, &str)] = &[
+    ("explicitlyStopped", "suppress_auto_select"),
+    ("hasExactListedActiveTarget", "keep_active_target"),
+    ("hasUniqueRememberedMatch", "select_remembered_target"),
+    ("hasAmbiguousRememberedCandidates", "await_user_selection"),
+    ("allowDefaultTarget", "select_default_target"),
+    ("noMatch", "await_user_selection"),
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TargetMatchRule {
-    pub id: &'static str,
-}
-
-// @table:decisions object=RememberedTargetMatchRules module=zterm_network
-pub const REMEMBERED_TARGET_MATCH_RULES: &[TargetMatchRule] = &[
-    TargetMatchRule { id: "exact-on-screen-id" },
-    TargetMatchRule { id: "desktop-display" },
-    TargetMatchRule { id: "owner-and-title-on-screen" },
-    TargetMatchRule { id: "owner-only-on-screen" },
-    TargetMatchRule { id: "exact-off-screen-id" },
-    TargetMatchRule { id: "owner-and-title" },
-    TargetMatchRule { id: "owner-only" },
+pub const REMEMBERED_TARGET_MATCH_RULES: &[&str] = &[
+    "exact-on-screen-id",
+    "desktop-display",
+    "owner-and-title-on-screen",
+    "owner-only-on-screen",
+    "exact-off-screen-id",
+    "owner-and-title",
+    "owner-only",
 ];
 
-// @table:decisions object=SavedSessionTargetMatchRules module=zterm_network
-pub const SAVED_SESSION_TARGET_MATCH_RULES: &[TargetMatchRule] = &[
-    TargetMatchRule { id: "exact-on-screen-id" },
-    TargetMatchRule { id: "bundle-and-title-on-screen" },
-    TargetMatchRule { id: "bundle-only-on-screen" },
-    TargetMatchRule { id: "exact-off-screen-id" },
-    TargetMatchRule { id: "bundle-and-title" },
-    TargetMatchRule { id: "bundle-only" },
+pub const SAVED_SESSION_TARGET_MATCH_RULES: &[&str] = &[
+    "exact-on-screen-id",
+    "bundle-and-title-on-screen",
+    "bundle-only-on-screen",
+    "exact-off-screen-id",
+    "bundle-and-title",
+    "bundle-only",
 ];
 
 #[derive(Debug, Clone, Copy)]
 pub struct LastStreamTargetColdPolicy {
     pub aliases: &'static [CanonicalAppAliasRule],
-    pub recovery_rules: &'static [StreamTargetRecoveryRule],
-    pub remembered_rules: &'static [TargetMatchRule],
-    pub saved_rules: &'static [TargetMatchRule],
+    pub recovery_rules: &'static [(&'static str, &'static str)],
+    pub remembered_rules: &'static [&'static str],
+    pub saved_rules: &'static [&'static str],
 }
 
 pub const DEFAULT_LAST_STREAM_TARGET_COLD_POLICY: LastStreamTargetColdPolicy =
@@ -830,6 +817,7 @@ fn evaluate_unique_target_match(
             rules
                 .iter()
                 .map(|rule| {
+                    let rule = *rule;
                     let matches = request
                         .targets
                         .iter()
@@ -837,13 +825,13 @@ fn evaluate_unique_target_match(
                         .filter(|(_, target)| {
                             query
                                 .map(|q| {
-                                    mux::mux2_lazy((request.kind == "saved"), (), |_| saved_rule_matches(cold, rule.id, target, q), |_| remembered_rule_matches(cold, rule.id, target, q))
+                                    mux::mux2_lazy((request.kind == "saved"), (), |_| saved_rule_matches(cold, rule, target, q), |_| remembered_rule_matches(cold, rule, target, q))
                                 })
                                 .unwrap_or(false)
                         })
                         .map(|(index, _)| index)
                         .collect::<Vec<_>>();
-                    (rule.id, matches)
+                    (rule, matches)
                 })
                 .collect()
         });
@@ -927,14 +915,14 @@ fn selection_decision(
     let op = cold
         .recovery_rules
         .iter()
-        .find(|rule| {
+        .find(|(fact_name, _)| {
             facts
                 .iter()
-                .find(|(fact, _)| *fact == rule.fact)
+                .find(|(fact, _)| *fact == *fact_name)
                 .map(|(_, value)| *value)
                 .unwrap_or(false)
         })
-        .map(|rule| rule.op.to_string())
+        .map(|(_, op)| (*op).to_string())
         .unwrap_or("await_user_selection".to_string());
     let target_index = mux::mux2_lazy(logic::or(
         op == "keep_active_target",

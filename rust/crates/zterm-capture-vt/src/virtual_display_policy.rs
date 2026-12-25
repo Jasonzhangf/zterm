@@ -18,7 +18,7 @@ pub struct WindowsDisplayTopologyRule {
 }
 
 // (primary_is_4k, primary_is_vdd, primary_supports_4k, vdd_available) -> display topology action
-// @table:decisions object=VirtualDisplay module=virtual_display
+// @table:decisions id=virtual_display.windows_display_topology_rules object=VirtualDisplay module=virtual_display
 pub(crate) const WINDOWS_DISPLAY_TOPOLOGY_RULES: &[WindowsDisplayTopologyRule] = &[
     WindowsDisplayTopologyRule {
         primary_is_4k: true,
@@ -103,7 +103,7 @@ pub struct WindowsSingleVddPlanRule {
 
 // Single virtual display invariant: reuse existing display when present,
 // resize in place when resolution changes, and only ever maintain count=1.
-// @table:decisions object=VirtualDisplay module=virtual_display
+// @table:decisions id=virtual_display.windows_single_vdd_plan_table object=VirtualDisplay module=virtual_display
 pub(crate) const WINDOWS_SINGLE_VDD_PLAN_TABLE: &[WindowsSingleVddPlanRule] = &[
     WindowsSingleVddPlanRule {
         vdd_exists: true,
@@ -176,7 +176,7 @@ pub struct WindowsVddModeAttemptRule {
 
 // Declarative ordered attempt table for applying a Windows MttVDD display mode.
 // Landscape tries native DMDO_DEFAULT first; portrait also tries DMDO_90 fallback.
-// @table:decisions object=VirtualDisplay module=virtual_display
+// @table:decisions id=virtual_display.windows_vdd_mode_attempt_table object=VirtualDisplay module=virtual_display
 pub(crate) const WINDOWS_VDD_MODE_ATTEMPT_TABLE: &[WindowsVddModeAttemptRule] = &[
     WindowsVddModeAttemptRule {
         is_portrait: None,

@@ -209,7 +209,7 @@ pub struct ClientIcePolicyRow {
     pub force_relay_effective_policy: bool,
 }
 
-// @table:decisions object=NetworkRoutePolicy module=zterm_network
+// @table:decisions id=zterm_network.client_ice_policy_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_ICE_POLICY_RULES: &[ClientIcePolicyRow] = &[
     ClientIcePolicyRow {
         is_auto_policy: false,
@@ -389,7 +389,7 @@ pub struct ClientPathClassifyRow {
     pub kind: NetworkRoutePathKind,
 }
 
-// @table:decisions object=NetworkRoutePolicy module=zterm_network
+// @table:decisions id=zterm_network.client_path_classify_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_PATH_CLASSIFY_RULES: &[ClientPathClassifyRow] = &[
     ClientPathClassifyRow {
         has_relay_token: true,
@@ -793,7 +793,7 @@ pub struct ClientTransitionPlanRow {
     pub default_watchdog_timeout_ms: u64,
 }
 
-// @table:decisions object=NetworkRoutePolicy module=zterm_network
+// @table:decisions id=zterm_network.client_transition_plan_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_TRANSITION_PLAN_RULES: &[ClientTransitionPlanRow] = &[
     ClientTransitionPlanRow {
         accepted: false,
@@ -1141,48 +1141,42 @@ enum ClientRouteRuleId {
     TelemetryDefaultScoreUpdate,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct ClientRouteTransitionSpec {
-    rule_id: ClientRouteRuleId,
-}
-
-// @table:decisions object=NetworkRoutePolicy module=zterm_network
-const CLIENT_ROUTE_TRANSITION_RULES: &[ClientRouteTransitionSpec] = &[
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::StartRefused },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::StartOrRetry },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::StopRefusedIdle },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::StopToIdle },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::SetPolicy },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::IceConnectedManual },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::IceConnectedRecoveryRelay },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::IceConnectedRecoveryDirect },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::IceConnectedAuto },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::ControlDropRefusedIdle },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::ControlDropExhausted },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::ControlDropRetry },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::IceFailedRefusedIdle },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::IceFailedRecoveryFallback },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::IceFailedManualExhausted },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::IceFailedManualRetry },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::IceFailedRelayExhausted },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::IceFailedRelayRetry },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::IceFailedTailscaleImmediate },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::IceFailedAutoFallback },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::IceFailedAutoRetry },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::NetChangedRefusedIdle },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::NetChangedRelayUpgrade },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::NetChangedExhaustedReset },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::NetChangedClearCooldown },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::TelemetryPostSwitchConfirmed },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::TelemetryPostSwitchRollbackRefused },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::TelemetryPostSwitchRollback },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::TelemetryPostSwitchObserving },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::TelemetryRelayRecoverProbe },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::TelemetryRelayKeepAlive },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::TelemetryDirectKeepAlive },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::TelemetryDirectFallback },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::TelemetryDirectDegradedObserving },
-    ClientRouteTransitionSpec { rule_id: ClientRouteRuleId::TelemetryDefaultScoreUpdate },
+const CLIENT_ROUTE_TRANSITION_RULES: &[ClientRouteRuleId] = &[
+    ClientRouteRuleId::StartRefused,
+    ClientRouteRuleId::StartOrRetry,
+    ClientRouteRuleId::StopRefusedIdle,
+    ClientRouteRuleId::StopToIdle,
+    ClientRouteRuleId::SetPolicy,
+    ClientRouteRuleId::IceConnectedManual,
+    ClientRouteRuleId::IceConnectedRecoveryRelay,
+    ClientRouteRuleId::IceConnectedRecoveryDirect,
+    ClientRouteRuleId::IceConnectedAuto,
+    ClientRouteRuleId::ControlDropRefusedIdle,
+    ClientRouteRuleId::ControlDropExhausted,
+    ClientRouteRuleId::ControlDropRetry,
+    ClientRouteRuleId::IceFailedRefusedIdle,
+    ClientRouteRuleId::IceFailedRecoveryFallback,
+    ClientRouteRuleId::IceFailedManualExhausted,
+    ClientRouteRuleId::IceFailedManualRetry,
+    ClientRouteRuleId::IceFailedRelayExhausted,
+    ClientRouteRuleId::IceFailedRelayRetry,
+    ClientRouteRuleId::IceFailedTailscaleImmediate,
+    ClientRouteRuleId::IceFailedAutoFallback,
+    ClientRouteRuleId::IceFailedAutoRetry,
+    ClientRouteRuleId::NetChangedRefusedIdle,
+    ClientRouteRuleId::NetChangedRelayUpgrade,
+    ClientRouteRuleId::NetChangedExhaustedReset,
+    ClientRouteRuleId::NetChangedClearCooldown,
+    ClientRouteRuleId::TelemetryPostSwitchConfirmed,
+    ClientRouteRuleId::TelemetryPostSwitchRollbackRefused,
+    ClientRouteRuleId::TelemetryPostSwitchRollback,
+    ClientRouteRuleId::TelemetryPostSwitchObserving,
+    ClientRouteRuleId::TelemetryRelayRecoverProbe,
+    ClientRouteRuleId::TelemetryRelayKeepAlive,
+    ClientRouteRuleId::TelemetryDirectKeepAlive,
+    ClientRouteRuleId::TelemetryDirectFallback,
+    ClientRouteRuleId::TelemetryDirectDegradedObserving,
+    ClientRouteRuleId::TelemetryDefaultScoreUpdate,
 ];
 
 struct TransitionFacts {
@@ -1218,7 +1212,7 @@ struct TransitionFacts {
     direct_keep_alive: bool,
 }
 
-fn rule_matches(rule: &ClientRouteTransitionSpec, f: &TransitionFacts) -> bool {
+fn rule_matches(rule: ClientRouteRuleId, f: &TransitionFacts) -> bool {
     let flags = [
         logic::and(f.is_start_or_retry, logic::not(f.start_enabled)),
         f.is_start_or_retry,
@@ -1266,7 +1260,7 @@ fn rule_matches(rule: &ClientRouteTransitionSpec, f: &TransitionFacts) -> bool {
         logic::and3(f.is_telemetry, f.is_direct_or_degraded, f.is_auto),
         f.is_telemetry,
     ];
-    flags[rule.rule_id as usize]
+    flags[rule as usize]
 }
 
 pub fn evaluate_client_route_transition(
@@ -1398,8 +1392,8 @@ pub fn evaluate_client_route_transition(
 
     let rule_id = lut::pla_ordered(
         CLIENT_ROUTE_TRANSITION_RULES,
-        |r| rule_matches(r, &facts),
-        |r| Ok(r.rule_id),
+        |r| rule_matches(*r, &facts),
+        |r| Ok(*r),
     )
     .map_err(str::to_string)?;
 
@@ -2285,7 +2279,7 @@ pub struct ClientCandidateSelectionRow {
     pub mode: CandidateSelectionMode,
 }
 
-// @table:decisions object=NetworkRoutePolicy module=zterm_network
+// @table:decisions id=zterm_network.client_candidate_selection_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_CANDIDATE_SELECTION_RULES: &[ClientCandidateSelectionRow] = &[
     ClientCandidateSelectionRow {
         has_available: false,
@@ -2499,33 +2493,22 @@ pub enum TraversalCandidatePathKey {
     RtcRelay,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct TraversalReachabilityRankRow {
-    pub reachability: RouteProbeReachability,
-    pub rank: u8,
-}
-
-// @table:decisions object=NetworkRoutePolicy module=zterm_network
-pub const TRAVERSAL_REACHABILITY_RANK_RULES: &[TraversalReachabilityRankRow] = &[
-    TraversalReachabilityRankRow { reachability: RouteProbeReachability::Reachable, rank: 0 },
-    TraversalReachabilityRankRow { reachability: RouteProbeReachability::Unknown, rank: 1 },
-    TraversalReachabilityRankRow { reachability: RouteProbeReachability::Unreachable, rank: 2 },
+// @table:decisions id=zterm_network.traversal_reachability_rank_rules object=NetworkRoutePolicy module=zterm_network
+pub const TRAVERSAL_REACHABILITY_RANK_RULES: &[(RouteProbeReachability, u8)] = &[
+    (RouteProbeReachability::Reachable, 0),
+    (RouteProbeReachability::Unknown, 1),
+    (RouteProbeReachability::Unreachable, 2),
 ];
 
-#[derive(Debug, Clone, Copy)]
-pub struct TraversalPathRankRow {
-    pub path: TraversalCandidatePathKey,
-    pub rank: u8,
-}
 
-// @table:decisions object=NetworkRoutePolicy module=zterm_network
-pub const TRAVERSAL_PATH_RANK_RULES: &[TraversalPathRankRow] = &[
-    TraversalPathRankRow { path: TraversalCandidatePathKey::Lan, rank: 1 },
-    TraversalPathRankRow { path: TraversalCandidatePathKey::RtcDirect, rank: 2 },
-    TraversalPathRankRow { path: TraversalCandidatePathKey::Tailscale, rank: 3 },
-    TraversalPathRankRow { path: TraversalCandidatePathKey::Ipv6, rank: 4 },
-    TraversalPathRankRow { path: TraversalCandidatePathKey::Ipv4, rank: 5 },
-    TraversalPathRankRow { path: TraversalCandidatePathKey::RtcRelay, rank: 6 },
+// @table:decisions id=zterm_network.traversal_path_rank_rules object=NetworkRoutePolicy module=zterm_network
+pub const TRAVERSAL_PATH_RANK_RULES: &[(TraversalCandidatePathKey, u8)] = &[
+    (TraversalCandidatePathKey::Lan, 1),
+    (TraversalCandidatePathKey::RtcDirect, 2),
+    (TraversalCandidatePathKey::Tailscale, 3),
+    (TraversalCandidatePathKey::Ipv6, 4),
+    (TraversalCandidatePathKey::Ipv4, 5),
+    (TraversalCandidatePathKey::RtcRelay, 6),
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2545,26 +2528,26 @@ pub fn rank_client_traversal_indices(candidates: &[RankableTraversalCandidate]) 
         let b = &candidates[ib];
         let reach_a = lut::pla_unique(
             TRAVERSAL_REACHABILITY_RANK_RULES,
-            |r| cmp::eq(r.reachability, a.reachability.unwrap_or(RouteProbeReachability::Unknown)),
-            |r| Ok(r.rank),
+            |r| cmp::eq(r.0, a.reachability.unwrap_or(RouteProbeReachability::Unknown)),
+            |r| Ok(r.1),
         )
         .unwrap_or(1);
         let reach_b = lut::pla_unique(
             TRAVERSAL_REACHABILITY_RANK_RULES,
-            |r| cmp::eq(r.reachability, b.reachability.unwrap_or(RouteProbeReachability::Unknown)),
-            |r| Ok(r.rank),
+            |r| cmp::eq(r.0, b.reachability.unwrap_or(RouteProbeReachability::Unknown)),
+            |r| Ok(r.1),
         )
         .unwrap_or(1);
         let prio_a = lut::pla_unique(
             TRAVERSAL_PATH_RANK_RULES,
-            |r| cmp::eq(r.path, a.path),
-            |r| Ok(r.rank),
+            |r| cmp::eq(r.0, a.path),
+            |r| Ok(r.1),
         )
         .unwrap_or(99);
         let prio_b = lut::pla_unique(
             TRAVERSAL_PATH_RANK_RULES,
-            |r| cmp::eq(r.path, b.path),
-            |r| Ok(r.rank),
+            |r| cmp::eq(r.0, b.path),
+            |r| Ok(r.1),
         )
         .unwrap_or(99);
         let rtt_a = a.rtt_ms.filter(|v| v.is_finite()).unwrap_or(f64::INFINITY);
@@ -2615,7 +2598,7 @@ pub struct MediaStallRecoveryRule {
     pub action: MediaStallRecoveryAction,
 }
 
-// @table:decisions object=NetworkRoutePolicy module=zterm_network
+// @table:decisions id=zterm_network.client_media_stall_recovery_rules object=NetworkRoutePolicy module=zterm_network
 pub const CLIENT_MEDIA_STALL_RECOVERY_RULES: &[MediaStallRecoveryRule] = &[
     MediaStallRecoveryRule {
         has_decoded_frame: Some(true),

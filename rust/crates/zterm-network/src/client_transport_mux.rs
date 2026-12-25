@@ -83,13 +83,19 @@ pub struct ClientTransportMuxEnabledOpRule {
     pub reason: u8,
 }
 
-// @table:decisions object=ClientTransportMuxEnabledOps module=zterm_network
+impl ClientTransportMuxEnabledOpRule {
+    pub const fn new(op: &'static str, allowed_states: &'static [&'static str], guard: u8, reason: u8) -> Self {
+        Self { op, allowed_states, guard, reason }
+    }
+}
+
+// @table:transitions object=ClientTransportMuxEnabledOps module=zterm_network
 pub const CLIENT_TRANSPORT_MUX_ENABLED_OPS_RULES: &[ClientTransportMuxEnabledOpRule] = &[
-    ClientTransportMuxEnabledOpRule { op: "connect", allowed_states: DISCONNECTED_STATES, guard: OP_GUARD_NONE, reason: OP_REASON_CONNECT },
-    ClientTransportMuxEnabledOpRule { op: "openChannel", allowed_states: CHANNEL_WRITABLE_STATES, guard: OP_GUARD_OPEN_CHANNEL, reason: OP_REASON_OPEN_CHANNEL },
-    ClientTransportMuxEnabledOpRule { op: "sendFrame", allowed_states: OPEN_STATES, guard: OP_GUARD_SEND_FRAME, reason: OP_REASON_SEND_FRAME },
-    ClientTransportMuxEnabledOpRule { op: "closeChannel", allowed_states: ALL_STATES, guard: OP_GUARD_CLOSE_CHANNEL, reason: OP_REASON_CLOSE_CHANNEL },
-    ClientTransportMuxEnabledOpRule { op: "disconnect", allowed_states: DISCONNECTABLE_STATES, guard: OP_GUARD_NONE, reason: OP_REASON_DISCONNECT },
+    ClientTransportMuxEnabledOpRule::new("connect", DISCONNECTED_STATES, OP_GUARD_NONE, OP_REASON_CONNECT),
+    ClientTransportMuxEnabledOpRule::new("openChannel", CHANNEL_WRITABLE_STATES, OP_GUARD_OPEN_CHANNEL, OP_REASON_OPEN_CHANNEL),
+    ClientTransportMuxEnabledOpRule::new("sendFrame", OPEN_STATES, OP_GUARD_SEND_FRAME, OP_REASON_SEND_FRAME),
+    ClientTransportMuxEnabledOpRule::new("closeChannel", ALL_STATES, OP_GUARD_CLOSE_CHANNEL, OP_REASON_CLOSE_CHANNEL),
+    ClientTransportMuxEnabledOpRule::new("disconnect", DISCONNECTABLE_STATES, OP_GUARD_NONE, OP_REASON_DISCONNECT),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,23 +107,29 @@ pub struct ClientTransportMuxTransitionRule {
     pub to: &'static str,
 }
 
-// @table:decisions object=ClientTransportMuxTransitions module=zterm_network
+impl ClientTransportMuxTransitionRule {
+    pub const fn new(states: &'static [&'static str], op: &'static str, guard: u8, action: u8, to: &'static str) -> Self {
+        Self { states, op, guard, action, to }
+    }
+}
+
+// @table:transitions object=ClientTransportMuxTransitions module=zterm_network
 pub const CLIENT_TRANSPORT_MUX_TRANSITION_RULES: &[ClientTransportMuxTransitionRule] = &[
-    ClientTransportMuxTransitionRule { states: ALL_STATES, op: "TRANSPORT_OPENED", guard: TGUARD_STALE_GENERATION, action: ACTION_STALE_REFUSE, to: "" },
-    ClientTransportMuxTransitionRule { states: ALL_STATES, op: "BACKPRESSURE_HIGH", guard: TGUARD_STALE_GENERATION, action: ACTION_STALE_REFUSE, to: "" },
-    ClientTransportMuxTransitionRule { states: ALL_STATES, op: "BACKPRESSURE_CLEARED", guard: TGUARD_STALE_GENERATION, action: ACTION_STALE_REFUSE, to: "" },
-    ClientTransportMuxTransitionRule { states: ALL_STATES, op: "TRANSPORT_CLOSED", guard: TGUARD_STALE_GENERATION, action: ACTION_STALE_REFUSE, to: "" },
-    ClientTransportMuxTransitionRule { states: ALL_STATES, op: "CHANNEL_OPEN_ACK", guard: TGUARD_STALE_GENERATION, action: ACTION_STALE_REFUSE, to: "" },
-    ClientTransportMuxTransitionRule { states: ALL_STATES, op: "CHANNEL_OPEN_FAILED", guard: TGUARD_STALE_GENERATION, action: ACTION_STALE_REFUSE, to: "" },
-    ClientTransportMuxTransitionRule { states: DISCONNECTED_STATES, op: "CONNECT", guard: TGUARD_NONE, action: ACTION_CONNECT, to: STATE_CONNECTING },
-    ClientTransportMuxTransitionRule { states: &[STATE_CONNECTING], op: "TRANSPORT_OPENED", guard: TGUARD_CURRENT_GENERATION, action: ACTION_TRANSPORT_OPENED, to: STATE_OPEN },
-    ClientTransportMuxTransitionRule { states: &[STATE_OPEN], op: "BACKPRESSURE_HIGH", guard: TGUARD_CURRENT_GENERATION, action: ACTION_BACKPRESSURE_HIGH, to: STATE_BACKPRESSURED },
-    ClientTransportMuxTransitionRule { states: &[STATE_BACKPRESSURED], op: "BACKPRESSURE_CLEARED", guard: TGUARD_CURRENT_GENERATION, action: ACTION_BACKPRESSURE_CLEARED, to: STATE_OPEN },
-    ClientTransportMuxTransitionRule { states: CLOSE_TRANSPORT_STATES, op: "TRANSPORT_CLOSED", guard: TGUARD_CURRENT_GENERATION, action: ACTION_TRANSPORT_CLOSED, to: STATE_DISCONNECTED },
-    ClientTransportMuxTransitionRule { states: CHANNEL_WRITABLE_STATES, op: "CHANNEL_OPEN_START", guard: TGUARD_OPEN_START_ALLOWED, action: ACTION_CHANNEL_OPEN_START, to: "" },
-    ClientTransportMuxTransitionRule { states: ALL_STATES, op: "CHANNEL_OPEN_ACK", guard: TGUARD_OPENING_CHANNEL, action: ACTION_CHANNEL_OPEN_ACK, to: "" },
-    ClientTransportMuxTransitionRule { states: ALL_STATES, op: "CHANNEL_OPEN_FAILED", guard: TGUARD_OPENING_CHANNEL, action: ACTION_CHANNEL_OPEN_FAILED, to: "" },
-    ClientTransportMuxTransitionRule { states: ALL_STATES, op: "CHANNEL_CLOSE", guard: TGUARD_CHANNEL_CLOSE_ALLOWED, action: ACTION_CHANNEL_CLOSE, to: "" },
+    ClientTransportMuxTransitionRule::new(ALL_STATES, "TRANSPORT_OPENED", TGUARD_STALE_GENERATION, ACTION_STALE_REFUSE, ""),
+    ClientTransportMuxTransitionRule::new(ALL_STATES, "BACKPRESSURE_HIGH", TGUARD_STALE_GENERATION, ACTION_STALE_REFUSE, ""),
+    ClientTransportMuxTransitionRule::new(ALL_STATES, "BACKPRESSURE_CLEARED", TGUARD_STALE_GENERATION, ACTION_STALE_REFUSE, ""),
+    ClientTransportMuxTransitionRule::new(ALL_STATES, "TRANSPORT_CLOSED", TGUARD_STALE_GENERATION, ACTION_STALE_REFUSE, ""),
+    ClientTransportMuxTransitionRule::new(ALL_STATES, "CHANNEL_OPEN_ACK", TGUARD_STALE_GENERATION, ACTION_STALE_REFUSE, ""),
+    ClientTransportMuxTransitionRule::new(ALL_STATES, "CHANNEL_OPEN_FAILED", TGUARD_STALE_GENERATION, ACTION_STALE_REFUSE, ""),
+    ClientTransportMuxTransitionRule::new(DISCONNECTED_STATES, "CONNECT", TGUARD_NONE, ACTION_CONNECT, STATE_CONNECTING),
+    ClientTransportMuxTransitionRule::new(&[STATE_CONNECTING], "TRANSPORT_OPENED", TGUARD_CURRENT_GENERATION, ACTION_TRANSPORT_OPENED, STATE_OPEN),
+    ClientTransportMuxTransitionRule::new(&[STATE_OPEN], "BACKPRESSURE_HIGH", TGUARD_CURRENT_GENERATION, ACTION_BACKPRESSURE_HIGH, STATE_BACKPRESSURED),
+    ClientTransportMuxTransitionRule::new(&[STATE_BACKPRESSURED], "BACKPRESSURE_CLEARED", TGUARD_CURRENT_GENERATION, ACTION_BACKPRESSURE_CLEARED, STATE_OPEN),
+    ClientTransportMuxTransitionRule::new(CLOSE_TRANSPORT_STATES, "TRANSPORT_CLOSED", TGUARD_CURRENT_GENERATION, ACTION_TRANSPORT_CLOSED, STATE_DISCONNECTED),
+    ClientTransportMuxTransitionRule::new(CHANNEL_WRITABLE_STATES, "CHANNEL_OPEN_START", TGUARD_OPEN_START_ALLOWED, ACTION_CHANNEL_OPEN_START, ""),
+    ClientTransportMuxTransitionRule::new(ALL_STATES, "CHANNEL_OPEN_ACK", TGUARD_OPENING_CHANNEL, ACTION_CHANNEL_OPEN_ACK, ""),
+    ClientTransportMuxTransitionRule::new(ALL_STATES, "CHANNEL_OPEN_FAILED", TGUARD_OPENING_CHANNEL, ACTION_CHANNEL_OPEN_FAILED, ""),
+    ClientTransportMuxTransitionRule::new(ALL_STATES, "CHANNEL_CLOSE", TGUARD_CHANNEL_CLOSE_ALLOWED, ACTION_CHANNEL_CLOSE, ""),
 ];
 
 #[derive(Debug, Clone, Copy)]

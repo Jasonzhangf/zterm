@@ -10,7 +10,7 @@ export interface VisiblePickerKindsRule {
   readonly kinds: readonly SourcePickerKindId[];
 }
 
-// @table:decisions object=SourcePickerPolicy module=source_picker_policy
+// @table:decisions id=source_picker_policy.visible_picker_kinds_rules object=SourcePickerPolicy module=source_picker_policy
 export const VISIBLE_PICKER_KINDS_RULES: readonly VisiblePickerKindsRule[] = Object.freeze([
   { supportsStream: false, hasBrowserCapability: null, kinds: Object.freeze(['tui'] as const) },
   { supportsStream: true, hasBrowserCapability: false, kinds: Object.freeze(['tui', 'stream'] as const) },
@@ -33,7 +33,7 @@ export interface SharedGroupCardVisibilityRule {
   readonly showInSharedSection: boolean;
 }
 
-// @table:decisions object=SourcePickerPolicy module=source_picker_policy
+// @table:decisions id=source_picker_policy.host_shared_group_card_visibility_rules object=SourcePickerPolicy module=source_picker_policy
 export const HOST_SHARED_GROUP_CARD_VISIBILITY_RULES: readonly SharedGroupCardVisibilityRule[] = Object.freeze([
   { supportsStream: false, groupStatus: null, showInSharedSection: false },
   { supportsStream: true, groupStatus: 'none', showInSharedSection: false },
@@ -69,7 +69,7 @@ export interface HostLauncherActionsRule {
   readonly actions: HostLauncherActions;
 }
 
-// @table:decisions object=SourcePickerPolicy module=source_picker_policy
+// @table:decisions id=source_picker_policy.host_launcher_actions_rules object=SourcePickerPolicy module=source_picker_policy
 export const HOST_LAUNCHER_ACTIONS_RULES: readonly HostLauncherActionsRule[] = Object.freeze([
   {
     supportsStream: false,

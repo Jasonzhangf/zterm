@@ -152,7 +152,7 @@ export interface VideoDegradationRow {
   readonly overviewFps: number;
 }
 
-// @table:decisions module=remote_window_video_quality_chips object=RemoteWindowVideoAdaptiveStepPolicy
+// @table:decisions id=remote_window_video_quality_chips.video_pressure_degradation_table module=remote_window_video_quality_chips object=RemoteWindowVideoAdaptiveStepPolicy
 // Fixed staged degradation:
 // - Levels 1..3 lower FPS (30 -> 15 -> 10) and bitrate while ALWAYS keeping 100% resolution.
 // - Only Smooth mode may step down resolution in the final stage (Levels 4..8), strictly by 10% gradient (0.9 -> 0.8 -> 0.7 -> 0.6 -> 0.5).
@@ -369,7 +369,7 @@ export type VideoAdaptiveStepRow = {
   readonly outcome: VideoAdaptiveStepOutcome;
 };
 
-// @table:decisions module=remote_window_video_quality_chips object=RemoteWindowVideoAdaptiveStepPolicy
+// @table:decisions id=remote_window_video_quality_chips.remote_window_video_adaptive_step_table module=remote_window_video_quality_chips object=RemoteWindowVideoAdaptiveStepPolicy
 export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE: readonly VideoAdaptiveStepRow[] = Object.freeze([
   {
     hasKnownCaps: false,

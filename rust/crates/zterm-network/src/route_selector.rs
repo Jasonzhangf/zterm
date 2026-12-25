@@ -6,7 +6,7 @@
 //! transport orchestration stay in the TS shell.
 
 use crate::network_diagnostics::{default_measured_route_policy, score_measured_route, MeasuredRouteCandidateInput};
-use crate::traversal_config::{TraversalPathRule, DEFAULT_TRAVERSAL_PATH_PRIORITY};
+use crate::traversal_config::DEFAULT_TRAVERSAL_PATH_PRIORITY;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut};
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy)]
 pub struct RouteSelectorColdPolicy {
-    pub default_path_priority: &'static [TraversalPathRule],
+    pub default_path_priority: &'static [&'static str],
 }
 
 pub const DEFAULT_ROUTE_SELECTOR_COLD_POLICY: RouteSelectorColdPolicy = RouteSelectorColdPolicy {
@@ -105,7 +105,7 @@ pub struct RouteSelectorOutcome {
 // ---------------------------------------------------------------------------
 
 fn known_path(cold: &RouteSelectorColdPolicy, path: &str) -> bool {
-    lut::lookup_unique(cold.default_path_priority, |rule| rule.path == path).is_ok()
+    cold.default_path_priority.contains(&path)
 }
 
 fn normalize_priority(
@@ -121,8 +121,8 @@ fn normalize_priority(
         .for_each(|path| {
             mux::mux2_lazy((!next.contains(path)), (), |_| Some( next.push(path.clone())), |_| None);
         });
-    cold.default_path_priority.iter().for_each(|rule| {
-        let path = rule.path.to_string();
+    cold.default_path_priority.iter().for_each(|path| {
+        let path = path.to_string();
         mux::mux2_lazy((!next.contains(&path)), (), |_| Some( next.push(path)), |_| None);
     });
     next

@@ -920,12 +920,12 @@ mod tests {
                 .run(
                     &DEFAULT_MUX_PROTOCOL_POLICY,
                     MuxRouteInput {
-                        outer_type: row.wire_type,
+                        outer_type: row.0,
                         inner_type: "",
                     },
                 )
                 .unwrap();
-            match row.kind {
+            match row.1 {
                 MuxOuterFrameKind::TargetMessage | MuxOuterFrameKind::ChannelMessage => {
                     assert_eq!(resolved, MuxResolvedRoute::Ignore);
                 }
@@ -957,11 +957,11 @@ mod tests {
                     &DEFAULT_MUX_PROTOCOL_POLICY,
                     MuxRouteInput {
                         outer_type: "mux-channel-message",
-                        inner_type: row.inner_type,
+                        inner_type: row.0,
                     },
                 )
                 .unwrap();
-            assert_eq!(resolved, MuxResolvedRoute::Channel(row.kind));
+            assert_eq!(resolved, MuxResolvedRoute::Channel(row.1));
         }
         assert_eq!(
             adaptive_width_pipeline()

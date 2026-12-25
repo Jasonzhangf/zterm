@@ -18,7 +18,7 @@ pub struct VtRateControlRuleRow {
 // - LAN (`is_lan_direct: true`): crisp low QP (28..38) and generous 250ms burst headroom.
 // - Non-LAN (`is_lan_direct: false`): strict 250ms anti-spike window + max_qp=51 so VideoToolbox
 //   never accumulates a 1.0s bit reservoir and dumps 160-208KB single frames onto WAN/Relay links.
-// @table:decisions object=VideoToolboxRateControlPolicy module=zterm-capture-vt
+// @table:decisions id=zterm-capture-vt.vt_rate_control_rules object=VideoToolboxRateControlPolicy module=zterm-capture-vt
 pub const VT_RATE_CONTROL_RULES: &[VtRateControlRuleRow] = &[
     // --- LAN Direct ---
     VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 30_000_000, max_bitrate_bps: None, game_mode: Some(true), burst_multiplier_pct: 160, max_qp: 28, max_burst_bytes: 4_000_000, op: "vt_rate_lan_ultra_game" },
@@ -77,7 +77,7 @@ pub struct VtFpsCompensationRule {
 
 // (valid_fps, target_below_ceiling) -> VTCompressionSessionEncodeFrame already receives real PTS/duration,
 // so AverageBitRate must NEVER be inflated above the QoS bitrate budget.
-// @table:decisions object=VideoToolboxRateControlPolicy module=zterm-capture-vt
+// @table:decisions id=zterm-capture-vt.vt_fps_compensation_rules object=VideoToolboxRateControlPolicy module=zterm-capture-vt
 pub const VT_FPS_COMPENSATION_RULES: &[VtFpsCompensationRule] = &[
     VtFpsCompensationRule {
         valid_fps: false,

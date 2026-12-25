@@ -17,7 +17,7 @@ export interface RemoteWindowVideoIcePathProjectionRow {
   readonly activeVideoMode: RemoteWindowVideoRouteMode;
 }
 
-// @table:decisions module=remote_window_network_route_policy object=RemoteWindowNetworkRoutePolicy
+// @table:decisions id=remote_window_network_route_policy.remote_window_control_path_projection_table module=remote_window_network_route_policy object=RemoteWindowNetworkRoutePolicy
 export const REMOTE_WINDOW_CONTROL_PATH_PROJECTION_TABLE: readonly RemoteWindowControlPathProjectionRow[] = Object.freeze([
   { resolvedPath: 'lan', label: '局域网直连 (LAN)', activeControlMode: 'auto' },
   { resolvedPath: 'ipv4', label: 'IPv4 直连', activeControlMode: 'auto' },
@@ -31,7 +31,7 @@ export const REMOTE_WINDOW_CONTROL_PATH_PROJECTION_TABLE: readonly RemoteWindowC
   { resolvedPath: '*', label: '自动探测', activeControlMode: 'auto' },
 ]);
 
-// @table:decisions module=remote_window_network_route_policy object=RemoteWindowNetworkRoutePolicy
+// @table:decisions id=remote_window_network_route_policy.remote_window_video_ice_path_projection_table module=remote_window_network_route_policy object=RemoteWindowNetworkRoutePolicy
 export const REMOTE_WINDOW_VIDEO_ICE_PATH_PROJECTION_TABLE: readonly RemoteWindowVideoIcePathProjectionRow[] = Object.freeze([
   { icePathKind: 'lan', label: '局域网直连 (LAN)', activeVideoMode: 'auto' },
   { icePathKind: 'tailscale', label: 'Tailscale 直连', activeVideoMode: 'auto' },

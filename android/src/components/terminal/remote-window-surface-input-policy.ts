@@ -220,7 +220,7 @@ export interface WorkspacePinchStageTransitionRow {
   readonly action: WorkspacePinchStageAction;
 }
 
-// @table:decisions module=remote_window_surface_input_policy object=RemoteWindowWorkspacePinchStageTransition
+// @table:decisions id=remote_window_surface_input_policy.workspace_pinch_stage_transition_table module=remote_window_surface_input_policy object=RemoteWindowWorkspacePinchStageTransition
 export const WORKSPACE_PINCH_STAGE_TRANSITION_TABLE: readonly WorkspacePinchStageTransitionRow[] = Object.freeze([
   { eligible: false, stageTransitionHandled: undefined, workspacePaneZoomed: undefined, atBaseScale: undefined, direction: undefined, crossedThreshold: undefined, action: 'pass-through-video-zoom' },
   { eligible: true, stageTransitionHandled: true, workspacePaneZoomed: undefined, atBaseScale: undefined, direction: undefined, crossedThreshold: undefined, action: 'ignore-latched-stage-transition' },
@@ -276,7 +276,7 @@ export interface PinchFullscreenModeTransitionRow {
   readonly action: PinchFullscreenModeAction;
 }
 
-// @table:decisions module=remote_window_surface_input_policy object=RemoteWindowWorkspacePinchStageTransition
+// @table:decisions id=remote_window_surface_input_policy.pinch_fullscreen_mode_transition_table module=remote_window_surface_input_policy object=RemoteWindowWorkspacePinchStageTransition
 export const PINCH_FULLSCREEN_MODE_TRANSITION_TABLE: readonly PinchFullscreenModeTransitionRow[] = Object.freeze([
   { gameMode: undefined, eligible: undefined, stageTransitionHandled: true, isFloating: undefined, atBaseScale: undefined, immersiveFullscreen: undefined, direction: undefined, crossedThreshold: undefined, action: 'ignore-latched' },
   // Game mode: pinch ONLY enters/exits immersive fullscreen (desktop zoom past 1x strictly disabled)
