@@ -4,6 +4,7 @@
 //! `packages/shared/src/remote-window/network-route-fsm.ts`:
 //! `LAN > Public P2P > Tailscale > Relay`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
@@ -170,34 +171,17 @@ fn chip_evaluate_route_transition(
     })
 }
 
-zterm_chips_typed!(
-    pub network_route_chips,
-    CompositeChip<NetworkRouteColdPolicy, NetworkRouteHotInput, NetworkRouteDecision>,
+zterm_chips_chain!(
+    pub network_route_chips, CompositeChip<NetworkRouteColdPolicy, NetworkRouteHotInput, NetworkRouteDecision>,
     pre {
 const { assert!(std::mem::size_of::<NetworkRouteHotInput>() <= 128) };
     const { assert!(std::mem::size_of::<NetworkRouteDecision>() <= 128) };
     },
-    StaticChain::bind_chips(
-        "net.route.transition",
-        "route_transition_request",
-        "route_transition_decision",
-        [
-            Chip::new(
-                "classify_route_transition_request",
-                "route_transition_request",
-                "route_transition_facts",
-                Effect::Pure,
-                chip_classify_route_transition_request,
-            ),
-            Chip::new(
-                "evaluate_route_transition",
-                "route_transition_facts",
-                "route_transition_decision",
-                Effect::Pure,
-                chip_evaluate_route_transition,
-            ),
-        ],
-    )
+    chain "net.route.transition", "route_transition_request", "route_transition_decision",
+    stages [
+        ("classify_route_transition_request", "route_transition_request", "route_transition_facts", chip_classify_route_transition_request),
+        ("evaluate_route_transition", "route_transition_facts", "route_transition_decision", chip_evaluate_route_transition),
+    ],
 );
 
 pub fn inspect_route_chips() -> Inspection {

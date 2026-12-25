@@ -9,6 +9,7 @@
 //! live group-sync selection all evaluate through `pipeline_runtime` cold tables
 //! and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::flag_lut::{FlagRow, ANY, IS};
@@ -244,30 +245,13 @@ fn chip_decide_host_capability(
     Ok(HostStreamCapabilityOutcome { enabled })
 }
 
-zterm_chips_typed!(
-    pub host_stream_capability_chips,
-    CompositeChip<RemoteWindowPolicyColdPolicy, HostStreamCapabilityInput, HostStreamCapabilityOutcome>,
-    StaticChain::bind_chips(
-        "window.stream_capability",
-        "host_capability_input",
-        "host_capability_outcome",
-        [
-            Chip::new(
-                "classify_host_capability",
-                "host_capability_input",
-                "host_capability_facts",
-                Effect::Pure,
-                chip_classify_host_capability,
-            ),
-            Chip::new(
-                "decide_host_capability",
-                "host_capability_facts",
-                "host_capability_outcome",
-                Effect::Pure,
-                chip_decide_host_capability,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub host_stream_capability_chips, CompositeChip<RemoteWindowPolicyColdPolicy, HostStreamCapabilityInput, HostStreamCapabilityOutcome>,
+    chain "window.stream_capability", "host_capability_input", "host_capability_outcome",
+    stages [
+        ("classify_host_capability", "host_capability_input", "host_capability_facts", chip_classify_host_capability),
+        ("decide_host_capability", "host_capability_facts", "host_capability_outcome", chip_decide_host_capability),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -354,30 +338,13 @@ fn chip_decide_stream_catalog(
     Ok(StreamCatalogOutcome { state, available_operations })
 }
 
-zterm_chips_typed!(
-    pub host_stream_catalog_chips,
-    CompositeChip<RemoteWindowPolicyColdPolicy, StreamCatalogInput, StreamCatalogOutcome>,
-    StaticChain::bind_chips(
-        "window.stream_catalog",
-        "stream_catalog_input",
-        "stream_catalog_outcome",
-        [
-            Chip::new(
-                "classify_stream_catalog",
-                "stream_catalog_input",
-                "stream_catalog_facts",
-                Effect::Pure,
-                chip_classify_stream_catalog,
-            ),
-            Chip::new(
-                "decide_stream_catalog",
-                "stream_catalog_facts",
-                "stream_catalog_outcome",
-                Effect::Pure,
-                chip_decide_stream_catalog,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub host_stream_catalog_chips, CompositeChip<RemoteWindowPolicyColdPolicy, StreamCatalogInput, StreamCatalogOutcome>,
+    chain "window.stream_catalog", "stream_catalog_input", "stream_catalog_outcome",
+    stages [
+        ("classify_stream_catalog", "stream_catalog_input", "stream_catalog_facts", chip_classify_stream_catalog),
+        ("decide_stream_catalog", "stream_catalog_facts", "stream_catalog_outcome", chip_decide_stream_catalog),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -466,30 +433,13 @@ fn chip_order_group_prompt_candidates(
     })
 }
 
-zterm_chips_typed!(
-    pub group_prompt_order_chips,
-    CompositeChip<RemoteWindowPolicyColdPolicy, GroupPromptOrderRequest, GroupPromptOrderOutcome>,
-    StaticChain::bind_chips(
-        "window.group_prompt_order",
-        "group_prompt_request",
-        "group_prompt_order",
-        [
-            Chip::new(
-                "classify_group_prompt_candidates",
-                "group_prompt_request",
-                "group_prompt_candidates",
-                Effect::Pure,
-                chip_classify_group_prompt_candidates,
-            ),
-            Chip::new(
-                "order_group_prompt_candidates",
-                "group_prompt_candidates",
-                "group_prompt_order",
-                Effect::Pure,
-                chip_order_group_prompt_candidates,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub group_prompt_order_chips, CompositeChip<RemoteWindowPolicyColdPolicy, GroupPromptOrderRequest, GroupPromptOrderOutcome>,
+    chain "window.group_prompt_order", "group_prompt_request", "group_prompt_order",
+    stages [
+        ("classify_group_prompt_candidates", "group_prompt_request", "group_prompt_candidates", chip_classify_group_prompt_candidates),
+        ("order_group_prompt_candidates", "group_prompt_candidates", "group_prompt_order", chip_order_group_prompt_candidates),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -544,30 +494,13 @@ fn chip_decide_group_members_changed(
     Ok(GroupMembersChangedOutcome { changed })
 }
 
-zterm_chips_typed!(
-    pub group_members_changed_chips,
-    CompositeChip<RemoteWindowPolicyColdPolicy, GroupMembersChangedRequest, GroupMembersChangedOutcome>,
-    StaticChain::bind_chips(
-        "window.group_members_changed",
-        "group_members_changed_request",
-        "group_members_changed_outcome",
-        [
-            Chip::new(
-                "classify_group_member_sets",
-                "group_members_changed_request",
-                "group_member_sets",
-                Effect::Pure,
-                chip_classify_group_member_sets,
-            ),
-            Chip::new(
-                "decide_group_members_changed",
-                "group_member_sets",
-                "group_members_changed_outcome",
-                Effect::Pure,
-                chip_decide_group_members_changed,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub group_members_changed_chips, CompositeChip<RemoteWindowPolicyColdPolicy, GroupMembersChangedRequest, GroupMembersChangedOutcome>,
+    chain "window.group_members_changed", "group_members_changed_request", "group_members_changed_outcome",
+    stages [
+        ("classify_group_member_sets", "group_members_changed_request", "group_member_sets", chip_classify_group_member_sets),
+        ("decide_group_members_changed", "group_member_sets", "group_members_changed_outcome", chip_decide_group_members_changed),
+    ],
 );
 
 // ---------------------------------------------------------------------------
@@ -711,30 +644,13 @@ fn chip_decide_group_member_sync(
         .replace_with_incoming, (), |_| accept_plan.clone(), |_| live_plan))
 }
 
-zterm_chips_typed!(
-    pub group_member_sync_chips,
-    CompositeChip<RemoteWindowPolicyColdPolicy, GroupMemberSyncRequest, GroupMemberSyncOutcome>,
-    StaticChain::bind_chips(
-        "window.group_member_sync",
-        "group_member_sync_request",
-        "group_member_sync_outcome",
-        [
-            Chip::new(
-                "classify_group_member_sync",
-                "group_member_sync_request",
-                "group_member_sync_facts",
-                Effect::Pure,
-                chip_classify_group_member_sync,
-            ),
-            Chip::new(
-                "decide_group_member_sync",
-                "group_member_sync_facts",
-                "group_member_sync_outcome",
-                Effect::Pure,
-                chip_decide_group_member_sync,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub group_member_sync_chips, CompositeChip<RemoteWindowPolicyColdPolicy, GroupMemberSyncRequest, GroupMemberSyncOutcome>,
+    chain "window.group_member_sync", "group_member_sync_request", "group_member_sync_outcome",
+    stages [
+        ("classify_group_member_sync", "group_member_sync_request", "group_member_sync_facts", chip_classify_group_member_sync),
+        ("decide_group_member_sync", "group_member_sync_facts", "group_member_sync_outcome", chip_decide_group_member_sync),
+    ],
 );
 
 // ---------------------------------------------------------------------------

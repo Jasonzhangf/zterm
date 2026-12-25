@@ -11,6 +11,7 @@
 //!    via `@table:decisions object=NetworkPolicyProfile` reading parameters from the locked
 //!    `NetworkPolicyPayload` cold slot.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::{active_network_policy, CompactIdrPlan, NetworkPolicyPayload};
 use appsdk_chip_compiler::compile_chips;
@@ -514,9 +515,8 @@ fn chip_select_scenario_policy_bundle(
     })
 }
 
-zterm_chips_typed!(
-    pub network_scenario_fsm_chips,
-    CompositeChip<
+zterm_chips_chain!(
+    pub network_scenario_fsm_chips, CompositeChip<
     ScenarioFsmColdPolicy,
     ScenarioTransitionInput,
     SelectedScenarioPolicy,
@@ -527,34 +527,12 @@ const { assert!(std::mem::size_of::<ScenarioTransitionInput>() <= 128) };
     const { assert!(std::mem::size_of::<ScenarioTransitioned>() <= 128) };
     const { assert!(std::mem::size_of::<SelectedScenarioPolicy>() <= 128) };
     },
-    StaticChain::bind_chips(
-        "net.scenario.fsm_select",
-        "scenario_transition_request",
-        "selected_scenario_policy",
-        [
-            Chip::new(
-                "classify_network_path",
-                "scenario_transition_request",
-                "scenario_path_classified",
-                Effect::Pure,
-                chip_classify_network_path,
-            ),
-            Chip::new(
-                "transition_scenario_fsm",
-                "scenario_path_classified",
-                "scenario_transitioned",
-                Effect::Pure,
-                chip_transition_scenario_fsm,
-            ),
-            Chip::new(
-                "select_scenario_policy_bundle",
-                "scenario_transitioned",
-                "selected_scenario_policy",
-                Effect::Pure,
-                chip_select_scenario_policy_bundle,
-            ),
-        ],
-    )
+    chain "net.scenario.fsm_select", "scenario_transition_request", "selected_scenario_policy",
+    stages [
+        ("classify_network_path", "scenario_transition_request", "scenario_path_classified", chip_classify_network_path),
+        ("transition_scenario_fsm", "scenario_path_classified", "scenario_transitioned", chip_transition_scenario_fsm),
+        ("select_scenario_policy_bundle", "scenario_transitioned", "selected_scenario_policy", chip_select_scenario_policy_bundle),
+    ],
 );
 
 pub fn inspect_scenario_fsm_chips() -> Inspection {

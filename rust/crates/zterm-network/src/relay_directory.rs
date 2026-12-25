@@ -8,6 +8,7 @@
 //! normalization and app-id directory filtering all evaluate through
 //! `pipeline_runtime::operators` tables and chips exported via `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{cmp, logic, lut};
@@ -516,30 +517,13 @@ fn chip_decide_relay_update(
     Ok(RelayUpdateValidationOutcome::from_result(result))
 }
 
-zterm_chips_typed!(
-    pub relay_update_validation_chips,
-    CompositeChip<RelayDirectoryColdPolicy, RelayUpdateValidationRequest, RelayUpdateValidationOutcome>,
-    StaticChain::bind_chips(
-        "net.relay_dir.validate_update",
-        "relay_update_request",
-        "relay_update_outcome",
-        [
-            Chip::new(
-                "classify_relay_update",
-                "relay_update_request",
-                "relay_update_facts",
-                Effect::Pure,
-                chip_classify_relay_update,
-            ),
-            Chip::new(
-                "decide_relay_update",
-                "relay_update_facts",
-                "relay_update_outcome",
-                Effect::Pure,
-                chip_decide_relay_update,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub relay_update_validation_chips, CompositeChip<RelayDirectoryColdPolicy, RelayUpdateValidationRequest, RelayUpdateValidationOutcome>,
+    chain "net.relay_dir.validate_update", "relay_update_request", "relay_update_outcome",
+    stages [
+        ("classify_relay_update", "relay_update_request", "relay_update_facts", chip_classify_relay_update),
+        ("decide_relay_update", "relay_update_facts", "relay_update_outcome", chip_decide_relay_update),
+    ],
 );
 
 fn validate_update_items(
@@ -610,30 +594,13 @@ pub struct RelayEndpointNormalizeFacts {
     rows: Vec<RawEndpointRow>,
 }
 
-zterm_chips_typed!(
-    pub relay_endpoint_normalization_chips,
-    CompositeChip<RelayDirectoryColdPolicy, RelayNormalizeRequest, Vec<RelayEndpointCandidate>>,
-    StaticChain::bind_chips(
-        "net.relay_dir.normalize_endpoints",
-        "relay_normalize_request",
-        "relay_endpoint_candidates",
-        [
-            Chip::new(
-                "classify_relay_endpoints",
-                "relay_normalize_request",
-                "relay_endpoint_facts",
-                Effect::Pure,
-                chip_classify_relay_endpoints,
-            ),
-            Chip::new(
-                "project_relay_endpoints",
-                "relay_endpoint_facts",
-                "relay_endpoint_candidates",
-                Effect::Pure,
-                chip_project_relay_endpoints,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub relay_endpoint_normalization_chips, CompositeChip<RelayDirectoryColdPolicy, RelayNormalizeRequest, Vec<RelayEndpointCandidate>>,
+    chain "net.relay_dir.normalize_endpoints", "relay_normalize_request", "relay_endpoint_candidates",
+    stages [
+        ("classify_relay_endpoints", "relay_normalize_request", "relay_endpoint_facts", chip_classify_relay_endpoints),
+        ("project_relay_endpoints", "relay_endpoint_facts", "relay_endpoint_candidates", chip_project_relay_endpoints),
+    ],
 );
 
 fn chip_classify_relay_endpoints(
@@ -785,30 +752,13 @@ pub struct RelaySessionNormalizeFacts {
     rows: Vec<RawSessionRow>,
 }
 
-zterm_chips_typed!(
-    pub relay_session_normalization_chips,
-    CompositeChip<RelayDirectoryColdPolicy, RelayNormalizeRequest, Vec<RelayTmuxSessionSnapshot>>,
-    StaticChain::bind_chips(
-        "net.relay_dir.normalize_sessions",
-        "relay_normalize_request",
-        "relay_session_snapshots",
-        [
-            Chip::new(
-                "classify_relay_sessions",
-                "relay_normalize_request",
-                "relay_session_facts",
-                Effect::Pure,
-                chip_classify_relay_sessions,
-            ),
-            Chip::new(
-                "project_relay_sessions",
-                "relay_session_facts",
-                "relay_session_snapshots",
-                Effect::Pure,
-                chip_project_relay_sessions,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub relay_session_normalization_chips, CompositeChip<RelayDirectoryColdPolicy, RelayNormalizeRequest, Vec<RelayTmuxSessionSnapshot>>,
+    chain "net.relay_dir.normalize_sessions", "relay_normalize_request", "relay_session_snapshots",
+    stages [
+        ("classify_relay_sessions", "relay_normalize_request", "relay_session_facts", chip_classify_relay_sessions),
+        ("project_relay_sessions", "relay_session_facts", "relay_session_snapshots", chip_project_relay_sessions),
+    ],
 );
 
 fn chip_classify_relay_sessions(
@@ -906,30 +856,13 @@ pub struct RelayAppNormalizeFacts {
     rows: Vec<RawAppRow>,
 }
 
-zterm_chips_typed!(
-    pub relay_app_normalization_chips,
-    CompositeChip<RelayDirectoryColdPolicy, RelayNormalizeRequest, Vec<RelayRegisteredApp>>,
-    StaticChain::bind_chips(
-        "net.relay_dir.normalize_apps",
-        "relay_normalize_request",
-        "relay_registered_apps",
-        [
-            Chip::new(
-                "classify_relay_apps",
-                "relay_normalize_request",
-                "relay_app_facts",
-                Effect::Pure,
-                chip_classify_relay_apps,
-            ),
-            Chip::new(
-                "project_relay_apps",
-                "relay_app_facts",
-                "relay_registered_apps",
-                Effect::Pure,
-                chip_project_relay_apps,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub relay_app_normalization_chips, CompositeChip<RelayDirectoryColdPolicy, RelayNormalizeRequest, Vec<RelayRegisteredApp>>,
+    chain "net.relay_dir.normalize_apps", "relay_normalize_request", "relay_registered_apps",
+    stages [
+        ("classify_relay_apps", "relay_normalize_request", "relay_app_facts", chip_classify_relay_apps),
+        ("project_relay_apps", "relay_app_facts", "relay_registered_apps", chip_project_relay_apps),
+    ],
 );
 
 fn chip_classify_relay_apps(
@@ -1028,30 +961,13 @@ pub struct RelayDirectoryFilterFacts {
     pub devices: Vec<Value>,
 }
 
-zterm_chips_typed!(
-    pub relay_directory_filter_chips,
-    CompositeChip<RelayDirectoryColdPolicy, RelayDirectoryFilterRequest, RelayDirectoryFilterOutcome>,
-    StaticChain::bind_chips(
-        "net.relay_dir.filter_by_app_id",
-        "relay_filter_request",
-        "relay_filter_directory",
-        [
-            Chip::new(
-                "classify_relay_filter",
-                "relay_filter_request",
-                "relay_filter_facts",
-                Effect::Pure,
-                chip_classify_relay_filter,
-            ),
-            Chip::new(
-                "project_relay_filter",
-                "relay_filter_facts",
-                "relay_filter_directory",
-                Effect::Pure,
-                chip_project_relay_filter,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub relay_directory_filter_chips, CompositeChip<RelayDirectoryColdPolicy, RelayDirectoryFilterRequest, RelayDirectoryFilterOutcome>,
+    chain "net.relay_dir.filter_by_app_id", "relay_filter_request", "relay_filter_directory",
+    stages [
+        ("classify_relay_filter", "relay_filter_request", "relay_filter_facts", chip_classify_relay_filter),
+        ("project_relay_filter", "relay_filter_facts", "relay_filter_directory", chip_project_relay_filter),
+    ],
 );
 
 fn chip_classify_relay_filter(

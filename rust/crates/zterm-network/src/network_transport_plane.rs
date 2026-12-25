@@ -9,6 +9,7 @@
 //! active lane through `pipeline_runtime` cold tables and chips exported via
 //! `network_wasm`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -308,30 +309,13 @@ fn chip_decide_enabled_ops(
     Ok(NetworkTransportPlaneEnabledOpsOutcome { operations })
 }
 
-zterm_chips_typed!(
-    pub network_transport_plane_enabled_ops_chips,
-    CompositeChip< NetworkTransportPlaneColdPolicy, NetworkTransportPlaneEnabledOpsRequest, NetworkTransportPlaneEnabledOpsOutcome, >,
-    StaticChain::bind_chips(
-        "network_transport_plane.fsm_enabled_ops",
-        "network_transport_plane_enabled_ops_request",
-        "network_transport_plane_enabled_ops_outcome",
-        [
-            Chip::new(
-                "prepare_network_transport_plane_enabled_ops",
-                "network_transport_plane_enabled_ops_request",
-                "network_transport_plane_enabled_ops_facts",
-                Effect::Pure,
-                chip_prepare_enabled_ops,
-            ),
-            Chip::new(
-                "decide_network_transport_plane_enabled_ops",
-                "network_transport_plane_enabled_ops_facts",
-                "network_transport_plane_enabled_ops_outcome",
-                Effect::Pure,
-                chip_decide_enabled_ops,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub network_transport_plane_enabled_ops_chips, CompositeChip< NetworkTransportPlaneColdPolicy, NetworkTransportPlaneEnabledOpsRequest, NetworkTransportPlaneEnabledOpsOutcome, >,
+    chain "network_transport_plane.fsm_enabled_ops", "network_transport_plane_enabled_ops_request", "network_transport_plane_enabled_ops_outcome",
+    stages [
+        ("prepare_network_transport_plane_enabled_ops", "network_transport_plane_enabled_ops_request", "network_transport_plane_enabled_ops_facts", chip_prepare_enabled_ops),
+        ("decide_network_transport_plane_enabled_ops", "network_transport_plane_enabled_ops_facts", "network_transport_plane_enabled_ops_outcome", chip_decide_enabled_ops),
+    ],
 );
 
 fn chip_prepare_transition(
@@ -429,30 +413,13 @@ fn chip_decide_transition(
     Ok(outcome)
 }
 
-zterm_chips_typed!(
-    pub network_transport_plane_transition_chips,
-    CompositeChip< NetworkTransportPlaneColdPolicy, NetworkTransportPlaneTransitionRequest, NetworkTransportPlaneTransitionOutcome, >,
-    StaticChain::bind_chips(
-        "network_transport_plane.fsm_transition",
-        "network_transport_plane_transition_request",
-        "network_transport_plane_transition_outcome",
-        [
-            Chip::new(
-                "prepare_network_transport_plane_transition",
-                "network_transport_plane_transition_request",
-                "network_transport_plane_transition_facts",
-                Effect::Pure,
-                chip_prepare_transition,
-            ),
-            Chip::new(
-                "decide_network_transport_plane_transition",
-                "network_transport_plane_transition_facts",
-                "network_transport_plane_transition_outcome",
-                Effect::Pure,
-                chip_decide_transition,
-            ),
-        ],
-    )
+zterm_chips_chain!(
+    pub network_transport_plane_transition_chips, CompositeChip< NetworkTransportPlaneColdPolicy, NetworkTransportPlaneTransitionRequest, NetworkTransportPlaneTransitionOutcome, >,
+    chain "network_transport_plane.fsm_transition", "network_transport_plane_transition_request", "network_transport_plane_transition_outcome",
+    stages [
+        ("prepare_network_transport_plane_transition", "network_transport_plane_transition_request", "network_transport_plane_transition_facts", chip_prepare_transition),
+        ("decide_network_transport_plane_transition", "network_transport_plane_transition_facts", "network_transport_plane_transition_outcome", chip_decide_transition),
+    ],
 );
 
 #[cfg(test)]

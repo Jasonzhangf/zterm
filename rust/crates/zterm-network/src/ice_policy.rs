@@ -4,6 +4,7 @@
 //! and SDP rewriting (`net.ice.schedule`). Reads configurable delays/priorities from
 //! `active_network_policy().profile.ice`.
 
+use zterm_chip_wrapper::zterm_chips_chain;
 use zterm_chip_wrapper::zterm_chips_typed;
 use crate::config::{active_network_policy, IcePolicyConfig};
 use crate::endpoint_host::{is_tailscale_cgnat_ipv4, parse_ipv4_octets, parse_rfc1918_ipv4};
@@ -351,35 +352,18 @@ fn chip_schedule_ice_candidate(
     Ok(plan)
 }
 
-zterm_chips_typed!(
-    pub ice_candidate_schedule_chips<'a>,
-    CompositeChip<IceScheduleColdPolicy, IceCandidateHotInput<'a>, IceCandidatePlan>,
+zterm_chips_chain!(
+    pub ice_candidate_schedule_chips<'a>, CompositeChip<IceScheduleColdPolicy, IceCandidateHotInput<'a>, IceCandidatePlan>,
     pre {
 const { assert!(std::mem::size_of::<IceCandidateHotInput<'static>>() <= 128) };
     const { assert!(std::mem::size_of::<ClassifiedIceCandidate>() <= 128) };
     const { assert!(std::mem::size_of::<IceCandidatePlan>() <= 128) };
     },
-    StaticChain::bind_chips(
-        "net.ice.schedule",
-        "ice_candidate",
-        "ice_candidate_plan",
-        [
-            Chip::new(
-                "classify_ice_candidate",
-                "ice_candidate",
-                "ice_candidate_kind",
-                Effect::Pure,
-                chip_classify_ice_candidate,
-            ),
-            Chip::new(
-                "schedule_ice_candidate",
-                "ice_candidate_kind",
-                "ice_candidate_plan",
-                Effect::Pure,
-                chip_schedule_ice_candidate,
-            ),
-        ],
-    )
+    chain "net.ice.schedule", "ice_candidate", "ice_candidate_plan",
+    stages [
+        ("classify_ice_candidate", "ice_candidate", "ice_candidate_kind", chip_classify_ice_candidate),
+        ("schedule_ice_candidate", "ice_candidate_kind", "ice_candidate_plan", chip_schedule_ice_candidate),
+    ],
 );
 
 pub fn inspect_ice_chips() -> Inspection {
